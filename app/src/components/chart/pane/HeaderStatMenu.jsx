@@ -15,6 +15,7 @@ import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 // The UCT color picker Chart Settings uses for every indicator / legend / header color (palette, saved colors,
 // custom, opacity) — the same panel, so both surfaces pick colors, and box opacity, the same way.
 import ColorPanel from '../ColorPanel'
+import { menusOfPage } from '../menusOf'
 import Switch from '../../ui/Switch'
 import { STAT_LABEL_MAX, cleanStatLabel } from '../headerStatCatalog'
 import { STAT_SIZES, STAT_SIZE_LABELS, STAT_WEIGHTS, STAT_WEIGHT_LABELS, STAT_WEIGHT_VALUE, DEFAULT_BOX_COLOR, pickedBoxColor } from '../headerStatStyle'
@@ -133,7 +134,7 @@ export default function HeaderStatMenu({ anchor, stat, look = {}, onRename, onVa
   if (!anchor) return null
   const doc = anchor.ownerDocument
   const menu = createPortal(
-    <div ref={ref} className={styles.menu} role="dialog" aria-label={`${name} options`} data-header-stat-menu={stat.key}
+    <div ref={ref} className={styles.menu} data-menus={menusOfPage()} role="dialog" aria-label={`${name} options`} data-header-stat-menu={stat.key}
       style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999, visibility: 'hidden' }}>
       <div className={styles.head}>
         <span className={styles.headName}>{name}</span>

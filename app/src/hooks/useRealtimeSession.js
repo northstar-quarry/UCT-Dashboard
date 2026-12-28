@@ -351,11 +351,7 @@ export default function useRealtimeSession() {
 
     pc.ontrack = (event) => {
       const [remoteStream] = event.streams
-      voice.playStream({
-        stream: remoteStream,
-        trackId: `realtime-${Date.now()}`,
-        trackLabel: 'Live conversation',
-      })
+      voice.playStream({ stream: remoteStream })
     }
 
     stream.getTracks().forEach((track) => pc.addTrack(track, stream))

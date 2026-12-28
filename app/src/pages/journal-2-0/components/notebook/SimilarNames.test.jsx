@@ -52,8 +52,9 @@ describe('SimilarNames', () => {
     })
     render(<Providers><SimilarNames noteId="n1" embedKey="e-1" /></Providers>)
     expect(await screen.findByText('RS 94 vs 92 · depth 11% vs 12% · prior run 90% vs 60% · VCP')).toBeTruthy()
-    expect(screen.getByText('Names like NVDA (VCP)')).toBeTruthy()
-    expect(screen.getByText('88 match')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Names like NVDA' })).toBeTruthy()
+    expect(screen.getByText(/^Closest to your VCP chart on Oct 1\./)).toBeTruthy()       // the day, in words
+    expect(screen.getByText('88 of 100')).toBeTruthy()
     expect(calls).toEqual(['/api/j2/similar-names/n1/e-1'])
   })
 

@@ -919,8 +919,10 @@ rect[data-small] {
 .smallKey {
   margin: 0;
 }
-/* the trades behind a number, a line each: name, day, setup, result, R, its chart */
+/* what is behind a number, a line each: name, day, setup, result, R, its chart */
 .drillTrade {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
@@ -945,9 +947,23 @@ rect[data-small] {
   text-decoration: none !important;
   white-space: nowrap;
 }
-.drillName:hover b {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+/* the whole line opens what it is; its chart stands above that */
+a.drillName::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+/* a note's title takes the room of the day and the setup */
+.drillTrade[data-wide] > .drillName {
+  grid-column: 1 / 4;
+  min-width: 0;
+}
+.drillTrade[data-wide] > .drillName b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.drillTrade[data-wide] > :is(.drillPart, .drillWhy) {
+  display: none;
 }
 .drillWhy {
   overflow: hidden;
@@ -964,6 +980,16 @@ rect[data-small] {
   color: var(--text-dim);
   font-weight: 500;
 }
+/* each in its own column, also in a row that has no setup to say */
+.drillNet {
+  grid-column: 4;
+}
+.drillR {
+  grid-column: 5;
+}
+.drillR + * {
+  grid-column: 6;
+}
 .drillIcon,
 .drillX {
   display: inline-flex;
@@ -978,10 +1004,28 @@ rect[data-small] {
   color: var(--text-dim);
   cursor: pointer;
 }
+.drillIcon {
+  position: relative;
+  z-index: 1;
+}
 .drillIcon:hover,
 .drillX:hover {
-  background: var(--bg-hover);
+  background: var(--set-soft-hi);
   color: var(--text);
+}
+/* a row's way to its chart shows with the row under the pointer; a finger has it always */
+@media (hover: hover) {
+  .drillTrade:not(:hover, :focus-within) .drillIcon {
+    opacity: 0;
+  }
+  .drillTrade[data-open]:hover::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 -6px;
+    border-radius: 6px;
+    background: var(--set-soft);
+  }
 }
 @media (max-width: 1024px) {
   .drillTrade {
@@ -1017,6 +1061,14 @@ rect[data-small] {
 }
 :global([data-jboard]) .drillTitle {
   font-size: 13px;
+}
+/* how many are behind it, beside what was pressed */
+.drillCount {
+  margin-left: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 /* the trades behind a number: a floating menu */
 :global([data-jboard]) .drillPanel {

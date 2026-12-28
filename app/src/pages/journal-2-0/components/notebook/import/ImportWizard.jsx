@@ -14,6 +14,9 @@
 // name Craft/Roam as recognized providers, so the file-drop text naming
 // neither read as an inconsistency, not as "unsupported."
 //
+// The files, the review (one tree of folders and notes, each with a tick), the run and the report are one window that
+// keeps its size; what can be pressed next is at its foot. The report is ImportReport.jsx.
+//
 // Every `lib/importer/*` module is loaded via a dynamic `import()` INSIDE the
 // handlers below, on purpose: those modules pull in fflate/markdown-it/
 // mammoth/tiptap's `generateJSON`, which would otherwise ride along in the
@@ -21,20 +24,20 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { reportError } from '../../../../../lib/errorBeacon'
-import Sheet from '../../../../../components/mobile/Sheet'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import UIcon from '../../../../../components/ui/UIcon'
 import { useIsTouch } from '../../../../../hooks/useBreakpoint'
 import useJ2NoteFolders from '../../../hooks/useJ2NoteFolders'
 import ConnectTilesCompact from '../../connectors/ConnectTilesCompact'
 import CaptureDoors from '../CaptureDoors'
+import Window from '../library/Window'
+import p from '../library/parts.module.css'
+import s from '../page.module.css'
 import ExportGuide from './ExportGuide'
+import ImportReport, { ARRIVED_OUTCOMES, REPORT_TITLES, reportKind } from './ImportReport'
 import styles from './ImportWizard.module.css'
 import HelpAnswerLink from '../HelpAnswerLink'
 import { NOTEBOOK_EVENTS, trackNotebookEvent } from '../../../lib/notebookTelemetry'
-// Plan B Task 11: the summary's "Couldn't be copied" rows read the SAME sentence the in-note
-// notice reads (one copy table, pinned cross-runtime). A plain module with no imports, so it
-// costs the Notebook chunk nothing worth deferring.
-import { importNoticeText, MEDIA_RETRY_MAX_ATTEMPTS, OPEN_ORIGINAL } from '../../../lib/importNoticeText'
 
 // ---------------------------------------------------------------------------
 // Best-effort client-side content hash — used ONLY to estimate the
@@ -124,9 +127,12 @@ function hasLikelyArchive(fileList) {
   return [...(fileList || [])].some((f) => /\.zip$/i.test(f?.name || ''))
 }
 
-function readableError(err) {
+/** Why the files were not read, in plain words. `checking`: they were, and the look for notes already here failed. */
+function readableError(err, checking) {
   if (err?.name === 'ImportLimitError') return err.message
-  return `Something went wrong while reading your files: ${err?.message || String(err)}`
+  return checking
+    ? 'Your Notebook could not be checked for notes that are already in it. Nothing was imported. Try again in a moment.'
+    : 'These files could not be read. They may be damaged, or of a kind the import does not know.'
 }
 
 // Above this converted-HTML size a single note costs seconds on the main
@@ -168,29 +174,8 @@ function yieldToBrowser() {
 function phaseLabel(phase) {
   if (phase === 'convert') return 'Converting notes'
   if (phase === 'confirm') return 'Saving notes'
-  if (phase === 'commit') return 'Uploading media & links'
+  if (phase === 'commit') return 'Adding pictures and links'
   return 'Working'
-}
-
-// Fix round 1, M1: a report list shows its first REPORT_LIST_CAP rows and says how many more
-// there are, so a 3,000-picture failure never renders 3,000 rows and never hides the count.
-const REPORT_LIST_CAP = 50
-
-/** runImport outcomes of a note that is in the notebook after the run (the headline's count,
- *  and the By folder table's Arrived/Needs attention split). Plan B Task 11 adds `recovered`. */
-const ARRIVED_OUTCOMES = new Set(['created', 'updated', 'recovered'])
-
-function ReportList({ items, keyOf, renderItem }) {
-  const shown = items.slice(0, REPORT_LIST_CAP)
-  const more = items.length - shown.length
-  return (
-    <ul className={styles.reportList}>
-      {shown.map((item, i) => (
-        <li key={keyOf(item, i)} className={styles.reportRow}>{renderItem(item)}</li>
-      ))}
-      {more > 0 && <li className={styles.reportMore}>and {more} more</li>}
-    </ul>
-  )
 }
 
 function pluralize(n, word) {
@@ -205,17 +190,61 @@ function pluralize(n, word) {
 // scrolled into view are ever mounted, so the DOM node count — and the cost
 // of every single checkbox toggle — stays flat regardless of import size.
 // Fixed row heights (not `measureElement`) match the existing virtualized
-// idiom in `pages/screener/shell/VirtualResults.jsx`; titles are truncated
-// to one line (`.noteTitle`) so a real height never disagrees with these.
+// idiom in `pages/screener/shell/VirtualResults.jsx`; names are truncated
+// to one line (`.name`) so a real height never disagrees with these.
 // ⛔ Touch tier is <=1024px, NOT <=640px (see CLAUDE.md) — the CSS module's
-// own `@media (max-width: 1024px)` block floors `.noteRow`/`.groupBulkBtn` to
+// own `@media (max-width: 1024px)` block floors `.pick` to
 // the 44px tap target, so the estimate must switch with `useIsTouch()` or a
 // touch viewport's REAL rows (44px) disagree with the virtualizer's assumed
 // height and start overlapping.
 const NOTE_ROW_H = 28
 const NOTE_ROW_H_TOUCH = 44
-const NOTE_HEADER_H = 34
-const NOTE_HEADER_H_TOUCH = 44
+
+/** Two folder paths in reading order: a folder, then what is in it. */
+function byPath(a, b) {
+  for (let i = 0; i < Math.min(a.path.length, b.path.length); i += 1) {
+    const d = a.path[i].localeCompare(b.path[i])
+    if (d) return d
+  }
+  return a.path.length - b.path.length
+}
+
+/** The rows of the review: each folder of the files with the keys of every note under it (its own and its subfolders'),
+ *  then its own notes. Notes in no folder come last, under a row of their own when there are folders. */
+export function importTree(docs) {
+  const folders = new Map()
+  const at = (path) => {
+    const key = JSON.stringify(path)
+    if (!folders.has(key)) folders.set(key, { key, path, keys: [], docs: [] })
+    return folders.get(key)
+  }
+  const loose = []
+  for (const d of docs) {
+    const path = d.folderPath || []
+    if (!path.length) { loose.push(d); continue }
+    for (let i = 1; i <= path.length; i += 1) at(path.slice(0, i)).keys.push(d.importKey)
+    at(path).docs.push(d)
+  }
+  const rows = []
+  for (const f of [...folders.values()].sort(byPath)) {
+    rows.push({ key: f.key, name: f.path[f.path.length - 1], depth: f.path.length - 1, keys: f.keys })
+    for (const d of f.docs) rows.push({ key: d.importKey, doc: d, depth: f.path.length })
+  }
+  if (loose.length && rows.length) rows.push({ key: '[]', name: 'No folder', depth: 0, keys: loose.map((d) => d.importKey) })
+  const depth = rows.length ? 1 : 0
+  for (const d of loose) rows.push({ key: d.importKey, doc: d, depth })
+  return rows
+}
+
+/** A tick that takes or leaves every note it stands for: on, off, or in between. */
+function PickAll({ keys, left, onPick }) {
+  const out = left.size ? keys.reduce((n, k) => n + (left.has(k) ? 1 : 0), 0) : 0
+  const some = out > 0 && out < keys.length
+  return (
+    <input type="checkbox" checked={out === 0} ref={(el) => { if (el) el.indeterminate = some }}
+      onChange={() => onPick(keys, out > 0)} />
+  )
+}
 
 // ---------------------------------------------------------------------------
 // error boundary — a conversion crash must not take down the Notebook tab
@@ -244,25 +273,14 @@ export class ImportWizardBoundary extends Component {
   render() {
     if (this.state.error) {
       return (
-        <div className={styles.crash}>
-          <UIcon name="warning" size={26} gold={false} className={styles.crashIcon} />
-          <p>Something went wrong while importing.</p>
-          {/* P1-1 fix: this used to dump the raw JS exception (e.g. a bare
-              "TypeError: Cannot read properties of…") straight to the
-              member -- an implementation detail, never a useful one, since
-              a React render crash carries no backend-authored detail worth
-              preserving (unlike the save-error paths in NoteEditorPage.jsx).
-              Nothing was deleted by a crash here -- only the conversion UI
-              itself failed -- so the honest, actionable line is the same
-              recovery idiom this wizard already uses for partial imports. */}
-          <p className={styles.crashDetail}>
-            Nothing was deleted. Check your Notebook for what came through,
-            then close this and re-run the import to catch anything that
-            didn't.
+        <div className={p.stack}>
+          <p className={styles.lead}>Something went wrong while importing.</p>
+          {/* P1-1: never the raw JS exception. Nothing was deleted by a crash here -- only the conversion UI itself
+              failed -- so the honest line is what to do about it. */}
+          <p className={p.note}>
+            Nothing was deleted. Check your Notebook for what came through, then import the same files again for the rest.
           </p>
-          <button type="button" className="btn btn-secondary" onClick={this.props.onClose}>
-            Close
-          </button>
+          <div><button type="button" className={p.btn} onClick={this.props.onClose}>Close</button></div>
         </div>
       )
     }
@@ -270,19 +288,28 @@ export class ImportWizardBoundary extends Component {
   }
 }
 
+/** A source by its short name: "Files", not "Files (Markdown, Text, HTML, Word)". */
+const shortSource = (label) => String(label || '').replace(/ \(.*\)$/, '')
+const importFolderName = (label) => `Imported from ${shortSource(label)}`
+/** The folder an earlier import of this source made: by its short name, or by the long one imports used before. */
+const findImportFolder = (roots, label) => (label
+  ? roots.find((f) => f.name === importFolderName(label)) || roots.find((f) => f.name === `Imported from ${label}`) || null
+  : null)
+
 // ---------------------------------------------------------------------------
 // main component
 // ---------------------------------------------------------------------------
 
 // `returnFocusTo` (optional, Plan F Task 10 review M-1): handed to Sheet, which focuses it on close
 // instead of whatever held focus at open. Unset, Sheet's default restore runs, as before.
-export default function ImportWizard({ open, onClose, onImported, initialRecover = false, returnFocusTo }) {
+// `onShow(folderId)` (optional): goes to the folder the notes landed in, from the report.
+export default function ImportWizard({ open, onClose, onImported, onShow, initialRecover = false, returnFocusTo }) {
   const isTouch = useIsTouch()
   const { folders, create: createFolder } = useJ2NoteFolders()
 
   const [step, setStep] = useState('drop') // drop | scanning | preview | running | summary | error
   const [scanMessage, setScanMessage] = useState('')
-  const [error, setError] = useState(null)
+  const [error, setError] = useState(null)   // {text, retry: import again (true) or choose other files}
   const [guideOpen, setGuideOpen] = useState(false)
   const [dragOver, setDragOver] = useState(false)
 
@@ -293,12 +320,8 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
   const [docs, setDocs] = useState([])
   const [docStatus, setDocStatus] = useState({})
   const [warnings, setWarnings] = useState([])
-  const [excludedFolders, setExcludedFolders] = useState(() => new Set())
-  // Per-note exclusion — the finer-grained sibling of excludedFolders. Keyed
-  // by importKey (stable across a re-scan of the same source), holding the
-  // notes the member unchecked INSIDE a folder that is otherwise kept. Both
-  // sets are separate axes that meet in ONE place (`visibleDocs` below) —
-  // there is no second "what to send" payload anywhere downstream of it.
+  // The notes the member unticked, by importKey (stable across a re-scan of the same source). A folder's tick takes or
+  // leaves the notes under it, so this is the ONE answer to what is left out (`visibleDocs` below).
   const [excludedNotes, setExcludedNotes] = useState(() => new Set())
   const [destChoice, setDestChoice] = useState('__new__')
 
@@ -306,7 +329,7 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
   const [summaryResult, setSummaryResult] = useState(null)
   // Audit 2026-11-05, spec S5 (B9): the folder the batch actually landed in, named at confirm time
   // (null = Unfiled, when no destination could be resolved).
-  const [summaryDestName, setSummaryDestName] = useState(null)
+  const [summaryDest, setSummaryDest] = useState(null)   // {id, name}
   // Plan B Task 11: "Re-import to recover missing pictures and links" (server `mode: "recover"`).
   // Component state only, off by default, never persisted: it is a per-import choice.
   // Plan F Task 10: `initialRecover` (the one-time repair notice's door) seeds it on each OPEN; the
@@ -355,7 +378,6 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
     setDocs([])
     setDocStatus({})
     setWarnings([])
-    setExcludedFolders(new Set())
     setExcludedNotes(new Set())
     setDestChoice('__new__')
     setProgress(null)
@@ -395,10 +417,11 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
     // paint — expandArchives runs unzipSync synchronously and can freeze the
     // tab for the duration of a large export with no chance to repaint.
     setScanMessage(archiveHint
-      ? 'Unpacking archive — this can take a moment for large exports…'
+      ? 'Unpacking the zip. A large one can take a moment…'
       : 'Reading your files…')
     await new Promise((r) => setTimeout(r, 0))
     if (cancelled()) return
+    let checking = false
     try {
       const { files: vfiles, warnings: expandWarnings } = await getExpanded()
       if (cancelled()) return
@@ -412,9 +435,9 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       const { parseImport } = await import('../../../lib/importer/postParse')
       const { docs: rawDocs, warnings: parseWarnings } = await parseImport(adapter, vfiles, {
         isCancelled: cancelled,
-        onProgress: (p) => {
+        onProgress: (at) => {
           if (cancelled()) return
-          setScanMessage(`Reading ${adapter.label} — ${p.done}/${p.total}…`)
+          setScanMessage(`Reading ${adapter.label}: ${at.done} of ${at.total}…`)
         },
       })
       if (cancelled()) return
@@ -434,6 +457,7 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       // leave the rest unconverted — `bodyJson` is filled in lazily, per
       // visible note, right before confirm (see handleConfirm), so a note
       // the member excludes on this screen never pays this cost at all.
+      checking = true
       const { checkExisting } = await import('../../../lib/importer/commit')
       const { existing, truncated, checked, total } = await checkExisting(rawDocs)
       if (cancelled()) return
@@ -442,8 +466,7 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       // silently reclassify as "create" and duplicate an existing note.
       const checkWarnings = truncated
         ? [`Only the first ${checked.toLocaleString()} of ${total.toLocaleString()} notes could be ` +
-           'checked against your existing notebook — the rest will import as new notes even if ' +
-           'they already exist. Re-run the import afterward to catch any duplicates.']
+           'checked against your Notebook. The rest come in as new notes even if they are already in it.']
         : []
 
       const { htmlToNote } = await import('../../../lib/importer/convert')
@@ -456,7 +479,7 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
         doc.bodyPlain = bodyPlain
         hashed += 1
         if (hashed % 10 === 0) {
-          setScanMessage(`Checking ${hashed}/${needsHash.length} against your existing notes…`)
+          setScanMessage(`Comparing with your notes: ${hashed} of ${needsHash.length}…`)
           await new Promise((r) => setTimeout(r))
           if (cancelled()) return
         }
@@ -470,12 +493,12 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       setWarnings([...expandWarnings, ...parseWarnings, ...checkWarnings])
       setSourceLabel(adapter.label)
       sourceIdRef.current = adapter.id
-      setExcludedFolders(new Set())
       setExcludedNotes(new Set())
       setStep('preview')
     } catch (err) {
       if (cancelled()) return
-      setError(readableError(err))
+      console.error('[import] reading failed', err)
+      setError({ text: readableError(err, checking), retry: false })
       setStep('error')
     }
   }, [])
@@ -520,28 +543,9 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
 
   // ── derived preview data ─────────────────────────────────────────────────
 
-  const topFolders = useMemo(() => {
-    const set = new Set()
-    for (const d of docs) if (d.folderPath?.length) set.add(d.folderPath[0])
-    return [...set].sort()
-  }, [docs])
-
-  // Folder exclusion first (whole-folder axis) — this is what the "Skip
-  // folders" checkboxes drive.
-  const folderFilteredDocs = useMemo(
-    () => docs.filter((d) => !(d.folderPath?.length && excludedFolders.has(d.folderPath[0]))),
-    [docs, excludedFolders]
-  )
-
-  // The set that actually gets imported: folder exclusion AND per-note
-  // exclusion compose HERE, and only here. previewCounts/mediaCount/
-  // folderCount and the confirm payload (`handleConfirm` below) all read
-  // this same value, so there is exactly one definition of "what's
-  // excluded" for the whole preview step — never a second list to drift.
-  const visibleDocs = useMemo(
-    () => folderFilteredDocs.filter((d) => !excludedNotes.has(d.importKey)),
-    [folderFilteredDocs, excludedNotes]
-  )
+  // The set that actually gets imported. previewCounts/mediaCount/folderCount and the confirm payload (`handleConfirm`
+  // below) all read this same value, so there is exactly one definition of "what's left out" for the whole review.
+  const visibleDocs = useMemo(() => docs.filter((d) => !excludedNotes.has(d.importKey)), [docs, excludedNotes])
 
   const previewCounts = useMemo(() => {
     const c = { create: 0, update: 0, unchanged: 0 }
@@ -567,8 +571,7 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
     return set.size
   }, [visibleDocs])
 
-  // Notes the member excluded on the preview screen (a folder unchecked, or
-  // a note unchecked individually) — a deliberate choice, not something that
+  // Notes the member left out on the review — a deliberate choice, not something that
   // went wrong. Named on the arrival screen anyway (spec §9: "is it *all*
   // here?") so the counts on that screen always reconcile against `docs`.
   const excludedCount = docs.length - visibleDocs.length
@@ -595,8 +598,8 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       // folders nested inside it (notes.ensure_folder_path). This read the source path alone, so
       // a batch imported into a chosen folder was reported as "Unfiled".
       const path = d.folderPath?.length ? d.folderPath.join(' / ') : ''
-      const label = summaryDestName
-        ? (path ? `${summaryDestName} / ${path}` : summaryDestName)
+      const label = summaryDest
+        ? (path ? `${summaryDest.name} / ${path}` : summaryDest.name)
         : (path || 'Unfiled')
       if (!map.has(label)) map.set(label, { label, arrived: 0, unchanged: 0, attention: 0 })
       const bucket = map.get(label)
@@ -611,15 +614,11 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       else if (outcome === 'failed' || outcome === 'batch_failed' || outcome === 'unfinished') bucket.attention += 1
     }
     return [...map.values()].sort((a, b) => a.label.localeCompare(b.label))
-  }, [visibleDocs, summaryResult, summaryDestName])
+  }, [visibleDocs, summaryResult, summaryDest])
 
   const rootFolders = useMemo(() => folders.filter((f) => !f.parentId), [folders])
 
-  const importedFolderName = sourceLabel ? `Imported from ${sourceLabel}` : ''
-  const existingImportedFolder = useMemo(
-    () => rootFolders.find((f) => f.name === importedFolderName) || null,
-    [rootFolders, importedFolderName]
-  )
+  const existingImportedFolder = useMemo(() => findImportFolder(rootFolders, sourceLabel), [rootFolders, sourceLabel])
 
   // Once a root folder already named "Imported from {label}" is known (e.g. a
   // re-import of the same source), snap the still-default '__new__' choice to
@@ -632,49 +631,20 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
     setDestChoice(existingImportedFolder.id)
   }, [step, destChoice, existingImportedFolder])
 
-  const toggleExcludeFolder = (name) => {
-    setExcludedFolders((prev) => {
-      const next = new Set(prev)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      return next
-    })
-  }
-
-  // Notes grouped for the per-note picker, built from `folderFilteredDocs`
-  // (NOT `docs`) — a note inside an already-excluded folder never shows up
-  // here at all, so there is only ever one control that can exclude it.
-  const noteGroups = useMemo(() => {
-    const map = new Map()
-    for (const d of folderFilteredDocs) {
-      const key = d.folderPath?.length ? d.folderPath.join('/') : '__unfiled__'
-      const label = d.folderPath?.length ? d.folderPath.join(' / ') : 'Unfiled'
-      if (!map.has(key)) map.set(key, { key, label, docs: [] })
-      map.get(key).docs.push(d)
-    }
-    return [...map.values()].sort((a, b) => a.label.localeCompare(b.label))
-  }, [folderFilteredDocs])
-
-  // The virtualizer needs one flat, index-addressable array — group headers
-  // and note rows interleaved in display order — rather than the nested
-  // noteGroups shape above, which is what a non-virtualized `.map().map()`
-  // wants instead. Same data, two views; noteGroups stays because the bulk
-  // "All"/"None" handlers close over `group.docs`.
-  const flatNoteItems = useMemo(() => {
-    const out = []
-    for (const group of noteGroups) {
-      out.push({ type: 'header', key: `h:${group.key}`, group })
-      for (const d of group.docs) out.push({ type: 'note', key: d.importKey, doc: d, group })
-    }
-    return out
-  }, [noteGroups])
+  const pickRows = useMemo(() => importTree(docs), [docs])
+  const allKeys = useMemo(() => docs.map((d) => d.importKey), [docs])
+  /** Take (`on`) or leave the notes with these keys. */
+  const pickNotes = (keys, on) => setExcludedNotes((prev) => {
+    const next = new Set(prev)
+    for (const k of keys) { if (on) next.delete(k); else next.add(k) }
+    return next
+  })
 
   const noteRowH = isTouch ? NOTE_ROW_H_TOUCH : NOTE_ROW_H
-  const noteHeaderH = isTouch ? NOTE_HEADER_H_TOUCH : NOTE_HEADER_H
   const rowVirtualizer = useVirtualizer({
-    count: flatNoteItems.length,
+    count: pickRows.length,
     getScrollElement: () => notesListRef.current,
-    estimateSize: (i) => (flatNoteItems[i]?.type === 'header' ? noteHeaderH : noteRowH),
+    estimateSize: () => noteRowH,
     overscan: 12,
     // @tanstack/virtual-core's DEFAULT observeElementRect reads
     // offsetWidth/offsetHeight once, synchronously, then relies on
@@ -684,7 +654,7 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
     // viewport forever and getVirtualItems() comes back empty: every note
     // row silently vanishes under vitest even though the data is there. A
     // real browser always measures `.notesList`'s genuine size (CSS caps it
-    // at 280px) well before this matters, so falling back to an assumed
+    // well under the window's) before this matters, so falling back to an assumed
     // size only ever engages where there is truly nothing real to measure.
     observeElementRect: (instance, cb) => {
       const element = instance.scrollElement
@@ -701,33 +671,6 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       return () => observer.unobserve(element)
     },
   })
-
-  const toggleExcludeNote = (importKey) => {
-    setExcludedNotes((prev) => {
-      const next = new Set(prev)
-      if (next.has(importKey)) next.delete(importKey)
-      else next.add(importKey)
-      return next
-    })
-  }
-
-  const selectAllNotes = () => setExcludedNotes(new Set())
-  const selectNoNotes = () => setExcludedNotes(new Set(folderFilteredDocs.map((d) => d.importKey)))
-
-  const selectAllInGroup = (groupDocs) => {
-    setExcludedNotes((prev) => {
-      const next = new Set(prev)
-      for (const d of groupDocs) next.delete(d.importKey)
-      return next
-    })
-  }
-  const selectNoneInGroup = (groupDocs) => {
-    setExcludedNotes((prev) => {
-      const next = new Set(prev)
-      for (const d of groupDocs) next.add(d.importKey)
-      return next
-    })
-  }
 
   // ── confirm (preview -> running -> summary) ──────────────────────────────
 
@@ -747,13 +690,13 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
 
   const resolveDestFolderId = useCallback(async () => {
     if (destChoice !== '__new__') return destChoice || null
-    const name = `Imported from ${sourceLabel}`
+    const name = importFolderName(sourceLabel)
     // Check what we already have BEFORE creating — this is the whole fix for
     // "re-importing the same source misfiles every note to Unfiled": a second
     // import of the same source reuses the "Imported from {label}" folder the
     // FIRST import created, rather than trying (and 400ing on the name
     // collision) to create it again.
-    const already = rootFolders.find((f) => f.name === name)
+    const already = findImportFolder(rootFolders, sourceLabel)
     if (already) return already.id
     try {
       await createFolder(name)
@@ -850,8 +793,8 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       if (stopRef.current) { stopBeforeSaving(); return }
       const destFolderId = await resolveDestFolderId()
       if (cancelled()) return
-      setSummaryDestName(destFolderId
-        ? (rootFolders.find((f) => f.id === destFolderId)?.name || `Imported from ${sourceLabel}`)
+      setSummaryDest(destFolderId
+        ? { id: destFolderId, name: rootFolders.find((f) => f.id === destFolderId)?.name || importFolderName(sourceLabel) }
         : null)
       const { runImport } = await import('../../../lib/importer/commit')
       if (cancelled()) return
@@ -863,12 +806,14 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
         // Closing the wizard OR pressing Stop stops the work itself, between items -- not only
         // the screen updates (Plan B Task 11).
         isCancelled: () => cancelled() || stopRef.current,
-        onProgress: (p) => {
+        onProgress: (at) => {
           if (cancelled()) return
-          setProgress(p)
+          setProgress(at)
         },
       })
       if (cancelled()) return
+      setEnrichScan(null)
+      setEnrichApply(null)
       setSummaryResult(result)
       setStep('summary')
       // Wave 10 (10D, R-16): the import finished — the adapter and three counts.
@@ -881,7 +826,8 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
       onImported?.()
     } catch (err) {
       if (cancelled()) return
-      setError(readableError(err))
+      console.error('[import] saving failed', err)
+      setError({ text: 'The import stopped before it was finished. Try again: a note that is in your Notebook already is not added twice.', retry: true })
       setStep('error')
     }
   }, [resolveDestFolderId, sourceLabel, visibleDocs, recoverOn, onImported, rootFolders])
@@ -979,666 +925,277 @@ export default function ImportWizard({ open, onClose, onImported, initialRecover
   const summaryArrived = summaryResult
     ? summaryResult.created + summaryResult.updated + (summaryResult.recovered || 0)
     : 0
-  // Fix round 1, M-3: of those, the ones the By folder table counts under Needs attention (an
-  // arrived note runImport lists in `attentionKeys`), so the headline and the table agree.
+  // Fix round 1, M-3: of those, the ones the folder rows count as needing attention (an
+  // arrived note runImport lists in `attentionKeys`), so the headline and the rows agree.
   const summaryArrivedAttention = summaryResult
     ? [...new Set(summaryResult.attentionKeys || [])]
       .filter((k) => ARRIVED_OUTCOMES.has(summaryResult.outcomes?.[k])).length
     : 0
+  const kind = summaryResult ? reportKind(summaryResult, summaryArrived) : null
 
   const sheetTitle = {
     drop: 'Import notes',
     scanning: 'Import notes',
     preview: 'Review your import',
     running: 'Importing…',
-    // M3: a stopped run is not "complete".
-    summary: summaryResult?.stopped ? 'Import stopped' : 'Import complete',
+    // M3: a stopped run is not "complete", and one that saved nothing says so.
+    summary: REPORT_TITLES[kind],
     error: 'Import notes',
   }[step]
 
+  const importWords = `Import ${pluralize(visibleDocs.length, 'note')}`
+  const again = (words) => <button type="button" className={`${p.btn} ${p.main}`} onClick={handleConfirm}>{words}</button>
+  const footer = step === 'preview' ? (
+    <>
+      <button type="button" className={`${p.btn} ${p.ghost}`} onClick={() => setStep('drop')}>Back</button>
+      <button type="button" className={`${p.btn} ${p.main}`} onClick={handleConfirm} disabled={importTotal === 0}>
+        {importTotal === 0 ? 'Nothing to import' : importWords}
+      </button>
+    </>
+  ) : step === 'running' ? (
+    // Plan B Task 11: Stop really stops. The file in flight finishes (or times out), then nothing more is sent; what was
+    // saved stays saved.
+    <button type="button" className={p.btn} onClick={handleStop} disabled={stopping}>{stopping ? 'Stopping…' : 'Stop import'}</button>
+  ) : step === 'summary' ? (
+    kind === 'failed' ? again('Try again')
+      : kind === 'stopped' ? again('Import the rest')
+        : (
+          <>
+            {kind === 'partly' && <button type="button" className={p.btn} onClick={handleConfirm}>Try the rest again</button>}
+            {onShow && (
+              <button type="button" className={`${p.btn} ${p.main}`} onClick={() => onShow(summaryDest?.id ?? '__unfiled__')}>Show the notes</button>
+            )}
+          </>
+        )
+  ) : step === 'error' ? (
+    <>
+      {error?.retry && <button type="button" className={`${p.btn} ${p.ghost}`} onClick={() => setStep('preview')}>Back</button>}
+      {error?.retry ? again('Try again')
+        : <button type="button" className={`${p.btn} ${p.main}`} onClick={() => setStep('drop')}>Choose other files</button>}
+    </>
+  ) : null
+
   return (
-    <Sheet
+    <Window
       open={open}
       onClose={handleSheetClose}
       variant={isTouch ? 'fullscreen' : 'modal'}
       title={sheetTitle}
-      // F4 / A2R-08: named by its visible title, which follows the step.
-      labelledByTitle
       maxWidth={640}
+      steady
       returnFocusTo={returnFocusTo || undefined}
       dismissOnBackdrop={step !== 'scanning' && step !== 'running'}
+      footer={footer}
     >
       <ImportWizardBoundary onClose={onClose}>
-        <div className={styles.wrap}>
-          {step === 'drop' && (
-            <div className={styles.dropWrap}>
+        {step === 'drop' && (
+          <div className={p.stack}>
+            <ConnectTilesCompact />
+            <div
+              className={`${styles.dropzone} ${dragOver ? styles.dropzoneActive : ''}`}
+              onDragEnter={onDragEnter}
+              onDragOver={onDragOver}
+              onDragLeave={onDragLeave}
+              onDrop={onDrop}
+            >
               {/* S14: this feature's "?" opens its own Quick Answer. */}
-              <p className={styles.helpRow}>
-                What comes across, and from where <HelpAnswerLink faqId="notebook-import" topic="importing notes" />
+              <p className={styles.lead}>
+                {isTouch ? 'Choose your export' : 'Drop your export here'}
+                <HelpAnswerLink faqId="notebook-import" topic="importing notes" />
               </p>
-              <ConnectTilesCompact />
-              <div
-                className={`${styles.dropzone} ${dragOver ? styles.dropzoneActive : ''}`}
-                onDragEnter={onDragEnter}
-                onDragOver={onDragOver}
-                onDragLeave={onDragLeave}
-                onDrop={onDrop}
-              >
-                <UIcon name="download" size={30} className={styles.dropIcon} />
-                <p className={styles.dropTitle}>Drop your export here</p>
-                <p className={styles.dropHint}>
-                  A zip, a folder, or individual files — Notion, Obsidian, Evernote, Craft,
-                  Roam, or plain Markdown / Text / HTML / Word.
-                </p>
-                <div className={styles.dropButtons}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <UIcon name="document" size={16} gold={false} />
-                    Choose files
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => dirInputRef.current?.click()}
-                  >
-                    <UIcon name="library" size={16} gold={false} />
-                    Choose a folder
-                  </button>
-                </div>
-              </div>
-
-              {/* P0.8: the other ways in (email, the browser extension, an iPhone Shortcut) live in
-                  Settings; this points at them from the one screen about getting notes in. */}
-              <CaptureDoors />
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                data-testid="import-file-input"
-                // Wave 8 (8A, axe `label`): named like the editor's own hidden
-                // file inputs; the visible door is the "Choose files" button.
-                aria-label="Files to import"
-                className={styles.hiddenInput}
-                onChange={(e) => {
-                  // `e.target.files` is a LIVE FileList backed by the input's
-                  // current value — clearing `value` (so picking the same
-                  // file twice still fires onChange) empties it in place.
-                  // Snapshot to a plain array FIRST, or the clear races the
-                  // read and handleInputFiles sees zero files every time.
-                  const files = Array.from(e.target.files || [])
-                  e.target.value = ''
-                  handleInputFiles(files)
-                }}
-              />
-              <input
-                ref={dirInputRef}
-                type="file"
-                multiple
-                webkitdirectory=""
-                data-testid="import-dir-input"
-                aria-label="Folder to import"
-                className={styles.hiddenInput}
-                onChange={(e) => {
-                  // Same live-FileList hazard as import-file-input above.
-                  const files = Array.from(e.target.files || [])
-                  e.target.value = ''
-                  handleInputFiles(files)
-                }}
-              />
-
-              <div className={styles.accordion}>
-                <button
-                  type="button"
-                  className={styles.accordionHeader}
-                  onClick={() => setGuideOpen((v) => !v)}
-                  aria-expanded={guideOpen}
-                >
-                  <UIcon name={guideOpen ? 'chevronDown' : 'chevronRight'} size={14} gold={false} />
-                  How do I get my export file?
-                </button>
-                {guideOpen && <ExportGuide />}
+              <p className={p.note}>
+                A zip, a folder or single files, from Notion, Obsidian, Evernote, Craft or Roam, or plain Markdown, text,
+                HTML or Word.
+              </p>
+              <div className={styles.dropButtons}>
+                <button type="button" className={`${p.btn} ${p.main}`} onClick={() => fileInputRef.current?.click()}>Choose files</button>
+                <button type="button" className={p.btn} onClick={() => dirInputRef.current?.click()}>Choose a folder</button>
               </div>
             </div>
-          )}
 
-          {step === 'scanning' && (
-            <div className={styles.scanningWrap}>
-              <div className={styles.spinner} aria-hidden="true" />
-              <p>{scanMessage}</p>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              data-testid="import-file-input"
+              // Wave 8 (8A, axe `label`): named like the editor's own hidden
+              // file inputs; the visible door is the "Choose files" button.
+              aria-label="Files to import"
+              className={styles.hiddenInput}
+              onChange={(e) => {
+                // `e.target.files` is a LIVE FileList backed by the input's
+                // current value — clearing `value` (so picking the same
+                // file twice still fires onChange) empties it in place.
+                // Snapshot to a plain array FIRST, or the clear races the
+                // read and handleInputFiles sees zero files every time.
+                const files = Array.from(e.target.files || [])
+                e.target.value = ''
+                handleInputFiles(files)
+              }}
+            />
+            <input
+              ref={dirInputRef}
+              type="file"
+              multiple
+              webkitdirectory=""
+              data-testid="import-dir-input"
+              aria-label="Folder to import"
+              className={styles.hiddenInput}
+              onChange={(e) => {
+                // Same live-FileList hazard as import-file-input above.
+                const files = Array.from(e.target.files || [])
+                e.target.value = ''
+                handleInputFiles(files)
+              }}
+            />
+
+            <div>
+              <button type="button" className={s.fold} onClick={() => setGuideOpen((v) => !v)} aria-expanded={guideOpen}>
+                <UIcon name={guideOpen ? 'chevronDown' : 'chevronRight'} size={16} gold={false} />
+                How do I get my export file?
+              </button>
+              {guideOpen && <ExportGuide />}
             </div>
-          )}
 
-          {step === 'preview' && (
-            <div className={styles.previewWrap}>
-              <p className={styles.sourceLabel}>
-                Detected source: <strong>{sourceLabel}</strong>
-              </p>
-              <p className={styles.summaryLine}>
-                {pluralize(visibleDocs.length, 'note')} · {pluralize(folderCount, 'folder')} ·{' '}
-                {pluralize(mediaCount, 'media item')} found
-              </p>
-              <p className={styles.countsLine}>
-                Will create {previewCounts.create} · update {previewCounts.update} · unchanged{' '}
-                {previewCounts.unchanged}
-              </p>
+            {/* P0.8: the other ways in (email, the browser extension, an iPhone Shortcut) live in
+                Settings; this points at them from the one screen about getting notes in. */}
+            <CaptureDoors />
+          </div>
+        )}
 
-              {stoppedEarly && (
-                <p className={styles.stoppedLine} role="status">
-                  Import stopped before anything was saved. Nothing was added to your notebook.
-                </p>
-              )}
+        {step === 'scanning' && (
+          <div className={styles.busy}>
+            <div className={styles.spinner} aria-hidden="true" />
+            <p className={styles.lead}>{scanMessage}</p>
+          </div>
+        )}
 
-              {/* Plan B Task 11: only on a re-import (some notes already exist). The server never
-                  overwrites a note edited since its import, in either mode; the help line says so. */}
+        {step === 'preview' && (
+          <div className={p.stack}>
+            <div>
+              <p className={styles.lead}>
+                {`${pluralize(docs.length, 'note')} from ${shortSource(sourceLabel)}`}
+                {folderCount > 0 && `, in ${pluralize(folderCount, 'folder')}`}
+                {mediaCount > 0 && `, with ${pluralize(mediaCount, 'picture or file').replace('picture or files', 'pictures or files')}`}
+              </p>
               {canRecover && (
-                <div className={styles.recoverWrap}>
-                  <label className={styles.recoverRow}>
-                    <input
-                      type="checkbox"
-                      data-testid="import-recover-mode"
-                      checked={recoverMode}
-                      onChange={(e) => setRecoverMode(e.target.checked)}
-                      aria-describedby="import-recover-help"
-                    />
-                    Re-import to recover missing pictures and links
-                  </label>
-                  <p id="import-recover-help" className={styles.recoverHelp}>
-                    Notes you haven&apos;t changed since they were imported are rebuilt from this export.
-                    Notes you&apos;ve edited are left exactly as they are.
-                  </p>
-                </div>
+                <p className={p.note}>
+                  {[previewCounts.create && `${previewCounts.create} new`,
+                    previewCounts.update && `${previewCounts.update} changed since the last import`,
+                    previewCounts.unchanged && `${previewCounts.unchanged} already in your Notebook`].filter(Boolean).join(', ')}
+                </p>
               )}
+              {stoppedEarly && <p className={p.warn} role="status">Import stopped before anything was saved. Nothing was added to your Notebook.</p>}
+            </div>
 
+            <div className={p.setting}>
+              <span className={p.settingName}>Put them in</span>
+              {/* "Imported from X" is offered as a new folder only while there is none: once it exists it is one of the
+                  folders below, chosen by default (the snap effect above). */}
+              <ChoiceMenu ariaLabel="Folder to import into" value={destChoice} onChange={setDestChoice}
+                options={[
+                  ...(existingImportedFolder ? [] : [{ value: '__new__', label: importFolderName(sourceLabel) }]),
+                  ...rootFolders.map((f) => ({ value: f.id, label: f.name })),
+                ]} />
+            </div>
+
+            {/* Plan B Task 11: only on a re-import (some notes already exist). The server never
+                overwrites a note edited since its import, in either mode; the help line says so. */}
+            {canRecover && (
               <div>
-                <label className={styles.fieldLabel} htmlFor="import-dest-select">
-                  Destination folder
+                <label className={p.tick}>
+                  <input type="checkbox" data-testid="import-recover-mode" checked={recoverMode}
+                    onChange={(e) => setRecoverMode(e.target.checked)} aria-describedby="import-recover-help" />
+                  Bring back missing pictures and links
                 </label>
-                <div>
-                  <select
-                    id="import-dest-select"
-                    className={styles.destSelect}
-                    value={destChoice}
-                    onChange={(e) => setDestChoice(e.target.value)}
-                  >
-                    {/* Hidden once the folder already exists (e.g. a re-import
-                        of the same source) — "create new" would just collide
-                        with the real folder shown below, which is selected by
-                        default in that case (see the snap-effect above). */}
-                    {!existingImportedFolder && (
-                      <option value="__new__">Imported from {sourceLabel}</option>
-                    )}
-                    {rootFolders.map((f) => (
-                      <option key={f.id} value={f.id}>{f.name}</option>
-                    ))}
-                  </select>
+                <p id="import-recover-help" className={`${p.note} ${styles.underTick}`}>
+                  Notes you have not changed since they were imported are built again from these files. Notes you have
+                  edited stay as they are.
+                </p>
+              </div>
+            )}
+
+            <div>
+              <label className={`${styles.pick} ${styles.pickAll}`}>
+                <PickAll keys={allKeys} left={excludedNotes} onPick={pickNotes} />
+                <span className={styles.name}>All notes</span>
+                <span className={styles.count} data-testid="import-picked">{visibleDocs.length} of {docs.length}</span>
+              </label>
+              <div className={styles.notesList} ref={notesListRef}>
+                <div style={{ position: 'relative', height: rowVirtualizer.getTotalSize(), width: '100%' }}>
+                  {rowVirtualizer.getVirtualItems().map((vi) => {
+                    const row = pickRows[vi.index]
+                    if (!row) return null
+                    const place = { position: 'absolute', top: vi.start, left: 0, right: 0, height: vi.size, paddingLeft: `${(row.depth + 1) * 24}px` }
+                    return row.doc ? (
+                      <label key={row.key} style={place} className={styles.pick}>
+                        <input type="checkbox" checked={!excludedNotes.has(row.key)}
+                          onChange={() => pickNotes([row.key], excludedNotes.has(row.key))} />
+                        <span className={styles.name}>{row.doc.title || 'Untitled'}</span>
+                      </label>
+                    ) : (
+                      <label key={row.key} style={place} className={`${styles.pick} ${styles.pickFolder}`} data-import-folder={row.name}>
+                        <PickAll keys={row.keys} left={excludedNotes} onPick={pickNotes} />
+                        <span className={styles.name}>{row.name}</span>
+                        <span className={styles.count} aria-hidden="true">{row.keys.length}</span>
+                      </label>
+                    )
+                  })}
                 </div>
               </div>
+            </div>
 
-              {topFolders.length > 0 && (
-                <div className={styles.excludeWrap}>
-                  <div className={styles.fieldLabel}>Skip folders</div>
-                  {topFolders.map((name) => (
-                    <label key={name} className={styles.excludeRow}>
-                      <input
-                        type="checkbox"
-                        checked={!excludedFolders.has(name)}
-                        onChange={() => toggleExcludeFolder(name)}
-                      />
-                      {name}
-                    </label>
-                  ))}
-                </div>
-              )}
+            {warnings.length > 0 && (
+              <section aria-label="Before you import">
+                <h3 className={s.sectionTitle}>Before you import</h3>
+                <ul className={styles.lines}>{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+              </section>
+            )}
+          </div>
+        )}
 
-              {folderFilteredDocs.length > 0 && (
-                <div className={styles.notesWrap}>
-                  <div className={styles.notesHeader}>
-                    <span className={styles.fieldLabel}>
-                      Notes to import ({visibleDocs.length} of {folderFilteredDocs.length} selected)
-                    </span>
-                    <div className={styles.notesBulkRow}>
-                      <button type="button" className={styles.bulkBtn} onClick={selectAllNotes}>
-                        <UIcon name="check" size={13} gold={false} />
-                        Select all
-                      </button>
-                      <button type="button" className={styles.bulkBtn} onClick={selectNoNotes}>
-                        <UIcon name="x" size={13} gold={false} />
-                        Select none
-                      </button>
-                    </div>
-                  </div>
-                  <div className={styles.notesList} ref={notesListRef}>
-                    <div style={{ position: 'relative', height: rowVirtualizer.getTotalSize(), width: '100%' }}>
-                      {rowVirtualizer.getVirtualItems().map((vi) => {
-                        const item = flatNoteItems[vi.index]
-                        if (!item) return null
-                        const rowStyle = {
-                          position: 'absolute',
-                          top: vi.start,
-                          left: 0,
-                          right: 0,
-                          height: vi.size,
-                        }
-                        if (item.type === 'header') {
-                          const group = item.group
-                          return (
-                            <div key={item.key} style={rowStyle} className={styles.notesGroupHeader}>
-                              <span className={styles.notesGroupLabel}>{group.label}</span>
-                              <button
-                                type="button"
-                                className={styles.groupBulkBtn}
-                                onClick={() => selectAllInGroup(group.docs)}
-                              >
-                                All
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.groupBulkBtn}
-                                onClick={() => selectNoneInGroup(group.docs)}
-                              >
-                                None
-                              </button>
-                            </div>
-                          )
-                        }
-                        const d = item.doc
-                        return (
-                          <label key={item.key} style={rowStyle} className={styles.noteRow}>
-                            <input
-                              type="checkbox"
-                              checked={!excludedNotes.has(d.importKey)}
-                              onChange={() => toggleExcludeNote(d.importKey)}
-                            />
-                            <span className={styles.noteTitle}>{d.title || 'Untitled'}</span>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {warnings.length > 0 && (
-                <div className={styles.warningsWrap}>
-                  <div className={styles.fieldLabel}>
-                    <UIcon name="warning" size={13} gold={false} /> Warnings
-                  </div>
-                  <ul className={styles.warningsList}>
-                    {warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className={styles.previewActions}>
-                <button type="button" className="btn btn-secondary" onClick={() => setStep('drop')}>
-                  Back
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleConfirm}
-                  disabled={importTotal === 0}
-                >
-                  <UIcon name="download" size={16} gold={false} />
-                  Import
-                </button>
+        {step === 'running' && (
+          <div className={styles.busy}>
+            <div className={styles.spinner} aria-hidden="true" />
+            <p className={styles.lead}>
+              {progress ? `${phaseLabel(progress.phase)}: ${progress.done} of ${progress.total}` : 'Starting the import…'}
+            </p>
+            {progress && progress.total > 0 && (
+              <div className={styles.progressTrack}>
+                <div className={styles.progressFill}
+                  style={{ width: `${Math.min(100, Math.round((progress.done / progress.total) * 100))}%` }} />
               </div>
-            </div>
-          )}
-
-          {step === 'running' && (
-            <div className={styles.runningWrap}>
-              <div className={styles.spinner} aria-hidden="true" />
-              <p>
-                {progress
-                  ? `${phaseLabel(progress.phase)} — ${progress.done}/${progress.total}…`
-                  : 'Starting import…'}
+            )}
+            {/* Honest, non-fabricated detail: the note actually being
+                converted, and -- only when it is genuinely large -- why
+                this one is taking a moment. Never a fake percentage. */}
+            {progress?.phase === 'convert' && progress.note && (
+              <p className={p.note}>
+                {progress.large
+                  ? `“${progress.note}” is a large note, so this one can take a few minutes. You can leave this window open.`
+                  : `“${progress.note}”`}
               </p>
-              {/* Honest, non-fabricated detail: the note actually being
-                  converted, and -- only when it is genuinely large -- why
-                  this one is taking a moment. Never a fake percentage. */}
-              {progress?.phase === 'convert' && progress.note && (
-                <p className={styles.progressDetail}>
-                  {progress.large
-                    ? `“${progress.note}” is a large note — this one can take a moment.`
-                    : `“${progress.note}”`}
-                </p>
-              )}
-              {/* Plan B Task 11: within one note, which of its files is going over now. */}
-              {progress?.phase === 'commit' && progress.note != null && progress.itemTotal > 0 && (
-                <p className={styles.progressDetail} aria-live="polite" data-testid="import-item-progress">
-                  {`“${progress.note || 'Untitled'}” — file ${progress.itemDone + 1} of ${progress.itemTotal}`}
-                </p>
-              )}
-              {progress?.phase === 'convert' && progress.large && (
-                <p className={styles.progressDetail}>
-                  Large notes can take a few minutes. You can leave this window
-                  open while UCT finishes.
-                </p>
-              )}
-              {progress && progress.total > 0 && (
-                <div className={styles.progressTrack}>
-                  <div
-                    className={styles.progressFill}
-                    style={{ width: `${Math.min(100, Math.round((progress.done / progress.total) * 100))}%` }}
-                  />
-                </div>
-              )}
-              {/* Plan B Task 11: Stop really stops. The file in flight finishes (or times out),
-                  then nothing more is sent; what was saved stays saved. */}
-              <button
-                type="button"
-                className={`btn btn-secondary ${styles.stopBtn}`}
-                onClick={handleStop}
-                disabled={stopping}
-              >
-                <UIcon name="x" size={16} gold={false} />
-                {stopping ? 'Stopping…' : 'Stop import'}
-              </button>
-            </div>
-          )}
-
-          {step === 'summary' && summaryResult && (
-            <div className={styles.summaryWrap}>
-              <UIcon name="check" size={26} gold={false} className={styles.successIcon} />
-              <p className={styles.summaryHeadline}>
-                {`Imported ${summaryArrived} note${summaryArrived === 1 ? '' : 's'}`}
-                {summaryArrivedAttention > 0 &&
-                  ` (${summaryArrivedAttention} need${summaryArrivedAttention === 1 ? 's' : ''} attention)`}
-                .
+            )}
+            {/* Plan B Task 11: within one note, which of its files is going over now. */}
+            {progress?.phase === 'commit' && progress.note != null && progress.itemTotal > 0 && (
+              <p className={p.note} aria-live="polite" data-testid="import-item-progress">
+                {`“${progress.note || 'Untitled'}”, file ${progress.itemDone + 1} of ${progress.itemTotal}`}
               </p>
-              <ul className={styles.summaryStats}>
-                <li>Created: {summaryResult.created}</li>
-                <li>Updated: {summaryResult.updated}</li>
-                {summaryResult.recovered > 0 && <li>Recovered: {summaryResult.recovered}</li>}
-                <li>Unchanged: {summaryResult.skipped}</li>
-              </ul>
-              {summaryResult.stopped && (
-                <p className={styles.stoppedLine} role="status">
-                  <UIcon name="warning" size={13} gold={false} /> You stopped this import. Notes saved
-                  before you stopped are in your notebook. Import the same export again to bring
-                  over the rest; nothing already imported will be duplicated.
-                </p>
-              )}
-              {/* Fix round 1, I2: saved at confirm, but the Stop cut off their pictures and links,
-                  so they are never counted as imported above. */}
-              {summaryResult.unfinished?.length > 0 && (
-                <section className={styles.reportSection} aria-labelledby="import-report-unfinished">
-                  <h3 id="import-report-unfinished" className={styles.reportTitle}>
-                    <UIcon name="warning" size={13} gold={false} /> Stopped before finishing
-                  </h3>
-                  <p className={styles.reportHelp}>
-                    Import the same export again to finish them.
-                  </p>
-                  <ReportList
-                    items={summaryResult.unfinished}
-                    keyOf={(u) => u.importKey}
-                    renderItem={(u) => u.name}
-                  />
-                </section>
-              )}
-              {/* The arrival screen (spec §9): what came across, by folder —
-                  derived straight from `summaryResult.outcomes`, never the
-                  preview's pre-import guess. */}
-              {folderBreakdown.length > 0 && (
-                <div className={styles.folderBreakdown}>
-                  <div className={styles.fieldLabel}>By folder</div>
-                  <div className={styles.folderTableWrap}>
-                    <table className={styles.folderTable}>
-                      <thead>
-                        <tr>
-                          <th>Folder</th>
-                          <th>Arrived</th>
-                          <th>Unchanged</th>
-                          <th>Needs attention</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {folderBreakdown.map((row) => (
-                          <tr key={row.label}>
-                            <td>{row.label}</td>
-                            <td>{row.arrived}</td>
-                            <td>{row.unchanged}</td>
-                            <td>{row.attention > 0 ? row.attention : '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+            )}
+          </div>
+        )}
 
-              {excludedCount > 0 && (
-                <p className={styles.summaryLine}>
-                  {pluralize(excludedCount, 'note')} left out of this import — you unchecked{' '}
-                  {excludedCount === 1 ? 'it' : 'them'} on the previous screen.
-                </p>
-              )}
+        {step === 'summary' && summaryResult && (
+          <ImportReport
+            result={summaryResult} kind={kind} docs={visibleDocs} folders={folderBreakdown} arrived={summaryArrived}
+            attention={summaryArrivedAttention} excluded={excludedCount} warnings={warnings}
+            scan={enrichScan} apply={enrichApply} onApply={handleApplyEnrichment} onDismiss={handleDismissEnrichment}
+            onUndo={handleUndoEnrichment}
+          />
+        )}
 
-              {/* Plan B Task 11: three reports, each only when it has something to say. Each list
-                  shows its first REPORT_LIST_CAP (50) rows in a scrolling box, then "and N more"
-                  for the rest (`ReportList`, fix round 1 M1), so the count is never lost. */}
-              {summaryResult.keptEdited?.length > 0 && (
-                <section className={styles.reportSection} aria-labelledby="import-report-kept">
-                  <h3 id="import-report-kept" className={styles.reportTitle}>
-                    <UIcon name="lock" size={13} gold={false} /> Kept as you edited them
-                  </h3>
-                  <p className={styles.reportHelp}>
-                    You&apos;ve edited this note since it was imported, so it was left as it is. Open it
-                    beside the export to copy anything across.
-                  </p>
-                  <ReportList
-                    items={summaryResult.keptEdited}
-                    keyOf={(k) => k.importKey}
-                    renderItem={(k) => k.name}
-                  />
-                </section>
-              )}
-
-              {summaryResult.notices?.length > 0 && (
-                <section className={styles.reportSection} aria-labelledby="import-report-notices">
-                  <h3 id="import-report-notices" className={styles.reportTitle}>
-                    <UIcon name="warning" size={13} gold={false} /> Couldn&apos;t be copied
-                  </h3>
-                  <ReportList
-                    items={summaryResult.notices}
-                    keyOf={(n, i) => `${n.importKey}-${i}`}
-                    renderItem={(n) => (
-                      <>
-                        <span className={styles.reportNote}>{n.note}</span>
-                        <span>
-                          {' — '}
-                          {importNoticeText({ reason: n.reason, name: n.name, attempts: MEDIA_RETRY_MAX_ATTEMPTS })}
-                          {n.sourceUrl && (
-                            <>
-                              {' — '}
-                              <a
-                                className={styles.reportLink}
-                                href={n.sourceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                {OPEN_ORIGINAL}
-                              </a>
-                            </>
-                          )}
-                        </span>
-                      </>
-                    )}
-                  />
-                </section>
-              )}
-
-              {summaryResult.unconnectedLinks?.length > 0 && (
-                <section className={styles.reportSection} aria-labelledby="import-report-links">
-                  <h3 id="import-report-links" className={styles.reportTitle}>
-                    <UIcon name="link" size={13} gold={false} /> Links not connected yet
-                  </h3>
-                  <p className={styles.reportHelp}>
-                    These connect automatically when the note they point to is imported.
-                  </p>
-                  <ReportList
-                    items={summaryResult.unconnectedLinks}
-                    keyOf={(l, i) => `${l.note}-${i}`}
-                    renderItem={(l) => (
-                      <>
-                        <span className={styles.reportNote}>{l.note}</span>
-                        {` — “${l.text}”`}
-                      </>
-                    )}
-                  />
-                </section>
-              )}
-
-              {(summaryResult.failedBatches?.length > 0 || summaryResult.failures?.length > 0) && (
-                <div className={styles.failures}>
-                  <p className={styles.fieldLabel}>
-                    <UIcon name="warning" size={13} gold={false} /> Needs attention
-                  </p>
-                  {summaryResult.failedBatches?.length > 0 && summaryResult.failedBatches.map((b, i) => (
-                    <p key={`batch-${i}`} className={styles.crashDetail}>
-                      {b.message} ({b.reason})
-                    </p>
-                  ))}
-                  {summaryResult.failures?.length > 0 && (
-                    <>
-                      <p>Some notes couldn't be fully imported:</p>
-                      <ul>
-                        {summaryResult.failures.map((f, i) => (
-                          <li key={i}>{f.name} — {f.reason}</li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  <p className={styles.crashDetail}>
-                    Nothing here is lost — running this import again retries only these notes;
-                    everything already imported is safe and won't be duplicated.
-                    {summaryResult.attentionKeys?.length > 0 &&
-                      ' Some of the notes above already made it into your notebook — only a file or ' +
-                      'link inside them needs another look.'}
-                  </p>
-                </div>
-              )}
-
-              {/* Honest failure reporting (spec §9): the adapters' own
-                  ignored-file + duplicate-check-truncation warnings, carried
-                  forward from the preview step so they are still visible
-                  once the import has actually finished — not just fleeting
-                  on a screen the member has already clicked past. */}
-              {warnings.length > 0 && (
-                <div className={styles.warningsWrap}>
-                  <div className={styles.fieldLabel}>
-                    <UIcon name="warning" size={13} gold={false} /> Not included in this import
-                  </div>
-                  <ul className={styles.warningsList}>
-                    {warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Post-migration enrichment (spec §8.1) — opt-in, reversible. */}
-              {enrichScan?.status === 'scanning' && (
-                <p className={styles.summaryLine}>Checking your notes for tickers…</p>
-              )}
-              {enrichScan?.status === 'ready' && !enrichApply && (
-                <div className={styles.enrichCard}>
-                  <UIcon name="chart" size={18} gold={false} />
-                  <p className={styles.enrichHeadline}>
-                    We found {enrichScan.candidates.length} note
-                    {enrichScan.candidates.length === 1 ? '' : 's'} mentioning tickers. Want the
-                    live chart on them?
-                  </p>
-                  <p className={styles.crashDetail}>
-                    This adds a live chart inside each note — nothing else changes, and you can
-                    undo it right here.
-                  </p>
-                  <div className={styles.previewActions}>
-                    <button type="button" className="btn btn-secondary" onClick={handleDismissEnrichment}>
-                      Not now
-                    </button>
-                    <button type="button" className="btn btn-primary" onClick={handleApplyEnrichment}>
-                      <UIcon name="chart" size={16} gold={false} />
-                      Add live charts
-                    </button>
-                  </div>
-                </div>
-              )}
-              {enrichApply?.status === 'applying' && (
-                <p className={styles.summaryLine}>
-                  Adding charts — {enrichApply.done}/{enrichApply.total}…
-                </p>
-              )}
-              {enrichApply?.status === 'done' && (
-                <div className={styles.enrichCard}>
-                  <p className={styles.enrichHeadline}>
-                    Added {enrichApply.records.length} live chart{enrichApply.records.length === 1 ? '' : 's'}{' '}
-                    to {new Set(enrichApply.records.map((r) => r.noteId)).size} note
-                    {new Set(enrichApply.records.map((r) => r.noteId)).size === 1 ? '' : 's'}.
-                  </p>
-                  {enrichApply.failures.length > 0 && (
-                    <p className={styles.crashDetail}>
-                      Couldn't add a chart for {enrichApply.failures.length}:{' '}
-                      {enrichApply.failures.map((f) => f.name).join(', ')}.
-                    </p>
-                  )}
-                  {/* ⛔ The undo holds each note's exact pre-enrichment body in
-                      component state, so it dies when this window closes. A bare
-                      "Undo" button reads as durable and is therefore a small lie
-                      of exactly the kind this feature exists to avoid — the spec's
-                      rule is opt-in AND reversible, and a member who does not know
-                      the window is closing cannot exercise the second half. Saying
-                      so costs one sentence and turns a hidden limit into an
-                      informed choice. */}
-                  {enrichApply.records.length > 0 && (
-                    <>
-                      <p className={styles.crashDetail} data-testid="enrich-undo-window">
-                        You can undo this until you close this window — after that,
-                        you&rsquo;d remove the charts note by note.
-                      </p>
-                      <button type="button" className="btn btn-secondary" onClick={handleUndoEnrichment}>
-                        Undo
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-              {enrichApply?.status === 'undoing' && (
-                <p className={styles.summaryLine}>Undoing…</p>
-              )}
-              {enrichApply?.status === 'undone' && (
-                <p className={styles.summaryLine}>
-                  Undone — no charts were added.
-                  {enrichApply.undoFailures?.length > 0 &&
-                    ` (${enrichApply.undoFailures.length} couldn't be undone automatically — ` +
-                    'remove them from the note directly.)'}
-                </p>
-              )}
-
-              <button type="button" className="btn btn-primary" onClick={onClose}>
-                Done
-              </button>
-            </div>
-          )}
-
-          {step === 'error' && (
-            <div className={styles.errorWrap}>
-              <UIcon name="warning" size={26} gold={false} className={styles.errorIcon} />
-              <p>{error}</p>
-              <button type="button" className="btn btn-secondary" onClick={() => setStep('drop')}>
-                Try again
-              </button>
-            </div>
-          )}
-        </div>
+        {step === 'error' && error && <p className={p.error} role="alert">{error.text}</p>}
       </ImportWizardBoundary>
-    </Sheet>
+    </Window>
   )
 }

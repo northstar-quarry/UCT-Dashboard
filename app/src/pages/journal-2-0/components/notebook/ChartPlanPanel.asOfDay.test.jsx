@@ -164,7 +164,7 @@ describe('through the replay itself', () => {
           onCloseReplay={vi.fn()} updateAttributes={vi.fn()} />
       </SWRConfig>,
     )
-    expect(await screen.findByText('At the note — step forward')).toBeInTheDocument()
+    expect(await screen.findByText('At the note. Step forward.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Step forward one bar' }))
     expect(await screen.findByText('1 bar after the note · stop hit')).toBeInTheDocument()
   })
@@ -176,7 +176,7 @@ describe('through the replay itself', () => {
           onCloseReplay={vi.fn()} updateAttributes={vi.fn()} />
       </SWRConfig>,
     )
-    expect(await screen.findByText('At the note — step forward')).toBeInTheDocument()
+    expect(await screen.findByText('At the note. Step forward.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Step forward one bar' }))
     expect(await screen.findByText('1 bar after the note · stop hit')).toBeInTheDocument()
   })

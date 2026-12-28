@@ -1,150 +1,62 @@
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
+/* Writing a formula (FormulaEditor.jsx): the trader formulas first, the text of one behind "Write your own". */
+.wrap { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.label { padding: 0; color: var(--set-faint); font-size: var(--text-base); }
 
-.label {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.select,
-.text {
-  width: 100%;
-  font-size: 13px;
-  background: var(--bg);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-bright);
-  padding: 6px 8px;
-  min-height: 32px;
-}
-
-.text {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  resize: vertical;
-}
-
-.help {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
-.insertRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.insertBtn {
-  font-size: 12px;
-  padding: 4px 8px;
-  min-height: 28px;
-  background: var(--bg);
-  color: var(--text-bright);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 4px);
-  cursor: pointer;
-}
-
-.insertBtn:hover {
-  border-color: var(--border-accent);
-}
-/* Keyboard focus needs 3:1 against the surface in every theme; the accent border did not
-   (1.3-1.5:1, notebookContrast.test.js), the accent outline does. */
-.insertBtn:focus-visible {
-  border-color: var(--border-accent);
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.status {
-  font-size: 12px;
-  color: var(--text-bright);
-  min-height: 18px;
-}
-
-.error {
-  color: var(--error-ink);
-}
-
-.previewValue {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-bright);
-}
-
-.createMissing {
-  align-self: flex-start;
-  font-size: 12px;
-  padding: 4px 8px;
-  min-height: 28px;
-  background: none;
-  color: var(--ut-gold);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-sm, 4px);
-  cursor: pointer;
-}
-
-@media (max-width: 1024px) {
-  .insertBtn,
-  .createMissing,
-  .select {
-    min-height: var(--tap-min);
-  }
-}
-
-/* S13 (audit 2026-11-05): the trader formulas lead, each a button with its plain-language fields; the raw syntax
-   sits behind "Write your own". */
-.starters {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
+.starters { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.starters .label { margin-bottom: 4px; }
 .starter {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  padding: 6px 8px;
-  min-height: 32px;
-  background: var(--bg);
-  color: var(--text-bright);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 4px);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  display: grid; grid-template-columns: 112px minmax(0, 1fr) 14px; align-items: baseline; gap: 0 8px; width: calc(100% + 16px); min-height: 30px; margin: 0 -8px;
+  padding: 4px 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-text); font: inherit; text-align: left; cursor: pointer;
 }
-.starter:hover { border-color: var(--border-accent); }
-.starter:focus-visible {
-  border-color: var(--border-accent);
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.starter:hover,
+.starter[aria-pressed='true'] { background: var(--set-soft-hi); }
+.starterName { font-size: var(--text-md); font-weight: 500; }
+.starter[aria-pressed='true'] .starterName { color: var(--set-bright); font-weight: 600; }
+.starterHint { color: var(--set-faint); font-size: var(--text-base); line-height: 1.4; }
+.starterOn { align-self: center; color: var(--ut-gold); line-height: 0; } /* gold: the chosen one's tick */
+.starter[aria-pressed='false'] .starterOn { visibility: hidden; }
+
+.ownToggle,
+.createMissing {
+  align-self: flex-start; height: 28px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-dim);
+  font: 500 var(--text-base) var(--font-sans, inherit); text-align: left; cursor: pointer;
 }
-.starter[aria-pressed='true'] { border-color: transparent; background: var(--set-soft-hi); box-shadow: inset 0 -2px 0 var(--ut-gold); }
-.starterName { font-size: 13px; font-weight: 600; }
-.starterHint { font-size: 11px; line-height: 1.4; color: var(--text-muted); }
-.ownToggle {
-  align-self: flex-start;
-  padding: 2px 0;
-  background: none;
-  border: 0;
-  color: var(--accent);
-  font: inherit;
-  font-size: 12px;
-  text-decoration: underline;
-  cursor: pointer;
-}
-.own { display: flex; flex-direction: column; gap: 6px; }
+.createMissing { height: auto; min-height: 28px; margin-left: 0; background: var(--set-soft-hi); color: var(--set-bright); }
+.ownToggle:hover,
+.createMissing:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.own { display: flex; flex-direction: column; gap: 8px; }
 .own[hidden] { display: none; }
+.text {
+  box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid var(--field-edge); border-radius: var(--radius-md); background: var(--set-well); color: var(--set-text);
+  font: 400 var(--text-md)/1.5 var(--font-mono, ui-monospace, monospace); resize: vertical;
+}
+.text::placeholder { color: var(--set-faint); opacity: 1; }
+.text:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
+.help { margin: 0; color: var(--set-faint); font-size: var(--text-base); line-height: 1.45; }
+.insertRow { display: flex; flex-wrap: wrap; gap: 4px; }
+.insertBtn {
+  height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: var(--set-soft-hi); color: var(--set-text); font: 500 var(--text-base) var(--font-sans, inherit); cursor: pointer;
+}
+.insertBtn:hover { color: var(--set-bright); }
+.starter:focus-visible,
+.ownToggle:focus-visible,
+.createMissing:focus-visible,
+.insertBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+
+.status { min-height: 18px; color: var(--set-dim); font-size: var(--text-base); }
+.error { color: var(--set-bad); }
+.previewValue { color: var(--set-bright); font-variant-numeric: tabular-nums; }
+
 @media (max-width: 1024px) {
-  .starter, .ownToggle { min-height: var(--tap-min); }
+  .starter,
+  .ownToggle,
+  .createMissing,
+  .insertBtn { min-height: var(--tap-min); }
+  .starter { align-items: center; }
+}
+@media (max-width: 640px) {
+  .starter { grid-template-columns: minmax(0, 1fr) 14px; }
+  .starterHint { grid-row: 2; }
+  .starterOn { grid-row: 1 / span 2; grid-column: 2; }
+  .text { font-size: var(--text-xl); }
 }

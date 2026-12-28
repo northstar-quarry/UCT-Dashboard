@@ -1,102 +1,94 @@
-/* Notebook widgets phase 2, wave 11: the template library's sheets (the share preview first; Tasks 11.16, 11.17
-   and 11.19 add to this file, ruling W11-R16). Every control is floored at 44 px at EVERY width, in its base rule
-   (styles/tapFloor.test.js), and every text field at 16 px type or larger so a phone does not zoom into it. */
-
+/* The Template library's own windows: what a share sends (SharePreviewSheet.jsx), a template's choices (AdoptSheet.jsx,
+   SlotPicker.jsx) and the cards of a preview (PreviewParts.jsx). Quiet sizes with a mouse; on touch every control is
+   --tap-min high and every field's type is 16px, so a phone does not zoom into it (styles/tapFloor.test.js). */
 .sheet {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md, 16px);
+  gap: var(--space-lg);
 }
-
-.heading {
-  margin: 0;
-  font-size: var(--text-lg, 18px);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .subheading {
   margin: 0;
-  font-size: var(--text-md, 15px);
+  padding: 0;
+  font-size: var(--text-base);
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--set-text);
 }
-
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm, 8px);
+  gap: var(--space-sm);
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
-
 .group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm, 8px);
-  padding: var(--space-sm, 8px) 0;
-  border-top: 1px solid var(--border);
+  gap: var(--space-sm);
+  padding: 12px 0 0;
+  border-top: 1px solid var(--set-line);
 }
-
 .field {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-
 .label {
-  font-size: var(--text-sm, 13px);
-  color: var(--text-secondary);
+  padding: 0;
+  font-size: var(--text-base);
+  color: var(--set-dim);
 }
-
 .input,
-.select {
-  min-height: var(--tap-min);
-  min-width: 0;
-  padding: 0 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--field-edge);
-  background: var(--bg-base);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: max(16px, var(--text-md));
-}
-
 .textarea {
-  min-height: var(--tap-min);
-  padding: 10px 12px;
-  border-radius: var(--radius-md, 8px);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
   border: 1px solid var(--field-edge);
-  background: var(--bg-base);
-  color: var(--text-primary);
+  border-radius: var(--radius-md);
+  background: var(--set-well);
+  color: var(--set-bright);
   font: inherit;
-  font-size: max(16px, var(--text-md));
+  font-size: var(--text-md);
+}
+.textarea {
+  padding: 8px;
   resize: vertical;
 }
-
-.hint {
-  margin: 0;
-  font-size: var(--text-sm, 13px);
-  color: var(--text-muted);
+.input:disabled {
+  color: var(--set-faint);
 }
-
+/* A choice on one line: its name, then the control. */
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: 36px;
+  font-size: var(--text-md);
+  color: var(--set-text);
+}
+.hint,
+.credit {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-faint);
+}
 .notice {
   margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
-  color: var(--text-primary);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--set-bad);
 }
-
 .sent {
   margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border-accent);
-  color: var(--text-primary);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--set-text);
 }
-
 .list {
   display: flex;
   flex-direction: column;
@@ -105,230 +97,191 @@
   padding: 0;
   list-style: none;
 }
-
 .itemRow {
   display: flex;
   align-items: center;
-  gap: var(--space-sm, 8px);
+  gap: var(--space-sm);
 }
-
 .itemRow .input {
   flex: 1 1 auto;
 }
-
-/* The whole row is the target: the box and its words. */
+/* The whole box is the target, not only the square drawn in it. */
 .check {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
+  min-width: 28px;
+  min-height: 28px;
   cursor: pointer;
 }
-
-.check input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  cursor: pointer;
-}
-
+/* "Share this number": the square stands left of its words. */
 .switchRow {
   display: flex;
   align-items: center;
-  gap: var(--space-sm, 8px);
+  gap: var(--space-sm);
 }
-
 .switchLabel {
-  font-size: var(--text-md, 15px);
-  color: var(--text-primary);
+  font-size: var(--text-md);
+  color: var(--set-text);
 }
-
 .switch {
   position: relative;
   flex: 0 0 auto;
-  width: 52px;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
+  min-width: 28px;
+  min-height: 28px;
   padding: 0;
   border: 0;
   background: transparent;
   font: inherit;
   cursor: pointer;
 }
-
 .switch::before {
   content: '';
   position: absolute;
-  left: 4px;
-  right: 4px;
+  left: 50%;
   top: 50%;
-  height: 24px;
-  transform: translateY(-50%);
-  border-radius: 999px;
-  border: 1px solid var(--field-edge);
-  background: var(--bg-base);
-}
-
-.switchOn::before {
-  background: var(--text-bright);
-  border-color: var(--text-bright);
-}
-
-.knob {
-  position: absolute;
-  top: 50%;
-  left: 8px;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  transform: translateY(-50%);
-  transition: left var(--duration-fast) var(--ease-out);
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-sm);
+  background: var(--set-soft-hi);
+  box-shadow: inset 0 0 0 1px var(--set-square-ring);
 }
-
+.knob {
+  display: none;
+}
 .switchOn .knob {
-  left: 28px;
-  background: var(--bg-base);
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 8px;
+  border: solid var(--set-bright);
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -60%) rotate(45deg);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .knob {
-    transition: none;
-  }
+/* What a press in the window's foot came to, left of its buttons. */
+.footSaid {
+  margin-right: auto;
 }
 
-/* "Exactly what travels": read-only, plain words. */
+/* "What will be shared": read-only, plain words. */
 .travels {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+  box-shadow: var(--set-shadow-card);
 }
-
 .travelRow {
   margin: 0;
-  font-size: var(--text-md, 15px);
-  color: var(--text-primary);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--set-text);
 }
-
 .travelKey {
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: var(--space-sm, 8px);
+  gap: var(--space-xs) var(--space-sm);
 }
-
 .btn,
 .btnPrimary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
-  padding: 0 16px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
   font: inherit;
-  font-size: var(--text-md, 15px);
+  font-size: var(--text-base);
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
-
-.btnPrimary {
-  border-color: transparent;
+.btn:hover:not(:disabled) {
   background: var(--set-soft-hi);
+  color: var(--set-bright);
 }
-
+.btnPrimary {
+  background: var(--set-soft-top);
+  color: var(--set-bright);
+  font-weight: 600;
+}
+.btnPrimary:hover:not(:disabled) {
+  background: var(--set-soft-top-hi);
+}
 .btn:disabled,
 .btnPrimary:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+  color: var(--set-faint);
+  cursor: default;
 }
-
 .btn:focus-visible,
 .btnPrimary:focus-visible,
 .switch:focus-visible,
 .check input:focus-visible,
-.input:focus-visible,
-.select:focus-visible,
-.textarea:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-
-/* Task 11.17: the adoption sheet ("Make it yours") and its "pick yours" choices. */
-.credit {
-  margin: 0;
-  font-size: var(--text-sm, 13px);
-  color: var(--text-muted);
-}
-
-.slotItem {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm, 8px);
-  padding: 4px 0;
-}
-
-.slotRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm, 8px);
-}
-
-.slotText {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--text-md, 15px);
-  color: var(--text-primary);
-}
-
-.picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm, 8px);
-  padding: 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-}
-
-/* A radio or checkbox answer: the whole row (the box and its words) is the target. */
-.choice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm, 8px);
-  min-height: var(--tap-min);
-  font-size: var(--text-md, 15px);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.choice input {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  cursor: pointer;
-}
-
 .choice input:focus-visible {
   outline: 2px solid var(--ut-gold);
   outline-offset: 2px;
 }
+.input:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -1px;
+}
 
+/* The choices of a template or a tool, and the list one opens. */
+.slotItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: 4px 0;
+}
+.slotItem + .slotItem {
+  border-top: 1px solid var(--set-line);
+}
+.slotRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.slotText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  color: var(--set-text);
+}
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: 0 0 8px 12px;
+}
+/* A radio or checkbox answer: the whole row (the mark and its words) is the target. */
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 28px;
+  font-size: var(--text-md);
+  color: var(--set-text);
+  cursor: pointer;
+}
 .srOnly {
   position: absolute;
   width: 1px;
@@ -341,136 +294,57 @@
   border: 0;
 }
 
+/* A preview's cards: a widget, a routine or a tracker with the member's own data. */
 .previewList {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
-  gap: var(--space-sm, 8px);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-md);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
 .previewCard {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-}
-
-.previewTitle {
-  margin: 0;
-  font-size: var(--text-md, 15px);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  color: var(--text-primary);
-}
-
-.sampleTag {
-  margin: 0;
-  align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-accent);
-  font-size: var(--text-sm, 13px);
-  color: var(--text-primary);
-}
-
-/* ── Task 11.16: library cards' facts, the Template library section and the template detail ─────────── */
-
-.facts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.factLine {
-  margin: 0;
-  font-size: var(--text-sm, 13px);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  color: var(--text-secondary);
-}
-
-.typeChip,
-.badge {
-  align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  font-size: var(--text-sm, 13px);
-  color: var(--text-primary);
-}
-
-.badge {
-  border-color: var(--border-accent);
-}
-
-.librarySection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md, 12px);
-  margin: var(--space-md, 12px) 0;
-}
-
-.libraryGroup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm, 8px);
-}
-
-.libraryRow {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(min(100%, 240px), 280px);
-  gap: var(--space-sm, 8px);
-  margin: 0;
-  padding: 0 0 4px;
-  list-style: none;
-  overflow-x: auto;
-}
-
-.libraryCard {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   padding: 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+  box-shadow: var(--set-shadow-card);
+}
+.previewTitle {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  color: var(--set-bright);
+}
+.sampleTag {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--set-faint);
 }
 
-.libraryCard .actions {
-  justify-content: flex-start;
-  margin-top: auto;
-}
-
-/* S9 (M8): "Customize first", the optional door beside Use: a quiet text button, still a full tap target. */
-.linkBtn {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap-min);
-  padding: 0 8px;
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-.linkBtn:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-.linkBtn:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-.linkBtn:disabled {
-  cursor: default;
-  opacity: 0.6;
+@media (max-width: 1024px) {
+  .btn,
+  .btnPrimary,
+  .switch,
+  .check,
+  .choice,
+  .setting,
+  .input,
+  .textarea {
+    min-height: var(--tap-min);
+  }
+  .btn,
+  .btnPrimary,
+  .switch,
+  .check {
+    min-width: var(--tap-min);
+  }
+  .input,
+  .textarea {
+    font-size: max(16px, var(--text-md));
+  }
 }

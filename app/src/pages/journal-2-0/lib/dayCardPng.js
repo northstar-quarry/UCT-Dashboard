@@ -54,12 +54,9 @@ function textWidth(ctx, text, font) {
   return (m && Number.isFinite(m.width)) ? m.width : 0
 }
 
-/** Top movers strip: up to 4 trades by |P&L| — the names people brag about. */
-function topTrades(trades) {
-  return [...(trades || [])]
-    .filter((t) => t && t.symbol)
-    .sort((a, b) => Math.abs(b.pnlDollar ?? 0) - Math.abs(a.pnlDollar ?? 0))
-    .slice(0, 4)
+/** The trade that made the most. */
+function bestTrade(trades) {
+  return (trades || []).filter((t) => t?.symbol && Number.isFinite(t.pnlDollar)).reduce((best, t) => (best && best.pnlDollar >= t.pnlDollar ? best : t), null)
 }
 
 function drawCard(ctx, dateLabel, metrics, trades) {
@@ -104,8 +101,8 @@ function drawCard(ctx, dateLabel, metrics, trades) {
     })
   }
 
-  // ── Stat row (Trades · W/L · R-sum · Best) ──────────────────────────────
-  const best = topTrades(trades)[0]
+  // ── Stat row (trades, winners and losers, R, best trade) ────────────────
+  const best = bestTrade(trades)
   const statsY = 432
   const cellW = (W - PAD * 2) / 4
   const cells = [
@@ -115,10 +112,10 @@ function drawCard(ctx, dateLabel, metrics, trades) {
       value: (m.winners != null && m.losers != null) ? `${m.winners} / ${m.losers}` : DASH,
       color: TEXT,
     },
-    { label: 'R-SUM', value: rMultiple(m.rSum ?? null), color: GOLD },
+    { label: 'TOTAL R', value: rMultiple(m.rSum ?? null), color: GOLD },
     {
       label: 'BEST TRADE',
-      value: best ? `${best.symbol} ${moneySigned(best.pnlDollar ?? null)}` : DASH,
+      value: best ? `${best.underlying ?? best.symbol} ${moneySigned(best.pnlDollar ?? null)}` : DASH,
       color: best ? pnlColor(best.pnlDollar) : TEXT,
     },
   ]

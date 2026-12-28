@@ -1,329 +1,121 @@
-.emptyWrap {
-  margin: 8px 0 4px;
+/* The details of a note: one row each, its name on the left and its value beside it. A value reads as plain text until it is
+   pointed at or typed in. The tags, the ticker and the parts of a thesis are drawn with the same rows (NoteEditorPage, ThesisSection). */
+.section { min-width: 0; }
+.list { margin: 0; padding: 0; list-style: none; }
+.row,
+.adds { --name: 124px; }
+.row { --row: 32px; display: grid; grid-template-columns: var(--name) minmax(0, 1fr); align-items: start; min-height: var(--row); }
+.label { overflow: hidden; padding-right: 8px; color: var(--set-faint); font-size: var(--text-base); line-height: var(--row); text-overflow: ellipsis; white-space: nowrap; }
+.control { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: var(--row); }
+.text { min-width: 0; padding: 0 8px; color: var(--set-text); font-size: var(--text-md); line-height: 24px; overflow-wrap: anywhere; }
+.row > .text { padding-block: calc((var(--row) - 24px) / 2); }
+.row > .input { align-self: center; }
+.facts > * + *::before { content: '·'; padding: 0 4px; color: var(--set-faint); }
+
+/* A value of the member's own. */
+.input {
+  box-sizing: border-box; min-width: 140px; max-width: min(100%, 300px); height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none;
+  color: var(--set-text); font: 400 var(--text-md) var(--font-sans, inherit); font-variant-numeric: tabular-nums; field-sizing: content; /* as wide as its value, where the browser can */
 }
-.wrap {
-  margin: 12px 0 20px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
+.input::placeholder { color: var(--set-faint); opacity: 1; }
+.input:hover:not(:focus) { background: var(--set-soft); }
+.input:focus { background: var(--set-well); outline: 2px solid var(--set-ring); outline-offset: -1px; }
+.input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
+.input[type='number']::-webkit-inner-spin-button,
+.input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.date { width: 132px; min-width: 0; }
+.date[data-empty] { color: var(--set-faint); }
+button.choice { height: 28px; padding: 0 8px; background: none; color: var(--set-text); font-weight: 400; font-size: var(--text-md); }
+button.choice:hover { background: var(--set-soft); }
+button.unset { color: var(--set-faint); }
+.checkbox { margin: 0 0 0 8px; }
+.multiSelect { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 8px; }
+.multiSelectOption { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--set-text); font-size: var(--text-md); cursor: pointer; }
+
+/* What adds to them. */
+.adds { position: relative; display: flex; flex-wrap: wrap; gap: 4px; min-height: 32px; align-items: center; margin-left: var(--name); }
+.addLink,
+.ghostBtn {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none;
+  color: var(--set-dim); font: 500 var(--text-base) var(--font-sans, inherit); white-space: nowrap; cursor: pointer;
 }
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.addLink:hover:not(:disabled),
+.addLink[aria-expanded='true'],
+.ghostBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+.addLink:disabled { cursor: default; }
+.iconBtn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-md);
+  background: none; color: var(--set-dim); cursor: pointer;
 }
-.row {
-  display: flex;
-  align-items: center;
-  min-height: 36px;
-  gap: 12px;
+.iconBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+.mainBtn,
+.softBtn {
+  height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: var(--set-soft-top); color: var(--set-bright);
+  font: 600 var(--text-base) var(--font-sans, inherit); white-space: nowrap; cursor: pointer;
 }
-.label {
-  flex: 0 0 140px;
-  font-size: 12px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.control {
-  flex: 1;
-  min-width: 0;
-}
-.readonlyValue {
-  font-size: 13px;
-  color: var(--text-bright);
-}
-.input,
-.select {
-  width: 100%;
-  max-width: 280px;
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 13px;
-  background: var(--bg-surface);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-bright);
-}
-.checkbox {
-  width: 18px;
-  height: 18px;
-}
-.multiSelect {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-}
-.multiSelectOption {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--text-bright);
-  cursor: pointer;
-}
-.addLink {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  padding: 4px 2px;
-  cursor: pointer;
-  min-height: 28px;
-  display: inline-flex;
-  align-items: center;
-}
-.addLink:hover {
-  color: var(--text-bright);
-}
-.pickerWrap {
-  position: relative;
-  margin-top: 6px;
-}
+.mainBtn:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.softBtn { background: var(--set-soft); }
+.softBtn:hover:not(:disabled) { background: var(--set-soft-hi); }
+.mainBtn:disabled,
+.softBtn:disabled { color: var(--set-faint); cursor: default; }
+.addLink:focus-visible,
+.ghostBtn:focus-visible,
+.iconBtn:focus-visible,
+.mainBtn:focus-visible,
+.softBtn:focus-visible,
+.pickerItem:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+
 .picker {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 20;
-  min-width: 200px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  box-shadow: var(--set-shadow-card);
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
+  position: absolute; top: calc(100% + 2px); left: 0; z-index: 20; display: flex; flex-direction: column; gap: 2px; min-width: 220px; max-height: 320px; padding: 4px;
+  overflow-y: auto; border: 1px solid var(--set-outline); border-radius: var(--radius-lg); background: var(--set-raised); box-shadow: var(--set-shadow-card);
 }
 .pickerItem {
-  text-align: left;
-  background: none;
-  border: none;
-  color: var(--text-bright);
-  font-size: 13px;
-  padding: 8px 10px;
-  min-height: 36px;
-  border-radius: var(--radius-sm, 4px);
-  cursor: pointer;
+  flex: none; min-height: 30px; padding: 4px 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-text);
+  font: 500 var(--text-md) var(--font-sans, inherit); text-align: left; cursor: pointer;
 }
-.pickerItem:hover {
-  background: var(--set-soft-hi);
-}
-.newPropForm {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-top: 1px solid var(--border);
-  margin-top: 4px;
-}
-.newPropInput,
-.newPropType {
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 13px;
-  background: var(--bg);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-bright);
-}
-.newPropCreate {
-  min-height: 32px;
-  background: var(--set-soft-hi);
-  color: var(--text-bright);
-  border: none;
-  border-radius: var(--radius-sm, 4px);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.newPropCreate:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.error {
-  font-size: 12px;
-  color: var(--error-ink);
-  margin-top: 4px;
-}
+.pickerItem:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.pickerLine { flex: none; height: 1px; margin: 4px 0; background: var(--set-line); }
 
-/* Wave 10 (G-165): Compass's suggested values. Set apart from the rows above
-   (these are NOT the note's values yet), each labelled as a suggestion. */
-.suggestPanel {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border: 1px dashed var(--border-accent);
-  border-radius: var(--radius-md, 6px);
-  background: var(--bg-surface);
+/* A form that opens among the rows: a new property, a formula or a rollup being changed, Compass's suggestions. */
+.form { grid-column: 1 / -1; margin: 4px 0 8px; padding: 8px 12px 12px; border-radius: var(--radius-lg); background: var(--set-soft); }
+.form .row { --row: 36px; --name: 112px; }
+.field {
+  box-sizing: border-box; width: min(100%, 300px); height: 28px; padding: 0 8px; border: 1px solid var(--field-edge); border-radius: var(--radius-md); background: var(--set-well);
+  color: var(--set-text); font: 400 var(--text-md) var(--font-sans, inherit);
 }
-.suggestHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.suggestSource {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.suggestNote {
-  margin: 6px 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.suggestList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.suggestRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-}
-.suggestName {
-  flex: 0 0 140px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.suggestValue {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-bright);
-}
-.suggestEvidence {
-  flex: 1 1 100%;
-  font-size: 12px;
-  font-style: italic;
-  color: var(--text-muted);
-}
-.suggestActions {
-  display: inline-flex;
-  gap: 6px;
-  margin-left: auto;
-}
-.suggestBtn {
-  min-height: 28px;
-  padding: 2px 10px;
-  font-size: 12px;
-  background: none;
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-bright);
-  cursor: pointer;
-}
-.suggestBtn:hover:not(:disabled) {
-  border-color: var(--border-accent);
-  color: var(--text-bright);
-}
-.suggestBtn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+.field::placeholder { color: var(--set-faint); opacity: 1; }
+.field:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
+.formActions { display: flex; gap: 8px; margin-top: 8px; }
+.error { margin-top: 8px; color: var(--set-bad); font-size: var(--text-md); }
+.suggested .control { flex-wrap: wrap; }
+.suggestHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.suggestSource { color: var(--set-dim); font-size: var(--text-base); }
+.evidence { min-width: 0; color: var(--set-faint); font-size: var(--text-base); }
+.suggestActions { display: inline-flex; gap: 4px; margin-left: auto; }
 
-/* ⛔⛔ WAVE P5 — THE TOUCH FLOOR, AND IT IS ≤1024 NOT ≤640.
-   Measured on the P5 mobile flagship at 390x844: setting Research type is a
-   REQUIRED step of the thesis journey (it is what grows the evidence section
-   at all), and its control was 32px — under `--tap-min`. Every control in this
-   panel was below the floor: the property picker rows at 36, "+ Add property"
-   at 28, the new-property form at 32, a bare 18px checkbox.
-
-   ⚰️ The phone block below restructured the LAYOUT and restored no tap floor,
-   which is the softer half of a defect this codebase has paid for before: a
-   floor restored only at ≤640 leaves TABLET broken. This one is at the touch
-   boundary, so a tablet is covered too. */
+/* Fingers: phone and tablet. */
 @media (max-width: 1024px) {
-  .row {
-    min-height: var(--tap-min, 44px);
-  }
+  .row,
+  .form .row { --row: var(--tap-min); }
   .input,
-  .select,
-  .pickerItem,
-  .newPropInput,
-  .newPropType,
-  .newPropCreate,
+  .field,
+  button.choice { height: 40px; }
+  .date { width: 160px; }
   .addLink,
-  .multiSelectOption {
-    min-height: var(--tap-min, 44px);
-  }
-  /* Wave 10 (G-165): Accept / Dismiss / Close are finger targets on BOTH axes. */
-  .suggestBtn {
-    min-height: var(--tap-min, 44px);
-    min-width: var(--tap-min, 44px);
-  }
-  /* A native checkbox draws its glyph in the CONTENT box, so padding buys a
-     real 44px hit area without a 44px-wide tick. `content-box` is what keeps
-     the arithmetic honest — the default border-box would eat the padding and
-     leave the target exactly as small as it was. */
-  .checkbox {
-    box-sizing: content-box;
-    width: 20px;
-    height: 20px;
-    padding: 12px;
-  }
+  .ghostBtn,
+  .mainBtn,
+  .softBtn,
+  .pickerItem,
+  .multiSelectOption { min-height: var(--tap-min); }
+  .iconBtn { width: var(--tap-min); height: var(--tap-min); }
+  /* The box keeps its size in the middle of a finger's square (components/window.module.css). */
+  .checkbox { width: var(--tap-min); height: var(--tap-min); margin: 0 0 0 -4px; }
 }
-
 @media (max-width: 640px) {
-  .row {
-    flex-wrap: wrap;
-  }
-  .label {
-    flex: 0 0 100%;
-  }
-  .control {
-    flex: 0 0 100%;
-  }
+  .row,
+  .form .row,
+  .adds { --name: 104px; }
   .input,
-  .select {
-    max-width: 100%;
-  }
-}
-
-/* Wave 11 (lane 11B): formula + rollup properties. */
-.pickerWide {
-  min-width: min(360px, 92vw);
-  max-width: min(440px, 92vw);
-}
-.rowEditing {
-  flex-wrap: wrap;
-}
-.editComputed {
-  margin-left: 10px;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  padding: 4px 6px;
-  min-height: 28px;
-  cursor: pointer;
-}
-.editComputed:hover,
-.editComputed:focus-visible {
-  color: var(--text-bright);
-}
-.computedEditor {
-  flex: 0 0 100%;
-  margin: 6px 0 10px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  background: var(--bg-surface);
-  max-width: 460px;
-}
-.editActions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-@media (max-width: 1024px) {
-  .editComputed {
-    min-height: var(--tap-min);
-    min-width: var(--tap-min);
-  }
+  .field { flex: 1 1 auto; width: 100%; max-width: none; font-size: var(--text-xl); }
+  .date { flex: none; width: 160px; }
 }

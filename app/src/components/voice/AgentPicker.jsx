@@ -15,13 +15,16 @@ const AGENT_ICON = { orchestrator: 'compass', compass: 'compass', analyst: 'char
  *
  * Hidden while in a session — orb is the disconnect control then.
  */
-export default function AgentPicker({ onMinimize, onHide }) {
+/* `onInUse(open)`: the orb stays out while the list is open. */
+export default function AgentPicker({ onMinimize, onHide, onInUse }) {
   const voice = useVoice()
   const { connect, disconnect } = useRealtimeSession()
   const [agents, setAgents] = useState([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const popRef = useRef(null)
+
+  useEffect(() => { onInUse?.(open); return () => onInUse?.(false) }, [open, onInUse])
 
   const status = voice.status
   const inSession = voice.mode === 'c' && status !== 'idle' && status !== 'error'
@@ -119,7 +122,7 @@ export default function AgentPicker({ onMinimize, onHide }) {
               <span className={styles.icon} aria-hidden="true"><UIcon name="collapse" size={16} /></span>
               <span className={styles.body}>
                 <span className={styles.name}>Minimize Compass</span>
-                <span className={styles.desc}>Shrink to a small dot — tap it to expand</span>
+                <span className={styles.desc}>Shrink to a small dot; tap it to expand</span>
               </span>
             </button>
           )}

@@ -1,5 +1,5 @@
-// O8: the size banner names the regime in the house word. The stored multiplier key and the
-// /api/j2/regime value stay `amber`; the member reads YELLOW. An id the map does not hold is never
+// O8: the line under Shares names the regime in the house word. The stored multiplier key and the
+// /api/j2/regime value stay `amber`; the member reads Yellow. An id the map does not hold is never
 // shown raw, and an inherited key ('constructor') is not a word.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
@@ -19,33 +19,34 @@ vi.mock('./SecuritySymbolInput', () => ({
 
 const SETTINGS = {
   accountSize: 100_000,
+  defaultSizePct: 10,
   defaultStop: { mode: 'custom' },
   setups: ['Breakout'],
   breakevenRange: { enabled: false, unit: '$', value: 0 },
   regimeSizeMultipliers: { amber: 0.75, constructor: 0.5, purple: 0.5 },
 }
 
-const banner = () => screen.getByText(/Default size scaled to/).parentElement
+const line = () => screen.getByText(/of your default size|No default size/)
 
-describe('AddPositionModal regime banner (O8)', () => {
+describe('AddPositionModal: the size and the market regime (O8)', () => {
   beforeEach(() => {
     usePreTradeVerdict.mockReturnValue({ run: vi.fn(), verdict: null, isLoading: false, error: null, reset: vi.fn() })
   })
 
-  it('names the amber regime YELLOW', () => {
+  it('names the amber regime Yellow', () => {
     regimeNow.value = 'amber'
+    const { unmount } = render(<AddPositionModal settings={{ ...SETTINGS, defaultSizePct: null }} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByText(/your default size/)).toBeNull()   // no default size, nothing to scale
+    unmount()
     render(<AddPositionModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
-    // The sentence boundary is part of the copy: "YELLOW.Default" was a shipped-looking defect.
-    expect(banner().textContent).toContain('Regime is YELLOW. Default size scaled to')
-    expect(banner().textContent).not.toMatch(/amber/i)
+    expect(line().textContent).toBe('75% of your default size: the regime is Yellow.')
   })
 
   it('never shows a regime id the map does not hold, raw or inherited', () => {
     for (const id of ['purple', 'constructor']) {
       regimeNow.value = id
       const { unmount } = render(<AddPositionModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)
-      expect(banner().textContent, id).toContain('Regime is not known.')
-      expect(banner().textContent, id).not.toMatch(/purple|constructor|undefined|function/i)
+      expect(line().textContent, id).toBe('50% of your default size: the regime is not known.')
       unmount()
     }
   })

@@ -41,12 +41,8 @@ export const BARS = Object.freeze({ text: 4.5, large: 3, ui: 3 })
  * that no longer exists fails the rail.
  */
 export const CONTEXTS = Object.freeze({
-  'components/notebook/HeroImagePicker.module.css .iconBtn':
-    "Replace / Remove buttons drawn over the note's hero IMAGE",
   'components/notebook/HeroImagePicker.module.css .dropHint':
     'the "drop to replace" hint drawn over the hero IMAGE while a file is dragged',
-  'components/notebook/WidgetEmbedView.module.css .asOfChip':
-    'the as-of date drawn over a chart SNAPSHOT (its time-axis corner)',
 })
 
 /** Stylesheets another lane owns this wave. A failure in one of them that a
@@ -57,7 +53,6 @@ export const LANE_OWNED = Object.freeze({
   'components/notebook/export/ExportDialog.module.css': '8C',
   'components/notebook/onboarding/NotebookTour.module.css': '8C',
   'components/notebook/NoteShareControls.module.css': '8B',
-  'components/SharingCard.module.css': '8B',
   'SharedNotePage.module.css': '8B',
 })
 
@@ -170,6 +165,7 @@ export function auditFile(rel, allVars = themeVars()) {
     if (isFocus) {
       const indicators = decls.filter((d) => ['outline', 'outline-color', 'box-shadow', 'border', 'border-color'].includes(d.prop)
         && !/^(none|0)$/.test(d.value.trim())
+        && !KEYWORD.test(d.value.trim()) // an indicator taken back (`border-color: transparent`) is not one that is drawn
         && THEMES.some((t) => { try { return colorsIn(resolveVars(d.value, allVars[t])).length > 0 } catch { return true } }))
       if (indicators.length) {
         push(r, 'ui-focus', indicators.map((d) => d.prop).join('+'), indicators.map((d) => d.value).join(' | '), (v) => {

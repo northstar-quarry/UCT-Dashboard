@@ -1,8 +1,9 @@
 /* The Company Panel's directional colors follow the chart widget's own theme. */
 import { describe, it, expect } from 'vitest'
 import {
-  hexToHsl, hslToHex, liftForText, dockColorsFromSettings, dockColorVars,
+  hexToHsl, hslToHex, liftForText, dockColorsFromSettings, dockColorVars, dockInkVars,
 } from './dockThemeColors'
+import { contrastRatio } from '../../../lib/theme'
 
 const L = (hex) => hexToHsl(hex).l
 
@@ -110,5 +111,32 @@ describe('dockColorVars', () => {
 
   it('is null when there is nothing to theme', () => {
     expect(dockColorVars(null)).toBeNull()
+  })
+})
+
+describe('dockInkVars: the pair on the chart\'s own background', () => {
+  const chart = { candles: { upColor: '#26a869', downColor: '#e5484d' } }
+  const PAGE = { up: '#1a703f', down: '#b12f2f' }
+  const pair = (v) => [v['--dock-up-text'], v['--dock-down-text']]
+  it('a dark chart keeps the lifted pair it always had', () => {
+    const own = dockColorsFromSettings(chart)
+    expect(pair(dockInkVars(chart, '#17181a', PAGE))).toEqual([own.upText, own.downText])
+    expect(pair(dockInkVars(chart, undefined, PAGE))).toEqual([own.upText, own.downText])   // no background known: the dark one
+  })
+  it('a light chart gets the chart\'s own pair, darkened until it reads', () => {
+    for (const canvas of ['#ffffff', '#f5efe7', '#eaf1fa']) for (const ink of pair(dockInkVars(chart, canvas, PAGE))) expect(contrastRatio(ink, canvas)).toBeGreaterThanOrEqual(4.5)
+  })
+  it('a chart without colours of its own takes the member\'s pair', () => {
+    expect(pair(dockInkVars(null, '#ffffff', PAGE))).toEqual([PAGE.up, PAGE.down])
+    for (const ink of pair(dockInkVars(null, '#17181a', PAGE))) expect(contrastRatio(ink, '#17181a')).toBeGreaterThanOrEqual(4.5)
+    expect(dockInkVars(null, '#17181a', undefined)).toBeNull()
+  })
+  it('what went wrong stays red for a member whose losses are green', () => {
+    const turned = { candles: { upColor: '#e5484d', downColor: '#26a869' } }
+    const red = (hex) => { const { h } = hexToHsl(hex); return h < 25 || h > 335 }
+    for (const canvas of ['#17181a', '#ffffff']) {
+      expect(red(dockInkVars(turned, canvas, PAGE)['--dock-bad'])).toBe(true)
+      expect(red(dockInkVars(turned, canvas, PAGE)['--dock-down-text'])).toBe(false)
+    }
   })
 })

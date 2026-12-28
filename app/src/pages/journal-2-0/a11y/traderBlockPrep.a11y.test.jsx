@@ -11,11 +11,15 @@
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { vi, expect, afterEach } from 'vitest'
 import { axeSurface } from './surface'
+
+vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
+import BlockNodeView from '../components/notebook/blocks/BlockNodeView'
 import PrepWireBlock from '../components/notebook/blocks/PrepWireBlock'
 import PrepEarningsBlock from '../components/notebook/blocks/PrepEarningsBlock'
 import PrepMoversBlock from '../components/notebook/blocks/PrepMoversBlock'
 import PrepLevelsBlock from '../components/notebook/blocks/PrepLevelsBlock'
 import { contractBody } from '../__fixtures__/contract'
+import { closeMenu, rowNames } from '../lib/testing/card.testkit'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -32,7 +36,9 @@ const LEVELS_NEEDS_SNAPSHOT = { capturedAt: '2026-10-05T14:30:00Z', detail: null
 axeSurface('trader-block-prep', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })))
   render(<div>
-    <section aria-label="wire"><PrepWireBlock params={{ snapshot: contractBody('trader-blocks.prep.wire.held') }} setParams={noop} editable /></section>
+    {/* in its card, which carries when it was captured and "Capture again" */}
+    <section aria-label="wire"><BlockNodeView node={{ attrs: { widgetId: 'prepWire', params: { snapshot: contractBody('trader-blocks.prep.wire.held') } } }}
+      editor={{ isEditable: true, storage: { uctJournalWidgets: { noteId: 'n1' } } }} updateAttributes={noop} deleteNode={noop} /></section>
     <section aria-label="earnings"><PrepEarningsBlock params={{ snapshot: contractBody('trader-blocks.prep.earnings.mine') }} setParams={noop} editable /></section>
     <section aria-label="movers"><PrepMoversBlock params={{ snapshot: { ...contractBody('trader-blocks.prep.movers.mine'), scanned: 200, total: 1340 } }} setParams={noop} editable /></section>
     <section aria-label="levels"><PrepLevelsBlock params={{ snapshot: levelsSnapshot }} setParams={noop} editable /></section>
@@ -44,9 +50,10 @@ axeSurface('trader-block-prep', async () => {
   const area = (name) => within(screen.getByRole('region', { name }))
 
   // frozen snapshots and their lists
-  expect(area('wire').getByText('Exposure 73 (Yellow)')).toBeTruthy()
-  expect(area('wire').getByText(/^Captured Oct 5, 2026, 10:30\sAM ET$/)).toBeTruthy()
-  expect(area('wire').getByRole('button', { name: 'Capture again' })).toBeTruthy()
+  expect(await area('wire').findByText('Exposure 73 (Yellow)')).toBeTruthy()
+  expect((await area('wire').findByText(/^as of Oct 5, 10:30\sAM$/)).title).toMatch(/^Oct 5, 2026, 10:30\sAM ET$/)
+  expect(rowNames({ scope: area('wire') })).toEqual(['Capture again', 'Remove'])
+  closeMenu({ scope: area('wire') })
   expect(area('earnings').getByRole('list', { name: 'Earnings for your names' }).querySelectorAll('li')).toHaveLength(3)
   expect(area('movers').getByRole('list', { name: 'Moves among your names' }).querySelectorAll('li')).toHaveLength(3)
   expect(area('movers').getByText('Among 200 of your 1340 names.')).toBeTruthy()

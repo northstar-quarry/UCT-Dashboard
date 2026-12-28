@@ -1,5 +1,6 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { menusOfPage } from '../menusOf'
 import { BoardVisibilityContext } from '../boardVisibility'
 
 // The /charts chart widget's symbol menu: a small ▾ right after the company name that
@@ -115,11 +116,12 @@ export default function SymbolActionsMenu({ children, styles, themeVars = null, 
       {target && !inert && createPortal(
         <div
           data-symbol-actions-menu=""
+          data-menus={menusOfPage()}
           className={styles.symbolActionsMenu}
           role="group"
           aria-label={label}
           hidden={!open || !pos}
-          style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, ...(themeVars || {}) }}
+          style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, ...(menusOfPage() ? null : themeVars) }}
         >
           <Fragment key={rowsGen}>{children}</Fragment>
         </div>,

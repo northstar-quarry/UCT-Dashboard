@@ -1,19 +1,18 @@
-// The admin pair on a gallery card: Feature/Unfeature and Hide (P5 fix round 1, ruling P5-T9-R1).
-// ONE copy, rendered by GalleryCard (outline cards, TemplateGallery.jsx) and by StyleLibraryCard (style
-// cards). Before this, style cards had no admin control at all, so featuring a community style or taking
-// a listed one down meant a console call.
-//   * Each action is the review queue's own PATCH (`reviewGalleryTemplate`, which also refreshes the
-//     gallery), then the caller's `onChanged` (the gallery's `refresh`).
-//   * Hide is a visibility state: the item leaves the library and stays in the Review queue under Hidden,
-//     where Unhide brings it back. Nothing here deletes anything.
-//   * The caller renders this only for an admin; the server refuses a member anyway (require_admin).
-// Lazy-only: both callers live in the gallery's lazy chunk.
+// The admin pair of a Template library card: Feature/Unfeature and Hide (P5 fix round 1, ruling P5-T9-R1), as rows of
+// the card's "…" menu. ONE copy, read by every card (GalleryCard, StyleLibraryCard, LayoutLibraryCard).
+//   * Each action is the review queue's own PATCH (`reviewGalleryTemplate`, which also refreshes the gallery), then the
+//     caller's `onChanged` (the gallery's `refresh`).
+//   * Hide is a visibility state: the item leaves the library and stays in the Review queue under Hidden, where Unhide
+//     brings it back. Nothing here deletes anything.
+//   * A member gets no rows; the server refuses one anyway (require_admin).
+// Lazy-only: every caller lives in the library's lazy chunk.
 import { useState } from 'react'
 import { reviewGalleryTemplate } from '../../lib/templateGallery'
-import styles from './TemplateGallery.module.css'
+import { serverSentence } from './styles/styleErrors'
 
-export default function GalleryAdminActions({ item, onChanged, onMessage }) {
+export function useAdminRows({ item, isAdmin, onChanged, onMessage }) {
   const [working, setWorking] = useState(false)
+  if (!isAdmin) return []
   const admin = async (action) => {
     setWorking(true)
     try {
@@ -22,22 +21,16 @@ export default function GalleryAdminActions({ item, onChanged, onMessage }) {
         : action === 'feature' ? `“${item.title}” is now a UCT pick.` : `“${item.title}” is no longer a UCT pick.` })
       onChanged?.()
     } catch (err) {
-      onMessage?.({ tone: 'error', text: err?.message || "Couldn't update that template." })
+      onMessage?.({ tone: 'error', text: serverSentence(err, "Couldn't update that template. Nothing was changed.") })
     } finally {
       setWorking(false)
     }
   }
-  return (
-    <>
-      <button type="button" className={styles.btn} disabled={working}
-        onClick={() => admin(item.featured ? 'unfeature' : 'feature')}
-        aria-label={`${item.featured ? 'Unfeature' : 'Feature'} ${item.title}`}>
-        {item.featured ? 'Unfeature' : 'Feature'}
-      </button>
-      <button type="button" className={styles.btn} disabled={working} onClick={() => admin('hide')}
-        aria-label={`Hide ${item.title}`}>
-        Hide
-      </button>
-    </>
-  )
+  return [
+    {
+      key: 'feature', label: item.featured ? 'Remove from UCT picks' : 'Make it a UCT pick', disabled: working,
+      run: () => admin(item.featured ? 'unfeature' : 'feature'),
+    },
+    { key: 'hide', label: 'Hide from the library', disabled: working, run: () => admin('hide') },
+  ]
 }

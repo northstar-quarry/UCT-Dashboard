@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 let notePropsResult
@@ -13,6 +13,7 @@ vi.mock('../../hooks/useJ2PropertyDefs', () => ({
 }))
 
 import PropertiesSection from './PropertiesSection'
+import { choices, choose, chosen } from '../../lib/testing/card.testkit'
 
 beforeEach(() => {
   updateNoteSpy.mockClear()
@@ -65,7 +66,7 @@ describe('PropertiesSection', () => {
     expect(screen.getByText('Regime when written')).toBeTruthy()
     expect(screen.getByText('Yellow')).toBeTruthy()
     expect(screen.queryByText('amber')).toBeNull()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Regime when written/ })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
     // Unset, it is not offered in the picker either.
     notePropsResult = { properties: [{ ...regime, value: null }], isLoading: false, refresh: vi.fn() }
@@ -74,7 +75,7 @@ describe('PropertiesSection', () => {
     expect(screen.queryByRole('button', { name: 'Regime when written' })).toBeNull()
   })
 
-  it('a select property with a value renders a native select the member can change', async () => {
+  it('a choice is a menu named for its property, and the choice reads at once as chosen', async () => {
     notePropsResult = {
       properties: [
         {
@@ -84,29 +85,111 @@ describe('PropertiesSection', () => {
       ],
       isLoading: false, refresh: vi.fn(),
     }
+    let land
+    updateNoteSpy.mockImplementationOnce(() => new Promise((r) => { land = r }))
     render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
-    const select = screen.getByRole('combobox')
-    fireEvent.change(select, { target: { value: 'closed' } })
-    await waitFor(() => {
-      expect(updateNoteSpy).toHaveBeenCalledWith({ properties: { 'builtin:thesis_status': 'closed' } })
+    expect(choices('Thesis status')).toEqual(['Not set', 'Active', 'Closed'])
+    choose('Thesis status', 'Closed')
+    expect(updateNoteSpy).toHaveBeenCalledWith({ properties: { 'builtin:thesis_status': 'closed' } })
+    expect(chosen('Thesis status')).toBe('Closed') // while the answer is still out
+    await act(async () => { land({}) })
+  })
+
+  it('"Not set" clears the property', async () => {
+    notePropsResult = {
+      properties: [{
+        id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
+        value: 'active', options: [{ id: 'active', label: 'Active' }],
+      }],
+      isLoading: false, refresh: vi.fn(),
+    }
+    render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
+    choose('Thesis status', 'Not set')
+    await waitFor(() => expect(updateNoteSpy).toHaveBeenCalledWith({ properties: { 'builtin:thesis_status': null } }))
+  })
+
+  it('a choice the server refuses goes back to what it was, with a sentence', async () => {
+    notePropsResult = {
+      properties: [{
+        id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
+        value: 'active', options: [{ id: 'active', label: 'Active' }, { id: 'closed', label: 'Closed' }],
+      }],
+      isLoading: false, refresh: vi.fn(),
+    }
+    updateNoteSpy.mockImplementationOnce(() => Promise.reject(new Error('[object Object]')))
+    render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
+    choose('Thesis status', 'Closed')
+    expect(await screen.findByText('That did not save. Try again.')).toBeInTheDocument()
+    expect(chosen('Thesis status')).toBe('Active')
+    expect(document.body).not.toHaveTextContent('object Object')
+  })
+
+  it('what the ticker already says stands in one line, each part named for who cannot see it', () => {
+    notePropsResult = {
+      properties: [
+        { id: 'builtin:sector', name: 'Sector', type: 'text', source: 'financial_derived', value: 'Technology' },
+        { id: 'builtin:industry', name: 'Industry', type: 'text', source: 'financial_derived', value: 'Semiconductors' },
+        { id: 'builtin:theme', name: 'Theme', type: 'text', source: 'financial_derived', value: 'AI chips' },
+        { id: 'p1', name: 'Conviction', type: 'text', source: 'user_set', value: 'High' },
+      ],
+      isLoading: false, refresh: vi.fn(),
+    }
+    render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
+    const rows = screen.getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('From the ticker')
+    expect(rows[0]).toHaveTextContent('Sector: TechnologyIndustry: SemiconductorsTheme: AI chips')
+    expect(rows[1]).toHaveTextContent('Conviction')
+  })
+
+  it('a web link can be opened, once it is one', () => {
+    const link = (value) => ({
+      properties: [{ id: 'u1', name: 'Filing', type: 'url', source: 'user_set', value }], isLoading: false, refresh: vi.fn(),
     })
+    notePropsResult = link('https://www.sec.gov/x')
+    const { rerender } = render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
+    expect(screen.getByRole('link', { name: 'Open Filing in a new tab' })).toHaveAttribute('href', 'https://www.sec.gov/x')
+    notePropsResult = link('see my mail')
+    rerender(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('a press outside closes the list of properties to add, and leaves the form of a new one alone', () => {
+    notePropsResult = { properties: [], isLoading: false, refresh: vi.fn() }
+    render(<><p>The note</p><PropertiesSection noteId="n1" updateNote={updateNoteSpy} /></>)
+    fireEvent.click(screen.getByText('Add property'))
+    fireEvent.pointerDown(screen.getByText('The note'))
+    expect(screen.queryByRole('button', { name: 'New property' })).toBeNull()
+    fireEvent.click(screen.getByText('Add property'))
+    fireEvent.click(screen.getByRole('button', { name: 'New property' }))
+    fireEvent.change(screen.getByPlaceholderText('Property name'), { target: { value: 'Conviction' } })
+    fireEvent.pointerDown(screen.getByText('The note'))
+    expect(screen.getByPlaceholderText('Property name')).toHaveValue('Conviction')
   })
 
   it('a property control is programmatically associated with its label, not just visually adjacent', () => {
     // A screen reader tabbing to the control must announce "Thesis status" --
-    // not an unlabeled combobox -- so the label span and its control share an
-    // aria-labelledby link, not just DOM/visual proximity.
+    // not an unnamed control -- so every control carries its property's name,
+    // not just DOM/visual proximity.
     notePropsResult = {
       properties: [
         {
           id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
           value: 'active', options: [{ id: 'active', label: 'Active' }],
         },
+        { id: 'p1', name: 'Conviction', type: 'text', source: 'user_set', value: 'High' },
+        { id: 'p2', name: 'Shares', type: 'number', source: 'user_set', value: 40 },
+        { id: 'p3', name: 'Reviewed', type: 'checkbox', source: 'user_set', value: true },
+        { id: 'p4', name: 'Setups', type: 'multi_select', source: 'user_set', value: ['a'], options: [{ id: 'a', label: 'Flag' }] },
       ],
       isLoading: false, refresh: vi.fn(),
     }
     render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
-    expect(screen.getByRole('combobox', { name: 'Thesis status' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Thesis status: Active' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Conviction' })).toHaveValue('High')
+    expect(screen.getByRole('spinbutton', { name: 'Shares' })).toHaveValue(40)
+    expect(screen.getByRole('checkbox', { name: 'Reviewed' })).toBeChecked()
+    expect(screen.getByRole('group', { name: 'Setups' })).toHaveTextContent('Flag')
   })
 
   it('a text property commits on blur, never on every keystroke', () => {
@@ -159,7 +242,7 @@ describe('PropertiesSection', () => {
     notePropsResult = { properties: [], isLoading: false, refresh }
     render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
     fireEvent.click(screen.getByText('Add property'))
-    fireEvent.click(screen.getByText('+ New property…'))
+    fireEvent.click(screen.getByText('New property'))
     fireEvent.change(screen.getByPlaceholderText('Property name'), { target: { value: 'Risk Level' } })
     fireEvent.click(screen.getByText('Create'))
     await waitFor(() => expect(createDefSpy).toHaveBeenCalledWith('Risk Level', 'text', undefined))
@@ -174,10 +257,10 @@ describe('PropertiesSection', () => {
     notePropsResult = { properties: [], isLoading: false, refresh: vi.fn() }
     render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} />)
     fireEvent.click(screen.getByText('Add property'))
-    fireEvent.click(screen.getByText('+ New property…'))
+    fireEvent.click(screen.getByText('New property'))
     fireEvent.change(screen.getByPlaceholderText('Property name'), { target: { value: 'Conviction' } })
-    fireEvent.change(screen.getByDisplayValue('Text'), { target: { value: 'select' } })
-    fireEvent.change(screen.getByPlaceholderText('Options, comma separated (e.g. Low, Medium, High)'), {
+    choose('Property type', 'Choose one')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Property options, comma separated' }), {
       target: { value: 'Low, Medium, High' },
     })
     fireEvent.click(screen.getByText('Create'))
@@ -217,9 +300,11 @@ describe('Add property keeps focus (F4, A2R-07)', () => {
     screen.getByRole('button', { name: 'Add property' }).focus()
     await user.keyboard('{Enter}')
     await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New property' }))
+    await user.tab()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thesis status' }))
     await user.keyboard('{Enter}')
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Thesis status' })))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Thesis status: Not set' })))
   })
 
   it('Escape closes the picker and focus goes back to "Add property"', async () => {

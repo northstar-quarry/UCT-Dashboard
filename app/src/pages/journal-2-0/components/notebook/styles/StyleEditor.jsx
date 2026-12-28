@@ -1,5 +1,5 @@
 // The journal style editor (Notebook P1, spec P1.4): name, kind, outline, blocks, property defaults,
-// and a live preview composed by the server from the member's own data. Native controls, visible labels.
+// and a live preview composed by the server from the member's own data. Every control has its name beside it.
 // ⛔ Reorder works by KEYBOARD (Move up / Move down buttons); the drag handle is an extra, never the only way.
 // ⛔ An unknown block id (a newer version's) is shown, kept, and can be reordered; it can't be toggled.
 // ⛔ THE OUTLINE IS NEVER REWRITTEN UNLESS THE MEMBER CHANGED IT. The PUT is a patch: outline keys are sent
@@ -8,6 +8,7 @@
 // Cancel discards; Save calls createJournalStyle / updateJournalStyle and hands the saved style up.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../../../../../components/ui/UIcon'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import useJ2PropertyDefs from '../../../hooks/useJ2PropertyDefs'
 import { useMemberTemplates } from '../../../lib/memberTemplates'
 import { TEMPLATES } from '../../../lib/notebookTemplates'
@@ -17,8 +18,10 @@ import { isTier3Block, tier3Enabled } from '../../../lib/tier3Flag'
 import { NOTE_KIND_PROPERTY } from '../../../lib/noteKinds'
 import { createJournalStyle, MAX_STYLE_NAME_CHARS, previewJournalStyle, updateJournalStyle } from '../../../lib/journalStyles'
 import { DocBody } from '../TemplatePreview'
+import { blockLine, holdsTickerChart } from './StylePreview'
 import { docToOutlineText, outlineIsExpressible, outlineTextToDoc } from './outlineText'
 import { reportError } from './styleErrors'
+import p from '../library/parts.module.css'
 import styles from './StylesManager.module.css'
 
 const PREVIEW_DEBOUNCE_MS = 400
@@ -26,14 +29,13 @@ const KNOWN = new Set(BLOCK_KINDS.map((k) => k.id))
 const kindOf = (id) => BLOCK_KINDS.find((k) => k.id === id)
 const READ_ONLY_OUTLINE = "This outline has formatting the editor here can't keep. Edit it in a note and save the note's setup again."
 
-/** The preview shows what the saved note would hold. A chart is a live widget, so here it is a line naming it. */
-function previewDoc(doc) {
+/** The preview shows what the saved note would hold. A block is a live widget, so here it is a line naming it. */
+function previewDoc(doc, names) {
   const walk = (n) => {
     if (!n || typeof n !== 'object') return n
     if (n.type === 'widgetEmbed') {
-      const p = n.attrs?.params || {}
-      const word = n.attrs?.widgetId === 'chart' ? 'Chart' : 'Block'
-      const text = `${word}${p.symbol ? ` of ${p.symbol}` : ''}${p.tf ? `, ${tfWord(p.tf)}` : ''}`
+      const at = n.attrs?.params || {}
+      const text = n.attrs?.widgetId === 'chart' && at.symbol ? `Chart of ${at.symbol}${at.tf ? `, ${tfWord(at.tf)}` : ''}` : blockLine(n, names)
       return { type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'bold' }] }] }
     }
     return Array.isArray(n.content) ? { ...n, content: n.content.map(walk) } : n
@@ -82,6 +84,7 @@ export default function StyleEditor({ style, kinds, onSaved, onCancel, offline =
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [moved, setMoved] = useState('')                  // what a keyboard reorder says, for a screen reader
+  const nameRef = useRef(null)
   const dragFrom = useRef(null)
   const rowRefs = useRef({})
   const pendingFocus = useRef(null)
@@ -187,7 +190,7 @@ export default function StyleEditor({ style, kinds, onSaved, onCancel, offline =
   }
 
   const save = async () => {
-    if (!name.trim()) { setError('Give the template a name.'); return }
+    if (!name.trim()) { setError('Give the template a name.'); nameRef.current?.focus(); return }
     if (mode === 'template' && !templateId) { setError('Choose one of your templates, or pick another outline option.'); return }
     setSaving(true); setError('')
     try {
@@ -206,69 +209,59 @@ export default function StyleEditor({ style, kinds, onSaved, onCancel, offline =
   const kindName = kinds.find((k) => k.id === kindId)?.name
   const pv = preview.data
   const pvEmpty = !pv?.bodyJson?.content?.length
+  const chartWaits = !pv?.ticker && holdsTickerChart(blocks)      // nothing to see yet, and the sentence says why
+
+  /** One setting on a line: its name, then the choice. */
+  const setting = (name, value, options, onChange, { disabled = false, label = name } = {}) => (
+    <div className={p.setting}>
+      <span className={p.settingName} aria-hidden="true">{name}</span>
+      <ChoiceMenu ariaLabel={label} value={value} options={options} onChange={onChange} disabled={disabled} />
+    </div>
+  )
 
   return (
     <form className={styles.editor} onSubmit={(e) => { e.preventDefault(); save() }} aria-label={isNew ? 'New template' : `Edit template ${style.name}`}>
-      <div className={styles.field}>
-        <label htmlFor="js-name">Name</label>
-        <input id="js-name" type="text" value={name} maxLength={MAX_STYLE_NAME_CHARS} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="js-kind">Note type</label>
-        <select id="js-kind" value={kindId} onChange={(e) => setKindId(e.target.value)}>
-          {kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-        </select>
-      </div>
+      <label className={p.field}>
+        Name
+        <input ref={nameRef} id="js-name" className={p.input} type="text" value={name} maxLength={MAX_STYLE_NAME_CHARS} onChange={(e) => setName(e.target.value)} />
+      </label>
 
-      <fieldset className={styles.fieldset}>
-        <legend>Outline</legend>
-        <label className={styles.radio}>
-          <input type="radio" name="js-outline" checked={mode === 'none'} onChange={() => setMode('none')} /> No outline
-        </label>
-        <label className={styles.radio}>
-          <input type="radio" name="js-outline" checked={mode === 'template'} onChange={() => setMode('template')} /> One of my templates
-        </label>
-        {mode === 'template' && (
-          <div className={styles.field}>
-            <label htmlFor="js-template">My template</label>
-            <select id="js-template" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">Choose a template</option>
-              {templateMissing && <option value={templateId}>A template that was deleted</option>}
-              {memberTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-            {templateMissing && <p className={styles.hint}>That template no longer exists.</p>}
-            {!memberTemplates.length && !templateMissing && <p className={styles.hint}>You have no saved templates yet. Save a note as a template first.</p>}
-          </div>
-        )}
-        <label className={styles.radio}>
-          <input type="radio" name="js-outline" checked={mode === 'text'} onChange={() => setMode('text')} /> Write it here
-        </label>
-        {mode === 'text' && readOnlyOutline && <p className={styles.hint}>{READ_ONLY_OUTLINE}</p>}
-        {mode === 'text' && !readOnlyOutline && (
-          <>
-            <div className={styles.field}>
-              <label htmlFor="js-outline-text">Outline text</label>
-              <textarea id="js-outline-text" rows={9} value={outlineText} onChange={(e) => setOutlineText(e.target.value)}
-                aria-describedby="js-outline-help" />
-              <p id="js-outline-help" className={styles.hint}>
-                Start a line with ## for a heading. A line that is only {'{{block:chart}}'} puts that block there. A blank line is a blank line.
-              </p>
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="js-builtin">Start from a built-in outline</label>
-              <select id="js-builtin" value="" onChange={(e) => copyBuiltIn(e.target.value)}>
-                <option value="">Choose one to copy its text</option>
-                {TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-              </select>
-            </div>
-          </>
-        )}
-      </fieldset>
+      <div>
+        {setting('Note type', kindId, kinds.map((k) => ({ value: k.id, label: k.name })), setKindId)}
+        {setting('Outline', mode, [
+          { value: 'none', label: 'No outline' }, { value: 'template', label: 'One of my templates' }, { value: 'text', label: 'Write it here' },
+        ], setMode)}
+        {mode === 'template' && (templateMissing || memberTemplates.length > 0) && setting('My template', templateId, [
+          { value: '', label: 'Choose a template' },
+          ...(templateMissing ? [{ value: templateId, label: 'A template that was deleted' }] : []),
+          ...memberTemplates.map((t) => ({ value: t.id, label: t.name })),
+        ], setTemplateId)}
+      </div>
+      {mode === 'template' && templateMissing && <p className={p.note}>That template no longer exists.</p>}
+      {mode === 'template' && !memberTemplates.length && !templateMissing && (
+        <p className={p.note}>You have no saved templates yet. Save a note as a template first.</p>
+      )}
+      {mode === 'text' && readOnlyOutline && <p className={p.note}>{READ_ONLY_OUTLINE}</p>}
+      {mode === 'text' && !readOnlyOutline && (
+        <div className={p.stack}>
+          <label className={p.field}>
+            Outline text
+            <textarea id="js-outline-text" className={p.input} rows={9} value={outlineText} onChange={(e) => setOutlineText(e.target.value)}
+              aria-describedby="js-outline-help" />
+          </label>
+          <p id="js-outline-help" className={p.note}>
+            Start a line with ## for a heading. A line that is only {'{{block:chart}}'} puts that block there. A blank line is a blank line.
+          </p>
+          {setting('Start from a built-in outline', '', [
+            { value: '', label: 'Choose one to copy its text' }, ...TEMPLATES.map((t) => ({ value: t.key, label: t.label })),
+          ], copyBuiltIn)}
+        </div>
+      )}
 
-      <fieldset className={styles.fieldset}>
-        <legend>Blocks</legend>
-        {blocks.length === 0 && <p className={styles.hint}>No blocks yet. Add one below.</p>}
-        <ol className={styles.blocks} aria-label="Blocks in this template">
+      <fieldset className={styles.part}>
+        <legend className={p.sectionTitle}>Blocks</legend>
+        {blocks.length === 0 && <p className={p.note}>A block fills itself in when the note is made: your rules, a chart, the day's trades.</p>}
+        <ol className={p.list} aria-label="Blocks in this template">
           {blocks.map((b, i) => {
             // Wave 11 (Task 11.14): a template slot (built_<k>, routine_<k>, tracker_<k>) is a block this bundle knows,
             // named by its family (a style's slot settings carry a ref, not a name, so the target's name is not
@@ -301,25 +294,23 @@ export default function StyleEditor({ style, kinds, onSaved, onCancel, offline =
                   onDragEnd={() => { dragFrom.current = null }} aria-hidden="true" title="Drag to reorder">
                   <UIcon name="menu" size={16} gold={false} />
                 </span>
-                <label className={styles.blockLabel}>
+                <label className={`${p.tick} ${styles.blockName}`}>
                   <input type="checkbox" checked={Boolean(b.enabled)} disabled={!known}
                     aria-label={`Use ${label}`} onChange={(e) => toggle(i, e.target.checked)} />
                   <span>{label}</span>
-                  {binds && <span className={styles.muted}> · {binds}</span>}
-                  {!known && <span className={styles.muted}> ({b.block})</span>}
+                  {binds && <span className={p.note}> {binds}</span>}
+                  {!known && <span className={p.note}> {b.block}</span>}
                 </label>
                 {kind?.settings.map((s) => (
-                  <select key={s.key} value={b.settings[s.key] ?? s.default} aria-label={`${s.label} for ${label}`}
-                    onChange={(e) => setSetting(i, s.key, e.target.value)}>
-                    {s.options.map((o) => <option key={o} value={o}>{optionWord(s, o)}</option>)}
-                  </select>
+                  <ChoiceMenu key={s.key} value={b.settings[s.key] ?? s.default} ariaLabel={`${s.label} for ${label}`}
+                    options={s.options.map((o) => ({ value: o, label: optionWord(s, o) }))} onChange={(v) => setSetting(i, s.key, v)} />
                 ))}
                 <span className={styles.blockMoves}>
-                  <button type="button" className={styles.iconBtn} aria-label={`Move ${label} up`} title="Move up" data-move="up"
+                  <button type="button" className={`${p.btn} ${p.icon}`} aria-label={`Move ${label} up`} title="Move up" data-move="up"
                     disabled={i === 0} onClick={() => move(i, i - 1, 'up')}>
                     <UIcon name="chevronUp" size={16} gold={false} />
                   </button>
-                  <button type="button" className={styles.iconBtn} aria-label={`Move ${label} down`} title="Move down" data-move="down"
+                  <button type="button" className={`${p.btn} ${p.icon}`} aria-label={`Move ${label} down`} title="Move down" data-move="down"
                     disabled={i === blocks.length - 1} onClick={() => move(i, i + 1, 'down')}>
                     <UIcon name="chevronDown" size={16} gold={false} />
                   </button>
@@ -328,54 +319,50 @@ export default function StyleEditor({ style, kinds, onSaved, onCancel, offline =
             )
           })}
         </ol>
-        <p className={styles.srOnly} role="status" aria-live="polite">{moved}</p>
-        <div className={styles.field}>
-          <label htmlFor="js-add-block">Add a block</label>
-          <select id="js-add-block" value="" disabled={!addable.length} onChange={(e) => addBlock(e.target.value)}>
-            <option value="">{addable.length ? 'Choose a block' : 'Every block is already here'}</option>
-            {addable.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-          </select>
+        <p className="sr-only" role="status" aria-live="polite">{moved}</p>
+        <div>
+          <ChoiceMenu ariaLabel="Add a block" value="" disabled={!addable.length} onChange={addBlock}
+            options={[{ value: '', label: addable.length ? 'Add a block' : 'Every block is already here' }, ...addable.map((k) => ({ value: k.id, label: k.label }))]} />
         </div>
       </fieldset>
 
       {selectDefs.length > 0 && (
-        <fieldset className={styles.fieldset}>
-          <legend>Property defaults</legend>
-          {selectDefs.map((d) => (
-            <div className={styles.field} key={d.id}>
-              <label htmlFor={`js-prop-${d.id}`}>{d.name}</label>
-              <select id={`js-prop-${d.id}`} value={properties[d.id] ?? ''}
-                onChange={(e) => setProperties((p) => ({ ...p, [d.id]: e.target.value }))}>
-                <option value="">Leave empty</option>
-                {(d.options || []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </div>
-          ))}
+        <fieldset className={styles.part}>
+          <legend className={p.sectionTitle}>Filled in for you</legend>
+          <div>
+            {selectDefs.map((d) => (
+              <div key={d.id} className={styles.settingLine}>
+                {setting(d.name, properties[d.id] ?? '', [
+                  { value: '', label: 'Leave empty' }, ...(d.options || []).map((o) => ({ value: o.id, label: o.label })),
+                ], (v) => setProperties((all) => ({ ...all, [d.id]: v })))}
+              </div>
+            ))}
+          </div>
         </fieldset>
       )}
 
-      <section className={styles.preview} aria-labelledby="js-preview-h">
-        <h4 id="js-preview-h">Preview</h4>
+      <section className={styles.part} aria-labelledby="js-preview-h">
+        <h4 id="js-preview-h" className={p.sectionTitle}>Preview</h4>
         {preview.state === 'error' ? (
-          <p role="alert" className={styles.error}>{preview.message}</p>
+          <p role="alert" className={p.error}>{preview.message}</p>
         ) : !pv ? (
-          <p className={styles.hint}>Building the preview…</p>
+          <p className={p.note}>Building the preview…</p>
         ) : (
           <>
-            <p className={styles.hint}>
-              {pv.ticker ? `Shown with ${pv.ticker}, from your notes.` : 'Add a ticker to a note to see the chart block.'}
-            </p>
+            {pv.ticker && <p className={p.note}>Shown with {pv.ticker}, from your notes.</p>}
+            {chartWaits && <p className={p.note}>Add a ticker to a note to see the chart block.</p>}
             {pvEmpty
-              ? <p className={styles.hint}>A new {kindName || 'note'} from this template starts empty.</p>
-              : <DocBody body={previewDoc(pv.bodyJson)} />}
+              ? !chartWaits && <p className={p.note}>A new {kindName || 'note'} from this template starts empty.</p>
+              : <DocBody body={previewDoc(pv.bodyJson, slotNamesOf(pv))} />}
           </>
         )}
       </section>
 
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      <div className={styles.actions}>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn btn-primary" disabled={saving || offline}>{saving ? 'Saving…' : 'Save template'}</button>
+      <div className={`${p.foot} ${styles.editorFoot}`}>
+        {error ? <p role="alert" className={p.error}>{error}</p>
+          : !isNew && <span className={p.note}>Notes you already made stay as they are.</span>}
+        <button type="button" className={p.btn} onClick={onCancel}>Cancel</button>
+        <button type="submit" className={`${p.btn} ${p.main}`} disabled={saving || offline}>{saving ? 'Saving…' : 'Save template'}</button>
       </div>
     </form>
   )

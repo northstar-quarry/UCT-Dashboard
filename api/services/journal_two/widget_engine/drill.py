@@ -8,7 +8,9 @@ and keeps the rows the cell stands for:
 * `{}`                 -- every row the widget read;
 * `{label}`            -- the split's group whose label is `label` (`aggregate` labels a group
                           `_clip(str(key), 60)`, so a long or hostile member text is found by its clipped
-                          label); with no split, the list label (the symbol, or the day).
+                          label); with no split, the list label (the symbol, or the day). A list's row sends
+                          its second label too (a trade's day), and that has to match as well: a row of
+                          "Recent trades" is one trade, not every trade in its symbol.
                           Two keys whose first 59 characters agree clip to the same label, so they
                           share one bar AND one drill: the drill lists the rows of both;
 * `{label, label2}`    -- a two-way split's cell (the `then` field's label too);
@@ -149,8 +151,8 @@ def _matches(row: dict, plan: dict, src: Any, cell: dict, fields: dict) -> bool:
         return True
     split = plan.get("split")
     if not split:
-        label_key, _ = src.list_labels
-        return nw._clip(str(row.get(label_key) or ""), LABEL_MAX) == cell["label"]
+        said = [nw._clip(str(row.get(k) or ""), LABEL_MAX) for k in src.list_labels]
+        return said[0] == cell["label"] and cell.get("label2", said[1]) == said[1]
     if cell["label"] not in _labels(fields[split["by"]], row):
         return False
     if split.get("then") and "label2" in cell:
@@ -288,6 +290,10 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                         r["title"] = titles.get(r["_tid"], "")
 
     count = sum(1 for r in hits if not r.get("flagged"))
+    if src.key == "trading_days":
+        # Every figure about days counts the days with a trade (measures.py), so those are the days behind it; the
+        # sessions without one were read too, and `count` (what the widget says it read) still has them.
+        hits = [r for r in hits if nw._num(r.get("trade_count"))]
     shape = _SHAPE[src.key]
     out_rows = [shape(r) for r in hits[:MAX_ROWS]]
     live = isinstance(snapshot_count, int) and not isinstance(snapshot_count, bool) \

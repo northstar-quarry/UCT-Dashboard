@@ -14,10 +14,11 @@
 //   make a new BLANK note              -> its body (13Q-2; a template -> its title)
 //   go back to the list (history Back) -> the row that opened it
 //   delete it through ConfirmModal     -> the NEXT row, or the pane heading
-//   close Ask                          -> the Ask toggle
+//   close the AI window                -> the "AI" button
 //   close find                         -> the editor
 //   Escape in the slash / emoji menu   -> the editor, caret unmoved
-//   close the colour menu / outline    -> the toolbar button that opened it
+//   close the colour picker            -> the "Aa" button it opened from
+//   close the outline                  -> the note's "…"
 //   close a Notebook Sheet (Save view) -> the button that opened it
 //   the skip link                      -> the note, or the notes list heading
 //
@@ -27,8 +28,10 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { useNavigate } from 'react-router-dom'
 import { installFetch, landPendingAutosave, latchWave8Flags, noteDetail, NOTES, Providers } from './fixtures'
+import { pressSaveView } from '../tabs/__tests__/toolbarDoors'
 import NotebookTab from '../tabs/NotebookTab'
 import NoteEditorPage from '../components/notebook/NoteEditorPage'
+import { aiButton, formatButton, noteOption, openAi, optionsButton, pressFormat } from '../lib/testing/note.testkit'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) {
@@ -78,17 +81,9 @@ async function openFromList(pane, id) {
   return heading
 }
 
-// Wave 10 lane K2 (D-3): the page-level actions (Duplicate, Lock, Archive, Save as template,
-// Open beside, Delete) sit behind the note's "More note actions" door -- open it first.
-const openMoreNoteActions = (scope = screen) => {
-  const more = scope.getByRole('button', { name: 'More note actions' })
-  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more)
-}
-
 async function deleteOpenNote() {
   const pane = document.getElementById('notebook-pane')
-  openMoreNoteActions(within(pane))
-  fireEvent.click(within(pane).getByRole('button', { name: 'Move to Trash' }))
+  fireEvent.click(noteOption('Move to Trash', within(pane)))
   const dialog = await screen.findByRole('dialog', { name: /Move this note to Trash\?/ })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Move to Trash' }))
   // A note this device still holds unsent words for asks first (wave 6 item
@@ -136,7 +131,7 @@ describe('focus in the Notebook tab', () => {
       [/^\/api\/j2\/notes\/n9$/, { note: fresh }],
     ])
     const pane = await renderTab()
-    fireEvent.click(within(pane).getByRole('button', { name: '+ New' }))
+    fireEvent.click(within(pane).getByRole('button', { name: /^\+\s?New$/ }))
     // The note loads, its editor attaches, and the attach-polling effect places
     // the caret across animation frames -- in jsdom that chain needs real time
     // inside act() to advance, so this polls with `settle` (bounded, ~5 s)
@@ -214,12 +209,11 @@ describe('focus in the Notebook tab', () => {
 
   it('a Notebook Sheet (Save view) gives focus back to the button that opened it', async () => {
     const pane = await renderTab()
-    // S11: Save view is a row of the View menu; the menu hands focus back to its trigger before the
-    // Sheet opens, so the trigger is the button the Sheet returns focus to.
+    // S11: Save this view is a row of the View menu; the menu hands focus back to its trigger before the
+    // window opens, so the trigger is the button the window returns focus to.
     const opener = within(pane).getByRole('button', { name: /^View:/ })
     opener.focus()
-    fireEvent.click(opener)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Save view' }))
+    await pressSaveView()
     const field = await screen.findByRole('textbox', { name: /name/i })
     await waitFor(() => expect(active()).toBe(field))
     fireEvent.keyDown(document, { key: 'Escape' })
@@ -251,23 +245,23 @@ const caretAtEnd = (editor) => act(() => { editor.commands.focus('end') })
 describe('focus in the note editor', () => {
   beforeEach(() => { installFetch(); latchWave8Flags(true) })
 
-  it('closing Ask gives focus back to the Ask toggle', async () => {
+  it('closing the AI window gives focus back to the "AI" button, by its × and by Escape', async () => {
     await renderEditor()
-    const toggle = screen.getByRole('button', { name: /^Ask about this note$/ })
-    toggle.focus()
-    fireEvent.click(toggle)
-    const close = await screen.findByRole('button', { name: 'Close Ask' })
-    close.focus()
-    fireEvent.click(close)
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Close Ask' })).toBeNull())
-    expect(active()).toBe(toggle)
+    for (const how of ['×', 'Escape']) {
+      aiButton().focus()
+      const win = await openAi('Ask this note')
+      const close = within(win).getByRole('button', { name: 'Close AI' })
+      close.focus()
+      if (how === '×') fireEvent.click(close)
+      else fireEvent.keyDown(close, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'AI' })).toBeNull())
+      expect(active(), how).toBe(aiButton())
+    }
   })
 
   it('closing the find bar gives focus back to the note', async () => {
     const editor = await renderEditor()
-    // S10 (audit 2026-11-05, M4): Find is an item in "More note actions" now.
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Find in note' }))
+    fireEvent.click(noteOption('Find in note'))
     const bar = await screen.findByRole('search', { name: 'Find in note' })
     const input = within(bar).getByRole('searchbox', { name: 'Find in note' })
     await waitFor(() => expect(active()).toBe(input))
@@ -304,26 +298,24 @@ describe('focus in the note editor', () => {
     await landPendingAutosave()
   })
 
-  it('closing the colour menu gives focus back to its toolbar button', async () => {
+  it('closing the colour picker gives focus back to the "Aa" it was opened from', async () => {
     await renderEditor()
-    const toggle = screen.getByRole('button', { name: 'Text color and highlight' })
-    toggle.focus()
-    fireEvent.click(toggle)
-    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'))
-    await waitFor(() => expect(active()).not.toBe(toggle)) // focus went INTO the menu
+    formatButton().focus()
+    pressFormat('Text color and highlight')
+    const picker = screen.getByRole('group', { name: 'Text color and highlight' })
+    await waitFor(() => expect(picker.contains(active())).toBe(true)) // focus went INTO the picker
     fireEvent.keyDown(active(), { key: 'Escape' })
-    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('false'))
-    expect(active()).toBe(toggle)
+    await waitFor(() => expect(picker.isConnected).toBe(false))
+    expect(active()).toBe(formatButton())
   })
 
-  // S10 (audit 2026-11-05, M4): the Outline door is an item in "More note actions"; the item hides with the panel, so
-  // closing the outline gives focus to the More door, the control that stays on screen (never <body>).
-  it('closing the outline gives focus back to the More door it was opened from', async () => {
+  // S10 (audit 2026-11-05, M4): Outline is a row of the note's options; the row hides with them, so closing the outline
+  // gives focus to their button, the control that stays on screen (never <body>).
+  it('closing the outline gives focus back to the "…" it was opened from', async () => {
     await renderEditor()
-    const door = screen.getByRole('button', { name: 'More note actions' })
+    const door = optionsButton()
     door.focus()
-    fireEvent.click(door)
-    const toggle = screen.getByRole('button', { name: 'Outline' })
+    const toggle = noteOption('Outline')
     fireEvent.click(toggle)
     const item = (await screen.findAllByText('Setup')).map((el) => el.closest('button[data-outline-item]')).find(Boolean)
     item.focus()

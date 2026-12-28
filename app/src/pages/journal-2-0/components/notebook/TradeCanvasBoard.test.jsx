@@ -35,14 +35,16 @@ vi.mock('./ChartEmbed', () => ({
 
 // eslint-disable-next-line import/first
 import TradeCanvasBoard from './TradeCanvasBoard'
+import { choose, chosen, closeMenu, menuRow, menuRows, pressRow, rowNames } from '../../lib/testing/card.testkit'
 
 const VW = 1200
 const VH = 700
+let boardWidth = VW
 let editor = null
 
 beforeAll(async () => {
   await loadHistoryHelpers()
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return VW } })
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return boardWidth } })
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return VH } })
   HTMLElement.prototype.getBoundingClientRect = function rect() {
     return { left: 0, top: 0, right: VW, bottom: VH, width: VW, height: VH, x: 0, y: 0, toJSON() {} }
@@ -50,6 +52,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  boardWidth = VW
   renders.clear(); chartAttrs.clear()
   global.fetch = vi.fn(async (url) => ({
     ok: true, status: 200,
@@ -76,6 +79,7 @@ function mount(board = emptyBoard(), props = {}) {
   return { ...utils, viewport, board: () => boardFromEditor(editor) }
 }
 
+const CANVAS = { name: 'Options for this canvas' }
 const cards = () => [...document.querySelectorAll('[data-canvas-item]')]
 const cardEl = (id) => document.querySelector(`[data-canvas-item="${id}"]`)
 const key = (el, k, opts = {}) => fireEvent.keyDown(el, { key: k, ...opts })
@@ -120,9 +124,11 @@ describe('adding things — every add is ONE editor transaction', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Chart/ }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a chart' })
     fireEvent.change(within(dlg).getByLabelText('Ticker'), { target: { value: 'amd' } })
-    fireEvent.change(within(dlg).getByLabelText('Timeframe'), { target: { value: '60' } })
-    fireEvent.click(within(dlg).getByLabelText(/Frozen/))
-    fireEvent.change(within(dlg).getByLabelText('Frozen as of'), { target: { value: '2026-09-24' } })
+    expect(chosen('Timeframe', within(dlg))).toBe('Daily')
+    choose('Timeframe', '1 hour', within(dlg))
+    expect(within(dlg).queryByLabelText('Day')).toBeNull()      // a live chart has no day to ask for
+    choose('Shows', 'One day, frozen', within(dlg))
+    fireEvent.change(within(dlg).getByLabelText('Day'), { target: { value: '2026-09-24' } })
     fireEvent.click(within(dlg).getByRole('button', { name: 'Add chart' }))
     const item = board().items[0]
     expect(item).toMatchObject({ kind: 'chart', symbol: 'AMD', tf: '60', mode: 'frozen', asOf: '2026-09-24' })
@@ -141,11 +147,12 @@ describe('adding things — every add is ONE editor transaction', () => {
     fireEvent.click(within(dlg).getByRole('button', { name: 'Add chart' }))
     expect(within(dlg).getByRole('alert').textContent).toMatch(/ticker symbol/)
     fireEvent.change(within(dlg).getByLabelText('Ticker'), { target: { value: 'NVDA' } })
-    fireEvent.click(within(dlg).getByLabelText(/Frozen/))
-    fireEvent.change(within(dlg).getByLabelText('Frozen as of'), { target: { value: '2999-01-01' } })
+    choose('Shows', 'One day, frozen', within(dlg))
+    fireEvent.change(within(dlg).getByLabelText('Day'), { target: { value: '2999-01-01' } })
     fireEvent.click(within(dlg).getByRole('button', { name: 'Add chart' }))
     expect(within(dlg).getByRole('alert').textContent).toMatch(/after today/)
-    fireEvent.click(within(dlg).getByLabelText(/Live/))
+    choose('Shows', 'Live', within(dlg))
+    expect(within(dlg).queryByRole('alert')).toBeNull()       // what was wrong is gone with the day
     fireEvent.click(within(dlg).getByRole('button', { name: 'Add chart' }))
     expect(board().items[0]).toMatchObject({ symbol: 'NVDA', mode: 'live', asOf: null })
     await screen.findByTestId('fake-chart')
@@ -160,7 +167,7 @@ describe('adding things — every add is ONE editor transaction', () => {
     fireEvent.change(within(dlg).getByLabelText('Entry price'), { target: { value: '182.50' } })
     fireEvent.change(within(dlg).getByLabelText('Stop price'), { target: { value: '171' } })
     fireEvent.change(within(dlg).getByLabelText('Target price'), { target: { value: '$205' } })
-    expect(within(dlg).getByLabelText('Draw it on').value).toBe(start.items[0].id)  // the only chart
+    expect(chosen('Draw on', within(dlg))).toBe('NVDA · Daily')  // the only chart
     fireEvent.click(within(dlg).getByRole('button', { name: 'Add levels' }))
     const lv = board().levels
     expect(lv.map((l) => [l.role, l.price, l.chartId])).toEqual([
@@ -181,13 +188,34 @@ describe('adding things — every add is ONE editor transaction', () => {
     const [a, b] = board().items
     fireEvent.pointerDown(cardEl(a.id), { pointerId: 1, clientX: 10, clientY: 10, button: 0 })
     fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 10, clientY: 10 })
-    fireEvent.click(screen.getByRole('button', { name: /^Arrow$/ }))
+    fireEvent.click(within(screen.getByRole('toolbar', { name: 'Selected cards' })).getByRole('button', { name: 'Arrow' }))
     const dlg = await screen.findByRole('dialog', { name: 'Arrows' })
-    expect(within(dlg).getByLabelText('Draw an arrow to').value).toBe(b.id)
-    fireEvent.change(within(dlg).getByLabelText('Label (optional)'), { target: { value: 'if it holds' } })
+    expect(chosen('To', within(dlg))).toBe('Text card: second')
+    fireEvent.change(within(dlg).getByLabelText('Label'), { target: { value: 'if it holds' } })
     fireEvent.click(within(dlg).getByRole('button', { name: 'Add arrow' }))
     expect(board().edges).toEqual([expect.objectContaining({ from: a.id, to: b.id, label: 'if it holds' })])
     expect(document.querySelectorAll('[data-canvas-edge]')).toHaveLength(1)
+    // …and taken away again, from the same window.
+    fireEvent.click(within(screen.getByRole('toolbar', { name: 'Selected cards' })).getByRole('button', { name: 'Arrow' }))
+    const again = await screen.findByRole('dialog', { name: 'Arrows' })
+    fireEvent.click(within(again).getByRole('button', { name: /^Remove the arrow to / }))
+    expect(board().edges).toEqual([])
+  })
+  it('a level whose kind is changed takes the new kind\'s name with it; a name of the member\'s own stays', async () => {
+    let start = addItems(emptyBoard(), [makeChart({ x: 0, y: 0, symbol: 'NVDA' })]).board
+    start = addLevels(start, [{ role: 'entry', label: 'Entry', price: 180 }, { role: 'custom', label: 'Add-on', price: 190 }])
+    const { board } = mount(start)
+    const kindOf = async (open, from, to) => {
+      fireEvent.click(screen.getByRole('button', { name: open }))
+      const dlg = await screen.findByRole('dialog', { name: 'Edit level' })
+      expect(chosen('Kind', within(dlg))).toBe(from)
+      choose('Kind', to, within(dlg))
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Save level' }))
+    }
+    await kindOf('Edit Entry 180.00', 'Entry', 'Stop')
+    await kindOf('Edit Add-on 190.00', 'Other', 'Target')
+    expect(board().levels.map((l) => [l.role, l.label, l.price]).sort((a, b) => a[2] - b[2]))
+      .toEqual([['stop', 'Stop', 180], ['target', 'Add-on', 190]])
   })
 })
 
@@ -332,13 +360,38 @@ describe('⛔ pointer — a drag commits ONCE and never re-renders the other car
     const a = board().items[0]
     fireEvent.pointerDown(cardEl(a.id), { pointerId: 1, clientX: 10, clientY: 10, button: 0 })
     fireEvent.pointerUp(document.querySelector('[role="application"]'), { pointerId: 1, clientX: 10, clientY: 10 })
-    const bar = screen.getByRole('toolbar', { name: 'Selected cards' })
-    fireEvent.click(within(bar).getByRole('button', { name: 'Make larger' }))
+    const bar = () => ({ scope: within(screen.getByRole('toolbar', { name: 'Selected cards' })) })
+    expect(within(screen.getByRole('toolbar', { name: 'Selected cards' })).getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label')))
+      .toEqual(['Edit', 'Arrow', 'Options for this card'])
+    expect(rowNames(bar())).toEqual(['Duplicate', 'Make larger', 'Make smaller', 'Delete'])
+    pressRow('Make larger', bar())
     expect(board().items[0].w).toBeGreaterThan(a.w)
-    fireEvent.click(within(bar).getByRole('button', { name: 'Duplicate' }))
+    const larger = board().items[0].w
+    pressRow('Make smaller', bar())
+    expect(board().items[0].w).toBeLessThan(larger)
+    pressRow('Duplicate', bar())
     expect(board().items).toHaveLength(3)
-    fireEvent.click(within(screen.getByRole('toolbar', { name: 'Selected cards' })).getByRole('button', { name: 'Delete' }))
+    pressRow('Delete', bar())
     expect(board().items).toHaveLength(2)
+  })
+  it('several cards at once: one name for them, and no button that works on one alone', () => {
+    const { viewport } = mount(two())
+    act(() => { key(viewport, 'a', { ctrlKey: true }) })
+    const bar = screen.getByRole('toolbar', { name: 'Selected cards' })
+    expect(bar).toHaveTextContent('2 cards')
+    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Options for these cards'])
+  })
+  it('the arrow keys in a card\'s open menu walk the menu and leave the card where it is', () => {
+    const { viewport, board } = mount(two())
+    const first = cardEl(board().items[0].id)
+    fireEvent.pointerDown(first, { pointerId: 1, clientX: 10, clientY: 10, button: 0 })
+    fireEvent.pointerUp(viewport, { pointerId: 1, clientX: 10, clientY: 10 })
+    const before = board().items.map((i) => [i.x, i.y])
+    const rows = menuRows()
+    act(() => { rows[0].focus(); key(rows[0], 'ArrowDown') })
+    act(() => { key(document.activeElement, 'ArrowRight') })
+    expect(board().items.map((i) => [i.x, i.y])).toEqual(before)
+    closeMenu()
   })
 })
 
@@ -355,6 +408,31 @@ describe('⛔ performance — only what is on screen is rendered', () => {
     act(() => { key(viewport, 'Tab') })
     for (let i = 0; i < 30; i += 1) act(() => { key(document.activeElement, 'Tab') })
     expect(document.activeElement.getAttribute('data-canvas-item')).toBeTruthy()
+  })
+})
+
+describe('a narrow board (a phone, or a note beside the list)', () => {
+  const plan = () => {
+    const b = addItems(emptyBoard(), [makeChart({ x: 0, y: 0, symbol: 'NVDA' })]).board
+    return addLevels(b, [{ role: 'entry', price: 10 }])
+  }
+  it('puts zoom into the canvas\' own menu, and starts with the list of levels closed', () => {
+    boardWidth = 380
+    mount(plan())
+    expect(screen.queryByRole('button', { name: 'Show everything' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Plan levels' })).toBeNull()
+    expect(rowNames(CANVAS)).toEqual(['Show the levels', 'Snap to the grid', 'Zoom in', 'Zoom out', 'Show everything'])
+    expect(menuRow('Show the levels', CANVAS)).toHaveAttribute('aria-checked', 'false')
+    pressRow('Show the levels', CANVAS)
+    expect(screen.getByRole('region', { name: 'Plan levels' })).toBeTruthy()
+  })
+  it('CONTROL — a wide one keeps zoom in its bar and shows the levels', () => {
+    mount(plan(), { onLinkFromNote: () => {} })
+    expect(screen.getByRole('button', { name: 'Show everything' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Plan levels' })).toBeTruthy()
+    expect(rowNames(CANVAS)).toEqual(['Show the levels', 'Snap to the grid', 'Link it from a thesis…', 'Keys'])
+    pressRow('Show the levels', CANVAS)
+    expect(screen.queryByRole('region', { name: 'Plan levels' })).toBeNull()
   })
 })
 

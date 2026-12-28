@@ -22,13 +22,13 @@ function Row({ row, picked, onPick }) {
   const labelId = useId()
   return (
     <div role="group" aria-labelledby={labelId} className={own.row}>
-      <span id={labelId} className={own.rowLabel}>{row.name}</span>
-      <div className={own.choices}>
+      <span id={labelId} className={styles.fieldName}>{row.name}</span>
+      <div className={styles.choices}>
         {CHECKIN_LEVELS.map((v) => {
           const on = picked === v
           return (
             <button key={v} type="button" aria-pressed={on} aria-label={`${row.name}: ${row.words[v]}`}
-              className={`btn btn-ghost ${styles.tap} ${own.choice} ${on ? own.on : ''}`}
+              className={styles.btn}
               onClick={() => onPick(row.key, on ? '' : v)}>
               {row.words[v]}
             </button>
@@ -44,7 +44,7 @@ export default function MoodCheckInBlock({ params, setParams, editable }) {
   const p = params || {}
   if (!editable) {
     const words = checkinText(p)
-    return <p className={own.words}>{words || 'No check-in yet.'}</p>
+    return <p className={words ? styles.emptyTitle : styles.muted}>{words || 'No check-in yet.'}</p>
   }
   const pick = (key, value) => {
     // Final fix M2: through useBlockParams's latest-value merge, as a function of the LATEST params, so
@@ -58,7 +58,7 @@ export default function MoodCheckInBlock({ params, setParams, editable }) {
   return (
     <div className={own.rows}>
       {ROWS.map((row) => <Row key={row.key} row={row} picked={p[row.key]} onPick={pick} />)}
-      <p className={styles.muted}>{anyPick && day ? `Checked in for ${day}` : PROMPT}</p>
+      <p className={styles.muted}>{anyPick && day ? `For ${day}` : PROMPT}</p>
       {notSaved && <p role="status" className={styles.muted}>That choice couldn't be saved. Nothing was changed.</p>}
     </div>
   )

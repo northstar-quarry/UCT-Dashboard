@@ -17,7 +17,7 @@ export const FIGURES = Object.freeze([
   fig('worst_trade', 'best-worst', 'Worst trade'),
   fig('avg_hold_days', 'avg-hold', 'Average hold (days)'),
   fig('profitable_days_pct', 'profitable-days', 'Profitable days'),
-  fig('fees', 'fees', 'Fees'),
+  fig('fees', 'gross-net', 'Fees'),
   fig('day_sharpe', 'sharpe', 'Sharpe ratio (per day)'),
 ])
 export const FIRST_FIGURES = Object.freeze(FIGURES.filter(f => f.first).map(f => f.id))

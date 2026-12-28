@@ -1,0 +1,30 @@
+/* The "…" of a card in a note. Who draws it says where it sits and when it shows. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--card-menu-ink, var(--set-text));
+  cursor: pointer;
+}
+.btn:hover,
+.btn[data-open] {
+  background: var(--card-menu-hover, var(--set-soft-hi));
+  color: var(--card-menu-ink, var(--set-bright));
+}
+.btn:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 1px;
+}
+@media (max-width: 1024px) {
+  .btn {
+    width: var(--tap-min);
+    height: var(--tap-min);
+  }
+}

@@ -13,6 +13,7 @@ import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { __resetBuiltCaches } from '../../../lib/builtWidgets'
 import { installFetch, answer, refusal, payload, callsTo, bodyOf, SUMMARY } from './__fixtures__/builderFixtures'
 import { SHELF_EXAMPLES } from './__fixtures__/shelfExamples'
+import { menuRow, pressRow, queryRow } from '../../../lib/testing/card.testkit'
 
 vi.mock('../../../lib/notebookWidgetsFlags', async (orig) => ({ ...(await orig()), widgetsWaveOn: (w) => w === 8 }))
 
@@ -107,7 +108,7 @@ async function seeItNow(reply, params = SNAP) {
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => reply(String(url), init)))
   const writes = []
   render(<Host params={params} writes={writes} />)
-  fireEvent.click(screen.getByRole('button', { name: 'See it now' }))
+  pressRow('See it now')
   return writes
 }
 const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
@@ -238,19 +239,21 @@ describe('spec 5.10: every failure state reachable in wave 8', () => {
     expect(screen.getByText('+$1,250.00')).toBeInTheDocument()
   })
 
-  it('10. Definition missing: See it now runs the frozen copy, and the ⋯ menu says so', async () => {
+  it('10. Definition missing: See it now runs the frozen copy, and the menu says so', async () => {
     const FROZEN = { ...SNAP, defId: null, defRev: null, asOf: '2026-10-24T15:00:00Z', notice: COPY.missing,
       value: { v1: 1900, n1: 14, s1: '', n: 14 }, count: 14 }
     const writes = await seeItNow((url) => (url.endsWith('/run') ? reply(200, FROZEN) : reply(404, { detail: 'Not Found' })),
       { ...SNAP, defId: 'd-gone' })
     expect(await screen.findByText('+$1,900.00')).toBeInTheDocument()     // the result, from the saved copy
     expect(screen.getByText(COPY.missing)).toBeInTheDocument()
-    expect(bodyOf([null, globalThis.fetch.mock.calls[0][1]]).def).toEqual(SNAP.def)
+    const [run, ...others] = globalThis.fetch.mock.calls.filter(([url]) => String(url).endsWith('/run'))
+    expect(others).toEqual([])
+    expect(bodyOf(run).def).toEqual(SNAP.def)
     expect(writes).toHaveLength(1)
     // A widget whose saved copy is gone, with its own id: the menu reads it and says the same.
     render(<Host params={{ ...SNAP, defId: 'd-gone' }} />)
-    fireEvent.click(screen.getAllByRole('button', { name: 'More for this widget' }).at(-1))
-    await waitFor(() => expect(within(screen.getByTestId('built-menu')).getByText(COPY.missing)).toBeInTheDocument())
+    await waitFor(() => expect(queryRow(COPY.missing, { at: 1 })).toBeTruthy())
+    expect(menuRow(COPY.missing, { at: 1 })).toBeDisabled()               // it says so; there is nothing to press
   })
 
   it('11. Newer plan version: the builder says reload and shows the stored summary, nothing else', async () => {

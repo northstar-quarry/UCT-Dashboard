@@ -3,7 +3,7 @@
 //
 // P0.8's two new surfaces through 8A's axe harness (the new-surface rule: a member-facing file with
 // no entry in a11y/notebookSurfaces.js fails surfaceCoverage.test.js by name):
-//   * capture-doors    -- the "Capture from anywhere" box with ALL THREE doors live, in both its
+//   * capture-doors    -- the "Save to Notebook from anywhere" list with ALL THREE doors live, in both its
 //                         shapes (under the import dropzone, and the compact one on the first-run
 //                         welcome) on one screen, which also proves two copies share no heading id;
 //   * shortcut-how-to  -- the iPhone Shortcut how-to sheet, OPEN (it is a portal, so axe reads the
@@ -38,8 +38,8 @@ describe('capture doors -- axe', () => {
       </Providers>,
     )
     // Non-vacuity: all three doors are on screen, in both copies.
-    const regions = await screen.findAllByRole('region', { name: 'Capture from anywhere' })
-    if (regions.length !== 2) throw new Error(`expected two capture boxes, saw ${regions.length}`)
+    const regions = await screen.findAllByRole('region', { name: 'Save to Notebook from anywhere' })
+    if (regions.length !== 2) throw new Error(`expected two lists of doors, saw ${regions.length}`)
     for (const r of regions) {
       await within(r).findByRole('link', { name: /Email to Notebook/ })
       within(r).getByRole('link', { name: /Browser extension/ })

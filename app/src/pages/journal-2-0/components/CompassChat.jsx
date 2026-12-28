@@ -1,112 +1,109 @@
 /**
- * Compass Chat panel — top of the Compass tab.
+ * The chat with Compass: what was said, the question it asks before it changes something, and the message box with one
+ * microphone. Everything else is in its "…": on a card the card's own, elsewhere one beside its name.
  *
- * Composes: header, scrollback, pending-action card, composer, empty state.
- * Hidden entirely when status.enabled = false. Composer disabled when rate
- * limit exhausted.
+ *   - It fills what holds it, and scrolls inside itself.
+ *   - A member who has not met Compass is offered the interview first, or can go straight to asking.
+ *   - Starter questions name only setups the member has.
+ *   - The day's allowance is said when it is nearly used up.
  */
-import { useState, useRef, useEffect, useMemo, useContext } from 'react'
+import { useState, useRef, useEffect, useImperativeHandle, useMemo } from 'react'
 import UIcon from '../../../components/ui/UIcon'
+import useCompassOff from '../hooks/useCompassOff'
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
-import LoadFailed from './LoadFailed'
+import useJ2Playbook from '../hooks/useJ2Playbook'
+import LoadFailed, { SaveFailed } from './LoadFailed'
 import ChatMessage from './ChatMessage'
 import { isEmptyOldCard } from '../lib/compassCardText'
+import { plainWords } from '../lib/coachMarkdown'
 import ChatActionCard from './ChatActionCard'
+import ConfirmModal from './ConfirmModal'
 import VoiceInputButton from './VoiceInputButton'
-import UnlimitedBadge from './UnlimitedBadge'
-import { VoiceContext } from '../../../context/VoiceContext'
-import useRealtimeSession from '../../../hooks/useRealtimeSession'
-import styles from './CompassChat.module.css'
+import CoachCall from './compass/CoachCall'
+import CompassOff from './compass/CompassOff'
+import useInCall from './compass/useInCall'
 import Textarea from '../../../components/ui/Textarea'
 import { useHasNoHover } from '../../../hooks/useBreakpoint'
 import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
 import { modKeyLabel } from '../lib/platform'
-import { tint } from '../lib/tint'
 import useCardMenu from '../lib/cardMenu'
+import MenuButton from '../board/MenuButton'
+import Waiting from '../board/Waiting'
+import p from './analytics/parts.module.css'
+import w from './CoachWriting.module.css'
+import c from './compass/compass.module.css'
+import styles from './CompassChat.module.css'
 
-const SUGGESTED_PROMPTS = [
-  'How am I doing this week?',
-  "Why did I lose on my worst recent day?",
-  'Compare my Bull Flag and Pullback performance',
-  'What is the biggest pattern in my recent losses?',
-]
+const STARTERS = ['How am I doing this week?', 'Why did I lose on my worst recent day?', 'What is the biggest pattern in my recent losses?']
+const NEARLY = 20      // answers left today, from which on the number is said
 
-const REDO = 'This starts a fresh interview. Your existing profile stays unless you complete the new one. Continue?'
+export const CHAT_AWAY = 'The chat with Compass is not available right now.'
 
-export const CHAT_OFF = 'Compass is turned off for this account. Turn it on in the account settings.'
+const kept = (key) => { try { return localStorage.getItem(key) === 'true' } catch { return false } }
+const keep = (key, on) => { try { localStorage.setItem(key, String(on)) } catch { /* private window: for this visit only */ } }
 
-// `fill`: on a Journal board, where the widget is the frame: no box or title of its own, the talk takes the height.
-export default function CompassChat({ accountId, fill = false }) {
+/** Questions to start with; the one about setups only when the member has two of them. */
+function Starters({ onAsk }) {
+  const { stats } = useJ2Playbook()
+  const [a, b] = [...stats].filter((s) => s.setup && s.tradeCount > 0).sort((x, y) => y.tradeCount - x.tradeCount)
+  const all = a && b ? [...STARTERS, `Compare my ${a.setup} and ${b.setup} trades`] : STARTERS
+  return (
+    <ul className={styles.starters}>
+      {all.map((q) => <li key={q}><button type="button" className={styles.starter} onClick={() => onAsk(q)}><UIcon name="chat" size={14} gold={false} />{q}</button></li>)}
+    </ul>
+  )
+}
+
+/** `ref`: `{ ask(words) }`, for a button beside the chat that puts a question to it. */
+export default function CompassChat({ accountId, ref = null }) {
   const {
-    messages, status, isStreaming, streamingTokens, pendingAction,
+    messages, status, isLoading, isStreaming, streamingTokens, pendingAction, sent,
     error, loadError, refresh, send, confirm, cancel, forgetAll,
     isOnboarding, needsOnboarding,
     startOnboarding, skipOnboarding, redoOnboarding,
   } = useJ2CoachChat(accountId)
-  // Phase 2-C unification: full Realtime voice session from Compass tab.
-  // The session writes its transcript to the same Compass thread via the
-  // P2-B bridge in api/routers/voice.py::_bridge_session_to_compass_thread,
-  // so anything the user says in voice shows up in this chat on the next
-  // refresh. The button is hidden when no VoiceProvider is mounted (e.g.
-  // in component tests rendered without the global app shell).
-  const voice = useContext(VoiceContext)
-  const inVoiceSession = !!voice
-    && voice.mode === 'c' && voice.status !== 'idle' && voice.status !== 'error'
+  // A call writes what was said into this same conversation (api/routers/voice.py::_bridge_session_to_compass_thread).
+  const call = useInCall()
+  const [line, setLine] = useState(null)
+  const free = call.on ? null : line
   const [input, setInput] = useState('')
-  // QA pass 1 (2026-12-20): a phone or tablet has no Cmd key; the shortcut hint is for a keyboard and pointer only.
+  const [asking, setAsking] = useState(null)      // 'clear' | 'again'
+  const [undone, setUndone] = useState(null)      // what did not work, in a sentence
+  const [ttsEnabled, setTtsEnabled] = useState(() => kept('compassTtsEnabled'))
+  const [autoSubmitVoice, setAutoSubmitVoice] = useState(() => kept('compassVoiceAutoSubmit'))
+  // A phone or tablet has no Ctrl key, unless a keyboard is attached to it.
   const noHover = useHasNoHover()
-  // …unless that touch screen has a hardware keyboard (an iPad with a keyboard attached: Lane Y5 / X9).
   const hwKeyboard = useHardwareKeyboard()
   const composerHint = noHover && !hwKeyboard ? 'Type to Compass…' : `Type to Compass… (${modKeyLabel()}+Enter to send)`
-  const scrollerRef = useRef(null)
-  const [showMenu, setShowMenu] = useState(false)
-  const [ttsEnabled, setTtsEnabled] = useState(() => {
-    try { return localStorage.getItem('compassTtsEnabled') === 'true' } catch { return false }
-  })
-  const [autoSubmitVoice, setAutoSubmitVoice] = useState(() => {
-    try { return localStorage.getItem('compassVoiceAutoSubmit') === 'true' } catch { return false }
-  })
-  const lastSpokenIdRef = useRef(null)
 
   // The end stays in view while the member is at the end. That is read when they scroll, not after new text has landed:
   // measured then, a long answer, the card that asks before a change, or a chat just opened was already "not at the end".
+  const scrollerRef = useRef(null)
   const atEnd = useRef(true)
   const onScroll = (e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }
   useEffect(() => {
     const el = scrollerRef.current
-    if (el && (pendingAction || (atEnd.current && (messages.length || streamingTokens)))) el.scrollTop = el.scrollHeight
-  }, [messages.length, streamingTokens, pendingAction])
+    if (el && (pendingAction || (atEnd.current && (messages.length || streamingTokens || sent)))) el.scrollTop = el.scrollHeight
+  }, [messages.length, streamingTokens, pendingAction, sent])
 
-  useEffect(() => {
-    try { localStorage.setItem('compassTtsEnabled', String(ttsEnabled)) } catch {}
-  }, [ttsEnabled])
+  useEffect(() => keep('compassTtsEnabled', ttsEnabled), [ttsEnabled])
+  useEffect(() => keep('compassVoiceAutoSubmit', autoSubmitVoice), [autoSubmitVoice])
 
+  // An answer is read aloud when it comes; what was there before the chat was opened, or before this was turned on, is not.
+  const heard = useRef(undefined)
   useEffect(() => {
-    try { localStorage.setItem('compassVoiceAutoSubmit', String(autoSubmitVoice)) } catch {}
-  }, [autoSubmitVoice])
-
-  useEffect(() => {
-    if (!ttsEnabled) return
-    if (typeof window === 'undefined') return
-    if (!window.speechSynthesis) return
-    const lastAssistant = [...messages].reverse().find(
-      (m) => m.role === 'assistant' && m.content,
-    )
-    if (!lastAssistant) return
-    if (lastAssistant.id === lastSpokenIdRef.current) return
-    lastSpokenIdRef.current = lastAssistant.id
+    if (isLoading) return
+    const last = [...messages].reverse().find((m) => m.role === 'assistant' && m.content)
+    const before = heard.current
+    heard.current = last?.id ?? null
+    if (!ttsEnabled || before === undefined || !last || last.id === before) return
+    if (typeof window === 'undefined' || !window.speechSynthesis) return
     try {
       window.speechSynthesis.cancel()
-      const utterance = new window.SpeechSynthesisUtterance(lastAssistant.content)
-      utterance.rate = 1.0
-      utterance.pitch = 1.0
-      window.speechSynthesis.speak(utterance)
-    } catch { /* ignore */ }
-  }, [messages, ttsEnabled])
-
-  // Stop speaking when the user turns TTS off or navigates away. Without this a
-  // long answer kept talking after the chat was closed, with no control left to
-  // stop it (speechSynthesis outlives the component).
+      window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(plainWords(last.content)))
+    } catch { /* this browser cannot speak */ }
+  }, [messages, ttsEnabled, isLoading])
+  // It stops when this is turned off or the chat is left: the browser's voice outlives the component.
   useEffect(() => {
     if (typeof window === 'undefined' || !window.speechSynthesis) return undefined
     if (!ttsEnabled) { try { window.speechSynthesis.cancel() } catch { /* ignore */ } }
@@ -123,28 +120,33 @@ export default function CompassChat({ accountId, fill = false }) {
     return out
   }, [messages])
 
-  // On a card these are in the card's own menu; elsewhere the chat draws a menu of its own, below.
+  const { off: turnedOff, openSettings } = useCompassOff(accountId)
+  const off = turnedOff || status?.enabled === false
   const canRedo = Boolean(status?.onboarded) && !isOnboarding
-  const items = useMemo(() => (!fill ? null : [
-    { label: 'Speak replies aloud', icon: 'volume', tick: ttsEnabled, run: () => setTtsEnabled(v => !v) },
-    { label: 'Send what I dictate right away', icon: 'mic', tick: autoSubmitVoice, run: () => setAutoSubmitVoice(v => !v) },
-    canRedo && { label: 'Do the interview again', icon: 'refresh', run: () => { if (window.confirm(REDO)) redoOnboarding?.() } },
-    { label: 'Clear conversation', icon: 'trash', danger: true, run: () => forgetAll() },
-  ].filter(Boolean)), [fill, ttsEnabled, autoSubmitVoice, canRedo, redoOnboarding, forgetAll])
+  const hasMessages = messages.length > 0
+  const items = useMemo(() => (off ? null : [
+    free && { label: 'Talk with Compass', icon: 'mic', run: () => free.start() },
+    { label: 'Speak replies aloud', icon: 'volume', tick: ttsEnabled, run: () => setTtsEnabled((v) => !v) },
+    { label: 'Send what I dictate right away', icon: 'mic', tick: autoSubmitVoice, run: () => setAutoSubmitVoice((v) => !v) },
+    canRedo && { label: 'Do the interview again', icon: 'refresh', line: true, run: () => setAsking('again') },
+    hasMessages && { label: 'Clear conversation', icon: 'trash', danger: true, line: !canRedo, run: () => setAsking('clear') },
+  ].filter(Boolean)), [off, free, ttsEnabled, autoSubmitVoice, canRedo, hasMessages])
   const inCardMenu = useCardMenu(items)
 
-  if (status && status.enabled === false) return fill ? <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{CHAT_OFF}</p> : null
-
-  const limitHit = status?.rate_limit_remaining <= 0
+  const left = status?.rate_limit_remaining
+  const limitHit = left <= 0
   const composerDisabled = isStreaming || limitHit
-
-  const onSubmit = (text) => {
+  const onSubmit = async (text) => {
     const t = (text ?? input).trim()
-    if (!t) return
+    if (!t || composerDisabled) return
     setInput('')
+    setUndone(null)
     atEnd.current = true       // their own words, and the answer, are what they want to see
-    send(t)
+    if (await send(t) === false) setInput((now) => now || t)
   }
+  useImperativeHandle(ref, () => ({ ask: onSubmit }))
+  if (turnedOff) return <CompassOff openSettings={openSettings} />
+  if (off) return <div className={c.none} data-off=""><p>{CHAT_AWAY}</p></div>
 
   const onKeyDown = (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -152,172 +154,47 @@ export default function CompassChat({ accountId, fill = false }) {
       onSubmit()
     }
   }
+  const tried = async (work, sentence) => { setUndone(null); if (await work?.() === false) setUndone(sentence) }
 
-  const hasContent = messages.length > 0 || isStreaming
-  // On a board the main button is the board's soft one; gold there marks only what is chosen.
-  const solid = { background: 'color-mix(in srgb, var(--text) 12%, transparent)', color: 'var(--text-bright)' }
-
+  const shown = messages.filter((m) => m.content !== '[BEGIN_ONBOARDING_INTERVIEW]' && !isEmptyOldCard(m))
+  const empty = !hasMessages && !isStreaming && !loadError
+  const unread = <LoadFailed compact what="your earlier messages" error={loadError} onRetry={refresh} stale={hasMessages} />
   return (
-    <section aria-label={fill ? 'Compass chat' : undefined} style={fill ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : {
-      background: 'var(--bg-elevated)',
-      border: '1px solid var(--border)', borderRadius: 8,
-      margin: '12px 0', padding: '12px 16px',
-    }}>
-      {!(inCardMenu && !isOnboarding) && <header style={{
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        ...(fill ? { flex: 'none', minHeight: 0 } : { marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }),
-      }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: fill ? 'var(--text-muted)' : 'var(--text-bright)' }}>
-          {fill && !isOnboarding ? null : <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : 'Talk to Compass'}</>}
-        </div>
-        {!inCardMenu && <div style={{ position: 'relative' }}>
-          <button
-            type="button" aria-label="Chat options"
-            onClick={() => setShowMenu((v) => !v)}
-            style={{
-              background: 'transparent', border: 'none',
-              color: 'var(--text-muted)', cursor: 'pointer', fontSize: 16,
-            }}
-          >⋯</button>
-          {showMenu && (
-            <div style={{
-              position: 'absolute', right: 0, top: '100%', zIndex: 5,
-              background: 'var(--set-raised)',
-              border: '1px solid var(--border)', borderRadius: 6,
-              minWidth: 200, padding: 4,
-            }}>
-              <button
-                type="button"
-                onClick={() => { setShowMenu(false); forgetAll() }}
-                style={{
-                  display: 'block', width: '100%', textAlign: 'left',
-                  padding: '8px 12px', fontSize: 12,
-                  background: 'transparent', border: 'none',
-                  color: 'var(--text-bright)', cursor: 'pointer',
-                }}
-              >Clear conversation</button>
-              {status?.onboarded && !isOnboarding && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm(REDO)) {
-                      setShowMenu(false)
-                      redoOnboarding && redoOnboarding()
-                    }
-                  }}
-                  style={{
-                    display: 'block', width: '100%', textAlign: 'left',
-                    padding: '8px 12px', fontSize: 12,
-                    background: 'transparent', border: 'none',
-                    color: 'var(--text-bright)', cursor: 'pointer',
-                  }}
-                >Redo onboarding</button>
-              )}
-              <button
-                type="button"
-                onClick={() => { setTtsEnabled((v) => !v) }}
-                style={{
-                  display: 'block', width: '100%', textAlign: 'left',
-                  padding: '8px 12px', fontSize: 12,
-                  background: 'transparent', border: 'none',
-                  color: 'var(--text-bright)', cursor: 'pointer',
-                }}
-              >
-                {ttsEnabled ? <><UIcon name="volume" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Speaking replies (click to mute)</> : <><UIcon name="volumeOff" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Speak Compass replies</>}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setAutoSubmitVoice((v) => !v) }}
-                style={{
-                  display: 'block', width: '100%', textAlign: 'left',
-                  padding: '8px 12px', fontSize: 12,
-                  background: 'transparent', border: 'none',
-                  color: 'var(--text-bright)', cursor: 'pointer',
-                }}
-              >
-                {autoSubmitVoice ? <><UIcon name="bolt" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Voice auto-submits (click to disable)</> : <><UIcon name="edit" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Voice fills input (click to auto-submit)</>}
-              </button>
-            </div>
-          )}
-        </div>}
-      </header>}
+    <section aria-label="Compass chat" className={styles.chat}>
+      {call.can && <CoachCall ref={setLine} />}
+      {!inCardMenu && (
+        <header className={styles.head}>
+          <h2>Chat</h2>
+          <MenuButton label="Options for the chat" title="Options" items={items} className={p.icon} testId="chat-menu" />
+        </header>
+      )}
+      {isOnboarding && <p className={styles.about}><b>Onboarding interview.</b> Your answers tell Compass how you trade.</p>}
 
-      <div ref={scrollerRef} onScroll={onScroll} style={{
-        ...(fill ? { flex: '1 1 0' } : { maxHeight: 480 }), overflowY: 'auto', padding: '4px 2px', minHeight: 80,
-        overscrollBehavior: 'contain',  // keep scroll inside the chat (no page-scroll bleed on touch)
-      }}>
-        {!hasContent && needsOnboarding && (
-          <div style={{ textAlign: 'center', padding: '24px 8px', color: 'var(--text-muted)' }}>
-            <div style={{ fontSize: 32, marginBottom: 6 }}><UIcon name="compass" size={32} /></div>
-            <div style={{ fontSize: 14, marginBottom: 4 }}>
-              <strong style={{ color: 'var(--text-bright)' }}>Welcome to Compass.</strong>
-            </div>
-            <div style={{ fontSize: 12, margin: '0 auto 14px', maxWidth: 380, lineHeight: 1.6, textWrap: 'balance' }}>
-              Before we start coaching, I'd like to interview you for a few minutes
-              so I can be useful to you.
-            </div>
-            <button
-              type="button"
-              onClick={() => startOnboarding && startOnboarding()}
-              style={{
-                padding: '10px 18px', fontSize: 13, fontWeight: 600,
-                background: solid.background, color: solid.color,
-                border: 'none', borderRadius: 6, cursor: 'pointer',
-              }}
-            >
-              <UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />Start onboarding interview
-            </button>
-            <div style={{ marginTop: 12 }}>
-              <button
-                type="button"
-                onClick={() => skipOnboarding && skipOnboarding()}
-                style={{
-                  fontSize: 11, color: 'var(--text-muted)', background: 'none',
-                  border: 'none', cursor: 'pointer', textDecoration: 'underline',
-                }}
-              >
-                Skip and start chatting →
-              </button>
+      <div ref={scrollerRef} onScroll={onScroll} className={styles.said} style={{ overflowY: 'auto' }}>
+        {isLoading && !hasMessages && !isStreaming && <Waiting kind="list" n={3} />}
+        {!hasMessages && unread}
+        {!isLoading && empty && needsOnboarding && (
+          <div className={styles.empty}>
+            <h3>Welcome to Compass.</h3>
+            <p>It starts with a few questions about how you trade, so its answers fit you. That takes a few minutes.</p>
+            <div className={styles.go}>
+              <button type="button" className={w.act} data-main="" onClick={() => startOnboarding?.()}>Start the interview</button>
+              <button type="button" className={w.act} onClick={() => tried(skipOnboarding, 'The interview could not be skipped. Try again.')}>Skip it</button>
             </div>
           </div>
         )}
-
-        {!hasContent && !needsOnboarding && (
-          <div style={{ textAlign: 'center', padding: '24px 8px', color: 'var(--text-muted)' }}>
-            <div style={{ fontSize: 24, marginBottom: 6 }}><UIcon name="compass" size={24} /></div>
-            <div style={{ fontSize: 13, marginBottom: 4 }}>
-              <strong style={{ color: 'var(--text-bright)' }}>Compass is here.</strong>
-            </div>
-            <div style={{ fontSize: 12, marginBottom: 12 }}>
-              Ask me anything about your trading.
-            </div>
-            <div style={{
-              display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: 6, maxWidth: 700, margin: '0 auto',
-            }}>
-              {SUGGESTED_PROMPTS.map((p) => (
-                <button
-                  key={p} type="button"
-                  onClick={() => onSubmit(p)}
-                  className={styles.starter}
-                >{p}</button>
-              ))}
-            </div>
+        {!isLoading && empty && !needsOnboarding && (
+          <div className={styles.empty}>
+            <h3>Compass is here.</h3>
+            <p>Ask about your trading. You can type or speak.</p>
+            <Starters onAsk={onSubmit} />
           </div>
         )}
 
-        {messages
-          .filter((m) => m.content !== '[BEGIN_ONBOARDING_INTERVIEW]' && !isEmptyOldCard(m))
-          .map((m) => (
-            <ChatMessage key={m.id} message={m} toolResults={toolResults} />
-          ))}
-
-        {isStreaming && streamingTokens && (
-          <ChatMessage
-            message={{ id: '_streaming', role: 'assistant', content: streamingTokens + '▌' }}
-            toolResults={{}}
-          />
-        )}
+        {shown.map((m) => <ChatMessage key={m.id} message={m} toolResults={toolResults} />)}
+        {isStreaming && sent && <ChatMessage message={{ id: '_sent', role: 'user', content: sent }} />}
+        {isStreaming && streamingTokens && <ChatMessage message={{ id: '_streaming', role: 'assistant', content: streamingTokens }} />}
+        {isStreaming && <p className={styles.busy} role="status">{streamingTokens ? 'Compass is writing…' : 'Compass is thinking…'}</p>}
 
         {pendingAction && (
           <ChatActionCard
@@ -329,123 +206,42 @@ export default function CompassChat({ accountId, fill = false }) {
         )}
       </div>
 
-      <LoadFailed compact what="your earlier messages" error={loadError} onRetry={refresh} stale={messages.length > 0} />
-      {error && (
-        <div role="alert" style={{
-          margin: '6px 0', padding: '6px 10px', fontSize: 11,
-          background: 'var(--set-bad-soft)', color: 'var(--set-bad)',
-          border: `1px solid ${tint('set-bad', 40)}`, borderRadius: 4,
-        }}>{String(error)}</div>
+      {hasMessages && unread}
+      {(undone || error) && <SaveFailed message={undone || String(error)} />}
+      {call.on && (
+        <div className={styles.call} role="status">
+          <UIcon name="mic" size={14} gold={false} />{call.opening ? 'Calling Compass…' : 'You are talking with Compass.'}
+          <button type="button" className={w.act} onClick={() => line?.end()}>End the call</button>
+        </div>
       )}
 
-      <div style={{ marginTop: 8, flex: 'none' }}>
-        {/* On a board the day's count is right under it, and the two would contradict each other. */}
-        {!fill && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
-          <UnlimitedBadge />
-        </div>}
-        <Textarea aria-label="Message Compass"
-          rows={2}
-          className={styles.composerInput}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder={limitHit ? 'Daily limit reached. Resets at midnight UTC.' : composerHint}
-          disabled={composerDisabled}
-          style={{
-            width: '100%', boxSizing: 'border-box', padding: '8px 12px',
-            fontSize: 13, fontFamily: 'inherit',
-            background: 'var(--set-well)', color: 'var(--text-bright)',
-            border: '1px solid var(--border)', borderRadius: 6, resize: 'vertical',
-          }}
+      <div className={styles.box}>
+        <Textarea
+          aria-label="Message Compass" rows={2} className={styles.words} value={input} disabled={composerDisabled}
+          placeholder={limitHit ? '' : composerHint} onChange={(e) => setInput(e.target.value)} onKeyDown={onKeyDown}
         />
-        <div className={fill ? styles.boardTools : undefined} style={{ display: 'flex', justifyContent: 'space-between',
-                       alignItems: fill ? 'flex-end' : 'center', gap: fill ? 8 : undefined, marginTop: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, ...(fill ? { flexWrap: 'wrap', flex: 1, minWidth: 0 } : null) }}>
-            <VoiceInputButton
-              onTranscript={(text) => {
-                if (autoSubmitVoice) {
-                  onSubmit(text)
-                } else {
-                  setInput(text)
-                }
-              }}
-              disabled={composerDisabled}
-              hintInFlow={fill}
-            />
-            {voice && (
-              <TalkToCompassButton
-                quiet={fill}
-                inVoiceSession={inVoiceSession}
-                disabled={composerDisabled && !inVoiceSession}
-              />
-            )}
-            <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-              {limitHit
-                ? 'Daily limit reached'
-                : `${status?.rate_limit_remaining ?? 200} left today`}
-            </span>
-          </div>
-          <button
-            type="button"
-            className={styles.sendBtn}
-            onClick={() => onSubmit()}
-            disabled={composerDisabled || !input.trim()}
-            style={{
-              padding: '5px 14px', fontSize: 12, fontWeight: 600,
-              background: solid.background, color: solid.color,
-              border: 'none', borderRadius: 4, cursor: composerDisabled ? 'not-allowed' : 'pointer',
-              opacity: composerDisabled || !input.trim() ? 0.5 : 1,
-            }}
-          >Send</button>
+        <div className={styles.tools}>
+          <VoiceInputButton hintDeferred disabled={composerDisabled} onTranscript={(text) => { if (autoSubmitVoice) onSubmit(text); else setInput(text) }} />
+          {limitHit
+            ? <span className={styles.left}>Daily limit reached. You can write again after midnight, New York time.</span>
+            : left <= NEARLY && <span className={styles.left}>{left} left today</span>}
+          <button type="button" className={`${w.act} ${styles.send}`} data-main="" onClick={() => onSubmit()} disabled={composerDisabled || !input.trim()}>Send</button>
         </div>
       </div>
-      <div style={{
-        fontSize: 10, color: 'var(--text-muted)', textAlign: 'center',
-        padding: '6px 12px 2px', lineHeight: 1.4,
-      }}>
-        Compass is an educational trading coach — not personalized financial advice. Its
-        verdicts grade setups against the firm's own method; they are not recommendations
-        to buy or sell for your account.
-      </div>
+      <p className={styles.small}>Compass is a coach for learning, not financial advice.</p>
+
+      {asking === 'clear' && (
+        <ConfirmModal
+          title="Clear this conversation?" body="Every message in it goes for good. What Compass knows about you stays." confirmLabel="Clear conversation"
+          onConfirm={() => tried(forgetAll, 'The conversation could not be cleared. Try again.')} onClose={() => setAsking(null)}
+        />
+      )}
+      {asking === 'again' && (
+        <ConfirmModal
+          title="Do the interview again?" body="A new interview starts in this chat. What Compass knows about you stays until you finish it." confirmLabel="Start the interview" tone="primary"
+          onConfirm={() => { redoOnboarding?.() }} onClose={() => setAsking(null)}
+        />
+      )}
     </section>
-  )
-}
-
-
-/**
- * TalkToCompassButton — sub-component so the realtime-session hook is only
- * instantiated when the parent has a VoiceProvider in scope. The hook is
- * imported eagerly but only mounted from within this child, which itself
- * is only rendered when VoiceContext has a non-null value.
- */
-// `quiet`: on a board gold means chosen, so the button is gold only during a call.
-function TalkToCompassButton({ inVoiceSession, disabled, quiet = false }) {
-  // This component is only rendered when VoiceContext has a non-null value,
-  // so it is safe to call useRealtimeSession (which depends on useVoice).
-  const { connect, disconnect } = useRealtimeSession()
-  return (
-    <button
-      type="button"
-      onClick={() => (inVoiceSession ? disconnect() : connect('compass'))}
-      disabled={disabled}
-      title={inVoiceSession
-        ? 'Tap to end the voice conversation'
-        : 'Open a full voice conversation with Compass'}
-      style={{
-        padding: '4px 10px', fontSize: 11, fontWeight: 600,
-        background: inVoiceSession ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
-        boxShadow: inVoiceSession ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
-        color: 'var(--text-bright)',
-        border: `1px solid ${inVoiceSession ? 'transparent' : 'var(--border)'}`,
-        borderRadius: 4,
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.4 : 1,
-      }}
-      aria-label={inVoiceSession
-        ? 'End voice conversation'
-        : 'Start voice conversation with Compass'}
-    >
-      {inVoiceSession ? '◉ End call' : <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />Talk</>}
-    </button>
   )
 }

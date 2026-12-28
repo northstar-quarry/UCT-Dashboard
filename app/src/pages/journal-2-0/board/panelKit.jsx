@@ -3,15 +3,26 @@ import { useEffect, useRef } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import s from './Board.module.css'
 
-// A floating panel: Escape closes it and focus goes back to whatever opened it. `tabs`: a <PanelTabs> under its name.
+// A floating panel: Escape closes it and focus goes back to whatever opened it. `tabs`: a <PanelTabs> under its name; a
+// window with tabs keeps one height, so going from one to another never moves its edge.
 export function Panel({ title, onClose, children, foot, testId, opener, tabs = null }) {
   const ref = useRef(null)
   useEffect(() => {
     ref.current?.querySelector('input, button')?.focus({ preventScroll: true })
     return () => { if (opener?.isConnected) opener.focus() }
   }, [opener])
+  // The page's floating button (the Compass dot at the right edge) stands aside while a panel is there (FloatingOrb.module.css).
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.sidePanel = String((Number(root.dataset.sidePanel) || 0) + 1)
+    return () => {
+      const left = (Number(root.dataset.sidePanel) || 1) - 1
+      if (left > 0) root.dataset.sidePanel = String(left)
+      else delete root.dataset.sidePanel
+    }
+  }, [])
   return (
-    <div ref={ref} className={s.panel} role="dialog" aria-label={title} data-testid={testId} data-menus="theme"
+    <div ref={ref} className={s.panel} role="dialog" aria-label={title} data-testid={testId} data-menus="theme" data-tabbed={tabs ? '' : undefined}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className={s.panelHead}>
         <h2 className={s.panelTitle}>{title}</h2>

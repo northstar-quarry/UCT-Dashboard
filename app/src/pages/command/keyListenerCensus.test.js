@@ -299,7 +299,6 @@ const BASELINE = {
   'app/src/pages/charts/placement/GhostPreview.jsx': { literal: 1 },
   'app/src/pages/charts/popout/PopoutWindow.jsx': { literal: 2 },
   'app/src/pages/charts/widgets/BreadthSettingsPanel.jsx': { literal: 1 },
-  'app/src/pages/charts/widgets/BreadthWidget.jsx': { literal: 1 },
   'app/src/pages/charts/widgets/CalendarTimeline.jsx': { literal: 1 },
   'app/src/pages/charts/widgets/ChartDateNav.jsx': { literal: 1 },
   'app/src/pages/charts/widgets/ChartWidget.jsx': { literal: 1 },
@@ -315,32 +314,14 @@ const BASELINE = {
   'app/src/pages/community/components/ProfileCard.jsx': { literal: 1 },
   'app/src/pages/desk/ArticleReader.jsx': { literal: 1 },
   'app/src/pages/desk/VideosSection.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/AddPositionModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/AddTradeModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/ClosePositionModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/ColumnsPicker.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/ConfirmModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/DeleteAllModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/EditPositionModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/GenerateReportModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/ImportCsvModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/PortfolioSettingsModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/ShortcutCheatSheet.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/TradeDrawer.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/accounts/AccountSelector.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/accounts/DeleteAccountModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/accounts/NewAccountModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/calendar/MiniMonthNav.jsx': { literal: 1 },
+  'app/src/pages/journal-2-0/components/calendar/DayDetailPage.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/notebook/CaptureHost.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/notebook/TableToolbar.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/notebook/UnsentTrashDialog.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/notebook/WidgetPalette.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/notebook/onboarding/NotebookTour.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/options/AddOptionStrategyModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/options/CloseOptionStrategyModal.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/scope/ScopeBar.jsx': { literal: 2 },
+  'app/src/pages/journal-2-0/components/scope/ScopeBar.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/trade/TradeDetailPage.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/trade/TradeScreenshots.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/lib/blockHandle.js': { literal: 1 },
   'app/src/pages/journal-2-0/lib/calloutNode.js': { literal: 1 },
   'app/src/pages/journal-2-0/lib/codeBlockNode.js': { literal: 1 },
@@ -375,7 +356,7 @@ const BASELINE = {
 }
 
 // ⛔ THE STATED CEILING. Sum of every bucket in BASELINE. Only ever edited DOWN.
-const CEILING = 147
+const CEILING = 127
 
 // This is the test that runs the whole-tree AST walk first (census() is lazy and shared), so the
 // walk's cost lands here: about 5 s alone, and it went past the default 15 s inside a 70-file run.

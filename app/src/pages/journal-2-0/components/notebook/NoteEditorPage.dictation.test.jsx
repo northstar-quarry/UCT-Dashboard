@@ -177,7 +177,9 @@ describe('NoteEditorPage — the camera "Scan" door (wave 7 G5)', () => {
   it('is a toolbar button that opens a rear-camera image picker', async () => {
     const { root } = await mountEditorInPane('main', 'n1')
     const scan = within(root).getByRole('button', { name: 'Scan a document with the camera' })
-    expect(scan.textContent).toContain('Scan')
+    // A picture of a camera, like its neighbours: the name says what it does, and so does the tooltip.
+    expect(scan.querySelector('svg')).not.toBeNull()
+    expect(scan.title).toBe('Scan a document with the camera')
     const input = within(root).getByLabelText('Scan a document with the camera — photo')
     expect(input.getAttribute('type')).toBe('file')
     expect(input.getAttribute('accept')).toBe('image/*')

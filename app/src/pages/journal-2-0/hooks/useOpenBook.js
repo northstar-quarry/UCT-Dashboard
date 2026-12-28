@@ -7,10 +7,12 @@ import useJ2OptionMarks from './useJ2OptionMarks'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../hooks/useBrokerMarkPreference'
-import { resolvedAccountSize } from '../../../lib/accountSize'
+import useAccountSize from './useAccountSize'
 import { currentPriceFor, portfolioAggregates } from '../../../lib/journal-2-0'
 import { useBoardScope } from '../lib/boardScope'
 import { narrowBook, optionToRow } from '../lib/openBook'
+
+const NONE = []
 
 export default function useOpenBook(settings) {
   const { positions: held, isLoading, error, failed, refresh: refreshPositions } = useJ2Positions()
@@ -18,20 +20,20 @@ export default function useOpenBook(settings) {
   const { account } = useJ2SelectedAccount()
   // On a board: its side, setup and symbol. Positions carry no mistake or feeling, and "now" has no date range.
   const scope = useBoardScope()?.scope || null
-  const { positions, strategies: optionStrategies } = useMemo(() => narrowBook(held, written, scope), [held, written, scope])
+  // And of what the member trades (Account settings): with options alone chosen, the figures counted shares that no row showed.
+  const mode = settings?.tradingMode ?? 'both'
+  const [ofShares, ofOptions] = [mode === 'options' ? NONE : held, mode === 'shares' ? NONE : written]
+  const { positions, strategies: optionStrategies } = useMemo(() => narrowBook(ofShares, ofOptions, scope), [ofShares, ofOptions, scope])
 
   const symbols = useMemo(() => held.map((p) => p.symbol), [held])
   const { prices, isStreaming } = useRealtimePrices(symbols)
   // Live-ish option marks (between-syncs freshness for net-liq/Today/rows).
-  const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 })
-  const accountSize = resolvedAccountSize(settings)   // the server's answer, never a re-derived one
-  const showOptions = (settings?.tradingMode ?? 'both') !== 'shares'
+  // Asked for while any is held: the account's value rests on all of them, whatever the filter shows.
+  const { marks: optionMarks } = useJ2OptionMarks({ enabled: written.length > 0 })
+  const { size: accountSize, isDefault: defaultSize } = useAccountSize(settings)
 
   // Option strategies as position-table rows.
-  const optionRows = useMemo(
-    () => (showOptions ? optionStrategies.map((s) => optionToRow(s, optionMarks)) : []),
-    [showOptions, optionStrategies, optionMarks],
-  )
+  const optionRows = useMemo(() => optionStrategies.map((s) => optionToRow(s, optionMarks)), [optionStrategies, optionMarks])
   // Current price per position: live tick when present, else the broker's
   // last-synced mark — so broker rows keep a real price + P&L (and the Value/
   // Unrealized stats + reconciled hero stay correct) after hours when the live
@@ -68,7 +70,7 @@ export default function useOpenBook(settings) {
 
   // `held` / `heldOptions`: the whole book whatever the bar says. The account's value is cash plus ALL of it.
   return {
-    held, heldOptions: written, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize,
+    held, heldOptions: written, inBook: ofShares.length + ofOptions.length, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize, defaultSize,
     isLoading, optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   }
 }

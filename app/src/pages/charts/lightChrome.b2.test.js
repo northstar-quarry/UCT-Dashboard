@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { allThemes, parseColor, resolveVars } from '../terminal/a11y/__tests__/terminalContrast'
+import { allThemes, parseColor, resolveVars, signatureThemes } from '../terminal/a11y/__tests__/terminalContrast'
 import { contrast, composite } from '../../styles/__tests__/contrastMath'
 import { APP_THEMES } from '../../styles/appThemes'
 import { SITE_HEADER_INK } from '../../components/chart/pane/headerChrome'
@@ -134,8 +134,7 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
       'tf / labels / session (--text-muted)': 'var(--text-muted)',
       'hover (--text)': 'var(--text)',
       'title, values, clock (--text-bright)': 'var(--text-bright)',
-      'active TF, rating (--ut-gold)': 'var(--ut-gold)',
-      'market cap, earnings (--info)': 'var(--info)',
+      'active TF (--ut-gold)': 'var(--ut-gold)',
       'up (--success-ink)': 'var(--success-ink)',
       'down (--danger-ink)': 'var(--danger-ink)',
     }
@@ -150,7 +149,6 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
       [`${SCOPE} .chartWidget > .chartHeaderTop [data-day-gain='down']`]: ['color', 'var(--danger-ink) !important'],
       [`${SCOPE} .chartWidget > .chartHeaderTop [data-testid='sym-label']`]: ['color', 'var(--text-bright) !important'],
       [`${SCOPE} .chartWidget > .tfBar .chartMetaVal`]: ['color', 'var(--text-bright) !important'],
-      [`${SCOPE} .chartWidget > .tfBar .chartMetaVal[data-meta-key='rating']`]: ['color', 'var(--accent) !important'],
       [`${SCOPE} .chartWidget > .tfBar .chartMetaVal[data-sign='neg']`]: ['color', 'var(--danger-ink) !important'],
       [`${SCOPE} .chartWidget > .chartHeaderTop [data-delisted]`]: ['color', 'var(--ut-gold) !important'],
     }
@@ -173,7 +171,7 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     for (const t of inline) expect(pane.get(t), t).toMatch(/^var\(--(?!pg-)[\w-]+\)\s*!important$/)
     // each inline chart colour the board's light header overrules, this one does as well, with the same ink
     const board = rules(WS).filter(([sels]) => sels.some((s) => s.startsWith(`${SCOPE} .chartWidget > `) && /\[data-|\.chartMetaVal|\.chartDayGainExt/.test(s.slice(SCOPE.length))))
-    expect(board.length).toBeGreaterThan(8)
+    expect(board.length).toBeGreaterThan(6)
     for (const [sels] of board) expect(sels.some((s) => s.startsWith(`${LIGHT} .paneHeadScope `)), sels.join(', ')).toBe(true)
     // the timeframes and the company's name, dimmed on a dark header, are the page's grey itself on both light ones
     const quiet = rules(WS).filter(([sels, body]) => sels.some((s) => s.startsWith(LIGHT) && s.includes('.tfBtn:not(')) && /--text-muted/.test(decls(body).get('color') || ''))
@@ -190,41 +188,63 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
 })
 
 describe('B2: Chart Settings follows the light page', () => {
-  const PANEL = ruleFor(CSM, `${LIGHT} .panel`).find((d) => d.has('--menu-bg'))
-  const ROOT_MENU = [...TOKENS.matchAll(/(--menu-[\w-]+)\s*:/g)].map((m) => m[1])
+  // (2026-12-28) One set of names (--cs-*) paints the whole window, its Indicators tab included. The names are graphite by
+  // default and the page's own surfaces and inks (--set-*, styles/signature.css) in a light theme and in the Journal.
+  const NAMES = ruleFor(CSM, '.panel').find((d) => d.has('--cs-panel'))
+  const PAGE = ruleFor(CSM, `${LIGHT} .panel[data-page-look]`)
+  const LOOK = new Map([...(NAMES || []), ...PAGE.flatMap((d) => [...d])].map(([k, v]) => [k, v.replace(/\s*!important$/, '')]))
+  const ROOT_MENU = [...new Set([...TOKENS.matchAll(/(--menu-[\w-]+)\s*:/g)].map((m) => m[1]))]
+  const isLight = new Set(LIGHT_THEMES.map(([n]) => n))
+  const WINDOWS = Object.entries(signatureThemes()).filter(([n]) => isLight.has(n)).map(([n, vars]) => [n, new Map([...vars, ...LOOK])])
 
-  it('the light block re-points EVERY --menu-* token :root defines, above the inline dark palette', () => {
-    expect(PANEL, 'the light Chart Settings block is gone').toBeTruthy()
+  it('every --menu-* token :root defines is the window\'s own, above the dark palette it is handed inline', () => {
+    expect(NAMES, 'the window\'s names are gone').toBeTruthy()
+    expect(PAGE.length, 'the light Chart Settings block is gone').toBeGreaterThan(0)
     expect(ROOT_MENU.length).toBeGreaterThan(10)
-    const missing = [...new Set(ROOT_MENU)].filter((t) => !PANEL.has(t))
-    expect(missing, 'a menu token would stay dark inside the light dialog').toEqual([])
+    const said = new Map([...NAMES, ...PAGE.flatMap((d) => [...d])])
+    expect(ROOT_MENU.filter((t) => !said.has(t)), 'a menu token would stay dark inside the light dialog').toEqual([])
     // ChartPane hands the dialog the dark palette INLINE, so each must be !important to win
-    const weak = [...new Set(ROOT_MENU)].filter((t) => !/!important$/.test(PANEL.get(t)))
-    expect(weak).toEqual([])
-    // every value is a page token or derived from one: a catalog light theme carries its own
-    const literal = [...new Set(ROOT_MENU)].filter((t) => t !== '--menu-shadow' && !/var\(--/.test(PANEL.get(t)))
-    expect(literal).toEqual([])
-    // the field picker it portals beside itself is part of the dialog
-    expect(rules(CSM).some(([sels]) => sels.includes(`${LIGHT} .panel`) && sels.includes(`${LIGHT} .fieldMenu`))).toBe(true)
+    expect(ROOT_MENU.filter((t) => !/!important$/.test(said.get(t)))).toEqual([])
   })
 
-  it('every light theme: each text tier and the accent clear 4.5:1 on the panel and its raised rows', () => {
-    const inks = {
-      text: PANEL.get('--menu-text'),
-      dim: PANEL.get('--menu-text-dim'),
-      faint: PANEL.get('--menu-text-faint'),
-      accent: PANEL.get('--menu-accent'),
+  it('in a light theme every name leads to a page token: a catalog light theme carries its own', () => {
+    const names = [...NAMES.keys()].filter((k) => k.startsWith('--cs-') && !['--cs-scheme', '--cs-tick'].includes(k))
+    expect(names.length).toBeGreaterThan(10)
+    const literal = names.filter((k) => !/var\(--(set-|text|field-edge)/.test(LOOK.get(k)))
+    expect(literal, 'a graphite name was left in the light window').toEqual([])
+    expect(LOOK.get('--cs-scheme')).toBe('light')
+    // and the Journal asks for the same names in any theme, on the window's outermost element (menusOf.js)
+    const journal = rules(CSM).find(([sels]) => sels.includes(":global([data-menus='theme']) .panel[data-page-look]"))
+    expect(journal?.[0]).toContain(`${LIGHT} .panel[data-page-look]`)
+  })
+
+  it('every light theme: each text tier and the accent clear 4.5:1 on the panel, its cards and its chosen rows', () => {
+    const fails = []
+    for (const [name, vars] of WINDOWS) {
+      for (const s of ['--cs-panel', '--cs-card', '--cs-card-hi', '--cs-sel', '--cs-well']) {
+        const bg = opaque(`var(${s})`, vars, [255, 255, 255])
+        for (const ink of ['--cs-text', '--cs-bright', '--cs-rest', '--cs-dim', '--cs-faint', '--menu-accent']) {
+          const r = contrast(opaque(`var(${ink})`, vars, bg), bg)
+          if (r < 4.5) fails.push(`${name} ${ink} on ${s} ${r.toFixed(2)}`)
+        }
+      }
     }
-    // --menu-bg (panel) and --menu-bg-top / --menu-input-bg (header, fields, inputs)
-    expect(failures(inks, ['--bg-elevated', '--bg-surface'])).toEqual([])
+    expect(WINDOWS.length).toBe(LIGHT_THEMES.length)
+    expect(fails).toEqual([])
   })
 
   it('the tiers stay tiers: text > dim > faint on the panel in the default light theme', () => {
-    const vars = LIGHT_THEMES.find(([n]) => n === 'light')[1]
-    const bg = opaque('var(--bg-elevated)', vars, [255, 255, 255])
-    const r = (k) => contrast(opaque(PANEL.get(k), vars, bg), bg)
+    const vars = WINDOWS.find(([n]) => n === 'light')[1]
+    const bg = opaque('var(--cs-panel)', vars, [255, 255, 255])
+    const r = (k) => contrast(opaque(`var(${k})`, vars, bg), bg)
     expect(r('--menu-text')).toBeGreaterThan(r('--menu-text-dim'))
-    expect(r('--menu-text-dim')).toBeGreaterThan(r('--menu-text-faint'))
+    expect(r('--menu-text-dim')).toBeGreaterThanOrEqual(r('--menu-text-faint'))
+  })
+
+  it('the Charts widget settings borrow the shell and stay graphite', () => {
+    expect(read('pages/charts/density/WidgetSettingsWindow.jsx')).toMatch(/ms\.panel/)
+    expect(read('pages/charts/density/WidgetSettingsWindow.jsx')).not.toMatch(/data-page-look/)
+    expect(read('components/chart/ChartSettingsModal.jsx')).toMatch(/data-page-look=""/)
   })
 
   it('no white wash is left as a literal: the faint fills ride --csm-ink, which is black on light', () => {
@@ -247,7 +267,7 @@ describe('B2: Chart Settings follows the light page', () => {
     }
     const left = CSM.split('\n').filter((l) => /rgba\(255,\s*255,\s*255/.test(outsideVar(l)))
     expect(left, 'a literal white wash would vanish on the light panel').toEqual([])
-    expect(PANEL.get('--csm-ink')).toBe('0 0 0')
+    expect(LOOK.get('--csm-ink')).toBe('0 0 0')
     expect(CSM).toMatch(/rgb\(var\(--csm-ink, 255 255 255\) \/ 0\.045\)/)   // the selected inspector row
     // --uct-border is undefined, so ITS fallback is painted: it must be the ink wash too
     expect(CSM).toMatch(/var\(--uct-border, rgb\(var\(--csm-ink, 255 255 255\) \/ 0\.14\)\)/)

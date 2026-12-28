@@ -1,4 +1,4 @@
-// The trades a member is looking at, as a file: the filter bar's Export and the trade log's View menu (TradeJournalTab.jsx).
+// The trades a member is looking at, as a file: the filter bar's Export, and on a board the menu of the trade log's card.
 
 /**
  * Build the server-authoritative export URL for the ACTIVE scope. `apiParams`

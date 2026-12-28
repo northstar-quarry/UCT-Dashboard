@@ -1,37 +1,5 @@
-.panel {
-  margin: 10px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg);
-}
-.heading {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-bright);
-  margin-bottom: 6px;
-}
-.noteList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.noteRow {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  color: var(--text-bright);
-  font-size: 13px;
-  padding: 4px 6px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.noteRow:hover {
-  background: var(--set-soft-hi);
-  color: var(--text-bright);
-}
+/* The notes linked to a trade or a holding: a card's one line (pageParts.module.css), each note a soft button that opens it. */
+.notes { display: flex; flex: 1 1 240px; flex-wrap: wrap; gap: 4px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.notes > li { min-width: 0; max-width: 100%; }
+.note { max-width: 100%; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -13,9 +13,8 @@
 //
 // ⛔ A STRUCTURAL RAIL, NOT THE VERDICT. jsdom lays nothing out; the measured boxes are
 // the proof walk's before/after (docs/notebook/proof/f5-*/geometry.json). What this
-// holds is the declarations that produce them -- including WHERE each floor lives:
-// the editor's floor is desktop-only because `.toolbarRow .toolBtn` outranks the touch
-// tier's bare `.toolBtn`, so an unscoped 24 px floor would pull a phone's 44 down.
+// holds is the declarations that produce them -- including WHERE each floor lives: a
+// selector stronger than the touch tier's bare `.toolBtn` would pull a phone's 44 down.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -73,14 +72,13 @@ const px = (v) => {
   return Number(m[1])
 }
 const TOUCH = '(max-width: 1024px)'
-const DESKTOP = '(min-width: 1025px)'
 
 describe('non-vacuity: the parser sees rules, and the @media each sits in', () => {
   it('reads a base rule and a touch-tier rule of the same selector apart', () => {
     const rules = rulesWithMedia(read(join(NB, 'FolderSidebar.module.css')))
     expect(rules.length).toBeGreaterThan(50)
-    expect(lastDecl(rules, '.iconBtn', 'min-width', TOUCH)).toBe('var(--tap-min, 44px)')
-    expect(lastDecl(rules, '.iconBtn', 'padding')).toBe('0 6px')
+    expect(lastDecl(rules, '.rowOptions', 'min-width', TOUCH)).toBe('var(--tap-min, 44px)')
+    expect(lastDecl(rules, '.rowOptions', 'min-width')).toBe('24px')
   })
 })
 
@@ -123,127 +121,117 @@ describe('the Search filters toggle and the Clear search x (FolderSidebar.module
 describe('the editor formatting row (NoteEditorPage.module.css, D-6)', () => {
   const rules = rulesWithMedia(read(join(NB, 'NoteEditorPage.module.css')))
 
-  it('has a 24 px floor on both axes at the desktop width', () => {
-    expect(px(lastDecl(rules, '.toolbarRow .toolBtn', 'min-height', DESKTOP))).toBeGreaterThanOrEqual(24)
-    expect(px(lastDecl(rules, '.toolbarRow .toolBtn', 'min-width', DESKTOP))).toBeGreaterThanOrEqual(24)
+  it('a tool is at least 24 px on both axes at every width', () => {
+    expect(px(lastDecl(rules, '.toolBtn', 'min-width'))).toBeGreaterThanOrEqual(24)
+    expect(px(lastDecl(rules, '.toolBtn', 'height'))).toBeGreaterThanOrEqual(24)
   })
 
-  it('the floor is DESKTOP-ONLY: no min-size on `.toolbarRow .toolBtn` outside the desktop query', () => {
-    const leaks = rules.filter((r) => r.selector === '.toolbarRow .toolBtn' && r.media !== DESKTOP
-      && (r.decls.has('min-height') || r.decls.has('min-width')))
-    expect(leaks.map((r) => r.media || 'base')).toEqual([])
-  })
-
-  it("the touch tier's 44 px floor on the bare `.toolBtn` is untouched", () => {
+  it("the touch tier's 44 px floor wins on both: the same selector, LATER in the file", () => {
     expect(lastDecl(rules, '.toolBtn', 'min-height', TOUCH)).toBe('var(--tap-min, 44px)')
     expect(lastDecl(rules, '.toolBtn', 'min-width', TOUCH)).toBe('var(--tap-min, 44px)')
+    const at = (media) => rules.findIndex((r) => r.selector === '.toolBtn' && r.media === media && r.decls.has('min-width'))
+    expect(at(null)).toBeGreaterThanOrEqual(0)
+    expect(at(TOUCH)).toBeGreaterThan(at(null))
+  })
+
+  it('no stronger selector and no other query gives a tool a size of its own (it would outrank the 44)', () => {
+    const sized = (r) => ['height', 'width', 'min-height', 'min-width', 'max-height', 'max-width'].some((d) => r.decls.has(d))
+    const leaks = (list) => list.filter((r) => /\.toolBtn\b/.test(r.selector) && sized(r) && (r.selector !== '.toolBtn' || ![null, TOUCH].includes(r.media)))
+    expect(leaks(rules).map((r) => `${r.media || 'base'} ${r.selector}`)).toEqual([])
+    // control: the old desktop floor, written without its query
+    expect(leaks(rulesWithMedia('.toolbarRow .toolBtn { min-height: 24px; }'))).toHaveLength(1)
   })
 })
 
-// Wave 10 lane D3P (D-3 PHONE). At 390 px the formatting row wrapped to ~8 rows and the note's
-// title fell below the first screen (lane L3, measured); a phone now keeps Undo / Redo, B, I and
-// the bullet list and puts the rest behind "Aa Format". The rendered half (which controls sit
-// behind the toggle, the keyboard contract, the desktop order) is
-// components/notebook/NoteEditorPage.phoneFormat.test.jsx; THIS is where the collapse lives: it
-// must be inside the canonical PHONE query and nowhere else, so desktop and tablet are the row
-// they were. Structural; the measured before/after is docs/notebook/proof/d3p-*.
-// The canonical phone query, imported rather than restated (review M-4b): a copy here would be a
-// second authority over the one number the whole collapse hangs on.
+// Wave 10 lane D3P (D-3 PHONE), then the notebook phone pass (2026-10-10). At 390 px the formatting row wrapped to ~8 rows
+// and the note's title fell below the first screen (lane L3, measured); a phone then folded most tools away behind a toggle.
+// Now the format bar is ONE line at every width: where it does not fit it slides sideways, nothing on it is folded away, and
+// Insert stays at its end. The rendered half (which controls stand on it and in what order) is
+// components/notebook/NoteEditorPage.phoneFormat.test.jsx.
+// The canonical phone query, imported rather than restated (review M-4b).
 const PHONE = MQ.phone
-const COLLAPSE = '.toolbarRow:not([data-format-open]) .formatRun'
-
-describe('D3P: the phone formatting disclosure lives ONLY inside the 640 query (NoteEditorPage.module.css)', () => {
+const BAR = /\.(toolbarRow|toolGroup|toolBtn|farTools|insertBtn)(?![\w-])(?!.*::)/   // the scroll bar (`::`) is no tool
+describe('the format bar is one sliding line at every width (NoteEditorPage.module.css)', () => {
   const rules = rulesWithMedia(read(join(NB, 'NoteEditorPage.module.css')))
+  /** What would fold a tool away or break the line in two. The touch tier's own tools are the one exception: a desktop has
+   *  no camera to point at a page, and its Undo is on the keyboard. */
+  const breaks = (list) => list.filter((r) => BAR.test(r.selector) && (
+    (r.decls.get('display') === 'none' && !(r.media === null && /\.touchTools$/.test(r.selector)))
+    || /^wrap/.test(r.decls.get('flex-wrap') || '')
+    || (r.selector === '.toolbarRow' && r.decls.has('overflow-x') && r.decls.get('overflow-x') !== 'auto')))
 
-  it('base (every width): the toggle is not displayed and a run lays out as if it were not there', () => {
-    expect(lastDecl(rules, '.formatToggle', 'display')).toBe('none')
-    expect(lastDecl(rules, '.formatRun', 'display')).toBe('contents')
+  it('it slides inside itself, and no tool on it shrinks or breaks its words', () => {
+    expect(lastDecl(rules, '.toolbarRow', 'display')).toBe('flex')
+    expect(lastDecl(rules, '.toolbarRow', 'overflow-x')).toBe('auto')
+    expect(lastDecl(rules, '.toolbarRow', 'max-width')).toBe('100%')
+    expect(lastDecl(rules, '.toolbarRow > *', 'flex-shrink')).toBe('0')
+    expect(lastDecl(rules, '.toolBtn', 'flex')).toBe('none')
+    expect(lastDecl(rules, '.toolBtn', 'white-space')).toBe('nowrap')
   })
 
-  it('phone: the toggle shows and the runs collapse while the row is not open', () => {
-    expect(lastDecl(rules, '.formatToggle', 'display', PHONE)).toBe('inline-flex')
-    expect(lastDecl(rules, COLLAPSE, 'display', PHONE)).toBe('none')
+  it('nothing folds a tool away or wraps the line, at any width', () => {
+    expect(breaks(rules).map((r) => `${r.media || 'base'} ${r.selector}`)).toEqual([])
+    expect(lastDecl(rules, '.toolGroup.touchTools', 'display', TOUCH)).toBe('inline-flex')
+    expect(lastDecl(rules, '.toolBtn.touchTools', 'display', TOUCH)).toBe('inline-flex')
   })
 
-  it('NOTHING outside the phone query shows the toggle or collapses a run', () => {
-    const leaks = rules.filter((r) => r.media !== PHONE && r.decls.has('display') && (
-      (r.selector.includes('.formatToggle') && r.decls.get('display') !== 'none')
-      || (r.selector.includes('.formatRun') && r.decls.get('display') !== 'contents')))
-    expect(leaks.map((r) => `${r.media || 'base'} ${r.selector}`)).toEqual([])
+  it('Insert stays at the end of the line, on a ground of its own that hides what slides under it', () => {
+    expect(lastDecl(rules, '.insertBtn', 'position')).toBe('sticky')
+    expect(lastDecl(rules, '.insertBtn', 'right')).toBe('0')
+    const grounds = rules.filter((r) => /\.insertBtn/.test(r.selector) && r.decls.has('background')).map((r) => r.decls.get('background'))
+    expect(grounds.length).toBeGreaterThan(2)
+    for (const g of grounds) expect(g).toMatch(/var\(--bg\)$/)   // a wash alone would let the tools show through
   })
 
-  it('CONTROL: the collapse moved out to every width is caught', () => {
-    const bad = rulesWithMedia(`.formatToggle { display: none; } .formatRun { display: contents; }
-      ${COLLAPSE} { display: none; }`)
-    const leaks = bad.filter((r) => r.media !== PHONE && r.selector.includes('.formatRun') && r.decls.get('display') !== 'contents')
-    expect(leaks).toHaveLength(1)
-    expect(lastDecl(bad, COLLAPSE, 'display', PHONE)).toBeUndefined()
+  it('on a phone it stays at the top while the note scrolls under it', () => {
+    expect(lastDecl(rules, '.toolbarRow', 'position', PHONE)).toBe('sticky')
+    expect(lastDecl(rules, '.toolbarRow', 'top', PHONE)).toBe('0')
+  })
+
+  it('CONTROL: the old fold, a wrapping row and a hidden tool are each caught', () => {
+    const bad = rulesWithMedia(`@media (max-width: 640px) { .toolbarRow:not([data-format-open]) .farTools { display: none; } }
+      .toolbarRow { flex-wrap: wrap; } @media (max-width: 640px) { .toolBtn { display: none; } } .toolGroup.touchTools { display: none; }`)
+    expect(breaks(bad)).toHaveLength(3)
   })
 })
 
-// Notebook phone pass (2026-10-10). Measured at 390x844 before: the note's title sat ~550 CSS px
-// down, under a header wrapping to three rows and the formatting row wrapping to two. On a phone
-// the header keeps Star, Share and More (Ask, Find, Writing help, Outline and the folder are
-// carried by the More panel, rendered there only when it opens on a phone --
-// NoteEditorPage.phoneHeader.test.jsx), and the formatting row is ONE row that scrolls sideways.
-// This holds WHERE that lives: inside the canonical phone query and nowhere else, so a desktop or
-// tablet header and toolbar are the ones they were.
-const PHONE_HIDE = ['.phoneInMore', '.askSlot [data-ask-toggle]']
-describe('phone pass: header actions move to More, the toolbar is one scrolling row (NoteEditorPage.module.css)', () => {
+// The note's top row on a phone (measured at 390x844 before: the title sat ~550 CSS px down, under a header wrapping to three
+// rows). It is one row now: how the note is saved, AI, Share and "…" (NoteEditorPage.phoneHeader.test.jsx); the back button
+// is the round one beside it, and Share is its icon with its name kept.
+describe('the note\'s top row on a phone (NoteEditorPage.module.css)', () => {
   const rules = rulesWithMedia(read(join(NB, 'NoteEditorPage.module.css')))
+  const HEADER = /\.(header|headerTitle|headerControls|savedIndicator|chromeBtn|backBtn|aiGroup|shareSlot|tourWrap|phoneIconLabel)(?![\w-])/
+  const hidden = (list) => list.filter((r) => HEADER.test(r.selector) && r.decls.get('display') === 'none').map((r) => `${r.media || 'base'} ${r.selector}`)
 
-  it('base (every width): the Ask slot lays out as if it were not there', () => {
-    expect(lastDecl(rules, '.askSlot', 'display')).toBe('contents')
+  it('only the back button goes, and only there: its round twin does the same', () => {
+    expect(hidden(rules)).toEqual([`${PHONE} .backBtn`])
   })
 
-  it('phone: the moved header controls and the Ask toggle are not displayed', () => {
-    for (const sel of PHONE_HIDE) expect(lastDecl(rules, sel, 'display', PHONE), sel).toBe('none')
+  it('the word Share is out of sight, not gone: a reader of the screen still hears it', () => {
+    expect(lastDecl(rules, '.phoneIconLabel', 'position', PHONE)).toBe('absolute')
+    expect(lastDecl(rules, '.phoneIconLabel', 'clip', PHONE)).toBe('rect(0 0 0 0)')
+    expect(rules.some((r) => r.selector === '.phoneIconLabel' && r.media !== PHONE)).toBe(false)
   })
 
-  it('phone: the toolbar never wraps, scrolls sideways inside itself, and no control shrinks or wraps its label', () => {
-    expect(lastDecl(rules, '.toolbarRow', 'flex-wrap', PHONE)).toBe('nowrap')
-    expect(lastDecl(rules, '.toolbarRow', 'overflow-x', PHONE)).toBe('auto')
-    expect(lastDecl(rules, '.toolbarRow', 'max-width', PHONE)).toBe('100%')
-    for (const sel of ['.toolbarRow button', '.toolbarRow select']) {
-      expect(lastDecl(rules, sel, 'flex-shrink', PHONE), sel).toBe('0')
-      expect(lastDecl(rules, sel, 'white-space', PHONE), sel).toBe('nowrap')
-    }
-  })
-
-  it('the 44 px floor still holds for the row\'s controls and the More items (touch tier)', () => {
-    for (const sel of ['.toolBtn', '.chromeBtn']) {
+  it('every button of the row is a finger target on the touch tier, on both axes', () => {
+    for (const sel of ['.chromeBtn', '.mainBtn', '.secondBtn', '.draftBannerBtn', '.lockBannerBtn', '.chip', '.inboxDrop']) {
       expect(lastDecl(rules, sel, 'min-height', TOUCH), sel).toBe('var(--tap-min, 44px)')
       expect(lastDecl(rules, sel, 'min-width', TOUCH), sel).toBe('var(--tap-min, 44px)')
     }
-    expect(lastDecl(rules, '.fontSelect', 'min-height', TOUCH)).toBe('var(--tap-min, 44px)')
   })
 
-  it('NOTHING outside the phone query hides a header control or stops the toolbar wrapping', () => {
-    const leaks = rules.filter((r) => r.media !== PHONE && (
-      (PHONE_HIDE.includes(r.selector) && r.decls.get('display') === 'none')
-      || (r.selector === '.toolbarRow' && (r.decls.get('flex-wrap') === 'nowrap' || r.decls.has('overflow-x')))))
-    expect(leaks.map((r) => `${r.media || 'base'} ${r.selector}`)).toEqual([])
-    // ...and the desktop/tablet row still wraps
-    expect(lastDecl(rules, '.toolbarRow', 'flex-wrap')).toBe('wrap')
-  })
-
-  it('CONTROL: the hide or the no-wrap moved out to every width is caught', () => {
-    const bad = rulesWithMedia(`.phoneInMore { display: none; } .toolbarRow { flex-wrap: nowrap; }
-      @media (max-width: 640px) { .askSlot [data-ask-toggle] { display: none; } }`)
-    const leaks = bad.filter((r) => r.media !== PHONE && (
-      (PHONE_HIDE.includes(r.selector) && r.decls.get('display') === 'none')
-      || (r.selector === '.toolbarRow' && r.decls.get('flex-wrap') === 'nowrap')))
-    expect(leaks).toHaveLength(2)
-    expect(lastDecl(bad, '.askSlot [data-ask-toggle]', 'display', PHONE)).toBe('none')
+  it('CONTROL: a header control hidden at another width, or another one hidden on a phone, is caught', () => {
+    const bad = rulesWithMedia('.shareSlot { display: none; } @media (max-width: 640px) { .aiGroup { display: none; } .backBtn { display: none; } }')
+    expect(hidden(bad)).toEqual(['base .shareSlot', `${PHONE} .aiGroup`, `${PHONE} .backBtn`])
   })
 })
 
-// Wave 10 lane D3P (design re-check N-3): at 390 px the open "More note actions" panel hung
-// ~13 rows down from its door, under the Log FAB ("Print"), the orb cluster and below the fold
+// Wave 10 lane D3P (design re-check N-3): at 390 px the open "Options for this note" panel hung
+// ~13 rows down from its door, under the orb cluster and below the fold
 // (Delete). On a phone it is pinned to the viewport ABOVE the bottom band and scrolls inside
-// itself. The band is DERIVED from the three things that make it, never retyped: move any of
+// itself. The band is DERIVED from the things that make it, never retyped: move any of
 // them up and this reds.
-describe('D3P N-3: on a phone the open More panel sits above the bottom band (NoteMoreMenu.module.css)', () => {
+describe('D3P N-3: on a phone the open options panel sits above the bottom band (NoteMoreMenu.module.css)', () => {
   const rules = rulesWithMedia(read(join(NB, 'NoteMoreMenu.module.css')))
   const SRC = join(process.cwd(), 'src')
   /** A length or a calc() split into its TOP-LEVEL terms, each with the sign in front of it and
@@ -272,20 +260,16 @@ describe('D3P N-3: on a phone the open More panel sits above the bottom band (No
     return terms.map((t) => ({ ...t, px: [...t.text.matchAll(/(\d+(?:\.\d+)?)px/g)].reduce((a, m) => a + Number(m[1]), 0) }))
   }
   const pxSum = (v) => signedTerms(v).reduce((a, t) => a + t.sign * t.px, 0)
-  const tapMin = px(/--tap-min:\s*([^;]+);/.exec(read(join(SRC, 'styles', 'tokens.css')))[1])
   const hubConst = (name) => Number(new RegExp(`export const ${name} = (\\d+)`).exec(read(join(SRC, 'hub', 'constants.js')))[1])
-  const journal = rulesWithMedia(read(join(J2, 'JournalLayout.module.css')))
   const orb = rulesWithMedia(read(join(SRC, 'components', 'voice', 'FloatingOrb.module.css')))
   const band = () => ({
     hubPad: hubConst('BOTTOM_OFFSET_PX') + hubConst('PAD_PX'),
-    logFab: pxSum(lastDecl(journal, '.logFab', 'bottom', PHONE)) + tapMin,
     orb: pxSum(lastDecl(orb, '.orbCluster', 'bottom', TOUCH)) + px(lastDecl(orb, '.orb', 'height')),
   })
 
   it('non-vacuity: every part of the band was read, and each is a real height', () => {
     const b = band()
     expect(b.hubPad).toBeGreaterThan(100)
-    expect(b.logFab).toBeGreaterThan(tapMin)
     expect(b.orb).toBeGreaterThan(40)
   })
 
@@ -297,7 +281,8 @@ describe('D3P N-3: on a phone the open More panel sits above the bottom band (No
   })
 
   it('phone: it cannot run under the top bar or off the screen -- capped, and it scrolls inside', () => {
-    expect(lastDecl(rules, '.panel', 'overflow-y', PHONE)).toBe('auto')
+    expect(lastDecl(rules, '.panel', 'overflow-y')).toBe('auto')
+    expect(rules.some((r) => r.selector === '.panel' && r.media === PHONE && r.decls.has('overflow-y'))).toBe(false)
     const cap = lastDecl(rules, '.panel', 'max-height', PHONE)
     expect(cap).toMatch(/var\(--mobile-topbar-h/)
     // the cap takes AWAY the top bar and the panel's own bottom offset (plus a gap), so top +
@@ -329,17 +314,23 @@ describe('D3P N-3: on a phone the open More panel sits above the bottom band (No
   })
 })
 
-describe('the sidebar row actions and the tag rename pencil (FolderSidebar.module.css, D-6)', () => {
+// A folder's and a tag's actions are its one "…" (`.rowOptions`); a fold's own button, "New folder", is `.foldAction`.
+describe('the "…" of a sidebar row and the button of a fold (FolderSidebar.module.css, D-6)', () => {
   const rules = rulesWithMedia(read(join(NB, 'FolderSidebar.module.css')))
 
-  it.each(['.iconBtn', '.renameTagBtn'])('%s has a 24 px floor on both axes', (sel) => {
+  it.each(['.rowOptions', '.foldAction'])('%s has a 24 px floor on both axes', (sel) => {
     expect(px(lastDecl(rules, sel, 'min-width'))).toBeGreaterThanOrEqual(24)
     expect(px(lastDecl(rules, sel, 'min-height'))).toBeGreaterThanOrEqual(24)
   })
 
-  it.each(['.iconBtn', '.renameTagBtn'])('%s keeps its 44 px floor on the touch tier', (sel) => {
+  it.each(['.rowOptions', '.foldAction'])('%s keeps its 44 px floor on the touch tier', (sel) => {
     expect(lastDecl(rules, sel, 'min-width', TOUCH)).toBe('var(--tap-min, 44px)')
     expect(lastDecl(rules, sel, 'min-height', TOUCH)).toBe('var(--tap-min, 44px)')
+  })
+
+  it('the "…" is always drawn on the touch tier, where nothing hovers', () => {
+    expect(lastDecl(rules, '.rowOptions', 'opacity')).toBe('0')
+    expect(lastDecl(rules, '.rowOptions', 'opacity', TOUCH)).toBe('1')
   })
 })
 
@@ -357,8 +348,9 @@ describe('the row checkboxes on the touch tier (A2R-10)', () => {
 
 // Wave 10 lane K2 (keyboard walk row S6-02 at 820 px): after F5 the row checkboxes passed, and
 // the one target left under 24 px was a folder row's NAME button, 20x44 -- squeezed by the
-// chevron and four 44 px row actions on the same line. Structural, like the rest of this file;
-// the verdict is the walk's own row (docs/notebook/evidence/a11y-k2-keyboard-2026-09-28/).
+// chevron and four 44 px row actions on the same line. Those four are one "…" now, so the row
+// stays on one line. Structural, like the rest of this file; the verdict is the walk's own row
+// (docs/notebook/evidence/a11y-k2-keyboard-2026-09-28/).
 describe('a folder row keeps its name tappable on the touch tier (S6-02)', () => {
   const rules = rulesWithMedia(read(join(NB, 'FolderSidebar.module.css')))
 
@@ -367,8 +359,14 @@ describe('a folder row keeps its name tappable on the touch tier (S6-02)', () =>
     expect(lastDecl(rules, '.rowWrap .row', 'min-width', TOUCH)).toBe('var(--tap-min, 44px)')
   })
 
-  it('...and the row wraps its actions under the name rather than overflow the panel', () => {
-    expect(lastDecl(rules, '.folderRow', 'flex-wrap', TOUCH)).toBe('wrap')
+  it('...and its one "…" stands beside the name, in the row and not over it', () => {
+    expect(lastDecl(rules, '.rowOptions', 'position')).toBe('absolute')
+    expect(lastDecl(rules, '.rowOptions', 'position', TOUCH)).toBe('static')
+    const row = read(join(NB, 'FolderSidebar.jsx')).split('className={`${styles.rowWrap} ${styles.folderRow}')[1]
+    expect(row, 'the folder row was not found').toBeTruthy()
+    const line = row.slice(0, row.indexOf('styles.childrenList'))
+    expect(line.match(/<RowOptions/g)).toHaveLength(1)
+    expect(line).not.toMatch(/foldAction|tagRenameActionBtn/)
   })
 
   it('CONTROL: a touch tier without the floor fails the check', () => {
@@ -386,9 +384,17 @@ describe('a folder row keeps its name tappable on the touch tier (S6-02)', () =>
 //     "Notebook actions" button at 820.
 // Structural, like the rest of this file; the rendered verdict is the instrument's.
 describe('L3: the timeline bar, the tag remove x and the calendar chip reach 24 px', () => {
-  const timeline = rulesWithMedia(read(join(NB, 'NoteTimelineView.module.css')))
+  // Both views draw a note with the ONE chip of noteViews.module.css.
+  const timeline = rulesWithMedia(read(join(NB, 'noteViews.module.css')))
   const tags = rulesWithMedia(read(join(NB, 'NoteTagsField.module.css')))
-  const calendar = rulesWithMedia(read(join(NB, 'NoteCalendarView.module.css')))
+
+  it.each(['NoteTimelineView.jsx', 'NoteCalendarView.jsx'])('%s draws a note with that chip, and no size of its own', (file) => {
+    const src = read(join(NB, file))
+    expect(src).toMatch(/import v from '\.\/noteViews\.module\.css'/)
+    expect(src).toMatch(/className=\{v\.chip\}/)
+    const own = rulesWithMedia(read(join(NB, file.replace('.jsx', '.module.css'))))
+    expect(own.filter((r) => /\.chip\b/.test(r.selector))).toEqual([])
+  })
 
   it('a timeline bar has a 24 px height floor outside any @media', () => {
     expect(px(lastDecl(timeline, '.chip', 'min-height'))).toBeGreaterThanOrEqual(24)
@@ -409,36 +415,12 @@ describe('L3: the timeline bar, the tag remove x and the calendar chip reach 24 
     expect(lastDecl(tags, '.remove', 'min-width', TOUCH)).toBe('var(--tap-min)')
   })
 
-  it('a calendar note chip has a 24 px height floor', () => {
-    expect(px(lastDecl(calendar, '.chip', 'min-height'))).toBeGreaterThanOrEqual(24)
-  })
-
   it('CONTROL: the measured declarations (20 px bar, 20x20 x, no chip floor) fail these checks', () => {
     const old = rulesWithMedia(`.chip { padding: 2px 8px; font-size: 12px; }
       .remove { width: 20px; height: 20px; }
       @media (max-width: 1024px) { .chip { min-height: var(--tap-min); } }`)
     expect(lastDecl(old, '.chip', 'min-height')).toBeUndefined()
     expect(px(lastDecl(old, '.remove', 'width'))).toBeLessThan(24)
-  })
-})
-
-// Wave 10 lane L3, fix round 1. The rendered verdict is the layout instrument's run
-// (docs/notebook/proof/l3-layout-0e72ad573/r1-after/, calendar_cells); this holds the declaration.
-// (Round 1's phone-toolbar Log FAB clearance and its rails were reverted in fix round 2.)
-describe('L3 R1: a calendar note chip is a 44 px finger target on the touch tier (review I-1)', () => {
-  const calendar = rulesWithMedia(read(join(NB, 'NoteCalendarView.module.css')))
-
-  it('the touch tier floors `.chip` at --tap-min, AFTER the base 24 px rule so it wins', () => {
-    expect(lastDecl(calendar, '.chip', 'min-height', TOUCH)).toBe('var(--tap-min)')
-    const base = calendar.findIndex((r) => r.selector === '.chip' && r.media === null && r.decls.has('min-height'))
-    const touch = calendar.findIndex((r) => r.selector === '.chip' && r.media === TOUCH && r.decls.has('min-height'))
-    expect(base).toBeGreaterThanOrEqual(0)
-    expect(touch).toBeGreaterThan(base)
-  })
-
-  it('CONTROL: without the touch rule the chip has no touch floor', () => {
-    const old = rulesWithMedia('.chip { min-height: 24px; }')
-    expect(lastDecl(old, '.chip', 'min-height', TOUCH)).toBeUndefined()
   })
 })
 
@@ -462,8 +444,10 @@ describe('WK: the Find-in-note input gets the same touch floor as its row-mates 
     expect(leaks.map((r) => r.media || 'base')).toEqual([])
   })
 
-  it("the phone query's `.input { width: 100% }` is untouched by the floor", () => {
-    expect(lastDecl(find, '.input', 'width', '(max-width: 640px)')).toBe('100%')
+  it('the field fills its place at every width, and its text is 16 px on touch (iOS would zoom the page)', () => {
+    expect(lastDecl(find, '.input', 'width')).toBe('100%')
+    expect(find.some((r) => r.selector === '.input' && r.media === PHONE)).toBe(false)
+    expect(lastDecl(find, '.input', 'font-size', TOUCH)).toBe('16px')
   })
 
   it('CONTROL: the measured declaration (font-size only, no min-height) fails the floor check', () => {
@@ -472,33 +456,102 @@ describe('WK: the Find-in-note input gets the same touch floor as its row-mates 
   })
 })
 
-// Wave 10 lane WK2 (proof walk wk-7bd834b9f, clause 6c -- two more sub-24px targets from the
-// same geometry.json the WK block above reads): the import wizard's "How do I get my export
-// file?" accordion toggle (195.4x23 at both 390 and 820) and the widget palette's "Close insert
-// panel" x (21.8x24 at 820 -- height already clears the floor, width did not).
-describe('WK2: the export-guide accordion toggle reaches 24px height (ImportWizard.module.css)', () => {
-  const wiz = rulesWithMedia(read(join(NB, 'import', 'ImportWizard.module.css')))
+// The Notebook's windows and pages draw their controls with ONE set of parts (components/notebook/library/
+// parts.module.css). Each of these was measured under its floor while it still had a rule of its own: the import's
+// "How do I get my export file?" (195.4x23, wave 10 WK2), a template's "Preview" (76x21, D-8), the timeline's eight
+// controls (20-22 px, D-8), the template picker's chips and the import's select, ticks and bulk buttons (37x44, 37 px,
+// 20x20 and 38x44, KEYS3 F2), and the first run's "Skip" (25x44, go-live wave 2). So the floors are held where they
+// are declared now, and each of those controls is held to wearing the part.
+describe('the shared parts of the Notebook windows (library/parts.module.css): 24 px with a mouse, 44 px on touch', () => {
+  const parts = rulesWithMedia(read(join(NB, 'library', 'parts.module.css')))
+  const PARTS = ['.btn', '.link', '.rowMain', '.itemMain', '.tab', '.tick', '.input']
 
-  it('the accordion header has a 24px height floor outside any @media', () => {
-    expect(px(lastDecl(wiz, '.accordionHeader', 'min-height'))).toBeGreaterThanOrEqual(24)
+  it.each(PARTS)('%s is at least 24 px tall outside any @media, and --tap-min on the touch tier', (sel) => {
+    const base = parts.filter((r) => r.selector === sel && r.media === null && r.decls.has('min-height'))
+    // A link inside a sentence has the line's own height (WCAG 2.5.8's inline exception).
+    if (sel !== '.link') expect(px(base.at(-1)?.decls.get('min-height'))).toBeGreaterThanOrEqual(24)
+    expect(lastDecl(parts, sel, 'min-height', TOUCH)).toBe('var(--tap-min)')
   })
 
-  it('CONTROL: the measured declaration (padding only, no min-height) fails the floor check', () => {
-    const old = rulesWithMedia('.accordionHeader { padding: 4px 0; font-size: 13px; }')
-    expect(lastDecl(old, '.accordionHeader', 'min-height')).toBeUndefined()
+  it('a button is as wide as a finger too, and an icon button is at least 24 px with a mouse', () => {
+    expect(lastDecl(parts, '.btn', 'min-width', TOUCH)).toBe('var(--tap-min)')
+    expect(px(lastDecl(parts, '.icon', 'min-width'))).toBeGreaterThanOrEqual(24)
+  })
+
+  it('no rule in the phone query lowers one of them', () => {
+    const lower = parts.filter((r) => r.media === '(max-width: 640px)' && PARTS.includes(r.selector)
+      && ['height', 'min-height', 'max-height', 'min-width', 'max-width'].some((d) => r.decls.has(d)))
+    expect(lower.map((r) => r.selector)).toEqual([])
+  })
+
+  /** The class words of the control whose source holds `words`: the last `className=` before them. */
+  const wears = (file, words) => {
+    const src = read(join(NB, file))
+    const at = src.indexOf(words)
+    expect(at, `${file} no longer says ${words}`).toBeGreaterThan(-1)
+    const from = src.lastIndexOf('className=', at)
+    return src.slice(from, src.indexOf('}', src.indexOf('`', from) > 0 && src.indexOf('`', from) < at ? src.indexOf('`', from + 12) + 1 : from) + 1)
+  }
+  it.each([
+    ['the import: "How do I get my export file?"', 'import/ImportWizard.jsx', 'How do I get my export file?', /s\.fold/],
+    ['a template: Preview', 'library/ItemCard.jsx', 'aria-label={`Preview ${item.title}`}', /p\.btn/],
+    ['the calendar and the timeline: the previous period', 'NoteViewParts.jsx', 'aria-label={`Previous ${unit}`}', /p\.btn.*p\.icon/],
+    ['the calendar and the timeline: the next period', 'NoteViewParts.jsx', 'aria-label={`Next ${unit}`}', /p\.btn.*p\.icon/],
+    ['the calendar and the timeline: Today', 'NoteViewParts.jsx', '>Today</button>', /p\.btn/],
+    ['the first run: Skip', 'FirstRunSheet.jsx', '{FIRST_RUN_COPY.skipForNow}</button>', /p\.btn/],
+  ])('%s wears the part', (_name, file, words, part) => {
+    expect(wears(file, words)).toMatch(part)
+  })
+
+  it('a fold of a Notebook page or window (page.module.css) has the same two floors', () => {
+    const page = rulesWithMedia(read(join(NB, 'page.module.css')))
+    expect(px(lastDecl(page, '.fold', 'min-height'))).toBeGreaterThanOrEqual(24)
+    expect(lastDecl(page, '.fold', 'min-height', TOUCH)).toBe('var(--tap-min)')
+  })
+
+  it('the timeline and the import have no native select: a list opens from the shared ChoiceMenu', () => {
+    for (const f of ['NoteTimelineView.jsx', 'NoteCalendarView.jsx', 'import/ImportWizard.jsx', 'import/ExportGuide.jsx']) {
+      const src = read(join(NB, f))
+      expect(src, f).not.toMatch(/<select\b/)
+      expect(src, f).toMatch(/<ChoiceMenu/)
+    }
+  })
+
+  // A checkbox keeps its box: its hit area is the <label> it sits in.
+  it('every row of the import that holds a tick is 44 px tall on the touch tier', () => {
+    const wiz = rulesWithMedia(read(join(NB, 'import', 'ImportWizard.module.css')))
+    expect(lastDecl(wiz, '.pick', 'min-height', TOUCH)).toBe('var(--tap-min)')
+    const labels = read(join(NB, 'import', 'ImportWizard.jsx')).match(/<label\b[^>]*>/g)
+    expect(labels.length).toBeGreaterThan(3)
+    for (const l of labels) expect(l).toMatch(/styles\.pick|p\.tick/)
+  })
+
+  it('CONTROL: a part with a height floor only, or none at all, fails these checks', () => {
+    const old = rulesWithMedia(`.btn { padding: 2px 8px; font-size: 11px; } @media (max-width: 1024px) { .btn { min-height: var(--tap-min); } }`)
+    expect(lastDecl(old, '.btn', 'min-height')).toBeUndefined()
+    expect(lastDecl(old, '.btn', 'min-width', TOUCH)).toBeUndefined()
   })
 })
 
-describe('WK2: the widget palette head buttons reach 24px width (WidgetPalette.module.css)', () => {
+describe('WK2: the Insert panel\'s head buttons are 24 px and more (WidgetPalette.module.css)', () => {
   const pal = rulesWithMedia(read(join(NB, 'WidgetPalette.module.css')))
 
-  it('"Close insert panel" (and its row-mate "‹ Back") get a 24px width floor', () => {
-    expect(px(lastDecl(pal, '.headBtn', 'min-width'))).toBeGreaterThanOrEqual(24)
+  it('"Close insert panel" and "Back to the list" wear the one icon button, 24 px on both axes with a mouse, 44 on touch', () => {
+    const src = read(join(NB, 'WidgetPalette.jsx'))
+    for (const name of ['Close insert panel', 'Back to the list']) {
+      const at = src.indexOf(`aria-label="${name}"`)
+      expect(at, name).toBeGreaterThan(0)
+      expect(src.slice(src.lastIndexOf('<button', at), at), name).toMatch(/className=\{styles\.icon\}/)
+    }
+    for (const axis of ['width', 'height']) {
+      expect(px(lastDecl(pal, '.icon', axis))).toBeGreaterThanOrEqual(24)
+      expect(lastDecl(pal, '.icon', axis, TOUCH)).toBe('var(--tap-min)')
+    }
   })
 
-  it('CONTROL: the measured declaration (padding only, no min-width) fails the floor check', () => {
-    const old = rulesWithMedia('.headBtn { padding: 4px 6px; font-size: 12px; }')
-    expect(lastDecl(old, '.headBtn', 'min-width')).toBeUndefined()
+  it('CONTROL: the measured declaration (padding only, no width) fails the floor check', () => {
+    const old = rulesWithMedia('.icon { padding: 4px 6px; font-size: 12px; }')
+    expect(lastDecl(old, '.icon', 'width')).toBeUndefined()
   })
 })
 
@@ -509,7 +562,8 @@ describe('WK2: the widget palette head buttons reach 24px width (WidgetPalette.m
 // List/Table/Templates/Search-result rows (one shared component, `NoteCard.jsx`,
 // covers all four; Table's own `.selectBox input` is a second, separate copy);
 // the board's 216x18 note-title link; the templates gallery's 76x21 "Preview"
-// button; and Timeline's own eight toolbar controls at 20-22px. Each below is a
+// button; and Timeline's own eight toolbar controls at 20-22px (the last two are held
+// with the shared parts, above). Each below is a
 // genuine gap, not a WCAG 2.5.8 spacing/equivalent exception (the header comment
 // names those exceptions; none of these six have a bigger same-function control
 // beside them -- the checkbox's 32/28px wrapper is a bigger POINTER hit area, not
@@ -561,95 +615,6 @@ describe('D-8: a board card\'s title link reaches 24px height (NoteBoardView.mod
   })
 })
 
-describe('D-8: the templates gallery\'s "Preview" button reaches 24px height (TemplatePicker.module.css)', () => {
-  const tpl = rulesWithMedia(read(join(NB, 'TemplatePicker.module.css')))
-
-  it('.miniBtn has a 24px height floor outside any @media -- 76px wide already clears the width axis', () => {
-    expect(px(lastDecl(tpl, '.miniBtn', 'min-height'))).toBeGreaterThanOrEqual(24)
-  })
-
-  it('the touch tier still floors it further, to --tap-min', () => {
-    expect(lastDecl(tpl, '.miniBtn', 'min-height', TOUCH)).toBe('var(--tap-min)')
-  })
-
-  it('CONTROL: the measured declaration (padding only, no min-height) fails the check', () => {
-    const old = rulesWithMedia('.miniBtn { padding: 2px 8px; font-size: 11px; }')
-    expect(lastDecl(old, '.miniBtn', 'min-height')).toBeUndefined()
-  })
-})
-
-describe('D-8: all eight Timeline toolbar controls reach 24px height (NoteTimelineView.module.css)', () => {
-  const tl = rulesWithMedia(read(join(NB, 'NoteTimelineView.module.css')))
-
-  it('Place-by / Group-by (.control select) floor to 24px outside any @media', () => {
-    expect(px(lastDecl(tl, '.control select', 'min-height'))).toBeGreaterThanOrEqual(24)
-  })
-
-  it('Week/Month/Quarter and Previous/Next/Today (.zoomBtn, .navBtn) floor to 24px outside any @media', () => {
-    expect(px(lastDecl(tl, '.zoomBtn', 'min-height'))).toBeGreaterThanOrEqual(24)
-    expect(px(lastDecl(tl, '.navBtn', 'min-height'))).toBeGreaterThanOrEqual(24)
-  })
-
-  it('the touch tier still floors all three further, to --tap-min', () => {
-    expect(lastDecl(tl, '.control select', 'min-height', TOUCH)).toBe('var(--tap-min)')
-    expect(lastDecl(tl, '.zoomBtn', 'min-height', TOUCH)).toBe('var(--tap-min)')
-    expect(lastDecl(tl, '.navBtn', 'min-height', TOUCH)).toBe('var(--tap-min)')
-  })
-
-  it('CONTROL: the measured declarations (22px select, 20-21px buttons, no base floor) fail the check', () => {
-    const old = rulesWithMedia(`.control select { padding: 2px 6px; font-size: 12px; }
-      .zoomBtn, .navBtn { padding: 2px 8px; font-size: 12px; }`)
-    expect(lastDecl(old, '.control select', 'min-height')).toBeUndefined()
-    expect(lastDecl(old, '.zoomBtn', 'min-height')).toBeUndefined()
-  })
-})
-
-// Finish program, lane KEYS3 round 3 (the final browser walk's finding F2, measured at 820 and
-// 390 px): three touch controls under the 44 px floor.
-//   * the template picker's "All" chip, 37 px wide. Fixed by the landing itself after the walk
-//     (380cb32522); pinned here so it stays.
-//   * the import wizard's destination select, 37 px tall.
-//   * a 20 x 20 checkbox in the import wizard. A checkbox keeps its box: its hit area is the
-//     <label> it sits in, so the two label rows that hold one are 44 px tall.
-describe('KEYS3 F2: touch floors on the template chip and in the import wizard', () => {
-  const tpl = rulesWithMedia(read(join(NB, 'TemplatePicker.module.css')))
-  const wiz = rulesWithMedia(read(join(NB, 'import', 'ImportWizard.module.css')))
-  const floor = (rules, selector, prop) => {
-    const hit = [...rules].reverse().find((r) => r.media === TOUCH
-      && r.selector.split(',').map((s) => s.trim()).includes(selector) && r.decls.has(prop))
-    return hit ? hit.decls.get(prop) : undefined
-  }
-  const is44 = (v) => /var\(--tap-min/.test(String(v)) || px(v) >= 44
-
-  it('the template picker\'s chips are 44 px wide and tall on the touch tier', () => {
-    expect(is44(floor(tpl, '.chip', 'min-width'))).toBe(true)
-    expect(is44(floor(tpl, '.chip', 'min-height'))).toBe(true)
-  })
-
-  it('the import wizard\'s destination select is 44 px tall on the touch tier', () => {
-    expect(is44(floor(wiz, '.destSelect', 'min-height'))).toBe(true)
-  })
-
-  it('both label rows that hold a checkbox are 44 px tall on the touch tier', () => {
-    expect(is44(floor(wiz, '.noteRow', 'min-height'))).toBe(true)
-    expect(is44(floor(wiz, '.excludeRow', 'min-height'))).toBe(true)
-  })
-
-  // Finish program, the walk's last F2 row: a group's "All" button measured 38 x 44 -- the
-  // height floor was there and the WIDTH was the label's. Both bulk buttons get both floors.
-  it('the import wizard\'s bulk buttons ("All"/"None", "Select all"/"Select none") are 44 px wide and tall', () => {
-    for (const sel of ['.groupBulkBtn', '.bulkBtn']) {
-      expect(is44(floor(wiz, sel, 'min-width')), `${sel} min-width`).toBe(true)
-      expect(is44(floor(wiz, sel, 'min-height')), `${sel} min-height`).toBe(true)
-    }
-  })
-
-  it('CONTROL: the helper reads no floor from a sheet that has none', () => {
-    const none = rulesWithMedia('.destSelect { padding: 8px 10px; } @media (max-width: 640px) { .destSelect { min-height: 44px; } }')
-    expect(floor(none, '.destSelect', 'min-height')).toBeUndefined()
-  })
-})
-
 // Wave 11 campaign dry run, D-W11-001 (+ duplicate D-W11-006): axe `target-size` (serious) on every
 // note page at 1200 px -- the note details toggle (NoteDetailsLine.jsx, `data-note-details-toggle`)
 // measured 79x22 and 57x22: 12 px text plus 4 px padding, no floor above the touch tier. Retest:
@@ -675,14 +640,14 @@ describe('D-W11-001: the note details toggle reaches 24 px on the desktop (NoteD
   })
 })
 
-// Wave 11 campaign dry run, D-W11-002 and D-W11-003 (tap floor on the touch tier): the note header's
-// Folder select measured 88x31 at 820 px, and the note title input 378x34 at 820 and 390 px. Both sat
-// outside every touch-tier floor in NoteEditorPage.module.css. Retest: the campaign's P01 / P04 at 820
-// (the select; at 390 it is not displayed, it lives in More) and at 820 + 390 (the title).
-describe('D-W11-002/003: the header Folder select and the note title are finger targets on the touch tier', () => {
+// Wave 11 campaign dry run, D-W11-002 and D-W11-003 (tap floor on the touch tier): the note's folder menu measured 88x31 at
+// 820 px, and the note title input 378x34 at 820 and 390 px. Both sat outside every touch-tier floor in
+// NoteEditorPage.module.css. The folder is the first word of the line under the title now. Retest: the campaign's P01 / P04
+// at 820 and at 390.
+describe('D-W11-002/003: the folder under the title and the note title are finger targets on the touch tier', () => {
   const rules = rulesWithMedia(read(join(NB, 'NoteEditorPage.module.css')))
 
-  const FLOORED = ['.headerSelect', '.titleInput']
+  const FLOORED = ['.folderPick', '.titleInput']
 
   it.each(FLOORED)('%s floors to --tap-min inside the touch query', (sel) => {
     expect(lastDecl(rules, sel, 'min-height', TOUCH)).toBe('var(--tap-min, 44px)')
@@ -694,32 +659,22 @@ describe('D-W11-002/003: the header Folder select and the note title are finger 
     expect(lastDecl(rules, sel, 'max-height', PHONE)).toBeUndefined()
   })
 
-  it('the floors are touch-only: no min-height on either outside the touch query', () => {
-    const leaks = rules.filter((r) => FLOORED.includes(r.selector) && r.media !== TOUCH && r.decls.has('min-height'))
+  it('...and it wins: the folder\'s own desktop size (24 px and more) comes first in the file', () => {
+    expect(px(lastDecl(rules, '.folderPick', 'height'))).toBeGreaterThanOrEqual(24)
+    expect(lastDecl(rules, '.folderPick', 'height', TOUCH)).toBe('var(--tap-min, 44px)')
+    const at = (media) => rules.findIndex((r) => r.selector === '.folderPick' && r.media === media && r.decls.has('height'))
+    expect(at(TOUCH)).toBeGreaterThan(at(null))
+  })
+
+  it('the title\'s floor is touch-only: no min-height on it outside the touch query', () => {
+    const leaks = rules.filter((r) => r.selector === '.titleInput' && r.media !== TOUCH && r.decls.has('min-height'))
     expect(leaks.map((r) => `${r.media || 'base'} ${r.selector}`)).toEqual([])
   })
 
   it('CONTROL: the measured declarations (padding and font-size only) fail the floor check', () => {
-    const old = rulesWithMedia('.headerSelect { padding: 5px 8px; } .titleInput { padding: 8px 0; } @media (max-width: 640px) { .titleInput { font-size: 28px; } }')
-    expect(lastDecl(old, '.headerSelect', 'min-height', TOUCH)).toBeUndefined()
+    const old = rulesWithMedia('.folderPick { padding: 5px 8px; } .titleInput { padding: 8px 0; } @media (max-width: 640px) { .titleInput { font-size: 28px; } }')
+    expect(lastDecl(old, '.folderPick', 'min-height', TOUCH)).toBeUndefined()
     expect(lastDecl(old, '.titleInput', 'min-height', TOUCH)).toBeUndefined()
-  })
-})
-
-// Go-live wave 2 (the c2 walk's layout pass over the Daily brief at 820 and 390): the 60-second first run's inline
-// "Skip" text button measured 25 x 44 -- its touch floor was a height only.
-describe("the first run's text buttons (Skip) are finger targets both ways on the touch tier", () => {
-  const rules = rulesWithMedia(read(join(NB, 'FirstRunSheet.module.css')))
-
-  it('.textBtn floors width and height to --tap-min inside the touch query', () => {
-    expect(lastDecl(rules, '.textBtn', 'min-height', TOUCH)).toBe('var(--tap-min)')
-    expect(lastDecl(rules, '.textBtn', 'min-width', TOUCH)).toBe('var(--tap-min)')
-  })
-
-  it('CONTROL: the measured rule (a height floor only) fails the width check', () => {
-    const old = rulesWithMedia(`@media ${TOUCH.replace(/^@media\s*/, '')} { .textBtn { min-height: var(--tap-min); } }`)
-    expect(lastDecl(old, '.textBtn', 'min-height', TOUCH)).toBe('var(--tap-min)')
-    expect(lastDecl(old, '.textBtn', 'min-width', TOUCH)).toBeUndefined()
   })
 })
 

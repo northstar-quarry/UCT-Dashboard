@@ -1,556 +1,167 @@
 /**
- * Add option strategy modal.
+ * Log option strategy: from "Log trade", or from the options of the open book.
  *
- * Two-step flow:
- *   1. Pick strategy template (icon grid)
- *   2. Fill underlying, entry date, per-leg details (strike/exp/qty/entry$),
- *      fees, setup, notes, direction
- *
- * Sticky footer shows live calc — net entry, debit/credit label, max risk,
- * DTE, total fees — and the Save button.
+ * One form: the strategy is a choice, and it brings its legs with it. Contracts and the expiration are typed once for all of
+ * them, unless the member sets every leg on its own (lib/optionLegs.js). The foot says what it cost or brought in and the most
+ * it can lose. The fees fill themselves in from the member's own fee per contract until they type one.
  */
-
-import { useState, useId, useEffect, useMemo, useCallback } from 'react'
+import { useId, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
-import StrategyIcon from './StrategyIcon'
-import {
-  STRATEGY_TEMPLATES,
-  STRATEGY_TEMPLATES_BY_CATEGORY,
-} from '../../lib/strategyTemplates'
-import {
-  computeNetEntry,
-  computeMaxRisk,
-  computeDaysToExpiration,
-  classifyDebitCredit,
-  prettyStrategyType,
-} from '../../lib/optionCalcs'
-import { money, moneySigned } from '../../../../lib/journal-2-0'
-import styles from './AddOptionStrategyModal.module.css'
-import Input from '../../../../components/ui/Input'
-import Select from '../../../../components/ui/Select'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import { money } from '../../../../lib/journal-2-0'
+import useAccountNote from '../../hooks/useAccountNote'
 import { todayET } from '../../lib/calendar'
+import { computeMaxRisk, computeNetEntry } from '../../lib/optionCalcs'
+import { legWords, newTicket, ownDays, ticketProblem, wholeLegs, withEachLeg, withStrategy } from '../../lib/optionLegs'
+import { STRATEGY_TEMPLATES, STRATEGY_TEMPLATE_LIST } from '../../lib/strategyTemplates'
+import SecuritySymbolInput from '../SecuritySymbolInput'
+import { AreaField, CancelButton, ChoiceField, FormField, FormRow, FormWindow, MainButton, NumberBox, NumberField, PlainButton, SetupField, TextField } from '../formParts'
+import StrategyIcon from './StrategyIcon'
+import f from '../formParts.module.css'
+import o from './optionForm.module.css'
 
-export default function AddOptionStrategyModal({
-  defaultFeePerContract = 0,
-  setups = [],
-  accountName,
-  onSave,
-  onClose,
-}) {
-  const titleId = useId()
-  const [step, setStep] = useState(1) // 1 = picker, 2 = form
-  const [templateKey, setTemplateKey] = useState(null)
+const STRATEGIES = STRATEGY_TEMPLATE_LIST.map((t) => ({ value: t.type, label: t.label, icon: <StrategyIcon type={t.type} size={18} /> }))
+const DIRECTIONS = [{ value: 'bullish', label: 'Bullish' }, { value: 'bearish', label: 'Bearish' }, { value: 'neutral', label: 'Neutral' }]
+const KINDS = [['buy', 'call'], ['sell', 'call'], ['buy', 'put'], ['sell', 'put']].map(([side, contractType]) => ({ value: `${side} ${contractType}`, label: legWords({ side, contractType }) }))
+const MOST_LEGS = 8
 
-  // Common fields
-  const [underlying, setUnderlying] = useState('')
-  const [direction, setDirection] = useState('bullish')
+export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setups = [], accountName, onSave, onClose }) {
+  const notesId = useId()
+  const note = useAccountNote(accountName)
+  const [symbol, setSymbol] = useState('')
+  const [ticket, setTicket] = useState(() => newTicket())
   const [entryDate, setEntryDate] = useState(todayET())
+  const [fees, setFees] = useState(null)               // null: still filled in from the fee per contract
   const [setup, setSetup] = useState('')
   const [notes, setNotes] = useState('')
-  const [fees, setFees] = useState('')
-  // Tri-state: null = never auto-filled, true = auto, false = user touched
-  const [feesAutoFilled, setFeesAutoFilled] = useState(null)
-  const [legs, setLegs] = useState([])
-  const [errorMsg, setErrorMsg] = useState('')
+  const [wrong, setWrong] = useState(null)              // { field, words }: why it was not saved
   const [saving, setSaving] = useState(false)
 
-  // Close on Escape
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const { type, each, legs } = ticket
+  const days = ownDays(ticket)
+  const custom = type === 'custom'
+  const whole = wholeLegs(ticket)
+  const count = whole.reduce((n, l) => n + (l.qty > 0 ? l.qty : 0), 0)
+  const usualFees = defaultFeePerContract > 0 && count > 0 ? String(Math.round(defaultFeePerContract * count * 100) / 100) : ''
+  const feesNow = fees ?? usualFees
+  const net = computeNetEntry(whole)
+  const most = computeMaxRisk(type, whole, net)
 
-  // When the user picks a template, seed the legs and direction.
-  const pickTemplate = useCallback((key) => {
-    const tpl = STRATEGY_TEMPLATES[key]
-    if (!tpl) return
-    setTemplateKey(key)
-    setDirection(tpl.direction)
-    setLegs(tpl.legs.map(l => ({ ...l })))
-    setStep(2)
-  }, [])
+  const change = (patch) => setTicket((t) => ({ ...t, ...patch }))
+  const changeLeg = (i, patch) => setTicket((t) => ({ ...t, legs: t.legs.map((l, at) => (at === i ? { ...l, ...patch } : l)) }))
+  const choose = (next) => { setWrong(null); setTicket((t) => next(t)) }
 
-  // Live-calc derivations
-  const netEntry = useMemo(() => computeNetEntry(legs), [legs])
-  const creditDebit = classifyDebitCredit(netEntry)
-  const maxRisk = useMemo(
-    () => computeMaxRisk(templateKey, legs, netEntry),
-    [templateKey, legs, netEntry],
-  )
-  const dte = useMemo(() => computeDaysToExpiration(legs), [legs])
-
-  // Auto-fill fees based on defaultFeePerContract × total contracts.
-  // Runs once on initial template pick (feesAutoFilled === null) and
-  // on subsequent leg qty changes only if the current value is still
-  // the auto-filled one (feesAutoFilled === true). Never overrides a
-  // user edit or a deliberate clear.
-  useEffect(() => {
-    if (!defaultFeePerContract || defaultFeePerContract <= 0) return
-    if (!legs.length) return
-    if (feesAutoFilled === false) return  // user touched — hands-off
-    const totalContracts = legs.reduce((s, l) => s + (Number(l.qty) || 0), 0)
-    if (totalContracts === 0) return
-    const auto = Math.round(defaultFeePerContract * totalContracts * 100) / 100
-    setFees(String(auto))
-    setFeesAutoFilled(true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [legs, defaultFeePerContract])
-
-  const updateLeg = (idx, patch) => {
-    setLegs((prev) => prev.map((l, i) => i === idx ? { ...l, ...patch } : l))
-  }
-
-  const addLeg = () => {
-    if (legs.length >= 8) return
-    setLegs([...legs, {
-      side: 'buy', contractType: 'call',
-      strike: '', expiration: '', qty: 1, entryPrice: '',
-    }])
-  }
-
-  const removeLeg = (idx) => {
-    if (legs.length <= 1) return
-    setLegs(legs.filter((_, i) => i !== idx))
-  }
-
-  const validate = () => {
-    if (!underlying.trim()) return 'Underlying symbol is required.'
-    if (underlying.trim().length > 16) return 'Underlying symbol too long.'
-    if (!entryDate) return 'Entry date is required.'
-    if (legs.length === 0) return 'At least one leg is required.'
-    if (legs.length > 8) return 'Max 8 legs.'
-    const today = todayET()
-    for (let i = 0; i < legs.length; i++) {
-      const l = legs[i]
-      if (!l.strike || Number(l.strike) <= 0) return `Leg ${i + 1}: strike must be > 0.`
-      if (!l.expiration) return `Leg ${i + 1}: expiration is required.`
-      if (l.expiration < today) return `Leg ${i + 1}: expiration is in the past.`
-      if (!l.qty || Number(l.qty) <= 0) return `Leg ${i + 1}: qty must be > 0.`
-      if (!Number.isInteger(Number(l.qty))) return `Leg ${i + 1}: qty must be a whole number.`
-      if (l.entryPrice === '' || Number(l.entryPrice) < 0) {
-        return `Leg ${i + 1}: entry price must be ≥ 0.`
-      }
-    }
-    return null
-  }
-
-  const submit = async () => {
-    const e = validate()
-    if (e) { setErrorMsg(e); return }
+  const save = async () => {
+    const no = !symbol.trim() ? { field: 'symbol', words: 'Enter a symbol.' }
+      : symbol.trim().length > 16 ? { field: 'symbol', words: 'This symbol is too long.' }
+        : ticketProblem(ticket, todayET()) || (!entryDate ? { field: 'entryDate', words: 'Enter the entry date.' } : null)
+    setWrong(no)
+    if (no) return
     setSaving(true)
-    setErrorMsg('')
     try {
-      const payload = {
-        underlying: underlying.trim().toUpperCase(),
-        strategy_type: templateKey,
-        direction,
+      await onSave?.({
+        underlying: symbol.trim().toUpperCase(),
+        strategy_type: type,
+        direction: ticket.direction,
         entry_date: entryDate,
-        fees: fees === '' ? 0 : Number(fees),
+        fees: Number(feesNow) || 0,
         setup: setup || null,
-        notes: notes || null,
+        notes: notes.trim() || null,
         linked_playbook_id: null,
-        legs: legs.map((l) => ({
-          side: l.side,
-          contract_type: l.contractType,
-          strike: Number(l.strike),
-          expiration: l.expiration,
-          qty: Number(l.qty),
-          entry_price: Number(l.entryPrice),
+        legs: whole.map((l) => ({
+          side: l.side, contract_type: l.contractType, strike: Number(l.strike), expiration: l.expiration, qty: l.qty, entry_price: Number(l.entryPrice),
         })),
-      }
-      await onSave?.(payload)
-    } catch (err) {
-      console.error('Failed to save option strategy:', err)
-      setErrorMsg("Couldn't save this strategy. Nothing was changed — try again.")
+      })
+    } catch (e) {
+      console.error('Failed to save option strategy:', e)
+      setWrong({ field: null, words: 'Couldn’t save this strategy. Nothing was changed; try again.' })
     } finally {
       setSaving(false)
     }
   }
 
+  const bad = (field) => wrong?.field === field
   return (
-    <div
-      className={styles.backdrop}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}
-      role="presentation"
+    <FormWindow
+      title="Log option strategy" note={note} width={560} onClose={onClose} onEdit={() => setWrong(null)} problem={wrong?.words}
+      aside={net !== 0 && (
+        <p className={f.result}>
+          <strong data-private>{money(Math.abs(net))}</strong><span>{net > 0 ? 'debit' : 'credit'}</span>
+          {most > 0 && <small>max risk <span data-private>{money(most)}</span></small>}
+        </p>
+      )}
+      foot={<><CancelButton onClick={onClose} disabled={saving} /><MainButton onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save strategy'}</MainButton></>}
     >
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>
-            {step === 1 ? 'New Option Strategy' : `New ${prettyStrategyType(templateKey).replace(/^./, c => c.toLowerCase())}`}
-          </h2>
-          <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
-        </div>
+      <FormRow long>
+        <FormField label="Symbol" needed>
+          <SecuritySymbolInput value={symbol} onChange={setSymbol} placeholder="e.g. NVDA" autoFocus wrong={bad('symbol')} className={f.input} />
+        </FormField>
+        <ChoiceField label="Strategy" value={type} options={STRATEGIES} onChange={(next) => choose((t) => withStrategy(t, next))} />
+      </FormRow>
+      {!each && (
+        <FormRow>
+          <NumberField label="Contracts" needed step="1" inputMode="numeric" value={ticket.contracts} onChange={(contracts) => change({ contracts })} wrong={bad('contracts')} />
+          {!days && <TextField label="Expiration" needed type="date" min={todayET()} value={ticket.expiration} onChange={(expiration) => change({ expiration })} wrong={bad('expiration')} />}
+        </FormRow>
+      )}
 
-        {accountName && (
-          <div className={styles.accountBanner}>
-            Adding to <strong>{accountName}</strong>
+      <div role="group" aria-label="Legs">
+        <p className={o.hint}>{STRATEGY_TEMPLATES[type].hint}</p>
+        <div className={o.legs} data-legs={each ? (custom ? 'custom' : 'each') : days ? 'days' : 'plain'}>
+          {/* Every field below says its own name, with its leg's place in it. */}
+          <div className={o.names} aria-hidden="true">
+            <span /><span>Strike *</span>{days && <span>Expiration *</span>}{each && <span>Contracts *</span>}<span>Price *</span>
           </div>
-        )}
-
-        <div className={styles.body}>
-          {step === 1 && (
-            <TemplatePicker onPick={pickTemplate} />
-          )}
-
-          {step === 2 && (
-            <>
-              <button
-                type="button"
-                className={styles.backBtn}
-                onClick={() => setStep(1)}
-              >
-                ← Change strategy
-              </button>
-
-              {errorMsg && (
-                <div className={styles.errorBanner} role="alert">{errorMsg}</div>
-              )}
-
-              <div className={styles.grid2}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Underlying *</span>
-                  <input
-                    type="text"
-                    value={underlying}
-                    onChange={(e) => setUnderlying(e.target.value.toUpperCase())}
-                    className={styles.textInput}
-                    placeholder="e.g. NVDA"
-                    autoFocus
-                    maxLength={16}
-                  />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Direction</span>
-                  <div className={styles.pillToggle}>
-                    {['bullish', 'bearish', 'neutral'].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={`${styles.pill} ${direction === d ? styles.pillActive : ''}`}
-                        onClick={() => setDirection(d)}
-                      >
-                        {d}
-                      </button>
-                    ))}
-                  </div>
-                </label>
-              </div>
-
-              <div className={styles.grid2}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Entry date *</span>
-                  <input
-                    type="date"
-                    value={entryDate}
-                    onChange={(e) => setEntryDate(e.target.value)}
-                    max={todayET()}
-                    className={styles.textInput}
-                  />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>
-                    Fees
-                    {feesAutoFilled && <span className={styles.autoTag}> auto</span>}
+          {legs.map((l, i) => {
+            const leg = `Leg ${i + 1}`
+            return (
+              <div key={i} className={o.leg}>
+                {each ? (
+                  <span className={o.kind}>
+                    <ChoiceMenu ariaLabel={leg} value={`${l.side} ${l.contractType}`} options={KINDS} btnClassName={f.choice}
+                      onChange={(kind) => { const [side, contractType] = kind.split(' '); changeLeg(i, { side, contractType }) }} />
                   </span>
-                  <div className={styles.prefixInput}>
-                    <span className={styles.prefix}>$</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={fees}
-                      onChange={(e) => { setFees(e.target.value); setFeesAutoFilled(false) }}
-                      className={styles.numberInputInner}
-                      placeholder="0.00"
-                    />
-                  </div>
-                </label>
-              </div>
-
-              <LegsEditor
-                legs={legs}
-                onChange={updateLeg}
-                onAdd={addLeg}
-                onRemove={removeLeg}
-                strategyType={templateKey}
-              />
-
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>Setup</span>
-                {setups.length > 0 ? (
-                  <div className={styles.setupRow}>
-                    <input
-                      list={`${titleId}-setup-list`}
-                      value={setup}
-                      onChange={(e) => setSetup(e.target.value)}
-                      className={styles.textInput}
-                      placeholder="Pick or type a setup"
-                    />
-                    <datalist id={`${titleId}-setup-list`}>
-                      {setups.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </datalist>
-                  </div>
-                ) : (
-                  <input
-                    type="text"
-                    value={setup}
-                    onChange={(e) => setSetup(e.target.value)}
-                    className={styles.textInput}
-                    placeholder="e.g. IV crush, earnings play"
-                  />
+                ) : <span className={o.kind}>{legWords(l)}</span>}
+                <span className={o.cell} data-name="Strike *"><NumberBox aria-label={`${leg} strike`} value={l.strike} onChange={(strike) => changeLeg(i, { strike })} wrong={bad(`strike-${i}`)} /></span>
+                {days && (
+                  <span className={o.cell} data-name="Expiration *">
+                    <input type="date" className={f.input} aria-label={`${leg} expiration`} min={todayET()} value={l.expiration} aria-invalid={bad(`expiration-${i}`) || undefined}
+                      onChange={(e) => changeLeg(i, { expiration: e.target.value })} />
+                  </span>
                 )}
-              </label>
-
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>Notes</span>
-                <textarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className={styles.textarea}
-                  placeholder="Thesis, plan, context…"
-                  rows={3}
-                />
-              </label>
-
-              {STRATEGY_TEMPLATES[templateKey]?.hints && (
-                <div className={styles.hintBox}>
-                  <div className={styles.hintTitle}>Coaching</div>
-                  {STRATEGY_TEMPLATES[templateKey].hints.map((h, i) => (
-                    <div key={i} className={styles.hintLine}>• {h}</div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+                {each && <span className={o.cell} data-name="Contracts *"><NumberBox aria-label={`${leg} contracts`} step="1" inputMode="numeric" value={l.qty} onChange={(qty) => changeLeg(i, { qty })} wrong={bad(`qty-${i}`)} /></span>}
+                <span className={o.cell} data-name="Price *"><NumberBox aria-label={`${leg} price`} money value={l.entryPrice} onChange={(entryPrice) => changeLeg(i, { entryPrice })} wrong={bad(`price-${i}`)} /></span>
+                {custom && (
+                  <button type="button" className={`${f.tool} ${o.remove}`} disabled={legs.length < 2} aria-label={`Remove leg ${i + 1}`} title="Remove this leg"
+                    onClick={() => choose((t) => ({ ...t, legs: t.legs.filter((_, at) => at !== i) }))}>
+                    <UIcon name="x" size={13} gold={false} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
         </div>
-
-        {step === 2 && (
-          <div className={styles.stickyFooter}>
-            <LiveCalc
-              netEntry={netEntry}
-              creditDebit={creditDebit}
-              maxRisk={maxRisk}
-              dte={dte}
-              fees={fees === '' ? 0 : Number(fees)}
-            />
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={onClose}
-                disabled={saving}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={submit}
-                disabled={saving}
-              >
-                {saving ? 'Saving…' : 'Create Strategy'}
-              </button>
-            </div>
-          </div>
+        {custom && (
+          <PlainButton className={`${f.plain} ${o.add}`} disabled={legs.length >= MOST_LEGS}
+            onClick={() => choose((t) => ({ ...t, legs: [...t.legs, { side: 'buy', contractType: 'call', strike: '', expiration: t.legs.at(-1).expiration, qty: 1, entryPrice: '' }] }))}>
+            <UIcon name="plus" size={13} gold={false} />Add a leg
+          </PlainButton>
+        )}
+        {!custom && legs.length > 1 && (
+          <label className={`${f.tick} ${o.each}`}>
+            <input type="checkbox" checked={each} onChange={(e) => choose((t) => withEachLeg(t, e.target.checked))} />
+            <span>Set every leg on its own</span>
+          </label>
         )}
       </div>
-    </div>
-  )
-}
 
-function TemplatePicker({ onPick }) {
-  return (
-    <div className={styles.pickerWrap}>
-      {Object.entries(STRATEGY_TEMPLATES_BY_CATEGORY).map(([cat, tpls]) => (
-        <div key={cat} className={styles.pickerGroup}>
-          <div className={styles.pickerGroupTitle}>{cat}</div>
-          <div className={styles.pickerGrid}>
-            {tpls.map((tpl) => (
-              <button
-                key={tpl.type}
-                type="button"
-                className={styles.pickerCard}
-                onClick={() => onPick(tpl.type)}
-                title={tpl.label}
-              >
-                <StrategyIcon type={tpl.type} size={36} />
-                <div className={styles.pickerLabel}>{tpl.label}</div>
-                <div className={styles.pickerDirection}>
-                  {tpl.direction === 'bullish' && '↗ bullish'}
-                  {tpl.direction === 'bearish' && '↘ bearish'}
-                  {tpl.direction === 'neutral' && '— neutral'}
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function LegsEditor({ legs, onChange, onAdd, onRemove, strategyType }) {
-  return (
-    <div className={styles.legsWrap}>
-      <div className={styles.legsHeader}>
-        <span className={styles.legsTitle}>Legs</span>
-        {strategyType !== 'custom' && strategyType !== 'calendar' && strategyType !== 'diagonal' && (
-          <span className={styles.legsHint}>
-            Filled in from the template. Add each strike, expiration and price.
-          </span>
-        )}
-        <button
-          type="button"
-          className={styles.addLegBtn}
-          onClick={onAdd}
-          disabled={legs.length >= 8}
-        >
-          + Add leg
-        </button>
-      </div>
-      <table className={styles.legsTable}>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Side</th>
-            <th>Type</th>
-            <th>Strike</th>
-            <th>Expiration</th>
-            <th>Qty</th>
-            <th>Entry $</th>
-            <th aria-label="remove" />
-          </tr>
-        </thead>
-        <tbody>
-          {legs.map((l, i) => (
-            <tr key={i}>
-              <td>{i + 1}</td>
-              <td>
-                <Select aria-label={`Leg ${i + 1} side`}
-                  value={l.side}
-                  onChange={(e) => onChange(i, { side: e.target.value })}
-                  className={styles.legSelect}
-                >
-                  <option value="buy">Buy</option>
-                  <option value="sell">Sell</option>
-                </Select>
-              </td>
-              <td>
-                <Select aria-label={`Leg ${i + 1} contract type`}
-                  value={l.contractType}
-                  onChange={(e) => onChange(i, { contractType: e.target.value })}
-                  className={styles.legSelect}
-                >
-                  <option value="call">Call</option>
-                  <option value="put">Put</option>
-                </Select>
-              </td>
-              <td>
-                <Input aria-label={`Leg ${i + 1} strike`}
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={l.strike}
-                  onChange={(e) => onChange(i, { strike: e.target.value })}
-                  className={styles.legInput}
-                  placeholder="550"
-                />
-              </td>
-              <td>
-                <Input aria-label={`Leg ${i + 1} expiration`}
-                  type="date"
-                  value={l.expiration}
-                  onChange={(e) => onChange(i, { expiration: e.target.value })}
-                  min={todayET()}
-                  className={styles.legInput}
-                />
-              </td>
-              <td>
-                <Input aria-label={`Leg ${i + 1} quantity`}
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={l.qty}
-                  onChange={(e) => onChange(i, { qty: e.target.value })}
-                  className={styles.legInput}
-                />
-              </td>
-              <td>
-                <Input aria-label={`Leg ${i + 1} entry price`}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={l.entryPrice}
-                  onChange={(e) => onChange(i, { entryPrice: e.target.value })}
-                  className={styles.legInput}
-                  placeholder="5.00"
-                />
-              </td>
-              <td>
-                <button
-                  type="button"
-                  className={styles.removeLegBtn}
-                  onClick={() => onRemove(i)}
-                  disabled={legs.length <= 1}
-                  aria-label={`Remove leg ${i + 1}`}
-                >
-                  <UIcon name="x" size={13} gold={false} />
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function LiveCalc({ netEntry, creditDebit, maxRisk, dte, fees }) {
-  const entryLabel =
-    creditDebit === 'credit' ? 'Net credit' :
-    creditDebit === 'debit'  ? 'Net debit'  : 'Net Entry'
-  // No sign prefix — the label tells direction. Tone reserved for P&L.
-  return (
-    <div className={styles.liveCalc}>
-      <Cell isPrivate
-        label={entryLabel}
-        value={money(Math.abs(netEntry))}
-      />
-      <Cell isPrivate
-        label="Fees"
-        value={money(fees || 0)}
-      />
-      <Cell isPrivate
-        label="Max risk"
-        value={maxRisk == null ? '—' : money(maxRisk)}
-        warn={maxRisk == null}
-        warnTitle={maxRisk == null ? 'Undefined (naked short / custom)' : undefined}
-      />
-      <Cell
-        label="DTE"
-        value={dte == null ? '—' : `${dte}d`}
-        warn={dte != null && dte <= 7}
-      />
-    </div>
-  )
-}
-
-function Cell({ label, value, tone, warn, warnTitle, isPrivate }) {
-  return (
-    <div className={styles.calcCell} title={warnTitle}>
-      <div className={styles.calcLabel}>{label}</div>
-      <div
-        data-private={isPrivate || undefined}
-        className={[
-          styles.calcValue,
-          tone === 'pos' ? styles.pos : '',
-          tone === 'neg' ? styles.neg : '',
-          warn ? styles.warn : '',
-        ].filter(Boolean).join(' ')}
-      >
-        {value}
-      </div>
-    </div>
+      <FormRow three>
+        <TextField label="Entry date" needed type="date" max={todayET()} value={entryDate} onChange={setEntryDate} wrong={bad('entryDate')} />
+        <NumberField label="Fees" money value={feesNow} onChange={setFees} hint={fees == null && usualFees !== '' && 'From your fee per contract.'} />
+        <ChoiceField label="Direction" value={ticket.direction} options={DIRECTIONS} onChange={(direction) => change({ direction })} />
+      </FormRow>
+      <SetupField value={setup} setups={setups} onChange={setSetup} />
+      <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes} />
+    </FormWindow>
   )
 }

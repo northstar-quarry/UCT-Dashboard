@@ -4,6 +4,7 @@ import PanelHead from './PanelHead'
 import RestoreQuestion from './RestoreQuestion'
 import { DEFS_URL, getJson, keyedSender, postJson, putJson } from '../../../lib/builtWidgets'
 import { COPY, NO_RETRY, actionFailure, diffWords, readFailure, versionDate } from './myToolsLib'
+import p from '../library/parts.module.css'
 import styles from './myTools.module.css'
 
 /**
@@ -58,16 +59,16 @@ function NameForm({ defId, rev, onCancel, onSaved, onFailed }) {
     else setError(actionFailure(got))
   }
   return (
-    <form className={styles.inlineForm} onSubmit={(e) => { e.preventDefault(); if (name.trim()) send(name.trim()) }}>
-      <label className={styles.fieldLabel} htmlFor={id}>Name for this version</label>
-      <input ref={input} id={id} className={styles.input} value={name} maxLength={200}
+    <form className={p.stack} onSubmit={(e) => { e.preventDefault(); if (name.trim()) send(name.trim()) }}>
+      <label className={p.note} htmlFor={id}>Name for this version</label>
+      <input ref={input} id={id} className={p.input} value={name} maxLength={200}
         onChange={(e) => setName(e.target.value)} aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-err` : undefined} />
-      {error && <p className={styles.error} role="alert" id={`${id}-err`}>{error}</p>}
-      <div className={styles.actions}>
-        <button type="button" className={styles.btn} onClick={onCancel}>Cancel</button>
-        {rev.named && <button type="button" className={styles.btn} aria-disabled={busy || undefined} onClick={() => send('')}>Remove the name</button>}
-        <button type="submit" className={styles.btnPrimary} aria-disabled={busy || !name.trim() || undefined}
+      {error && <p className={p.error} role="alert" id={`${id}-err`}>{error}</p>}
+      <div className={p.foot}>
+        <button type="button" className={p.btn} onClick={onCancel}>Cancel</button>
+        {rev.named && <button type="button" className={p.btn} aria-disabled={busy || undefined} onClick={() => send('')}>Remove the name</button>}
+        <button type="submit" className={`${p.btn} ${p.main}`} aria-disabled={busy || !name.trim() || undefined}
           aria-busy={busy || undefined}>Save name</button>
       </div>
     </form>
@@ -78,17 +79,17 @@ function RestoreConfirm({ label, used, busy, error, onCancel, onRestore, onReloa
   const ref = useRef(null)
   useEffect(() => { ref.current?.querySelector('button')?.focus() }, [])
   return (
-    <div ref={ref} className={styles.confirm} role="group" aria-label={`Restore the version from ${label}`}
+    <div ref={ref} className={p.stack} role="group" aria-label={`Restore the version from ${label}`}
       data-testid="restore-confirm">
-      <p className={styles.sentence}>
+      <p className={p.factsLead}>
         {`Restore the version from ${label}? It is saved as a new version, so nothing is lost.`}
         {used > 0 ? ' Your notes keep what they show.' : ''}
       </p>
-      {error && <p className={styles.inlineError}>{error.text}</p>}
-      <div className={styles.actions}>
-        {error?.conflict && <button type="button" className={styles.btn} onClick={onReload}>Reload</button>}
-        <button type="button" className={styles.btn} onClick={onCancel}>Cancel</button>
-        <button type="button" className={styles.btnPrimary} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+      {error && <p className={p.error}>{error.text}</p>}
+      <div className={p.foot}>
+        {error?.conflict && <button type="button" className={p.btn} onClick={onReload}>Reload</button>}
+        <button type="button" className={p.btn} onClick={onCancel}>Cancel</button>
+        <button type="button" className={`${p.btn} ${p.main}`} aria-disabled={busy || undefined} aria-busy={busy || undefined}
           data-confirm-restore="" onClick={() => { if (!busy) onRestore() }}>{busy ? 'Restoring…' : 'Restore'}</button>
       </div>
     </div>
@@ -108,7 +109,10 @@ export default function VersionHistory({ d, onBack, subBackRef, announce, onChan
   const [keyed] = useState(() => ({ current: keyedSender() }))
   const listRef = useRef(null)
   const returnRev = useRef(null)
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const say = useCallback((text, tone = 'ok') => announce?.(text, tone), [announce])
 
   const read = useCallback(async () => {
@@ -329,32 +333,32 @@ export default function VersionHistory({ d, onBack, subBackRef, announce, onChan
   return (
     <div className={styles.pushPanel} data-testid="my-tools-history">
       <PanelHead title={`Version history: ${d.name}`} onBack={onBack} focusHeading={headFocus} />
-      {revs.status === 'loading' && <p className={styles.hint}>{COPY.revsLoading}</p>}
+      {revs.status === 'loading' && <p className={p.note}>{COPY.revsLoading}</p>}
       {revs.status === 'error' && (
-        <div className={styles.stateBox}>
-          <p className={styles.sentence}>{readFailure(revs.code, COPY.revsFailed)}</p>
+        <div className={p.band}>
+          <p className={p.factsLead}>{readFailure(revs.code, COPY.revsFailed)}</p>
           {!NO_RETRY.has(revs.code) && (
-            <button type="button" className={styles.btn} onClick={() => { setRevs({ status: 'loading' }); load() }}>Try again</button>
+            <button type="button" className={p.btn} onClick={() => { setRevs({ status: 'loading' }); load() }}>Try again</button>
           )}
         </div>
       )}
       {revert && (
-        <div className={styles.stateBox} data-testid="revert-retry">
-          <p className={styles.inlineError}>{COPY.revertFailed}</p>
+        <div className={p.band} data-testid="revert-retry">
+          <p className={p.error}>{COPY.revertFailed}</p>
           {revert.conflict && (
-            <button type="button" className={styles.btn} aria-disabled={busy || undefined} data-rev-action="revert-reload"
+            <button type="button" className={p.btn} aria-disabled={busy || undefined} data-rev-action="revert-reload"
               onClick={reloadForRevert}>Reload</button>
           )}
-          <button type="button" className={styles.btn} aria-disabled={busy || revert.conflict || undefined} aria-busy={busy || undefined}
+          <button type="button" className={p.btn} aria-disabled={busy || revert.conflict || undefined} aria-busy={busy || undefined}
             data-rev-action="revert" onClick={retryRevert}>{COPY.revertRetry}</button>
         </div>
       )}
-      {revs.status === 'ok' && items.length === 0 && <p className={styles.sentence}>{COPY.revsEmpty}</p>}
-      {anyChanged && <p className={styles.hint}>Highlighted words differ from the current version.</p>}
+      {revs.status === 'ok' && items.length === 0 && <p className={p.factsLead}>{COPY.revsEmpty}</p>}
+      {anyChanged && <p className={p.note}>Underlined words differ from the current version.</p>}
       {error && !error.rev && (
-        <div className={styles.stateBox}>
-          <p className={styles.inlineError}>{error.text}</p>
-          {error.conflict && <button type="button" className={styles.btn} onClick={reload}>Reload</button>}
+        <div className={p.band}>
+          <p className={p.error}>{error.text}</p>
+          {error.conflict && <button type="button" className={p.btn} onClick={reload}>Reload</button>}
         </div>
       )}
       <ol ref={listRef} className={styles.revList}>
@@ -367,7 +371,7 @@ export default function VersionHistory({ d, onBack, subBackRef, announce, onChan
               <div className={styles.revHead}>
                 <span className={styles.revDate}>{label}</span>
                 {r.named && <span className={styles.badge} data-testid="rev-name">{r.named}</span>}
-                {r.current && <span className={styles.badgeOn}>Current version</span>}
+                {r.current && <span className={styles.badge}>Current version</span>}
                 {r.placed && !r.current && <span className={styles.badge}>In your notes</span>}
               </div>
               <p className={styles.revSummary}>
@@ -387,14 +391,14 @@ export default function VersionHistory({ d, onBack, subBackRef, announce, onChan
                   onCancel={toList} onRestore={() => restore(r)} onReload={reload} />
               )}
               {!naming && !confirming && (
-                <div className={styles.revActions}>
-                  <button type="button" className={styles.btn} data-rev-action="name"
+                <div className={p.actions}>
+                  <button type="button" className={p.btn} data-rev-action="name"
                     aria-label={`${r.named ? 'Rename this version' : 'Name this version'}, from ${label}`}
                     onClick={() => { returnRev.current = { rev: r.rev, which: 'name' }; setError(null); setMode({ kind: 'naming', rev: r.rev }) }}>
                     {r.named ? 'Rename this version' : 'Name this version'}
                   </button>
                   {!r.current && (
-                    <button type="button" className={styles.btn} data-rev-action="restore" disabled={r.tooNew === true || def.tooNew === true}
+                    <button type="button" className={p.btn} data-rev-action="restore" disabled={r.tooNew === true || def.tooNew === true}
                       aria-label={`Restore the version from ${label}`}
                       onClick={() => { returnRev.current = { rev: r.rev, which: 'restore' }; setError(null); setMode({ kind: 'confirm', rev: r.rev }) }}>
                       Restore

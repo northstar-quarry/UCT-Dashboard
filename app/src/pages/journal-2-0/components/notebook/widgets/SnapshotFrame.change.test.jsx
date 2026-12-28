@@ -11,6 +11,7 @@ import TradeRecapEmbed from './TradeRecapEmbed'
 import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../../lib/offline/notebookFlags'
 import { __resetSetsCache, CHART_SETS_PREF } from '../../../lib/notebookSets'
+import { menuRow, pressRow, queryRow } from '../../../lib/testing/card.testkit'
 
 const realFetch = global.fetch
 afterEach(() => { global.fetch = realFetch; __resetNotebookFlags(); __resetSetsCache() })
@@ -56,7 +57,7 @@ describe('Change', () => {
     })
     const writes = []
     render(<Host Embed={MyPnlStatsEmbed} kind="myPnlStats" payload={STATS} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     expect(screen.getByLabelText('From')).toHaveValue('2026-10-13')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-09-01' } })
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-09-30' } })
@@ -65,9 +66,9 @@ describe('Change', () => {
     expect(gets).toEqual(['/api/j2/notebook-widgets/myPnlStats?from=2026-09-01&to=2026-09-30'])
     expect(writes[0]).toMatchObject({ from: '2026-09-01', to: '2026-09-30', netPnl: 900, share: false })
     expect(screen.queryByRole('button', { name: 'Show these' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(menuRow('Change')).toBeEnabled()
     // A preset saved now keeps the member's range (presets save the request keys).
-    fireEvent.click(screen.getByRole('button', { name: 'Save these settings as a preset' }))
+    pressRow('Save these settings as a preset')
     fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: 'September' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save preset' }))
     expect(await screen.findByText('Saved as a preset. Type /preset to use it.')).toBeInTheDocument()
@@ -80,7 +81,7 @@ describe('Change', () => {
       json: async () => ({ detail: 'from must be between 1990-01-01 and 2027-10-21' }) }))
     const writes = []
     render(<Host Embed={MyPnlStatsEmbed} kind="myPnlStats" payload={STATS} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '1980-01-01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
     expect(await screen.findByText('from must be between 1990-01-01 and 2027-10-21')).toBeInTheDocument()
@@ -97,7 +98,7 @@ describe('Change', () => {
     })
     const writes = []
     render(<Host Embed={TickerCardEmbed} kind="tickerCard" payload={{ asOf: ASOF, source: 'market', symbol: 'NVDA' }} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     expect(screen.getByLabelText('Symbol')).toHaveValue('NVDA')
     fireEvent.change(screen.getByLabelText('Symbol'), { target: { value: 'amd' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
@@ -113,7 +114,7 @@ describe('Change', () => {
     })
     const writes = []
     render(<Host Embed={MyPnlStatsEmbed} kind="myPnlStats" payload={{ ...STATS, from: '2026-09-01', to: '2026-09-30' }} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '' } })
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
@@ -128,7 +129,7 @@ describe('Change', () => {
     global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ asOf: ASOF, source: 'market', symbol: 'BRK.B' }) }))
     const writes = []
     render(<Host Embed={TickerCardEmbed} kind="tickerCard" payload={{ asOf: ASOF, source: 'market', symbol: 'NVDA' }} writes={writes} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    pressRow('Change')
     fireEvent.change(screen.getByLabelText('Symbol'), { target: { value: 'brk-b' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show these' }))
     await waitFor(() => expect(writes).toHaveLength(1))
@@ -138,10 +139,11 @@ describe('Change', () => {
 
   it('control: a read-only widget, or a kind with no setting, offers no Change', () => {
     const { unmount } = render(<MyPnlStatsEmbed attrs={widgetEmbedNode('myPnlStats', STATS).attrs} />)
-    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Options for this card' })).toBeNull()
     unmount()
     const writes = []
     render(<Host Embed={TradeRecapEmbed} kind="tradeRecap" payload={{ asOf: ASOF, source: 'manual', symbol: 'NVDA' }} writes={writes} />)
-    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull()
+    expect(menuRow('See it now')).toBeEnabled()
+    expect(queryRow('Change')).toBeUndefined()
   })
 })

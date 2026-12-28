@@ -2,37 +2,41 @@
   display: inline;
 }
 .chip {
-  display: inline-flex;
-  align-items: center;
+  display: inline;
   background: transparent;
   border: none;
-  padding: 0 1px;
+  padding: 0;
   margin: 0;
   font: inherit;
-  font-weight: 500;
-  color: var(--ut-gold);
+  color: var(--set-blue);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
   cursor: pointer;
-  border-bottom: 1px solid transparent;
 }
 .chip:hover:not(:disabled) {
-  border-bottom-color: currentColor;
+  text-decoration-color: currentColor;
 }
 .chip:disabled {
+  text-decoration: none;
   cursor: default;
 }
-.chipUnavailable {
-  color: var(--text-muted);
+.chip.chipUnavailable {
+  color: var(--set-dim);
   font-style: italic;
 }
-.chipTrashed {
-  color: var(--text-muted);
+.chip.chipTrashed {
+  color: var(--set-dim);
 }
 .badge {
-  margin-left: 5px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--error-ink);
-  background: var(--set-bad-soft);
-  border-radius: 3px;
-  padding: 1px 4px;
+  display: inline-block;
+  margin-left: 4px;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--set-dim);
+  background: var(--set-soft);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
 }

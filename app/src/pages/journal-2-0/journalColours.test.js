@@ -26,17 +26,12 @@ const code = Object.fromEntries(files.map(f => [f, bare(readFileSync(join(ROOT, 
 
 // What keeps a colour of its own, and why. A file named here that no longer has one fails, so the list stays true.
 const FIXED = {
-  'components/ReportPage.module.css': 'a printed page: ink on white paper',
-  'components/WrappedDoor.module.css': 'a printed page, with a contrast test of its own (WrappedDoor.contrast.test.js)',
+  'components/ReportPage.module.css': 'a printed page: ink on white paper (what can be pressed on it: WrappedDoor.contrast.test.js)',
   'components/notebook/PdfDocumentViewer.module.css': 'the paper of a PDF and the mat it lies on',
-  'components/notebook/DocumentPreviewSheet.module.css': 'the mat a PDF lies on',
-  'components/notebook/HeroImagePicker.module.css': 'buttons over a picture',
-  'components/notebook/WidgetEmbedView.module.css': 'a date and a hint over a picture of a chart',
   'components/notebook/NoteEditorPage.module.css': 'the black behind a video',
-  'components/trade/TradeScreenshots.module.css': 'the photo viewer and the buttons over a photo',
   'lib/tradeCardPng.js': 'a picture made for sharing', 'lib/monthCardPng.js': 'a picture made for sharing',
   'lib/dayCardPng.js': 'a picture made for sharing', 'lib/edgeCardPng.js': 'a picture made for sharing',
-  'lib/exportNote.js': 'an exported page: ink on white paper',
+  'lib/exportNote.js': 'the white dot that asks how large a picture this browser can make',
   'board/widgetColours.js': 'the inks a coloured card starts from (held to the stylesheets by widgetColours.test.js)',
   'lib/accountColors.js': "the member's own color for an account, a dot beside its name",
   'lib/tweetImportHelpers.js': 'the round picture an author without one gets, white initials on it',
@@ -94,7 +89,7 @@ describe('every colour in the Journal is the theme\'s', () => {
   it('a card with its own colour sets every colour name used on it', () => {
     const card = new Set(Object.keys(colourVars({ bg: '#203040' })))
     const isColour = v => /#[0-9a-f]{3,8}\b|rgba?\(|color-mix\(|^var\(--(?:bg|text|border|gain|loss|warn|set-|success|danger|error|ut-|info)/i.test(v || '')
-    const paper = new Set(['components/ReportPage.module.css', 'components/WrappedDoor.module.css'])
+    const paper = new Set(['components/ReportPage.module.css'])
     const left = files.filter(f => !paper.has(f)).flatMap(f => read(f).filter(n => isColour(appWide.get(n)) && !card.has(n) && !ANY_CARD[n]).map(n => `${n} (${f})`))
     expect([...new Set(left)]).toEqual([])
   })
@@ -115,8 +110,7 @@ describe('every colour in the Journal is the theme\'s', () => {
   // being moved or saved, an icon, and the marks of a chart.
   const SEE_THROUGH = /disabled|\.held$|busy|skeleton|^\d+%$|svg$|glyph|icon\b|\.sep$|\.caret$|selectBox$|\.tracker$|dot$|\.(?:bar|col|emoBar|dd)[A-Z]\w*|\bi(?:\[[^\]]*\])?$|^rect\[/i
   const INLINE_SEE_THROUGH = {
-    'components/TradesTable.jsx': 'an icon', 'components/VoiceInputButton.jsx': 'a button this browser cannot use',
-    'components/PerformancePanel.jsx': 'the wash under a line', 'tabs/AnalyticsTab.jsx': 'the dots of a scatter chart',
+    'components/VoiceInputButton.jsx': 'a button this browser cannot use',
   }
   const faded = src => [...src.matchAll(/([^{};]+)\{([^{}]*)\}/g)].flatMap(([, sel, body]) => {
     const v = Number(/(?<![-\w])opacity:\s*([\d.]+)/.exec(body)?.[1])
@@ -132,7 +126,7 @@ describe('every colour in the Journal is the theme\'s', () => {
   // ── reading it ──
   // Rules that do not sit on the page, the one line that is only a card lifting under the pointer, and a choice in a
   // table's row, which is a word until the pointer or the keyboard is on it.
-  const NOT_ON_THE_PAGE = /^(?:components\/ReportPage|components\/WrappedDoor)\.module\.css|^board\/Board\.module\.css \.(?:w(?::hover|\[data-card='bare'\])|part:not\(\[data-market\]\) tbody select:not\(:hover, :focus\)$)/
+  const NOT_ON_THE_PAGE = /^components\/ReportPage\.module\.css|^board\/Board\.module\.css \.(?:w(?::hover|\[data-card='bare'\])|part:not\(\[data-market\]\) tbody select:not\(:hover, :focus\)$)/
   it('every word, field and focus mark reads in every theme', () => {
     const themes = signatureThemes()
     expect(Object.keys(themes).length).toBeGreaterThan(50)

@@ -286,18 +286,19 @@ TODAY_ORDER_JS = r"""() => {
     return { tag: e.tagName.toLowerCase(), key: t(e.getAttribute('aria-label') || (h && h.textContent) || (sum && sum.textContent)
              || e.getAttribute('data-testid') || e.innerText).slice(0, 48) } }) }"""
 TRADE_ORDER_JS = r"""() => {
-  const hd = document.querySelector('header[class*="identityRow"]'); if (!hd) return null
+  const hd = document.querySelector('h1[data-route-landing]')?.closest('header'); if (!hd) return null
   const t = (s) => (s || '').trim().replace(/\s+/g, ' ')
+  const has = (e, id) => e.matches('[data-testid="' + id + '"]') || !!e.querySelector('[data-testid="' + id + '"]')
   const kids = [...hd.parentElement.children]
   return kids.slice(kids.indexOf(hd) + 1).map(e => {
-    const heads = [...e.querySelectorAll('h2')].map(x => t(x.textContent)), sums = [...e.querySelectorAll('summary')].map(x => t(x.textContent))
+    const heads = [...e.querySelectorAll('h2')].map(x => t(x.textContent))
     let id = null
-    if (e.matches('[data-testid="trade-outcome-grid"]') || e.querySelector('[data-testid="trade-outcome-grid"]')) id = 'outcome'
-    else if (e.matches('[class*="chartCard"]') || e.querySelector('[class*="chartCard"]')) id = 'chart'
-    else if (heads.includes('The story')) id = 'story'
-    else if (heads.includes('Compass post-mortem')) id = 'review'
-    else if (e.tagName === 'DETAILS' && sums.some(x => x.startsWith('Executions'))) id = 'executions'
-    return { tag: e.tagName.toLowerCase(), id, key: t(e.getAttribute('aria-label') || heads[0] || sums[0] || e.getAttribute('data-testid') || e.innerText).slice(0, 48) } }) }"""
+    if (has(e, 'trade-outcome-grid')) id = 'outcome'
+    else if (has(e, 'trade-chart')) id = 'chart'
+    else if (has(e, 'trade-executions')) id = 'executions'
+    else if (heads.includes('Notes and tags')) id = 'story'
+    else if (heads.includes('Compass review')) id = 'review'
+    return { tag: e.tagName.toLowerCase(), id, key: t(e.getAttribute('aria-label') || heads[0] || e.getAttribute('data-testid') || e.innerText).slice(0, 48) } }) }"""
 
 
 def today_panel_ids(rows) -> list:
@@ -4114,12 +4115,19 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
         def open_trade(p_, trade_id):
             C.goto(p_, base, f"/journal-2-0/trade/{trade_id}")
             nudges(p_)
-            ready = C.vis_loc(p_.get_by_role("button", name="Customize", exact=True), 60000)
+            ready = C.vis_loc(trade_menu(p_), 60000)
             nudges(p_)
             return ready
 
+        def trade_menu(p_):
+            return p_.get_by_role("button", name="More for this trade", exact=True)
+
         def open_editor(p_, title):
-            p_.get_by_role("button", name="Customize", exact=True).first.click()
+            if trade_menu(p_).count():                                       # the trade page: the last row of its "..." menu
+                trade_menu(p_).first.click()
+                p_.get_by_role("menuitem", name="Customize this page", exact=True).click()
+            else:
+                p_.get_by_role("button", name="Customize", exact=True).first.click()
             rows = C.vis_loc(p_.get_by_role("checkbox", name=re.compile(r"^Show ")), 45000)   # the sheet is rebuilt once the preference is read
             return p_.get_by_role("dialog", name=title), rows
 
@@ -4302,7 +4310,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                     p_.reload(wait_until="domcontentloaded")
                     h._dismiss_intro(p_)
                     nudges(p_)
-                    ready = C.vis_loc(p_.get_by_role("button", name="Customize", exact=True), 60000)
+                    ready = C.vis_loc(trade_menu(p_), 60000)
                     C.vis_loc(p_.get_by_role("heading", name=label_of["trade"]["story"], exact=True), 30000)
                     ids = trade_panel_ids(p_.evaluate(TRADE_ORDER_JS))
                     rest = [x for x in default_ids["trade"] if x not in ("story", "chart")]
@@ -4323,7 +4331,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                         p_.reload(wait_until="domcontentloaded")
                         h._dismiss_intro(p_)
                         nudges(p_)
-                        C.vis_loc(p_.get_by_role("button", name="Customize", exact=True), 60000)
+                        C.vis_loc(trade_menu(p_), 60000)
                         C.vis_loc(p_.get_by_role("heading", name=label_of["trade"]["story"], exact=True), 30000)
                         ids = trade_panel_ids(p_.evaluate(TRADE_ORDER_JS))
                         lst = (stored_layout(c_) or {}).get("trade") or []

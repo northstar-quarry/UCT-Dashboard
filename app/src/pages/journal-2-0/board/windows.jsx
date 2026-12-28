@@ -8,7 +8,8 @@ import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isP
 import UIcon from '../../../components/ui/UIcon'
 import { UPDOWN_PALETTES } from '../../../lib/displayPrefs'
 import { FIGURES, figuresOf, figuresPatch } from './results'
-import { GROUPS, RANGES, TYPES as TYPE_SIZES, searchWidgets, widgetDef, widgetIcon, widgetTitle } from './widgetRegistry'
+import { GROUPS, RANGES, TYPES as TYPE_SIZES, searchWidgets, shelfOf, widgetDef, widgetIcon, widgetTitle } from './widgetRegistry'
+import { kindOfType } from './families'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
 // The Charts board's look system, shared as is: its stylesheet (data-dn-* hooks), its settings page and their contexts.
@@ -196,16 +197,12 @@ function AskRow({ q, board, api, full, onAdded, enterRef }) {
   )
 }
 
-// "Build your own": the widget builder, opened here in place (it is loaded only when asked for). A
-// widget it saves while it is open is added to the board the member is on. `ids` is what the member
-// already had, so a widget they only edited is not added again.
-// The widgets the presets are made of: what most members reach for. A section shows these first and keeps the rest
-// behind one press, so the list is a screen long and not twelve; the search always looks through all of them.
-const COMMON = new Set(PRESETS.flatMap(p => p.widgets.map(w => w.type)))
+/** The names the ready-made boards give a widget: one of them goes when the widget is turned into another of its kind. */
+const GIVEN = new Set(PRESETS.flatMap(p => p.widgets.map(w => w.title)).filter(Boolean))
 const SECTIONS_SHOWN = [...GROUPS, SAVED_GROUP]
-// A section this short is shown whole.
-const SHORT = 8
 
+// The list a widget is picked from: one part at a time, a row for each kind of widget (families.js). The search looks through
+// every single one.
 function WidgetsTab({ board, api: boardApi, onBuild, into = null, onGhost = () => {}, onShow = () => {}, onMove = null }) {
   // Whatever way a widget is added from here, the board shows it: a tall one used to land with its top out of sight.
   const api = { ...boardApi, addWidget: (type, extra) => {
@@ -221,7 +218,7 @@ function WidgetsTab({ board, api: boardApi, onBuild, into = null, onGhost = () =
   const [q, setQ] = useState('')
   const [said, setSaid] = useState('')
   const [section, setSection] = useState(GROUPS[0])
-  const [whole, setWhole] = useState(false)          // the section's less used ones too
+  const [unfolded, setUnfolded] = useState(null)     // the kind of widget that is open (families.js)
   const askNow = useRef(null)
   const found = searchWidgets(q)
   const full = board.widgets.length >= MAX_WIDGETS
@@ -248,14 +245,39 @@ function WidgetsTab({ board, api: boardApi, onBuild, into = null, onGhost = () =
     else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
   const none = words.length > 0 && !found.length && !mineFound.length
+  const has = n => (n > 0 ? <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span> : null)
   // One line of the list: what it is, what it shows, and whether this board has it already.
   const line = (key, icon, name, hint, n, press, extra) => (
     <button key={key} type="button" className={s.row} disabled={full} onClick={press} {...extra}>
       <span className={s.rowIcon}><UIcon name={icon} size={15} gold={false} /></span>
       <span className={s.rowText}><span className={s.rowName}>{name}</span><span className={s.rowHint}>{hint}</span></span>
-      {n > 0 ? <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span> : <span className={s.rowPlus}><UIcon name="plus" size={14} gold={false} /></span>}
+      {has(n) || <span className={s.rowPlus}><UIcon name="plus" size={14} gold={false} /></span>}
     </button>
   )
+  // A kind of widget: it opens under its row into the ones to pick from, one kind at a time.
+  const kindRow = (k) => {
+    const open = unfolded === k.id
+    return (
+      <div key={k.id} data-kind={k.id}>
+        <button type="button" className={s.row} aria-expanded={open} onClick={() => setUnfolded(open ? null : k.id)}>
+          <span className={s.rowIcon}><UIcon name={widgetIcon(widgetDef(k.of[0].type))} size={15} gold={false} /></span>
+          <span className={s.rowText}><span className={s.rowName}>{k.name}</span><span className={s.rowHint}>{k.blurb}</span></span>
+          {has(k.of.reduce((n, o) => n + onBoard(o.type), 0))}
+          <span className={s.rowPlus}><UIcon name={open ? 'chevronUp' : 'chevronDown'} size={13} gold={false} /></span>
+        </button>
+        {open && (
+          <div className={s.kinds} role="group" aria-label={k.name}>
+            {k.of.map(o => (
+              <button key={o.type} type="button" className={s.kind} disabled={full} title={widgetDef(o.type).blurb} data-widget={o.type} onClick={() => add(widgetDef(o.type))} {...ghostOf(TYPE_SIZES[o.type])}>
+                <span>{o.label}</span>
+                {has(onBoard(o.type)) || <span className={s.rowPlus}><UIcon name="plus" size={13} gold={false} /></span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
   return (
     <div className={s.tabBody} data-testid="widget-picker">
       <form onSubmit={(e) => { e.preventDefault(); if (none) askNow.current?.() }}>
@@ -268,28 +290,25 @@ function WidgetsTab({ board, api: boardApi, onBuild, into = null, onGhost = () =
           if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
           e.preventDefault()
           const all = SECTIONS_SHOWN; const to = all[(all.indexOf(section) + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length]
-          setSection(to); setWhole(false)
+          setSection(to); setUnfolded(null)
           e.currentTarget.querySelector(`[data-section="${to}"]`)?.focus()
         }}>
           {SECTIONS_SHOWN.map(g => (
             <button key={g} type="button" role="tab" className={s.section} data-section={g} aria-selected={g === section} tabIndex={g === section ? 0 : -1}
-              onClick={() => { setSection(g); setWhole(false) }}>{g}</button>
+              onClick={() => { setSection(g); setUnfolded(null) }}>{g}</button>
           ))}
         </div>
       )}
       {none && <p className={s.wNote}>No widget goes by that name.</p>}
-      {GROUPS.map((g) => {
-        if (!words.length && g !== section) return null
-        const every = found.filter(w => w.group === g)
-        const rows = words.length || whole || every.length <= SHORT ? every : every.filter(w => COMMON.has(w.id))
+      {(words.length ? [...new Set(found.map(w => w.group))] : [section]).map((g) => {
+        const rows = words.length ? found.filter(w => w.group === g) : shelfOf(g)
         if (!rows.length) return null
         return (
           <div key={g} className={s.tabPart}>
             {words.length > 0 && <p className={s.group}>{g}</p>}
             <div className={s.card}>
-              {rows.map(w => line(w.id, widgetIcon(w), w.name, w.blurb, onBoard(w.id), () => add(w), { 'data-widget': w.id, ...ghostOf(TYPE_SIZES[w.id]) }))}
+              {rows.map(w => (w.of ? kindRow(w) : line(w.id, widgetIcon(w), w.name, w.blurb, onBoard(w.id), () => add(w), { 'data-widget': w.id, ...ghostOf(TYPE_SIZES[w.id]) })))}
             </div>
-            {rows.length < every.length && <button type="button" className={`${s.quiet} ${s.atStart}`} onClick={() => setWhole(true)}>{`Show ${every.length - rows.length} more`}</button>}
           </div>
         )
       })}
@@ -379,7 +398,7 @@ function WhatThisShows({ card, blurb }) {
 }
 
 // Where the widget lives: a slot of its own, a tab in another widget's slot, floating, or its own window.
-function Placement({ widget, board, api, onPop, popped }) {
+function Placement({ widget, board, api, onPop, popped, onAddTab, onFloat, onArrows }) {
   const others = board.widgets.filter(w => isPlaced(w) && w.id !== widget.id && w.id !== widget.opts?.dock)
   const name = widgetTitle(widget)
   return (
@@ -392,14 +411,18 @@ function Placement({ widget, board, api, onPop, popped }) {
               onChange={v => { if (v) api.dockWidget(widget.id, v) }} />
           </div>
         )}
+        {onAddTab && !isFloating(widget) && <button type="button" className={s.row} onClick={onAddTab}>
+          <span className={s.rowText}><span className={s.rowName}>Add a tab here</span><span className={s.rowHint}>Another widget, in this one's place.</span></span></button>}
         {isDocked(widget) && <button type="button" className={s.row} onClick={() => api.undockWidget(widget.id)}>
           <span className={s.rowText}><span className={s.rowName}>Take it out of its tabs</span><span className={s.rowHint}>Back onto the board in a place of its own.</span></span></button>}
-        {!isFloating(widget) && <button type="button" className={s.row} onClick={() => api.floatWidget(widget.id, {})}>
+        {!isFloating(widget) && <button type="button" className={s.row} onClick={() => (onFloat ? onFloat() : api.floatWidget(widget.id, {}))}>
           <span className={s.rowText}><span className={s.rowName}>Float over the board</span><span className={s.rowHint}>Drag it by its bar; size it from its corner.</span></span></button>}
         {isFloating(widget) && <button type="button" className={s.row} onClick={() => api.dropFloat(widget.id)}>
           <span className={s.rowText}><span className={s.rowName}>Put it back on the board</span></span></button>}
         {onPop && <button type="button" className={s.row} disabled={popped} onClick={() => onPop(widget.id)}>
           <span className={s.rowText}><span className={s.rowName}>Open in its own window</span><span className={s.rowHint}>{popped ? `${name} is open in its own window.` : 'For a second screen. It closes with this page.'}</span></span></button>}
+        {onArrows && !isFloating(widget) && <button type="button" className={s.row} onClick={onArrows}>
+          <span className={s.rowText}><span className={s.rowName}>Move with the arrow keys</span><span className={s.rowHint}>Shift and an arrow key resize it.</span></span></button>}
       </div>
     </>
   )
@@ -423,12 +446,18 @@ const followsOf = def => (def.chart ? 'Its colors, indicators and drawings are y
   : def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.openNow ? 'It shows what is open now, narrowed by the board\'s side, setup and symbol.'
     : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.')
 
-export function WidgetSettings({ widget, card, api, onClose, opener, board, onShow, onPop, popped = false, phone = false }) {
+export function WidgetSettings({ widget, card, api, onClose, opener, board, onShow, onPop, popped = false, phone = false, onAddTab = null, onFloat = null, onArrows = null }) {
   const def = widgetDef(widget.type)
   const [title, setTitle] = useState(widget.title || '')
   const [tab, setTab] = useState('settings')
   const name = widgetTitle(widget)
   const saveTitle = () => api.setWidget(widget.id, { title: title.trim() === def.name ? '' : title })
+  const sort = kindOfType(widget.type)
+  const turnInto = (type) => {
+    const given = GIVEN.has(widget.title)
+    if (given) setTitle('')
+    api.setWidget(widget.id, { type, ...(given ? { title: '' } : {}) })
+  }
   const canTable = !def.strip && (def.saved === true || (Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table'))
   // What this widget is drawn as decides which fine settings it has (widgetLook.js): the view the server answered
   // with, or the one its plan names while that is still loading; a piece of the Journal has the frame's only.
@@ -469,6 +498,12 @@ export function WidgetSettings({ widget, card, api, onClose, opener, board, onSh
               <input className={s.input} style={{ flex: 1, minWidth: 0 }} value={title} maxLength={MAX_TITLE} placeholder={def.name} aria-label="Widget name"
                 onChange={e => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') saveTitle() }} />
             </div>
+            {sort && (
+              <div className={s.field}>
+                <span className={s.fieldText}>Show<span className={s.rowHint}>{sort.name}</span></span>
+                <ChoiceMenu ariaLabel="Show" value={widget.type} options={sort.of.map(o => ({ value: o.type, label: o.label }))} onChange={turnInto} />
+              </div>
+            )}
             {!def.ownRange && !def.ownDates && (
               <div className={s.field}>
                 <span className={s.fieldText}>Date range<span className={s.rowHint}>Its own range, or follow the board.</span></span>
@@ -489,7 +524,7 @@ export function WidgetSettings({ widget, card, api, onClose, opener, board, onSh
         </div>
       )}
       {open === 'look' && <div className={s.tabBody}>{groups.filter(g => g[0] === 'Frame').map(options)}<OwnLook widget={widget} api={api} /></div>}
-      {open === 'place' && <div className={s.tabBody}><Placement widget={widget} board={board} api={api} onPop={onPop} popped={popped} /></div>}
+      {open === 'place' && <div className={s.tabBody}><Placement widget={widget} board={board} api={api} onPop={onPop} popped={popped} onAddTab={onAddTab} onFloat={onFloat} onArrows={onArrows} /></div>}
     </Panel>
   )
 }
@@ -572,7 +607,7 @@ function Customize({ open, onTab, onClose, opener, children, here }) {
 
 /** The one window that is open (JournalWorkspace.jsx says which). `touch`: a phone or a tablet, where a widget is shown
  *  on the board by asking and never opens in a window of its own. */
-export default function Windows({ open, onClose, onTab, boards, board, api, card, widget, look, pair, onPair, here, phone, touch, onBuild, onGhost, onShow, onPop, popped, onMove }) {
+export default function Windows({ open, onClose, onTab, boards, board, api, card, widget, look, pair, onPair, here, phone, touch, onBuild, onGhost, onShow, onPop, popped, onMove, onAddTab, onFloat, onArrows }) {
   const at = { onClose, opener: open.opener }
   if (open.kind === 'filters') return <FilterWindow settings={boards.settings} api={api} {...at} />
   if (open.kind === 'picker' && open.into) {
@@ -585,7 +620,7 @@ export default function Windows({ open, onClose, onTab, boards, board, api, card
     )
   }
   if (open.kind === 'widget') {
-    return widget ? <WidgetSettings key={widget.id} widget={widget} card={card} board={board} phone={phone} api={api} onShow={touch ? onShow : null} onPop={touch ? null : onPop} popped={popped.has(widget.id)} {...at} /> : null
+    return widget ? <WidgetSettings key={widget.id} widget={widget} card={card} board={board} phone={phone} api={api} onShow={touch ? onShow : null} onPop={touch ? null : onPop} popped={popped.has(widget.id)} onAddTab={onAddTab} onFloat={onFloat} onArrows={onArrows} {...at} /> : null
   }
   return (
     <Customize open={open} onTab={onTab} here={here} {...at}>

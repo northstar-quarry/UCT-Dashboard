@@ -1,5 +1,4 @@
 import { NodeViewWrapper } from '@tiptap/react'
-import UIcon from '../../../../components/ui/UIcon'
 import useNoteLinkTarget from '../../hooks/useNoteLinkTarget'
 import { useNoteNavigation } from '../../lib/splitView'
 import styles from './NoteLinkView.module.css'
@@ -61,9 +60,8 @@ export default function NoteLinkView({ node }) {
         contentEditable={false}
         title={trashed ? `${target.title} (in Trash)` : unavailable ? 'This note is no longer available' : `Open "${target.title}"`}
       >
-        <UIcon name="link" size={12} style={{ verticalAlign: '-2px', marginRight: 3 }} />
         {label}
-        {trashed && <span className={styles.badge}>Trashed</span>}
+        {trashed && <span className={styles.badge}>In Trash</span>}
       </button>
     </NodeViewWrapper>
   )

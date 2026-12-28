@@ -136,26 +136,22 @@ describe('TickerPopup chart header text clears 4.5:1 on the popup header', () =>
 // `header.colors.title`, written by applying a dark /charts theme), the Market Cap / Next Earnings
 // values at 2.76:1 (#6ba3be) and the UCT Rating at 1.85:1 (#dcbb5e), all inline styles. After: 0.
 describe('TickerPopup / Ticker Hub chart header: identity label and info values clear 4.5:1', () => {
-  const VALUE_KEYS = { mcap: 'info', earn: 'info' }  // UCT Rating retired as a header stat 11-17
-  it('both scopes re-ink the label and every info value with app tokens, over the inline colour', () => {
+  const VALUE_KEYS = ['mcap', 'earn']   // the two that kept an old blue of their own until 2026-12-28
+  it('both scopes re-ink the label and every info value with app tokens, over the inline colour; no field has a hue of its own', () => {
     for (const scope of [POPUP, HUB]) {
       expect(last(WS, `${scope} .chartHeaderTop [data-testid='sym-label']`, 'color'), scope).toBe('var(--text-bright) !important')
       expect(last(WS, `${scope} .chartMetaVal`, 'color'), scope).toBe('var(--text-bright) !important')
-      for (const [key, token] of Object.entries(VALUE_KEYS)) {
-        expect(last(WS, `${scope} .chartMetaVal[data-meta-key='${key}']`, 'color'), `${scope} ${key}`).toBe(`var(--${token}) !important`)
-      }
+      expect(WS).not.toMatch(/\.chartMetaVal\[data-meta-key=/)
       expect(last(WS, `${scope} .chartMetaVal[data-sign='pos']`, 'color'), scope).toBe('var(--success-ink) !important')
       expect(last(WS, `${scope} .chartMetaVal[data-sign='neg']`, 'color'), scope).toBe('var(--danger-ink) !important')
     }
   })
 
-  it('every app theme: label, default, keyed and signed values clear 4.5:1 on the header', () => {
+  it('every app theme: label, default and signed values clear 4.5:1 on the header', () => {
     const v = (sel) => last(WS, `${POPUP} ${sel}`, 'color').replace(' !important', '')
     const inks = {
       'label': v(".chartHeaderTop [data-testid='sym-label']"),
       'value': v('.chartMetaVal'),
-      'mcap': v(".chartMetaVal[data-meta-key='mcap']"),
-      'rating': v(".chartMetaVal[data-meta-key='rating']"),
       'pos': v(".chartMetaVal[data-sign='pos']"),
       'neg': v(".chartMetaVal[data-sign='neg']"),
     }
@@ -177,8 +173,8 @@ describe('TickerPopup / Ticker Hub chart header: identity label and info values 
     // cells call it through useHeaderStatItems.js
     expect(read('components/chart/pane/useHeaderStatItems.js')).toMatch(/headerStatItems\(infoFieldKeys, statLabels, hdrColors, ctx\)/)
     expect(read('components/chart/headerStatCatalog.js')).toMatch(/sign: f\.signed \? \(sign \|\| 'pos'\) : null/)
-    // the keys the rules name are the field registry's own
+    // and the registry gives them no colour of their own either
     const fields = read('components/chart/headerFields.js')
-    for (const key of Object.keys(VALUE_KEYS)) expect(fields, key).toMatch(new RegExp(`key: '${key}'`))
+    for (const key of VALUE_KEYS) expect(fields, key).toMatch(new RegExp(`key: '${key}'[^}]*dflt: null`))
   })
 })

@@ -45,15 +45,15 @@ export const PRESETS = Object.freeze([
   { id: 'edge', name: 'Edge', blurb: 'Where your edge is: by setup, symbol, side, time of day and hold time.',
     widgets: [
       W('setup-table', 0, 0, 8, 6), W('setup-expectancy', 8, 0, 4, 6),
-      W('weekday-net', 0, 6, 4, 4), W('hold-expectancy', 4, 6, 4, 4), W('long-short', 8, 6, 4, 4),
-      W('symbol-net', 0, 10, 4, 6), W('hour-net', 4, 10, 4, 6), W('r-distribution', 8, 10, 4, 6),
+      W('weekday-net', 0, 6, 4, 5), W('hold-expectancy', 4, 6, 4, 5), W('long-short', 8, 6, 4, 5),
+      W('symbol-net', 0, 11, 4, 5), W('hour-net', 4, 11, 4, 5), W('r-distribution', 8, 11, 4, 5),
     ] },
   { id: 'risk', name: 'Risk', blurb: 'What you risk on each trade, how deep the drawdowns ran and what could come next.',
     widgets: [
       W('open-summary', 0, 0, 12, 2, { opts: { head: false } }),
       W('max-drawdown', 0, 2, 3, 3), W('streaks', 3, 2, 4, 3), W('next-100', 7, 2, 5, 3),
       W('drawdown-months', 0, 5, 4, 5), W('size-net', 4, 5, 4, 5), W('r-distribution', 8, 5, 4, 5),
-      W('worst-day-table', 0, 10, 4, 6), W('risk-setup', 4, 10, 4, 6), W('stop-table', 8, 10, 4, 3), W('stop-use', 8, 13, 4, 3),
+      W('worst-day-table', 0, 10, 4, 6), W('risk-setup', 4, 10, 4, 6), W('stop-use', 8, 10, 4, 3), W('risk-per-trade', 8, 13, 4, 3),
     ] },
   { id: 'premarket', name: 'Before the open', session: 'premarket', blurb: 'Get ready: the market, your rules, your checklist and what you already hold.',
     widgets: [
@@ -69,7 +69,7 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'review', name: 'Review', blurb: 'This period against the last, month by month, with your best and worst trades.',
     widgets: [
-      W('period-compare', 0, 0, 6, 4), W('goal', 6, 0, 3, 4), W('profitable-days', 9, 0, 3, 4),
+      W('period-compare', 0, 0, 5, 4), W('goals', 5, 0, 4, 4), W('profitable-days', 9, 0, 3, 4),
       W('monthly-pnl', 0, 4, 4, 6), W('monthly-table', 4, 4, 4, 6), W('mistake-cost', 8, 4, 4, 6),
       W('best-trades', 0, 10, 4, 6), W('worst-trades', 4, 10, 4, 6), W('week-review', 8, 10, 4, 6),
     ] },
@@ -97,9 +97,9 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'day', name: 'Day trader', blurb: 'Built around the session: time of day, first trades and the day itself.',
     widgets: [
-      ...tiles('net-pnl', 'win-rate', 'expectancy-r', 'payoff'),
-      W('trade-log', 0, 3, 8, 8), W('hour-expectancy', 8, 3, 4, 6),
-      W('daily-pnl', 0, 11, 4, 5), W('hour-trades', 4, 11, 4, 5), W('first-vs-later', 8, 9, 4, 3), W('day-load', 8, 12, 4, 4),
+      ...tiles('net-pnl', 'win-rate', 'expectancy', 'payoff'),
+      W('trade-log', 0, 3, 8, 8), W('hour-expectancy', 8, 3, 4, 5),
+      W('daily-pnl', 0, 11, 4, 5), W('hour-trades', 4, 11, 4, 5), W('first-vs-later', 8, 8, 4, 4), W('day-load', 8, 12, 4, 4),
     ] },
   { id: 'options', name: 'Options trader', blurb: 'Strategy, direction and the names your options money comes from.',
     widgets: [
@@ -109,7 +109,7 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'prop', name: 'Prop firm challenge', blurb: 'Stay inside the rules: drawdown, daily results and consistency.',
     widgets: [
-      ...tiles('max-drawdown', 'days-traded', 'profitable-days', 'drawdown-ahead'),
+      ...tiles('max-drawdown', 'profitable-days', 'avg-day', 'drawdown-ahead'),
       W('equity-curve', 0, 3, 8, 7), W('my-rules', 8, 3, 4, 7),
       W('daily-pnl', 0, 10, 4, 6), W('drawdown-months', 4, 10, 4, 6), W('checklist-today', 8, 10, 4, 6),
     ] },
@@ -117,7 +117,7 @@ export const PRESETS = Object.freeze([
     widgets: [
       ...tiles('max-drawdown', 'best-worst', 'avg-day', 'win-rate-needed'),
       W('mistake-cost', 0, 3, 4, 6), W('symbol-losers', 4, 3, 4, 6), W('worst-day-table', 8, 3, 4, 6),
-      W('worst-trades', 0, 9, 4, 7), W('stop-table', 4, 9, 4, 3), W('after-result', 4, 12, 4, 4), W('weekday-expectancy', 8, 9, 4, 7),
+      W('worst-trades', 0, 9, 4, 7), W('stop-use', 4, 9, 4, 3), W('after-result', 4, 12, 4, 4), W('weekday-expectancy', 8, 9, 4, 7),
     ] },
   { id: 'edge-real', name: 'Is my edge real?', blurb: 'Honest numbers: whether the edge is holding, and what the next hundred trades could look like.',
     widgets: [

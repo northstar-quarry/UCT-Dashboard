@@ -1,30 +1,20 @@
 import { useEffect, useState } from 'react'
 import { NodeViewWrapper } from '@tiptap/react'
 import useNoteFacts from '../../hooks/useNoteFacts'
-import UIcon from '../../../../components/ui/UIcon'
+import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import { SkeletonLine } from '../../../../components/Skeleton'
+import CardMenu from './CardMenu'
+import { etDateTime } from './captureStamp'
 import styles from './FinancialFactView.module.css'
 
-function formatObservedAt(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleString('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
-  })
-}
-
-function formatValue(value, unit) {
+/** `signed`: how much it moved, with its sign in front ("+$2.27", "-$2.27"). */
+function formatValue(value, unit, signed = false) {
   if (value === null || value === undefined) return '—'
-  if (unit === 'usd_per_share' || unit === 'usd') {
-    const n = Number(value)
-    return Number.isFinite(n) ? `$${n.toFixed(2)}` : String(value)
-  }
-  if (unit === 'percent') {
-    const n = Number(value)
-    return Number.isFinite(n) ? `${n.toFixed(2)}%` : String(value)
-  }
-  return String(value)
+  const n = Number(value)
+  const share = unit === 'percent'
+  if (!Number.isFinite(n) || !(share || unit === 'usd_per_share' || unit === 'usd')) return String(value)
+  const size = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `${n < 0 ? '-' : signed ? '+' : ''}${share ? '' : '$'}${size}${share ? '%' : ''}`
 }
 
 /**
@@ -39,7 +29,8 @@ function formatValue(value, unit) {
  * component renders the captured value from the node's own `factId` lookup
  * regardless of whether `current` resolved.
  */
-export default function FinancialFactView({ node, editor, deleteNode }) {
+export default function FinancialFactView({ node, editor, getPos, deleteNode }) {
+  const touch = useIsTouch()
   const factId = node.attrs.factId
   // Node-view effects (and, for a doc's INITIAL content, node-view render
   // itself) can run before NoteEditorPage's onCreate stamps
@@ -61,6 +52,10 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
   }, [noteId, editor])
   const { facts, isLoading, error } = useNoteFacts(noteId)
   const fact = facts.find((f) => f.id === factId)
+
+  const menu = editor?.isEditable !== false && deleteNode && (
+    <CardMenu editor={editor} getPos={getPos} move={touch} onRemove={() => deleteNode()} className={styles.menu} />
+  )
 
   // !noteId is its OWN loading state, not a "not available" verdict --
   // useNoteFacts(null) reports isLoading:false (SWR never fetches with a
@@ -88,9 +83,11 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
     // offers the retry.
     return (
       <NodeViewWrapper as="div" className={styles.wrap} data-financial-fact>
-        <div className={`${styles.card} ${styles.unavailable}`}>
-          <UIcon name="warning" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-          <span>{error ? "This captured fact didn't load." : 'This captured fact is no longer available'}</span>
+        <div className={`${styles.card} ${styles.unavailable}`} contentEditable={false}>
+          <div className={styles.header}>
+            <span className={styles.label}>{error ? "This captured fact didn't load." : 'This captured fact is no longer available.'}</span>
+            {menu}
+          </div>
         </div>
       </NodeViewWrapper>
     )
@@ -108,15 +105,7 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
         <div className={styles.header}>
           <span className={styles.ticker}>{fact.ticker}</span>
           <span className={styles.label}>{fact.factLabel}</span>
-          <button
-            type="button"
-            className={styles.removeBtn}
-            onClick={() => deleteNode()}
-            title="Remove from note"
-            aria-label="Remove captured fact from note"
-          >
-            <UIcon name="x" size={12} />
-          </button>
+          {menu}
         </div>
         <div className={styles.rows}>
           <div className={styles.row}>
@@ -131,7 +120,7 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
               <span className={styles.rowValue}>
                 {hasCurrent && currentValue !== null && currentValue !== undefined
                   ? /* privacy: a company's reported figure, market data */ formatValue(currentValue, fact.unit)
-                  : <span className={styles.muted}>Couldn&apos;t refresh · change unavailable</span>}
+                  : <span className={styles.muted}>Couldn&apos;t read it just now</span>}
               </span>
             </div>
           )}
@@ -139,8 +128,8 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
             <div className={styles.row}>
               <span className={styles.rowLabel}>Change</span>
               <span className={styles.rowValue}>
-                {change >= 0 ? '+' : ''}{/* privacy: a company's reported figure, market data */ formatValue(change, fact.unit)}
-                {changePct !== null && ` (${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%)`}
+                {/* privacy: a company's reported figure, market data */ formatValue(change, fact.unit, true)}
+                {changePct !== null && ` (${formatValue(changePct, 'percent', true)})`}
               </span>
             </div>
           )}
@@ -148,14 +137,14 @@ export default function FinancialFactView({ node, editor, deleteNode }) {
         <div className={styles.footer}>
           {/* P2a price stamps: what the price IS and when ("Last close, Oct 9, 2026, 4:00 PM ET"), worded by
               the server (note_facts._as_of_label); nothing here works out a session or a zone. */}
-          <span className={styles.captured}>Captured {formatObservedAt(fact.observedAt)}{fact.asOfLabel && ` · ${fact.asOfLabel}`}</span>
+          <span>{[etDateTime(fact.observedAt), fact.asOfLabel].filter(Boolean).join(' · ')}</span>
           {/* G-062 / fact_registry.py's RightsClass note: a `conditional`
               fact is genuinely new vendor-value persistence, and showing it
               carries a display obligation the registry documents -- name the
               vendor. `independent` facts (UCT's own bars, the member's own
               text) need no such credit and render nothing here. */}
           {fact.rightsClass === 'conditional' && (
-            <span className={styles.source}>Source: {(fact.source || '').toUpperCase()}</span>
+            <span>Source: {(fact.source || '').toUpperCase()}</span>
           )}
           {fact.caption && <span className={styles.caption}>{fact.caption}</span>}
         </div>

@@ -1,13 +1,14 @@
 /**
- * Per-role message renderer.
+ * One message of the chat: the member's words, Compass's answer with what it looked at, or the short memory of what was
+ * said before.
  *
  * Props:
  *   message: { id, role, content, tool_calls?, tool_results?, metadata? }
  *   toolResults?: object   // { [tool_call_id]: {tool_call_id, result} }
  *   toolSummaries?: object // { [tool_call_id]: string }
  */
-import { renderMarkdown } from '../lib/coachMarkdown'
-import ChatToolChip from './ChatToolChip'
+import { renderInline, renderMarkdown } from '../lib/coachMarkdown'
+import ChatToolChips from './ChatToolChip'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './CoachWriting.module.css'
 
@@ -15,18 +16,8 @@ import { cardText } from '../lib/compassCardText'
 
 export default function ChatMessage({ message, toolResults = {}, toolSummaries = {} }) {
   const role = message.role
-  if (role === 'tool') return null   // tool rows render inside the assistant message via chips
-  if (role === 'summary') {
-    return (
-      <div style={{
-        margin: '10px 0', padding: '8px 14px', fontSize: 12, fontStyle: 'italic',
-        background: 'var(--set-soft)', borderLeft: '3px solid var(--border)',
-        color: 'var(--text-muted)',
-      }}>
-        Compass's memory of earlier: {message.content}
-      </div>
-    )
-  }
+  if (role === 'tool') return null   // its results are shown by the answer that asked for them
+  if (role === 'summary') return <p className={styles.earlier}>What you talked about before: {renderInline(message.content)}</p>
 
   const mine = role === 'user'
   const flagged = message.metadata?.audit_passed === false
@@ -43,16 +34,7 @@ export default function ChatMessage({ message, toolResults = {}, toolSummaries =
           <div>{renderMarkdown(cardText(message))}</div>
         )}
         {Array.isArray(message.tool_calls) && message.tool_calls.length > 0 && (
-          <div style={{ marginTop: 6 }}>
-            {message.tool_calls.map((tc) => (
-              <ChatToolChip
-                key={tc.id}
-                toolCall={tc}
-                toolResult={toolResults[tc.id]}
-                summary={toolSummaries[tc.id]}
-              />
-            ))}
-          </div>
+          <ChatToolChips calls={message.tool_calls} results={toolResults} summaries={toolSummaries} />
         )}
       </div>
     </div>

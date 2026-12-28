@@ -5,11 +5,10 @@
  * StockChart across the dashboard dispatches on right-click (when no
  * explicit onBarContextMenu handler is supplied).
  *
- * Shows the "+ Add to Portfolio" context menu. On click, opens
- * Journal 2.0's AddPositionModal with the clicked bar's symbol,
- * close price, and date prefilled. The flow is identical to the
- * right-click inside Journal 2.0's own ChartModal — same components,
- * same POST to /api/j2/positions — just globally available.
+ * Shows that chart's menu (lib/chartMenuGroups.js). "Log open position…" opens
+ * the Journal's AddPositionModal with the clicked bar's symbol, close price and
+ * date filled in: the same form, and the same POST to /api/j2/positions, as the
+ * Journal's own "Log trade".
  *
  * Skipped silently when the user isn't authenticated.
  */
@@ -24,11 +23,11 @@ import useTagColors from '../../hooks/useTagColors'
 import useJ2Settings from './hooks/useJ2Settings'
 import { invalidateJournal } from './lib/invalidateJournal'
 import { todayET } from './lib/calendar'
+import { chartGroups } from './lib/chartMenuGroups'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import AddPositionModal from './components/AddPositionModal'
 import ChartContextMenu from '../../components/chart/ChartContextMenu'
 import Toast from './components/Toast'
-import { money } from '../../lib/journal-2-0'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../lib/priceAlert'
 
@@ -217,10 +216,10 @@ export default function GlobalAddPositionProvider() {
   // Nothing to render when logged out or auth still resolving.
   if (loading || !user) return null
 
-  // Compose the menu: chart region sections (from StockChart) → portfolio
-  // actions (owned here) → the common view section (reset / settings).
-  let regionSections = (menu?.sections || []).filter((s) => s.id !== 'view')
-  const viewSections = (menu?.sections || []).filter((s) => s.id === 'view')
+  // Compose the menu: what was pressed (the price, the chart or one of its panes, from StockChart) → the symbol
+  // (owned here) → the view (reset, legend, drawings, settings).
+  let regionSections = chartGroups((menu?.sections || []).filter((s) => s.id !== 'view'))
+  const viewSections = (menu?.sections || []).filter((s) => s.id === 'view').map((s) => ({ title: 'View', ...s }))
 
   // "Set alert at $X" lives here (needs auth + createAlert). Merge it into the
   // price-actions section that StockChart emits alongside "Draw line at $X".
@@ -230,7 +229,7 @@ export default function GlobalAddPositionProvider() {
     const direction = menu.currentPrice != null && p < menu.currentPrice ? 'below' : 'above'
     const alertItem = {
       id: 'set-alert',
-      label: `🔔 Alert when ${direction} $${/* privacy: alert price level */ fmt}`,
+      label: `Alert when ${direction} $${/* privacy: alert price level */ fmt}`,
       onSelect: () => {
         const sym = menu.sym
         Promise.resolve(createAlert(sym, p, direction)).then((r) => {
@@ -248,45 +247,38 @@ export default function GlobalAddPositionProvider() {
     }
   }
 
-  const portfolioSection = {
-    id: 'portfolio',
-    items: [
-      { id: 'add', label: '+ Add to Portfolio', primary: true, onSelect: handleAddFromBar },
-      { id: 'note', label: '📓 Save to Notebook', onSelect: handleSaveToNotebook },
-    ],
-  }
-
-  // Ticker section: Flag / Tag ▸ / Add to watchlist ▸ for the clicked symbol.
+  // The symbol: put it in the Journal, flag it, tag it, add it to a watchlist.
   const sym = (menu?.sym || '').toUpperCase()
   const currentTag = sym ? getTag(sym) : null
-  const tickerSection = sym ? {
+  const tickerSection = {
     id: 'ticker',
     title: sym,
     items: [
-      { id: 'flag', label: isFlagged(sym) ? '⚑ Unflag' : '⚑ Flag', kind: 'toggle', checked: isFlagged(sym), onSelect: () => toggleFlag(sym) },
+      { id: 'add', label: 'Log open position…', onSelect: handleAddFromBar },
+      { id: 'note', label: 'Save to Notebook', onSelect: handleSaveToNotebook },
+      { id: 'flag', label: 'Flag', kind: 'toggle', checked: isFlagged(sym), onSelect: () => toggleFlag(sym) },
       {
-        id: 'tag', label: '🏷 Tag', kind: 'submenu',
+        id: 'tag', label: 'Tag', kind: 'submenu', value: (tagColors || []).find((tc) => tc.key === currentTag)?.label,
         submenu: [
           ...(tagColors || []).map((tc) => ({
-            id: 'tag-' + tc.key, label: tc.label, swatch: tc.hex, checked: currentTag === tc.key,
+            id: 'tag-' + tc.key, label: tc.label, swatch: tc.hex, kind: 'choice', checked: currentTag === tc.key,
             onSelect: () => (currentTag === tc.key ? removeTag(sym) : setTag(sym, tc.key)),
           })),
           currentTag ? { id: 'tag-clear', label: 'Clear tag', onSelect: () => removeTag(sym) } : null,
         ].filter(Boolean),
       },
       {
-        id: 'addlist', label: '＋ Add to watchlist', kind: 'submenu',
+        id: 'addlist', label: 'Add to watchlist', kind: 'submenu',
         submenu: Array.isArray(lists) && lists.length
           ? lists.map((wl) => ({ id: 'wl-' + wl.id, label: wl.name, onSelect: () => handleAddToList(wl.id, sym) }))
           : [{ id: 'wl-none', label: 'No watchlists yet', disabled: true, onSelect: () => {} }],
       },
     ],
-  } : null
+  }
 
   const menuSections = [
     ...regionSections,
-    portfolioSection,
-    ...(tickerSection ? [tickerSection] : []),
+    tickerSection,
     ...viewSections,
   ]
 

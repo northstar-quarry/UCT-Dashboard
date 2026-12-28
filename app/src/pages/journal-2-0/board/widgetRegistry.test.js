@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, searchWidgets, widgetTitle } from './widgetRegistry'
+import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, cardOf, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { COLS, MAX_ID } from './boardModel'
 import { BOARD_DATA_KEY } from './useBoardData'
 import { isJournalDataKey } from '../lib/invalidateJournal'
@@ -48,6 +48,13 @@ describe('what a widget asks the engine for', () => {
   it('sends nothing it was not given, and no card for a type it does not know', () => {
     expect(cardFor({ id: 'w-1', type: 'net-pnl' }, { range: 'bad', scope: {} }).settings).toEqual({})
     expect(cardFor({ id: 'w-1', type: 'from-the-future' }, board)).toBeNull()
+  })
+  it('a widget just turned into another waits for its own answer, never drawing the last one\'s under its new name', () => {
+    const was = { key: 'w-1', payload: { view: 'bar' }, asked: JSON.stringify(widgetDef('setup-net').plan) }
+    expect(cardOf({ 'w-1': was }, { id: 'w-1', type: 'setup-net' })).toBe(was)
+    expect(cardOf({ 'w-1': was }, { id: 'w-1', type: 'setup-win-rate' })).toBeUndefined()
+    const unsaid = { key: 'w-1', payload: { view: 'bar' } }          // an answer that does not say what it is for is taken as it is
+    expect(cardOf({ 'w-1': unsaid }, { id: 'w-1', type: 'setup-net' })).toBe(unsaid)
   })
   it('offers only ranges the catalogue itself uses or the engine names', () => {
     for (const w of WIDGET_LIST.filter(o => o.plan)) expect(RANGE_KEYS).toContain(w.plan.range.token)

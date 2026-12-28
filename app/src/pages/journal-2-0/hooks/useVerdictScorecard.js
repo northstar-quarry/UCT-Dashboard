@@ -54,7 +54,7 @@ export default function useVerdictScorecard(accountId, apiParams) {
     return `/api/j2/accounts/${concreteId}/verdict-scorecard${qs ? `?${qs}` : ''}`
   }, [concreteId, apiParams])
 
-  const { data, error, isLoading } = useSWR(url, fetcher, {
+  const { data, error, isLoading, mutate } = useSWR(url, fetcher, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   })
@@ -64,5 +64,6 @@ export default function useVerdictScorecard(accountId, apiParams) {
     isLoading: !!url && isLoading,
     error,
     allAccounts,
+    refresh: () => mutate(),
   }
 }

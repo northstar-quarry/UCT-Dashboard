@@ -1,6 +1,6 @@
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
 import SnapshotFrame, {
-  useSnapshotFrame, NA, accountSourceLine, fmtDay, snapshotStyles as s,
+  useSnapshotFrame, NA, accountSourceLine, fmtDays, snapshotStyles as s,
 } from './SnapshotFrame'
 
 const NO_CHECKS = 'No rule checks in this range yet.'
@@ -17,15 +17,14 @@ const isCount = (v) => typeof v === 'number' && Number.isFinite(v)
 export default function MyRulesCheckEmbed({ attrs, height = 260, editable = false, onUpdateParams, uid }) {
   const p = attrs?.params || {}
   const frame = useSnapshotFrame('myRulesCheck', attrs, { editable, onUpdateParams, uid })
-  const from = fmtDay(p.range?.from)
-  const to = fmtDay(p.range?.to)
+  const days = fmtDays(p.range)
   const rules = Array.isArray(p.rules) ? p.rules : []
   const hasCounts = isCount(p.kept) && isCount(p.total)
 
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="my-rules-check-embed">
       <SnapshotFrame {...frame} sourceLine={accountSourceLine(p)}>
-        {from && to && <p className={s.range}>{`${from} to ${to}`}</p>}
+        {days && <p className={s.range}>{days}</p>}
         {!hasCounts ? (
           <p className={s.empty}>{(typeof p.empty === 'string' && p.empty) || NO_CHECKS}</p>
         ) : (

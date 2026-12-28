@@ -98,7 +98,7 @@ export default function MyPositionsRiskEmbed({ attrs, height = 320, editable = f
         )}
         {rows.length > 0 && usesDefault && (
           <p className={s.empty} data-testid="default-account-note">
-            {`Size % uses the default ${fmtPrice(p.accountSize)} account size. Set yours in Journal settings.`}
+            {`Size % uses the default ${fmtPrice(p.accountSize)} account size. Set yours in Account settings.`}
           </p>
         )}
       </SnapshotFrame>

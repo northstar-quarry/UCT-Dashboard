@@ -1,9 +1,9 @@
 // S13.6 remainder (audit 2026-11-05, "Hidden gems"): the COT and Model Book embeds, which a member could add
-// only from their own pages, are reachable from inside a note -- the / menu's Live data section and the
+// only from their own pages, are reachable from inside a note -- the / menu's From the market section and the
 // Insert panel -- and insert the SAME node their page's "Save to Notebook" builds, from the same reads.
 // The Screener stays on its own page (it would need the screen run outside its shell: new plumbing).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import { Editor } from '@tiptap/core'
 import { snapshotWidgetItems, groupedSlashItems } from '../../../journal-2-0/components/notebook/SlashMenu'
 import WidgetPalette from '../../../journal-2-0/components/notebook/WidgetPalette'
@@ -137,25 +137,27 @@ describe('/modelbook -- the Model Book card from inside a note', () => {
   })
 })
 
-describe('reachable: the Live data section and the Insert panel', () => {
-  it('a bare / lists both under Live data', () => {
+describe('reachable: the From the market section and the Insert panel', () => {
+  it('a bare / lists both under From the market', () => {
     const rows = groupedSlashItems([], snapshotWidgetItems(''))
     for (const title of ['COT positioning', 'Model Book']) {
-      expect(rows.find((it) => it.title === title)?.section, title).toBe('live')
+      expect(rows.find((it) => it.title === title)?.section, title).toBe('market')
     }
   })
 
   it('the Insert panel lists both; COT asks for a market from the COT tab\'s own list', async () => {
     render(<WidgetPalette editor={mount('<p></p>')} />)
-    // Simplify pass 2 (C4): both are in the panel's "More" group, folded behind "Show all".
-    fireEvent.click(screen.getByRole('button', { name: 'Show all widgets' }))
-    const row = (title) => screen.getByText(title, { selector: 'span' }).closest('button')
-    expect(row('Model Book').textContent).toContain('Choose a ticker, then insert a snapshot')
-    expect(row('COT positioning').textContent).toContain('Choose a market, then insert a snapshot')
-    fireEvent.click(row('COT positioning'))
-    expect(screen.getByLabelText('Market')).toHaveAttribute('placeholder', 'e.g. ES, CL, GC')
-    await waitFor(() => expect(document.querySelectorAll('#uct-palette-markets option')).toHaveLength(2))
-    expect([...document.querySelectorAll('#uct-palette-markets option')].map((o) => o.value)).toEqual(['ES', 'J6'])
+    const list = screen.getByRole('listbox', { name: 'What to insert' })
+    const row = (title) => within(list).getAllByRole('option').find((o) => o.firstElementChild.textContent === title)
+    fireEvent.click(row('Model Book'))
+    expect(screen.getByLabelText('Ticker')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Market')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }))
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'What to insert' })).getAllByRole('option').find((o) => o.firstElementChild.textContent === 'COT positioning'))
+    const market = screen.getByLabelText('Market')
+    const near = (value) => { fireEvent.change(market, { target: { value } }); return screen.findByRole('group', { name: 'Markets' }) }
+    expect(within(await near('e-mini')).getAllByRole('button').map((b) => b.textContent)).toEqual(['ESS&P 500 E-Mini'])
+    expect(within(await near('yen')).getAllByRole('button').map((b) => b.textContent)).toEqual(['J6Japanese Yen'])
   })
 
   it('the Screener is still not offered from inside a note (deferred: it would need new plumbing)', () => {

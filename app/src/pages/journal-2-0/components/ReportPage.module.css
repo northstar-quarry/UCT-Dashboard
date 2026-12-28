@@ -1,206 +1,89 @@
+/* The report (ReportPage.jsx): white paper in every theme. The app's inks are made for the theme's own ground and could not be
+   read on it, so every name the parts on this page ask for has its paper ink here. */
 .wrap {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 40px 48px 60px;
-  font-family: 'Instrument Sans', -apple-system, sans-serif;
-  /* The page is white paper in every theme, so its inks are its own: the app's own (made for a dark page) were almost
-     invisible here, and in the light theme the headings were white on white. */
   --text: #1a1a1a;
-  --text-bright: #1a1a1a;
+  --text-bright: #111111;
   --text-muted: #5c5c5c;
-  color: var(--text);
-  background: #fff;
-  min-height: 100vh;
+  --set-bright: #111111; --set-text: #1a1a1a; --set-dim: #5c5c5c; --set-rest: #3d3d3d; --set-faint: #666666;
+  --set-line: #e2e2e2; --set-edge: #cfcfcf; --set-outline: #b5b5b5; --field-edge: #767676;
+  --set-card: #ffffff; --set-raised: #f6f6f6; --set-well: #ffffff;
+  --set-soft: #f1f1f1; --set-soft-hi: #e6e6e6; --set-soft-top: #e6e6e6; --set-soft-top-hi: #dadada;
+  --set-up: #17723a; --set-down: #b3261e; --set-bad: #b3261e; --ut-gold: #7a5f16;
+  box-sizing: border-box; max-width: 900px; min-height: 100%; margin: 0 auto; padding: 16px 48px 48px;
+  background: #ffffff; color: var(--text); color-scheme: light;
+  font-family: var(--font-sans); font-size: 13px; line-height: 1.5;
 }
-
-.loading {
-  padding: 60px;
-  text-align: center;
-  color: var(--text); font-weight: 500;
+/* The list of years (WrappedDoor.jsx) hangs on <body>, over the paper: it wears the paper's inks too. */
+:global([data-testid='wrapped-years']) {
+  --set-text: #1a1a1a; --set-dim: #5c5c5c; --set-raised: #ffffff; --set-selected: #f1f1f1; --set-outline: #b5b5b5; --set-ring: #1a1a1a;
+  --set-shadow: 0 10px 28px rgba(0, 0, 0, .16);
+  color-scheme: light;
 }
+/* Nothing to print yet: the wait and what went wrong stand on the page itself. */
+.before { box-sizing: border-box; max-width: 900px; margin: 0 auto; padding: 32px 24px; }
 
-.noPrint {
-  position: sticky;
-  top: 20px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-bottom: 30px;
-  z-index: 10;
-}
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 0 0 28px; }
+.header { margin-bottom: 28px; }
+.header h1 { margin: 0 0 4px; color: var(--text-bright); font-size: 24px; font-weight: 700; line-height: 1.25; }
+.header p { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; color: var(--text-muted); }
+.header p > :first-child { color: var(--text); font-weight: 600; }
 
-.printBtn,
-.closeBtn {
-  padding: 8px 16px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  border: none;
-}
+.section { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--set-edge); }
+.section h2 { margin: 0 0 12px; color: var(--text-bright); font-size: 15px; font-weight: 700; }
+.section h2 small { margin-left: 10px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.note { margin: 14px 0 0; color: var(--text-muted); font-size: 12px; text-wrap: pretty; }
+.none { margin: 0; padding: 24px 0; border-top: 1px solid var(--set-edge); color: var(--text-muted); }
 
-.printBtn {
-  background: var(--set-soft-hi);
-  color: var(--text);
-}
-
-.printBtn:hover {
-  background: var(--set-soft-hi);
-}
-
-.closeBtn {
-  background: #e5e5e5;
-  color: var(--text);
-}
-
-.closeBtn:hover {
-  background: #d0d0d0;
-}
-
-.header {
-  border-bottom: 2px solid #1a1a1a;
-  padding-bottom: 20px;
-  margin-bottom: 30px;
-}
-
-.title {
-  margin: 0 0 8px;
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text);
-  font-family: var(--font-sans);
-  letter-spacing: 0.5px;
-}
-
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.section {
-  margin-bottom: 36px;
-  page-break-inside: avoid;
-}
-
-.section h2 {
-  margin: 0 0 12px;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text);
-  border-bottom: 1px solid #ccc;
-  padding-bottom: 6px;
-  letter-spacing: 0.3px;
-}
-
-.statGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.stat {
-  padding: 10px 12px;
-  border: 1px solid #ddd;
-  border-radius: var(--radius-md);
-}
-
-.statLabel {
-  font-size: 10px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.statValue {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text);
-  font-family: var(--font-mono);
-}
-
-.pos { color: #1a7f3e; }
-.neg { color: var(--ut-red); }
-
-.edge {
-  margin: 16px 0 0;
-  padding: 12px;
-  background: #f5f5f5;
-  border-radius: var(--radius-md);
-  font-size: 13px;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.table th,
-.table td {
-  padding: 6px 10px;
-  border-bottom: 1px solid #eee;
-  text-align: left;
-}
-
-.table th {
-  background: #f5f5f5;
-  font-weight: 700;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
+.scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: 5px 10px; border-bottom: 1px solid var(--set-line); text-align: left; vertical-align: top; }
+.table th { color: var(--text-muted); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.table :is(th, td):first-child { padding-left: 0; }
+.table :is(th, td):last-child { padding-right: 0; }
+.table td small { margin-left: 8px; color: var(--text-muted); font-size: 11px; }
 /* `.table td` above says left, and says it louder than one class. */
-.table .right {
-  text-align: right;
-  font-family: var(--font-mono);
-}
+.table .right { text-align: right; white-space: nowrap; }
+.table td[data-tone='up'] { color: var(--set-up); }
+.table td[data-tone='down'] { color: var(--set-down); }
 
-.empty {
-  padding: 40px;
-  text-align: center;
-  color: var(--text); font-weight: 500;
-  font-style: italic;
-}
-
-.footer {
-  margin-top: 48px;
-  padding-top: 20px;
-  border-top: 1px solid #ddd;
-  font-size: 11px;
-  color: var(--text-muted);
-  text-align: center;
-}
+.footer { margin-top: 32px; color: var(--text-muted); font-size: 11px; }
 
 @media (max-width: 640px) {
-  .wrap { padding: 24px 16px 60px; }
-  .statGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .section { overflow-x: auto; }
+  .wrap { padding: 12px 16px 32px; }
+  .table td:first-child { white-space: nowrap; }
+}
+/* A phone has no room for more than four columns: a row's name and its result, and the rest in small words under them. */
+@media screen and (max-width: 640px) {
+  .table[data-wide], .table[data-wide] tbody { display: block; }
+  .table[data-wide] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table[data-wide] tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 8px 0; border-bottom: 1px solid var(--set-line); }
+  /* Two breaks: after the first line, and before what stands lowest. */
+  .table[data-wide] tr::after { content: ''; order: 2; flex: 0 0 100%; }
+  .table[data-wide] tr::before { content: ''; order: 4; flex: 0 0 100%; }
+  .table[data-wide] td { order: 3; padding: 0; border: 0; white-space: nowrap; }
+  .table[data-wide] td:not([data-place])::before { content: attr(data-label) '\00a0'; color: var(--text-muted); }
+  .table[data-wide] td[data-place] { order: 0; font-size: 13px; }
+  .table[data-wide] td[data-place='name'] { flex: 1 1 calc(100% - 120px); white-space: normal; overflow-wrap: anywhere; }
+  .table[data-wide] td[data-place='result'] { order: 1; margin-left: auto; font-weight: 600; }
+  .table[data-wide] td[data-place='low'] { order: 5; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+  .table[data-wide] td[data-unknown]:not([data-place='result']) { display: none; }
+  .table th, .table td { padding-left: 6px; padding-right: 6px; }
 }
 
-/* Print-friendly: hide chrome, tighten up */
+/* On paper: all of it, black on white, and nothing else. What the sheet stands in (`data-print-path`: the app's frame, up to
+   the document) gives up its height, its scrolling and its ground, and everything beside that path is left out. */
+@page report { margin: 14mm 12mm; }
 @media print {
-  .wrap {
-    padding: 20px;
-    max-width: none;
+  :global([data-print-path]) {
+    display: block !important; position: static !important; width: auto !important; min-width: 0 !important; height: auto !important; min-height: 0 !important;
+    max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; border: 0 !important;
+    background: #ffffff !important; color-scheme: light !important; transform: none !important; contain: none !important;
   }
-  .noPrint {
-    display: none !important;
-  }
-  .section {
-    page-break-inside: avoid;
-  }
-  .statGrid {
-    page-break-inside: avoid;
-  }
-  .table {
-    page-break-inside: auto;
-  }
-  .table tr {
-    page-break-inside: avoid;
-  }
+  :global([data-print-path]) > :not(:global([data-print-path]), .wrap) { display: none !important; }
+  .wrap { --set-up: #111111; --set-down: #111111; --set-dim: #333333; --set-faint: #333333; --text-muted: #333333; page: report; max-width: none; padding: 0; }
+  .bar { display: none; }
+  .section h2 { break-after: avoid; }
+  .scroll { overflow: visible; }
+  .table tr { break-inside: avoid; }
+  .table thead { display: table-header-group; }
 }

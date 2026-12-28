@@ -1,12 +1,7 @@
-.banner {
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px 14px; margin-bottom: 12px;
-  border: 1px solid var(--set-edge);
-  border-radius: 10px;
-  background: var(--set-raised);
-}
-.copy { display: flex; flex-direction: column; gap: 2px; }
-.sub { color: var(--set-dim); font-size: 12px; }
-.spin { display: inline-flex; animation: bs-spin 1.4s linear infinite; }
+/* One line, like the others over the trades: no box. */
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 36px; margin-bottom: 8px; padding: 6px 0; box-sizing: border-box; border-bottom: 1px solid var(--set-line); font: 12.5px/1.45 var(--font-sans, inherit); }
+.name { color: var(--set-text); font-weight: 600; }
+.sub { flex: 1 1 260px; color: var(--set-dim); }
+.spin { display: inline-flex; color: var(--set-dim); animation: bs-spin 1.4s linear infinite; }
 @keyframes bs-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

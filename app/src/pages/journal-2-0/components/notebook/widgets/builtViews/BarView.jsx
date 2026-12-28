@@ -113,7 +113,7 @@ export default function BarView({ params, onDrill, width: forced, height: tall, 
   const p = params || {}
   const raw = tableModelOf(p)
   const asked = measuresOf(p)
-  const { model, ms } = board ? countsAside(boardModel(raw), asked) : { model: raw, ms: asked }
+  const { model, ms } = board ? countsAside(boardModel(raw, p), asked) : { model: raw, ms: asked }
   const [boxRef, width] = useChartWidth(forced)
   const floor = useHitFloor()
   const group = useCellGroup()

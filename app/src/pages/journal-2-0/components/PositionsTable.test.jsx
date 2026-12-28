@@ -1,496 +1,195 @@
-import { useState } from 'react'
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+// What is open, as a table: the plan's reference position (§14.7), what stands where there is no figure, how it sorts, and what a press
+// does with a chart beside it and without one. The table itself (one Tab stop, all rows sorted, more rows on demand) is BookTable.test.jsx.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 
-// TickerPopup pulls in AuthContext via useFlagged; stub it to a simple
-// button for table-render tests. Integration with the real TickerPopup
-// is exercised in the browser, not unit tests. The stub also tracks its
-// own open state on click so row-click-through tests (Part A2) can assert
-// the SAME trigger the chart-icon button uses gets clicked, without
-// re-implementing TickerPopup's real modal.
-vi.mock('../../../components/TickerPopup', () => ({
-  default: ({ sym, as: Tag = 'span', className, children }) => {
-    const [open, setOpen] = useState(false)
-    return (
-      <>
-        <Tag
-          className={className}
-          data-testid={`ticker-popup-${sym}`}
-          onClick={() => setOpen(true)}
-        >
-          {children}
-        </Tag>
-        {open && <div data-testid={`chart-modal-${sym}`}>chart modal for {sym}</div>}
-      </>
-    )
-  },
-}))
+const notes = vi.hoisted(() => ({ chips: {} }))
+vi.mock('../hooks/useThesisChips', () => ({ default: () => ({ chips: notes.chips }) }))
+vi.mock('../lib/thesisChips', async (real) => ({ ...(await real()), thesisChipsEnabled: () => true }))
 
-import PositionsTable, { POSITIONS_COLUMNS } from './PositionsTable'
+import PositionsTable from './PositionsTable'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
+import { positionChoices } from '../lib/positionChoices'
+import { POSITIONS_COLUMNS } from '../lib/positionColumns'
 
-// §14.7 YSS verification — this test anchors the visible UI against the
-// same numbers the calculations module tests assert against. If PositionsTable
-// ever renders something that disagrees with calculations.js, this breaks.
-
-const YSS = {
-  id: 'yss-1',
-  userId: 'u1',
-  symbol: 'YSS',
-  side: 'Long',
-  entryDate: '2026-04-09T00:00:00Z',
-  shares: 250,
-  originalShares: 250,
-  entryPrice: 29.57,
-  stopPrice: 27.9,
-  breakevenStop: null,
-  raiseToBreakeven: false,
-  setup: null,
-  notes: null,
-  contextAtEntry: {},
-  createdAt: '2026-04-09T00:00:00Z',
-  updatedAt: '2026-04-09T00:00:00Z',
-  closedAt: null,
-}
-
+const YSS = { id: 'yss-1', symbol: 'YSS', side: 'Long', entryDate: '2026-04-09T00:00:00Z', shares: 250, originalShares: 250, entryPrice: 29.57, stopPrice: 27.9, breakevenStop: null, raiseToBreakeven: false, source: 'manual' }
 const PRICES = { YSS: { price: 35.53 } }
-const ACCOUNT = 100_000
+const CALL = { id: 'o9', isOption: true, symbol: 'CRWV Oct 16 $110C', side: 'Long call', sideKind: 'long', underlying: 'CRWV', entryDate: '2026-04-20', shares: 2, entryPrice: 2, optCurrent: 3, optMarketValue: 600, optPnlDollar: 200, optPnlPercent: 0.5, strategy: { id: 'o9' } }
 
-describe('PositionsTable — YSS reference render (§14.7)', () => {
-  it('renders the empty state when no positions', () => {
-    render(
-      <PositionsTable
-        positions={[]}
-        prices={{}}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('No open positions.')).toBeInTheDocument()
-  })
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>
+const at = () => screen.getByTestId('where').textContent
+function table(positions, { prices = PRICES, store = null, ...rest } = {}) {
+  const grid = <PositionsTable positions={positions} prices={prices} accountSize={100_000} columns={POSITIONS_COLUMNS} {...rest} />
+  return render(<MemoryRouter><Where />{store ? <BoardChartContext.Provider value={{ store, follows: true }}>{grid}</BoardChartContext.Provider> : grid}</MemoryRouter>)
+}
+const heads = () => [...document.querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
+const rowOf = (sym) => screen.getByRole('link', { name: sym }).closest('tr')
+const cell = (sym, label) => rowOf(sym).children[heads().indexOf(label)]
+const order = () => [...document.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('a').textContent)
+const press = (label) => fireEvent.click(screen.getByRole('button', { name: label }))
 
-  it('renders the symbol and the side badge', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('YSS')).toBeInTheDocument()
-    expect(screen.getByText('Long')).toBeInTheDocument()
-  })
+beforeEach(() => { notes.chips = {} })
 
-  it('renders Risk $417.50 from the YSS reference', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('$417.50')).toBeInTheDocument()
-  })
-
-  it('renders Heat $1,907.50 from the YSS reference', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('$1,907.50')).toBeInTheDocument()
-  })
-
-  it('renders P&L +$1,490.00 (signed)', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('+$1,490.00')).toBeInTheDocument()
-  })
-
-  it('renders P&L % +20.16% (signed, 2 dp)', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('+20.16%')).toBeInTheDocument()
-  })
-
-  it('renders B/E sell as "55 (22%)" (round, not ceil)', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    // Find the cell containing the B/E sell value (the count "55" plus
-    // the percent). The cell's combined text is "55 (22%)".
-    const beSellCell = screen.getByText(/\(22%\)/i).closest('td')
-    expect(beSellCell).toBeInTheDocument()
-    expect(beSellCell.textContent).toMatch(/55\s*\(22%\)/)
-  })
-
-  it('renders — for Current when price is missing', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={{}}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    // Multiple — might appear (P&L, Current, etc.); ensure at least one
-    const dashes = screen.getAllByText('—')
-    expect(dashes.length).toBeGreaterThan(0)
-  })
-
-  it('falls back to the broker mark for Current + P&L when the live feed is quiet', () => {
-    // Broker-imported position, no live price but a last-synced brokerPrice.
-    // Entry 100 → mark 110 over 10 shares = Current $110.00, P&L +$100.00.
-    const brokerPos = {
-      ...YSS, id: 'brk-1', symbol: 'BRK', entryPrice: 100, stopPrice: 90,
-      shares: 10, originalShares: 10, brokerPrice: 110, source: 'broker',
-    }
-    render(
-      <PositionsTable
-        positions={[brokerPos]}
-        prices={{}}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('$110.00')).toBeInTheDocument()      // Current from broker mark
-    expect(screen.getByText('+$100.00')).toBeInTheDocument()     // (110 − 100) × 10
-  })
-
-  it('hides non-visible columns', () => {
-    const onlySymbolAndSide = POSITIONS_COLUMNS.filter((c) =>
-      ['symbol', 'side', 'actions'].includes(c.key),
-    )
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={onlySymbolAndSide}
-      />,
-    )
-    // Risk column hidden → "$417.50" should not appear
-    expect(screen.queryByText('$417.50')).not.toBeInTheDocument()
-    // Symbol still renders
-    expect(screen.getByText('YSS')).toBeInTheDocument()
-  })
-
-  it('sorts positions by symbol ascending', () => {
-    const positions = [
-      { ...YSS, id: '1', symbol: 'ZZZ' },
-      { ...YSS, id: '2', symbol: 'AAA' },
-      { ...YSS, id: '3', symbol: 'MMM' },
-    ]
-    render(
-      <PositionsTable
-        positions={positions}
-        prices={{}}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    const symbols = screen.getAllByRole('row').slice(1).map((row) => {
-      // first <td> is the symbol column
-      return row.querySelector('td')?.textContent
+describe('the reference position (§14.7)', () => {
+  it('every figure of the row', () => {
+    table([YSS])
+    const said = Object.fromEntries(heads().map((h, i) => [h, rowOf('YSS').children[i].textContent]))
+    expect(said).toEqual({
+      Symbol: 'YSS', Side: 'Long', 'Entry date': 'Apr 9', Shares: '250', Entry: '$29.57', Price: '$35.53', Stop: '$27.90', 'P&L': '+$1,490.00', 'P&L %': '+20.16%',
+      '% of account': '8.9%', Risk: '$417.50', 'To stop': '21.5%', 'Risk %': '0.42%', Heat: '$1,907.50', 'Break-even sell': '55 (22%)',      // 55, not 56: rounded, not up
     })
-    expect(symbols).toEqual(['AAA', 'MMM', 'ZZZ'])
+  })
+  it('a card draws only the columns it was given, and Symbol first of them', () => {
+    const only = POSITIONS_COLUMNS.filter((c) => ['side', 'symbol'].includes(c.key)).reverse()
+    table([YSS], { columns: only })
+    expect(heads()).toEqual(['Symbol', 'Side'])
+    expect(screen.queryByText('$417.50')).toBeNull()
+  })
+  it("the member's own size and money can be hidden; prices and percents stay", () => {
+    table([YSS])
+    const hidden = heads().filter((h, i) => rowOf('YSS').children[i].querySelector('[data-private]'))
+    expect(hidden).toEqual(['Shares', 'P&L', 'Risk', 'Heat', 'Break-even sell'])
   })
 })
 
-describe('PositionsTable — sortable headers', () => {
-  const firstSym = () =>
-    screen.getAllByRole('row').slice(1)[0].querySelector('td')?.textContent
-
-  it('sorts by P&L (biggest first), then toggles to smallest first', async () => {
-    const user = userEvent.setup()
-    const a = { ...YSS, id: 'a', symbol: 'AAA' }
-    const b = { ...YSS, id: 'b', symbol: 'BBB' }
-    const prices = { AAA: { price: 30 }, BBB: { price: 40 } }
-    render(
-      <PositionsTable
-        positions={[a, b]}
-        prices={prices}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    await user.click(screen.getByRole('button', { name: 'P&L $' }))
-    expect(firstSym()).toBe('BBB')
-    await user.click(screen.getByRole('button', { name: 'P&L $' }))
-    expect(firstSym()).toBe('AAA')
+describe('where there is no figure', () => {
+  const why = (sym, label) => within(cell(sym, label)).getByText('—').getAttribute('title')
+  it('without a price: a dash that says why, and never a zero', () => {
+    table([YSS], { prices: {} })
+    for (const label of ['Price', 'P&L', 'P&L %', '% of account', 'To stop', 'Heat', 'Break-even sell']) expect(why('YSS', label)).toBe('There is no price for it right now.')
+    expect(cell('YSS', 'Risk').textContent).toBe('$417.50')      // risk needs no price
   })
-
-  it('toggles the Symbol column to descending on second click', async () => {
-    const user = userEvent.setup()
-    const positions = [
-      { ...YSS, id: '1', symbol: 'AAA' },
-      { ...YSS, id: '2', symbol: 'ZZZ' },
-    ]
-    render(
-      <PositionsTable
-        positions={positions}
-        prices={{}}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(firstSym()).toBe('AAA')  // default symbol asc
-    await user.click(screen.getByRole('button', { name: 'Symbol' }))
-    expect(firstSym()).toBe('ZZZ')
+  it("a quiet live feed: the broker's last price, and what follows from it", () => {
+    table([{ ...YSS, symbol: 'BRK', entryPrice: 100, stopPrice: 90, shares: 10, brokerPrice: 110, source: 'broker' }], { prices: {} })
+    expect([cell('BRK', 'Price').textContent, cell('BRK', 'P&L').textContent]).toEqual(['$110.00', '+$100.00'])
   })
-
-  it('does not render a sort button for the Actions column', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.queryByRole('button', { name: 'Actions' })).not.toBeInTheDocument()
+  // A position logged without a stop is stored with a stop of 0, a broker's import with its entry price. Neither protects anything: the first
+  // was shown as "$0.00" and the whole position was counted as risk.
+  it.each([['logged without a stop', { stopPrice: 0, source: 'manual' }], ['imported from a broker', { stopPrice: 29.57, source: 'broker' }]])('%s: no stop, no risk, no heat', (_name, of) => {
+    table([{ ...YSS, ...of }])
+    for (const label of ['Stop', 'Risk', 'Risk %', 'To stop', 'Heat', 'Break-even sell']) expect(why('YSS', label)).toBe('No stop set.')
+    expect(rowOf('YSS').textContent).not.toMatch(/\$0\.00/)
+  })
+  it('CONTROL: the same position with a stop has all of them', () => {
+    table([{ ...YSS, stopPrice: 25 }])
+    expect([cell('YSS', 'Stop').textContent, cell('YSS', 'Risk').textContent]).toEqual(['$25.00', '$1,142.50'])
+  })
+  it('an account whose size is not known: only the shares of it are missing', () => {
+    table([YSS], { accountSize: null })
+    for (const label of ['% of account', 'Risk %']) expect(why('YSS', label)).toBe('The size of your account is not known.')
+    expect(cell('YSS', 'P&L').textContent).toBe('+$1,490.00')
+  })
+  it('a date the broker did not give is said to be missing, not guessed', () => {
+    table([{ ...YSS, entryEstimated: true }])
+    expect(why('YSS', 'Entry date')).toBe('Your broker did not say when it was opened.')
+  })
+  // Behind its entry the sum asks for more shares than there are: "500 (200%)" is nothing anyone can do.
+  it.each([['behind its entry', 28.5], ['through its stop', 27]])('a break-even sell only once it has made enough: %s', (_name, price) => {
+    table([YSS], { prices: { YSS: { price } } })
+    expect(why('YSS', 'Break-even sell')).toBe('It has not made enough for that yet.')
+  })
+  it('a price through the stop is a warning, not a distance', () => {
+    table([{ ...YSS, stopPrice: 36 }])
+    expect(within(cell('YSS', 'To stop')).getByTitle('The price is through the stop').textContent).toMatch(/^-1\.3%$/)
+  })
+  it('an option: contracts, premium and result; the rest is not worked out for options', () => {
+    table([CALL], { prices: {} })
+    const name = 'CRWV Oct 16 $110C'
+    expect(['Side', 'Shares', 'Entry', 'Price', 'P&L', 'P&L %', '% of account'].map((h) => cell(name, h).textContent)).toEqual(['Long call', '2', '$2.00', '$3.00', '+$200.00', '+50.0%', '0.6%'])
+    expect(why(name, 'Risk')).toBe('Not worked out for options.')
+  })
+  it("an option without a price waits for the broker's next sync", () => {
+    table([{ ...CALL, optCurrent: null, optMarketValue: null, optPnlDollar: null, optPnlPercent: null }], { prices: {} })
+    expect(why('CRWV Oct 16 $110C', 'P&L')).toBe('Its price comes with your broker’s next sync.')
   })
 })
 
-// ─── 🔴 THE OTHER SURFACE THAT HELD THE SECOND ANSWER ───────────────────────
-//
-// This tab asked `isBrokerPlaceholderStop`, which answers only "is this the
-// broker's NOT-NULL seed". A MANUAL row created without a stop carries
-// `stopPrice = 0.0` (positions.py seeds it, the column is NOT NULL), so it
-// sailed through: this table rendered `stop $0.00` and booked the full notional
-// as Risk $, while the dashboard cockpit — which had the rule — called the same
-// position unstopped. The client held two answers about one position's
-// protection. Both now ask `hasNoRealStop`.
-describe('PositionsTable — a manual position with no stop', () => {
-  const NO_STOP = {
-    ...YSS, id: 'nostop-1', symbol: 'TSLA',
-    shares: 100, entryPrice: 100, stopPrice: 0, source: 'manual',
-  }
-
-  it('blanks the stop column instead of rendering $0.00 as protection', () => {
-    render(
-      <PositionsTable
-        positions={[NO_STOP]}
-        prices={{ TSLA: { price: 110 } }}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.queryByText('$0.00'),
-      'a $0.00 stop rendered as a real stop on the Positions tab').toBeNull()
+describe('sorting', () => {
+  const three = [{ ...YSS, id: '1', symbol: 'ZZZ' }, { ...YSS, id: '2', symbol: 'AAA' }, { ...YSS, id: '3', symbol: 'MMM' }]
+  it('by symbol to begin with; the heading turns it round', () => {
+    table(three)
+    expect(order()).toEqual(['AAA', 'MMM', 'ZZZ'])
+    expect(document.querySelector('th[aria-sort]')).toHaveTextContent('Symbol')
+    press('Symbol')
+    expect(order()).toEqual(['ZZZ', 'MMM', 'AAA'])
   })
-
-  it('blanks Risk $ instead of booking the entire notional', () => {
-    render(
-      <PositionsTable
-        positions={[NO_STOP]}
-        prices={{ TSLA: { price: 110 } }}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    // (entry 100 − stop 0) × 100 shares = $10,000 — the whole position.
-    expect(screen.queryByText('$10,000.00'),
-      'the full notional was booked as Risk $ because a 0 stop was treated as real')
-      .toBeNull()
+  it('by a figure: the biggest first, then the smallest; what has none is last both ways', () => {
+    table(three, { prices: { ZZZ: { price: 40 }, AAA: { price: 30 } } })
+    press('P&L')
+    expect(order()).toEqual(['ZZZ', 'AAA', 'MMM'])
+    press('P&L')
+    expect(order()).toEqual(['AAA', 'ZZZ', 'MMM'])
   })
-
-  it('CONTROL: a REAL stop still renders its stop and its risk', () => {
-    // Without this, the two assertions above are satisfied by a table that
-    // blanks these columns for every position.
-    render(
-      <PositionsTable
-        positions={[{ ...NO_STOP, stopPrice: 95 }]}
-        prices={{ TSLA: { price: 110 } }}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.getByText('$95.00')).toBeInTheDocument()
-    expect(screen.getByText('$500.00')).toBeInTheDocument()   // (100−95)×100
+  // After hours the broker's price is shown and the live one is missing. The rows sorted by the live one, so they stood in no order at all.
+  it('by the price the row shows', () => {
+    const broker = [['AAA', 10], ['BBB', 30], ['CCC', 20]].map(([symbol, brokerPrice]) => ({ ...YSS, id: symbol, symbol, entryPrice: 5, stopPrice: 4, brokerPrice, source: 'broker' }))
+    table(broker, { prices: {} })
+    press('Price')
+    expect(order()).toEqual(['BBB', 'CCC', 'AAA'])
   })
 })
 
-// ─── Row click-through (Portfolio/Position Intelligence Convergence V1, Part A2) ───
-// Table view previously had NO row click-through — only the chart-icon button
-// opened TickerPopup. The whole row must now open the SAME TickerPopup, without
-// breaking the icon's own click or the other action buttons.
-describe('PositionsTable — row click-through opens the chart-icon TickerPopup', () => {
-  it('clicking anywhere on the row opens the same TickerPopup the chart icon opens', async () => {
+describe('what a press does', () => {
+  it('opens the position; an option opens the stock it is on', async () => {
     const user = userEvent.setup()
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    expect(screen.queryByTestId('chart-modal-YSS')).not.toBeInTheDocument()
-    // Click the Symbol cell — nowhere near the actions column.
-    await user.click(screen.getByText('YSS'))
-    expect(screen.getByTestId('chart-modal-YSS')).toBeInTheDocument()
+    table([YSS, CALL])
+    await user.click(cell('YSS', 'P&L'))
+    expect(at()).toBe('/journal-2-0/position/YSS')
+    await user.click(cell('CRWV Oct 16 $110C', 'P&L'))
+    expect(at()).toBe('/journal-2-0/position/CRWV')
   })
-
-  it('the chart-icon button itself still opens the popup directly (regression)', async () => {
-    const user = userEvent.setup()
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    await user.click(screen.getByTestId('ticker-popup-YSS'))
-    expect(screen.getByTestId('chart-modal-YSS')).toBeInTheDocument()
-  })
-
-  it('clicking Edit/Close/Del does not also open the chart popup', async () => {
-    const user = userEvent.setup()
-    const onEdit = vi.fn()
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-        onEdit={onEdit}
-      />,
-    )
-    await user.click(screen.getByRole('button', { name: 'Edit YSS' }))
-    expect(onEdit).toHaveBeenCalledWith(YSS)
-    expect(screen.queryByTestId('chart-modal-YSS')).not.toBeInTheDocument()
-  })
-
-  it('an option row\'s row-click opens TickerPopup on the underlying only (unchanged from icon-click)', async () => {
-    const user = userEvent.setup()
-    const optRow = {
-      id: 9, isOption: true, symbol: 'CRWV Oct 16 $110C', side: 'Long Call',
-      sideKind: 'long', underlying: 'CRWV', shares: 2, entryPrice: 2,
-      optCurrent: 3, optMarketValue: 600, optPnlDollar: 200, optPnlPercent: 0.5,
-      strategy: { id: 's9' },
-    }
-    render(
-      <PositionsTable
-        positions={[optRow]}
-        prices={{}}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    await user.click(screen.getByText('CRWV Oct 16 $110C'))
-    expect(screen.getByTestId('chart-modal-CRWV')).toBeInTheDocument()
-  })
-})
-
-describe('PositionsTable — keyboard accessibility (Seam)', () => {
-  it('the row is a real row, focusable, and Enter opens the same TickerPopup a click does', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    const rows = screen.getAllByRole('row')
-    expect(rows.length).toBeGreaterThan(1) // header row + at least one data row -- role="row" must survive
-    const row = rows[1]
-    expect(row).toHaveAttribute('tabIndex', '0')
-
-    expect(screen.queryByTestId('chart-modal-YSS')).not.toBeInTheDocument()
-    fireEvent.keyDown(row, { key: 'Enter' })
-    expect(screen.getByTestId('chart-modal-YSS')).toBeInTheDocument()
-  })
-
-  it('Space also activates the row and is prevented-default so it does not also scroll', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    const row = screen.getAllByRole('row')[1]
-    // fireEvent.keyDown returns false when the event's default was
-    // prevented -- the RTL-wrapped equivalent of checking
-    // `evt.defaultPrevented`, and (unlike a raw dispatchEvent) it flushes
-    // the resulting React state update before this call returns.
-    const notPrevented = fireEvent.keyDown(row, { key: ' ' })
-    expect(notPrevented).toBe(false)
-    expect(screen.getByTestId('chart-modal-YSS')).toBeInTheDocument()
-  })
-
-  it('an unrelated key does nothing', () => {
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-      />,
-    )
-    const row = screen.getAllByRole('row')[1]
-    fireEvent.keyDown(row, { key: 'Tab' })
-    expect(screen.queryByTestId('chart-modal-YSS')).not.toBeInTheDocument()
-  })
-
-  it('Enter on the row while an action button has focus does not double-fire (mirrors the click guard)', () => {
-    const onEdit = vi.fn()
-    render(
-      <PositionsTable
-        positions={[YSS]}
-        prices={PRICES}
-        accountSize={ACCOUNT}
-        visibleColumns={POSITIONS_COLUMNS}
-        onEdit={onEdit}
-      />,
-    )
-    const editBtn = screen.getByRole('button', { name: 'Edit YSS' })
-    // A bubbled keydown from inside the actions cell must be guarded the
-    // same way handleRowClick already guards a bubbled click.
-    fireEvent.keyDown(editBtn, { key: 'Enter', bubbles: true })
-    expect(screen.queryByTestId('chart-modal-YSS')).not.toBeInTheDocument()
-  })
-})
-
-describe('PositionsTable beside a chart that follows (a Journal board)', () => {
-  it('a row goes to the chart, with its entry and stop, instead of opening a chart over the page', () => {
+  it('beside a chart that follows, the row goes to the chart with its entry and stop and the symbol still opens it', () => {
     const store = createPickStore()
-    render(<BoardChartContext.Provider value={{ store, follows: true }}><PositionsTable positions={[YSS]} prices={PRICES} accountSize={ACCOUNT} visibleColumns={POSITIONS_COLUMNS} /></BoardChartContext.Provider>)
-    const row = document.querySelector('[data-hub-pos="yss-1"]')
-    fireEvent.click(row)
+    table([YSS], { store })
+    fireEvent.click(cell('YSS', 'Shares'))
+    expect(at()).toBe('/')
     expect(store.get()).toMatchObject({ sym: 'YSS', id: 'yss-1', day: '2026-04-09' })
-    expect(store.get().lines.map(l => l.price)).toEqual([29.57, 27.9])
-    expect(row.hasAttribute('data-on-chart')).toBe(true)
-    expect(screen.queryByTestId('chart-modal-YSS')).toBeNull()
-    // the row's own chart button still opens the big one
-    fireEvent.click(screen.getByTestId('ticker-popup-YSS'))
-    expect(screen.getByTestId('chart-modal-YSS')).toBeTruthy()
+    expect(store.get().lines.map((l) => l.price)).toEqual([29.57, 27.9])
+    expect(rowOf('YSS')).toHaveAttribute('data-on-chart')
+    fireEvent.click(screen.getByRole('link', { name: 'YSS' }))
+    expect(at()).toBe('/journal-2-0/position/YSS')
+  })
+  it("the row's menu does what it says, on this row, and opens nothing else", async () => {
+    const user = userEvent.setup()
+    const acts = { edit: vi.fn(), close: vi.fn(), remove: vi.fn() }
+    table([YSS], { choicesFor: (p) => positionChoices(p, { acts }) })
+    const more = screen.getByRole('button', { name: 'Options for YSS' })
+    await user.click(more)
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Edit', 'Close position', 'Delete'])
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    expect(acts.remove).toHaveBeenCalledWith(YSS, more)      // the button: where the keyboard goes on from once the row is gone
+    await user.click(more)
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    expect(acts.edit).toHaveBeenCalledWith(YSS)
+    expect(at()).toBe('/')
+  })
+  it('nothing that can be pressed stands inside something else that can', () => {
+    notes.chips = { YSS: { noteId: 'n1', title: 'The plan', thesisStatus: 'active', entry: 30, stop: 28, target: 40, link: '/journal/notebook?note=n1' } }
+    table([YSS, CALL], { choicesFor: (p) => positionChoices(p, { acts: {} }) })
+    const all = [...document.querySelectorAll('tbody button, tbody a[href]')]
+    expect(all.length).toBeGreaterThanOrEqual(5)
+    expect(all.filter((el) => el.querySelector('button, a[href], input, [tabindex]'))).toEqual([])
+    expect([...document.querySelectorAll('tbody tr')].filter((tr) => tr.hasAttribute('role') || tr.hasAttribute('tabindex'))).toEqual([])      // still a table's rows
+  })
+  it('the joystick finds each row by its position', () => {
+    table([YSS])
+    expect(rowOf('YSS')).toHaveAttribute('data-hub-pos', 'yss-1')
+  })
+})
+
+describe('a note about it', () => {
+  const chip = { noteId: 'n1', title: 'The plan', thesisStatus: 'active', entry: 30, stop: 28, target: 40, link: '/journal/notebook?note=n1' }
+  it("stands beside the shares' symbol, not beside an option's, and opens its own preview without opening the row", async () => {
+    notes.chips = { YSS: chip, CRWV: chip }
+    const user = userEvent.setup()
+    table([YSS, CALL])
+    const mark = screen.getByRole('button', { name: /Thesis note/ })
+    expect(rowOf('YSS')).toContainElement(mark)
+    expect(mark.closest('a')).toBeNull()
+    await user.click(mark)
+    expect(screen.getByText('The plan')).toBeInTheDocument()
+    expect(at()).toBe('/')
   })
 })

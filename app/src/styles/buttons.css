@@ -51,6 +51,8 @@
 /* ── Primary: the one main action (solid gold, dark ink) ── */
 .btn-primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .btn-primary:hover { background: var(--ut-gold-bright); border-color: var(--ut-gold-bright); }
+/* the light themes' gold is a dark one with white words: it lifts by going darker (the pale lift left them at 1.6:1) */
+:where([data-theme='light']) .btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text-bright)); border-color: transparent; }
 
 /* ── Secondary: normal action (filled surface + border) ── */
 .btn-secondary { background: var(--bg-elevated); color: var(--text-bright); border-color: var(--border); }

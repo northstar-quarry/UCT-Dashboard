@@ -1,140 +1,31 @@
-/* Notebook widgets (Task 17): the Chart sets dialog. Real tokens only (tokens.css). Every control is at
-   least 44 px tall and wide (--tap-min), on every screen: the dialog is a touch surface first. */
-.body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  color: var(--text-bright);
-  font-size: 14px;
-}
-.hint,
-.empty {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-.message {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-}
-.heading {
-  margin: 8px 0 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.list,
-.charts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.row,
-.chartRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
-}
-.name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.count,
-.ask {
-  color: var(--text-dim);
-  font-size: 13px;
-}
-.spacer {
-  flex: 1 1 auto;
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.editor,
-.startFrom {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-.input,
-.select {
-  font: inherit;
-  color: var(--text-bright);
-  background: var(--bg-surface, transparent);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm);
-  min-height: var(--tap-min);
-  padding: 0 10px;
-  box-sizing: border-box;
-}
-.chartRow .input {
-  flex: 1 1 110px;
-  min-width: 0;
-}
-.btn,
-.primary,
-.icon {
-  font: inherit;
-  font-size: 13px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  box-sizing: border-box;
-}
-.btn,
-.icon {
-  color: var(--text-bright);
-  background: transparent;
-  border: 1px solid var(--border-accent);
-}
-.icon {
-  padding: 0;
-}
-.primary {
-  color: var(--text-bright);
-  background: var(--set-soft-hi);
-  border: 1px solid transparent;
-}
-.btn:hover:not(:disabled),
-.icon:hover:not(:disabled),
-.primary:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-.btn:disabled,
-.icon:disabled,
-.primary:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.btn:focus-visible,
-.icon:focus-visible,
-.primary:focus-visible,
-.input:focus-visible,
-.select:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 1px;
+/* The chart sets window (SetsDialog.jsx): the member's sets and saved presets, and one set being made or changed. The window, its
+   fields and its buttons are formParts.jsx's. */
+.form { display: flex; flex-direction: column; gap: 16px; }
+.typed { color: var(--set-text); font-weight: 600; }
+.heading { margin: 24px 0 4px; color: var(--set-faint); font-size: var(--text-base); font-weight: 600; }
+
+.list { margin: 8px 0 0; padding: 0; list-style: none; }
+.list li { display: flex; align-items: center; gap: 4px; }
+.list li + li { border-top: 1px solid var(--set-line); }
+.open { flex: 1; display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.open { cursor: pointer; }
+button.open:hover .name { text-decoration: underline; text-decoration-color: var(--set-edge); text-underline-offset: 3px; }
+.name { min-width: 0; color: var(--set-bright); font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.count { flex: none; color: var(--set-dim); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
+
+/* The one button of a row: there on hover and for the keyboard, always on touch. Beside fields it always shows. */
+.more { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-dim); cursor: pointer; opacity: 0; }
+li:hover > .more, .charts .more, .more:focus-visible, .more[data-open] { opacity: 1; }
+.more:hover, .more[data-open] { background: var(--set-soft); color: var(--set-bright); }
+
+.charts { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.charts li { display: grid; grid-template-columns: minmax(0, 1fr) 150px 28px; align-items: center; gap: 4px; }
+.add.add { margin: 8px 0 0; background: var(--set-soft); }
+.add.add:hover:not(:disabled) { background: var(--set-soft-hi); }
+
+@media (max-width: 1024px) {
+  .more { width: var(--tap-min); height: var(--tap-min); opacity: 1; }
+  .open { min-height: var(--tap-min); align-items: center; }
+  .name { font-size: var(--text-lg); }
+  .charts li { grid-template-columns: minmax(0, 1fr) 130px var(--tap-min); }
 }

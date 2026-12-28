@@ -2,19 +2,19 @@
 // and why, and never point at a door the member cannot open.
 //
 //  P7a  review drafts ON, plan grading OFF: the draft had no discipline part and said nothing,
-//       while the Insights box promised "the discipline record".
+//       while the box that offers it promised "the discipline record".
 //  P7b  setups board ON, chart plan OFF: the empty line said "Draw an entry line on a chart in a
 //       plan note", which needs the chart plan panel that is switched off.
 //  P9   "Find more like this" on an Example card said "this one is matched tonight"; the
 //       overnight run leaves sample charts out by design.
 // Each surface reads the SAME latched flags object its components already read.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { latchNotebookFlags, __resetNotebookFlags } from './lib/offline/notebookFlags'
 import { buildDraftBlocks } from './lib/reviewDrafts'
-import { ReviewDraftsSection } from './components/insights/InsightsHub'
+import CompassReview from './components/CompassReview'
 import { emptyBoardText } from './components/notebook/SetupsBoard'
 import BoardCard from './components/notebook/BoardCard'
 import SimilarNames from './components/notebook/SimilarNames'
@@ -27,9 +27,9 @@ const wrap = ({ children }) => (
   </SWRConfig>
 )
 const textOf = (blocks) => JSON.stringify(blocks)
-const realFetch = global.fetch
+const realFetch = globalThis.fetch
 beforeEach(() => { __resetNotebookFlags() })
-afterEach(() => { __resetNotebookFlags(); global.fetch = realFetch; vi.restoreAllMocks() })
+afterEach(() => { __resetNotebookFlags(); globalThis.fetch = realFetch; vi.restoreAllMocks() })
 
 const AGG = { trades: 3, wins: 2, losses: 1, win_rate: 0.66, avg_r: 0.5, net_pnl_dollar: 120, profit_factor: 1.4 }
 
@@ -47,20 +47,27 @@ describe('P7a — a review draft without plan grading', () => {
     expect(t).not.toContain('Not in this draft')
   })
 
-  it('the Insights box does not promise the discipline record while grading is off, and says why', () => {
-    latchNotebookFlags({ notebook_review_drafts_enabled: true, notebook_plan_grading_enabled: false })
-    render(<ReviewDraftsSection accountId="a1" />, { wrapper: wrap })
-    const box = screen.getByTestId('review-drafts-section')
-    expect(box.textContent).not.toMatch(/drafts the trades and P&L, the discipline record/)
-    expect(box.textContent).toContain('The discipline record is left out: it comes from plan grading, which is not switched on for your account.')
+  // The draft is offered in the "…" of the weekly review: a line there says what is made, never what is in it, so it
+  // promises nothing that is switched off. The draft itself says what is missing (above).
+  const REVIEW = { id: 'r1', week_start: '2025-12-29', body: 'You waited.', feedback: null, created_at: '2026-01-04T13:00:00Z' }
+  const offered = () => {
+    const page = render(<CompassReview review={REVIEW} accountId="a1" />, { wrapper: wrap })
+    fireEvent.click(screen.getByRole('button', { name: 'Options for this review' }))
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)
+    const all = document.body.textContent
+    page.unmount()
+    return { items, all }
+  }
+  it.each([[false], [true]])('what offers the draft does not name the discipline record (grading on: %s)', (grading) => {
+    latchNotebookFlags({ notebook_review_drafts_enabled: true, notebook_plan_grading_enabled: grading })
+    const { items, all } = offered()
+    expect(items).toEqual(expect.arrayContaining(['Draft a note for the week of Dec 29, 2025', 'Draft a note for this week', 'Draft a note for this month']))
+    expect(all).not.toMatch(/discipline/i)
   })
 
-  it('CONTROL — with grading on the box promises it and carries no such sentence', () => {
-    latchNotebookFlags({ notebook_review_drafts_enabled: true, notebook_plan_grading_enabled: true })
-    render(<ReviewDraftsSection accountId="a1" />, { wrapper: wrap })
-    const box = screen.getByTestId('review-drafts-section')
-    expect(box.textContent).toContain('the discipline record')
-    expect(box.textContent).not.toContain('is left out')
+  it('CONTROL — with review drafts off no draft is offered at all', () => {
+    latchNotebookFlags({ notebook_review_drafts_enabled: false, notebook_plan_grading_enabled: true })
+    expect(offered().items.filter((x) => /draft/i.test(x))).toEqual([])
   })
 })
 
@@ -97,7 +104,7 @@ describe('P9 — an Example card and "Find more like this"', () => {
 
   it('opened on an example anyway (a saved link), the sheet does not promise a match tonight', async () => {
     latchNotebookFlags({ notebook_find_similar_enabled: true })
-    global.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ status: 'pending', template: { symbol: 'MSFT', setupTag: 'Flat Base Breakout' } }) }))
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ status: 'pending', template: { symbol: 'MSFT', setupTag: 'Flat Base Breakout' } }) }))
     render(<SimilarNames noteId="n1" embedKey="ex-plan" example />, { wrapper: wrap })
     expect(await screen.findByText('This is an example chart. Examples are not matched; tag one of your own charts with a setup and it is matched in the nightly run.')).toBeInTheDocument()
     expect(screen.queryByText(/this one is matched tonight/)).toBeNull()
@@ -105,7 +112,7 @@ describe('P9 — an Example card and "Find more like this"', () => {
 
   it('CONTROL — the member’s own pending chart keeps the "matched tonight" sentence', async () => {
     latchNotebookFlags({ notebook_find_similar_enabled: true })
-    global.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ status: 'pending', template: { symbol: 'AMD', setupTag: 'VCP' } }) }))
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ status: 'pending', template: { symbol: 'AMD', setupTag: 'VCP' } }) }))
     render(<SimilarNames noteId="n2" embedKey="e2" />, { wrapper: wrap })
     expect(await screen.findByText(/this one is matched tonight/)).toBeInTheDocument()
   })

@@ -38,4 +38,10 @@ describe('InterventionBanner', () => {
     await user.click(screen.getByRole('button', { name: /Dismiss/i }))
     expect(onDismiss).toHaveBeenCalledWith('i1')
   })
+
+  it('has no Dismiss where it would do nothing, and an unknown severity is a warning', () => {
+    render(<InterventionBanner interventions={[{ id: 'i1', severity: 'red', message: 'Hi.' }]} />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByRole('listitem')).toHaveAttribute('data-severity', 'warning')
+  })
 })

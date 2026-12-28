@@ -1,6 +1,6 @@
 // Wave 11 Task 11.17 fix round 1 (review M-6, ruling W11-R24): a refusal may name the choice it is about (`slot`),
 // and the adoption sheet shows it at that choice's row; one with no slot, or a slot the sheet does not hold, stands
-// at the top. Task 11.16: `templateLibrary.refusal()` keeps `slot`, so this runs through the REAL library over a fake
+// in the window's foot, beside the button that was pressed. Task 11.16: `templateLibrary.refusal()` keeps `slot`, so this runs through the REAL library over a fake
 // server answering the routes' error body (`{detail: {code, message, slot?}}`): nothing here stubs the answer shape.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
@@ -46,10 +46,11 @@ describe('a refusal that names a choice', () => {
     expect(document.querySelector('[data-adopt-sheet]').querySelector(':scope > [role="alert"]')).toBeNull()
   })
 
-  it('CONTROL: with no slot, one the sheet does not hold, or a slot that is not a string, it stands at the top', async () => {
+  it('CONTROL: with no slot, one the sheet does not hold, or a slot that is not a string, it stands beside the pressed button', async () => {
     for (const slot of [undefined, 'p9', 42]) {
       const alert = await press({ code: 'not_yours', message: S, ...(slot ? { slot } : {}) })
-      expect(alert.parentElement.getAttribute('data-adopt-sheet')).toBe('template')
+      expect(within(alert.parentElement).getByRole('button', { name: 'Use' })).toBeTruthy()
+      expect(alert.closest('[data-adopt-sheet]'), 'the foot stays in sight, the list may be scrolled').toBeNull()
       expect(document.querySelector('[data-slot] [role="alert"]')).toBeNull()
       cleanup()
     }

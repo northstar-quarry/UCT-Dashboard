@@ -1,13 +1,15 @@
 /**
- * Compact tool-call chip. Click to expand args + result JSON.
+ * What Compass looked at for an answer: the names of its tools in a line, and under them what the one that is open said
+ * (compass/Found.jsx).
  *
  * Props:
- *   toolCall: { id, name, args, status }
- *   toolResult?: { tool_call_id, result }
- *   summary?: string   // optional 1-line summary for display
+ *   calls: [{ id, name, args, status }]
+ *   results: { [tool_call_id]: { tool_call_id, result } }
+ *   summaries: { [tool_call_id]: string }   // shown instead of the tool's name
  */
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
+import Found from './compass/Found'
 import styles from './CoachWriting.module.css'
 
 const TOOL_ICONS = {
@@ -23,35 +25,31 @@ const TOOL_ICONS = {
 }
 
 /** What Compass looked at, in words: `get_setup_stats` is "Setup stats". */
-const TOOL_WORDS = { get_aggregates: 'Your totals', get_trade_by_id: 'One trade', set_a_plus_setups: 'Set A+ setups', setup_winrate: 'Setup win rate' }
+const TOOL_WORDS = {
+  get_aggregates: 'Your totals', get_trade_by_id: 'One trade', get_trader_profile: 'What it knows about you', set_a_plus_setups: 'Set A+ setups',
+  setup_winrate: 'Setup win rate', search_my_notes: 'Your notes', ask_the_brain: 'UCT research', size_a_trade: 'Position size', pre_trade_verdict: 'Pre-trade check',
+  check_profile_divergence: 'Your habits and your profile', find_arcs: 'Good and bad runs', get_regime: 'Exposure backdrop',
+  record_onboarding_answer: 'Your answer', get_onboarding_progress: 'Where the interview stands', complete_onboarding: 'End of the interview',
+}
 function toolWords(name) {
   const s = String(name || '').replace(/^(get|list|check|analyze|find|lookup|search)_/, '').replace(/_/g, ' ').trim()
   return Object.hasOwn(TOOL_WORDS, name) ? TOOL_WORDS[name] : s.charAt(0).toUpperCase() + s.slice(1)
 }
 
-export default function ChatToolChip({ toolCall, toolResult, summary }) {
-  const [open, setOpen] = useState(false)
-  const icon = TOOL_ICONS[toolCall.name] || 'wrench'
-  const label = summary || toolWords(toolCall.name)
+export default function ChatToolChips({ calls, results = {}, summaries = {} }) {
+  const [open, setOpen] = useState(null)
+  const id = useId()
+  const shown = calls.find((c) => c.id === open)
+  const words = (c) => summaries[c.id] || toolWords(c.name)
   return (
-    <div style={{ display: 'inline-block', margin: '4px 4px 4px 0' }}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={styles.act}
-        aria-expanded={open}
-      >
-        <UIcon name={icon} size={12} gold={false} />{label}
-      </button>
-      {open && (
-        <pre style={{
-          marginTop: 4, padding: 8, fontSize: 10, lineHeight: 1.4,
-          background: 'var(--set-well)', border: '1px solid var(--border)',
-          borderRadius: 6, maxWidth: 600, overflow: 'auto',
-        }}>
-          {JSON.stringify({ args: toolCall.args, result: toolResult?.result }, null, 2)}
-        </pre>
-      )}
+    <div className={styles.looked}>
+      <span>Looked at</span>
+      {calls.map((c) => (
+        <button key={c.id} type="button" className={styles.look} aria-expanded={open === c.id} aria-controls={open === c.id ? id : undefined} onClick={() => setOpen(open === c.id ? null : c.id)}>
+          <UIcon name={TOOL_ICONS[c.name] || 'wrench'} size={12} gold={false} />{words(c)}
+        </button>
+      ))}
+      {shown && <div id={id} className={styles.found} role="region" aria-label={words(shown)}><Found name={words(shown)} result={results[shown.id] ? results[shown.id].result ?? null : undefined} /></div>}
     </div>
   )
 }

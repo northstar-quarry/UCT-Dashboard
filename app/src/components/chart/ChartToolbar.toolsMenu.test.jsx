@@ -22,7 +22,7 @@ describe('drawing-tools menu (UCT Signature)', () => {
   })
   it("gold only on a favourite's star (UCT Signature gold mix)", () => {
     const block = css.slice(css.indexOf('Drawing-tools menu'))
-    const goldRules = block.split(/\r?\n/).filter((l) => /--ut-gold|#dcbb5e|#c9a84c|--accent/i.test(l))
+    const goldRules = block.split(/\r?\n/).filter((l) => /--ut-gold|--menu-accent|#dcbb5e|#c9a84c|--accent/i.test(l))
     expect(goldRules.length).toBeGreaterThan(0)
     for (const l of goldRules) expect(l).toMatch(/^\.dt(StarOn|HintStar) /)
   })

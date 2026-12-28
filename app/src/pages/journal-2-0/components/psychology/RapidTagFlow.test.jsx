@@ -1,16 +1,20 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
 // Settings supply the tag vocab; mock the hook so the pickers are deterministic
 // (and so we don't drag in the account/settings SWR fetch chain).
 vi.mock('../../hooks/useJ2Settings', () => ({
   default: () => ({
-    settings: { mistakeTags: ['FOMO', 'chasing', 'no_stop'], emotionTags: ['greedy', 'calm'] },
+    settings: { mistakeTags: ['FOMO', 'chasing', 'no_stop'], emotionTags: ['greedy', 'calm'] },   // the tags as they are kept
     accountId: 'acc1',
   }),
 }))
 
 import RapidTagFlow from './RapidTagFlow'
+
+// The running year is left out of a date in words, and the dates here are of 2026.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-28T17:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
 
 const TRADES = [
   { id: 't1', symbol: 'NVDA', side: 'Long', pnlDollar: 120.5, exitDate: '2026-07-01', mistakeTags: [], emotionTags: [] },
@@ -18,6 +22,7 @@ const TRADES = [
 ]
 
 let patchCalls
+let patchOk
 
 // Fetch stub: GET /api/j2/trades → the list envelope; PATCH → echo the body back
 // as the updated trade (and record the call for assertions).
@@ -31,6 +36,7 @@ function makeFetch(list) {
     if (method === 'PATCH') {
       const body = JSON.parse(opts.body)
       patchCalls.push({ url: u, body })
+      if (!patchOk) return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ detail: 'boom' }) })
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 'x', ...body }) })
     }
     return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) })
@@ -39,6 +45,7 @@ function makeFetch(list) {
 
 beforeEach(() => {
   patchCalls = []
+  patchOk = true
 })
 
 // Wait for the flow to be INTERACTIVE, not merely painted.
@@ -46,22 +53,10 @@ beforeEach(() => {
 // `findBy*` resolves out of a MutationObserver callback — a microtask — and RTL
 // deliberately turns the act environment OFF for the duration of a `waitFor`.
 // So when it returns, React has committed the render that put the symbol on
-// screen but its PASSIVE effects are still sitting on the scheduler queue. One
-// of those is RapidTagFlow's picker seed:
-//
-//     useEffect(() => { setMistakeSel(current?.mistakeTags ?? []); ... },
-//               [current?.id])
-//
-// Click a tag chip inside that window and the ordering inverts: the click sets
-// `mistakeSel` to ['FOMO'], then `fireEvent`'s own act-exit drains the pending
-// seed, which resets it to []. The trade then PATCHes `mistakeTags: []` and the
-// test fails with `expected [] to include 'FOMO'` — reproduced 1-in-27 runs
-// under CPU load, invisible on an idle machine. A real user can never hit it:
-// the window is one macrotask wide.
-//
-// The empty act scope drains those pending effects first, so every interaction
-// below starts from the settled state a user would actually see. Do NOT replace
-// this with a bare `findBy*` — that is exactly the bug.
+// screen but its PASSIVE effects are still sitting on the scheduler queue. The
+// empty act scope drains them first, so every interaction below starts from the
+// settled state a user would actually see. Do NOT replace this with a bare
+// `findBy*`: a click in between was lost about once in 27 runs under CPU load.
 async function openedOn(symbol) {
   const el = await screen.findByText(symbol)
   await act(async () => {})
@@ -69,64 +64,106 @@ async function openedOn(symbol) {
 }
 
 describe('RapidTagFlow', () => {
-  it('opens on the first closed trade with both tag pickers + progress', async () => {
-    global.fetch = makeFetch(TRADES)
+  it('opens on the first closed trade with its result and both kinds of tag, in words', async () => {
+    globalThis.fetch = makeFetch(TRADES)
     render(<RapidTagFlow open onClose={vi.fn()} onComplete={vi.fn()} />)
 
-    // Trade 1 identity + "1 / 2" progress.
     expect(await screen.findByText('NVDA')).toBeInTheDocument()
-    expect(screen.getByText('1 / 2')).toBeInTheDocument()
-    // A mistake-vocab chip AND an emotion-vocab chip render (both pickers present).
-    expect(screen.getByRole('button', { name: 'FOMO' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'greedy' })).toBeInTheDocument()
+    expect(screen.getByText('1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('+$120.50')).toHaveAttribute('data-private')
+    expect(screen.getByText('Long, closed Jul 1')).toBeInTheDocument()
+    // the account's own mistakes AND feelings, the codes in words
+    for (const name of ['FOMO', 'Chasing', 'No stop', 'Greedy', 'Calm']) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('no_stop')
   })
 
   it('selecting a mistake + Save PATCHes /api/j2/trades/{id} with the tag and advances', async () => {
-    global.fetch = makeFetch(TRADES)
+    globalThis.fetch = makeFetch(TRADES)
     render(<RapidTagFlow open onClose={vi.fn()} onComplete={vi.fn()} />)
     await openedOn('NVDA')
 
     fireEvent.click(screen.getByRole('button', { name: 'FOMO' }))
-    fireEvent.click(screen.getByRole('button', { name: /save/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'No stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Calm' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save and next' }))
 
-    // Advances to trade 2.
+    // Advances to trade 2, with nothing picked on it yet.
     expect(await screen.findByText('TSLA')).toBeInTheDocument()
-    expect(screen.getByText('2 / 2')).toBeInTheDocument()
+    expect(screen.getByText('2 of 2')).toBeInTheDocument()
+    for (const name of ['FOMO', 'No stop', 'Calm']) expect(screen.getByRole('button', { name })).not.toHaveAttribute('aria-pressed', 'true')
 
-    // Exactly one PATCH, to t1, carrying the selected mistake tag + emotion field.
+    // Exactly one PATCH, to t1, with the tags as they are kept, not as they are shown.
     expect(patchCalls).toHaveLength(1)
-    expect(patchCalls[0].url).toContain('/api/j2/trades/t1')
-    expect(patchCalls[0].body.mistakeTags).toContain('FOMO')
-    expect(patchCalls[0].body).toHaveProperty('emotionTags')
+    expect(patchCalls[0].url).toBe('/api/j2/trades/t1')
+    expect(patchCalls[0].body).toEqual({ mistakeTags: ['FOMO', 'no_stop'], emotionTags: ['calm'] })
+  })
+
+  it('a trade whose tags did not save stays, with what was picked, and says so', async () => {
+    globalThis.fetch = makeFetch(TRADES)
+    patchOk = false
+    render(<RapidTagFlow open onClose={vi.fn()} onComplete={vi.fn()} />)
+    await openedOn('NVDA')
+    fireEvent.click(screen.getByRole('button', { name: 'Chasing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save and next' }))
+    expect(await screen.findByText('These tags could not be saved. They are still picked here: try again.')).toBeInTheDocument()
+    expect(screen.getByText('NVDA')).toBeInTheDocument()
+    patchOk = true
+    fireEvent.click(screen.getByRole('button', { name: 'Save and next' }))
+    expect(await screen.findByText('TSLA')).toBeInTheDocument()
+    expect(patchCalls[1].body.mistakeTags).toEqual(['chasing'])
+    expect(screen.queryByText(/could not be saved/)).toBeNull()
+  })
+
+  it('trades that could not be read are said so, with Try again, never "no closed trades"', async () => {
+    let fail = true
+    globalThis.fetch = vi.fn((url, opts) => (fail ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }) : makeFetch(TRADES)(url, opts)))
+    render(<RapidTagFlow open onClose={vi.fn()} onComplete={vi.fn()} />)
+    expect(await screen.findByText("Couldn't load your trades.")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/500|No closed trades/)
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('NVDA')).toBeInTheDocument()
   })
 
   it('finishing the last trade calls onComplete', async () => {
     const onComplete = vi.fn()
-    global.fetch = makeFetch(TRADES)
+    globalThis.fetch = makeFetch(TRADES)
     render(<RapidTagFlow open onClose={vi.fn()} onComplete={onComplete} />)
     await openedOn('NVDA')
 
-    fireEvent.click(screen.getByRole('button', { name: /save/i }))   // t1 → advance
+    fireEvent.click(screen.getByRole('button', { name: 'Save and next' }))     // t1 → advance
     await openedOn('TSLA')
-    fireEvent.click(screen.getByRole('button', { name: /save/i }))   // t2 (last) → finish
+    fireEvent.click(screen.getByRole('button', { name: 'Save and finish' }))   // t2 (last) → finish
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
     expect(patchCalls).toHaveLength(2)
   })
 
   it('Skip advances without a PATCH', async () => {
-    global.fetch = makeFetch(TRADES)
+    globalThis.fetch = makeFetch(TRADES)
     render(<RapidTagFlow open onClose={vi.fn()} onComplete={vi.fn()} />)
     await openedOn('NVDA')
 
-    fireEvent.click(screen.getByRole('button', { name: /^skip$/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
     expect(await screen.findByText('TSLA')).toBeInTheDocument()
     expect(patchCalls).toHaveLength(0)
   })
 
+  it('on the last trade there is nothing to skip to: the button finishes, without a PATCH', async () => {
+    const onComplete = vi.fn()
+    globalThis.fetch = makeFetch(TRADES.slice(0, 1))
+    render(<RapidTagFlow open onClose={vi.fn()} onComplete={onComplete} />)
+    await openedOn('NVDA')
+    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(patchCalls).toHaveLength(0)
+  })
+
   it('empty closed-trade list → the friendly empty message', async () => {
-    global.fetch = makeFetch([])
+    globalThis.fetch = makeFetch([])
     render(<RapidTagFlow open onClose={vi.fn()} onComplete={vi.fn()} />)
-    expect(await screen.findByText(/no closed trades to tag yet/i)).toBeInTheDocument()
+    expect(await screen.findByText('No closed trades to tag yet.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Tag recent trades' })).toBeInTheDocument()
   })
 })

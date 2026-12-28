@@ -9,34 +9,41 @@
   z-index: var(--z-dropdown);
   min-width: 200px;
   max-width: calc(100vw - 32px);
+  max-height: max(calc(var(--menu-room, 100dvh) - 16px), 160px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-popover);
+  padding: 4px;
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-raised);
+  box-shadow: var(--set-shadow);
 }
 .item {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  min-height: 30px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-bright);
+  color: var(--set-text);
   font: inherit;
   font-size: 13px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
 .item:hover,
 .item:focus-visible {
-  background: var(--bg-hover);
+  background: var(--set-soft);
+  color: var(--set-bright);
 }
+.item:disabled { color: var(--set-faint); cursor: default; }
 .item:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--ut-gold);
@@ -60,12 +67,10 @@
        the floating "+" (56 px at 16 px from the foot, NotebookPlusFab.module.css) and a gap: 48 + 32 = 80 px of
        clearance. Never under three rows. The rows scroll inside the menu. */
     max-height: max(calc(var(--menu-room, 100dvh) - var(--space-3xl) - var(--space-2xl) - env(safe-area-inset-bottom, 0px)), calc(var(--tap-min) * 3));
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
-  .menu > * {
-    flex-shrink: 0;
-  }
+}
+.menu > * {
+  flex-shrink: 0;
 }
 
 /* S11 (audit 2026-11-05): the notes list's toolbar menus (View, New, More) run the same engine and rows.
@@ -81,18 +86,16 @@
 }
 .separator {
   height: 1px;
-  margin: 4px 2px;
-  background: var(--border);
+  margin: 4px 8px;
+  background: var(--set-line);
 }
-/* Notebook simplify, Task 3: a named group of rows with its name drawn (the New menu's "Reviews"), set apart from the
-   rows above by a rule -- the same look as the View menu's "Saved views" group (SavedViewsMenuGroup.module.css). */
+/* Notebook simplify, Task 3: a named group of rows with its name drawn, set apart from the rows above by that name --
+   the same look as the View menu's "Saved views" group (SavedViewsMenuGroup.module.css). */
 .group {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+  margin-top: 8px;
 }
 /* Simplify pass 2 (C1-C3): a row that opens a second view ends in a chevron; the second view's rows are one named
    group under "Back". */
@@ -105,9 +108,10 @@
   gap: inherit;
 }
 .groupLabel {
-  padding: 4px 12px 2px;
+  padding: 4px 8px;
   font-size: 11px;
+  font-weight: 600;
   letter-spacing: normal;
   text-transform: none;
-  color: var(--text-muted);
+  color: var(--set-faint);
 }

@@ -1,5 +1,6 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Outlet, Routes, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import PositionDetailPage, { combinePositions, idsBySide } from './PositionDetailPage'
 import { MQ } from '../../../../styles/breakpoints'
@@ -75,15 +76,21 @@ vi.mock('../../../../hooks/useEarningsTable', () => ({
     },
   }),
 }))
-vi.mock('../../hooks/useJ2Positions', () => ({
-  default: () => ({
-    positions: [
-      { id: 1, symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' },
-      { id: 7, symbol: 'MSFT', side: 'Long', shares: 3, entryPrice: 400, entryDate: '2026-06-01' },
-    ],
-    isLoading: false, error: null, refresh: vi.fn(),
-  }),
+const AAPL = { id: 1, symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, stopPrice: 95, entryDate: '2026-06-01' }
+const MSFT = { id: 7, symbol: 'MSFT', side: 'Long', shares: 3, entryPrice: 400, stopPrice: 380, entryDate: '2026-06-01' }
+const CALL = {
+  id: 'o1', status: 'open', underlying: 'AAPL', strategyType: 'long_call', netEntry: 400, brokerCurrentValue: 600, entryDate: '2026-06-01', fees: 0,
+  legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 110, expiration: '2099-10-16', qty: 2, entryPrice: 2 }],
+}
+const ended = (id, status, more) => ({ ...CALL, id, status, result: 'Loss', closedAt: '2026-06-20', netExit: 0, pnlDollar: -400, pnlPercent: -1, legs: [{ ...CALL.legs[0], exitPrice: 0 }], ...more })
+const world = vi.hoisted(() => ({ positions: [], strategies: [], refresh: null, told: null, allAccounts: false }))
+vi.mock('../../hooks/useJ2Positions', () => ({ default: () => ({ positions: world.positions, isLoading: false, error: null, refresh: world.refresh }) }))
+vi.mock('../../hooks/useJ2OptionStrategies', () => ({
+  default: ({ status } = {}) => ({ strategies: world.strategies.filter((s) => (status === 'ended' ? s.status !== 'open' : s.status === status)), isLoading: false, error: null, refresh: world.refresh }),
 }))
+vi.mock('../../hooks/useJ2OptionMarks', () => ({ default: () => ({ marks: null }) }))
+vi.mock('../TradeDrawer', () => ({ default: ({ trade }) => (trade ? <div role="dialog" aria-label="option trade">{trade.symbol}</div> : null) }))
+beforeEach(() => Object.assign(world, { allAccounts: false, positions: [AAPL, MSFT], strategies: [], refresh: vi.fn(async () => {}), told: vi.fn() }))
 vi.mock('../../hooks/useJ2Trades', () => ({
   default: () => ({
     trades: [
@@ -100,7 +107,8 @@ vi.mock('../../hooks/useJ2SelectedAccount', () => ({
   default: () => ({
     accountId: 'a1',
     account: { id: 'a1', balanceSource: 'broker', brokerTotalEquity: 11000 },
-    accounts: [{ id: 'a1', balanceSource: 'broker', brokerTotalEquity: 11000 }],
+    accounts: [{ id: 'a1', accountSize: 11000 }, { id: 'a2', accountSize: 44000 }],
+    isAllAccounts: world.allAccounts,
   }),
 }))
 
@@ -136,17 +144,17 @@ const swrData = {
 }
 vi.mock('swr', () => ({
   default: (key) => ({ data: key ? swrData[key] ?? null : null }),
+  useSWRConfig: () => ({ mutate: world.told }),
 }))
 
-function renderPage(sym = 'AAPL') {
-  return render(
-    <MemoryRouter initialEntries={[`/journal-2-0/position/${sym}`]}>
-      <Routes>
-        <Route path="/journal-2-0/position/:sym" element={<PositionDetailPage />} />
-      </Routes>
-    </MemoryRouter>,
-  )
-}
+const page = (sym, settings) => (
+  <MemoryRouter initialEntries={[`/journal-2-0/position/${sym}`]}>
+    <Routes>
+      <Route element={<Outlet context={{ settings }} />}><Route path="/journal-2-0/position/:sym" element={<PositionDetailPage />} /></Route>
+    </Routes>
+  </MemoryRouter>
+)
+const renderPage = (sym = 'AAPL', settings = { tradingMode: 'both', accountSize: 11000 }) => render(page(sym, settings))
 
 describe('combinePositions', () => {
   it('merges same-side rows into total shares + weighted avg cost', () => {
@@ -169,40 +177,48 @@ describe('combinePositions', () => {
   })
 })
 
-describe('PositionDetailPage — cross-link actions (Full Research / Ask AI / Compare)', () => {
+/** Everything the page can do for the symbol is one menu. */
+const research = (row) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Research' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: row }))
+}
+/** A folded part, opened: its name is the button. */
+const unfold = (name) => {
+  const head = screen.getByRole('button', { name })
+  expect(head.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(head)
+  return head.closest('section')
+}
+
+describe('PositionDetailPage: the Research menu', () => {
   beforeEach(() => {
     navigateMock.mockClear()
-    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
   })
 
   it('Full Research navigates to the canonical /research/:sym route, tagged with a return-context marker (Seam 12)', () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /full research/i }))
+    research('Full research')
     expect(navigateMock).toHaveBeenCalledWith('/research/AAPL?from=position%3AAAPL')
   })
 
   it('Ask AI navigates to the same route with ?section=ai, tagged with a return-context marker (Seam 12)', () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /ask the uct agent/i }))
+    research('Ask the UCT Agent about AAPL')
     expect(navigateMock).toHaveBeenCalledWith('/research/AAPL?section=ai&from=position%3AAAPL')
   })
 
-  it('Compare reveals the "+ Compare" picker, and a comparator navigates to the exact canonical compare route (uppercased), tagged with a return-context marker (Seam 12)', () => {
+  it('Compare opens the ticker search at once; a pick navigates to the exact canonical compare route (uppercased), tagged with a return-context marker (Seam 12)', async () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /^compare$/i }))
-    fireEvent.click(screen.getByRole('button', { name: '+ Compare' }))
+    research('Compare AAPL with…')
+    const search = await screen.findByRole('button', { name: '+ Compare', hidden: true })
+    expect(search).toHaveAttribute('data-sym', 'AAPL')      // the real current sym, not null (Identity Normalization Hardening V1)
+    fireEvent.click(search)
     expect(navigateMock).toHaveBeenCalledWith('/research/AAPL/compare/MSFT?from=position%3AAAPL')
-  })
-
-  it('the Compare picker receives the real current sym, not null (Identity Normalization Hardening V1)', () => {
-    renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /^compare$/i }))
-    expect(screen.getByRole('button', { name: '+ Compare' })).toHaveAttribute('data-sym', 'AAPL')
   })
 })
 
-/** The history's open entry (the Stats section has an "Open" of its own: the day's opening price). */
-const openChip = () => screen.getAllByText('Open').find(el => /histOpenChip/.test(el.className))
+const yourTrades = () => within(screen.getByTestId('your-trades'))
 
 describe('PositionDetailPage: nothing stands on the candles', () => {
   const cover = async () => (await screen.findByTestId('chart', {}, { timeout: 8000 })).getAttribute('data-cover')
@@ -222,7 +238,7 @@ describe('PositionDetailPage: nothing stands on the candles', () => {
 })
 
 describe('PositionDetailPage', () => {
-  it('renders header, chart, and every RH section for the symbol', async () => {
+  it('renders the head, the chart and every part of the page, the company folded', async () => {
     renderPage()
     expect(screen.getByRole('heading', { name: 'AAPL' })).toBeInTheDocument()
     expect(screen.getByText('Apple Inc.')).toBeInTheDocument()
@@ -231,60 +247,65 @@ describe('PositionDetailPage', () => {
     // full-suite parallel load the Suspense fallback can still be up when the
     // default 1000ms findBy timeout fires, so give it real headroom.
     expect(await screen.findByTestId('chart', {}, { timeout: 8000 })).toHaveTextContent('AAPL:D')
-    expect(screen.getByText('Your position')).toBeInTheDocument()
-    expect(screen.getByText('About')).toBeInTheDocument()
-    expect(screen.getByText('Stats')).toBeInTheDocument()
-    expect(screen.getByText('News')).toBeInTheDocument()
-    expect(screen.getByText('Analyst ratings')).toBeInTheDocument()
-    expect(screen.getByText('Earnings')).toBeInTheDocument()
-    expect(screen.getByText('History')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Your position' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your trades in AAPL' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'News' })).toBeInTheDocument()
+    // Each folded part says its one fact, and is not built until it is opened.
+    for (const [name, inside] of [['Stats $3.30T market cap', 'P/E ratio'], ['Earnings Q1 26: +9.1% against the estimate', 'Surprise'],
+      ['Analyst ratings 67% of 30 say Buy', 'Hold 17%'], ['About Technology · Consumer Electronics', 'Apple designs consumer electronics.']]) {
+      expect(screen.queryByText(inside)).toBeNull()
+      expect(within(unfold(name)).getByText(inside)).toBeInTheDocument()
+    }
   })
 
-  it('Your position shows the six figures from the open AAPL position only', () => {
+  it('your position shows the six figures from the open AAPL position only', () => {
     renderPage()
-    expect(screen.getByText('Market value')).toBeInTheDocument()
-    expect(screen.getByText('$1,100.00')).toBeInTheDocument()      // 10 × 110
-    expect(screen.getByText('Average cost')).toBeInTheDocument()
-    expect(screen.getByText('10.00%')).toBeInTheDocument()          // 1100 / 11000 diversity
+    const strip = within(screen.getByRole('region', { name: 'Your position' }))
+    const at = (name) => strip.getByText(name).nextElementSibling.textContent
+    expect(at('Unrealized P&L')).toBe('+$100.00+10.00%')             // 10 × (110 − 100)
+    expect(at('Shares')).toBe('10')
+    expect(at('Average cost')).toBe('$100.00')
+    expect(at('Value')).toBe('$1,100.00')                            // 10 × 110
+    expect(at('% of account')).toBe('10.0% ')                        // 1100 / 11000
+    expect(at('Today')).toMatch(/^\+\$/)
   })
 
-  it('History lists only this symbol: the open entry + the AAPL closed trade', () => {
+  // It read a broker's number only: for an account kept by hand it said "not known" where the open book beside it said 25%.
+  it('the share of the account is the open book’s own: marked on a default size, and of all accounts together when all are chosen', () => {
+    const share = () => screen.getByText('% of account').nextElementSibling.textContent
+    const { unmount } = renderPage('AAPL', { accountSize: 100000, accountSizeIsDefault: true })
+    expect(share()).toBe('1.1% Default size')
+    unmount()
+    world.allAccounts = true
     renderPage()
-    expect(openChip()).toBeInTheDocument()
-    expect(screen.getByText(/90\.00.*95\.00/)).toBeInTheDocument()
-    expect(screen.queryByText(/1\.00.*2\.00/)).toBeNull()           // MSFT trade filtered out
+    expect(share()).toBe('2.0% ')                                    // 1100 / (11000 + 44000)
   })
 
-  it('analyst bar reflects RH bucketing', () => {
+  it('your trades lists only this symbol: the open entry and the AAPL closed trade', () => {
     renderPage()
-    expect(screen.getByText(/of 30 analysts rate it Buy/)).toBeInTheDocument()
-    expect(screen.getByText('UCT Rating 92')).toBeInTheDocument()
+    expect(yourTrades().getByText('Open')).toBeInTheDocument()
+    expect(yourTrades().getByText(/90\.00.*95\.00/)).toBeInTheDocument()
+    expect(yourTrades().queryByText(/1\.00.*2\.00/)).toBeNull()      // MSFT trade filtered out
+  })
+
+  it('the analyst bar reflects RH bucketing, and UCT\u2019s own rating is with it', () => {
+    renderPage()
+    const part = within(unfold(/^Analyst ratings/))
+    expect(part.getByText(/67% of 30 analysts rate it Buy/)).toBeInTheDocument()
+    expect(part.getByText(/UCT Rating 92/)).toBeInTheDocument()
   })
 })
 
-describe('PositionDetailPage — History click-through (Journal / Trade Lifecycle Convergence V1)', () => {
-  beforeEach(() => {
-    navigateMock.mockClear()
-    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
+describe('PositionDetailPage: a trade in the list opens its own page (Journal / Trade Lifecycle Convergence V1)', () => {
+  it('the closed AAPL trade is a link to its real j2_trades.id page', () => {
+    renderPage()
+    expect(yourTrades().getByRole('link', { name: /90\.00.*95\.00/ })).toHaveAttribute('href', '/journal-2-0/trade/t1')
   })
 
-  it('clicking the closed AAPL trade row navigates to its real j2_trades.id detail page', () => {
+  it('the open one is not a link: this page is where it leads', () => {
     renderPage()
-    fireEvent.click(screen.getByText(/90\.00.*95\.00/))
-    expect(navigateMock).toHaveBeenCalledWith('/journal-2-0/trade/t1')
-  })
-
-  it('the OPEN position row is not clickable (no navigation on click)', () => {
-    renderPage()
-    fireEvent.click(openChip())
-    expect(navigateMock).not.toHaveBeenCalled()
-  })
-
-  it('keyboard Enter on the closed-trade row also navigates', () => {
-    renderPage()
-    const row = screen.getByText(/90\.00.*95\.00/).closest('li')
-    fireEvent.keyDown(row, { key: 'Enter' })
-    expect(navigateMock).toHaveBeenCalledWith('/journal-2-0/trade/t1')
+    expect(yourTrades().getAllByRole('link')).toHaveLength(1)
+    expect(yourTrades().getByText('Open').closest('a, button')).toBeNull()
   })
 })
 
@@ -323,7 +344,6 @@ describe('PositionDetailPage — Attention (Attention Signal Propagation V1)', (
     const card = screen.getByTestId('position-attention')
     expect(card).toHaveTextContent('Moving +5.2% today')
     expect(card).toHaveTextContent('Sep 5')
-    expect(screen.getByLabelText('AAPL notable')).toBeInTheDocument()
     // S8 / Attention Freshness Propagation V1 — source/freshness are fetched
     // by the hook already; this surface previously discarded them before
     // render even though Watchlists.jsx's identical popover already showed them.
@@ -331,26 +351,24 @@ describe('PositionDetailPage — Attention (Attention Signal Propagation V1)', (
     expect(card).toHaveTextContent('fresh')
   })
 
-  it('shows "Nothing notable" for a non-notable held symbol, never fabricating a fact', () => {
+  it('draws nothing for a held symbol with nothing to say, never a card that says so and never a made-up fact', () => {
     mockUseAttention.mockReturnValue({
       isLoading: false,
       error: null,
       attention: { AAPL: { status: 'ok', notable: false, facts: [], context: {} } },
     })
     renderPage()
-    const card = screen.getByTestId('position-attention')
-    expect(card).toHaveTextContent('Nothing notable')
-    expect(screen.queryByLabelText('AAPL notable')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('position-attention')).not.toBeInTheDocument()
   })
 
-  it('surfaces a degraded status pill rather than hiding it silently', () => {
+  it('says it when only part of the check went through, rather than hiding it silently', () => {
     mockUseAttention.mockReturnValue({
       isLoading: false,
       error: null,
       attention: { AAPL: { status: 'partial', notable: false, facts: [], context: {} } },
     })
     renderPage()
-    expect(screen.getByTitle('Data partial')).toBeInTheDocument()
+    expect(screen.getByTestId('position-attention')).toHaveTextContent('Some of it could not be checked.')
   })
 
   // S8 / Attention Freshness Propagation V1 — a total fetch failure must NOT
@@ -358,10 +376,13 @@ describe('PositionDetailPage — Attention (Attention Signal Propagation V1)', (
   // real outage previously read as reassuring silence, indistinguishable from
   // the symbol simply not being held.
   it('renders a distinct "could not check" state on a total fetch failure, never silence', () => {
-    mockUseAttention.mockReturnValue({ attention: {}, isLoading: false, error: new Error('500') })
+    const retry = vi.fn()
+    mockUseAttention.mockReturnValue({ attention: {}, isLoading: false, error: new Error('500'), retry })
     renderPage()
     expect(screen.getByTestId('position-attention-unavailable')).toBeInTheDocument()
-    expect(screen.getByText('Could not check for updates')).toBeInTheDocument()
+    expect(screen.getByText("Couldn't load today's updates.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId('position-attention')).not.toBeInTheDocument()
   })
 
@@ -371,12 +392,12 @@ describe('PositionDetailPage — Attention (Attention Signal Propagation V1)', (
       error: null,
       attention: {
         AAPL: { status: 'ok', notable: true, facts: [{ kind: 'price_move', label: 'AAPL moved', as_of: '2026-09-05' }], context: {} },
-        MSFT: { status: 'ok', notable: false, facts: [], context: {} },
+        MSFT: { status: 'ok', notable: true, facts: [{ kind: 'price_move', label: 'MSFT moved', as_of: '2026-09-05' }], context: {} },
       },
     })
     renderPage('MSFT')
     const card = screen.getByTestId('position-attention')
-    expect(card).toHaveTextContent('Nothing notable')
+    expect(card).toHaveTextContent('MSFT moved')
     expect(card).not.toHaveTextContent('AAPL moved')
   })
 })
@@ -416,18 +437,100 @@ describe('idsBySide (P1-19 fix)', () => {
   })
 })
 
-describe('PositionDetailPage — linked research on the open position (P1-19 fix)', () => {
+describe('PositionDetailPage — linked notes on the open position (P1-19 fix)', () => {
   it('shows the existing LinkedNotesPanel, reused verbatim, keyed to the raw position id', async () => {
     renderPage()
     const panel = await screen.findByTestId('linked-notes-panel')
     expect(panel).toHaveTextContent('AAPL thesis')
   })
 
-  it('renders nothing extra for a symbol with no linked research (no forced empty state)', () => {
+  it('renders nothing extra for a symbol with no linked notes (no forced empty state)', () => {
     // MSFT's fixture position id is 7; no swrData entry exists for that
     // tradeRef, so LinkedNotesPanel's own "notes.length === 0 -> null"
     // behavior (already covered by LinkedNotesPanel.test.jsx) applies here too.
     renderPage('MSFT')
     expect(screen.queryByTestId('linked-notes-panel')).not.toBeInTheDocument()
+  })
+})
+
+// 2026-12-28: this page showed a holding and could do nothing with it; on a phone it is the page a row leads to.
+describe('PositionDetailPage: what is open can be changed, closed and deleted here', () => {
+  const rowsOf = (name) => [...screen.getByTestId(name).querySelectorAll('li')]
+  const choices = () => screen.getAllByRole('menuitem').map((m) => m.textContent)
+  const inHead = () => within(document.querySelector('header'))
+
+  it('one thing open: from the head of the page', () => {
+    renderPage()
+    expect(inHead().getByRole('button', { name: 'Close position' })).toBeInTheDocument()
+    fireEvent.click(inHead().getByRole('button', { name: 'Options for AAPL' }))
+    expect(choices()).toEqual(['Edit', 'Close position', 'Delete'])      // not "Open the position": it is open
+  })
+  it('closing it sends the price and says what it made', async () => {
+    const sent = []
+    globalThis.fetch = vi.fn(async (url, opts) => { if (opts?.method) sent.push([opts.method, String(url), JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ trade: { pnlDollar: 100 } }) } })
+    renderPage()
+    fireEvent.click(inHead().getByRole('button', { name: 'Close position' }))
+    const form = await screen.findByRole('dialog')
+    fireEvent.click(within(form).getByRole('button', { name: 'Close position' }))      // the price now stands in it
+    expect(await screen.findByText('Closed 10 AAPL at $110.00: +$100.00')).toBeInTheDocument()
+    expect(sent[0].slice(0, 2)).toEqual(['POST', '/api/j2/positions/1/close'])
+    expect(sent[0][2]).toMatchObject({ shares: 10, exitPrice: 110 })
+    expect(world.refresh).toHaveBeenCalled()
+    expect(world.told).toHaveBeenCalled()      // every other view of the book follows
+  })
+  it('bought in two goes: two rows, each with its own menu, and nothing in the head that would have to guess which', () => {
+    world.positions = [AAPL, { ...AAPL, id: 2, shares: 5, entryPrice: 104, entryDate: '2026-06-08' }]
+    renderPage()
+    expect(inHead().queryByRole('button', { name: /close|options for/i })).toBeNull()
+    expect(rowsOf('your-trades').slice(0, 2).map((li) => li.textContent.replace(/\s+/g, ' '))).toEqual(['Long 10 · $100.00Jun 1Open', 'Long 5 · $104.00Jun 8Open'])
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Long AAPL from Jun 8' }))
+    expect(choices()).toEqual(['Edit', 'Close position', 'Delete'])
+  })
+  it('deleting the only one: the keyboard goes to the name of the page', async () => {
+    globalThis.fetch = vi.fn(async (url, opts) => { if (opts?.method === 'DELETE') world.positions = [MSFT]; return { ok: true, status: 200, json: async () => ({}) } })
+    const user = userEvent.setup()
+    const { rerender } = renderPage()
+    world.refresh = vi.fn(async () => {})
+    await user.click(inHead().getByRole('button', { name: 'Options for AAPL' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete AAPL?' })).getByRole('button', { name: 'Delete position' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    rerender(page('AAPL', { tradingMode: 'both' }))
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+    expect(inHead().queryByRole('button', { name: 'Close position' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'AAPL' }))
+  })
+
+  it('an option on it stands on the page, and is closed from it', () => {
+    world.positions = [MSFT]
+    world.strategies = [CALL]
+    renderPage()
+    expect(screen.getByRole('heading', { name: 'Your options in AAPL' })).toBeInTheDocument()
+    fireEvent.click(inHead().getByRole('button', { name: 'Close strategy' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Close strategy')
+  })
+  it('shares and an option: neither is in the head, each has its own menu', () => {
+    world.strategies = [CALL]
+    renderPage()
+    expect(inHead().queryByRole('button', { name: /close|options for/i })).toBeNull()
+    expect(within(screen.getByTestId('your-options')).getByRole('button', { name: /^Options for AAPL/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Options for Long AAPL from Jun 1' })).toBeInTheDocument()
+  })
+  // The list asked for options that were closed by hand; one that ran out worthless was nowhere on this page.
+  it('options that are over are among your trades, however they ended, and open in their window', () => {
+    world.strategies = [ended('e1', 'expired'), ended('e2', 'closed', { underlying: 'NVDA' })]
+    renderPage()
+    const row = yourTrades().getByRole('button', { name: /^AAPL/ })
+    expect(row).toHaveTextContent('Jun 1 – Jun 20')
+    fireEvent.click(row)
+    expect(screen.getByRole('dialog', { name: 'option trade' })).toHaveTextContent('AAPL')
+    expect(yourTrades().queryByText(/NVDA/)).toBeNull()
+  })
+  it('a member who trades shares only sees none of it', () => {
+    world.strategies = [CALL, ended('e1', 'expired')]
+    renderPage('AAPL', { tradingMode: 'shares' })
+    expect(screen.queryByTestId('your-options')).toBeNull()
+    expect(yourTrades().queryByRole('button', { name: /^AAPL/ })).toBeNull()
+    expect(inHead().getByRole('button', { name: 'Close position' })).toBeInTheDocument()
   })
 })

@@ -8,6 +8,7 @@ import { legendModeOf, nextLegendMode } from './legendMode'
 import ColorPicker, { PORTAL_POPUP_ATTR } from './ColorPicker'
 import ColorPanel from './ColorPanel'
 import ComparisonPicker from './ComparisonPicker'
+import { menusOfPage } from './menusOf'
 import UIcon from '../ui/UIcon'
 
 /** ⭐⭐ HOW MUCH OF THE CHART'S TOP EDGE THIS TOOLBAR OCCUPIES, in CSS pixels.
@@ -875,7 +876,7 @@ function FavoriteDrawingsMenu({ tools, hidden, favorites, onToggleHidden, onTogg
   const top = (anchorRect?.bottom ?? 40) + 4
   const h = hover && tools.find(t => t.id === hover)
   return createPortal(
-    <div ref={ref} className={styles.dtMenu} style={{ left: Math.max(8, left), top }} role="dialog" aria-label="Drawing tools">
+    <div ref={ref} className={styles.dtMenu} data-menus={menusOfPage()} style={{ left: Math.max(8, left), top }} role="dialog" aria-label="Drawing tools">
       <label className={styles.dtFind}>
         <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M10.2 10.2 13.5 13.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         <Input aria-label="Search drawing tools" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Find a tool…" className={styles.dtFindInput} />
@@ -2375,7 +2376,7 @@ function ChartToolbar({
             </svg>
           </button>
           {showWidths && (
-            <div className={styles.popup}>
+            <div className={styles.popup} data-menus={menusOfPage()}>
               {WIDTHS.map(w => (
                 <button
                   key={w}
@@ -2417,7 +2418,7 @@ function ChartToolbar({
               <span style={{ fontSize: 9, marginLeft: 1 }}>{fontSize}</span>
             </button>
             {showFonts && (
-              <div className={styles.popup}>
+              <div className={styles.popup} data-menus={menusOfPage()}>
                 {FONT_SIZES.map(fs => (
                   <button
                     key={fs}

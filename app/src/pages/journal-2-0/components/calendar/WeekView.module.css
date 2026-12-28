@@ -1,80 +1,106 @@
-/* Monday to Sunday, all seven on the screen at every size: the weekend's two columns are narrow unless something was
-   traded in one. */
+/* Sunday to Saturday, all seven on the screen at every size: the weekend's two columns are narrow unless something was
+   traded in one. A column is as tall as the page or the card has room for: what the day made on top, its trades under. */
+.week { container: week / inline-size; }
 .row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(44px, 0.36fr));
-  gap: 6px;
+  grid-template-columns: minmax(56px, 0.42fr) repeat(5, minmax(0, 1fr)) minmax(56px, 0.42fr);
+  min-height: clamp(280px, calc(100dvh - 330px), 560px);
 }
 .row[data-weekends] { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 
-.dayCard {
+.day {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  min-height: 200px;
-  padding: 10px 12px;
-  background: color-mix(in srgb, var(--text) 3%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text) 5%, transparent);
-  border-radius: 8px;
-  color: var(--text-bright);
+  padding: 0 4px;
+  border-left: 1px solid var(--set-line);
+  color: var(--set-bright);
   font-family: var(--font-sans);
 }
-.dayCard:hover { border-color: color-mix(in srgb, var(--text) 18%, transparent); }
-.dayCard.today { border-color: color-mix(in srgb, var(--text) 26%, transparent); }
+.day:first-child { padding-left: 0; border-left: 0; }
+.day:last-child { padding-right: 0; }
+
+.top {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 84px;
+  padding: 8px 10px;
+  background: var(--set-soft);
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.top[data-quiet] { background: transparent; }
+.day:hover .top { border-color: var(--set-outline); }
 
 .headBtn {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
-  background: none;
-  border: none;
-  color: inherit;
+  align-items: center;
+  gap: 5px;
+  min-height: 15px;
   padding: 0;
-  cursor: pointer;
-  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
   font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-/* the whole card opens the day */
-.headBtn::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+/* the whole day opens its page */
+.headBtn::after { content: ''; position: absolute; inset: 0 4px; border-radius: 8px; }
 .headBtn:focus-visible { outline: none; }
-.headBtn:focus-visible::after { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 50%, transparent); }
+.headBtn:focus-visible::after { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.headBtn > :last-child:not(.num) { margin-left: auto; }
 
-.dowLabel { font-size: 12px; color: var(--text-muted); font-weight: 500; }
-.dayNum { font-size: 13px; font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
-/* today, the calendar's "you are here": a short gold line under its number, as in the month (DayCell.module.css) */
-.today .dayNum { box-shadow: 0 2px 0 var(--ut-gold); }
-.notesBadge { margin-left: auto; display: inline-flex; align-self: center; color: var(--text-muted); }
+.dow { font-size: 12px; line-height: 1; color: var(--set-dim); }
+.num { font-size: 12.5px; font-weight: 600; line-height: 1; color: var(--set-bright); font-variant-numeric: tabular-nums; }
+/* Today, the calendar's "you are here": a short gold line under its number, as in the month (DayCell.module.css). */
+.today .num { padding-bottom: 2px; margin-bottom: -2px; font-weight: 700; box-shadow: 0 2px 0 var(--ut-gold); }
 
-.summary { display: flex; flex-direction: column; gap: 3px; margin-top: auto; }
-.pnl { font-size: 17px; font-weight: 700; color: var(--text-heading); font-variant-numeric: tabular-nums; }
-.subtle,
-.count { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.subtle > *,
-.count > * { white-space: nowrap; }
-.empty { margin-top: auto; font-size: 12px; color: var(--text-muted); }
+.sum { display: flex; flex-direction: column; gap: 2px; }
+.pnl { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.small { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 11.5px; color: var(--set-dim); font-variant-numeric: tabular-nums; }
+.small > * { white-space: nowrap; }
+.empty { font-size: 12px; color: var(--set-dim); }
+.symbols { display: none; }
 
-.row[data-narrow] .dayCard { padding: 8px; }
-.row[data-narrow] .headBtn { column-gap: 4px; }
-.row[data-narrow] .notesBadge { position: absolute; top: 10px; right: 6px; }
+/* the trades of the day: a symbol and what it made to a line */
+.list { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0 10px; }
+.trade,
+.more { flex: none; height: 26px; font-size: 12px; line-height: 25px; border-bottom: 1px solid var(--set-line); }
+.trade { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+.symbol { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--set-text); }
+.made { flex: none; color: var(--set-text); }
+.more { border-bottom: 0; color: var(--set-dim); }
+
+.row[data-narrow] .top { padding: 8px; }
+.row[data-narrow] .list { padding: 0 8px; }
 .row[data-narrow] .pnl { font-size: 14px; }
-.row[data-narrow] :is(.subtle, .count) { font-size: 11.5px; }
+.row[data-narrow] :is(.trade, .more) { font-size: 11.5px; }
 
-@media (max-width: 1024px) {
-  .dayCard { min-height: 160px; }
-}
-/* On a phone a day is a row: its name on the left, what it made on the right. */
-@media (max-width: 640px) {
+/* On a board the days share the height of the card. */
+:global([data-jboard-part]) .week { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+:global([data-jboard-part]) .row { flex: 1; min-height: 200px; }
+
+/* No room for a symbol and its result in a column (a phone, a small card): a day is a row, its name, the symbols it traded,
+   what it made. */
+@container week (max-width: 720px) {
   .row,
-  .row[data-weekends] { grid-template-columns: minmax(0, 1fr); }
-  .dayCard,
-  .row[data-narrow] .dayCard { flex-direction: row; align-items: center; min-height: 46px; padding: 8px 12px; }
-  .notesBadge,
-  .row[data-narrow] .notesBadge { position: static; margin-left: 4px; }
-  .summary { flex: 1; flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px 10px; margin: 0; }
-  .pnl { order: 2; font-size: 14px; }
-  .count { display: none; }
-  .empty { margin: 0 0 0 auto; }
+  .row[data-weekends],
+  :global([data-jboard-part]) .row { flex: none; grid-template-columns: minmax(0, 1fr); gap: 4px; min-height: 0; }
+  .day { padding: 0; border-left: 0; }
+  .top,
+  .row[data-narrow] .top { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; min-height: 46px; padding: 6px 12px; }
+  .headBtn { flex: none; min-width: 66px; }
+  .headBtn::after { inset: 0; }
+  .headBtn > :last-child:not(.num) { margin-left: 3px; }
+  .symbols { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--set-dim); }
+  .sum { margin-left: auto; align-items: flex-end; gap: 1px; }
+  .pnl,
+  .row[data-narrow] .pnl { font-size: 14px; }
+  .list { display: none; }
+  .empty { margin-left: auto; }
 }

@@ -202,16 +202,31 @@ def _require_number(value: str, label: str, row: int, errors: list[ParseError]) 
         return None
 
 
-def _require_iso_date(value: str, label: str, row: int, errors: list[ParseError]) -> str | None:
-    """Pre-matched CSV requires ISO YYYY-MM-DD — no ambiguity."""
-    import re
+def _require_date(value: str, label: str, row: int, errors: list[ParseError]) -> str | None:
+    """A day, or a day and a time (New York), as `_parse_dt` reads it: 2026-03-15, 3/15/2026, 3/15/26 9:45 AM.
+    The month comes before the day, as in every US broker's file. Until 2026-12-28 only YYYY-MM-DD was read, so our own
+    template came back unreadable once it had been saved in Excel, which writes 3/15/2026."""
     v = (value or "").strip()
-    if not re.match(r"^\d{4}-\d{2}-\d{2}$", v):
+    at = _parse_dt(v)
+    if at is None:
         errors.append(
             ParseError(row, f"{label} must be ISO date YYYY-MM-DD (got '{v}')")
         )
-        return None
-    return v + "T00:00:00Z"
+    return at
+
+
+def _ends_before(entry: str, out: str) -> bool:
+    """Was the trade closed before it was opened? Without a time on one of the two, only their days can tell."""
+    from api.services.journal_two.calendar import to_et_date
+
+    dayonly = "T00:00:00Z"
+    if not (entry.endswith(dayonly) or out.endswith(dayonly)):
+        return out < entry
+
+    def day(at: str) -> str:
+        return at[:10] if at.endswith(dayonly) else to_et_date(at)
+
+    return day(out) < day(entry)
 
 
 def parse_pre_matched(headers: list[str], rows: list[list[str]]) -> ParseResult:
@@ -237,14 +252,15 @@ def parse_pre_matched(headers: list[str], rows: list[list[str]]) -> ParseResult:
             errors.append(ParseError(i, "symbol is required"))
 
         side_raw = get("side")
-        side_norm = side_raw.strip().title()
-        if side_norm not in {"Long", "Short"}:
+        side_norm = _norm_side(side_raw)       # also Buy and Sell, B and S: how the trade was opened
+        if side_norm is None:
             errors.append(
                 ParseError(i, f"side must be Long or Short (got '{side_raw}')")
             )
-            side_norm = None
 
         shares = _require_number(get("shares"), "shares", i, errors)
+        if shares is not None and shares < 0 and side_norm == "Short":
+            shares = -shares                   # a short is often written with a minus
         if shares is not None and shares <= 0:
             errors.append(ParseError(i, "shares must be > 0"))
             shares = None
@@ -259,10 +275,10 @@ def parse_pre_matched(headers: list[str], rows: list[list[str]]) -> ParseResult:
             errors.append(ParseError(i, "exit_price must be > 0"))
             exit_price = None
 
-        entry_date = _require_iso_date(get("entry_date"), "entry_date", i, errors)
-        exit_date = _require_iso_date(get("exit_date"), "exit_date", i, errors)
+        entry_date = _require_date(get("entry_date"), "entry_date", i, errors)
+        exit_date = _require_date(get("exit_date"), "exit_date", i, errors)
 
-        if entry_date and exit_date and exit_date < entry_date:
+        if entry_date and exit_date and _ends_before(entry_date, exit_date):
             errors.append(ParseError(i, "exit_date cannot be before entry_date"))
 
         # Optional fields
@@ -301,6 +317,16 @@ def parse_pre_matched(headers: list[str], rows: list[list[str]]) -> ParseResult:
 
 # ── Broker adapters (raw fills → FIFO reconstruction) ───────────────────────
 
+def _real_day(day: str) -> bool:
+    """Is YYYY-MM-DD a day of the calendar? 15/03/2026 read month first is month 15: no date, and never saved as one."""
+    from datetime import date as _date
+    try:
+        _date.fromisoformat(day)
+    except ValueError:
+        return False
+    return True
+
+
 def _parse_us_date(s: str) -> str | None:
     """MM/DD/YYYY (or MM/DD/YY) → ISO. Used by Schwab + E*Trade."""
     import re
@@ -312,7 +338,8 @@ def _parse_us_date(s: str) -> str | None:
         return None
     mm, dd, yy = m.groups()
     yyyy = yy if len(yy) == 4 else "20" + yy
-    return f"{yyyy}-{int(mm):02d}-{int(dd):02d}T00:00:00Z"
+    day = f"{yyyy}-{int(mm):02d}-{int(dd):02d}"
+    return f"{day}T00:00:00Z" if _real_day(day) else None
 
 
 def _parse_iso_datetime(s: str) -> str | None:
@@ -324,6 +351,8 @@ def _parse_iso_datetime(s: str) -> str | None:
     if not m:
         return None
     yyyy, mm, dd = m.group(1), m.group(2), m.group(3)
+    if not _real_day(f"{yyyy}-{mm}-{dd}"):
+        return None
     hh = m.group(5) or "00"
     mi = m.group(6) or "00"
     ss = m.group(7) or "00"
@@ -342,7 +371,7 @@ def _num_or_none(v: str) -> float | None:
 # timezone (US traders → ET). We normalize to the same stored-ISO convention the
 # rest of J2 uses so P1a's trading_day_et/hour_et land correctly:
 #   • date-only cell        → "YYYY-MM-DDT00:00:00Z" (UTC-midnight = literal ET
-#                             trading day, NULL hour) — matches _require_iso_date.
+#                             trading day, NULL hour), what the template's own dates become.
 #   • cell carrying a time  → interpreted as ET-LOCAL and converted to UTC (real
 #                             hour_et), unless it already carries an explicit tz
 #                             offset (then that offset is respected).
@@ -426,6 +455,8 @@ def _parse_dt(date_cell: str, time_cell: str = "") -> str | None:
     if ymd is None:
         return None
     y, mo, d = ymd
+    if not _real_day(f"{y:04d}-{mo:02d}-{d:02d}"):
+        return None
 
     hms = _parse_time_part(time_cell) if time_cell else None
     if hms is None:
@@ -629,9 +660,9 @@ def _norm_side(raw: str) -> str | None:
     s = (raw or "").strip().lower()
     if not s:
         return None
-    if s in ("long", "buy", "b", "bought", "l") or s.startswith("long"):
+    if s in ("b", "bought", "l", "bto") or s.startswith(("long", "buy")):
         return "Long"
-    if s in ("short", "sell", "s", "sold", "sht") or s.startswith("short"):
+    if s in ("s", "sold", "sht", "ss", "sto") or s.startswith(("short", "sell")):
         return "Short"
     return None
 

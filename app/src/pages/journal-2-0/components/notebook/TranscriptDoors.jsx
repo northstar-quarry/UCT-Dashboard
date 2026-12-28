@@ -17,8 +17,9 @@ export function SaveTranscriptButton({ symbol, notes = null, quarter = null, onS
   if (!transcriptCaptureEnabled()) return null
   return (
     <>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(true)} disabled={disabled}>
-        <UIcon name="document" size={13} gold={false} /> Save from a transcript
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(true)} disabled={disabled}
+        title="Save a passage of this call to a note">
+        <UIcon name="journal" size={16} gold={false} /> Save to Notebook
       </button>
       {open && (
         <Suspense fallback={null}>

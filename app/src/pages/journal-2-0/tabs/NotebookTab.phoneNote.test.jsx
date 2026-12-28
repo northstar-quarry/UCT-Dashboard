@@ -504,13 +504,22 @@ describe('D-7 -- the phone rule (structural)', () => {
     expect(declaresProp(phone, '.sidebarToggle', 'display', /^none$/)).toBe(false)
   })
 
-  it('the toggle is a real 44px finger target at every width (base rule, never phone-only)', () => {
-    expect(declaresProp(base, '.sidebarToggle', 'width', /tap-min/)).toBe(true)
-    expect(declaresProp(base, '.sidebarToggle', 'height', /tap-min/)).toBe(true)
+  it('the toggle is a real 44px finger target on the whole touch tier (tablet too, never phone-only); a quiet 28px with a mouse', () => {
+    for (const w of [390, 820, 1024]) {
+      const touch = mediaBodiesAt(CSS, w).join('\n')
+      expect(declaresProp(touch, '.sidebarToggle', 'min-width', /tap-min/), `${w} width`).toBe(true)
+      expect(declaresProp(touch, '.sidebarToggle', 'min-height', /tap-min/), `${w} height`).toBe(true)
+    }
+    expect(declaresProp(base, '.sidebarToggle', 'width', /^28px$/)).toBe(true)
+    expect(declaresProp(base, '.sidebarToggle', 'height', /^28px$/)).toBe(true)
   })
 
-  it('the collapsed main column keeps clear of the FLOATING toggle on desktop', () => {
-    expect(declaresProp(base, '.wrap.collapsed .main', 'padding-left', /^62px$/)).toBe(true)
+  it('the collapsed main column keeps clear of the FLOATING toggle, by its size: 12 + 28 on desktop, 8 + 44 on a tablet', () => {
+    expect(declaresProp(base, '.sidebarToggle', 'left', /^12px$/)).toBe(true)
+    expect(declaresProp(base, '.wrap.collapsed .main', 'padding-left', /^52px$/)).toBe(true)
+    const tablet = mediaBodiesAt(CSS, 820).join('\n')
+    expect(declaresProp(tablet, '.sidebarToggle', 'left', /^8px$/)).toBe(true)
+    expect(declaresProp(tablet, '.wrap.collapsed .main', 'padding-left', /^60px$/)).toBe(true)
   })
 
   // Phone pass 2026-10-10: on a phone the toggle is a labelled button IN THE PAGE FLOW (static),

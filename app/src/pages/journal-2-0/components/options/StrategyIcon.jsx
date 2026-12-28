@@ -1,207 +1,23 @@
-/**
- * StrategyIcon — small (40×32 default) SVG payoff-diagram glyph for
- * each strategy type. Used in the StrategyPicker grid (Step 4) and
- * optionally next to strategy labels in tables.
- *
- * Each diagram is a simplified P&L curve drawn on a fixed 40×32 viewBox.
- * Green strokes = the "positive" regions, red = loss, grey = break-even.
- */
+// What a strategy makes or loses against the price, as a small drawing; the thin line is break-even. One quiet ink: the shape
+// tells them apart, and a colour here would read as a result. The name always stands beside it.
+const LINES = {
+  long_call: 'M0 24H20L40 4', long_put: 'M0 4L20 24H40', short_call: 'M0 8H20L40 28', short_put: 'M0 28L20 8H40',
+  vertical_debit_call: 'M0 22H14L26 8H40', vertical_credit_call: 'M0 10H14L26 24H40',
+  vertical_debit_put: 'M0 8H14L26 22H40', vertical_credit_put: 'M0 24H14L26 10H40',
+  straddle: 'M0 4L20 24L40 4', strangle: 'M0 4L14 22H26L40 4',
+  calendar: 'M2 20Q20 2 38 20', diagonal: 'M2 22Q16 6 32 10L40 6',
+  iron_condor: 'M0 24H8L14 10H26L32 24H40', iron_butterfly: 'M0 24H16L20 6L24 24H40',
+  call_butterfly: 'M0 22H12L20 6L28 22H40', put_butterfly: 'M0 22H12L20 6L28 22H40',
+}
 
-const VIEW = '0 0 40 32'
-
-const baseLine = (color = 'var(--border)') => (
-  <line x1="0" y1="16" x2="40" y2="16" stroke={color} strokeWidth="0.5" strokeDasharray="2,2" />
-)
-
-function LongCallIcon() {
+/** `size`: how high. A type it does not know is drawn as a custom one. */
+export default function StrategyIcon({ type, size = 24 }) {
+  const line = LINES[type]
+  const box = { width: Math.round(size * 1.25), height: size, flex: 'none', display: 'block' }
   return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Long call">
-      {baseLine()}
-      <polyline points="0,24 20,24 40,4" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+    <svg viewBox="-1 1 42 30" style={box} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-strategy={type}>
+      <path d="M0 16H40" strokeWidth="1" strokeDasharray="2 3" strokeOpacity="0.55" />
+      <path d={line || 'M2 20Q10 4 20 12Q30 20 38 8'} strokeWidth="2.4" strokeDasharray={line ? undefined : '3 3'} />
     </svg>
-  )
-}
-
-function LongPutIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Long put">
-      {baseLine()}
-      <polyline points="0,4 20,24 40,24" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function ShortCallIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Short call">
-      {baseLine()}
-      <polyline points="0,8 20,8 40,28" stroke="var(--loss)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function ShortPutIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Short put">
-      {baseLine()}
-      <polyline points="0,28 20,8 40,8" stroke="var(--loss)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function CallDebitSpreadIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Call debit spread">
-      {baseLine()}
-      <polyline points="0,22 14,22 26,8 40,8" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function CallCreditSpreadIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Call credit spread">
-      {baseLine()}
-      <polyline points="0,10 14,10 26,24 40,24" stroke="var(--loss)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function PutDebitSpreadIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Put debit spread">
-      {baseLine()}
-      <polyline points="0,8 14,8 26,22 40,22" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function PutCreditSpreadIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Put credit spread">
-      {baseLine()}
-      <polyline points="0,24 14,24 26,10 40,10" stroke="var(--loss)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function StraddleIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Long straddle">
-      {baseLine()}
-      <polyline points="0,4 20,24 40,4" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function StrangleIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Long strangle">
-      {baseLine()}
-      <polyline points="0,4 14,22 26,22 40,4" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function CalendarIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Calendar spread">
-      {baseLine()}
-      <path d="M2,20 Q20,2 38,20" stroke="var(--gain)" strokeWidth="2" fill="none" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function DiagonalIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Diagonal spread">
-      {baseLine()}
-      <path d="M2,22 Q16,6 32,10 L40,6" stroke="var(--gain)" strokeWidth="2" fill="none" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IronCondorIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Iron condor">
-      {baseLine()}
-      <polyline points="0,24 8,24 14,10 26,10 32,24 40,24" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function IronButterflyIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Iron butterfly">
-      {baseLine()}
-      <polyline points="0,24 16,24 20,6 24,24 40,24" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function CallButterflyIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Call butterfly">
-      {baseLine()}
-      <polyline points="0,22 12,22 20,6 28,22 40,22" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function PutButterflyIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Put butterfly">
-      {baseLine()}
-      <polyline points="0,22 12,22 20,6 28,22 40,22" stroke="var(--gain)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function CustomIcon() {
-  return (
-    <svg viewBox={VIEW} fill="none" role="img" aria-label="Custom">
-      {baseLine()}
-      <path d="M2,20 Q10,4 20,12 Q30,20 38,8" stroke="var(--text-muted)" strokeWidth="2" fill="none" strokeLinecap="round" strokeDasharray="3,2" />
-    </svg>
-  )
-}
-
-const ICONS = {
-  long_call: LongCallIcon,
-  long_put: LongPutIcon,
-  short_call: ShortCallIcon,
-  short_put: ShortPutIcon,
-  vertical_debit_call: CallDebitSpreadIcon,
-  vertical_credit_call: CallCreditSpreadIcon,
-  vertical_debit_put: PutDebitSpreadIcon,
-  vertical_credit_put: PutCreditSpreadIcon,
-  straddle: StraddleIcon,
-  strangle: StrangleIcon,
-  calendar: CalendarIcon,
-  diagonal: DiagonalIcon,
-  iron_condor: IronCondorIcon,
-  iron_butterfly: IronButterflyIcon,
-  call_butterfly: CallButterflyIcon,
-  put_butterfly: PutButterflyIcon,
-  custom: CustomIcon,
-}
-
-/** Named glyph for a strategy type. Falls back to Custom for unknown keys. */
-export default function StrategyIcon({ type, size = 32, className = '' }) {
-  const Glyph = ICONS[type] || CustomIcon
-  const w = Math.round((size * 40) / 32)
-  return (
-    <span
-      className={className}
-      style={{
-        display: 'inline-flex',
-        width: w,
-        height: size,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Glyph />
-    </span>
   )
 }

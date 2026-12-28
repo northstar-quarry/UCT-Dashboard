@@ -723,41 +723,72 @@ def test_calendar_spec_symbol_excludes_other_underlying_strategy(db_conn):
     assert bucket["tradeCount"] == 1
 
 
-def test_calendar_spec_setup_does_not_filter_strategies(db_conn):
-    """Setups/tags do NOT apply to option strategies (they aren't stored/filtered
-    on strategies): a setup scope narrows equities but leaves the strategy union
-    intact (documented A3 behavior)."""
+@pytest.mark.parametrize("spec,left", [
+    ({}, {"AAPL", "NVDA", "SPY"}),
+    ({"setups": ["VCP"]}, {"NVDA"}),                         # an option trade by its own setup
+    ({"setups": ["Bull Flag"]}, set()),
+    ({"sides": ["Long"]}, {"AAPL", "NVDA"}),                 # a long call is long,
+    ({"sides": ["Short"]}, {"SPY"}),                         # money received for a spread is short
+    ({"tags": ["fomo"]}, set()),                             # an option trade cannot carry a tag
+    ({"mistakes": ["early_exit"]}, set()),
+    ({"emotions": ["calm"]}, set()),
+])
+def test_a_filter_leaves_the_same_option_trades_out_as_share_trades(db_conn, spec, left):
+    """Until 2026-12-28 only the symbol applied to options: a calendar filtered to one setup still summed every
+    option trade of the month, whatever its setup."""
     from datetime import date, timedelta
-    from api.services.journal_two.calendar import get_calendar
+    from api.services.journal_two.calendar import get_calendar, get_day_detail
     from api.services.journal_two.filters import FilterSpec
     from api.services.journal_two.options import create_strategy, close_strategy
     _add_user(db_conn, "u1", "u1@x.com")
     _add_settings(db_conn, "u1")
+    today = date.today().isoformat()
+    exp = (date.today() + timedelta(days=21)).isoformat()
 
-    today = date.today()
-    exp = (today + timedelta(days=21)).isoformat()
+    _add_trade(db_conn, "u1", exit_date_iso=f"{today}T18:00:00Z", pnl=100, symbol="AAPL")
+    call = {"side": "buy", "contract_type": "call", "strike": 200, "expiration": exp, "qty": 1, "entry_price": 5}
+    for name, kind, setup, legs in (
+        ("NVDA", "long_call", "VCP", [call]),
+        ("SPY", "vertical_credit_call", None, [{**call, "side": "sell"}, {**call, "strike": 210, "entry_price": 2}]),
+    ):
+        s = create_strategy("u1", {"underlying": name, "strategy_type": kind, "direction": "bullish",
+                                   "entry_date": today, "setup": setup, "legs": legs}, conn=db_conn)
+        close_strategy("u1", s["id"], {"exitPrices": {str(i): 1 for i in range(len(legs))}, "exitDate": today}, conn=db_conn)
 
-    # Equity trade has NO setup (NULL) → excluded by a setups=['VCP'] scope.
-    _add_trade(db_conn, "u1", exit_date_iso=f"{today.isoformat()}T18:00:00Z",
-               pnl=100, symbol="AAPL")
-    s = create_strategy("u1", {
-        "underlying": "NVDA", "strategy_type": "long_call", "direction": "bullish",
-        "entry_date": today.isoformat(),
-        "legs": [{"side": "buy", "contract_type": "call", "strike": 200,
-                  "expiration": exp, "qty": 1, "entry_price": 5}],
-    }, conn=db_conn)
-    close_strategy("u1", s["id"], {
-        "exitPrices": {"0": 8}, "exitDate": today.isoformat(),
-    }, conn=db_conn)
+    day = get_day_detail("u1", today, spec=FilterSpec(**spec), conn=db_conn)
+    shown = {t["symbol"] for t in day["trades"]} | {o["underlying"] for o in day["strategies"]["closed"]}
+    assert shown == left
+    month = get_calendar("u1", view="month", year=int(today[:4]), month=int(today[5:7]),
+                         spec=FilterSpec(**spec), conn=db_conn)
+    assert sum(d["tradeCount"] for d in month["days"]) == len(left) == day["metrics"]["tradeCount"]
 
-    got = get_calendar("u1", view="month", year=today.year, month=today.month,
-                       spec=FilterSpec(setups=["VCP"]), conn=db_conn)
-    by_date = {d["date"]: d for d in got["days"]}
-    bucket = by_date.get(today.isoformat())
-    assert bucket is not None
-    # Equity trade (no VCP setup) excluded; NVDA strategy still unions in.
-    assert bucket["pnlDollar"] == pytest.approx(300.0)
-    assert bucket["tradeCount"] == 1
+
+def test_a_day_note_marks_its_day_also_without_a_trade_and_only_while_something_is_in_it(db_conn):
+    from api.services.journal_two.calendar import get_calendar, upsert_day_notes
+    _add_user(db_conn, "u1", "u1@x.com")
+    _add_settings(db_conn, "u1")
+    upsert_day_notes("u1", "2026-04-08", {"notes": "Sat on my hands."}, conn=db_conn)
+    upsert_day_notes("u1", "2026-04-11", {"rules": [{"text": "No trades before 10", "checked": False}]}, conn=db_conn)
+    upsert_day_notes("u1", "2026-04-15", {"recapNotes": "Taken out again."}, conn=db_conn)
+    upsert_day_notes("u1", "2026-04-15", {"recapNotes": " \n"}, conn=db_conn)
+    upsert_day_notes("u1", "2026-05-01", {"notes": "Another month."}, conn=db_conn)
+
+    got = get_calendar("u1", view="month", year=2026, month=4, conn=db_conn)
+    assert got["notedDays"] == ["2026-04-08", "2026-04-11"]      # the 11th is a Saturday
+    assert got["days"] == []                                     # nothing was traded, so no day claims a result
+
+
+def test_a_days_trades_add_up_to_its_total(db_conn):
+    from api.services.journal_two.calendar import get_day_detail
+    _add_user(db_conn, "u1", "u1@x.com")
+    _add_settings(db_conn, "u1")
+    for pnl, fees in ((100, 1.5), (-40, 2)):
+        _add_trade(db_conn, "u1", exit_date_iso="2026-04-08T18:00:00Z", pnl=pnl)
+        db_conn.execute("UPDATE j2_trades SET fees = ? WHERE pnl_dollar = ?", (fees, pnl))
+    db_conn.commit()
+    day = get_day_detail("u1", "2026-04-08", conn=db_conn)
+    assert sorted((t["pnlDollar"], t["fees"], t["pnlDollarNet"]) for t in day["trades"]) == [(-40, 2, -42), (100, 1.5, 98.5)]
+    assert sum(t["pnlDollarNet"] for t in day["trades"]) == pytest.approx(day["metrics"]["netPnlDollar"])
 
 
 # ─── Tilt glyph (Task A10 — per-day tilt signal on the calendar) ──────────────

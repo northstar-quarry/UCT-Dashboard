@@ -31,10 +31,11 @@ export function keepRoom(id, px) {
 }
 
 /** `[ref, held, settle]`: put `ref` on the piece and `held` (px, 0 for none) as its minimum height. It is let go, and
- *  the piece's own height remembered, after SETTLED_MS or as soon as `settle()` says the piece is complete. */
-export default function useKeptRoom(id) {
+ *  the piece's own height remembered, after SETTLED_MS or as soon as `settle()` says the piece is complete. `first`: what a
+ *  piece this device has not seen yet starts from. */
+export default function useKeptRoom(id, first = 0) {
   const ref = useRef(null)
-  const [held, setHeld] = useState(() => ({ id, px: roomOf(id) }))
+  const [held, setHeld] = useState(() => ({ id, px: roomOf(id) || first }))
   const settle = useCallback(() => {
     const el = ref.current
     if (!el) return

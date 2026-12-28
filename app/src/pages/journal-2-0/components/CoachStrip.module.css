@@ -1,169 +1,43 @@
-/* Journal 2.0 — consolidated CoachStrip (P4 B2).
-   ONE calm, severity-ordered strip of consistent rows — replaces the five
-   per-component banners (nudges / interventions / broker-review / EOD /
-   discipline). One row style, tinted by severity via a left rail. */
+/* "What stands out": a line for each thing, most urgent first, with a hairline between them. The rows are drawn by
+   CoachRows.jsx. On a page of its own the list is a card; on a board the widget is the card already. */
+.strip { container-type: inline-size; font-family: var(--font-sans); }
+.card { padding: 4px 16px; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }
 
-.strip {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 40px; padding: 6px 0; box-sizing: border-box; color: var(--set-text); font-size: 13px; }
+.row + .row { border-top: 1px solid var(--set-line); }
+
+.icon { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--set-dim); }
+.danger .icon { color: var(--set-bad); }
+/* the other kinds say what they are in words */
+.warning .icon, .success .icon, .info .icon { color: var(--set-dim); }
+
+.body { flex: 1 1 min(230px, calc(100% - 26px)); min-width: 0; line-height: 1.4; }
+.label { color: var(--set-dim); font-size: 11.5px; }
+.msg { color: var(--set-text); }
+
+.btns { display: flex; flex-wrap: wrap; flex: none; gap: 2px; }
+.openBtn, .actionBtn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
+  color: var(--set-text); font: 500 12.5px var(--font-sans, inherit); white-space: nowrap; cursor: pointer;
 }
-
-/* ── one consistent row ─────────────────────────────────────────────────────── */
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px 9px 13px;
-  border: 1px solid var(--border);
-  border-left-width: 3px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  font-size: 13px;
-  color: var(--text-bright);
-}
-
-.icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-}
-
-.body {
-  flex: 1;
-  min-width: 0;
-  line-height: 1.4;
-}
-
-.label {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-muted);
-  margin-bottom: 1px;
-}
-
-.msg {
-  color: var(--text-bright);
-}
-
-/* The page lays the buttons out in the row itself; on a board (below) they move together. */
-.btns { display: contents; }
-
-/* deep-link + action buttons — shared shape, calm treatment */
-
-.openBtn,
-.actionBtn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap-min);
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 120ms, border-color 120ms, color 120ms;
-}
-
-.openBtn {
-  padding: 5px 12px;
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-bright);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.openBtn:hover {
-  border-color: var(--border-accent);
-  color: var(--text-bright);
-}
-
-.actionBtn {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.actionBtn:hover {
-  color: var(--text-bright);
-  border-color: var(--border-accent);
-}
-
-/* ── severity tints (left rail + faint wash) ────────────────────────────────── */
-
-.danger {
-  border-left-color: color-mix(in srgb, var(--set-bad) 85%, transparent);
-  background: color-mix(in srgb, var(--set-bad) 6%, transparent);
-}
-
-.warning {
-  border-left-color: color-mix(in srgb, var(--set-warn) 85%, transparent);
-  background: color-mix(in srgb, var(--set-warn) 6%, transparent);
-}
-
-.success {
-  border-left-color: color-mix(in srgb, var(--set-good) 85%, transparent);
-  background: color-mix(in srgb, var(--set-good) 6%, transparent);
-}
-
-.info {
-  border-left-color: color-mix(in srgb, var(--set-blue) 85%, transparent);
-  background: color-mix(in srgb, var(--set-blue) 6%, transparent);
-}
-
-/* ── phone: stack the buttons under the message, no overflow ─────────────────── */
-
-@media (max-width: 640px) {
-  .row {
-    flex-wrap: wrap;
-  }
-  .body {
-    flex: 1 1 100%;
-  }
-  .openBtn,
-  .actionBtn {
-    flex: 1 1 auto;
+.openBtn { background: var(--set-soft); }
+.openBtn svg { color: var(--set-dim); }
+.actionBtn { background: none; color: var(--set-dim); }
+.openBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.actionBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+/* The way to put a line away shows on the line under the pointer, before the button that all lines end with. */
+@media (hover: hover) {
+  @container (min-width: 521px) {
+    .actionBtn { order: -1; }
+    .row:not(:hover, :focus-within) .actionBtn { visibility: hidden; }
   }
 }
+/* Where the card is narrow the buttons go under the sentence, never beside a column of single words. */
+@container (max-width: 520px) {
+  .btns { flex: 1 0 calc(100% - 25px); margin-left: 25px; }
+  .actionBtn:first-child { margin-left: -10px; }     /* its words stand under the sentence */
+}
 
-/* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): headings and figures are bright
-   text, never gold; a card is a slightly lighter tile, never an outlined box; hover is bright, never gold. The page
-   itself is unchanged. ── */
-:global([data-jboard-part]) .strip { gap: 0; }
-/* Lines with a hairline between them. The buttons go under the message where the card is narrow, never beside a column
-   of single words. */
-:global([data-jboard-part]) .row {
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 8px 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-:global([data-jboard-part]) .row + .row { border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); }
-:global([data-jboard-part]) .icon { color: var(--text-muted); }
-:global([data-jboard-part]) .danger .icon { color: var(--error-ink); }
-:global([data-jboard-part]) .body { flex: 1 1 min(230px, calc(100% - 26px)); }
-:global([data-jboard-part]) .label { font-size: 11px; font-weight: 500; }
-:global([data-jboard-part]) .btns { display: flex; flex-wrap: wrap; gap: 6px; }
-:global([data-jboard-part]) :is(.openBtn, .actionBtn) { flex: 0 0 auto; min-height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500; }
-:global([data-jboard-part]) .openBtn,
-:global([data-jboard-part]) .actionBtn {
-  border-color: transparent;
-  border-radius: 7px;
-  background: var(--set-soft);
-}
-:global([data-jboard-part]) .openBtn:hover,
-:global([data-jboard-part]) .actionBtn:hover {
-  border-color: transparent;
-  color: var(--set-bright);
-  background: var(--set-soft-hi);
-}
 @media (max-width: 1024px) {
-  :global([data-jboard-part]) :is(.openBtn, .actionBtn) { min-height: var(--tap-min, 44px); }
+  .openBtn, .actionBtn { min-height: var(--tap-min); }
 }

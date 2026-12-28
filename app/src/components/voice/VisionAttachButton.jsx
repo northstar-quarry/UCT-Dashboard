@@ -17,8 +17,10 @@ import Input from '../ui/Input'
  *  - Cmd/Ctrl+V while button is hovered/focused → paste image from clipboard
  *  - "Analyzing..." spinner while the upload + GPT-4o pass runs
  *  - Result panel shows: pattern, key levels, recommendation, confidence
+ *
+ * `onInUse(on)`: a picture is being picked, read or shown, so the orb stays where it is.
  */
-export default function VisionAttachButton() {
+export default function VisionAttachButton({ onInUse }) {
   const fileRef = useRef(null)
   const wrapRef = useRef(null)
   const [open, setOpen] = useState(false)
@@ -26,17 +28,28 @@ export default function VisionAttachButton() {
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [previewSrc, setPreviewSrc] = useState(null)
+  const [picking, setPicking] = useState(false)   // the computer's own file window is open, and the pointer is over there
+
+  const inUse = picking || open
+  useEffect(() => { onInUse?.(inUse); return () => onInUse?.(false) }, [inUse, onInUse])
+  // The file window was closed without a picture. React hands on no `cancel` from a field.
+  useEffect(() => {
+    const field = fileRef.current
+    const off = () => setPicking(false)
+    field?.addEventListener('cancel', off)
+    return () => field?.removeEventListener('cancel', off)
+  }, [])
 
   async function upload(file) {
     if (!file) return
+    setResult(null)
+    setOpen(true)   // before the size check: what is wrong with the picture is said in this box, and it stayed shut
     if (file.size > 5 * 1024 * 1024) {
-      setError('Image too large (max 5MB).')
+      setError('It is larger than 5 MB. Take a smaller one.')
       return
     }
     setBusy(true)
     setError(null)
-    setResult(null)
-    setOpen(true)
     try {
       // Local preview
       const reader = new FileReader()
@@ -65,7 +78,8 @@ export default function VisionAttachButton() {
       const data = await r.json()
       setResult(data)
     } catch (e) {
-      setError(String(e?.message || e))
+      // a TypeError is the browser's ("Failed to fetch"): the picture never arrived
+      setError(e instanceof TypeError ? 'It could not be sent. Check your connection and try again.' : e.message)
     } finally {
       setBusy(false)
     }
@@ -109,6 +123,7 @@ export default function VisionAttachButton() {
   }, [open])
 
   const onFile = (e) => {
+    setPicking(false)
     const f = e.target.files?.[0]
     if (f) upload(f)
     if (fileRef.current) fileRef.current.value = ''
@@ -120,6 +135,7 @@ export default function VisionAttachButton() {
       setOpen(false)
       return
     }
+    setPicking(true)
     fileRef.current?.click()
   }
 
@@ -132,7 +148,7 @@ export default function VisionAttachButton() {
         aria-label="Attach a chart screenshot for vision analysis (or paste from clipboard)"
         title="Attach chart for vision analysis · paste from clipboard supported"
       >
-        <UIcon name="paperclip" size={16} />
+        <UIcon name="paperclip" size={16} gold={false} />
       </button>
       <Input aria-label="Attach image"
         ref={fileRef}
@@ -186,12 +202,11 @@ export default function VisionAttachButton() {
                   )}
                 </div>
               )}
-              {result.recommendation && (
+              {result.pattern && result.recommendation && (
                 <div className={styles.rec}>{result.recommendation}</div>
               )}
               <div className={styles.hint}>
-                Now say to Compass: "What do you think of that chart?" — it
-                has the analysis fresh in context.
+                Now ask Compass “What do you think of that chart?”. It has just read it.
               </div>
             </div>
           )}

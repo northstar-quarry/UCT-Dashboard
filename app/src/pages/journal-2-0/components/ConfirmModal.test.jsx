@@ -78,7 +78,7 @@ describe('ConfirmModal', () => {
         onClose={onClose}
       />,
     )
-    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(onClose).toHaveBeenCalled()
   })
 })

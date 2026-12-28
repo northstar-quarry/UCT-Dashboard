@@ -46,7 +46,7 @@ function Wrap({ initialOpts = {}, onOpts }) {
 test('renders the heatmap with grouped tier tiles from the live metric defs', () => {
   mockData.mockReturnValue(ROWS)
   render(<Wrap />)
-  expect(screen.getByText('Primary Breadth')).toBeInTheDocument()
+  expect(screen.getByText('Primary breadth')).toBeInTheDocument()
   expect(screen.getByText('Up 4%+')).toBeInTheDocument()
   expect(screen.getByText('120')).toBeInTheDocument()             // up_4pct_today value
   expect(screen.getAllByText(/61\.0%/).length).toBeGreaterThan(0) // pct_above_50sma fmt
@@ -76,8 +76,8 @@ test('the Ratio Bars pill switches to split gauges (persisted via opts.view)', (
   render(<Wrap onOpts={onOpts} />)
   fireEvent.click(screen.getByRole('button', { name: /^ratio bars$/i }))
   expect(onOpts).toHaveBeenCalledWith(expect.objectContaining({ view: 'ratio' }))
-  // The gauge for Advance / Decline renders with its raw counts (localized) in the footer.
-  expect(screen.getByText('Advance / Decline')).toBeInTheDocument()
+  // The gauge for Advance / decline renders with its raw counts (localized) in the footer.
+  expect(screen.getByText('Advance / decline')).toBeInTheDocument()
   expect(screen.getByText('3,200')).toBeInTheDocument()
   expect(screen.getByText(/Advancing/)).toBeInTheDocument()
   expect(screen.getByText('1,400')).toBeInTheDocument()
@@ -87,19 +87,19 @@ test('the Ratio Bars pill switches to split gauges (persisted via opts.view)', (
 test('Ratio Bars shows ALL five pairs, including the live-only internals', () => {
   mockData.mockReturnValue(ROWS)
   render(<Wrap initialOpts={{ view: 'ratio' }} />)
-  expect(screen.getByText('New Highs / New Lows')).toBeInTheDocument()
-  expect(screen.getByText('Advance / Decline')).toBeInTheDocument()
-  expect(screen.getByText('Up / Down from Open')).toBeInTheDocument()
-  expect(screen.getByText('Up / Down on Volume')).toBeInTheDocument()
-  expect(screen.getByText('Up 4% / Down 4%')).toBeInTheDocument()
+  expect(screen.getByText('New highs / new lows')).toBeInTheDocument()
+  expect(screen.getByText('Advance / decline')).toBeInTheDocument()
+  expect(screen.getByText('Up / down from open')).toBeInTheDocument()
+  expect(screen.getByText('Up / down on volume')).toBeInTheDocument()
+  expect(screen.getByText('Up 4% / down 4%')).toBeInTheDocument()
 })
 
 test('opts.view=ratio renders Ratio Bars on mount', () => {
   mockData.mockReturnValue(ROWS)
   render(<Wrap initialOpts={{ view: 'ratio' }} />)
-  expect(screen.getByText('New Highs / New Lows')).toBeInTheDocument()
+  expect(screen.getByText('New highs / new lows')).toBeInTheDocument()
   // Heatmap group headers are absent in ratio view.
-  expect(screen.queryByText('Primary Breadth')).not.toBeInTheDocument()
+  expect(screen.queryByText('Primary breadth')).not.toBeInTheDocument()
 })
 
 test('footer shows a last-updated TIME (like the Scanner) + a refresh button', () => {

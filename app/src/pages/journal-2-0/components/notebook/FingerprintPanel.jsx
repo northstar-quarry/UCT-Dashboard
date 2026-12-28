@@ -1,5 +1,6 @@
 /**
- * Wave 13 lane 13I-2 — the technical fingerprint beside a chart block in a note.
+ * Wave 13 lane 13I-2 — the technical fingerprint under a chart block in a note: one closed line that says what it holds,
+ * opened by the member, or by a walkthrough that points into it.
  *
  * ── VIEWING NEVER WRITES ─────────────────────────────────────────────────────────────────────
  * The freeze is a write into the note (see below), so it happens only when the member caused
@@ -35,8 +36,11 @@
  * Gates: `notebook_ta_fingerprint_enabled` (the panel, the freeze, the autofill) and
  * `notebook_visual_playbook_enabled` (the suggestion and the playbook door). Both latched.
  */
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { UNSAFE_NavigationContext } from 'react-router-dom'
 import useSWR from 'swr'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import UIcon from '../../../../components/ui/UIcon'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { withFingerprint, withSetupTag } from '../../lib/chartPlan'
 import { SETUP_FAMILIES, SETUP_TAGS, setupFamily, suggestTags, planTemplateForTag } from '../../lib/setupTagMap'
@@ -46,6 +50,8 @@ import { assembleTemplateContext } from '../../lib/templateContext'
 import { createNoteViaApi } from '../../lib/noteCreation'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import { NOTEBOOK_DOORS, onNotebookDoor } from '../../lib/notebookDoors'
+import { TOUR_REVEAL_EVENT } from './onboarding/tourAnchorVisibility'
+import { isoDayText } from './captureStamp'
 import styles from './FingerprintPanel.module.css'
 
 // Through lazyChunk's leaf form (one in-place retry, never a page reload; wave 7 I-1).
@@ -72,14 +78,30 @@ const BASE = '/api/j2/notebook-fingerprint'
 /** The retry schedule while the note's save has not landed yet (ms; ~45 s in all). */
 export const FREEZE_RETRY_MS = Object.freeze([1500, 2500, 4000, 6000, 8000, 10000, 13000])
 
-/** The fields the collapsed panel shows first. */
+/** The fields shown first, before the full list. */
 const SUMMARY_FIELDS = ['rs_rank', 'adr_pct', 'base_depth_pct', 'pole_pct', 'ma_stack']
 
 const SOURCE_LABELS = {
-  screener_row: 'nightly screener row',
-  bars: 'computed on stored daily bars',
-  pattern_vision: 'pattern engine, confirmed only',
+  screener_row: 'Nightly screener',
+  bars: 'Daily bars',
+  pattern_vision: 'Pattern engine, confirmed only',
 }
+
+/** The closed line's words while there is no fingerprint, and the sentence inside. */
+const NONE_YET = {
+  unfrozen: ['none yet', 'No fingerprint is frozen for this chart yet: its RS rank, ADR, base depth, prior run and moving averages on this day.'],
+  idle: ['freezing…', 'Freezing the fingerprint for this chart…'],
+  waiting: ['freezing…', 'Waiting for this note to save, then the fingerprint freezes…'],
+  notSaved: ['not frozen', 'This note has not saved yet, so the fingerprint is not frozen.'],
+  unfreezable: ['none for this chart', 'This chart names no symbol or day, so it has no fingerprint.'],
+  unreadable: ['not frozen', 'The chart data could not be read just now.'],
+  error: ['not frozen', 'The fingerprint could not be frozen.'],
+}
+
+const SETUP_CHOICES = [
+  { value: '', label: 'No setup' },
+  ...SETUP_FAMILIES.flatMap((fam) => SETUP_TAGS.filter((t) => setupFamily(t) === fam).map((t) => ({ value: t, label: t, hint: fam }))),
+]
 
 export const fingerprintEnabled = () => notebookFlag(FINGERPRINT_FLAG) === true
 export const visualPlaybookEnabled = () => notebookFlag(VISUAL_PLAYBOOK_FLAG) === true
@@ -123,19 +145,61 @@ async function postFreeze(noteId, embedKey) {
   return res.json()
 }
 
-function FieldRow({ field, cell, reasons }) {
-  const shown = formatFingerprintValue(field, cell?.value)
-  const why = cell?.missing ? (reasons?.[cell.missing] || cell.missing) : null
+/** The server's `missing` codes in a member's words; one that is not here is said as the server says it. */
+const WHY_MISSING = {
+  no_bars: 'no daily bars are stored up to this day',
+  not_enough_history: 'too few sessions so far',
+  series_contradicts_itself: 'the price history contradicts itself here',
+  no_flat_base: 'no flat base ends at this day',
+  no_benchmark: 'no SPY bars to compare with',
+  rank_is_nightly_only: 'the RS rank of a past day is not kept',
+  not_in_screener_row: 'that night’s screener has no value for it',
+  patterns_current_window_only: 'confirmed patterns are kept for seven days',
+  patterns_unavailable: 'the confirmed patterns could not be read',
+}
+
+/** Every field: the known ones as rows, the rest as one line per reason. */
+function AllFields({ fields, reasons }) {
+  const known = []
+  const missing = new Map()
+  for (const f of Object.keys(FIELD_LABELS)) {
+    const cell = fields[f]
+    const shown = formatFingerprintValue(f, cell?.value)
+    if (shown != null) { known.push([f, shown, SOURCE_LABELS[cell?.source] || '']); continue }
+    const why = WHY_MISSING[cell?.missing] || reasons?.[cell?.missing] || 'no value'
+    missing.set(why, [...(missing.get(why) || []), FIELD_LABELS[f]])
+  }
   return (
-    <tr data-fp-field={field}>
-      <th scope="row" className={styles.fieldName}>{FIELD_LABELS[field] || field}</th>
-      <td className={shown == null ? styles.missing : styles.value}>
-        {shown == null ? <>Not available: {why || 'no value'}</> : shown}
-      </td>
-      <td className={styles.source}>{SOURCE_LABELS[cell?.source] || cell?.source || '—'}</td>
-    </tr>
+    <>
+      {known.length > 0 && (
+        <table className={styles.table}>
+          <caption className={styles.srOnly}>Every fingerprint field with a value, and where it came from</caption>
+          <thead>
+            <tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Source</th></tr>
+          </thead>
+          <tbody>
+            {known.map(([f, shown, source]) => (
+              <tr key={f} data-fp-field={f}>
+                <th scope="row" className={styles.fieldName}>{FIELD_LABELS[f]}</th>
+                <td className={styles.value}>{shown}</td>
+                <td className={styles.source}>{source}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {[...missing].map(([why, names]) => (
+        <p key={why} className={styles.note} data-fp-missing="">Not available: {why}. <span className={styles.missing}>{names.join(', ')}</span></p>
+      ))}
+    </>
   )
 }
+
+/** What a suggestion rests on: ", 82% confidence, Sep 30, 2026". */
+const evidenceOf = (s) => [
+  typeof s.confidence === 'number' ? `${Math.round(s.confidence)}% confidence` : null,
+  s.asOf ? isoDayText(s.asOf) : null,
+].filter(Boolean).map((w) => `, ${w}`).join('')
 
 export default function FingerprintPanel({ attrs, updateAttributes, editor, shareView = false }) {
   const editable = editor?.isEditable !== false && !shareView
@@ -152,6 +216,19 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
   if (autoRef.current === null) autoRef.current = addedThisVisit(attrs, editor)
   const [asked, setAsked] = useState(false)       // the member pressed the button
   const [state, setState] = useState(frozen ? 'frozen' : autoRef.current ? 'idle' : 'unfrozen')
+  const [open, setOpen] = useState(false)
+  const bodyId = useId()
+  const panelRef = useRef(null)
+  useEffect(() => {
+    const onReveal = (e) => {
+      const { region, anchor } = e.detail || {}
+      // Several charts hold the same anchors: the engine points at the first one on the page.
+      if (region === 'fingerprint' && panelRef.current?.contains(document.querySelector(`[data-tour="${anchor}"]`))) setOpen(true)
+    }
+    window.addEventListener(TOUR_REVEAL_EVENT, onReveal)
+    return () => window.removeEventListener(TOUR_REVEAL_EVENT, onReveal)
+  }, [])
+  const routerHistory = useContext(UNSAFE_NavigationContext)?.navigator
   const [expanded, setExpanded] = useState(false)
   const [dismissed, setDismissed] = useState([])
   const [planMsg, setPlanMsg] = useState(null)
@@ -242,7 +319,8 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
   const setTag = (tag) => updateAttributes?.({ ta: withSetupTag(attrsRef.current?.ta, tag || null) })
   // FIN-A11Y (review R4, M-7): Use and Dismiss remove the suggestion row their button sits
   // in. Focus goes to the Setup picker, the control a suggestion is about.
-  const focusSetupPicker = () => document.getElementById(`fp-tag-${embedKey}`)?.focus()
+  const setupRef = useRef(null)
+  const focusSetupPicker = () => setupRef.current?.querySelector('button')?.focus()
 
   const suggestions = useMemo(() => (vpOn && frozen ? suggestTags(frozen) : [])
     .filter((s) => s.tag !== ta?.setupTag && !dismissed.includes(s.tag)), [vpOn, frozen, ta?.setupTag, dismissed])
@@ -266,7 +344,8 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
       })
       setPlanMsg({ ok: true, id: created?.id, title: tpl.defaultTitle(ctx) })
     } catch (e) {
-      setPlanMsg({ ok: false, text: e?.message || 'Could not create the plan' })
+      console.warn('[fingerprint] the plan was not created', e)
+      setPlanMsg({ ok: false, text: 'The plan was not created. Try again.' })
     } finally {
       setCreating(false)
     }
@@ -275,30 +354,28 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
   if (!fingerprintEnabled()) return null
 
   const fields = frozen?.fields || {}
-  const statusLine = {
-    unfrozen: 'No fingerprint is frozen for this chart yet.',
-    idle: 'Freezing the fingerprint for this chart…',
-    waiting: 'Waiting for this note to save, then the fingerprint freezes…',
-    notSaved: 'This note has not saved yet, so the fingerprint is not frozen.',
-    unfreezable: 'This chart names no symbol or day, so it has no fingerprint.',
-    unreadable: 'The chart data could not be read just now.',
-    error: 'The fingerprint could not be frozen.',
-  }[state]
+  const [said, sentence] = NONE_YET[state] || NONE_YET.unfrozen
+  const setup = ta?.setupTag || (editable && suggestions.length > 0 ? `${suggestions[0].tag} suggested` : null)
+  const when = !frozen ? said : frozen.as_of ? `as of ${isoDayText(frozen.as_of)}` : null
+  const choices = ta?.setupTag && !SETUP_TAGS.includes(ta.setupTag)
+    ? [...SETUP_CHOICES, { value: ta.setupTag, label: ta.setupTag }] : SETUP_CHOICES
+  const planHref = planMsg?.id ? `/journal?j2tab=notebook&note=${encodeURIComponent(planMsg.id)}` : null
 
   return (
-    <section className={styles.panel} contentEditable={false} data-testid="fingerprint-panel"
+    <section ref={panelRef} className={styles.panel} contentEditable={false} data-testid="fingerprint-panel" data-tour-reveal="fingerprint"
       aria-label={`Technical fingerprint${symbol ? ` for ${symbol}` : ''}`}>
       <div className={styles.head}>
-        <h3 className={styles.title}>Technical fingerprint</h3>
-        {frozen ? (
-          <span className={styles.meta}>
-            {frozen.symbol || symbol} · as of {frozen.as_of || '—'} · {frozen.mode === 'nightly' ? 'nightly row' : 'stored bars'} · frozen
-          </span>
-        ) : (
-          <span className={styles.meta} role="status">{statusLine}</span>
-        )}
+        <h3 className={styles.title}>
+          <button type="button" className={styles.fold} aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((o) => !o)}>
+            <UIcon name="chevronRight" size={16} gold={false} className={styles.chevron} />
+            Technical fingerprint
+          </button>
+        </h3>
+        <span className={styles.meta} role="status">{[setup, when].filter(Boolean).join(' · ')}</span>
       </div>
 
+      <div id={bodyId} className={open ? styles.body : styles.shut}>
+      {!frozen && <p className={styles.note}>{sentence}</p>}
       {!frozen && state === 'unfrozen' && editable && symbol && (
         <button type="button" className={styles.btn} onClick={retry}>Freeze the fingerprint</button>
       )}
@@ -312,7 +389,7 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
             <p className={styles.warn}>
               Frozen for {frozen.symbol}; this chart now shows {symbol}.{' '}
               {editable && (
-                <button type="button" className={styles.linkBtn} onClick={() => freezeNow({ replace: true })}>
+                <button type="button" className={styles.btn} onClick={() => freezeNow({ replace: true })}>
                   Freeze for {symbol}
                 </button>
               )}
@@ -322,47 +399,26 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
             {SUMMARY_FIELDS.map((f) => {
               const shown = formatFingerprintValue(f, fields[f]?.value)
               return (
-                <li key={f} className={styles.chip} data-fp-summary={f}>
-                  <span className={styles.chipLabel}>{FIELD_LABELS[f]}</span>{' '}
-                  <span className={shown == null ? styles.missing : styles.value}>{shown ?? 'n/a'}</span>
+                <li key={f} className={styles.figure} data-fp-summary={f}>
+                  <span className={styles.figureName}>{FIELD_LABELS[f]}</span>
+                  {shown == null ? <span className={styles.missing} title="Not available">—</span> : <span className={styles.value}>{shown}</span>}
                 </li>
               )
             })}
           </ul>
-          <button type="button" className={styles.linkBtn} aria-expanded={expanded} data-tour="fp-all-fields"
+          <button type="button" className={`${styles.quiet} ${styles.flush}`} aria-expanded={expanded} data-tour="fp-all-fields"
             onClick={() => setExpanded((v) => !v)}>
             {expanded ? 'Hide all fields' : 'Show all fields and sources'}
           </button>
-          {expanded && (
-            <table className={styles.table}>
-              <caption className={styles.srOnly}>Every fingerprint field, its value and where it came from</caption>
-              <thead>
-                <tr><th scope="col">Field</th><th scope="col">Value</th><th scope="col">Source</th></tr>
-              </thead>
-              <tbody>
-                {Object.keys(FIELD_LABELS).map((f) => <FieldRow key={f} field={f} cell={fields[f]} reasons={reasons} />)}
-              </tbody>
-            </table>
-          )}
+          {expanded && <AllFields fields={fields} reasons={reasons} />}
         </>
       )}
 
-      <div className={styles.tagRow} data-tour="fp-setup-tag">
-        <label className={styles.tagLabel} htmlFor={`fp-tag-${embedKey}`}>Setup</label>
-        {editable ? (
-          <select id={`fp-tag-${embedKey}`} className={styles.select} value={ta?.setupTag || ''}
-            onChange={(e) => setTag(e.target.value)}>
-            <option value="">No setup tag</option>
-            {ta?.setupTag && !SETUP_TAGS.includes(ta.setupTag) && <option value={ta.setupTag}>{ta.setupTag}</option>}
-            {SETUP_FAMILIES.map((fam) => (
-              <optgroup key={fam} label={fam}>
-                {SETUP_TAGS.filter((t) => setupFamily(t) === fam).map((t) => <option key={t} value={t}>{t}</option>)}
-              </optgroup>
-            ))}
-          </select>
-        ) : (
-          <span id={`fp-tag-${embedKey}`} className={styles.value}>{ta?.setupTag || 'No setup tag'}</span>
-        )}
+      <div ref={setupRef} className={styles.tagRow} data-tour="fp-setup-tag">
+        <span className={styles.tagLabel} aria-hidden={editable || undefined}>Setup</span>
+        {editable
+          ? <ChoiceMenu ariaLabel="Setup" value={ta?.setupTag || ''} options={choices} onChange={setTag} />
+          : <span className={styles.value}>{ta?.setupTag || 'None'}</span>}
       </div>
 
       {editable && suggestions.length > 0 && (
@@ -370,14 +426,12 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
           {suggestions.slice(0, 2).map((s) => (
             <li key={s.tag} className={styles.suggestion} data-testid="tag-suggestion">
               <span>
-                The pattern engine confirmed <strong>{s.tag}</strong>
-                {typeof s.confidence === 'number' ? ` (${Math.round(s.confidence)}% confidence` : ' ('}
-                {s.asOf ? `, ${s.asOf})` : ')'}. Suggested tag — not applied.
+                The pattern engine confirmed <strong>{s.tag}</strong> here{evidenceOf(s)}.
               </span>
               <span className={styles.suggestionActions}>
                 <button type="button" className={styles.btn}
                   onClick={() => { setTag(s.tag); focusSetupPicker() }}>Use “{s.tag}”</button>
-                <button type="button" className={styles.btnQuiet} aria-label={`Dismiss the suggested tag ${s.tag}`}
+                <button type="button" className={styles.quiet} aria-label={`Dismiss the suggested tag ${s.tag}`}
                   onClick={() => { setDismissed((d) => [...d, s.tag]); focusSetupPicker() }}>
                   Dismiss
                 </button>
@@ -407,8 +461,13 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
         {planMsg?.ok && (
           <>
           Created “{planMsg.title}” with the checklist marked from this fingerprint.{' '}
-          {planMsg.id && (
-            <a className={styles.linkBtn} href={`/journal?j2tab=notebook&note=${encodeURIComponent(planMsg.id)}`}>
+          {planHref && (
+            <a className={styles.link} href={planHref}
+              onClick={(e) => {
+                if (!routerHistory || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+                e.preventDefault()
+                routerHistory.push(planHref)
+              }}>
               Open the plan
             </a>
           )}
@@ -416,6 +475,7 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
         )}
       </p>
       {planMsg && !planMsg.ok && <p className={styles.error} role="alert">{planMsg.text}</p>}
+      </div>
 
       {playbookOpen && (
         <PlaybookBoundary>

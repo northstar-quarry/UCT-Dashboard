@@ -1,17 +1,20 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import Switch from '../../../../../components/ui/Switch'
+import UIcon from '../../../../../components/ui/UIcon'
 import { importDayRules, starters as readStarters } from '../../../lib/toolsCrud'
 import { localTimeBeside } from '../../../lib/blocks/toolDays'
 import ToolEditor from './ToolEditor'
 import {
-  CHECK, COPY, DONE_SHARES, ITEMS_MAX, REMINDER_TIMES, SCHEDULES, SUGGEST_RULES, WEEKDAYS, blankItem, blankRoutine,
-  checkRoutine, routineBody, routineDraft, ruleOf, scheduleWords, starterDraft, suggestWords, timeLabel,
+  CHECK, COPY, DONE_SHARES, ITEMS_MAX, SCHEDULES, SUGGEST_RULES, WEEKDAYS, blankItem, blankRoutine, checkRoutine,
+  errProps, fiveMinutes, routineBody, routineDraft, ruleOf, scheduleWords, starterDraft, suggestWords, timeLabel,
 } from './toolEditorLib'
+import { ErrorLine, Setting } from './fields'
+import MoreMenu from '../library/MoreMenu'
+import p from '../library/parts.module.css'
 import styles from './routines.module.css'
 
 /**
- * The routine editor (spec 6.1, Task 9.16): ONE Sheet with the name, the items (add, reorder, rename, remove, at most
- * 25; each with "Counts when it didn't happen" and an optional "Suggest from my trades"), "Start from" one of the
+ * The routine editor (spec 6.1, Task 9.16): ONE window with the name, the items (add, reorder, rename, remove, at most
+ * 25; an item's own "…" holds "Counts when it didn't happen" and "Suggest from my trades"), "Start from" one of the
  * ready-made routines (new routines only), "Import my day rules", when it runs, how much counts as done, strict mode,
  * and one reminder, OFF by default, through the alert bell only.
  *
@@ -32,7 +35,7 @@ export const ROUTINE_SPEC = Object.freeze({
 export default function RoutineEditorSheet({ routineId = null, starter = null, zone, now, ...rest }) {
   return (
     <ToolEditor spec={ROUTINE_SPEC} toolId={routineId} {...rest}
-      renderForm={(p) => <RoutineForm {...p} starter={starter} zone={zone} now={now} />}
+      renderForm={(form) => <RoutineForm {...form} starter={starter} zone={zone} now={now} />}
       renderSummary={(tool) => <RoutineSummary tool={tool} />} />
   )
 }
@@ -41,12 +44,12 @@ function RoutineSummary({ tool }) {
   const items = Array.isArray(tool.items) ? tool.items : []
   const share = DONE_SHARES.find(([v]) => v === tool.settings?.done_share)?.[1] || DONE_SHARES[0][1]
   return (
-    <div className={styles.summary}>
-      <p className={styles.summaryName}>{tool.name}</p>
+    <div className={p.facts}>
+      <p className={p.sectionTitle}>{tool.name}</p>
       <ul className={styles.summaryList}>
         {items.map((it) => <li key={it.id || it.text}>{it.text}</li>)}
       </ul>
-      <p className={styles.hint}>{`${scheduleWords(tool)} · Counts as done with ${share.toLowerCase()}`}</p>
+      <p className={p.note}>{`${scheduleWords(tool)} · Counts as done with ${share.toLowerCase()}`}</p>
     </div>
   )
 }
@@ -70,23 +73,14 @@ function mergeLabels(items, labels) {
   return { items: next.length ? next : [blankItem()], added, over }
 }
 
-/** Field error line and the props that tie it to its control. */
-function errProps(e) {
-  return e ? { 'aria-invalid': true, 'aria-describedby': e.id } : {}
-}
-function ErrorLine({ e }) {
-  return e ? <p className={styles.fieldError} id={e.id}>{e.text}</p> : null
-}
-
 function RoutineForm({ draft, setDraft, error, mode, say, rebase, starter, zone, now }) {
   const id = useId()
   const isNew = mode === 'new'
 
   // ── the ready-made routines (new routines only) ─────────────────────────────────────────────
   const [starters, setStarters] = useState(null)
-  const appliedKey = useRef(null)
   const blankKey = useMemo(() => JSON.stringify(routineBody(blankRoutine())), [])
-  const [appliedBody, setAppliedBody] = useState(null)
+  const [applied, setApplied] = useState({ key: null, body: null })   // the ready-made routine the form started from
   useEffect(() => {
     if (!isNew) return undefined
     let alive = true
@@ -100,19 +94,19 @@ function RoutineForm({ draft, setDraft, error, mode, say, rebase, starter, zone,
       const asked = starter ? got.data.find((s) => s.key === starter) : null
       if (asked) {
         const d = starterDraft(blankRoutine(), asked)
-        appliedKey.current = asked.key
-        setAppliedBody(JSON.stringify(routineBody(d)))
+        setApplied({ key: asked.key, body: JSON.stringify(routineBody(d)) })
         rebase(d)
       }
     })
     return () => { alive = false }
   }, [])                                                       // eslint-disable-line react-hooks/exhaustive-deps
   const bodyKey = JSON.stringify(routineBody(draft))
-  const pristine = bodyKey === blankKey || bodyKey === appliedBody
-  const startFrom = (s) => {
+  const pristine = bodyKey === blankKey || bodyKey === applied.body
+  const startFrom = (key) => {
+    const s = starters.find((x) => x.key === key)
+    if (!s) { setApplied({ key: null, body: null }); setDraft(blankRoutine()); return }
     const d = starterDraft(draft, s)
-    appliedKey.current = s.key
-    setAppliedBody(JSON.stringify(routineBody(d)))
+    setApplied({ key: s.key, body: JSON.stringify(routineBody(d)) })
     setDraft(d)
   }
 
@@ -135,6 +129,13 @@ function RoutineForm({ draft, setDraft, error, mode, say, rebase, starter, zone,
     const it = blankItem()
     setDraft((d) => (d.items.length >= ITEMS_MAX ? d : { ...d, items: [...d.items, it] }))
     focusAfter.current = `[data-item-key="${it.key}"] input`
+  }
+  /** Enter in an item: on to the next one, or a new one after the last. */
+  const onItemKey = (e, i) => {
+    if (e.key !== 'Enter' || e.nativeEvent?.isComposing) return
+    e.preventDefault()
+    if (i === items.length - 1) { if (items[i].text.trim()) add(); return }
+    formRef.current?.querySelector(`[data-item-key="${items[i + 1].key}"] input`)?.focus()
   }
   const move = (i, by) => {
     const j = i + by
@@ -179,166 +180,131 @@ function RoutineForm({ draft, setDraft, error, mode, say, rebase, starter, zone,
   // ── the rest ────────────────────────────────────────────────────────────────────────────────
   const errName = error('name')
   const errItems = error('items')
-  const errSchedule = error('schedule')
-  const errShare = error('doneShare')
   const errReminder = error('reminder')
   const toggleDay = (v) => setDraft((d) => ({ ...d, days: d.days.includes(v) ? d.days.filter((x) => x !== v) : [...d.days, v].sort() }))
+  const itemMenu = (it, n, i) => {
+    const rule = ruleOf(it.suggest?.rule)
+    const suggest = (r) => setItem(it.key, { suggest: r ? (r.n ? { rule: r.rule, n: r.n.def } : { rule: r.rule }) : null })
+    return (
+      <MoreMenu name={`item ${n}`} items={[
+        { key: 'negative', label: "Counts when it didn't happen", checked: it.negative, toggle: true, run: () => setItem(it.key, { negative: !it.negative }) },
+        { key: 'suggest', label: 'Suggest from my trades', children: [
+          { key: 'off', label: 'Off', checked: !rule, run: () => suggest(null) },
+          ...SUGGEST_RULES.map((r) => ({ key: r.rule, label: r.label, checked: rule?.rule === r.rule, run: () => suggest(r) })),
+        ] },
+        { key: 'remove', label: 'Remove', run: () => remove(i) },
+      ]} />
+    )
+  }
 
   return (
     <div className={styles.form} ref={formRef}>
       {isNew && starters && starters.length > 0 && pristine && (
-        <div className={styles.field}>
-          <span className={styles.fieldLabel} id={`${id}-start`}>Start from</span>
-          <div className={styles.chips} role="group" aria-labelledby={`${id}-start`}>
-            {starters.map((s) => (
-              <button key={s.key} type="button" className={styles.chip} aria-pressed={appliedKey.current === s.key && bodyKey === appliedBody}
-                onClick={() => startFrom(s)}>{s.name}</button>
-            ))}
-          </div>
-        </div>
+        <Setting name="Start from" value={bodyKey === applied.body ? applied.key : ''} onChange={startFrom}
+          options={[['', 'A blank routine'], ...starters.map((s) => [s.key, s.name])]} />
       )}
 
-      <div className={styles.field} data-field-box="">
-        <label className={styles.fieldLabel} htmlFor={`${id}-name`}>Name</label>
-        <input id={`${id}-name`} className={styles.input} value={draft.name} data-field="name" autoComplete="off"
+      <div className={p.field} data-field-box="">
+        <label htmlFor={`${id}-name`}>Name</label>
+        <input id={`${id}-name`} className={p.input} value={draft.name} data-field="name" autoComplete="off"
           onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} {...errProps(errName)} />
         <ErrorLine e={errName} />
       </div>
 
-      <fieldset className={styles.fieldset} data-field-box="">
-        <legend className={styles.legend}>Items</legend>
+      <fieldset className={styles.part} data-field-box="">
+        <legend className={p.sectionTitle}>Items</legend>
         <ol className={styles.items}>
           {items.map((it, i) => {
             const n = i + 1
             const rule = ruleOf(it.suggest?.rule)
-            const negId = `${id}-neg-${it.key}`
-            const sugId = `${id}-sug-${it.key}`
-            const nId = `${id}-n-${it.key}`
             return (
-              <li key={it.key} className={styles.item} data-item-key={it.key}>
-                <div className={styles.itemMain}>
-                  <input className={styles.input} aria-label={`Item ${n}`} value={it.text} autoComplete="off"
-                    data-field={i === 0 ? 'items' : undefined} {...errProps(errItems)}
+              <li key={it.key} data-item-key={it.key}>
+                <div className={styles.itemLine}>
+                  <input className={p.input} aria-label={`Item ${n}`} value={it.text} autoComplete="off"
+                    data-field={i === 0 ? 'items' : undefined} {...errProps(errItems)} onKeyDown={(e) => onItemKey(e, i)}
                     onChange={(e) => setItem(it.key, { text: e.target.value })} />
-                  <div className={styles.itemMoves}>
-                    <button type="button" className={styles.iconBtn} data-move="up" aria-label={`Move item ${n} up`}
-                      aria-disabled={i === 0 || undefined} onClick={() => move(i, -1)}>
-                      <span aria-hidden="true">↑</span>
-                    </button>
-                    <button type="button" className={styles.iconBtn} data-move="down" aria-label={`Move item ${n} down`}
-                      aria-disabled={i === items.length - 1 || undefined} onClick={() => move(i, 1)}>
-                      <span aria-hidden="true">↓</span>
-                    </button>
-                    <button type="button" className={styles.iconBtn} aria-label={`Remove item ${n}`} onClick={() => remove(i)}>
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  </div>
+                  {items.length > 1 && (
+                    <span className={styles.moves}>
+                      <button type="button" className={`${p.btn} ${p.icon}`} data-move="up" aria-label={`Move item ${n} up`}
+                        title="Move up" aria-disabled={i === 0 || undefined} onClick={() => move(i, -1)}>
+                        <UIcon name="chevronUp" size={16} gold={false} />
+                      </button>
+                      <button type="button" className={`${p.btn} ${p.icon}`} data-move="down" aria-label={`Move item ${n} down`}
+                        title="Move down" aria-disabled={i === items.length - 1 || undefined} onClick={() => move(i, 1)}>
+                        <UIcon name="chevronDown" size={16} gold={false} />
+                      </button>
+                    </span>
+                  )}
+                  {itemMenu(it, n, i)}
                 </div>
-                <div className={styles.itemOpts}>
-                  <div className={styles.switchRow}>
-                    <Switch checked={it.negative} aria-labelledby={negId} className={styles.switch}
-                      checkedClassName={styles.switchOn} knobClassName={styles.knob}
-                      onClick={() => setItem(it.key, { negative: !it.negative })} />
-                    <span id={negId} className={styles.switchLabel}>Counts when it didn't happen</span>
-                  </div>
-                  <div className={styles.inline}>
-                    <label className={styles.smallLabel} htmlFor={sugId}>Suggest from my trades</label>
-                    <select id={sugId} className={styles.select} value={it.suggest?.rule || ''}
-                      onChange={(e) => {
-                        const r = ruleOf(e.target.value)
-                        setItem(it.key, { suggest: r ? (r.n ? { rule: r.rule, n: r.n.def } : { rule: r.rule }) : null })
-                      }}>
-                      <option value="">Off</option>
-                      {SUGGEST_RULES.map((r) => <option key={r.rule} value={r.rule}>{r.label}</option>)}
-                    </select>
+                {(it.negative || rule) && (
+                  <div className={styles.under}>
+                    {it.negative && <p className={p.note}>Counts when it didn't happen.</p>}
+                    {rule && <p className={p.note}>{`From your trades it suggests a tick when: ${suggestWords(it.suggest)}. You still tick it.`}</p>}
                     {rule?.n && (
-                      <>
-                        <label className={styles.smallLabel} htmlFor={nId}>{rule.n.label}</label>
-                        <select id={nId} className={styles.select} value={String(it.suggest.n ?? rule.n.def)}
-                          onChange={(e) => setItem(it.key, { suggest: { rule: rule.rule, n: Number(e.target.value) } })}>
-                          {[...new Set([...rule.n.choices, it.suggest.n ?? rule.n.def])].sort((a, b) => a - b)
-                            .map((v) => <option key={v} value={String(v)}>{v}</option>)}
-                        </select>
-                      </>
+                      <Setting name={rule.n.label} value={it.suggest.n ?? rule.n.def}
+                        onChange={(v) => setItem(it.key, { suggest: { rule: rule.rule, n: Number(v) } })}
+                        options={[...new Set([...rule.n.choices, it.suggest.n ?? rule.n.def])].sort((a, b) => a - b).map((v) => [v, String(v)])} />
                     )}
                   </div>
-                  {rule && (
-                    <p className={styles.hint}>{`From your trades it suggests a tick when: ${suggestWords(it.suggest)}. You still tick it.`}</p>
-                  )}
-                </div>
+                )}
               </li>
             )
           })}
         </ol>
         <ErrorLine e={errItems} />
-        <div className={styles.actions}>
-          <button type="button" className={styles.btn} data-add="" onClick={add} aria-disabled={full || undefined}
+        <div className={p.actions}>
+          <button type="button" className={p.btn} data-add="" onClick={add} aria-disabled={full || undefined}
             aria-describedby={full ? `${id}-full` : undefined}>Add an item</button>
-          <button type="button" className={styles.btn} onClick={importRules} aria-disabled={importing || undefined}
+          <button type="button" className={`${p.btn} ${p.ghost}`} onClick={importRules} aria-disabled={importing || undefined}
             aria-busy={importing || undefined}>Import my day rules</button>
         </div>
-        {full && <p className={styles.hint} id={`${id}-full`}>{CHECK.tooMany}</p>}
+        {full && <p className={p.note} id={`${id}-full`}>{CHECK.tooMany}</p>}
       </fieldset>
 
-      <fieldset className={styles.fieldset} data-field-box="">
-        <legend className={styles.legend}>When it runs</legend>
-        <div className={styles.radios}>
-          {SCHEDULES.map(([k, label]) => (
-            <label key={k} className={styles.radioRow}>
-              <input type="radio" name={`${id}-sched`} value={k} checked={draft.schedule === k}
-                data-field={draft.schedule === k ? 'schedule' : undefined} {...(draft.schedule === k ? errProps(errSchedule) : {})}
-                onChange={() => setDraft((d) => ({ ...d, schedule: k }))} />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-        {draft.schedule === 'weekdays' && (
-          <div className={styles.days} role="group" aria-label="Weekdays">
-            {WEEKDAYS.map(([v, label]) => (
-              <button key={v} type="button" className={styles.day} aria-pressed={draft.days.includes(v)}
-                onClick={() => toggleDay(v)}>{label}</button>
-            ))}
-          </div>
-        )}
-        <ErrorLine e={errSchedule} />
-      </fieldset>
-
-      <div className={styles.field} data-field-box="">
-        <label className={styles.fieldLabel} htmlFor={`${id}-share`}>Counts as done with</label>
-        <select id={`${id}-share`} className={styles.select} value={String(draft.doneShare)} data-field="doneShare"
-          onChange={(e) => setDraft((d) => ({ ...d, doneShare: Number(e.target.value) }))} {...errProps(errShare)}>
-          {DONE_SHARES.map(([v, label]) => <option key={v} value={String(v)}>{label}</option>)}
-        </select>
-        <ErrorLine e={errShare} />
+      <div className={p.settings}>
+        <Setting name="When it runs" field="schedule" value={draft.schedule} options={SCHEDULES} error={error('schedule')}
+          onChange={(schedule) => setDraft((d) => ({ ...d, schedule }))}>
+          {draft.schedule === 'weekdays' && (
+            <div className={styles.days} role="group" aria-label="Weekdays">
+              {WEEKDAYS.map(([v, label]) => (
+                <label key={v} className={p.tick}>
+                  <input type="checkbox" checked={draft.days.includes(v)} onChange={() => toggleDay(v)} />{label}
+                </label>
+              ))}
+            </div>
+          )}
+        </Setting>
+        <Setting name="Counts as done with" field="doneShare" value={draft.doneShare} options={DONE_SHARES} error={error('doneShare')}
+          onChange={(v) => setDraft((d) => ({ ...d, doneShare: Number(v) }))} />
       </div>
 
-      <div className={styles.switchRow}>
-        <Switch checked={draft.strict} aria-labelledby={`${id}-strict`} className={styles.switch}
-          checkedClassName={styles.switchOn} knobClassName={styles.knob}
-          onClick={() => setDraft((d) => ({ ...d, strict: !d.strict }))} />
-        <span id={`${id}-strict`} className={styles.switchLabel}>Count skipped days as not done</span>
-      </div>
-
-      <div className={styles.field} data-field-box="">
-        <div className={styles.switchRow}>
-          <Switch checked={draft.reminderOn} aria-labelledby={`${id}-remind`} className={styles.switch}
-            checkedClassName={styles.switchOn} knobClassName={styles.knob} data-field="reminder" {...errProps(errReminder)}
-            onClick={() => setDraft((d) => ({ ...d, reminderOn: !d.reminderOn }))} />
-          <span id={`${id}-remind`} className={styles.switchLabel}>Remind me</span>
+      <div>
+        <label className={p.tick}>
+          <input type="checkbox" checked={draft.strict} onChange={() => setDraft((d) => ({ ...d, strict: !d.strict }))} />
+          Count skipped days as not done
+        </label>
+        <div data-field-box="">
+          <label className={p.tick}>
+            <input type="checkbox" checked={draft.reminderOn} data-field="reminder" {...errProps(errReminder)}
+              onChange={() => setDraft((d) => ({ ...d, reminderOn: !d.reminderOn }))} />
+            Remind me
+          </label>
+          {draft.reminderOn && (
+            <>
+              <div className={p.setting}>
+                <label className={p.settingName} htmlFor={`${id}-time`}>Reminder time (ET)</label>
+                <input id={`${id}-time`} type="time" step={300} className={`${p.input} ${styles.time}`} value={draft.reminderTime}
+                  aria-describedby={`${id}-local ${id}-bell`}
+                  onChange={(e) => { const v = e.target.value; if (v) setDraft((d) => ({ ...d, reminderTime: v })) }}
+                  onBlur={() => setDraft((d) => ({ ...d, reminderTime: fiveMinutes(d.reminderTime) }))} />
+              </div>
+              <p className={p.note} id={`${id}-local`}>{localTimeBeside(timeLabel(draft.reminderTime), now instanceof Date ? now : new Date(), zone)}</p>
+              <p className={p.note} id={`${id}-bell`}>{COPY.remindLine}</p>
+            </>
+          )}
+          <ErrorLine e={errReminder} />
         </div>
-        {draft.reminderOn && (
-          <div className={styles.reminder}>
-            <label className={styles.smallLabel} htmlFor={`${id}-time`}>Reminder time (ET)</label>
-            <select id={`${id}-time`} className={styles.select} value={draft.reminderTime}
-              aria-describedby={`${id}-local ${id}-bell`}
-              onChange={(e) => setDraft((d) => ({ ...d, reminderTime: e.target.value }))}>
-              {REMINDER_TIMES.map((t) => <option key={t} value={t}>{timeLabel(t)}</option>)}
-            </select>
-            <p className={styles.sentence} id={`${id}-local`}>{localTimeBeside(timeLabel(draft.reminderTime), now instanceof Date ? now : new Date(), zone)}</p>
-            <p className={styles.hint} id={`${id}-bell`}>{COPY.remindLine}</p>
-          </div>
-        )}
-        <ErrorLine e={errReminder} />
       </div>
     </div>
   )

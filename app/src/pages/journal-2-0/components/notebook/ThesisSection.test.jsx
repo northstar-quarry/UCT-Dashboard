@@ -20,8 +20,15 @@ const useEvidenceCandidatesSpy = vi.fn(() => candidatesResult)
 vi.mock('../../hooks/useEvidenceCandidates', () => ({
   default: (noteId, opts) => useEvidenceCandidatesSpy(noteId, opts),
 }))
+// The notes behind the evidence that is a note: undefined while a title is asked for, null when the note is gone.
+let linkTargets = {}
+vi.mock('../../lib/noteLinkTargetsBatch', () => ({
+  requestNoteLinkTarget: (id) => linkTargets[id],
+  subscribeNoteLinkTargets: () => () => {},
+}))
 
 import ThesisSection, { isThesisShaped } from './ThesisSection'
+import { choices, choose, chosen } from '../../lib/testing/card.testkit'
 
 function renderIt(note, extraProps = {}) {
   return render(
@@ -42,15 +49,12 @@ beforeEach(() => {
   factsResult = { facts: [] }
   excerptsResult = { excerpts: [] }
   candidatesResult = { candidates: [], isLoading: false, refresh: vi.fn() }
+  linkTargets = {}
   useThesisSummarySpy.mockClear()
   useNoteFactsSpy.mockClear()
   useNoteExcerptsSpy.mockClear()
   useEvidenceCandidatesSpy.mockClear()
-  global.fetch = vi.fn()
-  // CollapsibleSection persists open/closed per-id in localStorage -- clear
-  // it so one test's toggle can't leak into the next (both tests here use
-  // the same noteId, hence the same persisted key).
-  window.localStorage.clear()
+  globalThis.fetch = vi.fn()
 })
 
 const ATTACHED_EXCERPT = {
@@ -127,14 +131,28 @@ describe('ThesisSection', () => {
       changelog: [], isLoading: false, refresh: vi.fn(),
     }
     renderIt(PLAIN_NOTE)
-    expect(screen.getByText('x')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Linked note: x' })).toBeTruthy()
     expect(screen.getByText('Supports')).toBeTruthy()
   })
 
-  it('shows an honest empty state in the changelog, never nothing, once expanded', () => {
+  it('a note as evidence is named by its title, and opens; one that is gone says so and is no door', () => {
+    linkTargets = { n2: { id: 'n2', title: 'AMD earnings notes' }, n3: null }
+    summaryResult = {
+      evidence: [
+        { id: 'e1', targetType: 'note', targetId: 'n2', stance: 'supports', caption: 'guidance went up' },
+        { id: 'e2', targetType: 'note', targetId: 'n3', stance: 'opposes', caption: null },
+      ],
+      changelog: [], isLoading: false, refresh: vi.fn(),
+    }
+    renderIt(PLAIN_NOTE)
+    expect(screen.getByRole('button', { name: 'AMD earnings notes: guidance went up' })).toBeInTheDocument()
+    expect(screen.getByText('Missing note').closest('button')).toBeNull()
+    expect(screen.getByText('Missing note')).toHaveAttribute('title', 'This note was deleted or is in the Trash')
+  })
+
+  it('says "None yet" when nothing has changed, never nothing', () => {
     renderIt(THESIS_NOTE_BY_TAG)
-    fireEvent.click(screen.getByText('Changelog'))
-    expect(screen.getByText(/Changes will appear here/)).toBeTruthy()
+    expect(screen.getByText('Changes').parentElement).toHaveTextContent('ChangesNone yet')
   })
 
   it('renders changelog events when present', () => {
@@ -143,7 +161,11 @@ describe('ThesisSection', () => {
       isLoading: false, refresh: vi.fn(),
     }
     renderIt(THESIS_NOTE_BY_TAG)
-    fireEvent.click(screen.getByText('Changelog'))
+    const fold = screen.getByRole('button', { name: '1 change' })
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Thesis edited')).toBeNull()
+    fireEvent.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Thesis edited')).toBeTruthy()
   })
 
@@ -154,21 +176,23 @@ describe('ThesisSection', () => {
       isLoading: false, refresh: vi.fn(),
     }
     renderIt(THESIS_NOTE_BY_TAG)
-    fireEvent.click(screen.getByText('Changelog'))
-    expect(screen.getByText('Compass verdict: GO — NVDA')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '1 change' }))
+    expect(screen.getByText('Compass verdict: GO for NVDA')).toBeTruthy()
   })
 
   it('opening the add-evidence picker lets a member choose supports/opposes and note/fact', () => {
     renderIt(THESIS_NOTE_BY_TAG)
     fireEvent.click(screen.getByText('Add evidence'))
-    expect(screen.getByText('Supports')).toBeTruthy()
-    expect(screen.getByText('Opposes')).toBeTruthy()
-    expect(screen.getByText('Note')).toBeTruthy()
-    expect(screen.getByText('Captured fact')).toBeTruthy()
+    expect(chosen('Evidence type')).toBe('A note')
+    expect(choices('Evidence type')).toEqual(['A note', 'A captured fact', 'A saved passage'])
+    expect(chosen('Evidence stance')).toBe('Supports the thesis')
+    expect(choices('Evidence stance')).toEqual(['Supports the thesis', 'Opposes the thesis'])
+    // Nothing chosen yet, so there is nothing to add.
+    expect(screen.getByRole('button', { name: 'Add evidence' })).toBeDisabled()
   })
 
   it('adding evidence posts to the evidence endpoint and refreshes', async () => {
-    global.fetch.mockImplementation((url, opts) => {
+    globalThis.fetch.mockImplementation((url, opts) => {
       if (url.includes('/notes?q=')) {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ notes: [{ id: 'n2', title: 'Supporting note' }] }) })
       }
@@ -186,7 +210,7 @@ describe('ThesisSection', () => {
     fireEvent.click(screen.getByText('Supporting note'))
     fireEvent.click(screen.getByText('Add evidence'))
     await waitFor(() => expect(refresh).toHaveBeenCalled(), { timeout: 1000 })
-    const postCall = global.fetch.mock.calls.find(([, opts]) => opts?.method === 'POST')
+    const postCall = globalThis.fetch.mock.calls.find(([, opts]) => opts?.method === 'POST')
     expect(postCall[0]).toBe('/api/j2/notes/n1/evidence')
     expect(JSON.parse(postCall[1].body)).toMatchObject({ targetType: 'note', targetId: 'n2', stance: 'supports' })
   })
@@ -195,7 +219,7 @@ describe('ThesisSection', () => {
   // used to be bare "Searching…" text.
   it('shows a Skeleton loading state (not bare text) while the note-link query is in flight, and it disappears once results land', async () => {
     let resolveSearch
-    global.fetch.mockImplementation((url) => {
+    globalThis.fetch.mockImplementation((url) => {
       if (url.includes('/notes?q=')) {
         return new Promise((resolve) => {
           resolveSearch = () => resolve({
@@ -222,7 +246,7 @@ describe('ThesisSection', () => {
   })
 
   it('removing evidence calls the delete endpoint and refreshes', async () => {
-    global.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) })
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) })
     const refresh = vi.fn()
     summaryResult = {
       evidence: [{ id: 'e1', targetType: 'note', targetId: 'n2', stance: 'opposes', caption: null, removedAt: null }],
@@ -231,20 +255,48 @@ describe('ThesisSection', () => {
     renderIt(THESIS_NOTE_BY_TAG)
     fireEvent.click(screen.getByLabelText('Remove evidence'))
     await waitFor(() => expect(refresh).toHaveBeenCalled(), { timeout: 1000 })
-    expect(global.fetch).toHaveBeenCalledWith('/api/j2/evidence/e1', expect.objectContaining({ method: 'DELETE' }))
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/evidence/e1', expect.objectContaining({ method: 'DELETE' }))
+  })
+
+  it('evidence taken away by mistake comes back with Undo: the same note, side and reason', async () => {
+    globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) })
+    summaryResult = {
+      evidence: [{ id: 'e1', targetType: 'note', targetId: 'n2', stance: 'opposes', caption: 'margins', removedAt: null }],
+      changelog: [], isLoading: false, refresh: vi.fn(),
+    }
+    renderIt(THESIS_NOTE_BY_TAG)
+    fireEvent.click(screen.getByLabelText('Remove evidence'))
+    expect(await screen.findByText('Evidence removed.')).toHaveAttribute('role', 'status')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.queryByText('Evidence removed.')).toBeNull())
+    const [url, opts] = globalThis.fetch.mock.calls.find(([, o]) => o?.method === 'POST')
+    expect(url).toBe('/api/j2/notes/n1/evidence')
+    expect(JSON.parse(opts.body)).toEqual({ targetType: 'note', targetId: 'n2', stance: 'opposes', caption: 'margins' })
+  })
+
+  it('a removal that did not land is said, and offers no Undo', async () => {
+    globalThis.fetch.mockResolvedValue({ ok: false, status: 500, json: () => Promise.resolve({}) })
+    summaryResult = {
+      evidence: [{ id: 'e1', targetType: 'note', targetId: 'n2', stance: 'opposes', caption: null, removedAt: null }],
+      changelog: [], isLoading: false, refresh: vi.fn(),
+    }
+    renderIt(THESIS_NOTE_BY_TAG)
+    fireEvent.click(screen.getByLabelText('Remove evidence'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That evidence was not removed. Try again.')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 })
 
 // ── Wave J: document excerpt evidence ────────────────────────────────────
 
 describe('ThesisSection — Wave J document excerpt evidence', () => {
-  it('the evidence-type picker offers "Document excerpt" alongside Note/Captured fact', () => {
+  it('the evidence-type menu offers "A saved passage" alongside a note and a captured fact', () => {
     renderIt(THESIS_NOTE_BY_TAG)
     fireEvent.click(screen.getByText('Add evidence'))
-    expect(screen.getByText('Document excerpt')).toBeTruthy()
+    expect(choices('Evidence type')).toContain('A saved passage')
   })
 
-  it('picking "Document excerpt" lists this note\'s own saved excerpts by citation + quote', () => {
+  it('picking "A saved passage" lists this note\'s own saved excerpts by citation + quote', () => {
     candidatesResult = { isLoading: false, refresh: vi.fn(), candidates: [{
       id: 'ex1', evidenceType: 'document_excerpt', sourceKind: 'attachment',
       sourceTitle: 'NVDA Investor Deck.pdf', sourceUrl: null, pageNumber: 17,
@@ -259,7 +311,7 @@ describe('ThesisSection — Wave J document excerpt evidence', () => {
     }
     renderIt(THESIS_NOTE_BY_TAG)
     fireEvent.click(screen.getByText('Add evidence'))
-    fireEvent.click(screen.getByText('Document excerpt'))
+    choose('Evidence type', 'A saved passage')
     expect(screen.getByText(/NVDA Investor Deck\.pdf · p\.17/)).toBeTruthy()
     expect(screen.getByText(/Management expects gross margins/)).toBeTruthy()
   })
@@ -267,11 +319,11 @@ describe('ThesisSection — Wave J document excerpt evidence', () => {
   it('shows an honest empty state when the note has no saved excerpts yet', () => {
     renderIt(THESIS_NOTE_BY_TAG)
     fireEvent.click(screen.getByText('Add evidence'))
-    fireEvent.click(screen.getByText('Document excerpt'))
+    choose('Evidence type', 'A saved passage')
     // ⚰️ The copy widened in Wave N: a captured web passage is now an equally
     // valid source of evidence, so "save an excerpt from a PDF" was no longer
     // the whole truth about what the member can do here.
-    expect(screen.getByText(/Capture a passage from the web, or save an excerpt/)).toBeTruthy()
+    expect(screen.getByText('Nothing here yet. Save a passage from the web or from a PDF in this note first.')).toBeTruthy()
   })
 
   it('adding document_excerpt evidence posts the right targetType/targetId', async () => {
@@ -285,7 +337,7 @@ describe('ThesisSection — Wave J document excerpt evidence', () => {
     excerptsResult = {
       excerpts: [{ id: 'ex1', documentName: 'Deck.pdf', pageNumber: 17, capturedText: 'margin commentary' }],
     }
-    global.fetch.mockImplementation((url, opts) => {
+    globalThis.fetch.mockImplementation((url, opts) => {
       if (url.includes('/evidence') && opts?.method === 'POST') {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ evidence: { id: 'e1' } }) })
       }
@@ -295,12 +347,12 @@ describe('ThesisSection — Wave J document excerpt evidence', () => {
     summaryResult = { evidence: [], changelog: [], isLoading: false, refresh }
     renderIt(THESIS_NOTE_BY_TAG)
     fireEvent.click(screen.getByText('Add evidence'))
-    fireEvent.click(screen.getByText('Document excerpt'))
+    choose('Evidence type', 'A saved passage')
     fireEvent.click(screen.getByText(/Deck\.pdf · p\.17/))
-    fireEvent.click(screen.getByText('Opposes'))
+    choose('Evidence stance', 'Opposes the thesis')
     fireEvent.click(screen.getByText('Add evidence'))
     await waitFor(() => expect(refresh).toHaveBeenCalled(), { timeout: 1000 })
-    const postCall = global.fetch.mock.calls.find(([, opts]) => opts?.method === 'POST')
+    const postCall = globalThis.fetch.mock.calls.find(([, opts]) => opts?.method === 'POST')
     expect(JSON.parse(postCall[1].body)).toMatchObject({
       targetType: 'document_excerpt', targetId: 'ex1', stance: 'opposes',
     })
@@ -376,7 +428,7 @@ describe('⛔⛔ Wave N — a CAPTURED WEB PASSAGE is attachable evidence', () =
   const openExcerptPicker = () => {
     renderIt(THESIS_NOTE_BY_TAG)
     fireEvent.click(screen.getByText('Add evidence'))
-    fireEvent.click(screen.getByText('Document excerpt'))
+    choose('Evidence type', 'A saved passage')
   }
 
   it('the captured passage is OFFERED', () => {
@@ -543,7 +595,7 @@ describe('⛔ Wave N §1 — an ATTACHED web capture is labelled truthfully in t
     function openExcerptPicker() {
       renderIt(THESIS_NOTE_BY_TAG)
       fireEvent.click(screen.getByText('Add evidence'))
-      fireEvent.click(screen.getByText('Document excerpt'))
+      choose('Evidence type', 'A saved passage')
     }
 
     it('a short list offers no search and claims no cap', () => {
@@ -588,8 +640,9 @@ describe('⛔ Wave N §1 — an ATTACHED web capture is labelled truthfully in t
       candidatesResult = { candidates: [], isLoading: false, refresh: vi.fn() }
       renderIt(THESIS_NOTE_BY_TAG)
       fireEvent.click(screen.getByText('Add evidence'))
-      fireEvent.click(screen.getByText('Document excerpt'))
-      expect(screen.getByText(/Capture a passage from the web/i)).toBeTruthy()
+      choose('Evidence type', 'A saved passage')
+      expect(screen.getByText(/^Nothing here yet\. Save a passage from the web/)).toBeTruthy()
+      expect(screen.queryByText('No captured passage in this note matches that.')).toBeNull()
     })
   })
 
@@ -604,11 +657,11 @@ describe('⛔ Wave N §1 — an ATTACHED web capture is labelled truthfully in t
                        text: 'passage', annotation: null, alreadyAttached: false }],
         isLoading: false, refresh: vi.fn(),
       }
-      global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }))
+      globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }))
       renderIt(THESIS_NOTE_BY_TAG)
       fireEvent.click(screen.getByText('Add evidence'))
-      fireEvent.click(screen.getByText('Document excerpt'))
-      fireEvent.click(screen.getByText('Opposes'))
+      choose('Evidence type', 'A saved passage')
+      choose('Evidence stance', 'Opposes the thesis')
       fireEvent.click(screen.getByText(/Captured passage/))
       fireEvent.click(screen.getByRole('button', { name: /^Add evidence$/ }))
       await waitFor(() => {
@@ -617,7 +670,7 @@ describe('⛔ Wave N §1 — an ATTACHED web capture is labelled truthfully in t
       })
     })
 
-    it('⛔ a refusal is an alert, not a silent line of text', () => {
+    it('⛔ a refusal is an alert, not a silent line of text, and never the server\'s own code', async () => {
       // The duplicate guard's 400 arrives here. A refusal the member cannot
       // perceive is a refusal they will repeat.
       candidatesResult = {
@@ -626,12 +679,22 @@ describe('⛔ Wave N §1 — an ATTACHED web capture is labelled truthfully in t
                        text: 'passage', annotation: null, alreadyAttached: false }],
         isLoading: false, refresh: vi.fn(),
       }
+      const answer = (detail) => { globalThis.fetch = vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ detail }) })) }
+      answer('That passage is already attached to this thesis.')
       renderIt(THESIS_NOTE_BY_TAG)
       fireEvent.click(screen.getByText('Add evidence'))
-      fireEvent.click(screen.getByText('Document excerpt'))
+      choose('Evidence type', 'A saved passage')
+      fireEvent.click(screen.getByText(/Captured passage/))
+      fireEvent.click(screen.getByRole('button', { name: 'Add evidence' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('That passage is already attached to this thesis.')
+      // The picker stays open with what was chosen, and nothing was announced as added.
+      expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
       const live = screen.getByRole('status', { name: 'Evidence status' })
-      expect(live).toBeTruthy()
       expect(live.getAttribute('aria-live')).toBe('polite')
+      expect(live.textContent).toBe('')
+      answer('evidence_target_missing: cap1')
+      fireEvent.click(screen.getByRole('button', { name: 'Add evidence' }))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('That did not save. Try again.'))
     })
   })
 })

@@ -45,7 +45,7 @@ describe('NoteLinkView', () => {
     render(<NoteLinkView node={nodeFor('n1')} />)
     const btn = screen.getByRole('button')
     expect(btn).toHaveTextContent('Old note')
-    expect(btn).toHaveTextContent('Trashed')
+    expect(btn).toHaveTextContent('In Trash')
     expect(btn).not.toBeDisabled()
     fireEvent.click(btn)
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=n1')

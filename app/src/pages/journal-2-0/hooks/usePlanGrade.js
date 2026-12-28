@@ -71,7 +71,7 @@ export default function usePlanGrade(tradeId) {
   return { enabled: on, grade: data || null, error: error || null, isLoading: Boolean(key) && isLoading, relink, mutate }
 }
 
-/** {tradeId: {tradeRef, status}} for the equity trades on one Trade Journal page. */
+/** {tradeId: {tradeRef, status}} for the share trades the log is showing. */
 export function usePlanStatuses(tradeIds) {
   const on = planGradingEnabled()
   // Sorted so the key is stable whatever order the page lists them in; NEVER cut: a page with
@@ -82,7 +82,9 @@ export function usePlanStatuses(tradeIds) {
     [tradeIds],
   )
   const key = on && ids.length ? `${BASE}/status?ids=${ids.map(encodeURIComponent).join(',')}` : null
-  const { data, error } = useSWR(key, ids.length > MAX_STATUS_IDS ? () => getStatusBatches(ids) : getJson, SWR_OPTS)
+  // `keepPreviousData`: more trades come into the list as it is scrolled, and the marks already drawn must not blink out while the
+  // longer list is asked about.
+  const { data, error } = useSWR(key, ids.length > MAX_STATUS_IDS ? () => getStatusBatches(ids) : getJson, { ...SWR_OPTS, keepPreviousData: true })
   return { enabled: on, statuses: data?.statuses || null, error: error || null }
 }
 

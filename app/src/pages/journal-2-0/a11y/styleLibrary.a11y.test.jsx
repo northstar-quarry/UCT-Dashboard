@@ -10,9 +10,9 @@
 // axe-core). The gallery recipes in templateGallery.a11y.test.jsx run with the library switch OFF, so
 // they never render these components -- hence recipes of their own rather than a `coveredBy` entry
 // that would be untrue. Each recipe proves the state it is about rendered before axe runs:
-//   * style-library-card   -- the Styles view: a style card with its Adopt confirm open;
+//   * style-library-card   -- the library at Templates: a style card with its "…" open;
 //   * style-library-author -- an author's page with its Follow toggle and their items.
-//   * style-library-card-admin -- P5 fix round 1: a style card as an admin sees it, with Feature and Hide.
+//   * style-library-card-admin -- P5 fix round 1: a style card's "…" as an admin sees it, with the UCT pick and Hide.
 // Task 11 adds the library's member-facing surfaces under components/notebook/styles/ (outside the derived
 // population, so they are OUTSIDE_POPULATION_SURFACES in notebookSurfaces.js), each with the switch on:
 //   * style-library-share-form   -- "Share to the Template library" for one of the member's styles, filled in;
@@ -31,6 +31,7 @@ import LibraryDoor from '../components/notebook/styles/LibraryDoor'
 import { GALLERY_CATEGORIES } from '../lib/templateGallery'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { contractBody } from '../__fixtures__/contract'
+import { choose, libraryFiltered, openOptions, pressOption } from '../tabs/__tests__/menuDoors'
 
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const json = (body, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) })
@@ -61,7 +62,7 @@ function renderGallery() {
   const user = userEvent.setup()
   render(
     <Providers>
-      <TemplateGallery onBack={() => {}} initialType="style" />
+      <TemplateGallery initialType="style" />
     </Providers>,
   )
   return user
@@ -76,12 +77,11 @@ describe('P3a surfaces (community style library)', () => {
   afterEach(() => { __resetNotebookFlags() })
 
   axeSurface('style-library-card', async () => {
-    const user = renderGallery()
+    renderGallery()
     await screen.findByRole('heading', { name: STYLE.title })
-    screen.getByRole('group', { name: 'Filter by trading style' })
-    await user.click(screen.getByRole('button', { name: `Add to my templates: ${STYLE.title}` }))
-    within(screen.getByRole('group', { name: `Add ${STYLE.title} to your templates?` }))
-      .getByRole('checkbox', { name: 'Notify me when the author updates' })
+    const menu = within(openOptions(STYLE.title))
+    menu.getByRole('menuitem', { name: 'Add and get its updates' })
+    menu.getByRole('menuitemcheckbox', { name: 'Helpful' })
     await settle()
   })
 
@@ -89,15 +89,16 @@ describe('P3a surfaces (community style library)', () => {
     adminView = true
     renderGallery()
     await screen.findByRole('heading', { name: STYLE.title })
-    await screen.findByRole('button', { name: `Feature ${STYLE.title}` })
-    screen.getByRole('button', { name: `Hide ${STYLE.title}` })
+    const menu = within(openOptions(STYLE.title))
+    menu.getByRole('menuitem', { name: 'Make it a UCT pick' })
+    menu.getByRole('menuitem', { name: 'Hide from the library' })
     await settle()
   })
 
   axeSurface('style-library-author', async () => {
-    const user = renderGallery()
+    renderGallery()
     await screen.findByRole('heading', { name: STYLE.title })
-    await user.click(screen.getByRole('button', { name: `See templates by ${STYLE.author}` }))
+    pressOption(STYLE.title, `More from ${STYLE.author}`)
     await screen.findByRole('heading', { name: PAGE.author.label })
     screen.getByRole('button', { name: `Follow ${PAGE.author.label}` })
     await settle()
@@ -127,12 +128,11 @@ describe('P3a surfaces (the styles/ doors, Task 11)', () => {
       [new RegExp(`^/api/j2/journal-styles/${MEMBER.id}$`), { style: { ...MEMBER, outlineBodyJson: null } }],
       [/^\/api\/j2\/note-templates$/, { templates: [] }],
     ])
-    const user = userEvent.setup()
     render(<Providers><ShareStyleForm style={MEMBER} onShared={() => {}} onClose={() => {}} /></Providers>)
     const form = await screen.findByRole('form', { name: `Share ${MEMBER.name} to the Template library` })
-    await user.selectOptions(within(form).getByLabelText('Category'), GALLERY_CATEGORIES[0].key)
+    choose('Category', GALLERY_CATEGORIES[0].label, within(form))
     within(form).getByText(SHARE_NOTE)
-    within(form).getByRole('button', { name: 'Submit' })
+    if (within(form).getByRole('button', { name: 'Submit for review' }).disabled) throw new Error('the filled-in form cannot be sent')
     await settle()
   })
 
@@ -156,7 +156,7 @@ describe('P3a surfaces (the styles/ doors, Task 11)', () => {
     await user.click(screen.getByRole('button', { name: 'Template library' }))
     await screen.findByRole('dialog', { name: 'Template library' })
     await screen.findByRole('heading', { name: STYLE.title })
-    within(screen.getByRole('group', { name: 'Filter by type' })).getByRole('button', { name: 'Templates', pressed: true })
+    if (libraryFiltered('Type') !== 'Templates') throw new Error(`the library opened on ${libraryFiltered('Type')}`)
     await settle()
   })
 })

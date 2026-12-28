@@ -4,7 +4,7 @@
 // prefix match (completion, nothing to eat); with args/prose = exact name.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Editor } from '@tiptap/core'
-import { widgetItems, factItems, consensusFactItems, planItems, ITEMS, groupedSlashItems, blockItemGroup, rankedBlockItems,
+import { widgetItems, factItems, consensusFactItems, planItems, ITEMS, SLASH_SECTIONS, groupedSlashItems, rankedBlockItems,
   snapshotWidgetItems, SlashList, mineItems, slashItems, __mineLoad, __resetMine,
   pickItems, __picksLoad, __resetPicks } from './SlashMenu'
 import { __resetSetsCache } from '../../lib/notebookSets'
@@ -231,14 +231,14 @@ describe('/consensus (G-062 financial fact capture)', () => {
   const consensusTitles = (q) => consensusFactItems(q).map((i) => i.title)
 
   it('single-token discovery + bare-name hint', () => {
-    expect(consensusTitles('c')).toEqual(['Analyst Consensus'])
-    expect(consensusTitles('consensus')).toEqual(['Analyst Consensus'])
-    expect(consensusTitles('')).toEqual(['Analyst Consensus'])
+    expect(consensusTitles('c')).toEqual(['Analyst consensus'])
+    expect(consensusTitles('consensus')).toEqual(['Analyst consensus'])
+    expect(consensusTitles('')).toEqual(['Analyst consensus'])
   })
 
   it('a valid symbol produces the capture item', () => {
-    expect(consensusTitles('consensus NVDA')).toEqual(['Analyst Consensus — NVDA'])
-    expect(consensusTitles('consensus amd')).toEqual(['Analyst Consensus — AMD'])
+    expect(consensusTitles('consensus NVDA')).toEqual(['Analyst consensus — NVDA'])
+    expect(consensusTitles('consensus amd')).toEqual(['Analyst consensus — AMD'])
   })
 
   it('prose or multiple tokens after the name match nothing', () => {
@@ -348,26 +348,25 @@ describe('block entries (Wave 5)', () => {
   })
 })
 
-// S8 (the audit's M3, 2026-11-05): a bare `/` reads Basics, Live data, Trading, AI, Embeds. It led with
-// trading (UX pass 2026-10-10), which left the everyday basics around item 45 of 80. The moment groups stay
-// each row's own tag (the widget palette groups by them); the SECTION is what the menu orders and labels by.
+// A bare `/` reads Text, Lists, Media, Charts, My trading, From the market, My tools. The moment groups (`open`, `plan`,
+// `review`, `more`) stay a capture's own tag; the SECTION is what the menu orders and labels by.
 // Filtering by typed text is unchanged; only the bare list is grouped.
-describe('bare slash menu sections (basics first)', () => {
+describe('bare slash menu sections (text first)', () => {
   const bare = () => groupedSlashItems(ITEMS, [...widgetItems(''), ...factItems(''), ...consensusFactItems('')])
 
-  it('the first options are the basics, the live data and trading come after them', () => {
+  it('the first options are the text blocks; charts, trading and the market come after them', () => {
     const items = bare()
     expect(items[0].title).toBe('Heading 1')
-    expect(items[0].section).toBe('basics')
+    expect(items[0].section).toBe('text')
     const chart = items.findIndex((i) => i.title === 'Chart')
-    const lastBasic = items.map((i) => i.section).lastIndexOf('basics')
-    expect(chart).toBeGreaterThan(lastBasic)
-    expect(items[chart].section).toBe('live')
+    expect(chart).toBeGreaterThan(items.map((i) => i.section).lastIndexOf('media'))
+    expect(items[chart].section).toBe('charts')
   })
 
-  it('sections appear in order basics, live, trading, ai, embeds and never interleave', () => {
+  it('the sections stand in order and never interleave', () => {
     const order = bare().map((i) => i.section).filter((g, i, a) => g !== a[i - 1])
-    expect(order).toEqual(['basics', 'live', 'trading', 'ai', 'embeds'])
+    expect(order).toEqual(['text', 'lists', 'media', 'charts', 'trading', 'market'])   // no own rows here, so no "My tools"
+    expect(SLASH_SECTIONS.map((s) => s.id)).toEqual([...order, 'tools'])
   })
 
   it('no block is lost or duplicated by grouping', () => {
@@ -377,19 +376,18 @@ describe('bare slash menu sections (basics first)', () => {
     expect(new Set(items.map((i) => i.title)).size).toBe(items.length)
   })
 
-  it('each block keeps its moment group and lands in its section', () => {
-    const byTitle = (t) => ITEMS.find((i) => i.title === t)
-    expect(blockItemGroup(byTitle('Heading 1'))).toBe('basics')
-    expect(blockItemGroup(byTitle('Heading 4'))).toBe('more')
-    expect(blockItemGroup(byTitle('Trade-plan canvas'))).toBe('plan')
-    expect(blockItemGroup(byTitle('Transcript passage'))).toBe('review')
-    expect(blockItemGroup(byTitle('Template'))).toBe('plan')
+  it('each block lands in the section a member would look in', () => {
     const section = Object.fromEntries(bare().map((i) => [i.title, i.section]))
-    expect(section['Heading 4']).toBe('basics')
+    expect(section['Heading 4']).toBe('text')
+    expect(section['Writing help']).toBe('text')
+    expect(section.Template).toBe('text')
+    expect(section['Due date']).toBe('lists')
+    expect(section['Attach a file']).toBe('media')
+    expect(section['Transcript passage']).toBe('media')
     expect(section['Trade-plan canvas']).toBe('trading')
-    expect(section['Writing help']).toBe('ai')
-    expect(section['Transcript passage']).toBe('embeds')
-    expect(section.Price).toBe('live')
+    expect(section['Post-trade review']).toBe('trading')
+    expect(section['Market context']).toBe('market')
+    expect(section.Price).toBe('market')
   })
 })
 
@@ -425,8 +423,8 @@ describe('a typed query ranks title matches above keyword-only matches', () => {
 })
 
 // P0.9: a due date is findable. `@tomorrow ` with a trailing space was the only way in, and
-// typing `@` showed nothing; the Checklist hint says so and a "Due date" slash item opens the
-// same `@` list (one door, not a second picker).
+// typing `@` showed nothing; a "Due date" row stands beside the lists and opens the same `@` list
+// (one door, not a second picker).
 describe('due dates are findable from the slash menu (P0.9)', () => {
   let editor
   afterEach(() => { editor?.destroy(); editor = null; document.body.innerHTML = '' })
@@ -441,15 +439,10 @@ describe('due dates are findable from the slash menu (P0.9)', () => {
     }
   })
 
-  it('the Checklist hint names the typed form', () => {
-    const checklist = ITEMS.find((i) => i.title === 'Checklist')
-    expect(checklist.description).toBe('Task list. Type @tomorrow for a reminder')
-  })
-
-  it('"Due date" sits with the basics, right after Checklist', () => {
-    const titles = ITEMS.map((i) => i.title)
-    expect(titles.indexOf('Due date')).toBe(titles.indexOf('Checklist') + 1)
-    expect(blockItemGroup(ITEMS.find((i) => i.title === 'Due date'))).toBe('basics')
+  it('"Due date" stands with the lists, and says which days it can be', () => {
+    const lists = groupedSlashItems(ITEMS, []).filter((i) => i.section === 'lists')
+    expect(lists.map((i) => i.title)).toEqual(['Checklist', 'Bullet list', 'Numbered list', 'Due date', 'Reminder'])
+    expect(lists.find((i) => i.title === 'Due date').description).toBe('Today, tomorrow or a day you pick')
   })
 
   it('running it replaces "/due" with an "@" before the cursor, which opens the @ list', () => {
@@ -518,7 +511,8 @@ describe('/plan (Tier 2 part A)', () => {
     const bare = groupedSlashItems(ITEMS, [...widgetItems(''), ...factItems(''), ...consensusFactItems(''), ...hints])
     expect(bare.filter((i) => i.cmd === 'plan')).toHaveLength(1)
     expect(bare.filter((i) => i.title === 'Trade plan')).toHaveLength(1)
-    expect(bare.find((i) => i.cmd === 'plan').group).toBe('plan')
+    const mine = bare.filter((i) => i.section === 'trading')
+    expect(mine[0].cmd).toBe('plan')          // the plan leads "My trading"
   })
   it('is OFF with the journal-styles switch: nothing is offered', () => {
     journalStylesEnabled.mockImplementation(() => false)
@@ -532,18 +526,17 @@ describe('/plan (Tier 2 part A)', () => {
 describe('/remind', () => {
   let editor
   afterEach(() => { editor?.destroy(); editor = null; document.body.innerHTML = '' })
-  it('the Reminder row is a Basics item and ranks first for "remind"', () => {
+  it('the Reminder row ranks first for "remind"', () => {
     const reminder = ITEMS.find((i) => i.title === 'Reminder')
     expect(reminder.keywords).toEqual(['remind', 'reminder', 'follow up'])
-    expect(blockItemGroup(reminder)).toBe('basics')
     expect(rankedBlockItems(ITEMS, 'remind')[0].title).toBe('Reminder')
     expect(rankedBlockItems(ITEMS, 'follow').map((i) => i.title)).toContain('Reminder')
   })
-  it('sits in Basics right after "Due date", in the menu and in the bare-slash order', () => {
+  it('sits right after "Due date", among the typed matches and in the bare-slash order', () => {
     const titles = ITEMS.map((i) => i.title)
     expect(titles.indexOf('Reminder')).toBe(titles.indexOf('Due date') + 1)
-    const basics = groupedSlashItems(ITEMS, []).filter((i) => i.group === 'basics').map((i) => i.title)
-    expect(basics.indexOf('Reminder')).toBe(basics.indexOf('Due date') + 1)
+    const lists = groupedSlashItems(ITEMS, []).filter((i) => i.section === 'lists').map((i) => i.title)
+    expect(lists.indexOf('Reminder')).toBe(lists.indexOf('Due date') + 1)
   })
   it('running it replaces "/remind" with an unticked task that holds the lead and an "@", and the date list opens', () => {
     const el = document.createElement('div')
@@ -593,7 +586,7 @@ describe('snapshot widget items (Task 8)', () => {
     expect(snapshotWidgetItems('ticker NVDA').map((i) => i.title)).toEqual(['Ticker card — NVDA'])
   })
 
-  it('wave 2 on: My rules check and My recurring mistakes appear under Reviewing; wave 2 off: neither', () => {
+  it('wave 2 on: My rules check and My recurring mistakes stand under My trading; wave 2 off: neither', () => {
     latchNotebookFlags({ notebook_widgets_w2_enabled: true })
     const on = snapshotWidgetItems('')
     const mine = on.filter((i) => ['My rules check', 'My recurring mistakes'].includes(i.title))
@@ -601,8 +594,9 @@ describe('snapshot widget items (Task 8)', () => {
     expect(mine.every((i) => i.group === 'review')).toBe(true)
     const { container } = render(<SlashList items={groupedSlashItems(ITEMS, on)} command={() => {}} />)
     const labels = [...container.querySelectorAll('[data-slash-label]')].map((n) => n.textContent)
-    // S8: a review widget keeps its moment tag and shows under Trading (the section M3 names).
-    expect(labels).toContain('Trading')
+    expect(labels).toContain('My trading')
+    const placed = groupedSlashItems(ITEMS, on).filter((i) => mine.some((m) => m.title === i.title))
+    expect(placed.map((i) => i.section)).toEqual(['trading', 'trading'])
     expect(screen.getByText('My rules check')).toBeInTheDocument()
     expect(screen.getByText('My recurring mistakes')).toBeInTheDocument()
     // Control: with wave 2 off (wave 1 on) neither is offered, but wave 1's Reviewing items still are.
@@ -614,20 +608,22 @@ describe('snapshot widget items (Task 8)', () => {
     expect(off).toContain('My P&L and stats')
   })
 
-  it('wave 3 on: Market on my names under Before the open, /flow NVDA under Planning a trade; wave 3 off: neither', () => {
+  it('wave 3 on: Market on my names under My trading, /flow NVDA under From the market; wave 3 off: neither', () => {
     latchNotebookFlags({ notebook_widgets_w3_enabled: true })
     const on = snapshotWidgetItems('')
     const names = on.find((i) => i.title === 'Market on my names')
     const flow = on.find((i) => i.title === 'Options flow on a ticker')
     expect(names.group).toBe('open')
     expect(flow.group).toBe('plan')
-    expect(flow.description).toBe('Type a symbol — e.g. /flow NVDA')
+    expect(flow.description).not.toMatch(/Type a symbol/)      // before the command is typed it says what it is
+    expect(snapshotWidgetItems('flow')[0].description).toBe('Type a symbol, like /flow NVDA')
     expect(snapshotWidgetItems('flow NVDA').map((i) => i.title)).toEqual(['Options flow on a ticker — NVDA'])
     expect(snapshotWidgetItems('flow nvda!')).toEqual([])
     const { container } = render(<SlashList items={groupedSlashItems(ITEMS, on)} command={() => {}} />)
     const labels = [...container.querySelectorAll('[data-slash-label]')].map((n) => n.textContent)
-    // S8: both are live data now (M3's section); their moment tags are unchanged above.
-    expect(labels).toEqual(expect.arrayContaining(['Live data']))
+    expect(labels).toEqual(expect.arrayContaining(['My trading', 'From the market']))
+    const placed = Object.fromEntries(groupedSlashItems(ITEMS, on).map((i) => [i.title, i.section]))
+    expect([placed['Market on my names'], placed['Options flow on a ticker']]).toEqual(['trading', 'market'])
     expect(screen.getByText('Market on my names')).toBeInTheDocument()
     expect(screen.getByText('Options flow on a ticker')).toBeInTheDocument()
     // Control: with wave 3 off (waves 1 and 2 on) neither is offered, but wave 1's items still are.
@@ -658,28 +654,27 @@ describe('snapshot widget items (Task 8)', () => {
     expect(t).not.toContain('Market on my names')      // wave 3
   })
 
-  // S8 (M3) replaced the five moment labels with the five sections; the moments still order rows inside one.
-  it('bare_slash_sections_in_order: the menu shows the five section labels in order', () => {
+  it('bare_slash_sections_in_order: the menu shows the section labels in order', () => {
     latchNotebookFlags(WAVES_ON)
     const items = bare()
     const order = items.map((i) => i.section).filter((g, i, a) => g !== a[i - 1])
-    expect(order).toEqual(['basics', 'live', 'trading', 'ai', 'embeds'])
+    expect(order).toEqual(['text', 'lists', 'media', 'charts', 'trading', 'market'])
     const { container } = render(<SlashList items={items} command={() => {}} />)
     const labels = [...container.querySelectorAll('[data-slash-label]')].map((n) => n.textContent)
-    expect(labels).toEqual(['Basics', 'Live data', 'Trading', 'AI', 'Embeds'])
+    expect(labels).toEqual(['Text', 'Lists', 'Media', 'Charts', 'My trading', 'From the market'])
     expect(screen.getByText('My watchlist today')).toBeInTheDocument()
     expect(screen.getByText('Ticker card')).toBeInTheDocument()
     expect(screen.getByText('My P&L and stats')).toBeInTheDocument()
     expect(screen.queryByText('Before the open')).toBeNull()
   })
 
-  it('with every wave off, the bare list leads with Basics, live data next', () => {
+  it('with every wave off, the bare list still leads with the text blocks and offers the charts', () => {
     const items = bare()
     expect(items[0].title).toBe('Heading 1')
     expect(items.some((i) => i.group === 'open')).toBe(false)
-    expect(items.find((i) => i.section === 'live').title).toBe('Chart')
+    expect(items.find((i) => i.section === 'charts').title).toBe('Chart')
     render(<SlashList items={items} command={() => {}} />)
-    expect(screen.getByText('Live data')).toBeInTheDocument()
+    expect(screen.getByText('Charts')).toBeInTheDocument()
     expect(screen.queryByText('Planning a trade')).toBeNull()
   })
 
@@ -688,7 +683,7 @@ describe('snapshot widget items (Task 8)', () => {
     // 'ti' also answers kinds whose words contain it ("reporting"), like any block; one item completes.
     const items = snapshotWidgetItems('ti').filter((i) => i.cmd === 'ticker')
     expect(items.map((i) => i.title)).toEqual(['Ticker card'])
-    expect(items[0].description).toBe('Type a symbol — e.g. /ticker NVDA')
+    expect(snapshotWidgetItems('ticker')[0].description).toBe('Type a symbol, like /ticker NVDA')
     const ed = mount('<p>/ti</p>')
     items[0].command({ editor: ed, range: slashRange(ed) })
     expect(ed.state.doc.textContent).toBe('/ticker ')
@@ -991,7 +986,6 @@ describe('chart sets and presets (Task 17)', () => {
     // Off, the menu never reads the preference at all.
     expect(global.fetch).not.toHaveBeenCalled()
     expect(slashItems('set', null).map((i) => i.title)).not.toContain('Manage chart sets')
-    // S8: the moment labels gave way to M3's five sections; the group tag is what says the rows are there.
     expect(slashItems('', null).some((i) => i.group === 'mine')).toBe(false)
     // Control: the same queries answer once wave 5 is on and the background load has landed.
     __resetNotebookFlags()
@@ -1040,20 +1034,19 @@ describe('chart sets and presets (Task 17)', () => {
     expect(screen.queryByText('Set — A set')).toBeNull()
   })
 
-  it('a bare / shows the member presets and sets under "My presets"', async () => {
+  it('a bare / shows the member presets and sets under "My tools"', async () => {
     latchNotebookFlags(W5)
     const items = slashItems('', null, await loaded(''))
-    // S8: the moment labels gave way to M3's five sections; the group tag is what says the rows are there.
-    expect(labelsOf(items)).toContain('Embeds')
-    expect(items.filter((i) => i.group === 'mine').map((i) => i.title))
+    expect(labelsOf(items).at(-1)).toBe('My tools')
+    expect(items.filter((i) => i.section === 'tools').map((i) => i.title))
       .toEqual(['Preset — Flagged only', 'Set — Semis', 'Manage chart sets'])
   })
 
-  it('/preset lists presets under "My presets" and inserts with the normal fetch-and-freeze', async () => {
+  it('/preset lists the presets first and inserts with the normal fetch-and-freeze', async () => {
     latchNotebookFlags(W5)
     const typed = slashItems('preset', null, await loaded('preset'))
     expect(typed[0]).toMatchObject({ title: 'Preset — Flagged only', group: 'mine' })
-    expect(labelsOf(typed)).toContain('My presets')
+    expect(labelsOf(typed)).toEqual([])       // what was typed is the heading
     global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({
       asOf: '2026-10-20T14:00:00Z', source: 'market', listLabel: 'Flagged', rows: [], truncated: 0,
     }) }))
@@ -1089,14 +1082,28 @@ describe('chart sets and presets (Task 17)', () => {
       await act(async () => { editor.commands.insertContent('/') })
     }
 
-    it('a bare / renders Basics immediately while the preference read is pending', async () => {
+    it('a bare / renders its ten rows immediately while the preference read is pending, and the member\'s own join when it lands', async () => {
       latchNotebookFlags(W5)
       await typeSlash()
       await waitFor(() => expect(menus()).toHaveLength(1))
-      expect(menus()[0].parentElement.textContent).toContain('Basics')
       expect(screen.getByText('Heading 1')).toBeInTheDocument()
       expect(release).toBeTypeOf('function')   // control: the read really is still pending
-      expect(menus()[0].parentElement.textContent).not.toContain('My presets')
+      const count = () => Number(/Show all (\d+)/.exec(menus()[0].textContent)?.[1])
+      const before = count()
+      expect(before).toBeGreaterThan(10)
+      await act(async () => { release(); await __mineLoad() })
+      await waitFor(() => expect(count()).toBe(before + 3))   // a preset, a set, "Manage chart sets"
+    })
+
+    it('a word only the member\'s own rows answer is not called missing before the read has landed, and finds them after it', async () => {
+      latchNotebookFlags(W5)
+      await typeSlash()
+      await waitFor(() => expect(menus()).toHaveLength(1))
+      await act(async () => { editor.commands.insertContent('sets') })
+      expect(document.querySelector('[data-testid="slash-no-match"]')).toBeNull()
+      expect(document.body.textContent).not.toContain('No block called')
+      await act(async () => { release(); await __mineLoad() })
+      await waitFor(() => expect(menus()[0]?.textContent || '').toContain('Manage chart sets'))
     })
 
     it('a read that lands after Escape mounts no popup', async () => {

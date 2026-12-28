@@ -1,0 +1,265 @@
+/* A page of the Notebook that stands beside the list of notes (a ticker's research, the setups board): the way back and
+   its name on one line (PageHead.jsx), then cards. A card holds parts under their names and rows with a thin line
+   between them; nothing in it has a box of its own. The room at the sides is the frame's: the Journal's, the ticker
+   page's or a Terminal panel's. */
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space-sm) 0 var(--space-2xl);
+  color: var(--set-text);
+  font-size: var(--text-md);
+}
+/* On the ticker page and in a Terminal panel it is as wide as the parts around it. */
+.page[data-embedded] {
+  max-width: none;
+  padding: 0;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  min-height: 36px;
+  padding-bottom: var(--space-sm);
+}
+.name {
+  display: flex;
+  flex: 1 1 0;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-width: min(100%, 140px);
+}
+.title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  color: var(--set-bright);
+}
+.title,
+.sub {
+  white-space: nowrap;
+}
+.sub {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-base);
+  color: var(--set-faint);
+  text-overflow: ellipsis;
+}
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  margin-left: auto;
+}
+.card {
+  padding: var(--space-md) var(--space-lg) var(--space-lg);
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+}
+.card + .card,
+.notice {
+  margin-top: var(--space-md);
+}
+.notice {
+  margin-bottom: var(--space-md);
+}
+.section + .section {
+  margin-top: var(--space-lg);
+}
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-sm);
+  min-height: 28px;
+}
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--set-bright);
+}
+.sectionNote {
+  font-size: var(--text-base);
+  color: var(--set-faint);
+}
+.sectionEnd {
+  margin-left: auto;
+}
+/* A part that is folded until it is asked for: its name is the button. */
+.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--set-dim);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fold:hover {
+  color: var(--set-bright);
+}
+.fold:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* Rows reach a little past the words around them, so a row under the pointer has room on both sides. */
+.rows {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+.rows > li + li {
+  border-top: 1px solid var(--set-line);
+}
+.row {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  text-decoration: none;
+}
+:is(button, a).row {
+  cursor: pointer;
+}
+:is(button, a).row:hover {
+  background: var(--set-soft);
+  color: var(--set-bright);
+}
+.row:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
+.rowTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowText {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-base);
+  color: var(--set-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowEnd {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-md);
+  margin-left: auto;
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+  color: var(--set-faint);
+}
+.value {
+  color: var(--set-text);
+}
+/* A ticker that opens its research. */
+.symbol {
+  flex: none;
+  min-width: 48px;
+  font-weight: 600;
+  color: var(--set-bright);
+  text-decoration: none;
+}
+.symbol:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.symbol:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* Two short lines: what a row says, then what it is about. */
+.rowMain {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+/* What something is, in one word. */
+.word {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--set-soft);
+  color: var(--set-text);
+  font-size: var(--text-sm);
+}
+.empty {
+  margin: 0;
+  color: var(--set-dim);
+  line-height: 1.5;
+}
+/* A quiet word that goes somewhere, at the end of a line. */
+.go {
+  font-size: var(--text-base);
+  color: var(--set-dim);
+  text-decoration: none;
+}
+.go:hover {
+  color: var(--set-bright);
+}
+.go:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 1024px) {
+  .row,
+  .fold,
+  .symbol {
+    min-height: var(--tap-min);
+  }
+  .symbol {
+    display: inline-flex;
+    align-items: center;
+  }
+  /* One line high, pressed as 44 px. */
+  .go {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
+    padding: 0 8px;
+    margin: -8px -8px -8px 0;
+  }
+}
+@media (max-width: 640px) {
+  .page:not([data-embedded]) {
+    padding: var(--space-xs) 0 var(--space-2xl);
+  }
+  .card {
+    padding: var(--space-sm) var(--space-md) var(--space-md);
+  }
+}

@@ -1,134 +1,62 @@
-.wrap {
-  min-height: 320px;
-}
-.centered {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 40px 16px;
-  color: var(--text-muted);
-  text-align: center;
-}
-.emptyHint {
-  max-width: 380px;
-  font-size: 13px;
-}
+/* The History window: the versions on the left, the chosen one on the right (NoteHistoryPanel.jsx). */
+.wrap { min-height: 360px; }
+.quiet { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 12px 0; color: var(--set-dim); font-size: var(--text-md); line-height: 1.5; }
+.quiet[role='status'] { --bg-elevated: var(--set-soft); --bg-hover: var(--set-soft-hi); } /* the waiting bars (Skeleton.module.css) are drawn in these two */
+.split { display: flex; align-items: flex-start; gap: 24px; }
 
-.split {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
+.list { flex: 0 0 216px; max-height: 62vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.item {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 32px; justify-content: center; padding: 8px; border: 0; border-radius: var(--radius-md); background: none;
+  color: var(--set-text); font: 500 var(--text-md)/1.4 var(--font-sans, inherit); text-align: left; cursor: pointer;
 }
-/* Touch tier (≤1024px, matching app/src/styles/breakpoints.css) never forces
-   the list and the detail pane side-by-side -- the list becomes a horizontal
-   scroller above a full-width detail pane instead of squeezing both into a
-   sheet that's already a phone-width bottom sheet. */
+.item:hover { background: var(--set-soft); }
+.item[aria-current] { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 0 50% / 2px calc(100% - 12px) no-repeat, var(--set-selected); color: var(--set-bright); } /* gold: the version that is open */
+.item:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.when { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ago,
+.name { color: var(--set-faint); font-size: var(--text-base); font-weight: 400; }
+.name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.detail { flex: 1; min-width: 0; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.head > [role='tablist'] { margin: 0; }
+.head [role='tab'] { flex: none; padding: 0 12px; }
+.done,
+.failed { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--set-text); font-size: var(--text-md); line-height: 1.5; }
+.done > svg { flex: none; color: var(--set-good); }
+.failed { color: var(--set-bad); }
+
+/* Taken out: struck through. Added: underlined. The colour only helps. */
+.legend { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; color: var(--set-dim); font-size: var(--text-base); }
+.diff { margin: 8px 0 0; color: var(--set-text); font-size: var(--text-lg); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.legend del,
+.diff del { border-radius: var(--radius-sm); background: var(--set-bad-soft); color: var(--set-bad); text-decoration: line-through; }
+.legend ins,
+.diff ins { border-radius: var(--radius-sm); background: color-mix(in srgb, var(--set-good) 10%, transparent); color: var(--set-good); text-decoration: underline; text-underline-offset: 3px; }
+.cut { color: var(--set-faint); padding: 0 4px; }
+
+/* The AI's change sets, above the versions (AiChangeSetHistory.jsx). */
+.sets { margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid var(--set-line); }
+.sets ul { margin: 0; padding: 0; list-style: none; }
+.sets li { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+.setText { flex: 1; min-width: 0; color: var(--set-text); font-size: var(--text-md); line-height: 1.45; overflow-wrap: anywhere; }
+.setText small { display: block; color: var(--set-faint); font-size: var(--text-base); }
+.sets p { margin: 4px 0 0; color: var(--set-text); font-size: var(--text-base); }
+.sets p[role='alert'] { color: var(--set-bad); }
+
+/* Phone and tablet: the versions are a row to slide above the one that is open. */
 @media (max-width: 1024px) {
-  .split { flex-direction: column; }
-  .list { flex-direction: row; overflow-x: auto; max-height: none; width: 100%; gap: 6px; }
-  .list li { flex: 0 0 auto; }
+  .split { flex-direction: column; gap: 24px; }
+  .list { display: flex; flex: none; gap: 4px; width: 100%; max-height: none; overflow-x: auto; scrollbar-width: none; }
+  .list li { flex: none; }
+  .item { min-height: var(--tap-min); padding: 8px 12px; }
+  .when { flex-direction: column; gap: 0; }
+  .detail { width: 100%; }
+  .item[aria-current] { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 50% 100% / calc(100% - 12px) 2px no-repeat, var(--set-selected); }
 }
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  width: 220px;
-  flex: 0 0 220px;
-  max-height: 60vh;
-  overflow-y: auto;
-  border-right: 1px solid var(--border);
-}
-.listItem {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 8px 10px;
-  cursor: pointer;
-  color: var(--text);
-  min-height: 44px;
-}
-.listItem:hover { background: var(--bg-hover); }
-.listItemActive { background: var(--set-soft-hi); border: 1px solid var(--border-accent); box-shadow: inset 2px 0 0 var(--ut-gold); }
-.listItemTitle {
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-.listItemTime {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.detail {
-  flex: 1;
-  min-width: 0;
-}
-.detailHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-.tabs { display: flex; gap: 4px; }
-.tab, .tabActive {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 5px 10px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-size: 12px;
-  min-height: 44px;
-}
-.tabActive { color: var(--text-bright); border-color: transparent; background: var(--set-soft-hi); box-shadow: inset 0 -2px 0 var(--ut-gold); }
-
-.statusOk {
-  background: color-mix(in srgb, var(--set-good) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--set-good) 35%, transparent);
-  color: var(--set-good);
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  margin-bottom: 10px;
-}
-.statusErr {
-  background: var(--set-bad-soft);
-  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
-  color: var(--error-ink);
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  margin-bottom: 10px;
-}
-
-.diffWrap { padding: 4px 2px; }
-.diffText {
-  font-size: 14px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  color: var(--text);
-}
-.diffRemoved {
-  color: var(--error-ink);
-  background: var(--set-bad-soft);
-  text-decoration: line-through;
-}
-.diffAdded {
-  color: var(--set-good);
-  background: color-mix(in srgb, var(--set-good) 10%, transparent);
-  text-decoration: none;
+@media (max-width: 640px) {
+  .head { flex-wrap: wrap; }
+  .head > button { flex: 1 1 100%; }
+  .head > [role='tablist'] { flex: 1 1 100%; }
+  .head [role='tab'] { flex: 1; }
 }

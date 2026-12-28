@@ -3,7 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react'
 
 // Select a daily (non-1D) range so the mocked broker-performance equitySeries
 // drives the curve (the default 1D range reconstructs from intraday bars).
-const selectDailyRange = () => fireEvent.click(screen.getByRole('tab', { name: '3M' }))
+const selectDailyRange = () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Period: Today/ }))
+  fireEvent.click(screen.getByRole('option', { name: '3 months' }))
+}
 
 let mockPerf = {
   data: {
@@ -22,7 +25,11 @@ let mockPerf = {
 }
 vi.mock('../hooks/useJ2BrokerPerformance', () => ({ default: () => mockPerf }))
 
-import BrokerAccountHero, { indexFromFraction, resolveHeadlineEquity } from './BrokerAccountHero'
+let mockToday = { series: null, loading: false, failedSymbols: [] }
+vi.mock('../hooks/useIntradayEquityCurve', () => ({ default: () => mockToday }))
+
+import BrokerAccountHero, { indexFromFraction } from './BrokerAccountHero'
+import { resolveHeadlineEquity } from '../lib/accountHeadline'
 
 describe('resolveHeadlineEquity (broker-truth coherence guard)', () => {
   it('trusts the live reconstruction when it agrees with broker truth', () => {
@@ -112,7 +119,7 @@ describe('BrokerAccountHero', () => {
   beforeEach(resetPerf)
 
   it('renders account value, the daily equity curve, range change, and margin used', () => {
-    const { container } = render(<BrokerAccountHero account={brokerAccount} aggregates={aggregates} />)
+    const { container } = render(<BrokerAccountHero full account={brokerAccount} aggregates={aggregates} />)
     selectDailyRange()
     expect(screen.getByText('$14,632.18')).toBeInTheDocument()      // account value
     expect(container.querySelector('svg')).toBeInTheDocument()      // the curve
@@ -120,13 +127,39 @@ describe('BrokerAccountHero', () => {
     expect(screen.getByText(/\+\$2,632\.18/)).toBeInTheDocument()
     expect(screen.getByText('Margin used')).toBeInTheDocument()
     expect(screen.getByText('$12,053.04')).toBeInTheDocument()      // = -brokerCash
+    expect(screen.getByText('Open P&L')).toBeInTheDocument()
+    expect(screen.getByText('178.0%')).toBeInTheDocument()          // Invested
+    // the part before the broker was connected is worked out, and says so
+    expect(screen.getByText(', partly estimated')).toBeInTheDocument()
+  })
+
+  it('no margin, no figure of it', () => {
+    render(<BrokerAccountHero full account={{ ...brokerAccount, brokerCash: 1200 }} aggregates={aggregates} />)
+    expect(screen.getByText('$1,200.00')).toBeInTheDocument()       // Cash
+    expect(screen.queryByText('Margin used')).toBeNull()
+  })
+
+  it('no change is neither won nor lost: it has no color', () => {
+    render(
+      <BrokerAccountHero full account={brokerAccount} aggregates={aggregates}
+        liveSummary={{ netLiq: 14632, today: 0, todayPct: 0 }} />)
+    expect(screen.getByText(/^\$0\.00/).className).not.toMatch(/pos|neg/)
+  })
+
+  it('a period whose values could not be read says so, with a way to ask again', () => {
+    const refresh = vi.fn()
+    mockPerf = { data: undefined, isLoading: false, error: new Error('500'), refresh }
+    render(<BrokerAccountHero full account={brokerAccount} aggregates={aggregates} />)
+    selectDailyRange()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it('Cash + Margin used prefer the fill-derived brokerCashLive over the sync-stale cash', () => {
     // 2026-08-26 incident: cash synced pre-market, then an intraday buy — the
     // backend derives the true current cash; every cash consumer must use it.
     const acct = { ...brokerAccount, brokerCashLive: -22047.04, brokerCashLiveFills: 1 }
-    render(<BrokerAccountHero account={acct} aggregates={aggregates} />)
+    render(<BrokerAccountHero full account={acct} aggregates={aggregates} />)
     selectDailyRange()
     expect(screen.getByText('-$22,047.04')).toBeInTheDocument()  // Cash stat
     expect(screen.getByText('$22,047.04')).toBeInTheDocument()   // Margin used
@@ -141,7 +174,7 @@ describe('BrokerAccountHero', () => {
       { date: '2026-04-01', value: 12000, estimated: true },
       { date: '2026-05-01', value: 14632.18, estimated: true },
     ]
-    const { container } = render(<BrokerAccountHero account={brokerAccount} aggregates={aggregates} />)
+    const { container } = render(<BrokerAccountHero full account={brokerAccount} aggregates={aggregates} />)
     selectDailyRange()
     expect(container.querySelector('svg')).toBeInTheDocument()      // curve shows
     expect(screen.getByText('$14,632.18')).toBeInTheDocument()
@@ -155,7 +188,7 @@ describe('BrokerAccountHero', () => {
       { date: '2026-06-16', value: 14000, estimated: false },
       { date: '2026-06-17', value: 14632.18, estimated: true },
     ]
-    const { container } = render(<BrokerAccountHero account={brokerAccount} aggregates={aggregates} />)
+    const { container } = render(<BrokerAccountHero full account={brokerAccount} aggregates={aggregates} />)
     selectDailyRange()
     expect(container.querySelector('svg')).toBeInTheDocument()      // curve renders
     expect(screen.getByText('$14,632.18')).toBeInTheDocument()      // account value
@@ -163,7 +196,7 @@ describe('BrokerAccountHero', () => {
 
   it('returns null for a non-broker account', () => {
     const { container } = render(
-      <BrokerAccountHero account={{ balanceSource: 'manual' }} aggregates={aggregates} />)
+      <BrokerAccountHero full account={{ balanceSource: 'manual' }} aggregates={aggregates} />)
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -171,6 +204,7 @@ describe('BrokerAccountHero', () => {
     const account = { balanceSource: 'broker', brokerTotalEquity: 10000, brokerCash: 2000 }
     render(
       <BrokerAccountHero
+        full
         account={account}
         aggregates={{ unrealized: 0, invested: 0.8, count: 1, value: 8000 }}
         liveSummary={{ netLiq: 10020, marketValue: 8020, today: -50, todayPct: -0.005 }}
@@ -178,7 +212,7 @@ describe('BrokerAccountHero', () => {
       />,
     )
     expect(screen.getByText('$10,020.00')).toBeInTheDocument()   // net-liq headline
-    expect(screen.getByText(/LIVE/i)).toBeInTheDocument()
+    expect(screen.getByText(', live')).toBeInTheDocument()
     expect(screen.getByText(/-\$50\.00/)).toBeInTheDocument()    // Today $ (down)
   })
 
@@ -192,6 +226,7 @@ describe('BrokerAccountHero', () => {
     }
     render(
       <BrokerAccountHero
+        full
         account={account}
         aggregates={{ unrealized: 2236.72, invested: 0.487 }}
         liveSummary={{ netLiq: -17774.10, marketValue: 4673.11, today: 98.07, todayPct: 0.005 }}
@@ -203,13 +238,64 @@ describe('BrokerAccountHero', () => {
   })
 })
 
+// ── Under the line of figures of the open positions: the chart, and nothing that line says already ──
+describe('the chart alone', () => {
+  const live = { netLiq: 14632.18, today: 40, todayPct: 0.003 }
+  const chart = (props) => render(<BrokerAccountHero account={brokerAccount} aggregates={aggregates} liveSummary={live} {...props} />)
+  beforeEach(() => { resetPerf(); mockToday = { series: null, loading: false, failedSymbols: [] } })
+
+  it('says neither the value nor the dollars of the day nor the figures beside them; the cash is said nowhere else', () => {
+    const { container } = chart()
+    expect(screen.getByRole('region', { name: 'Account value over time' })).toBeInTheDocument()
+    for (const said of ['Account value', 'Buying power', 'Open P&L', 'Invested']) expect(screen.queryByText(said)).toBeNull()
+    expect(container.textContent).not.toMatch(/14,632\.18|\$40\.00/)
+    expect(screen.getByText('+0.3%')).toHaveTextContent('+0.3% today')
+    expect(screen.getByText('Cash').parentElement).toHaveTextContent('-$12,053.04')
+    expect(screen.queryByRole('button', { name: /hide|privacy/i })).toBeNull()      // the eye stands beside the value
+  })
+
+  it('its menu wears the member\'s colours on every page it stands on', () => {
+    chart()
+    expect(screen.getByRole('button', { name: /^Period/ }).closest('[data-menus="theme"]')).not.toBeNull()
+  })
+
+  it('a longer period says what it made, and the point under the pointer its value and date', () => {
+    const { container } = chart()
+    selectDailyRange()
+    expect(screen.getByText(/\+\$2,632\.18/)).toHaveTextContent('+$2,632.18 (+21.9%) in 3 months, partly estimated')
+    const curve = container.querySelector('svg[viewBox="0 0 100 100"]').parentElement
+    curve.getBoundingClientRect = () => ({ left: 0, width: 300, top: 0, height: 170, right: 300, bottom: 170 })
+    fireEvent.pointerMove(curve, { clientX: 100, pointerType: 'mouse' })
+    expect(screen.getByText('$13,500.00')).toHaveAttribute('data-private')
+    expect(screen.getByText(/\+\$1,500\.00/)).toHaveTextContent('+$1,500.00 (+12.5%) May 1, 2026')
+    fireEvent.pointerLeave(curve)
+    expect(screen.queryByText('$13,500.00')).toBeNull()
+  })
+
+  it('without a line of today it says why', () => {
+    const held = [{ symbol: 'NVDA', side: 'Long', shares: 10, entryPrice: 100 }]
+    const { unmount } = chart({ positions: held })
+    expect(screen.getByText('Today’s line starts when the market opens.')).toBeInTheDocument()
+    unmount()
+    const { unmount: second } = chart({ positions: [] })
+    expect(screen.getByText('Today’s line is drawn from shares, and you hold none.')).toBeInTheDocument()
+    second()
+    const retry = vi.fn()
+    mockToday = { series: null, loading: false, failedSymbols: ['NVDA', 'PLTR'], retry }
+    chart({ positions: held })
+    expect(screen.getByText("Couldn't load today's prices of NVDA and PLTR.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+})
+
 // ── RH extended-hours split (After-Hours / Overnight) ───────────────────────
 describe('extended-hours hero rows', () => {
   const positions = [
     { symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' },
   ]
 
-  it('post-market: Today freezes at the close and After-Hours gets its own line', () => {
+  it('post-market: Today freezes at the close and After hours gets its own line', () => {
     const prices = {
       AAPL: {
         price: 112, ext_price: 112, ext_session: 'post_market',
@@ -218,6 +304,7 @@ describe('extended-hours hero rows', () => {
     }
     render(
       <BrokerAccountHero
+        full
         account={brokerAccount}
         aggregates={aggregates}
         liveSummary={{ netLiq: 14632, today: 40, todayPct: 0.003 }}
@@ -226,10 +313,10 @@ describe('extended-hours hero rows', () => {
       />,
     )
     // Today (frozen regular leg) = 10 × (110 − 108) = +$20.00 AND
-    // After-Hours = 10 × (112 − 110) = +$20.00 — one line each.
+    // After hours = 10 × (112 − 110) = +$20.00 — one line each.
     expect(screen.getAllByText(/\+\$20\.00/)).toHaveLength(2)
-    expect(screen.getByText(/Today/)).toBeInTheDocument()
-    expect(screen.getByText('After-Hours')).toBeInTheDocument()
+    expect(screen.getByText('Today', { selector: 'span span' })).toBeInTheDocument()
+    expect(screen.getByText('After hours')).toBeInTheDocument()
   })
 
   it('REFUSES the split when the hero is composed from the brokers own marks', () => {
@@ -247,6 +334,7 @@ describe('extended-hours hero rows', () => {
     }
     render(
       <BrokerAccountHero
+        full
         account={brokerAccount}
         aggregates={aggregates}
         liveSummary={{ netLiq: 14632, today: 40, todayPct: 0.003 }}
@@ -255,7 +343,7 @@ describe('extended-hours hero rows', () => {
         preferBrokerMarks
       />,
     )
-    expect(screen.queryByText('After-Hours')).toBeNull()
+    expect(screen.queryByText('After hours')).toBeNull()
     // Today is the whole live-summary move, not the frozen +$20.00 leg.
     expect(screen.getByText(/\+\$40\.00/)).toBeInTheDocument()
     expect(screen.queryByText(/\+\$20\.00/)).toBeNull()
@@ -267,6 +355,7 @@ describe('extended-hours hero rows', () => {
     // answers it, and a formatter nothing renders is not a feature.
     render(
       <BrokerAccountHero
+        full
         account={brokerAccount}
         aggregates={aggregates}
         liveSummary={{
@@ -285,6 +374,7 @@ describe('extended-hours hero rows', () => {
   it('says NOTHING on an all-live book — a label on every screen is noise', () => {
     render(
       <BrokerAccountHero
+        full
         account={brokerAccount}
         aggregates={aggregates}
         liveSummary={{
@@ -306,6 +396,7 @@ describe('extended-hours hero rows', () => {
     }
     render(
       <BrokerAccountHero
+        full
         account={brokerAccount}
         aggregates={aggregates}
         liveSummary={{ netLiq: 14632, today: 30, todayPct: 0.002 }}
@@ -314,14 +405,15 @@ describe('extended-hours hero rows', () => {
       />,
     )
     expect(screen.getByText(/Overnight/)).toBeInTheDocument()
-    expect(screen.queryByText('After-Hours')).toBeNull()
-    expect(screen.queryByText(/Today/)).toBeNull()
+    expect(screen.queryByText('After hours')).toBeNull()
+    expect(screen.queryByText('Today', { selector: 'span span' })).toBeNull()   // only the period menu says it
   })
 
   it('regular session: unchanged single Today line', () => {
     const prices = { AAPL: { price: 111, prev_close: 108 } }
     render(
       <BrokerAccountHero
+        full
         account={brokerAccount}
         aggregates={aggregates}
         liveSummary={{ netLiq: 14632, today: 30, todayPct: 0.002 }}
@@ -329,8 +421,8 @@ describe('extended-hours hero rows', () => {
         prices={prices}
       />,
     )
-    expect(screen.getByText(/Today/)).toBeInTheDocument()
-    expect(screen.queryByText('After-Hours')).toBeNull()
+    expect(screen.getByText('Today', { selector: 'span span' })).toBeInTheDocument()
+    expect(screen.queryByText('After hours')).toBeNull()
     expect(screen.queryByText(/Overnight/)).toBeNull()
   })
 })

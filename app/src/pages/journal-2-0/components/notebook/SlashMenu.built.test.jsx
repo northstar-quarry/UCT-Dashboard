@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { Parser } from 'acorn'
 import jsx from 'acorn-jsx'
 import {
-  SLASH_GROUPS, SlashList, menuItems, builtItems, __builtLoad, __resetBuilt, __resetMine, __resetPicks, snapshotCommand,
+  SLASH_SECTIONS, SlashList, menuItems, builtItems, __builtLoad, __resetBuilt, __resetMine, __resetPicks, snapshotCommand,
 } from './SlashMenu'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { buildExtensions } from '../../lib/tiptap'
@@ -20,6 +20,7 @@ import { writeDraft, DRAFT_TTL_MS, RESUME_OFFER } from './widgetBuilder/builderD
 import { openWidgetBuilder } from './widgetBuilder/openWidgetBuilder.js'
 import { openMyTools } from './myTools/openMyTools.js'
 import { withInsertDoor } from '../../lib/notebookUsage'
+import { bareMenu, menuAsRows, SECTION_NAMES } from '../../lib/testing/slashOrder'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) {
@@ -86,35 +87,13 @@ afterEach(() => {
   cleanup()
 })
 
-// S8 (the audit's M3): a bare `/` now reads Basics, Live data, Trading, AI, Embeds. The snapshots below
-// keep the moment group each row carried, in the order it was captured; `inSections` re-orders them the
-// way M3 does, written out here from the spec rather than read from SlashMenu.jsx (a stable sort: within
-// a section the captured order stands). A wave that changes the list still reds against this.
-const LIVE_CAPTURES = new Set(['Chart', 'MTF stack', 'Before / after', 'Price', 'Analyst Consensus', 'Ticker card',
-  'Options flow on a ticker'])
-const S8_SECTIONS = ['basics', 'live', 'trading', 'ai', 'embeds']
-const s8Section = (row) => {
-  const [g, t] = row.split('|')
-  if (g === 'tools' || g === 'mine') return 'embeds'
-  if (g === 'open' || g === 'widgets') return 'live'
-  if (g === 'plan') return LIVE_CAPTURES.has(t) ? 'live' : 'trading'
-  if (g === 'review') return t === 'Transcript passage' ? 'embeds' : 'trading'
-  if (g === 'basics') return 'basics'
-  if (['Dictate', 'Writing help', 'Voice note'].includes(t)) return 'ai'
-  return ['UCT Terminal day', 'News and catalysts', 'Fundamentals', 'Breadth heatmap', 'My price alerts',
-    'Watchlist snapshot', 'Theme rankings', 'COT positioning', 'Model Book', 'Index levels', 'Scan results',
-    'New highs and lows', 'H/L Pulse', 'Volume surge', 'Options flow tape', 'Market map', 'Stock profile',
-    'Period sort', 'Breadth heat ribbon', 'Breadth today', 'Market Tide', 'The week ahead',
-    'COT heat map', 'Who is crowded', 'Every session since 2008', 'Most similar to today', 'Indexes'].includes(t) ? 'live' : 'basics'
-}
-const inSections = (rows) => S8_SECTIONS.flatMap((s) => rows.filter((r) => s8Section(r) === s))
-
-// The bare / list as it was before Task 8.18, item for item (group|title), captured from the code at 35e5014fce.
+// What a bare / offers, item for item (when it is reached for|title), as it was before Task 8.18; lib/testing/slashOrder.js says
+// where each one stands. A wave that adds, drops or moves a row reds against this.
 const BARE_ALL_OFF = [
-  'plan|Chart', 'plan|MTF stack', 'plan|Before / after', 'plan|Price', 'plan|Analyst Consensus',
+  'plan|Chart', 'plan|MTF stack', 'plan|Before / after', 'plan|Price', 'plan|Analyst consensus',
   'basics|Heading 1', 'basics|Heading 2', 'basics|Heading 3', 'basics|Bullet list', 'basics|Numbered list',
   'basics|Quote', 'basics|Divider', 'basics|Table', 'basics|Checklist', 'basics|Due date', 'basics|Reminder',
-  'basics|Callout', 'basics|Toggle', 'basics|Image',
+  'basics|Callout', 'basics|Toggle', 'basics|Image', 'basics|Attach a file',
   'more|Heading 4', 'more|Heading 5', 'more|Heading 6', 'more|Code block', 'more|2 columns', 'more|3 columns',
   'more|Table of contents', 'more|Inline math', 'more|Math block', 'more|Emoji',
 ]
@@ -122,7 +101,7 @@ const BARE_ALL_BUT_8 = [
   'open|My watchlist today', 'open|My names reporting', 'open|Market on my names', 'open|Room buzz on my names',
   'open|My earnings reactions',
   'plan|Ticker card', 'plan|Options flow on a ticker', 'plan|Chart', 'plan|MTF stack', 'plan|Before / after',
-  'plan|Price', 'plan|Analyst Consensus', 'plan|Trade plan', 'plan|Template', 'plan|Pre-entry checklist',
+  'plan|Price', 'plan|Analyst consensus', 'plan|Trade plan', 'plan|Template', 'plan|Pre-entry checklist',
   'plan|Price stamps', 'plan|Position sizing', 'plan|Position size calculator', 'plan|My rules',
   'plan|Morning wire and exposure',
   'plan|Earnings for my names', 'plan|My movers', 'plan|Key levels from my plans', 'plan|Post-trade review',
@@ -131,7 +110,7 @@ const BARE_ALL_BUT_8 = [
   'review|My recurring mistakes', 'review|My P&L calendar', 'review|My setup edge',
   'basics|Heading 1', 'basics|Heading 2', 'basics|Heading 3', 'basics|Bullet list', 'basics|Numbered list',
   'basics|Quote', 'basics|Divider', 'basics|Table', 'basics|Checklist', 'basics|Due date', 'basics|Reminder',
-  'basics|Callout', 'basics|Toggle', 'basics|Image',
+  'basics|Callout', 'basics|Toggle', 'basics|Image', 'basics|Attach a file',
   'more|UCT Terminal day', 'more|News and catalysts', 'more|Fundamentals', 'more|Breadth heatmap',
   'more|My price alerts', 'more|Watchlist snapshot', 'more|Theme rankings',
   // Tier 4 (S13.6 remainder): the COT and Model Book captures, reachable from a note.
@@ -153,36 +132,32 @@ async function bareList(ed = member()) {
   await new Promise((r) => setTimeout(r, 0))
   return menuItems('', ed)
 }
-const asRows = (items) => items.map((i) => `${i.group}|${i.title}`)
 
 describe('the Mine group is dark while wave 8 is off', () => {
   it('mine_group_absent_when_w8_off_and_bare_list_unchanged', async () => {
     const net = installNet()
-    expect(asRows(await bareList())).toEqual(inSections(BARE_ALL_OFF))
+    expect(menuAsRows(await bareList())).toEqual(bareMenu(BARE_ALL_OFF))
     __resetNotebookFlags()
     latchNotebookFlags(ALL_BUT_8)
     const items = await bareList()
-    expect(asRows(items)).toEqual(inSections(BARE_ALL_BUT_8))
-    // S8: the moment labels gave way to M3's five sections; the group tag is what says the rows are there.
-    expect(items.some((i) => i.group === 'tools')).toBe(false)
+    expect(menuAsRows(items)).toEqual(bareMenu(BARE_ALL_BUT_8))
+    expect(items.some((i) => i.section === 'tools')).toBe(false)
     for (const q of ['build', 'widgets', 'tools', 'net', '']) expect(builtItems(q, member())).toEqual([])
     // Off, the menu never asks for the member's widgets.
     expect(net.calls.some((c) => c.url.startsWith('/api/j2/widget-definitions'))).toBe(false)
     // CONTROL: the same callback answers the Mine rows once wave 8 is on (so the off answer above is the gate's).
     __resetNotebookFlags()
     latchNotebookFlags({ ...ALL_BUT_8, ...W8 })
-    expect((await bareList()).some((i) => i.group === 'tools' && i.section === 'embeds')).toBe(true)
+    expect((await bareList()).some((i) => i.title === 'Build a widget' && i.section === 'tools')).toBe(true)
   })
 })
 
 describe('the Mine group (wave 8 on)', () => {
   beforeEach(() => latchNotebookFlags(W8))
 
-  it('my_presets_keeps_label', () => {
-    expect(SLASH_GROUPS.find((g) => g.id === 'mine')).toEqual({ id: 'mine', label: 'My presets' })
-    expect(SLASH_GROUPS.find((g) => g.id === 'tools')).toEqual({ id: 'tools', label: 'Mine' })
-    const ids = SLASH_GROUPS.map((g) => g.id)
-    expect(ids.indexOf('tools')).toBe(ids.indexOf('mine') - 1)
+  it('the member\'s own rows are the last section, named for what they are', () => {
+    expect(SLASH_SECTIONS.at(-1)).toEqual({ id: 'tools', label: 'My tools' })
+    expect(SLASH_SECTIONS.map((s) => s.label)).toEqual(SECTION_NAMES)
   })
 
   it('mine_group_order_build_first_manage_last', async () => {
@@ -190,11 +165,15 @@ describe('the Mine group (wave 8 on)', () => {
     const items = await bareList()
     expect(items.filter((i) => i.group === 'tools').map((i) => i.title))
       .toEqual(['Build a widget', 'Net P&L by setup', 'Win rate by hour', 'Manage my tools'])   // archived left out
-    // S8: the Mine rows sit under Embeds, the last section, after Basics.
+    // They stand under "My tools", the last section.
     const labels = labelsOf(items)
-    expect(labels).toContain('Embeds')
-    expect(labels.indexOf('Embeds')).toBeGreaterThan(labels.indexOf('Basics'))
-    expect(items.filter((i) => i.group === 'tools').every((i) => i.section === 'embeds')).toBe(true)
+    expect(labels[0]).toBe('Text')
+    expect(labels.at(-1)).toBe('My tools')
+    expect(items.filter((i) => i.group === 'tools').every((i) => i.section === 'tools')).toBe(true)
+    // A widget the member named like a block of the menu is still theirs.
+    installNet({ lists: { u1: [widget('w1', 'Table')] } })
+    __resetBuilt()
+    expect((await bareList()).filter((i) => i.title === 'Table').map((i) => i.section)).toEqual(['text', 'tools'])
     // Before the list has loaded, the two doors are there already (the list never holds the menu).
     __resetBuilt()
     expect(titles(builtItems('', member()))).toEqual(['Build a widget', 'Manage my tools'])

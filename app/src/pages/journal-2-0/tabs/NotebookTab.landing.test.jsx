@@ -8,7 +8,7 @@ import { SWRConfig } from 'swr'
  *   * a bare Notebook opens the notes list, whatever `notebook_landing` holds, and makes nothing (no day note);
  *   * `?view=home` (Research home's old address) opens the list too; `?view=today` opens the Daily brief, which no
  *     longer offers "Open the Notebook on" or a Research home link;
- *   * the list's toolbar has an "AI" button, before "Today's note", that opens the notebook-wide Ask.
+ *   * the list's toolbar has an "AI" button, before "+ New", that opens the notebook-wide Ask.
  * Through the real NotebookTab, the real Daily brief (TodayHome) and the real Ask panel: a stand-in home could not
  * show that a bare open fires no day-note request. The panel is a stand-in (FolderSidebar.dailyBrief.test.jsx).
  *
@@ -43,6 +43,7 @@ import { __setTodayLandingForTests } from '../lib/todayHome'
 import { setCurrentAccountId } from '../lib/offline/currentAccount'
 import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
 import { SAMPLE_COPY, SAMPLE_URL } from '../components/notebook/onboarding/sampleNotebook'
+import { NOTE_ACTION } from '../components/notebook/TodayHome'
 
 const T = { timeout: 20000 }
 vi.setConfig({ testTimeout: 40000 })
@@ -136,64 +137,39 @@ describe('the Daily brief (?view=today)', () => {
     expect(within(document.querySelector('[data-today-home]')).queryByRole('button', { name: 'All notes' })).toBeNull()
   })
 
-  // Final fix I4 (ruling): Start makes the note and STAYS on the brief. One POST (the list button's door, with the seed);
-  // the URL is still ?view=today and no note opens; the door's write into the brief's cache flips the button to "Open
-  // today's note" at once (the re-read is held here), focus moves to it and a polite status says so; when the re-read
-  // lands, the plan card draws the seeded lines.
-  it('B1 + I4: the brief reads with make=0; Start makes the note once and stays, the plan card arriving with the re-read', async () => {
+  // The brief reads today's note and never makes it by opening. Its one button does what "Today's note" does
+  // everywhere: ONE POST through the one door (with the seed), and the note opens.
+  it('B1: the brief reads with make=0; a press on "Today\'s note" makes the note once and opens it', async () => {
     const body = { ...TODAY_BODY, todayNote: { id: null, missing: true, trashed: false, created: false, items: [] } }
-    const seeded = {
-      ...TODAY_BODY,
-      todayNote: { id: 'made1', title: '2026-11-11 · Wednesday', missing: false, trashed: false, created: false,
-        items: [{ index: 0, text: 'Check your names: NVDA', checked: false }], openCount: 1, itemCount: 1 },
-    }
-    let made = false
-    let land
-    const reread = new Promise((r) => { land = r })
     global.fetch.mockImplementation(async (url, opts = {}) => {
       const u = String(url)
       const ok = (b) => ({ ok: true, status: 200, json: async () => b })
       if (u === '/api/auth/preferences') return ok(prefs)
       if (u.startsWith('/api/j2/note-folders')) return ok({ folders: [] })
-      if (u.startsWith('/api/j2/notes/today')) return made ? reread.then(() => ok(seeded)) : ok(body)
+      if (u.startsWith('/api/j2/notes/today')) return ok(body)
       if (u === '/api/j2/notes/daily' && opts.method === 'POST') {
-        made = true
         return ok({ note: { id: 'made1', title: '2026-11-11 · Wednesday', folderId: 'fd' }, created: true, templateMissing: false })
       }
       return ok({})
     })
     const where = { search: null }
-    // A fresh cache with a long dedupe window, so no other case's answer is in it and only the door's own revalidate
-    // can start the re-read.
     render(
       <SWRConfig value={{ dedupingInterval: 600_000, provider: () => new Map() }}>
         <MemoryRouter initialEntries={['/journal?view=today']}><NotebookTab /><LocationProbe into={where} /></MemoryRouter>
       </SWRConfig>,
     )
-    const start = await screen.findByRole('button', { name: "Start today's note" }, T)
+    const door = await screen.findByRole('button', { name: NOTE_ACTION }, T)
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
-    expect(dayNoteCalls()).toEqual(['/api/j2/notes/today?make=0'])
-    act(() => { start.click() })
-    const open = await screen.findByRole('button', { name: "Open today's note" }, T)
-    await waitFor(() => expect(document.activeElement).toBe(open), T)
-    const status = document.querySelector('[data-today-actions] [role="status"]')
-    expect(status.getAttribute('role')).toBe('status')
-    expect(status.textContent).toBe("Today's note started.")
+    expect(dayNoteCalls()).toEqual(['/api/j2/notes/today?make=0'])           // opening the page made nothing
+    act(() => { door.click() })
+    expect(await screen.findByTestId('note-editor', {}, T)).toBeTruthy()
     const posts = global.fetch.mock.calls.filter(([u, o]) => String(u) === '/api/j2/notes/daily' && o?.method === 'POST')
     expect(posts).toHaveLength(1)
     expect(JSON.parse(posts[0][1].body)).toMatchObject({ seedToday: true })
-    expect(screen.queryByTestId('note-editor')).toBeNull()
-    expect(where.search).toBe('?view=today')
-    expect(screen.queryByTestId('today-plan')).toBeNull()                    // the re-read is still held
-    await act(async () => { land() })
-    const plan = await screen.findByTestId('today-plan', {}, T)
-    expect(plan).toHaveTextContent('Check your names: NVDA')
-    expect(dayNoteCalls().filter((u) => u === '/api/j2/notes/today?make=0')).toHaveLength(2)
-    expect(where.search).toBe('?view=today')
-    expect(screen.queryByTestId('note-editor')).toBeNull()
+    expect(new URLSearchParams(where.search).get('note')).toBe('made1')
   })
 
-  it('I4: a failed Start says the failure sentence and the button reads "Start today\'s note" again', async () => {
+  it('a press that failed says so and leaves the page as it was, the button ready again', async () => {
     const body = { ...TODAY_BODY, todayNote: { id: null, missing: true, trashed: false, created: false, items: [] } }
     global.fetch.mockImplementation(async (url, opts = {}) => {
       const u = String(url)
@@ -211,12 +187,11 @@ describe('the Daily brief (?view=today)', () => {
         <MemoryRouter initialEntries={['/journal?view=today']}><NotebookTab /><LocationProbe into={where} /></MemoryRouter>
       </SWRConfig>,
     )
-    const start = await screen.findByRole('button', { name: "Start today's note" }, T)
-    act(() => { start.click() })
+    const door = await screen.findByRole('button', { name: NOTE_ACTION }, T)
+    act(() => { door.click() })
     expect(await screen.findByText("Couldn't open today's note. Nothing was created.", {}, T)).toBeTruthy()
-    await waitFor(() => expect(screen.getByRole('button', { name: "Start today's note" })).not.toBeDisabled(), T)
-    expect(screen.queryByRole('button', { name: "Open today's note" })).toBeNull()
-    expect(document.querySelector('[data-today-actions] [role="status"]').textContent).toBe('')
+    await waitFor(() => expect(screen.getByRole('button', { name: NOTE_ACTION })).toBeEnabled(), T)
+    expect(screen.queryByTestId('note-editor')).toBeNull()
     expect(where.search).toBe('?view=today')
     err.mockRestore()
   })
@@ -243,7 +218,7 @@ describe('a member with no notes', () => {
       return base(url, opts)
     })
     at('/journal')
-    await screen.findByText('Your notebook is empty.', {}, T)
+    await screen.findByText('No notes yet', {}, T)
     expect(screen.getByRole('button', { name: 'Import notes' })).toBeTruthy()
     const add = await screen.findByRole('button', { name: SAMPLE_COPY.add }, T)
     act(() => { add.click() })
@@ -256,7 +231,7 @@ describe('a member with no notes', () => {
     latchNotebookFlags({ notebook_onboarding_enabled: true })
     prefs = { ...prefs, notebook_sample: JSON.stringify({ v: 1, ids: ['s1'] }) }
     at('/journal')
-    await screen.findByText('Your notebook is empty.', {}, T)
+    await screen.findByText('No notes yet', {}, T)
     await waitFor(() => expect(urls()).toContain('/api/auth/preferences'), T)
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(screen.queryByRole('button', { name: SAMPLE_COPY.add })).toBeNull()
@@ -264,13 +239,13 @@ describe('a member with no notes', () => {
 })
 
 describe('the list toolbar’s AI button', () => {
-  it('sits before "Today’s note" and opens the notebook-wide Ask', async () => {
+  it('sits before "+ New" and opens the notebook-wide Ask', async () => {
     at('/journal')
     const toolbar = await listToolbar()
     const ai = within(toolbar).getByRole('button', { name: 'AI' })
-    const todays = within(toolbar).getByRole('button', { name: "Today's note" })
+    const add = toolbar.querySelector('[data-tour="new-note"]')
     // eslint-disable-next-line no-bitwise
-    expect(ai.compareDocumentPosition(todays) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(ai.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(ai.getAttribute('aria-expanded')).toBe('false')
     act(() => { ai.click() })
     expect((await screen.findByTestId('ask-scope', {}, T)).textContent).toContain('My Notebook')

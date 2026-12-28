@@ -72,12 +72,15 @@ describe('VoiceInputButton hintInFlow -- the hint takes its own place', () => {
     expect(wrap.style.maxWidth).toBe('100%')
   })
   it('every host that asks for it wraps its row, or the whole-line hint would push the row wider', () => {
-    for (const host of ['AddPositionModal.jsx', 'CompassChat.jsx']) {
-      const src = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components', host), 'utf8')
-      const at = src.search(/<VoiceInputButton\s/)
-      expect(at, host).toBeGreaterThan(-1)
-      expect(src.slice(at - 260, at), host).toMatch(/flexWrap: 'wrap'/)
-    }
+    const read = (f) => readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components', f), 'utf8')
+    // The chat asks for no tip at its one microphone, in its row or over it: its own first words say that you can speak.
+    const chat = read('CompassChat.jsx')
+    expect(chat.match(/<VoiceInputButton\s[^\n]*/g)).toEqual([expect.stringMatching(/^<VoiceInputButton hintDeferred (?!.*hintInFlow)/)])
+    expect(chat).toContain('You can type or speak.')
+    // The form hands its microphone to the Notes field, whose buttons stand in the line with its name (formParts.jsx): both wrap.
+    expect(read('AddPositionModal.jsx')).toMatch(/<AreaField label="Notes"[^\n]*\n\s*tools=\{\(\s*<>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<VoiceInputButton hintInFlow/)
+    const css = read('formParts.module.css')
+    for (const row of ['nameLine', 'tools']) expect(css, row).toMatch(new RegExp(`\\.${row} \\{ display: flex; flex-wrap: wrap;`))
   })
 
   it('its dismiss is a box of the hint too -- nothing hangs outside it', () => {

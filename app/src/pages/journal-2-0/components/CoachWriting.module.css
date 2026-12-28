@@ -1,70 +1,78 @@
-/* What Compass writes (CompassReview, EODRecap, ChatMessage): the text, and the quiet controls around it. */
-.card { border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); border-radius: 8px; padding: 16px 20px; margin: 12px 0; }
-/* Alone in a board card, the card is its frame. */
-.card[data-alone] { border: 0; padding: 0; margin: 0; }
-
-.when { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text-bright); }
-.when span { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+/* What Compass writes (CoachPiece, ChatMessage, KnowsYou): the text, and the quiet controls around it. The card
+   or the page it stands in is its frame. */
+.when { margin-bottom: 8px; color: var(--set-bright); font-size: 13px; font-weight: 600; }
+.when span { color: var(--set-faint); font-size: 12px; font-weight: 400; }
 
 .h1,
 .h2,
-.h3 { margin: 16px 0 4px; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text-bright); }
-.h1 { font-size: 17px; }
+.h3 { margin: 16px 0 4px; color: var(--set-bright); font-size: 13px; font-weight: 600; line-height: 1.4; }
+.h1 { font-size: 15px; }
 .p { margin: 8px 0; line-height: 1.6; }
 .list { margin: 4px 0 8px; padding-left: 20px; line-height: 1.6; }
+ul.list { list-style-type: disc; }
 .list li { margin: 2px 0; }
-.list li::marker { color: var(--text-muted); }
+.list li::marker { color: var(--set-faint); }
+.quote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--set-outline); color: var(--set-dim); line-height: 1.6; }
+.tableBox { margin: 8px 0; overflow-x: auto; }
+.table { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.table :is(th, td) { padding: 5px 16px 5px 0; border-top: 1px solid var(--set-line); font-weight: 400; line-height: 1.4; text-align: left; vertical-align: baseline; overflow-wrap: normal; }
+.table :is(th, td):last-child { padding-right: 0; }
+.table thead th { border-top: 0; color: var(--set-faint); font-size: 11.5px; font-weight: 500; }
+.table tbody th { color: var(--set-bright); font-weight: 500; }
+.table :is(th, td)[data-right] { text-align: right; white-space: nowrap; }
+.pre { margin: 8px 0; padding: 8px 10px; border-radius: 7px; background: var(--set-soft); color: var(--set-bright); font: inherit; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
+.code { padding: 1px 5px; border-radius: 5px; background: var(--set-soft); color: var(--set-bright); font: inherit; }
 .h1:first-child,
 .h2:first-child,
 .h3:first-child,
+.quote:first-child,
+.tableBox:first-child,
+.pre:first-child,
 .p:first-child { margin-top: 0; }
-.body { max-width: 76ch; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
-.said { margin: 0 0 8px; font-size: 12px; color: var(--error-ink); }
+.body { max-width: 72ch; color: var(--set-text); font-size: 13px; overflow-wrap: anywhere; }
+.said { margin: 0 0 8px; color: var(--set-dim); font-size: 12px; line-height: 1.5; }
 
 /* A chat: the member's words on a tile at the right, Compass's as plain text. */
 .mine,
-.theirs { display: flex; margin: 12px 0; }
+.theirs { display: flex; margin: 14px 0; }
 .mine { justify-content: flex-end; }
-.bubble { min-width: 0; font-size: 13px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
-.mine .bubble { max-width: 80%; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-bright); }
-.theirs .bubble { max-width: 76ch; }
-.bubble :is(.p, .list):last-child { margin-bottom: 0; }
-.from { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 11px; color: var(--text-muted); }
-/* What it asks before it changes something. */
-.ask { max-width: 76ch; margin: 12px 0; padding: 12px 16px; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); }
-.what { margin-bottom: 8px; font-size: 13px; line-height: 1.5; color: var(--text-bright); overflow-wrap: anywhere; }
-.unsure { margin-left: 4px; color: var(--error-ink); }
+.bubble { min-width: 0; color: var(--set-text); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.mine .bubble { max-width: 80%; padding: 7px 12px; border-radius: 9px; background: var(--set-soft); color: var(--set-bright); }
+.theirs .bubble { max-width: 72ch; }
+.bubble :is(.p, .list, .tableBox, .pre):last-child { margin-bottom: 0; }
+.from { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 3px; color: var(--set-faint); font-size: 11.5px; }
+.unsure { color: var(--set-warn); }
+.warn { margin: 0 0 8px; color: var(--set-warn); font-size: 12.5px; line-height: 1.5; }
+.earlier { margin: 0 0 14px; max-width: 72ch; color: var(--set-faint); font-size: 12px; line-height: 1.5; }
 
 .thumbs,
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .foot { margin-top: 12px; }
-.thumbs { flex-wrap: nowrap; margin-left: auto; }
 .act {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-  color: var(--text-bright);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 0 12px; border: 0; border-radius: 7px;
+  background: var(--set-soft); color: var(--set-text); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer;
 }
-.thumbs .act { min-width: 32px; padding: 0 8px; color: var(--text-muted); }
-.act:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--text-bright); }
-.act[aria-pressed='true'] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
-.act[data-main] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
-.act[data-main='danger'] { background: color-mix(in srgb, var(--error-ink) 8%, transparent); color: var(--error-ink); }
-.act:disabled { opacity: 0.4; cursor: default; }
-.act:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 50%, transparent); outline-offset: 2px; }
+.act:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.act[data-main] { background: var(--set-soft-top); color: var(--set-bright); }
+.act[data-main]:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.act[data-main='danger'] { color: var(--set-bad); }
+.act:disabled { color: var(--set-faint); cursor: default; }
+.thumbs .act { min-width: 28px; padding: 0 6px; background: none; color: var(--set-faint); }
+.thumbs .act:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.thumbs .act[aria-pressed='true'] { background: var(--set-selected); color: var(--set-bright); }
+
+/* What it looked at: the names in a line, and under them what each one said. */
+.looked { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-top: 6px; color: var(--set-faint); font-size: 12px; }
+.look { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--set-dim); font: inherit; cursor: pointer; }
+.look:hover, .look[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
+.found { flex: 1 0 100%; margin: 4px 0 6px; }
+/* What it asks before it changes something. */
+.ask { max-width: 72ch; margin: 14px 0; padding: 12px 14px; border-radius: 9px; background: var(--set-soft); }
+.what { margin-bottom: 10px; color: var(--set-bright); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+
+.act:focus-visible, .look:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 
 @media (max-width: 1024px) {
-  .act { min-height: 44px; }
-  .thumbs .act { min-width: 44px; }
+  .act, .look { min-height: var(--tap-min, 44px); }
+  .thumbs .act { min-width: var(--tap-min, 44px); }
 }

@@ -16,7 +16,7 @@ const FILL = /(?:^|[;\s])(?:background(?:-color)?|border(?:-color)?)\s*:\s*([^;]
 
 // The only things that may be FILLED with gold: a found word, a warning or notice, where a dragged thing will land,
 // a resize handle, and the branded cards made for sharing.
-const MAY_FILL = /mark\b|find-match|\.match$|\.(?:nudge|warning|banner|draftBanner|notice|ribbon|sampleRibbon)$|dragOver|dropzoneActive|columnOver|cellOver|resize|divider|swatchDot|brandMark|\.initials$|\.report$|EdgeScoreCard/
+const MAY_FILL = /mark\b|find-match|\.match$|\.(?:nudge|warning|banner|draftBanner|notice|ribbon|sampleRibbon)$|dragOver|dropzoneActive|columnOver|cellOver|resize|divider|swatchDot|\.swatch$|brandMark|\.initials$|\.report$|EdgeScoreCard/
 
 const rulesOf = css => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
   .map(m => ({ selector: m[1].trim().replace(/\s+/g, ' '), body: m[2] }))
@@ -27,6 +27,12 @@ const goldButton = r => BUTTON.test(r.selector) && !CHOSEN.test(r.selector) && !
   && [...r.body.matchAll(FILL)].some(m => GOLD.test(m[1]))
 
 const goldFill = r => [...r.body.matchAll(/(?:^|[;\s])background(?:-color|-image)?\s*:\s*([^;]*)/g)].some(m => GOLD.test(m[1]))
+// The thin line under or beside the chosen thing, and the dot that says "something in here is on".
+const px = (body, name) => { const m = new RegExp(`(?:^|[;{\\s])${name}\\s*:\\s*([\\d.]+)px`).exec(body); return m ? +m[1] : null }
+const lineOrDot = ({ body }) => {
+  const w = px(body, 'width'); const h = px(body, 'height')
+  return (w != null && w <= 3) || (h != null && h <= 3) || (w != null && h != null && w <= 7 && h <= 7) || /background-size:\s*[12]px /.test(body)
+}
 
 // A heading, a ticker, a figure or a tag is text, not a place you are. (UCT Intelligence's own mark stays gold: .eyebrow.)
 const PLAIN = /\.(?:[a-z]*(?:[tT]itle|[hH]eading|[tT]icker|[sS]ymbol|[vV]alue|[sS]core|[mM]eta|[sS]etup)|head|sym|tk|cash|tag|statHero|headline|kpiValue|expNum|cardWhen|suggested)(?![\w-])/
@@ -49,17 +55,19 @@ describe('gold in the Journal', () => {
   it('nothing turns gold because the pointer is over it', () => { expect(found(goldHover)).toEqual([]) })
   it('no button is filled or outlined with gold', () => { expect(found(goldButton)).toEqual([]) })
   it('nothing else is a gold block: a chosen thing is a soft square, with a thin gold line at most', () => {
-    expect(found(goldFill).filter(name => !name.split(' ').some(part => MAY_FILL.test(part)))).toEqual([])
+    expect(found(r => goldFill(r) && !lineOrDot(r)).filter(name => !name.split(' ').some(part => MAY_FILL.test(part)))).toEqual([])
   })
   it('a heading, a ticker, a figure or a tag is never gold', () => { expect(found(goldText)).toEqual([]) })
   it('nothing is framed in gold, and no tick box, circle or side line is gold', () => { expect(found(goldFrame)).toEqual([]); expect(found(goldRing)).toEqual([]) })
   it('a window opened from the Journal gets its soft buttons, and its circles show which one is chosen', () => {
-    const layout = sheets.find(s => s.file === 'JournalLayout.module.css').rules
-    const soft = layout.find(r => /\[role='dialog'\] \.btn-primary\)$/.test(r.selector))
+    // both ways a window is known: opened from a page of the Journal, or a form of the Journal opened anywhere in the app
+    const HERE = ":is(html[data-journal-page] [role='dialog'], [data-journal-window])"
+    const window = sheets.find(s => s.file === 'components/window.module.css').rules
+    const soft = window.find(r => r.selector === `:global(${HERE} .btn-primary)`)
     expect(soft?.body).toMatch(/background: var\(--set-soft-top\)/)
-    const over = layout.find(r => /\[role='dialog'\] \.btn-primary:hover:not\(:disabled\)\)$/.test(r.selector))
+    const over = window.find(r => r.selector === `:global(${HERE} .btn-primary:hover:not(:disabled))`)
     expect(over?.body).toMatch(/background: var\(--set-soft-top-hi\)/)
-    expect(layout.find(r => /type='radio'\]:checked/.test(r.selector))?.body).toMatch(/radial-gradient\(circle, var\(--text-bright\)/)
+    expect(window.find(r => /type='radio'\]:checked/.test(r.selector))?.body).toMatch(/radial-gradient\(circle, var\(--text-bright\)/)
     expect(readFileSync(resolve(ROOT, 'JournalLayout.jsx'), 'utf8')).toMatch(/setAttribute\('data-journal-page', ''\)/)
   })
   // Colours written into a page, where no stylesheet check reaches. What stays: a warning's own tint, a link, and the
@@ -74,9 +82,12 @@ describe('gold in the Journal', () => {
     expect(writtenGold("{ boxShadow: 'inset 0 -2px 0 var(--ut-gold)' }")).toHaveLength(0)
   })
   it('icons are plain, except a mark that carries data-gold', () => {
-    const rule = sheets.find(s => s.file === 'JournalLayout.module.css').rules.find(r => r.selector.includes("svg[stroke^='url(#uig']:not([data-gold])"))
-    expect(rule.selector).toMatch(/^\.root .*\[role='dialog'\], \[role='menu'\]/)
-    expect(rule.body).toMatch(/stroke: currentColor;[\s\S]*filter: none !important/)
+    // on the pages, and in the windows and menus that hang on <body>
+    for (const [file, where] of [['JournalLayout.module.css', /^\.root :global\(/], ['components/window.module.css', /\[role='dialog'\], \[role='menu'\]\), \[data-journal-window\]\) svg/]]) {
+      const rule = sheets.find(s => s.file === file).rules.find(r => r.selector.includes("svg[stroke^='url(#uig']:not([data-gold])"))
+      expect(rule?.selector, file).toMatch(where)
+      expect(rule.body, file).toMatch(/stroke: currentColor;[\s\S]*filter: none !important/)
+    }
     // the shared icon still marks its gold the way that rule looks for it
     const { container } = render(createElement(UIcon, { name: 'gear' }))
     expect(container.querySelector("svg[stroke^='url(#uig']")).not.toBeNull()

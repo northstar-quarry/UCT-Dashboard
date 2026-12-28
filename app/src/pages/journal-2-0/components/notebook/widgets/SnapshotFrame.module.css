@@ -1,117 +1,44 @@
-/* Notebook widgets (Task 7): the snapshot frame and the five embeds drawn in it.
-   Real tokens only (tokens.css); the patterns follow InternalCaptureEmbed.module.css. */
+/* Notebook widgets: a card in a note (its title and one small date, then the body) and what the cards drawn in it
+   share: figures, tables, day cells, a quiet line for "nothing to show". One surface: nothing inside is a box. */
 .frame {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  height: 100%;
-  overflow: auto;
-  color: var(--text-bright);
-  font-size: 13px;
+  gap: 8px;
+  padding: 8px 12px 12px;
+  color: var(--set-text);
+  font-size: var(--text-md);
   box-sizing: border-box;
-}
-/* Wave 8 (Task 8.14, H14): a built widget's charts are laid out at their measured width, so a vertical scrollbar
-   appearing must not narrow them (it could make itself go again: a ResizeObserver loop). Built widgets only. */
-.frameGutter {
-  scrollbar-gutter: stable;
 }
 .head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+/* The card that holds this frame lays its "…" over this corner. */
+.frame[data-held] .head {
+  padding-right: 32px;
 }
 .title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--set-bright);
   font-weight: 600;
-  font-size: 14px;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  color: var(--text-dim);
+  font-size: var(--text-md);
 }
 .asOf {
-  color: var(--text-dim);
-  font-size: 12px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
 }
-.spacer {
-  flex: 1 1 auto;
-}
-.btn {
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-bright);
-  background: transparent;
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-sm);
-  padding: 2px 10px;
-  cursor: pointer;
-}
-.btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-.btn:disabled {
-  cursor: progress;
-  color: var(--text-dim);
-}
-.btn:focus-visible,
-.switch:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-.shareRow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-dim);
-  padding: 2px 0;
-  cursor: pointer;
-}
-/* The shared Switch button IS the track; its knob is .thumb. */
-.switch {
-  position: relative;
-  display: inline-block;
-  width: 26px;
-  height: 14px;
-  padding: 0;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-accent);
-  background: var(--bg-hover);
-  cursor: inherit;
-  flex: none;
-}
-.switch:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.thumb {
-  position: absolute;
-  top: 1px;
-  left: 1px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  transition: left var(--duration-fast) var(--ease-out);
-}
-.switchOn {
-  border-color: var(--text-bright);
-}
-.switchOn .thumb {
-  left: 13px;
-  background: var(--text-bright);
+.menu {
+  align-self: center;
+  margin-left: auto;
 }
 .message {
   margin: 0;
-  color: var(--warn);
-  font-size: 12px;
+  color: var(--set-warn);
+  font-size: var(--text-base);
 }
 .body {
   display: flex;
@@ -120,55 +47,166 @@
   min-width: 0;
 }
 .source,
-.note {
+.note,
+.range {
   margin: 0;
-  color: var(--text-dim);
-  font-size: 12px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
+  line-height: 1.45;
 }
-.empty {
+/* Nothing to show, and a read that failed: one quiet line each. A failed one says it in amber. */
+.empty,
+.failed {
   margin: 0;
-  padding: 10px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-dim);
+  color: var(--set-dim);
+  font-size: var(--text-md);
+  line-height: 1.45;
 }
-/* R58 (UX I-3): n/a is a small button; pressing it shows the reason as text beside it. */
+.failed {
+  color: var(--set-warn);
+}
+
+/* ── Buttons and the small forms (Change, a preset's name) ── */
+.btn,
+.main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
+.main {
+  background: var(--set-soft-top);
+  color: var(--set-bright);
+  font-weight: 600;
+}
+.main:hover:not(:disabled) {
+  background: var(--set-soft-top-hi);
+}
+.btn:disabled,
+.main:disabled {
+  color: var(--set-faint);
+  cursor: default;
+}
+.btn:focus-visible,
+.main:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 1px;
+}
+.input:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: -1px;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0 12px;
+  border-bottom: 1px solid var(--set-line);
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+.field > button {
+  width: 100%;
+  justify-content: space-between;
+}
+.fieldWide {
+  grid-column: 1 / -1;
+}
+.fieldName {
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-md);
+  background: var(--set-well);
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-md);
+}
+.input::placeholder {
+  color: var(--set-faint);
+  opacity: 1;
+}
+.ticks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  max-height: 190px;
+  margin: 0 -12px;
+  overflow: auto;
+}
+.formEnd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── Figures ── */
+/* R58 (UX I-3): a figure that is not known is a dash; pressing it shows the reason beside it. */
 .naBox {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: inherit;
-  gap: 2px 6px;
+  gap: 2px 4px;
 }
 .na {
-  font: inherit;
-  color: var(--text-dim);
-  background: transparent;
+  padding: 0 4px;
   border: 0;
-  border-bottom: 1px dotted var(--text-dim);
-  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--set-faint);
+  font: inherit;
   cursor: help;
+}
+.na:hover,
+.na[aria-expanded='true'] {
+  background: var(--set-soft);
+  color: var(--set-text);
 }
 .na:focus-visible {
   outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-.none {
-  color: var(--text-dim);
-}
-/* A read that failed: its own look, never the dashed empty box. */
-.failed {
-  margin: 0;
-  padding: 10px;
-  border: 1px solid var(--warn);
-  border-radius: var(--radius-sm);
-  color: var(--warn);
+  outline-offset: 1px;
 }
 .naWhy {
-  color: var(--text-dim);
-  font-size: 11px;
+  color: var(--set-dim);
+  font-size: var(--text-base);
   white-space: normal;
   text-align: left;
+}
+.none {
+  color: var(--set-faint);
 }
 .up {
   color: var(--set-up);
@@ -176,6 +214,58 @@
 .dn {
   color: var(--set-down);
 }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 12px 24px;
+}
+.stat {
+  min-width: 0;
+}
+.statLabel {
+  color: var(--set-dim);
+  font-size: var(--text-base);
+}
+.statValue {
+  color: var(--set-bright);
+  font-size: var(--text-read);
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.statValue .up,
+.statValue.up {
+  color: var(--set-up);
+}
+.statValue .dn,
+.statValue.dn {
+  color: var(--set-down);
+}
+.dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: var(--text-md);
+}
+.dl dt {
+  color: var(--set-dim);
+}
+.dl dd {
+  margin: 0;
+  color: var(--set-bright);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.dl dd.up {
+  color: var(--set-up);
+}
+.dl dd.dn {
+  color: var(--set-down);
+}
+.row {
+  display: contents;
+}
+
+/* ── Tables ── */
 .tableWrap {
   overflow-x: auto;
 }
@@ -187,55 +277,60 @@
 .table th,
 .table td {
   padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--set-line);
   text-align: right;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.table tbody tr:last-child td,
+.table tbody tr:last-child th {
+  border-bottom: 0;
 }
 .table th:first-child,
 .table td:first-child {
+  padding-left: 0;
   text-align: left;
 }
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
 .table th {
-  color: var(--text-dim);
+  color: var(--set-faint);
+  font-size: 11px;
   font-weight: 500;
 }
 .sym {
+  color: var(--set-bright);
   font-weight: 600;
 }
 .side {
-  margin-left: 6px;
-  color: var(--text-dim);
-  font-size: 11px;
+  margin-left: 8px;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  font-weight: 400;
+}
+/* Who can see this line, behind it. */
+.only {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  color: var(--set-faint);
+  font-size: var(--text-base);
+  white-space: nowrap;
 }
 .link {
-  margin-left: 6px;
-  color: var(--accent);
+  margin-left: 8px;
+  color: var(--set-blue);
+  text-decoration: none;
 }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.stat {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-.statLabel {
-  color: var(--text-dim);
-  font-size: 11px;
-}
-.statValue {
-  font-size: 16px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.range {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: 12px;
-}
+
+/* ── Small pictures ── */
 .spark {
   display: block;
   width: 100%;
@@ -243,107 +338,9 @@
 }
 .sparkLine {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--set-dim);
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
-}
-.dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 12px;
-  margin: 0;
-  font-size: 13px;
-}
-.dl dt {
-  color: var(--text-dim);
-}
-.dl dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-.row {
-  display: contents;
-}
-
-@media (max-width: 640px) {
-  .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  /* R58 (UX I-13): a compact header, so the widget's body keeps the height. */
-  .frame {
-    padding: 8px;
-  }
-  .head {
-    gap: 4px 6px;
-  }
-  .title {
-    font-size: 13px;
-  }
-  .asOf {
-    font-size: 11px;
-  }
-  .chip {
-    padding: 0 5px;
-    font-size: 10px;
-  }
-  .spacer {
-    display: none;
-  }
-  .btn {
-    padding: 2px 8px;
-  }
-  /* ...and a table never scrolls sideways: its cells wrap inside the column instead. */
-  .tableWrap {
-    overflow-x: visible;
-  }
-  .table {
-    table-layout: fixed;
-  }
-  .table th,
-  .table td {
-    padding: 4px;
-    white-space: normal;
-    /* Review m-6: wrap between words; a figure ("+$12,345.67") breaks only if it cannot fit at all. */
-    overflow-wrap: break-word;
-    word-break: normal;
-  }
-}
-
-/* Touch tier (phone AND tablet): the two controls are finger targets. */
-@media (max-width: 1024px) {
-  .btn,
-  .shareRow {
-    min-height: var(--tap-min);
-  }
-  .btn {
-    min-width: var(--tap-min);
-  }
-  .link {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap-min);
-  }
-}
-/* Task 17: the "Save these settings as a preset" name row. 44 px controls (--tap-min). */
-.presetForm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.presetForm .btn,
-.presetInput {
-  min-height: var(--tap-min);
-}
-.presetInput {
-  flex: 1 1 160px;
-  min-width: 0;
-  font: inherit;
-  color: var(--text-bright);
-  background: transparent;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm);
-  padding: 0 10px;
 }
 /* Task 20 (wave 6). Trade recap: the entry and exit sessions on the daily line; dashed vs solid, so the two
    marks differ by shape as well as colour. */
@@ -361,36 +358,53 @@
 }
 /* My P&L calendar: one cell per day. The day number and a +/− mark are visible text, and each cell's
    value is read out (srOnly) and in its tooltip: colour is never the only signal. */
+/* A month as a calendar, its best and worst day beside it (under it where there is no room). */
+.month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+}
 .heat {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
-  gap: 3px;
-  margin: 0 0 8px;
+  flex: 1 1 250px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 336px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
+.heatDay {
+  color: var(--set-faint);
+  font-size: var(--text-sm);
+  text-align: center;
+}
 .heatCell {
-  padding: 3px 0;
-  border: 1px solid var(--border);
+  padding: 4px 0;
   border-radius: var(--radius-sm);
+  background: var(--set-soft);
+  color: var(--set-text);
   font-size: 11px;
   text-align: center;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .heatCell.up {
-  background: color-mix(in srgb, var(--set-up) 18%, transparent);
+  background: color-mix(in srgb, var(--set-up) 10%, transparent);
+  color: var(--set-up);
 }
 .heatCell.dn {
-  background: color-mix(in srgb, var(--set-down) 18%, transparent);
+  background: color-mix(in srgb, var(--set-down) 10%, transparent);
+  color: var(--set-down);
 }
 .heatIdle {
-  color: var(--text-dim);
+  background: none;
+  color: var(--set-faint);
 }
 .srOnly {
   position: absolute;
   width: 1px;
   height: 1px;
-  margin: -1px;
   padding: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
@@ -398,11 +412,55 @@
   border: 0;
 }
 
-/* On a Journal board (UCT Signature): "nothing to show" is a quiet line on the card, never a dashed box inside it. */
+@media (max-width: 640px) {
+  .frame {
+    padding: 8px 12px 12px;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+  }
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Cells wrap between words and every word and figure stays whole; the table scrolls only where even that does not
+     fit. */
+  .table th,
+  .table td {
+    padding: 4px;
+    white-space: normal;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .input {
+    font-size: var(--text-xl);
+  }
+}
+
+/* Touch (phone and tablet): everything to press is a finger's size. */
+@media (max-width: 1024px) {
+  .frame[data-held] .head {
+    padding-right: var(--tap-min);
+  }
+  .btn,
+  .main,
+  .input,
+  .field > button {
+    min-height: var(--tap-min);
+  }
+  .btn,
+  .main {
+    min-width: var(--tap-min);
+  }
+  .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
+  }
+}
+
+/* On a Journal board "nothing to show" follows the card's own text size. */
 :global([data-jboard]) .empty {
-  padding: 2px 0;
-  border: 0;
-  border-radius: 0;
-  color: var(--text-muted);
+  color: var(--set-dim);
   font-size: var(--jb-fs-12_5, 12px);
 }

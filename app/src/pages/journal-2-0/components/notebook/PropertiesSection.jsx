@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useNoteProperties from '../../hooks/useNoteProperties'
-import LoadFailed from '../LoadFailed'
+import LoadFailed, { SaveFailed } from '../LoadFailed'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import plainReason from '../../lib/plainReason'
 import useJ2PropertyDefs from '../../hooks/useJ2PropertyDefs'
 import UIcon from '../../../../components/ui/UIcon'
 import RelationPropertyValue from './RelationPropertyValue'
@@ -13,7 +15,7 @@ import { isOfferable } from '../../lib/kindOfNoteOffer'
 import { checkFormula, displayExpression, formulaInputIds, rollupReady } from '../../lib/formula/computed'
 import { templateRevealFor } from '../../lib/templatePropertyDefs'
 import {
-  AUTOFILL_NOTHING_SENTENCE, AUTOFILL_NOT_SAVED, AUTOFILL_SOURCE_LABEL, autofillAlreadySetSentence,
+  AUTOFILL_FAILED_SENTENCE, AUTOFILL_NOTHING_SENTENCE, AUTOFILL_NOT_SAVED, AUTOFILL_SOURCE_LABEL, autofillAlreadySetSentence,
   autofillCandidates, requestAutofill,
 } from '../../lib/propertyAutofill'
 import styles from './PropertiesSection.module.css'
@@ -61,13 +63,13 @@ const savedViewsFetcher = (url) =>
 const NEW_PROPERTY_TYPES = [
   { value: 'text', label: 'Text' },
   { value: 'number', label: 'Number' },
-  { value: 'select', label: 'Select' },
-  { value: 'multi_select', label: 'Multi-select' },
+  { value: 'select', label: 'Choose one' },
+  { value: 'multi_select', label: 'Choose several' },
   { value: 'date', label: 'Date' },
-  { value: 'checkbox', label: 'Checkbox' },
-  { value: 'url', label: 'URL' },
+  { value: 'checkbox', label: 'Tick box' },
+  { value: 'url', label: 'Web link' },
   // Wave 6: links to other notes (a list of note ids).
-  { value: 'relation', label: 'Relation' },
+  { value: 'relation', label: 'Links to notes' },
 ]
 // ⛔ ONE FACT IN TWO FILES with the server's `note_properties._VALID_TYPES`,
 // pinned by tests/test_journal_two_relation_property_router.py (it PARSES this
@@ -82,21 +84,19 @@ export const COMPUTED_PROPERTY_TYPES = [
   { value: 'rollup', label: 'Rollup' },
 ]
 
+/** What each kind is, for the ones whose name does not say it. */
+const TYPE_HINTS = { formula: 'worked out from other numbers', rollup: 'adds up linked notes or trades' }
+
 const NO_OMIT = Object.freeze([])
+/** What the server knows from the note's ticker: read-only, so one line instead of a row each. */
+const FROM_TICKER = new Set(['builtin:sector', 'builtin:industry', 'builtin:theme'])
+const NOT_SAVED = 'That did not save. Try again.'
 
 /**
- * Wave E — the note editor's Properties section. Progressive disclosure by
- * design (checkpoint §21): a note with nothing set shows only a single
- * small "+ Add property" link, not even a header -- calmer than Wave D's
- * own already-conditional Backlinks section, which at least always shows a
- * collapsed header. Once ANYTHING is set (a value, or the member opened the
- * picker), the section becomes a plain list of rows -- no accordion, no
- * extra chrome, matching "structured note: powerful on demand."
- *
- * Native form controls throughout (select/date/checkbox/text) -- a
- * deliberate choice to avoid repeating Wave D's ARIA-combobox debt class
- * (checkpoint §25): a native control gets full keyboard/screen-reader
- * support for free, and nothing here needs a custom listbox.
+ * Wave E — the note's own properties, as rows of its details. Progressive
+ * disclosure by design (checkpoint §21): a note with nothing set shows only
+ * "Add property". A value reads as plain text until it is pointed at; a
+ * choice is the app's own menu, a date and a tick the browser's.
  */
 export default function PropertiesSection({ noteId, updateNote, ticker, autofillOn = false, omit = NO_OMIT }) {
   const { properties: resolved, isLoading, error: loadError, refresh } = useNoteProperties(noteId)
@@ -156,7 +156,8 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
   const [newPropName, setNewPropName] = useState('')
   const [newPropType, setNewPropType] = useState('text')
   const [newPropOptions, setNewPropOptions] = useState('')
-  const [saving, setSaving] = useState(null) // property id currently saving, for a subtle inline state
+  // { id, value } while a value is on its way to the server: the row shows it at once, and goes back if it is refused.
+  const [pending, setPending] = useState(null)
   const [error, setError] = useState(null)
   // Wave 10 (G-165, R-3): Compass's SUGGESTED values -- held here, never in the
   // note, until the member accepts one (lib/propertyAutofill.js says why).
@@ -225,14 +226,31 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
     }
     ;(target || addToggleRef.current)?.focus()
   })
-  const onPickerKeyDown = (e) => {
-    if (e.key !== 'Escape' || !pickerOpen || e.isDefaultPrevented()) return
-    e.preventDefault()
-    e.stopPropagation()
+  const closePicker = () => {
     focusAfterRef.current = { toggle: true }
     setNewPropOpen(false)
     setPickerOpen(false)
   }
+  const onPickerKeyDown = (e) => {
+    if (e.key !== 'Escape' || !pickerOpen || e.isDefaultPrevented()) return
+    e.preventDefault()
+    e.stopPropagation()
+    closePicker()
+  }
+  // The whole form of a new property is brought into sight, also when choosing its kind makes it longer.
+  const formRef = useRef(null)
+  useEffect(() => {
+    if (newPropOpen) formRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [newPropOpen, newPropType])
+  // A press outside the list closes it (the form of a new property stays: it holds the member's words).
+  const pickerRef = useRef(null)
+  const listOpen = pickerOpen && !newPropOpen
+  useEffect(() => {
+    if (!listOpen) return undefined
+    const onDown = (e) => { if (!pickerRef.current?.contains(e.target)) setPickerOpen(false) }
+    document.addEventListener('pointerdown', onDown, true)
+    return () => document.removeEventListener('pointerdown', onDown, true)
+  }, [listOpen])
 
   if (isLoading) return null
   // Wave 10 F7 (Part A, 5d): a failed read is said -- an empty section here would read as
@@ -244,17 +262,17 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
   // The property door: ONE property, through the note's own `update` (which
   // lands its revision). -> true when it saved.
   const setValue = async (propertyId, value) => {
-    setSaving(propertyId)
+    setPending({ id: propertyId, value })
     setError(null)
     try {
       await updateNote({ properties: { [propertyId]: value } })
       await refresh()
       return true
     } catch (e) {
-      setError(e.message || 'Could not save')
+      setError(plainReason(e, NOT_SAVED))
       return false
     } finally {
-      setSaving(null)
+      setPending(null)
     }
   }
 
@@ -275,7 +293,7 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
       setSuggestState('ready')
     } catch (e) {
       if (e?.name === 'AbortError') return
-      setSuggestError(e.message)
+      setSuggestError(plainReason(e, AUTOFILL_FAILED_SENTENCE))
       setSuggestState('error')
     }
   }
@@ -328,54 +346,49 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
   // mechanism, in the render (no reset effect beside it -- two would leave this
   // one unprovable). Unlocked again, the panel the member left open returns;
   // its Accept still asks whether the property is empty (M-2) before writing.
-  const autofillControls = autofillOn && (canSuggest || suggestState !== 'idle') && (
-    <>
-      {canSuggest && (
-        <button type="button" className={styles.addLink} onClick={suggest}
-          disabled={suggestState === 'loading'} aria-label="Suggest values with Compass">
-          <UIcon name="sparkle" size={11} gold={false} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-          {suggestState === 'loading' ? 'Suggesting…' : 'Suggest values'}
+  const suggestButton = autofillOn && canSuggest && (
+    <button type="button" className={styles.addLink} onClick={suggest}
+      disabled={suggestState === 'loading'} aria-label="Suggest values with Compass">
+      <UIcon name="sparkle" size={16} gold={false} />
+      {suggestState === 'loading' ? 'Suggesting…' : 'Suggest values'}
+    </button>
+  )
+  const suggestPanel = autofillOn && (suggestState === 'ready' || suggestState === 'error') && (
+    <div className={styles.form} role="region" aria-label="Suggested values">
+      <div className={styles.suggestHead} title={suggestModel || undefined}>
+        <span className={styles.suggestSource}>
+          {suggestState === 'ready' && suggestions.length > 0
+            ? <>{AUTOFILL_SOURCE_LABEL}. <span>{AUTOFILL_NOT_SAVED}</span></>
+            : <span role="status">{suggestState === 'error' ? suggestError : AUTOFILL_NOTHING_SENTENCE}</span>}
+        </span>
+        <button type="button" className={styles.iconBtn} onClick={closeSuggestions} aria-label="Close" title="Close">
+          <UIcon name="x" size={16} gold={false} />
         </button>
+      </div>
+      {suggestState === 'ready' && suggestions.length > 0 && (
+        <ul className={styles.list}>
+          {suggestions.map((s) => (
+            <li key={s.propertyId} className={`${styles.row} ${styles.suggested}`} data-suggestion={s.propertyId}>
+              <span className={styles.label}>{s.name}</span>
+              <span className={styles.control}>
+                <span className={styles.text}>{String(s.display ?? '')}</span>
+                {s.evidence ? <q className={styles.evidence}>{s.evidence}</q> : null}
+                <span className={styles.suggestActions}>
+                  <button type="button" className={styles.softBtn} disabled={pending?.id === s.propertyId}
+                    onClick={() => acceptSuggestion(s)} aria-label={`Accept ${s.name}: ${String(s.display ?? '')}`}>
+                    Accept
+                  </button>
+                  <button type="button" className={styles.ghostBtn}
+                    onClick={() => dropSuggestion(s.propertyId)} aria-label={`Dismiss ${s.name}`}>
+                    Dismiss
+                  </button>
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-      {(suggestState === 'ready' || suggestState === 'error') && (
-        <div className={styles.suggestPanel} role="region" aria-label="Suggested values">
-          <div className={styles.suggestHead}>
-            <span className={styles.suggestSource}>
-              {AUTOFILL_SOURCE_LABEL}{suggestModel ? ` · ${suggestModel}` : ''}
-            </span>
-            <button type="button" className={styles.suggestBtn} onClick={closeSuggestions}>Close</button>
-          </div>
-          {suggestState === 'error' ? (
-            <div className={styles.error} role="status">{suggestError}</div>
-          ) : suggestions.length === 0 ? (
-            <div className={styles.suggestNote} role="status">{AUTOFILL_NOTHING_SENTENCE}</div>
-          ) : (
-            <>
-              <p className={styles.suggestNote}>{AUTOFILL_NOT_SAVED}</p>
-              <ul className={styles.suggestList}>
-                {suggestions.map((s) => (
-                  <li key={s.propertyId} className={styles.suggestRow} data-suggestion={s.propertyId}>
-                    <span className={styles.suggestName}>{s.name}</span>
-                    <span className={styles.suggestValue}>{String(s.display ?? '')}</span>
-                    {s.evidence ? <q className={styles.suggestEvidence}>{s.evidence}</q> : null}
-                    <span className={styles.suggestActions}>
-                      <button type="button" className={styles.suggestBtn} disabled={saving === s.propertyId}
-                        onClick={() => acceptSuggestion(s)} aria-label={`Accept ${s.name}: ${String(s.display ?? '')}`}>
-                        Accept
-                      </button>
-                      <button type="button" className={styles.suggestBtn}
-                        onClick={() => dropSuggestion(s.propertyId)} aria-label={`Dismiss ${s.name}`}>
-                        Dismiss
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      )}
-    </>
+    </div>
   )
 
   const addExisting = (propertyId) => {
@@ -400,7 +413,7 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
       for (const name of names) await createDef(name, 'number')
       await refresh()
     } catch (e) {
-      setError(e.message || 'Could not create those properties')
+      setError(plainReason(e, NOT_SAVED))
     }
   }
 
@@ -426,7 +439,7 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
       focusAfterRef.current = { prop: editing.id }
       setEditing(null)
     } catch (e) {
-      setEditing({ ...editing, error: e.message || 'Could not save' })
+      setEditing({ ...editing, error: plainReason(e, NOT_SAVED) })
     }
   }
 
@@ -472,59 +485,73 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
       setNewPropOpen(false)
       setPickerOpen(false)
     } catch (e) {
-      setError(e.message || 'Could not create property')
+      setError(plainReason(e, NOT_SAVED))
     }
   }
 
+  const plus = <UIcon name="plus" size={16} gold={false} />
   if (!visible.length && !pickerOpen) {
     return (
-      <div className={styles.emptyWrap} ref={rootRef}>
-        <button
-          ref={addToggleRef}
-          type="button"
-          className={styles.addLink}
-          aria-expanded={false}
-          data-tour="properties-add-empty"
-          onClick={() => { focusAfterRef.current = { toggle: true }; setPickerOpen(true) }}
-        >
-          <UIcon name="plus" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-          Add property
-        </button>
-        {autofillControls}
+      <div className={styles.section} ref={rootRef}>
+        <div className={styles.adds}>
+          <button
+            ref={addToggleRef}
+            type="button"
+            className={styles.addLink}
+            aria-expanded={false}
+            data-tour="properties-add-empty"
+            onClick={() => { focusAfterRef.current = { toggle: true }; setPickerOpen(true) }}
+          >
+            {plus}
+            Add property
+          </button>
+          {suggestButton}
+        </div>
+        {suggestPanel}
+        <SaveFailed message={error} onDismiss={() => setError(null)} />
       </div>
     )
   }
 
+  const fromTicker = visible.filter((p) => FROM_TICKER.has(p.id))
+  const rows = visible.filter((p) => !FROM_TICKER.has(p.id))
+
   return (
-    <div className={styles.wrap} data-export-exclude ref={rootRef}>
+    <div className={styles.section} data-export-exclude ref={rootRef}>
       <ul className={styles.list}>
-        {visible.map((p) => {
-          // The label span is only VISUALLY beside its control -- without an
-          // explicit association a screen reader announces each row's
-          // select/input/checkbox with no name at all ("combobox, Active" vs
-          // "Thesis status, combobox, Active"). id/aria-labelledby closes that
-          // gap without a <label> wrapper (which would need its own layout
-          // rework of this label/control split).
+        {fromTicker.length > 0 && (
+          <li className={styles.row}>
+            <span className={styles.label}>From the ticker</span>
+            <span className={`${styles.text} ${styles.facts}`}>
+              {fromTicker.map((p) => (
+                <span key={p.id} data-prop-row={p.id} title={p.name}><span className="sr-only">{`${p.name}: `}</span>{String(p.value)}</span>
+              ))}
+            </span>
+          </li>
+        )}
+        {rows.map((p) => {
+          // The label span is only VISUALLY beside its control: aria-labelledby is what names the control for a
+          // screen reader ("Thesis status", not just "combobox, Active").
           const labelId = `j2-prop-label-${p.id}`
           if (p.computed) {
             const isEditing = editing?.id === p.id
             return (
-              <li key={p.id} className={`${styles.row} ${isEditing ? styles.rowEditing : ''}`} data-prop-row={p.id}>
-                <span className={styles.label} id={labelId}>{p.name}</span>
+              <li key={p.id} className={styles.row} data-prop-row={p.id}>
+                <span className={styles.label} id={labelId} title={p.name}>{p.name}</span>
                 <span className={styles.control}>
-                  <span className={styles.readonlyValue}
+                  <span className={styles.text}
                     data-tour="computed-value">
                     <ComputedValue cell={p.computedValue} />
                   </span>
-                  <button type="button" className={styles.editComputed} onClick={() => (isEditing ? setEditing(null) : startEdit(p))}
+                  <button type="button" className={styles.ghostBtn} onClick={() => (isEditing ? setEditing(null) : startEdit(p))}
                     aria-expanded={isEditing} aria-label={`Edit ${p.type} ${p.name}`}
                     data-tour="computed-edit">
                     {isEditing ? 'Close' : 'Edit'}
                   </button>
                 </span>
                 {isEditing && (
-                  <div className={styles.computedEditor}
-                    onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); focusAfterRef.current = { prop: p.id } } }}>
+                  <div className={styles.form}
+                    onKeyDown={(e) => { if (e.key === 'Escape' && !e.isDefaultPrevented()) { e.stopPropagation(); setEditing(null); focusAfterRef.current = { prop: p.id } } }}>
                     {p.type === 'formula' ? (
                       <FormulaEditorSlot value={editing.text} onChange={(text) => setEditing({ ...editing, text, error: null })}
                         defs={propertyDefs} previewProps={valuesById} selfId={p.id} onCreateMissing={createMissing} />
@@ -533,10 +560,10 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
                         defs={propertyDefs} savedViews={savedViews} selfId={p.id} />
                     )}
                     {editing.error && <div className={styles.error} role="alert">{editing.error}</div>}
-                    <div className={styles.editActions}>
-                      <button type="button" className={styles.newPropCreate} onClick={saveEdit}
+                    <div className={styles.formActions}>
+                      <button type="button" className={styles.mainBtn} onClick={saveEdit}
                         disabled={p.type === 'rollup' ? !(rollupEditorDrawn && rollupReady(editing.config)) : !formulaEditorDrawn}>Save</button>
-                      <button type="button" className={styles.suggestBtn} onClick={() => setEditing(null)}>Cancel</button>
+                      <button type="button" className={styles.ghostBtn} onClick={() => setEditing(null)}>Cancel</button>
                     </div>
                   </div>
                 )}
@@ -545,12 +572,12 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
           }
           return (
             <li key={p.id} className={styles.row} data-prop-row={p.id}>
-              <span className={styles.label} id={labelId}>{p.name}</span>
+              <span className={styles.label} id={labelId} title={p.name}>{p.name}</span>
               <span className={styles.control}>
                 <PropertyControl
-                  prop={p}
+                  prop={pending?.id === p.id ? { ...p, value: pending.value } : p}
                   noteId={noteId}
-                  disabled={p.source !== 'user_set' || saving === p.id}
+                  fixed={p.source !== 'user_set'}
                   onChange={(v) => setValue(p.id, v)}
                   labelId={labelId}
                 />
@@ -559,113 +586,113 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
           )
         })}
       </ul>
-      {error && <div className={styles.error}>{error}</div>}
-      <div className={styles.pickerWrap} onKeyDown={onPickerKeyDown}>
-        <button
-          ref={addToggleRef}
-          type="button"
-          className={styles.addLink}
-          aria-expanded={pickerOpen}
-          data-tour="properties-add"
-          onClick={() => setPickerOpen((o) => !o)}
-        >
-          <UIcon name="plus" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-          Add property
-        </button>
-        {autofillControls}
-        {pickerOpen && (
-          <div className={`${styles.picker} ${isFormula || isRollup ? styles.pickerWide : ''}`}>
-            {/* P0.14: a formula was five steps deep (Add property, + New property, the type
-                select, scroll to Formula, then the editor). This is the first choice, and it
-                opens the SAME new-property flow with the type already set, so the editor and
-                its starter formulas are showing straight away. Flag off: not rendered.
-                E6: not while the new-property form is open either, where a press would switch
-                the type a member is setting up (a Rollup, say) to Formula under them. */}
-            {formulasOn && !newPropOpen && (
-              <button
-                type="button"
-                className={styles.pickerItem}
-                onClick={() => { setNewPropOpen(true); setNewPropType('formula') }}
-              >
-                Add a formula
-              </button>
-            )}
-            {hidden.map((p) => (
-              <button key={p.id} type="button" className={styles.pickerItem} onClick={() => addExisting(p.id)}>
-                {p.name}
-              </button>
-            ))}
-            {!newPropOpen ? (
-              <button type="button" className={styles.pickerItem} onClick={() => setNewPropOpen(true)}>
-                + New property…
-              </button>
-            ) : (
-              <div className={styles.newPropForm}>
-                <input
-                  type="text"
-                  className={styles.newPropInput}
-                  placeholder="Property name"
-                  aria-label="Property name"
-                  value={newPropName}
-                  onChange={(e) => setNewPropName(e.target.value)}
-                  autoFocus
-                />
-                <select
-                  className={styles.newPropType}
-                  value={newPropType}
-                  aria-label="Property type"
-                  onChange={(e) => setNewPropType(e.target.value)}
-                >
-                  {typeChoices.map((t) => (
-                    <option key={t.value} value={t.value}>{t.label}</option>
-                  ))}
-                </select>
-                {isFormula && (
-                  <FormulaEditorSlot value={newFormula} onChange={setNewFormula} defs={propertyDefs}
-                    previewProps={valuesById} onCreateMissing={createMissing}
-                    onStarter={(st) => { if (!newPropName.trim()) setNewPropName(st.name) }} />
-                )}
-                {isRollup && (
-                  <RollupEditorSlot value={newRollup} onChange={setNewRollup} defs={propertyDefs} savedViews={savedViews} />
-                )}
-                {isChoiceType && (
-                  <Input aria-label="Property options, comma separated"
-                    type="text"
-                    className={styles.newPropInput}
-                    placeholder="Options, comma separated (e.g. Low, Medium, High)"
-                    value={newPropOptions}
-                    onChange={(e) => setNewPropOptions(e.target.value)}
-                  />
-                )}
-                <button type="button" className={styles.newPropCreate} onClick={createAndAdd} disabled={!canCreate}>
-                  Create
-                </button>
-              </div>
-            )}
-            {!hidden.length && !propertyDefs.length && null}
+      <SaveFailed message={error} onDismiss={() => setError(null)} />
+      {newPropOpen ? (
+        <div className={styles.form} role="group" aria-label="New property" ref={formRef} onKeyDown={onPickerKeyDown}>
+          <div className={styles.row}>
+            <span className={styles.label}>Name</span>
+            <span className={styles.control}>
+              <input
+                type="text"
+                className={styles.field}
+                placeholder="Property name"
+                aria-label="Property name"
+                value={newPropName}
+                onChange={(e) => setNewPropName(e.target.value)}
+                autoFocus
+              />
+            </span>
           </div>
-        )}
-      </div>
+          <div className={styles.row}>
+            <span className={styles.label}>Kind</span>
+            <span className={styles.control}>
+              <ChoiceMenu ariaLabel="Property type" value={newPropType} onChange={setNewPropType}
+                options={typeChoices.map((t) => ({ ...t, hint: TYPE_HINTS[t.value] }))} />
+            </span>
+          </div>
+          {isChoiceType && (
+            <div className={styles.row}>
+              <span className={styles.label}>Choices</span>
+              <span className={styles.control}>
+                <Input aria-label="Property options, comma separated"
+                  type="text"
+                  className={styles.field}
+                  placeholder="Low, Medium, High"
+                  value={newPropOptions}
+                  onChange={(e) => setNewPropOptions(e.target.value)}
+                />
+              </span>
+            </div>
+          )}
+          {isFormula && (
+            <FormulaEditorSlot value={newFormula} onChange={setNewFormula} defs={propertyDefs}
+              previewProps={valuesById} onCreateMissing={createMissing}
+              onStarter={(st) => { if (!newPropName.trim()) setNewPropName(st.name) }} />
+          )}
+          {isRollup && (
+            <RollupEditorSlot value={newRollup} onChange={setNewRollup} defs={propertyDefs} savedViews={savedViews} />
+          )}
+          <div className={styles.formActions}>
+            <button type="button" className={styles.mainBtn} onClick={createAndAdd} disabled={!canCreate}>
+              Create
+            </button>
+            <button type="button" className={styles.ghostBtn} onClick={closePicker}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.adds} ref={pickerRef} onKeyDown={onPickerKeyDown}>
+          <button
+            ref={addToggleRef}
+            type="button"
+            className={styles.addLink}
+            aria-expanded={pickerOpen}
+            data-tour="properties-add"
+            onClick={() => setPickerOpen((o) => !o)}
+          >
+            {plus}
+            Add property
+          </button>
+          {suggestButton}
+          {pickerOpen && (
+            <div className={styles.picker} role="group" aria-label="Add property">
+              {/* P0.14: a formula is one step from here, with its type already chosen and its starters showing. */}
+              {formulasOn && (
+                <button
+                  type="button"
+                  className={styles.pickerItem}
+                  onClick={() => { setNewPropOpen(true); setNewPropType('formula') }}
+                >
+                  Add a formula
+                </button>
+              )}
+              <button type="button" className={styles.pickerItem} onClick={() => setNewPropOpen(true)}>
+                New property
+              </button>
+              {hidden.length > 0 && <span className={styles.pickerLine} aria-hidden="true" />}
+              {hidden.map((p) => (
+                <button key={p.id} type="button" className={styles.pickerItem} onClick={() => addExisting(p.id)}>
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {suggestPanel}
     </div>
   )
 }
 
-function PropertyControl({ prop, disabled, onChange, labelId, noteId = null }) {
+const NOT_SET = 'Not set'
+
+function PropertyControl({ prop, fixed, onChange, labelId, noteId = null }) {
   const { type, value } = prop
-  if (disabled && type === 'relation') {
-    // (Only while its own save is in flight: never flash raw note ids.)
-    return <span className={styles.readonlyValue}>{Array.isArray(value) ? `${value.length} linked` : '—'}</span>
-  }
-  if (disabled) {
-    // financial_derived (read-only) -- plain text, never an input the member
-    // could mistake for editable (checkpoint's "UCT already knows this"
-    // properties are never something to fill in by hand). Not a form
-    // control, so no aria-labelledby needed -- reading order already puts
-    // the label span directly before it.
-    // A read-only SELECT (a captured built-in, builtin:regime_at_write) stores its option ID; the member
-    // reads the option's LABEL (the house word: "amber" is shown as "Yellow"), never the raw id.
+  if (fixed) {
+    // Worked out by the app (financial_derived) or kept from the moment of writing (captured): plain text, never
+    // an input a member could take for one of theirs. A captured choice stores its option's id; the member reads
+    // the option's label (the house word: "amber" is shown as "Yellow").
     const option = type === 'select' && value != null ? (prop.options || []).find((o) => o.id === value) : null
-    return <span className={styles.readonlyValue}>{value === null ? '—' : (option ? option.label : String(value))}</span>
+    return <span className={styles.text}>{value === null ? '—' : (option ? option.label : String(value))}</span>
   }
   if (type === 'relation') {
     return (
@@ -689,7 +716,8 @@ function PropertyControl({ prop, disabled, onChange, labelId, noteId = null }) {
         type="date"
         value={value || ''}
         onChange={(e) => onChange(e.target.value || null)}
-        className={styles.input}
+        className={`${styles.input} ${styles.date}`}
+        data-empty={value ? undefined : ''}
         aria-labelledby={labelId}
       />
     )
@@ -698,26 +726,20 @@ function PropertyControl({ prop, disabled, onChange, labelId, noteId = null }) {
     return (
       <DeferredTextInput
         type="number"
+        step="any"
         value={value ?? ''}
         onCommit={(v) => onChange(v === '' ? null : Number(v))}
         className={styles.input}
+        placeholder={NOT_SET}
         aria-labelledby={labelId}
       />
     )
   }
   if (type === 'select') {
     return (
-      <select
-        value={value || ''}
-        onChange={(e) => onChange(e.target.value || null)}
-        className={styles.select}
-        aria-labelledby={labelId}
-      >
-        <option value="">—</option>
-        {(prop.options || []).map((o) => (
-          <option key={o.id} value={o.id}>{o.label}</option>
-        ))}
-      </select>
+      <ChoiceMenu ariaLabel={prop.name} value={value || ''} onChange={(v) => onChange(v || null)}
+        btnClassName={`${styles.choice} ${value ? '' : styles.unset}`}
+        options={[{ value: '', label: NOT_SET }, ...(prop.options || []).map((o) => ({ value: o.id, label: o.label }))]} />
     )
   }
   if (type === 'multi_select') {
@@ -737,20 +759,25 @@ function PropertyControl({ prop, disabled, onChange, labelId, noteId = null }) {
       </div>
     )
   }
-  // text / url -- committed on blur/Enter, never on every keystroke (a
-  // property save is a real network PUT, not a local-only edit; keystroke-
-  // level saves here would be the exact over-chatty pattern the note body's
-  // own 800ms-debounced autosave exists to avoid, just with no debounce
-  // benefit since a property value is short and finished quickly).
+  // text / url -- committed on blur/Enter, never on every keystroke (a property save is a network PUT; the note
+  // body's own debounced autosave exists for the same reason).
   return (
-    <DeferredTextInput
-      type="text"
-      value={value || ''}
-      onCommit={(v) => onChange(v || null)}
-      className={styles.input}
-      placeholder={type === 'url' ? 'https://…' : ''}
-      aria-labelledby={labelId}
-    />
+    <>
+      <DeferredTextInput
+        type="text"
+        value={value || ''}
+        onCommit={(v) => onChange(v || null)}
+        className={styles.input}
+        placeholder={type === 'url' ? 'https://…' : NOT_SET}
+        aria-labelledby={labelId}
+      />
+      {type === 'url' && /^https?:\/\//i.test(value || '') && (
+        <a className={styles.iconBtn} href={value} target="_blank" rel="noopener noreferrer"
+          aria-label={`Open ${prop.name} in a new tab`} title="Open in a new tab">
+          <UIcon name="popOut" size={16} gold={false} />
+        </a>
+      )}
+    </>
   )
 }
 

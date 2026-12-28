@@ -16,6 +16,12 @@
 export const ALERTS_RUN_LINE = 'Alerts are checked on UCT’s servers about once a minute, so they keep working with this page closed. '
   + 'A triggered alert shows in Notifications.'
 
+/** A setting's name as the form writes it: "period" is "Period", "ma_type" is "MA type". */
+export function inputWord(key) {
+  const words = String(key || '').replace(/_/g, ' ').replace(/\bma\b/g, 'MA')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 /** The timeframe the form starts on: the chart's own when alerts can be checked on it, else Daily (as it always was). */
 export function startingAlertTf(chartTf, isNative) {
   return typeof chartTf === 'string' && isNative(chartTf) ? chartTf : 'D'

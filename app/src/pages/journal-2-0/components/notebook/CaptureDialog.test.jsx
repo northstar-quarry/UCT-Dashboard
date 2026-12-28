@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import CaptureDialog from './CaptureDialog'
 import { captureDestination } from '../../lib/capture'
+import { choose, chosen, choices } from '../../lib/testing/card.testkit'
 
 // Competitive-audit UX #13 second half (2026-09-22): CaptureDialog is now
 // built on <Sheet>, which resolves bottom-sheet-vs-modal from useIsTouch().
@@ -37,18 +38,25 @@ function openSource(props = {}) {
   return open({ initial: { url: 'https://x.com/a', ...(props.initial || {}) }, ...props })
 }
 
-beforeEach(() => { global.fetch = vi.fn(); mockUseIsTouch.mockReturnValue(false) })
+beforeEach(() => { globalThis.fetch = vi.fn(); mockUseIsTouch.mockReturnValue(false) })
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('destination is obvious before saving (§4)', () => {
   it('names where the capture is going, on screen, without hunting', () => {
     open()
-    expect(screen.getByTestId('capture-destination')).toHaveTextContent('NVDA Research')
+    expect(screen.getByTestId('capture-destination')).toHaveTextContent('It becomes a new note in NVDA research.')
   })
 
-  it('falls back to Notebook rather than showing nothing', () => {
+  it('without a ticker it says a new note, rather than showing nothing', () => {
     render(<CaptureDialog open onClose={() => {}} destination={captureDestination({ noteId: 'n1' })} />)
-    expect(screen.getByTestId('capture-destination')).toHaveTextContent('Notebook')
+    expect(screen.getByTestId('capture-destination')).toHaveTextContent('It becomes a new note.')
+  })
+
+  it('something from the web says which note it goes into, and a thought never claims the open note', () => {
+    openSource()
+    expect(chosen('Save into')).toBe('NVDA Research')
+    fireEvent.click(screen.getByRole('tab', { name: 'A thought' }))
+    expect(screen.getByTestId('capture-destination')).toHaveTextContent('It becomes a new note in NVDA research.')
   })
 })
 
@@ -61,19 +69,19 @@ describe('source material and member thought look different (§2)', () => {
 
   it('says in words which is which, not by styling alone', () => {
     openSource()
-    expect(screen.getByText(/From the source, in its own words/i)).toBeInTheDocument()
-    expect(screen.getByText(/Your own thinking — kept separate/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('Selected passage')).toHaveAttribute('placeholder', 'Paste the sentences you want to keep, in the source’s own words')
+    expect(screen.getByLabelText('Your note')).toHaveAttribute('placeholder', 'What you make of it')
   })
 
   it('submits them as two fields, never concatenated', async () => {
-    global.fetch.mockResolvedValue(ok())
+    globalThis.fetch.mockResolvedValue(ok())
     openSource()
     fireEvent.change(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
     fireEvent.change(screen.getByLabelText('Selected passage'), { target: { value: PASSAGE } })
     fireEvent.change(screen.getByLabelText('Your note'), { target: { value: 'Too optimistic.' } })
     fireEvent.click(screen.getByTestId('capture-save'))
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled())
-    const body = JSON.parse(global.fetch.mock.calls[0][1].body)
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+    const body = JSON.parse(globalThis.fetch.mock.calls[0][1].body)
     expect(body.passage).toBe(PASSAGE)
     expect(body.annotation).toBe('Too optimistic.')
     expect(body.passage).not.toContain('Too optimistic')
@@ -82,32 +90,32 @@ describe('source material and member thought look different (§2)', () => {
 
 describe('success says WHAT and WHERE (§10)', () => {
   it('names the destination, never a bare "Success"', async () => {
-    global.fetch.mockResolvedValue(ok())
+    globalThis.fetch.mockResolvedValue(ok())
     openSource()
     fireEvent.change(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
     fireEvent.click(screen.getByTestId('capture-save'))
     // Kind-specific: a link capture says "link", a passage says "passage" --
     // never a generic word that hides which one happened.
-    expect(await screen.findByText('Saved link to NVDA Research')).toBeInTheDocument()
+    expect(await screen.findByText('Saved link to NVDA Research.')).toBeInTheDocument()
     expect(screen.queryByText(/^success$/i)).toBeNull()
   })
 
   it('reports a server-resolved duplicate honestly (§9)', async () => {
-    global.fetch.mockResolvedValue(ok({ deduped: true }))
+    globalThis.fetch.mockResolvedValue(ok({ deduped: true }))
     openSource()
     fireEvent.change(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
     fireEvent.click(screen.getByTestId('capture-save'))
     // ⛔ The client does not decide this; it reports the server's answer.
-    expect(await screen.findByText('Already saved to NVDA Research')).toBeInTheDocument()
+    expect(await screen.findByText('Already saved to NVDA Research.')).toBeInTheDocument()
   })
 })
 
 describe('a failed save never eats the member input (§8)', () => {
   const scenarios = [
-    ['network failure', () => { global.fetch.mockRejectedValue(new Error('offline')) }],
-    ['server error', () => { global.fetch.mockResolvedValue(fail(500, '')) }],
-    ['stale destination', () => { global.fetch.mockResolvedValue(fail(404, 'gone')) }],
-    ['validation refusal', () => { global.fetch.mockResolvedValue(fail(400, 'a captured source needs a URL')) }],
+    ['network failure', () => { globalThis.fetch.mockRejectedValue(new Error('offline')) }],
+    ['server error', () => { globalThis.fetch.mockResolvedValue(fail(500, '')) }],
+    ['stale destination', () => { globalThis.fetch.mockResolvedValue(fail(404, 'gone')) }],
+    ['validation refusal', () => { globalThis.fetch.mockResolvedValue(fail(400, 'a captured source needs a URL')) }],
   ]
 
   it.each(scenarios)('%s leaves passage, note and link recoverable', async (_name, arrange) => {
@@ -126,7 +134,7 @@ describe('a failed save never eats the member input (§8)', () => {
 
   it('the dialog does NOT close before durable success', async () => {
     const onClose = vi.fn()
-    global.fetch.mockResolvedValue(fail(500, ''))
+    globalThis.fetch.mockResolvedValue(fail(500, ''))
     render(<CaptureDialog open onClose={onClose} destination={DEST}
                           initial={{ url: 'https://x.com/a' }} />)
     fireEvent.change(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
@@ -138,7 +146,7 @@ describe('a failed save never eats the member input (§8)', () => {
 
 describe('the rights refusal is explained, never silently downgraded (§7)', () => {
   beforeEach(() => {
-    global.fetch.mockResolvedValue(fail(422,
+    globalThis.fetch.mockResolvedValue(fail(422,
       'full-page capture is not permitted: Wave L stores a reference and the passages the member selected.'))
   })
 
@@ -147,7 +155,7 @@ describe('the rights refusal is explained, never silently downgraded (§7)', () 
     fireEvent.change(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
     fireEvent.click(screen.getByTestId('capture-save'))
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/not permitted/i)
+    expect(alert).toHaveTextContent("This page can't be saved in full. Keep the passage you need, or save the link alone.")
     expect(alert).not.toHaveTextContent(/422/)
     expect(alert).not.toHaveTextContent(/Unprocessable/i)
   })
@@ -160,11 +168,11 @@ describe('the rights refusal is explained, never silently downgraded (§7)', () 
     const alert = await screen.findByRole('alert')
     const alt = within(alert).getByRole('button', { name: /save the link only/i })
     // ⛔ It did not happen automatically. The member has to choose it.
-    expect(global.fetch).toHaveBeenCalledTimes(1)
-    global.fetch.mockResolvedValue(ok())
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    globalThis.fetch.mockResolvedValue(ok())
     fireEvent.click(alt)
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
-    const second = JSON.parse(global.fetch.mock.calls[1][1].body)
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2))
+    const second = JSON.parse(globalThis.fetch.mock.calls[1][1].body)
     expect(second.tier).toBe('reference')
     expect(second.passage).toBe('')
   })
@@ -182,14 +190,15 @@ describe('hostile source strings stay inert (§19)', () => {
     expect(document.querySelector('img[onerror]')).toBeNull()
   })
 
-  it('a hostile server refusal message is shown as text, not markup', async () => {
-    global.fetch.mockResolvedValue(fail(422, '<img src=x onerror=alert(1)> not permitted'))
+  it('a hostile server refusal message never reaches the page: the refusal is said in our own words', async () => {
+    globalThis.fetch.mockResolvedValue(fail(422, '<img src=x onerror=alert(1)> not permitted'))
     openSource()
     fireEvent.change(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
     fireEvent.click(screen.getByTestId('capture-save'))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('<img src=x onerror=alert(1)>')
-    expect(alert.querySelector('img')).toBeNull()
+    expect(alert).toHaveTextContent(/can't be saved in full/)
+    expect(document.body.textContent).not.toContain('onerror')
+    expect(document.querySelector('img[onerror]')).toBeNull()
   })
 })
 
@@ -198,7 +207,8 @@ describe('accessibility (§15)', () => {
     open()
     const dlg = screen.getByRole('dialog')
     expect(dlg).toHaveAttribute('aria-modal', 'true')
-    expect(within(dlg).getByRole('heading', { name: 'Capture' })).toBeInTheDocument()
+    expect(within(dlg).getByRole('heading', { name: 'Save to Notebook' })).toBeInTheDocument()
+    expect(dlg).toHaveAccessibleName('Save to Notebook')
   })
 
   it('takes initial focus into the first field', async () => {
@@ -214,20 +224,28 @@ describe('accessibility (§15)', () => {
   })
 
   it('announces saving, errors and success to a screen reader', async () => {
-    global.fetch.mockResolvedValue(ok())
+    globalThis.fetch.mockResolvedValue(ok())
     openSource()
     fireEvent.change(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
-    // The blocker/saving line is a live region...
-    expect(document.querySelector('[aria-live="polite"]')).toBeTruthy()
+    // The line that says what was saved is mounted before there is anything to say...
+    const live = screen.getByRole('status')
+    expect(live).toHaveTextContent('')
     fireEvent.click(screen.getByTestId('capture-save'))
-    // ...and success is a status role, errors an alert role.
-    expect(await screen.findByRole('status')).toHaveTextContent('Saved link to NVDA Research')
+    expect(screen.getByTestId('capture-save')).toHaveTextContent('Saving…')
+    // ...so success is announced in it; errors are an alert (above).
+    await waitFor(() => expect(live).toHaveTextContent('Saved link to NVDA Research.'))
   })
 
-  it('says what is missing rather than only disabling Save', () => {
-    open()
-    expect(screen.getByTestId('capture-save')).toBeDisabled()
-    expect(screen.getByText(/Needs something to save/i)).toBeInTheDocument()
+  it('pressing Save with nothing to save says what is missing, sends nothing and goes to the field', async () => {
+    openSource({ initial: { passage: PASSAGE, url: '' } })
+    expect(screen.getByTestId('capture-save')).toBeEnabled()
+    fireEvent.click(screen.getByTestId('capture-save'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Add the link first.')
+    expect(screen.getByLabelText('Source link')).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(screen.getByLabelText('Source link')).toHaveFocus())
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    fireEvent.input(screen.getByLabelText('Source link'), { target: { value: 'https://x.com/a' } })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('uses member language, never implementation words (§17)', () => {
@@ -258,19 +276,37 @@ describe('quick thought: no URL, no source semantics', () => {
   })
 
   it('a thought never posts to the web capture endpoint', async () => {
-    global.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ note: { id: 'n9' } }) })
+    globalThis.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ note: { id: 'n9' } }) })
     open()
     fireEvent.change(screen.getByLabelText('Quick thought'), { target: { value: 'Margins look peaky.' } })
     fireEvent.click(screen.getByTestId('capture-save'))
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled())
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
     // ⛔ The member-authored path, not /api/j2/capture.
-    expect(global.fetch.mock.calls[0][0]).toBe('/api/j2/notes')
+    expect(globalThis.fetch.mock.calls[0][0]).toBe('/api/j2/notes')
   })
 
   it('says what is missing in thought language, not web language', () => {
     open()
-    expect(screen.getByText(/Needs something to save/i)).toBeInTheDocument()
-    expect(screen.queryByText(/source URL/i)).toBeNull()
+    fireEvent.click(screen.getByTestId('capture-save'))
+    expect(screen.getByRole('alert')).toHaveTextContent('Write something first.')
+    expect(screen.queryByText(/link|URL/i)).toBeNull()
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('a thought becomes a NEW note, says so, and offers to open it', async () => {
+    globalThis.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ note: { id: 'n9', title: 'Margins' } }) })
+    const onSaved = vi.fn()
+    const onClose = vi.fn()
+    open({ onSaved, onClose })
+    fireEvent.change(screen.getByLabelText('Quick thought'), { target: { value: 'Margins look peaky.' } })
+    fireEvent.click(screen.getByTestId('capture-save'))
+    expect(await screen.findByText('Saved as a new note in NVDA research.')).toBeInTheDocument()
+    const sent = JSON.parse(globalThis.fetch.mock.calls[0][1].body)
+    expect(sent).not.toHaveProperty('noteId')
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open the note' }))
+    expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'n9' }), { open: true })
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -280,13 +316,13 @@ describe('the source/thought transition is explicit, never silent (§10)', () =>
     fireEvent.change(screen.getByLabelText('Quick thought'), { target: { value: 'https://example.com/a' } })
     // Still a thought until the member says otherwise.
     expect(screen.getByLabelText('Quick thought')).toBeInTheDocument()
-    expect(screen.getByText(/looks like a link/i)).toBeInTheDocument()
+    expect(screen.getByText('That looks like a link.')).toBeInTheDocument()
   })
 
   it('taking the offer moves the link into the source field', () => {
     open()
     fireEvent.change(screen.getByLabelText('Quick thought'), { target: { value: 'https://example.com/a' } })
-    fireEvent.click(screen.getByRole('button', { name: /save it as a source instead/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save it from the web' }))
     expect(screen.getByLabelText('Source link')).toHaveValue('https://example.com/a')
     expect(screen.queryByLabelText('Quick thought')).toBeNull()
   })
@@ -294,14 +330,18 @@ describe('the source/thought transition is explicit, never silent (§10)', () =>
   it('member prose is NEVER carried into the source passage field', () => {
     open()
     fireEvent.change(screen.getByLabelText('Quick thought'), { target: { value: 'I think margins peak here' } })
-    fireEvent.click(screen.getByRole('button', { name: /capture a source/i }))
+    fireEvent.click(screen.getByRole('tab', { name: 'From the web' }))
     // The switch happened, but the member's words did not become a quotation.
     expect(screen.getByLabelText('Selected passage')).toHaveValue('')
+    expect(screen.getByLabelText('Your note')).toHaveValue('')
+    // ...and they are still there as what they were.
+    fireEvent.click(screen.getByRole('tab', { name: 'A thought' }))
+    expect(screen.getByLabelText('Quick thought')).toHaveValue('I think margins peak here')
   })
 
   it('can switch back to a thought', () => {
     openSource()
-    fireEvent.click(screen.getByRole('button', { name: /write a note instead/i }))
+    fireEvent.click(screen.getByRole('tab', { name: 'A thought' }))
     expect(screen.getByLabelText('Quick thought')).toBeInTheDocument()
   })
 })
@@ -310,30 +350,52 @@ describe('the global destination picker (§5)', () => {
   const NO_CONTEXT = captureDestination({})
   const RECENTS = [{ id: 'r1', title: 'Earnings Notes' }, { id: 'r2', title: 'Weekly review' }]
 
-  it('asks for a destination when context genuinely does not know one', () => {
-    render(<CaptureDialog open onClose={() => {}} destination={NO_CONTEXT} recentDestinations={RECENTS} />)
+  const web = (props = {}) => render(
+    <CaptureDialog open onClose={() => {}} destination={NO_CONTEXT} recentDestinations={RECENTS} initial={{ url: 'https://www.wsj.com/a' }} {...props} />)
+  const sentTo = (path) => globalThis.fetch.mock.calls.filter(([url]) => url === path).map(([, init]) => JSON.parse(init.body))
+
+  it('without a note in context something from the web goes into a new note, and says so before it is saved', () => {
+    web()
     expect(screen.getByTestId('capture-destination-picker')).toBeInTheDocument()
+    expect(chosen('Save into')).toBe('A new note')
+    expect(choices('Save into')).toEqual(['A new note', 'Earnings Notes', 'Weekly review'])
   })
 
-  it('picking one unblocks the save — the measured blocker is gone', () => {
-    render(<CaptureDialog open onClose={() => {}} destination={NO_CONTEXT} recentDestinations={RECENTS} />)
-    fireEvent.change(screen.getByLabelText('Quick thought'), { target: { value: 'a thought' } })
-    expect(screen.getByTestId('capture-save')).toBeDisabled()
-    fireEvent.change(screen.getByTestId('capture-destination-picker'), { target: { value: 'r1' } })
-    expect(screen.getByTestId('capture-save')).not.toBeDisabled()
-    expect(screen.getByTestId('capture-destination')).toHaveTextContent('Earnings Notes')
+  it('a recent note can be picked, and that is where it goes', async () => {
+    globalThis.fetch.mockResolvedValue(ok())
+    web()
+    choose('Save into', 'Earnings Notes')
+    fireEvent.click(screen.getByTestId('capture-save'))
+    expect(await screen.findByText('Saved link to Earnings Notes.')).toBeInTheDocument()
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(sentTo('/api/j2/capture')[0].noteId).toBe('r1')
   })
 
-  it('a strong context is prefilled and NOT re-asked', () => {
-    open({ recentDestinations: RECENTS })
-    expect(screen.queryByTestId('capture-destination-picker')).toBeNull()
-    expect(screen.getByTestId('capture-destination')).toHaveTextContent('NVDA Research')
+  it('a new note is made for it, named after the site; a second try after a failure does not make another', async () => {
+    let answer = fail(500, '')
+    globalThis.fetch.mockImplementation(async (url) => (url === '/api/j2/notes'
+      ? { ok: true, status: 200, json: async () => ({ note: { id: 'n7', title: 'wsj.com' } }) }
+      : answer))
+    web()
+    fireEvent.click(screen.getByTestId('capture-save'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was saved, and your text is still here.')
+    answer = ok()
+    fireEvent.click(screen.getByTestId('capture-save'))
+    expect(await screen.findByText('Saved link to wsj.com.')).toBeInTheDocument()
+    expect(sentTo('/api/j2/notes')).toHaveLength(1)
+    expect(sentTo('/api/j2/notes')[0].title).toBe('wsj.com')
+    expect(sentTo('/api/j2/capture').map((b) => b.noteId)).toEqual(['n7', 'n7'])
+  })
+
+  it('a strong context is prefilled', () => {
+    openSource({ recentDestinations: RECENTS })
+    expect(chosen('Save into')).toBe('NVDA Research')
   })
 
   it('...but stays changeable', () => {
-    open({ recentDestinations: RECENTS })
-    fireEvent.click(screen.getByRole('button', { name: /change/i }))
-    expect(screen.getByTestId('capture-destination-picker')).toBeInTheDocument()
+    openSource({ recentDestinations: RECENTS })
+    choose('Save into', 'Weekly review')
+    expect(chosen('Save into')).toBe('Weekly review')
   })
 })
 
@@ -373,9 +435,9 @@ describe('responsive chrome delegates to Sheet, unforced', () => {
     expect(mockUseIsTouch).toHaveBeenCalled()
   })
 
-  it('preserves the pre-Sheet z-index (1200) so a global hotkey capture still draws over an active toast (--z-toast, 1100)', () => {
+  it('a global hotkey capture still draws over an active toast (--z-toast, 1100)', () => {
     open()
     const backdrop = document.querySelector('[data-sheet-panel]').parentElement
-    expect(backdrop.style.zIndex).toBe('1200')
+    expect(Number(backdrop.style.zIndex)).toBeGreaterThan(1100)
   })
 })

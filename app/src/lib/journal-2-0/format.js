@@ -75,11 +75,7 @@ export const rMultiple = (n) => {
  */
 export const shares = (n, allowFractional) => {
   if (n == null || !Number.isFinite(n)) return DASH
-  if (!allowFractional) return String(Math.round(n))
-  // 4 dp then strip trailing zeros and trailing decimal point
-  const rounded = Math.round(n * 10000) / 10000
-  const s = rounded.toFixed(4)
-  return s.replace(/\.?0+$/, '') || '0'
+  return n.toLocaleString('en-US', { maximumFractionDigits: allowFractional ? 4 : 0 })
 }
 
 // A day typed without a time is stored as exact midnight UTC. That is the DAY, not a moment: read in New York it is the

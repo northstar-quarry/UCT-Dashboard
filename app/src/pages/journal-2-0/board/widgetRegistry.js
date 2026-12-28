@@ -7,6 +7,7 @@ import catalogue from './catalogue.json'
 // The Journal's own pieces (trade log, open book, calendar): widgets with a component instead of a plan.
 import { MARKET_GROUP, PARTS, PARTS_GROUP, RETIRED, SAVED } from './parts'
 import { RESULTS, figuresOf, stripKey, stripTypes } from './results'
+import { SHELF, kindOfType } from './families'
 export { RETIRED }
 
 const OWN = catalogue.widgets.map(w => Object.freeze(w))
@@ -20,6 +21,9 @@ export const WIDGET_LIST = Object.freeze(ALL)
 export const TYPES = Object.freeze(Object.fromEntries(Object.values(WIDGETS).map(w => [w.id, Object.freeze({ minW: w.minW, minH: w.minH, w: w.w, h: w.h })])))
 
 export const widgetDef = type => WIDGETS[type] || null
+
+/** The rows of one part of the list in Customize: a widget's own entry, or a kind (`of`: the widgets it unfolds into; families.js). */
+export const shelfOf = group => (SHELF[group] ? SHELF[group].map(r => (typeof r === 'string' ? WIDGETS[r] : r)) : WIDGET_LIST.filter(w => w.group === group))
 
 // The glyph in a widget's title bar (UIcon names), as every widget on the Charts board carries its catalogue
 // icon: a piece's own, else what the widget draws, else its group's. A wrong or missing glyph is never an error.
@@ -40,12 +44,20 @@ export function widgetIcon(def) {
 }
 export const widgetTitle = w => (w && typeof w.title === 'string' && w.title) || widgetDef(w?.type)?.name || 'Widget'
 
-// Find a widget by what a member would type: its name, its group, or a word from its description.
+// Find a widget by what a member would type: its name, the name of its kind, its group, or a word from its description.
+// The ones that go by that name come first; one that only mentions it comes after them.
 export function searchWidgets(query) {
   const q = String(query || '').trim().toLowerCase()
   if (!q) return WIDGET_LIST
   const words = q.split(/\s+/)
-  return WIDGET_LIST.filter(w => { const hay = `${w.name} ${w.group} ${w.blurb}`.toLowerCase(); return words.every(x => hay.includes(x)) })
+  const inAll = text => words.every(x => text.toLowerCase().includes(x))
+  const named = [], mentioned = []
+  for (const w of WIDGET_LIST) {
+    const name = `${w.name} ${kindOfType(w.id)?.name || ''}`
+    if (inAll(name)) named.push(w)
+    else if (inAll(`${name} ${w.group} ${w.blurb}`)) mentioned.push(w)
+  }
+  return [...named, ...mentioned]
 }
 
 // The date ranges a board or a widget can be set to (the engine's own tokens), in menu order.
@@ -84,10 +96,14 @@ export function cardsFor(widget, board) {
   const settings = settingsFor(widget, def, board)
   return stripTypes(widget).map(type => ({ key: stripKey(widget, type), def: widgetDef(type).plan, settings }))
 }
-/** What came back for one widget: its card, or for the strip `{ strip: { [type]: card } }`. */
+const planText = new Map()
+const textOf = (def) => { if (!planText.has(def.id)) planText.set(def.id, JSON.stringify(def.plan)); return planText.get(def.id) }
+/** What came back for one widget: its card, or for the strip `{ strip: { [type]: card } }`. A widget just turned into another of its
+ *  kind has none yet: the last answer (`asked`, useBoardData.js) was for what it was, and would stand under the new name. */
 export function cardOf(cards, widget) {
   if (!widget) return undefined
-  if (!widgetDef(widget.type)?.strip) return cards?.[widget.id]
+  const def = widgetDef(widget.type)
+  if (!def?.strip) { const card = cards?.[widget.id]; return card?.asked && def?.plan && card.asked !== textOf(def) ? undefined : card }
   const strip = Object.fromEntries(stripTypes(widget).map(type => [type, cards?.[stripKey(widget, type)]]))
   return Object.values(strip).some(Boolean) ? { strip } : undefined
 }
@@ -111,7 +127,7 @@ export function emptyOf(card) {
 const ROW_NAMES = Object.freeze({
   setup: 'Setup', symbol: 'Symbol', side: 'Side', month: 'Month', day: 'Day', weekday: 'Weekday', entry_hour_et: 'Time', hold_bucket: 'Held for',
   size_quartile: 'Size', regime: 'Market', r_bucket: 'Result in R', account: 'Account', had_stop: 'Stop', mistake: 'Mistake', emotion: 'Feeling',
-  plan_linked: 'Plan', result: 'Result', origin: 'Came from', mood: 'Mood', had_day_note: 'Day note', routine: 'Routine', strategy: 'Strategy',
+  plan_linked: 'Trading plan', result: 'Result', origin: 'Came from', mood: 'Mood', had_day_note: 'Day note', routine: 'Routine', strategy: 'Strategy',
   underlying: 'Underlying', direction: 'Direction', folder: 'Folder', prior_result: 'After a', day_order: 'Trade', day_load: 'Trades that day',
 })
 export const rowNameOf = def => ROW_NAMES[def?.plan?.split?.by] || null

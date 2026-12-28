@@ -1,99 +1,16 @@
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--field-edge);
-  border-radius: 10px;
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-.name {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-heading);
-}
-
-.balanceRow {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.balance {
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-heading);
-  font-variant-numeric: tabular-nums;
-}
-
-.return {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.metricsList {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.metricRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 4px 0;
-  font-family: var(--font-sans);
-  font-size: 12px;
-}
-
-.metricLabel {
-  color: var(--text-muted);
-}
-
-.metricValue {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--text-bright);
-  font-variant-numeric: tabular-nums;
-}
-
-.pos { color: var(--set-up); }
-.neg { color: var(--set-down); }
-
-.empty,
-.hint {
-  margin: 0;
-  padding: 24px;
-  background: var(--bg-surface);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 13px;
-}
+/* The accounts side by side: a plain table with a hairline between the figures; the first column stays while it scrolls. */
+.none { margin: 0; color: var(--set-dim); font-size: 12.5px; }
+.scroll { overflow-x: auto; }
+.scroll:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; border-radius: 6px; }
+.table { width: 100%; border-collapse: collapse; color: var(--set-text); font-size: 13px; font-variant-numeric: tabular-nums; }
+.table :is(th, td) { min-width: 124px; padding: 8px 0 8px 20px; text-align: right; font-weight: 400; white-space: nowrap; }
+.table :is(th, td):first-child { position: sticky; left: 0; min-width: 0; padding-left: 0; background: var(--jb-card, var(--set-card)); color: var(--set-dim); text-align: left; }
+.table tbody tr > * { border-top: 1px solid var(--set-line); }
+.table thead th { max-width: 180px; padding-top: 0; vertical-align: bottom; white-space: normal; }
+/* The dot is part of the line, so it stays before the first word of a name on two lines. */
+.account { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--set-bright); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.account > i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; }
+.table b { color: var(--set-bright); font-weight: 600; }
+.table small { margin-left: 8px; color: var(--set-dim); font-size: 12px; }
+.table [data-tone='up'] { color: var(--set-up); }
+.table [data-tone='down'] { color: var(--set-down); }

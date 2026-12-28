@@ -24,6 +24,11 @@ describe('how a figure is written', () => {
     const p = P([['net_pnl', 'money']], { rows: [row('VCP', 5, 12)] })
     expect(boardFormats(p)).toBe(p)
   })
+  it('a streak is said in words, unless two periods stand side by side', () => {
+    const streak = (v, over) => { const out = boardFormats(P([['current_streak', 'signed_count', 'Current streak']], { value: { v1: v, n1: 60, s1: '' }, ...over })); return fmtValue(out.value.v1, out.measures[0].fmt) }
+    expect([3, 1, 0, -1, -4].map(v => streak(v))).toEqual(['3 wins', '1 win', 'None', '1 loss', '4 losses'])
+    expect(streak(-4, { compare: { v1: 2, n1: 60, s1: '' } })).toBe('-4')
+  })
   it('a widget named for the next 100 trades does not say "100 trades" again under its figure', () => {
     const p = P([['sim_loss_chance', 'pct', 'Chance of a losing 100 trades']], { value: { v1: 0.007, n1: 236, s1: '' } })
     expect(boardFormats(p, 'The next 100 trades').measures[0].label).toBe('Chance of a loss')
@@ -31,6 +36,15 @@ describe('how a figure is written', () => {
     const bad = P([['sim_drawdown_bad', 'money', 'Drawdown in a bad stretch']], { value: { v1: -14328, n1: 236, s1: '' } })
     expect(boardFormats(bad, 'The next 100 trades').measures[0].label).toBe('In a bad stretch')
     expect(boardFormats(bad, 'Odds').measures[0].label).toBe('Drawdown in a bad stretch')
+  })
+  it('nor does "Drawdown to expect" say drawdown again, or "Streaks" streak', () => {
+    const bad = P([['sim_drawdown_bad', 'money', 'Drawdown in a bad stretch']], { value: { v1: -14328, n1: 236, s1: '' } })
+    expect(boardFormats(bad, 'Drawdown to expect').measures[0].label).toBe('In a bad stretch')
+    const runs = P([['current_streak', 'signed_count', 'Current streak'], ['max_win_streak', 'count', 'Longest win streak'], ['max_loss_streak', 'count', 'Longest loss streak']], { value: { v1: -3, v2: 6, v3: 5, n1: 60, n2: 60, n3: 60 } })
+    expect(boardFormats(runs, 'Streaks').measures.map(m => m.label)).toEqual(['Current', 'Longest win', 'Longest loss'])
+    expect(boardFormats(runs, 'My week').measures.map(m => m.label)).toEqual(['Current streak', 'Longest win streak', 'Longest loss streak'])
+    const ends = P([['expectancy_low', 'money', 'Expectancy, low end'], ['expectancy', 'money', 'Expectancy'], ['expectancy_high', 'money', 'Expectancy, high end']], { value: { v1: 1, v2: 2, v3: 3 } })
+    expect(boardFormats(ends, 'Expectancy range by setup').measures.map(m => m.label)).toEqual(['Low end', 'Expectancy', 'High end'])
   })
 })
 
@@ -73,6 +87,9 @@ describe('the engine\'s sentences, as a board says them', () => {
     expect(boardSentence('Anything else.')).toBe('Anything else.')
     expect(boardNotes({ footnotes: ['Each point covers your last 20 trades up to that day. The line starts at trade 20.'] }).footnotes)
       .toEqual(['Each point covers your last 20 trades up to that day.'])
+    const p = { footnotes: ['2 trades dated on a weekend or holiday are counted on the session before.', 'Something else.'] }
+    expect(boardNotes(p, true).footnotes).toEqual(['Something else.'])     // not under a single figure
+    expect(boardNotes(p)).toBe(p)                                          // where days are listed it stands
   })
 })
 

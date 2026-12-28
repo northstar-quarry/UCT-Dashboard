@@ -1,151 +1,86 @@
 /**
- * Today — compact week strip (P4 B3).
- *
- * A COMPACT skin of the Calendar week view: 7 Sun–Sat day cells for the CURRENT
- * ISO week, each showing per-day P&L + trade count and deep-linking to the same
- * Journal day page as the full WeekView (`/journal-2-0/calendar/${date}`).
- *
- * Reuses WeekView's LOGIC (option (b) from the plan) rather than the full-size
- * card component — the raw `WeekView.dayCard` is a 220px card that can't be
- * compacted cleanly across CSS-module boundaries, so this is a thin custom row
- * over the SAME `useJ2Calendar({view:'week'})` feed + the SAME per-cell
- * `navigate('/journal-2-0/calendar/${date}')` deep-link. The ISO-week date math
- * mirrors WeekView's `isoWeekToDates` so the strip lines up with the full week
- * view AND the backend feed's `_iso_week_bounds`.
- *
- * Scoped to the selected account (All-Accounts aggregates). Phone stays a
- * compact 7-cell row via CSS `@media (max-width:640px)` (never a JS breakpoint).
- * No emoji — the header glyph is a `UIcon`.
+ * "This week": a column a day with what it made, Sunday to Saturday like the calendar's own week (lib/calendar.js). A
+ * weekend day has a column only when something was traded on it. A day opens its page.
  */
-import { useContext, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useContext, useMemo, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import usePreferences from '../../../../hooks/usePreferences'
+import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Calendar from '../../hooks/useJ2Calendar'
-import { todayET, dowLabels, fmtSignedDollar, isWeekend } from '../../lib/calendar'
+import { dayAmount, dayInWords, dowLabels, fmtSignedDollar, isWeekend, todayET, weekDays, weekOf } from '../../lib/calendar'
+import { effectiveDayBasis } from '../../lib/dayBasis'
 import { BoardPartContext } from '../../lib/tabHotkey'
 import { WHOLE_FROM } from '../../components/notebook/widgets/builtViews/builtModel'
-import UIcon from '../../../../components/ui/UIcon'
+import LoadFailed from '../../components/LoadFailed'
+import useNarrowDays from '../../components/calendar/useNarrowDays'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import p from '../../components/pageParts.module.css'
 import styles from './TodayWeekStrip.module.css'
 
-/** ISO 8601 week (Thursday-based) → `{ year, week }` for a YYYY-MM-DD date. */
-function isoWeekOf(dateStr) {
-  const [y, m, d] = dateStr.split('-').map(Number)
-  const dt = new Date(Date.UTC(y, m - 1, d))
-  const dow = dt.getUTCDay() === 0 ? 7 : dt.getUTCDay() // Mon=1 … Sun=7
-  dt.setUTCDate(dt.getUTCDate() + 4 - dow) // shift to the Thursday of this week
-  const isoYear = dt.getUTCFullYear()
-  const yearStart = new Date(Date.UTC(isoYear, 0, 1))
-  const week = Math.ceil(((dt - yearStart) / 86400000 + 1) / 7)
-  return { year: isoYear, week }
-}
-
-/**
- * ISO week `(year, week)` → 7 Sun–Sat `YYYY-MM-DD` strings. IDENTICAL to
- * `WeekView.isoWeekToDates` so the strip and the full week view frame the same
- * days (the leading Sunday is the one before the ISO Monday — US display
- * convention).
- */
-function isoWeekToDates(year, week) {
-  const jan4 = new Date(Date.UTC(year, 0, 4))
-  const jan4Dow = jan4.getUTCDay() === 0 ? 7 : jan4.getUTCDay()
-  const week1Mon = new Date(jan4)
-  week1Mon.setUTCDate(jan4.getUTCDate() - (jan4Dow - 1))
-  const monday = new Date(week1Mon)
-  monday.setUTCDate(week1Mon.getUTCDate() + (week - 1) * 7)
-  const sunday = new Date(monday)
-  sunday.setUTCDate(monday.getUTCDate() - 1)
-  const days = []
-  for (let i = 0; i < 7; i++) {
-    const dd = new Date(sunday)
-    dd.setUTCDate(sunday.getUTCDate() + i)
-    days.push(
-      `${dd.getUTCFullYear()}-${String(dd.getUTCMonth() + 1).padStart(2, '0')}-${String(dd.getUTCDate()).padStart(2, '0')}`,
-    )
-  }
-  return days
-}
+const DOWS = dowLabels().map((d) => d.charAt(0) + d.slice(1).toLowerCase())
 
 export default function TodayWeekStrip() {
   const navigate = useNavigate()
+  const here = useLocation()
   const privacy = usePrivacyOn()   // privacy mode: the label never says the dollars either
+  const onBoard = useContext(BoardPartContext)
   const { accountId, account } = useJ2SelectedAccount()
+  const { prefs } = usePreferences()
 
   const today = todayET()
-  const { year, week } = useMemo(() => isoWeekOf(today), [today])
-  const weekDates = useMemo(() => isoWeekToDates(year, week), [year, week])
-
-  // Broker accounts read account-balance P&L (net-liq marks even with no closed
-  // trades); manual accounts read closed-trade P&L. Mirrors CalendarTab.
-  const isBroker = !!account && account.balanceSource && account.balanceSource !== 'manual'
-  const requestBasis = isBroker ? 'account' : 'closed'
-  const { days, basis: serverBasis } = useJ2Calendar({
-    view: 'week',
-    year,
-    week,
-    accountId,
-    basis: requestBasis,
+  const { year, week } = useMemo(() => weekOf(today), [today])
+  const dates = useMemo(() => weekDays(year, week), [year, week])
+  const { days, basis, isLoading, failed, error, refresh } = useJ2Calendar({
+    view: 'week', year, week, accountId, basis: effectiveDayBasis(account, prefs),
   })
-  const dataBasis = serverBasis || requestBasis
+  const byDate = useMemo(() => Object.fromEntries(days.map((d) => [d.date, d])), [days])
 
-  const summaryByDate = useMemo(() => {
-    const m = {}
-    for (const d of days) m[d.date] = d
-    return m
-  }, [days])
-  const dows = dowLabels()
-  // On a board the week is its trading days; a weekend day has a place only when something happened on it.
-  const onBoard = useContext(BoardPartContext)
-  const quiet = (date) => onBoard && isWeekend(date) && !(summaryByDate[date]?.tradeCount > 0)
-  const shown = weekDates.filter((date) => !quiet(date))
-  // ...and its dollars are the board's: from $1,000 no day says its cents, so none is cut off in a narrow column.
-  const cents = onBoard && shown.some((date) => Math.abs(summaryByDate[date]?.pnlDollar ?? 0) >= WHOLE_FROM) ? 0 : 2
+  const open = dates.filter((date) => !isWeekend(date) || byDate[date]?.tradeCount > 0)
+  // Six or seven columns are too many for a phone: there a day is a line, up to today.
+  const lines = useIsPhone() && open.length > 5
+  const shown = lines ? open.filter((date) => date <= today || byDate[date]) : open
+  const rowRef = useRef(null)
+  const narrow = useNarrowDays(rowRef, 1, failed ? 0 : lines ? -1 : shown.length)
+  // Written one way in every day, as the largest amount needs it: whole dollars from $1,000 or in a narrow column, short ones
+  // where a column has no room for "+$11,280" either.
+  const most = Math.max(...shown.map((date) => Math.abs(byDate[date]?.pnlDollar ?? 0)))
+  const room = narrow === 'tight' && most >= 1e4 ? 'tight' : narrow || most >= WHOLE_FROM ? 'narrow' : ''
+  // Until the week is read a day without a line is not a day without a trade.
+  const nothing = (date) => {
+    if (date > today) return ''
+    if (isLoading || basis === 'account') return '—'
+    return date === today ? 'No trades yet' : 'No trades'
+  }
 
   return (
-    <section className={styles.strip} aria-label="This week">
-      <div className={styles.head}>
-        <span className={styles.dot}><UIcon name="calendar" size={14} /></span>
-        <h3 className={styles.title}>This week</h3>
-      </div>
-
-      <div className={styles.row} style={onBoard ? { gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` } : undefined}>
-        {shown.map((date) => {
-          const i = weekDates.indexOf(date)
-          const s = summaryByDate[date]
-          const hasDelta = Number.isFinite(s?.pnlDollar)
-          const showPnl = s?.tradeCount > 0 || (dataBasis === 'account' && hasDelta)
-          const isToday = date === today
-          const positive = (s?.pnlDollar ?? 0) >= 0
-          const dayNum = Number(date.slice(8, 10))
-          return (
-            <button
-              key={date}
-              type="button"
-              data-testid="week-cell"
-              className={`${styles.cell} ${isToday ? styles.cellToday : ''}`}
-              onClick={() => navigate(`/journal-2-0/calendar/${date}`)}
-              aria-label={`${dows[i]} ${dayNum}${showPnl ? (privacy ? ', P&L hidden' : `, ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(s.pnlDollar)}`) : ', no trades'}`}
-            >
-              <span className={styles.dow}>{dows[i].charAt(0) + dows[i].slice(1).toLowerCase()}</span>
-              <span className={styles.dayNum}>{dayNum}</span>
-              {showPnl ? (
-                <>
-                  <span className={`${styles.pnl} ${positive ? styles.pos : styles.neg}`} data-private>
-                    {fmtSignedDollar(s.pnlDollar, cents)}
-                  </span>
-                  <span className={styles.count}>
-                    {s.tradeCount > 0
-                      ? `${s.tradeCount} trade${s.tradeCount === 1 ? '' : 's'}`
-                      : '—'}
-                  </span>
-                </>
-              ) : (
-                <span className={styles.empty}>{!onBoard ? '·' : date < today ? 'No trades' : isToday ? 'No trades yet' : ''}</span>
-              )}
-            </button>
-          )
-        })}
-      </div>
+    <section className={onBoard ? styles.strip : `${styles.strip} ${p.card}`} aria-label="This week">
+      {!onBoard && <h3 className={p.title}>This week</h3>}
+      {failed ? <LoadFailed compact what="this week" error={error} onRetry={refresh} /> : (
+        <div className={styles.row} ref={rowRef} data-lines={lines ? '' : undefined}>
+          {shown.map((date) => {
+            const s = byDate[date]
+            const count = s?.tradeCount || 0
+            const showPnl = count > 0 || (basis === 'account' && Number.isFinite(s?.pnlDollar))
+            return (
+              <button
+                key={date}
+                type="button"
+                data-testid="week-cell"
+                className={`${styles.cell} ${date === today ? styles.today : ''}`}
+                onClick={() => navigate(`/journal-2-0/calendar/${date}`, { state: { from: here.pathname + here.search } })}
+                aria-label={`${dayInWords(date)}${showPnl ? (privacy ? ', P&L hidden' : `, ${/* privacy: label switched by usePrivacyOn */ fmtSignedDollar(s.pnlDollar)}`) : nothing(date).startsWith('No') ? `, ${nothing(date).toLowerCase()}` : ''}`}
+              >
+                <span className={styles.day}>{DOWS[new Date(`${date}T00:00:00Z`).getUTCDay()]} <span className={styles.num}>{Number(date.slice(8))}</span></span>
+                {showPnl
+                  ? <span className={`${styles.pnl} ${s.pnlDollar > 0 ? styles.pos : s.pnlDollar < 0 ? styles.neg : ''}`} data-private>{dayAmount(s.pnlDollar, room)}</span>
+                  : <span className={styles.none}>{nothing(date)}</span>}
+                {count > 0 && <span className={styles.count}>{count} trade{count === 1 ? '' : 's'}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
     </section>
   )
 }

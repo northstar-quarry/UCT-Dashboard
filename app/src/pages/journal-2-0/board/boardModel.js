@@ -503,6 +503,7 @@ export function setWidget(state, id, patch, types) {
     if (!src || !isObj(patch)) return board
     const merged = { ...src }
     if ('title' in patch) merged.title = patch.title
+    if (typeof patch.type === 'string' && Object.hasOwn(types || {}, patch.type)) merged.type = patch.type      // another widget of its kind (families.js)
     if (isObj(patch.opts)) {
       const opts = { ...(src.opts || {}) }
       for (const [k, v] of Object.entries(patch.opts)) { if (v === undefined) delete opts[k]; else opts[k] = v }
@@ -510,7 +511,9 @@ export function setWidget(state, id, patch, types) {
     }
     const next = cleanWidget(merged, types)
     if (!next || JSON.stringify(next) === JSON.stringify(src)) return board
-    return edited(board, board.widgets.map(w => (w.id === id ? next : w)))
+    const list = board.widgets.map(w => (w.id === id ? next : w))
+    // One that needs more room than it had pushes what is in its way down.
+    return edited(board, next.w !== src.w || next.h !== src.h ? settle(list) : list)
   })
 }
 // After a drag or a resize the grid proposes boxes for every widget. They are taken only when the

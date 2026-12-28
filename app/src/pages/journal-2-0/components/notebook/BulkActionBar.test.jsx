@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import BulkActionBar, { folderPathOptions, UNFILED_VALUE } from './BulkActionBar'
+import BulkActionBar, { folderPathOptions } from './BulkActionBar'
 import { EXPORT_FORMATS } from './export/exportFormats'
 
 const FOLDERS = [
@@ -39,6 +39,9 @@ function setup(over = {}) {
   render(<BulkActionBar {...props} />)
   return props
 }
+
+const moreBtn = () => screen.getByRole('button', { name: 'Options for the selected notes' })
+const moreMenu = () => screen.getByRole('menu', { name: 'Options for the selected notes' })
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -77,51 +80,41 @@ describe('BulkActionBar', () => {
     expect(p.onClear).toHaveBeenCalled()
   })
 
-  const picker = () => screen.getByRole('combobox', { name: 'Folder to move the selected notes to' })
-  const moveBtn = () => screen.getByRole('button', { name: 'Move' })
+  const moveBtn = () => screen.getByRole('button', { name: /^Move to/ })
+  const folders = () => screen.getByRole('menu', { name: 'Folder to move the selected notes to' })
+  const folder = (name) => within(folders()).getByRole('menuitem', { name })
 
-  it('moving to a folder passes the id AND the path the sentence will name', () => {
+  it('"Move to" lists Unfiled and every folder by its path; a press moves, with the id AND the path the sentence will name', () => {
     const p = setup()
-    fireEvent.change(picker(), { target: { value: 'f2' } })
     fireEvent.click(moveBtn())
+    expect(within(folders()).getAllByRole('menuitem').map((el) => el.textContent.trim()))
+      .toEqual(['Unfiled', 'Research', 'Research / Semis'])
+    fireEvent.click(folder('Research / Semis'))
     expect(p.onMove).toHaveBeenCalledTimes(1)
     expect(p.onMove).toHaveBeenCalledWith('f2', 'Research / Semis')
-    expect(picker()).toHaveValue('')           // ready for the next choice
+    expect(screen.queryByRole('menu')).toBeNull()              // done: the list is closed again
   })
 
   it('moving to Unfiled sends null, never the sentinel', () => {
     const p = setup()
-    fireEvent.change(picker(), { target: { value: UNFILED_VALUE } })
     fireEvent.click(moveBtn())
+    fireEvent.click(folder('Unfiled'))
     expect(p.onMove).toHaveBeenCalledWith(null, 'Unfiled')
   })
 
-  it('B1: arrow keys, Enter and type-ahead on the picker never move a note', () => {
-    // jsdom does not implement a closed <select>'s keyboard behaviour, so each
-    // key is followed by the `change` a browser fires on the spot for it:
-    // ↓ on Windows/Linux Chrome, Edge and Firefox, and type-ahead everywhere.
+  it('B1: reaching a folder is not moving: opening the list and every arrow in it move no note', () => {
     const p = setup()
-    const sel = picker()
-    sel.focus()
-    fireEvent.keyDown(sel, { key: 'ArrowDown' })
-    fireEvent.change(sel, { target: { value: UNFILED_VALUE } })   // ↓ lands on "Unfiled"
-    fireEvent.keyDown(sel, { key: 'ArrowDown' })
-    fireEvent.change(sel, { target: { value: 'f1' } })            // ↓ again: "Research"
-    fireEvent.keyDown(sel, { key: 'Enter' })
-    fireEvent.keyDown(sel, { key: 'r' })
-    fireEvent.change(sel, { target: { value: 'f2' } })            // type-ahead
+    moveBtn().focus()
+    fireEvent.keyDown(moveBtn(), { key: 'ArrowDown' })          // opens the list on its first row
+    expect(document.activeElement).toBe(folder('Unfiled'))
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'End', 'Home', 'r']) {
+      fireEvent.keyDown(document.activeElement, { key })
+    }
+    expect(folders().contains(document.activeElement)).toBe(true)
     expect(p.onMove).not.toHaveBeenCalled()
-    // The choice is kept and shown, and only the button acts on it.
-    expect(sel).toHaveValue('f2')
-    expect(moveBtn()).toBeEnabled()
-    fireEvent.click(moveBtn())
-    expect(p.onMove).toHaveBeenCalledTimes(1)
-    expect(p.onMove).toHaveBeenCalledWith('f2', 'Research / Semis')
-  })
-
-  it('Move is disabled until a folder is chosen — no dead click', () => {
-    setup()
-    expect(moveBtn()).toBeDisabled()
+    expect(fireEvent.keyDown(document.activeElement, { key: 'Escape' })).toBe(false)
+    expect(p.onMove).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(moveBtn())
   })
 
   it('the Tags button opens a panel: add a trimmed tag, or remove one the selection carries', () => {
@@ -146,104 +139,105 @@ describe('BulkActionBar', () => {
     expect(screen.getByText('None of the selected notes has a tag yet.')).toBeInTheDocument()
   })
 
-  it('every action button calls its handler', () => {
-    const p = setup()
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Unfavorite' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Export selected' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
-    expect(p.onFavorite).toHaveBeenCalled()
-    expect(p.onUnfavorite).toHaveBeenCalled()
-    expect(p.onExport).toHaveBeenCalledWith('md')
-    expect(p.onTrash).toHaveBeenCalled()
+  it('the "…" holds the rest, once each, and every row calls its handler', () => {
+    const p = setup({ onArchive: vi.fn() })
+    fireEvent.click(moreBtn())
+    expect(within(moreMenu()).getAllByRole('menuitem').map((el) => el.textContent.trim()))
+      .toEqual(['Add to favorites', 'Remove from favorites', 'Export as', 'Archive', 'Move to Trash'])
+    fireEvent.click(moreBtn())
+    for (const [name, prop] of [['Add to favorites', 'onFavorite'], ['Remove from favorites', 'onUnfavorite'],
+      ['Archive', 'onArchive'], ['Move to Trash', 'onTrash']]) {
+      fireEvent.click(moreBtn())
+      fireEvent.click(within(moreMenu()).getByRole('menuitem', { name }))
+      expect(p[prop], name).toHaveBeenCalledTimes(1)
+    }
+    expect(p.onExport).not.toHaveBeenCalled()
   })
 
   it('in the Trash the only action is Restore', () => {
     const p = setup({ trashView: true })
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
     expect(p.onRestore).toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Move to Trash' })).toBeNull()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Options for the selected notes' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Move to/ })).toBeNull()
   })
 
   it('while busy every action is disabled and it says so', () => {
     setup({ busy: true })
-    expect(screen.getByRole('button', { name: 'Move to Trash' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Export selected' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Folder to move the selected notes to' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled()
+    expect(moreBtn()).toBeDisabled()
+    expect(moveBtn()).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Tags' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Clear the selection (Esc)' })).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent('Working…')
   })
 })
 
-describe('BulkActionBar — Export selected offers every format (wave 9, D1)', () => {
-  const panel = () => screen.queryByRole('group', { name: 'Export the selected notes as' })
+describe('BulkActionBar — "Export as" offers every format (wave 9, D1)', () => {
+  const formats = () => screen.queryByRole('group', { name: 'Export the selected notes as' })
+  const openFormats = () => {
+    fireEvent.click(moreBtn())
+    fireEvent.click(within(moreMenu()).getByRole('menuitem', { name: 'Export as' }))
+  }
 
-  it('opens a panel listing EXPORT_FORMATS — every label, in order, each describing what it keeps', () => {
+  it('opens the menu\'s second view with EXPORT_FORMATS — every label, in order, each describing what it keeps', () => {
     setup()
-    const btn = screen.getByRole('button', { name: 'Export selected' })
-    expect(btn).toHaveAttribute('aria-expanded', 'false')
-    expect(panel()).toBeNull()
-    fireEvent.click(btn)
-    expect(btn).toHaveAttribute('aria-expanded', 'true')
-    expect(btn.getAttribute('aria-controls')).toBe(panel().id)
-    const buttons = within(panel()).getAllByRole('button')
-    expect(buttons.map((b) => b.textContent)).toEqual(EXPORT_FORMATS.map((f) => f.menuLabel))
+    expect(formats()).toBeNull()
+    openFormats()
+    const rows = within(formats()).getAllByRole('menuitem')
+    expect(rows.map((b) => b.textContent.trim())).toEqual(EXPORT_FORMATS.map((f) => f.menuLabel))
     // non-vacuity: the list really is the four formats the server takes
     expect(EXPORT_FORMATS.map((f) => f.id)).toEqual(['md', 'html', 'json', 'docx'])
     for (const f of EXPORT_FORMATS) {
-      expect(within(panel()).getByRole('button', { name: f.menuLabel })).toHaveAccessibleDescription(f.keeps)
+      expect(within(formats()).getByRole('menuitem', { name: f.menuLabel })).toHaveAccessibleDescription(f.keeps)
     }
   })
 
-  it.each(EXPORT_FORMATS.map((f) => [f.menuLabel, f.id]))('choosing %s sends %s, once, and closes the panel', (label, id) => {
+  it.each(EXPORT_FORMATS.map((f) => [f.menuLabel, f.id]))('choosing %s sends %s, once, and closes the menu', (label, id) => {
     const p = setup()
-    fireEvent.click(screen.getByRole('button', { name: 'Export selected' }))
-    fireEvent.click(within(panel()).getByRole('button', { name: label }))
+    openFormats()
+    fireEvent.click(within(formats()).getByRole('menuitem', { name: label }))
     expect(p.onExport).toHaveBeenCalledTimes(1)
     expect(p.onExport).toHaveBeenCalledWith(id)
-    expect(panel()).toBeNull()
-    expect(screen.getByRole('button', { name: 'Export selected' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(moreBtn()).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('opening Export closes Tags, and opening Tags closes Export — one panel at a time', () => {
+  it('opening a menu closes Tags: one thing open at a time', () => {
     setup()
+    const tagField = () => screen.queryByRole('combobox', { name: 'Tag to add to the selected notes' })
     fireEvent.click(screen.getByRole('button', { name: 'Tags' }))
-    expect(screen.getByRole('combobox', { name: 'Tag to add to the selected notes' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Export selected' }))
-    expect(panel()).not.toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Tag to add to the selected notes' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Tags' }))
-    expect(panel()).toBeNull()
+    expect(tagField()).toBeInTheDocument()
+    fireEvent.click(moreBtn())
+    expect(moreMenu()).toBeInTheDocument()
+    expect(tagField()).toBeNull()
   })
 
-  it('Escape closes the panel, marks the key handled, and hands focus back to Export selected', () => {
+  // fireEvent answers false when the event was default-prevented: the page's "Esc clears the selection" skips an Esc
+  // already marked handled.
+  it('Escape goes back from the formats, then closes the menu with focus on "…"; both are marked handled', () => {
     setup()
-    const btn = screen.getByRole('button', { name: 'Export selected' })
-    fireEvent.click(btn)
-    const json = within(panel()).getByRole('button', { name: 'JSON' })
+    openFormats()
+    const json = within(formats()).getByRole('menuitem', { name: 'JSON' })
     json.focus()
-    // fireEvent answers false when the event was default-prevented: the page's
-    // "Esc clears the selection" skips an Esc already marked handled.
     expect(fireEvent.keyDown(json, { key: 'Escape' })).toBe(false)
-    expect(panel()).toBeNull()
-    expect(document.activeElement).toBe(btn)
+    expect(formats()).toBeNull()
+    expect(moreMenu()).toBeInTheDocument()
+    expect(document.activeElement).toBe(within(moreMenu()).getByRole('menuitem', { name: 'Export as' }))
+    expect(fireEvent.keyDown(document.activeElement, { key: 'Escape' })).toBe(false)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(moreBtn())
   })
 
-  // F4 / A2R-04: lane 10E-2 pressed Escape with focus still ON "Export selected" (the
-  // panel open below it). That Escape reached the page's "Esc clears the selection", the
-  // bar unmounted and focus fell to <body>. An open panel is what Escape closes now, from
-  // its toggle too, and the key is marked handled so the page leaves the selection alone.
-  it('Escape on the Export toggle itself closes the panel, keeps focus there, and is marked handled', () => {
+  // F4 / A2R-04: Escape with focus still on the button that opened something reached the page's "Esc clears the
+  // selection", the bar unmounted and focus fell to <body>. What is open is what Escape closes, from its button too.
+  it('Escape on the "…" itself closes the menu, keeps focus there, and is marked handled', () => {
     setup()
-    const btn = screen.getByRole('button', { name: 'Export selected' })
-    btn.focus()
-    fireEvent.click(btn)
-    expect(panel()).not.toBeNull()
-    expect(fireEvent.keyDown(btn, { key: 'Escape' })).toBe(false)
-    expect(panel()).toBeNull()
-    expect(document.activeElement).toBe(btn)
+    moreBtn().focus()
+    fireEvent.click(moreBtn())
+    moreBtn().focus()
+    expect(fireEvent.keyDown(moreBtn(), { key: 'Escape' })).toBe(false)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(moreBtn())
   })
 
   it('Escape with the Tags panel open closes it and hands focus to the Tags toggle', () => {
@@ -257,23 +251,21 @@ describe('BulkActionBar — Export selected offers every format (wave 9, D1)', (
     expect(document.activeElement).toBe(tags)
   })
 
-  it('⛔ CONTROL — with no panel open, Escape is left to the page (not marked handled)', () => {
+  it('⛔ CONTROL — with nothing open, Escape is left to the page (not marked handled)', () => {
     setup()
-    const btn = screen.getByRole('button', { name: 'Export selected' })
-    btn.focus()
-    expect(fireEvent.keyDown(btn, { key: 'Escape' })).toBe(true)
+    moreBtn().focus()
+    expect(fireEvent.keyDown(moreBtn(), { key: 'Escape' })).toBe(true)
   })
 
-  it('the Archived view offers the same four formats', () => {
-    const p = setup({ archiveView: true })
-    fireEvent.click(screen.getByRole('button', { name: 'Export selected' }))
-    fireEvent.click(within(panel()).getByRole('button', { name: 'Word (.docx)' }))
+  it('the Archived view leads with Unarchive; its "…" has the same four formats and the Trash, nothing else', () => {
+    const p = setup({ archiveView: true, onUnarchive: vi.fn() })
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
+    expect(p.onUnarchive).toHaveBeenCalledTimes(1)
+    fireEvent.click(moreBtn())
+    expect(within(moreMenu()).getAllByRole('menuitem').map((el) => el.textContent.trim())).toEqual(['Export as', 'Move to Trash'])
+    fireEvent.click(within(moreMenu()).getByRole('menuitem', { name: 'Export as' }))
+    fireEvent.click(within(formats()).getByRole('menuitem', { name: 'Word (.docx)' }))
     expect(p.onExport).toHaveBeenCalledWith('docx')
-  })
-
-  it('while busy the formats cannot be chosen', () => {
-    setup({ busy: true })
-    expect(screen.getByRole('button', { name: 'Export selected' })).toBeDisabled()
   })
 })
 
@@ -288,7 +280,7 @@ describe('BulkActionBar — touch tier', () => {
   })
 
   it('every control class is floored to var(--tap-min) at the touch tier', () => {
-    for (const cls of ['.action', '.moveSelect', '.tagChip', '.linkBtn']) {
+    for (const cls of ['.action', '.icon', '.soft', '.tagChip']) {
       expect(touch[1], cls).toMatch(new RegExp(`\\${cls}[\\s,][\\s\\S]*min-height:\\s*var\\(--tap-min\\)`))
     }
   })

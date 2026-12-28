@@ -1,269 +1,69 @@
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  font-family: var(--font-sans);
+/* The accounts: a list, the brokers, goals, side by side. One card each on the page; on a board the card is there already, and the
+   parts have a hairline between them. */
+.wrap { max-width: 960px; margin: 0 auto; padding-bottom: 24px; display: flex; flex-direction: column; gap: 12px; color: var(--set-text); font-family: var(--font-sans); }
+.wrap[data-board] { max-width: none; padding-bottom: 0; gap: 0; }
+
+.head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.title { margin: 0; color: var(--set-bright); font-size: 15px; font-weight: 700; }
+.main {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; margin-left: auto; padding: 0 12px; border: 0; border-radius: 7px;
+  background: var(--set-soft-top); color: var(--set-bright); font: 600 12.5px var(--font-sans, inherit); white-space: nowrap; cursor: pointer;
+}
+.main:hover { background: var(--set-soft-top-hi); }
+
+.card { container-type: inline-size; min-width: 0; padding: 10px 16px; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }
+.card:empty { display: none; }
+.wrap[data-board] > .card { padding: 10px 0; border: 0; border-radius: 0; background: none; }
+.wrap[data-board] > .card:first-child { padding-top: 0; }
+.wrap[data-board] > .card:not(:empty) ~ .card:not(:empty) { border-top: 1px solid var(--set-line); }
+.name { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 8px; color: var(--set-text); font-size: 13px; font-weight: 600; line-height: 1.4; }
+.name > span { color: var(--set-dim); font-size: 12px; font-weight: 400; }
+.foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+
+/* ── The accounts: names, figures and buttons stand under one another. ── */
+.rows { display: grid; grid-template-columns: 10px minmax(0, 1fr) repeat(3, max-content) max-content max-content; column-gap: 20px; margin: 0; padding: 0; list-style: none; }
+.rows > li + li { border-top: 1px solid var(--set-line); }
+.row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 44px; padding-block: 5px; font-size: 13px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; margin-left: -10px; }
+.accountName { color: var(--set-bright); font-weight: 600; overflow-wrap: anywhere; }
+.broker { color: var(--set-dim); font-size: 12px; }
+.figures { display: contents; }
+.balance { color: var(--set-bright); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.figure { color: var(--set-dim); font-variant-numeric: tabular-nums; text-align: right; }
+.figure[data-tone='up'] { color: var(--set-up); }
+.figure[data-tone='down'] { color: var(--set-down); }
+.choose {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 76px; min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
+  background: var(--set-soft); color: var(--set-text); font: 500 12.5px var(--font-sans, inherit); cursor: pointer;
+}
+.choose:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.choose[aria-pressed='true'] { background: none; color: var(--set-text); cursor: default; }
+.choose[aria-pressed='true'] > svg { color: var(--ut-gold); }
+.more { grid-column: -2; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 -8px 0 -14px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer; }
+.more:hover, .more[data-open] { background: var(--set-soft); color: var(--set-bright); }
+.rename { box-sizing: border-box; width: min(100%, 280px); height: 30px; padding: 0 9px; border: 1px solid var(--field-edge); border-radius: 7px; background: var(--set-well); color: var(--set-bright); font: 500 13px var(--font-sans, inherit); }
+.rename[aria-invalid='true'] { border-color: var(--set-bad); }
+.rename:focus-visible { outline-offset: -1px; }
+.wrong { grid-column: 2 / -1; margin: 0 0 8px -10px; }
+
+/* Too narrow for one line: the name with its buttons, the figures under it. */
+@container (max-width: 640px) {
+  .rows { grid-template-columns: 10px minmax(0, 1fr) max-content max-content; column-gap: 12px; }
+  .row { padding: 8px 0; row-gap: 2px; }
+  .dot { grid-area: 1 / 1; }
+  .who { grid-area: 1 / 2; margin-left: -2px; }
+  .choose { grid-area: 1 / 3; }
+  .more { grid-area: 1 / 4; margin-left: -8px; }
+  .figures { display: flex; flex-wrap: wrap; grid-area: 2 / 2 / auto / -1; gap: 0 14px; margin-left: -2px; }
+  .wrong { grid-area: 3 / 2 / auto / -1; margin-left: -2px; }
 }
 
-.header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+@media (max-width: 1024px) {
+  .main, .choose { min-height: var(--tap-min); }
+  .more { width: var(--tap-min); height: var(--tap-min); margin-right: -14px; }
+  .rename { height: var(--tap-min); }
 }
-
-.title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text-heading);
-}
-
-.subtitle {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.primary {
-  padding: 8px 14px;
-  background: var(--set-soft-hi);
-  border: none;
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-}
-
-.errorBanner {
-  padding: 10px 14px;
-  background: var(--set-bad-soft);
-  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
-  color: var(--error-ink);
-  border-radius: var(--radius-lg);
-  font-size: 13px;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sectionHeader {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 8px;
-}
-
-.row {
-  display: grid;
-  grid-template-columns: 12px 1fr auto auto auto;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-}
-
-.identity {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-bright);
-}
-
-.broker {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.balance {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-bright);
-  font-variant-numeric: tabular-nums;
-}
-
-.tradeCount {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.actions {
-  display: flex;
-  gap: 6px;
-}
-
-.smallBtn {
-  padding: 5px 10px;
-  background: var(--bg-hover);
-  border: 1px solid var(--border-accent);
-  color: var(--text-bright);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.smallBtn:hover {
-  border-color: var(--border-accent);
-}
-
-/* The account in use: the Selected tone, not a button that does something. */
-.smallBtn[aria-pressed='true'] {
-  border-color: transparent;
-  background: var(--set-soft-hi);
-}
-
-/* Inside a Journal board widget (UCT Signature): one card of hairline rows, never a box inside a box. */
-:global([data-jboard-part]) .list {
-  gap: 0;
-  padding: 0;
-  border: 0;
-  background: var(--bg-elevated);
-  overflow: hidden;
-}
-:global([data-jboard-part]) .row {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-:global([data-jboard-part]) .row + .row {
-  border-top: 1px solid var(--border);
-}
-:global([data-jboard-part]) .helpSection {
-  border: 0;
-  background: var(--bg-elevated);
-}
-:global([data-jboard-part]) .smallBtn {
-  border-color: transparent;
-}
-:global([data-jboard-part]) .smallBtn:hover {
-  background: var(--set-soft-hi);
-}
-
-.danger:hover {
-  background: var(--set-bad-soft);
-  color: var(--error-ink);
-  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
-}
-
-.helpSection {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 16px;
-}
-
-.helpList {
-  margin: 0;
-  padding-left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--text);
-  line-height: 1.6;
-}
-
-.helpList strong {
-  color: var(--text-heading);
-}
-
-.hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-  font-style: italic;
-}
-
 @media (max-width: 640px) {
-  .row {
-    grid-template-columns: 12px 1fr auto;
-    grid-row-gap: 6px;
-  }
-  .balance, .tradeCount, .actions {
-    grid-column: 2 / -1;
-  }
-  .smallBtn { min-height: var(--tap-min, 44px); }
-  .primary { min-height: var(--tap-min, 44px); }
-}
-
-.renameBtn {
-  background: none;
-  border: none;
-  padding: 0 2px;
-  margin-left: 6px;
-  cursor: pointer;
-  color: var(--set-dim);
-  opacity: 0;
-  vertical-align: -1px;
-}
-.row:hover .renameBtn,
-.renameBtn:focus-visible { opacity: 1; }
-.renameBtn:hover { color: var(--text-bright); }
-
-.renameInput {
-  font-size: 14px;
-  font-weight: 600;
-  background: var(--set-soft);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm);
-  color: inherit;
-  padding: 2px 6px;
-  max-width: 220px;
-}
-
-@media (max-width: 1024px) {
-  /* Touch: no hover — keep the rename affordance visible. */
-  .renameBtn { opacity: 1; }
-}
-
-/* TOUCH TIER (<=1024px) -- generated ------------------------------------------
-   These selectors are declared finger targets by the PHONE block(s)
-   in this file and nowhere else, so the TABLET tier (641-1024) -- which
-   breakpoints.css calls TOUCH -- sat under the 44px `--tap-min` floor.
-   Only the finger-target declarations are repeated here; the phone
-   LAYOUT (padding, font-size, flex, overflow) deliberately does not
-   travel. Rail: app/src/styles/tapFloor.test.js. */
-@media (max-width: 1024px) {
-  .smallBtn {
-    min-height: var(--tap-min, 44px);
-  }
-  .primary {
-    min-height: var(--tap-min, 44px);
-  }
+  .card { padding-inline: 14px; }
 }

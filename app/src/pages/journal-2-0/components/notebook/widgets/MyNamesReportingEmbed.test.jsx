@@ -33,11 +33,11 @@ describe('MyNamesReportingEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('a null expected move is n/a with a reason in its title', () => {
+  it('a null expected move is a dash with a reason in its title', () => {
     render(<MyNamesReportingEmbed attrs={widgetEmbedNode('myNamesReporting', PAYLOAD).attrs} />)
     const anet = screen.getByText('ANET').closest('tr')
     expect(anet).toHaveTextContent('time not announced')
-    expect(within(anet).getByText('n/a').getAttribute('title')).toBeTruthy()
+    expect(within(anet).getByText('—').getAttribute('title')).toBeTruthy()
   })
 
   it('no names renders a sentence, not an empty table', () => {

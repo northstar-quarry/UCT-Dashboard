@@ -1,0 +1,757 @@
+/* What the Notebook's windows are made of: the frame, the search field, rows, buttons and small words. One look, so a
+   window that opens over another reads as the same place. */
+
+/* ── The frame: ../../window.module.css; here only what a Notebook window has of its own ── */
+.window[data-sheet-panel] {
+  overflow: hidden;
+}
+.window [data-sheet-head] {
+  padding-inline: var(--space-lg) var(--space-md);
+  border-bottom: 0;
+}
+.window [data-sheet-head] > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.window [data-sheet-body] {
+  padding: 0 var(--space-lg) var(--space-lg);
+}
+/* The foot (the element after the body): what the window is for, at the right. */
+.window [data-sheet-body] + div {
+  padding: var(--space-md) var(--space-lg);
+  border-top: 1px solid var(--set-line);
+}
+.windowBody {
+  display: flow-root;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-xs) var(--space-sm);
+}
+/* What a press in the foot came to is said beside it: the body may be scrolled anywhere. */
+.foot > .note,
+.foot > .error {
+  margin-right: auto;
+}
+/* A window whose content changes while it is open (a search, a tab) keeps its height, so nothing jumps. */
+.steady[data-sheet-panel] {
+  height: min(82vh, 700px);
+}
+@media (max-width: 1024px) {
+  .steady[data-sheet-panel] {
+    height: min(92vh, 92dvh);
+  }
+}
+[data-sheet-variant='fullscreen'] > .steady[data-sheet-panel] {
+  height: 100%;
+}
+
+/* ── The search field: it stays in place while what it finds scrolls under it ── */
+.searchBar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-xs) 0 var(--space-sm);
+  background: var(--set-panel);
+}
+.search {
+  position: relative;
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  min-width: 0;
+}
+.searchIcon {
+  position: absolute;
+  left: 8px;
+  color: var(--set-faint);
+  pointer-events: none;
+}
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-md);
+  background: var(--set-well);
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+.input::placeholder {
+  color: var(--set-faint);
+}
+/* The ring lies on the field's own edge: one line, never two. */
+.input:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -1px;
+}
+textarea.input {
+  padding: 8px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.searchInput {
+  padding: 4px 32px;
+}
+.searchInput::-webkit-search-cancel-button {
+  appearance: none;
+}
+.searchClear {
+  position: absolute;
+  right: 4px;
+}
+
+/* ── Buttons: a quiet one, the one main one, a dangerous word, an icon ── */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+a.btn {
+  text-decoration: none;
+}
+.btn:hover:not(:disabled, [aria-disabled='true']),
+.btn[aria-expanded='true'] {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
+.main {
+  background: var(--set-soft-top);
+  color: var(--set-bright);
+  font-weight: 600;
+}
+.main:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--set-soft-top-hi);
+}
+.ghost {
+  padding: 4px 8px;
+  background: none;
+  color: var(--set-dim);
+}
+.ghost:hover:not(:disabled, [aria-disabled='true']),
+.ghost[aria-expanded='true'] {
+  background: var(--set-soft);
+}
+.danger,
+.danger:hover:not(:disabled, [aria-disabled='true']) {
+  color: var(--set-bad);
+}
+.icon {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  background: none;
+  color: var(--set-dim);
+}
+.icon:hover:not(:disabled, [aria-disabled='true']),
+.icon[aria-expanded='true'] {
+  background: var(--set-soft);
+}
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  color: var(--set-faint);
+  cursor: default;
+}
+.main:disabled,
+.main[aria-disabled='true'] {
+  background: var(--set-soft);
+  font-weight: 500;
+}
+.btn:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 1px;
+}
+/* A word in a line that goes somewhere. */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--set-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--set-faint);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link:hover {
+  color: var(--set-bright);
+  text-decoration-color: currentColor;
+}
+
+/* ── Rows: what it is, one quiet line, then what can be done with it ── */
+.group {
+  display: flex;
+  flex-direction: column;
+}
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: 28px;
+  padding-left: 8px;
+}
+.label {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--set-faint);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 32px;
+  padding-right: 4px;
+  border-radius: var(--radius-md);
+}
+.row:hover,
+.row:has(> [data-active]) {
+  background: var(--set-soft);
+}
+.rowMain {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+/* A row that only says what it is, and one that is a link. */
+span.rowMain {
+  cursor: default;
+}
+a.rowMain {
+  text-decoration: none;
+}
+.rowMain:hover:not(:disabled, [aria-disabled='true']),
+.rowMain[data-active] {
+  color: var(--set-bright);
+}
+.rowMain:disabled {
+  color: var(--set-faint);
+  cursor: default;
+}
+.rowMain:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
+.rowIcon {
+  flex: none;
+  color: var(--set-faint);
+}
+.rowName {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowHint {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--set-faint);
+  font-size: var(--text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowEnd {
+  flex: none;
+  margin-left: auto;
+  color: var(--set-faint);
+}
+.rowSub .rowMain {
+  padding-left: 32px;
+}
+/* What a pointer finds by hovering is always there for a finger. */
+@media (min-width: 1025px) and (hover: hover) {
+  .rowSide {
+    opacity: 0;
+  }
+  .row:hover .rowSide,
+  .row:focus-within .rowSide,
+  .rowSide[aria-expanded='true'] {
+    opacity: 1;
+  }
+}
+
+/* ── Things a member made (ItemRow.jsx): a picture, a name, one line of facts, then what can be done with it ── */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 36px;
+  padding-right: 4px;
+  border-radius: var(--radius-md);
+}
+.item:hover {
+  background: var(--set-soft);
+}
+/* The one a door asked for. */
+.itemOn,
+.itemOn:hover {
+  background: var(--set-selected);
+  box-shadow: inset 2px 0 0 var(--ut-gold);
+}
+.itemMain {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-md);
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--set-text);
+  font: inherit;
+  text-align: left;
+}
+button.itemMain {
+  cursor: pointer;
+}
+button.itemMain:hover:not([aria-disabled='true']) {
+  color: var(--set-bright);
+}
+.itemMain[aria-disabled='true'] {
+  color: var(--set-faint);
+  cursor: default;
+}
+.itemMain:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
+.itemText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.itemName,
+.itemFacts {
+  overflow: hidden;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.itemName {
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+.itemFacts {
+  font-size: var(--text-base);
+  color: var(--set-faint);
+}
+
+/* The line over a list: how many there are, then which of them are shown and the one main button. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  min-height: 32px;
+}
+.barEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+/* The parts of one window, side by side. */
+.tabs {
+  display: flex;
+  gap: var(--space-lg);
+  border-bottom: 1px solid var(--set-line);
+}
+.tab {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--set-dim);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+.tab:hover {
+  color: var(--set-bright);
+}
+.tab[aria-selected='true'] {
+  color: var(--set-bright);
+  font-weight: 600;
+  box-shadow: 0 1px 0 var(--set-bright);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+}
+/* What was just done, or what is asked: a soft line with its buttons. */
+.band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+.bandText {
+  flex: 1 1 240px;
+}
+/* A page inside the window: the way back, then its name. */
+.pageHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 32px;
+}
+.pageTitle {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--set-bright);
+  overflow-wrap: anywhere;
+}
+.label:focus-visible,
+.pageTitle:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* The box a "…" and its menu share. The menu opens under the button, held to the box's right edge. */
+.menuBox {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.menuBox > [role='menu'] {
+  right: 0;
+  left: auto;
+}
+.bad,
+.menuBox .bad {
+  color: var(--set-bad);
+}
+/* In use: a filter is on. */
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ut-gold);
+}
+/* components/chart/ChoiceMenu in a row of quiet buttons (`quietChoice`), and as a field of a form (`choiceBtn`). */
+.quietChoice.quietChoice {
+  background: none;
+  color: var(--set-dim);
+  font-weight: 500;
+}
+.quietChoice.quietChoice:hover,
+.quietChoice.quietChoice[aria-expanded='true'] {
+  background: var(--set-soft);
+  color: var(--set-bright);
+}
+.choiceBtn.choiceBtn {
+  align-self: flex-start;
+  justify-content: space-between;
+  min-width: 200px;
+  max-width: 100%;
+}
+
+/* A soft square and its words: the whole line is the press. */
+.tick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 28px;
+  color: var(--set-text);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+.tick input:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+}
+
+/* ── Cards of the Template library (ItemCard.jsx) ── */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 26px;
+}
+.cardTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--set-bright);
+  overflow-wrap: anywhere;
+}
+/* Two lines at most, and always the room of two: the buttons of a row of cards stand in one line. */
+.cardLine {
+  display: -webkit-box;
+  min-height: calc(2 * 1.5 * var(--text-base));
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-dim);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.card > .actions {
+  margin-top: var(--space-xs);
+}
+
+/* ── What a preview is made of ── */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.factsLead {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--set-text);
+}
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--set-bright);
+}
+.previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A setting on one line: its name, then its control at the right. */
+.setting {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  min-height: 36px;
+  padding-block: 2px;
+  font-size: var(--text-md);
+}
+.setting + .setting {
+  border-top: 1px solid var(--set-line);
+}
+/* Settings that each have something under them (a hint, what is wrong). */
+.settings > * + * {
+  border-top: 1px solid var(--set-line);
+}
+.settings > * > .note,
+.settings > * > .error {
+  padding-bottom: var(--space-sm);
+}
+/* A long choice is cut, never the name of the setting. */
+.settingName {
+  flex: none;
+  max-width: 60%;
+  color: var(--set-text);
+}
+.setting > button {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.group .setting,
+.group + .setting {
+  padding-inline: 8px;
+}
+.renameRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 2px 8px;
+}
+.renameRow > .input {
+  flex: 1 1 auto;
+}
+/* A line in line with the names of the rows around it. */
+.inset {
+  padding: 4px 8px;
+}
+
+/* ── Words ── */
+.note {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-faint);
+}
+.error {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-bad);
+}
+.warn {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-warn);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  font-size: var(--text-base);
+  color: var(--set-dim);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+/* ── A finger, not a pointer ── */
+@media (max-width: 1024px) {
+  .btn,
+  .link,
+  .input,
+  .row,
+  .rowMain,
+  .itemMain,
+  .tab,
+  .tick,
+  .setting {
+    min-height: var(--tap-min);
+  }
+  .btn {
+    min-width: var(--tap-min);
+  }
+  .setting {
+    padding-block: 4px;
+  }
+  .searchClear {
+    right: 0;
+  }
+  .menuBox > .icon {
+    margin: -8px -8px -8px 0;
+  }
+  .searchInput {
+    padding-right: 44px;
+  }
+  .groupHead {
+    min-height: 36px;
+  }
+}
+@media (max-width: 640px) {
+  .search {
+    flex-basis: 100%;
+  }
+  .itemFacts {
+    white-space: normal;
+  }
+  /* Below 16px a phone zooms the page into the field. */
+  .input {
+    font-size: var(--text-xl);
+  }
+  .rowMain {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 0;
+  }
+  /* The name, then its line under it, in line with the name. */
+  .rowName {
+    flex: 1 1 0;
+  }
+  .rowIcon + .rowName {
+    max-width: calc(100% - 24px);
+  }
+  .rowHint {
+    flex: 1 0 100%;
+    order: 1;
+  }
+  .rowIcon ~ .rowHint {
+    padding-left: 24px;
+  }
+}

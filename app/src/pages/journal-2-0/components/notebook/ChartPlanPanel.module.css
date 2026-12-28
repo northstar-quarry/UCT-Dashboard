@@ -1,165 +1,155 @@
-/* Wave 13 lane 13H-2 — the chart plan panel under a note's chart. Chrome inside the prose
-   column pins the app face (the WidgetEmbedView rule). */
+/* The chart plan under a note's chart: a part of the chart's card, set off by one line. Chrome inside the prose column
+   pins the app face (the WidgetEmbedView rule). */
 .panel {
-  margin-top: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-surface);
-  font-family: var(--font-sans, 'Instrument Sans', sans-serif);
-  font-size: 12.5px;
-  color: var(--text);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--set-line);
+  color: var(--set-text);
+  font-family: var(--font-sans, 'Instrument Sans', sans-serif);
+  font-size: var(--text-base);
 }
-
+.panel:focus:not(:focus-visible) { outline: none; }
+.panel:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
 .head {
   margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-bright);
+  color: var(--set-bright);
+  font-size: var(--text-md);
+  font-weight: 600;
 }
-
-.hint { margin: 0; color: var(--text-muted); font-size: 12px; }
-.err { margin: 0; color: var(--error-ink); font-size: 12px; }
-.ok { margin: 0; color: var(--text); font-size: 12px; }
-
-.levels {
-  list-style: none;
+.hint, .err, .ok, .engine {
   margin: 0;
-  padding: 0;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  line-height: 1.45;
+}
+.ok { color: var(--set-text); }
+.err { color: var(--set-bad); }
+.engine { color: var(--set-faint); }
+
+/* One line per level: what it is, its price, its alert. */
+.levels {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-
-.level {
+.level,
+.addLevel {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
-
-.price {
-  min-width: 64px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
+button.role {
+  justify-content: space-between;
+  width: 112px;
+  height: 30px;
 }
-
-.roles {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.roleBtn {
+.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 3px 9px;
-  border: none;
-  border-right: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
   font: inherit;
-  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
 }
-.roleBtn:last-child { border-right: none; }
-.roleBtn:hover { color: var(--text-bright); }
-.roleBtn:focus-visible, .armBtn:focus-visible, .saveBtn:focus-visible, .dirSelect:focus-visible,
-.priceInput:focus-visible {
+.btn:hover:not(:disabled) {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
+.btn:disabled {
+  color: var(--set-faint);
+  cursor: default;
+}
+.own { align-self: flex-start; }
+/* Lane FIN-A11Y (I-6): the price of a level is a number field, and a level can be added by price. */
+.priceInput {
+  width: 96px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-md);
+  background: var(--set-well);
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-md);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.priceInput::placeholder {
+  color: var(--set-faint);
+  opacity: 1;
+}
+.btn:focus-visible {
   outline: 2px solid var(--ut-gold);
   outline-offset: 1px;
 }
-/* AFTER .roleBtn so the shorthand above cannot clobber it (the WidgetEmbedView lesson). */
-.roleOn {
-  background: var(--set-soft-hi);
-  color: var(--text-bright);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
+.priceInput:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: -1px;
+}
+.armed {
+  padding: 0 12px;
+  color: var(--set-dim);
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
-.alertCell {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.armBtn, .saveBtn {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.armBtn:hover:not(:disabled), .saveBtn:hover:not(:disabled) { border-color: var(--border-accent); }
-.armBtn:disabled, .saveBtn:disabled { opacity: 0.6; cursor: default; }
-
-.dirSelect {
-  padding: 2px 4px;
-  border: 1px solid var(--field-edge);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 11.5px;
-}
-
-/* Lane FIN-A11Y (I-6): the price of a level is a number field, and a level can be added by price. */
-.priceInput {
-  width: 92px;
-  padding: 3px 6px;
-  border: 1px solid var(--field-edge);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.addLevel {
+.numbers {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
 }
-
-.addLabel { color: var(--text-muted); font-size: 12px; }
-
-.armed { color: var(--ut-gold); font-weight: 600; font-size: 11.5px; }
-
-.numbers { display: flex; flex-direction: column; gap: 6px; }
-
+.numbers:empty { display: none; }
 .grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
   margin: 0;
 }
-.grid dt { color: var(--text-muted); font-size: 11px; }
-.grid dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
-
-.engine { margin: 0; color: var(--text-muted); font-size: 11.5px; font-style: italic; }
-
-@media (max-width: 640px) {
-  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .alertCell { margin-left: 0; width: 100%; }
+.grid dt {
+  color: var(--set-dim);
+  font-size: var(--text-base);
+}
+.grid dd {
+  margin: 2px 0 0;
+  color: var(--set-bright);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
+@media (max-width: 640px) {
+  .priceInput { font-size: var(--text-xl); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 /* The touch tier (phone AND tablet) meets the 44px floor (styles/tapFloor.test.js). */
 @media (max-width: 1024px) {
-  .roleBtn, .armBtn, .saveBtn, .dirSelect, .priceInput {
-    min-height: var(--tap-min, 44px);
+  .btn, .priceInput, button.role {
     min-width: var(--tap-min, 44px);
-    padding: 8px 12px;
+    min-height: var(--tap-min, 44px);
   }
 }

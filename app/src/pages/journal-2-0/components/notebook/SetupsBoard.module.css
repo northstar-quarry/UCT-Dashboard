@@ -1,69 +1,12 @@
-/* Wave 13 lane 13J: the active setups board, its cards and find more like this.
-   Same section/row idiom as ReportingSoon.module.css; every control is a real button with
-   the 44 px floor on touch (phone AND tablet, styles/tapFloor.test.js). */
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 16px 20px 40px;
-  max-width: 1400px;
-  box-sizing: border-box;
-}
-/* P0.5: the way back to the Notebook home, above the title. A quiet text link, not a button. */
-.backLink {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text-muted);
-  text-decoration: none;
-}
-.backLink:hover {
-  color: var(--text-bright);
-  text-decoration: underline;
-}
-.pageTitle {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-bright);
-}
-.board,
-.similar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-.header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.title,
-.sectionTitle {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.scope {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.quiet,
-.note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-muted);
+/* The setups board (Wave 13 lane 13J): its cards, the first plan's line and the names like a chart. The page, its head
+   and its rows are page.module.css's; every control has the 44 px floor on touch (styles/tapFloor.test.js). */
+.lead {
+  margin-bottom: var(--space-md);
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-md);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -71,268 +14,184 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
-  padding: 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
+  padding: var(--space-md);
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
 }
 .cardHead {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-sm);
 }
 .symbol {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--text-bright);
+  color: var(--set-bright);
 }
-.stateChip {
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
+.state {
+  font-size: var(--text-base);
+  color: var(--set-dim);
 }
-.stateChip[data-state='triggered'] {
+.state[data-state='triggered'] {
   color: var(--set-good);
-  border-color: color-mix(in srgb, var(--set-good) 35%, transparent);
 }
-.stateChip[data-state='invalidated'] {
-  color: var(--error-ink);
-  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
+.state[data-state='invalidated'] {
+  color: var(--set-bad);
 }
 .days {
   margin-left: auto;
-  font-size: 12px;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  color: var(--set-faint);
+  white-space: nowrap;
 }
 .distance {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-bright);
-}
-.levels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 12px;
-  color: var(--text-bright);
-}
-.levelLabel {
-  color: var(--text-muted);
-}
-.last {
-  color: var(--text-muted);
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--set-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chart {
   position: relative;
-  height: 220px;
+  height: 200px;
   min-width: 0;
-  border-radius: var(--radius-md, 6px);
+  margin: var(--space-xs) 0;
   overflow: hidden;
-  background: var(--bg-elevated);
+  border-radius: var(--radius-md);
+  background: var(--widget-canvas, var(--set-soft));
 }
-.chartWait {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  color: var(--text-muted);
+/* The levels stand in the same four columns on every card. */
+.levels {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 var(--space-sm);
+  margin: 0;
+}
+.levels dt {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  color: var(--set-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.levels dd {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--set-text);
 }
 .cardFoot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: var(--space-sm);
+  min-height: 28px;
 }
+.cardFoot > button {
+  margin-right: -8px;
+}
+/* Underlined in its own colour: a fixed white underline was invisible in the light theme. */
 .noteLink {
-  /* Finish review 6: the same step as `.action` beside it in the card footer. */
-  font-size: 13px;
-  color: var(--text-bright);
-  /* Underlined in its own colour: a fixed white underline was invisible in the light theme. */
-  text-decoration: underline;
-  text-underline-offset: 2px;
   min-width: 0;
-  overflow-wrap: anywhere;
-}
-.action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 4px 10px;
-  /* Finish batch: 12.5 px was off the type scale (the Notebook home's "Plan it"); 13 matches its input. */
-  font-size: 13px;
-  color: var(--text-bright);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  cursor: pointer;
+  overflow: hidden;
+  font-size: var(--text-base);
+  color: var(--set-dim);
+  text-decoration: underline;
+  text-decoration-color: var(--set-faint);
+  text-overflow: ellipsis;
+  text-underline-offset: 3px;
   white-space: nowrap;
 }
-.action:hover:not(:disabled) {
-  border-color: var(--border-accent);
+.noteLink:hover {
+  color: var(--set-bright);
+  text-decoration-color: currentColor;
 }
-.action:disabled {
-  opacity: 0.6;
-  cursor: default;
+.noteLink:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
 }
 .pager {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
 }
-.templateList,
+
+/* ── The names like a chart ── */
 .matchList,
 .fieldList {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.templateRow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  min-height: 44px;
-  padding: 6px 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-}
-.chipText {
-  font-size: 12px;
-  color: var(--text-bright);
-}
 .match {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
+  padding: 8px 0;
+}
+.match + .match {
+  border-top: 1px solid var(--set-line);
 }
 .matchHead {
   display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.matchRank {
-  font-size: 12px;
-  color: var(--text-muted);
-  min-width: 18px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
 }
 .score {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+  color: var(--set-dim);
 }
 .reasons {
   margin: 0;
-  font-size: 13px;
-  color: var(--text-bright);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-dim);
   overflow-wrap: anywhere;
 }
 .allFields summary {
-  font-size: 12px;
-  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  min-height: 24px;
+  margin-left: -4px;
+  font-size: var(--text-base);
+  color: var(--set-faint);
+  list-style: none;
   cursor: pointer;
 }
+.allFields summary::-webkit-details-marker { display: none; }
+.foldArrow { flex: none; }
+.allFields[open] .foldArrow { transform: rotate(90deg); }
+.allFields summary:hover {
+  color: var(--set-bright);
+}
+.allFields summary:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .fieldList {
-  padding: 4px 0 0 12px;
-  font-size: 12px;
-  color: var(--text-bright);
+  padding: 4px 0 4px 16px;
+  font-size: var(--text-base);
+  line-height: 1.6;
+  color: var(--set-text);
 }
 
 @media (max-width: 1024px) {
-  .action,
-  .allFields summary,
-  .backLink,
-  .noteLink {
-    min-height: var(--tap-min, 44px);
-  }
-  .backLink {
-    min-width: var(--tap-min, 44px);
-  }
   .noteLink {
     display: inline-flex;
     align-items: center;
+    min-height: var(--tap-min);
   }
-  .allFields summary {
-    display: flex;
-    align-items: center;
-  }
-}
-
-@media (max-width: 640px) {
-  .page {
-    padding: 12px 16px 32px;
-  }
-  .grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* S17 (audit 2026-11-05, M7): the empty board's "Draw your first plan". It reserves no space beyond its own lines. */
-.firstPlan {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
-}
-.firstPlanTitle {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-}
-/* Simplify pass 2 (B3): the Daily brief's compact ask sits inside its card, so it draws no box of its own. */
-.firstPlan[data-first-plan='compact'] { padding: 0; border: 0; }
-.firstPlanLine {
-  margin: 0;
-  font-size: var(--text-md);
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-.firstPlanSteps {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-dim);
-}
-.firstPlanForm {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-.firstPlanInput {
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-md);
-  padding: 5px 8px;
-  width: 9em;
-  text-transform: uppercase;
-}
-.firstPlanInput::placeholder { text-transform: none; }
-
-@media (max-width: 1024px) {
-  .firstPlanInput { min-height: var(--tap-min); }
+  .allFields summary { min-height: var(--tap-min); }
 }

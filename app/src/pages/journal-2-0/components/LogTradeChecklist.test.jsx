@@ -94,7 +94,7 @@ describe('LogTradeChecklist', () => {
 
   it('a setup with no checklist and no rules says so, with no boxes', () => {
     renderList({ setup: 'Breakout' })
-    expect(screen.getByText('No checklist for Breakout yet. Add its rules in Journal settings, under Trade setups.')).toBeTruthy()
+    expect(screen.getByText('No checklist for Breakout yet. Add its rules in Account settings, under Setups and tags.')).toBeTruthy()
     expect(screen.queryByRole('checkbox')).toBeNull()
   })
 

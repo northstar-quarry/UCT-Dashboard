@@ -1,7 +1,8 @@
 // A phone's column of cards: a card holds the room it took last time from the first paint, and the open book's card
-// starts at the least it ever takes, so the cards under it are not pushed down when the numbers arrive (2026-12-23).
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+// starts from the room its first rows take, so the cards under it are not pushed down when the numbers arrive (2026-12-23). Neither
+// is a rule for good: a book with one position is as tall as one position (2026-12-28; it used to keep 480 px, mostly empty).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('react-grid-layout', () => ({ default: ({ children }) => <div>{children}</div>, WidthProvider: C => C }))
@@ -9,7 +10,7 @@ vi.mock('react-grid-layout/css/styles.css', () => ({}))
 vi.mock('./PartWidget', () => ({ default: ({ part }) => <div data-testid="part-widget" data-part={part} />, BOUND_PARTS: [] }))
 import JournalBoard from './JournalBoard'
 import { boardFromPreset, inOrder, isPlaced } from './boardModel'
-import { ROOM_KEY, forgetRooms, keepRoom } from './keptRoom'
+import { ROOM_KEY, SETTLED_MS, forgetRooms, keepRoom } from './keptRoom'
 import { PRESETS } from './presets'
 import { TYPES } from './widgetRegistry'
 
@@ -22,16 +23,24 @@ const CARDS = inOrder(TODAY.widgets.filter(isPlaced))
 const at = type => CARDS.findIndex(w => w.type === type)
 
 beforeEach(() => { window.localStorage.removeItem(ROOM_KEY); forgetRooms() })
+afterEach(() => { vi.useRealTimers() })
 
 describe('a phone column', () => {
-  it('first visit: the open book has its least height, a card that is as tall as what it says has none', () => {
+  it('first visit: the open book starts from the room of its first rows, a card that is as tall as what it says from none', () => {
     draw()
     expect(rooms()).toHaveLength(CARDS.length)
     expect(CARDS.length).toBeLessThan(TODAY.widgets.length)
-    expect(rooms()[at('open-book')]).toBe('480px')
+    expect(rooms()[at('open-book')]).toBe('340px')
     expect(rooms()[at('recent-trades')]).toBe('')
   })
-  it('next visit: every card starts at the height it had, never under its least', () => {
+  it('once it has its data it is as tall as what it says', () => {
+    vi.useFakeTimers()
+    draw()
+    expect(rooms()[at('open-book')]).toBe('340px')
+    act(() => { vi.advanceTimersByTime(SETTLED_MS + 10) })
+    expect(rooms()[at('open-book')]).toBe('')
+  })
+  it('next visit: every card starts at the height it had', () => {
     const id = t => TODAY.widgets.find(w => w.type === t).id
     keepRoom(`card:${id('open-book')}`, 900); keepRoom(`card:${id('recent-trades')}`, 854)
     draw()

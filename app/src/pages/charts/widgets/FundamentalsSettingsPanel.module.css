@@ -162,7 +162,7 @@
    keeps its role, label, handler and saved setting. The Signature palette is spelled ONCE here as
    local properties (dark only, like every UCT Signature surface); the rules below read them. ═══ */
 .panel {
-  --sig-panel: #111214; --sig-card: #1a1b1f; --sig-border: #383b41; --sig-divider: #26282c;
+  --sig-panel: #111214; --sig-card: #1a1b1f; --sig-border: #383b41; --sig-divider: #26282c; --sig-selected: #2c2e33;
   --sig-text: #ededed; --sig-bright: #f8f7f3;
   --sig-dim: #a9a59b; --sig-faint: #93939a; --sig-label: #c9c6be; --sig-ink: 248 247 243;
   background: var(--sig-panel); border-color: var(--sig-border);

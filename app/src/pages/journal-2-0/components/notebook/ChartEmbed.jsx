@@ -6,6 +6,7 @@ import { embedAutoCaption, etTodayIso } from '../../lib/widgetEmbedCore'
 import { etDayOf } from '../../lib/calendar'
 import { colorPlanAnnotations } from '../../lib/planColors'
 import { canvasOf } from '../../lib/useChartCanvas'
+import { canvasEntry } from '../../../../components/chart/pane/headerChrome'
 import { useThemeVersion } from '../../../../lib/theme'
 
 // A ts param (epoch seconds or 'YYYY-MM-DD') → the ET SESSION day the cutoff
@@ -68,6 +69,8 @@ function ChartEmbed({
   // is written to the note or to the member's chart settings. Absent (false) everywhere else: byte-identical.
   phoneMode = false,
   insights = false,
+  // On touch the card's own row is the chart's head (ticker, timeframe, tools), so the pane draws none.
+  ownHead = false,
 }, ref) {
   const params = attrs?.params || {}
   const paneRef = useRef(null)
@@ -103,11 +106,23 @@ function ChartEmbed({
     const ro = new ResizeObserver(put)
     ro.observe(head)
     return () => ro.disconnect()
-  }, [phoneMode])
+  }, [phoneMode, ownHead])
   // VIS-5 (issue 20): a line with a plan role is drawn in its role's colour (entry gold, stop --loss, target
   // --gain), the same language as the board and the plan panel; it was always the drawing's own gold.
   const rawAnnotations = attrs?.annotations
   const theme = useThemeVersion(), canvas = canvasOf(canvasCs)
+  // What the card lays on the plot (its tools, the word Live) is drawn in the chart's own colours, which do not follow
+  // the page: the frame's stylesheet reads them from these.
+  useLayoutEffect(() => {
+    const frame = figureRef.current?.closest('[data-widget-embed-view]')
+    if (!frame) return
+    const on = canvas ? canvasEntry(canvas) : null
+    const colours = { '--note-chart-ground': on?.canvas, '--note-chart-ink': on?.chrome?.textStrong, '--note-chart-quiet': on?.chrome?.text, '--note-chart-hover': on?.rowHover }
+    for (const [name, value] of Object.entries(colours)) {
+      if (value) frame.style.setProperty(name, value)
+      else frame.style.removeProperty(name)
+    }
+  }, [canvas])
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `theme`: the colours are read off the page
   const annotations = useMemo(() => colorPlanAnnotations(Array.isArray(rawAnnotations) ? rawAnnotations : [], canvas), [rawAnnotations, canvas, theme])
   // Stable per-embed id so an embed ignores its own broadcasts (the
@@ -192,8 +207,8 @@ function ChartEmbed({
         sym={params.symbol}
         tf={tf}
         // a phone's compact header is the frame's own (WidgetEmbedView, S12)
-        density={phoneMode ? 'mini' : 'full'}
-        showTfBar={!phoneMode}
+        density={phoneMode || ownHead ? 'mini' : 'full'}
+        showTfBar={!phoneMode && !ownHead}
         liveFacts={liveFacts}
         onSymbolChange={onSymbolChange ? changeSymbol : undefined}
         onTfChange={onTfChange ? changeTf : undefined}

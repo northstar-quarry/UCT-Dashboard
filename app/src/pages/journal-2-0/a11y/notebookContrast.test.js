@@ -35,7 +35,7 @@ import { EVERNOTE_ENEX_OFFER, EVERNOTE_PLAN_RETURN } from '../components/connect
 vi.mock('../components/connectors/ConnectedAppsCard.module.css', () => ({
   default: new Proxy({}, { get: (_, k) => (typeof k === 'string' && k !== 'then' && k !== '__esModule' ? k : undefined) }),
 }))
-vi.mock('../components/connectors/ConnectConsentPanel.module.css', () => ({
+vi.mock('../components/connectors/connections.module.css', () => ({
   default: new Proxy({}, { get: (_, k) => (typeof k === 'string' && k !== 'then' && k !== '__esModule' ? k : undefined) }),
 }))
 
@@ -296,7 +296,7 @@ describe('m-3: the quiet note details toggle stays at 4.5:1 (NoteDetailsLine.mod
 
   it('the label, quiet or not, reaches 4.5:1 on every surface, in every theme', () => {
     const inks = [decl('.toggle', 'color'), decl('.toggleQuiet', 'color')]
-    expect(inks).toEqual(['var(--text-muted)', 'var(--set-faint)'])            // non-vacuity
+    expect(inks).toEqual(['var(--set-dim)', 'var(--set-faint)'])            // non-vacuity
     const fails = []
     for (const ink of inks) for (const theme of THEMES) for (const s of SURFACES) {
       const r = ratioAt(ink, 1, theme, s)
@@ -315,7 +315,7 @@ describe('m-3: the quiet note details toggle stays at 4.5:1 (NoteDetailsLine.mod
 // states, walks each link's (and its paragraph's) real ancestors, multiplies every `opacity` their classes declare,
 // and measures the ink composited at that alpha on every surface in every theme.
 describe('Evernote offer links, rendered: 4.5:1 with every ancestor opacity applied', () => {
-  const CSS = ['ConnectedAppsCard.module.css', 'ConnectConsentPanel.module.css']
+  const CSS = ['ConnectedAppsCard.module.css', 'connections.module.css']
     .map((f) => readFileSync(join(J2_DIR, 'components', 'connectors', f), 'utf8'))
   const ruleDecl = (cls, prop) => {
     let v
@@ -359,12 +359,12 @@ describe('Evernote offer links, rendered: 4.5:1 with every ancestor opacity appl
   const STATUS = { providers: Object.fromEntries(ALL.map((k) => [k, { configured: true, connected: false, sources: [] }])) }
   afterEach(() => { cleanup(); window.history.replaceState({}, '', '/') })
 
-  it('the .enex offer under the consent panel', async () => {
+  it('the .enex offer in the consent window', async () => {
     installFetch([[/\/connectors\/status$/, STATUS]])
     render(h(Providers, { route: '/settings' }, h(ConnectedAppsCard)))
     const tile = await screen.findByTestId('connector-tile-evernote')
     fireEvent.click(within(tile).getByRole('button', { name: /connect/i }))
-    const link = await within(tile).findByRole('link', { name: EVERNOTE_ENEX_OFFER })
+    const link = await screen.findByRole('link', { name: EVERNOTE_ENEX_OFFER })
     expect(inkAndAlpha(link).ink).not.toBe('var(--text)')                     // non-vacuity: a rule was read
     expect(failures(link)).toEqual([])
     expect(failures(link.parentElement)).toEqual([])
@@ -379,27 +379,22 @@ describe('Evernote offer links, rendered: 4.5:1 with every ancestor opacity appl
     expect(failures(note)).toEqual([])
   })
 
-  // Review M4: the "Sync off" pill borrowed `.comingSoon`. Both pills now share a neutral `.statusPill`, and
-  // both are measured here as rendered.
-  it('the Sync off and Coming soon pills, with the pill class each one carries', async () => {
+  it('the Sync off words, with the class they carry', async () => {
     const off = { configured: false, connected: true, sources: [] }
-    const dark = { configured: false, connected: false, sources: [] }
-    installFetch([[/\/connectors\/status$/, { providers: { ...STATUS.providers, evernote: off, notion: dark } }]])
+    installFetch([[/\/connectors\/status$/, { providers: { ...STATUS.providers, evernote: off } }]])
     render(h(Providers, { route: '/settings' }, h(ConnectedAppsCard)))
     const syncOff = await within(await screen.findByTestId('connector-tile-evernote')).findByText('Sync off')
-    const soon = within(screen.getByTestId('connector-tile-notion')).getByText('Coming soon')
-    for (const pill of [syncOff, soon]) {
-      expect([...pill.classList]).toEqual(['statusPill'])
-      expect(failures(pill)).toEqual([])
-    }
+    expect([...syncOff.classList]).toEqual(['statusPill'])
+    expect(failures(syncOff)).toEqual([])
   })
 
   it('CONTROL: the walk multiplies the opacity of an ancestor', () => {
-    const p = document.createElement('p'); p.className = 'sep'                  // the dot between two facts, the one mark that is
+    CSS.push('.faded { opacity: 0.4; }')                                          // a rule of its own: these sheets dim no words
+    const p = document.createElement('p'); p.className = 'faded'
     const a = document.createElement('a'); a.className = 'offerLink'; p.appendChild(a); document.body.appendChild(p)
-    expect(inkAndAlpha(a).alpha).toBeCloseTo(Number(ruleDecl('sep', 'opacity')), 5)
-    expect(Number(ruleDecl('sep', 'opacity'))).toBeLessThan(1)
+    expect(inkAndAlpha(a)).toEqual({ ink: ruleDecl('offerLink', 'color'), alpha: 0.4 })
     p.remove()
+    CSS.pop()
   })
 })
 

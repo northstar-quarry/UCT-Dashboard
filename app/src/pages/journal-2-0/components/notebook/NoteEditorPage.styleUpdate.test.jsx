@@ -98,14 +98,15 @@ async function renderEditor(id = 'n1') {
   })
 }
 const editorOf = () => document.querySelector('.ProseMirror').editor
-const BANNER = 'This note uses Weekend prep v1. Update template to v3?'
+const BANNER = '“Weekend prep” has new blocks that this note doesn’t have yet.'
+const ADD = 'Add to this note'
 const openSheet = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Review update' }))
   return screen.findByRole('dialog', { name: 'Update template' })
 }
 
 describe('styleUpdate.banner', () => {
-  it('offers the update with both versions', async () => {
+  it('offers the update in words: which template has something new', async () => {
     await renderEditor()
     expect(await screen.findByText(BANNER)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Review update' })).toBeTruthy()
@@ -135,30 +136,25 @@ describe('styleUpdate.banner', () => {
   })
 })
 
-// P2b N9: a note can record its style with no version (an older note, a restore that predates the stamp). The
-// copy must never print a bare "v" or "vnull": asserted on the RENDERED text, not on the props.
+// P2b N9: a note can record its style with no version (an older note, a restore that predates the stamp). It is offered
+// the update like any other, and no screen prints a version at all: never "v3", never a bare "v" or "vnull". Asserted on
+// the RENDERED text, not on the props.
 describe('styleUpdate.unknownVersion', () => {
-  const NO_STRAY_V = /\bv(null|undefined|NaN)\b|\bv\.(\s|$)/
-  it.each([['null', null], ['missing', undefined]])('a %s version reads as an earlier version, and is still offered', async (_n, v) => {
+  const ANY_V = /\bv(\d+|null|undefined|NaN)?\b/
+  it.each([['null', null], ['missing', undefined], ['known', 1]])('a %s version is offered the update, with no version in the words', async (_n, v) => {
     NOTE = { ...baseNote(), styleVersion: v }
     await renderEditor()
-    const banner = await screen.findByText('This note uses an earlier version of Weekend prep. Update template to v3?')
-    expect(banner.closest('[role="status"]').textContent).not.toMatch(NO_STRAY_V)
+    const banner = await screen.findByText(BANNER)
+    expect(banner.closest('[role="status"]').textContent).not.toMatch(ANY_V)
   })
 
-  it('the sheet names only the version it moves to', async () => {
-    NOTE = { ...baseNote(), styleVersion: null }
-    planStyleUpdate.mockResolvedValue({ plan: { ...PLAN, fromVersion: null } })
+  it.each([['null', null], ['known', 1]])('nor in the window (%s)', async (_n, v) => {
+    NOTE = { ...baseNote(), styleVersion: v }
+    planStyleUpdate.mockResolvedValue({ plan: { ...PLAN, fromVersion: v } })
     await renderEditor()
     const dialog = await openSheet()
-    expect(await within(dialog).findByText('Update this note to Weekend prep v3.')).toBeTruthy()
-    expect(dialog.textContent).not.toMatch(NO_STRAY_V)
-  })
-
-  it('control: a known version still names both', async () => {
-    await renderEditor()
-    const dialog = await openSheet()
-    expect(await within(dialog).findByText('Update this note from Weekend prep v1 to v3.')).toBeTruthy()
+    expect(await within(dialog).findByText('“Weekend prep” adds to this note:')).toBeTruthy()
+    expect(dialog.textContent).not.toMatch(ANY_V)
   })
 })
 
@@ -168,7 +164,8 @@ describe('styleUpdate.deletedStyleNoBanner', () => {
     await renderEditor()
     await waitFor(() => expect(fetchJournalStyles).toHaveBeenCalled())
     await act(async () => { await Promise.resolve() })
-    expect(screen.queryByText(/Update (layout|template)/)).toBeNull()
+    expect(screen.queryByText(BANNER)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Review update' })).toBeNull()
     expect(planStyleUpdate).not.toHaveBeenCalled()
     expect(editorOf().getJSON()).toEqual(NOTE.bodyJson)
   })
@@ -178,12 +175,12 @@ describe('styleUpdate.waitsForSave', () => {
   it('Apply waits for the editor to send pending words, reads the base AFTER, then lands and adopts', async () => {
     await renderEditor()
     const dialog = await openSheet()
-    expect(await within(dialog).findByText('Will be added')).toBeTruthy()
+    expect(await within(dialog).findByRole('list', { name: 'Will be added' })).toBeTruthy()
     // a word typed inside the autosave window: nothing has been sent yet
     const editor = editorOf()
     editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' Typed just now.')
     expect(updateMock).not.toHaveBeenCalled()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     await waitFor(() => expect(applyStyleUpdate).toHaveBeenCalled())
     // the pending body was PUT before the apply, in that order
     expect(calls).toEqual(['put', 'apply'])
@@ -198,11 +195,11 @@ describe('styleUpdate.waitsForSave', () => {
   it('if words are still unsent after the wait, nothing is applied and it says so', async () => {
     await renderEditor()
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
+    await within(dialog).findByRole('list', { name: 'Will be added' })
     updateMock.mockRejectedValue(new Error('offline'))
     const editor = editorOf()
     editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' Unsent words.')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     expect(await within(dialog).findByText('Some words are still saving. Try again in a moment.', {}, { timeout: 4000 })).toBeTruthy()
     expect(applyStyleUpdate).not.toHaveBeenCalled()
   })
@@ -215,8 +212,8 @@ describe('styleUpdate.staleBase', () => {
     applyStyleUpdate.mockRejectedValue(Object.assign(new Error('This note changed since you opened it. Nothing was added.'), { status: 409 }))
     await renderEditor('n2')
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     expect(await within(dialog).findByText('This note changed since you opened it. Nothing was added.')).toBeTruthy()
     expect(editorOf().getJSON()).toEqual(NOTE.bodyJson)
     const before = planStyleUpdate.mock.calls.length
@@ -231,8 +228,8 @@ describe('styleUpdate.staleBase', () => {
     applyStyleUpdate.mockRejectedValue(Object.assign(new Error('Someone else saved this note just now. Nothing was added.'), { status: 409 }))
     await renderEditor('n5')
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     expect(await within(dialog).findByText('Someone else saved this note just now. Nothing was added.')).toBeTruthy()
   })
 
@@ -242,8 +239,8 @@ describe('styleUpdate.staleBase', () => {
     applyStyleUpdate.mockRejectedValue(Object.assign(new Error('409'), { status: 409 }))
     await renderEditor('n6')
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     expect(await within(dialog).findByText(STALE_SENTENCE)).toBeTruthy()
   })
 
@@ -252,8 +249,8 @@ describe('styleUpdate.staleBase', () => {
     applyStyleUpdate.mockRejectedValue(Object.assign(new Error('500'), { status: 500 }))
     await renderEditor()
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     expect(await within(dialog).findByText("Couldn't update this note. Nothing was added.")).toBeTruthy()
     expect(within(dialog).queryByText('500')).toBeNull()
   })
@@ -262,8 +259,8 @@ describe('styleUpdate.staleBase', () => {
     applyStyleUpdate.mockRejectedValue(Object.assign(new Error('locked'), { status: 423 }))
     await renderEditor()
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     expect(await within(dialog).findByText('This note is locked. Unlock it to change its template.')).toBeTruthy()
   })
 })
@@ -280,8 +277,8 @@ describe('styleUpdate.checkAgain', () => {
     refreshMock.mockResolvedValue({ note: FRESH() })
     await renderEditor('n3')
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     await within(dialog).findByText('This note changed since you opened it. Nothing was added.')
     expect(applyStyleUpdate).toHaveBeenLastCalledWith('n3', { baseUpdatedAt: '2026-01-01T00:00:00Z' })
     const plansBefore = planStyleUpdate.mock.calls.length
@@ -296,9 +293,9 @@ describe('styleUpdate.checkAgain', () => {
     await waitFor(() => expect(planStyleUpdate.mock.calls.length).toBe(plansBefore + 1))
     await waitFor(() => {
       expect(within(dialog).queryByText('Checking what this would change…')).toBeNull()
-      expect(within(dialog).getByRole('button', { name: 'Apply' })).toBeEnabled()
+      expect(within(dialog).getByRole('button', { name: ADD })).toBeEnabled()
     })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     await waitFor(() => expect(applyStyleUpdate).toHaveBeenCalledTimes(2))
     expect(applyStyleUpdate).toHaveBeenLastCalledWith('n3', { baseUpdatedAt: '2026-01-09T00:00:00Z' })
   })
@@ -309,8 +306,8 @@ describe('styleUpdate.checkAgain', () => {
     refreshMock.mockResolvedValue({ note: FRESH() })
     await renderEditor('n4')
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     await within(dialog).findByText('This note changed since you opened it. Nothing was added.')
     const before = planStyleUpdate.mock.calls.length
     updateMock.mockRejectedValue(new Error('offline'))
@@ -329,10 +326,10 @@ describe('after Apply lands', () => {
     applyStyleUpdate.mockImplementation(async () => ({ note: { ...APPLIED, id: 'n5' }, plan: PLAN }))
     await renderEditor('n5')
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Update template' })).toBeNull())
-    const status = await screen.findByText('Updated to the latest version of Weekend prep.')
+    const status = await screen.findByText('Updated to the latest version of “Weekend prep”.')
     expect(status.closest('[role="status"]')).toBeTruthy()
     const keys = swrMutate.mock.calls.map(([k]) => k)
     expect(keys).toContain('/api/j2/notes/n5/versions')
@@ -349,13 +346,13 @@ describe('after Apply lands', () => {
     NOTE = { ...baseNote(), id: 'n6' }
     await renderEditor('n6')
     const dialog = await openSheet()
-    await within(dialog).findByText('Will be added')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await within(dialog).findByRole('list', { name: 'Will be added' })
+    fireEvent.click(within(dialog).getByRole('button', { name: ADD }))
     const said = await screen.findByText('The update was applied. Your newest words are still saving; the note will refresh when they land.')
     expect(said.closest('[role="status"]')).toBeTruthy()
     // the sheet is closed and the same update is not offered again (not on the sheet, not as the banner)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Update template' })).toBeNull())
-    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
+    expect(screen.queryByRole('button', { name: ADD })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Review update' })).toBeNull()
     expect(applyStyleUpdate).toHaveBeenCalledTimes(1)
     // the member's words stay; the server copy is not swapped in over them
@@ -397,12 +394,12 @@ describe('the sheet', () => {
     planStyleUpdate.mockResolvedValue({ plan: { ...PLAN, skipped: [{ block: 'chart', reason: 'needs-ticker' }] } })
     await renderEditor()
     const dialog = await openSheet()
-    expect(await within(dialog).findByLabelText('Will be added')).toBeTruthy()
+    expect(within(await within(dialog).findByRole('list', { name: 'Will be added' })).getAllByRole('listitem')).toHaveLength(1)
     expect(within(dialog).getByLabelText('Left out').textContent).toContain('this note has no ticker yet')
-    expect(within(dialog).getByText('Nothing in your note is removed or moved.')).toBeTruthy()
+    expect(within(dialog).getByText('Nothing in your note is removed or moved. Your latest words are saved first.')).toBeTruthy()
   })
 
-  it('an up-to-date plan says so and offers Close only', async () => {
+  it('an up-to-date plan says so and has nothing to press but Close', async () => {
     planStyleUpdate.mockResolvedValue({ plan: { ...PLAN, upToDate: true, versionCurrent: true, missingBlocks: false, add: [] } })
     NOTE = { ...baseNote(), styleVersion: 3 }
     await renderEditor()
@@ -410,24 +407,23 @@ describe('the sheet', () => {
     act(() => { editorOf().view.dom.dispatchEvent(new CustomEvent(STYLE_EVENT, { bubbles: true })) })
     fireEvent.click(await screen.findByRole('button', { name: /^Weekend prep/ }))
     const dialog = await screen.findByRole('dialog')
-    expect(await within(dialog).findByText('This note already has the latest template.')).toBeTruthy()
-    expect(within(dialog).queryByRole('button', { name: 'Apply' })).toBeNull()
-    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull()   // the footer offers Close alone
-    expect(within(dialog).getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0)
+    expect(await within(dialog).findByText('This note already has everything its template has.')).toBeTruthy()
+    expect(within(dialog).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent)).toEqual(['Close'])
   })
 })
 
 describe('/style', () => {
-  it('opens a chooser of the member\'s styles by kind; picking one previews the switch and applies it', async () => {
+  it('opens a chooser of the member\'s templates, each with its note type; picking one previews the switch and applies it', async () => {
     planStyleUpdate.mockResolvedValue({ plan: { ...PLAN, styleId: 's2', styleName: 'Plan B', switching: true, fromVersion: null, toVersion: 1 } })
     await renderEditor()
     act(() => { editorOf().view.dom.dispatchEvent(new CustomEvent(STYLE_EVENT, { bubbles: true })) })
     const chooser = await screen.findByRole('dialog', { name: 'Choose a template' })
-    expect(within(chooser).getByRole('group', { name: 'Trade plan' })).toBeTruthy()
-    fireEvent.click(within(chooser).getByRole('button', { name: /^Plan B/ }))
-    const dialog = await screen.findByRole('dialog', { name: 'Switch to Plan B' })
+    // One list: a row says its note type where its own name does not.
+    expect(within(chooser).queryByRole('group')).toBeNull()
+    fireEvent.click(within(chooser).getByRole('button', { name: /^Plan B\s*Trade plan$/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Switch to “Plan B”' })
     expect(planStyleUpdate).toHaveBeenCalledWith('n1', { styleId: 's2' })
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Apply' }))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Switch' }))
     await waitFor(() => expect(applyStyleUpdate).toHaveBeenCalledWith('n1', { styleId: 's2', baseUpdatedAt: expect.any(String) }))
   })
 })

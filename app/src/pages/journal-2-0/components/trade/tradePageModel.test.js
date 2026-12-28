@@ -131,21 +131,21 @@ describe('buildTradeMarkers', () => {
     expect(buildTradeMarkers(base, null)).toEqual({ markers: [], priceLines: [] })
   })
 
-  it('adds MFE (best) + MAE (worst) price lines when a real excursion is passed', () => {
+  it('adds "Best price" (MFE) and "Worst price" (MAE) lines when a real excursion is passed', () => {
     const { priceLines } = buildTradeMarkers(
       { ...base, result: 'Win' }, 'D',
       { mfePrice: 65, maePrice: 48, dataQuality: 'intraday_5m' },
     )
     const byTitle = Object.fromEntries(priceLines.map((l) => [l.title, l]))
-    expect(byTitle.MFE.price).toBe(65)
-    expect(byTitle.MFE.color).toBe(tradeInk().best)
-    expect(byTitle.MAE.price).toBe(48)
-    expect(byTitle.MAE.color).toBe(tradeInk().worst)
+    expect(byTitle['Best price'].price).toBe(65)
+    expect(byTitle['Best price'].color).toBe(tradeInk().best)
+    expect(byTitle['Worst price'].price).toBe(48)
+    expect(byTitle['Worst price'].color).toBe(tradeInk().worst)
     // entry + stop still present
-    expect(priceLines.map((l) => l.title).sort()).toEqual(['Entry', 'MAE', 'MFE', 'Stop'])
+    expect(priceLines.map((l) => l.title).sort()).toEqual(['Best price', 'Entry', 'Stop', 'Worst price'])
   })
 
-  it('skips MFE/MAE lines for an insufficient excursion (null prices)', () => {
+  it('skips the best and worst price for an insufficient excursion (null prices)', () => {
     const { priceLines } = buildTradeMarkers(
       { ...base, result: 'Win' }, 'D',
       { mfePrice: null, maePrice: null, dataQuality: 'insufficient' },

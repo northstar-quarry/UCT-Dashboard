@@ -1,347 +1,183 @@
 /**
- * Add position modal — Journal 2.0.
- * Spec §8.
+ * Log open position: from "Log trade", from the open book, or from a chart's right-click menu (`prefill` then brings the symbol,
+ * the price and day of the bar, and its low and high for the stop).
  *
- * Manual entry only in Phase 4. Stop-price prefill logic honors
- * `settings.defaultStop`:
- *   - custom: blank
- *   - bar_low_high: blank (no bar context in manual entry — helper text shown)
- *   - fixed_dollar_risk: stop = entry − (amount / shares) on blur (Long)
- *                       or entry + (amount / shares) (Short); clamp ≥ 0
- *   - fixed_percent_distance: entry × (1 − p/100) (Long) or × (1 + p/100) (Short)
+ * The stop fills itself in from the member's own rule (lib/disciplineGuards.js, prefillStop) until they type one, and the shares
+ * from their default size, scaled by the market regime. A trade over their risk limit, or while their own lock is on, needs their
+ * own Override first.
+ *
+ * ⛔ The thesis note: the position has no id until it is saved, so the note is made (or picked) first and linked only once the
+ * server has given the position its id; never a made-up reference. `tradeRefType: 'position'`: it lives in j2_positions until it
+ * closes, and note_trade_links.py moves the link to the trade then. A link that fails never undoes the position: the form stays
+ * open to try the LINK again, and never saves the position twice.
  */
-
-import { prefillStop } from '../lib/disciplineGuards'
-import { regimeWord } from '../lib/blocks/regimeWords'
-import { useState, useCallback, useId, useEffect } from 'react'
-import styles from './ModalShell.module.css'
-import bannerStyles from './AlertBanner.module.css'
-import VoiceInputButton from './VoiceInputButton'
-import CompassAssistButton from '../../../components/voice/CompassAssistButton'
-import {
-  computeDefaultShares,
-  computeSuggestedTarget,
-  computeImpliedRiskPct,
-} from '../lib/disciplineGuards'
-import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
-import useJ2DisciplineState from '../hooks/useJ2DisciplineState'
-import DisciplineLockBanner from './DisciplineLockBanner'
-import useJ2SetupStats from '../hooks/useJ2SetupStats'
-import SetupStatsPanel from './SetupStatsPanel'
-import useJ2CurrentRegime from '../hooks/useJ2CurrentRegime'
-import usePreTradeVerdict from '../hooks/usePreTradeVerdict'
-import PreTradeVerdictCard from './PreTradeVerdictCard'
-import useInterventions from '../hooks/useInterventions'
-import InterventionBanner from './InterventionBanner'
-import { useIsPaid } from '../../../context/AuthContext'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
+import CompassAssistButton from '../../../components/voice/CompassAssistButton'
+import { useIsPaid } from '../../../context/AuthContext'
+import { computeDefaultShares, computeSuggestedTarget, prefillStop } from '../lib/disciplineGuards'
+import { regimeWord } from '../lib/blocks/regimeWords'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
 import { settleNoteWrite } from '../lib/offline/settleNoteWrite'
-import SecuritySymbolInput from './SecuritySymbolInput'
-import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
-import LogTradeChecklistSlot from './LogTradeChecklistSlot'
-import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
 import { todayET } from '../lib/calendar'
+import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
+import useAccountNote from '../hooks/useAccountNote'
+import useEntryGuards from '../hooks/useEntryGuards'
+import useJ2SetupStats from '../hooks/useJ2SetupStats'
+import useJ2CurrentRegime from '../hooks/useJ2CurrentRegime'
+import useInterventions from '../hooks/useInterventions'
+import usePreTradeVerdict from '../hooks/usePreTradeVerdict'
+import useLogTradeChecklist from '../hooks/useLogTradeChecklist'
+import DisciplineLockBanner from './DisciplineLockBanner'
+import EntryGuards from './EntryGuards'
+import InterventionBanner from './InterventionBanner'
+import LogTradeChecklistSlot from './LogTradeChecklistSlot'
+import PreTradeVerdictCard from './PreTradeVerdictCard'
+import SecuritySymbolInput from './SecuritySymbolInput'
+import SetupStatsPanel from './SetupStatsPanel'
+import ThesisNoteField from './ThesisNoteField'
+import VoiceInputButton from './VoiceInputButton'
+import { AreaField, CancelButton, FormField, FormRow, FormWindow, MainButton, NumberField, PlainButton, SetupField, SideField, TextField } from './formParts'
+import f from './formParts.module.css'
 
-// Pre-trade thesis flow (Wave 3, Thesis-Trade Link): the position has no
-// persisted id until AFTER it's created, so the thesis note is created/
-// selected FIRST and the typed reference is attached only once a real id
-// exists -- never a fabricated one. `tradeRefType: 'position'` (not
-// 'equity_trade') because j2_positions is a different table than j2_trades
-// until this position closes -- see note_trade_links.py's graduation logic
-// for how the reference automatically resolves to the resulting trade once
-// one exists.
-const DAY_SECONDS = 86400
-function positionChartWindow(entryDateIso) {
-  const entry = entryDateIso ? Date.parse(entryDateIso) : NaN
-  if (!Number.isFinite(entry)) return {}
-  return {
-    from: Math.floor((entry - 5 * DAY_SECONDS * 1000) / 1000),
-    to: Math.floor((entry + 5 * DAY_SECONDS * 1000) / 1000),
-  }
+const FIVE_DAYS = 5 * 86400
+/** The days round the entry, for the chart that goes into the thesis note. */
+function chartRound(day) {
+  const at = day ? Date.parse(day) : NaN
+  return Number.isFinite(at) ? { from: Math.floor(at / 1000) - FIVE_DAYS, to: Math.floor(at / 1000) + FIVE_DAYS } : {}
 }
 
+/** Where the stop came from, when the form filled it in. */
+function stopHint(rule, side, prefill) {
+  const long = side === 'Long'
+  if (rule?.mode === 'fixed_percent_distance') return `Set ${rule.percent}% ${long ? 'below' : 'above'} the entry.`
+  if (rule?.mode === 'fixed_dollar_risk') return 'Set by your fixed dollar risk.'
+  if (rule?.mode === 'bar_low_high' && prefill?.barLow != null && prefill?.barHigh != null) return `Set from the bar’s ${long ? 'low' : 'high'}.`
+  return ''
+}
 
 export default function AddPositionModal({ settings, onSave, onClose, prefill, accountName, preEntryChecklist = false }) {
-  const titleId = useId()
-  // `prefill` arrives from chart right-click (§8.2) — locks Symbol,
-  // seeds Entry price + Entry date from the clicked bar, and stamps a
-  // stop-source badge based on settings.defaultStop.
+  const notesId = useId()
   const [symbol, setSymbol] = useState(prefill?.symbol || '')
   const [side, setSide] = useState('Long')
   const [entryDate, setEntryDate] = useState(prefill?.entryDate || todayET())
   const [shares, setShares] = useState('')
-  const [sharesUserEdited, setSharesUserEdited] = useState(false)
-  const [entryPrice, setEntryPrice] = useState(
-    prefill?.entryPrice != null ? String(prefill.entryPrice) : '',
-  )
+  const [sharesTyped, setSharesTyped] = useState(false)
+  const [entryPrice, setEntryPrice] = useState(prefill?.entryPrice != null ? String(prefill.entryPrice) : '')
   const [stopPrice, setStopPrice] = useState('')
-  const [stopUserEdited, setStopUserEdited] = useState(false)
+  const [stopTyped, setStopTyped] = useState(false)
   const [setup, setSetup] = useState('')
   const [notes, setNotes] = useState('')
-  const [errorMsg, setErrorMsg] = useState('')
+  const [thesis, setThesis] = useState(null)
+  const [wrong, setWrong] = useState(null)              // { field, words }: why it was not saved
   const [saving, setSaving] = useState(false)
-  const [overrideArmed, setOverrideArmed] = useState(false)
-
-  // Pre-trade thesis flow (Wave 3): null = no thesis note involved (the
-  // common case, unaffected) · {type:'existing', id, title} = link a
-  // previously-written note · {type:'new', title} = create one, THEN link
-  // it, only after the position itself is created (see handleSave).
-  const [thesisSelection, setThesisSelection] = useState(null)
-  const [thesisQuery, setThesisQuery] = useState('')
-  const [thesisResults, setThesisResults] = useState([])
-  const [thesisSearching, setThesisSearching] = useState(false)
-  const [thesisLinkWarning, setThesisLinkWarning] = useState('')
-  // Set only once the position is ALREADY saved and the link attempt fails --
-  // holds exactly what a retry needs so retrying never re-submits the
-  // position itself (which would create a duplicate).
-  const [pendingLink, setPendingLink] = useState(null) // { noteId, attrs, symbol } | null
-
-  useEffect(() => {
-    if (thesisSelection || !thesisQuery.trim()) { setThesisResults([]); return undefined }
-    let alive = true
-    setThesisSearching(true)
-    const t = setTimeout(() => {
-      fetch(`/api/j2/notes?q=${encodeURIComponent(thesisQuery.trim())}&limit=8&sort=updated`, {
-        credentials: 'include',
-      })
-        .then((r) => (r.ok ? r.json() : { notes: [] }))
-        .then((body) => { if (alive) setThesisResults(body?.notes || []) })
-        .catch(() => { if (alive) setThesisResults([]) })
-        .finally(() => { if (alive) setThesisSearching(false) })
-    }, 300)
-    return () => { alive = false; clearTimeout(t) }
-  }, [thesisQuery, thesisSelection])
+  const [linkLeft, setLinkLeft] = useState(null)        // the position is saved, its note is not linked: what a retry needs
+  const [linkWords, setLinkWords] = useState('')
 
   const isPaid = useIsPaid()
   const { accountId } = useJ2SelectedAccount()
+  const note = useAccountNote(accountName)
   const { run: runVerdict, verdict, isLoading: verdictLoading, error: verdictError, reset: resetVerdict } = usePreTradeVerdict(accountId)
-  const { state: disciplineState } = useJ2DisciplineState(accountId)
-  const [disciplineOverrideArmed, setDisciplineOverrideArmed] = useState(false)
+  const guards = useEntryGuards({ settings, accountId, setup, shares, entryPrice, stopPrice, side })
   const { stats: setupStats } = useJ2SetupStats(accountId, setup)
-
-  // Notebook P2a (Task 8): the pre-entry checklist, a SOFT warning. Only the two Log trade doors pass
-  // `preEntryChecklist` (IR-S7: they resolve the row they create); the member's preference turns it
-  // on. The hook owns the ticks and the one save after the row exists (R-T8-1: "touched" per setup
-  // list, a 10 s ceiling on the write, Try again for no answer / a timeout / a 5xx only).
+  const { regime } = useJ2CurrentRegime()
+  const { interventions, dismiss: dismissIntervention } = useInterventions(accountId)
+  // The pre-entry checklist only warns. The two "Log trade" doors ask for it (they learn the id of the row they make), the
+  // member's own setting turns it on, and the hook keeps the ticks and their one save after the position exists.
   const checklist = useLogTradeChecklist({ preEntryChecklist, kind: 'position', setup })
 
-  const { regime: regimeData } = useJ2CurrentRegime()
-  const { interventions, dismiss: dismissIntervention } = useInterventions(accountId)
-  const currentRegime = regimeData?.regime
-  const regimeMult = (settings?.regimeSizeMultipliers || {})[currentRegime]
-  const regimeMultActive = currentRegime != null && regimeMult != null && regimeMult !== 1
-
+  const regimeNow = regime?.regime
+  const regimeSize = (settings?.regimeSizeMultipliers || {})[regimeNow]
   const defaultStop = settings?.defaultStop
-  const setups = settings?.setups ?? []
-  const symbolLocked = !!prefill?.symbol
 
-  const handleClose = useCallback(() => {
-    resetVerdict()
-    onClose?.()
-  }, [resetVerdict, onClose])
+  const close = useCallback(() => { resetVerdict(); onClose?.() }, [resetVerdict, onClose])
 
-  const retryChecklist = useCallback(async () => {
-    if ((await checklist.retry()) && checklist.isOpen()) handleClose()
-  }, [checklist, handleClose])
-
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') handleClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [handleClose])
-
-  // Stop prefill on blur of shares/entryPrice/side — but never overwrite a
-  // user-typed stop.
-  const handleRecomputeStop = useCallback(() => {
-    if (stopUserEdited) return
-    const computed = prefillStop({
-      side,
-      sharesVal: shares,
-      entryVal: entryPrice,
-      defaultStop,
-      barLow: prefill?.barLow,
-      barHigh: prefill?.barHigh,
-    })
-    if (computed !== '' && computed !== stopPrice) {
-      setStopPrice(String(computed))
-    }
-  }, [side, shares, entryPrice, defaultStop, stopPrice, stopUserEdited])
-
-  // Also recompute on side-switch (different formula outcome).
-  useEffect(() => {
-    if (stopUserEdited) return
-    const computed = prefillStop({
-      side,
-      sharesVal: shares,
-      entryVal: entryPrice,
-      defaultStop,
-      barLow: prefill?.barLow,
-      barHigh: prefill?.barHigh,
-    })
-    if (computed !== '') setStopPrice(String(computed))
+  // The stop follows the member's rule until they type their own: when the form opens, on a change of side, and on leaving
+  // the shares or the entry.
+  const fillStop = () => {
+    if (stopTyped) return
+    const at = prefillStop({ side, sharesVal: shares, entryVal: entryPrice, defaultStop, barLow: prefill?.barLow, barHigh: prefill?.barHigh })
+    if (at !== '') setStopPrice(String(at))
+  }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [side])
-
-  // On mount, when chart-prefilled, auto-compute the stop so the user
-  // doesn't have to blur an input to trigger it. bar_low_high +
-  // fixed_percent_distance + fixed_dollar_risk (if shares default entered)
-  // all populate immediately. Runs only once — afterward behaves like
-  // manual entry (waits for blur).
+  useEffect(() => { fillStop() }, [side])
+  // So do the shares, from the default size; never over a number the member typed.
   useEffect(() => {
-    if (!prefill) return
-    if (stopUserEdited) return
-    const computed = prefillStop({
-      side,
-      sharesVal: shares,
-      entryVal: entryPrice,
-      defaultStop,
-      barLow: prefill?.barLow,
-      barHigh: prefill?.barHigh,
-    })
-    if (computed !== '') setStopPrice(String(computed))
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (sharesTyped) return
+    const size = settings?.defaultSizePct
+    const n = computeDefaultShares({ accountSize: settings?.accountSize, defaultSizePct: size != null && regimeSize != null ? size * regimeSize : size, entryPrice })
+    if (n != null && n > 0) setShares(String(n))
+  }, [entryPrice, settings?.accountSize, settings?.defaultSizePct, regimeSize, sharesTyped])
 
-  // Auto-prefill shares from settings.defaultSizePct on entryPrice change.
-  // Scales by regime multiplier when configured. Never overwrites a user-edited value.
-  useEffect(() => {
-    if (sharesUserEdited) return
-    const baseSizePct = settings?.defaultSizePct
-    const scaledSizePct = (baseSizePct != null && regimeMult != null)
-      ? baseSizePct * regimeMult
-      : baseSizePct
-    const computed = computeDefaultShares({
-      accountSize: settings?.accountSize,
-      defaultSizePct: scaledSizePct,
-      entryPrice,
-    })
-    if (computed != null && computed > 0) {
-      setShares(String(computed))
-    }
-  }, [entryPrice, settings?.accountSize, settings?.defaultSizePct, regimeMult, sharesUserEdited])
-
-  // Any change to risk-driving inputs resets the override so a user
-  // can't arm-then-edit-up risk silently.
-  useEffect(() => {
-    setOverrideArmed(false)
-  }, [shares, entryPrice, stopPrice, side])
-
-  // Reset session-discipline override whenever the underlying lock state
-  // changes (e.g., a no-trade window naturally closes, or a new loss exit
-  // triggers a fresh cooling-off lock). The user must re-arm if it returns.
-  useEffect(() => {
-    if (!disciplineState?.locked) setDisciplineOverrideArmed(false)
-  }, [disciplineState?.locked, disciplineState?.computedAt])
-
-  const validate = useCallback(() => {
-    if (!symbol.trim()) return 'Symbol is required'
-    const s = Number(shares)
-    if (!Number.isFinite(s) || s <= 0) return 'Shares must be > 0'
-    const e = Number(entryPrice)
-    if (!Number.isFinite(e) || e <= 0) return 'Entry price must be > 0'
-    if (!entryDate) return 'Entry date is required'
-    const sp = stopPrice === '' ? null : Number(stopPrice)
-    if (sp != null) {
-      if (!Number.isFinite(sp) || sp < 0) return 'Stop price must be non-negative'
-      if (side === 'Long' && sp >= e) return 'Stop must be below entry for a Long position'
-      if (side === 'Short' && sp <= e) return 'Stop must be above entry for a Short position'
-    }
+  const problemWith = () => {
+    if (!symbol.trim()) return { field: 'symbol', words: 'Enter a symbol.' }
+    if (!(Number(shares) > 0)) return { field: 'shares', words: 'Enter how many shares.' }
+    const entry = Number(entryPrice)
+    if (!(entry > 0)) return { field: 'entryPrice', words: 'Enter the entry price.' }
+    if (!entryDate) return { field: 'entryDate', words: 'Enter the entry date.' }
+    if (stopPrice === '') return null
+    const stop = Number(stopPrice)
+    if (!(stop >= 0)) return { field: 'stopPrice', words: 'A stop can’t be below zero.' }
+    if (side === 'Long' && stop >= entry) return { field: 'stopPrice', words: 'On a long position the stop goes below the entry.' }
+    if (side === 'Short' && stop <= entry) return { field: 'stopPrice', words: 'On a short position the stop goes above the entry.' }
     return null
-  }, [symbol, shares, entryPrice, entryDate, stopPrice, side])
+  }
 
-  // Returns null on success, or an error message string on failure -- never
-  // throws, so callers can decide what "saved but not linked" looks like
-  // without a try/catch at every call site.
-  const postTradeLink = useCallback(async (noteId, attrs) => {
+  /** Links the note; null when it worked, else what went wrong. */
+  const link = async ({ noteId, attrs }) => {
     try {
       const res = await fetch(`/api/j2/notes/${noteId}/embeds`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ attrs }),
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attrs }),
       })
       if (!res.ok) return String(res.status)
-      // ⛔⛔ THE APPEND MOVED THE NOTE'S REVISION. A browser cannot record a
-      // revision it was never told, and an unrecorded revision is what makes
-      // the offline queue decide somebody else wrote — and fork the member's
-      // note against their own trade link. `settleNoteWrite` never throws.
+      // ⛔⛔ THE APPEND MOVED THE NOTE'S REVISION. A browser cannot record a revision it was never told, and an unrecorded
+      // revision is what makes the offline queue decide somebody else wrote, and fork the member's note against their own
+      // trade link. `settleNoteWrite` never throws.
       await settleNoteWrite(noteId, res)
       return null
     } catch (e) {
       console.error('Failed to link thesis note:', e)
-      return 'network error'
+      return 'no connection'
     }
-  }, [])
+  }
 
-  const retryPendingLink = useCallback(async () => {
-    if (!pendingLink) return
-    setThesisLinkWarning('')
-    const linkErr = await postTradeLink(pendingLink.noteId, pendingLink.attrs)
-    if (linkErr) {
-      setThesisLinkWarning(
-        `Still couldn't link the note (${linkErr}). ${pendingLink.symbol} is saved either way.`,
-      )
-      return
+  const linkAgain = async () => {
+    setLinkWords('')
+    const failed = await link(linkLeft)
+    if (failed) { setLinkWords(`The note still couldn’t be linked (${failed}). ${linkLeft.symbol} is saved either way.`); return }
+    setLinkLeft(null)
+    onClose?.()
+  }
+
+  /** The id of the thesis note: the picked one, or a new one made from its title. Null when there is none. */
+  const thesisNote = async () => {
+    if (!thesis) return null
+    if (thesis.type === 'existing') return thesis.id
+    const res = await fetch('/api/j2/notes', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: thesis.title.trim(), tags: ['thesis'] }),
+    })
+    if (!res.ok) throw new Error(`Could not create the thesis note (${res.status})`)
+    const id = (await res.json())?.note?.id || null
+    // Its research type too, so it is the same as a thesis note made any other way. Best effort: without it the note is still
+    // usable. ⛔ But a PUT that SUCCEEDS has moved the revision, and that has to be landed or the next offline drain forks it.
+    if (id) {
+      fetch(`/api/j2/notes/${id}`, {
+        method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ properties: { 'builtin:research_type': side === 'Short' ? 'short_thesis' : 'long_thesis' } }),
+      }).then(async (r) => (r.ok ? settleNoteWrite(id, r) : null)).catch(() => {})
     }
-    setPendingLink(null)
-    onClose?.()
-  }, [pendingLink, postTradeLink, onClose])
+    return id
+  }
 
-  const dismissPendingLink = useCallback(() => {
-    setPendingLink(null)
-    onClose?.()
-  }, [onClose])
-
-  const handleSave = useCallback(async () => {
-    setErrorMsg('')
-    setThesisLinkWarning('')
-    const err = validate()
-    if (err) { setErrorMsg(err); return }
+  const save = async () => {
+    const no = problemWith()
+    setWrong(no)
+    setLinkWords('')
+    if (no) return
     setSaving(true)
     try {
-      // 1. CREATE / SELECT THESIS NOTE first -- before the position exists,
-      // so a trade-creation failure below never leaves a fabricated
-      // relationship dangling off a real note (there is none yet).
-      let thesisNoteId = thesisSelection?.type === 'existing' ? thesisSelection.id : null
-      if (thesisSelection?.type === 'new') {
-        const title = thesisSelection.title.trim()
-        if (title) {
-          const noteRes = await fetch('/api/j2/notes', {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title, tags: ['thesis'] }),
-          })
-          if (!noteRes.ok) throw new Error(`Could not create the thesis note (${noteRes.status})`)
-          const noteBody = await noteRes.json()
-          thesisNoteId = noteBody?.note?.id || null
-          // Wave G checkpoint §4: also set Research type so a thesis note
-          // created via this pre-trade flow is indistinguishable from one
-          // created any other way -- best-effort, a failure here still
-          // leaves a perfectly usable thesis note (just without the
-          // Thesis Evidence/Changelog section until a property is set by
-          // hand). 'Short' maps to short_thesis; every other side (today
-          // only 'Long') maps to long_thesis.
-          if (thesisNoteId) {
-            fetch(`/api/j2/notes/${thesisNoteId}`, {
-              method: 'PUT',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                properties: { 'builtin:research_type': side === 'Short' ? 'short_thesis' : 'long_thesis' },
-              }),
-            })
-              // ⛔ Best-effort stays best-effort — but a PUT that SUCCEEDS has
-              // moved the revision, and that has to be landed or the member's
-              // next offline drain forks this note.
-              .then(async (r) => (r.ok ? settleNoteWrite(thesisNoteId, r) : null))
-              .catch(() => {})
-          }
-        }
-      }
-
-      const payload = {
+      const noteId = await thesisNote()
+      const position = {
         symbol: symbol.trim().toUpperCase(),
         side,
         entryDate,
@@ -350,441 +186,111 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
         stopPrice: stopPrice === '' ? null : Number(stopPrice),
         setup: setup.trim() || null,
         notes: notes.trim() || null,
-        // Verdict→trade attachment: carry the Compass verdict id + label when a
-        // pre-trade verdict was run, else an empty object. On close, the trade
-        // inherits this context_at_entry verbatim.
-        contextAtEntry: verdict?.verdict_id
-          ? { compass_verdict_id: verdict.verdict_id, compass_verdict_label: verdict.label }
-          : {},
+        // What Compass said, when it was asked: the closed trade carries it on.
+        contextAtEntry: verdict?.verdict_id ? { compass_verdict_id: verdict.verdict_id, compass_verdict_label: verdict.label } : {},
       }
-      // 2. CREATE THE AUTHORITATIVE POSITION -- obtain its real persisted id.
-      // Never manufacture a tradeRef before this resolves.
-      const created = await onSave(payload)
-
-      // 2b. The ticks, under the id the server gave the position (the adherence store under
-      // pos:<id>, R-P2-7). A failure never undoes the position: the dialog stays open to say so,
-      // with the log button gone so it cannot log twice.
-      const checklistSaved = await checklist.saveFor(created, payload.setup)
-
-      // 3. Attach the typed trade reference now that a real id exists.
-      // tradeRefType is 'position' (not 'equity_trade') -- this id lives in
-      // j2_positions until the position closes into a j2_trades row; see
-      // note_trade_links.py's resolve_trade_ref for how that graduates
-      // automatically. A failure here must NEVER undo the already-saved
-      // position or note -- surface it and let the member retry, rather
-      // than silently dropping the thesis link.
-      if (thesisNoteId && created?.id != null) {
-        const attrs = buildWidgetEmbedAttrs('chart', {
-          symbol: payload.symbol, tf: 'D', ...positionChartWindow(payload.entryDate),
-        }, {
-          tradeRef: String(created.id), tradeRefType: 'position',
-          caption: 'Thesis for this position',
-        })
-        const linkErr = await postTradeLink(thesisNoteId, attrs)
-        if (linkErr) {
-          setPendingLink({ noteId: thesisNoteId, attrs, symbol: payload.symbol })
-          setThesisLinkWarning(
-            `${payload.symbol} was added, but linking your thesis note failed `
-            + `(${linkErr}). Both are saved — you can link them from the note `
-            + 'later, or retry now.',
-          )
-          return // keep the modal open so the warning + retry stay visible
+      const created = await onSave(position)
+      const ticksSaved = await checklist.saveFor(created, position.setup)
+      if (noteId && created?.id != null) {
+        const left = {
+          noteId,
+          symbol: position.symbol,
+          attrs: buildWidgetEmbedAttrs('chart', { symbol: position.symbol, tf: 'D', ...chartRound(entryDate) },
+            { tradeRef: String(created.id), tradeRefType: 'position', caption: 'Thesis for this position' }),
+        }
+        const failed = await link(left)
+        if (failed) {
+          setLinkLeft(left)
+          setLinkWords(`${position.symbol} is saved, but its thesis note couldn’t be linked (${failed}). Try again, or link it from the note later.`)
+          return
         }
       }
-      if (!checklistSaved) return // keep the modal open so the checklist line stays visible
-      // N-2: closed while this save was pending? Its close must not reach a dialog opened since.
-      if (checklist.isOpen()) onClose?.()
+      // The form stays open to say so when the ticks could not be saved; and one closed while this was saving does not close
+      // another opened since.
+      if (ticksSaved && checklist.isOpen()) onClose?.()
     } catch (e) {
       console.error('Failed to save position:', e)
-      setErrorMsg("Couldn't save this position. Nothing was changed — try again.")
+      setWrong({ field: null, words: 'Couldn’t save this position. Nothing was changed; try again.' })
     } finally {
       setSaving(false)
     }
-  }, [validate, symbol, side, entryDate, shares, entryPrice, stopPrice, setup, notes, verdict, thesisSelection, onSave, onClose,
-    checklist])
+  }
+  const saveTicksAgain = async () => { if ((await checklist.retry()) && checklist.isOpen()) close() }
 
-  const suggestedTarget = computeSuggestedTarget({
-    side,
-    entryPrice,
-    stopPrice,
-    rMultiple: settings?.defaultRMultipleTarget,
-  })
+  const target = computeSuggestedTarget({ side, entryPrice, stopPrice, rMultiple: settings?.defaultRMultipleTarget })
+  const canCheck = !!(symbol && shares && entryPrice && stopPrice)
+  const check = () => {
+    runVerdict({ symbol: symbol.trim().toUpperCase(), side, shares: Number(shares) || 0, entry_price: Number(entryPrice) || 0, stop_price: Number(stopPrice) || 0, setup: setup || undefined })
+    fetch('/api/j2/telemetry', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'verdict_embed_run' }),
+    }).catch(() => {})
+  }
 
-  const impliedRiskPct = computeImpliedRiskPct({
-    accountSize: settings?.accountSize,
-    shares,
-    entryPrice,
-    stopPrice,
-    side,
-  })
-  const baseCap = settings?.maxRiskPerTradePct
-  const isAPlus = !!setup && (settings?.aPlusSetups || []).includes(setup)
-  const multiplier = settings?.aPlusRiskMultiplier
-  const effectiveCap = (baseCap != null && isAPlus && multiplier != null && multiplier > 1)
-    ? baseCap * multiplier
-    : baseCap
-  const cap = effectiveCap
-  const overCap = cap != null && impliedRiskPct != null && impliedRiskPct > cap
+  // What Compass answers is under the fields: shown as it arrives.
+  const answer = useRef(null)
+  useEffect(() => { if (verdict || verdictLoading || verdictError) answer.current?.scrollIntoView?.({ block: 'nearest' }) }, [verdict, verdictLoading, verdictError])
 
-  const stopSourceBadge =
-    defaultStop?.mode === 'custom'
-      ? 'Custom'
-      : defaultStop?.mode === 'bar_low_high'
-        ? 'Bar low/high'
-        : defaultStop?.mode === 'fixed_dollar_risk'
-          ? 'Fixed $ Risk'
-          : defaultStop?.mode === 'fixed_percent_distance'
-            ? 'Fixed %'
-            : null
-
-  const hasBarContext = prefill?.barLow != null && prefill?.barHigh != null
-  const stopHelperText =
-    defaultStop?.mode === 'bar_low_high'
-      ? hasBarContext
-        ? `${side === 'Long' ? 'Bar low' : 'Bar high'} ± ${defaultStop.buffer || 0}${defaultStop.bufferUnit || '$'} — override by typing.`
-        : 'No bar context in manual entry — enter manually.'
-      : defaultStop?.mode === 'fixed_dollar_risk'
-        ? `Auto-computed from Fixed $ Risk (${defaultStop.amount}) — enter shares to populate, or override by typing.`
-        : defaultStop?.mode === 'fixed_percent_distance'
-          ? `Auto-computed from Fixed % (${defaultStop.percent}%) — override by typing.`
-          : null
-
+  const saved = linkLeft || checklist.notSaved
   return (
-    <div
-      className={styles.backdrop}
-      onClick={(e) => { if (e.target === e.currentTarget) handleClose() }}
-      role="presentation"
+    <FormWindow
+      title="Log open position" note={note} onClose={close} onEdit={() => setWrong(null)}
+      problem={wrong?.words || linkWords || checklist.notSaved} mild={!wrong}
+      aside={isPaid && !saved && (
+        <PlainButton disabled={verdictLoading || !canCheck} title={canCheck ? undefined : 'Needs a symbol, shares, an entry and a stop'}
+          onClick={check}>
+          <UIcon name="compass" size={14} gold={false} />Check with Compass
+        </PlainButton>
+      )}
+      foot={linkLeft ? (
+        <><PlainButton onClick={() => { setLinkLeft(null); onClose?.() }}>Close without linking</PlainButton><MainButton onClick={linkAgain}>Try again</MainButton></>
+      ) : checklist.notSaved ? (
+        <>
+          {checklist.canRetry && <PlainButton onClick={saveTicksAgain} disabled={checklist.retrying}>{checklist.retrying ? 'Trying again…' : 'Try again'}</PlainButton>}
+          <MainButton onClick={close}>Done</MainButton>
+        </>
+      ) : (
+        <>
+          <CancelButton onClick={close} disabled={saving} />
+          <MainButton onClick={save} disabled={saving || guards.blocked}>{saving ? 'Saving…' : 'Save position'}</MainButton>
+        </>
+      )}
     >
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>
-            {prefill?.symbol ? `Add ${prefill.symbol} to Portfolio` : 'Add position'}
-          </h2>
-          <button type="button" className={styles.xBtn} onClick={handleClose} aria-label="Close">×</button>
-        </div>
-        {accountName && (
-          <p className={styles.accountLine}>Adding to <strong>{accountName}</strong></p>
-        )}
-
-        <div className={styles.body}>
-          {isPaid && (
-            <InterventionBanner
-              interventions={interventions}
-              onDismiss={dismissIntervention}
-            />
-          )}
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Symbol *</span>
-              <SecuritySymbolInput
-                value={symbol}
-                onChange={setSymbol}
-                placeholder="e.g. NVDA"
-                autoFocus={!symbolLocked}
-                disabled={symbolLocked}
-              />
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Side</span>
-              <div className={styles.pillToggle} role="radiogroup" aria-label="Side">
-                {['Long', 'Short'].map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`${styles.pill} ${side === s ? styles.pillActive : ''}`}
-                    onClick={() => setSide(s)}
-                    aria-pressed={side === s}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </label>
-          </div>
-
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Shares *</span>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={shares}
-                onChange={(e) => { setShares(e.target.value); setSharesUserEdited(true) }}
-                onBlur={handleRecomputeStop}
-                className={styles.numberInput}
-              />
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Entry price *</span>
-              <div className={styles.prefixInput}>
-                <span className={styles.prefix}>$</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={entryPrice}
-                  onChange={(e) => setEntryPrice(e.target.value)}
-                  onBlur={handleRecomputeStop}
-                  className={styles.numberInputInner}
-                />
-              </div>
-            </label>
-          </div>
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Entry date *</span>
-            <input
-              type="date"
-              value={entryDate}
-              onChange={(e) => setEntryDate(e.target.value)}
-              className={styles.textInput}
-              max={todayET()}
-            />
-          </label>
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>
-              Stop price
-              {prefill && stopSourceBadge && (
-                <span className={styles.sourceBadge}> {stopSourceBadge}</span>
-              )}
-            </span>
-            <div className={styles.prefixInput}>
-              <span className={styles.prefix}>$</span>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={stopPrice}
-                onChange={(e) => { setStopPrice(e.target.value); setStopUserEdited(true) }}
-                className={styles.numberInputInner}
-                placeholder="optional"
-              />
-            </div>
-            {stopHelperText && <span className={styles.helper}>{stopHelperText}</span>}
-          </label>
-          {suggestedTarget != null && (
-            <p
-              className={styles.helper}
-              style={{ marginTop: 4 }}
-            >
-              Suggested target ({settings.defaultRMultipleTarget}R):{' '}
-              <strong>${suggestedTarget.toFixed(2)}</strong>
-            </p>
-          )}
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Setup</span>
-            <select
-              value={setup}
-              onChange={(e) => setSetup(e.target.value)}
-              className={styles.select}
-            >
-              <option value="">— none —</option>
-              {setups.map((s) => (<option key={s} value={s}>{s}</option>))}
-            </select>
-          </label>
-            <SetupStatsPanel stats={setupStats} isAPlus={isAPlus} />
-          {checklist.on && <LogTradeChecklistSlot {...checklist.slotProps} />}
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Notes</span>
-            {/* hintInFlow: the pre-entry checklist (P2b) sits directly above this row, and the
-                floating first-run hint hung over its second item and took the click (c2 walk at
-                e1b1540e22, blocks.review-pack). In flow, the row wraps and the hint covers nothing. */}
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
-              <VoiceInputButton
-                hintInFlow
-                onTranscript={(spoken) => {
-                  setNotes((prev) => prev ? `${prev} ${spoken}` : spoken)
-                }}
-              />
-              <CompassAssistButton
-                className={styles.softBtn}
-                pageHint={`AddPositionModal · ${symbol || 'new position'}`
-                  + (setup ? ` · setup: ${setup}` : '')
-                  + (entryPrice ? ` · entry: $${/* privacy: price */ entryPrice}` : '')}
-              />
-            </div>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className={styles.textarea}
-              rows={3}
-            />
-          </label>
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Thesis note (optional)</span>
-            {thesisSelection ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{
-                  flex: 1, padding: '6px 10px', borderRadius: 6,
-                  border: '1px solid var(--border)', fontSize: 13,
-                }}>
-                  {thesisSelection.type === 'new'
-                    ? <>+ New note: <strong>{thesisSelection.title}</strong></>
-                    : <>{thesisSelection.title || 'Untitled note'}</>}
-                </span>
-                <button type="button" className="btn btn-ghost" onClick={() => setThesisSelection(null)}>
-                  Change
-                </button>
-              </div>
-            ) : (
-              <>
-                <input
-                  type="text"
-                  value={thesisQuery}
-                  onChange={(e) => setThesisQuery(e.target.value)}
-                  className={styles.textInput}
-                  placeholder="Search your notes, or type a new title…"
-                />
-                {thesisQuery.trim() && (
-                  <div style={{
-                    border: '1px solid var(--border)', borderRadius: 6,
-                    marginTop: 4, maxHeight: 160, overflowY: 'auto',
-                  }}>
-                    {thesisSearching && (
-                      <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)' }}>Searching…</div>
-                    )}
-                    {thesisResults.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => { setThesisSelection({ type: 'existing', id: n.id, title: n.title }); setThesisQuery('') }}
-                        style={{
-                          display: 'block', width: '100%', textAlign: 'left', background: 'none',
-                          border: 'none', borderBottom: '1px solid var(--border)',
-                          padding: '6px 10px', fontSize: 13, cursor: 'pointer', color: 'inherit',
-                        }}
-                      >
-                        {n.title || 'Untitled note'}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => { setThesisSelection({ type: 'new', title: thesisQuery.trim() }); setThesisQuery('') }}
-                      style={{
-                        display: 'block', width: '100%', textAlign: 'left', background: 'none',
-                        border: 'none', padding: '6px 10px', fontSize: 13, cursor: 'pointer',
-                        color: 'var(--text-bright)',
-                      }}
-                    >
-                      + Create new note: "{thesisQuery.trim()}"
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-            <span className={styles.helper}>
-              Link a research note to this position — it stays linked once the trade closes.
-            </span>
-          </label>
-
-          {regimeMultActive && (
-            <div className={bannerStyles.info} style={{ fontSize: 12 }}>
-              <UIcon name="patterns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />{regimeWord(currentRegime)
-                ? <>Regime is <strong>{regimeWord(currentRegime).toUpperCase()}</strong>.</>
-                : 'Regime is not known.'}{' '}
-              Default size scaled to <strong>{Math.round(regimeMult * 100)}%</strong>
-              {regimeMult === 0 && ' — no size prefilled. Override by typing shares manually.'}
-            </div>
-          )}
-          <DisciplineLockBanner
-            state={disciplineState}
-            overrideArmed={disciplineOverrideArmed}
-            onArmOverride={() => setDisciplineOverrideArmed(true)}
-          />
-          {overCap && (
-            <div role="alert" className={bannerStyles.alert}>
-              <strong>Over risk cap.</strong>{' '}
-              Implied risk <strong>{impliedRiskPct.toFixed(2)}%</strong> exceeds
-              your cap of <strong>{cap}%</strong>{' '}
-              <DefaultSizeMarker settings={settings} />
-              {isAPlus && multiplier != null && (
-                <span>
-                  {' '}(A+ elevated from {baseCap}% × {multiplier})
-                </span>
-              )}.{' '}
-              {overrideArmed
-                ? 'Override armed — Save will commit anyway.'
-                : (
-                  <button
-                    type="button"
-                    onClick={() => setOverrideArmed(true)}
-                    className={bannerStyles.alertOverrideBtn}
-                  >
-                    Override
-                  </button>
-                )}
-            </div>
-          )}
-          {errorMsg && <div className={styles.errorBanner} role="alert">{errorMsg}</div>}
-          {thesisLinkWarning && (
-            <div className={bannerStyles.alert} role="alert">{thesisLinkWarning}</div>
-          )}
-          {checklist.notSaved && <div className={bannerStyles.alert} role="alert">{checklist.notSaved}</div>}
-        </div>
-
-        <div className={styles.footer} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-          {pendingLink ? (
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button type="button" className="btn btn-ghost" onClick={dismissPendingLink}>
-                Close without linking
-              </button>
-              <button type="button" className="btn btn-primary" onClick={retryPendingLink}>
-                Retry linking
-              </button>
-            </div>
-          ) : checklist.notSaved ? (
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              {checklist.canRetry && (
-                <button type="button" className="btn btn-ghost" onClick={retryChecklist} disabled={checklist.retrying}>
-                  {checklist.retrying ? 'Trying again…' : 'Try again'}
-                </button>
-              )}
-              <button type="button" className="btn btn-primary" onClick={handleClose}>Done</button>
-            </div>
-          ) : (
-          <>
-          {isPaid && (
-            <>
-              <PreTradeVerdictCard verdict={verdict} isLoading={verdictLoading} error={verdictError} />
-              <button
-                type="button"
-                onClick={() => runVerdict({
-                  symbol: (symbol || '').toUpperCase(),
-                  side: side || 'Long',
-                  shares: Number(shares) || 0,
-                  entry_price: Number(entryPrice) || 0,
-                  stop_price: Number(stopPrice) || 0,
-                  setup: setup || undefined,
-                })}
-                disabled={verdictLoading || !symbol || !shares || !entryPrice || !stopPrice}
-                className={styles.softBtn}
-                data-wide=""
-              >
-                {verdictLoading
-                  ? <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…</>
-                  : <><UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Check with Compass</>}
-              </button>
-            </>
-          )}
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn-ghost" onClick={handleClose} disabled={saving}>Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={handleSave} disabled={
-                saving
-                || (overCap && !overrideArmed)
-                || (disciplineState?.locked && !disciplineOverrideArmed)
-              }>
-              {saving ? 'Saving…' : 'Add position'}
-            </button>
-          </div>
-          </>
-          )}
-        </div>
+      <DisciplineLockBanner state={guards.lock} overrideArmed={guards.lockAllowed} onArmOverride={guards.allowLock} />
+      {isPaid && <InterventionBanner interventions={interventions} onDismiss={dismissIntervention} />}
+      <FormRow>
+        <FormField label="Symbol" needed>
+          <SecuritySymbolInput value={symbol} onChange={setSymbol} placeholder="e.g. NVDA" autoFocus={!prefill?.symbol} disabled={!!prefill?.symbol} wrong={wrong?.field === 'symbol'} className={f.input} />
+        </FormField>
+        <SideField value={side} onChange={setSide} />
+      </FormRow>
+      <FormRow>
+        <NumberField label="Shares" needed value={shares} onChange={(v) => { setShares(v); setSharesTyped(true) }} onBlur={fillStop} wrong={wrong?.field === 'shares'}
+          hint={settings?.defaultSizePct != null && regimeSize != null && regimeSize !== 1
+            && `${regimeSize === 0 ? 'No default size' : `${Math.round(regimeSize * 100)}% of your default size`}: the regime is ${regimeWord(regimeNow) || 'not known'}.`} />
+        <NumberField label="Entry price" needed money value={entryPrice} onChange={setEntryPrice} onBlur={fillStop} wrong={wrong?.field === 'entryPrice'} />
+      </FormRow>
+      <FormRow>
+        <NumberField label="Stop price" money value={stopPrice} onChange={(v) => { setStopPrice(v); setStopTyped(true) }} wrong={wrong?.field === 'stopPrice'}
+          hint={[!stopTyped && stopPrice !== '' && stopHint(defaultStop, side, prefill), target != null && `Target at ${settings.defaultRMultipleTarget}R: $${/* privacy: price */ target.toFixed(2)}.`].filter(Boolean).join(' ')} />
+        <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={todayET()} wrong={wrong?.field === 'entryDate'} />
+      </FormRow>
+      <div>
+        <SetupField value={setup} setups={settings?.setups ?? []} onChange={setSetup} />
+        <SetupStatsPanel stats={setupStats} isAPlus={guards.aPlus} />
       </div>
-    </div>
+      {checklist.on && <LogTradeChecklistSlot {...checklist.slotProps} />}
+      <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes}
+        tools={(
+          <>
+            {/* hintInFlow: the microphone's first-time tip takes its own place in the line, so it covers nothing. */}
+            <VoiceInputButton hintInFlow onTranscript={(said) => setNotes((was) => (was ? `${was} ${said}` : said))} />
+            <CompassAssistButton className={f.tool} label={<UIcon name="compass" size={15} gold={false} />} ariaLabel="Talk it through with Compass"
+              pageHint={['a new position', symbol, setup && `setup ${setup}`, entryPrice && `entry $${/* privacy: price */ entryPrice}`].filter(Boolean).join(', ')} />
+          </>
+        )} />
+      <ThesisNoteField value={thesis} onChange={setThesis} />
+      <EntryGuards {...guards} />
+      {isPaid && <div ref={answer} className={f.answer}><PreTradeVerdictCard verdict={verdict} isLoading={verdictLoading} error={verdictError} /></div>}
+    </FormWindow>
   )
 }

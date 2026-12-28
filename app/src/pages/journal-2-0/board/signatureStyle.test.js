@@ -36,11 +36,8 @@ describe('UCT Signature on the boards', () => {
   })
 
   it('gold is only on what is current, chosen or focused', () => {
-    const gold = rules.filter(r => GOLD.test(r.body))
-    // The sheet does use gold (the open board's underline), so the check sees it. Focus rings and ticks are
-    // light grey since the 2026-12-09 polish (the spec keeps both out of gold), so the count is small.
-    expect(gold.length).toBeGreaterThan(0)
-    expect(gold.filter(isDecoration).map(r => r.selector)).toEqual([])
+    expect(rules.length).toBeGreaterThan(300)
+    expect(rules.filter(isDecoration).map(r => r.selector)).toEqual([])
   })
 
   it('CONTROL: gold on a resting element is decoration, gold on a chosen one is not', () => {
@@ -56,16 +53,24 @@ describe('UCT Signature on the boards', () => {
 // stylesheet ends with rules under `[data-jboard-part]`. Read off those rules: no gold there at all. The short line
 // under today (spec 2b.1) is the page's own rule, which a board keeps.
 const PIECE_SHEETS = [
-  'tabs/TradeJournalTab.module.css', 'tabs/OpenPositionsTab.module.css', 'components/calendar/CalendarHeader.module.css',
-  'components/calendar/DayRulesChecklist.module.css', 'components/calendar/DayCell.module.css',
-  'surfaces/today/TodayWeekStrip.module.css', 'components/StatsGrid.module.css', '../../components/TileCard.module.css',
-  'components/TradesTable.module.css', 'components/PortfolioAttentionBanner.module.css', 'components/metrics/MetricsDashboard.module.css', 'components/CoachStrip.module.css', 'components/accounts/GoalProgress.module.css',
+  'components/StatsGrid.module.css', '../../components/TileCard.module.css',
+]
+// These look the same on a page and on a board, so they have no board-only rule: nothing in them may fill with gold.
+const SAME_EVERYWHERE = [
+  'components/calendar/CalendarHeader.module.css', 'components/calendar/FigureStrip.module.css', 'components/calendar/DayCell.module.css',
+  'components/calendar/WeekView.module.css', 'components/calendar/DayRulesChecklist.module.css',
+  'surfaces/today/TodayWeekStrip.module.css', 'components/CoachStrip.module.css', 'components/accounts/GoalProgress.module.css',
+  'components/metrics/MetricsDashboard.module.css', 'components/PortfolioAttentionBanner.module.css',
+  'tabs/TradeJournalTab.module.css', 'components/BookTable.module.css', 'components/BookList.module.css', 'components/TradesTable.module.css',
+  'components/HoldingsList.module.css', 'components/FigureLine.module.css', 'components/OpenBookStats.module.css', 'surfaces/TradesSurface.module.css',
 ]
 const rulesOf = (text) => [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .map(m => ({ selector: m[1].trim(), body: m[2] }))
 const pieceRules = PIECE_SHEETS.flatMap(f => rulesOf(readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0', f), 'utf8'))
   .filter(r => r.selector.includes('[data-jboard-part]')).map(r => ({ ...r, file: f })))
-const goldFill = r => /background[^;]*(--ut-gold|--accent|#dcbb5e)/i.test(r.body)
+// The 2px line of the row the board's chart is showing is gold ("here"), and is painted in the row's background: named by what it marks.
+const isHere = r => /\[data-on-chart\]|\.here\b/.test(r.selector) && /background-size:\s*2px /.test(r.body)
+const goldFill = r => /background[^;]*(--ut-gold|--accent|#dcbb5e)/i.test(r.body) && !isHere(r)
 const goldAnywhere = r => /--ut-gold|--accent|#dcbb5e/i.test(r.body)
 const isTodayLine = r => /today/i.test(r.selector) && /box-shadow:\s*0 2px 0 var\(--ut-gold\)/.test(r.body)
 
@@ -95,6 +100,14 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
     }
   })
 
+  it('a piece that looks the same on a page and on a board fills nothing with gold', () => {
+    for (const f of SAME_EVERYWHERE) {
+      const all = rulesOf(readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0', f), 'utf8'))
+      expect(all.length, f).toBeGreaterThan(3)
+      expect(all.filter(goldFill).map(r => r.selector), f).toEqual([])
+    }
+  })
+
   it('a piece reads plain words: the board switches capitals-only labels off', () => {
     // (a market widget, the Charts board's own, is left out: it keeps the Charts look exactly)
     const part = rules.find(r => r.selector === ':is(.part:not([data-market]), .pageHost[data-tone]) *')
@@ -106,6 +119,7 @@ describe('UCT Signature on the Journal pieces inside a board', () => {
     const bad = rulesOf(':global([data-jboard-part]) .x { background: var(--ut-gold); }')[0]
     expect(goldFill(bad)).toBe(true)
     expect(isTodayLine(bad)).toBe(false)
+    expect(goldFill(rulesOf('tr[data-on-chart] td { background: var(--ut-gold); }')[0])).toBe(true)      // a whole lit row is a fill too
   })
 })
 

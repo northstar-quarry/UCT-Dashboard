@@ -1,77 +1,18 @@
+/* How to get an export out of another app: which app, then its steps. */
 .wrap {
-  margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0 0 20px;
 }
-
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.wrap p {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--set-dim);
+  overflow-wrap: anywhere;
 }
-
-.tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-bright);
-  border-radius: var(--radius-md, 6px);
-  padding: 6px 12px;
-  font-size: 12.5px;
+.wrap b {
   font-weight: 600;
-  cursor: pointer;
-  min-height: 32px;
-}
-.tab:hover {
-  background: var(--bg-hover);
-}
-.tabActive {
-  border-color: transparent;
-  background: var(--set-soft-hi);
-  color: var(--text-bright);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-
-.detail {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  background: color-mix(in srgb, var(--set-tint) 2%, transparent);
-}
-.line {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-.line strong {
-  color: var(--text-bright);
-}
-.lineWarn {
-  margin: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--ut-gold); /* 8A, A5: -bright does not follow the light theme (1.4:1 there) */
-  line-height: 1.5;
-}
-.lineWarn svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-/* This product's touch tier is <=1024px, NOT <=640px — a floor restored only
-   at 640 leaves tablet broken (a defect this repo has hit repeatedly). */
-@media (max-width: 1024px) {
-  .tab {
-    min-height: 44px;
-    padding: 8px 14px;
-  }
+  color: var(--set-text);
 }

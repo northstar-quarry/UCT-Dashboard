@@ -4022,6 +4022,17 @@
       ]
     },
     {
+      "key": "uct.j2.openPositions.account",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "setting",
+      "label": "Whether the account's chart is open over the open positions",
+      "files": [
+        "app/src/pages/journal-2-0/tabs/OpenPositionsTab.jsx"
+      ]
+    },
+    {
       "key": "uct.j2.openPositions.columns",
       "store": "localStorage",
       "scope": "device-local",

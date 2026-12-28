@@ -21,6 +21,7 @@ import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/note
 import { TWEET_EVENT, tweetImportEnabled } from '../../lib/tweetImport'
 import { consumePendingFocus, groupByDay, isPostLink, postHref } from '../../lib/tweetImportHelpers'
 import TweetInsertHost, { ImportTweetButton } from './TweetDoors'
+import { choicesOf, choose, chosen } from '../../tabs/__tests__/menuDoors'
 
 const NOW = Math.floor(Date.now() / 1000)
 const post = (id, name, handle, kind, text, ageSeconds = 3600) => ({
@@ -52,6 +53,11 @@ function installFetch(routes) {
 const FEED = [/\/tweets\/recent/, 'GET', [200, { posts: [NEWS, TAKE, OTHER] }]]
 const wrap = (ui) => render(<SWRConfig value={{ provider: () => new Map() }}>{ui}</SWRConfig>)
 const rowFor = (name) => screen.findByRole('checkbox', { name: new RegExp(name) })
+/** A post's whole row: its tick box is inside it. */
+const wordsOf = (box) => box.closest('label').textContent
+/** The one field: a link to a post, or words to look for. */
+const typeInField = (value) => fireEvent.change(
+  screen.getByRole('textbox', { name: 'Paste a link to a post on X, or search' }), { target: { value } })
 
 async function openFromButton(props = {}) {
   wrap(<ImportTweetButton symbol="NVDA" notes={NOTES} {...props} />)
@@ -117,7 +123,7 @@ describe('Import a tweet', () => {
   it('ticking two posts and importing sends both ids in tick order', async () => {
     const calls = installFetch([FEED, [/\/tweets\/save$/, 'POST', [200, SAVED]]])
     await openFromButton()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Save to' }), { target: { value: 'n1' } })
+    choose('Save to', 'NVDA thesis')
     fireEvent.click(await rowFor('Alder Street Desk'))
     fireEvent.click(await rowFor('Northgate Newswire'))
     fireEvent.click(screen.getByRole('button', { name: 'Import 2 posts' }))
@@ -129,12 +135,15 @@ describe('Import a tweet', () => {
   it('a valid link appears ticked under From your link', async () => {
     const calls = installFetch([FEED, [/\/tweets\/resolve$/, 'POST', [200, { post: LINKED }]]])
     await openFromButton()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Link to a post on X' }), { target: { value: LINK } })
+    typeInField(LINK)
     const row = await rowFor('Fieldnote Research')
-    expect(row).toHaveAttribute('aria-checked', 'true')
+    expect(row).toBeChecked()
     expect(screen.getByText('From your link')).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'POST').body).toEqual({ url: LINK })
     expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled()
+    // The field is free for the next link, and a link never narrowed the list under it.
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''))
+    expect(await rowFor('Harbor Macro')).toBeInTheDocument()
   })
 
   it.each([
@@ -143,8 +152,8 @@ describe('Import a tweet', () => {
   ])('a share link with no handle reaches the resolve call: %s', async (url) => {
     const calls = installFetch([FEED, [/\/tweets\/resolve$/, 'POST', [200, { post: LINKED }]]])
     await openFromButton()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Link to a post on X' }), { target: { value: url } })
-    expect(await rowFor('Fieldnote Research')).toHaveAttribute('aria-checked', 'true')
+    typeInField(url)
+    expect(await rowFor('Fieldnote Research')).toBeChecked()
     expect(calls.find((c) => c.method === 'POST').body).toEqual({ url })
   })
 
@@ -169,12 +178,44 @@ describe('Import a tweet', () => {
   it('an invalid link shows the sentence and changes nothing', async () => {
     const calls = installFetch([FEED])
     await openFromButton()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Link to a post on X' }), { target: { value: 'https://notx.com/a/status/1' } })
-    await screen.findByText("That doesn't look like a link to a post on X.")
+    typeInField('https://notx.com/a/status/1')
+    expect(await screen.findByRole('alert')).toHaveTextContent("That doesn't look like a link to a post on X.")
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
-    expect(screen.getByText('Nothing saved until you import')).toBeInTheDocument()
     expect(screen.queryByText('From your link')).toBeNull()
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3)          // the posts stay as they were
     expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
+    typeInField('')                                                  // and the sentence goes with the link
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('words in the same field look for a post; they are never sent anywhere as a link', async () => {
+    const calls = installFetch([FEED])
+    await openFromButton()
+    typeInField('deal')
+    await waitFor(() => expect(screen.getAllByRole('checkbox')).toHaveLength(1))
+    expect(await rowFor('Northgate Newswire')).toBeInTheDocument()
+    typeInField('nothing like this')
+    expect(await screen.findByText('No recent posts match. Paste a link above to bring in any post.')).toBeInTheDocument()
+    await act(async () => { await new Promise((r) => setTimeout(r, 250)) })
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('posts that could not be read are said, and can be asked for again', async () => {
+    let up = false
+    global.fetch = vi.fn(async (url) => {
+      if (!/\/tweets\/recent/.test(url)) return { ok: false, status: 404, json: async () => ({}) }
+      return up ? { ok: true, status: 200, json: async () => ({ posts: [NEWS] }) } : { ok: false, status: 502, json: async () => ({ detail: 'Bad Gateway' }) }
+    })
+    wrap(<ImportTweetButton symbol="NVDA" notes={NOTES} />)
+    fireEvent.click(screen.getByRole('button', { name: /Import a tweet/ }))
+    const said = await screen.findByText(/the recent posts/)
+    expect(said.textContent).not.toMatch(/502|Bad Gateway/)
+    expect(screen.queryByText(/^No recent posts/)).toBeNull()        // a failed read is never "there are none"
+    up = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await rowFor('Northgate Newswire')).toBeInTheDocument()
+    expect(screen.queryByText(/the recent posts/)).toBeNull()
   })
 
   it('a post already in the note cannot be ticked', async () => {
@@ -187,7 +228,7 @@ describe('Import a tweet', () => {
     const row = await rowFor('Northgate Newswire')
     expect(row).toBeDisabled()
     fireEvent.click(row)
-    expect(row).toHaveAttribute('aria-checked', 'false')
+    expect(row).not.toBeChecked()
     expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
   })
 
@@ -199,13 +240,13 @@ describe('Import a tweet', () => {
     await act(async () => { parts.dom.dispatchEvent(new CustomEvent(TWEET_EVENT, { bubbles: true })) })
     const row = await rowFor('Alder Street Desk')
     expect(screen.getAllByText('Saved in one of your notes')).toHaveLength(1)
-    expect(row.textContent).toContain('Saved in one of your notes')
+    expect(wordsOf(row)).toContain('Saved in one of your notes')
     expect(row).toBeEnabled()
     fireEvent.click(row)
-    expect(row).toHaveAttribute('aria-checked', 'true')
+    expect(row).toBeChecked()
     expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled()
     // CONTROL: the row the server did not mark carries no label.
-    expect((await rowFor('Northgate Newswire')).textContent).not.toContain('Saved in one of your notes')
+    expect(wordsOf(await rowFor('Northgate Newswire'))).not.toContain('Saved in one of your notes')
   })
 
   it('a post already in the open note says only that, even when the server marks it saved', async () => {
@@ -219,21 +260,27 @@ describe('Import a tweet', () => {
     expect(await rowFor('Northgate Newswire')).toBeDisabled()
   })
 
-  it('Import is disabled with nothing ticked', async () => {
+  it('Import is off with nothing ticked, and its own words say how many go', async () => {
     installFetch([FEED])
     await openFromButton()
     expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
-    expect(screen.getByText('Nothing saved until you import')).toBeInTheDocument()
+    fireEvent.click(await rowFor('Alder Street Desk'))
+    expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled()
+    fireEvent.click(await rowFor('Harbor Macro'))
+    expect(screen.getByRole('button', { name: 'Import 2 posts' })).toBeEnabled()
+    fireEvent.click(await rowFor('Harbor Macro'))
+    fireEvent.click(await rowFor('Alder Street Desk'))
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
   })
 
   it('a server refusal shows its detail and keeps the selection', async () => {
     installFetch([FEED, [/\/tweets\/save$/, 'POST', [404, { detail: 'That post could not be found.' }]]])
     await openFromButton()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Save to' }), { target: { value: 'n1' } })
+    choose('Save to', 'NVDA thesis')
     fireEvent.click(await rowFor('Alder Street Desk'))
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
     await screen.findByText('That post could not be found.')
-    expect(await rowFor('Alder Street Desk')).toHaveAttribute('aria-checked', 'true')
+    expect(await rowFor('Alder Street Desk')).toBeChecked()
     expect(settleNoteWrite).not.toHaveBeenCalled()
   })
 
@@ -284,7 +331,7 @@ describe('Import a tweet', () => {
     installFetch([FEED, [/\/tweets\/save$/, 'POST', [200, out]]])
     const onOpenNote = vi.fn()
     await openFromButton({ onOpenNote })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Save to' }), { target: { value: 'n1' } })
+    choose('Save to', 'NVDA thesis')
     fireEvent.click(await rowFor('Alder Street Desk'))
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
     await screen.findByText('An image from @alderstreetdesk could not be copied.')
@@ -303,7 +350,7 @@ describe('Import a tweet', () => {
     installFetch([FEED, [/\/tweets\/save$/, 'POST', [200, out]]])
     const onOpenNote = vi.fn()
     await openFromButton({ onOpenNote })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Save to' }), { target: { value: 'n1' } })
+    choose('Save to', 'NVDA thesis')
     fireEvent.click(await rowFor('Alder Street Desk'))
     fireEvent.click(await rowFor('Northgate Newswire'))
     fireEvent.click(screen.getByRole('button', { name: 'Import 2 posts' }))
@@ -311,15 +358,15 @@ describe('Import a tweet', () => {
     expect(settleNoteWrite).toHaveBeenCalledWith('n1', out)
     expect(onOpenNote).not.toHaveBeenCalled()
     // The saved post is off the tick list; the one that did not make it stays ticked for a retry.
-    expect(await rowFor('Alder Street Desk')).toHaveAttribute('aria-checked', 'false')
-    expect(await rowFor('Northgate Newswire')).toHaveAttribute('aria-checked', 'true')
+    expect(await rowFor('Alder Street Desk')).not.toBeChecked()
+    expect(await rowFor('Northgate Newswire')).toBeChecked()
   })
 
   it('a clean import closes the sheet and opens the note, with the first card marked for focus', async () => {
     installFetch([FEED, [/\/tweets\/save$/, 'POST', [200, SAVED]]])
     const onOpenNote = vi.fn()
     await openFromButton({ onOpenNote })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Save to' }), { target: { value: 'n1' } })
+    choose('Save to', 'NVDA thesis')
     fireEvent.click(await rowFor('Alder Street Desk'))
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(onOpenNote).toHaveBeenCalledWith({ id: 'n1' }))
@@ -331,7 +378,8 @@ describe('Import a tweet', () => {
   it('saving to a new note creates it with the ticker and the agreed title', async () => {
     const calls = installFetch([FEED, [/\/tweets\/save$/, 'POST', [200, { ...SAVED, note: { id: 'n-new', updatedAt: 'x' } }]]])
     await openFromButton({ onOpenNote: vi.fn() })
-    expect(screen.getByRole('combobox', { name: 'Save to' }).value).toBe('__new__')
+    expect(chosen('Save to')).toBe('New NVDA note')
+    expect(choicesOf('Save to')).toEqual(['New NVDA note', ...NOTES.map((n) => n.title)])
     fireEvent.click(await rowFor('Alder Street Desk'))
     fireEvent.click(screen.getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(createNoteViaApi).toHaveBeenCalledWith({ title: 'NVDA: what people are saying', ticker: 'NVDA' }))
@@ -341,33 +389,40 @@ describe('Import a tweet', () => {
   it('Headlines shows only news-account posts', async () => {
     installFetch([FEED])
     await openFromButton()
-    fireEvent.click(screen.getByRole('button', { name: 'Headlines' }))
+    choose('Kind', 'Headlines')
     await rowFor('Northgate Newswire')
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: /Alder Street Desk/ })).toBeNull())
-    // Pressed again, the filter is off.
-    fireEvent.click(screen.getByRole('button', { name: 'Headlines' }))
+    choose('Kind', 'Every kind')
     await rowFor('Alder Street Desk')
   })
 
   it('Theses and takes shows only commentary, and search narrows the loaded posts', async () => {
     installFetch([FEED])
     await openFromButton()
-    fireEvent.click(screen.getByRole('button', { name: 'Theses and takes' }))
+    choose('Kind', 'Theses and takes')
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: /Northgate/ })).toBeNull())
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search posts' }), { target: { value: 'harbormacro' } })
+    typeInField('harbormacro')
     await rowFor('Harbor Macro')
     expect(screen.queryByRole('checkbox', { name: /Alder Street Desk/ })).toBeNull()
   })
 
-  it('opened from a note with no ticker it starts on All recent and hides the ticker chip', async () => {
+  it('on a ticker it starts with the posts about it, and All recent is one choice away', async () => {
+    const calls = installFetch([FEED])
+    await openFromButton()
+    expect(calls.find((c) => /\/tweets\/recent/.test(c.url)).url).not.toContain('scope=all')
+    expect(chosen('Posts')).toBe('About NVDA')
+    choose('Posts', 'All recent')
+    await waitFor(() => expect(calls.at(-1).url).toContain('scope=all'))
+  })
+
+  it('opened from a note with no ticker it reads all recent posts and has nothing to choose between', async () => {
     const calls = installFetch([FEED, [/\/notes\/n1\/excerpts$/, 'GET', [200, { excerpts: [] }]]])
     const parts = fakeEditor()
     wrap(<TweetInsertHost editor={parts.editor} noteId="n1" ticker={null} />)
     await act(async () => { parts.dom.dispatchEvent(new CustomEvent(TWEET_EVENT, { bubbles: true })) })
     await rowFor('Northgate Newswire')
     expect(calls.find((c) => /\/tweets\/recent/.test(c.url)).url).toContain('scope=all')
-    expect(screen.queryByRole('button', { name: /^\$/ })).toBeNull()
-    expect(screen.getByRole('button', { name: 'All recent' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: /^Posts: / })).toBeNull()
   })
 
   it('the editor door lands the cards at the caret in tick order, once each', async () => {
@@ -377,7 +432,7 @@ describe('Import a tweet', () => {
     await act(async () => { parts.dom.dispatchEvent(new CustomEvent(TWEET_EVENT, { bubbles: true })) })
     fireEvent.click(await rowFor('Alder Street Desk'))
     fireEvent.click(await rowFor('Northgate Newswire'))
-    expect(screen.queryByRole('combobox', { name: 'Save to' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Save to: / })).toBeNull()
     expect(screen.getByText('NVDA thesis')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Import 2 posts' }))
     await waitFor(() => expect(parts.inserted).toHaveLength(1))

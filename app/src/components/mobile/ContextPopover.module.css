@@ -88,7 +88,7 @@
 .label { flex: 1 1 auto; min-width: 0; }
 /* Optional `aside`: a short muted note at the row's right edge (e.g. the Breadth universe
    menu's "tradable stocks"), like the Columns menu's short labels. Absent = unchanged. */
-.aside { flex: 0 0 auto; padding-left: 12px; font-size: 11.5px; font-weight: 400; color: var(--signature-faint); white-space: nowrap; }
+.aside { flex: 0 0 auto; padding-left: 12px; font-size: 11.5px; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
 
 .separator {
   height: 1px;
@@ -106,7 +106,6 @@
   font-weight: 600;
   line-height: 1.3;
   color: var(--text-muted);
-  opacity: 0.78;
   letter-spacing: 0;
   text-transform: none;
   padding: 8px var(--space-md) 2px;
@@ -121,7 +120,7 @@
 /* icons stay grey; the highlighted row's icon is flat gold (§2b.6) */
 .signature .icon { color: var(--text-muted); }
 .menu.signature .item:not(.danger):hover:not(:disabled) .icon,
-.menu.signature .item:not(.danger):focus-visible .icon { color: var(--ut-gold); }
+.menu.signature .item:not(.danger):focus-visible .icon { color: var(--menu-accent); }
 .signature .item.danger .icon { color: inherit; }
 
 /* ⭐ UCT SIGNATURE floating menu (owner 11-16) — the chart right-click menu exactly (`.chartCtxMenu`
@@ -133,7 +132,7 @@
    had, so every rule below still outranks what it outranked. */
 .menu.signature.sigFlat {
   background: var(--signature-panel); border: 1px solid var(--signature-outline); border-radius: 10px; padding: 5px; gap: 0;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); color-scheme: dark;
+  box-shadow: var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.5)); color-scheme: var(--pick-scheme, dark);
 }
 /* ⭐ (owner 12-17) THE PANEL'S OWN INKS FOR WHAT IT HOLDS. Content inside the panel that paints with the page-theme
    tokens (an RS chip's readout rows, its About cards, its Preset page) would carry a LIGHT theme's dark inks onto this
@@ -141,16 +140,19 @@
    `.themed` (Breadth) keeps the active theme's own tokens, which match its own surface. */
 .menu.signature.sigFlat:not(.themed) {
   --text-bright: var(--signature-bright); --text: var(--signature-text); --text-secondary: var(--signature-dim);
-  --text-muted: var(--signature-faint); --ink-faint: #6e6e75;
+  --text-muted: var(--signature-faint); --ink-faint: var(--pick-hint, #6e6e75);
   --border: var(--signature-line); --bg-hover: var(--signature-card);
 }
+/* the page's gold, amber and danger red are dark in the light themes, for their light ground; this panel is not */
+:global([data-theme='light']) .menu.signature.sigFlat:not(.themed):not([data-menus='theme']) { --ut-gold: #dcbb5e; --warn: #e0a84e; --error-ink: var(--signature-down); }
 .menu.signature.sigFlat .item {
   gap: 0; color: var(--signature-text); font-family: var(--font-sans); font-size: 13px; padding: 6px 10px; border-radius: 6px;
 }
 .menu.signature.sigFlat .item:hover:not(:disabled), .menu.signature.sigFlat .item:focus-visible { background: var(--signature-card); }
 .menu.signature.sigFlat .item:not(.danger):hover:not(:disabled), .menu.signature.sigFlat .item:not(.danger):focus-visible { color: var(--signature-bright); }
-.menu.signature.sigFlat .item.danger { color: var(--error-ink); }
-.menu.signature.sigFlat .item:disabled { opacity: 1; color: #6e6e75; }
+.menu.signature.sigFlat .item.danger { color: var(--signature-down); }   /* the page's own danger ink is dark in the light themes, this panel is not */
+/* the quiet words: a group's name, a note at a row's end, a row that cannot be used now */
+.menu.signature.sigFlat .groupLabel, .menu.signature.sigFlat .aside, .menu.signature.sigFlat .item:disabled { opacity: 1; color: var(--signature-faint); }
 .menu.signature.sigFlat .icon { width: auto; margin-right: 8px; font-size: 13px; }
 /* The icon slot holds the caller's icon (an svg) directly. ⛔ `.sigFlat` is a CLASS (ContextPopover's `readoutHead`
    prop), never `:not(:has([data-legend-head="readout"]))`: with a `:has()` on its left, this rule's `> *` put
@@ -158,7 +160,7 @@
    every svg in it: trace 46277921028), so every `:has()` re-check anywhere restyled its anchor's whole subtree: pan
    trace 46967344880, 4,632 elements per re-check of the app shell. Rail: styles/hasNoTypeOnRight.test.js. */
 .menu.signature.sigFlat .icon > * { width: 13px; height: 13px; }
-.menu.signature.sigFlat .groupLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); color: var(--signature-faint); opacity: 1; }
+.menu.signature.sigFlat .groupLabel { padding: 8px 10px 3px; font: 600 10.5px var(--font-sans); }
 .menu.signature.sigFlat .separator { background: var(--signature-line); margin: 4px 6px; }
 /* a checked toggle row ("Value in header"): bold label, white ✓ (spec "Floating menu"; gold ✓ is for a chosen option, §2b.3) */
 .signature .item[aria-checked="true"] .label, .signature .item[aria-pressed="true"] .label { font-weight: 600; }
@@ -174,6 +176,7 @@
 }
 
 /* `themed` (Breadth, 2026-12-02): the Signature menu in the active app theme's own tones (Slate, OLED, …) */
+.menu.signature.themed { --menu-accent: var(--ut-gold); --signature-down: var(--error-ink); }
 .menu.signature.themed:not(:has([data-legend-head="readout"])) { background: var(--bg-elevated); border-color: var(--border-accent); }
 .menu.signature.themed:not(:has([data-legend-head="readout"])) .item { color: var(--text); }
 .menu.signature.themed:not(:has([data-legend-head="readout"])) .item:hover:not(:disabled), .menu.signature.themed:not(:has([data-legend-head="readout"])) .item:focus-visible { background: var(--bg-hover); }

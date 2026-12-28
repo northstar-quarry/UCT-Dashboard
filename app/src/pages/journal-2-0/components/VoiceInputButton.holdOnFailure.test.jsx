@@ -90,7 +90,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     await speakAndStop(user)
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toMatch(/used this month's dictation/)
-    expect(alert.textContent).toMatch(/Nothing was added — your recording is kept/)
+    expect(alert.textContent).toMatch(/Nothing was added\. Your recording is kept/)
     expect(srStarts).toHaveLength(0)                           // no automatic switch
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
@@ -124,7 +124,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     await speakAndStop(user)
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toMatch(sentence)
-    expect(alert.textContent).toMatch(/your recording is kept/)
+    expect(alert.textContent).toMatch(/Your recording is kept/)
   })
 
   it('browser speech is a VISIBLE choice the member makes', async () => {
@@ -147,7 +147,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     const user = userEvent.setup()
     render(<VoiceInputButton onTranscript={vi.fn()} holdOnFailure />)
     await speakAndStop(user)
-    expect((await screen.findByRole('alert')).textContent).toMatch(/your recording is kept/)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Your recording is kept/)
     expect(screen.queryByRole('button', { name: 'Use browser speech' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })

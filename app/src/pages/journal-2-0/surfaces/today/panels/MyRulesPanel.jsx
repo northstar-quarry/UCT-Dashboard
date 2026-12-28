@@ -1,8 +1,8 @@
 /**
  * Today panel: my rules (P4a Task 4).
  *
- * The Notebook's My rules block, read-only: the member's active rules with their version lines, and no edit
- * form. Editing a rule stays in the Notebook and Insights, where the change note and the rule history live.
+ * The Notebook's My rules block, read-only (`plain`): the member's active rules in words, no tick that cannot be turned and no
+ * edit form. Editing a rule stays in the Notebook and Insights, where the change note and the rule history live.
  * A new rule can be written here (AddRule): the panel used to send a member with none to another page for it.
  *
  * The block reads the selected account itself (useMyRulesSources), so this panel hands it only its settings.
@@ -13,16 +13,18 @@
  * ⛔ lazyLeaf, never lazyChunk: a second chunk failure under lazyChunk reloads the page, which on Today would
  * throw away whatever the member was in the middle of.
  */
-import { Component, Suspense, useContext, useState } from 'react'
-import TileCard from '../../../../../components/TileCard'
+import { Component, Suspense, useState } from 'react'
+import Input from '../../../../../components/ui/Input'
 import { lazyLeaf } from '../../../lib/lazyChunk'
 import useJournalRules from '../../../hooks/useJournalRules'
-import { BoardPartContext } from '../../../lib/tabHotkey'
+import Waiting from '../../../board/Waiting'
+import p from '../../../components/pageParts.module.css'
+import PanelFrame from './PanelFrame'
 import styles from './panels.module.css'
 
 // R-P4-9: shown while All accounts is selected (the rules belong to an account). panels.test.jsx pins it.
 // The checklist panel no longer says it: day notes belong to the member, so it shows on All accounts.
-const PICK_AN_ACCOUNT = 'Pick an account to see its rules.'
+const PICK_AN_ACCOUNT = 'Pick one account to see its rules.'
 
 // The block's own boundary, declared here: NotebookTab.lazyViews.test.js (D-I2) requires a lazyLeaf's file to
 // render a boundary around its Suspense, so that a chunk that cannot load costs the member this one line and
@@ -39,7 +41,7 @@ const MyRulesBlock = lazyLeaf(() => import('../../../components/notebook/blocks/
 const ACTIVE_RULES = Object.freeze({ which: 'active' })
 
 const NO_RULES = 'No rules yet. Write the first one you trade by.'
-export const RULE_NOT_SAVED = 'The rule could not be saved. Try again in a moment.'
+const RULE_NOT_SAVED = 'The rule could not be saved. Try again in a moment.'
 function AddRule({ accountId }) {
   const { create } = useJournalRules(accountId)
   const [label, setLabel] = useState('')
@@ -57,27 +59,26 @@ function AddRule({ accountId }) {
   }
   return (
     <form className={styles.addRule} onSubmit={add}>
-      <input type="text" value={label} maxLength={200} placeholder="Write a rule you trade by" aria-label="New rule" onChange={(e) => setLabel(e.target.value)} />
-      <button type="submit" className="btn btn-ghost" disabled={busy || !label.trim()}>Add</button>
-      <p role="status" className={styles.muted}>{said}</p>
+      <Input type="text" value={label} maxLength={200} placeholder="e.g. Use a stop" aria-label="New rule" onChange={(e) => setLabel(e.target.value)} />
+      <button type="submit" className={p.btn} disabled={busy || !label.trim()}>Add</button>
+      <p role="status" className={p.wrong}>{said}</p>
     </form>
   )
 }
 
 export default function MyRulesPanel({ accountId }) {
-  const onBoard = useContext(BoardPartContext)
   return (
-    <TileCard title="My rules" icon="shield">
+    <PanelFrame title="My rules">
       {accountId ? (<>
         <Quiet fallback={<p className={styles.muted}>Your rules aren&apos;t available right now.</p>}>
-          <Suspense fallback={<p className={styles.muted}>Loading your rules…</p>}>
-            <MyRulesBlock params={ACTIVE_RULES} editable={false} emptyText={NO_RULES} plain={onBoard} />
+          <Suspense fallback={<Waiting />}>
+            <MyRulesBlock params={ACTIVE_RULES} editable={false} emptyText={NO_RULES} plain />
           </Suspense>
         </Quiet>
         <AddRule accountId={accountId} />
       </>) : (
         <p className={styles.muted}>{PICK_AN_ACCOUNT}</p>
       )}
-    </TileCard>
+    </PanelFrame>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSWRConfig } from 'swr'
 import useJ2NoteFolders from '../../hooks/useJ2NoteFolders'
 import useJ2Notes, {
   useJ2NoteFolderCounts, useJ2NotesByFolders, useJ2Favorites, useJ2Recents,
@@ -19,10 +20,13 @@ import {
 import { isScannedText, SCANNED_TEXT_LABEL, SCANNED_TEXT_HINT }
   from '../../lib/documentProvenance'
 import UIcon from '../../../../components/ui/UIcon'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { Link } from 'react-router-dom'
 import { PLAYBOOK_IN_NOTEBOOK_PATH, playbookEnabled } from '../../lib/myPlaybookLink'
+import { SETUPS_BOARD_PATH, setupsBoardEnabled } from '../../lib/setupsBoardLink'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import ConfirmModal from '../ConfirmModal'
-import LoadFailed from '../LoadFailed'
+import LoadFailed, { SaveFailed } from '../LoadFailed'
 import { keysInOrder, neighbourFallback, neighbourKeys, treeRowOf } from '../../lib/focusAfterRemoval'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import { useOpenFromList } from '../../lib/splitView'
@@ -136,6 +140,7 @@ export function matchReasonFor(note, query) {
  * The search list's count line. `total` is the LEXICAL count (count_notes); rows the meaning
  * search appended sit past it, so "Showing 7 of 2 notes" was the naive reading (D-H8). With
  * related rows present the line says what the list holds: "7 shown: 2 matches, 5 related".
+ * With every match on screen it is a plain count, like the other sections' ("2 document pages").
  */
 export function searchCountText(rows, total) {
   const shown = rows.length
@@ -145,7 +150,7 @@ export function searchCountText(rows, total) {
     return `${shown} shown: ${matches} match${matches === 1 ? '' : 'es'}, ${related} related`
   }
   const all = total ?? shown
-  return `Showing ${shown} of ${all} note${all === 1 ? '' : 's'}`
+  return `${shown < all ? `Showing ${shown} of ` : ''}${all} note${all === 1 ? '' : 's'}`
 }
 
 function Chevron({ expanded }) {
@@ -218,50 +223,36 @@ function countPanelRow(e) {
 }
 const SHELF_ROW = { __unfiled__: 'unfiled', __archived__: 'archived', __trash__: 'trash' }
 
-function RecencySection({ label, icon, notes, activeNoteId, onOpenNote, usage }) {
-  const [expanded, setExpanded] = useState(true)
+function RecencySection({ label, notes, activeNoteId, onOpenNote, usage }) {
+  const [open, setOpen] = useState(true)
   // Wave 6 item 7: Ctrl/Cmd+click opens the note beside (desktop split view).
   const openRow = useOpenFromList(onOpenNote)
   // Lane KEYS round 4: the notes of this section are ONE Tab stop, with Down and Up between them.
   const rows = useToolbarRoving({ orientation: 'vertical' })
   if (!notes.length) return null
   return (
-    <div className={styles.section}>
-      <div className={styles.rowWrap}>
-        <button
-          type="button"
-          className={styles.disclosureBtn}
-          aria-label={`${expanded ? 'Collapse' : 'Expand'} ${label}`}
-          aria-expanded={expanded}
-          onClick={() => setExpanded((e) => !e)}
-        >
-          <Chevron expanded={expanded} />
-        </button>
-        <span className={styles.sectionHeaderLabel}>
-          <UIcon name={icon} size={12} gold={false} />
-          {label}
-        </span>
-      </div>
-      {expanded && (
-        <div role="group" aria-label={label} ref={rows.ref} onKeyDown={rows.onKeyDown} onFocus={rows.onFocus} data-panel-row={usage}>
-          {notes.map((note) => (
-            <div key={note.id} className={styles.rowWrap}>
+    <SidebarFold id={usage} label={label} open={open} onToggle={() => setOpen((o) => !o)}>
+      <div role="group" aria-label={label} className={styles.foldBody} ref={rows.ref} onKeyDown={rows.onKeyDown}
+        onFocus={rows.onFocus} data-panel-row={usage}>
+        {notes.map((note) => {
+          const active = activeNoteId === note.id
+          return (
+            <div key={note.id} className={`${styles.rowWrap} ${active ? styles.lineActive : ''}`}>
               <span className={styles.disclosureSpacer} aria-hidden="true" />
               <button
                 type="button"
-                className={`${styles.noteRow} ${activeNoteId === note.id ? styles.rowActive : ''}`}
+                className={`${styles.noteRow} ${active ? styles.rowActive : ''}`}
                 onClick={(e) => openRow(note, e)}
                 title={note.title?.trim() || 'Untitled'}
                 data-note-card-id={note.id}
               >
-                <NoteIcon />
                 <span className={styles.noteTitle}>{note.title?.trim() || 'Untitled'}</span>
               </button>
             </div>
-          ))}
-        </div>
-      )}
-    </div>
+          )
+        })}
+      </div>
+    </SidebarFold>
   )
 }
 
@@ -294,28 +285,86 @@ const SHELF_IDS = ['__unfiled__', '__archived__', '__trash__']
 const shownCount = (n) => (typeof n === 'number' && n > 0 ? n : null)
 
 /**
- * Task 2: a labelled fold of the panel ("More", "Tags"). Closed, its rows are not drawn at all. `forced` holds it
- * open while what it holds is the thing on screen (the Trash, a tag), so the selected row is never folded away; the
- * button then says so and does nothing.
+ * Task 2: a labelled fold of the panel (Favorites, Recents, Folders, Tags, Other notes). Closed, its rows are not
+ * drawn at all. `forced` holds it open while what it holds is the thing on screen (the Trash, a tag), so the selected
+ * row is never folded away; the button then says so and does nothing. `action` is one small control at the head's end
+ * (Folders: New folder).
  */
-function SidebarFold({ id, label, open, forced = false, onToggle, children }) {
+function SidebarFold({ id, label, open, forced = false, onToggle, action = null, children }) {
   const shown = open || forced
   const bodyId = `notebook-fold-${id}`
   return (
     <div className={styles.section} data-sidebar-fold={id}>
-      <button
-        type="button"
-        className={styles.foldBtn}
-        aria-expanded={shown}
-        aria-controls={shown ? bodyId : undefined}
-        aria-disabled={forced ? 'true' : undefined}
-        title={forced ? `${label} stays open while you are in it` : undefined}
-        onClick={forced ? undefined : onToggle}
-      >
-        <Chevron expanded={shown} />
-        <span>{label}</span>
-      </button>
+      <div className={styles.foldHead}>
+        <button
+          type="button"
+          className={styles.foldBtn}
+          aria-expanded={shown}
+          aria-controls={shown ? bodyId : undefined}
+          aria-disabled={forced ? 'true' : undefined}
+          title={forced ? `${label} stays open while you are in it` : undefined}
+          onClick={forced ? undefined : onToggle}
+        >
+          <span className={styles.disclosureSpacer} aria-hidden="true"><Chevron expanded={shown} /></span>
+          <span>{label}</span>
+        </button>
+        {action}
+      </div>
       {shown && <div id={bodyId} className={styles.foldBody}>{children}</div>}
+    </div>
+  )
+}
+
+/** The one "…" of a folder or tag row. A right-click on the row and the keyboard's menu key open the same menu. */
+function RowOptions({ name, onOpen }) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={styles.rowOptions}
+      onClick={(e) => {
+        e.stopPropagation()
+        const box = e.currentTarget.getBoundingClientRect()
+        onOpen({ x: box.left, y: box.bottom + 4 }, true)
+      }}
+      title={`Options for ${name}`}
+      aria-label={`Options for ${name}`}
+      aria-haspopup="menu"
+      data-row-options=""
+    >
+      <UIcon name="more" {...TOOLBAR_ICON} />
+    </button>
+  )
+}
+/** A right-click on a row: the row's own menu, where the pointer is. */
+// touch-menu: the row's visible "…" opens the same menu on touch
+const menuAtPointer = (onOpen) => (e) => {
+  e.preventDefault()
+  e.stopPropagation()
+  const box = e.currentTarget.getBoundingClientRect()
+  onOpen(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: box.left + 24, y: box.bottom })
+}
+
+/** A row that is always there (a page, a shelf): its small picture, its name, and a number where it has one. */
+function StandingRow({ icon, name, count = null, active = false, to = null, ...rest }) {
+  const Control = to ? Link : 'button'
+  return (
+    <div className={`${styles.rowWrap} ${active ? styles.lineActive : ''}`} role="treeitem" aria-level={1}
+      aria-label={count !== null ? `${name}, ${count}` : name} aria-selected={active ? 'true' : undefined}>
+      <span className={styles.disclosureSpacer} aria-hidden="true">
+        <UIcon name={icon} {...TOOLBAR_ICON} />
+      </span>
+      <Control
+        {...(to ? { to } : { type: 'button' })}
+        tabIndex={-1}
+        data-tree-primary=""
+        className={`${styles.row} ${active ? styles.rowActive : ''}`}
+        aria-current={active ? 'true' : undefined}
+        {...rest}
+      >
+        <span className={styles.rowName}>{name}</span>
+        {count !== null && <span className={styles.count}>{count}</span>}
+      </Control>
     </div>
   )
 }
@@ -359,7 +408,7 @@ function SearchModeIcon() {
  * Wave 6 fix round 2, I4 (remainder) — the ONE tag-row rename control shared
  * by all three row kinds (nested `TagNode`, the flat-library rows and the
  * filtered-search rows): the select button (with an optional disclosure slot
- * for the nested tree), the "Rename" pencil, and the inline preview-and-input
+ * for the nested tree), the "…" that offers Rename, and the inline preview-and-input
  * panel when this row's own path is the one being renamed. Round 1 built this
  * only inside `TagNode`, so a library with no `/` in any tag — every library
  * that predates wave 5's nested tags — could not rename a tag at all. A fix
@@ -378,14 +427,18 @@ function TagRenameableRow({
   // optional `onOpenBeside` (shown only when given).
   renameEnabled = true,
   renaming, preview, renameValue, renameBusy,
-  onStartRename, onRenameChange, onSubmitRename, onCancelRename,
+  onOpenMenu, menuFor, onRenameChange, onSubmitRename, onCancelRename,
 }) {
   const isRenaming = renameEnabled && renaming === path
+  const openMenu = (anchor, toggle) => onOpenMenu(path, anchor, toggle)
   return (
     <>
       {/* Lane KEYS3 round 3: a row of the one-stop tag list (see `tagsGrid` in FolderSidebar).
           Type-ahead finds the tag by its path, not by the "#" its label starts with. */}
-      <div className={styles.rowWrap} style={{ paddingLeft: depth * 14 }} data-tag-row="" data-typeahead-label={path}>
+      <div className={`${styles.rowWrap} ${active ? styles.lineActive : ''} ${renameEnabled ? styles.hasOptions : ''}`}
+        style={{ paddingLeft: depth * 14 }} data-tag-row="" data-typeahead-label={path}
+        data-menu-open={menuFor === `#${path}` ? '' : undefined}
+        onContextMenu={renameEnabled ? menuAtPointer(openMenu) : undefined}>
         {disclosure || <span className={styles.disclosureSpacer} aria-hidden="true" />}
         <button
           type="button"
@@ -396,23 +449,13 @@ function TagRenameableRow({
           aria-label={ariaLabel}
           title={title}
         >
-          <span>{label}</span>
+          <span className={styles.rowName}>{label}</span>
           <span className={styles.count}>{total}</span>
         </button>
-        {renameEnabled && (
-          <button
-            type="button"
-            className={styles.renameTagBtn}
-            onClick={(e) => { e.stopPropagation(); onStartRename(path) }}
-            title="Rename tag"
-            aria-label={`Rename ${path}`}
-          >
-            <UIcon name="edit" size={12} gold={false} />
-          </button>
-        )}
+        {renameEnabled && <RowOptions name={`#${path}`} onOpen={openMenu} />}
       </div>
       {isRenaming && (
-        <div className={styles.tagRenamePanel} style={{ paddingLeft: depth * 14 + 20 }}>
+        <div className={styles.tagRenamePanel} style={{ marginLeft: depth * 14 }}>
           <div className={styles.tagRenamePreview} role="status">
             {(!preview || preview.status === 'loading') && 'Checking which notes this touches…'}
             {preview?.status === 'error' && "Couldn't check which notes this touches. Nothing was renamed."}
@@ -436,17 +479,20 @@ function TagRenameableRow({
               if (e.key === 'Escape') onCancelRename()
             }}
           />
-          <button
-            type="button"
-            className={styles.tagRenameActionBtn}
-            onClick={onSubmitRename}
-            disabled={renameBusy || preview?.status !== 'ready' || !preview.notes.length}
-          >
-            {renameBusy ? 'Renaming…' : 'Rename'}
-          </button>
-          <button type="button" className={styles.tagRenameActionBtn} onClick={onCancelRename} disabled={renameBusy}>
-            Cancel
-          </button>
+          <div className={styles.tagRenameEnd}>
+            <button
+              type="button"
+              className={styles.tagRenameActionBtn}
+              onClick={onSubmitRename}
+              disabled={renameBusy || preview?.status !== 'ready' || !preview.notes.length}
+            >
+              {renameBusy ? 'Renaming…' : 'Rename'}
+            </button>
+            <button type="button" className={`${styles.tagRenameActionBtn} ${styles.tagRenameCancel}`} onClick={onCancelRename}
+              disabled={renameBusy}>
+              Cancel
+            </button>
+          </div>
         </div>
       )}
     </>
@@ -465,7 +511,7 @@ function TagNode({
   // full path currently open for rename (or null); `preview` is the
   // GET /notes/tag-members answer for it (`{status, notes, total}`).
   renaming = null, preview = null, renameValue = '', renameBusy = false,
-  onStartRename = () => {}, onRenameChange = () => {}, onSubmitRename = () => {}, onCancelRename = () => {},
+  onOpenMenu = () => {}, menuFor = null, onRenameChange = () => {}, onSubmitRename = () => {}, onCancelRename = () => {},
   // Wave 6 fix round 2, M6 — false when FolderSidebar's own `onRenameTag`
   // prop was not given.
   renameEnabled = true,
@@ -501,7 +547,8 @@ function TagNode({
         preview={preview}
         renameValue={renameValue}
         renameBusy={renameBusy}
-        onStartRename={onStartRename}
+        onOpenMenu={onOpenMenu}
+        menuFor={menuFor}
         onRenameChange={onRenameChange}
         onSubmitRename={onSubmitRename}
         onCancelRename={onCancelRename}
@@ -521,7 +568,8 @@ function TagNode({
               preview={preview}
               renameValue={renameValue}
               renameBusy={renameBusy}
-              onStartRename={onStartRename}
+              onOpenMenu={onOpenMenu}
+              menuFor={menuFor}
               onRenameChange={onRenameChange}
               onSubmitRename={onSubmitRename}
               onCancelRename={onCancelRename}
@@ -546,15 +594,14 @@ function FolderNode({
   setEditingId,
   setEditName,
   submitRename,
-  onDelete,
-  onStartAddChild,
+  onOpenMenu,
+  menuFor,
   addForm,
   notesByFolder,
   folderCounts,
   expandedFolderNotes,
   onOpenNote,
   activeNoteId,
-  extraFolderActions = [],
 }) {
   const openRow = useOpenFromList(onOpenNote)
   const pageNotes = notesByFolder.get(node.id) || []
@@ -580,6 +627,8 @@ function FolderNode({
   const isExpanded = expandedIds.has(node.id)
   const isEditing = editingId === node.id
   const isAddingHere = addForm.parentId === node.id && addForm.active
+  const active = activeFolderId === node.id
+  const openMenu = (anchor, toggle) => onOpenMenu(node, anchor, toggle)
 
   // Lane KEYS round 4: this folder is a ROW OF THE TREE (lib/useTreeRoving.js). The row is the
   // one focus target; nothing inside it is a Tab stop (tabIndex -1), though every control is
@@ -591,9 +640,11 @@ function FolderNode({
   return (
     <div className={styles.folderItem} role="treeitem" aria-level={depth + 1} aria-label={node.name}
       aria-expanded={hasChildren ? isExpanded : undefined}
-      aria-selected={activeFolderId === node.id ? 'true' : undefined}
+      aria-selected={active ? 'true' : undefined}
       data-tree-folder={node.id}>
-      <div className={`${styles.rowWrap} ${styles.folderRow}`} style={{ paddingLeft: depth * 14 }}>
+      <div className={`${styles.rowWrap} ${styles.folderRow} ${styles.hasOptions} ${active ? styles.lineActive : ''}`}
+        style={{ paddingLeft: depth * 14 }} data-menu-open={menuFor === node.id ? '' : undefined}
+        onContextMenu={isEditing ? undefined : menuAtPointer(openMenu)}>
         {hasChildren ? (
           <button
             type="button"
@@ -625,84 +676,31 @@ function FolderNode({
           />
         ) : (<>
           {/*
-            ⛔ SIBLING BUTTONS, NEVER A BUTTON INSIDE A BUTTON (wave 8, lane 8A, A2).
-            Rename / Add subfolder / Delete used to be clickable <span>s INSIDE
-            this row <button>: invalid HTML, three controls no keyboard could
-            reach (a span is not focusable), and Delete had no name at all. They
-            are real buttons beside the row now, each named for THIS folder
-            ("Delete <folder>"), revealed on hover AND on keyboard focus
-            (`.folderRow:focus-within`) -- the same idiom saved-view rows took
-            in wave 7 (J5). The double-click rename on the row is kept.
+            ⛔ SIBLING BUTTONS, NEVER A BUTTON INSIDE A BUTTON (wave 8, lane 8A, A2). The row's actions (Rename, Add
+            subfolder, Publish, Delete) are one "…" beside the name; it shows on hover and on keyboard focus, and always
+            on touch. The double-click rename on the name is kept.
           */}
           <button
             type="button"
             tabIndex={-1}
             data-tree-primary=""
-            className={`${styles.row} ${activeFolderId === node.id ? styles.rowActive : ''}`}
+            className={`${styles.row} ${active ? styles.rowActive : ''}`}
             // Wave 8 (8A): the selected folder is said, not only painted (tag
             // rows already carried this; folders and All notes did not).
-            aria-current={activeFolderId === node.id ? 'true' : undefined}
+            aria-current={active ? 'true' : undefined}
             onClick={() => { onSelectFolder(node.id); onSelectTag(null) }}
             data-panel-row="folder"
             onDoubleClick={() => { setEditingId(node.id); setEditName(node.name) }}
             // F7 Part C: where focus goes after a neighbouring folder is deleted.
             data-folder-row={node.id}
           >
-            <span>{node.name}</span>
+            <span className={styles.rowName}>{node.name}</span>
           </button>
-          <span className={styles.actions}>
-            {/*
-              ⛔ RENAME HAD ZERO VISUAL AFFORDANCE -- discoverable only by
-              double-clicking, a desktop-file-manager convention this
-              product never taught. Wired to the SAME setEditingId/
-              setEditName path onDoubleClick already uses, just given a
-              visible door. Competitive audit finding UX #10, 2026-09-22.
-            */}
-            <button
-              type="button"
-              tabIndex={-1}
-              className={styles.iconBtn}
-              onClick={() => { setEditingId(node.id); setEditName(node.name) }}
-              title="Rename folder"
-              aria-label={`Rename ${node.name}`}
-            ><UIcon name="edit" size={11} gold={false} /></button>
-            <button
-              type="button"
-              tabIndex={-1}
-              className={`${styles.iconBtn} ${styles.iconBtnAdd}`}
-              onClick={() => onStartAddChild(node.id)}
-              title="Add subfolder"
-              aria-label={`Add subfolder to ${node.name}`}
-            >+</button>
-            <button
-              type="button"
-              tabIndex={-1}
-              className={styles.iconBtn}
-              onClick={() => onDelete(node.id, node.name)}
-              title="Delete folder"
-              aria-label={`Delete ${node.name}`}
-            ><UIcon name="x" size={11} gold={false} /></button>
-            {/* The wave-9 door (ruling D-B8: folder publish). Each action renders with the
-                same idiom as its neighbours: an `icon` (a UIcon name) in the 11px slot, its
-                label as the title and the accessible name. ⚰️ Wave 9 lane 9D shipped the
-                LABEL text in that slot, which pushed a long folder name onto two lines;
-                an action without an icon still shows its label. */}
-            {extraFolderActions.map((action) => (
-              <button
-                key={action.id}
-                type="button"
-                tabIndex={-1}
-                className={styles.iconBtn}
-                onClick={() => action.onSelect(node)}
-                title={action.label}
-                aria-label={`${action.label} ${node.name}`}
-              >{action.icon ? <UIcon name={action.icon} size={11} gold={false} /> : action.label}</button>
-            ))}
-          </span>
+          <RowOptions name={node.name} onOpen={openMenu} />
         </>)}
       </div>
       {isExpanded && (
-        <div className={styles.childrenList} role="group" style={{ '--guide-x': `${depth * 14 + 10}px` }}>
+        <div className={styles.childrenList} role="group" style={{ '--guide-x': `${depth * 14 + 14}px` }}>
           {node.children.map((child) => (
             <FolderNode
               key={child.id}
@@ -718,26 +716,25 @@ function FolderNode({
               setEditingId={setEditingId}
               setEditName={setEditName}
               submitRename={submitRename}
-              onDelete={onDelete}
-              onStartAddChild={onStartAddChild}
+              onOpenMenu={onOpenMenu}
+              menuFor={menuFor}
               addForm={addForm}
               notesByFolder={notesByFolder}
               folderCounts={folderCounts}
               expandedFolderNotes={expandedFolderNotes}
               onOpenNote={onOpenNote}
               activeNoteId={activeNoteId}
-              extraFolderActions={extraFolderActions}
             />
           ))}
           {folderNotes.map((note) => (
             <div
               key={note.id}
-              className={styles.rowWrap}
+              className={`${styles.rowWrap} ${activeNoteId === note.id ? styles.lineActive : ''}`}
               style={{ paddingLeft: (depth + 1) * 14 }}
               role="treeitem" aria-level={depth + 2} aria-label={note.title?.trim() || 'Untitled'}
               aria-selected={activeNoteId === note.id ? 'true' : undefined}
             >
-              <span className={styles.disclosureSpacer} aria-hidden="true" />
+              <span className={styles.disclosureSpacer} aria-hidden="true"><NoteIcon /></span>
               <button
                 type="button"
                 tabIndex={-1}
@@ -747,13 +744,12 @@ function FolderNode({
                 title={note.title?.trim() || 'Untitled'}
                 data-note-card-id={note.id}
               >
-                <NoteIcon />
                 <span className={styles.noteTitle}>{note.title?.trim() || 'Untitled'}</span>
               </button>
             </div>
           ))}
           {isAddingHere && (
-            <form onSubmit={addForm.onSubmit} className={styles.addForm} style={{ paddingLeft: (depth + 1) * 14 }}>
+            <form onSubmit={addForm.onSubmit} className={styles.addForm} style={{ marginLeft: (depth + 1) * 14 }}>
               <input
                 autoFocus
                 className={styles.editInput}
@@ -815,6 +811,8 @@ export default function FolderSidebar({
   // drawn only when the Notebook hands in its door, so a caller or test without it renders exactly as before.
   isToday = false,
   onSelectToday = null,
+  // "Today's note": opens the dated note itself (the one door, NotebookTab's `startToday`), not the Daily brief page.
+  onOpenTodaysNote = null,
   // Wave 6 fix round 1, I4 — item 8's rename, client side: `(from, to,
   // noteIds) => Promise<void>`, the caller's own runBulk('renameTag', ...)
   // door. ⛔ M6 (wave 6 fix round 2): `null`, never a no-op default — a
@@ -833,7 +831,7 @@ export default function FolderSidebar({
   // `[{ what, error, retry }]`. Optional; nothing is said when nothing failed.
   extraLoadFailures = [],
 }) {
-  const { folders, error: foldersError, refresh: refreshFolders, create, rename, remove } = useJ2NoteFolders()
+  const { folders, isLoading: foldersLoading, error: foldersError, refresh: refreshFolders, create, rename, remove } = useJ2NoteFolders()
   // Wave 6 item 7: a search hit opens beside on Ctrl/Cmd+click, like a row.
   const openSearchRow = useOpenFromList(onOpenNote)
   const [adding, setAdding] = useState(false)
@@ -846,6 +844,17 @@ export default function FolderSidebar({
   const [folderError, setFolderError] = useState('')
   const [editName, setEditName] = useState('')
   const [expandedIds, setExpandedIds] = useState(() => new Set())
+  // The folder being browsed is on screen: the folders around it open with it, once (a member can close them again).
+  const revealedRef = useRef(null)
+  useEffect(() => {
+    if (activeFolderId == null || revealedRef.current === activeFolderId) return
+    const byId = new Map(folders.map((f) => [f.id, f]))
+    if (!byId.has(activeFolderId)) return             // not read yet, or not a folder (Trash, Archived)
+    revealedRef.current = activeFolderId
+    const around = new Set()
+    for (let up = byId.get(activeFolderId).parentId; up != null && byId.has(up) && !around.has(up); up = byId.get(up).parentId) around.add(up)
+    if (around.size) setExpandedIds((prev) => new Set([...prev, ...around]))
+  }, [activeFolderId, folders])
   // Panel mode: the folder tree, or a full-panel note search (Obsidian-style).
   const [mode, setMode] = useState('folders')
   const [query, setQuery] = useState('')
@@ -943,22 +952,34 @@ export default function FolderSidebar({
   }, [trimmedQuery])
 
   const tree = useMemo(() => buildFolderTree(folders), [folders])
-  // Lane KEYS round 4: the folder tree's keyboard model, and the one key that opens a
-  // folder's actions (Shift+F10 or the context-menu key). The menu lists the SAME actions the
-  // row shows as icon buttons and calls the same handlers.
+  // The menu of ONE row, a folder's or a tag's (`key` is the folder's id, or "#" and the tag's path). The row's "…",
+  // a right-click on the row and the menu key (Shift+F10, lib/useTreeRoving.js) all open this one.
   const [rowMenu, setRowMenu] = useState(null)
+  const menuClosedRef = useRef({ key: null, at: 0 })
+  const closeRowMenu = () => {
+    menuClosedRef.current = { key: rowMenu?.key ?? null, at: Date.now() }
+    setRowMenu(null)
+  }
+  const openMenuFor = (next, toggle) => {
+    // the press on "…" that has just closed this menu does not open it again
+    const closed = menuClosedRef.current
+    if (toggle && closed.key === next.key && Date.now() - closed.at < 400) return
+    // A second call for the row whose menu is already open changes NOTHING: a new anchor
+    // object would make the open menu place itself again, and on doing that it hands focus
+    // back to the row (measured in a real browser, where the menu key arrives twice).
+    setRowMenu((open) => (open && open.key === next.key ? open : next))
+  }
+  const openFolderMenu = (folder, anchor, toggle) => openMenuFor({ key: folder.id, folder, anchor }, toggle)
+  const openTagMenu = (tag, anchor, toggle) => openMenuFor({ key: `#${tag}`, tag, anchor }, toggle)
   const openRowMenu = (rowEl) => {
     const id = rowEl.getAttribute('data-tree-folder')
     const folder = id ? folders.find((f) => String(f.id) === id) : null
-    if (!folder) return                       // a standing row or a note: no actions
+    if (!folder) return                       // a note: no actions
     const box = (rowEl.firstElementChild || rowEl).getBoundingClientRect()
-    // A second call for the folder whose menu is already open changes NOTHING: a new anchor
-    // object would make the open menu place itself again, and on doing that it hands focus
-    // back to the row (measured in a real browser, where the menu key arrives twice).
-    setRowMenu((open) => (open && open.folder.id === folder.id
-      ? open : { folder, anchor: { x: box.left + 24, y: box.bottom } }))
+    openFolderMenu(folder, { x: box.left + 24, y: box.bottom })
   }
   const folderTree = useTreeRoving({ onMenu: openRowMenu })
+  const pagesTree = useTreeRoving()
 
   // P0-2 fix: the TRUE whole-library per-folder count, never derived from
   // the one capped page of `notes` below — see useJ2NoteFolderCounts's own
@@ -1041,6 +1062,7 @@ export default function FolderSidebar({
     hasMore: searchHasMore,
     loadMore: searchLoadMore,
     isLoadingMore: searchIsLoadingMore,
+    refresh: searchRefresh,
   } = useJ2Notes({
     q: debouncedQuery || undefined,
     // Relevance ranking is opt-in server-side (sort="relevance") and only
@@ -1082,7 +1104,7 @@ export default function FolderSidebar({
   // above (never blended into one list/score — checkpoint decision,
   // directive §39-42). Query-only (no date/sector/theme filter support —
   // those are note-property concepts a PDF page doesn't have).
-  const { results: documentResults, isLoading: documentsSearching } =
+  const { results: documentResults, isLoading: documentsSearching, error: documentsError } =
     useDocumentSearch(debouncedQuery, { enabled: mode === 'search' })
 
   // Wave J: the member's own saved evidence — captured passages and the
@@ -1091,7 +1113,7 @@ export default function FolderSidebar({
   // the same kind of hit as a page the text happens to appear on, and
   // ranking them against each other would bury the curated one under the
   // raw. Query-only, matching Documents above.
-  const { results: excerptResults, isLoading: excerptsSearching } =
+  const { results: excerptResults, isLoading: excerptsSearching, error: excerptsError } =
     useExcerptSearch(debouncedQuery, { enabled: mode === 'search' })
 
   // Wave O6: the member's own completed reviews — what they DECIDED about a
@@ -1099,8 +1121,11 @@ export default function FolderSidebar({
   // third: a conclusion reached after the fact is not the same kind of hit as
   // the material it was reached from, and ranking them together would bury the
   // one thing only this member could have written.
-  const { results: reviewResults, isLoading: reviewsSearching } =
+  const { results: reviewResults, isLoading: reviewsSearching, error: reviewsError } =
     useReviewSearch(debouncedQuery, { enabled: mode === 'search' })
+  // One sentence for whichever of the four reads failed; Try again asks those again.
+  const { mutate: readAgain } = useSWRConfig()
+  const searchAgain = (path) => () => readAgain((key) => typeof key === 'string' && key.startsWith(path))
 
   // Wave 10 (R-5, clause 13b): "Best matches" — ONE ranked list over the four
   // sections above, by reciprocal-rank fusion of their own orders
@@ -1230,6 +1255,13 @@ export default function FolderSidebar({
     setNewName('')
   }
 
+  const startAddFolder = () => {
+    setFoldersOpen(true)
+    setParentForNew(null)
+    setAdding(true)
+    setNewName('')
+  }
+
   const startAddChild = (parentId) => {
     // The add form renders inside the expanded children list — force it open
     // so a new subfolder is never typed into a spot the user can't see.
@@ -1323,17 +1355,18 @@ export default function FolderSidebar({
   // Lane KEYS3 round 3 (walk finding F1): the link went nowhere. Nothing carried the id its
   // address names, it put focus on a hidden heading above the panel's own header buttons, and
   // with the panel HIDDEN that heading was off screen. A skip link must land on something the
-  // member can see and use. So: a hidden panel is shown first; then focus goes to the folder
-  // tree's own Tab stop (the folder navigation itself), or, where no tree is on screen (search
-  // mode), to the panel's heading, which carries the id.
+  // member can see and use. So: a hidden panel is shown first; then focus goes to the Tab stop of
+  // the tree that holds the open list (else of the first one), or, where no tree is on screen
+  // (search mode), to the panel's heading, which carries the id.
   // Lane KEYS3 round 3: the tags are ONE Tab stop. Every tag was two (its button and its
   // Rename), so twenty tags were forty stops between the folder tree and the notes. Down and Up
   // move tag to tag, Right and Left reach a tag's Rename and its disclosure arrow, Home and End
   // go to the ends, and a typed letter moves to the next tag that starts with it (stopped at
   // the list, so it does not reach the Journal's "g then letter" shortcuts).
   const tagsGrid = useGridRoving({ rowSelector: '[data-tag-row]', typeahead: true })
-  // Notebook simplify, Task 2: the two folds, each remembered in this browser. "More" is held open while the list
-  // on screen is one of its shelves; "Tags" while a tag is the filter.
+  // Notebook simplify, Task 2: the two folds, each remembered in this browser. "Other notes" is held open while the
+  // list on screen is one of its shelves; "Tags" while a tag is the filter. Folders open with the panel.
+  const [foldersOpen, setFoldersOpen] = useState(true)
   const [moreOpen, toggleMore] = useStoredFold(MORE_FOLD_KEY)
   const [tagsOpen, toggleTags] = useStoredFold(TAGS_FOLD_KEY)
   const shelfActive = SHELF_IDS.includes(activeFolderId)
@@ -1343,7 +1376,8 @@ export default function FolderSidebar({
     e.preventDefault()
     if (!sidebarOpen) onToggleSidebar()
     const land = () => {
-      const tree = asideRef.current?.querySelector('[role="tree"]')
+      const trees = [...(asideRef.current?.querySelectorAll('[role="tree"]') || [])]
+      const tree = trees.find((t) => t.querySelector('[role="treeitem"][aria-selected="true"]')) || trees[0]
       const stop = tree?.querySelector('[role="treeitem"][tabindex="0"]') || tree?.querySelector('[role="treeitem"]')
       ;(stop || sidebarSkipRef.current)?.focus()
     }
@@ -1386,15 +1420,18 @@ export default function FolderSidebar({
       <h2 ref={sidebarSkipRef} id="notebook-folder-nav" tabIndex={-1} className="sr-only">Folder navigation</h2>
       {/* Header toolbar: collapse + mode switch (Folders / Search). */}
       <div className={styles.sbHeader}>
-        <button
-          type="button"
-          className={styles.sbHeaderBtn}
-          onClick={onToggleSidebar}
-          aria-label="Hide folders panel"
-          title="Hide panel"
-        >
-          <PanelIcon />
-        </button>
+        {/* `onToggleSidebar={null}`: the panel stands in a window, whose own × closes it. */}
+        {onToggleSidebar && (
+          <button
+            type="button"
+            className={styles.sbHeaderBtn}
+            onClick={onToggleSidebar}
+            aria-label="Hide folders panel"
+            title="Hide panel"
+          >
+            <PanelIcon />
+          </button>
+        )}
         <div className={styles.sbHeaderModes} role="tablist" aria-label="Panel view">
           <button
             type="button"
@@ -1423,9 +1460,7 @@ export default function FolderSidebar({
         </div>
       </div>
 
-      {folderError && (
-        <div className={styles.folderError} role="alert">{folderError}</div>
-      )}
+      <SaveFailed className={styles.folderError} message={folderError} onDismiss={() => setFolderError('')} />
 
       {mode === 'search' ? (
         <div className={styles.searchView}>
@@ -1450,7 +1485,7 @@ export default function FolderSidebar({
                 className={styles.searchClear}
                 onClick={() => { setQuery(''); searchInputRef.current?.focus() }}
                 aria-label="Clear search"
-              ><UIcon name="x" size={11} gold={false} /></button>
+              ><UIcon name="x" {...TOOLBAR_ICON} /></button>
             )}
             {/* Wave 4 Slice 1/3: collapsed by default -- a member who just
                 wants to type-and-search never sees this. */}
@@ -1462,44 +1497,36 @@ export default function FolderSidebar({
               aria-label="Search filters"
               title="Filter by date, sector, or theme"
             >
-              <UIcon name="sliders" size={13} gold={false} />
+              <UIcon name="sliders" {...TOOLBAR_ICON} />
             </button>
           </div>
 
           {showFilters && (
             <div className={styles.searchFilters}>
               <label className={styles.searchFilterField}>
-                <span>Note created from</span>
-                <input type="date" value={dateFrom} max={dateTo || undefined}
+                <span>From</span>
+                <input aria-label="Note created from" type="date" value={dateFrom} max={dateTo || undefined}
                   onChange={(e) => setDateFrom(e.target.value)} />
               </label>
               <label className={styles.searchFilterField}>
-                <span>to</span>
-                <input type="date" value={dateTo} min={dateFrom || undefined}
+                <span>To</span>
+                <input aria-label="Note created to" type="date" value={dateTo} min={dateFrom || undefined}
                   onChange={(e) => setDateTo(e.target.value)} />
               </label>
-              <label className={styles.searchFilterField}>
+              <div className={styles.searchFilterField}>
                 <span>Sector</span>
-                <select value={sectorFilter} onChange={(e) => setSectorFilter(e.target.value)}>
-                  <option value="">
-                    {facetsLoading ? 'Loading…' : sectorOptions.length ? 'Any sector' : 'No sectors yet'}
-                  </option>
-                  {sectorOptions.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </label>
-              <label className={styles.searchFilterField}>
+                <ChoiceMenu ariaLabel="Sector" btnClassName={styles.searchFilterChoice} value={sectorFilter}
+                  onChange={setSectorFilter} disabled={!sectorOptions.length}
+                  options={[{ value: '', label: facetsLoading ? 'Loading…' : sectorOptions.length ? 'Any sector' : 'No sectors yet' },
+                    ...sectorOptions.map((s) => ({ value: s, label: s }))]} />
+              </div>
+              <div className={styles.searchFilterField}>
                 <span>Theme</span>
-                <select value={themeFilter} onChange={(e) => setThemeFilter(e.target.value)}>
-                  <option value="">
-                    {facetsLoading ? 'Loading…' : themeOptions.length ? 'Any theme' : 'No themes yet'}
-                  </option>
-                  {themeOptions.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </select>
-              </label>
+                <ChoiceMenu ariaLabel="Theme" btnClassName={styles.searchFilterChoice} value={themeFilter}
+                  onChange={setThemeFilter} disabled={!themeOptions.length}
+                  options={[{ value: '', label: facetsLoading ? 'Loading…' : themeOptions.length ? 'Any theme' : 'No themes yet' },
+                    ...themeOptions.map((t) => ({ value: t, label: t }))]} />
+              </div>
               {hasActiveFilters && (
                 <button
                   type="button"
@@ -1552,7 +1579,7 @@ export default function FolderSidebar({
                   <button key={m.key} type="button" className={styles.searchResultRow}
                     onClick={() => onOpenNote({ id: r.noteId }, searchResultTarget(r, { kind: m.kind }))}
                     title={searchResultHint(r, { kind: m.kind })}>
-                    <UIcon name={icon} size={12} gold={false} />
+                    <UIcon name={icon} {...TOOLBAR_ICON} />
                     <span className={styles.searchResultBody}>
                       {kindLine}
                       <span className={styles.searchResultTitle}>
@@ -1576,6 +1603,12 @@ export default function FolderSidebar({
             </div>
           )}
 
+          <LoadFailed compact failures={[
+            { what: 'your results', error: searchError, retry: searchRefresh },
+            { what: 'the matching documents', error: documentsError, retry: searchAgain('/api/j2/notes/documents/search') },
+            { what: 'your saved excerpts', error: excerptsError, retry: searchAgain('/api/j2/notes/excerpts/search') },
+            { what: 'your thesis reviews', error: reviewsError, retry: searchAgain('/api/j2/reviews/search') },
+          ]} />
           {!trimmedQuery && !hasActiveFilters ? (
             <div className={styles.searchHint}>Search titles and content by word, or match an exact tag or ticker.</div>
           ) : searching ? (
@@ -1587,9 +1620,7 @@ export default function FolderSidebar({
                 </div>
               ))}
             </div>
-          ) : searchError ? (
-            <div className={styles.searchEmpty}>Search failed — try again.</div>
-          ) : serverSearchResults.length ? (
+          ) : searchError ? null : serverSearchResults.length ? (
             <div className={styles.searchResults}>
               {/* Honest "Showing N of M" — never the loaded page's length
                   standing in for the answer (B2). `?? serverSearchResults.length`
@@ -1643,7 +1674,6 @@ export default function FolderSidebar({
                   onClick={searchLoadMore}
                   disabled={searchIsLoadingMore}
                 >
-                  <UIcon name="chevronDown" size={14} gold={false} />
                   {searchIsLoadingMore ? 'Loading…' : 'Load more'}
                 </button>
               )}
@@ -1690,7 +1720,7 @@ export default function FolderSidebar({
                   {/* ⛔ The icon follows the KIND too: a captured web source is
                       not a filed document, and showing the document glyph for
                       it repeats the same false claim in another channel. */}
-                  <UIcon name={d.sourceKind === 'web' ? 'link' : 'document'} size={12} gold={false} />
+                  <UIcon name={d.sourceKind === 'web' ? 'link' : 'document'} {...TOOLBAR_ICON} />
                   <span className={styles.searchResultBody}>
                     <span className={styles.searchResultTitle}>
                       {searchResultTitle(d, { kind: 'page' })}
@@ -1745,7 +1775,7 @@ export default function FolderSidebar({
                                              searchResultTarget(e, { kind: 'excerpt' }))}
                   title={searchResultHint(e, { kind: 'excerpt' })}
                 >
-                  <UIcon name="quote" size={12} gold={false} />
+                  <UIcon name="quote" {...TOOLBAR_ICON} />
                   <span className={styles.searchResultBody}>
                     <span className={styles.searchResultTitle}>
                       {searchResultTitle(e, { kind: 'excerpt' })}
@@ -1789,7 +1819,7 @@ export default function FolderSidebar({
                                              searchResultTarget(r, { kind: 'review' }))}
                   title={searchResultHint(r, { kind: 'review' })}
                 >
-                  <UIcon name="clock" size={12} gold={false} />
+                  <UIcon name="clock" {...TOOLBAR_ICON} />
                   <span className={styles.searchResultBody}>
                     <span className={styles.searchResultTitle}>
                       {searchResultTitle(r, { kind: 'review' })}
@@ -1820,102 +1850,86 @@ export default function FolderSidebar({
             { what: 'your tags', error: tagsError, retry: refreshTags },
             ...extraLoadFailures,
           ]} />
-          <RecencySection
-            label="Favorites"
-            usage="favorites"
-            icon="star-fill"
-            notes={favoriteNotes}
-            activeNoteId={activeNoteId}
-            onOpenNote={onOpenNote}
-          />
-          <RecencySection
-            label="Recents"
-            usage="recents"
-            icon="clock"
-            notes={recentNotes}
-            activeNoteId={activeNoteId}
-            onOpenNote={onOpenNote}
-          />
+          {/* The pages that are always there, first. A tree of its own, with the same keys as the folder tree below. */}
           <div className={styles.section}>
+            <div role="tree" aria-label="Pages" className={styles.foldBody} ref={pagesTree.ref}
+              onKeyDown={pagesTree.onKeyDown} onFocus={pagesTree.onFocus}>
+              {/* The TRUE total (from SQL), never `notes.length`: that page length capped this number at 100 on a
+                  migrated library. `notesTotal` is optional, so a caller or test that only supplies `notes` still
+                  renders. `data-all-notes-row`: focus's last landing after a folder is deleted (F7 Part C). */}
+              <StandingRow icon="rows" name="All notes" count={notesTotal === null ? null : (notesTotal ?? notes.length)}
+                active={activeFolderId == null && !activeTag && !isHome}
+                onClick={onSelectAllNotes || (() => { onSelectFolder(null); onSelectTag(null) })}
+                data-all-notes-row="" data-panel-row="all_notes" />
+              {onOpenTodaysNote && (
+                <StandingRow icon="calendar" name="Today’s note" onClick={onOpenTodaysNote} data-todays-note-row=""
+                  title="Open today’s note (Ctrl+Alt+D)" aria-keyshortcuts="Control+Alt+D Meta+Alt+D" />
+              )}
+              {/* Notebook simplify, Task 5. No number: it is a page, not a list. */}
+              {onSelectToday && (
+                <StandingRow icon="sun" name="Daily brief" active={isToday} onClick={onSelectToday}
+                  data-today-row="" data-panel-row="daily_brief" />
+              )}
+              {setupsBoardEnabled() && (
+                <StandingRow icon="patterns" name="Setups" to={SETUPS_BOARD_PATH} data-sidebar-setups="" />
+              )}
+              {/* S13 (audit 2026-11-05, detail #67): it opens INSIDE the Journal shell, on the same read. */}
+              {playbookEnabled() && (
+                <StandingRow icon="book" name="Playbook" to={PLAYBOOK_IN_NOTEBOOK_PATH} data-sidebar-playbook=""
+                  data-panel-row="playbook" />
+              )}
+            </div>
+          </div>
+
+          <RecencySection label="Favorites" usage="favorites" notes={favoriteNotes} activeNoteId={activeNoteId}
+            onOpenNote={onOpenNote} />
+          <RecencySection label="Recents" usage="recents" notes={recentNotes} activeNoteId={activeNoteId}
+            onOpenNote={onOpenNote} />
+
+          <SidebarFold id="folders" label="Folders" open={foldersOpen} onToggle={() => setFoldersOpen((o) => !o)}
+            action={tree.length > 0 && (
+              <button type="button" className={styles.foldAction} onClick={startAddFolder} title="New folder"
+                aria-label="New folder">
+                <UIcon name="plus" {...TOOLBAR_ICON} />
+              </button>
+            )}>
             {/* Lane KEYS round 4: ONE Tab stop for the whole folder tree. Down and Up between
                 rows, Right and Left to open, close and move in and out, Home and End, letters
                 to search by name, Enter or Space to select, Shift+F10 (or the context-menu
-                key) for a folder's actions. "+ New folder" below is outside it on purpose. */}
-            <div role="tree" aria-label="Folders" ref={folderTree.ref}
-              onKeyDown={folderTree.onKeyDown} onFocus={folderTree.onFocus}
-              // touch-menu: this only holds the browser's menu back after the menu key; each folder row's actions are its own visible icon buttons on touch
-              onContextMenu={folderTree.onContextMenu}>
-            <div className={styles.rowWrap} role="treeitem" aria-level={1}
-              aria-label={notesTotal === null ? 'All notes' : `All notes, ${notesTotal ?? notes.length}`}
-              aria-selected={activeFolderId == null && !activeTag && !isHome ? 'true' : undefined}>
-              <span className={styles.disclosureSpacer} aria-hidden="true" />
-              <button
-                type="button"
-                tabIndex={-1}
-                data-tree-primary=""
-                className={`${styles.row} ${activeFolderId == null && !activeTag && !isHome ? styles.rowActive : ''}`}
-                aria-current={activeFolderId == null && !activeTag && !isHome ? 'true' : undefined}
-                onClick={onSelectAllNotes || (() => { onSelectFolder(null); onSelectTag(null) })}
-                // F7 Part C: the list's standing control, focus's last landing after a delete.
-                data-all-notes-row=""
-                data-panel-row="all_notes"
-              >
-                <span>All notes</span>
-                {/* The TRUE total (from SQL), never `notes.length` — that page
-                    length is what capped this badge at 100 on a migrated
-                    library. `notesTotal` is optional so a caller/test that
-                    only supplies `notes` still renders (falls back to the old,
-                    page-capped number). */}
-                {notesTotal !== null && <span className={styles.count}>{notesTotal ?? notes.length}</span>}
-              </button>
-            </div>
-            {/* Notebook simplify, Task 5: the Daily brief, directly under All notes. No counter: it is a page, not a list. */}
-            {onSelectToday && (
-              <div className={styles.rowWrap} role="treeitem" aria-level={1} aria-label="Daily brief"
-                aria-selected={isToday ? 'true' : undefined}>
-                <span className={styles.disclosureSpacer} aria-hidden="true" />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-tree-primary=""
-                  className={`${styles.row} ${isToday ? styles.rowActive : ''}`}
-                  aria-current={isToday ? 'true' : undefined}
-                  onClick={onSelectToday}
-                  data-today-row=""
-                  data-panel-row="daily_brief"
-                >
-                  <span>Daily brief</span>
-                </button>
+                key) for a folder's actions. "New folder" is outside it on purpose. */}
+            {tree.length > 0 && (
+              <div role="tree" aria-label="Folders" className={styles.foldBody} ref={folderTree.ref}
+                onKeyDown={folderTree.onKeyDown} onFocus={folderTree.onFocus}
+                // touch-menu: this only holds the browser's menu back after the menu key; each folder row's "…" is its menu on touch
+                onContextMenu={folderTree.onContextMenu}>
+                {tree.map((node) => (
+                  <FolderNode
+                    key={node.id}
+                    node={node}
+                    depth={0}
+                    activeFolderId={activeFolderId}
+                    onSelectFolder={onSelectFolder}
+                    onSelectTag={onSelectTag}
+                    expandedIds={expandedIds}
+                    toggleExpanded={toggleExpanded}
+                    editingId={editingId}
+                    editName={editName}
+                    setEditingId={setEditingId}
+                    setEditName={setEditName}
+                    submitRename={submitRename}
+                    onOpenMenu={openFolderMenu}
+                    menuFor={rowMenu?.key ?? null}
+                    addForm={addForm}
+                    notesByFolder={notesByFolder}
+                    folderCounts={folderCountsFromServer}
+                    expandedFolderNotes={expandedFolderNotes}
+                    onOpenNote={onOpenNote}
+                    activeNoteId={activeNoteId}
+                  />
+                ))}
               </div>
             )}
-            {tree.map((node) => (
-              <FolderNode
-                key={node.id}
-                node={node}
-                depth={0}
-                activeFolderId={activeFolderId}
-                onSelectFolder={onSelectFolder}
-                onSelectTag={onSelectTag}
-                expandedIds={expandedIds}
-                toggleExpanded={toggleExpanded}
-                editingId={editingId}
-                editName={editName}
-                setEditingId={setEditingId}
-                setEditName={setEditName}
-                submitRename={submitRename}
-                onDelete={onDeleteRequest}
-                onStartAddChild={startAddChild}
-                addForm={addForm}
-                notesByFolder={notesByFolder}
-                folderCounts={folderCountsFromServer}
-                expandedFolderNotes={expandedFolderNotes}
-                onOpenNote={onOpenNote}
-                activeNoteId={activeNoteId}
-                extraFolderActions={extraFolderActions}
-              />
-            ))}
-            </div>
-            {adding && parentForNew == null ? (
+            {adding && parentForNew == null && (
               <form onSubmit={submitNew} className={styles.addForm}>
                 <input
                   autoFocus
@@ -1928,69 +1942,14 @@ export default function FolderSidebar({
                   aria-label="New folder name"
                 />
               </form>
-            ) : (
-              <button
-                type="button"
-                className={styles.addBtn}
-                onClick={() => { setParentForNew(null); setAdding(true); setNewName('') }}
-              >
-                + New folder
-              </button>
             )}
-          </div>
-
-          {/* Notebook simplify, Task 2: the shelves (Unfiled, Archived, Trash) and My Playbook, folded under "More",
-              closed by default and remembered. It is held open while one of its rows is the list on screen. A counter
-              of 0 is not drawn: it was three zeros of noise on most panels. Its rows are their own one-Tab-stop tree,
-              with the same keys as the folder tree above. */}
-          <SidebarFold id="more" label="More" open={moreOpen} forced={shelfActive} onToggle={toggleMore}>
-            <div role="tree" aria-label="More" ref={moreTree.ref}
-              onKeyDown={moreTree.onKeyDown} onFocus={moreTree.onFocus}>
-              {[
-                { id: '__unfiled__', name: 'Unfiled', count: unfiledCount },
-                // Wave 6: archived notes leave every default list but are never deleted -- this is where they are,
-                // each still in its folder. The badge is its OWN list's total, never a second count.
-                { id: '__archived__', name: 'Archived', count: archivedTotalFromServer },
-                // No page-derived fallback for the Trash: the `notes` prop never holds trashed notes, so a client-side
-                // count would read a false 0 while loading. Nothing is shown rather than a wrong number.
-                { id: '__trash__', name: 'Trash', count: trashTotalFromServer },
-              ].map(({ id, name, count }) => {
-                const shown = shownCount(count)
-                const active = activeFolderId === id
-                return (
-                  <div key={id} className={styles.rowWrap} role="treeitem" aria-level={1}
-                    aria-label={shown ? `${name}, ${shown}` : name}
-                    aria-selected={active ? 'true' : undefined}>
-                    <span className={styles.disclosureSpacer} aria-hidden="true" />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-tree-primary=""
-                      className={`${styles.row} ${active ? styles.rowActive : ''}`}
-                      aria-current={active ? 'true' : undefined}
-                      onClick={() => { onSelectFolder(id); onSelectTag(null) }}
-                      data-shelf-row={id}
-                      data-panel-row={SHELF_ROW[id]}
-                    >
-                      <span>{name}</span>
-                      {shown && <span className={styles.count}>{shown}</span>}
-                    </button>
-                  </div>
-                )
-              })}
-              {/* S13 (audit 2026-11-05, detail #67): My Playbook, from the Notebook's own panel. It opens INSIDE the
-                  Journal shell (the tabs stay, "Back to Notebook"); its data is the same read. Only while its gate is
-                  on. */}
-              {playbookEnabled() && (
-                <div className={styles.rowWrap} role="treeitem" aria-level={1} aria-label="My Playbook">
-                  <span className={styles.disclosureSpacer} aria-hidden="true" />
-                  <Link to={PLAYBOOK_IN_NOTEBOOK_PATH} tabIndex={-1} data-tree-primary="" className={styles.row}
-                    data-sidebar-playbook="" data-panel-row="playbook">
-                    <span><UIcon name="book" size={12} gold={false} /> My Playbook</span>
-                  </Link>
-                </div>
-              )}
-            </div>
+            {tree.length === 0 && !(adding && parentForNew == null) && !foldersError && !foldersLoading && (<>
+              <p className={styles.emptyLine}>Keep notes on one subject together.</p>
+              <button type="button" className={styles.addBtn} onClick={startAddFolder}>
+                <span className={styles.disclosureSpacer} aria-hidden="true"><UIcon name="plus" {...TOOLBAR_ICON} /></span>
+                New folder
+              </button>
+            </>)}
           </SidebarFold>
 
           {tagNodes.length > 0 && (
@@ -2026,7 +1985,8 @@ export default function FolderSidebar({
                       preview={renamePreview}
                       renameValue={renameValue}
                       renameBusy={renameBusy}
-                      onStartRename={startTagRename}
+                      onOpenMenu={openTagMenu}
+                      menuFor={rowMenu?.key ?? null}
                       onRenameChange={setRenameValue}
                       onSubmitRename={submitTagRename}
                       onCancelRename={cancelTagRename}
@@ -2053,7 +2013,8 @@ export default function FolderSidebar({
                       preview={renamePreview}
                       renameValue={renameValue}
                       renameBusy={renameBusy}
-                      onStartRename={startTagRename}
+                      onOpenMenu={openTagMenu}
+                      menuFor={rowMenu?.key ?? null}
                       onRenameChange={setRenameValue}
                       onSubmitRename={submitTagRename}
                       onCancelRename={cancelTagRename}
@@ -2077,7 +2038,8 @@ export default function FolderSidebar({
                       preview={renamePreview}
                       renameValue={renameValue}
                       renameBusy={renameBusy}
-                      onStartRename={startTagRename}
+                      onOpenMenu={openTagMenu}
+                      menuFor={rowMenu?.key ?? null}
                       onRenameChange={setRenameValue}
                       onSubmitRename={submitTagRename}
                       onCancelRename={cancelTagRename}
@@ -2095,31 +2057,57 @@ export default function FolderSidebar({
                   className={styles.addBtn}
                   onClick={() => setShowAllTags(true)}
                 >
+                  <span className={styles.disclosureSpacer} aria-hidden="true" />
                   Show all tags ({tagRoots.length})
                 </button>
               )}
             </SidebarFold>
           )}
+
+          {/* Notebook simplify, Task 2: the notes that are in no folder, archived or in the Trash, closed by default and
+              remembered. It is held open while one of its rows is the list on screen. A counter of 0 is not drawn. Its
+              rows are their own one-Tab-stop tree, with the same keys as the folder tree above. */}
+          <SidebarFold id="more" label="Other notes" open={moreOpen} forced={shelfActive} onToggle={toggleMore}>
+            <div role="tree" aria-label="Other notes" className={styles.foldBody} ref={moreTree.ref}
+              onKeyDown={moreTree.onKeyDown} onFocus={moreTree.onFocus}>
+              {[
+                { id: '__unfiled__', name: 'Unfiled', icon: 'document', count: unfiledCount },
+                // Wave 6: archived notes leave every default list but are never deleted -- this is where they are,
+                // each still in its folder. The badge is its OWN list's total, never a second count.
+                { id: '__archived__', name: 'Archived', icon: 'library', count: archivedTotalFromServer },
+                // No page-derived fallback for the Trash: the `notes` prop never holds trashed notes, so a client-side
+                // count would read a false 0 while loading. Nothing is shown rather than a wrong number.
+                { id: '__trash__', name: 'Trash', icon: 'trash', count: trashTotalFromServer },
+              ].map(({ id, name, icon, count }) => (
+                <StandingRow key={id} icon={icon} name={name} count={shownCount(count)} active={activeFolderId === id}
+                  onClick={() => { onSelectFolder(id); onSelectTag(null) }}
+                  data-shelf-row={id} data-panel-row={SHELF_ROW[id]} />
+              ))}
+            </div>
+          </SidebarFold>
         </>
       )}
       {rowMenu && (
-        <ContextPopover open onClose={() => setRowMenu(null)} anchor={rowMenu.anchor} title={rowMenu.folder.name}
+        <ContextPopover open signature themed onClose={closeRowMenu} anchor={rowMenu.anchor}
+          title={rowMenu.folder ? rowMenu.folder.name : rowMenu.key} titleClassName="sr-only" width={184}
           // ⛔ Rename and Add subfolder open a FIELD, and the menu hands focus back to the row
           // as it closes. Opened in the same turn, the field took focus, lost it to the row,
           // and (it saves on blur) closed at once. So the field opens a frame later, after the
           // menu has let go (measured in a real browser, tools/notebook_fin_keys_folder_walk.py).
-          items={[
+          items={rowMenu.folder ? [
             { key: 'rename', label: 'Rename', onClick: () => { const f = rowMenu.folder; requestAnimationFrame(() => { setEditingId(f.id); setEditName(f.name) }) } },
             { key: 'add', label: 'Add subfolder', onClick: () => { const f = rowMenu.folder; requestAnimationFrame(() => startAddChild(f.id)) } },
-            { key: 'delete', label: 'Delete', danger: true, onClick: () => onDeleteRequest(rowMenu.folder.id, rowMenu.folder.name) },
             ...extraFolderActions.map((action) => ({
               key: action.id, label: action.label, onClick: () => action.onSelect(rowMenu.folder),
             })),
+            { key: 'delete', label: <span className={styles.bad}>Delete</span>, danger: true, onClick: () => onDeleteRequest(rowMenu.folder.id, rowMenu.folder.name) },
+          ] : [
+            { key: 'rename', label: 'Rename', onClick: () => { const t = rowMenu.tag; requestAnimationFrame(() => startTagRename(t)) } },
           ]} />
       )}
       {deleteTarget && (
         <ConfirmModal
-          title={`Delete folder "${deleteTarget.name}"?`}
+          title={`Delete folder “${deleteTarget.name}”?`}
           body="Subfolders and notes move up one level. This does not delete any notes."
           confirmLabel="Delete"
           tone="danger"

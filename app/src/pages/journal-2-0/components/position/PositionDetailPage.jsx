@@ -1,30 +1,46 @@
 /**
- * Per-stock detail page at /journal-2-0/position/:sym — Phase 3 of the
- * Robinhood-style Journal. RH section order: Header → Chart(+ranges) →
- * Your position → About → Stats → News → Analyst ratings → Earnings →
- * History. Every section is null-safe: a missing feed hides the section.
- * Short Interest is intentionally omitted (no data source).
+ * One holding's own page, /journal-2-0/position/:sym.
+ *
+ *   the head     the way back, then the symbol, the company, the price now, Research, and what can be done with the position
+ *   yours        what it has made and what it is worth (a strip per side), your options in it, anything worth knowing today, the
+ *                chart, the notes linked to it, the market on the day it was opened, and every trade you made in it
+ *   the company  the news, then its stats, earnings, analyst ratings and what it does, folded, each with its one fact
+ *
+ * A part with nothing to say is not drawn. A read that FAILED says so.
+ *
+ * Whatever is open can be changed, closed and deleted here (hooks/usePositionActions.jsx), with the same forms as in the open book.
+ * One thing open: from the head of the page. Several (bought in several goes, or options beside the shares): each from its own row.
  */
-import { useMemo, useState, Suspense } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useId, useMemo, useState, Suspense } from 'react'
+import { Link, useOutletContext, useParams } from 'react-router-dom'
 import useSWR from 'swr'
-import CompanyLogo from '../../../../components/CompanyLogo'
-import UIcon from '../../../../components/ui/UIcon'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
-import CompareSymbolSearch from '../../../../components/CompareSymbolSearch'
 import useFundamentalSnapshot from '../../../../hooks/useFundamentalSnapshot'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
 import useEarningsTable from '../../../../hooks/useEarningsTable'
+import MenuButton from '../../board/MenuButton'
+import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
+import useJ2OptionStrategies from '../../hooks/useJ2OptionStrategies'
 import useJ2Positions from '../../hooks/useJ2Positions'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
+import useAccountSize from '../../hooks/useAccountSize'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2PositionsAttention from '../../hooks/useJ2PositionsAttention'
+import usePositionActions from '../../hooks/usePositionActions'
 import useAnimatedNumber from '../../../../hooks/useAnimatedNumber'
+import { optionToRow } from '../../lib/openBook'
+import { optionClosedToRow } from '../../lib/optionCalcs'
+import { positionChoices } from '../../lib/positionChoices'
 import { yourPositionModel, statsModel, analystModel } from '../../lib/positionDetail'
-import { money, moneySigned, percent, withResearchReturnParam } from '../../../../lib/journal-2-0'
-import { SkeletonLine } from '../../../../components/Skeleton'
+import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import BackLink from '../BackLink'
+import HoldingsList from '../HoldingsList'
+import LoadFailed from '../LoadFailed'
+import ResearchMenu from '../ResearchMenu'
+import TradeDrawer from '../TradeDrawer'
+import { Figure, NoFigure, Signed } from '../pageParts'
 import LinkedNotesPanel from '../notebook/LinkedNotesPanel'
 import EntryContextCard from '../EntryContextCard'
 import AboutSection from './AboutSection'
@@ -33,8 +49,10 @@ import NewsSection from './NewsSection'
 import AnalystSection from './AnalystSection'
 import EarningsSection from './EarningsSection'
 import HistorySection from './HistorySection'
+import p from '../pageParts.module.css'
 import styles from './PositionDetailPage.module.css'
 import { sectionFetcher } from '../../../../components/research/sections/sectionFetch'
+import DefaultSizeMarker from '../../../../components/account/DefaultSizeMarker'
 import { factDay, factSource } from '../../../../lib/attentionWords'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
@@ -100,13 +118,15 @@ export function idsBySide(rows, sym) {
   return map
 }
 
+const NONE = []
+const TRADES = { to: '/journal?j2tab=positions', label: 'Trades' }     // where a page opened from a link goes back to
+
 export default function PositionDetailPage() {
+  const { settings } = useOutletContext() || {}
   const onPhone = useIsPhone()
   const { sym: rawSym } = useParams()
   const sym = (rawSym || '').toUpperCase().trim()
-  const navigate = useNavigate()
   const [tf, setTf] = useState('D')
-  const [showCompare, setShowCompare] = useState(false)
 
   const { data: snapshot } = useFundamentalSnapshot(sym)
   const { prices } = useRealtimePrices(sym ? [sym] : [])
@@ -136,9 +156,9 @@ export default function PositionDetailPage() {
     return Number.isFinite(lastClose) ? { price: lastClose } : liveRaw
   }, [liveRaw, barsData])
 
-  const { positions } = useJ2Positions()
+  const { positions, refresh: refreshPositions } = useJ2Positions()
   const { trades } = useJ2Trades()
-  const { account: selectedAccount, accounts } = useJ2SelectedAccount()
+  const { accountId, account: selectedAccount } = useJ2SelectedAccount()
   // Same batch endpoint + hook PortfolioAttentionBanner uses on Open positions
   // (Attention Signal Propagation V1) — reused verbatim, never a new
   // single-symbol call. Entry is simply absent for a symbol with no open
@@ -147,43 +167,44 @@ export default function PositionDetailPage() {
   // FAILURE is a distinct case (S8 / Attention Freshness Propagation V1) —
   // previously indistinguishable from "no position"/"still loading," so a
   // real outage silently looked like nothing to show.
-  const { attention, error: attentionError } = useJ2PositionsAttention()
+  const { attention, error: attentionError, retry: askAttention } = useJ2PositionsAttention()
   const attentionEntry = attention[sym]
-  const attentionFacts = attentionEntry?.facts || []
 
   const todayIso = useMemo(
     () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
     [],
   )
-  const symPositions = useMemo(
-    () => combinePositions(positions.filter((p) => p.symbol === sym)),
-    [positions, sym],
-  )
+  // As they were bought: each one is changed and closed by itself.
+  const lots = useMemo(() => positions.filter((p) => p.symbol === sym), [positions, sym])
+  const symPositions = useMemo(() => combinePositions(lots), [lots])
   // See idsBySide's own docstring (P1-19 fix) for why this reads the raw,
   // pre-merge position list rather than symPositions/positionModels.
   const rawIdsBySide = useMemo(() => idsBySide(positions, sym), [positions, sym])
+  // The member's options on it, open and closed.
+  const { strategies: openOptions, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'open' })
+  const { strategies: closedOptions } = useJ2OptionStrategies({ status: 'ended' })
+  const withOptions = (settings?.tradingMode ?? 'both') !== 'shares'
+  const options = useMemo(() => (withOptions ? openOptions.filter((o) => o.underlying === sym) : NONE), [withOptions, openOptions, sym])
+  const { marks: optionMarks } = useJ2OptionMarks({ enabled: options.length > 0 })
   const symTrades = useMemo(
-    () => trades.filter((t) => t.symbol === sym),
-    [trades, sym],
+    () => [...trades.filter((t) => t.symbol === sym), ...(withOptions ? closedOptions.filter((o) => o.underlying === sym).map(optionClosedToRow) : [])],
+    [trades, closedOptions, withOptions, sym],
   )
-  // Net-liq for the diversity % — the broker-reported figure is plenty for a
-  // ratio (the live-MTM netLiq recipe needs the whole book's price feed).
-  const netLiq = useMemo(() => {
-    if (Number.isFinite(selectedAccount?.brokerTotalEquity)) return selectedAccount.brokerTotalEquity
-    const sum = (accounts || [])
-      .filter((a) => a?.balanceSource === 'broker' && Number.isFinite(a.brokerTotalEquity))
-      .reduce((s, a) => s + a.brokerTotalEquity, 0)
-    return sum || null
-  }, [selectedAccount, accounts])
+  const [optionTrade, setOptionTrade] = useState(null)
+  const { acts, forms } = usePositionActions({ settings, prices, refreshPositions, refreshOptions })
+  const choicesFor = (row) => positionChoices(row, { acts })
+  const things = [...lots, ...options.map((o) => optionToRow(o, optionMarks))]
+  const one = things.length === 1 ? things[0] : null
+  const { size: accountSize, isDefault: defaultSize } = useAccountSize(settings)
 
   // Same mark preference the hero and holdings rows use — a detail page that
   // priced off the other vendor would disagree with the row you clicked.
   const preferBrokerMarks = useBrokerMarkPreference(selectedAccount)
   const positionModels = useMemo(
     () => symPositions
-      .map((p) => yourPositionModel(p, live, netLiq, todayIso, preferBrokerMarks))
+      .map((p) => yourPositionModel(p, live, accountSize, todayIso, preferBrokerMarks))
       .filter(Boolean),
-    [symPositions, live, netLiq, todayIso, preferBrokerMarks],
+    [symPositions, live, accountSize, todayIso, preferBrokerMarks],
   )
   const stats = useMemo(
     () => statsModel(snapshot?.metrics, barsData?.bars),
@@ -193,137 +214,51 @@ export default function PositionDetailPage() {
 
   const price = useAnimatedNumber(live?.price)   // slides on ticks, snaps on load
   const changePct = live?.change_pct
-  const changeDollar = Number.isFinite(price) && Number.isFinite(changePct)
-    ? price - price / (1 + changePct / 100)
-    : null
-  const up = (changePct ?? 0) >= 0
+  // Until the company is known its feed answers with the symbol itself, which the page already says.
+  const company = snapshot?.name && snapshot.name.toUpperCase() !== sym ? snapshot.name : null
+  const back = <div className={p.top}><BackLink fallback={TRADES} /></div>
 
-  // Cross-links into the canonical /research/:sym surface — same contracts
-  // TickerPopup's goToResearch/goToAskAi/goToCompare use (~TickerPopup.jsx:84-91).
-  // This page already shows much of what /research/:sym shows; these are
-  // deliberate deep links to that canonical page, not new information.
-  // Seam 12 fix (Journal / Trade Lifecycle Convergence V1): tag the outbound
-  // navigation with where it came from so ResearchPage.jsx can render a way
-  // back other than browser Back.
-  const goToResearch = () => navigate(withResearchReturnParam(`/research/${sym}`, 'position', sym))
-  const goToAskAi = () => navigate(withResearchReturnParam(`/research/${sym}?section=ai`, 'position', sym))
-  const goToCompare = (comparator) => navigate(
-    withResearchReturnParam(`/research/${sym}/compare/${comparator.toUpperCase()}`, 'position', sym),
-  )
-
-  if (!sym) {
-    return (
-      <div className={styles.page}>
-        <Link to="/journal?j2tab=positions" className={styles.back}>← Positions</Link>
-        <p className={styles.missing}>No symbol.</p>
-      </div>
-    )
-  }
+  if (!sym) return <div className={p.page}>{back}<p className={p.text}>No symbol.</p></div>
 
   return (
-    <div className={styles.page}>
-      <Link to="/journal?j2tab=positions" className={styles.back}>← Positions</Link>
+    <div className={p.page} data-rows-of-book="">
+      {back}
 
-      <header className={styles.header}>
-        <CompanyLogo sym={sym} size={40} tile />
-        <div className={styles.identity}>
-          <h1 className={styles.sym}>{sym}</h1>
-          {snapshot?.name
-            ? <div className={styles.name}>{snapshot.name}</div>
-            : <SkeletonLine width="140px" height={12} />}
-        </div>
-        <div className={styles.priceBlock}>
-          {Number.isFinite(price)
-            ? <div className={styles.price}>{/* privacy: price */ money(price)}</div>
-            : <SkeletonLine width="110px" height={28} />}
-          {Number.isFinite(changePct) && (
-            <div className={`${styles.change} ${up ? styles.pos : styles.neg}`}>
-              <span aria-hidden="true">{up ? '▲' : '▼'}</span>
-              {' '}{/* privacy: the stock's change per share, market data */ moneySigned(changeDollar)} ({percent(changePct, { dp: 2, signed: true, isRatio: false })})
-              <span className={styles.changeLabel}> Today</span>
-            </div>
+      <header className={p.head}>
+        <h1 className={p.name} tabIndex={-1} data-route-landing="">{sym}</h1>
+        <span className={`${p.words} ${styles.words}`}>
+          {company && <span className={styles.company}>{company}</span>}
+          {Number.isFinite(price) && <span className={styles.price}>{/* privacy: price */ money(price)}</span>}
+          {Number.isFinite(changePct) && <span className={styles.fixed}><Signed n={changePct}>{percent(changePct, { dp: 2, signed: true, isRatio: false })}</Signed> today</span>}
+        </span>
+        <div className={p.acts}>
+          <ResearchMenu symbol={sym} from="position" fromId={sym} className={p.act}><span className={p.actWord}>Research</span></ResearchMenu>
+          {one && (
+            <>
+              <button type="button" className={`${p.act} ${styles.closeIt}`} onClick={() => (one.isOption ? acts.closeOption(one.strategy) : acts.close(one))}>{one.isOption ? 'Close strategy' : 'Close position'}</button>
+              <MenuButton label={`Options for ${one.symbol}`} menuLabel={one.symbol} title="Options" testId="position-menu" className={p.act} items={choicesFor(one)} />
+            </>
           )}
         </div>
       </header>
 
-      <div className={styles.actionsRow}>
-        <button type="button" className={styles.actionBtn} onClick={goToResearch}>
-          <UIcon name="book" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Full Research
-        </button>
-        <button type="button" className={styles.actionBtn} onClick={goToAskAi}>
-          <UIcon name="sparkle" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Ask the UCT Agent
-        </button>
-        {!showCompare ? (
-          <button type="button" className={styles.actionBtn} onClick={() => setShowCompare(true)}>
-            <UIcon name="columns" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare
-          </button>
-        ) : (
-          <CompareSymbolSearch sym={sym} onSymbolChange={goToCompare} />
-        )}
-      </div>
-
-      {attentionError && (
-        <div className={styles.attentionCard} data-testid="position-attention-unavailable">
-          <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} gold={false} />
-            <span>Attention</span>
-          </div>
-          <div className={styles.attentionNoFacts}>Could not check for updates</div>
-        </div>
+      {positionModels.map((m) => <YourPosition key={m.side} model={m} named={positionModels.length > 1} defaultSize={defaultSize} />)}
+      {options.length > 0 && (
+        <section className={p.card} aria-label={`Your options in ${sym}`} data-testid="your-options">
+          <h2 className={p.title}>Your options in {sym}</h2>
+          <HoldingsList optionStrategies={options} optionMarks={optionMarks} choicesFor={choicesFor} here />
+        </section>
       )}
-      {!attentionError && attentionEntry && (
-        <div
-          className={`${styles.attentionCard} ${attentionEntry.notable ? styles.attentionCardNotable : ''}`}
-          data-testid="position-attention"
-        >
-          <div className={styles.attentionHeader}>
-            <UIcon name="sparkle" size={12} gold={false} />
-            <span>Attention</span>
-            {attentionEntry.notable && (
-              <span className={styles.attentionDot} title="Notable" aria-label={`${sym} notable`} />
-            )}
-            {attentionEntry.status && attentionEntry.status !== 'ok' && (
-              <span className={styles.attentionStatusPill} title={`Data ${attentionEntry.status}`}>
-                {attentionEntry.status}
-              </span>
-            )}
-          </div>
-          {attentionFacts.length > 0 ? (
-            <ul className={styles.attentionFactList}>
-              {attentionFacts.map((f, i) => (
-                <li key={`${f.kind}-${i}`} className={styles.attentionFact}>
-                  {f.label}
-                  {/* Evidence timestamp from the fact itself — never a
-                      rendered "now"/client clock. */}
-                  {f.as_of && <span className={styles.attentionFactDate}> · {factDay(f.as_of) || f.as_of}</span>}
-                  {/* Source/freshness — same fields Watchlists.jsx's
-                      AttentionFacts popover already renders; this hook
-                      fetched them unmodified from the identical backend
-                      shape, they were just never displayed here before. */}
-                  {(f.source || (f.freshness && f.freshness !== 'unknown')) && (
-                    <span className={styles.attentionFactMeta}>
-                      {' · '}
-                      {factSource(f)}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className={styles.attentionNoFacts}>Nothing notable</div>
-          )}
-        </div>
-      )}
+      <Attention entry={attentionEntry} error={attentionError} onRetry={askAttention} />
 
-      <div className={styles.chartCard}>
-        <div className={styles.chartWrap}>
+      <div className={p.chart}>
+        <div className={p.chartBox}>
           {/* ChartPane is the SAME chart /charts renders — identity row, session
               toggle, clock, canonical timeframe bar, settings gear. `tfCodes`
-              locks the bar to this page's five codes (matches the retired
-              TF_TABS row); `onSymbolChange` is omitted so the identity row is a
+              locks the bar to this page's five codes; `onSymbolChange` is omitted so the identity row is a
               static label, not a search box — this page IS the symbol.
               `stored={null}` with no `onStore` = the user's own chart everywhere. */}
-          <Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>Loading chart…</div>}>
+          <Suspense fallback={<div className={p.chartWait}>Loading chart…</div>}>
             <ChartPane
               sym={sym}
               tf={tf}
@@ -338,83 +273,85 @@ export default function PositionDetailPage() {
         </div>
       </div>
 
-      {positionModels.length > 0 && (
-        <section className={styles.section} aria-label="Your position">
-          <h2 className={styles.sectionTitle}>Your position</h2>
-          {positionModels.map((m) => (
-            <div key={m.side}>
-              <YourPositionGrid model={m} />
-              {(rawIdsBySide.get(m.side) || []).map((id) => (
-                <div key={id}>
-                  <LinkedNotesPanel tradeRef={String(id)} tradeRefType="position" />
-                  {/* Wave 13 lane 13E-2: the market context frozen at the fill (dark behind
-                      notebook_entry_context_enabled; renders nothing while off or on a free plan). */}
-                  <EntryContextCard kind="position" id={id} skipLink />
-                </div>
-              ))}
-            </div>
-          ))}
-        </section>
-      )}
+      {/* A side bought in several goes is several lots, each with its own notes and its own day. The market at entry is
+          drawn for the lots it was kept for: one line per lot saying it was not would be most of the page. */}
+      {positionModels.flatMap((m) => rawIdsBySide.get(m.side) || []).map((id) => (
+        <LinkedNotesPanel key={`notes-${id}`} tradeRef={String(id)} tradeRefType="position" />
+      ))}
+      {positionModels.flatMap((m) => rawIdsBySide.get(m.side) || []).map((id) => (
+        <EntryContextCard key={`market-${id}`} kind="position" id={id} skipLink onlyKept />
+      ))}
 
-      <AboutSection about={snapshot?.about} sector={snapshot?.sector} industry={snapshot?.industry} />
-      <StatsSection rows={stats} />
+      <HistorySection sym={sym} trades={symTrades} positions={lots} choicesFor={choicesFor} onOption={setOptionTrade} />
+
       <NewsSection items={newsData?.news} failed={!newsData && !!newsError} />
-      <AnalystSection model={analyst} priceTarget={grades?.price_target} composite={snapshot?.composite} />
+      <StatsSection rows={stats} />
       <EarningsSection quarterly={earningsTable?.quarterly} />
-      <HistorySection
-        trades={symTrades}
-        positions={symPositions}
-        onRowAction={(action, trade) => {
-          if (action !== 'open') return
-          // symTrades is filtered from useJ2Trades(), whose backend route
-          // (GET /api/j2/trades) queries j2_trades only -- it never unions
-          // in option strategies (unlike TradeJournalTab.jsx, which
-          // separately fetches + unions closedStrategies) -- so every row
-          // reaching here is a real equity j2_trades.id, always navigable.
-          navigate(`/journal-2-0/trade/${trade.id}`)
-        }}
-      />
+      <AnalystSection model={analyst} priceTarget={grades?.price_target} composite={snapshot?.composite} />
+      <AboutSection about={snapshot?.about} sector={snapshot?.sector} industry={snapshot?.industry} />
+
+      <TradeDrawer trade={optionTrade} accountId={accountId} onClose={() => setOptionTrade(null)} />
+      {forms}
     </div>
   )
 }
 
-function YourPositionGrid({ model }) {
-  const sign = (n) => (n > 0 ? styles.pos : n < 0 ? styles.neg : '')
-  const cells = [
-    { label: model.side === 'Short' ? 'Shares (short)' : 'Shares', value: String(model.shares ?? '—'), isPrivate: true },
-    { label: 'Market value', isPrivate: true, value: model.marketValue == null ? '—' : /* privacy: cell marked private; rendered in a data-private value */ money(model.marketValue) },
-    { label: 'Average cost', value: model.avgCost == null ? '—' : /* privacy: price */ money(model.avgCost) },
-    { label: 'Portfolio diversity', value: model.diversityPct == null ? '—' : percent(model.diversityPct, { dp: 2 }) },
-    {
-      label: "Today's return",
-      isPrivate: true,
-      value: model.todayDollar == null ? '—' : (
-        <span className={sign(model.todayDollar)}>
-          {/* privacy: cell marked private; rendered in a data-private value */ moneySigned(model.todayDollar)}
-          {model.todayPct != null && <> ({percent(model.todayPct, { dp: 2, signed: true })})</>}
-        </span>
-      ),
-    },
-    {
-      label: 'Total return',
-      isPrivate: true,
-      value: model.totalReturnDollar == null ? '—' : (
-        <span className={sign(model.totalReturnDollar)}>
-          {/* privacy: cell marked private; rendered in a data-private value */ moneySigned(model.totalReturnDollar)}
-          {model.totalReturnPct != null && <> ({percent(model.totalReturnPct, { dp: 2, signed: true })})</>}
-        </span>
-      ),
-    },
-  ]
+/** What the holding has made and what it is worth. `named`: the member is long AND short, so each strip says which. `defaultSize`: the
+ *  share of the account rests on a size the member never set. */
+function YourPosition({ model, named, defaultSize }) {
+  const { side, shares, avgCost, marketValue, diversityPct, todayDollar, totalReturnDollar, totalReturnPct } = model
+  const noPrice = <NoFigure why="There is no price for it right now." />
   return (
-    <div className={styles.posGrid}>
-      {cells.map((c) => (
-        <div key={c.label} className={styles.posCell}>
-          <div className={styles.posLabel}>{c.label}</div>
-          <div className={styles.posValue} data-private={c.isPrivate || undefined}>{c.value}</div>
-        </div>
-      ))}
-    </div>
+    <section className={p.card} aria-label={named ? `Your ${side.toLowerCase()} position` : 'Your position'} data-testid="your-position">
+      {named && <h2 className={p.title}>{side}</h2>}
+      <div className={`${p.figures} ${p.lead}`} style={{ '--rest': 5, '--phone': 3 }}>
+        <Figure name="Unrealized P&L">
+          {totalReturnDollar == null ? noPrice : (
+            <>
+              <Signed n={totalReturnDollar} big data-private>{moneySigned(totalReturnDollar)}</Signed>
+              {totalReturnPct != null && <Signed n={totalReturnPct}>{percent(totalReturnPct, { dp: 2, signed: true })}</Signed>}
+            </>
+          )}
+        </Figure>
+        <Figure name="Today">{todayDollar == null ? noPrice : <Signed n={todayDollar} data-private>{moneySigned(todayDollar)}</Signed>}</Figure>
+        <Figure name={side === 'Short' ? 'Shares (short)' : 'Shares'}><span data-private>{shares ?? '—'}</span></Figure>
+        <Figure name="Average cost">{avgCost == null ? '—' : /* privacy: price */ money(avgCost)}</Figure>
+        <Figure name="Value">{marketValue == null ? noPrice : <span data-private>{money(marketValue)}</span>}</Figure>
+        <Figure name="% of account">
+          {diversityPct != null ? <>{percent(diversityPct, { dp: 1 })} <DefaultSizeMarker on={defaultSize} style={{ fontSize: 11.5, fontWeight: 400 }} /></>
+            : marketValue == null ? noPrice : <NoFigure why="The size of your account is not known." />}
+        </Figure>
+      </div>
+    </section>
+  )
+}
+
+/** What is worth knowing about it today, on one card. Nothing to say, nothing drawn; a check that failed is said. */
+function Attention({ entry, error, onRetry }) {
+  const failed = !!error
+  const titleId = useId()
+  const facts = entry?.facts || []
+  const partly = !!entry?.status && entry.status !== 'ok'
+  if (!failed && !facts.length && !partly) return null
+  return (
+    <section className={`${p.card} ${facts.length ? '' : p.line}`} aria-labelledby={titleId} data-testid={failed ? 'position-attention-unavailable' : 'position-attention'}>
+      <h2 id={titleId} className={p.title}>Worth knowing today</h2>
+      {failed ? <LoadFailed what="today's updates" error={error} onRetry={onRetry} /> : (
+        <>
+          {facts.length > 0 && (
+            <ul className={p.rows}>
+              {facts.map((f, i) => (
+                <li key={`${f.kind}-${i}`} className={styles.row}>
+                  <span className={p.text}>{f.label}</span>
+                  {/* The fact's own date, source and age, never this computer's clock. */}
+                  <span className={styles.meta}>{[f.as_of && (factDay(f.as_of) || f.as_of), (f.source || (f.freshness && f.freshness !== 'unknown')) && factSource(f)].filter(Boolean).join(' · ')}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {partly && <p className={p.quiet}>Some of it could not be checked.</p>}
+        </>
+      )}
+    </section>
   )
 }

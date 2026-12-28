@@ -17,6 +17,7 @@ import { noteIsLocked } from '../../../lib/lockedNote'
 import { NOTEBOOK_EVENTS, trackNotebookEvent } from '../../../lib/notebookTelemetry'
 import StyleUpdateBanner from './StyleUpdateBanner'
 import StyleUpdateSheet, { StyleChooser } from './StyleUpdateSheet'
+import p from '../library/parts.module.css'
 import styles from './StyleHost.module.css'
 
 const NOTICE_MS = 8000
@@ -85,14 +86,14 @@ export default function StyleHost({ note, ask, api }) {
     mutate(isNoteListKey)
     invalidateNoteLinkTarget(applied.id)
     setNotice(plan?.switching
-      ? `Switched to ${plan.styleName}.`
-      : `Updated to the latest version of ${plan?.styleName || 'your template'}.`)
+      ? `Switched to “${plan.styleName}”.`
+      : `Updated to the latest version of ${plan?.styleName ? `“${plan.styleName}”` : 'your template'}.`)
     return true
   }
 
   return (
     <>
-      <div role="status" className={notice ? styles.notice : styles.none} data-export-exclude>{notice}</div>
+      <div role="status" className={notice ? `${p.band} ${styles.line}` : styles.none} data-export-exclude>{notice}</div>
       {note?.styleId && !noteIsLocked(note) && !sheet && (
         <StyleUpdateBanner note={note} hideUpTo={landed} onOpen={() => setSheet({ styleId: null })} />
       )}

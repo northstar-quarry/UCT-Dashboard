@@ -1,164 +1,159 @@
 /**
- * Goal progress — per-account Daily/Weekly/Monthly/Yearly targets.
- * Shows current P&L vs target as bar + percent. Edit pencil opens
- * inline number input.
+ * An account's goals: what it is to make in a day, a week, a month or a year, and how far it is. A goal that is set has a
+ * row; until there is one, a sentence and the way to set it. `children` are further rows of the same list (Milestones).
  */
-
-import { useEffect, useState } from 'react'
+import { useContext, useId, useRef, useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
-import UIcon from '../../../../components/ui/UIcon'
-import { money, moneySigned } from '../../../../lib/journal-2-0'
-import styles from './GoalProgress.module.css'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import Input from '../../../../components/ui/Input'
+import UIcon from '../../../../components/ui/UIcon'
+import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
+import { fmtSignedDollar } from '../../lib/calendar'
+import { BoardPartContext } from '../../lib/tabHotkey'
+import RemovedLine from '../calendar/RemovedLine'
+import LoadFailed from '../LoadFailed'
+import GoalRow from './GoalRow'
+import p from '../pageParts.module.css'
+import r from './GoalRow.module.css'
+import s from './GoalProgress.module.css'
 
 const PERIODS = [
-  { key: 'daily',   label: 'Daily',   defaultTarget: 95.24 },
-  { key: 'weekly',  label: 'Weekly',  defaultTarget: 461.89 },
-  { key: 'monthly', label: 'Monthly', defaultTarget: 2000 },
-  { key: 'yearly',  label: 'Yearly',  defaultTarget: 24000 },
+  { key: 'daily', now: 'Today', per: 'A day' },
+  { key: 'weekly', now: 'This week', per: 'A week' },
+  { key: 'monthly', now: 'This month', per: 'A month' },
+  { key: 'yearly', now: 'This year', per: 'A year' },
 ]
 
 const fetcher = (url) =>
-  fetch(url, { credentials: 'include' }).then((r) => {
-    if (!r.ok) throw new Error(`${r.status}`)
-    return r.json()
+  fetch(url, { credentials: 'include' }).then((res) => {
+    if (!res.ok) throw new Error(`${res.status}`)
+    return res.json()
   })
 
-export default function GoalProgress({ account, progress: progressProp = null }) {
+export default function GoalProgress({ account, progress = null, bare = false, children = null }) {
+  const onBoard = useContext(BoardPartContext)
+  const body = account ? <Goals key={account.id} account={account} progress={progress}>{children}</Goals> : <NoAccount />
+  if (bare || onBoard) return body
+  return <section className={p.card} aria-label="Goals"><h3 className={p.title}>Goals</h3>{body}</section>
+}
+
+function NoAccount() {
+  const { isLoading } = useJ2SelectedAccount()
+  return isLoading ? null : <p className={p.quiet}>Pick one account to see its goals.</p>
+}
+
+function Goals({ account, progress, children }) {
   const { mutate } = useSWRConfig()
-  // P0 poller collapse: when a caller (Today) passes the goal-progress payload
-  // it already has from the folded overview poll, DON'T mount the standalone
-  // 30s poller (key=null = no fetch). Other surfaces (Accounts) pass no prop and
-  // fetch as before. `account.goals` still supplies the editable target either
-  // way, so goal edits keep working on both paths.
-  const goalsKey = account && !progressProp ? `/api/j2/accounts/${account.id}/goal-progress` : null
-  const { data } = useSWR(goalsKey, fetcher, {
-    refreshInterval: 30_000,
-    revalidateOnFocus: false,
-  })
-  const [editing, setEditing] = useState(null) // period key
-  const [editVal, setEditVal] = useState('')
-  const [saving, setSaving] = useState(false)
+  // Today hands over the progress it already read with the coach's overview; anywhere else it is asked for here.
+  const url = progress ? null : `/api/j2/accounts/${account.id}/goal-progress`
+  const { data, error, mutate: again } = useSWR(url, fetcher, { refreshInterval: 30_000, revalidateOnFocus: false })
+  const periods = (progress || data)?.periods
+  const goals = account.goals || {}
+  const isSet = (d) => Number(goals[d.key]) > 0
+  const open = PERIODS.filter((d) => !isSet(d))
 
-  const periods = progressProp?.periods || data?.periods || {}
-  const goals = account?.goals || {}
-  // First-run nudge: no goal set on any period (all null / 0).
-  const hasGoal = PERIODS.some((p) => Number(goals[p.key]) > 0)
+  const [form, setForm] = useState(null)         // { key, words, isNew }
+  const [busy, setBusy] = useState(false)
+  const [wrong, setWrong] = useState('')
+  const [removed, setRemoved] = useState(null)   // { key, target, per }
+  const box = useRef(null)
+  const wrongId = useId()
 
-  const beginEdit = (key) => {
-    setEditing(key)
-    setEditVal(String(goals[key] ?? PERIODS.find((p) => p.key === key).defaultTarget))
+  const edit = (next) => { setForm(next); setWrong(''); setRemoved(null) }
+  // The focus goes back to what opened the form, once the row or the button is there again.
+  const close = () => {
+    const back = form.isNew ? '[data-add]' : `[data-edit="${form.key}"]`
+    setForm(null)
+    setWrong('')
+    requestAnimationFrame(() => box.current?.querySelector(back)?.focus())
   }
 
-  const saveEdit = async () => {
-    const n = Number(editVal)
-    if (!Number.isFinite(n) || n < 0) {
-      setEditing(null)
-      return
-    }
-    setSaving(true)
+  // The server takes the whole list: a goal that is left out is gone.
+  const put = async (next, failed) => {
+    setBusy(true)
+    setWrong('')
+    let ok = false
     try {
-      const next = { ...goals, [editing]: n }
-      await fetch(`/api/j2/accounts/${account.id}/goals`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(next),
+      const res = await fetch(`/api/j2/accounts/${account.id}/goals`, {
+        method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next),
       })
-      mutate('/api/j2/accounts')
-      mutate(goalsKey)
-    } finally {
-      setSaving(false)
-      setEditing(null)
-    }
+      ok = res.ok
+    } catch { /* said below */ }
+    if (ok) await Promise.allSettled([mutate('/api/j2/accounts'), url && again()])
+    else setWrong(failed)
+    setBusy(false)
+    return ok
+  }
+  const without = (key) => Object.fromEntries(PERIODS.filter((d) => d.key !== key && isSet(d)).map((d) => [d.key, Number(goals[d.key])]))
+
+  const save = async (e) => {
+    e.preventDefault()
+    const target = Number(form.words.replace(/[$,\s]/g, ''))
+    if (!(target > 0)) { setWrong('Write an amount above $0.'); return }
+    if (await put({ ...without(form.key), [form.key]: target }, 'Couldn’t save this goal. Try again.')) close()
+  }
+  const remove = async () => {
+    const was = { key: form.key, target: Number(goals[form.key]), per: PERIODS.find((d) => d.key === form.key).per.toLowerCase() }
+    if (await put(without(form.key), 'Couldn’t remove this goal. Try again.')) { setForm(null); setRemoved(was) }
+  }
+  const undo = async () => {
+    const { key, target } = removed
+    if (await put({ ...without(key), [key]: target }, 'Couldn’t put it back. Try again.')) setRemoved(null)
   }
 
-  return (
-    <section className={styles.section}>
-      <div className={styles.header}>
-        <span className={styles.dot}><UIcon name="patterns" size={14} /></span>
-        <h3 className={styles.title}>Goal progress</h3>
-        <span className={styles.acct}>{account?.name}</span>
+  const field = form && (
+    <form className={s.form} data-menus="theme" onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
+      {form.isNew
+        ? <ChoiceMenu ariaLabel="Goal for" value={form.key} options={open.map((d) => ({ value: d.key, label: d.per }))} onChange={(key) => setForm({ ...form, key })} />
+        : <span className={r.name}>{PERIODS.find((d) => d.key === form.key).now}</span>}
+      <span className={s.money}>
+        <Input type="text" inputMode="decimal" autoFocus autoComplete="off" aria-label="Goal in dollars" placeholder="500" value={form.words}
+          aria-describedby={wrong ? wrongId : undefined} disabled={busy} onChange={(e) => setForm({ ...form, words: e.target.value })} />
+      </span>
+      <button type="submit" className={`${p.btn} ${s.save}`} disabled={busy}>Save</button>
+      <button type="button" className={p.btn} onClick={close}>Cancel</button>
+      {!form.isNew && <button type="button" className={`${p.btn} ${s.remove}`} onClick={remove} disabled={busy}>Remove goal</button>}
+    </form>
+  )
+  const said = wrong && <p id={wrongId} role="alert" className={`${p.wrong} ${s.said}`}>{wrong}</p>
+
+  if (open.length === PERIODS.length && !form && !children && !removed) {
+    return (
+      <div ref={box} className={s.none}>
+        <p className={p.quiet}>What do you want to make in a day, a week or a month?</p>
+        <button type="button" className={p.btn} data-add="" data-testid="goal-nudge" onClick={() => edit({ key: 'daily', words: '', isNew: true })}>Set a goal</button>
       </div>
-
-      {!hasGoal && (
-        <button
-          type="button"
-          className={styles.nudge}
-          onClick={() => beginEdit('daily')}
-          data-testid="goal-nudge"
-        >
-          <UIcon name="patterns" size={13} gold={false} />
-          <span className={styles.nudgeText}>
-            Set a daily or weekly goal to track progress.
-          </span>
-          <span className={styles.nudgeCta}>Set a goal</span>
-        </button>
-      )}
-
-      <div className={styles.grid}>
-        {PERIODS.map((p) => {
-          const period = periods[p.key] || { pnl: 0, target: null, progress: null }
-          const target = goals[p.key] ?? p.defaultTarget
-          const isDefault = goals[p.key] == null
-          const pnl = period.pnl ?? 0
-          const pct = target > 0 ? Math.max(0, Math.min(1, pnl / target)) : 0
+    )
+  }
+  return (
+    <div ref={box} className={s.goals}>
+      <ul className={r.rows}>
+        {PERIODS.filter(isSet).map((d) => {
+          if (form?.key === d.key) return <li key={d.key} className={s.editing}>{field}{said}</li>
+          const target = Number(goals[d.key])
+          const pnl = periods ? periods[d.key]?.pnl ?? 0 : null
+          const dp = target >= 1000 || Math.abs(pnl) >= 1000 || (Number.isInteger(target) && Number.isInteger(pnl ?? 0)) ? 0 : 2
+          const done = pnl == null ? 0 : pnl / target
           return (
-            <div key={p.key} className={styles.card}>
-              <div className={styles.cardHead}>
-                <span className={styles.label}>{p.label}</span>
-                {editing === p.key ? (
-                  <span className={styles.editCtrls}>
-                    <span className={styles.dollarSign}>$</span>
-                    <Input aria-label={`${p.label} target`}
-                      type="number"
-                      value={editVal}
-                      onChange={(e) => setEditVal(e.target.value)}
-                      onBlur={saveEdit}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') saveEdit()
-                        if (e.key === 'Escape') setEditing(null)
-                      }}
-                      className={styles.editInput}
-                      min="0"
-                      step="any"
-                      autoFocus
-                      disabled={saving}
-                    />
-                  </span>
-                ) : (
-                  <span className={styles.pctLabel}>
-                    {target > 0 ? `${Math.round(pct * 100)}%` : '—'}
-                    <button
-                      type="button"
-                      className={styles.editBtn}
-                      onClick={() => beginEdit(p.key)}
-                      aria-label={`Edit ${p.label} target`}
-                      title="Edit target"
-                    >
-                      <UIcon name="edit" size={13} gold={false} />
-                    </button>
-                  </span>
-                )}
-              </div>
-              <div className={styles.bar}>
-                <div
-                  className={`${styles.barFill} ${pnl >= 0 ? styles.fillPos : styles.fillNeg}`}
-                  style={{ width: `${pct * 100}%` }}
-                />
-              </div>
-              <div className={styles.cardFoot}>
-                <span data-private className={`${styles.pnl} ${pnl > 0 ? styles.pos : pnl < 0 ? styles.neg : ''}`}>
-                  {moneySigned(pnl)}
-                </span>
-                <span className={styles.target}>
-                  / <span data-private>{money(target)}</span> {isDefault && <span className={styles.defaultTag}>default</span>}
-                </span>
-              </div>
-            </div>
+            <GoalRow
+              key={d.key} name={d.now} done={done}
+              amount={<>{pnl == null ? '—' : <b data-private className={pnl > 0 ? r.pos : pnl < 0 ? r.neg : ''}>{fmtSignedDollar(pnl, dp)}</b>} of <span data-private>{fmtSignedDollar(target, dp).slice(1)}</span></>}
+              end={pnl == null ? '' : done >= 1 ? 'Reached' : `${Math.max(0, Math.floor(done * 100))}%`}
+            >
+              <button type="button" className={s.edit} data-edit={d.key} aria-label={`Edit the goal for ${d.now.toLowerCase()}`} title="Edit this goal"
+                onClick={() => edit({ key: d.key, words: String(target), isNew: false })}><UIcon name="edit" size={13} gold={false} /></button>
+            </GoalRow>
           )
         })}
-      </div>
-    </section>
+        {children}
+      </ul>
+      {error && !periods && <LoadFailed compact what="the progress of your goals" error={error} onRetry={again} />}
+      {removed && <RemovedLine isPrivate what={`${fmtSignedDollar(removed.target, 0).slice(1)} ${removed.per}`} onUndo={undo} onDone={() => setRemoved(null)} />}
+      {form?.isNew ? field : open.length > 0 && !removed && (
+        <button type="button" className={`${p.btn} ${s.add}`} data-add="" data-testid={open.length === PERIODS.length ? 'goal-nudge' : undefined}
+          onClick={() => edit({ key: open[0].key, words: '', isNew: true })}>{open.length === PERIODS.length ? 'Set a goal' : 'Add a goal'}</button>
+      )}
+      {(!form || form.isNew) && said}
+    </div>
   )
 }

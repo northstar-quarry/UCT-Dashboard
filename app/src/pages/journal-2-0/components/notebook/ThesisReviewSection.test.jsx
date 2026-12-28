@@ -9,6 +9,7 @@ vi.mock('../../hooks/useThesisReviews', () => ({
 
 import ThesisReviewSection from './ThesisReviewSection'
 import * as settleModule from '../../lib/offline/settleNoteWrite'
+import { choices, choose, chosen } from '../../lib/testing/card.testkit'
 
 const EVIDENCE = [
   { id: 'e1', stance: 'supports', targetType: 'document_excerpt', targetId: 'x1' },
@@ -31,7 +32,7 @@ const renderIt = (props = {}) =>
 beforeEach(() => {
   reviewsResult = base()
   useThesisReviewsSpy.mockClear()
-  global.fetch = vi.fn(() => Promise.resolve({
+  globalThis.fetch = vi.fn(() => Promise.resolve({
     ok: true, json: () => Promise.resolve({ review: { id: 'r1', status: 'draft' } }),
   }))
 })
@@ -39,7 +40,7 @@ beforeEach(() => {
 describe('the closed state', () => {
   it('says a thesis has never been reviewed rather than showing a zero', () => {
     renderIt()
-    expect(screen.getByText(/has not been reviewed yet/i)).toBeTruthy()
+    expect(screen.getByText('Not reviewed yet')).toBeTruthy()
   })
 
   it('names the last review and its outcome once one exists', () => {
@@ -95,21 +96,42 @@ describe('the open review', () => {
   it('⛔ offers no control that could set a thesis status', async () => {
     // §4. The absence of the lever is the guarantee.
     await open()
-    const labels = screen.getAllByRole('radio').map((b) => b.textContent.toLowerCase())
-    expect(labels).toEqual(['no change', 'revised', 'invalidated', 'need more work'])
+    expect(chosen('Your decision')).toBe('Choose…')
+    expect(choices('Your decision')).toEqual(['Choose…', 'No change', 'Revised', 'Invalidated', 'Need more work'])
+    expect(document.querySelectorAll('[aria-haspopup="listbox"]')).toHaveLength(1)
     expect(screen.queryByText(/thesis status/i)).toBeNull()
   })
 
   it('cannot be completed without an explicit decision', async () => {
     await open()
     expect(screen.getByRole('button', { name: /Complete review/i })).toBeDisabled()
-    fireEvent.click(screen.getByRole('radio', { name: 'No change' }))
+    choose('Your decision', 'No change')
     expect(screen.getByRole('button', { name: /Complete review/i })).not.toBeDisabled()
+    // Once made, the decision can be changed but not taken back to "none".
+    expect(choices('Your decision')).toEqual(['No change', 'Revised', 'Invalidated', 'Need more work'])
   })
 
-  it('labels the member note as THEIR words, kept apart from sources', async () => {
+  it('asks for the member\'s own words in a field named as theirs, apart from the evidence', async () => {
     await open()
-    expect(screen.getByText(/kept separate from the sources/i)).toBeTruthy()
+    const field = screen.getByLabelText('Your assessment')
+    expect(field).toHaveAttribute('placeholder', 'What do you make of it now?')
+    expect(field).toHaveValue('')     // the sources are never put in their mouth
+  })
+
+  it('"Finish later" keeps the words: opening it again brings them back', async () => {
+    await open()
+    fireEvent.change(screen.getByLabelText('Your assessment'), { target: { value: 'Still holds after the print.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Finish later' }))
+    expect(screen.queryByLabelText('Your assessment')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review thesis' })))
+    fireEvent.click(screen.getByRole('button', { name: 'Review thesis' }))
+    expect(await screen.findByLabelText('Your assessment')).toHaveValue('Still holds after the print.')
+  })
+
+  it('a review that cannot be opened says so, in plain words', async () => {
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ detail: 'IntegrityError: reviews' }) }))
+    await open()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The review did not open, so nothing you write here would be kept. Close it and try again.')
   })
 })
 
@@ -142,14 +164,15 @@ describe('since last review', () => {
     for (const w of ['weaken', 'strengthen', 'invalid', 'at risk', 'priority']) {
       expect(text).not.toContain(w)
     }
-    expect(screen.getByText(/What that means is your call/i)).toBeTruthy()
+    // The fact and its day, and not a word more.
+    expect(since.textContent).toMatch(/^Since your last review \([A-Z][a-z]{2} \d{1,2}(, \d{4})?\): 2 opposing evidence items added$/)
   })
 
   it('⛔ keeps member removal and source purge as TWO facts', async () => {
     await openWith(withChanges({
       since: '2026-02-01T00:00:00Z', removedByMember: 1, sourcesNoLongerAvailable: 2,
     }))
-    expect(screen.getByText(/1 evidence relationship you removed/i)).toBeTruthy()
+    expect(screen.getByText('1 evidence item you removed')).toBeTruthy()
     expect(screen.getByText(/2 evidence sources no longer available/i)).toBeTruthy()
   })
 
@@ -170,12 +193,12 @@ describe('history', () => {
       ],
     })
     renderIt()
-    // The history is a CollapsibleSection, which UNMOUNTS its children while
-    // collapsed (the Analytics accordion idiom) — so it has to be opened
-    // before anything inside it exists to assert on.
-    fireEvent.click(screen.getByText(/Review history/i))
-    expect(screen.getByText(/held in Feb/)).toBeTruthy()
-    expect(screen.getByText(/gave up in March/)).toBeTruthy()
+    // The history opens under its own button; closed, it holds nothing.
+    expect(screen.queryByText(/held in Feb/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Review history' }))
+    // §26: the member's own words stand in quotation marks, apart from the decision.
+    expect(screen.getByText('“held in Feb”')).toBeTruthy()
+    expect(screen.getByText('“gave up in March”')).toBeTruthy()
     expect(screen.getByText('No change')).toBeTruthy()
     expect(screen.getByText('Invalidated')).toBeTruthy()
   })
@@ -189,8 +212,8 @@ describe('history', () => {
 // ── Wave O6 §4: a review reached from Search or from a citation ─────────────
 //
 // ⚰️ THE FAILURE THIS BLOCKS is Wave M's, one section later. The review
-// history lives inside a CollapsibleSection whose children are UNMOUNTED while
-// it is closed — so a deep link that only set `?note=` would open the thesis,
+// history lives under a button, and its rows do not exist while it is closed
+// — so a deep link that only set `?note=` would open the thesis,
 // leave the panel shut, and be indistinguishable from "search still just opens
 // the note", which is the entire defect O6 exists to close.
 describe('landing on a specific review', () => {
@@ -202,11 +225,6 @@ describe('landing on a specific review', () => {
   ]
 
   beforeEach(() => {
-    // ⛔ CollapsibleSection persists its open/closed state in localStorage,
-    // and jsdom keeps that store for the whole FILE. Without this, "the
-    // history stays collapsed" below passes or fails depending on which test
-    // ran before it — the section's own state leaking between cases.
-    try { window.localStorage.clear() } catch { /* private mode */ }
     // jsdom lays nothing out and implements no scrolling.
     Element.prototype.scrollIntoView = vi.fn()
   })
@@ -222,7 +240,8 @@ describe('landing on a specific review', () => {
     renderIt({ anchorReviewId: 'rv1' })
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
     const row = screen.getByText(/the datacenter call still holds/).closest('li')
-    expect(row.className).toMatch(/historyRowAnchored/)
+    expect(row.className).toMatch(/marked/)
+    expect(row).toHaveAttribute('aria-current', 'true')
   })
 
   it('announces the landing, because a silent scroll is invisible to a screen reader', () => {
@@ -260,7 +279,7 @@ describe('landing on a specific review', () => {
     expect(screen.getByLabelText('Review status').textContent).toBe('')
   })
 
-  it('with no anchor the history stays collapsed, as the member left it', () => {
+  it('with no anchor the history stays closed', () => {
     reviewsResult = base({ completed: HISTORY })
     renderIt()
     expect(screen.queryByText(/the datacenter call still holds/)).toBeNull()
@@ -283,7 +302,6 @@ describe('the landing mark outlives the url parameter', () => {
   ]
 
   beforeEach(() => {
-    try { window.localStorage.clear() } catch { /* private mode */ }
     Element.prototype.scrollIntoView = vi.fn()
   })
 
@@ -297,7 +315,8 @@ describe('the landing mark outlives the url parameter', () => {
     rerender(<ThesisReviewSection noteId="n1" evidence={EVIDENCE} anchorReviewId={null} />)
     const row = screen.getByText(/the datacenter call still holds/).closest('li')
     expect(row.getAttribute('aria-current')).toBe('true')
-    expect(row.className).toMatch(/historyRowAnchored/)
+    expect(row.className).toMatch(/marked/)
+    expect(row).toHaveAttribute('aria-current', 'true')
   })
 
   it('⛔ marks exactly one row — the one that was navigated to', () => {
@@ -340,7 +359,7 @@ describe('⛔ completing a review with a next date lands the note revision', () 
 
   const completeWith = async ({ nextDate }) => {
     await open()
-    fireEvent.click(screen.getByRole('radio', { name: 'No change' }))
+    choose('Your decision', 'No change')
     if (nextDate) {
       const date = document.querySelector('input[type="date"]')
       if (date) fireEvent.change(date, { target: { value: nextDate } })

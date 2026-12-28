@@ -25,6 +25,7 @@ import useBoardAddress, { useAddress } from './useBoardAddress'
 import { NOTEBOOK_WIDGET, isNotebookBoard } from './sections'
 import { claimFirstRunStage } from '../../../components/firstRun/firstRunStage'
 import { NOTEBOOK_PATH } from '../lib/journalRoutes'
+import { forgetPlaces, placeOf, rememberPlace } from '../lib/wayBack'
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
 import useKeptRoom, { keepRoom, roomOf } from './keptRoom'
@@ -155,7 +156,11 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   // The Notebook alone on its board is the Notebook's own page, edge to edge (its address is always the Notebook's).
   const alone = !showsPage && isNotebookBoard(board)
   const drawn = !showsPage && !alone
-  const inNotebook = useLocation().pathname.startsWith(NOTEBOOK_PATH)      // it keeps its own look, research and setups too
+  const here = useLocation()
+  const inNotebook = here.pathname.startsWith(NOTEBOOK_PATH)      // it keeps its own look, research and setups too
+  // A trade's, a stock's or a day's own page goes back to where it was opened from, by its name.
+  useEffect(() => { rememberPlace(placeOf(here, showsPage ? null : board.name)) }, [here, showsPage, board.name])
+  useEffect(() => forgetPlaces, [])
   const widgets = drawn ? board.widgets : NONE
   // The "Meet Compass" card waits while a board fills the screen, as it does on Charts: until dismissed it lies over a
   // widget and keeps the Compass button out over it. A Notebook on the board leaves the stage to the Notebook's own tour.
@@ -212,6 +217,17 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const jl = useJournalLook(boards.settings)
   const boardRef = useRef(null)
   const logRef = useRef(null)      // opens the bar's own Log trade form
+  // From a widget's own window: float it where it stands now, or go to its bar and move it with the arrow keys.
+  const openCard = () => boardRef.current?.querySelector('section[data-focused]')
+  const floatOpen = () => {
+    const me = openCard()?.getBoundingClientRect(), b = boardRef.current?.querySelector('[data-testid="journal-board"]')?.getBoundingClientRect()
+    api.floatWidget(open.id, me && b ? { fx: me.left - b.left + 24, fy: me.top - b.top + 24, fw: me.width, fh: me.height } : {})
+  }
+  const moveOpen = () => {
+    const bar = openCard()?.querySelector('[data-mover]')
+    close()
+    requestAnimationFrame(() => bar?.focus())      // after the window has given the focus back to what opened it
+  }
   // The builder closes the picker's view of things, so what it added is said on the page itself.
   const [built, setBuilt] = useState('')
   const auth = useContext(AuthContext)           // read optionally: no account, no kept draft, still a builder
@@ -242,7 +258,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
                 failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
                 onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))}
                 ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={drop}
-                onAddTab={(hostId, el) => setOpen({ kind: 'picker', into: hostId, opener: el })} focusId={focusId || openWidget?.id}
+                focusId={focusId || openWidget?.id}
                 pageLook={{ attrs: jl.attrs, colours: jl.colours, pair: jl.pair }} /></Suspense>
             </BoardChartContext.Provider></JournalSettingsContext.Provider>
           </div>
@@ -253,7 +269,8 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
               <DoorBody door={windows} open={open} onClose={close} onTab={kind => setOpen(o => (o ? { kind, opener: o.opener } : o))} boards={boards} board={board} api={api}
                 card={openWidget ? explained(cardOf(data.cards, openWidget), openWidget) : null} widget={openWidget}
                 look={jl.look} pair={jl.pair} onPair={(v) => { jl.setPair(v); api.setSetting('palette', undefined) }}
-                onMove={tablet && drawn ? () => { api.setEdit(true); close() } : null} here={!showsPage} phone={phone} touch={phone || tablet} onBuild={build} onGhost={setGhost} onShow={showOnBoard} onPop={pop} popped={openWindows} />
+                onMove={tablet && drawn ? () => { api.setEdit(true); close() } : null} here={!showsPage} phone={phone} touch={phone || tablet} onBuild={build} onGhost={setGhost} onShow={showOnBoard} onPop={pop} popped={openWindows}
+                onAddTab={openWidget ? () => setOpen({ kind: 'picker', into: openWidget.opts?.dock || openWidget.id, opener: open.opener }) : null} onFloat={floatOpen} onArrows={movable ? moveOpen : null} />
             </Suspense>
           </DoorBoundary>
         )}

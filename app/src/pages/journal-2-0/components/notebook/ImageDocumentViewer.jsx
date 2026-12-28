@@ -59,9 +59,9 @@ const ImageDocumentViewer = forwardRef(function ImageDocumentViewer(
     return () => { cancelled = true; ctrl.abort() }
   }, [href, documentId, attempt])
 
-  const retry = (
+  const retry = (words) => (
     <button type="button" className={styles.retry} onClick={() => setAttempt((n) => n + 1)}>
-      Check again
+      {words}
     </button>
   )
 
@@ -80,7 +80,7 @@ const ImageDocumentViewer = forwardRef(function ImageDocumentViewer(
             <p className={styles.status} role="status">
               Reading the text in this image. This can take a moment.
             </p>
-            {retry}
+            {retry('Check again')}
           </div>
         )}
         {state === 'unavailable' && (
@@ -103,13 +103,13 @@ const ImageDocumentViewer = forwardRef(function ImageDocumentViewer(
         {state === 'error' && (
           <div className={styles.statusRow}>
             <p className={styles.status} role="status">Couldn’t load the text for this image.</p>
-            {retry}
+            {retry('Try again')}
           </div>
         )}
         {state === 'ready' && (
           <>
             <p className={styles.note}>
-              Read from the image — check exact figures against the image itself.
+              Read from the image. Check exact figures against the image itself.
             </p>
             <div className={styles.text} data-testid="image-document-text" tabIndex={0}>
               {text}

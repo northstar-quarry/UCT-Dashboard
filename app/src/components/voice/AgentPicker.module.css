@@ -9,46 +9,38 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-accent);
-  background: var(--bg-elevated);
-  color: var(--text);
+  border: 1px solid var(--set-outline);
+  background: var(--set-raised);
+  color: var(--set-dim);
   font-size: 18px;
   line-height: 24px;
   cursor: pointer;
-  transition: transform 120ms, border-color 120ms;
   padding: 0;
 }
-.toggle:hover {
-  transform: scale(1.08);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.toggle[aria-expanded="true"] {
-  border-color: var(--ut-gold);
-  color: var(--accent);
-}
+.toggle:hover, .toggle[aria-expanded="true"] { background: var(--set-selected); color: var(--set-bright); }
+.toggle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 
 .popover {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 26px);   /* 8 over the Compass, which is 18 taller at the top than this button */
   right: 0;
   width: 320px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popover);
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: 10px;
+  box-shadow: var(--set-shadow);
   z-index: 9000;
-  padding: 8px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
 }
 
 .header {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--text-muted);
-  padding: 4px 10px 2px;
+  color: var(--set-faint);
+  padding: 5px 10px 3px;
 }
 
 .loading, .empty {
@@ -65,19 +57,13 @@
   padding: 8px 10px;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   cursor: pointer;
   text-align: left;
-  transition: background 120ms;
-  color: var(--text-bright);
+  color: var(--set-text);
 }
-.agentRow:hover {
-  background: var(--bg-hover);
-}
-.agentRow:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: -2px;
-}
+.agentRow:hover { background: var(--set-selected); }
+.agentRow:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 /* what belongs to the button itself, under a line of its own */
 .own {
   margin-top: 4px;

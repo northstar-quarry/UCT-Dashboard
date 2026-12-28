@@ -7,16 +7,17 @@ import { passageNavigationState } from '../lib/openCitation'
 import useJ2SavedViews from '../hooks/useJ2SavedViews'
 import useJ2PropertyDefs from '../hooks/useJ2PropertyDefs'
 import NoteCard from '../components/notebook/NoteCard'
+import { usedColumns } from '../components/notebook/tableColumns'
 import { TASK_PARAM } from '../lib/noteTasks'
 import FolderSidebar from '../components/notebook/FolderSidebar'
 import NoteEditorPage from '../components/notebook/NoteEditorPage'
 import { MenuRows, useMenuButton } from '../components/notebook/NewNoteMenu'
 import { NOTEBOOK_EVENTS, trackNotebookEvent } from '../lib/notebookTelemetry'
 import { kindStart, linkOpened, templateFamily } from '../lib/notebookUsage'
+import { NOTE_KIND_PROPERTY } from '../lib/noteKinds'
 import whenIdle from '../lib/whenIdle'
-import TemplatePickerSkeleton from '../components/notebook/TemplatePickerSkeleton'
-import Sheet from '../../../components/mobile/Sheet'
 import UIcon from '../../../components/ui/UIcon'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import { TOOLBAR_ICON } from '../lib/notebookIcons'
 import { SkipLinkPortal } from '../../../components/skipLinks'
 import { getTemplateAsync, preloadTemplates } from '../lib/templatesLoader'
@@ -159,6 +160,8 @@ export function loadNoteBatch() {
 const warmNoteBatch = () => { loadNoteBatch().catch(() => {}) }
 /** Tests only: forget the library, as on a fresh page. */
 export const __resetNoteBatchForTests = () => { noteBatchLib = null; noteBatchInflight = null }
+/** What a failed batch says: its own sentence, without the status in it; never the browser's words for a lost connection. */
+const failedWords = (e, fallback) => (!e?.message || e instanceof TypeError ? fallback : e.message.replace(/ \(server answered \d+\)/, ''))
 const chunkLostNotice = () => ({ message: `${BULK_UNAVAILABLE} ${RELOAD_TO_RECOVER}`, tone: 'error', reload: true })
 // Fix round 1 (first-open bytes): the View menu's "Saved views" group is a chunk of its own. It is asked for when the
 // browser is idle after the list's first paint, and again when a pointer or focus reaches "View", into a module-level
@@ -226,17 +229,17 @@ function lazyDialog(load, label) {
 // Task 7.3: the bulk bar is fetched on the FIRST selection (it is only rendered while
 // `selectionOn && selection.count > 0`), so a member who never ticks a note never pays for it.
 const BulkActionBar = lazyView(() => import('../components/notebook/BulkActionBar'), 'bulk actions', null)
-// Task 7.4: the template picker (inline on the empty notebook, and in the New-note sheet) is its own chunk, and it
-// brings the catalog with it (lib/templatesLoader.js). While either loads, the skeleton holds the picker's box and
-// the tour's gallery-door anchor, so a tour waiting on that anchor still finds it.
-const TemplatePicker = lazyView(() => import('../components/notebook/TemplatePicker'), 'templates', <TemplatePickerSkeleton />)
+// Task 7.4: the New note window and the list in it are a chunk of their own, and it brings the catalog with it
+// (lib/templatesLoader.js). While the catalog loads, the picker's skeleton holds the window's shape and the tour's
+// library-door anchor, so a tour waiting on that anchor still finds it.
+const NewNoteWindow = lazyDialog(() => import('../components/notebook/TemplatePickerSheet'), 'new note')
 // Task 7.6: the connected-apps sync line under the list header (and its status hook). It renders nothing until
 // its status read lands, so it loads after first paint with nothing in its place (`null` fallback).
 const NoteConnectorsTrustStrip = lazyView(() => import('../components/connectors/NoteConnectorsTrustStrip'), 'connected apps status', null)
 const NoteGraphView = lazyView(() => import('../components/notebook/NoteGraphView'), 'graph')
 // Tier 1a bytes (perf-budgets.md): the table view mode, fetched on its first use like every other view mode.
 const NotesTableView = lazyView(() => import('../components/notebook/NotesTableView'), 'table')
-// Notebook P1 (spec P1.4): the kind picker at the top of the New-note sheet. Lazy; gate off = never rendered.
+// Notebook P1 (spec P1.4): the note types in the New note window. Lazy; gate off = never rendered.
 const KindSection = lazyView(() => loadStyle('KindSection'), 'kinds')
 const NoteBoardView = lazyView(() => import('../components/notebook/NoteBoardView'), 'board')
 const NoteCalendarView = lazyView(() => import('../components/notebook/NoteCalendarView'), 'calendar')
@@ -335,24 +338,9 @@ const StylesManager = lazyDialog(() => import('../components/notebook/styles/Sty
 const SavedViewEditor = lazyDialog(() => import('../components/notebook/SavedViewEditor'), 'save view')
 
 // ── Wave 9 (lane 9D, D2): the folder Publish door ────────────────────────────
-// FolderSidebar renders `extraFolderActions` as `{id, label, onSelect(folder)}` buttons named
-// `${label} ${folder.name}` (its wave-8 extension point); it is NOT edited (ruling D-9D3).
-/** The action's label, and the first word of its accessible name. */
-const PUBLISH_FOLDER_ACTION = 'Publish'
+// FolderSidebar lists `extraFolderActions` (`{id, label, onSelect(folder)}`) in a folder's own menu.
 /** No actions: one frozen array, so a render with the gate off hands FolderSidebar the same value. */
 const NO_FOLDER_ACTIONS = Object.freeze([])
-/**
- * The button FolderSidebar rendered for this action on `folder`, to hand focus back to when the
- * sheet closes. `onSelect` gets the folder, not the event: after a keyboard press or a Chromium
- * click the button IS the focused element; Safari does not focus a clicked button, so it is found
- * by the name FolderSidebar gives it.
- */
-function folderActionButton(label, folder) {
-  const name = `${label} ${folder.name}`
-  const active = typeof document !== 'undefined' ? document.activeElement : null
-  if (active?.getAttribute?.('aria-label') === name) return active
-  return [...document.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label') === name) || null
-}
 
 // Wave 8 seam S8-3: the first-run tour (lane 8C builds it in onboarding/NotebookTour.jsx).
 // Its own chunk, outside the Notebook's first-open closure (dispatch-plan R9). ⛔ Final-review
@@ -411,6 +399,8 @@ const TAG_COUNT_OPS = new Set(['addTag', 'removeTag', 'renameTag', 'trash', 'res
 // UNCAPPED preview (GET /notes/tag-members), unlike every other bulk op's ids
 // (the member's own, page-bounded, selection).
 const RENAME_TAG_CHUNK_SIZE = 500
+// The blank note the member made last, while nothing was done in it (`made`: the note as its create returned it).
+const blankNote = { made: null }
 
 /** The phone fold rule (one authority for the seed and the effect): at <=640 px, on a list or Home (not a note, not
  *  the `#search` door, which opens the panel on purpose), the folders panel is folded. Exported for its rail. */
@@ -476,17 +466,13 @@ export default function NotebookTab() {
   const notesGrid = useGridRoving({ rowSelector: '[data-note-row]' })
   const extraFolderActions = useMemo(() => (publishOn ? [{
     id: 'publish',
-    label: PUBLISH_FOLDER_ACTION,
-    icon: 'globe',
-    // Where focus goes back to when the sheet closes: the row's Publish button for a member
-    // who pressed it, the folder's own row for one who chose Publish from the row's keyboard
-    // menu (lane KEYS round 4: the menu is gone by then, and the row is where they were).
+    label: 'Publish',
+    // Where focus goes back to when the sheet closes: the folder's own row (lane KEYS round 4: the menu it was
+    // chosen from is gone by then).
     onSelect: (folder) => setPublishFolder({
       id: folder.id, name: folder.name, open: true,
-      opener: (document.activeElement?.closest?.('[role="menu"]')
-        && [...document.querySelectorAll('[data-tree-folder]')]
-          .find((el) => el.getAttribute('data-tree-folder') === String(folder.id)))
-        || folderActionButton(PUBLISH_FOLDER_ACTION, folder),
+      opener: [...document.querySelectorAll('[data-tree-folder]')]
+        .find((el) => el.getAttribute('data-tree-folder') === String(folder.id)) || null,
     }),
   }] : NO_FOLDER_ACTIONS), [publishOn])
   // Closing keeps the folder (and its button) until the sheet has handed focus back.
@@ -601,13 +587,12 @@ export default function NotebookTab() {
   // active selection if it was THIS one" rule delete already needs for
   // folders, `onSelectFolder(null)` there / `setActiveView(null)` here),
   // since NotebookTab is the only place `activeView` state lives.
-  const [savedViewError, setSavedViewError] = useState(null)
   const onRenameView = async (id, name) => {
     try {
       await renameSavedView(id, name)
     } catch (err) {
       console.error('[notebook] rename saved view failed', err)
-      setSavedViewError("Couldn't rename that view. It kept its old name.")
+      setActionError("Couldn't rename that view. It kept its old name.")
     }
   }
   const [deleteViewTarget, setDeleteViewTarget] = useState(null) // { id, name } | null
@@ -625,7 +610,7 @@ export default function NotebookTab() {
       if (activeView?.id === id) setActiveView(null)
     } catch (err) {
       console.error('[notebook] delete saved view failed', err)
-      setSavedViewError("Couldn't delete that view. Nothing was removed.")
+      setActionError("Couldn't delete that view. Nothing was removed.")
     }
   }
   const {
@@ -1051,13 +1036,34 @@ export default function NotebookTab() {
   // On a phone: the compact sort words (review minor 12) and the sample row's short label (final fix M10: one honest
   // name for both readers).
   const onPhone = useIsPhone()
-  // Simplify pass 2 (C5): the empty list's template grid waits while the Get started card is up (its "Start a note from
-  // a template" row opens the picker, as "+ New" does). With the card's switch on, its answer waits on the preferences
-  // read, so until that lands neither is drawn: the grid never flashes in and out.
-  const gridWaits = useGettingStartedCardUp() || (checklistEnabled(notebookFlag) && Boolean(prefsLoading))
+  // The empty Notebook offers one thing at a time: while the Get started card is up its steps are the ways to begin, so
+  // the empty list's own "New note" and "Choose a template" give way to them. With the card's switch on, the answer waits
+  // on the preferences read; until that lands neither is drawn, so nothing flashes in and out.
+  const stepsUp = useGettingStartedCardUp()
+  const stepsPending = checklistEnabled(notebookFlag) && Boolean(prefsLoading)
   // VIS-6 fix round 1 (review 9): the FIELD the sort dropdown shows, whatever the direction (FX4: the table's headers
   // set `updated_asc` / `title_desc`). ONE authority for the select's value and its touch-tier face.
   const sortField = sort === 'updated_asc' ? 'updated' : sort === 'title_desc' ? 'title' : sort
+  // One order at a time. A property's order wins on the server, so the menu shows it while it is on, and picking or
+  // pressing anything else turns it off. The table's own columns can be picked too (a phone has no headers to press),
+  // and there the order can be turned around.
+  const chooseSort = (next) => { setPropertySort(null); setSort(next) }
+  const propertyOrder = !isShelfView && !activeView ? propertySort : null
+  const sortColumns = viewMode === 'table' && !isShelfView && !activeView
+    ? usedColumns(propertyDefs, notes).filter((d) => d.type !== 'relation')
+    : (propertyDefs || []).filter((d) => d.id === propertyOrder?.propertyId)
+  const sortOptions = [
+    ...SORT_OPTIONS.map((o) => ({ value: o.value, label: onPhone ? o.short : o.label })),
+    ...sortColumns.map((d) => ({ value: `property:${d.id}`, label: d.name })),
+    ...(viewMode === 'table' && !isShelfView && (propertyOrder || sortField !== 'created') ? [{ value: 'reverse', label: 'Reverse the order' }] : []),
+  ]
+  const sortValue = propertyOrder ? `property:${propertyOrder.propertyId}` : sortField
+  const pickSort = (next) => {
+    if (next.startsWith('property:')) handlePropertySort(next.slice(9))
+    else if (next !== 'reverse') chooseSort(next)
+    else if (propertyOrder) handlePropertySort(propertyOrder.propertyId)
+    else setSort({ updated: 'updated_asc', updated_asc: 'updated', title: 'title_desc', title_desc: 'title' }[sort] || sort)
+  }
   // a LAYOUT effect: registered in the list's first commit, before the browser paints it (no fold after a paint)
   useLayoutEffect(() => (listToolbarShown ? registerJournalToolsDoor() : undefined), [listToolbarShown])
   // Wave 8 (8A): the pane heading's words -- what the member is looking at.
@@ -1068,6 +1074,8 @@ export default function NotebookTab() {
           : tag ? `Notes tagged ${tag}`
             : folderId ? 'Notes in this folder'
               : 'All notes'
+  // "Select" above the list, on touch (where nothing hovers): the notes show their tick boxes and a press ticks one.
+  const [picking, setPicking] = useState(false)
   // S11 (audit 2026-11-05): the view LIVES in the address. `?view=board` opens the board, the View
   // menu writes the mode it picks back here (`chooseViewMode`), and a reload or Back opens the same view
   // again. ⚰️ This used to be a one-shot instruction, applied then rewritten to `?view=all`, so a reload
@@ -1275,6 +1283,33 @@ export default function NotebookTab() {
     refreshAll()
     refreshSidebarCounts()
   }
+
+  // A blank note made here, until something is done in it. Left like that it is put away again
+  // (NotebookPlusLeftBlank.js). `blankNote` outlives the Notebook: another Journal tab may keep `?note=` in its
+  // address, so the note is still the open one there, and it is put away once the member comes back and leaves it.
+  const keepBlank = () => { blankNote.made = null }
+  const keepBlankOnPress = (e) => {
+    if (blankNote.made && e.target.closest?.('button, a, label, [role^="menuitem"], [role="option"]')) keepBlank()
+  }
+  const putBlankAway = () => {
+    const made = blankNote.made
+    blankNote.made = null
+    importWithOneRetry(() => import('../components/notebook/NotebookPlusLeftBlank'), undefined, (m) => Boolean(m?.removeIfLeftBlank))
+      .then((m) => m.removeIfLeftBlank(made))
+      .then((end) => {
+        if (end === 'gone') { invalidateNoteViews(); refresh() } else if (end === 'open' && !blankNote.made) blankNote.made = made
+      })
+      .catch(() => {})
+  }
+  const putBlankAwayRef = useRef(null)
+  putBlankAwayRef.current = putBlankAway
+  useEffect(() => {
+    const made = blankNote.made
+    if (!made || noteId === made.id || sideId === made.id) return
+    if (!noteId) paneFocusPlanRef.current = { heading: true }   // its row is about to go
+    putBlankAwayRef.current()
+  }, [noteId, sideId])
+  useEffect(() => () => { if (blankNote.made) putBlankAwayRef.current() }, [])
 
   // Wave 8 (8A): the pane just emptied (Back, a delete, anything that drops
   // `?note=`). ⛔ Only when focus was LOST with it -- a member who clicked a
@@ -1602,6 +1637,17 @@ export default function NotebookTab() {
   const selectionOn = !noteId && !isToday && (isShelfView || viewMode === 'list' || viewMode === 'table')
   const visibleIds = useMemo(() => (selectionOn ? notes.map((n) => n.id) : []), [selectionOn, notes])
   const selection = useNoteSelection(visibleIds)
+  // Touch only (the CSS): how many notes, and "Select", which shows the tick boxes of the list and the table. A pointer
+  // gets a note's tick box by hovering it. The selection's own bar takes its place while anything is selected.
+  const pickBar = selectionOn && selection.count === 0 && (
+    <div className={styles.pickBar} data-list-pick="">
+      <span>{total ?? notes.length} note{(total ?? notes.length) === 1 ? '' : 's'}</span>
+      <button type="button" className={styles.pickBtn} aria-pressed={picking}
+        onClick={() => setPicking(!picking)}>
+        {picking ? 'Done' : 'Select'}
+      </button>
+    </div>
+  )
   const [bulkBusy, setBulkBusy] = useState(false)
   // The state flag re-renders the bar; this ref is the guard — it is set in the
   // same tick as the click, so a second click or a queued Undo can never start
@@ -1670,25 +1716,9 @@ export default function NotebookTab() {
     return () => document.removeEventListener('keydown', onKey)
   }, [selection.count, clearSelection])
 
-  // 13Q-5: Ctrl+Alt+B jumps focus straight into the bulk-action bar once a
-  // selection exists -- the measured fix for Q11 (167-179 real Tab presses to
-  // reach "Tags"/"Move to select" from a just-ticked row, because the bar sits
-  // above however many notes remain in the view -- not shared chrome, the bar's
-  // own position). The visible hint lives on the bar itself (BulkActionBar's
-  // selectionInfo row), which is on screen, unfocused, the instant the first
-  // Space ticks a row -- a sighted member reads it without needing focus there
-  // first, which is the whole point of a shortcut that gets them there.
-  //
-  // ⛔ MEASURED, and it is why this does NOT land on the roving group's own
-  // active stop: the Move <select> sits BEFORE "Tags" in the bar's own DOM
-  // order, so a first landing on Tags reaches it fine, but after tagging a
-  // SECOND press that again lands on Tags cannot reach "Move to select" by
-  // forward Tab at all -- it wraps the ENTIRE page back around (measured:
-  // 145 real presses, docs/notebook/evidence/wave13-13q5/run-1/clicks.json,
-  // Q11 keys@1200 step 23). The jump target is instead the bar's own STABLE
-  // first control (the Move select where one exists), which every other
-  // control sits AFTER -- cheap to reach from there every time, in either
-  // direction this flow is used.
+  // 13Q-5: Ctrl+Alt+B jumps focus straight into the bulk-action bar once a selection exists (the bar sits above the
+  // whole list, so from a just-ticked row it was well over a hundred Tab presses away). It lands on the bar's first
+  // action every time, "Move to" where there is one, so every other control is reached from there in either direction.
   useEffect(() => {
     if (!selection.count) return undefined
     // Bound through the shared shortcut registry (declared there as `notebook.bulkBar`).
@@ -1698,8 +1728,8 @@ export default function NotebookTab() {
         const bar = document.querySelector('[data-bulk-bar]')
         if (!bar) return
         e.preventDefault()
-        const target = bar.querySelector('[data-bulk-move-select]')
-          || [...bar.querySelectorAll('button, select')].find((el) => !el.disabled)
+        const target = bar.querySelector('[data-bulk-move]:not(:disabled)')
+          || [...bar.querySelectorAll('button')].find((el) => !el.disabled)
         target?.focus()
       },
     })
@@ -1860,7 +1890,7 @@ export default function NotebookTab() {
     } catch (e) {
       console.error('[notebook] bulk action failed', e)
       setBulkNotice(e?.chunkLost ? chunkLostNotice()
-        : { message: e?.message || 'That did not go through. Nothing was changed.', tone: 'error' })
+        : { message: failedWords(e, 'That did not go through. Nothing was changed.'), tone: 'error' })
     } finally {
       endBulk()
     }
@@ -2015,7 +2045,7 @@ export default function NotebookTab() {
         : said)
     } catch (e) {
       console.error('[notebook] bulk export failed', e)
-      setBulkNotice(e?.chunkLost ? chunkLostNotice() : { message: e?.message || 'The export could not be prepared.', tone: 'error' })
+      setBulkNotice(e?.chunkLost ? chunkLostNotice() : { message: failedWords(e, 'The export could not be prepared.'), tone: 'error' })
     } finally {
       endBulk()
     }
@@ -2036,13 +2066,17 @@ export default function NotebookTab() {
     else runBulk(anyway.op, anyway.args || {}, anyway.ctx || {}, anyway.ids, { acceptUnchecked: true, continues: true })
   }
 
-  // Notebook P1: the kind picker for the New-note sheet. createNote seeds a ticker only from a door
+  // Notebook P1: the note types of the New note window. createNote seeds a ticker only from a door
   // that passes one (S2/B1: never from app focus).
   // `stylesOn` is the switch read once above, beside the Styles manager's state.
-  // `focus` is asked for only inside the New-note sheet, never on the inline empty-notebook mount.
   // Follow-up A: a note type (or a style) used from the picker counts as `template_started` (lib/notebookUsage.js).
   const createFromKind = (args) => createNote({ ...args, started: kindStart(args) })
-  const kindSection = (focus) => (stylesOn ? <KindSection busy={creating} autoFocusFirst={focus} onCreate={createFromKind} noNotes={notesKnown && !hasAnyNotes} /> : null)
+  const kindSection = stylesOn ? <KindSection busy={creating} onCreate={createFromKind} noNotes={notesKnown && !hasAnyNotes} /> : null
+  // The types of the notes made last, newest first: the window lists them under "Recent".
+  const recentKinds = useMemo(() => {
+    const byNewest = [...(allNotes || [])].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    return [...new Set(byNewest.map((n) => n.propertiesJson?.[NOTE_KIND_PROPERTY]).filter((k) => typeof k === 'string' && k))].slice(0, 3)
+  }, [allNotes])
 
   // Create a note. Blank note passes no title/body; a template seeds both
   // (plus its preset tags and, when known, the ticker). The actual network
@@ -2170,7 +2204,9 @@ export default function NotebookTab() {
       if (created?.id) onCreated?.(created)
       // Follow-up A: a note started from a template counts once, after the server made it ({source, family}).
       if (created?.id && started) trackNotebookEvent(NOTEBOOK_EVENTS.TEMPLATE_STARTED, started)
-      landPickedNote(created, { blank: !title && !bodyJson && !styleId && !kindId, to: focusFirst })
+      const blank = !title && !bodyJson && !styleId && !kindId
+      blankNote.made = blank && created?.id && !onCreated ? created : null
+      landPickedNote(created, { blank, to: focusFirst })
     } catch (e) {
       console.error('[notebook] create note failed', e)
       // Plan Task 11 / ruling R4 (a documented deviation from spec P1.6, which asks for an outbox
@@ -2370,20 +2406,17 @@ export default function NotebookTab() {
   const dailyTemplateId = prefs?.[DAILY_TEMPLATE_PREF] || ''
   const openingTodayRef = useRef(false)
   const { mutate: mutateSwrKey } = useSWRConfig()   // the cache this tree reads from (the brief's read is in it)
-  // Simplify pass 2 (B1): also the Daily brief's "Start today's note". One door, one note: every caller (the list's
-  // button, Ctrl+Alt+D, the phone row, the brief's Start) asks for `seedToday`, today's plan from the held figures, which
-  // the server writes only into a note THIS call makes (an existing note is opened unchanged).
-  // Final fix I4 (ruling): the brief's Start makes the note and STAYS on the brief (`stay`): the plan card arrives with
-  // the re-read below and the brief moves focus to "Open today's note". Every other caller opens the note. Resolves
-  // true when the note is there (made or found), false when the press failed (the failure sentence is on screen).
-  const startToday = async ({ stay = false, door } = {}) => {
-    if (openingTodayRef.current) return false
+  // Simplify pass 2 (B1): also the Daily brief's "Today's note". One name, one door, one note: every caller (the folders
+  // panel, Ctrl+Alt+D, the phone row, the brief) opens the note, and asks for `seedToday`, today's plan from the held
+  // figures, which the server writes only into a note THIS call makes (an existing note is opened unchanged).
+  const startToday = async ({ door } = {}) => {
+    if (openingTodayRef.current) return
     openingTodayRef.current = true
     setActionError('')
     try {
       const { note, created, templateMissing } = await openDailyNote({ templateId: dailyTemplateId, seedToday: true, door })
-      // The Daily brief's cached answer may say "Start today's note": it says the note exists at once (a return to the
-      // brief, or the brief still on screen, reads "Open today's note"), and is read again for the plan lines.
+      // The Daily brief's cached answer may say there is no note yet: it says the note exists at once, and is read again
+      // for the plan lines.
       mutateSwrKey(TODAY_READ_URL, (d) => d && {
         ...d, todayNote: { ...d.todayNote, id: note.id, title: note.title, missing: false, trashed: false },
       })
@@ -2398,25 +2431,23 @@ export default function NotebookTab() {
       if (templateMissing) {
         setActionError(DAILY_TEMPLATE_MISSING)
       }
-      if (!stay) openNote(note)
-      return true
+      openNote(note)
     } catch (e) {
       console.error('[notebook] open daily note failed', e)
       setActionError("Couldn't open today's note. Nothing was created.")
-      return false
     } finally {
       openingTodayRef.current = false
     }
   }
   // ⛔ None of these takes an argument, on purpose: they are click handlers and the shortcut's callback, so an event can
   // never be read as options. Each door is its own handler, naming itself: `openToday` (the list's button),
-  // `openTodayFromRow` (the phone row), `openTodayFromBrief` (the Daily brief's Open), `startTodayHere` (the brief's
-  // Start, final fix I4) and `openTodayRef` (Ctrl+Alt+D).
+  // `openTodayFromRow` (the phone row), `openTodayFromBrief` and `startTodayFromBrief` (the Daily brief's button, with a
+  // note there and without one) and `openTodayRef` (Ctrl+Alt+D).
   // Follow-up A: each door names itself (`today_door_used`, sent by openDailyNote when the note is there).
   const openToday = () => startToday({ door: 'list_button' })
   const openTodayFromRow = () => startToday({ door: 'phone_row' })
   const openTodayFromBrief = () => startToday({ door: 'brief_open' })
-  const startTodayHere = () => startToday({ stay: true, door: 'brief_start' })
+  const startTodayFromBrief = () => startToday({ door: 'brief_start' })
   const openTodayRef = useRef(openToday)
   openTodayRef.current = () => startToday({ door: 'shortcut' })
   useEffect(() => {
@@ -2432,13 +2463,13 @@ export default function NotebookTab() {
   // The New-note menu's other doors, ONE each (the notes list's New menu, its phone rows in ⋯, the phone "+" sheet):
   // null while its gate is off, so a menu lists no door that opens nothing.
   const openNewNoteSheet = () => setPickerOpen(true)
+  const closeNewNoteFirst = (fn) => (...args) => { setPickerOpen(false); fn(...args) }
   // Follow-up C: the picker's "Your templates" picks; its "Manage" and "Daily notes start from: ... Change" links open
   // the template manager at its Plain templates group (the New note sheet closes first: one room at a time).
   // Fix round 1 (2c): offered only while the manager's door can open (`stylesOn`); otherwise the picker keeps its own
   // Rename, Delete, Share and daily control (MemberTemplates' fallback), so nothing is ever left without a manager.
   // (2g) Where focus goes when the manager closes after its opener went away with the sheet: StylesManager's own.
   const manageTemplates = stylesOn ? (place) => { setPickerOpen(false); openStyles(place) } : null
-  const fromStyle = stylesOn ? () => setPickerOpen('kinds') : null
   const recordVoiceNote = voiceOn ? () => startVoiceNote('record') : null
 
   // VIS-5: the empty folder names its folder. Read from the folders list FolderSidebar already fetched
@@ -2446,13 +2477,23 @@ export default function NotebookTab() {
   const { cache: swrCache, mutate: swrMutate } = useSWRConfig()
   const activeFolderName = (folderId
     && swrCache.get('/api/j2/note-folders')?.data?.folders?.find((f) => f.id === folderId)?.name) || 'this folder'
+  // The list's name at the head of its bar: where the member is, in the panel's own words.
+  const folderWord = folderId === '__unfiled__' ? 'Unfiled'
+    : folderId && (activeFolderName === 'this folder' ? 'Folder' : activeFolderName)
+  const listTitle = (isTrashView && 'Trash') || (isArchiveView && 'Archived')
+    || activeView?.name
+    || [folderWord, tag && `#${tag}`].filter(Boolean).join(' · ')
+    || (tickerFilter && `${tickerFilter} notes`)
+    || (propertyFilter && 'Filtered notes')
+    || 'All notes'
   // "Move notes…": back to All notes, where every note can be selected and moved with the bulk bar's Move.
   const moveNotesHere = () => {
     const name = activeFolderName
     // Fix round 1 (review Important 3): selectAllNotes sets the explicit All-notes flag (`view=all`). A bare
     // setFolderId(null) left neither a filter nor the flag, so the member landed on Research Home.
     selectAllNotes()
-    setBulkNotice({ message: `Select the notes you want, then choose Move to put them in ${name}.`, tone: 'info' })
+    setPicking(true)
+    setBulkNotice({ message: `Select the notes you want, then choose “${name}” under Move to.`, tone: 'info' })
   }
   // Notebook simplify, Task 2: the filtered-empty message's "Clear filter". Every list filter goes (tag, ticker, saved
   // view, property filter and sort) and the member lands on All notes -- selectAllNotes sets the explicit `view=all`
@@ -2465,7 +2506,7 @@ export default function NotebookTab() {
     paneHeadingRef.current?.focus()
   }
 
-  // Notebook simplify, Task 3: the New ▾ "Reviews" group. The account is the member's selected one, the same hook
+  // Notebook simplify, Task 3: the New note window's "Draft a review". The account is the member's selected one, the same hook
   // Research Home's box reads (not fetched while drafts are off). One draft at a time; a failure says so in the
   // list's notice line, worded by the same door.
   const reviewsOn = reviewDraftsEnabled()
@@ -2500,29 +2541,9 @@ export default function NotebookTab() {
     }
   }
 
-  // Simplify pass 2 (C2): the three reviews are the second view of ONE row, "Draft a review", in the New menu and in the
-  // phone ⋯. Disabled while a draft runs (D4). The walkthrough's anchors are written once, here, and drawn by whichever
-  // menu is open: the two are never open together (opening one closes the other, and the New menu is not drawn on a
-  // phone), so an anchor is on the page at most once, and the phone tier's "Open Draft a review" step can wait for the
-  // first one. Pass 2 merged the walkthrough's weekly and monthly steps (the registry's six-step budget), so the
-  // monthly row carries no anchor.
-  const REVIEW_ROW_ANCHOR = {
-    daily: (p, c) => <button {...p} data-tour="review-drafts-daily">{c}</button>,
-    weekly: (p, c) => <button {...p} data-tour="review-drafts-weekly">{c}</button>,
-  }
-  const draftReviewRow = (more) => ({
-    key: 'reviews', label: 'Draft a review', icon: 'book', row: 'reviews',
-    children: REVIEW_PERIODS.map(({ period, label }) => ({
-      key: period, label, icon: 'book', run: () => runReviewDraft(period), disabled: Boolean(reviewDrafting), row: `review_${period}`,
-      render: REVIEW_ROW_ANCHOR[period],
-    })),
-    ...more,
-  })
-
-  // S11 (audit 2026-11-05): the notes list's three toolbar menus. Each item is the SAME handler its
+  // S11 (audit 2026-11-05): the notes list's toolbar menus. Each item is the SAME handler its
   // old toolbar button ran -- moved, never re-implemented -- and an item whose gate is off is absent.
   const viewMenu = useMenuButton('view')
-  const newMenu = useMenuButton('new')
   const moreMenu = useMenuButton('list_more')
 
   // Go-live wave 1 (A7): "Remove the sample notebook", a row of ⋯ at every width while the sample is active. It was
@@ -2597,100 +2618,70 @@ export default function NotebookTab() {
       return next
     }, { replace: true })
   }
-  const modeRow = ({ id, icon, short }) => ({ key: id, label: short, icon, checked: viewMode === id, run: () => chooseViewMode(id), row: id })
-  const chooseLayout = (layout) => {
-    trackNotebookEvent(NOTEBOOK_EVENTS.LIST_LAYOUT_USED, { layout })
-    setListLayout(layout)
+  const modeRow = ({ id, short }) => ({ key: id, label: short, checked: viewMode === id, run: () => chooseViewMode(id), row: id })
+  // List and Cards are the list's two looks, each a row of its own, so the menu always holds ONE tick.
+  const showList = (layout) => {
+    if (layout !== listLayout) {
+      trackNotebookEvent(NOTEBOOK_EVENTS.LIST_LAYOUT_USED, { layout })
+      setListLayout(layout)
+    }
+    if (viewMode !== 'list') chooseViewMode('list')
   }
+  const listAs = (layout) => viewMode === 'list' && (listLayout === 'cards') === (layout === 'cards')
+  const viewWord = listAs('cards') ? 'Cards' : currentView.short
   const viewMenuItems = [
-    ...VIEW_MODES.filter((m) => !m.more).flatMap((m) => [
-      modeRow(m),
-      // Notebook simplify, Task 3: List's own two-way choice, directly under it, while List is the mode.
-      m.id === 'list' && viewMode === 'list' && {
-        key: 'list-layout',
-        // Simplify pass 2 (A10): "Show as"; "layout" is the page-layout panels' word.
-        group: 'Show as',
-        className: styles.layoutGroup,
-        items: [
-          { key: 'rows', label: 'Rows', checked: listLayout === 'rows', run: () => chooseLayout('rows'), row: 'rows' },
-          { key: 'cards', label: 'Cards', checked: listLayout === 'cards', run: () => chooseLayout('cards'), row: 'cards' },
-        ],
-      },
-    ].filter(Boolean)),
+    { key: 'list', label: 'List', checked: listAs('rows'), run: () => showList('rows'), row: 'rows' },
+    { key: 'cards', label: 'Cards', checked: listAs('cards'), run: () => showList('cards'), row: 'cards' },
+    ...VIEW_MODES.filter((m) => !m.more && m.id !== 'list').map(modeRow),
     // Simplify pass 2 (C1): Graph and Timeline wait one press deeper, in a second view of this same menu. A saved view
     // or a `?view=graph` / `?view=timeline` link still opens them directly; while one is on, the trigger names it and
     // this row reads as the active one.
     {
-      key: 'more-views', label: 'More views', icon: 'more', current: Boolean(currentView.more), row: 'more_views',
+      key: 'more-views', label: 'More views', current: Boolean(currentView.more), row: 'more_views',
       children: VIEW_MODES.filter((m) => m.more).map(modeRow),
     },
-    // ⛔ NO Save view IN GRAPH MODE, nor in a mode the table marks `saveable: false` (Tasks): graph has
-    // nothing of its own to store, so a "saved" graph view would reopen as a plain Graph click -- a silent
-    // trap (competitive audit UX #18, 2026-09-22).
-    // Notebook simplify, Task 2: the menu now also lists the saved views (below), so it stays open to use while one
-    // is on; picking a mode leaves the saved view (the `?view=` effect clears it). Save view is not offered while a
-    // saved view is on: the ad-hoc filter it stores was cleared when the view was picked, so it would save a copy of
-    // nothing.
-    ...(!activeView && viewMode !== 'graph' && SAVEABLE_VIEW_MODES.has(viewMode) ? [
-      { key: 'sep', separator: true },
-      { key: 'save', label: 'Save view', icon: 'plus', run: () => setSaveViewOpen(true), row: 'save_view' },
-    ] : []),
   ]
-  const newMenuItems = [
-    { key: 'blank', label: 'Blank', icon: 'document', run: () => createNote(), row: 'blank' },
-    // "From a template": with the template switch on, the sheet with focus on the first note type (the old list
-    // caret's door); with it off there are no note types, and it is the plain sheet. Notebook simplify, Task 3: the
-    // "From an outline" row is gone -- it opened the same sheet (search first), one door too many.
-    { key: 'template', label: 'From a template', icon: 'library', run: fromStyle || openNewNoteSheet, row: 'template' },
-    // Go-live wave 1 (C1): the voice-notes walkthrough points at this row (a literal anchor, MenuRows `render`).
-    recordVoiceNote && {
-      key: 'voice', label: 'Voice note', icon: 'mic', run: recordVoiceNote, row: 'voice',
-      render: (p, c) => <button {...p} data-tour="new-note-voice">{c}</button>,
-    },
-    { key: 'import', label: 'Import', icon: 'upload', run: openImport, row: 'import' },
-    // Notebook simplify, Task 3: Research Home's "Reviews that write themselves", from the list too. Each runs the ONE
-    // drafting door (lib/reviewDraftRun.js); absent while review drafts are off, so no row opens nothing.
-    // Go-live wave 1 (C2): the review-drafts walkthrough points at the three rows (literal anchors).
-    reviewsOn && draftReviewRow({ render: (p, c) => <button {...p} data-tour="review-drafts-open">{c}</button> }),
-  ].filter(Boolean)
-  // On a phone "+ New", Today and AI give way to the floating "+" (S12) and the row, so ⋯ carries them there (CSS shows
-  // `phoneOnlyItem` rows at <=640px only): every toolbar action stays reachable at every width.
+  // ⛔ NO Save view IN GRAPH MODE, nor in a mode the table marks `saveable: false` (Tasks): graph has
+  // nothing of its own to store, so a "saved" graph view would reopen as a plain Graph click -- a silent
+  // trap (competitive audit UX #18, 2026-09-22).
+  // Notebook simplify, Task 2: the menu now also lists the saved views (below), so it stays open to use while one
+  // is on; picking a mode leaves the saved view (the `?view=` effect clears it). Save view is not offered while a
+  // saved view is on: the ad-hoc filter it stores was cleared when the view was picked, so it would save a copy of
+  // nothing.
+  const saveView = !activeView && viewMode !== 'graph' && SAVEABLE_VIEW_MODES.has(viewMode) ? () => setSaveViewOpen(true) : null
+  // On a phone "+ New" and Today give way to the floating "+" (S12) and the row, so the list's "…" carries the way into
+  // the New note window there (CSS shows `phoneOnlyItem` rows at <=640px only): every toolbar action stays reachable at
+  // every width.
   // Go-live wave 1 (D2): the toolbar's "AI" is desktop-only (>=1025px), so "Ask your Notebook" is a TOUCH-tier row
-  // (`touchOnlyItem`, <=1024px). (C1, C2) The New menu's Voice note and Reviews are phone rows here too: on a phone the
-  // "+ New" group is not drawn, and these two had no other door on the list there. They sit just under Import, high
-  // in the menu, so a walkthrough card at the foot of a phone screen never covers them.
+  // (`touchOnlyItem`, <=1024px). The New note row sits high in the menu, so a walkthrough card at the foot of a phone
+  // screen never covers it.
   const phoneOnly = styles.phoneOnlyItem
   const touchOnly = styles.touchOnlyItem
   const moreMenuItems = [
     // Final fix (C5): the same words as the toolbar's button and the first run ("Today's note").
-    { key: 'today', label: "Today's note", icon: 'sun', run: openTodayFromRow, className: phoneOnly, row: 'today_note' },
-    { key: 'ask', label: 'Ask your Notebook', icon: 'sparkle', run: openAiFromMenu, className: touchOnly, row: 'ask_notebook' },
-    // Final fix (A1): the template-gallery and template-library walkthroughs open here on a phone (a literal anchor).
+    // The folders panel holds it too, so it is a row here while that panel is closed, and always on touch.
+    { key: 'today', label: "Today's note", run: openTodayFromRow, className: sidebarOpen ? touchOnly : undefined, row: 'today_note' },
+    { key: 'ask', label: 'Ask your Notebook', run: openAiFromMenu, className: touchOnly, row: 'ask_notebook' },
+    // Final fix (A1): the walkthroughs that go through the New note window open it here on a phone (a literal anchor).
     {
-      key: 'template', label: 'New from a template', icon: 'library', run: openNewNoteSheet, className: phoneOnly, row: 'template',
+      key: 'template', label: 'More ways to start a note', run: openNewNoteSheet, className: phoneOnly, row: 'template',
       render: (p, c) => <button {...p} data-tour="new-from-template-phone">{c}</button>,
     },
-    { key: 'import', label: 'Import', icon: 'upload', run: openImport, className: phoneOnly, row: 'import' },
-    recordVoiceNote && {
-      key: 'voice', label: 'Voice note', icon: 'mic', run: recordVoiceNote, className: phoneOnly, row: 'voice',
-      render: (p, c) => <button {...p} data-tour="new-note-voice-phone">{c}</button>,
-    },
-    reviewsOn && draftReviewRow({ className: phoneOnly, render: (p, c) => <button {...p} data-tour="review-drafts-phone">{c}</button> }),
     // Tier 2 fix round 1 (review Important 1): on the phone Notebook list the Journal header's tools fold into this
     // row (lib/journalToolsDoor.js), so the header takes no row and nothing sits over the section strip.
     // Simplify pass 2 (A9): "Trade journal tools", so it is not read as a sibling of "My tools" below.
-    { key: 'journal-tools', label: 'Trade journal tools', icon: 'sliders', run: openJournalTools, className: phoneOnly, row: 'journal_tools' },
-    { key: 'export', label: 'Export', icon: 'download', run: () => setExportOpen(true), row: 'export' },
+    { key: 'journal-tools', label: 'Trade journal tools', run: openJournalTools, className: phoneOnly, row: 'journal_tools' },
+    { key: 'export', label: 'Export', run: () => setExportOpen(true), row: 'export' },
     // Go-live wave 1 (A7): at every width, only while the sample is active (its status read says so). Final fix residual
     // R3: right after Export, so on a desktop (no phone rows) More never opens with focus on this destructive row; on a
     // phone the menu scrolls inside the window above the "+" (C3), so it stays reachable there.
     // Simplify pass 2 (C6): one line on a phone ("Remove sample notebook"); the desktop words are unchanged.
     sampleActiveIds.length > 0 && {
-      key: 'remove-sample', label: SAMPLE_ROW_COPY[onPhone ? 'removeRowPhone' : 'removeRow'], icon: 'trash', run: () => removeSample(), row: 'remove_sample',
+      key: 'remove-sample', label: SAMPLE_ROW_COPY[onPhone ? 'removeRowPhone' : 'removeRow'], run: () => removeSample(), row: 'remove_sample',
     },
-    toolsOn && { key: 'tools', label: 'My tools', icon: 'wrench', run: openTools, row: 'my_tools' },
+    toolsOn && { key: 'tools', label: 'My tools', run: openTools, row: 'my_tools' },
     // S7 (one vocabulary): the journal styles manager is where a member manages templates.
-    stylesOn && { key: 'manage', label: 'Manage templates', icon: 'sliders', run: () => openStyles(), row: 'manage_templates' },
+    stylesOn && { key: 'manage', label: 'Manage templates', run: () => openStyles(), row: 'manage_templates' },
   ].filter(Boolean)
 
   // A successful import can create notes AND folders — refresh both. Notes
@@ -2759,6 +2750,19 @@ export default function NotebookTab() {
       return next
     }, { replace: true })
   }, [setSearchParams])
+  // Tier 2 part B: the earnings follow-up offer. Created only on its button; opened through the SAME finish a new note
+  // gets (landCreatedNote), which also strips the link's two parameters. It stands where the repair notice does.
+  const followupOffer = (
+    <FollowupOfferSlot
+      key={followupKey}
+      open={followupOpen}
+      searchParams={searchParams}
+      folderId={newNoteFolderId}
+      focusFallback={() => focusPaneTarget(null)}
+      onCreated={(created) => { if (created?.id) landCreatedNote(created, { fresh: true, replace: true }) }}
+      onDismiss={leaveFollowup}
+    />
+  )
 
   // One FolderSidebar's props, for the panel and for the phone note's folders sheet (fix round 1, Important 6).
   const folderSidebarProps = {
@@ -2781,6 +2785,7 @@ export default function NotebookTab() {
     // Notebook simplify, Task 5: the "Daily brief" row, directly under All notes (`?view=today`).
     isToday: isToday,
     onSelectToday: openTodayHome,
+    onOpenTodaysNote: openToday,
     onRenameTag: onRenameTag,
     extraFolderActions: extraFolderActions,
     // Wave 10 F7 (Part A): the saved views are read here, so their failure is said in the panel with the panel's own
@@ -2795,6 +2800,7 @@ export default function NotebookTab() {
       ref={wrapRef}
       className={`${styles.wrap} ${sidebarOpen ? '' : styles.collapsed} ${dragging ? styles.dragging : ''}`}
       data-list-toolbar={!noteId && !isToday ? '' : undefined}
+      data-menus="theme"
       style={{ '--nb-sb-w': `${sidebarWidth}px` }}
       // D2 (design finding D-1): a phone stacks the folder panel ABOVE the notes,
       // so a `?note=` link painted the folder panel first and put the note's title
@@ -2819,20 +2825,6 @@ export default function NotebookTab() {
           {noteId ? 'Skip to note' : 'Skip to notes list'}
         </a>
       </SkipLinkPortal>
-      {actionError && (
-        <div className={styles.actionError} role="alert">{actionError}</div>
-      )}
-      {/* Tier 2 part B: the earnings follow-up offer. Created only on its button; opened through the SAME finish a
-          new note gets (landCreatedNote), which also strips the link's two parameters. */}
-      <FollowupOfferSlot
-        key={followupKey}
-        open={followupOpen}
-        searchParams={searchParams}
-        folderId={newNoteFolderId}
-        focusFallback={() => focusPaneTarget(null)}
-        onCreated={(created) => { if (created?.id) landCreatedNote(created, { fresh: true, replace: true }) }}
-        onDismiss={leaveFollowup}
-      />
       {/* Wave 5: what a bulk action did, in words — and the way back from a
           trash or a move. Rendered here, above everything the action can
           unmount; the Undo has its own notice so no later sentence replaces it.
@@ -2840,8 +2832,17 @@ export default function NotebookTab() {
           fixed boxes at the same spot let a later sentence paint over Undo.
           The Undo is the LAST child: the stack grows upward from the bottom,
           so a sentence arriving later never moves the button under a finger. */}
-      {(undoNotice || bulkNotice) && (
+      {(undoNotice || bulkNotice || actionError) && (
         <div className={styles.bulkNoticeStack} style={noticeStackStyle} data-testid="bulk-notice-stack">
+          {actionError && (
+            <div className={`${styles.bulkNotice} ${styles.bulkNoticeError}`} role="alert">
+              <span className={styles.bulkNoticeText}>{actionError}</span>
+              <button type="button" className={styles.bulkNoticeClose} onClick={() => setActionError('')}
+                aria-label="Dismiss this message">
+                <UIcon name="x" size={16} gold={false} />
+              </button>
+            </div>
+          )}
           {bulkNotice && (
             <div
               className={`${styles.bulkNotice} ${bulkNotice.tone === 'error' ? styles.bulkNoticeError : ''}`}
@@ -2891,7 +2892,7 @@ export default function NotebookTab() {
                 onClick={() => setBulkNotice(null)}
                 aria-label="Dismiss this message"
               >
-                <UIcon name="x" size={12} gold={false} />
+                <UIcon name="x" size={16} gold={false} />
               </button>
             </div>
           )}
@@ -2920,7 +2921,7 @@ export default function NotebookTab() {
                 onClick={() => { undoQueuedRef.current = false; setUndoNotice(null) }}
                 aria-label="Dismiss this message"
               >
-                <UIcon name="x" size={12} gold={false} />
+                <UIcon name="x" size={16} gold={false} />
               </button>
             </div>
           )}
@@ -2983,7 +2984,7 @@ export default function NotebookTab() {
         {!noteId && !isToday && (
           <h2 ref={paneHeadingRef} tabIndex={-1} className={styles.paneHeading} data-focus-fallback="">{paneHeading}</h2>
         )}
-        {/* Finish program, lane FE2 round 2: this confirm and its error line sit ABOVE the
+        {/* Finish program, lane FE2 round 2: this confirm sits ABOVE the
             note / Research Home / notes-list branches. They used to be inside the notes-list
             branch only, while the folders panel (and its saved views) is also shown beside
             Research Home and beside an open note: there the Delete button set the state and
@@ -2997,7 +2998,7 @@ export default function NotebookTab() {
             state lives, which is here, not FolderSidebar). */}
         {deleteViewTarget && (
           <ConfirmModal
-            title={`Delete view "${deleteViewTarget.name}"?`}
+            title={`Delete view “${deleteViewTarget.name}”?`}
             body="This removes the saved view. It does not delete any notes."
             confirmLabel="Delete"
             tone="danger"
@@ -3007,9 +3008,6 @@ export default function NotebookTab() {
             fallbackFocus={treeRowOf(() => firstFocusable(
               paneHeadingRef, () => wrapRef.current?.querySelector('[data-all-notes-row]')))}
           />
-        )}
-        {savedViewError && (
-          <div className={styles.error} role="alert">{savedViewError}</div>
         )}
         {noteId ? (
           <>
@@ -3038,6 +3036,10 @@ export default function NotebookTab() {
             tabIndex={-1}
             className={styles.notePane}
             data-note-pane="main"
+            onInputCapture={keepBlank}
+            onPasteCapture={keepBlank}
+            onDropCapture={keepBlank}
+            onClickCapture={keepBlankOnPress}
             role={sideId ? 'region' : undefined}
             aria-label={sideId ? 'Main note' : undefined}
           >
@@ -3099,15 +3101,13 @@ export default function NotebookTab() {
               aria-label="Side note"
             >
               <div className={styles.sidePaneBar}>
-                <span className={styles.sidePaneLabel}>Beside</span>
+                <button type="button" className={styles.sidePaneBtn} onClick={closeSide}
+                  aria-label="Close the side note" title="Close the side note">
+                  <UIcon name="x" {...TOOLBAR_ICON} />
+                </button>
                 <button type="button" className={styles.sidePaneBtn} onClick={swapPanes}
                   title="Put this note on the left and the other on the right">
-                  <UIcon name="columns" size={12} gold={false} />
                   Swap panes
-                </button>
-                <button type="button" className={styles.sidePaneClose} onClick={closeSide}
-                  aria-label="Close the side note" title="Close the side note">
-                  <UIcon name="x" size={12} gold={false} />
                 </button>
               </div>
               {paneNotice?.pane === 'side' && (
@@ -3148,11 +3148,12 @@ export default function NotebookTab() {
         ) : isToday ? (
           // Audit 2026-11-05, S15 (M1): the Daily brief (the Today home) -- one read, the cards in the session's order.
           <>
+          {followupOffer}
           {repairNotice}
           <TodayHome
             onOpenNote={openNote}
             onOpenToday={openTodayFromBrief}
-            onStartToday={startTodayHere}
+            onStartToday={startTodayFromBrief}
             headingRef={paneHeadingRef}
             dailyTemplateId={dailyTemplateId}
             onNotice={(message) => setBulkNotice({ message, tone: 'info' })}
@@ -3164,13 +3165,16 @@ export default function NotebookTab() {
             Left and Right inside it, Home and End to its ends). Tabindex only. */}
         <div className={styles.toolbar} role="toolbar" aria-label="Notes list tools"
           ref={listToolbar.ref} onKeyDown={listToolbar.onKeyDown} onFocus={listToolbar.onFocus}>
-          {isArchiveView && <span className={styles.trashLabel}>Archived</span>}
+          {/* The list's name and how many notes it holds, then a cross that goes back to all of them. On a phone the
+              Folders dropdown says the name (the CSS hides this one). The pane's own heading says it to a reader. */}
+          <span className={styles.listTitle}>
+            <span className={styles.listName} title={listTitle}>{listTitle}</span>
+            {notes.length > 0 && <span className={styles.listCount}>{total ?? notes.length}</span>}
+          </span>
           {/*
-            S11 + VIS-4 (audit 2026-11-05, V2): ONE row, in this order -- a labelled View menu (every mode,
-            and Save view inside it), sort, Today, "+ New" with its ▾ (Blank · From a template · Voice note ·
-            Import) as the ONLY solid primary, and ⋯ (Export, My tools, Manage templates). It replaced eight
-            44 px buttons, seven unlabelled view icons and a Save view link. Every action that was on the row
-            is still one menu away: NotebookTab.toolbar.test.jsx enumerates them. The three menus run the ONE
+            S11 + VIS-4 (audit 2026-11-05, V2): ONE row, in this order -- what the list is, a View menu (every mode,
+            and Save this view inside it), sort, AI, "+ New" with its ▾ as the ONLY solid primary, and "…". Every
+            action is on the row or one menu away: NotebookTab.toolbar.test.jsx enumerates them. The menus run the ONE
             menu-button engine (`useMenuButton`, NewNoteMenu.jsx); each trigger is a literal <button> here so
             its tour anchor stays a literal attribute (tourAnchors.test.js).
           */}
@@ -3178,19 +3182,37 @@ export default function NotebookTab() {
               at <=640px and hides the standalone toggle above), so folders, view and sort are ONE 44 px row. */}
           {!sidebarOpen && (
             // Review Minor 17: it discloses the folders panel, and says so.
-            <button type="button" className={`btn btn-secondary btn-sm ${styles.phoneFolders}`} onClick={toggleSidebar}
+            <button type="button" className={`btn btn-ghost btn-sm ${styles.phoneFolders}`} onClick={toggleSidebar}
               aria-expanded={sidebarOpen} aria-controls="notebook-folders-panel">
-              <span className="sr-only">Folder: </span>{folderId ? activeFolderName : 'All notes'}
+              <span className="sr-only">Folder: </span><span className={styles.listName}>{listTitle}</span>
               <UIcon name="chevronDown" {...TOOLBAR_ICON} />
             </button>
           )}
+          {(folderId || tag || activeView || propertyFilter || tickerFilter) && (
+            <button
+              type="button"
+              className={`btn btn-ghost btn-sm btn-icon ${styles.toolBtn} ${styles.clearBtn}`}
+              onClick={() => {
+                setFolderId(null); setTag(null)
+                setActiveView(null); setPropertyFilter(null); setPropertySort(null)
+                setTickerFilter(null)
+              }}
+              aria-label="Clear filter"
+              title="Show all notes"
+            >
+              <UIcon name="x" {...TOOLBAR_ICON} />
+            </button>
+          )}
+          {tickerFilter && (folderId || tag || activeView) && (
+            <span className={styles.tickerFilterChip}>${tickerFilter}</span>
+          )}
           {!isShelfView && (
             <div className={styles.menuSlot}>
-              <button {...viewMenu.triggerProps} type="button" className={`btn btn-secondary btn-sm ${styles.toolBtn}`}
-                data-tour="view-switcher" onPointerEnter={preloadSavedViewsGroup} onFocus={preloadSavedViewsGroup}>
-                {/* the words ARE the name: "View: List" (a menu button, so a reader hears "menu"). On a phone "View:" is
-                    read out but not drawn: with it, "Calendar" pushed ⋯ onto a line of its own. */}
-                <span><span className={styles.viewWord}>View:</span>{' '}{currentView.short}</span>
+              <button {...viewMenu.triggerProps} type="button" className={`btn btn-ghost btn-sm ${styles.toolBtn}`}
+                data-tour="view-switcher" title="How the notes are shown" onPointerEnter={preloadSavedViewsGroup} onFocus={preloadSavedViewsGroup}>
+                {/* the words ARE the name: "View: List" (a menu button, so a reader hears "menu"); "View:" is read out,
+                    not drawn */}
+                <span><span className="sr-only">View: </span>{viewWord}</span>
                 <UIcon name="chevronDown" {...TOOLBAR_ICON} />
               </button>
               {viewMenu.open && (
@@ -3206,66 +3228,20 @@ export default function NotebookTab() {
                     onRenameView={onRenameView}
                     onDeleteView={onDeleteViewRequest}
                     onAddStarterViews={savedViewsLoading || savedViewsError ? null : addStarterThesisViews}
+                    onSaveView={saveView}
                     loadFailed={Boolean(savedViewsError)}
                   />}
                 </div>
               )}
             </div>
           )}
-          {isTrashView ? (
-            // Trash view sort is fixed (most recently deleted first) — the
-            // toolbar's Recently-updated/Recently-created/Title options are
-            // for the active library, not a meaningful choice here.
-            <span className={styles.trashLabel}>Trash</span>
-          ) : (
-            // VIS-6 (live finding, 390 px): the touch tier's `select { font-size: 16px !important }` (tokens.css, it
-            // stops iOS zooming on focus) drew "Updated" far larger than Folders and View beside it. The select is a
-            // transparent layer over `.sortFace`, a face drawn with the SAME button classes as View. The select is still
-            // the control (its name, its keyboard, the native picker); the face is aria-hidden. At every width: on a
-            // computer the bare select was the one outlined box in a row of soft buttons.
-            <span className={styles.sortWrap} data-sort-wrap="">
-            <span className={`btn btn-secondary btn-sm ${styles.toolBtn} ${styles.sortFace}`} aria-hidden="true" data-sort-face="">
-              {SORT_OPTIONS.find((o) => o.value === sortField)?.[onPhone ? 'short' : 'label'] || 'Sort'}
-              <UIcon name="chevronDown" {...TOOLBAR_ICON} />
-            </span>
-            <select
-              className={styles.sortSelect}
-              // FX4 (wave 10, coordinator round 2): the Table view's header
-              // buttons can now set `sort` to a DIRECTIONAL value
-              // (`updated_asc`/`title_desc`) this dropdown has no option
-              // for -- an unmapped `value` renders as an unselected control,
-              // which would read as "nothing chosen" while the table is very
-              // much sorted. Show the FIELD regardless of direction; picking
-              // an option here still resets to that field's natural
-              // direction, which is the expected behavior either way.
-              value={sortField}
-              onChange={(e) => setSort(e.target.value)}
-              // Wave 8 (8A, axe select-name): a select with no name is read as
-              // "combo box, Recently updated" with nothing saying what it orders.
-              aria-label="Sort notes"
-            >
-              {/* Tier 2 (production check of Tier 1b, 390 px): "Recently upd…" was cut off and pushed ⋯ onto a line
-                  of its own. On a PHONE the words are compact (review minor 12: only there); the control's NAME
-                  ("Sort notes") says what they order. Wider screens keep "Recently updated". */}
-              {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{onPhone ? o.short : o.label}</option>)}
-            </select>
-            </span>
-          )}
-          {tickerFilter && (
-            <span className={styles.tickerFilterChip}>${tickerFilter}</span>
-          )}
-          {(folderId || tag || activeView || propertyFilter || tickerFilter) && (
-            <button
-              type="button"
-              className={`btn btn-ghost btn-sm ${styles.toolBtn}`}
-              onClick={() => {
-                setFolderId(null); setTag(null)
-                setActiveView(null); setPropertyFilter(null); setPropertySort(null)
-                setTickerFilter(null)
-              }}
-            >
-              Clear filter
-            </button>
+          {/* The Trash has one order (last deleted first), and these five views place their notes by date or by link:
+              an order to pick would do nothing there. FX4 (wave 10): the Table's own headers can set a DIRECTIONAL
+              sort (`updated_asc`), so the FIELD is shown; a pick goes back to that field's natural direction.
+              Tier 2: on a phone the words are compact ("Updated"); the control's name says what they order. */}
+          {!isTrashView && (isShelfView || !['calendar', 'tasks', 'timeline', 'graph'].includes(viewMode)) && (
+            <ChoiceMenu value={sortValue} onChange={pickSort} ariaLabel="Sort notes" title="Sort notes"
+              btnClassName={styles.sortBtn} options={sortOptions} />
           )}
           <div className={styles.newWrap}>
             {/* Notebook simplify, Task 5: Research home's notebook-wide Ask (and "Or tell Notebook what to change"
@@ -3273,7 +3249,7 @@ export default function NotebookTab() {
             <button
               ref={aiBtnRef}
               type="button"
-              className={`btn btn-secondary btn-sm ${styles.toolBtn} ${styles.aiBtn}`}
+              className={`btn btn-ghost btn-sm ${styles.toolBtn} ${styles.aiBtn}`}
               onClick={toggleAi}
               onPointerEnter={warmAiPanel}
               onFocus={warmAiPanel}
@@ -3284,18 +3260,8 @@ export default function NotebookTab() {
               <UIcon name="sparkle" {...TOOLBAR_ICON} />
               AI
             </button>
-            <button
-              type="button"
-              className={`btn btn-secondary btn-sm ${styles.toolBtn} ${styles.todayBtn}`}
-              onClick={openToday}
-              title="Open today's daily note (Ctrl+Alt+D)"
-              aria-keyshortcuts="Control+Alt+D Meta+Alt+D"
-            >
-              <UIcon name="sun" {...TOOLBAR_ICON} />
-              Today's note
-            </button>
-            {/* "+ New" makes a blank note in one press; its ▾ lists every way in. The group carries the
-                base tour's Import step: Import lives in this ▾ now (tourCopy.js says so). */}
+            {/* "+ New" makes a blank note in one press; the ▾ beside it opens the New note window, every other way
+                in. The group carries the base tour's Import step: Import is a row of that window (tourCopy.js). */}
             <div className={styles.newSplit} data-tour="import">
               <button
                 type="button"
@@ -3304,32 +3270,29 @@ export default function NotebookTab() {
                 disabled={creating}
                 data-tour="new-note"
                 data-guide="journal.newNote"
+                title="New note"
                 // Go-live wave 1: the voice tour's "Make a note first" card focuses this ("Show me where",
                 // tourStart.js UNREACHABLE_COPY.firstNote); it was Research Home's "Start a note". Not a tour anchor.
                 data-start-note=""
               >
-                + New
+                <UIcon name="plus" {...TOOLBAR_ICON} />
+                <span><span className="sr-only">+ </span>New</span>
               </button>
-              <button {...newMenu.triggerProps} type="button"
-                className={`btn btn-primary btn-sm ${styles.toolBtn} ${styles.newCaret}`}
-                aria-label="More ways to start a note" data-tour="templates">
+              <button type="button" className={`btn btn-primary btn-sm ${styles.toolBtn} ${styles.newCaret}`}
+                onClick={openNewNoteSheet} disabled={creating} aria-haspopup="dialog" aria-expanded={Boolean(pickerOpen)}
+                aria-label="More ways to start a note" title="More ways to start a note" data-tour="templates">
                 <UIcon name="chevronDown" {...TOOLBAR_ICON} />
               </button>
-              {newMenu.open && (
-                <div {...newMenu.menuProps} aria-label="Start a note">
-                  <MenuRows menu={newMenu} items={newMenuItems} label="Start a note" />
-                </div>
-              )}
             </div>
             <div className={styles.menuSlot}>
               <button {...moreMenu.triggerProps} type="button" className={`btn btn-ghost btn-sm btn-icon ${styles.toolBtn}`}
-                aria-label="More notebook actions" title="More notebook actions" data-tour="styles-button"
+                aria-label="Options for the Notebook" title="Options for the Notebook" data-tour="styles-button"
                 data-journal-tools-door="">
                 <UIcon name="more" {...TOOLBAR_ICON} />
               </button>
               {moreMenu.open && (
-                <div {...moreMenu.menuProps} aria-label="More notebook actions">
-                  <MenuRows menu={moreMenu} items={moreMenuItems} label="More notebook actions" />
+                <div {...moreMenu.menuProps} aria-label="Options for the Notebook">
+                  <MenuRows menu={moreMenu} items={moreMenuItems} label="Options for the Notebook" />
                 </div>
               )}
             </div>
@@ -3342,6 +3305,7 @@ export default function NotebookTab() {
 
         <NoteConnectorsTrustStrip />
 
+        {followupOffer}
         {repairNotice}
 
         <ExportDialog
@@ -3374,7 +3338,7 @@ export default function NotebookTab() {
             allSelected={selection.allSelected}
             onSelectAll={selection.selectAll}
             // F4 / A2R-04: "Clear" unmounts the bar it sits in -- focus goes to the list's heading.
-            onClear={() => { selection.clear(); paneHeadingRef.current?.focus() }}
+            onClear={() => { selection.clear(); setPicking(false); paneHeadingRef.current?.focus() }}
             trashView={isTrashView}
             archiveView={isArchiveView}
             busy={bulkBusy}
@@ -3422,10 +3386,8 @@ export default function NotebookTab() {
         ) : notes.length === 0 && error ? (
           // ⛔ BEFORE every "nothing here" below: a read that failed is not an empty notebook, folder or trash. It said
           // "Couldn't load your notes" and, right under it, "Your notebook is empty." with the templates to start from.
-          <div className={styles.empty} data-empty="failed">
-            <p>Your notes didn't load this time.</p>
-            <p className={styles.emptyHint}>Nothing was changed or deleted.</p>
-          </div>
+          // The line above says what failed and asks again; here only what the member must not fear.
+          <p className={styles.emptyHint} data-empty="failed">Nothing was changed or deleted.</p>
         ) : notes.length === 0 && isTrashView ? (
           <div className={styles.empty}>
             <p>Trash is empty.</p>
@@ -3468,39 +3430,35 @@ export default function NotebookTab() {
             )}
           </div>
         ) : notes.length === 0 ? (
-          <div className={styles.empty}>
-            <p>Your notebook is empty.</p>
-            <p className={styles.emptyHint}>
-              Start from a template, or a blank page.
-            </p>
-            {!hasActiveFilters && (
-              <div className={styles.emptyImportPitch}>
-                <p className={styles.emptyHint}>
-                  Bring your notes from Notion, Obsidian, Evernote, or anywhere else.
-                </p>
-                <div className={styles.emptyActions}>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={openImport}
-                    aria-haspopup="dialog"
-                  >
-                    <UIcon name="upload" size={16} gold={false} />
+          // The empty Notebook: one line, then the ways to begin. While the Get started card is up its steps are those
+          // ways, and nothing else is offered beside them (a failed sample still says so here).
+          <div className={styles.empty} data-empty="none">
+            <p>No notes yet</p>
+            {!stepsPending && !stepsUp && (
+              <div className={styles.emptyActions}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => createNote()} disabled={creating}>
+                  New note
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={openNewNoteSheet} disabled={creating}
+                  aria-haspopup="dialog">
+                  Choose a template
+                </button>
+              </div>
+            )}
+            {!stepsPending && (
+              <div className={styles.emptyActions}>
+                {!stepsUp && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={openImport} aria-haspopup="dialog">
                     Import notes
                   </button>
-                  <SampleNotebookDoor {...sampleNotebook} />
-                </div>
+                )}
+                <SampleNotebookDoor {...sampleNotebook} />
               </div>
             )}
             {/* The get-started list renders only for a member with no notes, while its switches are on and it is not
                 closed (GettingStartedChecklist decides; nothing is fetched otherwise). */}
-            <GettingStartedChecklist hasAnyNotes={hasAnyNotes} onCreateNote={() => createNote()}
+            <GettingStartedChecklist hasAnyNotes={hasAnyNotes} onCreateNote={() => createNote()} onImport={openImport}
               onAddSample={auth?.isPaid === true ? sampleNotebook.add : null} />
-            {/* P5 final fix: not while the New note sheet is open, so the page holds ONE picker (one
-                gallery door for a tour to wait on, one "How do you trade?", ruling P5-T10-R2). */}
-            <div className={styles.emptyPicker}>
-              {!pickerOpen && !gridWaits && <TemplatePicker onPick={handlePick} onPickMember={createFromMemberTemplate} onLandNote={landTemplateNote} busy={creating} kindSection={kindSection(false)} onManageTemplates={manageTemplates} />}
-            </div>
           </div>
         ) : (
           <>
@@ -3589,11 +3547,13 @@ export default function NotebookTab() {
               */
               <NoteGraphView onOpenNote={(id) => openNote({ id })} />
             ) : viewMode === 'table' && !isShelfView ? (
+              <>
+              {pickBar}
               <NotesTableView
                 notes={notes}
                 propertyDefs={propertyDefs}
                 sort={sort}
-                onSortChange={setSort}
+                onSortChange={chooseSort}
                 propertySort={activeView ? activeView.spec?.propertySort : propertySort}
                 onPropertySortChange={handlePropertySort}
                 onQuickFilter={handleQuickFilter}
@@ -3606,13 +3566,17 @@ export default function NotebookTab() {
                   onToggle: (n, opts) => selection.toggle(n.id, opts),
                   allSelected: selection.allSelected,
                   someSelected: selection.count > 0,
+                  picking,
                   onToggleAll: () => (selection.allSelected ? selection.clear() : selection.selectAll()),
                 } : null}
               />
+              </>
             ) : (
-              // Lane KEYS round 5: the list is ONE Tab stop. Down and Up go note to note,
-              // Right and Left between a note's own controls. Shift+Arrow stays 13Q-5's.
-              // Notebook simplify, Task 3: rows by default (one column, hairlines), or the card grid ("Cards").
+              <>
+              {pickBar}
+              {/* Lane KEYS round 5: the list is ONE Tab stop. Down and Up go note to note, Right and Left between a
+                  note's own controls. Shift+Arrow stays 13Q-5's. Notebook simplify, Task 3: rows by default (one
+                  column, hairlines), or the card grid ("Cards"). */}
               <div className={listLayout === 'cards' ? styles.grid : styles.rows} data-list-layout={listLayout}
                 role="group" aria-label="Notes" ref={notesGrid.ref} onFocus={notesGrid.onFocus}
                 onKeyDown={(e) => { handleSelectionGridKeyDown(e); notesGrid.onKeyDown(e) }}>
@@ -3627,11 +3591,13 @@ export default function NotebookTab() {
                     blocked={blockedNoteIds.has(n.id)}
                     selectable={selectionOn}
                     selected={selection.isSelected(n.id)}
-                    selecting={selection.count > 0}
+                    selecting={picking || selection.count > 0}
+                    pickOnPress={picking}
                     onToggleSelect={(note, opts) => selection.toggle(note.id, opts)}
                   />
                 ))}
               </div>
+              </>
             )}
             {/* Incremental loading over infinite scroll: simpler, testable,
                 and it never fights the page's own scroll container (`.main`
@@ -3639,28 +3605,24 @@ export default function NotebookTab() {
                 the wrong element is a standing trap in this codebase). Page
                 size stays 100; this always shows how many of how many are
                 loaded so the honest total (above, in the sidebar badge) is
-                never contradicted by a grid that quietly stops at 100. */}
-            <div className={styles.loadMoreRow}>
-              <span className={styles.loadMoreCount}>
-                {/* `total` is only undefined mid-flight/on error, which this
-                    branch can't actually reach (`notes.length > 0` implies
-                    the response that produced `notes` also carried `total`)
-                    — `?? notes.length` is defensive, not load-bearing
-                    (final-review C2: `total` is no longer coerced to 0). */}
-                Showing {notes.length} of {total ?? notes.length} note{(total ?? notes.length) === 1 ? '' : 's'}
-              </span>
-              {hasMore && (
+                never contradicted by a grid that quietly stops at 100. With
+                every note on screen there is nothing to say: the count stands
+                beside the list's name. */}
+            {hasMore && (
+              <div className={styles.loadMoreRow}>
+                <span className={styles.loadMoreCount}>
+                  Showing {notes.length} of {total ?? notes.length} notes
+                </span>
                 <button
                   type="button"
                   className={styles.loadMoreBtn}
                   onClick={loadMore}
                   disabled={isLoadingMore}
                 >
-                  <UIcon name="chevronDown" size={14} gold={false} />
                   {isLoadingMore ? 'Loading…' : 'Load more'}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </>
         )}
           </>
@@ -3676,50 +3638,32 @@ export default function NotebookTab() {
           returnFocusTo={importReturnFocus}
           onClose={() => setImportOpen(false)}
           onImported={handleImported}
+          onShow={(id) => { setImportOpen(false); handleSelectFolder(id) }}
         />
         {stylesOn && <StylesManager open={stylesOpen} onClose={() => setStylesOpen(false)} blockedNoteIds={[...(blockedNoteIds || [])]}
-          show={stylesAsk.show} showKey={stylesAsk.n} onUsePlain={createFromMemberTemplate} />}
-        {/* P0.1: the New-note sheet and the voice-note dialog are mounted OUTSIDE the pane's
+          show={stylesAsk.show} showKey={stylesAsk.n} onUsePlain={createFromMemberTemplate} onLandNote={landTemplateNote} />}
+        {/* P0.1: the New note window and the voice-note dialog are mounted OUTSIDE the pane's
             branches, so a door beside an open note (the phone "+" sheet) is never a dead button.
             (Research Home's "New note" menu was the first such door; it went in go-live wave 1.) */}
-        <Sheet
-          open={!!pickerOpen}
+        <NewNoteWindow
+          open={Boolean(pickerOpen)}
           onClose={() => setPickerOpen(false)}
-          title="New note"
-          // F4 / A2R-08: named by its visible title (it had no name at all).
-          labelledByTitle
-          variant="auto"
-          maxWidth={720}
-        >
-          {voiceOn && (
-            <div className={styles.voiceStarts} role="group" aria-label="Start from audio">
-              <span className={styles.voiceStartsLabel}>Start from audio</span>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => startVoiceNote('record')}>
-                <UIcon name="mic" size={15} gold={false} /> Voice note
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => startVoiceNote('upload')}>
-                <UIcon name="upload" size={15} gold={false} /> Upload recording
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => startVoiceNote('desk')}>
-                <UIcon name="desk" size={15} gold={false} /> From a Desk session
-              </button>
-            </div>
-          )}
-          {canvasOn && (
-            <div className={styles.canvasStart} role="group" aria-label="Plan a trade">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={createCanvas} disabled={creating}>
-                <UIcon name="board" size={15} gold={false} /> Trade-plan canvas
-              </button>
-              <span className={styles.canvasStartHint}>
-                A board for a chart, your entry, stop and target, and notes — then link it from your thesis.
-              </span>
-            </div>
-          )}
-          {/* 13Q-5: autoFocus only in the Sheet dialog -- the inline empty-notebook
-              mount above (the picker at the empty-notebook branch) must never steal focus from a
-              page load. */}
-          <TemplatePicker onPick={handlePick} onPickMember={createFromMemberTemplate} onLandNote={landTemplateNote} busy={creating} autoFocusSearch={pickerOpen !== 'kinds'} kindSection={kindSection(pickerOpen === 'kinds')} onManageTemplates={manageTemplates} />
-        </Sheet>
+          onPick={handlePick}
+          onPickMember={createFromMemberTemplate}
+          onLandNote={landTemplateNote}
+          onManageTemplates={manageTemplates}
+          busy={creating}
+          autoFocusSearch
+          kindSection={kindSection}
+          recentKinds={recentKinds}
+          starts={{
+            onVoice: recordVoiceNote,
+            onCanvas: canvasOn ? createCanvas : null,
+            onImport: closeNewNoteFirst(openImport),
+            onReview: reviewsOn ? closeNewNoteFirst(runReviewDraft) : null,
+            reviewing: Boolean(reviewDrafting),
+          }}
+        />
 
         {voiceNote && voiceOn && (
           <VoiceNoteDialog
@@ -3757,16 +3701,17 @@ export default function NotebookTab() {
           {/* Fix round 2 (N4): every choice in the sheet CLOSES it first, then acts -- a folder or a note leaves this
               note, which unmounts the sheet and its trigger; closing first lets the Sheet release its lock and hand
               focus back in order. (N3: the in-page panel is `inert` meanwhile.) */}
-          <FolderSidebar {...folderSidebarProps} sidebarOpen onToggleSidebar={() => setFolderSheet(false)}
+          <FolderSidebar {...folderSidebarProps} sidebarOpen onToggleSidebar={null}
             onSearchModeChange={NOOP}
             onSelectFolder={closeSheetThen(handleSelectFolder)} onSelectTag={closeSheetThen(handleSelectTag)}
             onOpenNote={closeSheetThen(openNote)}
-            onSelectAllNotes={closeSheetThen(selectAllNotes)} onSelectToday={closeSheetThen(openTodayHome)} />
+            onSelectAllNotes={closeSheetThen(selectAllNotes)} onSelectToday={closeSheetThen(openTodayHome)}
+            onOpenTodaysNote={closeSheetThen(openToday)} />
         </FolderSheet>
       )}
       <NotebookPlusFab ref={plusRef} open={plusOpen} onOpen={() => setPlusOpen(true)} />
       <NotebookPlusSheet open={plusOpen} onClose={() => setPlusOpen(false)} returnFocusTo={plusRef}
-        onQuickNote={() => createNote()} onVoiceNote={recordVoiceNote}
+        onQuickNote={() => createNote()} onVoiceNote={recordVoiceNote} onMoreWays={openNewNoteSheet}
         onPhoto={(file) => createNote({ title: 'Chart screenshot', onCreated: (c) => holdImageForNote(c.id, file) })}
         onAskNotebook={auth?.isPaid === true ? openAiFromPlus : null} busy={creating} />
     </div>

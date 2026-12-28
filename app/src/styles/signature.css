@@ -21,7 +21,7 @@
   --set-bright: #f8f7f3;
   --set-dim: #a9a59b;
   --set-rest: #c9c6be;
-  --set-faint: #93939a;
+  --set-faint: #97979e;     /* the spec's #93939a, a step lighter: that read under 4.5:1 on a selected row in Nord */
   --set-soft: rgba(248, 247, 243, .06);
   --set-soft-hi: rgba(248, 247, 243, .11);
   --set-soft-top: rgba(248, 247, 243, .09);
@@ -75,10 +75,10 @@
   --set-good: #1a703f;              /* its own green: --success-ink follows the member's up/down pick, so with red for up "good" was the red of "bad" */
   --set-bad: var(--error-ink);
   --set-warn: var(--warn);          /* the dark amber read 1.5:1 on white */
-  --set-blue: #1d5fc4;
+  --set-blue: #1c5dbf;
   --set-violet: #6b46c1;
   --set-teal: #0f6b63;
-  --set-orange: #a04a08;
+  --set-orange: #9d4808;
   --set-up: var(--success-ink);
   --set-down: var(--danger-ink);
   --set-on-fill: #ffffff;
@@ -128,6 +128,14 @@
   --pick-ring: var(--set-ring);
   --pick-shadow: var(--set-shadow);
   --pick-scheme: dark;
+  --pick-main: var(--set-soft-top);
+  --pick-main-hi: var(--set-soft-top-hi);
+  --pick-main-ink: var(--set-bright);
+  --pick-scrim: var(--set-scrim);
+  --pick-switch-on: var(--set-text);
+  --pick-swatch-edge: color-mix(in srgb, var(--set-bright) 14%, transparent);   /* a white swatch keeps an edge on a white panel */
+  --pick-check-a: #2a2c31;   /* the checker under a see-through colour */
+  --pick-check-b: #1d1e22;
   /* and the older graphite names (tokens.css), for a window those pages share with the Charts board (its picture button) */
   --signature-panel: var(--set-raised);
   --signature-card: var(--set-card);
@@ -135,14 +143,21 @@
   --signature-well: var(--set-well);
   --signature-sel: var(--set-selected);
   --signature-line: var(--set-line);
+  --signature-row: var(--set-line);
   --signature-outline: var(--set-outline);
   --signature-text: var(--set-text);
   --signature-bright: var(--set-bright);
   --signature-rest: var(--set-rest);
   --signature-dim: var(--set-dim);
   --signature-faint: var(--set-faint);
+  --signature-down: var(--set-bad);
+  --signature-warn: var(--set-warn);
 }
 /* `inherit` would be the custom property's own keyword, not the word: it took the parent's empty value, and a list opened
    on a light page had a dark scroll bar. */
 [data-theme='light'] [data-menus='theme'],
-[data-theme='light'][data-menus='theme'] { --pick-scheme: light; }
+[data-theme='light'][data-menus='theme'] {
+  --pick-scheme: light;
+  --pick-check-a: #ffffff;
+  --pick-check-b: #d5d8dc;
+}

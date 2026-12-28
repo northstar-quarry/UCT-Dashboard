@@ -74,13 +74,15 @@ describe('money on the pages under the bar', () => {
 
 describe('a phone shows the whole of it', () => {
   it('two fields side by side may shrink: a number field\'s own width pushed Entry price off the screen', () => {
-    const shell = css('components/ModalShell.module.css')
-    expect(rule(shell, '.grid2')).toContain('repeat(2, minmax(0, 1fr))')
-    expect(rule(shell, '.numberInputInner')).toContain('min-width: 0')
-    expect(rule(shell, '.field')).toContain('min-width: 0')
+    const form = css('components/formParts.module.css')
+    expect(rule(form, '.row, .row3')).toContain('repeat(2, minmax(0, 1fr))')
+    expect(rule(form, '.moneyInput')).toContain('min-width: 0')
+    expect(rule(form, '.field')).toContain('min-width: 0')
   })
-  it('the option legs scroll sideways without being squashed to a line', () => {
-    expect(rule(css('components/options/AddOptionStrategyModal.module.css'), '.legsWrap')).toContain('flex: none')
+  it('the legs of an option strategy stand two fields to a line, not in a table wider than the screen', () => {
+    const legs = css('components/options/optionForm.module.css')
+    expect(legs).toMatch(/max-width: 640px\) \{[\s\S]*\[data-legs='each'\], \[data-legs='custom'\]\) \{ --cols: repeat\(2, minmax\(0, 1fr\)\)/)
+    expect(rule(legs, '.cell')).toContain('min-width: 0')
   })
   it('the day page is as wide as the phone, not as its table', () => {
     expect(css('components/calendar/DayDetailPage.module.css')).toMatch(/max-width: 1024px\) \{\s*\.layout \{ grid-template-columns: minmax\(0, 1fr\)/)
@@ -145,6 +147,14 @@ describe('the trades behind a figure', () => {
     unmount()
     return items
   }
+  it('is headed by what was pressed and how many are behind it', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ rows: [{ id: 't1', symbol: 'AVGO', side: 'Long', day: '2026-12-01', net: 5, r: 1 }], more: 20 }) })))
+    render(<MemoryRouter><DrillPanel params={{ sourceKey: 'closed_trades', def: {} }} cell={{}} what="Breakout" onClose={() => {}} board detached /></MemoryRouter>)
+    const panel = screen.getByRole('dialog', { name: 'Breakout: the trades behind it' })
+    await screen.findByText('21 trades')
+    expect(panel.textContent).toMatch(/^Breakout21 trades/)
+    expect(panel.textContent).not.toContain('Behind')
+  })
   it('says the setup only where the rows differ in it, and marks the row that has one (a phone gives it a line)', async () => {
     expect(await list(['Flag', 'Base'])).toEqual([[true, true], [true, true]])
     expect(await list(['Flag', ''])).toEqual([[true, true], [false, false]])

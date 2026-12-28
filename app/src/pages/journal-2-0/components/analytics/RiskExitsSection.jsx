@@ -1,245 +1,103 @@
 /**
- * Risk & Exits — the honest exit-quality section of the Analytics tab.
+ * Insights, Exits and risk. How much of each move the member kept (the `exitQuality` part of GET /api/j2/analytics), and
+ * the risk part under it (insights/RiskBlock.jsx).
  *
- * Renders the `exitQuality` block from GET /api/j2/analytics. Two plain-language
- * modules ("How much of the move did you capture?" / "What did your exits leave
- * on the table?") over the bar-approximate excursions computed nightly.
- *
- * Honesty is the whole point of this section:
- *   - It is COVERAGE-GATED. Until ~90% of eligible equity trades have a real
- *     excursion AND at least 10 are computed, the aggregates are null and we
- *     show a designed "check back" state with the real counts — NOT an empty
- *     chart pretending to be data.
- *   - There are no fabricated dollars. R is the only honest unit (the backend
- *     omits missed-$ deliberately), so every figure here is a ratio or an R.
- *   - Options are excluded from these equity-only figures; that exclusion is
- *     surfaced in the footer, never silent.
- *
- * NO own header — CollapsibleSection supplies it (children unmount when collapsed).
+ * The exit figures come from the day's price bars and are worked out at night. Until at least 10 trades and about 90% of
+ * them are done the server sends none, and this says how far it is instead of drawing an empty chart; the risk part, which
+ * has figures then, comes first. Everything is a share or an R, never invented dollars, and option trades are not in it.
  */
-
 import { useMemo } from 'react'
-import ReactECharts from 'echarts-for-react'
-import { withAlpha } from '../../../../lib/theme'
-import { useChartKit } from '../../lib/chartInk'
-import { percent, rMultiple } from '../../../../lib/journal-2-0'
+import { rMultiple } from '../../../../lib/journal-2-0'
 import RiskBlock from '../insights/RiskBlock'
-import styles from './RiskExitsSection.module.css'
+import Chart from './Chart'
+import { barsOption, lineAxis, tipLines, useKit } from './charts'
+import { plural } from './partWords'
+import { Figure, Figures, Nothing, Part } from './parts'
+import s from './parts.module.css'
 
-// Mirrors the backend gate (_EXIT_QUALITY_MIN_COMPUTED). coverageReady alone
-// isn't enough — the aggregates are also suppressed below this many computed.
 const MIN_COMPUTED = 10
+const amountR = (v) => (v == null ? '—' : `${Math.abs(v).toFixed(1)}R`)
+const WHEN = 'It is worked out at night from the day\'s prices.'
 
-// ── RiskExitsSection ─────────────────────────────────────────────────────────
-
-export default function RiskExitsSection({ data, risk }) {
-  const { ink, base: baseChart, category: categoryAxis, value } = useChartKit()
-  const coverage = data?.coverage || { eligible: 0, computed: 0, optionsExcluded: 0 }
-  const eligible = coverage.eligible ?? 0
-  const computed = coverage.computed ?? 0
-  const optionsExcluded = coverage.optionsExcluded ?? 0
-
-  // Hooks run unconditionally (before any early return). Both guard on possibly
-  // gated/empty data so they're safe in the not-ready branch too.
-  const efficiencyOption = useMemo(() => {
-    const buckets = data?.efficiencyBuckets || []
-    return {
-      ...baseChart,
-      tooltip: { ...baseChart.tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
-      xAxis: { ...categoryAxis, data: buckets.map((b) => b.bucket) },
-      yAxis: { ...value, minInterval: 1 },
-      series: [{
-        type: 'bar',
-        data: buckets.map((b) => b.count),
-        itemStyle: { color: ink.gold },
-        barWidth: '55%',
-        label: { show: true, position: 'top', color: ink.bright },
-      }],
-    }
-  }, [data?.efficiencyBuckets, ink, baseChart, categoryAxis, value])
-
-  const avpOption = useMemo(() => {
-    const pts = data?.actualVsPotential || []
-    return {
-      ...baseChart,
-      grid: { ...baseChart.grid, top: 34 },
-      tooltip: {
-        ...baseChart.tooltip,
-        trigger: 'axis',
-        valueFormatter: (v) => (v == null ? '—' : `${Number(v).toFixed(1)}R`),
-      },
-      legend: { data: ['Actual', 'Potential'], textStyle: { color: ink.text }, top: 0 },
-      xAxis: {
-        ...categoryAxis,
-        boundaryGap: false,
-        data: pts.map((p) => `#${p.i}`),
-        name: 'Trade #',
-        nameLocation: 'middle',
-        nameGap: 26,
-        nameTextStyle: { color: ink.text, fontSize: 11 },
-      },
-      yAxis: {
-        type: 'value',
-        name: 'Cumulative R',
-        nameTextStyle: { color: ink.text, fontSize: 11 },
-        axisLine: { lineStyle: { color: ink.edge } },
-        splitLine: { lineStyle: { color: ink.rule, type: 'dashed' } },
-        axisLabel: { color: ink.text, formatter: (v) => `${v}R` },
-      },
-      series: [
-        {
-          name: 'Potential',
-          type: 'line',
-          data: pts.map((p) => p.potential),
-          symbol: 'none',
-          smooth: true,
-          lineStyle: { color: ink.up, type: 'dashed', width: 2 },
-          itemStyle: { color: ink.up },
-        },
-        {
-          name: 'Actual',
-          type: 'line',
-          data: pts.map((p) => p.actual),
-          symbol: 'none',
-          smooth: true,
-          lineStyle: { color: ink.gold, width: 2 },
-          itemStyle: { color: ink.gold },
-          areaStyle: { color: withAlpha(ink.gold, 0.12) },
-        },
-      ],
-    }
-  }, [data?.actualVsPotential, ink, baseChart, categoryAxis])
-
-  const aggregatesReady = Boolean(data?.coverageReady) && computed >= MIN_COMPUTED
-
-  // ── Honest gate: no aggregates yet → designed check-back state, no chart ──
-  if (!aggregatesReady) {
+export default function RiskExitsSection({ data, risk, trueR = 0 }) {
+  const { eligible = 0, computed = 0, optionsExcluded = 0 } = data?.coverage || {}
+  const riskPart = <RiskBlock risk={risk} trueR={trueR} />
+  if (data?.coverageReady && computed >= MIN_COMPUTED) {
     return (
-      <div className={styles.section}>
-        <CheckBackState
-          eligible={eligible}
-          computed={computed}
-          coverageReady={Boolean(data?.coverageReady)}
-        />
-        {/* Risk Block has its OWN decisive-trade gate — it can be ready even
-            while exit-quality excursions are still being computed. */}
-        <RiskBlock risk={risk} />
-      </div>
+      <>
+        <Exits data={data} eligible={eligible} computed={computed} optionsExcluded={optionsExcluded} />
+        {riskPart}
+      </>
     )
   }
-
-  const {
-    avgExitEfficiency,
-    efficiencySampleSize,
-    efficiencyExcludedNoFavorable,
-    missedRTotal,
-    avgMissedR,
-    actualVsPotential,
-  } = data
-
-  const hasCurve = Array.isArray(actualVsPotential) && actualVsPotential.length > 0
-
   return (
-    <div className={styles.section}>
-      {/* Module 1 — exit efficiency */}
-      <div className={styles.module}>
-        <div className={styles.moduleHead}>
-          <h4 className={styles.moduleTitle}>How much of the move did you capture?</h4>
-          <span className={styles.moduleSub}>Exit efficiency</span>
-        </div>
-        <div className={styles.headlineRow}>
-          <div className={styles.headlineBlock}>
-            <span className={styles.headline}>{percent(avgExitEfficiency, { isRatio: true })}</span>
-            <span className={styles.headlineLabel}>
-              average of the favorable move captured
-              {efficiencySampleSize != null && ` · ${efficiencySampleSize} trade${efficiencySampleSize === 1 ? '' : 's'}`}
-            </span>
-          </div>
-        </div>
-        <div className={styles.chartCard}>
-          <div className={styles.chartTitle}>Exit efficiency distribution</div>
-          <ReactECharts option={efficiencyOption} style={{ height: 220 }} />
-        </div>
-        {efficiencyExcludedNoFavorable > 0 && (
-          <p className={styles.note}>
-            {efficiencyExcludedNoFavorable} trade{efficiencyExcludedNoFavorable === 1 ? '' : 's'} had
-            {' '}no favorable excursion (excluded from the efficiency average).
-          </p>
-        )}
-      </div>
-
-      {/* Module 2 — missed R + actual-vs-potential */}
-      <div className={styles.module}>
-        <div className={styles.moduleHead}>
-          <h4 className={styles.moduleTitle}>What did your exits leave on the table?</h4>
-          <span className={styles.moduleSub}>Missed R</span>
-        </div>
-        <div className={styles.headlineRow}>
-          <div className={styles.headlineBlock}>
-            <span className={styles.headline}>{rMultiple(missedRTotal)}</span>
-            <span className={styles.headlineLabel}>total left on the table</span>
-          </div>
-          <div className={styles.headlineBlock}>
-            <span className={styles.headlineSecondary}>{rMultiple(avgMissedR)}</span>
-            <span className={styles.headlineLabel}>average per trade</span>
-          </div>
-        </div>
-        {hasCurve ? (
-          <div className={styles.chartCard}>
-            <div className={styles.chartTitle}>Actual vs potential (cumulative R)</div>
-            <ReactECharts option={avpOption} style={{ height: 260 }} />
-          </div>
-        ) : (
-          <p className={styles.note}>
-            Need at least 2 analyzed trades with R-multiples to chart actual vs potential.
-          </p>
-        )}
-      </div>
-
-      {/* Methodology footer — coverage caveat + exclusions visible, never
-          silent. The "N of M" denominator persists into the ready state so the
-          numbers never look like they came from every trade. */}
-      <p className={styles.footer}>
-        Based on {computed} of {eligible} closed trade{eligible === 1 ? '' : 's'} analyzed.
-        {' '}Bar-approximate excursions from intraday bars.
-        {optionsExcluded > 0 &&
-          ` ${optionsExcluded} option trade${optionsExcluded === 1 ? '' : 's'} excluded from these figures.`}
-      </p>
-
-      {/* The classical Risk Block, below the exit-quality content (Task B1). */}
-      <RiskBlock risk={risk} />
-    </div>
+    <>
+      {riskPart}
+      <Part title="How much of the move you kept">
+        <Nothing>
+          {!eligible
+            ? 'No closed stock trades yet. Once you close one, this shows how much of the move you kept.'
+            : data?.coverageReady
+              ? `This needs ${MIN_COMPUTED} trades; ${computed} of ${eligible} are worked out so far. ${WHEN}`
+              : `${computed} of ${plural(eligible, 'trade')} worked out so far. ${WHEN}`}
+        </Nothing>
+      </Part>
+    </>
   )
 }
 
-// ── Check-back / empty states ────────────────────────────────────────────────
+function Exits({ data, eligible, computed, optionsExcluded }) {
+  const kit = useKit()
+  const { ink } = kit
+  const { avgExitEfficiency, efficiencySampleSize, efficiencyExcludedNoFavorable, missedRTotal, avgMissedR, efficiencyBuckets, actualVsPotential } = data
 
-function CheckBackState({ eligible, computed, coverageReady }) {
-  if (eligible === 0) {
-    return (
-      <div className={styles.checkBack}>
-        <p className={styles.checkBackTitle}>No closed equity trades yet.</p>
-        <p className={styles.checkBackText}>
-          Close an equity trade and exit quality will be computed from its intraday history.
-        </p>
-      </div>
-    )
-  }
+  const kept = useMemo(() => barsOption(kit, (efficiencyBuckets || []).map((b) => ({ name: b.bucket.replace('-', ' to '), value: b.count, ink: ink.text })), {
+    axis: 'count', borders: ['0%', ...(efficiencyBuckets || []).map((b) => b.bucket.split('-')[1])], tip: (r) => tipLines(`${r.name} of the move`, plural(r.value, 'trade')),
+  }), [efficiencyBuckets, kit, ink])
 
-  const pct = eligible > 0 ? Math.min(100, Math.round((computed / eligible) * 100)) : 0
+  const line = useMemo(() => {
+    const points = actualVsPotential || []
+    const one = (name, key, look) => ({ name, type: 'line', symbol: 'none', data: points.map((d) => d[key]), itemStyle: { color: look.color }, lineStyle: { width: 2, ...look } })
+    return {
+      ...kit.base,
+      tooltip: {
+        ...kit.base.tooltip,
+        formatter: (p) => { const d = points[p[0].dataIndex]; return tipLines(`After trade ${d.i}`, `Made ${rMultiple(d.actual)}`, `Possible ${rMultiple(d.potential)}`) },
+      },
+      xAxis: lineAxis(kit, points.map((d) => d.i), (n) => `Trade ${n}`),
+      yAxis: { ...kit.count, minInterval: 0, axisLabel: { ...kit.count.axisLabel, formatter: (v) => `${v}R` } },
+      series: [one('Made', 'actual', { color: ink.bright }), one('Possible', 'potential', { color: ink.text, type: 'dashed' })],
+    }
+  }, [actualVsPotential, kit, ink])
 
+  const notes = [
+    `From ${computed} of ${plural(eligible, 'closed trade')}.`,
+    efficiencyExcludedNoFavorable > 0 && `${plural(efficiencyExcludedNoFavorable, 'trade')} never moved your way and ${efficiencyExcludedNoFavorable === 1 ? 'is' : 'are'} not in the average.`,
+    optionsExcluded > 0 && `${plural(optionsExcluded, 'option trade')} ${optionsExcluded === 1 ? 'is' : 'are'} not in it.`,
+  ].filter(Boolean).join(' ')
   return (
-    <div className={styles.checkBack}>
-      <p className={styles.checkBackTitle}>Exit quality is being computed</p>
-      <p className={styles.checkBackText}>
-        {coverageReady
-          ? `Exit quality needs at least ${MIN_COMPUTED} analyzed trades. So far ${computed} of ${eligible} eligible trades are analyzed — check back after tonight's analysis (~3 AM ET).`
-          : `Exit quality is computed from your intraday trade history. So far ${computed} of ${eligible} eligible trades are analyzed — check back after tonight's analysis (~3 AM ET).`}
-      </p>
-      <div className={styles.coverageMeter} aria-hidden="true">
-        <div className={styles.coverageFill} style={{ width: `${pct}%` }} />
+    <Part title="How much of the move you kept" help={<><p>The best price of each trade is the whole move; this is the part of it you had when you got out. Left on the table is the rest, in R.</p><p>{WHEN}</p></>}>
+      <Figures>
+        <Figure label="Kept on average" value={`${Math.round(avgExitEfficiency * 100)}%`} lead note={efficiencySampleSize != null ? plural(efficiencySampleSize, 'trade') : null} />
+        <Figure label="Left on the table" value={amountR(missedRTotal)} note="in all" />
+        <Figure label="Left per trade" value={amountR(avgMissedR)} />
+      </Figures>
+      <div className={s.under}>
+        <div className={s.pair}>
+          <Part title="Trades by how much was kept"><Chart option={kept} height={210} label="Number of trades by how much of the move was kept" /></Part>
+          <Part title="Made and possible">
+            {actualVsPotential?.length > 1
+              ? (
+                <>
+                  <ul className={s.legend}><li><i data-ink="main" />What you made</li><li><i data-ink="quiet" data-dash="" />What was possible</li></ul>
+                  <Chart option={line} height={186} label="What you made and what was possible, in R, trade by trade" />
+                </>
+              )
+              : <Nothing>This line starts with two trades that have a stop.</Nothing>}
+          </Part>
+        </div>
       </div>
-      <span className={styles.coverageLabel}>{computed} of {eligible} analyzed</span>
-    </div>
+      <p className={s.foot}>{notes}</p>
+    </Part>
   )
 }

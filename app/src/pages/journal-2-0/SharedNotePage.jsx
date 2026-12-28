@@ -74,7 +74,7 @@ export default function SharedNotePage() {
         <ReadOnlyNote note={state.note} />
       </main>
       <footer className={styles.brandFoot}>
-        Written in <span className={styles.brandName}>UCT Intelligence</span> — Navigate the market, effectively.
+        Written in <span className={styles.brandName}>UCT Intelligence</span>. Navigate the market, effectively.
       </footer>
     </div>
   )

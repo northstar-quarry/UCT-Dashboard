@@ -4,8 +4,10 @@
 //   * the doors render nothing while notebook_transcript_capture_enabled is off;
 //   * the workspace door: held quarters -> numbered turns -> a picked turn prefills the passage
 //     with the turn's WORDS (never the speaker lead) -> Save sends exactly the note, symbol,
-//     quarter, turn and passage, lands the note's revision, and says how it is cited;
-//   * a quarter UCT does not hold says so, and a refusal is shown as the server worded it;
+//     quarter, turn and passage, lands the note's revision, says where it is cited to, and shows the call
+//     again at the turn that was open;
+//   * a quarter UCT does not hold says so, a refusal is shown as the server worded it, and a call that
+//     could not be loaded can be asked for again;
 //   * the editor door: the slash event opens the sheet; a save puts ONE node at the caret.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
@@ -21,6 +23,7 @@ import { createNoteViaApi } from '../../lib/noteCreation'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 import { TRANSCRIPT_EVENT } from '../../lib/researchCapture'
 import { SaveTranscriptButton, TranscriptInsertHost } from './TranscriptDoors'
+import { choices, chosen } from '../../lib/testing/card.testkit'
 
 const QUARTERS = { symbol: 'NVDA', source: 'FMP transcript', quarters: [
   { quarter: '2026Q2', year: 2026, q: 2, callDate: '2026-08-27', held: 'store' },
@@ -42,7 +45,7 @@ const SAVED = {
 
 function installFetch(routes) {
   const calls = []
-  global.fetch = vi.fn(async (url, init = {}) => {
+  globalThis.fetch = vi.fn(async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
     const hit = routes.find(([re, method]) => re.test(url) && (!method || method === (init.method || 'GET')))
     const [status, body] = hit ? hit[2] : [404, { detail: 'no route' }]
@@ -78,10 +81,11 @@ describe('SaveTranscriptPassage', () => {
       [/\/transcripts\/save$/, 'POST', [200, SAVED]],
     ])
     wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
     await screen.findByText('Revenue was a record and gross margin was 72.4%.')
-    expect(screen.getByRole('combobox', { name: 'Call quarter' }).value).toBe('2026Q2')
-    expect(screen.getByText(/call of 2026-08-27/)).toBeTruthy()
+    expect(chosen('Call')).toBe('FY2026 Q2, Aug 27, 2026')
+    expect(choices('Call')).toEqual(['FY2026 Q2, Aug 27, 2026', 'FY2026 Q1'])
+    expect(screen.getByText('Source: FMP transcript')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Quote from turn 2' }))
     const box = screen.getByLabelText(/Passage from turn 2 \(Colette Kress\)/)
@@ -90,12 +94,49 @@ describe('SaveTranscriptPassage', () => {
     fireEvent.change(box, { target: { value: 'gross margin was 72.4%' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
 
-    const done = await screen.findByText(/Cited as/)
-    expect(done.closest('[role="status"]').textContent).toBe(
-      'Saved to “NVDA thesis”. Cited as NVDA earnings call FY2026 Q2 · 2026-08-27 · FMP transcript · turn 2 (Colette Kress).')
+    const done = await screen.findByText('Saved to “NVDA thesis”, cited to turn 2.')
+    expect(done.closest('[role="status"]')).toHaveAttribute('data-saved-excerpt', 'ex1')
     const save = calls.find((c) => c.method === 'POST')
     expect(save.body).toEqual({ noteId: 'n1', symbol: 'NVDA', quarter: '2026Q2', turn: 2, passage: 'gross margin was 72.4%' })
     expect(settleNoteWrite).toHaveBeenCalledWith('n1', SAVED)
+    // The call again, at the turn it was taken from: the next passage is one key away.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Quote from turn 2' })))
+    expect(screen.queryByLabelText(/Passage from turn/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
+  })
+
+  it('shows one thing at a time: the call, or the passage taken from it, and goes back to the same turn', async () => {
+    const calls = installFetch([
+      [/\/quarters$/, 'GET', [200, QUARTERS]],
+      [/\/2026Q2$/, 'GET', [200, TRANSCRIPT]],
+    ])
+    wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/Passage from turn 2/)))
+    expect(screen.queryByRole('list', { name: 'Speaker turns' })).toBeNull()   // hidden, not only covered
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }))
+    expect(screen.getByRole('list', { name: 'Speaker turns' })).toBeVisible()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Quote from turn 2' })))
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+  })
+
+  it('a call that could not be loaded says so and can be asked for again', async () => {
+    let fail = true
+    globalThis.fetch = vi.fn(async (url) => {
+      if (/\/quarters$/.test(url)) return { ok: true, status: 200, json: async () => QUARTERS }
+      return fail
+        ? { ok: false, status: 502, json: async () => ({ detail: 'upstream_error: 502 bad gateway' }) }
+        : { ok: true, status: 200, json: async () => TRANSCRIPT }
+    })
+    wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    expect(document.body).not.toHaveTextContent(/502|upstream/)
+    fail = false
+    fireEvent.click(again)
+    expect(await screen.findByText('Revenue was a record and gross margin was 72.4%.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   // Lane FIN-A11Y (review R4, M-16): the find box narrows the turns silently. A polite status,
@@ -106,7 +147,7 @@ describe('SaveTranscriptPassage', () => {
       [/\/transcripts\/NVDA\/2026Q2$/, 'GET', [200, TRANSCRIPT]],
     ])
     wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
     await screen.findByText('Revenue was a record and gross margin was 72.4%.')
     const count = document.querySelector('[data-transcript-count]')
     expect(count).toHaveAttribute('role', 'status')
@@ -129,11 +170,11 @@ describe('SaveTranscriptPassage', () => {
       [/\/save$/, 'POST', [200, { ...SAVED, note: { id: 'n-new', updatedAt: 'x' } }]],
     ])
     wrap(<SaveTranscriptButton symbol="NVDA" notes={[]} />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
-    expect(screen.getByRole('combobox', { name: 'Destination note' }).value).toBe('__new__')
+    expect(chosen('Save into')).toBe('A new NVDA note')
     fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
-    await screen.findByText(/Cited as/)
+    await screen.findByText(/cited to turn 2\.$/)
     expect(createNoteViaApi).toHaveBeenCalledWith({ title: 'NVDA FY2026 Q2 call', ticker: 'NVDA' })
     expect(calls.find((c) => c.method === 'POST').body.noteId).toBe('n-new')
   })
@@ -146,21 +187,23 @@ describe('SaveTranscriptPassage', () => {
       [/\/save$/, 'POST', [200, SAVED]],
     ])
     wrap(<SaveTranscriptButton symbol="NVDA" quarter="2026Q1" />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
-    expect(screen.getByRole('combobox', { name: 'Call quarter' }).value).toBe('2026Q1')
-    expect(screen.getByText(/call date not stored/)).toBeTruthy()
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Destination note' }).value).toBe('n9'))
+    await waitFor(() => expect(chosen('Save into')).toBe('NVDA call notes'))
+    // A call without a stored date is named by its quarter alone.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }))
+    expect(chosen('Call')).toBe('FY2026 Q1')
+    fireEvent.click(screen.getByRole('button', { name: 'Quote from turn 2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
-    await screen.findByText(/Cited as/)
+    await screen.findByText(/cited to turn 2\.$/)
     expect(calls.find((c) => c.method === 'POST').body).toMatchObject({ noteId: 'n9', quarter: '2026Q1' })
   })
 
   it('says so when UCT holds no transcript', async () => {
     installFetch([[/\/quarters$/, 'GET', [200, { ...QUARTERS, quarters: [] }]]])
     wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
-    expect((await screen.findByRole('note')).textContent).toMatch(/does not hold a NVDA call transcript yet/)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    expect((await screen.findByRole('note')).textContent).toMatch(/^No NVDA call is stored yet\. /)
   })
 
   it('a quote the server refuses is shown as the server worded it, and nothing is landed', async () => {
@@ -170,7 +213,7 @@ describe('SaveTranscriptPassage', () => {
       [/\/save$/, 'POST', [422, { detail: 'That passage is not in turn 2 of the NVDA 2026Q2 transcript UCT holds.' }]],
     ])
     wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
     fireEvent.change(screen.getByLabelText(/Passage from turn 2/), { target: { value: 'margin was 99%' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
@@ -219,9 +262,9 @@ describe('TranscriptInsertHost (the /transcript insert)', () => {
     await act(async () => { editorParts.dom.dispatchEvent(new CustomEvent(TRANSCRIPT_EVENT, { bubbles: true })) })
     fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
     // The open note IS the destination: no picker.
-    expect(screen.queryByRole('combobox', { name: 'Destination note' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Save into: / })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
-    await screen.findByText(/Cited as/)
+    await screen.findByText(/cited to turn 2\.$/)
   }
 
   it('opens on the slash event and puts the excerpt node at the caret', async () => {
@@ -240,17 +283,17 @@ describe('TranscriptInsertHost (the /transcript insert)', () => {
     __resetNotebookFlags()
     latchNotebookFlags({ notebook_transcript_capture_enabled: false })
     const parts = fakeEditor()
-    global.fetch = vi.fn()
+    globalThis.fetch = vi.fn()
     const { container } = wrap(<TranscriptInsertHost editor={parts.editor} noteId="n1" ticker="NVDA" />)
     await act(async () => { parts.dom.dispatchEvent(new CustomEvent(TRANSCRIPT_EVENT, { bubbles: true })) })
     expect(container.innerHTML).toBe('')
-    await waitFor(() => expect(global.fetch).not.toHaveBeenCalled())
+    await waitFor(() => expect(globalThis.fetch).not.toHaveBeenCalled())
   })
 })
 
 // Finish program, lane KEYS3 (Q19): the transcript sheet on a keyboard.
 // It opened with focus on the sheet, and the turn a member wants was behind Close, the call
-// select, the find box and every turn before it (each turn its own Tab stop: a real call has
+// menu, the find box and every turn before it (each turn its own Tab stop: a real call has
 // fifty or more). 12 keys against a budget of 9.
 //   - the turns are ONE Tab stop: Down and Up move turn to turn, Home and End to the ends;
 //   - when the call has loaded, focus lands on the first turn's "Quote" button. Not the find
@@ -272,7 +315,7 @@ describe('SaveTranscriptPassage: the turns are one stop and focus lands on them 
       [/\/transcripts\/NVDA\/2026Q2$/, 'GET', [200, LONG]],
     ])
     wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
     await screen.findByText('Supply is improving.')
   }
   const quote = (n) => screen.getByRole('button', { name: `Quote from turn ${n}` })
@@ -310,14 +353,14 @@ describe('SaveTranscriptPassage: the turns are one stop and focus lands on them 
   it('a member who is already somewhere in the sheet when the call arrives keeps their place', async () => {
     let release
     const held = new Promise((r) => { release = r })
-    global.fetch = vi.fn(async (url) => {
+    globalThis.fetch = vi.fn(async (url) => {
       if (/\/quarters$/.test(url)) return { ok: true, status: 200, json: async () => QUARTERS }
       await held
       return { ok: true, status: 200, json: async () => LONG }
     })
     wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
-    fireEvent.click(screen.getByRole('button', { name: /Save from a transcript/ }))
-    const select = await screen.findByRole('combobox', { name: 'Call quarter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    const select = await screen.findByRole('button', { name: /^Call: / })
     select.focus()
     await act(async () => { release() })
     await screen.findByText('Supply is improving.')

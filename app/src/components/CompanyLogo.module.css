@@ -8,7 +8,7 @@
    Its letters are light in every theme, because its tile is dark in every theme (CompanyLogo.jsx bgFor): a light theme's
    own text was near-black on it. */
 .base { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center;
-        color: #f8f7f3; font-weight: 800; transition: opacity 140ms ease; }
+        color: #f8f7f3; background: #2d3b4a; font-weight: 800; transition: opacity 140ms ease; }
 
 /* The logo image, overlaid on the monogram; revealed (opacity) only once a REAL
    logo has loaded. */

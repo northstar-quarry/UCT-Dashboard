@@ -10,11 +10,12 @@
 //   4.2:1  the coloured ones there, and
 //   3.9:1  the faintest one, which is why a chosen row's second line is --set-dim, never --set-faint.
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseColor, resolveVars, signatureThemes } from '../pages/terminal/a11y/__tests__/terminalContrast'
 import { composite, contrast } from './__tests__/contrastMath'
 import { UPDOWN_DEFAULT, UPDOWN_PALETTES } from '../lib/displayPrefs'
+import { CARD_CELLS } from '../pages/charts/widgets/breadthWidgetSettings'
 
 const SRC = join(globalThis.process.cwd(), 'src')
 const read = f => readFileSync(join(SRC, 'styles', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -79,6 +80,29 @@ describe('the Signature names read in every theme', () => {
       expect(faint.ratio, JSON.stringify(faint)).toBeGreaterThanOrEqual(3.9)
     })
   }
+  // The Breadth card's tiles (pages/charts/widgets/BreadthWidget.jsx `card`): a colour mixed into the card, with words on it.
+  const tiles = (pair, cells) => {
+    let low = { ratio: 99 }
+    for (const [name, vars] of themesWith(pair)) {
+      const card = colour(vars, '--set-card', colour(vars, '--bg'))
+      for (const [tier, cell] of Object.entries(cells)) {
+        const mixed = /^color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, transparent\)$/.exec(cell)
+        const ground = mixed ? composite(colour(vars, mixed[1], card), Number(mixed[2]) / 100, card) : colour(vars, '--set-soft', card)
+        for (const ink of ['--set-text', '--set-bright']) {
+          const ratio = contrast(colour(vars, ink, ground), ground)
+          if (ratio < low.ratio) low = { ratio: +ratio.toFixed(2), name, tier, ink }
+        }
+      }
+    }
+    return low
+  }
+  it.each(UPDOWN_PALETTES.map(p => p.id))('%s: the words on every tile of the Breadth card read', (pair) => {
+    const low = tiles(pair, CARD_CELLS)
+    expect(low.ratio, JSON.stringify(low)).toBeGreaterThanOrEqual(4.5)
+  })
+  it('control: a tile in the full colour would not', () => {
+    expect(tiles(UPDOWN_DEFAULT, { g: 'color-mix(in srgb, var(--gain) 100%, transparent)', r: 'color-mix(in srgb, var(--loss) 100%, transparent)' }).ratio).toBeLessThan(4.5)
+  })
   it('control: the colours the Journal used to fix for a dark card fail in a light theme, and so does the old red', () => {
     expect(worst(UPDOWN_DEFAULT, ['--set-text'], ['--set-card'], { '--set-text': '#ededed' }).ratio).toBeLessThan(1.5)
     expect(worst(UPDOWN_DEFAULT, ['--set-warn'], ['--set-card'], { '--set-warn': '#e0a84e' }).ratio).toBeLessThan(2.5)
@@ -94,9 +118,9 @@ describe('the Signature names read in every theme', () => {
     expect(dark.length).toBeGreaterThan(8)
     expect(dark.filter(n => !mine.has(n)), 'a --menu-* name the Journal\'s pop-ups would still draw dark').toEqual([])
     const asked = new Set()
-    for (const f of ['components/chart/ChoiceMenu.module.css', 'components/chart/ColorPicker.module.css', 'pages/charts/density/BoardPage.module.css']) {
-      for (const m of readFileSync(join(SRC, f), 'utf8').matchAll(/var\((--pick-[a-z-]+)/g)) asked.add(m[1])
-    }
+    const sheets = ['components/chart', 'components/chart/pane', 'components/mobile', 'pages/charts/density', 'pages/charts/widgets', 'pages/charts']
+      .flatMap(dir => readdirSync(join(SRC, dir)).filter(f => f.endsWith('.css')).map(f => join(dir, f)))
+    for (const f of sheets) for (const m of readFileSync(join(SRC, f), 'utf8').matchAll(/var\((--pick-[a-z-]+)/g)) asked.add(m[1])
     expect(asked.size).toBeGreaterThan(8)
     expect([...asked].filter(n => !mine.has(n)), 'a --pick-* name that is read but never given').toEqual([])
     expect([...mine.keys()].filter(n => /^--pick-/.test(n) && !asked.has(n)), 'a --pick-* name nothing reads').toEqual([])

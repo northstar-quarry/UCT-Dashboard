@@ -1,6 +1,6 @@
 /* G-064 — the chip itself is AskPanel.module.css's .citationChip. */
 .wrap { display: inline; }
-.stale { color: var(--text-muted); }
+.stale { color: var(--set-dim); }
 
 /* G-064 final fix wave (I3) — a chip INSIDE A NOTE sits in a line of prose.
    AskPanel's touch rule gives .citationChip `min-height: var(--tap-min)` so
@@ -37,20 +37,16 @@
    chip (the rule after this one). The height the upward extension gave now
    sits below the chip instead.
 
-   THE 44px FLOOR, case by case. Measured smallest chip box: 30.3px wide (`[1]`
-   in Segoe UI / system-ui, Chromium) and 23px tall (WebKit), in the close-out
-   review. The ::after offsets count from the PADDING box, so each side reaches
-   1px less past the chip's 1px border than its value; run-together chips sit
-   2px apart (AskPanel's `.citationChip { margin: 0 1px }`), and that gap
+   THE 44px FLOOR, case by case. Smallest chip box with the side padding below: 30px
+   wide (`[1]`). The chip has no border, so an ::after offset is its reach; run-together
+   chips sit 2px apart (AskPanel's `.citationChip { margin: 0 1px }`), and that gap
    belongs to the earlier chip's extension.
-   - A lone chip: 13 + 30.3 + 15 = 58.3px wide.
-   - A chip that FOLLOWS a chip (left: 0): 30.3 + 15 = 45.3px.
+   - A lone chip: 14 + 30 + 16 = 60px wide.
+   - A chip that FOLLOWS a chip (left: 0): 30 + 16 = 46px.
    - The FIRST of a pair (`[2]` in `[2][3]`): the later chip's own box covers
-     its right side, so the left side carries it: 13 + 30.3 + 2 = 45.3px. The
-     re-review measured this case at 40-41px with left: -8px; the minimum left
-     is 44 - 30.3 - 2 + 1 = 12.7, so 14px leaves a pixel of headroom. Its reach
+     its right side, so the left side carries it: 14 + 30 + 2 = 46px. Its reach
      is earlier TEXT only: a chip after a chip has left: 0.
-   - A chip BETWEEN two chips loses both sides and is 30.3 + 2 = 32.3px wide;
+   - A chip BETWEEN two chips loses both sides and is 30 + 2 = 32px wide;
      no horizontal shape that keeps every chip's own box can widen it. Its
      area is carried by the height: 23 + 23 = 46px, while nothing sits
      directly below it (a later chip on the next line keeps its own box).
@@ -67,12 +63,13 @@
   .wrap .chip {
     position: relative;
     min-height: 0;
-    /* Fin-ai K7: the panel's chip is now 44 px WIDE as well; a chip in a line of prose
-       keeps its own width (the 30.3 px the geometry above is worked out from). */
+    /* The panel's chip is 44 px wide as well, inside a clear border; a chip in a line of prose has neither
+       (the 30 px the geometry above is worked out from). */
     min-width: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius-sm);
     line-height: inherit;
-    padding-top: 1px;
-    padding-bottom: 1px;
   }
   .wrap button.chip::after {
     content: '';

@@ -1,23 +1,24 @@
+/* A passage kept from a document (ExcerptView.jsx): the words, where they are from, what the member made of them. */
 .wrap {
   display: block;
-  margin: 10px 0;
+  margin: 12px 0;
 }
 
 .card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elevated);
-  padding: 10px 12px;
-  max-width: 480px;
-  font-size: 13px;
+  padding: 12px;
+  max-width: 560px;
+  box-sizing: border-box;
+  border: 1px solid var(--set-line);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
+  color: var(--set-text);
+  font-family: var(--font-sans, 'Instrument Sans', sans-serif);
+  font-size: var(--text-md);
 }
+.card[role='status'] { --bg-elevated: var(--set-soft); --bg-hover: var(--set-soft-hi); } /* the waiting bars (Skeleton.module.css) are drawn in these two */
 
-.unavailable {
-  display: flex;
-  align-items: center;
-  color: var(--text-muted);
-  font-style: italic;
-}
+.unavailable { color: var(--set-dim); }
+.words { flex: 1; }
 
 .header {
   display: flex;
@@ -27,71 +28,48 @@
 
 .quoteText {
   flex: 1;
-  color: var(--text-bright);
-  font-style: italic;
-  line-height: 1.45;
+  color: var(--set-bright);
+  line-height: 1.5;
 }
 
-.removeBtn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 2px;
-  min-width: 24px;
-  min-height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  flex-shrink: 0;
+/* Its "…": shown when the card is pointed at or reached by the keyboard, always on touch. */
+.menu {
+  margin: -4px -8px -4px 0;
+  opacity: 0;
 }
-.removeBtn:hover {
-  background: var(--bg-hover);
-  color: var(--text-bright);
-}
+.card:hover .menu,
+.menu:focus-visible,
+.menu[data-open] { opacity: 1; }
 
 .citation {
-  display: inline-flex;
-  align-items: center;
-  margin-top: 8px;
+  margin-top: 4px;
   padding: 0;
-  background: transparent;
   border: none;
-  color: var(--text-muted);
-  font-size: 11px;
+  background: transparent;
+  color: var(--set-blue);
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
   cursor: pointer;
 }
-.citation:hover {
-  color: var(--text-bright);
+.citation:hover { text-decoration: underline; text-underline-offset: 3px; }
+.citation:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 1px;
 }
 
 .annotation {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 12px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--set-line);
+  line-height: 1.45;
 }
 
-.muted {
-  color: var(--text-muted);
-  font-weight: 400;
-  font-size: 12px;
-  font-style: italic;
+@media (hover: none) {
+  .menu { opacity: 1; }
 }
-
-@media (max-width: 640px) {
-  .card {
-    max-width: 100%;
-  }
-}
-
-/* TOUCH tier is <=1024px (phone AND tablet), not <=640px -- the tap-target
-   floor lives here, separate from the phone-only layout block above. */
+/* TOUCH tier is <=1024px (phone AND tablet), not <=640px. */
 @media (max-width: 1024px) {
-  .citation,
-  .removeBtn {
-    min-height: var(--tap-min, 44px);
-  }
+  .citation { min-height: var(--tap-min, 44px); margin-top: 0; }
+  .menu { margin: -12px -12px -8px 0; opacity: 1; }
 }

@@ -26,14 +26,16 @@
 // question here -- the click really does nothing).
 //
 // The fix: `canBlockquote` (mirrors canUndo/canRedo's `canRunHistory`
-// exactly) disables the button with a reason instead of eating the tap
-// silently. This file reproduces the walk's exact sequence -- "1. List" then
-// "❝" -- through a REAL mounted NoteEditorPage + a real TipTap editor, and
-// asserts on RENDERED DOM: the doc structure (no `<blockquote>` appears) and
-// the button's own pressed/disabled state, never component state.
+// exactly) turns Quote off with a reason instead of eating the tap
+// silently. Quote is a row of the format bar's "Aa" menu now, where an off row
+// stays a stop that says why. This file reproduces the walk's exact sequence --
+// a numbered list, then Quote -- through a REAL mounted NoteEditorPage + a real
+// TipTap editor, and asserts on RENDERED DOM: the doc structure (no
+// `<blockquote>` appears) and the row's own state, never component state.
 import { render, waitFor, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { formatButton, formatRow, pressFormat } from '../../lib/testing/note.testkit'
 
 const P = (t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })
 const NOTE = {
@@ -82,23 +84,17 @@ async function mountToolbar() {
   return { toolbar, editor, div }
 }
 
-describe('G-131 (second finding): "❝" after "1. List" -- desktop, reproduces the walk exactly', () => {
-  it('the walk\'s own sequence: caret in a paragraph, click "1. List", then click "❝" -- a real, pre-existing schema refusal, not a regression', async () => {
+describe('G-131 (second finding): Quote after a numbered list -- desktop, reproduces the walk exactly', () => {
+  it('the walk\'s own sequence: caret in a paragraph, a numbered list, then Quote -- a real, pre-existing schema refusal, and the row says so', async () => {
     const { toolbar, editor } = await mountToolbar()
-
-    // Grab the button ONCE, while it is still enabled and its accessible name
-    // is still the glyph -- once disabled, its accessible name becomes the
-    // REASON (aria-label tracks `title`, correctly per a11y), so re-querying
-    // by name('❝') after disabling it would itself fail. React reuses this
-    // same DOM node across re-renders (fixed JSX position), so holding the
-    // reference is what lets the test read its RENDERED state at each step.
-    const blockquoteBtn = within(toolbar).getByRole('button', { name: 'Quote' })
-    expect(blockquoteBtn).not.toBeDisabled()
+    const bar = within(toolbar)
+    expect(formatRow('Quote', bar)).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(formatButton(bar))
 
     editor.commands.setTextSelection(3)
     expect(editor.isActive('orderedList'), 'not yet a list').toBe(false)
 
-    const orderedListBtn = within(toolbar).getByRole('button', { name: '1. List' })
+    const orderedListBtn = bar.getByRole('button', { name: 'Numbered list' })
     fireEvent.mouseDown(orderedListBtn)
     fireEvent.click(orderedListBtn)
 
@@ -107,14 +103,16 @@ describe('G-131 (second finding): "❝" after "1. List" -- desktop, reproduces t
     expect(beforeHTML, 'the doc is now an ordered list').toMatch(/<ol>/)
     expect(beforeHTML, 'no blockquote yet').not.toMatch(/<blockquote>/)
 
-    // RENDERED DOM, not component state: the button itself now reads disabled,
-    // with a reason a member would actually see (its `title`).
-    await waitFor(() => expect(blockquoteBtn).toBeDisabled())
-    expect(blockquoteBtn.title.toLowerCase()).toMatch(/list/)
+    // RENDERED DOM, not component state: the row itself now reads as off, with a reason a member would actually see
+    // (its `title`), and it is still a stop of the menu.
+    const quote = formatRow('Quote', bar)
+    expect(quote).toHaveAttribute('aria-disabled', 'true')
+    expect(quote).not.toBeDisabled()
+    expect(quote.title).toBe('A quote cannot stand inside a list. Leave the list first.')
 
     // The walk's exact click -- and it changes NOTHING, matching can()===false.
-    fireEvent.mouseDown(blockquoteBtn)
-    fireEvent.click(blockquoteBtn)
+    fireEvent.mouseDown(quote)
+    fireEvent.click(quote)
 
     const afterHTML = editor.getHTML()
     expect(afterHTML, 'the doc structure is unchanged by the refused click').toBe(beforeHTML)
@@ -122,22 +120,25 @@ describe('G-131 (second finding): "❝" after "1. List" -- desktop, reproduces t
     expect(editor.isActive('blockquote'), 'the pressed state never lit').toBe(false)
   })
 
-  it('control: on a plain paragraph (no list) the SAME button is live, pressed state updates, and the doc really does gain a <blockquote>', async () => {
+  it('control: on a plain paragraph (no list) the SAME row is live, and the doc really does gain a <blockquote>', async () => {
     const { toolbar, editor } = await mountToolbar()
+    const bar = within(toolbar)
 
     editor.commands.setTextSelection(3)
     expect(editor.isActive('orderedList')).toBe(false)
+    expect(formatButton(bar)).not.toHaveAttribute('data-active')
 
-    const blockquoteBtn = within(toolbar).getByRole('button', { name: 'Quote' })
-    expect(blockquoteBtn, 'enabled on a plain paragraph').not.toBeDisabled()
-    // VIS-6 fix round 1: an icon button, so its plain name rides the title; the refusal sentence is not shown.
-    expect(blockquoteBtn.title).toBe('Quote')
+    const quote = formatRow('Quote', bar)
+    expect(quote, 'on for a plain paragraph').not.toHaveAttribute('aria-disabled')
+    expect(quote.title).toBe('')      // the refusal is not shown
 
-    fireEvent.mouseDown(blockquoteBtn)
-    fireEvent.click(blockquoteBtn)
+    pressFormat('Quote', bar)
 
     await waitFor(() => expect(editor.isActive('blockquote')).toBe(true))
     expect(editor.getHTML()).toMatch(/<blockquote>/)
-    expect(blockquoteBtn.className).toMatch(/toolBtnActive/)
+    // "Aa" itself says that one of its rows is on, and so does the row.
+    await waitFor(() => expect(formatButton(bar)).toHaveAttribute('data-active', 'true'))
+    expect(formatRow('Quote', bar).className).toMatch(/itemChecked/)
+    expect(formatRow('Code', bar).className).not.toMatch(/itemChecked/)
   })
 })

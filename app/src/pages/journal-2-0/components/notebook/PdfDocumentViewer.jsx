@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { pdfjsLib, loadPdfDocument } from '../../lib/pdfjs'
+import LoadFailed from '../LoadFailed'
 import ScannedTextPanel from './ScannedTextPanel'
 import styles from './PdfDocumentViewer.module.css'
 
@@ -13,6 +14,11 @@ const EMPHASIS_MS = 2200
 // headroom above that for dense financial tables without tipping into
 // magnification -- see the `renderWidth` comment for what uncapped did.
 const MAX_PAGE_WIDTH = 960
+// What asking again would not change, by the name pdfjs gives it. Anything else is a failed read, with Try again.
+const UNREADABLE = {
+  InvalidPDFException: 'This file is damaged or is not a PDF, so it cannot be shown here. You can still download it.',
+  PasswordException: 'This PDF is locked with a password, so it cannot be shown here. You can still download it.',
+}
 
 /**
  * Wave J — a real, selectable PDF page renderer (canvas + pdfjs TextLayer),
@@ -37,6 +43,7 @@ const PdfDocumentViewer = forwardRef(function PdfDocumentViewer(
   const [pageCount, setPageCount] = useState(0)
   const [baseViewport, setBaseViewport] = useState(null) // {width, height} at scale=1 for page 1
   const [error, setError] = useState(null)
+  const [attempt, setAttempt] = useState(0)
   const [containerWidth, setContainerWidth] = useState(800)
   const [selectionPopover, setSelectionPopover] = useState(null) // {x, y, text, pageNumber}
   const [emphasized, setEmphasized] = useState(null) // excerptId currently pulsing
@@ -60,10 +67,10 @@ const PdfDocumentViewer = forwardRef(function PdfDocumentViewer(
       const vp = page1.getViewport({ scale: 1 })
       if (!cancelled) setBaseViewport({ width: vp.width, height: vp.height })
     }).catch((e) => {
-      if (!cancelled) setError(e?.message || 'Could not load this document')
+      if (!cancelled) setError(e || new Error('no document'))
     })
     return () => { cancelled = true }
-  }, [href])
+  }, [href, attempt])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -259,10 +266,6 @@ const PdfDocumentViewer = forwardRef(function PdfDocumentViewer(
     return m
   }, [excerpts])
 
-  if (error) {
-    return <div className={styles.errorState}>{error}</div>
-  }
-
   // Wave 10 follow-up F5 (axe `scrollable-region-focusable`, all three themes): the
   // pages scroll here and nothing inside can take focus (canvases and a text layer),
   // so a keyboard member could not reach the region to scroll it. It is a named,
@@ -276,6 +279,14 @@ const PdfDocumentViewer = forwardRef(function PdfDocumentViewer(
       role="region"
       aria-label="Document pages"
     >
+      {!pdf && (
+        <div className={styles.state}>
+          {!error && <p role="status">Opening the PDF…</p>}
+          {error && (UNREADABLE[error.name]
+            ? <p role="status">{UNREADABLE[error.name]}</p>
+            : <LoadFailed what="this PDF" error={error} onRetry={() => setAttempt((n) => n + 1)} />)}
+        </div>
+      )}
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
         {pdf && baseViewport && virtualizer.getVirtualItems().map((vi) => (
           <PdfPage
@@ -293,7 +304,7 @@ const PdfDocumentViewer = forwardRef(function PdfDocumentViewer(
       </div>
       {/* Wave P4 §11/§12 — the derived-text selection aid, for the page on
           screen, and only when that page has no text of its own. */}
-      {documentId && currentPage && (
+      {!error && documentId && currentPage && (
         <ScannedTextPanel
           documentId={documentId}
           pageNumber={currentPage}

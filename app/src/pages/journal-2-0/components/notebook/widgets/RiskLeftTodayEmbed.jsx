@@ -1,5 +1,5 @@
 // Wave 10 (Task 10.15): Risk left today -- per account, the room under its daily loss limit and the open risk to its
-// stops (shelf_discipline.my_risk_left_today, rulings W10-R9, W10-R32, W10-R34). One 44 px bar per account with a
+// stops (shelf_discipline.my_risk_left_today, rulings W10-R9, W10-R32, W10-R34). One bar per account with a
 // limit (used against left, HATCHED past the limit), every block's sentences verbatim, and "Show as table".
 import { snapshotStyles as s } from './SnapshotFrame'
 import { DedicatedShell, LimitBar, Lines, isNum, moneyCell, useTableToggle, dedicatedStyles as d } from './DedicatedParts'

@@ -9,28 +9,33 @@ import UsedInList from './UsedInList'
 import VersionHistory from './VersionHistory'
 import DeleteConfirm from './DeleteConfirm'
 import PanelHead from './PanelHead'
+import OptionsButton from './OptionsButton'
+import ItemRow from '../library/ItemRow'
+import { inOpenList } from '../library/openList'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import {
   FILTERS, LIST_RENDER_MAX, NO_RETRY, RECENTLY_DELETED_DAYS, COPY, usedInText, archiveSentence, editedText, dayText,
   keptUntilText, readFailure, actionFailure, namedPlan, copiedPlan, copyName, LIBRARY_ACTIONS, canUpdateFromLibrary,
   creditText, isLibraryCopy, listHeadingText,
 } from './myToolsLib'
 import { libraryOn, openShare, takeUpdate } from './libraryActions'
+import p from '../library/parts.module.css'
 import styles from './myTools.module.css'
 import { holdSheetKeys } from '../sheetKeys'
 
 /**
  * My tools, Widgets tab (spec 5.8): the member's saved widgets in three lists, Active · Archived · Recently deleted.
  *
- *  * Each row: the name, a static drawing of its view, "Used in N notes" (which lists those notes, each opening its
+ *  * Each row: the name, a static drawing of its view, "Used in N notes" (its menu lists those notes, each opening its
  *    note), when it was last edited, and for an adopted widget the library's credit line: the server's own `credit`
  *    ("Based on Sam's Morning edge", W11-R7/R24). The client never assembles one: the wave 8 `basedOn` read is
  *    retired (11.19 fix round 1, m-5); a row that still carries `basedOn` is a copy, with no credit line.
- *  * Active: Open (the builder), Rename, Duplicate, Version history, Archive. Archived: Restore, Delete permanently
- *    (the name typed). Recently deleted: Restore, for RECENTLY_DELETED_DAYS. While wave 11 and the library are on
- *    (Task 11.19): "Share to library" on the member's own widgets, "Update from the library" on a copy the server
- *    marks `updateAvailable`.
- *  * Every action is a ContextPopover on the row (a bottom sheet on touch, an anchored menu on desktop); on desktop
- *    the row's main action is also a button of its own.
+ *  * Active: a press on the row opens it (the builder); Rename, Duplicate, Version history, Archive. Archived: Restore,
+ *    Delete (the name typed). Recently deleted: Restore, for RECENTLY_DELETED_DAYS. While wave 11 and the
+ *    library are on (Task 11.19): "Share to library" on the member's own widgets, "Update from the library" on a copy
+ *    the server marks `updateAvailable`.
+ *  * Restore is a button of its own; every other action is in the row's "…", a ContextPopover (a bottom sheet on touch,
+ *    an anchored menu on desktop).
  *  * A panel (the notes, the versions, rename, archive, delete) pushes in place of the list inside the one sheet;
  *    the list stays mounted, hidden, so Back (or Escape) returns focus to the very row it came from. A row an action
  *    takes away (restore, delete) hands focus to the next row once the list has been read again, or to the heading.
@@ -50,57 +55,28 @@ const listHeading = (filter, n) => listHeadingText(filter, n, 'widget', 'widgets
 /** A newer version this widget's notes have not taken yet (saved "only here", or restored). */
 const pendingVersion = (d) => Number.isInteger(d?.rev) && Number.isInteger(d?.placedRev) && d.rev !== d.placedRev
 
-function Row({ d, filter, phone, touch, highlight, busy, menuOpen, onMenu, onPrimary, onUsedIn }) {
+function Row({ d, filter, touch, highlight, busy, menuOpen, onMenu, onPrimary }) {
   const view = isRecord(d.plan?.view) ? d.plan.view.type : null
-  const viewName = VIEW_NAME.get(view)
   const used = Number.isInteger(d.usedIn) ? d.usedIn : 0
-  const based = creditText(d)
-  const primary = filter === 'live' ? 'Open' : 'Restore'
-  const primaryOff = busy || (filter === 'live' && d.tooNew === true)
+  const live = filter === 'live'
+  const off = busy || (live && d.tooNew === true)
+  const facts = filter === 'deleted' ? [`Deleted ${dayText(d.deletedAt)}`, keptUntilText(d.deletedAt), creditText(d)]
+    : [d.tooNew && COPY.tooNew, VIEW_NAME.get(view), usedInText(used), editedText(d.updatedAt), creditText(d)]
   return (
-    <li className={`${styles.row} ${highlight ? styles.rowHighlight : ''}`} data-def-id={d.id}
-      data-highlight={highlight ? '' : undefined} data-testid="my-tools-row">
-      <span className={styles.thumb}><ViewGlyph view={view} size="row" /></span>
-      <div className={styles.rowMain}>
-        <span className={styles.rowName} title={d.name}>
-          {d.name}
-          {viewName && <span className={styles.srOnly}>{`, ${viewName}`}</span>}
-        </span>
-        {!phone && d.summary && <span className={styles.rowSummary} title={d.summary}>{d.summary}</span>}
-        <span className={styles.rowMeta}>
-          {filter === 'deleted' ? (
-            <>
-              <span>{`Deleted ${dayText(d.deletedAt)}`}</span>
-              <span aria-hidden="true">·</span>
-              <span>{keptUntilText(d.deletedAt)}</span>
-            </>
-          ) : (
-            <>
-              {!phone && used > 0 ? (
-                <button type="button" className={styles.linkBtn} onClick={() => onUsedIn(d)}
-                  aria-label={`${usedInText(used)}: list the notes with ${d.name}`}>{usedInText(used)}</button>
-              ) : <span>{usedInText(used)}</span>}
-              <span aria-hidden="true">·</span>
-              <span>{editedText(d.updatedAt)}</span>
-            </>
+    <ItemRow name={d.name} picture={<span className={styles.glyph}><ViewGlyph view={view} size="row" /></span>} facts={facts}
+      on={highlight} disabled={off} label={`Open ${d.name}`} onPress={live ? () => onPrimary(d) : null}
+      data-def-id={d.id} data-highlight={highlight ? '' : undefined} data-testid="my-tools-row"
+      side={(
+        <>
+          {!live && (
+            <button type="button" className={p.btn} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+              onClick={() => { if (!busy) onPrimary(d) }} aria-label={`Restore ${d.name}`}>Restore</button>
           )}
-          {based && <><span aria-hidden="true">·</span><span>{based}</span></>}
-        </span>
-        {d.tooNew && <span className={styles.rowWarn}>{COPY.tooNew}</span>}
-      </div>
-      {!phone && (
-        <button type="button" className={styles.btn} aria-disabled={primaryOff || undefined}
-          aria-busy={busy || undefined} onClick={() => { if (!primaryOff) onPrimary(d) }}
-          aria-label={`${primary} ${d.name}`}>{primary}</button>
-      )}
-      {/* Never disabled while busy: a menu that closes onto a disabled trigger drops focus to the page. The action
-          guards itself instead (`act` ignores a second action while one is in flight). */}
-      <button type="button" className={styles.moreBtn} aria-label={`Actions for ${d.name}`}
-        aria-haspopup={touch ? 'dialog' : 'menu'} aria-expanded={menuOpen} aria-busy={busy || undefined}
-        data-actions-for={d.id} onClick={(e) => onMenu(d, e.currentTarget)}>
-        <UIcon name="more" size={18} gold={false} />
-      </button>
-    </li>
+          {/* Never disabled while busy: a menu that closes onto a disabled trigger drops focus to the page. The action
+              guards itself instead (`act` ignores a second action while one is in flight). */}
+          {filter !== 'deleted' && <OptionsButton d={d} touch={touch} open={menuOpen} busy={busy} onMenu={onMenu} />}
+        </>
+      )} />
   )
 }
 
@@ -153,17 +129,17 @@ function RenamePanel({ d: initial, onBack, onDone, onGone, onReloaded, say }) {
   return (
     <div className={styles.pushPanel} data-testid="my-tools-rename">
       <PanelHead title={`Rename “${d.name}”`} onBack={onBack} focusHeading={false} />
-      <form className={styles.form} onSubmit={save}>
-        <label className={styles.fieldLabel} htmlFor={id}>Name</label>
-        <input ref={input} id={id} className={styles.input} value={name} maxLength={200}
+      <form className={p.stack} onSubmit={save}>
+        <label className={p.note} htmlFor={id}>Name</label>
+        <input ref={input} id={id} className={p.input} value={name} maxLength={200}
           aria-describedby={described} aria-invalid={error ? true : undefined}
           onChange={(e) => setName(e.target.value)} />
-        {hintText && <p className={styles.hint} id={`${id}-hint`}>{hintText}</p>}
-        {error && <p className={styles.inlineError} id={`${id}-err`}>{error.text}</p>}
-        <div className={styles.actions}>
-          {error?.conflict && <button type="button" className={styles.btn} aria-disabled={busy || undefined} onClick={reload}>Reload</button>}
-          <button type="button" className={styles.btn} onClick={onBack}>Cancel</button>
-          <button type="submit" className={styles.btnPrimary} aria-disabled={!clean || clean === d.name || busy || undefined}
+        {hintText && <p className={p.note} id={`${id}-hint`}>{hintText}</p>}
+        {error && <p className={p.error} id={`${id}-err`}>{error.text}</p>}
+        <div className={p.foot}>
+          {error?.conflict && <button type="button" className={p.btn} aria-disabled={busy || undefined} onClick={reload}>Reload</button>}
+          <button type="button" className={p.btn} onClick={onBack}>Cancel</button>
+          <button type="submit" className={`${p.btn} ${p.main}`} aria-disabled={!clean || clean === d.name || busy || undefined}
             aria-busy={busy || undefined}>{busy ? 'Saving…' : 'Save name'}</button>
         </div>
       </form>
@@ -176,12 +152,12 @@ function ArchivePanel({ d, onBack, onArchive, busy, error }) {
   return (
     <div className={styles.pushPanel} data-testid="my-tools-archive">
       <PanelHead title={`Archive “${d.name}”?`} onBack={onBack} />
-      <p className={styles.sentence} data-testid="archive-sentence">{archiveSentence(used)}</p>
-      <p className={styles.hint}>It leaves your widget list; you can restore it from Archived.</p>
-      {error && <p className={styles.inlineError}>{error}</p>}
-      <div className={styles.actions}>
-        <button type="button" className={styles.btn} onClick={onBack}>Cancel</button>
-        <button type="button" className={styles.btnPrimary} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+      <p className={p.factsLead} data-testid="archive-sentence">{archiveSentence(used)}</p>
+      <p className={p.note}>It leaves your widget list; you can restore it from Archived.</p>
+      {error && <p className={p.error}>{error}</p>}
+      <div className={p.foot}>
+        <button type="button" className={p.btn} onClick={onBack}>Cancel</button>
+        <button type="button" className={`${p.btn} ${p.main}`} aria-disabled={busy || undefined} aria-busy={busy || undefined}
           onClick={() => onArchive(d)}>{busy ? 'Archiving…' : 'Archive'}</button>
       </div>
     </div>
@@ -190,7 +166,7 @@ function ArchivePanel({ d, onBack, onArchive, busy, error }) {
 
 const EMPTY = { live: COPY.emptyLive, archived: COPY.emptyArchived, deleted: COPY.emptyDeleted }
 
-export default function WidgetsTab({ phone, defId = null, seek = 0, editor = null, uid = null, navigate = null, onCloseAll }) {
+export default function WidgetsTab({ defId = null, seek = 0, editor = null, uid = null, navigate = null, onCloseAll }) {
   const touch = useIsTouch()
   const [filter, setFilter] = useState('live')
   const [lists, setLists] = useState({})            // filter -> {status, items?, code?, stale?}
@@ -209,7 +185,6 @@ export default function WidgetsTab({ phone, defId = null, seek = 0, editor = nul
   const subBack = useRef(null)                      // a panel's own inner Back (VersionHistory's naming, its question)
   const mounted = useRef(true)
   const watchers = useRef(new Set())
-  const filterId = useId()
 
   useEffect(() => () => {
     mounted.current = false
@@ -337,7 +312,7 @@ export default function WidgetsTab({ phone, defId = null, seek = 0, editor = nul
       return !!panel && panels[panels.length - 1] === panel
     }
     const onKey = (e) => {
-      if (e.key !== 'Escape' || !isTop()) return
+      if (e.key !== 'Escape' || !isTop() || inOpenList(e.target)) return
       const k = keys.current
       if (k.menu) { e.preventDefault(); e.stopPropagation(); setMenu(null); return }
       if (k.view.kind === 'list') return
@@ -490,13 +465,11 @@ export default function WidgetsTab({ phone, defId = null, seek = 0, editor = nul
     const used = Number.isInteger(d.usedIn) ? d.usedIn : 0
     const tooNew = d.tooNew === true
     const usedIn = used > 0 ? [{ key: 'used', label: usedInText(used), onClick: () => push('usedIn', d) }] : []
-    if (filter === 'deleted') return [{ key: 'restore', label: 'Restore', onClick: () => undelete(d) }]
+    if (filter === 'deleted') return []
     if (filter === 'archived') {
       return [
-        { key: 'restore', label: 'Restore', onClick: () => unarchive(d) },
         ...usedIn,
-        { separator: true },
-        { key: 'delete', label: 'Delete permanently', danger: true, onClick: () => push('delete', d),
+        { key: 'delete', label: <span className={p.bad}>Delete</span>, danger: true, onClick: () => push('delete', d),
           hint: `Needs the name typed. Kept in Recently deleted for ${RECENTLY_DELETED_DAYS} days.` },
       ]
     }
@@ -505,13 +478,11 @@ export default function WidgetsTab({ phone, defId = null, seek = 0, editor = nul
       : copy ? (canUpdateFromLibrary(d) ? [{ key: 'update', label: LIBRARY_ACTIONS.update, onClick: () => { setMenu(null); update(d) } }] : [])
         : [{ key: 'share', label: LIBRARY_ACTIONS.share, disabled: tooNew, onClick: () => share(d) }]
     return [
-      { key: 'open', label: 'Open', disabled: tooNew, onClick: () => openBuilder({ defId: d.id }) },
       { key: 'rename', label: 'Rename', disabled: tooNew, onClick: () => push('rename', d) },
       { key: 'duplicate', label: 'Duplicate', disabled: tooNew, onClick: () => duplicate(d) },
       ...library,
       { key: 'history', label: 'Version history', onClick: () => push('history', d) },
       ...usedIn,
-      { separator: true },
       { key: 'archive', label: 'Archive', onClick: () => archive(d),
         hint: used > 0 ? archiveSentence(used) : 'It leaves your widget list; restore it from Archived.' },
     ]
@@ -553,74 +524,66 @@ export default function WidgetsTab({ phone, defId = null, seek = 0, editor = nul
   const tone = message?.tone
   return (
     <div ref={rootRef} className={styles.widgets} data-testid="my-tools-widgets">
-      <p className={!message?.text ? styles.liveIdle : tone === 'error' ? styles.error : tone === 'quiet' ? styles.srOnly : styles.status}
+      <p className={!message?.text ? styles.liveIdle : tone === 'error' ? `${p.band} ${p.error} ${styles.said}` : tone === 'quiet' ? 'sr-only' : `${p.band} ${styles.said}`}
         role="status" aria-live="polite" aria-atomic="true" data-tone={tone || undefined}
         data-testid="my-tools-message">{message?.text ? <span key={message.n}>{message.text}</span> : null}</p>
       {panel}
       <div hidden={view.kind !== 'list'} className={styles.listWrap}>
-        <div className={styles.toolbar}>
-          <div role="group" aria-label="Show" className={styles.filters} id={filterId}>
-            {FILTERS.map(([key, label]) => (
-              <button key={key} type="button" className={`${styles.filter} ${filter === key ? styles.filterOn : ''}`}
-                aria-pressed={filter === key} onClick={() => { setFilter(key); setMessage(null); setHighlight(null) }}>
-                {label}
-              </button>
-            ))}
-          </div>
-          {filter === 'live' && (
-            <button type="button" className={styles.btnPrimary} onClick={() => openBuilder(null)}>
-              <UIcon name="plus" size={14} gold={false} /> Build a widget
-            </button>
+        <div className={p.bar}>
+          {state?.status === 'ok' && (
+            <h3 className={p.label} tabIndex={-1} data-list-heading="">{listHeading(filter, items.length)}</h3>
           )}
+          <span className={p.barEnd}>
+            <ChoiceMenu value={filter} ariaLabel="Show" btnClassName={p.quietChoice}
+              options={FILTERS.map(([key, label]) => ({ value: key, label }))}
+              onChange={(key) => { setFilter(key); setMessage(null); setHighlight(null) }} />
+            {filter === 'live' && (
+              <button type="button" className={`${p.btn} ${p.main}`} onClick={() => openBuilder(null)}>
+                <UIcon name="plus" size={16} gold={false} /> Build a widget
+              </button>
+            )}
+          </span>
         </div>
 
-        {(!state || state.status === 'loading') && <p className={styles.hint}>{COPY.loading}</p>}
+        {(!state || state.status === 'loading') && <p className={p.note}>{COPY.loading}</p>}
         {state?.status === 'error' && (
-          <div className={styles.stateBox} data-load-failed-box="">
-            <p className={styles.sentence} tabIndex={-1} data-testid="my-tools-load-failed">{readFailure(state.code, COPY.loadFailed)}</p>
+          <div className={p.band} data-load-failed-box="">
+            <p className={p.factsLead} tabIndex={-1} data-testid="my-tools-load-failed">{readFailure(state.code, COPY.loadFailed)}</p>
             {!NO_RETRY.has(state.code) && (
-              <button type="button" className={styles.btn} onClick={() => { say(null); refresh(filter) }}>Try again</button>
+              <button type="button" className={p.btn} onClick={() => { say(null); refresh(filter) }}>Try again</button>
             )}
           </div>
         )}
         {state?.status === 'ok' && (
           <>
-            <h3 className={styles.listHeading} tabIndex={-1} data-list-heading="">{listHeading(filter, items.length)}</h3>
             {items.length === 0 ? (
-              <div className={styles.stateBox}>
-                <p className={styles.sentence} data-testid="my-tools-empty">{EMPTY[filter]}</p>
-                {filter === 'live' && (
-                  <button type="button" className={styles.btn} onClick={() => openBuilder(null)}>Build a widget</button>
-                )}
-              </div>
+              <p className={p.note} data-testid="my-tools-empty">{EMPTY[filter]}</p>
             ) : (
-              <ul className={styles.list}>
+              <ul className={p.list}>
                 {shown.map((d) => (
-                  <Row key={d.id} d={d} filter={filter} phone={phone} touch={touch} highlight={highlight === d.id}
-                    busy={busyId === d.id} menuOpen={menu?.d.id === d.id} onMenu={openMenu} onPrimary={primary}
-                    onUsedIn={(x) => push('usedIn', x)} />
+                  <Row key={d.id} d={d} filter={filter} touch={touch} highlight={highlight === d.id}
+                    busy={busyId === d.id} menuOpen={menu?.d.id === d.id} onMenu={openMenu} onPrimary={primary} />
                 ))}
               </ul>
             )}
             {items.length > shown.length && (
-              <p className={styles.hint}>{`Showing the ${shown.length} most recently changed. ${items.length - shown.length} more are not shown.`}</p>
+              <p className={p.note}>{`Showing the ${shown.length} most recently changed. ${items.length - shown.length} more are not shown.`}</p>
             )}
           </>
         )}
 
         {filter === 'live' && (
-          <div className={styles.setsRow}>
-            <span className={styles.hint}>{COPY.setsHint}</span>
-            <button type="button" className={styles.btn} onClick={openSets}>
-              <UIcon name="library" size={14} gold={false} /> Manage chart sets
+          <div>
+            <button type="button" className={`${p.btn} ${p.ghost}`} onClick={openSets}>
+              <UIcon name="library" size={16} gold={false} /> Manage chart sets
             </button>
           </div>
         )}
       </div>
 
       {menu && (
-        <ContextPopover open onClose={() => setMenu(null)} anchor={menu.anchor} title={menu.d.name}
-          items={menuItems(menu.d)} width={240} />
+        <ContextPopover open onClose={() => setMenu(null)} anchor={menu.anchor} title={menu.d.name} titleClassName="sr-only"
+          items={menuItems(menu.d)} width={240} signature themed />
       )}
     </div>
   )

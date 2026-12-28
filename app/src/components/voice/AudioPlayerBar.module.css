@@ -7,42 +7,42 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-pill);
-  padding: 8px 16px;
-  box-shadow: var(--shadow-popover);
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: 12px;
+  padding: 8px 14px;
+  box-shadow: var(--set-shadow);
   font: 13px/1.2 var(--font-sans);
-  color: var(--text-bright);
+  color: var(--set-text);
+  width: max-content;      /* hung from the middle it had half the screen to be wide in, and cut its own title short */
   max-width: min(760px, calc(100vw - 24px));
 }
 
 .iconBtn {
   background: transparent;
   border: none;
-  color: var(--accent);
+  color: var(--set-dim);
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: 7px;
   cursor: pointer;
   font-size: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.iconBtn:hover { background: var(--bg-hover); }
-.iconBtn:disabled { opacity: 0.5; cursor: default; }
+.iconBtn:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.iconBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
+.iconBtn:disabled { color: var(--set-faint); cursor: default; }
 
 .label {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;      /* the slider gives way first: the name was cut short beside it with room to spare */
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.errorTag { color: var(--error-ink); }
-.loadingTag { color: var(--text); font-style: italic; }
+.loadingTag { color: var(--set-dim); }
 
 .seek {
   flex: 1 1 160px;
@@ -57,7 +57,7 @@
 .time {
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--text);
+  color: var(--set-dim);
   min-width: 34px;
   text-align: center;
 }
@@ -80,14 +80,15 @@
     left: 8px;
     right: 8px;
     transform: none;
+    width: auto;
     max-width: none;
     gap: 6px;
     padding: 8px 10px;
   }
   .skipBtn,
-  .voiceSel,
+  .bar .voiceSel,
   .time { display: none; }        /* secondary on a phone */
-  .label { max-width: none; flex: 1 1 auto; }
+  .label { max-width: none; min-width: 0; flex: 1 1 auto; }
   .seek { flex: 1 1 60px; min-width: 40px; max-width: none; }
   /* flex-shrink:0 is load-bearing — without it the buttons get squeezed to
      ~24px wide and fall under the 44px tap minimum. */
@@ -107,15 +108,6 @@
   .bar {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
-}
-
-.speedSel {
-  background: var(--bg-surface);
-  color: inherit;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-md);
-  padding: 3px 6px;
-  font-size: 12px;
 }
 
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------

@@ -1,8 +1,10 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
-import UIcon from '../../../../../components/ui/UIcon'
-import Switch from '../../../../../components/ui/Switch'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
+import { Tick } from '../../../board/panelKit'
+import useCardMenu, { CardMenuContext } from '../../../lib/cardMenu'
+import CardMenu from '../CardMenu'
 import { money, moneySigned, percent } from '../../../../../lib/journal-2-0/format'
-import { etDateTime, isoDayText } from '../captureStamp'
+import { etDateTime, etShort, isoDayText } from '../captureStamp'
 import { widgetKind, isDedicatedKind } from '../../../lib/notebookWidgets'
 import { widgetMeta } from '../../../../../widgets/registry'
 import { widgetsWaveOn } from '../../../lib/notebookWidgetsFlags'
@@ -20,15 +22,18 @@ import {
 import styles from './SnapshotFrame.module.css'
 
 /**
- * Notebook widgets (Task 7): the frame every snapshot widget is drawn in.
+ * Notebook widgets (Task 7): the frame every snapshot widget is drawn in: its title and one small date, then the body.
  *
  * ⛔ A SNAPSHOT. The numbers inside were frozen into the node's params when it was inserted; the
  * embed never fetches on mount. "See it now" is the one door to fresher numbers, and it writes
  * them back through the host's `onUpdateParams` (one editor transaction, the note's own save
  * path). A refresh that fails leaves the params, and so the rendered numbers, exactly as they were.
  *
- * The share switch is offered only for an ACCOUNT kind: its numbers stay off public pages unless
- * the member turns it on. Both controls exist only when the host says the note is editable.
+ * Everything a member can do with it is a row of the card's one "…": the rows go to the card that holds this frame
+ * (lib/cardMenu.js), or to a "…" in this head where none does. What stands inside adds its own rows the same way
+ * (`useCardMenu`). "Show on shared pages" is offered only for an ACCOUNT kind: its numbers stay off public pages unless
+ * the member turns it on, and a card whose numbers are out there says so beside its date. The rows that write exist
+ * only when the host says the note is editable.
  */
 
 /** How long a failed refresh's sentence stays up. */
@@ -43,7 +48,7 @@ export const EARNINGS_UNREAD = 'The earnings calendar could not be read just now
 export default function SnapshotFrame({
   title, asOf, account = false, share = false, editable = false,
   onRefresh, onShareChange, onSavePreset, sourceLine, sourceDetail, tooLarge = false, tooLargeText, children,
-  changeKeys = [], settings = {}, onChange, changeContext = null, menu = null, kind = null, privateOnly = false,
+  changeKeys = [], settings = {}, onChange, changeContext = null, privateOnly = false,
 }) {
   const [busy, setBusy] = useState(false)
   const [change, setChange] = useState(null)   // the settings being edited, or null when closed
@@ -52,8 +57,8 @@ export default function SnapshotFrame({
   const [loaded, setLoaded] = useState({})      // Change's choices, read when it opened, by field
   const [fetchedDef, setFetchedDef] = useState(null)  // a defRef-only widget's plan, read when Change opened
   const ctx = changeContext && !changeContext.def && fetchedDef ? { ...changeContext, def: fetchedDef } : changeContext
-  // Spec §6 (final review M-10): offline, See it now is DISABLED with the reason as its title, and it is
-  // enabled again on the browser's online event.
+  // Spec §6 (final review M-10): offline, See it now is DISABLED and the card says why, and it is enabled again on
+  // the browser's online event.
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
   useEffect(() => {
     const on = () => setOffline(false)
@@ -140,145 +145,138 @@ export default function SnapshotFrame({
     if (result?.ok) { setNaming(null); setMessage(`${result.message || 'Saved as a preset.'} Type /preset to use it.`) } else setMessage(result?.reason || "Couldn't save just now.")
   }
 
-  // W10-R56: a private kind (a ready-made dedicated widget) is never shown on a shared page, `share` or not: the frame
-  // says "Only you" always and offers no switch that would claim otherwise.
-  const privateChip = privateOnly || (account && !share)
-  const stamp = etDateTime(asOf)
+  // The card's rows. They are kept until what they say changes, so a card that holds them is not told on every render;
+  // each one calls what it does through `act`, which is always the last render's.
+  const act = useRef(null)
+  useEffect(() => {
+    act.current = {
+      refresh, openChange,
+      share: () => onShareChange?.(!share),
+      name: () => { setNaming(''); setMessage('') },
+    }
+  })
+  const call = useCallback((what) => act.current?.[what](), [])
+  const sharable = account && !privateOnly
+  const canChange = typeof onChange === 'function' && changeKeys.length > 0
+  const canPreset = typeof onSavePreset === 'function'
+  const own = useMemo(() => (!editable ? [] : [
+    { label: 'See it now', icon: 'refresh', off: busy || offline, run: () => call('refresh') },
+    ...(canChange ? [{ label: 'Change', icon: 'sliders', run: () => call('openChange') }] : []),
+    ...(canPreset ? [{ label: 'Save these settings as a preset', icon: 'save', run: () => call('name') }] : []),
+    // W10-R56: a private kind (a ready-made dedicated widget) is never shown on a shared page, `share` or not. R58 (UX
+    // I-8): nor is a market widget, whose numbers are the market's. Both say so where an account widget has its tick.
+    sharable
+      ? { label: 'Show on shared pages', tick: share, run: () => call('share') }
+      : { label: 'Not shown on shared pages', icon: 'lock', off: true, run: () => {} },
+  ]), [editable, busy, offline, canChange, canPreset, sharable, share, call])
+  const [inner, setInner] = useState(null)      // the rows of what stands inside (a built widget, a table to switch to)
+  const rows = useMemo(() => (inner?.length ? [...own, ...inner] : own), [own, inner])
+  const held = useCardMenu(rows)
+  const stamp = etShort(asOf)
   return (
-    // Wave 8 (Task 8.14, H14): only a BUILT widget reserves its scrollbar gutter (its charts measure their width).
-    <div className={`${styles.frame} ${kind === BUILT_KIND ? styles.frameGutter : ''}`} data-snapshot-frame="">
+    <div className={styles.frame} data-snapshot-frame="" data-held={held && (editable || inner?.length) ? '' : undefined}>
       <div className={styles.head}>
-        <span className={styles.title}>{title}</span>
-        {privateChip ? (
-          <span className={styles.chip} data-snapshot-lock="">
-            <UIcon name="lock" size={12} gold={false} />
-            <span>Only you</span>
-          </span>
-        ) : (
-          <span className={styles.chip}>Snapshot</span>
-        )}
-        <span className={styles.asOf}>{stamp ? `as of ${stamp}` : 'as of an unrecorded time'}</span>
-        {offline && <span className={styles.chip} data-snapshot-offline="" title={OFFLINE_SENTENCE}>Offline</span>}
-        <span className={styles.spacer} />
-        {/* R58 (UX I-8): a market widget never reaches a shared page (its numbers are the market's), and says so
-            where an account widget offers its switch. */}
-        {(!account || privateOnly) && <span className={styles.chip} data-snapshot-public="">Not shown on shared pages</span>}
-        {editable && account && !privateOnly && (
-          <label className={styles.shareRow}>
-            <Switch
-              checked={share}
-              disabled={!editable}
-              onClick={() => onShareChange?.(!share)}
-              className={styles.switch}
-              checkedClassName={styles.switchOn}
-              knobClassName={styles.thumb}
-            />
-            <span>Show on shared pages</span>
-          </label>
-        )}
-        {editable && (
-          <button type="button" className={styles.btn} onClick={refresh} disabled={busy || offline}
-            aria-busy={busy || undefined} title={offline ? OFFLINE_SENTENCE : undefined}>
-            See it now
-          </button>
-        )}
-        {editable && onChange && changeKeys.length > 0 && change === null && (
-          <button type="button" className={styles.btn} onClick={openChange}>
-            Change
-          </button>
-        )}
-        {editable && onSavePreset && naming === null && (
-          <button type="button" className={styles.btn} onClick={() => { setNaming(''); setMessage('') }}>
-            Save these settings as a preset
-          </button>
-        )}
-        {/* Wave 8 (Task 8.14): a kind's own header controls (a built widget's ⋯ menu), drawn last. */}
-        {menu}
+        <span className={styles.title} data-card-title="">{title}</span>
+        <span className={styles.asOf} title={etDateTime(asOf) || undefined} role="status">
+          {busy ? 'Getting the numbers of now…' : stamp ? `as of ${stamp}` : 'as of an unrecorded time'}
+          {!busy && sharable && share && <span data-snapshot-shared="">{' · shown on shared pages'}</span>}
+        </span>
+        {!held && <CardMenu rows={rows} className={styles.menu} />}
       </div>
       {change !== null && (
-        <form className={styles.presetForm} aria-label="Change this widget"
+        <form className={styles.form} aria-label="Change this widget"
           onSubmit={(e) => { e.preventDefault(); submitChange() }}>
-          {changeKeys.map((k) => {
-            const F = CHANGE_FIELDS[k]
-            const set = (v) => setChange((c) => ({ ...c, [k]: F.upper ? v.toUpperCase().replace(/\s+/g, '') : v }))
-            if (F.load) {
-              return <LoadedField key={k} name={k} F={F} change={change} setChange={setChange} set={set}
-                loaded={loaded[k]} ctx={ctx} />
-            }
-            return F.options ? (
-              <select key={k} className={styles.presetInput} aria-label={F.label} value={change[k] || ''}
-                onChange={(e) => set(e.target.value)}>
-                <option value="">{F.label}</option>
-                {F.options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-              </select>
-            ) : (
-              <input key={k} className={styles.presetInput} type={F.type || 'text'} aria-label={F.label}
-                placeholder={F.placeholder} value={change[k] || ''} onChange={(e) => set(e.target.value)} />
-            )
-          })}
-          <button type="submit" className={styles.btn} disabled={busy}>Show these</button>
-          <button type="button" className={styles.btn} onClick={() => setChange(null)}>Cancel</button>
+          <div className={styles.fields}>
+            {changeKeys.map((k) => (
+              <ChangeField key={k} name={k} change={change} setChange={setChange} loaded={loaded[k]} ctx={ctx} />
+            ))}
+          </div>
+          <div className={styles.formEnd}>
+            <button type="submit" className={styles.main} disabled={busy}>Show these</button>
+            <button type="button" className={styles.btn} onClick={() => setChange(null)}>Cancel</button>
+          </div>
         </form>
       )}
       {naming !== null && (
-        <form className={styles.presetForm} onSubmit={(e) => { e.preventDefault(); savePresetNamed() }}>
-          <input
-            className={styles.presetInput} value={naming} maxLength={NAME_MAX} aria-label="Preset name"
-            placeholder="Weekly review P&L" onChange={(e) => setNaming(e.target.value)}
-          />
-          <button type="submit" className={styles.btn} disabled={busy}>Save preset</button>
-          <button type="button" className={styles.btn} onClick={() => setNaming(null)}>Cancel</button>
+        <form className={styles.form} aria-label="Save these settings as a preset" onSubmit={(e) => { e.preventDefault(); savePresetNamed() }}>
+          <div className={styles.fields}>
+            <label className={styles.field}>
+              <span className={styles.fieldName}>Preset name</span>
+              <input className={styles.input} value={naming} maxLength={NAME_MAX} autoFocus
+                placeholder="Weekly review" onChange={(e) => setNaming(e.target.value)} />
+            </label>
+          </div>
+          <div className={styles.formEnd}>
+            <button type="submit" className={styles.main} disabled={busy}>Save preset</button>
+            <button type="button" className={styles.btn} onClick={() => setNaming(null)}>Cancel</button>
+          </div>
         </form>
       )}
       {offline && !message && <p className={styles.note}>{OFFLINE_SENTENCE}</p>}
       {message && <p className={styles.message} role="status">{message}</p>}
       <div className={styles.body}>
-        {tooLarge ? <p className={styles.empty} data-snapshot-too-large="">{tooLargeText || TOO_LARGE_SENTENCE}</p> : children}
+        <CardMenuContext.Provider value={setInner}>
+          {tooLarge ? <p className={styles.empty} data-snapshot-too-large="">{tooLargeText || TOO_LARGE_SENTENCE}</p> : children}
+        </CardMenuContext.Provider>
       </div>
-      {sourceDetail && <p className={styles.source}>{sourceDetail}</p>}
-      {sourceLine && <p className={styles.source}>{sourceLine}</p>}
+      {(sourceDetail || sourceLine) && (
+        <p className={styles.source}>
+          {sourceDetail && <span>{sourceDetail}</span>}{sourceDetail && sourceLine && ' '}{sourceLine && <span>{sourceLine}</span>}
+        </p>
+      )}
     </div>
   )
 }
 
-/** A Change field whose choices are read when Change opens (`F.load`): a select, or a multi-select (`multiple`).
- *  The value already chosen is always one of its options, so a read still in flight never blanks it. `reveals`
- *  names the choice that shows more fields (a built widget's "Fixed dates" shows From and To). */
-function LoadedField({ name, F, change, setChange, set, loaded, ctx }) {
-  const enabled = !F.enabled || F.enabled(ctx)
+/** One field of Change, under its own name. A choice is a ChoiceMenu, several choices are ticks, the rest is typed.
+ *  Choices with `F.load` are read when Change opens; the value already chosen is always one of them, so a read still in
+ *  flight never blanks it. `reveals` names the choice that shows more fields (a built widget's "Fixed dates" shows From
+ *  and To). */
+function ChangeField({ name, change, setChange, loaded, ctx }) {
+  const F = CHANGE_FIELDS[name]
   const whyId = useId()
   const cur = change[name]
+  const set = (v) => setChange((c) => ({ ...c, [name]: F.upper ? v.toUpperCase().replace(/\s+/g, '') : v }))
   if (F.multiple) {
+    const enabled = !F.enabled || F.enabled(ctx)
     const values = Array.isArray(cur) ? cur.map(String) : []
     const opts = [...(Array.isArray(loaded) ? loaded : [])]
     for (const v of values) if (!opts.some(([o]) => o === v)) opts.push([v, v])
-    // M3: a disabled field says why in visible text, tied to it for a screen reader, never in a title alone.
+    const flip = (v) => setChange((c) => ({ ...c, [name]: values.includes(v) ? values.filter((x) => x !== v) : [...values, v] }))
+    // M3: a field that cannot be changed says why in visible text, tied to it for a screen reader.
+    return (
+      <div role="group" aria-label={F.label} aria-disabled={enabled ? undefined : 'true'} aria-describedby={enabled ? undefined : whyId}
+        className={`${styles.field} ${styles.fieldWide}`}>
+        <span className={styles.fieldName} aria-hidden="true">{F.label}</span>
+        {enabled
+          ? <div className={styles.ticks}>{opts.map(([v, t]) => <Tick key={v} name={t} checked={values.includes(v)} onChange={() => flip(v)} />)}</div>
+          : <span id={whyId} className={styles.note}>{F.disabledWhy}</span>}
+      </div>
+    )
+  }
+  if (F.load || F.options) {
+    const opts = [...(Array.isArray(loaded) ? loaded : []), ...(F.options || []), ...(F.extra || [])]
+    if (typeof cur === 'string' && cur && !opts.some(([v]) => v === cur)) opts.unshift([cur, F.pending?.(ctx) || cur])
+    const shown = F.reveals && cur === F.reveals.value ? F.reveals.keys : []
     return (
       <Fragment>
-        <select multiple className={styles.presetInput} aria-label={F.label} value={values} disabled={!enabled}
-          aria-describedby={enabled ? undefined : whyId}
-          onChange={(e) => setChange((c) => ({ ...c, [name]: [...e.target.selectedOptions].map((o) => o.value) }))}>
-          {opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-        </select>
-        {!enabled && F.disabledWhy && <span id={whyId} className={styles.note}>{F.disabledWhy}</span>}
+        <div className={styles.field}>
+          <span className={styles.fieldName} aria-hidden="true">{F.label}</span>
+          <ChoiceMenu ariaLabel={F.label} value={typeof cur === 'string' ? cur : ''} onChange={set}
+            options={[['', F.empty], ...opts].map(([value, label]) => ({ value, label }))} />
+        </div>
+        {shown.map((k) => <TypedField key={k} F={CHANGE_FIELDS[k]} value={change[k]} onChange={(v) => setChange((c) => ({ ...c, [k]: v }))} />)}
       </Fragment>
     )
   }
-  const opts = [...(Array.isArray(loaded) ? loaded : []), ...(F.extra || [])]
-  if (typeof cur === 'string' && cur && !opts.some(([v]) => v === cur)) opts.unshift([cur, F.pending?.(ctx) || cur])
-  const shown = F.reveals && cur === F.reveals.value ? F.reveals.keys : []
+  return <TypedField F={F} value={cur} onChange={set} />
+}
+function TypedField({ F, value, onChange }) {
   return (
-    <Fragment>
-      <select className={styles.presetInput} aria-label={F.label} value={typeof cur === 'string' ? cur : ''}
-        disabled={!enabled} onChange={(e) => set(e.target.value)}>
-        <option value="">{F.empty || F.label}</option>
-        {opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-      </select>
-      {shown.map((rk) => (
-        <input key={rk} className={styles.presetInput} type={CHANGE_FIELDS[rk].type} aria-label={CHANGE_FIELDS[rk].label}
-          value={change[rk] || ''} onChange={(e) => setChange((c) => ({ ...c, [rk]: e.target.value }))} />
-      ))}
-    </Fragment>
+    <label className={styles.field}>
+      <span className={styles.fieldName}>{F.label}</span>
+      <input className={styles.input} type={F.type || 'text'} placeholder={F.placeholder} value={value || ''} onChange={(e) => onChange(e.target.value)} />
+    </label>
   )
 }
 
@@ -287,7 +285,7 @@ const upperFirst = (t) => (typeof t === 'string' && t ? t[0].toUpperCase() + t.s
 /** R58 (UX I-10): the settings a member can change, per request key: its label and its control. */
 const CHANGE_FIELDS = {
   symbol: { label: 'Symbol', placeholder: 'NVDA', upper: true },
-  list: { label: 'List', options: [['watchlist', 'Watchlist'], ['flagged', 'Flagged']] },
+  list: { label: 'List', empty: 'The usual list', options: [['watchlist', 'Watchlist'], ['flagged', 'Flagged']] },
   from: { label: 'From', type: 'date' },
   to: { label: 'To', type: 'date' },
   month: { label: 'Month', type: 'month' },
@@ -517,21 +515,21 @@ export function useSnapshotFrame(kind, attrs, { editable = false, onUpdateParams
 
 // ── Cells ────────────────────────────────────────────────────────────────────
 
-/** An unknown figure: never 0, never blank. R58 (UX I-3): the reason is reachable without a pointer that
- *  hovers. A screen reader hears it in the control's name, and a tap or a click shows it as text beside the
- *  n/a; `title` keeps the desktop hover. */
+/** An unknown figure: a dash, never 0 and never blank. R58 (UX I-3): the reason is reachable without a pointer that
+ *  hovers. A screen reader hears it in the control's name, and a tap or a click shows it as text beside the dash;
+ *  `title` keeps the desktop hover. */
 export function NA({ reason }) {
   const [open, setOpen] = useState(false)
   return (
     <span className={styles.naBox}>
-      <button type="button" className={styles.na} title={reason} aria-label={`n/a: ${reason}`}
-        aria-expanded={open} onClick={() => setOpen(!open)}>n/a</button>
+      <button type="button" className={styles.na} title={reason} aria-label={`Not known: ${reason}`}
+        aria-expanded={open} onClick={() => setOpen(!open)}>—</button>
       {open && <span className={styles.naWhy}>{reason}</span>}
     </span>
   )
 }
 
-/** An earnings day: the date, or for none "None this week" once the calendar was read, or n/a with the reason
+/** An earnings day: the date, or for none "None this week" once the calendar was read, or a dash with the reason
  *  when it was not (`earningsUnknown`). A snapshot from before F1 carries neither, and keeps its old reason. */
 export function earningsCell(day, unknown, fmt) {
   if (day) return fmt(day)
@@ -540,7 +538,7 @@ export function earningsCell(day, unknown, fmt) {
   return <NA reason="No earnings date in the next seven days" />
 }
 
-/** `fmt(value)`, or n/a with `reason` when the value is not a finite number. */
+/** `fmt(value)`, or a dash with `reason` when the value is not a finite number. */
 export function numCell(value, fmt, reason) {
   return typeof value === 'number' && Number.isFinite(value) ? fmt(value) : <NA reason={reason} />
 }
@@ -562,6 +560,12 @@ export const fmtChangePct = (v) => percent(v, { isRatio: false, signed: true })
 export const fmtPctPlain = (v, dp = 1) => percent(v, { isRatio: false, dp })
 export const fmtRatioPct = (v) => percent(v, { isRatio: true, dp: 0 })
 export const fmtDay = (iso) => isoDayText(iso)
+/** The days a card covers: "Dec 1, 2026 to Dec 28, 2026", a single day once, null without both ends. */
+export const fmtDays = (range) => {
+  const from = fmtDay(range?.from)
+  const to = fmtDay(range?.to)
+  return from && to && (from === to ? from : `${from} to ${to}`)
+}
 
 const SOURCE_LINES = {
   broker: 'Source: your linked broker',

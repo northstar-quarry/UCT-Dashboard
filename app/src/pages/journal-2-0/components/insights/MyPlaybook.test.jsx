@@ -1,11 +1,12 @@
 // Wave 13 lane 13B — My Playbook's page rails.
 //
-//  * R3 on screen: a too-few setup hides its numbers behind "too few to judge"; a thin one shows
-//    "thin sample" with its range; a normal one shows the number plainly.
+//  * R3 on screen: a too-few setup says "too few to judge" and holds its numbers behind a reveal; a
+//    thin one says "thin sample" and shows its ranges; a normal one shows the number plainly.
 //  * EVERY DISPLAYED NUMBER IS THE AUTHORITY'S: each number token on the page is a payload value
 //    run through the page's own formatters (or a count/date the payload carries) — nothing is
 //    computed on the client.
-//  * NO STAT WITHOUT ITS n: every stat cell carries its sample size beside it.
+//  * NO STAT WITHOUT ITS n: the setup's own count stands beside its name, and a number that rests on
+//    another count says so under it.
 //  * Every number opens its trades, and the drill lists exactly n of them.
 //  * Every pattern finding cites its trades and notes.
 //  * Flag off: nothing is fetched and the route sends the member back to Insights.
@@ -25,16 +26,20 @@ import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/note
 import { fmtDollar, fmtPct, fmtPF, fmtR } from '../../lib/playbookFormat'
 import { contractBody, contractResponse } from '../../__fixtures__/contract'
 
+// The running year is left out of a date in words, and the dates here are of 2026.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-28T17:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
+
 const PAYLOAD = contractBody('my-playbook')
 const setupNamed = (name) => PAYLOAD.setups.find((x) => x.setup === name)
 
 const json = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) })
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 
-function renderPage(props = {}) {
+function renderPage(props = {}, route = '/journal-2-0/playbook') {
   return render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
-      <MemoryRouter initialEntries={['/journal-2-0/playbook']}>
+      <MemoryRouter initialEntries={[route]}>
         <Routes>
           <Route path="/journal-2-0/playbook" element={<MyPlaybook {...props} />} />
           <Route path="/journal/insights" element={<p>insights page</p>} />
@@ -59,8 +64,8 @@ function pageText(root) {
 }
 
 /** Every string the page may legitimately show for a number: each numeric leaf of the payload run
- *  through every formatter the page owns, plus every digit run inside a payload string (dates,
- *  ids, titles). Anything else on screen was computed on the client. */
+ *  through every formatter the page owns, plus every digit run inside a payload string (dates, the day
+ *  as it is written in words, ids, titles). Anything else on screen was computed on the client. */
 function allowedTokens(payload) {
   const allowed = new Set()
   const walk = (v) => {
@@ -70,6 +75,8 @@ function allowedTokens(payload) {
       }
     } else if (typeof v === 'string') {
       for (const t of numberTokens(v)) allowed.add(t)
+      const day = /^\d{4}-\d{2}-(\d{2})/.exec(v)
+      if (day) allowed.add(String(Number(day[1])))
     } else if (Array.isArray(v)) v.forEach(walk)
     else if (v && typeof v === 'object') Object.values(v).forEach(walk)
   }
@@ -95,7 +102,7 @@ describe('My Playbook (wave 13, lane 13B)', () => {
   beforeEach(() => {
     calls = []
     latchNotebookFlags({ notebook_playbook_enabled: true })
-    global.fetch = vi.fn((url) => {
+    globalThis.fetch = vi.fn((url) => {
       calls.push(String(url))
       if (String(url).startsWith('/api/j2/my-playbook')) return json(PAYLOAD)
       return json({})
@@ -106,22 +113,25 @@ describe('My Playbook (wave 13, lane 13B)', () => {
   it('words each card by its sample (R3)', async () => {
     renderPage()
     const thin = await screen.findByRole('article', { name: 'Breakout' })
-    expect(within(thin).getByText(/24 trades · thin sample/)).toBeTruthy()
+    expect(within(thin).getByText('24 trades, thin sample')).toBeTruthy()
     const win = within(thin).getByText('Win rate').closest('[data-stat]')
     expect(win.textContent).toContain('50%')
-    expect(win.textContent).toContain('thin sample, likely 31% to 69%')
+    expect(within(win).getByText('12 of 24')).toBeTruthy()
+    expect(within(win).getByText('likely 31% to 69%')).toBeTruthy()
 
     const few = screen.getByRole('article', { name: 'EP' })
-    const fewWin = within(few).getByText('Win rate').closest('[data-stat]')
-    const details = fewWin.querySelector('details')
+    expect(within(few).getByText('9 trades, too few to judge')).toBeTruthy()
+    const details = within(few).getByText('Win rate').closest('details')
     expect(details).toBeTruthy()
-    expect(details.open).toBe(false)                       // the number is behind the reveal
-    expect(within(fewWin).getByText('too few to judge').tagName).toBe('SUMMARY')
+    expect(details.open).toBe(false)                       // every number is behind the reveal
+    expect(details.querySelectorAll('[data-stat]')).toHaveLength(5)
+    expect(details.querySelector('summary').textContent).toBe('Show the figures')
 
     const normal = screen.getByRole('article', { name: 'Pullback' })
     const nWin = within(normal).getByText('Win rate').closest('[data-stat]')
     expect(nWin.textContent).toContain('40%')
-    expect(nWin.textContent).not.toMatch(/thin sample|too few/)
+    expect(normal.textContent).not.toMatch(/thin sample|too few|likely/i)
+    expect(normal.querySelector('details')).toBeNull()
     expect(screen.getByTestId('playbook-untagged').textContent).toContain('3 closed trades have no setup')
   })
 
@@ -151,11 +161,37 @@ describe('My Playbook (wave 13, lane 13B)', () => {
     const cells = [...container.querySelectorAll('[data-stat]')]
     expect(cells.length).toBe(15)                           // 3 setups x 5 stats
     for (const c of cells) {
-      const chip = c.querySelector('[data-n]')
-      expect(chip, c.getAttribute('data-stat')).toBeTruthy()
-      expect(chip.textContent).toBe(`n=${chip.getAttribute('data-n')}`)
-      expect(Number(chip.getAttribute('data-n'))).toBeGreaterThan(0)
+      const n = Number(c.getAttribute('data-n'))
+      const name = `${c.closest('[data-setup]').getAttribute('data-setup')} ${c.getAttribute('data-stat')}`
+      expect(n, name).toBeGreaterThan(0)
+      const head = c.closest('[data-setup]').querySelector('h3 + [data-n]')
+      expect(head.textContent, name).toMatch(new RegExp(`^${head.getAttribute('data-n')} trades`))
+      // the count beside the setup's name is this number's own, or the number says its own under it
+      if (n !== Number(head.getAttribute('data-n'))) expect(c.textContent, name).toMatch(new RegExp(`(from ${n} trades|of ${n})`))
+      if (c.getAttribute('data-stat') === 'Win rate') expect(c.textContent, name).toMatch(new RegExp(`\\d+ of ${n}`))
     }
+  })
+
+  it('a number that stands on another count than its setup says so under it', async () => {
+    const fewer = structuredClone(PAYLOAD)
+    fewer.setups.find((x) => x.setup === 'Pullback').avgRStat = { n: 21, mean: 0.4, band: 'thin', wording: 'thin sample', range: [-0.1, 0.9] }
+    fewer.setups.find((x) => x.setup === 'Breakout').avgRStat = { n: 7, mean: 0.4, band: 'too_few', wording: 'too few to judge', range: null }
+    fewer.setups.find((x) => x.setup === 'EP').avgRStat = { n: 6, mean: 0.4, band: 'too_few', wording: 'too few to judge', range: null }
+    globalThis.fetch = vi.fn((url) => json(String(url).startsWith('/api/j2/my-playbook') ? fewer : {}))
+    renderPage()
+    const avg = (name) => within(screen.getByRole('article', { name })).getByText('Avg R').closest('[data-stat]')
+    await screen.findByRole('article', { name: 'Pullback' })
+    expect(within(avg('Pullback')).getByText('from 21 trades')).toBeTruthy()
+    expect(within(avg('Pullback')).getByText('likely -0.10R to +0.90R')).toBeTruthy()
+    // under ten: behind a reveal of its own, though the setup has enough trades
+    const reveal = avg('Breakout').querySelector('details')
+    expect(reveal.open).toBe(false)
+    expect(within(reveal).getByText('Too few to judge').tagName).toBe('SUMMARY')
+    expect(within(avg('Breakout')).getByText('from 7 trades')).toBeTruthy()
+    // a setup that is too few itself says it once: its figures, asked for, stand open with their counts
+    expect(avg('EP').querySelector('details')).toBeNull()
+    expect(within(avg('EP')).getByText('from 6 trades')).toBeTruthy()
+    expect(screen.getByRole('article', { name: 'EP' }).textContent.match(/too few to judge/gi)).toHaveLength(1)
   })
 
   it('every number opens the trades it was computed from, exactly n of them', async () => {
@@ -169,7 +205,7 @@ describe('My Playbook (wave 13, lane 13B)', () => {
     }
     // A too-few setup still opens its trades, from inside the reveal.
     const few = screen.getByRole('article', { name: 'EP' })
-    await userEvent.click(within(few).getAllByText('too few to judge')[0])
+    await userEvent.click(within(few).getByText('Show the figures'))
     await userEvent.click(within(few).getByRole('button', { name: /^Win rate 67%/ }))   // 6 of 9
     expect(within(few).getByTestId('playbook-drill').querySelectorAll('tbody tr').length).toBe(9)
   })
@@ -209,10 +245,10 @@ describe('My Playbook (wave 13, lane 13B)', () => {
   })
 
   it('a member with no closed trade: no card, the way to start, and why there are no patterns', async () => {
-    global.fetch = vi.fn(async (url) => (String(url).startsWith('/api/j2/my-playbook') ? contractResponse('my-playbook.empty') : json({})))
+    globalThis.fetch = vi.fn(async (url) => (String(url).startsWith('/api/j2/my-playbook') ? contractResponse('my-playbook.empty') : json({})))
     renderPage()
     expect((await screen.findByTestId('playbook-empty')).textContent)
-      .toBe('Tag a closed trade with a setup and its card appears here.')
+      .toBe('Tag a closed trade with a setup and it appears here.')
     expect(screen.queryByRole('article')).toBeNull()
     expect(screen.queryByTestId('playbook-untagged')).toBeNull()
     // the server's own sentence for too few noted trades, verbatim
@@ -223,13 +259,13 @@ describe('My Playbook (wave 13, lane 13B)', () => {
 
   it('a failed read is an error with Try again, never an empty playbook', async () => {
     let n = 0
-    global.fetch = vi.fn(async (url) => {
+    globalThis.fetch = vi.fn(async (url) => {
       if (!String(url).startsWith('/api/j2/my-playbook')) return json({})
       n += 1
       return n === 1 ? contractResponse('my-playbook.signed-out') : contractResponse('my-playbook')
     })
     renderPage()
-    expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t load your playbook.')
+    expect(await screen.findByText("Couldn't load your playbook.")).toBeTruthy()
     expect(screen.queryByTestId('playbook-empty')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('article', { name: 'Breakout' })).toBeTruthy()
@@ -248,6 +284,42 @@ describe('My Playbook (wave 13, lane 13B)', () => {
     expect(screen.getByText('notebook page')).toBeTruthy()
   })
 
+  it('a snapshot that could not be saved says so in words, never the error itself', async () => {
+    renderPage({ onSaveSnapshot: vi.fn(async () => { throw new Error('HTTP 500 [object Object]') }) })
+    await screen.findByRole('article', { name: 'Breakout' })
+    await userEvent.click(screen.getByRole('button', { name: 'Save a snapshot note' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('The snapshot could not be saved. Try again.')
+    expect(screen.getByTestId('my-playbook').textContent).not.toMatch(/HTTP|object Object/)
+    expect(screen.getByRole('button', { name: 'Save a snapshot note' })).toBeEnabled()
+  })
+
+  it('every dollar figure, its range and its trades are hidden in privacy mode', async () => {
+    renderPage()
+    const card = await screen.findByRole('article', { name: 'Breakout' })
+    await userEvent.click(within(card).getByRole('button', { name: /^Expectancy / }))
+    const shown = [...card.querySelectorAll('*')].filter((el) => [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.includes('$')))
+    expect(shown.length).toBeGreaterThan(20)
+    for (const el of shown) expect(el.closest('[data-private]'), el.textContent).toBeTruthy()
+  })
+
+  it('?setup= (Details on Insights) opens the page at that setup, and the keyboard arrives there', async () => {
+    const seen = []
+    Element.prototype.scrollIntoView = function scrolled() { seen.push(this.getAttribute('data-setup')) }
+    const { container } = renderPage({}, '/journal-2-0/playbook?setup=Pullback')
+    await screen.findByRole('article', { name: 'Pullback' })
+    expect(seen).toEqual(['Pullback'])
+    const landings = container.querySelectorAll('[data-route-landing]')
+    expect(landings).toHaveLength(1)
+    expect(landings[0].textContent).toBe('Pullback')
+    delete Element.prototype.scrollIntoView
+  })
+
+  it('CONTROL: a setup that is not there leaves the page at its top', async () => {
+    const { container } = renderPage({}, '/journal-2-0/playbook?setup=Nothing')
+    await screen.findByRole('article', { name: 'Pullback' })
+    expect(container.querySelector('[data-route-landing]').textContent).toBe('My Playbook, setups')
+  })
+
   it('flag off: nothing is fetched and the route goes back to Insights', async () => {
     __resetNotebookFlags()
     latchNotebookFlags({ notebook_playbook_enabled: false })
@@ -264,7 +336,7 @@ describe('My Playbook: the way back (S13)', () => {
   beforeEach(() => {
     __resetNotebookFlags()
     latchNotebookFlags({ notebook_playbook_enabled: true })
-    global.fetch = vi.fn(() => json(PAYLOAD))
+    globalThis.fetch = vi.fn(() => json(PAYLOAD))
   })
   afterEach(() => { __resetNotebookFlags(); vi.restoreAllMocks() })
 

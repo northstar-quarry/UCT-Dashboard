@@ -1,31 +1,32 @@
 /* Notebook simplify, Task 2: the "Saved views" group at the foot of the View menu (SavedViewsMenuGroup.jsx). Its
-   rows reuse the menu's own `.item` (NewNoteMenu.module.css); this file lays out the row's three buttons and sets
-   the group apart from the modes with a rule, not a second role="separator". The touch tier is <=1024px. */
+   rows reuse the menu's own `.item` (NewNoteMenu.module.css); this file lays out the row's three buttons. The group's
+   label sets it apart from the modes. The touch tier is <=1024px. */
 .group {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+  margin-top: 8px;
 }
 .label {
-  padding: 4px 12px 2px;
+  padding: 4px 8px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
 .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
 }
+/* The word for the view's kind. A pointer or the keyboard on the row brings Rename and Delete in its place. */
+.kind { flex: 0 0 auto; margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--set-faint); }
 /* Go-live wave 1 (D3): the one quiet line when the saved views could not be read. */
 .failed {
   margin: 0;
   padding: var(--space-xs) var(--space-md) var(--space-sm);
   font-size: var(--text-md);
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
 .apply {
   flex: 1;
@@ -47,16 +48,26 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--set-faint);
   cursor: pointer;
 }
 .iconBtn:hover,
 .iconBtn:focus-visible {
-  background: var(--bg-hover);
-  color: var(--text-bright);
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
 }
 .deleteBtn:hover {
-  color: var(--error-ink);
+  color: var(--set-bad);
+}
+@media (hover: hover) and (min-width: 1025px) {
+  .iconBtn { position: absolute; right: 2px; opacity: 0; }
+  .iconBtn:not(.deleteBtn) { right: 32px; }
+  .row:hover .iconBtn,
+  .row:focus-within .iconBtn { opacity: 1; }
+  .row:hover .apply,
+  .row:focus-within .apply { padding-right: 64px; }
+  .row:hover .kind,
+  .row:focus-within .kind { display: none; }
 }
 .iconBtn:focus-visible {
   outline: none;
@@ -68,8 +79,8 @@
   padding: 4px 8px;
   border: 1px solid var(--field-edge);
   border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-bright);
+  background: var(--set-well);
+  color: var(--set-bright);
   font: inherit;
   font-size: 13px;
 }

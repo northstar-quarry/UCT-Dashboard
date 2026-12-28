@@ -17,6 +17,7 @@ import PassedSetups from './PassedSetups'
 import FingerprintPanel from './FingerprintPanel'
 import SimilarNames from './SimilarNames'
 import VisualPlaybook, { VisualPlaybookBody } from './VisualPlaybook'
+import { choose } from '../../tabs/__tests__/menuDoors'
 
 const DIR = join(process.cwd(), 'src/pages/journal-2-0/components/notebook')
 const css = (name) => readFileSync(join(DIR, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -146,7 +147,7 @@ describe('M-8 -- what a match score means is on screen, not in a hover title', (
       matches: [{ rank: 1, symbol: 'CRWD', score: 88, reasons: { fields: [], patterns: { shared: [], templateOnly: [], missing: null } } }],
     }))
     render(<Swr><SimilarNames noteId="n1" embedKey="e-1" /></Swr>)
-    const score = await screen.findByText('88 match')
+    const score = await screen.findByText('88 of 100')
     expect(score).not.toHaveAttribute('title')
     expect(screen.getByText(/100 is an identical fingerprint/)).toBeVisible()
   })
@@ -179,13 +180,14 @@ describe('M-13 and M-16 -- the visual playbook', () => {
   })
   afterEach(() => { window.matchMedia = realMatchMedia })
 
-  it('the layout is decided when it OPENS: mounted on a desktop read, opened on touch, it is fullscreen', async () => {
+  it('the layout is decided when it OPENS: mounted on a desktop read, opened on touch, it comes up from the bottom', async () => {
     setTouch(false)
     const { rerender } = render(<Swr><VisualPlaybook open={false} onClose={() => {}} /></Swr>)
     setTouch(true) // the query answers differently by the time the member taps
     rerender(<Swr><VisualPlaybook open onClose={() => {}} /></Swr>)
     const panel = (await screen.findByRole('dialog', { name: 'Visual playbook' }))
-    expect(panel.className).toMatch(/fullscreen/)
+    expect(panel.className).toMatch(/bottom-sheet/)
+    expect(panel.className).not.toMatch(/modal/)
   })
 
   it('opened on a desktop it is the centred modal', async () => {
@@ -193,7 +195,7 @@ describe('M-13 and M-16 -- the visual playbook', () => {
     render(<Swr><VisualPlaybook open onClose={() => {}} /></Swr>)
     const panel = await screen.findByRole('dialog', { name: 'Visual playbook' })
     expect(panel.className).toMatch(/modal/)
-    expect(panel.className).not.toMatch(/fullscreen/)
+    expect(panel.className).not.toMatch(/bottom-sheet/)
   })
 
   it('a polite status says how many charts the filters leave', async () => {
@@ -203,7 +205,7 @@ describe('M-13 and M-16 -- the visual playbook', () => {
     expect(status).toHaveAttribute('role', 'status')
     await waitFor(() => expect(status).toHaveTextContent('2 tagged charts match.'))
     global.fetch = vi.fn(() => respond(200, payload([card(1)])))
-    fireEvent.change(screen.getByLabelText(/Outcome/i), { target: { value: 'win' } })
+    choose('Outcome', 'Win')
     await waitFor(() => expect(status).toHaveTextContent('1 tagged chart matches.'))
     await act(async () => {})
   })

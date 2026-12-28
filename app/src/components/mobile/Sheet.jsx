@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useIsTouch } from '../../hooks/useBreakpoint'
 import { trapTabKey } from './useFocusTrap'
@@ -6,6 +6,7 @@ import { acquireFullscreenSheet } from './fullscreenSheetAttr'
 import { inertBackground, openerLayer, MODAL_Z } from './backgroundInert'
 import useSheetHistory from './useSheetHistory'
 import { motion } from './motionLoader'
+import { SheetSkin } from './sheetSkin'
 import styles from './Sheet.module.css'
 
 /* Sheet — responsive modal / drawer primitive.
@@ -68,6 +69,9 @@ import styles from './Sheet.module.css'
  *                      close it (top-most first) instead of leaving the page
  *                      (useSheetHistory.js). Pass false for a sheet whose open
  *                      state IS a URL, where Back already closes it.
+ *
+ * The page a sheet opens from can give it its own look (./sheetSkin.js); the variant is on the outermost element for that
+ * look to read (`data-sheet-variant`).
  */
 // W11-R82 m-1: the anchor's `display: none` is INLINE. `hidden` is only the UA's display:none, and an author rule such as
 // `.row > * { display: block }` beats it (recorded four times in this codebase), giving the anchor a box and a gap.
@@ -92,6 +96,7 @@ export default function Sheet({
   backCloses = true,
 }) {
   const isTouch = useIsTouch()
+  const { className: skin = '', ...skinMarks } = useContext(SheetSkin) || {}
   const titleId = useId()
   const nameFromTitle = labelledByTitle && !ariaLabel && title != null
   const panelRef = useRef(null)
@@ -235,6 +240,11 @@ export default function Sheet({
         // Docked beside a live page: Escape belongs to whatever the member is in over there (a menu, a search box, a
         // chart drawing). The pane closes on it only when focus is inside the pane.
         if (dockedRef.current && !panelRef.current?.contains(document.activeElement)) return
+        // A list, a menu or a window opened from in here hangs on <body>, over this sheet: Escape pressed there, or in the
+        // field or button whose list is open, closes that one and leaves the sheet.
+        const over = e.target?.closest?.('[role="dialog"],[role="menu"],[role="listbox"]')
+        if (over && !over.contains(panelRef.current) && !panelRef.current?.contains(over)) return
+        if (e.target?.closest?.('[role="combobox"][aria-expanded="true"],[aria-haspopup="listbox"][aria-expanded="true"]')) return
         e.stopPropagation()
         onCloseRef.current?.()
         return
@@ -371,7 +381,9 @@ export default function Sheet({
     {createPortal(
     <div
       ref={backdropRef}
-      className={`${styles.backdrop} ${styles[resolved]}`}
+      {...skinMarks}
+      data-sheet-variant={resolved}
+      className={`${styles.backdrop} ${styles[resolved]}${skin && ` ${skin}`}`}
       style={backdropZ != null ? { zIndex: backdropZ } : undefined}
       onMouseDown={(e) => {
         if (dismissOnBackdrop && !isDocked && e.target === e.currentTarget) onCloseRef.current?.()

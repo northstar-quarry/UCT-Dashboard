@@ -1,28 +1,19 @@
-/* Notebook widgets phase 2 (wave 8, Task 8.15): the widget builder sheet.
+/* The widget builder: a form beside a live preview. The window, its rows, fields and buttons are
+ * library/parts.module.css; here is how the two halves stand, and what only the builder has.
  *
- * Layout: at 641 px and wider the controls scroll on the left and the preview scrolls on the right, 40% wide, inside
- * a panel of fixed height (so it never jumps as a picker opens). At 640 px and narrower it is one column whose body
- * scrolls, with the preview's one-line summary sticky at the top.
- *
- * ⛔ Every control is at least var(--tap-min) (44 px) on touch, at EVERY touch tier (<= 1024 px, phone and tablet):
- * styles/tapFloor.test.js walks this file and fails a control floored on the phone only, and its builder rail fails
- * any clickable class here without a floor at 390 AND 820 px. */
+ * From 641 px the form scrolls on the left and the preview on the right, inside a window of fixed height (so it never
+ * jumps as a page of it opens). At 640 px and narrower it is one column whose body scrolls, with the preview's
+ * one-line summary sticky at the top. */
 
 .panel {
-  width: 100%;
   /* The ONE opacity a preview is drawn at while it is not the current answer: loading (aria-busy) or a kept last
      result (.dimmed). 0.9 is the lowest at which every ink the views draw holds 4.5:1 in dark, oled and light
      (D-W11-007, F-DEF-1 r1 I-2); rail: builderCss.test.js reads this value for both selectors. */
   --preview-dim-opacity: 0.9;
 }
 @media (min-width: 641px) {
-  .panel {
-    height: min(86vh, 86dvh, 900px);
-  }
-}
-@media (max-width: 640px) {
-  .panel {
-    height: min(92vh, 92dvh);
+  .panel.panel {
+    height: min(86vh, 86dvh, 760px);
   }
 }
 /* Fix 1, I-3b: on touch the panel is never taller than the VISUAL viewport (--vvh, set from visualViewport) and
@@ -39,336 +30,157 @@
   }
 }
 
-.dialogTitle {
-  margin: 0;
-  font: inherit;
-  color: inherit;
-}
-
-.panel .body {
+.panel.panel .body {
   padding: 0;
 }
-@media (min-width: 641px) {
-  .panel .body {
-    display: flex;
-    overflow: hidden;
-  }
-}
-
 .layout {
   width: 100%;
 }
+.controls {
+  padding: 0 var(--space-lg) var(--space-lg);
+}
 @media (min-width: 641px) {
+  .panel .body,
+  .panel .body > div {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
     flex: 1 1 auto;
     min-height: 0;
   }
-  .controls,
-  .previewCol {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    min-height: 0;
-  }
-  .previewCol {
-    border-left: 1px solid var(--border);
-    background: var(--bg-base);
-  }
-}
-
-/* Task 8.16: "Start from an example" takes the whole width (no preview column beside it). */
-@media (min-width: 641px) {
+  /* Task 8.16: "Start from an example" takes the whole width (no preview column beside it). */
   .layout.layoutGallery {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.controls {
-  padding: var(--space-md) var(--space-lg) var(--space-xl);
-}
-@media (max-width: 640px) {
-  .controls {
-    padding: var(--space-sm) var(--space-md) var(--space-xl);
+  .controls,
+  .previewCol {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .previewCol {
+    padding: 0 var(--space-lg) var(--space-lg);
+    border-left: 1px solid var(--set-line);
   }
 }
 
+/* ── The form: its sections one under the other, each choice on its section's own line ── */
 .sections {
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
 }
 /* ⛔ Fix 1, C1: a class that sets `display` beats the `hidden` attribute (the UA's [hidden] rule is weaker), so
  * every class rendered with `hidden` that sets display carries its own [hidden] rule (rail: builderCss.test.js). */
 .sections[hidden] {
   display: none;
 }
-
-.notice {
-  margin: 0;
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-accent);
-  font-size: var(--text-sm);
-  color: var(--text-bright);
+.sections > p,
+.sections > div {
+  margin-bottom: var(--space-sm);
 }
-
-/* Task 8.16: "Back to examples", above the first section when the builder was opened from a card. */
-.backRow {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-/* ── sections ── */
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--border);
+  gap: var(--space-xs);
+  padding: var(--space-md) 0;
 }
-.section:last-child {
-  border-bottom: none;
+.section:first-of-type {
+  padding-top: 0;
+}
+.section + .section {
+  border-top: 1px solid var(--set-line);
+}
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: 32px;
 }
 .sectionHeading {
+  flex: none;
   margin: 0;
-  font-family: var(--font-heading);
   font-size: var(--text-md);
   font-weight: 600;
-  color: var(--text-heading);
+  line-height: 1.5;
+  color: var(--set-bright);
 }
-/* A heading takes focus when a picker opens or closes onto it: the ring shows for the keyboard, never for a mouse. */
-.sectionHeading:focus:not(:focus-visible),
-.pickerTitle:focus:not(:focus-visible) {
-  outline: none;
-}
-.sectionHeading:focus-visible,
-.pickerTitle:focus-visible {
+.sectionHeading:focus-visible {
   outline: 2px solid var(--ut-gold);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
-.sectionHint {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  line-height: var(--lh-snug);
+/* The rows of a section stand in line with its heading. */
+.section > ul {
+  margin-inline: -8px;
 }
-.reason {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--warn);
-  line-height: var(--lh-snug);
+/* A line stands between sections, never between the settings of one. */
+.sections .section :is(div, label) + :is(div, label) {
+  border-top: 0;
 }
-.coverage {
-  margin: 2px 0 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
+.section > p + label {
+  margin-top: var(--space-xs);
 }
-
-/* ── controls ── */
-.btn,
-.btnPrimary,
-.iconBtn,
-.chip,
-.chipRemove,
-.addBtn,
-.backBtn,
-.option,
-.tile,
-.thumb,
-.swatch,
-.summaryBar {
-  font: inherit;
-  cursor: pointer;
-}
-.btn,
-.btnPrimary,
-.iconBtn,
-.addBtn {
+.ends {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 6px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-}
-.btn:hover,
-.iconBtn:hover,
-.addBtn:hover {
-  background: var(--bg-hover);
-}
-.btnPrimary {
-  background: var(--set-soft-hi);
-  border-color: transparent;
-  color: var(--text-bright);
-  font-weight: 600;
-}
-.btnPrimary:hover {
-  background: var(--set-soft-hi);
-}
-.addBtn {
-  align-self: flex-start;
-  border-style: dashed;
-  color: var(--text-secondary);
-}
-.btn:disabled,
-.btn[aria-disabled='true'],
-.btnPrimary:disabled,
-.iconBtn:disabled,
-.iconBtn[aria-disabled='true'],
-.addBtn:disabled,
-.chip:disabled,
-.chipRemove:disabled,
-.option:disabled,
-.option[aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.btn:focus-visible,
-.btnPrimary:focus-visible,
-.iconBtn:focus-visible,
-.addBtn:focus-visible,
-.chip:focus-visible,
-.chipRemove:focus-visible,
-.backBtn:focus-visible,
-.option:focus-visible,
-.tile:focus-visible,
-.summaryBar:focus-visible,
-.input:focus-visible,
-.select:focus-visible,
-.option:has(:focus-visible),
-.thumb:has(:focus-visible),
-.swatch:has(:focus-visible),
-.check:has(:focus-visible) {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-
-.chipRow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
   gap: var(--space-xs);
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  max-width: 100%;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-accent);
-  background: var(--bg-elevated);
-  color: var(--text-bright);
-  font-size: var(--text-sm);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.chip:hover {
-  background: var(--bg-hover);
-}
-.chipBadge {
-  font-size: var(--text-xs);
-  color: var(--text-bright);
-}
-.staticChip {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  min-height: 34px;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  border: 1px dashed var(--border);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.chipRemove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  min-height: 34px;
-  border-radius: var(--radius-pill);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-}
-.chipRemove:hover {
-  background: var(--bg-hover);
-  color: var(--text-bright);
-}
-
-.filterList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-.filterItem {
-  display: flex;
-  align-items: center;
-  gap: 2px;
   min-width: 0;
 }
-.measureItem {
-  display: flex;
-  flex-direction: column;
+/* What a setting says now, and the way to its list. */
+.open.open {
+  min-width: 0;
+  max-width: 100%;
+  padding-right: 4px;
 }
-
-/* What to look at: tiles (a radio group of native radios, the radio visually hidden). */
-.tiles {
+.openText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sentence {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.short.short {
+  flex: none;
+  width: 96px;
+}
+.lineTick {
+  min-height: 32px;
+}
+.pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: var(--space-sm);
 }
-.tile {
-  position: relative;
+.block {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-height: 64px;
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  gap: var(--space-xs);
+  padding-bottom: var(--space-sm);
 }
-.tile:hover {
-  background: var(--bg-hover);
+/* The accent as a dot beside its name. */
+.swatch {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--ut-gold);
 }
-.tileOn {
-  border-color: transparent;
-  background: var(--set-soft-hi);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-.tileTitle {
-  font-weight: 600;
-  color: var(--text-bright);
-}
-.tileDesc {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  line-height: var(--lh-snug);
-}
+.swatch[data-accent='green'] { background: var(--set-good); }
+.swatch[data-accent='red'] { background: var(--set-bad); }
+.swatch[data-accent='blue'] { background: var(--set-blue); }
+.swatch[data-accent='purple'] { background: var(--set-violet); }
+.swatch[data-accent='teal'] { background: var(--set-teal); }
+.swatch[data-accent='orange'] { background: var(--set-orange); }
 
-.srOnlyInput {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  pointer-events: none;
-}
 .srOnly {
   position: absolute;
   width: 1px;
@@ -381,293 +193,103 @@
   border: 0;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.fieldLabel {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: var(--ls-label, 0.02em);
-  color: var(--text-secondary);
-}
-.input,
-.select {
-  min-height: 36px;
-  padding: 6px 10px;
-  border-radius: var(--control-radius, var(--radius-md));
-  border: 1px solid var(--field-edge);
-  background: var(--bg-base);
-  color: var(--text-bright);
-  font: inherit;
-  font-size: var(--text-sm);
-  max-width: 100%;
-}
-.pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-sm);
-}
-.fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  margin: var(--space-sm) 0 0;
-  padding: var(--space-sm) 0 0;
-  border: none;
-  border-top: 1px solid var(--border);
-}
-.check {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 36px;
-  font-size: var(--text-sm);
-  color: var(--text-bright);
-  cursor: pointer;
-}
-.check input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--text-bright);
-}
-
-/* ── pickers (pushed in place) ── */
-.level {
+/* ── A page of the form (pushed in place): the way back stays on top, then its rows ── */
+.page {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
 }
 .pickerHead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
   position: sticky;
   top: 0;
-  z-index: 1;
-  margin: calc(-1 * var(--space-sm)) 0 var(--space-sm);
-  padding: var(--space-sm) 0;
-  background: var(--bg-surface);
+  z-index: 2;
+  min-height: 36px;
+  background: var(--set-panel);
 }
-.backBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 34px;
-  padding: 4px 10px 4px 4px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-bright);
-  font-size: var(--text-sm);
-}
-.backBtn:hover {
-  background: var(--bg-hover);
-}
-.pickerTitle {
-  margin: 0;
-  font-family: var(--font-heading);
-  font-size: var(--text-lg);
-  font-weight: 600;
-  color: var(--text-heading);
-}
-.pickerList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.pickerActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  margin-top: var(--space-sm);
-}
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: var(--space-sm);
-}
-.groupHeading {
-  margin: 0;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--text-muted);
+.pickerSearch.pickerSearch {
+  top: 36px;
 }
 .option {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
   width: 100%;
-  min-height: 36px;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-bright);
-  text-align: left;
 }
 .option:hover {
-  background: var(--bg-hover);
+  background: var(--set-soft);
 }
-.optionOn {
-  border-color: transparent;
-  background: var(--set-soft-hi);
-  box-shadow: inset 2px 0 0 var(--ut-gold);
+.option[aria-disabled='true'] {
+  background: none;
+  color: var(--set-faint);
+  cursor: default;
+}
+.optionPicture {
+  display: inline-flex;
+  flex: none;
+  color: var(--set-dim);
+}
+.option[aria-disabled='true'] .optionPicture {
+  color: var(--set-faint);
+}
+.optionText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
 }
 .optionLabel {
-  font-size: var(--text-sm);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.optionMeta {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-.optionGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-xs);
-}
-/* A measure's meaning: on hover, on keyboard focus, and after a long press (data-reveal) on touch. It is always
- * the button's description for a screen reader, shown or not. */
-.meaning {
-  display: none;
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  line-height: var(--lh-snug);
-}
-.option:hover .meaning,
-.option:focus-visible .meaning,
-.option[data-reveal] .meaning {
-  display: block;
-}
-.filterPreview {
-  margin: 0;
-  min-height: 1.4em;
-  font-size: var(--text-sm);
-  color: var(--text-bright);
-}
-.typed {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.typedRow {
-  display: flex;
-  gap: var(--space-xs);
-}
-.typedRow .input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.question {
-  margin: 0;
-  font-size: var(--text-md);
-  color: var(--text-bright);
-}
-
-/* ── Show it as: view thumbnails ── */
-.thumbs {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-  gap: var(--space-xs);
-}
-.thumb {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-height: 72px;
-  padding: var(--space-sm);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  text-align: center;
-}
-.thumb:hover {
-  background: var(--bg-hover);
-}
-.thumbOn {
-  color: var(--text-bright);
-  border-color: transparent;
-  background: var(--set-soft-hi);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-/* Fix 1, I-11: a disabled view dims its drawing only; its name and its reason are read at full contrast. */
-.thumbOff {
-  cursor: not-allowed;
-}
-.thumbOff svg { opacity: 0.55; }
-.thumbOff .thumbLabel { color: var(--set-faint); }
-.thumbLabel {
-  font-size: var(--text-xs);
+.option[aria-pressed='true'] .optionLabel {
+  color: var(--set-bright);
   font-weight: 600;
-  color: var(--text-bright);
 }
-.thumbReason {
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--text-secondary);
+.optionMeta {
+  font-size: var(--text-base);
+  line-height: 1.4;
+  color: var(--set-faint);
 }
-.suggested {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-bright);
+.optionTick {
+  flex: none;
+  color: var(--ut-gold);
 }
-
-.swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-.swatch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  min-height: 34px;
-  border-radius: var(--radius-pill);
-  border: 2px solid transparent;
-}
-.swatchOn {
-  border-color: var(--text-bright);
-}
-.swatchDot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--ut-gold);
-}
-.swatch[data-accent='green'] .swatchDot { background: var(--set-good); }
-.swatch[data-accent='red'] .swatchDot { background: var(--set-bad); }
-.swatch[data-accent='blue'] .swatchDot { background: var(--info); }
-.swatch[data-accent='purple'] .swatchDot { background: var(--set-violet); }
-.swatch[data-accent='teal'] .swatchDot { background: var(--set-teal); }
-.swatch[data-accent='orange'] .swatchDot { background: var(--set-orange); }
-
-/* ── preview ── */
-.preview {
+.fieldset {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg) var(--space-xl);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-sm) 0 0;
+  border: 0;
+  border-top: 1px solid var(--set-line);
+}
+.fieldset > legend {
+  float: left;
+  padding: 0;
+}
+.typedRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+/* Two answers, each with its own line under it. */
+.answer.answer {
+  align-items: flex-start;
+  padding: 4px 0;
+}
+
+/* ── The preview ── */
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
 }
 .previewHeading {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
   margin: 0;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--set-faint);
 }
 .previewView {
   display: flex;
@@ -678,164 +300,111 @@
 .previewView[aria-busy='true'] {
   opacity: var(--preview-dim-opacity);
 }
-/* The last good result under a failure or while stale: still readable (rail: builderCss.test.js, 4.5:1).
-   D-W11-007: 0.75 took --success-ink to 4.42:1 (axe, wave 11 campaign dry run), and every ink the
-   views draw except the bright text with it; no ink token survives 0.75 in all three themes. The
-   opacity is `--preview-dim-opacity` on `.panel` (0.9, the lowest at which every derived ink holds
-   4.5:1), shared with the busy state above, so the dimming is slight: the cue that
-   the result is the older one is the TEXT, `.previewLast` below ("Showing the last result.", shown
-   beside the preview and leading the phone summary bar; W11-R50, WCAG 1.4.1). */
+/* The last good result under a failure or while stale: still readable (rail: builderCss.test.js, 4.5:1). The dimming is
+   slight: the cue that the result is the older one is the TEXT beside it ("Showing the last result."), never inside
+   it, and it leads the phone summary bar too (W11-R50, WCAG 1.4.1). */
 .dimmed {
   opacity: var(--preview-dim-opacity);
 }
-/* Beside the dimmed preview, never inside it, so it is drawn at full strength. */
-.previewLast {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
 .previewTitle {
   margin: 0;
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--text-bright);
+  color: var(--set-bright);
 }
-.previewLabels {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-.previewFail,
-.previewEmpty {
+.previewFail {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
 }
-.previewMsg {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--warn);
+/* Its words in line with the words above. */
+.asTable:not([aria-pressed='true']) {
+  margin-left: -8px;
 }
-.sampleRibbon {
-  align-self: flex-start;
-  margin: 0;
-  padding: 2px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-border);
-  color: var(--ut-gold);
-  font-size: var(--text-xs);
-  font-weight: 700;
-}
-.summary {
-  margin: 0;
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--border);
-  font-size: var(--text-sm);
-  line-height: var(--lh-normal);
-  color: var(--text-secondary);
+.asTable[aria-pressed='true'] {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
 }
 
 /* Phone: the one-line sticky summary that opens the preview. */
 .phonePreview {
   position: sticky;
   top: 0;
-  z-index: 2;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border);
+  z-index: 3;
+  margin-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--set-line);
+  background: var(--set-panel);
 }
 .summaryBar {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   width: 100%;
-  min-height: 44px;
-  padding: 8px var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--text-bright);
+  min-height: var(--tap-min);
+  padding: 8px var(--space-lg);
+  border: 0;
+  background: none;
+  color: var(--set-text);
+  font: inherit;
   text-align: left;
+  cursor: pointer;
+}
+.summaryBar:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
 }
 .summaryText {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 600;
 }
 .phonePreviewBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
   max-height: 55vh;
+  padding: 0 var(--space-lg) var(--space-md);
   overflow-y: auto;
-  padding: 0 var(--space-md) var(--space-md);
+}
+.phonePreviewBody[hidden] {
+  display: none;
 }
 
-/* ── resume offer, load failure ── */
-.offer {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: var(--space-md);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-accent);
-  background: var(--bg-elevated);
-}
-.offerText {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text-bright);
-}
-.loadFail {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding: var(--space-lg) 0;
-}
-
-/* ── footer ── */
-.footer {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
+/* ── The foot: undo and redo at the left, what went wrong, then Save ── */
 .history {
   display: flex;
   gap: var(--space-xs);
   margin-right: auto;
 }
 .footerMsg {
-  margin: 0;
   flex: 1 1 220px;
-  font-size: var(--text-sm);
-  color: var(--warn);
 }
 
-/* ⛔ THE TOUCH FLOOR: every control is 44 px at every touch tier (phone and tablet), never the phone only. */
 @media (max-width: 1024px) {
-  .btn,
-  .btnPrimary,
-  .iconBtn,
-  .addBtn,
-  .chip,
-  .backBtn,
-  .option,
-  .tile,
-  .thumb,
-  .summaryBar,
-  .input,
-  .select,
-  .check {
+  .lineTick {
     min-height: var(--tap-min);
   }
-  .chipRemove,
-  .swatch {
-    min-width: var(--tap-min);
-    min-height: var(--tap-min);
+  /* As high as the choice buttons beside it, and pressed as 44 px like them (components/chart/ChoiceMenu). */
+  .open.open {
+    position: relative;
+    min-height: 28px;
+  }
+  .open.open::after {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
   }
 }
-
+@media (max-width: 640px) {
+  .footerMsg {
+    flex-basis: 100%;
+    order: -1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .previewView {
     transition: none;

@@ -1,6 +1,6 @@
 // S7 fix round 2 (audit 2026-11-05, re-review R1-1): the copy these rails pin was renamed (style -> template).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { BUILTIN_NOTE_KINDS } from '../../../lib/noteKinds'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../../lib/offline/notebookFlags'
@@ -46,7 +46,7 @@ function renderSection(props = {}, { list = listBody, preview = previewBody } = 
 describe('New note: pick a kind', () => {
   it('lists every kind and one press makes a note of that kind', async () => {
     const { onCreate } = renderSection()
-    const group = await screen.findByRole('group', { name: 'Start from a template' })
+    const group = await screen.findByRole('group', { name: 'Note types' })
     expect(within(group).getAllByRole('button', { name: /^New / }).length).toBe(listBody.kinds.length)
     fireEvent.click(within(group).getByRole('button', { name: 'New Trade plan' }))
     expect(onCreate).toHaveBeenCalledWith({ kindId: 'trade_plan' })
@@ -64,8 +64,30 @@ describe('New note: pick a kind', () => {
       return s.id === 'builtin:daily_prep' ? { ...s, name: 'Daily prep', builtin: false } : s
     }) }
     renderSection({}, { list: plain })
-    expect((await screen.findByRole('button', { name: 'New Trade plan' })).textContent).toBe('Trade planBuilt-in template')
+    expect((await screen.findByRole('button', { name: 'New Trade plan' })).textContent).toBe('Trade plan')
     expect(screen.getByRole('button', { name: 'New Daily prep' }).textContent).toBe('Daily prepYour template')
+  })
+
+  it('the types used last stand first, under "Recent"; a search is one list again', async () => {
+    const tree = (props) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <KindSection onCreate={vi.fn()} recent={['weekly_review', 'thesis']} {...props} />
+      </SWRConfig>
+    )
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => ok(listBody))
+    const { rerender } = render(tree())
+    const names = (group) => within(group).getAllByRole('button', { name: /^New / }).map((b) => b.getAttribute('aria-label'))
+    expect(names(await screen.findByRole('group', { name: 'Recent' }))).toEqual(['New Weekly review', 'New Thesis'])
+    const rest = names(screen.getByRole('group', { name: 'Note types' }))
+    expect(rest).toHaveLength(listBody.kinds.length - 2)                 // no type stands twice
+    expect(rest).not.toContain('New Thesis')
+    const onMatches = vi.fn()
+    rerender(tree({ query: 'my plan', onMatches }))
+    // A type is found by one of its templates too, and then shows that template at once.
+    expect(await screen.findByRole('button', { name: 'Use My plan' })).toBeInTheDocument()
+    expect(names(screen.getByRole('group', { name: 'Note types' }))).toEqual(['New Trade plan'])
+    expect(screen.queryByRole('group', { name: 'Recent' })).toBeNull()
+    expect(onMatches).toHaveBeenLastCalledWith(1)
   })
 
   it('Choose another template lists that kind’s styles, previews one with my data, and uses it', async () => {
@@ -96,7 +118,9 @@ describe('New note: pick a kind', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Choose another template for Trade plan' }))
     globalThis.fetch.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) }))
     fireEvent.click(screen.getByRole('button', { name: 'Preview My plan' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('boom')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't build the preview.")
+    expect(alert).not.toHaveTextContent('boom')                                      // a fault of ours, in our own words
     expect(screen.getByRole('button', { name: 'Use' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Use this template' })).toBeNull()
   })
@@ -126,10 +150,13 @@ describe('New note: pick a kind', () => {
     expect(lines).toEqual(['News', 'Chart of the note’s ticker', 'A block from a newer version (zz_future)'])
   })
 
-  it('a kind with no styles says so instead of opening an empty list', async () => {
-    renderSection({}, { list: { ...listBody, kinds: [...listBody.kinds, { id: 'k_mine', name: 'My kind', icon: null }] } })
-    fireEvent.click(await screen.findByRole('button', { name: 'Choose another template for My kind' }))
-    expect(screen.getByText('No templates for this note type yet.')).toBeTruthy()
+  it('a type with no template says so on its row, still makes its note, and offers no list to open', async () => {
+    const { onCreate } = renderSection({}, { list: { ...listBody, kinds: [...listBody.kinds, { id: 'k_mine', name: 'My kind', icon: null }] } })
+    const row = await screen.findByRole('button', { name: 'New My kind' })
+    expect(row).toHaveTextContent('No template yet')
+    expect(screen.queryByRole('button', { name: 'Choose another template for My kind' })).toBeNull()
+    fireEvent.click(row)
+    expect(onCreate).toHaveBeenCalledWith({ kindId: 'k_mine' })
   })
 
   it('two pickers on screen do not share a heading id', async () => {
@@ -137,29 +164,23 @@ describe('New note: pick a kind', () => {
     render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <KindSection onCreate={() => {}} /><KindSection onCreate={() => {}} />
     </SWRConfig>)
-    await screen.findAllByRole('group', { name: 'Start from a template' })
-    const ids = [...document.querySelectorAll('section[aria-labelledby]')].map((s) => s.getAttribute('aria-labelledby'))
+    expect(await screen.findAllByRole('group', { name: 'Note types' })).toHaveLength(2)
+    const ids = [...document.querySelectorAll('[role="group"][aria-labelledby]')].map((s) => s.getAttribute('aria-labelledby'))
     expect(ids).toHaveLength(2)
     expect(new Set(ids).size).toBe(2)
     for (const id of ids) expect(document.getElementById(id)).toBeTruthy()
   })
 
-  it('autoFocusFirst puts keyboard focus on the first kind once the list is there', async () => {
-    renderSection({ autoFocusFirst: true })
-    const first = await screen.findByRole('button', { name: 'New Trade plan' })
-    await waitFor(() => expect(document.activeElement).toBe(first))
-  })
-
-  it('without autoFocusFirst it takes no focus', async () => {
+  it('it takes no focus of its own: the window’s search field has it', async () => {
     renderSection()
     const first = await screen.findByRole('button', { name: 'New Trade plan' })
     expect(document.activeElement).not.toBe(first)
   })
 
-  it('every kind button carries the touch-floor class', async () => {
+  it('every type’s row carries the touch-floor class (library/parts.module.css, held by tapFloor.test.js)', async () => {
     renderSection()
-    const btn = await screen.findByRole('button', { name: 'New Trade plan' })
-    expect(btn.className).toMatch(/kindBtn/)
+    await screen.findByRole('group', { name: 'Note types' })
+    for (const btn of document.querySelectorAll('[data-note-kind] button[aria-label^="New "]')) expect(btn.className).toMatch(/rowMain/)
   })
 
   it('with the switch off the hook asks for nothing (the mount itself is gated in NotebookTab)', async () => {

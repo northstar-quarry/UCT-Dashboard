@@ -61,7 +61,7 @@ export default function MyMistakesEmbed({ attrs, height = 260, editable = false,
                       <td>
                         {trend ? (
                           <span>
-                            <UIcon name={trend.icon} size={12} gold={false} />
+                            <UIcon name={trend.icon} size={16} gold={false} />
                             {' '}{trend.text}
                           </span>
                         ) : (

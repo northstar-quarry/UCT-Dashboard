@@ -1,42 +1,293 @@
 /*
- * Wave 5 — how the Notebook's newer CONTENT reads, on every surface that
- * renders a note body: the editor, the shared-note page, a version preview,
- * the Charts notebook widget. It is imported by lib/tiptap.js — the module
- * every one of those surfaces builds its editor from — so a surface that can
- * show a node can never ship without the rules that make it readable.
+ * How a note's CONTENT reads, on every surface that renders a note body: the
+ * editor, a shared or published note, a version preview, the Charts notebook
+ * widget. It is imported by lib/tiptap.js — the module every one of those
+ * surfaces builds its editor from — so a surface that can show a node can never
+ * ship without the rules that make it readable.
  *
- * ⛔ GLOBAL ON PURPOSE, SCOPED BY `.ProseMirror`. Node views and decorations
- * write RAW class names into the DOM (a CSS module would hash `.uctCodeLang`
- * into something the node view can never match — editorRawClasses.test.js),
- * and a per-surface module would be one copy of these rules per renderer.
+ * ⛔ GLOBAL ON PURPOSE. Node views and decorations write RAW class names into
+ * the DOM (a CSS module would hash `.uctCodeLang` into something the node view
+ * can never match — editorRawClasses.test.js), and a per-surface module would be
+ * one copy of these rules per renderer. The Notebook's own blocks are scoped by
+ * `.ProseMirror`; the plain elements (quote, list, table) by `.uctProse`, which
+ * the surfaces that show a whole note put on their ProseMirror element.
  *
  * ⛔ TOKENS ONLY, AND ONLY TOKENS THAT ALREADY CARRY A LIGHT-THEME VALUE.
  * No colour below is a literal, so each one follows [data-theme] with no
  * rule of its own — which is what keeps the palette readable in both themes.
  *
- * ⛔ A bare-element rule here needs the widget-embed guard the editor's own
- * prose rules carry (`:not(:where([data-widget-embed-view] *))`): a widget
- * embed mounts a whole app component inside the note, and note typography
- * must not reach into it (proseEmbedIsolation.test.js explains the incident).
+ * ⛔ A bare-element rule here needs the widget-embed guard
+ * (`:not(:where([data-widget-embed-view] *))`): a widget embed mounts a whole app
+ * component inside the note, and note typography must not reach into it.
+ * `.proseEditor table` once landed on a chart's own layout <table>, pushed the
+ * chart down inside its clipped box and cut its date axis in half. The guard only
+ * takes the embed out of the match (`:where()` carries no weight), so the
+ * widget's own stylesheet stays the one authority over its insides; never "fix" a
+ * leak by restating neutral values there (proseEmbedIsolation.test.js).
  */
 
+/* ── The plain elements ──────────────────────────────────────────────────────
+   Sizes are in em: each surface sets one body size of its own. */
+.uctProse {
+  font-family: Georgia, 'Times New Roman', serif;
+  /* lining, tabular figures (Georgia's own are old-style, so prices read as uneven heights) */
+  font-variant-numeric: lining-nums tabular-nums;
+}
+/* A card is app chrome, not prose: it speaks the interface's face. */
+.uctProse [data-widget-embed-view] { font-family: var(--font-sans); }
+/* The first block sits flush under the subtitle. */
+.uctProse > :first-child { margin-top: 0; }
+.uctProse h1:not(:where([data-widget-embed-view] *)) { font-size: calc(var(--text-3xl) * 1.25); margin: 32px 0 12px; line-height: 1.2; }
+.uctProse h2:not(:where([data-widget-embed-view] *)) { font-size: var(--text-3xl); margin: 24px 0 12px; line-height: 1.25; }
+.uctProse h3:not(:where([data-widget-embed-view] *)) { font-size: var(--text-2xl); margin: 24px 0 8px; }
+.uctProse p:not(:where([data-widget-embed-view] *)) { margin: 12px 0; }
+.uctProse a:not(:where([data-widget-embed-view] *)) {
+  color: var(--set-blue);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+.uctProse a:not(:where([data-widget-embed-view] *)):hover { text-decoration-color: currentColor; }
+.uctProse blockquote:not(:where([data-widget-embed-view] *)) {
+  margin: 16px 0;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--set-outline);
+  color: var(--set-dim);
+  font-style: italic;
+}
+.uctProse code:not(:where([data-widget-embed-view] *)) {
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--set-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8em;
+}
+.uctProse pre:not(:where([data-widget-embed-view] *)) {
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--set-soft);
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-md);
+  line-height: 1.55;
+}
+.uctProse pre code:not(:where([data-widget-embed-view] *)) {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.uctProse img:not(:where([data-widget-embed-view] *)) {
+  max-width: 100%;
+  margin: 16px 0;
+  border-radius: var(--radius-lg);
+}
+.uctProse ul:not(:where([data-widget-embed-view] *)),
+.uctProse ol:not(:where([data-widget-embed-view] *)) { padding-left: 24px; margin: 12px 0; }
+.uctProse li:not(:where([data-widget-embed-view] *)) { margin: 4px 0; }
+/* Notebook visual audit issue 4: TipTap wraps a paragraph inside every list item,
+   task item and table cell; its own margin doubled the pitch of a list. */
+.uctProse li > p:not(:where([data-widget-embed-view] *)),
+.uctProse ul[data-type="taskList"] li > div > p:not(:where([data-widget-embed-view] *)),
+.uctProse td > p:not(:where([data-widget-embed-view] *)),
+.uctProse th > p:not(:where([data-widget-embed-view] *)) { margin: 0; }
+.uctProse table:not(:where([data-widget-embed-view] *)) {
+  border-collapse: collapse;
+  margin: 16px 0;
+  width: 100%;
+}
+/* A resized table carries its column widths as an inline width on the <table>, so
+   on a phone it is wider than the column: its own wrapper scrolls sideways, never
+   the page (tools/notebook_wave10b_walk.py measures it). */
+.uctProse .tableWrapper {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.uctProse th:not(:where([data-widget-embed-view] *)),
+.uctProse td:not(:where([data-widget-embed-view] *)) {
+  border: 1px solid var(--set-edge);
+  padding: 8px;
+  text-align: left;
+  /* Wave 10 (G-134): the column-resize handle is drawn inside the cell. */
+  position: relative;
+}
+.uctProse th:not(:where([data-widget-embed-view] *)) { background: var(--set-soft); font-weight: 600; }
+.uctProse .selectedCell { background: var(--set-soft-hi); }
+.uctProse hr:not(:where([data-widget-embed-view] *)) {
+  border: none;
+  border-top: 1px solid var(--set-edge);
+  margin: 24px 0;
+}
+/* A task: the box on the first line of its words, wrapped words under the words. */
+.uctProse ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+  margin: 12px 0;
+}
+.uctProse ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0;
+}
+.uctProse ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  /* centred on the first line box; em = the body's own size, so a resized note still centres */
+  height: 1.7em;
+  user-select: none;
+}
+.uctProse ul[data-type="taskList"] li > label input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--set-square-ring);
+  cursor: pointer;
+}
+.uctProse ul[data-type="taskList"] li > label input[type="checkbox"]:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--set-square-hover); }
+.uctProse ul[data-type="taskList"] li > label input[type="checkbox"]:checked { background: var(--set-soft-hi); }
+/* The Journal draws every checkbox its own way (components/window.module.css), with these two pieces; a shared page does not. */
+.uctProse ul[data-type="taskList"] li > label input[type="checkbox"]::before { content: none; }
+.uctProse ul[data-type="taskList"] li > label input[type="checkbox"]:checked::after {
+  content: '';
+  position: static;
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+  width: 4px;
+  height: 8px;
+  margin-bottom: 2px;
+  border: solid var(--set-bright);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.uctProse ul[data-type="taskList"] li > label input[type="checkbox"]:disabled { cursor: default; }
+.uctProse ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.uctProse ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: var(--set-dim);
+  text-decoration: line-through;
+}
+/* An attached file: a soft chip with its name. */
+.uctProse a[data-type="attachmentChip"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 4px 12px;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-bright);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.uctProse a[data-type="attachmentChip"]:hover { background: var(--set-soft-hi); }
+/* Callout: the icon is DATA while no style is picked (the member's own emoji,
+   carried over from the source), so it renders as plain text then -- no UIcon. */
+.uctProse [data-type="callout"] {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 16px 0;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--set-soft);
+}
+.uctProse [data-type="callout"] .uctCalloutIcon {
+  flex: 0 0 auto;
+  font-size: var(--text-read);
+  line-height: 1.5;
+  user-select: none;
+}
+.uctProse [data-type="callout"] .uctCalloutBody {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.uctProse [data-type="callout"] .uctCalloutBody > :first-child { margin-top: 0; }
+.uctProse [data-type="callout"] .uctCalloutBody > :last-child { margin-bottom: 0; }
+/* Toggle: a real <details>/<summary> (toggleNode.js); the chevron is UIcon's glyph. */
+.uctProse [data-type="toggle"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 16px 0;
+}
+.uctProse .uctToggleChevron {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--set-dim);
+  cursor: pointer;
+}
+.uctProse .uctToggleChevron:hover { color: var(--set-bright); background: var(--set-soft); }
+.uctProse .uctToggleChevron svg { transition: transform var(--duration-fast) var(--ease-out); }
+.uctProse [data-type="toggle"][data-open="true"] .uctToggleChevron svg { transform: rotate(90deg); }
+.uctProse .uctToggleDetails { flex: 1 1 auto; min-width: 0; }
+.uctProse .uctToggleDetails > summary {
+  cursor: text;
+  font-weight: 600;
+  list-style: none;
+}
+.uctProse .uctToggleDetails > summary::-webkit-details-marker { display: none; }
+.uctProse .uctToggleDetails > [data-type="toggleContent"] {
+  margin: 4px 0 0;
+  padding-left: 2px;
+}
+.uctProse .uctToggleDetails > [data-type="toggleContent"] > :first-child { margin-top: 0; }
+.uctProse .uctToggleDetails > [data-type="toggleContent"] > :last-child { margin-bottom: 0; }
+/* Collapsed: the body stays in the document (never removed -- see toggleNode.js),
+   only hidden. The native <details> does this for its own children; this is the
+   belt for the STATIC (no node view) renderHTML path. */
+.uctProse [data-type="toggle"][data-open="false"] .uctToggleDetails > [data-type="toggleContent"] {
+  display: none;
+}
+@media (max-width: 1024px) {
+  .uctProse .uctToggleChevron { width: var(--tap-min, 44px); height: var(--tap-min, 44px); margin-top: 0; }
+  /* The title line is as tall as its fold button and level with the chevron. It is
+     still text to type in; the button is still the only control that folds. */
+  .uctProse .uctToggleDetails > summary {
+    box-sizing: border-box;
+    min-height: var(--tap-min, 44px);
+    padding-top: 8px;
+  }
+}
+
 /* ── Headings H4–H6 ───────────────────────────────────────────────────────────
-   Each surface sizes H1–H3 in its own stylesheet; H4–H6 arrived in Wave 5 and
-   are sized HERE, once, for every surface, in em so they follow each
-   surface's own body size (17px in the editor, 0.9em in the Charts widget).
+   Sized for every surface that shows a note, the Charts widget included, in em
+   so they follow each surface's own body size.
    ⛔ The widget-embed guard (see the header) is load-bearing: a scanner or
    calendar widget has its own h4s. */
 .ProseMirror h4:not(:where([data-widget-embed-view] *)) {
   font-size: 1.12em;
   font-weight: 700;
   line-height: 1.3;
-  margin: 18px 0 8px;
+  margin: 16px 0 8px;
 }
 .ProseMirror h5:not(:where([data-widget-embed-view] *)) {
   font-size: 1em;
   font-weight: 700;
   line-height: 1.35;
-  margin: 16px 0 6px;
+  margin: 16px 0 4px;
 }
 /* An outline jump (NoteOutline.jsx) lands a heading BELOW the editor's sticky
    chrome, whose measured height the page publishes as --uct-chrome-h. */
@@ -44,17 +295,15 @@
   scroll-margin-top: calc(var(--uct-chrome-h, 0px) + 12px);
 }
 .ProseMirror h6:not(:where([data-widget-embed-view] *)) {
-  font-size: 0.8em;
+  font-size: 0.92em;
   font-weight: 700;
   line-height: 1.4;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  margin: 14px 0 6px;
+  color: var(--set-dim);
+  margin: 12px 0 4px;
 }
 
 /* ── Code blocks: the language picker ─────────────────────────────────────── */
-.ProseMirror .uctCodeBlock { margin: 14px 0; }
+.ProseMirror .uctCodeBlock { margin: 16px 0; }
 .ProseMirror .uctCodeBlock > pre { margin: 0; }
 .ProseMirror .uctCodeBlockBar {
   display: flex;
@@ -65,36 +314,36 @@
   line-height: 1.2;
 }
 .ProseMirror .uctCodeLang {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  padding: 2px 6px;
-  cursor: pointer;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  font-weight: 500;
 }
-.ProseMirror .uctCodeLang:hover { border-color: var(--border-accent); color: var(--text-bright); }
+.ProseMirror .uctCodeLang:hover,
+.ProseMirror .uctCodeLang[aria-expanded="true"] { background: var(--set-soft); color: var(--set-bright); }
 .ProseMirror .uctCodeLang:focus-visible {
   outline: 2px solid var(--ut-gold);
   outline-offset: 1px;
-  color: var(--text-bright);
+  color: var(--set-bright);
 }
 .ProseMirror .uctCodeLangLabel {
-  font-size: 12px;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  color: var(--set-dim);
 }
 
 /* ── Code blocks: syntax colours (lowlight decorations, hljs-* classes) ───── */
 .ProseMirror pre code .hljs-keyword,
 .ProseMirror pre code .hljs-selector-tag,
 .ProseMirror pre code .hljs-doctag,
-.ProseMirror pre code .hljs-meta .hljs-keyword { color: var(--info); }
+.ProseMirror pre code .hljs-meta .hljs-keyword { color: var(--set-blue); }
 .ProseMirror pre code .hljs-string,
 .ProseMirror pre code .hljs-regexp,
 .ProseMirror pre code .hljs-template-tag,
 .ProseMirror pre code .hljs-selector-attr,
-.ProseMirror pre code .hljs-addition { color: var(--set-up); }
+.ProseMirror pre code .hljs-addition { color: var(--set-good); }
 .ProseMirror pre code .hljs-number,
 .ProseMirror pre code .hljs-literal,
 .ProseMirror pre code .hljs-symbol,
@@ -108,50 +357,50 @@
 .ProseMirror pre code .hljs-built_in,
 .ProseMirror pre code .hljs-type,
 .ProseMirror pre code .hljs-selector-class,
-.ProseMirror pre code .hljs-selector-id { color: var(--ut-gold); }
+.ProseMirror pre code .hljs-selector-id { color: var(--set-violet); }
 .ProseMirror pre code .hljs-tag,
 .ProseMirror pre code .hljs-name,
 .ProseMirror pre code .hljs-deletion,
 .ProseMirror pre code .hljs-variable,
-.ProseMirror pre code .hljs-template-variable { color: var(--set-down); }
+.ProseMirror pre code .hljs-template-variable { color: var(--set-teal); }
 .ProseMirror pre code .hljs-comment,
 .ProseMirror pre code .hljs-quote,
-.ProseMirror pre code .hljs-meta { color: var(--text-muted); }
+.ProseMirror pre code .hljs-meta { color: var(--set-dim); }
 .ProseMirror pre code .hljs-comment,
 .ProseMirror pre code .hljs-quote,
 .ProseMirror pre code .hljs-emphasis { font-style: italic; }
 .ProseMirror pre code .hljs-strong { font-weight: 700; }
 
 /* ── Math (mathNodes.js; KaTeX's own stylesheet loads with KaTeX) ─────────── */
-.ProseMirror .uctMathInline { padding: 0 1px; border-radius: var(--radius-sm); }
+.ProseMirror .uctMathInline { padding: 0 2px; border-radius: var(--radius-sm); }
 .ProseMirror .uctMathBlock {
   display: block;
-  margin: 14px 0;
-  padding: 6px 8px;
+  margin: 16px 0;
+  padding: 8px;
   text-align: center;
   overflow-x: auto;
   border-radius: var(--radius-md);
 }
 .ProseMirror[contenteditable="true"] .uctMath { cursor: pointer; }
-.ProseMirror[contenteditable="true"] .uctMath:hover { background: var(--bg-hover); }
+.ProseMirror[contenteditable="true"] .uctMath:hover { background: var(--set-soft); }
 .ProseMirror .uctMath.ProseMirror-selectednode { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 .ProseMirror .uctMathEmpty {
-  color: var(--text-muted);
+  color: var(--set-dim);
   font-family: var(--font-sans);
   font-size: 0.85em;
   font-style: italic;
 }
 .ProseMirror .uctMathInput {
-  background: var(--bg-surface);
-  color: var(--text-bright);
-  border: 1px solid var(--ut-gold);
-  border-radius: var(--radius-sm);
-  padding: 2px 6px;
+  background: var(--set-well);
+  color: var(--set-bright);
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-md);
+  padding: 4px 8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 14px;
+  font-size: var(--text-lg);
   font-style: normal;
 }
-.ProseMirror .uctMathInput:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.ProseMirror .uctMathInput:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .ProseMirror .uctMathBlock .uctMathInput {
   display: block;
   width: 100%;
@@ -168,46 +417,42 @@
    Every token here already carries a [data-theme="light"] value, which is what
    keeps a colour picked on one theme readable on the other. None of them follows the
    member's up/down pair: "Red" is red whatever they picked for a loss. */
-.uct-tc-gray { color: var(--text-muted); }
+.uct-tc-gray { color: var(--set-dim); }
 .uct-tc-red { color: var(--set-bad); }
 .uct-tc-orange { color: var(--set-orange); }
 .uct-tc-yellow { color: var(--ut-gold); }
 .uct-tc-green { color: var(--set-good); }
-.uct-tc-blue { color: var(--info); }
+.uct-tc-blue { color: var(--set-blue); }
 mark.uct-hl {
   color: inherit;
   /* no colour stored = the default highlight, yellow */
-  background-color: var(--warn-border);
-  border-radius: 2px;
-  padding: 0 1px;
+  background-color: color-mix(in srgb, var(--set-warn) 26%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 0 2px;
   /* a highlight is content: it prints */
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
-mark.uct-hl-gray {
-  background-color: var(--bg-hover);
-  background-color: color-mix(in srgb, var(--text-muted) 22%, transparent);
-}
+mark.uct-hl-gray { background-color: color-mix(in srgb, var(--set-dim) 24%, transparent); }
 mark.uct-hl-red { background-color: color-mix(in srgb, var(--set-bad) 24%, transparent); }
 mark.uct-hl-orange { background-color: color-mix(in srgb, var(--set-orange) 24%, transparent); }
-mark.uct-hl-yellow { background-color: var(--warn-border); }
+mark.uct-hl-yellow { background-color: color-mix(in srgb, var(--set-warn) 26%, transparent); }
 mark.uct-hl-green { background-color: color-mix(in srgb, var(--set-good) 24%, transparent); }
-mark.uct-hl-blue { background-color: var(--info-border); }
+mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, transparent); }
 
 /* ── Wave 6: callout styles (calloutNode.js) ──────────────────────────────────
-   The variant tints the box and colours its UIcon; a callout with no variant
-   (an emoji callout — every Notion import) keeps the surface's own look. Each
-   pair is an existing semantic token with a light-theme value. */
-.ProseMirror [data-type="callout"][data-variant="note"] { border-left: 3px solid var(--ut-gold); }
-.ProseMirror [data-type="callout"][data-variant="info"] { background: var(--info-bg); border-color: var(--info-border); }
-.ProseMirror [data-type="callout"][data-variant="success"] { background: color-mix(in srgb, var(--set-good) 10%, transparent); border-color: color-mix(in srgb, var(--set-good) 35%, transparent); }
-.ProseMirror [data-type="callout"][data-variant="warning"] { background: var(--warn-bg); border-color: var(--warn-border); }
-.ProseMirror [data-type="callout"][data-variant="danger"] { background: var(--set-bad-soft); border-color: color-mix(in srgb, var(--set-bad) 35%, transparent); }
-.ProseMirror [data-type="callout"][data-variant="note"] .uctCalloutPick { color: var(--ut-gold); }
-.ProseMirror [data-type="callout"][data-variant="info"] .uctCalloutPick { color: var(--info); }
+   The style washes the box and colours its UIcon; "Note" is the quiet one. A
+   callout with no style (an emoji callout — every Notion import) keeps the plain
+   look. */
+.ProseMirror [data-type="callout"][data-variant="info"] { background: color-mix(in srgb, var(--set-blue) 10%, transparent); }
+.ProseMirror [data-type="callout"][data-variant="success"] { background: color-mix(in srgb, var(--set-good) 10%, transparent); }
+.ProseMirror [data-type="callout"][data-variant="warning"] { background: color-mix(in srgb, var(--set-warn) 10%, transparent); }
+.ProseMirror [data-type="callout"][data-variant="danger"] { background: var(--set-bad-soft); }
+.ProseMirror [data-type="callout"][data-variant="note"] .uctCalloutPick { color: var(--set-dim); }
+.ProseMirror [data-type="callout"][data-variant="info"] .uctCalloutPick { color: var(--set-blue); }
 .ProseMirror [data-type="callout"][data-variant="success"] .uctCalloutPick { color: var(--set-good); }
-.ProseMirror [data-type="callout"][data-variant="warning"] .uctCalloutPick { color: var(--warn); }
-.ProseMirror [data-type="callout"][data-variant="danger"] .uctCalloutPick { color: var(--error-ink); }
+.ProseMirror [data-type="callout"][data-variant="warning"] .uctCalloutPick { color: var(--set-warn); }
+.ProseMirror [data-type="callout"][data-variant="danger"] .uctCalloutPick { color: var(--set-bad); }
 .ProseMirror .uctCalloutIcon { position: relative; }
 .ProseMirror .uctCalloutPick {
   display: inline-flex;
@@ -216,15 +461,15 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   min-width: 26px;
   min-height: 26px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: var(--radius-md);
   background: none;
   color: inherit;
   font: inherit;
   line-height: 1;
   cursor: pointer;
 }
-.ProseMirror .uctCalloutPick:hover { border-color: var(--border); }
+.ProseMirror .uctCalloutPick:hover { background: var(--set-soft-hi); }
 .ProseMirror .uctCalloutPick:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 /* A read-only note (locked, a version preview) shows the icon, not a control. */
 .ProseMirror[contenteditable="false"] .uctCalloutPick { pointer-events: none; cursor: default; }
@@ -235,50 +480,55 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   z-index: var(--z-dropdown);
   display: flex;
   flex-direction: column;
-  min-width: 140px;
+  min-width: 150px;
   padding: 4px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-popover);
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--set-shadow);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
+.ProseMirror .uctCalloutMenu:focus { outline: none; }
 .ProseMirror .uctCalloutOption {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
+  min-height: 28px;
+  padding: 0 8px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--text-bright);
+  color: var(--set-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .ProseMirror .uctCalloutOption:hover,
-.ProseMirror .uctCalloutOption:focus-visible { background: var(--bg-hover); outline: none; }
-.ProseMirror .uctCalloutOption[aria-pressed="true"] { color: var(--accent); }
-.ProseMirror .uctCalloutOption[data-variant="info"] .uctCalloutOptionIcon { color: var(--info); }
-.ProseMirror .uctCalloutOption[data-variant="success"] .uctCalloutOptionIcon { color: var(--set-up); }
-.ProseMirror .uctCalloutOption[data-variant="warning"] .uctCalloutOptionIcon { color: var(--warn); }
-.ProseMirror .uctCalloutOption[data-variant="danger"] .uctCalloutOptionIcon { color: var(--error-ink); }
-.ProseMirror .uctCalloutOption[data-variant="note"] .uctCalloutOptionIcon { color: var(--ut-gold); }
+.ProseMirror .uctCalloutOption:focus-visible { background: var(--set-selected); color: var(--set-bright); }
+.ProseMirror .uctCalloutOption:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+/* The one in use wears the menus' gold tick. */
+.ProseMirror .uctCalloutOption[aria-pressed="true"] { color: var(--set-bright); }
+.ProseMirror .uctCalloutTick { display: inline-flex; margin-left: auto; color: var(--ut-gold); }
+.ProseMirror .uctCalloutOption[data-variant="info"] .uctCalloutOptionIcon { color: var(--set-blue); }
+.ProseMirror .uctCalloutOption[data-variant="success"] .uctCalloutOptionIcon { color: var(--set-good); }
+.ProseMirror .uctCalloutOption[data-variant="warning"] .uctCalloutOptionIcon { color: var(--set-warn); }
+.ProseMirror .uctCalloutOption[data-variant="danger"] .uctCalloutOptionIcon { color: var(--set-bad); }
+.ProseMirror .uctCalloutOption[data-variant="note"] .uctCalloutOptionIcon { color: var(--set-dim); }
 .ProseMirror .uctCalloutOptionIcon { display: inline-flex; }
 
 /* ── Wave 6: image captions (imageFigureNode.js) ──────────────────────────────
    The figure holds the image and its caption; the caption follows the image's
    OWN alignment, read through :has() so there is one authority (the image's
    `align` attr) and never a copy of it on the figure. */
-.ProseMirror figure[data-type="image-figure"] { margin: 14px 0; }
-.ProseMirror figure[data-type="image-figure"] [data-uct-image] { margin: 0; }
+.ProseMirror figure[data-type="image-figure"] { margin: 16px 0; }
+.ProseMirror figure[data-type="image-figure"] [data-uct-image] { margin-block: 0; }
 .ProseMirror .uctImageCaption {
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 0.88em;
   font-style: italic;
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--set-dim);
 }
 .ProseMirror figure[data-type="image-figure"]:has([data-uct-image][data-align="center"]) > .uctImageCaption { text-align: center; }
 .ProseMirror figure[data-type="image-figure"]:has([data-uct-image][data-align="right"]) > .uctImageCaption { text-align: right; }
@@ -296,8 +546,8 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 18px;
-  margin: 14px 0;
+  gap: 16px;
+  margin: 16px 0;
 }
 .ProseMirror .uctColumn { min-width: 0; }
 .ProseMirror .uctColumn > :first-child { margin-top: 0; }
@@ -306,72 +556,66 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 .ProseMirror[contenteditable="true"] .uctColumn {
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  outline: 1px dashed var(--border);
+  outline: 1px solid var(--set-line);
   outline-offset: -1px;
 }
 @media (max-width: 640px) {
   .ProseMirror .uctColumns {
     grid-auto-flow: row;
     grid-auto-columns: auto;
-    gap: 10px;
+    gap: 12px;
   }
 }
 
 /* ── Wave 6: /toc -- the note's headings, live (tableOfContentsNode.js). */
 .ProseMirror .uctToc {
-  margin: 14px 0;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  margin: 16px 0;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--set-edge);
 }
 .ProseMirror .uctTocTitle {
-  margin-bottom: 6px;
-  color: var(--text-muted);
-  font-size: 12px;
+  margin-bottom: 2px;
+  color: var(--set-dim);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .ProseMirror .uctTocList { margin: 0; padding: 0; list-style: none; }
-.ProseMirror .uctTocItem { margin: 2px 0; }
+.ProseMirror .uctTocItem { margin: 0; }
 .ProseMirror .uctTocLink {
   padding: 2px 0;
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--set-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.ProseMirror .uctTocLink:hover { text-decoration: underline; }
+.ProseMirror .uctTocLink:hover { color: var(--set-bright); text-decoration: underline; text-underline-offset: 3px; }
 .ProseMirror .uctTocLink:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
-.ProseMirror .uctTocEmpty { margin: 0; color: var(--text-muted); font-size: 0.9em; }
+.ProseMirror .uctTocEmpty { margin: 0; color: var(--set-dim); font-size: 0.9em; }
 .ProseMirror .ProseMirror-selectednode.uctToc { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 
 /* ── Wave 11 lane 11D: a trade-plan canvas seen OUTSIDE its board (a version
    preview, a pasted copy) -- a read-only summary card (tradeCanvasNode.js). */
 .ProseMirror .uctCanvasNode {
-  margin: 14px 0;
-  padding: 10px 14px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  margin: 16px 0;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--set-soft);
 }
-.ProseMirror .uctCanvasNodeTitle { color: var(--text); font-weight: 600; }
-.ProseMirror .uctCanvasNodeList { margin: 6px 0 0; padding-left: 18px; color: var(--text-muted); font-size: 0.92em; }
+.ProseMirror .uctCanvasNodeTitle { color: var(--set-bright); font-weight: 600; }
+.ProseMirror .uctCanvasNodeList { margin: 4px 0 0; padding-left: 16px; color: var(--set-dim); font-size: 0.92em; }
 .ProseMirror .ProseMirror-selectednode.uctCanvasNode { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 
 /* ── Wave 6: an @date mention (dateMentionNode.js) — an inline chip that reads
    relative to today ("Tomorrow"); its title carries the full date. */
 .ProseMirror .uctDateMention {
   display: inline-block;
-  padding: 0 6px;
-  border: 1px solid var(--border);
+  padding: 0 4px;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--accent);
-  font-size: 0.92em;
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
   line-height: 1.4;
   white-space: nowrap;
   cursor: default;
@@ -389,14 +633,15 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   display: flex;
   gap: 12px;
   align-items: stretch;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  padding: 12px;
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
   color: inherit;
+  font-family: var(--font-sans);
   text-decoration: none;
 }
-.ProseMirror a.uctLinkPreviewCard:hover { border-color: var(--border-accent); }
+.ProseMirror a.uctLinkPreviewCard:hover { border-color: var(--set-outline); }
 /* Plan A Task 2 ([B A5]): an unresolved import placeholder with no door reads as
    plain text. `data-link-plain` is set by tiptap.js's Link renderHTML from
    linkClickOpen.js's isPlainTextPendingLink -- a JS decision, never an href prefix
@@ -413,19 +658,20 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 .ProseMirror .uctLinkPreviewText {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
-.ProseMirror .uctLinkPreviewTitle { font-weight: 600; color: var(--text-bright); }
+.ProseMirror .uctLinkPreviewTitle { font-size: var(--text-md); font-weight: 600; color: var(--set-bright); }
 .ProseMirror .uctLinkPreviewDesc {
-  color: var(--text-muted);
-  font-size: 0.9em;
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  line-height: 1.45;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.ProseMirror .uctLinkPreviewDomain { color: var(--text-muted); font-size: 0.8em; }
+.ProseMirror .uctLinkPreviewDomain { color: var(--set-faint); font-size: var(--text-base); }
 .ProseMirror .uctWebEmbed { margin: 12px 0; }
 .ProseMirror .uctWebEmbedBar {
   display: flex;
@@ -433,17 +679,18 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   justify-content: space-between;
   gap: 8px;
   padding: 4px 2px;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--set-dim);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
 }
-.ProseMirror .uctWebEmbedOpen { color: var(--accent); }
+.ProseMirror .uctWebEmbedOpen { color: var(--set-blue); }
 .ProseMirror .uctWebEmbedFrame {
   position: relative;
   aspect-ratio: 16 / 9;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  background: var(--bg-surface);
+  background: var(--set-card);
 }
 .ProseMirror .uctWebEmbedFrame[data-provider="tradingview"] { aspect-ratio: 16 / 10; }
 .ProseMirror .uctWebEmbedFrame iframe {
@@ -462,24 +709,24 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 }
 
 /* ── Connector fidelity (2026-11): what an import could not bring over ────────
-   (importNoticeNode.js). A quiet, dashed line in the note's own flow: the words
+   (importNoticeNode.js). A quiet line in the note's own flow: the words
    are derived from the node's attrs; the link appears only for an http(s) source. */
 .ProseMirror .uctImportNotice {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 10px 0;
+  margin: 12px 0;
   padding: 8px 12px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  font-size: 0.9em;
+  border-radius: var(--radius-lg);
+  background: var(--set-soft);
+  color: var(--set-dim);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
   line-height: 1.45;
 }
 .ProseMirror .uctImportNoticeIcon { flex: 0 0 auto; display: inline-flex; padding-top: 2px; }
 .ProseMirror .uctImportNoticeText { min-width: 0; overflow-wrap: anywhere; }
-.ProseMirror .uctImportNoticeLink { color: var(--accent); }
+.ProseMirror .uctImportNoticeLink { color: var(--set-blue); }
 .ProseMirror .ProseMirror-selectednode.uctImportNotice {
   outline: 2px solid var(--ut-gold);
   outline-offset: 2px;
@@ -497,14 +744,14 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-muted);
+  background: transparent;
+  color: var(--set-faint);
   cursor: grab;
 }
 .uctBlockHandle[hidden] { display: none; }
-.uctBlockHandle:hover { color: var(--text-bright); border-color: var(--border); }
+.uctBlockHandle:hover { color: var(--set-bright); background: var(--set-raised); }
 .uctBlockHandle:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
 .uctBlockHandle:active { cursor: grabbing; }
 .uctBlockMoveMenu {
@@ -513,42 +760,42 @@ mark.uct-hl-blue { background-color: var(--info-border); }
   display: flex;
   flex-direction: column;
   padding: 4px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-popover);
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--set-shadow);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .uctBlockMoveOption {
-  padding: 6px 10px;
+  min-height: 28px;
+  padding: 0 12px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--text-bright);
+  color: var(--set-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.uctBlockMoveOption:hover:not(:disabled),
-.uctBlockMoveOption:focus-visible { background: var(--bg-hover); outline: none; }
-.uctBlockMoveOption:disabled { opacity: 0.45; cursor: default; }
+.uctBlockMoveOption:hover:not(:disabled) { background: var(--set-selected); color: var(--set-bright); }
+.uctBlockMoveOption:focus-visible { background: var(--set-selected); outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.uctBlockMoveOption:disabled { color: var(--set-faint); cursor: default; }
 
 /* ── Touch tier: the 44px floor, and 16px so iOS does not zoom on focus ───── */
 @media (max-width: 1024px) {
-  .ProseMirror .uctCodeLang {
-    min-height: var(--tap-min);
-    font-size: 16px;
-  }
+  .ProseMirror .uctCodeLang { height: 28px; font-size: var(--text-lg); }
   .ProseMirror .uctMathInput {
     min-height: var(--tap-min);
-    font-size: 16px;
+    font-size: var(--text-xl);
   }
   .ProseMirror .uctCalloutPick,
   .ProseMirror .uctCalloutOption {
     min-height: var(--tap-min);
     min-width: var(--tap-min);
   }
+  /* The press area reaches out of the box, so the box keeps the height of its words. */
+  .ProseMirror .uctCalloutPick { margin: -8px; }
   .uctBlockHandle,
   .uctBlockMoveOption {
     min-height: var(--tap-min);
@@ -567,11 +814,12 @@ mark.uct-hl-blue { background-color: var(--info-border); }
 }
 
 /* Notebook widgets W1: the $TICKER chip (lib/tickerChip.js), a decoration on the member's own text. The
-   vertical padding widens the press area to the 44px floor without moving the line. */
+   vertical padding widens the press area to the 44px floor without moving the line; the fill stays on the words. */
 .ProseMirror .tickerChip {
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--set-soft-hi);
-  color: var(--text-bright);
+  background-clip: content-box;
+  color: var(--set-bright);
   cursor: pointer;
 }
 @media (max-width: 1024px) {

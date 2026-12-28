@@ -6,10 +6,12 @@
 // captured values, none of the live ones, and must not ask at all.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import ScreenerEmbed, { screenerRunHref } from './ScreenerEmbed'
 import { buildWidgetEmbedAttrs, resolveEmbedRender } from '../../lib/widgetEmbedCore'
 import { decodeSpec } from '../../../screener/shell/specUrl'
 import { sendCaptureToJournal } from '../../lib/sendToJournal'
+import { CardHost, pressRow } from '../../lib/testing/card.testkit'
 
 const CAPTURE = {
   name: 'Screener — UCT Universe',
@@ -52,12 +54,12 @@ describe('ScreenerEmbed — a frozen snapshot that never re-runs', () => {
 
     expect(screen.getByText('Screener — UCT Universe')).toBeInTheDocument()
     expect(screen.getByTestId('screener-embed-total')).toHaveTextContent('57 matches')
-    expect(screen.getByTestId('screener-embed-asof'))
-      .toHaveTextContent('As of 2026-09-30 03:00 ET (nightly build) · captured Sep 30, 2026, 10:42 AM ET')
+    expect(screen.getByTestId('screener-embed-asof')).toHaveTextContent('as of Sep 30, 3:00 AM')
+    expect(screen.getByTestId('screener-embed-asof').title).toBe('2026-09-30 03:00 ET (nightly build), saved Sep 30, 2026, 10:42 AM ET')
     for (const c of CAPTURE.criteria) expect(screen.getByText(c)).toBeInTheDocument()
     expect(screen.getByTestId('screener-embed-row-NVDA')).toHaveTextContent('NVDA$181.2097')
     expect(screen.getByTestId('screener-embed-row-AMD')).toHaveTextContent('AMD$160.0591')
-    expect(screen.getByTestId('screener-embed-cut')).toHaveTextContent('Showing the first 2 of 57 matches, as captured.')
+    expect(screen.getByTestId('screener-embed-cut')).toHaveTextContent('The first 2 of 57 matches, as saved.')
 
     // ⛔ The live answer reached nothing on screen…
     expect(screen.queryByText('LIVEX')).toBeNull()
@@ -67,13 +69,14 @@ describe('ScreenerEmbed — a frozen snapshot that never re-runs', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('"Run this scan now" is a NEW run of the captured definition, and says so', async () => {
-    render(<ScreenerEmbed attrs={attrsOf(CAPTURE)} />)
-    const link = screen.getByTestId('screener-embed-run')
-    expect(link).toHaveTextContent('Run this scan now')
-    expect(link.closest('p')).toHaveTextContent('a new run on today’s data, not this snapshot')
-    const href = link.getAttribute('href')
+  it('"Run this scan on today\'s data" in the card\'s options is a NEW run of the captured definition', async () => {
+    const Where = () => <output>{useLocation().pathname + useLocation().search}</output>
+    render(<MemoryRouter><CardHost><ScreenerEmbed attrs={attrsOf(CAPTURE)} /></CardHost><Where /></MemoryRouter>)
+    pressRow("Run this scan on today's data")
+    const href = screen.getByRole('status').textContent
     expect(href.startsWith('/screener?s=')).toBe(true)
+    expect(href).toBe(screenerRunHref(CAPTURE.spec))
+    expect(fetchSpy).not.toHaveBeenCalled()                         // the card itself still asks for nothing
     const decoded = decodeSpec(new URLSearchParams(href.split('?')[1]).get('s'))
     expect(decoded.filters).toEqual(CAPTURE.spec.filters)
     expect(decoded.sort).toEqual(CAPTURE.spec.sort)

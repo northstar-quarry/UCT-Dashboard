@@ -228,7 +228,7 @@ describe('errors and limits', () => {
     render(<AskPanel scope="note" target="n1" autoOpen />)
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'q' } })
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('daily limit reached')
+    expect((await screen.findByRole('alert')).textContent).toBe("You have used today's questions. They start again at midnight ET.")
   })
 
   it('a mid-stream error surfaces and does not leave a half answer as done', async () => {
@@ -237,7 +237,9 @@ describe('errors and limits', () => {
     render(<AskPanel scope="note" target="n1" autoOpen />)
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'q' } })
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('went wrong')
+    expect((await screen.findByRole('alert')).textContent).toBe('The answer did not come. Try again.')
+    expect(screen.queryByText(/Something went wrong/)).toBeNull()           // never the server's own words for a crash
+    expect(screen.queryByRole('button', { name: /^Insert/ })).toBeNull()
   })
 })
 

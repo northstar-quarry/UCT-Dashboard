@@ -1,6 +1,6 @@
 // app/src/pages/journal-2-0/a11y/aiActions.a11y.test.jsx
 //
-// Wave 11 lane 11C ("Or tell Notebook what to change") through 8A's axe harness, in each state a
+// Wave 11 lane 11C ("Change notes", a part of the AI window) through 8A's axe harness, in each state a
 // member reaches: the request box, the review list (grouped by note, a checkbox per change, the
 // skipped list), the applied view with a partial-failure list, and a note's history listing the
 // AI change set with its Undo. Each recipe proves its state rendered before axe runs.
@@ -42,15 +42,13 @@ describe('lane 11C surfaces', () => {
 
   const box = () => render(<Providers><AiActionsBox /></Providers>)
   const plan = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Or tell Notebook what to change' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'What should Notebook do?' }), { target: { value: 'tag NVDA' } })
     fireEvent.click(screen.getByRole('button', { name: 'Plan changes' }))
-    await screen.findByRole('heading', { name: 'Review 2 proposed changes' })
+    await screen.findByRole('heading', { name: 'Review 2 changes' })
   }
 
   axeSurface('ai-actions-request', async () => {
     box()
-    fireEvent.click(screen.getByRole('button', { name: 'Or tell Notebook what to change' }))
     screen.getByRole('textbox', { name: 'What should Notebook do?' })
     await settle()
   })
@@ -59,6 +57,8 @@ describe('lane 11C surfaces', () => {
     box()
     await plan()
     screen.getByRole('checkbox', { name: 'Add a task at the end' })
+    fireEvent.click(screen.getByRole('button', { name: '1 skipped' }))
+    screen.getByRole('list', { name: 'Skipped changes' })
     screen.getByRole('button', { name: 'Apply 2 changes' })
     await settle()
   })
@@ -67,9 +67,10 @@ describe('lane 11C surfaces', () => {
     box()
     await plan()
     fireEvent.click(screen.getByRole('button', { name: 'Apply 2 changes' }))
-    await screen.findByRole('heading', { name: 'AI change set applied' })
+    // (the fake server answers for both changes on every note it is asked about, so the counts are its own)
+    await screen.findByRole('heading', { name: /^Applied \d changes?\. \d changes? could not be applied\.$/ })
     screen.getByRole('list', { name: 'Changes that were not applied' })
-    screen.getByRole('button', { name: 'Undo this change set' })
+    screen.getByRole('button', { name: 'Undo' })
     await settle()
   })
 

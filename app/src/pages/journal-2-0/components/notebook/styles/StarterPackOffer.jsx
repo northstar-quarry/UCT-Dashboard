@@ -24,6 +24,7 @@ import { starterPacksEnabled } from '../../../lib/starterPacksFlag'
 import { PACKS, STARTER_PACK_PREF, installStarterPack, readStarterPackState, writeStarterPackState } from '../../../lib/starterPacks'
 import { logIfUnexpected } from './styleErrors'
 import { FIRST_RUN_MARKS, useFirstRunShowing } from '../../../lib/firstRun'
+import p from '../library/parts.module.css'
 import styles from './StarterPackOffer.module.css'
 
 /** Whether the account has seen the 60-second first run (its `first-run` mark in `notebook_tips`). Parsed here, with
@@ -217,24 +218,24 @@ export default function StarterPackOffer({ onClose, offline = false }) {
   }
 
   return (
-    <section className={styles.card} aria-labelledby={headingId}>
-      <h3 id={headingId} className={styles.title}>{OFFER_TITLE}</h3>
-      <p className={styles.line}>{OFFER_LINE}</p>
-      <div className={styles.packs}>
-        {PACKS.map((p) => (
-          <button key={p.key} type="button" className={styles.pack} disabled={busy || offline}
-            onClick={() => choose(p.key)}>{p.label}</button>
+    <section className={styles.ask} aria-labelledby={headingId}>
+      <h3 id={headingId} className={p.sectionTitle}>{OFFER_TITLE}</h3>
+      <p className={p.note}>{OFFER_LINE}</p>
+      <div className={p.actions}>
+        {PACKS.map((pack) => (
+          <button key={pack.key} type="button" className={p.btn} disabled={busy || offline}
+            onClick={() => choose(pack.key)}>{pack.label}</button>
         ))}
-        <button type="button" className={styles.quiet} disabled={busy} onClick={notNow}>
+        <button type="button" className={`${p.btn} ${p.ghost}`} disabled={busy} onClick={notNow}>
           {lines ? 'Done' : 'Not now'}
         </button>
       </div>
-      {offline && <p className={styles.line}>You're offline. Adding a pack needs a connection.</p>}
+      {offline && <p className={p.note}>You're offline. Adding a pack needs a connection.</p>}
       <div role="status" aria-live="polite">
-        {lines && lines.map((l) => <p key={l} className={styles.result}>{l}</p>)}
+        {lines && lines.map((l) => <p key={l} className={styles.said}>{l}</p>)}
       </div>
-      {failed && <p role="alert" className={styles.error}>{OFFER_FAILED}</p>}
-      {notSaved && <p role="alert" className={styles.error}>{OFFER_NOT_SAVED}</p>}
+      {failed && <p role="alert" className={p.error}>{OFFER_FAILED}</p>}
+      {notSaved && <p role="alert" className={p.error}>{OFFER_NOT_SAVED}</p>}
     </section>
   )
 }

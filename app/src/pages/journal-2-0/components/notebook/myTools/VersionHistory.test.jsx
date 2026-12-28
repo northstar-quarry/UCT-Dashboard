@@ -71,7 +71,7 @@ describe('Version history', () => {
     const marks = [...rows[1].querySelectorAll('mark')].map((m) => m.textContent)
     expect(marks).toEqual(['symbol,', '30'])
     expect(rows[0].querySelectorAll('mark')).toHaveLength(0)
-    expect(screen.getByText('Highlighted words differ from the current version.')).toBeInTheDocument()
+    expect(screen.getByText('Underlined words differ from the current version.')).toBeInTheDocument()
   })
 
   it('version_history_restore_then_question_when_used_elsewhere', async () => {

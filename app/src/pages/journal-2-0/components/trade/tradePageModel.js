@@ -3,7 +3,7 @@
  * (/journal-2-0/trade/:id). No React, no I/O: every function is a pure
  * transform of the Task-1 trade payload so they're trivially unit-tested.
  *
- * Four exports:
+ * Exports:
  *   outcomeModel(trade)          → the outcome-header view-model
  *   hasDateOnlyFill(trade)       → true when the entry or the exit was logged
  *                                  with a date and no time
@@ -13,6 +13,7 @@
  *                                  reused for a single-trade page)
  *   neighborIds(trades, filters, currentId) → { prevId, nextId } honoring the
  *                                  SAME filters the table linked with
+ *   tradeChartWindow(trade)      → { from, to } of a chart saved with this trade
  */
 
 import { rMultiple as fmtR } from '../../../../lib/journal-2-0'
@@ -53,7 +54,7 @@ function holdLabelFor(trade) {
  * come from the OPTIONAL P2 excursion dict (nightly intraday excursion
  * analysis, camelCase from `excursions_store._row_to_dict`). When no excursion
  * is passed (or it's null / not yet computed) every excursion field is null so
- * the header can render its honest "pending" / "N/A" states. PURE.
+ * the result strip can show a dash with the reason. PURE.
  *
  * @param {object} trade
  * @param {object|null} [excursion]  {exitEfficiency, mfeR, maeR, missedR,
@@ -139,7 +140,7 @@ function compareTime(a, b) {
  * time gets its arrow on D/W/M only (markerTimeFor).
  *
  * When a real P2 `excursion` is passed, two extra DOTTED horizontal lines are
- * drawn — MFE (best price reached) + MAE (worst price reached) —
+ * drawn — "Best price" (MFE) and "Worst price" (MAE) —
  * distinct from the DASHED entry/stop lines. Gracefully skipped for the
  * insufficient tier (null prices) or when no excursion is passed.
  *
@@ -214,7 +215,7 @@ export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk())
       lineWidth: 1,
       lineStyle: 1,               // dotted
       axisLabelVisible: true,
-      title: 'MFE',
+      title: 'Best price',
     })
   }
   const mae = Number(excursion?.maePrice)
@@ -225,12 +226,26 @@ export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk())
       lineWidth: 1,
       lineStyle: 1,               // dotted
       axisLabelVisible: true,
-      title: 'MAE',
+      title: 'Worst price',
     })
   }
 
   markers.sort(compareTime)
   return { markers, priceLines }
+}
+
+/**
+ * The span a chart saved with this trade shows: the holding period and five days on each side, so it shows the setup and
+ * not whatever the market is doing today (Wave 1, P1-1: tradeRef). A trade has no live-pane range to read one from. PURE.
+ *
+ * @returns {{ from?: number, to?: number }}  Unix seconds; empty when the entry has no date
+ */
+export function tradeChartWindow(trade) {
+  const entry = Date.parse(trade?.entryDate || '')
+  const exit = Date.parse(trade?.exitDate || '')
+  if (!Number.isFinite(entry)) return {}
+  const PAD = 5 * 86400
+  return { from: Math.floor(entry / 1000) - PAD, to: Math.floor((Number.isFinite(exit) ? exit : entry) / 1000) + PAD }
 }
 
 // ── Prev/next neighbors ─────────────────────────────────────────────────────

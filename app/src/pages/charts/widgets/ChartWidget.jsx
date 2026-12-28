@@ -34,6 +34,8 @@ import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
 import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
 import { useLatestCallback } from '../../../components/chart/latestCallback'
+import { menusOfPage } from '../../../components/chart/menusOf'
+import { chartCanvasColor } from '../../../components/chart/pane/headerChrome'
 import { useGroupTfSet } from '../groupTfStore'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
@@ -1535,7 +1537,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   return (
     <PaintMemberContext.Provider value={switchMember}>
-      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} onGoToDate={goToDateRef.current}>
+      <ChartDetailDock sym={sym} dock={dock} setDock={setDock} onPickSymbol={handleSymbolChange} chartSettings={activeStoredSettings} canvas={chartCanvasColor(chartCs, chartsTheme)} onGoToDate={goToDateRef.current}>
       {db.on ? (
         <div className={dbStyles.slot} data-double-buffer="">
           {/* (review of #2932) a pane's refocus after a typed Enter that flipped lands in the pane shown now (ChartPane) */}
@@ -1564,7 +1566,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
-          <div ref={ctxMenuRef} className={styles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y, ...menuVars }} role="menu" data-guide="chart.contextMenu">
+          <div ref={ctxMenuRef} className={styles.chartCtxMenu} data-menus={menusOfPage()} style={{ left: ctxMenu.x, top: ctxMenu.y, ...(menusOfPage() ? null : menuVars) }} role="menu" data-guide="chart.contextMenu">
             {ctxSub === 'add' ? (
               /* Add-widget picker — same roster the workspace Widgets menu shows.
                  Selecting one drops it onto the canvas as a floating widget. */

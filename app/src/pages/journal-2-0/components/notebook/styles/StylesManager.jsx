@@ -1,17 +1,17 @@
-// The Journal styles manager (Notebook P1, spec P1.4): Notebook > Styles, and the Settings door.
-// Lists styles by kind; create, edit, duplicate, rename, set as default, soft-delete with Undo; add,
-// rename and delete your own kinds; the one-shot "set Note type from Research type" offer.
+// Manage templates (Notebook P1, spec P1.4; follow-up C: the one room for templates). One list of the member's own
+// templates, then the built-in ones, then their own note types. A press on a template of theirs edits it, on a built-in
+// one shows it; everything else that can be done with it is in its "…". The editor, "Used in" and the archive question
+// each take the list's place, with a way back, so the window shows one thing at a time.
 // ⛔ Everything here is a CREATING door: it renders nothing while journalStylesEnabled() is off, and the
 // hook fails closed on the same gate. A note that already holds a style's blocks is never affected.
 // ⛔ Offline (the list came from the saved copy): reading works, every write control is disabled.
 // ⛔ A sentence the SERVER worded (a kind still in use, a refused name) is shown as written; the browser's
 //    "Failed to fetch" and a bare "500" never are (./styleErrors.js).
-// Focus: opening the editor moves focus to its heading and scrolls it into view (the one-column phone layout
-// puts it far below the list); closing it returns focus to the button that opened it; after Delete focus
-// lands on Undo, after Undo on the restored row. The status line is sticky, so it is seen where the member is.
-// P3a Task 10 (the community style library, only while styleLibraryEnabled()): a member style row gains
-// "Share to community" (ShareStyleForm), the list gains a "Community" door (LibraryDoor, opened at Styles) and,
-// when an adopted copy is behind its listed version, "Updates (N)" with a list whose rows open LibraryUpdateSheet.
+// Focus: opening a page moves focus to its heading; leaving it returns focus to the control that opened it; after Delete
+// focus lands on Undo, after Undo on the restored row. The status line is sticky, so it is seen where the member is.
+// The Template library (only while styleLibraryEnabled()): "Template library" opens it (LibraryDoor), a template of the
+// member's own can be shared to it (ShareStyleForm), and a copy that is behind its listed version is listed first, with
+// the button that opens LibraryUpdateSheet.
 // ⛔ `?libraryUpdate=<styleId>` (the bell notice's link; NotebookTab opens this manager on `?styles=1` and strips
 //    only `styles`) is read HERE, by LibraryUpdateParam, never in NotebookTab: it opens the update sheet for that
 //    copy only when the copy is in this member's own Updates list, so a server-written link to someone else's
@@ -22,30 +22,32 @@
 //    sheet is removed with its Updates row, and restoring focus to it would drop the member on <body>.
 // ⛔ Share is not offered on any style that carries library provenance (`sourceGalleryId`): an adopted copy, its
 //    duplicate, or a style saved from a note made with one (rulings P3a-T10-R3/R5/R6; the server refuses them too).
-// P5 Task 5 (ruling P5-R-C12): "How do you trade?" (StarterPackOffer) sits at the top of the list column while
-//    R-P5-5 holds, and a quiet "Starter packs" button beside New template and Community opens it whenever the
-//    starter-packs switch is on, whatever the member answered before.
-// Follow-up C (one room for templates): while wave 11 is on, a view switch at the top (a tablist: Active, Archived,
-//    Recently deleted). Archived and Recently deleted render My tools' own list (myTools/TemplateList.jsx, ONE
-//    implementation: its rows, Restore, Delete permanently with the typed name, "Kept until"). A member's own row in
-//    Active gains Archive (with the hint that its notes keep it) and "Used in N notes" (the list of those notes, in
-//    the editor column). Delete's Undo line names the template and says it moved to Recently deleted.
-//    `show` / `showKey` (NotebookTab, from `?styles=1&show=` or a link in the New note sheet): read once per opening,
-//    'archived' or 'deleted' opens that view; anything else opens Active.
+// P5 Task 5 (ruling P5-R-C12): "How do you trade?" (StarterPackOffer) sits above the list while R-P5-5 holds, and
+//    "Starter packs" in the window's own "…" opens it whenever the starter-packs switch is on, whatever the member
+//    answered before.
+// While wave 11 is on, "Show" switches the list: Active, Archived, Recently deleted. The last two are
+//    myTools/TemplateList.jsx (Restore, Delete with the typed name, "Kept until").
+//    `show` / `showKey` (NotebookTab, from `?styles=1&show=` or a link in the New note window): read once per opening,
+//    'archived' or 'deleted' opens that list, 'plain' or 'daily' lands on the plain templates; anything else opens Active.
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import useSWR, { mutate as globalMutate } from 'swr'
-import Sheet from '../../../../../components/mobile/Sheet'
 import { focusableWithin } from '../../../../../components/mobile/useFocusTrap'
 import UIcon, { UICON_NAMES } from '../../../../../components/ui/UIcon'
 import usePreferences from '../../../../../hooks/usePreferences'
-import { useIsPhone } from '../../../../../hooks/useBreakpoint'
 import { widgetsWaveOn } from '../../../lib/notebookWidgetsFlags'
 import { archiveTemplate, listTemplates, templateUsedIn } from '../../../lib/templateLibrary'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
+import LoadFailed from '../../LoadFailed'
 import TemplateList, { ArchivePanel, BACK_LABEL } from '../myTools/TemplateList'
 import UsedInList from '../myTools/UsedInList'
-import { actionFailure, creditText, templateArchiveSentence, usedInText, usedOf } from '../myTools/myToolsLib'
-import { PlainTemplatesManage } from '../MemberTemplates'
+import PanelHead from '../myTools/PanelHead'
+import { actionFailure, creditText, usedInText, usedOf } from '../myTools/myToolsLib'
+import { PLAIN_COPY, PlainTemplatesManage } from '../MemberTemplates'
+import ItemRow from '../library/ItemRow'
+import MoreMenu from '../library/MoreMenu'
+import { inOpenList } from '../library/openList'
+import Window from '../library/Window'
 import { holdSheetKeys } from '../sheetKeys'
 import { AuthContext } from '../../../../../context/AuthContext'
 import useJournalStyles from '../../../hooks/useJournalStyles'
@@ -63,19 +65,20 @@ import LibraryDoor from './LibraryDoor'
 import ShareStyleForm from './ShareStyleForm'
 import LibraryUpdateSheet from './LibraryUpdateSheet'
 import StarterPackOffer, { useStarterPackOffer } from './StarterPackOffer'
-import { friendlyError, logIfUnexpected, reportError } from './styleErrors'
+import StylePreview, { useStylePreview } from './StylePreview'
+import KindIconPicker from './KindIconPicker'
+import { logIfUnexpected, reportError } from './styleErrors'
 import { markOfferApplied, offerApplied } from './offerApplied'
+import p from '../library/parts.module.css'
 import styles from './StylesManager.module.css'
 import { useReloadHold } from '../../../../../lib/useReloadHold'
 
 const MAX_KIND_NAME = 40                           // note_kinds.MAX_KIND_NAME_CHARS
 /** The manager's three views (follow-up C), keyed as My tools' list reads them. */
 export const MANAGER_VIEWS = Object.freeze([['live', 'Active'], ['archived', 'Archived'], ['deleted', 'Recently deleted']])
-const VIEW_KEYS = MANAGER_VIEWS.map(([k]) => k)
 /** What `show` may open as a view; anything else (unknown, absent) opens Active. */
 const viewOf = (show) => (show === 'archived' || show === 'deleted' ? show : 'live')
-/** Fix round 1 (1): what Archive says while the template's notes are not known (never "no notes"). */
-const ARCHIVE_UNKNOWN_HINT = "Notes that use it keep it. New notes can't use it until you restore it."
+/** Fix round 1 (1): what Archive asks while the template's notes are not known (never "no notes"). */
 const ARCHIVE_UNKNOWN_SENTENCE = 'Archive this template? Notes that use it keep it.'
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const dismissed = (v) => String(v ?? '').replace(/^"|"$/g, '') === 'dismissed'
@@ -99,12 +102,11 @@ function LibraryUpdateParam({ onFound }) {
   return null
 }
 
-export default function StylesManager({ open, onClose, blockedNoteIds = [], show = null, showKey = 0, onUsePlain = null }) {
+export default function StylesManager({ open, onClose, blockedNoteIds = [], show = null, showKey = 0, onUsePlain = null, onLandNote = null }) {
   const on = journalStylesEnabled()
   const libraryOn = styleLibraryEnabled()
   // Read per render (the flag is latched per tab, so it never flips under an open manager), as MyToolsSheet does.
   const viewsOn = widgetsWaveOn(11)
-  const phone = useIsPhone()
   const inRouter = useInRouterContext()
   const { data, error, isLoading, mutate } = useJournalStyles({ enabled: open })
   // The member's own templates with their "Used in" counts (the picker's list has none): My tools' live list.
@@ -118,10 +120,12 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const usageById = new Map((usage || []).filter((s) => s && s.id).map((s) => [s.id, s]))
   const usedById = new Map([...usageById].map(([id, s]) => [id, usedOf(s)]))
   const [view, setView] = useState(() => viewOf(show))
-  const [aside, setAside] = useState(null)             // { kind: 'usedIn' | 'archive', s, checking? } in the editor column
+  const [aside, setAside] = useState(null)             // { kind: 'usedIn' | 'archive', s, checking? } in the list's place
   const asideSeq = useRef(0)                            // a new number per panel opened: a late usage read lands only on its own panel
   const [asideError, setAsideError] = useState('')
-  const tabRefs = useRef({})
+  const viewRef = useRef(null)
+  const ownHeadRef = useRef(null)
+  const preview = useStylePreview()                     // a built-in template, shown
   const [plainServed, setPlainServed] = useState(-1)   // the ask (`showKey`) the Plain templates group already landed
   // `show` is read once per opening (and again when a door asks again: `showKey`).
   useEffect(() => {
@@ -132,7 +136,6 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const { updates, refresh: refreshUpdates } = useStyleUpdates({ enabled: open && on })
   const [sharing, setSharing] = useState(null)          // the style row a Share form is open for
   const [updating, setUpdating] = useState(null)        // the adopted copy whose update sheet is open
-  const [showUpdates, setShowUpdates] = useState(false)
   const [linkedUpdate, setLinkedUpdate] = useState(null) // ?libraryUpdate=, waiting for the Updates list
   // The deep link opens the sheet only for a copy in this member's own Updates list (never another's style), read
   // afresh: a cached answer can predate the update the bell is about. Cleared after one look, so a dismissed
@@ -155,12 +158,11 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
     open && on ? 'journal-styles:mapping-offer' : null, () => getMappingOffer(), { shouldRetryOnError: false })
   const { prefs, setPref } = usePreferences()
   const starter = useStarterPackOffer(open ? data : undefined, open)
-  // Round 2, B2: opened at the Plain templates group (`show` 'plain' or 'daily'), its heading is brought into view once
-  // everything drawn ABOVE it has arrived: the note-type lists, their "Used in" lines, the starter-pack card and the
-  // Research type offer. The group's own focus landing scrolls when ITS list answers, which can be before those, and a
-  // list arriving above then pushed the heading out of view (1530 px down a 844 px phone screen). Once per ask, and
-  // not at all when focus has already left the group (the member moved on). scrollIntoView scrolls every scrolling
-  // ancestor: the sheet's body on a phone, the dialog's on a desktop.
+  // Round 2, B2: opened at the plain templates (`show` 'plain' or 'daily'), what holds focus there is brought into view
+  // once everything drawn ABOVE it has arrived: the member's own templates, their "Used in" words, the starter-pack card
+  // and the Research type offer. The group's own focus landing scrolls when ITS list answers, which can be before those,
+  // and a list arriving above then pushed it out of view. Once per ask, and not at all when focus has already left the
+  // group (the member moved on).
   const plainInView = useRef(-1)
   const plainAsk = show === 'plain' || show === 'daily'
   const aboveDrawn = Boolean(data) && starter.settled && (!viewsOn || usage !== undefined || usageError !== undefined)
@@ -168,11 +170,11 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   useEffect(() => {
     if (!open || !plainAsk || !aboveDrawn || plainInView.current === showKey) return
     plainInView.current = showKey
-    const head = titleRef.current?.closest('[role="dialog"]')?.querySelector('#js-plain-templates')
-    if (!head) return
-    const group = head.closest('[data-plain-templates]')
-    if (plainServed === showKey && group && !group.contains(document.activeElement)) return
-    head.scrollIntoView?.({ block: 'start' })
+    const group = titleRef.current?.closest('[role="dialog"]')?.querySelector('[data-plain-templates]')
+    if (!group) return
+    const here = group.contains(document.activeElement)
+    if (plainServed === showKey && !here) return
+    ;(here ? document.activeElement : group).scrollIntoView?.({ block: 'center' })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `plainServed` is read, not watched
   }, [open, plainAsk, aboveDrawn, showKey])
   const userId = useContext(AuthContext)?.user?.id
@@ -187,6 +189,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const [problem, setProblem] = useState('')
   const [kindProblem, setKindProblem] = useState('')
   const [busy, setBusy] = useState(false)
+  const [adding, setAdding] = useState(false)           // the "Add a note type" form is open
   const [newKind, setNewKind] = useState({ name: '', icon: 'document' })
   const [renaming, setRenaming] = useState(null)        // { id, name }
   const [confirmKind, setConfirmKind] = useState(null)  // id of the kind a Delete is waiting on
@@ -197,7 +200,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   // Sheet only focuses its panel when nothing inside already has focus, so this wins its frame.
   const titleRef = useRef(null)
   // Fix round 1 (2g): where focus goes on close. The element that opened the manager, while it is still on the page;
-  // when it went away (a link inside the New note sheet, which closes as the manager opens; My tools' button), never
+  // when it went away (a link inside the New note window, which closes as the manager opens), never
   // the page itself. Read at close time by the Sheet (`current`).
   // Final fix 2c: where focus was is read during render as the Sheet reads it (memoised on `open`, so once per opening
   // and before any child takes focus), and kept in the ref by an effect: no ref is written during render.
@@ -231,7 +234,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   useEffect(() => {
     if (!asideOpen) return undefined
     const onKey = (e) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || inOpenList(e.target)) return
       const panel = titleRef.current?.closest('[data-sheet-panel]')
       const panels = document.querySelectorAll('[data-sheet-panel]')
       if (!panel || panels[panels.length - 1] !== panel) return
@@ -249,12 +252,13 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const keepEditingRef = useRef(null)
   const rowEls = useRef({})
   const kindRowEls = useRef({})
-  const kindDeleteBtns = useRef({})
   const confirmYesRef = useRef(null)
   const newBtnRef = useRef(null)
-  const pendingFocus = useRef(null)                     // { type: 'opener' | 'undo' | 'row' | 'kindDelete' | 'kindRow' | 'addKind' | 'newTemplate' | 'tab', id? }
+  const addKindRef = useRef(null)
+  const running = useRef(false)
+  const pendingFocus = useRef(null)                     // { type: 'opener' | 'undo' | 'row' | 'kindRow' | 'addKind' | 'newTemplate' | 'tab', id? }
 
-  // The editor opened: bring it to the member. (On a phone it sits below the whole list.)
+  // The editor opened: bring it to the member.
   useEffect(() => {
     const h = editorHeadRef.current
     if (!editing || !h) return
@@ -270,26 +274,23 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
     if (!pf) return
     if (pf.type === 'opener') {
       pendingFocus.current = null
-      if (openerRef.current?.isConnected) openerRef.current.focus()
+      // "New template" is drawn anew when the list comes back.
+      ;(openerRef.current?.isConnected ? openerRef.current : newBtnRef.current)?.focus()
     } else if (pf.type === 'undo') {
       if (undoRef.current) { pendingFocus.current = null; undoRef.current.focus() }
     } else if (pf.type === 'row') {
       const li = rowEls.current[pf.id]
       if (li) { pendingFocus.current = null; (li.querySelector('button:not(:disabled)') || li).focus() }
-    } else if (pf.type === 'kindDelete') {
-      const b = kindDeleteBtns.current[pf.id]
-      if (b) { pendingFocus.current = null; b.focus() }
     } else if (pf.type === 'kindRow') {
-      const li = kindRowEls.current[pf.id]
-      if (li) { pendingFocus.current = null; (li.querySelector('button:not(:disabled)') || li).focus() }
+      const b = kindRowEls.current[pf.id]?.querySelector('[data-options]')
+      if (b) { pendingFocus.current = null; b.focus() }
     } else if (pf.type === 'addKind') {
-      pendingFocus.current = null
-      document.getElementById('js-kind-name')?.focus()
+      if (addKindRef.current) { pendingFocus.current = null; addKindRef.current.focus() }
     } else if (pf.type === 'newTemplate') {
       if (newBtnRef.current) { pendingFocus.current = null; newBtnRef.current.focus() }
     } else if (pf.type === 'tab') {
-      const t = tabRefs.current[pf.id]
-      if (t) { pendingFocus.current = null; t.focus() }
+      const b = viewRef.current?.querySelector('button')
+      if (b) { pendingFocus.current = null; b.focus() }
     }
   })
 
@@ -303,22 +304,26 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const offer = offerData?.offer
   const showOffer = Boolean(offer) && !offline && !offerDone && !offerApplied(userId) && !dismissed(prefs?.notebook_kind_mapping)
 
-  /** Any action but Undo ends the Undo line ("kept until the next action or close"). */
+  /** Any action but Undo ends the Undo line ("kept until the next action or close"). One at a time. */
   const run = async (fn, { keepUndo = false } = {}) => {
+    if (running.current) return
+    running.current = true
     setBusy(true); setProblem(''); setKindProblem(''); setStatus('')
     pendingFocus.current = null
     if (!keepUndo) setUndo(null)
-    try { await fn() } catch (e) { setProblem(reportError(e)) } finally { setBusy(false) }
+    try { await fn() } catch (e) { setProblem(reportError(e)) } finally { running.current = false; setBusy(false) }
   }
   const finish = () => {
     setUndo(null); setStatus(''); setProblem(''); setKindProblem(''); setEditing(null); setConfirmDiscard(null); setConfirmKind(null)
-    setAside(null); setAsideError('')
+    setAside(null); setAsideError(''); setAdding(false); preview.close()
     // Final fix M4: the next opening starts on Active (a `show` it carries is applied by the opening's own effect), so
     // a view the member closed on is never mounted again for one render (with its list read).
     setView('live')
     starter.reset()
     onClose()
   }
+  /** A note made from here is the next thing on screen: the manager closes, then the note opens. */
+  const leavingFor = (go) => (go ? (made, meta) => { finish(); go(made, meta) } : null)
   /** Closing over an editor with unsaved changes asks first, in the page (never window.confirm). */
   const close = () => guard(finish)
   /** Anything that would replace or close the editor asks first when it holds unsaved changes. */
@@ -356,7 +361,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const makeDefault = (s) => run(async () => {
     await setDefaultJournalStyle(s.id)
     await mutate()
-    setStatus(`${s.name} is now the default.`)
+    setStatus(`“${s.name}” is now the default.`)
   })
   const remove = (s) => run(async () => {
     await deleteJournalStyle(s.id)
@@ -367,8 +372,8 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
     pendingFocus.current = { type: 'undo' }            // the row that held focus is gone: Undo is the next stop
     setUndo({ id: s.id, name: s.name })
   })
-  // Follow-up C: Archive (My tools' action, now in the one room). A template in notes asks first, with the sentence
-  // that says its notes keep it (ArchivePanel, in the editor column); one in no note archives at once.
+  // Follow-up C: Archive. A template in notes asks first, with the sentence that says its notes keep it (ArchivePanel);
+  // one in no note archives at once.
   const archiveNow = (s) => run(async () => {
     setAsideError('')
     const list = stylesOfKind(data, s.kindId)
@@ -402,7 +407,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
       setAside((a) => (a && asideSeq.current === seq ? { ...a, checking: false, s: { ...a.s, usedIn: n } } : a))
     })
   }
-  /** The editor column shows one panel at a time: the editor, or a row's "Used in" list or Archive question. */
+  /** One page at a time in the list's place: the editor, or a row's "Used in" list or Archive question. */
   const openAside = (kind, s, opener, extra = {}) => {
     setEditing(null); setEditorDirty(false); setConfirmDiscard(null); setAsideError('')
     openerRef.current = opener || null
@@ -419,8 +424,8 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   closeAsideRef.current = closeAside
   /** Another view: the Undo line and any panel belong to the view left behind. */
   const showView = (v) => {
-    // Final fix M1: through the discard question, "Discard changes" and the Active view it sat in both go away, so
-    // focus goes to the tab just chosen (never left on <body> inside the dialog).
+    // Final fix M1: through the discard question, "Discard changes" and the list it sat in both go away, so focus goes
+    // to the control that chose the list (never left on <body> inside the dialog).
     const asks = Boolean(editing && editorDirty)
     guard(() => {
       setEditing(null); setEditorDirty(false); setConfirmDiscard(null)
@@ -429,23 +434,8 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
       if (asks) pendingFocus.current = { type: 'tab', id: v }
     })
   }
-  const plainGroup = (
-    <PlainTemplatesManage busy={locked}
-      onUse={onUsePlain ? (t) => guard(() => { finish(); onUsePlain(t) }) : null}
-      focusAsk={(show === 'plain' || show === 'daily') && plainServed !== showKey ? { target: show, n: showKey } : null}
-      onLanded={() => setPlainServed(showKey)}
-      classes={{ section: styles.kindGroup, head: styles.kindHead, lead: styles.hint }} />
-  )
-  const onTabsKey = (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' }[e.key]
-    if (step == null) return
-    e.preventDefault()
-    const at = VIEW_KEYS.indexOf(shownView)
-    const to = step === 'first' ? 0 : step === 'last' ? VIEW_KEYS.length - 1 : (at + step + VIEW_KEYS.length) % VIEW_KEYS.length
-    const asks = Boolean(editing && editorDirty)      // the discard question takes focus instead
-    showView(VIEW_KEYS[to])
-    if (!asks) tabRefs.current[VIEW_KEYS[to]]?.focus()
-  }
+  // What a row's "…" does runs with that button as the place to come back to.
+  const optionsOf = (id) => rowEls.current[id]?.querySelector('[data-options]') || null
   const restore = () => run(async () => {
     await restoreJournalStyle(undo.id)
     await mutate()
@@ -456,7 +446,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   }, { keepUndo: true })
   const saved = (s) => {
     setUndo(null); setProblem('')
-    setStatus(`Saved ${s?.name || 'the template'}.`)
+    setStatus(s?.name ? `Saved “${s.name}”.` : 'Saved the template.')
     closeEditor()
     mutate()
     if (viewsOn) refreshUsage()
@@ -470,7 +460,9 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
         await createKind({ name: newKind.name.trim(), icon: newKind.icon })
       } catch (err) { setKindProblem(reportError(err)); return }
       setNewKind({ name: '', icon: 'document' })
+      setAdding(false)
       await mutate()
+      pendingFocus.current = { type: 'addKind' }
       setStatus('Note type added.')
     })
   }
@@ -490,7 +482,7 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
     const at = ownKinds.findIndex((x) => x.id === k.id)
     const next = ownKinds[at + 1] || ownKinds[at - 1]
     let out
-    try { out = await deleteKind(k.id) } catch (err) { setKindProblem(reportError(err)); pendingFocus.current = { type: 'kindDelete', id: k.id }; return }       // the server's own sentence
+    try { out = await deleteKind(k.id) } catch (err) { setKindProblem(reportError(err)); pendingFocus.current = { type: 'kindRow', id: k.id }; return }       // the server's own sentence
     await mutate()
     pendingFocus.current = next ? { type: 'kindRow', id: next.id } : { type: 'addKind' }
     const n = out?.purgedDeletedStyles || 0
@@ -519,293 +511,257 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   // the write are pinned by StylesManager.test.jsx's "Not now" case).
   const notNow = () => { setPref('notebook_kind_mapping', 'dismissed') }
 
+  const inPage = Boolean(editing || aside)              // the editor, "Used in" or the archive question, in the list's place
+  const nameOf = new Map(kinds.map((k) => [k.id, k.name]))
+  const iconOf = new Map(kinds.map((k) => [k.id, iconFor(k)]))
+  const all = kinds.flatMap((k) => stylesOfKind(data, k.id))
+  const own = all.filter((s) => !s.builtin)
+  const builtIn = all.filter((s) => s.builtin)
+  // Which type a template is for, and whether new notes of that type start from it: said only where there is a choice.
+  const typeFact = (s) => {
+    const type = nameOf.get(s.kindId)
+    if (s.isDefault && stylesOfKind(data, s.kindId).length > 1) return type === s.name ? 'Default' : `Default for ${type}`
+    return type === s.name ? null : type
+  }
+  const defaultRow = (s) => !s.isDefault && { key: 'default', label: 'Set as default', run: () => makeDefault(s) }
+  const ownRow = (s) => {
+    const used = usedById.has(s.id) ? usedById.get(s.id) : null
+    return (
+      <ItemRow key={s.id} liRef={(el) => { if (el) rowEls.current[s.id] = el; else delete rowEls.current[s.id] }}
+        icon={iconOf.get(s.kindId)} name={s.name} nameProps={{ 'data-template-name': '' }}
+        facts={[typeFact(s), viewsOn && used !== null && usedInText(used), viewsOn && creditText(usageById.get(s.id))]}
+        label={`Edit ${s.name}`} disabled={offline} onPress={(e) => { const opener = e.currentTarget; guard(() => editStyle(s, opener)) }}
+        side={(
+          <MoreMenu name={s.name} disabled={offline} items={[
+            { key: 'duplicate', label: 'Duplicate', run: () => duplicate(s, optionsOf(s.id), { thenEdit: false }) },
+            defaultRow(s),
+            libraryOn && !s.sourceGalleryId && { key: 'share', label: 'Share to the Template library', run: () => setSharing(s) },
+            used > 0 && { key: 'used', label: usedInText(used), run: () => guard(() => openAside('usedIn', s, optionsOf(s.id))) },
+            viewsOn && { key: 'archive', label: 'Archive', run: () => askArchive(s, optionsOf(s.id)) },
+            { key: 'delete', label: 'Delete', className: p.bad, run: () => remove(s) },
+          ]} />
+        )} />
+    )
+  }
+  const builtInRow = (s) => (
+    <ItemRow key={s.id} liRef={(el) => { if (el) rowEls.current[s.id] = el; else delete rowEls.current[s.id] }}
+      icon={iconOf.get(s.kindId)} name={s.name} nameProps={{ 'data-template-name': '' }} facts={[typeFact(s)]}
+      label={`Show ${s.name}`} onPress={() => preview.show(s)}
+      side={(
+        <MoreMenu name={s.name} disabled={offline} items={[
+          { key: 'edit', label: 'Duplicate to edit', run: () => guard(() => duplicate(s, optionsOf(s.id))) },
+          defaultRow(s),
+        ]} />
+      )} />
+  )
+  const kindRow = (k) => {
+    if (renaming?.id === k.id) {
+      return (
+        <form className={p.renameRow} onSubmit={saveRename} aria-label={`Rename ${k.name}`}>
+          <input type="text" className={p.input} aria-label={`New name for ${k.name}`} value={renaming.name} maxLength={MAX_KIND_NAME}
+            autoFocus onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} />
+          <button type="submit" className={`${p.btn} ${p.main}`} disabled={locked}>Save name</button>
+          <button type="button" className={p.btn}
+            onClick={() => { pendingFocus.current = { type: 'kindRow', id: k.id }; setRenaming(null) }}>Cancel</button>
+        </form>
+      )
+    }
+    if (confirmKind === k.id) {
+      return (
+        <div className={`${p.actions} ${p.inset}`} role="group" aria-label={`Delete the note type ${k.name}?`}>
+          <span className={p.note}>{`Delete the note type “${k.name}”? Templates you deleted that used it are removed permanently.`}</span>
+          <button type="button" ref={confirmYesRef} className={`${p.btn} ${p.danger}`} disabled={locked}
+            aria-label={`Yes, delete note type ${k.name}`} onClick={() => removeKind(k)}>Delete</button>
+          <button type="button" className={p.btn} aria-label={`Keep note type ${k.name}`}
+            onClick={() => { pendingFocus.current = { type: 'kindRow', id: k.id }; setConfirmKind(null) }}>Keep</button>
+        </div>
+      )
+    }
+    return (
+      <div className={p.row}>
+        <span className={p.rowMain} data-plain-row="">
+          <UIcon name={iconFor(k)} size={16} gold={false} className={p.rowIcon} />
+          <span className={p.rowName}>{k.name}</span>
+        </span>
+        <MoreMenu name={k.name} disabled={offline} items={[
+          { key: 'rename', label: 'Rename', run: () => { setKindProblem(''); setConfirmKind(null); setRenaming({ id: k.id, name: k.name }) } },
+          { key: 'delete', label: 'Delete', className: p.bad, run: () => { setKindProblem(''); setRenaming(null); setConfirmKind(k.id) } },
+        ]} />
+      </div>
+    )
+  }
+
   return (
-    <Sheet open={open} onClose={close} title={<h2 ref={titleRef} style={{ margin: 0, font: 'inherit' }} data-tour="styles-manager">Manage templates</h2>}
-      labelledByTitle variant="auto" maxWidth={960} returnFocusTo={returnFocus}>
+    <Window open={open} onClose={close} title={<h2 ref={titleRef} style={{ margin: 0, font: 'inherit' }} data-tour="styles-manager">Manage templates</h2>}
+      maxWidth={640} steady returnFocusTo={returnFocus}>
       <div className={styles.wrap}>
         {open && libraryOn && inRouter && <LibraryUpdateParam onFound={setLinkedUpdate} />}
-        <p className={styles.hint}>
-          A template is how a note type starts: its outline, its blocks and the properties it fills. Changing a template never changes a note you already made unless you choose to update it.
-        </p>
-
-        {viewsOn && (
-          <div role="tablist" aria-label="Show" className={styles.views} onKeyDown={onTabsKey}>
-            {MANAGER_VIEWS.map(([k, label]) => (
-              <button key={k} type="button" role="tab" id={`js-view-${k}`} aria-selected={shownView === k}
-                aria-controls="js-view-panel" tabIndex={shownView === k ? 0 : -1}
-                ref={(el) => { if (el) tabRefs.current[k] = el; else delete tabRefs.current[k] }}
-                className={`${styles.viewTab} ${shownView === k ? styles.viewTabOn : ''}`} onClick={() => showView(k)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className={styles.viewPanel} id="js-view-panel" role={viewsOn ? 'tabpanel' : undefined}
-          aria-labelledby={viewsOn ? `js-view-${shownView}` : undefined}>
-        {/* Final fix I2: keyed by the view, so a panel opened in Archived ("Delete permanently", "Used in") never
-            survives the switch to Recently deleted: each view starts on its own list. */}
-        {shownView !== 'live' ? (
-          <TemplateList key={shownView} filter={shownView} phone={phone} onCloseAll={finish}
-            onChanged={() => { mutate(); refreshUsage() }} />
-        ) : (
-        <>
-        <div className={styles.stickyTop} data-empty={undo || status || confirmDiscard ? undefined : 'true'}>
+        <div className={styles.stickyTop} data-empty={undo || status || problem || confirmDiscard ? undefined : 'true'}>
           <div role="status" aria-live="polite">
             {undo ? (
-              <p className={styles.notice}>
+              <p className={p.band}>
                 <span>{viewsOn ? `Deleted “${undo.name}”. Moved to Recently deleted.` : `Deleted “${undo.name}”.`}</span>
-                <button type="button" ref={undoRef} className={styles.btn} onClick={restore} disabled={busy}>Undo</button>
+                <button type="button" ref={undoRef} className={p.btn} onClick={restore} disabled={busy}>Undo</button>
               </p>
-            ) : status ? <p className={styles.notice}>{status}</p> : null}
+            ) : status ? <p className={p.band}>{status}</p> : null}
           </div>
           {confirmDiscard && (
-            <section className={styles.notice} aria-label="Unsaved changes">
+            <section className={p.band} aria-label="Unsaved changes">
               <span>Discard your unsaved changes to this template?</span>
-              <button type="button" ref={keepEditingRef} className={styles.btn}
+              <button type="button" ref={keepEditingRef} className={p.btn}
                 onClick={() => { setConfirmDiscard(null); document.getElementById('js-name')?.focus() }}>Keep editing</button>
-              <button type="button" className={`${styles.btn} ${styles.danger}`} onClick={discard}>Discard changes</button>
+              <button type="button" className={`${p.btn} ${p.danger}`} onClick={discard}>Discard changes</button>
             </section>
           )}
+          {problem && <p role="alert" className={p.error}>{problem}</p>}
         </div>
-        {problem && <p role="alert" className={styles.error}>{problem}</p>}
-        {offline && (
-          <p className={styles.notice}>You are offline. These are the templates saved on this device. Making or changing a template needs a connection.</p>
+
+        {!inPage && (
+          <div className={p.bar}>
+            <button type="button" ref={newBtnRef} className={`${p.btn} ${p.main}`} disabled={offline || !kinds.length} data-tour="styles-new"
+              onClick={(e) => {
+                const opener = e.currentTarget
+                setUndo(null); setStatus(''); setView('live'); openEditor(newDraftStyle(kinds[0]?.id), opener)
+              }}>
+              <UIcon name="plus" size={16} gold={false} /> New template
+            </button>
+            {libraryOn && <LibraryDoor label="Template library" className={p.btn} library={{ onUseNow: leavingFor(onUsePlain), landNote: leavingFor(onLandNote) }} />}
+            <span className={p.barEnd}>
+              {viewsOn && (
+                <span ref={viewRef}>
+                  <ChoiceMenu value={shownView} ariaLabel="Show" btnClassName={p.quietChoice} onChange={showView}
+                    options={MANAGER_VIEWS.map(([k, label]) => ({ value: k, label }))} />
+                </span>
+              )}
+              <MoreMenu name="Manage templates" label="Options for your templates"
+                items={[starter.on && { key: 'packs', label: 'Starter packs', run: () => { showView('live'); starter.open() } }]} />
+            </span>
+          </div>
         )}
 
-        {showOffer && (
-          <section className={styles.notice} aria-label="Set Note type from Research type">
-            <span>{`You have ${plural(offer.total, 'note', 'notes')} with a Research type. Set their Note type to match?`}</span>
-            <button type="button" className={styles.btn} onClick={applyOffer} disabled={locked}>Set note types</button>
-            <button type="button" className={styles.btn} onClick={notNow}>Not now</button>
-          </section>
-        )}
-
-        {isLoading && !data && <p className={styles.hint}>Loading your templates…</p>}
-        {error && !data && (
-          <p role="alert" className={styles.error}>
-            {friendlyError(error)}{' '}
-            <button type="button" className={styles.btn} onClick={() => mutate()}>Try again</button>
-          </p>
-        )}
-
-        {/* Fix round 1 (2c): the layout is always drawn, so the Plain templates group (which reads its own list) keeps
-            ONE place whether the note-type templates' read is loading, failed or answered: it never waits on that read,
-            and it is never remounted when that read lands (a focus landing or its live line would be lost). */}
-          <div className={styles.layout}>
-            <div className={styles.listCol} data-starter-offer={starter.settled ? 'settled' : 'deciding'}>
-              {data && (
+        {/* Final fix I2: keyed by the view, so a page opened in Archived ("Delete", "Used in") never survives
+            the switch to Recently deleted: each view starts on its own list. */}
+        {shownView !== 'live' ? (
+          <TemplateList key={shownView} filter={shownView} onCloseAll={finish} onChanged={() => { mutate(); refreshUsage() }} />
+        ) : (
+          <>
+            {editing && (
               <>
-              {starter.show && <StarterPackOffer onClose={starter.close} offline={offline} />}
-              <div className={styles.rowActions}>
-                <button type="button" ref={newBtnRef} className={`${styles.btn}`} disabled={locked || !kinds.length} data-tour="styles-new"
-                  onClick={(e) => { const opener = e.currentTarget; guard(() => { setUndo(null); openEditor(newDraftStyle(kinds[0]?.id), opener) }) }}>
-                  <UIcon name="plus" size={14} gold={false} /> New template
-                </button>
-                {starter.on && (
-                  <button type="button" className={`${styles.btn} ${styles.quiet}`} onClick={starter.open}>Starter packs</button>
-                )}
-                {libraryOn && <LibraryDoor label="Template library" className={styles.btn} />}
-                {libraryOn && updates.length > 0 && (
-                  <button type="button" className={styles.btn} aria-expanded={showUpdates} aria-controls="js-library-updates"
-                    onClick={() => setShowUpdates((v) => !v)}>{`Updates (${updates.length})`}</button>
-                )}
-              </div>
-              {libraryOn && showUpdates && updates.length > 0 && (
-                <section id="js-library-updates" className={styles.kindGroup} aria-label="Updates from the Template library">
-                  <ul className={styles.styleList}>
+                <PanelHead title={editing.style.id ? 'Edit template' : 'New template'} backLabel={BACK_LABEL} headRef={editorHeadRef}
+                  focusHeading={false} onBack={() => guard(closeEditor)} />
+                <StyleEditor key={editing.seq} style={editing.style} kinds={kinds} offline={offline}
+                  onSaved={saved} onCancel={closeEditor} onDirtyChange={setEditorDirty} />
+              </>
+            )}
+            {!editing && aside?.kind === 'usedIn' && (
+              <UsedInList d={aside.s} kind="template" onBack={closeAside} onNavigate={finish} backLabel={BACK_LABEL} />
+            )}
+            {!editing && aside?.kind === 'archive' && (
+              <ArchivePanel d={aside.s} onBack={closeAside} onArchive={archiveNow} busy={busy} error={asideError}
+                checking={Boolean(aside.checking)}
+                sentence={aside.s.usedIn === null && !aside.checking ? ARCHIVE_UNKNOWN_SENTENCE : null} />
+            )}
+
+            {/* Fix round 1 (2c): always drawn (hidden behind a page), so the plain templates, which read their own list,
+                keep ONE place whether the other templates' read is loading, failed or answered. */}
+            <div className={styles.lists} hidden={inPage} data-starter-offer={starter.settled ? 'settled' : 'deciding'}>
+              {offline && (data || !error) && (
+                <p className={p.note}>You are offline. These are the templates saved on this device. Making or changing a template needs a connection.</p>
+              )}
+              {data && starter.show && <StarterPackOffer onClose={starter.close} offline={offline} />}
+              {showOffer && (
+                <section className={p.band} aria-label="Set Note type from Research type">
+                  <span className={p.bandText}>{`You have ${plural(offer.total, 'note', 'notes')} with a Research type. Set their Note type to match?`}</span>
+                  <span className={p.actions}>
+                    <button type="button" className={p.btn} onClick={applyOffer} disabled={locked}>Set note types</button>
+                    <button type="button" className={`${p.btn} ${p.ghost}`} onClick={notNow}>Not now</button>
+                  </span>
+                </section>
+              )}
+              {libraryOn && updates.length > 0 && (
+                <section className={p.group} aria-labelledby="js-library-updates">
+                  <div className={p.groupHead}><h3 id="js-library-updates" className={p.label}>Updates from the Template library</h3></div>
+                  <ul className={p.list}>
                     {updates.map((u) => (
-                      <li key={u.styleId} className={styles.styleRow}>
-                        <div className={styles.rowTop}>
-                          <span className={styles.rowName}>{u.styleName}</span>
-                          <span className={styles.version}>{`version ${u.fromVersion} to ${u.toVersion}`}</span>
-                        </div>
-                        <div className={styles.rowActions}>
-                          <button type="button" className={styles.btn} disabled={locked} onClick={() => setUpdating(u.styleId)}
+                      <ItemRow key={u.styleId} icon="library" name={u.styleName} facts={['Changed by its author']}
+                        side={(
+                          <button type="button" className={p.btn} disabled={locked} onClick={() => setUpdating(u.styleId)}
                             aria-label={`Review the update to ${u.styleName}`}>Review update</button>
-                        </div>
-                      </li>
+                        )} />
                     ))}
                   </ul>
                 </section>
               )}
 
-              {/* P5 tour anchor (Journal styles, step 3): the styles grouped by kind of note */}
-              <div className={styles.kindGroups} data-tour="styles-kinds">
-              {kinds.map((k) => {
-                const list = stylesOfKind(data, k.id)
-                return (
-                  <section key={k.id} className={styles.kindGroup} aria-labelledby={`js-kind-${k.id}`}>
-                    <h3 id={`js-kind-${k.id}`} className={styles.kindHead}>
-                      <UIcon name={iconFor(k)} size={14} gold={false} />{k.name}
-                    </h3>
-                    {list.length === 0 ? <p className={styles.hint}>No templates for this note type yet.</p> : (
-                      <ul className={styles.styleList}>
-                        {list.map((s) => (
-                          <li key={s.id} className={styles.styleRow} tabIndex={-1}
-                            ref={(el) => { if (el) rowEls.current[s.id] = el; else delete rowEls.current[s.id] }}>
-                            <div className={styles.rowTop}>
-                              <span className={styles.rowName}>{s.name}</span>
-                              {s.isDefault && <span className={styles.badge}>Default</span>}
-                              <span className={styles.version}>{`v${s.version}`}</span>
-                            </div>
-                            {viewsOn && !s.builtin && usedById.has(s.id) && (
-                              <div className={styles.rowMeta}>
-                                {usedById.get(s.id) > 0 ? (
-                                  <button type="button" className={styles.linkBtn}
-                                    onClick={(e) => { const opener = e.currentTarget; guard(() => openAside('usedIn', s, opener)) }}
-                                    aria-label={`${usedInText(usedById.get(s.id))}: list the notes made with ${s.name}`}>
-                                    {usedInText(usedById.get(s.id))}
-                                  </button>
-                                ) : <span>{usedInText(0)}</span>}
-                                {/* Fix round 1 (2h): an adopted copy's credit line, the server's words, as My tools showed it */}
-                                {creditText(usageById.get(s.id)) && <span data-credit="">{creditText(usageById.get(s.id))}</span>}
-                              </div>
-                            )}
-                            <div className={styles.rowActions}>
-                              {s.builtin ? (
-                                <button type="button" className={styles.btn} disabled={locked} onClick={(e) => { const opener = e.currentTarget; guard(() => duplicate(s, opener)) }}
-                                  aria-label={`Duplicate ${s.name} to edit`}>Duplicate to edit</button>
-                              ) : (
-                                <button type="button" className={styles.btn} disabled={locked} onClick={(e) => { const opener = e.currentTarget; guard(() => editStyle(s, opener)) }}
-                                  aria-label={`Edit ${s.name}`}>Edit</button>
-                              )}
-                              {!s.builtin && (
-                                <button type="button" className={styles.btn} disabled={locked} onClick={(e) => duplicate(s, e.currentTarget, { thenEdit: false })}
-                                  aria-label={`Duplicate ${s.name}`}>Duplicate</button>
-                              )}
-                              {libraryOn && !s.builtin && !s.sourceGalleryId && (
-                                <button type="button" className={styles.btn} disabled={locked} onClick={() => setSharing(s)}
-                                  aria-label={`Share ${s.name} to the Template library`}>Share to the Template library</button>
-                              )}
-                              {!s.isDefault && (
-                                <button type="button" className={styles.btn} disabled={locked} onClick={() => makeDefault(s)}
-                                  aria-label={`Set ${s.name} as default`}>Set as default</button>
-                              )}
-                              {viewsOn && !s.builtin && (
-                                <button type="button" className={styles.btn} disabled={locked}
-                                  onClick={(e) => askArchive(s, e.currentTarget)} aria-label={`Archive ${s.name}`}
-                                  title={usedById.has(s.id) ? templateArchiveSentence(usedById.get(s.id)) : ARCHIVE_UNKNOWN_HINT}
-                                  aria-description={usedById.has(s.id) ? templateArchiveSentence(usedById.get(s.id)) : ARCHIVE_UNKNOWN_HINT}>Archive</button>
-                              )}
-                              {!s.builtin && (
-                                <button type="button" className={`${styles.btn} ${styles.danger}`} disabled={locked} onClick={() => remove(s)}
-                                  aria-label={`Delete ${s.name}`}>Delete</button>
-                              )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+              <div className={styles.lists} data-tour="styles-kinds">
+                <section className={p.group} aria-labelledby="js-own-templates">
+                  <div className={p.groupHead}><h3 id="js-own-templates" ref={ownHeadRef} tabIndex={-1} className={p.label}>Your templates</h3></div>
+                  {isLoading && !data && <p className={`${p.note} ${p.inset}`}>Loading your templates…</p>}
+                  {error && !data && <LoadFailed what="your templates" error={error} onRetry={() => mutate()} />}
+                  {own.length > 0 && <ul className={p.list}>{own.map(ownRow)}</ul>}
+                  <PlainTemplatesManage busy={locked} headRef={ownHeadRef}
+                    empty={data && own.length === 0 ? PLAIN_COPY.empty : null}
+                    onUse={onUsePlain ? (t) => guard(() => { finish(); onUsePlain(t) }) : null}
+                    focusAsk={plainAsk && plainServed !== showKey ? { target: show, n: showKey } : null}
+                    onLanded={() => setPlainServed(showKey)} />
+                </section>
+                {builtIn.length > 0 && (
+                  <section className={p.group} aria-labelledby="js-built-in">
+                    <div className={p.groupHead}><h3 id="js-built-in" className={p.label}>Built-in templates</h3></div>
+                    <ul className={p.list}>{builtIn.map(builtInRow)}</ul>
                   </section>
-                )
-              })}
+                )}
               </div>
-              </>
-              )}
-
-              {/* Follow-up C: the member's plain templates ("Save as template" copies), below the per-note-type lists,
-                  managed in this one room (MemberTemplates.jsx holds their rows and handlers, shared with the picker). */}
-              {plainGroup}
 
               {data && (
-              <section className={styles.kindGroup} aria-labelledby="js-own-kinds">
-                <h3 id="js-own-kinds" className={styles.kindHead}>Your note types</h3>
-                {ownKinds.length === 0 && <p className={styles.hint}>You have no note types of your own yet. Add one below.</p>}
-                <ul className={styles.kindList}>
-                  {ownKinds.map((k) => (
-                    <li key={k.id} className={styles.kindRow} tabIndex={-1}
-                      ref={(el) => { if (el) kindRowEls.current[k.id] = el; else delete kindRowEls.current[k.id] }}>
-                      {renaming?.id === k.id ? (
-                        <form className={styles.kindForm} onSubmit={saveRename} aria-label={`Rename ${k.name}`}>
-                          <input type="text" aria-label={`New name for ${k.name}`} value={renaming.name} maxLength={MAX_KIND_NAME}
-                            onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} />
-                          <button type="submit" className={styles.btn} disabled={locked}>Save name</button>
-                          <button type="button" className={styles.btn} onClick={() => setRenaming(null)}>Cancel</button>
-                        </form>
-                      ) : confirmKind === k.id ? (
-                        <>
-                          <p className={styles.hint}>{`Delete the note type ${k.name}? Templates you deleted that used it are removed permanently.`}</p>
-                          <div className={styles.rowActions}>
-                            <button type="button" ref={confirmYesRef} className={`${styles.btn} ${styles.danger}`} disabled={locked}
-                              onClick={() => removeKind(k)}>{`Yes, delete note type ${k.name}`}</button>
-                            <button type="button" className={styles.btn}
-                              onClick={() => { pendingFocus.current = { type: 'kindDelete', id: k.id }; setConfirmKind(null) }}>{`Keep note type ${k.name}`}</button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className={styles.rowTop}>
-                            <UIcon name={iconFor(k)} size={14} gold={false} />
-                            <span className={styles.rowName}>{k.name}</span>
-                          </div>
-                          <div className={styles.rowActions}>
-                            <button type="button" className={styles.btn} disabled={locked} aria-label={`Rename ${k.name}`}
-                              onClick={() => { setKindProblem(''); setRenaming({ id: k.id, name: k.name }) }}>Rename</button>
-                            <button type="button" className={`${styles.btn} ${styles.danger}`} disabled={locked}
-                              ref={(el) => { if (el) kindDeleteBtns.current[k.id] = el; else delete kindDeleteBtns.current[k.id] }}
-                              aria-label={`Delete note type ${k.name}`} onClick={() => { setKindProblem(''); setConfirmKind(k.id) }}>Delete</button>
-                          </div>
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <form className={styles.kindForm} onSubmit={addKind} aria-label="Add a note type">
-                  <div className={styles.field}>
-                    <label htmlFor="js-kind-name">New note type name</label>
-                    <input id="js-kind-name" type="text" value={newKind.name} maxLength={MAX_KIND_NAME}
-                      onChange={(e) => setNewKind({ ...newKind, name: e.target.value })} />
+                <section className={p.group} aria-labelledby="js-own-kinds">
+                  <div className={p.groupHead}>
+                    <h3 id="js-own-kinds" className={p.label}>Your note types</h3>
+                    <button type="button" ref={addKindRef} className={`${p.btn} ${p.ghost}`} aria-expanded={adding} disabled={offline}
+                      onClick={() => { setKindProblem(''); setAdding((v) => !v) }}>Add a note type</button>
                   </div>
-                  <div className={styles.field}>
-                    <label htmlFor="js-kind-icon">Icon</label>
-                    <select id="js-kind-icon" value={newKind.icon} onChange={(e) => setNewKind({ ...newKind, icon: e.target.value })}>
-                      {UICON_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
-                  </div>
-                  <button type="submit" className={styles.btn} disabled={locked}>Add note type</button>
-                </form>
-                {kindProblem && <p role="alert" className={styles.error}>{kindProblem}</p>}
-              </section>
+                  {adding && (
+                    <form className={`${p.stack} ${p.inset}`} onSubmit={addKind} aria-label="Add a note type">
+                      <label className={p.field}>
+                        New note type name
+                        <input id="js-kind-name" className={p.input} type="text" value={newKind.name} maxLength={MAX_KIND_NAME} autoFocus
+                          onChange={(e) => setNewKind({ ...newKind, name: e.target.value })} />
+                      </label>
+                      <KindIconPicker value={newKind.icon} onChange={(icon) => setNewKind((k) => ({ ...k, icon }))} />
+                      <div className={p.actions}>
+                        <button type="submit" className={`${p.btn} ${p.main}`} disabled={locked}>Add note type</button>
+                      </div>
+                    </form>
+                  )}
+                  {ownKinds.length === 0 && !adding && (
+                    <p className={`${p.note} ${p.inset}`}>A note type of your own gets its own templates and its own row in New note.</p>
+                  )}
+                  <ul className={p.list}>
+                    {ownKinds.map((k) => (
+                      <li key={k.id} ref={(el) => { if (el) kindRowEls.current[k.id] = el; else delete kindRowEls.current[k.id] }}>{kindRow(k)}</li>
+                    ))}
+                  </ul>
+                  {kindProblem && <p role="alert" className={`${p.error} ${p.inset}`}>{kindProblem}</p>}
+                </section>
               )}
             </div>
-
-            {data && (
-            <div className={styles.editorCol}>
-              {editing ? (
-                <>
-                  <h3 className={styles.kindHead} tabIndex={-1} ref={editorHeadRef}>{editing.style.id ? 'Edit template' : 'New template'}</h3>
-                  <StyleEditor key={editing.seq} style={editing.style} kinds={kinds} offline={offline}
-                    onSaved={saved} onCancel={closeEditor} onDirtyChange={setEditorDirty} />
-                </>
-              ) : aside?.kind === 'usedIn' ? (
-                <UsedInList d={aside.s} kind="template" onBack={closeAside} onNavigate={finish} backLabel={BACK_LABEL} />
-              ) : aside?.kind === 'archive' ? (
-                <ArchivePanel d={aside.s} onBack={closeAside} onArchive={archiveNow} busy={busy} error={asideError}
-                  checking={Boolean(aside.checking)}
-                  sentence={aside.s.usedIn === null && !aside.checking ? ARCHIVE_UNKNOWN_SENTENCE : null} />
-              ) : (
-                <p className={styles.hint}>Pick a template to edit, or make a new one.</p>
-              )}
-            </div>
-            )}
-          </div>
-        </>
-        )}
-        </div>
-        {sharing && (
-          <ShareStyleForm style={sharing} onClose={() => setSharing(null)}
-            onShared={(sentence) => { setSharing(null); setUndo(null); setProblem(''); setStatus(sentence) }} />
-        )}
-        {updating && (
-          <LibraryUpdateSheet styleId={updating} onClose={() => setUpdating(null)}
-            onApplied={(st) => {
-              setUpdating(null); setUndo(null); setProblem('')
-              pendingFocus.current = { type: 'row', id: st?.id || updating }
-              const name = st?.name || 'your copy'
-              setStatus(st?.sourceVersion ? `Updated ${name} to the author's version ${st.sourceVersion}.` : `Updated ${name}.`)
-            }} />
+          </>
         )}
       </div>
-    </Sheet>
+      <StylePreview preview={preview} />
+      {sharing && (
+        <ShareStyleForm style={sharing} onClose={() => setSharing(null)}
+          onShared={(sentence) => { setSharing(null); setUndo(null); setProblem(''); setStatus(sentence) }} />
+      )}
+      {updating && (
+        <LibraryUpdateSheet styleId={updating} onClose={() => setUpdating(null)}
+          onApplied={(st) => {
+            setUpdating(null); setUndo(null); setProblem('')
+            pendingFocus.current = { type: 'row', id: st?.id || updating }
+            const name = st?.name || 'your copy'
+            setStatus(`Updated “${name}”.`)
+          }} />
+      )}
+    </Window>
   )
 }

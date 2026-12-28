@@ -1,9 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import ImportWizard from './ImportWizard'
+import ImportWizard, { importTree } from './ImportWizard'
+import { choicesOf, chosen } from '../../../tabs/__tests__/menuDoors'
 
 // jsdom lacks DataTransfer; drive the wizard through its file-input path.
 const mdFile = new File(['# Hello\n\n- [x] done'], 'hello.md', { type: 'text/markdown' })
+
+// The one button of the review: it says how many notes it will bring in.
+const IMPORT = /^Import \d+ notes?$/
+const importBtn = (n) => screen.getByRole('button', { name: n ? `Import ${n} note${n === 1 ? '' : 's'}` : IMPORT })
+/** The review's own line: what was read, and from what. */
+const found = (n) => screen.getByText(new RegExp(`^${n} note${n === 1 ? '' : 's'} from Files`))
+/** The report's rows, one folder each: `{folder: what happened in it}`. */
+const byFolder = () => Object.fromEntries(within(screen.getByRole('list', { name: 'By folder' })).getAllByRole('listitem')
+  .map((li) => [...li.children].map((c) => c.textContent)))
 
 function makeFile(name, relPath, content = '# x') {
   const f = new File([content], name, { type: 'text/markdown' })
@@ -114,7 +124,7 @@ describe('ImportWizard wire', () => {
     // load can outlast Testing Library's default waitFor timeout (measured 2026-10-02: red
     // run alone at the default, green in 2.1 s with a longer wait). A slow cold import is
     // not the defect this test guards, so the wait is widened, never the assertion.
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument(), { timeout: 10000 })
+    await waitFor(() => expect(found(1)).toBeInTheDocument(), { timeout: 10000 })
     expect(screen.getByText(/5,000 of 6,000/)).toBeInTheDocument()
   })
 
@@ -131,15 +141,16 @@ describe('ImportWizard wire', () => {
     }))
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument(), { timeout: 10000 })
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
-    await waitFor(() => expect(screen.getAllByText(/Needs attention/).length).toBeGreaterThan(0), { timeout: 10000 })
-    expect(screen.getByText(
+    await waitFor(() => expect(found(1)).toBeInTheDocument(), { timeout: 10000 })
+    fireEvent.click(importBtn())
+    const lost = await screen.findByRole('region', { name: 'Not imported' }, { timeout: 10000 })
+    expect(within(lost).getByText(
       /This note is too long to save as one page\. Split it into two or more notes and try again\./,
     )).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Nothing was imported' })).toBeInTheDocument()     // it was the only one
   })
 
-  it('the summary says which batch failed and that nothing will be duplicated on a second run', async () => {
+  it('when the server is busy the summary says which notes are missing and why, never a code or a batch number', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       if (url.endsWith('/import/check')) return new Response(JSON.stringify({ existing: {} }))
       if (url.endsWith('/import/confirm')) {
@@ -150,26 +161,31 @@ describe('ImportWizard wire', () => {
     }))
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument(), { timeout: 10000 })
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
-    await waitFor(() => expect(screen.getAllByText(/Needs attention/).length).toBeGreaterThan(0), { timeout: 10000 })
-    expect(screen.getByText(/Batch 1 failed \(HTTP 503: the database is busy\)/)).toBeInTheDocument()
-    expect(screen.getByText(/already-imported notes are safe and will not be duplicated/)).toBeInTheDocument()
+    await waitFor(() => expect(found(1)).toBeInTheDocument(), { timeout: 10000 })
+    fireEvent.click(importBtn())
+    const dialog = await screen.findByRole('dialog', { name: 'Nothing was imported' }, { timeout: 10000 })
+    expect(within(dialog).getByText('The server could not save them just now.')).toBeInTheDocument()
+    expect(within(within(dialog).getByRole('region', { name: 'Not imported' })).getByText('Hello')).toBeInTheDocument()
+    expect(within(dialog).getByText('Nothing was added to your Notebook, and nothing in it was changed.')).toBeInTheDocument()
+    expect(dialog).not.toHaveTextContent(/503|database|Batch/)
+    expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeEnabled()
   })
 
   it('drop -> preview shows counts -> confirm actually POSTs /import/confirm', async () => {
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files: [mdFile] } })
-    // preview: found 1 note, will create 1
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument())
-    expect(screen.getByText(/create 1/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    // preview: found 1 note, and the button brings in 1. A first import has nothing to compare, so it says no more.
+    await waitFor(() => expect(found(1)).toBeInTheDocument())
+    expect(importBtn(1)).toBeEnabled()
+    expect(screen.queryByText(/already in your Notebook|changed since/)).toBeNull()
+    fireEvent.click(importBtn())
     await waitFor(() => {
       const urls = vi.mocked(fetch).mock.calls.map((c) => c[0])
       expect(urls).toContain('/api/j2/notes/import/confirm')
     })
-    await waitFor(() => expect(screen.getByText(/imported/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Imported 1 note.')).toBeInTheDocument())
+    expect(screen.getByRole('dialog', { name: 'Import complete' })).toBeInTheDocument()
   })
 
   it('yields per note via MessageChannel, never a chained setTimeout', async () => {
@@ -209,11 +225,11 @@ describe('ImportWizard wire', () => {
     try {
       render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
       fireEvent.change(screen.getByTestId('import-file-input'), { target: { files } })
-      await waitFor(() => expect(screen.getByText(/12 notes/i)).toBeInTheDocument())
+      await waitFor(() => expect(found(12)).toBeInTheDocument())
 
       const chBefore = channels
       const timerBefore = timerYields
-      fireEvent.click(screen.getByRole('button', { name: /^import$/i }))
+      fireEvent.click(importBtn())
       await waitFor(() =>
         expect(vi.mocked(fetch).mock.calls.map((c) => c[0]))
           .toContain('/api/j2/notes/import/confirm'))
@@ -241,7 +257,7 @@ describe('ImportWizard wire', () => {
     const input = screen.getByTestId('import-file-input')
     installLiveFileInput(input, [mdFile])
     fireEvent.change(input, {})
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(1)).toBeInTheDocument())
   })
 
   it('unchecking a top-level folder excludes its notes from the confirm payload', async () => {
@@ -251,13 +267,13 @@ describe('ImportWizard wire', () => {
     const input = screen.getByTestId('import-dir-input')
     fireEvent.change(input, { target: { files: [rootFile, subFile] } })
 
-    await waitFor(() => expect(screen.getByText(/2 notes/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(2)).toBeInTheDocument())
 
     const subCheckbox = screen.getByRole('checkbox', { name: /Sub/i })
     expect(subCheckbox.checked).toBe(true)
     fireEvent.click(subCheckbox) // uncheck -> exclude the "Sub" folder
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/j2/notes/import/confirm')
@@ -278,7 +294,8 @@ describe('ImportWizard wire', () => {
       expect(screen.getByText(/split it into smaller batches/i)).toBeInTheDocument()
     )
     // Recoverable, not a crash — the wizard offers a way back to the drop step.
-    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Choose other files' }))
+    expect(screen.getByTestId('import-file-input')).toBeInTheDocument()
   })
 
   it('reuses an existing "Imported from {label}" root folder instead of recreating it', async () => {
@@ -298,21 +315,17 @@ describe('ImportWizard wire', () => {
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(1)).toBeInTheDocument())
 
     // The duplicate-looking "create new" option must not be offered — only
-    // the real folder (same name, but a real id) is in the list, and it's
-    // what's actually selected. Guarded with waitFor: the folders list
-    // resolves via a separate SWR fetch that can settle a tick after the
-    // "1 note" preview text does.
-    const select = screen.getByLabelText('Destination folder')
-    await waitFor(() => expect(select.value).toBe('existing-folder-1'))
-    const optionValues = [...select.querySelectorAll('option')].map((o) => o.value)
-    expect(optionValues).not.toContain('__new__')
-    const matchingByName = [...select.querySelectorAll('option')].filter((o) => o.textContent === EXISTING_NAME)
-    expect(matchingByName).toHaveLength(1) // the real folder only — no duplicate
+    // the real folder is in the list (under the long name earlier imports
+    // gave it), and it's what's actually selected. Guarded with waitFor: the
+    // folders list resolves via a separate SWR fetch that can settle a tick
+    // after the "1 note" preview text does.
+    await waitFor(() => expect(chosen('Folder to import into')).toBe(EXISTING_NAME))
+    expect(choicesOf('Folder to import into')).toEqual([EXISTING_NAME])
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/j2/notes/import/confirm')
       expect(call).toBeTruthy()
@@ -327,6 +340,31 @@ describe('ImportWizard wire', () => {
       (c) => c[0] === '/api/j2/note-folders' && c[1]?.method === 'POST'
     )
     expect(folderPosts).toHaveLength(0)
+  })
+
+  it('a first import makes one folder with a short name, and finds it again by that name', async () => {
+    const made = []
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      if (url.endsWith('/import/check')) return new Response(JSON.stringify({ existing: {} }))
+      if (url.endsWith('/import/confirm')) return new Response(JSON.stringify({
+        created: [{ importKey: 'file:hello.md', id: 'n1' }], updated: [], skipped: [] }))
+      if (url.endsWith('/note-folders')) {
+        if (opts?.method === 'POST') { made.push(JSON.parse(opts.body).name); return new Response(JSON.stringify({ ok: true })) }
+        return new Response(JSON.stringify({ folders: made.map((name, i) => ({ id: `f${i}`, name, parentId: null })) }))
+      }
+      return new Response(JSON.stringify({ ok: true }))
+    }))
+    const onShow = vi.fn()
+    render(<ImportWizard open onClose={() => {}} onImported={() => {}} onShow={onShow} />)
+    fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
+    await waitFor(() => expect(found(1)).toBeInTheDocument())
+    expect(chosen('Folder to import into')).toBe('Imported from Files')
+    fireEvent.click(importBtn())
+    await waitFor(() => expect(screen.getByText('Imported 1 note.')).toBeInTheDocument())
+    expect(made).toEqual(['Imported from Files'])
+    expect(byFolder()).toEqual({ 'Imported from Files': '1 arrived' })
+    fireEvent.click(screen.getByRole('button', { name: 'Show the notes' }))
+    expect(onShow).toHaveBeenCalledWith('f0')
   })
 
   it('closing mid-scan cancels the pipeline — no stale state lands on the still-mounted instance', async () => {
@@ -353,7 +391,8 @@ describe('ImportWizard wire', () => {
     // cancelled scan.
     rerender(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     expect(screen.getByTestId('import-file-input')).toBeInTheDocument()
-    expect(screen.queryByText(/will create/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/from Files/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: IMPORT })).not.toBeInTheDocument()
   })
 })
 
@@ -476,7 +515,7 @@ describe('ImportWizard — connect tiles (Task 12)', () => {
 describe('ImportWizard — "Capture from anywhere" under the dropzone (P0.8)', () => {
   it('shows the capture doors on the drop step, after the dropzone', async () => {
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
-    const heading = await screen.findByRole('heading', { name: 'Capture from anywhere' })
+    const heading = await screen.findByRole('heading', { name: 'Save to Notebook from anywhere' })
     // the browser extension has no gate, so its door is always there
     expect(screen.getByRole('link', { name: /Browser extension/ })).toBeInTheDocument()
     const drop = screen.getByText('Drop your export here')
@@ -488,8 +527,9 @@ describe('ImportWizard — "Capture from anywhere" under the dropzone (P0.8)', (
 describe('ImportWizard — export guide surfaced on the drop step (Task 1)', () => {
   it('opening "How do I get my export file?" reveals the per-platform guide, Notion included', async () => {
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
+    expect(screen.queryByRole('button', { name: /^The app your notes are in/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /how do i get my export file/i }))
-    expect(await screen.findByRole('button', { name: /notion/i })).toBeInTheDocument()
+    expect(choicesOf('The app your notes are in')).toContain('Notion')
   })
 
   // Competitive-audit UX #16 (2026-09-22): Craft and Roam already succeed
@@ -547,14 +587,14 @@ describe('ImportWizard — per-note selection on the preview step (Task 2)', () 
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files } })
 
-    await waitFor(() => expect(screen.getByText(/3 notes/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(3)).toBeInTheDocument())
 
     // Uncheck the middle note — everything else stays checked by default.
     const bravoCheckbox = screen.getByRole('checkbox', { name: /Bravo/i })
     expect(bravoCheckbox.checked).toBe(true)
     fireEvent.click(bravoCheckbox)
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/j2/notes/import/confirm')
@@ -579,14 +619,14 @@ describe('ImportWizard — per-note selection on the preview step (Task 2)', () 
     const input = screen.getByTestId('import-dir-input')
     fireEvent.change(input, { target: { files } })
 
-    await waitFor(() => expect(screen.getByText(/5 notes/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(5)).toBeInTheDocument())
 
     // Exclude the whole "Sub" folder via the existing folder mechanism.
     fireEvent.click(screen.getByRole('checkbox', { name: /^Sub$/i }))
     // Exclude ONE note inside the "Keep" folder, which stays otherwise kept.
     fireEvent.click(screen.getByRole('checkbox', { name: /Keep2/i }))
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/j2/notes/import/confirm')
@@ -602,6 +642,40 @@ describe('ImportWizard — per-note selection on the preview step (Task 2)', () 
     )
   })
 
+  it('a folder\'s tick takes every note under it, its subfolders\' too, and says when only some are taken', async () => {
+    render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
+    const files = [
+      makeFile('top.md', 'Plans/top.md', '# Top'),
+      makeFile('deep.md', 'Plans/2025/deep.md', '# Deep'),
+      makeFile('other.md', 'Other/other.md', '# Elsewhere'),
+    ]
+    fireEvent.change(screen.getByTestId('import-dir-input'), { target: { files } })
+    await waitFor(() => expect(found(3)).toBeInTheDocument())
+    const box = (name) => screen.getByRole('checkbox', { name })
+    const picked = () => screen.getByTestId('import-picked').textContent
+    expect(picked()).toBe('3 of 3')
+
+    fireEvent.click(box('2025'))
+    expect(box('Deep')).not.toBeChecked()
+    expect(box('Plans')).toBePartiallyChecked()
+    expect(box(/^All notes/)).toBePartiallyChecked()
+    expect(box('Other')).toBeChecked()
+    expect(picked()).toBe('2 of 3')
+
+    // Pressed while only some are taken, a folder takes the rest; pressed again it leaves them all.
+    fireEvent.click(box('Plans'))
+    expect(box('Deep')).toBeChecked()
+    fireEvent.click(box('Plans'))
+    for (const name of ['Top', 'Deep', '2025']) expect(box(name)).not.toBeChecked()
+    expect(picked()).toBe('1 of 3')
+    fireEvent.click(box('Other'))
+    expect(picked()).toBe('0 of 3')
+    expect(screen.getByRole('button', { name: 'Nothing to import' })).toBeDisabled()
+    fireEvent.click(box(/^All notes/))
+    expect(picked()).toBe('3 of 3')
+    expect(importBtn(3)).toBeEnabled()
+  })
+
   it('the summary counts match what was actually imported', async () => {
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     const files = [
@@ -612,17 +686,18 @@ describe('ImportWizard — per-note selection on the preview step (Task 2)', () 
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files } })
 
-    await waitFor(() => expect(screen.getByText(/3 notes/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(3)).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Bravo/i }))
-    // The "will create" line updates immediately too — the preview never
+    // The button's own count updates immediately too — the preview never
     // shows a count larger than what will actually be sent.
-    await waitFor(() => expect(screen.getByText(/create 2/i)).toBeInTheDocument())
+    await waitFor(() => expect(importBtn(2)).toBeInTheDocument())
+    expect(screen.getByTestId('import-picked')).toHaveTextContent('2 of 3')
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
-    await waitFor(() => expect(screen.getByText(/Imported 2 notes\./i)).toBeInTheDocument())
-    expect(screen.getByText(/Created: 2/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Imported 2 notes.')).toBeInTheDocument())
+    expect(byFolder()).toEqual({ Unfiled: '2 arrived' })
   })
 })
 
@@ -685,7 +760,7 @@ describe('ImportWizard — re-import classification survives deferred body conve
     const { unmount } = render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files: [makeFileAt(name, content, lastModified)] } })
-    await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('1 changed since the last import')).toBeInTheDocument())
     expect(digestSpy).toHaveBeenCalledTimes(1)
     const digestBuf = await digestSpy.mock.results[0].value
     const hex = [...new Uint8Array(digestBuf)].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -730,11 +805,10 @@ describe('ImportWizard — re-import classification survives deferred body conve
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files } })
 
-    await waitFor(() => expect(screen.getByText(/2 notes/i)).toBeInTheDocument())
-    expect(screen.getByText(/create 1/i)).toBeInTheDocument()
-    expect(screen.getByText(/unchanged 1/i)).toBeInTheDocument()
+    await waitFor(() => expect(found(2)).toBeInTheDocument())
+    expect(screen.getByText('1 new, 1 already in your Notebook')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/j2/notes/import/confirm')
@@ -745,9 +819,8 @@ describe('ImportWizard — re-import classification survives deferred body conve
     const body = JSON.parse(call[1].body)
     expect(body.notes.map((n) => n.importKey).sort()).toEqual(['file:fresh.md', `file:${NAME}`].sort())
 
-    await waitFor(() => expect(screen.getByText(/Imported 1 note\./i)).toBeInTheDocument())
-    expect(screen.getByText(/Created: 1/i)).toBeInTheDocument()
-    expect(screen.getByText(/Unchanged: 1/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Imported 1 note.')).toBeInTheDocument())
+    expect(screen.getByText('1 new, 1 unchanged')).toBeInTheDocument()
   })
 
   it('a note whose content changed classifies as update, and the confirm payload carries its NEW body', async () => {
@@ -778,9 +851,9 @@ describe('ImportWizard — re-import classification survives deferred body conve
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files: [makeFileAt(NAME, NEW_CONTENT, LAST_MOD)] } })
 
-    await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('1 changed since the last import')).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/j2/notes/import/confirm')
@@ -844,19 +917,15 @@ describe('ImportWizard — re-import classification survives deferred body conve
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files } })
 
-    await waitFor(() => expect(screen.getByText(/3 notes/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(3)).toBeInTheDocument())
     // A member reads these three counts to decide whether to proceed — each
     // one has to be right, independently, in the same preview.
-    expect(screen.getByText(/create 1/i)).toBeInTheDocument()
-    expect(screen.getByText(/update 1/i)).toBeInTheDocument()
-    expect(screen.getByText(/unchanged 1/i)).toBeInTheDocument()
+    expect(screen.getByText('1 new, 1 changed since the last import, 1 already in your Notebook')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
-    await waitFor(() => expect(screen.getByText(/Imported 2 notes\./i)).toBeInTheDocument())
-    expect(screen.getByText(/Created: 1/i)).toBeInTheDocument()
-    expect(screen.getByText(/Updated: 1/i)).toBeInTheDocument()
-    expect(screen.getByText(/Unchanged: 1/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Imported 2 notes.')).toBeInTheDocument())
+    expect(screen.getByText('1 new, 1 updated, 1 unchanged')).toBeInTheDocument()
   })
 
   it('a match with no stored fingerprint skips scan-time conversion but still gets its NEW body before confirm', async () => {
@@ -892,9 +961,9 @@ describe('ImportWizard — re-import classification survives deferred body conve
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files: [makeFileAt(NAME, NEW_CONTENT, LAST_MOD)] } })
 
-    await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('1 changed since the last import')).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
 
     await waitFor(() => {
       const call = vi.mocked(fetch).mock.calls.find((c) => c[0] === '/api/j2/notes/import/confirm')
@@ -940,7 +1009,7 @@ describe('ImportWizard — the arrival screen (§9)', () => {
   it('shows a per-folder breakdown DERIVED from actual server outcomes, not the preview guess', async () => {
     // The confirm mock deliberately reports Sub/inner.md as `skipped` (not
     // `created`, whatever the preview may have guessed) — this is what makes
-    // the test able to fail if the table read the preview's `docStatus`
+    // the test able to fail if the rows read the preview's `docStatus`
     // instead of `summaryResult.outcomes`.
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       const u = String(url)
@@ -961,18 +1030,12 @@ describe('ImportWizard — the arrival screen (§9)', () => {
     ]
     const input = screen.getByTestId('import-dir-input')
     fireEvent.change(input, { target: { files } })
-    await waitFor(() => expect(screen.getByText(/2 notes/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(2)).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
     await waitFor(() => expect(screen.getByText(/Imported 1 note\./i)).toBeInTheDocument())
 
-    const unfiledRow = screen.getByRole('row', { name: /^Unfiled/i })
-    const unfiledCells = within(unfiledRow).getAllByRole('cell').map((c) => c.textContent)
-    expect(unfiledCells).toEqual(['Unfiled', '1', '0', '—']) // arrived, unchanged, needs-attention
-
-    const subRow = screen.getByRole('row', { name: /^Sub/i })
-    const subCells = within(subRow).getAllByRole('cell').map((c) => c.textContent)
-    expect(subCells).toEqual(['Sub', '0', '1', '—'])
+    expect(byFolder()).toEqual({ Unfiled: '1 arrived', Sub: '1 unchanged' })
   })
 
   it('names notes the member excluded on the previous screen', async () => {
@@ -981,13 +1044,14 @@ describe('ImportWizard — the arrival screen (§9)', () => {
     const files = [makeFile('a.md', 'a.md', '# A'), makeFile('b.md', 'b.md', '# B')]
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files } })
-    await waitFor(() => expect(screen.getByText(/2 notes/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(2)).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('checkbox', { name: /^B$/i }))
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
     await waitFor(() => expect(screen.getByText(/Imported 1 note\./i)).toBeInTheDocument())
 
-    expect(screen.getByText(/1 note left out of this import/i)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Not in this import' }))
+      .getByText('1 note you left out on the review')).toBeInTheDocument()
   })
 
   it('the audit-B1 truncation warning survives onto the arrival screen, not just the preview', async () => {
@@ -1007,7 +1071,7 @@ describe('ImportWizard — the arrival screen (§9)', () => {
     fireEvent.change(input, { target: { files: [mdFile] } })
     await waitFor(() => expect(screen.getByText(/5,000 of 6,000/)).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    fireEvent.click(importBtn())
     await waitFor(() => expect(screen.getByText(/Imported 1 note\./i)).toBeInTheDocument())
 
     expect(screen.getByText(/5,000 of 6,000/)).toBeInTheDocument()
@@ -1041,8 +1105,8 @@ describe('ImportWizard — post-migration enrichment offer (§8.1)', () => {
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     const input = screen.getByTestId('import-file-input')
     fireEvent.change(input, { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
+    await waitFor(() => expect(found(1)).toBeInTheDocument())
+    fireEvent.click(importBtn())
     await waitFor(() => expect(screen.getByText(/Imported 1 note\./i)).toBeInTheDocument())
   }
 
@@ -1057,7 +1121,8 @@ describe('ImportWizard — post-migration enrichment offer (§8.1)', () => {
     // Assertion OUTSIDE the mock callback, on the recorded call.
     const scanCall = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/enrichment/scan'))
     expect(JSON.parse(scanCall[1].body)).toEqual({ noteIds: ['id-1'] })
-    expect(screen.queryByText(/mentioning tickers/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Checking your notes for tickers…')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Add live charts' })).not.toBeInTheDocument()
   })
 
   it('offers, applies (one embed POST per ticker), and truly UNDOES (a real PUT restoring the pre-append body)', async () => {
@@ -1067,10 +1132,10 @@ describe('ImportWizard — post-migration enrichment offer (§8.1)', () => {
     vi.stubGlobal('fetch', fetchMock)
     await importOneNote()
 
-    await waitFor(() => expect(screen.getByText(/We found 1 note mentioning tickers/i)).toBeInTheDocument())
+    await screen.findByRole('region', { name: '1 note names a ticker. Add its live chart?' })
 
     fireEvent.click(screen.getByRole('button', { name: /add live charts/i }))
-    await waitFor(() => expect(screen.getByText(/Added 1 live chart to 1 note\./i)).toBeInTheDocument())
+    await screen.findByRole('region', { name: 'Added 1 live chart to 1 note' })
     // The undo holds pre-enrichment bodies in component state, so it dies with
     // this window. A bare Undo button reads as durable; the member has to be
     // told the window is closing or "reversible" is only half true.
@@ -1103,10 +1168,10 @@ describe('ImportWizard — post-migration enrichment offer (§8.1)', () => {
     vi.stubGlobal('fetch', fetchMock)
     await importOneNote()
 
-    await waitFor(() => expect(screen.getByText(/We found 1 note mentioning tickers/i)).toBeInTheDocument())
+    await screen.findByRole('region', { name: '1 note names a ticker. Add its live chart?' })
     fireEvent.click(screen.getByRole('button', { name: /not now/i }))
 
-    expect(screen.queryByText(/mentioning tickers/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add live charts' })).not.toBeInTheDocument()
     expect(fetchMock.mock.calls.some((c) => /\/embeds$/.test(String(c[0])))).toBe(false)
   })
 })
@@ -1131,10 +1196,10 @@ describe('import_used — the finished import counts itself, and nothing the fil
   it('a finished import sends ONE import_used with the adapter id and the counts', async () => {
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument())
+    await waitFor(() => expect(found(1)).toBeInTheDocument())
     expect(telemetry()).toEqual([])   // a preview is not an import
-    fireEvent.click(screen.getByRole('button', { name: /import/i }))
-    await waitFor(() => expect(screen.getByText(/imported/i)).toBeInTheDocument())
+    fireEvent.click(importBtn())
+    await waitFor(() => expect(screen.getByText('Imported 1 note.')).toBeInTheDocument())
     expect(telemetry()).toEqual([
       { event: 'import_used', props: { source: 'file', created: 1, updated: 0, failed: 0 } },
     ])
@@ -1167,7 +1232,7 @@ describe('ImportWizard — re-import to recover (Plan B Task 11)', () => {
     mockServer()
     const first = render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/1 note/i)).toBeInTheDocument(), { timeout: 10000 })
+    await waitFor(() => expect(found(1)).toBeInTheDocument(), { timeout: 10000 })
     expect(screen.queryByTestId('import-recover-mode')).toBeNull()
     first.unmount()
 
@@ -1175,26 +1240,26 @@ describe('ImportWizard — re-import to recover (Plan B Task 11)', () => {
     const confirms = mockServer({ existing: { 'file:hello.md': { id: 'n1', updatedAt: '2026-10-01T00:00:00Z', importHash: null } } })
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument(), { timeout: 10000 })
+    await waitFor(() => expect(screen.getByText('1 changed since the last import')).toBeInTheDocument(), { timeout: 10000 })
     const box = screen.getByTestId('import-recover-mode')
     expect(box).not.toBeChecked()
-    expect(screen.getByLabelText('Re-import to recover missing pictures and links')).toBe(box)
-    expect(screen.getByText(
-      "Notes you haven't changed since they were imported are rebuilt from this export. Notes you've edited are left exactly as they are.",
-    )).toBeInTheDocument()
+    expect(screen.getByLabelText('Bring back missing pictures and links')).toBe(box)
+    expect(box).toHaveAccessibleDescription(
+      'Notes you have not changed since they were imported are built again from these files. Notes you have edited stay as they are.',
+    )
     fireEvent.click(box)
-    fireEvent.click(screen.getByRole('button', { name: /^import$/i }))
+    fireEvent.click(importBtn())
     await waitFor(() => expect(confirms).toHaveLength(1), { timeout: 10000 })
     expect(confirms[0].mode).toBe('recover')
-    await waitFor(() => expect(screen.getByText(/Recovered: 1/)).toBeInTheDocument(), { timeout: 10000 })
+    await waitFor(() => expect(screen.getByText('1 recovered')).toBeInTheDocument(), { timeout: 10000 })
   })
 
   it('an untouched checkbox sends an ordinary import with no mode', async () => {
     const confirms = mockServer({ existing: { 'file:hello.md': { id: 'n1', updatedAt: '2026-10-01T00:00:00Z', importHash: null } } })
     render(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument(), { timeout: 10000 })
-    fireEvent.click(screen.getByRole('button', { name: /^import$/i }))
+    await waitFor(() => expect(screen.getByText('1 changed since the last import')).toBeInTheDocument(), { timeout: 10000 })
+    fireEvent.click(importBtn())
     await waitFor(() => expect(confirms).toHaveLength(1), { timeout: 10000 })
     expect('mode' in confirms[0]).toBe(false)
   })
@@ -1209,9 +1274,9 @@ describe('ImportWizard — re-import to recover (Plan B Task 11)', () => {
     // A first-import scan has nothing to recover, so nothing is offered yet.
     expect(screen.queryByTestId('import-recover-mode')).toBeNull()
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument(), { timeout: 10000 })
+    await waitFor(() => expect(screen.getByText('1 changed since the last import')).toBeInTheDocument(), { timeout: 10000 })
     expect(screen.getByTestId('import-recover-mode')).toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: /^import$/i }))
+    fireEvent.click(importBtn())
     await waitFor(() => expect(confirms).toHaveLength(1), { timeout: 10000 })
     expect(confirms[0].mode).toBe('recover')
 
@@ -1219,7 +1284,28 @@ describe('ImportWizard — re-import to recover (Plan B Task 11)', () => {
     view.rerender(<ImportWizard open={false} onClose={() => {}} onImported={() => {}} />)
     view.rerender(<ImportWizard open onClose={() => {}} onImported={() => {}} />)
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [mdFile] } })
-    await waitFor(() => expect(screen.getByText(/update 1/i)).toBeInTheDocument(), { timeout: 10000 })
+    await waitFor(() => expect(screen.getByText('1 changed since the last import')).toBeInTheDocument(), { timeout: 10000 })
     expect(screen.getByTestId('import-recover-mode')).not.toBeChecked()
+  })
+})
+
+describe('importTree — the rows of the review', () => {
+  const doc = (importKey, folderPath) => ({ importKey, folderPath, title: importKey })
+  const line = (r) => `${'  '.repeat(r.depth)}${r.doc ? r.doc.title : `[${r.name}] ${r.keys.join(' ')}`}`
+
+  it('each folder before what is in it, with the keys of everything under it; loose notes last, under a row of their own', () => {
+    const rows = importTree([
+      doc('loose', []), doc('b1', ['B']), doc('a-deep', ['A', 'Inner']), doc('a1', ['A']), doc('x', undefined),
+    ])
+    expect(rows.map(line)).toEqual([
+      '[A] a-deep a1', '  a1', '  [Inner] a-deep', '    a-deep', '[B] b1', '  b1', '[No folder] loose x', '  loose', '  x',
+    ])
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length)      // one key per row
+  })
+
+  it('without folders there is nothing but the notes, and two folders of one name in different places stay two', () => {
+    expect(importTree([doc('a', []), doc('b', [])]).map(line)).toEqual(['a', 'b'])
+    const rows = importTree([doc('p', ['X', 'Notes']), doc('q', ['Y', 'Notes'])]).filter((r) => r.name === 'Notes')
+    expect(rows.map((r) => r.keys)).toEqual([['p'], ['q']])
   })
 })

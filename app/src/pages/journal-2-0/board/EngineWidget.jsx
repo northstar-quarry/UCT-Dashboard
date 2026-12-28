@@ -1,11 +1,12 @@
 // One engine widget on a journal board, LIVE: it draws the payload the board's one request brought
 // back (useBoardData) with the Notebook's own views, and a click or Enter on a number, bar, point,
-// cell or row opens the trades behind it (DrillPanel, the only request a widget itself makes).
+// cell or row opens the trades behind it (DrillPanel), and a row of a list of trades opens that trade (oneTrade.js).
 // `waits`: the view it is about to draw, for the shape shown until then.
 // `hush`: another widget on the board already says why there is nothing, so this one only says that there is nothing.
 // `symbols`: its rows are symbols or trades, so a click also goes to the board's chart (lib/boardChart.js).
 // A Notebook embed of the same widget is a frozen snapshot; this is not. Nothing here fetches on mount.
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { UNSAFE_NavigationContext } from 'react-router-dom'
 import NumberView from '../components/notebook/widgets/builtViews/NumberView'
 import TableView from '../components/notebook/widgets/builtViews/TableView'
 import TableAlt from '../components/notebook/widgets/builtViews/TableAlt'
@@ -18,7 +19,7 @@ import ListView from '../components/notebook/widgets/builtViews/ListView'
 import ProgressView from '../components/notebook/widgets/builtViews/ProgressView'
 import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
 import { CoverageNote, Footnotes, HintLink, SmallKey } from '../components/notebook/widgets/builtViews/Counts'
-import { LOG_TRADE_HREF, anySmall, boardModel, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
+import { LOG_TRADE_HREF, anySmall, anyUntoldSmall, boardModel, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
 import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, FILTERED_OUT, NOTHING_YET, NOT_APPLIED, unappliedScope } from './boardWords'
 import Waiting from './Waiting'
@@ -27,6 +28,7 @@ import { setUntaggedAside } from './untagged'
 import { boardFormats, boardNotes, boardSentence, setThinAside } from './boardPayload'
 import { progressNoticeOf, withoutMoney, wholeDollars } from '../components/notebook/widgets/builtViews/builtModel'
 import { keepSide, KEPT_NONE } from './keepSide'
+import { isTradeList, tradeOfRow } from './oneTrade'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import { useBoardPick } from '../lib/boardChart'
 import s from './Board.module.css'
@@ -67,9 +69,13 @@ export function lineRoom(bodyH, blocks, chartH) {
 }
 export default function EngineWidget({ card, asked = null, asTable = false, drillable = true, width, look = null, keep = null, title = null, opts = null, symbols = false, rowName = null, waits = 'number', hush = false }) {
   const toChart = useBoardPick()
+  // Read from its context, not through useNavigate: a card is also drawn where there is no router (a board's own window).
+  const router = useContext(UNSAFE_NavigationContext)?.navigator || null
   const hide = usePrivacyOn()
   const [drill, setDrill] = useState(null)
   const seq = useRef(0)
+  const live = useRef(false)
+  useEffect(() => { live.current = true; return () => { live.current = false } }, [])
   const wrap = useRef(null)
   const refocus = useRef(null)
   // The room the frame's body gives a line or bar chart: a line is drawn that tall, and bars share it (up to twice
@@ -118,21 +124,31 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
   const sided = keepSide(aside.payload, keep)
   // Rows with too few trades are one line under the rest, and a widget with nothing but those is one sentence (boardPayload.js).
   const few = setThinAside(sided)
-  const p = boardNotes(boardFormats(shapeRows(few.payload, fine), title))
+  const p = boardNotes(boardFormats(shapeRows(few.payload, fine), title), FIGURES.has(view) && !asTable)
   const nothing = typeof p.empty === 'string' && p.empty && !p.tooLarge ? boardSentence(p.empty) : null
   const empty = nothing || (sided.rows?.length === 0 && aside.payload.rows?.length ? KEPT_NONE[keep] : few.empty)
   // "..., or log a trade." is already the words of the link: the sentence carries it rather than saying it twice.
   const asks = Boolean(nothing && p.sourceKey === 'closed_trades' && nothing.endsWith(ASKS))
+  const behind = { ...p, measures: exact.measures, live: true }
+  const showBehind = (cell, what, opener) => { seq.current += 1; setDrill({ cell, what, opener, n: seq.current }) }
   const onDrill = drillable && !empty
     ? (cell, what, opener) => {
-      // a row that is a symbol, or a trade in one, also goes to the board's chart
-      if (symbols && toChart) toChart({ sym: String(what || '').split(' · ')[0] })
       if (drill && opener && drill.opener === opener) return
-      seq.current += 1
-      setDrill({ cell, what, opener, n: seq.current })
+      // A row that is a symbol, or a trade in one, also goes to the board's chart; with no chart to show it on, a trade
+      // opens on its own page.
+      const charted = symbols && toChart
+      if (charted) toChart({ sym: String(what || '').split(' · ')[0] })
+      if (charted || !router || !isTradeList(p)) { showBehind(cell, what, opener); return }
+      const row = p.rows[Number(opener?.dataset?.builtIndex)]
+      tradeOfRow(behind, cell, row).then((href) => {
+        if (!live.current) return
+        if (href) router.push(href)
+        else showBehind(cell, what, opener)
+      })
     }
     : null
   const View = VIEWS[viewKey(view, look)]
+  const tabled = view === 'table' || asTable
   const skipped = unappliedScope(asked, p.scope)
   // Nothing left after the board's own filters: a wider range or another trade is not what would bring it back.
   const filteredOut = Boolean(nothing && !(Number(p.count) > 0) && asked && p.sourceKey === 'closed_trades' && Object.keys(asked).length > skipped.length)
@@ -150,7 +166,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
             : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} rowName={view === 'table' ? rowName : undefined} height={SIZED.has(view) && room ? room : undefined} />}
       {!empty && !FIGURES.has(view) && (
         <div className={s.wFoot}>
-          {(FADED.has(view) || asTable) && !(view === 'bar' && look && !asTable) && anySmall(boardModel(tableModelOf(p))) && <SmallKey />}
+          {(FADED.has(view) || asTable) && !(view === 'bar' && look && !asTable) && (tabled ? anyUntoldSmall : anySmall)(boardModel(tableModelOf(p), p), p) && <SmallKey />}
           {fine.notes && <CoverageNote params={p} board />}
           {fine.notes && <Footnotes params={p} />}
         </div>
@@ -163,7 +179,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       {Number(p.truncated) > 0 && <p className={s.wSmall}>{`${p.truncated} more not shown.`}</p>}
       {!empty && fine.notes && FIGURES.has(view) && <Footnotes params={p} />}
       {drill && (
-        <DrillPanel key={drill.n} params={{ ...p, measures: exact.measures, live: true }} cell={drill.cell} what={drill.what} opener={drill.opener}
+        <DrillPanel key={drill.n} params={behind} cell={drill.cell} what={drill.what} opener={drill.opener}
           onClose={(back) => { refocus.current = back ? drill.opener || null : null; setDrill(null) }} container={wrap} board />
       )}
     </div>

@@ -1,5 +1,5 @@
 /**
- * Pending-action card. Confirm / Cancel buttons + optional elevated warning.
+ * What Compass asks before it changes something: what it would do, what to think of, and the two answers.
  *
  * Props:
  *   pendingAction: { name, args, preview: {narration, contextual_warnings, confirm_label, elevated} }
@@ -9,6 +9,7 @@
  */
 
 import UIcon from '../../../components/ui/UIcon'
+import { renderInline } from '../lib/coachMarkdown'
 import styles from './CoachWriting.module.css'
 
 export default function ChatActionCard({ pendingAction, onConfirm, onCancel, disabled }) {
@@ -18,12 +19,12 @@ export default function ChatActionCard({ pendingAction, onConfirm, onCancel, dis
   return (
     <div role="region" aria-label="Pending Compass action" className={styles.ask}>
       <div className={styles.from}><UIcon name="compass" size={12} gold={false} />Compass wants to:</div>
-      <div className={styles.what}>{preview?.narration}</div>
+      <div className={styles.what}>{renderInline(preview?.narration)}</div>
       {Array.isArray(preview?.contextual_warnings) && preview.contextual_warnings.length > 0 && (
         <div className={styles.said}>
           Heads up:
           <ul className={styles.list}>
-            {preview.contextual_warnings.map((w, i) => <li key={i}>{w}</li>)}
+            {preview.contextual_warnings.map((w, i) => <li key={i}>{renderInline(w)}</li>)}
           </ul>
         </div>
       )}

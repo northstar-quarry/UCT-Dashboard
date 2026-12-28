@@ -44,7 +44,7 @@ describe('an empty folder (VIS-5)', () => {
   it('"Move notes…" goes back to All notes and says how to move notes into the folder', async () => {
     await renderAt('/journal/notebook?folder=f3')
     fireEvent.click(await screen.findByRole('button', { name: 'Move notes…' }))
-    expect(await screen.findByText('Select the notes you want, then choose Move to put them in Archive 2025.')).toBeInTheDocument()
+    expect(await screen.findByText('Select the notes you want, then choose “Archive 2025” under Move to.')).toBeInTheDocument()
     expect(screen.queryByText('No notes in Archive 2025 yet')).toBeNull()
     // Fix round 1 (review Important 3): the member lands on the LIST, where notes can be selected -- never on
     // Research Home (the notice is a global stack, so it alone could not tell the two apart).

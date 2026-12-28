@@ -1,40 +1,28 @@
 /**
- * RapidTagFlow — Journal 2.0 P5, Task A11.
+ * "Tag recent trades": the last 20 closed trades one after the other, each with its mistakes and how it felt to pick. Save
+ * writes the tags of this trade and goes on to the next; Skip goes on without writing. After the last one `onComplete` runs,
+ * and the page reads its numbers again.
  *
- * A quick, one-trade-at-a-time flow for import-only users who never tagged their
- * trades. Launched from the Psychology section's empty-state pitch card (A9), it
- * loads the user's last ~20 CLOSED trades (newest-first) and walks through them:
- * each screen shows the trade's identity (symbol · side · P&L · exit date) plus
- * two `TagChipPicker`s (mistakes + emotions). "Skip" advances without saving;
- * "Save & next" PATCHes `/api/j2/trades/{id}` with `{mistakeTags, emotionTags}`
- * (optimistic — reflected into the local list; an error surfaces inline but keeps
- * the flow usable). Finishing the last trade (or the explicit finish action) calls
- * `onComplete`, which the parent uses to revalidate `/api/j2/analytics` so the
- * Psychology panels come alive.
- *
- * VOCAB FALLBACK: the pickers read the per-account taxonomy from settings
- * (`settings.mistakeTags` / `settings.emotionTags`). A user who never customized
- * may have an empty list — so an empty taxonomy falls back to the STANDARD firm
- * lists (copied from PortfolioSettingsModal.jsx; keep in sync if those change).
- *
- * Presentation lives in a responsive `Sheet` (centered modal on desktop,
- * bottom-sheet on touch) — focus, Escape-to-close and scroll-lock come for free.
- * NO emoji.
+ *   - The tags to pick are the account's own; an account that has none gets the Journal's standard lists.
+ *   - A trade whose tags did not save stays on screen, with the tags as they were picked.
  */
-
 import { useCallback, useEffect, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
-import TagChipPicker from '../TagChipPicker'
-import TagSuggestions from '../trade/TagSuggestions'
+import { dateWord, moneySigned } from '../../../../lib/journal-2-0'
+import Waiting from '../../board/Waiting'
+import { useFeatureFlag } from '../../featureFlags'
 import useJ2Settings from '../../hooks/useJ2Settings'
 import useTagSuggestions from '../../hooks/useTagSuggestions'
-import { useFeatureFlag } from '../../featureFlags'
-import { moneySigned, dateWord } from '../../../../lib/journal-2-0'
-import styles from './RapidTagFlow.module.css'
+import tagWords from '../../lib/tagWords'
+import LoadFailed from '../LoadFailed'
+import TagChipPicker from '../TagChipPicker'
+import { FormWindow, MainButton, PlainButton } from '../formParts'
+import { toneOf } from '../analytics/partWords'
+import { Nothing } from '../analytics/parts'
+import p from '../analytics/parts.module.css'
+import TagSuggestions from '../trade/TagSuggestions'
+import s from './RapidTagFlow.module.css'
 
-// Standard firm taxonomy — the fallback when a user's per-account list is empty.
-// Copied verbatim from PortfolioSettingsModal.jsx (STANDARD_MISTAKES /
-// STANDARD_EMOTIONS); if those lists change, update here too.
+// The Journal's standard lists, as in PortfolioSettingsModal.jsx (STANDARD_MISTAKES / STANDARD_EMOTIONS): change both.
 const STANDARD_MISTAKES = [
   'overtrading', 'FOMO', 'chasing', 'early_exit', 'late_entry',
   'no_stop', 'oversized', 'countertrend', 'revenge', 'ignored_thesis',
@@ -46,241 +34,108 @@ const STANDARD_EMOTIONS = [
   'euphoric', 'bored', 'disciplined', 'impulsive', 'patient', 'rushed',
   'focused', 'distracted', 'revenge-driven',
 ]
-
 const MAX_TRADES = 20
 
-async function patchTags(id, body) {
-  const res = await fetch(`/api/j2/trades/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) {
-    let msg = `${res.status}`
-    try { const j = await res.json(); if (j?.detail) msg = j.detail } catch { /* non-JSON */ }
-    throw new Error(msg)
-  }
-  return res.json()
+/** The picker in words ("early_exit" reads "Early exit"); what is picked is kept as the tag itself. */
+function Picker({ label, tags, picked, onChange }) {
+  const all = [...tags, ...picked.filter((t) => !tags.includes(t))]
+  return (
+    <div>
+      <p className={s.label}>{label}</p>
+      <TagChipPicker label={label} available={tags.map(tagWords)} selected={picked.map(tagWords)} onChange={(words) => onChange(words.map((w) => all.find((t) => tagWords(t) === w)))} />
+    </div>
+  )
 }
 
 export default function RapidTagFlow({ open, onClose, onComplete }) {
   const { settings, accountId } = useJ2Settings()
-
-  const [trades, setTrades] = useState(null)   // null = loading · [] = none · [...] = list
-  const [loadError, setLoadError] = useState(null)
+  const [trades, setTrades] = useState(null)   // null while they are read
+  const [unread, setUnread] = useState(null)   // why they could not be read
   const [index, setIndex] = useState(0)
-  const [mistakeSel, setMistakeSel] = useState([])
-  const [emotionSel, setEmotionSel] = useState([])
+  const [draft, setDraft] = useState(null)     // what is picked for one trade: { id, wrong, felt }
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState(null)
+  const [unsaved, setUnsaved] = useState(null) // the trade whose tags did not save
 
-  // Load the last ~20 closed trades when opened (the API returns closed
-  // newest-first; we just cap the count). Cancel-safe against a fast re-close.
+  const read = useCallback(async (still = () => true) => {
+    const query = new URLSearchParams({ ...(accountId ? { account_id: accountId } : {}), limit: String(MAX_TRADES) })
+    try {
+      const res = await fetch(`/api/j2/trades?${query}`, { credentials: 'include' })
+      if (!res.ok) throw new Error(`${res.status}`)
+      const data = await res.json()
+      if (!still()) return
+      setUnread(null)
+      setTrades((Array.isArray(data?.trades) ? data.trades : []).slice(0, MAX_TRADES))
+    } catch (e) {
+      if (still()) setUnread(e)
+    }
+  }, [accountId])
   useEffect(() => {
     if (!open) return undefined
-    let cancelled = false
-    setTrades(null)
-    setLoadError(null)
-    setIndex(0)
-    const qs = new URLSearchParams()
-    if (accountId) qs.set('account_id', accountId)
-    qs.set('limit', String(MAX_TRADES))
-    fetch(`/api/j2/trades?${qs.toString()}`, { credentials: 'include' })
-      .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() })
-      .then((data) => {
-        if (cancelled) return
-        const list = Array.isArray(data?.trades) ? data.trades.slice(0, MAX_TRADES) : []
-        setTrades(list)
-      })
-      .catch((e) => {
-        if (cancelled) return
-        setLoadError(String(e.message || e))
-        setTrades([])
-      })
-    return () => { cancelled = true }
-  }, [open, accountId])
+    let live = true
+    read(() => live)
+    return () => { live = false }
+  }, [open, read])
 
-  const total = Array.isArray(trades) ? trades.length : 0
-  const current = Array.isArray(trades) ? trades[index] : null
-  const isLast = index >= total - 1
+  const trade = trades?.[index] || null
+  const suggest = useFeatureFlag('tagSuggest')
+  const { suggestions } = useTagSuggestions(suggest && trade ? trade.id : null)
+  if (!open) return null
 
-  // Seed the pickers from the current trade's existing tags whenever we land on
-  // a new trade (import-only trades start empty; re-visits show prior saves).
-  useEffect(() => {
-    setMistakeSel(Array.isArray(current?.mistakeTags) ? current.mistakeTags : [])
-    setEmotionSel(Array.isArray(current?.emotionTags) ? current.emotionTags : [])
-    setSaveError(null)
-  }, [current?.id])
-
-  const mistakeVocab = settings?.mistakeTags?.length ? settings.mistakeTags : STANDARD_MISTAKES
-  const emotionVocab = settings?.emotionTags?.length ? settings.emotionTags : STANDARD_EMOTIONS
-
-  // Deterministic AI-suggested tags for the trade in view (P6-4). Skip the
-  // fetch when the flag is off; accepting a chip folds into the local selection.
-  const tagSuggestOn = useFeatureFlag('tagSuggest')
-  const { suggestions: tagSuggestions } = useTagSuggestions(
-    tagSuggestOn ? (current?.id || null) : null,
-  )
-
-  const finish = useCallback(() => {
-    if (onComplete) onComplete()
-    else onClose?.()
-  }, [onComplete, onClose])
-
-  const advance = useCallback(() => {
-    if (index >= total - 1) finish()
-    else setIndex((i) => i + 1)
-  }, [index, total, finish])
-
-  const saveAndNext = useCallback(async () => {
-    if (!current || saving) return
-    setSaving(true)
-    setSaveError(null)
-    try {
-      await patchTags(current.id, { mistakeTags: mistakeSel, emotionTags: emotionSel })
-      // Reflect the save into the local list so a re-visit shows the tags.
-      setTrades((cur) => (Array.isArray(cur)
-        ? cur.map((t, i) => (i === index
-          ? { ...t, mistakeTags: mistakeSel, emotionTags: emotionSel }
-          : t))
-        : cur))
-      setSaving(false)
-      advance()
-    } catch (e) {
-      setSaving(false)
-      console.error('Failed to save trade tags:', e)
-      setSaveError("Couldn't save these tags. Nothing was lost — try again.")
-      // Keep the flow usable — do NOT advance past an unsaved trade.
-    }
-  }, [current, saving, mistakeSel, emotionSel, index, advance])
-
-  // ── body + footer per state ────────────────────────────────────────────────
-  let body
-  let footer = null
-
-  if (loadError) {
-    body = (
-      <div className={styles.state}>
-        <p className={styles.stateText}>Couldn&apos;t load your trades — {loadError}.</p>
-      </div>
-    )
-    footer = (
-      <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
-    )
-  } else if (trades === null) {
-    body = (
-      <div className={styles.state}>
-        <p className={styles.stateText}>Loading your recent trades…</p>
-      </div>
-    )
-  } else if (total === 0) {
-    body = (
-      <div className={styles.state}>
-        <p className={styles.stateText}>No closed trades to tag yet.</p>
-        <p className={styles.stateSub}>
-          Once you have closed trades, come back here to tag them and light up the
-          Psychology section.
-        </p>
-      </div>
-    )
-    footer = (
-      <button type="button" className="btn btn-primary" onClick={onClose}>Done</button>
-    )
-  } else if (current) {
-    const pnl = current.pnlDollarNet ?? current.pnlDollar
-    const pnlClass = Number.isFinite(pnl) && pnl !== 0
-      ? (pnl > 0 ? styles.pos : styles.neg)
-      : ''
-    const pct = total > 0 ? Math.round(((index + 1) / total) * 100) : 0
-
-    body = (
-      <div className={styles.flow}>
-        <div className={styles.progressRow}>
-          <span className={styles.progressCount}>{index + 1} / {total}</span>
-          <div className={styles.progressTrack}>
-            <div className={styles.progressFill} style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-
-        <div className={styles.identity}>
-          <span className={styles.symbol}>{current.symbol}</span>
-          {current.side && <span className={styles.side}>{current.side}</span>}
-          {Number.isFinite(pnl) && (
-            <span data-private className={`${styles.pnl} ${pnlClass}`}>{moneySigned(pnl)}</span>
-          )}
-          {current.exitDate && (
-            <span className={styles.exitDate}>exit {dateWord(current.exitDate)}</span>
-          )}
-        </div>
-
-        <TagSuggestions
-          suggestions={tagSuggestions}
-          currentMistakes={mistakeSel}
-          currentEmotions={emotionSel}
-          onAcceptMistake={(tag) =>
-            setMistakeSel((cur) => (cur.includes(tag) ? cur : [...cur, tag]))}
-          onAcceptEmotion={(tag) =>
-            setEmotionSel((cur) => (cur.includes(tag) ? cur : [...cur, tag]))}
-        />
-
-        <div className={styles.pickerGroup}>
-          <span className={styles.pickerLabel}>Mistakes</span>
-          <TagChipPicker
-            available={mistakeVocab}
-            selected={mistakeSel}
-            onChange={setMistakeSel}
-            placeholder="No mistake tags configured."
-          />
-        </div>
-
-        <div className={styles.pickerGroup}>
-          <span className={styles.pickerLabel}>How it felt</span>
-          <TagChipPicker
-            available={emotionVocab}
-            selected={emotionSel}
-            onChange={setEmotionSel}
-            placeholder="No emotion tags configured."
-          />
-        </div>
-
-        {saveError && (
-          <p className={styles.saveError} role="alert">{saveError}</p>
-        )}
-      </div>
-    )
-
-    footer = (
-      <div className={styles.footerRow}>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={advance}
-          disabled={saving}
-        >
-          {isLast ? 'Finish' : 'Skip'}
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={saveAndNext}
-          disabled={saving}
-        >
-          {saving ? 'Saving…' : isLast ? 'Save & finish' : 'Save & next'}
-        </button>
-      </div>
+  if (!trade) {
+    return (
+      <FormWindow title="Tag recent trades" onClose={onClose} width={520} foot={<PlainButton onClick={onClose}>Close</PlainButton>}>
+        {unread
+          ? <LoadFailed what="your trades" error={unread} onRetry={() => read()} />
+          : trades === null ? <Waiting kind="list" n={4} /> : <Nothing>No closed trades to tag yet.</Nothing>}
+      </FormWindow>
     )
   }
 
+  const last = index >= trades.length - 1
+  const picked = draft?.id === trade.id ? draft : { id: trade.id, wrong: trade.mistakeTags || [], felt: trade.emotionTags || [] }
+  const pick = (key, list) => setDraft({ ...picked, [key]: list })
+  const add = (key) => (tag) => { if (!picked[key].includes(tag)) pick(key, [...picked[key], tag]) }
+  const next = () => (last ? (onComplete || onClose)?.() : setIndex(index + 1))
+  const save = async () => {
+    setSaving(true)
+    setUnsaved(null)
+    try {
+      const res = await fetch(`/api/j2/trades/${encodeURIComponent(trade.id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'include',
+        body: JSON.stringify({ mistakeTags: picked.wrong, emotionTags: picked.felt }),
+      })
+      if (!res.ok) throw new Error(`${res.status}`)
+      setSaving(false)
+      next()
+    } catch {
+      setSaving(false)
+      setUnsaved(trade.id)
+    }
+  }
+
+  const result = trade.pnlDollarNet ?? trade.pnlDollar
+  const mistakes = settings?.mistakeTags?.length ? settings.mistakeTags : STANDARD_MISTAKES
+  const feelings = settings?.emotionTags?.length ? settings.emotionTags : STANDARD_EMOTIONS
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title="Tag recent trades"
-      footer={footer}
-      maxWidth={520}
+    <FormWindow
+      title="Tag recent trades" onClose={onClose} width={520}
+      problem={unsaved === trade.id ? 'These tags could not be saved. They are still picked here: try again.' : ''}
+      aside={<span className={s.place} aria-live="polite">{index + 1} of {trades.length}</span>}
+      foot={(
+        <>
+          <PlainButton disabled={saving} onClick={next}>{last ? 'Finish' : 'Skip'}</PlainButton>
+          <MainButton disabled={saving} onClick={save}>{saving ? 'Saving…' : last ? 'Save and finish' : 'Save and next'}</MainButton>
+        </>
+      )}
     >
-      {body}
-    </Sheet>
+      <div className={s.trade}>
+        <span className={s.symbol}>{trade.symbol}</span>
+        {Number.isFinite(result) && <span data-private className={p.value} data-tone={toneOf(result)}>{moneySigned(result)}</span>}
+        <span className={s.about}>{[trade.side, trade.exitDate && `closed ${dateWord(trade.exitDate)}`].filter(Boolean).join(', ')}</span>
+      </div>
+      <TagSuggestions suggestions={suggestions} currentMistakes={picked.wrong} currentEmotions={picked.felt} onAcceptMistake={add('wrong')} onAcceptEmotion={add('felt')} />
+      <Picker label="What went wrong" tags={mistakes} picked={picked.wrong} onChange={(list) => pick('wrong', list)} />
+      <Picker label="How it felt" tags={feelings} picked={picked.felt} onChange={(list) => pick('felt', list)} />
+    </FormWindow>
   )
 }

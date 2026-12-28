@@ -1,79 +1,73 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { render as draw, screen, fireEvent, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { describe, it, expect } from 'vitest'
 import HistorySection from './HistorySection'
 
-// Seam 11 (Position <-> Related Trades, 2026-09-06): HistorySection already
-// implements ACCOUNT + SECURITY TRADE HISTORY correctly for every trade
-// source (manual/broker/CSV) via symbol matching on an already
-// account-scoped `trades` list -- it never reads position_id, which is a
-// structurally random, inert sentinel for broker/CSV rows (trades.py::
-// bulk_insert_trades). This file pins that shape plus the honest-labeling
-// fix: the caption must never imply exact position lineage.
+// Seam 11 (Position <-> Related Trades, 2026-09-06): the list is this member's trades in the symbol, in this account, for
+// every trade source (manual/broker/CSV): it matches on an already account-scoped `trades` list and never reads
+// position_id, which is a structurally random, inert sentinel for broker/CSV rows (trades.py::bulk_insert_trades). This
+// file pins that, and that its name never implies more.
+
+const render = (ui) => draw(<MemoryRouter>{ui}</MemoryRouter>)
+const OPEN = { id: 'p1', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }
+const closed = (id, over = {}) => ({
+  id, symbol: 'AAPL', side: 'Long', shares: 5, entryPrice: 90, exitPrice: 95, entryDate: '2026-05-01', exitDate: '2026-05-10', pnlDollar: 25, ...over,
+})
 
 describe('HistorySection -- honest labeling (Seam 11)', () => {
-  it('the caption never claims these are "the trades that created this position"', () => {
-    render(<HistorySection trades={[]} positions={[{ id: 'p1', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }]} />)
-    expect(screen.getByText(/trade history for this security in this account/i)).toBeInTheDocument()
-    expect(screen.queryByText(/trades that (created|opened|closed) this position/i)).not.toBeInTheDocument()
-  })
-
-  it('the section title stays "History" (unchanged) -- the caption carries the honesty fix, not the title', () => {
-    render(<HistorySection trades={[]} positions={[{ id: 'p1', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }]} />)
-    expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument()
+  it('its name says whose trades and in what, never that they made this position', () => {
+    const { container } = render(<HistorySection sym="AAPL" trades={[]} positions={[OPEN]} />)
+    expect(screen.getByRole('heading', { name: 'Your trades in AAPL' })).toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/this position|created|opened by/i)
   })
 })
 
 describe('HistorySection -- symbol-scoped, never position_id-scoped (Seam 11)', () => {
   it('renders a closed trade whose position_id is a broker-sync sentinel that matches NO real position -- proving the view is symbol-scoped, not linked via the broken position_id', () => {
-    const brokerTrade = {
-      id: 't-broker-1',
-      positionId: 'manual-9f3a2b7c-broker-sentinel-does-not-match-anything',
-      symbol: 'AAPL',
-      side: 'Long',
-      shares: 5,
-      entryPrice: 90,
-      exitPrice: 95,
-      entryDate: '2026-05-01',
-      exitDate: '2026-05-10',
-      pnlDollar: 25,
-    }
-    render(<HistorySection trades={[brokerTrade]} positions={[]} />)
+    render(<HistorySection sym="AAPL" trades={[closed('t-broker-1', { positionId: 'manual-9f3a2b7c-broker-sentinel-does-not-match-anything' })]} positions={[]} />)
     expect(screen.getByText(/90\.00.*95\.00/)).toBeInTheDocument()
   })
 
-  it('renders trades from BOTH a still-open lifecycle and a fully-closed-and-reopened prior lifecycle of the same symbol together -- exactly what the caption discloses', () => {
-    const priorLifecycleTrade = {
-      id: 't-old-cycle', symbol: 'AAPL', side: 'Long', shares: 3,
-      entryPrice: 80, exitPrice: 85, entryDate: '2026-03-01', exitDate: '2026-03-05', pnlDollar: 15,
-    }
-    const currentOpen = { id: 'p-current', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }
-    render(<HistorySection trades={[priorLifecycleTrade]} positions={[currentOpen]} />)
+  it('renders trades from BOTH a still-open lifecycle and a fully-closed-and-reopened prior lifecycle of the same symbol together', () => {
+    const prior = closed('t-old-cycle', { shares: 3, entryPrice: 80, exitPrice: 85, entryDate: '2026-03-01', exitDate: '2026-03-05', pnlDollar: 15 })
+    render(<HistorySection sym="AAPL" trades={[prior]} positions={[{ ...OPEN, id: 'p-current' }]} />)
     expect(screen.getByText('Open')).toBeInTheDocument()
     expect(screen.getByText(/80\.00.*85\.00/)).toBeInTheDocument()
   })
 })
 
-describe('HistorySection -- unchanged behavior', () => {
+describe('HistorySection -- its rows', () => {
   it('returns null when there is nothing to show', () => {
-    const { container } = render(<HistorySection trades={[]} positions={[]} />)
+    const { container } = render(<HistorySection sym="AAPL" trades={[]} positions={[]} />)
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('clicking a closed trade still fires onRowAction with the real trade object', () => {
-    const onRowAction = vi.fn()
-    const trade = {
-      id: 't1', symbol: 'AAPL', side: 'Long', shares: 5, entryPrice: 90, exitPrice: 95,
-      entryDate: '2026-05-01', exitDate: '2026-05-10', pnlDollar: 25,
-    }
-    render(<HistorySection trades={[trade]} positions={[]} onRowAction={onRowAction} />)
-    fireEvent.click(screen.getByText(/90\.00.*95\.00/))
-    expect(onRowAction).toHaveBeenCalledWith('open', trade)
+  it('a closed trade is a link to its own page, the open one is not', () => {
+    render(<HistorySection sym="AAPL" trades={[closed('t1')]} positions={[OPEN]} />)
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/journal-2-0/trade/t1'])
   })
 
-  it('the OPEN row is never clickable', () => {
-    const onRowAction = vi.fn()
-    render(<HistorySection trades={[]} positions={[{ id: 'p1', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' }]} onRowAction={onRowAction} />)
-    fireEvent.click(screen.getByText('Open'))
-    expect(onRowAction).not.toHaveBeenCalled()
+  it('the result is the net one, as on the trade\u2019s own page', () => {
+    render(<HistorySection sym="AAPL" trades={[closed('t1', { pnlDollarNet: 23.5 })]} positions={[]} />)
+    expect(screen.getByRole('link').textContent).toContain('+$23.50')
+    expect(screen.getByRole('link').textContent).not.toContain('25.00')
+  })
+
+  it('a day trade names its day once', () => {
+    render(<HistorySection sym="AAPL" trades={[closed('t1', { exitDate: '2026-05-01' }), closed('t2')]} positions={[]} />)
+    const [first, second] = screen.getAllByRole('link').map((a) => a.textContent)
+    expect(first).toContain('May 1 – May 10')     // newest exit first
+    expect(second).toMatch(/May 1(?! –)/)
+  })
+
+  it('shows the newest five, and the rest on request', () => {
+    const many = Array.from({ length: 12 }, (_, i) => closed(`t${i}`, { exitDate: `2026-05-${String(10 + i)}` }))
+    render(<HistorySection sym="AAPL" trades={many} positions={[OPEN]} />)
+    const list = within(screen.getByRole('list'))
+    expect(list.getAllByRole('listitem')).toHaveLength(5)
+    expect(list.getAllByRole('link')[0].getAttribute('href')).toBe('/journal-2-0/trade/t11')
+    fireEvent.click(screen.getByRole('button', { name: 'Show 8 more' }))
+    expect(list.getAllByRole('listitem')).toHaveLength(13)
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })

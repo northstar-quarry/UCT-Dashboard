@@ -6,6 +6,7 @@ import { BoardVisibilityContext, boardHiddenNow, boardLoopGate } from './boardVi
 import { isHiddenDeskKey } from '../../pages/charts/deskKeyGate'
 import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
+import { menusOfPage } from './menusOf'
 import isModalOpen from '../../utils/modalOpen'
 import { matchOverlayTool } from './keyboardShortcuts'
 import {
@@ -3116,9 +3117,9 @@ export default function ChartDrawingOverlay({
                the thumb is already down here. Clears the range bar + vol strip. */
             position: 'absolute', bottom: 118, left: '50%', transform: 'translateX(-50%)',
             zIndex: 6, display: 'flex', alignItems: 'center', gap: 10,
-            background: 'rgba(26, 28, 23, 0.94)', border: '1px solid rgba(201, 168, 76, 0.55)',
+            background: 'var(--signature-panel)', border: '1px solid var(--signature-outline)',
             borderRadius: 999, padding: '8px 8px 8px 14px', pointerEvents: 'auto',
-            color: '#ece6d4', fontSize: 12.5, fontFamily: '"Instrument Sans", sans-serif',
+            color: 'var(--signature-text)', fontSize: 12.5, fontFamily: '"Instrument Sans", sans-serif',
             whiteSpace: 'nowrap', boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
           }}
         >
@@ -3136,7 +3137,7 @@ export default function ChartDrawingOverlay({
               onClick={() => setPendingPoints([])}
               style={{
                 minHeight: 28, padding: '0 10px', borderRadius: 999, border: 'none',
-                background: 'rgba(239, 68, 68, 0.18)', color: '#f0a3a3',
+                background: 'var(--signature-raised)', color: 'var(--signature-bright)',
                 fontSize: 12.5, lineHeight: 1, cursor: 'pointer', touchAction: 'manipulation',
                 fontFamily: 'inherit',
               }}
@@ -3151,7 +3152,7 @@ export default function ChartDrawingOverlay({
             hidden={pendingPoints.length > 0}
             style={{
               minWidth: 28, minHeight: 28, borderRadius: '50%', border: 'none',
-              background: 'rgba(201, 168, 76, 0.16)', color: '#c9a84c',
+              background: 'var(--signature-raised)', color: 'var(--signature-rest)',
               fontSize: 14, lineHeight: 1, cursor: 'pointer', touchAction: 'manipulation',
             }}
           >×</button>
@@ -3177,17 +3178,17 @@ export default function ChartDrawingOverlay({
             style={{
               position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)',
               zIndex: 6, display: 'flex', alignItems: 'center', gap: 8,
-              background: 'rgba(26, 28, 23, 0.94)', border: '1px solid rgba(201, 168, 76, 0.55)',
+              background: 'var(--signature-panel)', border: '1px solid var(--signature-outline)',
               borderRadius: 999, padding: '7px 14px', pointerEvents: 'none',
-              color: '#ece6d4', fontSize: 12.5, fontFamily: '"Instrument Sans", sans-serif',
+              color: 'var(--signature-text)', fontSize: 12.5, fontFamily: '"Instrument Sans", sans-serif',
               whiteSpace: 'nowrap', boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
               fontVariantNumeric: 'tabular-nums',
             }}
           >
             {dragHud.handle && parts.length > 0
               ? (<>
-                  <span style={{ color: '#c9a84c', fontWeight: 600 }}>{parts[0]}</span>
-                  {parts[1] && <span style={{ opacity: 0.75 }}>{parts[1]}</span>}
+                  <span style={{ color: 'var(--signature-bright)', fontWeight: 600 }}>{parts[0]}</span>
+                  {parts[1] && <span style={{ color: 'var(--signature-rest)' }}>{parts[1]}</span>}
                 </>)
               : <span>Moving {label}</span>}
           </div>
@@ -3532,12 +3533,12 @@ function MenuAction({ icon, label, onClick, danger = false, big = false, checked
   // icon turns GOLD (§2b rule 6: the highlighted row of an action menu). A toggle that is
   // ON shows a gold ✓ on the right (rule 3); a known keyboard shortcut sits on the right in
   // faint grey. Destructive rows stay red (icon + text), the one deliberate exception.
-  const GOLD = 'var(--ut-gold, #dcbb5e)'
-  const textBase = danger ? 'var(--color-danger, #e8665a)' : '#ededed'
-  const textHover = danger ? 'var(--color-danger, #f0827a)' : '#f8f7f3'
-  const iconBase = danger ? 'var(--color-danger, #e8665a)' : '#a9a59b'
-  const iconHover = danger ? 'var(--color-danger, #f0827a)' : GOLD
-  const hoverBg = danger ? 'rgba(232,102,90,0.12)' : '#1a1b1f'
+  const GOLD = 'var(--menu-accent, #dcbb5e)'
+  const textBase = danger ? 'var(--signature-down, #e8665a)' : 'var(--signature-text)'
+  const textHover = danger ? 'var(--signature-down, #f0827a)' : 'var(--signature-bright)'
+  const iconBase = danger ? 'var(--signature-down, #e8665a)' : 'var(--signature-dim)'
+  const iconHover = danger ? 'var(--signature-down, #f0827a)' : GOLD
+  const hoverBg = danger ? 'color-mix(in srgb, var(--signature-down) 12%, transparent)' : 'var(--signature-card)'
   const sz = big ? 18 : 15
   const paint = (el, on) => {
     el.style.background = on ? hoverBg : 'none'
@@ -3560,7 +3561,7 @@ function MenuAction({ icon, label, onClick, danger = false, big = false, checked
     >
       <svg viewBox="0 0 16 16" width={sz} height={sz} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: iconBase, flexShrink: 0 }}>{icon}</svg>
       <span style={{ flex: 1 }}>{label}</span>
-      {shortcut ? <span aria-hidden="true" style={{ color: '#93939a', fontSize: big ? 13 : 11 }}>{shortcut}</span> : null}
+      {shortcut ? <span aria-hidden="true" style={{ color: 'var(--signature-faint)', fontSize: big ? 13 : 11 }}>{shortcut}</span> : null}
       {checked ? <span aria-hidden="true" style={{ color: GOLD, fontSize: big ? 14 : 12, fontWeight: 600 }}>✓</span> : null}
     </button>
   )
@@ -3581,8 +3582,8 @@ function DrawingQuickBar({ drawing, bottomInset = 10, onStyle, onDuplicate, onTo
   const locked = !!drawing.locked
   const hidden = !!drawing.hidden
   const curColor = (drawing.type === 'advance' ? drawing.labelColor : drawing.color) || '#c9a84c'
-  const DIM = '#a9a59b'
-  const GOLD = 'var(--ut-gold, #dcbb5e)'
+  const DIM = 'var(--signature-dim)'
+  const GOLD = 'var(--menu-accent, #dcbb5e)'
   const btn = {
     position: 'relative',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -3593,7 +3594,7 @@ function DrawingQuickBar({ drawing, bottomInset = 10, onStyle, onDuplicate, onTo
   const hoverOn = (hoverColor) => ({
     onPointerEnter: (e) => {
       if (e.pointerType !== 'mouse') return
-      e.currentTarget.style.background = 'rgba(248,247,243,0.08)'
+      e.currentTarget.style.background = 'var(--pick-fill-hi, rgba(248, 247, 243, 0.08))'
       e.currentTarget.style.color = hoverColor
     },
     onPointerLeave: (e) => {
@@ -3602,10 +3603,11 @@ function DrawingQuickBar({ drawing, bottomInset = 10, onStyle, onDuplicate, onTo
     },
   })
   const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }
-  const divider = <span aria-hidden="true" style={{ width: 1, height: 18, background: '#26282c', margin: '0 3px', flex: 'none' }} />
+  const divider = <span aria-hidden="true" style={{ width: 1, height: 18, background: 'var(--signature-row)', margin: '0 3px', flex: 'none' }} />
   return (
     <div
       data-uct-qbar="1"
+      data-menus={menusOfPage()}
       role="toolbar"
       aria-label="Drawing actions"
       onPointerDown={(e) => e.stopPropagation()}
@@ -3613,16 +3615,16 @@ function DrawingQuickBar({ drawing, bottomInset = 10, onStyle, onDuplicate, onTo
         position: 'absolute', left: '50%', transform: 'translateX(-50%)',
         bottom: bottomInset, zIndex: 41,
         display: 'flex', alignItems: 'center', gap: 2, padding: 4,
-        background: '#111214',
-        border: '1px solid #383b41', borderRadius: 10,
-        boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+        background: 'var(--signature-panel)',
+        border: '1px solid var(--signature-outline)', borderRadius: 10,
+        boxShadow: 'var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.55))',
         fontFamily: "'Instrument Sans', sans-serif", userSelect: 'none',
       }}
     >
       <button type="button" style={btn} onClick={onStyle} aria-label="Style" title="Color and style">
         <span style={{
           width: 22, height: 22, borderRadius: 6, background: curColor,
-          boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.12)',
+          boxShadow: 'inset 0 0 0 1px var(--pick-swatch-edge, rgba(255, 255, 255, 0.12))',
         }} />
       </button>
       {divider}
@@ -3672,7 +3674,7 @@ function DrawingQuickBar({ drawing, bottomInset = 10, onStyle, onDuplicate, onTo
         </button>
       )}
       {divider}
-      <button type="button" style={btn} onClick={onDelete} aria-label="Delete" title="Delete" {...hoverOn('#f0827a')}>
+      <button type="button" style={btn} onClick={onDelete} aria-label="Delete" title="Delete" {...hoverOn('var(--signature-down)')}>
         <svg width="16" height="16" viewBox="0 0 18 18" style={stroke} aria-hidden="true">
           <path d="M3.5 5h11M7 5V3.5h4V5M5 5l.7 9.2A1.5 1.5 0 0 0 7.2 15.5h3.6a1.5 1.5 0 0 0 1.5-1.3L13 5" />
           <path d="M7.5 8v4.5M10.5 8v4.5" />
@@ -3801,11 +3803,11 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
   const wBtn = sheet ? 34 : 24       // width-button size
 
   // ⭐ UCT SIGNATURE floating menu (docs/uct-signature-style.md §3): panel #111214, 1px
-  // #383b41, radius 10, padding 5, shadow 0 14px 36px. Fixed dark, like every chart menu.
+  // #383b41, radius 10, padding 5, shadow 0 14px 36px; in the Journal, the member's theme (menusOf.js).
   const shell = sheet
     ? {
         position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 21,
-        background: '#111214', borderTop: '1px solid #383b41',
+        background: 'var(--signature-panel)', borderTop: '1px solid var(--signature-outline)',
         borderTopLeftRadius: 14, borderTopRightRadius: 14,
         boxShadow: '0 -8px 28px rgba(0,0,0,0.55)',
         padding: '6px 0 max(14px, env(safe-area-inset-bottom))',
@@ -3815,9 +3817,9 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
     : {
         position: 'fixed', left: pos.left, top: pos.top,
         visibility: pos.ready ? 'visible' : 'hidden', zIndex: 21,
-        minWidth: 210, background: '#111214', border: '1px solid #383b41',
-        borderRadius: 10, boxShadow: '0 14px 36px rgba(0,0,0,0.55)', padding: '5px',
-        color: '#ededed',
+        minWidth: 210, background: 'var(--signature-panel)', border: '1px solid var(--signature-outline)',
+        borderRadius: 10, boxShadow: 'var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.55))', padding: '5px',
+        color: 'var(--signature-text)',
         fontFamily: "'Instrument Sans', sans-serif", fontSize: 13, userSelect: 'none',
       }
 
@@ -3860,14 +3862,14 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
           style={{
             ...rowStyle, width: '100%', border: 'none', cursor: 'pointer', borderRadius: 6,
             fontFamily: 'inherit', color: 'var(--menu-text, #ededed)', textAlign: 'left',
-            background: open ? '#1a1b1f' : 'none',
+            background: open ? 'var(--signature-card)' : 'none',
           }}
-          onMouseEnter={(e) => { if (!open) e.currentTarget.style.background = '#1a1b1f' }}
+          onMouseEnter={(e) => { if (!open) e.currentTarget.style.background = 'var(--signature-card)' }}
           onMouseLeave={(e) => { if (!open) e.currentTarget.style.background = 'none' }}
         >
           <span style={labelStyle}>{item.label}</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
-            <span style={{ width: sw, height: sw, borderRadius: 4, background: val, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.12)' }} />
+            <span style={{ width: sw, height: sw, borderRadius: 4, background: val, boxShadow: 'inset 0 0 0 1px var(--pick-swatch-edge, rgba(255, 255, 255, 0.12))' }} />
             {/* ⛔ THE SPACER IS NOT DECORATION. The row is right-aligned, so without
                 it the Fill swatch slides over into the gap where Border's line
                 preview sits and the two swatches in one section sit at different
@@ -3878,7 +3880,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                 ? { display: 'block', width: 22, height: 0, borderTopWidth: Math.max(1, curWidth), borderTopStyle: curStyle === 'solid' ? 'solid' : curStyle, borderTopColor: val }
                 : { display: 'block', width: 22 }}
             />
-            <span style={{ color: '#93939a', fontSize: sheet ? 13 : 11 }} aria-hidden="true">{open ? '▾' : '▸'}</span>
+            <span style={{ color: 'var(--signature-faint)', fontSize: sheet ? 13 : 11 }} aria-hidden="true">{open ? '▾' : '▸'}</span>
           </span>
         </button>
       )
@@ -3909,7 +3911,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
             fontFamily: 'inherit', color: 'var(--menu-text, #ededed)', textAlign: 'left', background: 'none',
             opacity: locked ? 0.55 : 1,
           }}
-          onMouseEnter={(e) => { if (!locked) e.currentTarget.style.background = '#1a1b1f' }}
+          onMouseEnter={(e) => { if (!locked) e.currentTarget.style.background = 'var(--signature-card)' }}
           onMouseLeave={(e) => { e.currentTarget.style.background = 'none' }}
         >
           <span style={labelStyle}>{item.label}</span>
@@ -3917,7 +3919,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
               of a gold pill switch; OFF shows nothing. The row is still `role="switch"`
               with `aria-checked`, and the whole row toggles. */}
           <span aria-hidden="true" data-switch-mark={on ? 'on' : 'off'}
-            style={{ marginLeft: 'auto', width: 14, textAlign: 'center', color: 'var(--ut-gold, #dcbb5e)', fontSize: sheet ? 14 : 12, fontWeight: 600 }}>
+            style={{ marginLeft: 'auto', width: 14, textAlign: 'center', color: 'var(--menu-accent, #dcbb5e)', fontSize: sheet ? 14 : 12, fontWeight: 600 }}>
             {on ? '✓' : ''}
           </span>
         </button>
@@ -3945,9 +3947,9 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
             style={{
               ...rowStyle, width: '100%', border: 'none', cursor: 'pointer', borderRadius: 6,
               fontFamily: 'inherit', color: 'var(--menu-text, #ededed)', textAlign: 'left',
-              background: open ? '#1a1b1f' : 'none',
+              background: open ? 'var(--signature-card)' : 'none',
             }}
-            onMouseEnter={(e) => { if (!open) e.currentTarget.style.background = '#1a1b1f' }}
+            onMouseEnter={(e) => { if (!open) e.currentTarget.style.background = 'var(--signature-card)' }}
             onMouseLeave={(e) => { if (!open) e.currentTarget.style.background = 'none' }}
           >
             <span style={labelStyle}>{item.label}</span>
@@ -3955,7 +3957,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
               <span style={{ color: 'var(--menu-text-dim, #8a8a8f)', fontSize: sheet ? 13 : 11, fontFamily: fontStackOf(drawing), maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {fontLabelFor(cur)}
               </span>
-              <span style={{ color: '#93939a', fontSize: sheet ? 13 : 11 }} aria-hidden="true">{open ? '▾' : '▸'}</span>
+              <span style={{ color: 'var(--signature-faint)', fontSize: sheet ? 13 : 11 }} aria-hidden="true">{open ? '▾' : '▸'}</span>
             </span>
           </button>
           {open && (
@@ -3963,7 +3965,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
               role="listbox"
               aria-label="Font"
               onPointerDown={(e) => e.stopPropagation()}
-              style={{ maxHeight: sheet ? 220 : 190, overflowY: 'auto', margin: '2px 0 4px', borderTop: '1px solid #2a2c31', borderBottom: '1px solid #2a2c31' }}
+              style={{ maxHeight: sheet ? 220 : 190, overflowY: 'auto', margin: '2px 0 4px', borderTop: '1px solid var(--signature-line)', borderBottom: '1px solid var(--signature-line)' }}
             >
               {FONT_OPTIONS.map((f) => {
                 const on = (f.value || '') === cur
@@ -3977,13 +3979,13 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                       display: 'flex', alignItems: 'center', gap: 8, width: '100%',
                       padding: sheet ? '10px 18px' : '6px 11px', minHeight: sheet ? 40 : undefined,
                       border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left',
-                      color: on ? '#f8f7f3' : '#ededed', fontWeight: on ? 600 : 400,
+                      color: on ? 'var(--signature-bright)' : 'var(--signature-text)', fontWeight: on ? 600 : 400,
                       fontFamily: f.value || 'inherit', fontSize: sheet ? 14 : 13,
                     }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = '#1a1b1f' }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--signature-card)' }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'none' }}
                   >
-                    <span aria-hidden="true" style={{ width: 12, flex: '0 0 12px', fontFamily: 'inherit', color: 'var(--ut-gold, #dcbb5e)' }}>{on ? '✓' : ''}</span>
+                    <span aria-hidden="true" style={{ width: 12, flex: '0 0 12px', fontFamily: 'inherit', color: 'var(--menu-accent, #dcbb5e)' }}>{on ? '✓' : ''}</span>
                     <span>{f.label}</span>
                   </button>
                 )
@@ -4015,14 +4017,14 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
       const setLevel = (lv, patch) => onSetProp?.('levels', withLevel(drawing, lv, patch))
       const setBand = (a, b, patch) => onSetProp?.('fills', withBand(drawing, a, b, patch))
       const rowH = sheet ? 34 : 22
-      const cap = { padding: sheet ? '8px 18px 3px' : '6px 11px 3px', fontSize: 10.5, color: '#93939a', fontWeight: 600 }
+      const cap = { padding: sheet ? '8px 18px 3px' : '6px 11px 3px', fontSize: 10.5, color: 'var(--signature-faint)', fontWeight: 600 }
       const swatch = (color, onClick, title) => (
         <button
           type="button" title={title} onClick={onClick}
           style={{
             width: sheet ? 22 : 14, height: sheet ? 22 : 14, borderRadius: 4, flex: 'none',
             background: color, border: 'none',
-            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.12)', cursor: 'pointer', padding: 0,
+            boxShadow: 'inset 0 0 0 1px var(--pick-swatch-edge, rgba(255, 255, 255, 0.12))', cursor: 'pointer', padding: 0,
           }}
         />
       )
@@ -4033,9 +4035,9 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
             style={{
               ...rowStyle, width: '100%', border: 'none', cursor: 'pointer', borderRadius: 6,
               fontFamily: 'inherit', color: 'var(--menu-text, #ededed)', textAlign: 'left',
-              background: fibOpen ? '#1a1b1f' : 'none',
+              background: fibOpen ? 'var(--signature-card)' : 'none',
             }}
-            onMouseEnter={(e) => { if (!fibOpen) e.currentTarget.style.background = '#1a1b1f' }}
+            onMouseEnter={(e) => { if (!fibOpen) e.currentTarget.style.background = 'var(--signature-card)' }}
             onMouseLeave={(e) => { if (!fibOpen) e.currentTarget.style.background = 'none' }}
           >
             <span style={labelStyle}>{item.label}</span>
@@ -4044,7 +4046,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
           {fibOpen && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              style={{ maxHeight: sheet ? 300 : 330, overflowY: 'auto', margin: '2px 0 4px', borderTop: '1px solid #2a2c31', borderBottom: '1px solid #2a2c31' }}
+              style={{ maxHeight: sheet ? 300 : 330, overflowY: 'auto', margin: '2px 0 4px', borderTop: '1px solid var(--signature-line)', borderBottom: '1px solid var(--signature-line)' }}
             >
               <div style={cap}>Levels</div>
               {levels.map((lv) => (
@@ -4056,9 +4058,9 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                     style={{
                       width: 13, height: 13, flex: 'none', padding: 0, cursor: 'pointer', borderRadius: 3,
                       border: 'none',
-                      boxShadow: lv.visible ? 'inset 0 0 0 1px rgba(248,247,243,0.28)' : 'inset 0 0 0 1.5px rgba(248,247,243,0.22)',
-                      background: lv.visible ? '#2c2e33' : 'transparent',
-                      color: '#f8f7f3', fontSize: 9, lineHeight: 1, fontWeight: 700,
+                      boxShadow: lv.visible ? 'inset 0 0 0 1px color-mix(in srgb, var(--signature-bright) 28%, transparent)' : 'inset 0 0 0 1.5px color-mix(in srgb, var(--signature-bright) 28%, transparent)',
+                      background: lv.visible ? 'var(--signature-sel)' : 'transparent',
+                      color: 'var(--signature-bright)', fontSize: 9, lineHeight: 1, fontWeight: 700,
                     }}
                   >{lv.visible ? '✓' : ''}</button>
                   <span style={{
@@ -4076,7 +4078,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                     style={{
                       marginLeft: 'auto', width: 18, height: 18, flex: 'none', padding: 0, cursor: 'pointer',
                       border: 'none', background: 'none', lineHeight: 1,
-                      color: levelAlerts?.has(lv.key) ? 'var(--ut-gold, #dcbb5e)' : '#6f6c66',
+                      color: levelAlerts?.has(lv.key) ? 'var(--menu-accent, #dcbb5e)' : 'var(--signature-faint)',
                     }}
                   >
                     <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
@@ -4101,9 +4103,9 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                       style={{
                         width: 13, height: 13, flex: 'none', padding: 0, cursor: 'pointer', borderRadius: 3,
                         border: 'none',
-                        boxShadow: st.enabled ? 'inset 0 0 0 1px rgba(248,247,243,0.28)' : 'inset 0 0 0 1.5px rgba(248,247,243,0.22)',
-                        background: st.enabled ? '#2c2e33' : 'transparent',
-                        color: '#f8f7f3', fontSize: 9, lineHeight: 1, fontWeight: 700,
+                        boxShadow: st.enabled ? 'inset 0 0 0 1px color-mix(in srgb, var(--signature-bright) 28%, transparent)' : 'inset 0 0 0 1.5px color-mix(in srgb, var(--signature-bright) 28%, transparent)',
+                        background: st.enabled ? 'var(--signature-sel)' : 'transparent',
+                        color: 'var(--signature-bright)', fontSize: 9, lineHeight: 1, fontWeight: 700,
                       }}
                     >{st.enabled ? '✓' : ''}</button>
                     <span style={{
@@ -4152,8 +4154,8 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     border: 'none',
                     borderRadius: 6,
-                    background: on ? '#2c2e33' : 'rgba(248,247,243,0.06)',
-                    color: on ? '#f8f7f3' : '#a9a59b',
+                    background: on ? 'var(--signature-sel)' : 'var(--pick-fill, rgba(248, 247, 243, 0.06))',
+                    color: on ? 'var(--signature-bright)' : 'var(--signature-dim)',
                     cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, lineHeight: 1,
                     fontSize: sheet ? 13 : 11,
                   }}
@@ -4175,19 +4177,19 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
             aria-label="Smaller text"
             style={{
               width: sheet ? 34 : 24, height: sheet ? 34 : 24, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              border: 'none', borderRadius: 6, background: 'rgba(248,247,243,0.06)',
-              color: '#ededed', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, lineHeight: 1, fontSize: sheet ? 12 : 10,
+              border: 'none', borderRadius: 6, background: 'var(--pick-fill, rgba(248, 247, 243, 0.06))',
+              color: 'var(--signature-text)', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, lineHeight: 1, fontSize: sheet ? 12 : 10,
             }}
           >A−</button>
-          <span style={{ minWidth: 26, textAlign: 'center', color: '#a9a59b', fontSize: sheet ? 14 : 12, fontVariantNumeric: 'tabular-nums' }}>{curFontSize}</span>
+          <span style={{ minWidth: 26, textAlign: 'center', color: 'var(--signature-dim)', fontSize: sheet ? 14 : 12, fontVariantNumeric: 'tabular-nums' }}>{curFontSize}</span>
           <button
             onClick={() => bumpFont(1)}
             title="Bigger"
             aria-label="Bigger text"
             style={{
               width: sheet ? 34 : 24, height: sheet ? 34 : 24, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              border: 'none', borderRadius: 6, background: 'rgba(248,247,243,0.06)',
-              color: '#ededed', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, lineHeight: 1, fontSize: sheet ? 16 : 13,
+              border: 'none', borderRadius: 6, background: 'var(--pick-fill, rgba(248, 247, 243, 0.06))',
+              color: 'var(--signature-text)', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 700, lineHeight: 1, fontSize: sheet ? 16 : 13,
             }}
           >A+</button>
         </span>
@@ -4214,8 +4216,8 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
               placeholder="Price…"
               style={{
                 flex: 1, minWidth: 0, padding: sheet ? '9px 10px' : '5px 8px',
-                background: '#0f1012', border: '1px solid #26282c',
-                borderRadius: 7, color: '#ededed', fontFamily: 'inherit',
+                background: 'var(--signature-well)', border: '1px solid var(--signature-row)',
+                borderRadius: 7, color: 'var(--signature-text)', fontFamily: 'inherit',
                 fontSize: sheet ? 14 : 12, outline: 'none',
               }}
             />
@@ -4223,8 +4225,8 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
               onClick={submitLevel}
               style={{
                 padding: sheet ? '0 16px' : '0 11px', minHeight: sheet ? 40 : undefined,
-                background: 'rgba(248,247,243,0.08)', border: 'none',
-                borderRadius: 7, color: '#f8f7f3', cursor: 'pointer',
+                background: 'var(--pick-fill-hi, rgba(248, 247, 243, 0.08))', border: 'none',
+                borderRadius: 7, color: 'var(--signature-bright)', cursor: 'pointer',
                 fontFamily: 'inherit', fontSize: sheet ? 14 : 12, fontWeight: 600,
               }}
             >Set</button>
@@ -4244,7 +4246,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
       return (
         <div key="positionAlerts" onPointerDown={(e) => e.stopPropagation()}
           style={{ padding: sheet ? '6px 18px 8px' : '4px 11px 6px' }}>
-          <div style={{ fontSize: 10.5, color: '#93939a', fontWeight: 600, marginBottom: 4 }}>
+          <div style={{ fontSize: 10.5, color: 'var(--signature-faint)', fontWeight: 600, marginBottom: 4 }}>
             {`${item.label} (${side})`}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -4260,10 +4262,10 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                   onClick={() => setOne(lv)}
                   style={{
                     flex: 1, padding: sheet ? '9px 8px' : '5px 8px',
-                    background: on ? '#2c2e33' : 'rgba(248,247,243,0.06)',
+                    background: on ? 'var(--signature-sel)' : 'var(--pick-fill, rgba(248, 247, 243, 0.06))',
                     border: 'none',
                     borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit', fontSize: sheet ? 13 : 11, fontWeight: 600,
-                    color: on ? '#f8f7f3' : '#ededed',
+                    color: on ? 'var(--signature-bright)' : 'var(--signature-text)',
                   }}
                 >{lv.label}</button>
               )
@@ -4274,9 +4276,9 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
             onClick={() => POSITION_LEVELS.filter((lv) => !levelAlerts?.has(levelKey(lv.level))).forEach(setOne)}
             style={{
               marginTop: 6, width: '100%', padding: sheet ? '9px 8px' : '5px 8px',
-              background: 'rgba(248,247,243,0.06)', border: 'none',
+              background: 'var(--pick-fill, rgba(248, 247, 243, 0.06))', border: 'none',
               borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit', fontSize: sheet ? 13 : 11, fontWeight: 600,
-              color: '#ededed',
+              color: 'var(--signature-text)',
             }}
           >All three</button>
         </div>
@@ -4305,10 +4307,10 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                 title={m.hint}
                 style={{
                   flex: 1, padding: sheet ? '9px 8px' : '5px 8px',
-                  background: alertBound === m.bound ? '#2c2e33' : 'rgba(248,247,243,0.06)',
+                  background: alertBound === m.bound ? 'var(--signature-sel)' : 'var(--pick-fill, rgba(248, 247, 243, 0.06))',
                   border: 'none',
                   borderRadius: 7,
-                  color: alertBound === m.bound ? '#f8f7f3' : '#a9a59b',
+                  color: alertBound === m.bound ? 'var(--signature-bright)' : 'var(--signature-dim)',
                   cursor: 'pointer', fontFamily: 'inherit', fontSize: sheet ? 13 : 11,
                   fontWeight: alertBound === m.bound ? 700 : 500,
                 }}
@@ -4318,12 +4320,10 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
         )}
         {alertOpen && (
           <div style={{ display: 'flex', gap: 6, padding: sheet ? '2px 18px 12px' : '2px 12px 8px' }} onPointerDown={(e) => e.stopPropagation()}>
-            {/* Fixed bright green/red — the drawing menu is ALWAYS a dark --menu-*
-                surface, so theme-variable colors (which flip dark on light) would
-                be unreadable here. */}
+            {/* Two directions, not a gain and a loss: plain buttons, like the ones above them. */}
             {[
-              { dir: 'above', label: '▲ Above', col: '#3cb868' },
-              { dir: 'below', label: '▼ Below', col: '#ff5b5b' },
+              { dir: 'above', label: 'Above' },
+              { dir: 'below', label: 'Below' },
             ].map(b => (
               <button
                 key={b.dir}
@@ -4331,9 +4331,9 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
                 title={`Alert when price crosses ${b.dir} this ${drawing?.type === 'horizontal' || drawing?.type === 'hray' ? 'line' : 'trendline'}${alertBound ? ' — and it follows the line if you move it' : ' — at a fixed level'}`}
                 style={{
                   flex: 1, padding: sheet ? '10px 8px' : '6px 8px',
-                  background: 'rgba(248,247,243,0.04)', border: `1px solid ${b.col}`,
-                  borderRadius: 7, color: b.col, cursor: 'pointer',
-                  fontFamily: 'inherit', fontSize: sheet ? 14 : 12, fontWeight: 700,
+                  background: 'var(--pick-fill, rgba(248, 247, 243, 0.06))', border: 'none',
+                  borderRadius: 7, color: 'var(--signature-text)', cursor: 'pointer',
+                  fontFamily: 'inherit', fontSize: sheet ? 14 : 12, fontWeight: 600,
                 }}
               >{b.label}</button>
             ))}
@@ -4376,13 +4376,14 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
     )
   }
 
-  const divider = (key) => <div key={key} style={{ height: 1, background: '#2a2c31', margin: '4px 6px' }} />
+  const divider = (key) => <div key={key} style={{ height: 1, background: 'var(--signature-line)', margin: '4px 6px' }} />
 
   const inner = (
     <div
       ref={menuRef}
       onPointerDown={(e) => e.stopPropagation()}
       style={shell}
+      data-menus={menusOfPage()}
       data-guide="chart.drawingMenu"
     >
       {sheet && (
@@ -4392,14 +4393,14 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
       )}
 
       {/* ⭐ UCT SIGNATURE: the drawing's name heads the menu as a small grey group label. */}
-      <div data-drawing-menu-name="" style={{ padding: sheet ? '4px 18px 3px' : '5px 10px 3px', fontSize: sheet ? 12 : 10.5, color: '#93939a', fontWeight: 600 }}>
+      <div data-drawing-menu-name="" style={{ padding: sheet ? '4px 18px 3px' : '5px 10px 3px', fontSize: sheet ? 12 : 10.5, color: 'var(--signature-faint)', fontWeight: 600 }}>
         {drawingMenuName(drawing)}
       </div>
       {sections.map((section, i) => (
         <React.Fragment key={section.id}>
           {i > 0 && divider(`sep-${section.id}`)}
           {section.title && (
-            <div style={{ padding: sheet ? '8px 18px 3px' : '8px 10px 3px', fontSize: 10.5, color: '#93939a', fontWeight: 600 }}>
+            <div style={{ padding: sheet ? '8px 18px 3px' : '8px 10px 3px', fontSize: 10.5, color: 'var(--signature-faint)', fontWeight: 600 }}>
               {section.title}
             </div>
           )}
@@ -4445,7 +4446,8 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
   return (
     <div
       onPointerDown={onClose}
-      style={{ position: 'fixed', inset: 0, zIndex: 20, background: 'rgba(0,0,0,0.35)' }}
+      data-menus={menusOfPage()}
+      style={{ position: 'fixed', inset: 0, zIndex: 20, background: 'var(--pick-scrim, rgba(0, 0, 0, 0.35))' }}
     >
       {inner}
     </div>

@@ -129,6 +129,8 @@ function BoardTabs({ boards, openId, api, onPick }) {
   )
 }
 
+const NO_FILTERS = 'No filters yet: every trade counts.'
+
 /** The tabs of the one Customize window (windows.jsx), each a kind of `open`. */
 const CUSTOMIZE = ['picker', 'boards', 'settings']
 
@@ -141,6 +143,9 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
   const customizing = CUSTOMIZE.includes(open?.kind) && !open.into
   const customize = e => (customizing ? onClose() : show(onBoard ? 'picker' : 'boards', e))
   const moving = onBoard && tablet && boards.edit
+  // While the filters are open beside the board their line under the bar is already there: ticking the first one must
+  // not push the window down under the pointer (a press on Done after typing a symbol used to land on nothing).
+  const narrowing = open?.kind === 'filters' && !phone && !tablet
   const shot = useRef(null)
   const ruled = menu.items.findIndex(it => it.line), apart = ruled < 0 ? menu.items.length : ruled   // where the ruled group starts
   const icon = (name, size = 14) => <UIcon name={name} size={size} gold={false} />
@@ -172,13 +177,13 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
           </span>
         </div>
       </div>
-      {(chips.length > 0 || note) && (
+      {(chips.length > 0 || note || narrowing) && (
         <div className={s.status} data-testid="board-status">
           {chips.map(c => (
             <button key={`${c.key}:${c.value}`} type="button" className={s.chip} aria-label={`Stop filtering by ${c.label}`} onClick={() => api.setSetting(...c.off)}>{c.label}{icon('x', 10)}</button>
           ))}
           {chips.length > 1 && <button type="button" className={s.quiet} onClick={() => Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v))}>Clear filters</button>}
-          <span className={s.barNote} role="status" title={noteHint}>{note}</span>
+          <span className={s.barNote} role="status" title={noteHint}>{note || (narrowing && !chips.length ? NO_FILTERS : '')}</span>
         </div>
       )}
     </div>

@@ -45,7 +45,7 @@ const chevron = c => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/20
 export const INKS = Object.freeze({
   dark: { text: '#ededed', bright: '#f8f7f3', gold: '#dcbb5e', warn: '#e0a84e', error: '#ed766b', good: '#3fbf9a', blue: '#6ea8fe', violet: '#b79cfb', teal: '#2dd4bf', orange: '#fb923c',
     pairs: { 'green-red': ['#3fbf9a', '#ed766b'], 'blue-orange': ['#5aadff', '#ff9d45'], 'red-green': ['#e87878', '#2faf68'] } },
-  light: { text: '#1f2328', bright: '#0b0e11', gold: '#7a5c16', warn: '#7a5c16', error: '#b12f2f', good: '#1a703f', blue: '#1d5fc4', violet: '#6b46c1', teal: '#0f6b63', orange: '#a04a08',
+  light: { text: '#1f2328', bright: '#0b0e11', gold: '#7a5c16', warn: '#7a5c16', error: '#b12f2f', good: '#1a703f', blue: '#1c5dbf', violet: '#6b46c1', teal: '#0f6b63', orange: '#9d4808',
     pairs: { 'green-red': ['#1a703f', '#b12f2f'], 'blue-orange': ['#1a56b0', '#9a4c00'], 'red-green': ['#b12f2f', '#1a703f'] } },
 })
 /** Whether a card reads as light: dark words read better on it than light ones. */
@@ -92,7 +92,7 @@ export function colourVars({ bg = null, bg2 = null, ink = null, up = null, down 
   const onFill = c => (contrastRatio(c, '#000000') >= contrastRatio(c, '#ffffff') ? '#000000' : '#ffffff')
   const dim = tone(0.3)
   return {
-    '--jb-card': bg2 ? `linear-gradient(180deg, ${top}, ${foot})` : card,
+    '--jb-card': bg2 ? `linear-gradient(180deg, ${top}, ${foot})` : card, '--jb-ground': card,
     colorScheme: light ? 'light' : 'dark',
     // surfaces
     '--bg-surface': card, '--set-card': card, '--widget-canvas': card,

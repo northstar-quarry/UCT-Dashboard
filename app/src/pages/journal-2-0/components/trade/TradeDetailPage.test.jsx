@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Link } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
@@ -46,6 +46,13 @@ vi.mock('../../lib/sendToJournal', () => ({
 
 const FAKE_BLOB = new Blob(['png'], { type: 'image/png' })
 
+// The page's head: Replay, Research and the "…" menu (what a member does with a trade).
+const more = () => fireEvent.click(screen.getByRole('button', { name: 'More for this trade' }))
+const research = () => fireEvent.click(screen.getByRole('button', { name: 'Research' }))
+const row = (name) => screen.getByRole('menuitem', { name })
+/** The value under a name in the result strip. */
+const figure = (name) => within(screen.getByTestId('trade-outcome-grid')).getByText(name).nextElementSibling
+
 // The page now mounts ChartPane (the same chart /charts renders) instead of a
 // bare StockChart. ChartPane is lazy + imports the very same StockChart module,
 // so stubbing it here still covers the pane's inner chart — the sym/tf the
@@ -65,7 +72,7 @@ vi.mock('./PlanGradeCard', () => ({ default: () => <div data-testid="plan-grade-
 // elsewhere; stub it here exactly as TickerPopup.test.jsx does so the Compare
 // action can be exercised without its real dropdown/fetch machinery. The
 // stub deliberately hands back a LOWERCASE comparator so these tests pin the
-// page's own uppercasing, not SymbolSearch's.
+// page's own uppercasing, not SymbolSearch's. (Compare opens it at once: CompareSymbolSearch hands it `openAtOnce`.)
 vi.mock('../../../../components/chart/SymbolSearch', () => ({
   default: ({ sym, onSymbolChange, displayLabel }) => (
     <button data-sym={sym == null ? '' : String(sym)} onClick={() => onSymbolChange('amd')}>{displayLabel || sym || 'search'}</button>
@@ -129,9 +136,9 @@ const T1 = {
 }
 
 const swrData = {
-  // No `excursion` key → pending state.
+  // No `excursion` key → not worked out yet.
   '/api/j2/trades/t1': { trade: T1, tradeRef: 'ref1', brokerActivities: [] },
-  // Real excursion → colored % + bar-approx label + MFE/MAE overlay.
+  // Real excursion → the two figures, and the best and worst price on the chart.
   '/api/j2/trades/treal': {
     trade: { ...T1, id: 'treal', symbol: 'REAL' },
     brokerActivities: [],
@@ -140,7 +147,7 @@ const swrData = {
       exitEfficiency: 0.667, missedR: 1, trueR: 2.5, barResolution: '5', dataQuality: 'intraday_5m',
     },
   },
-  // Insufficient tier → "N/A".
+  // Insufficient tier → no bars to read them from.
   '/api/j2/trades/tinsuff': {
     trade: { ...T1, id: 'tinsuff', symbol: 'INSF' },
     brokerActivities: [],
@@ -149,7 +156,7 @@ const swrData = {
       barResolution: null, dataQuality: 'insufficient',
     },
   },
-  // Options underlying tier → labeled "underlying-based".
+  // Options: only the stock's own price is known.
   '/api/j2/trades/tunder': {
     trade: { ...T1, id: 'tunder', symbol: 'UNDR' },
     brokerActivities: [],
@@ -171,6 +178,9 @@ const swrData = {
   '/api/j2/trades/missing': null,
 }
 
+// SWR's own refresh for the whole app: what lib/invalidateJournal.js is handed.
+const everywhere = vi.fn()
+
 // TERM-033: keys whose read FAILED (the fetcher throws; SWR reports `error`).
 const swrErrors = {
   '/api/j2/trades/broken': Object.assign(new Error('Request failed (500)'), { status: 500 }),
@@ -184,11 +194,13 @@ vi.mock('swr', () => ({
     isLoading: false,
     mutate: vi.fn(),
   }),
+  useSWRConfig: () => ({ mutate: everywhere }),
 }))
 
 beforeEach(() => {
   navigateSpy.mockClear()
-  global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }))
+  everywhere.mockClear()
+  globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }))
   mockFlags.tradePng = true
   mockFlags.adherence = true
   renderTradeCardPngMock.mockReset().mockResolvedValue(FAKE_BLOB)
@@ -222,61 +234,40 @@ describe('TradeDetailPage', () => {
     expect(await screen.findByTestId('chart', {}, { timeout: 8000 })).toHaveTextContent('NVDA:D')
   })
 
-  it('shows the no-stop R label + an Add-stop affordance', () => {
+  it('no stop logged: a dash that says why, and the way to add one', () => {
     renderPage()
-    expect(screen.getByText('R: — (no stop logged)')).toBeInTheDocument()
+    expect(figure('R-multiple')).toHaveTextContent('No stop was logged, so there is no risk to measure by.')
+    expect(within(figure('R-multiple')).getByText('—')).toHaveAttribute('title', 'No stop was logged, so there is no risk to measure by.')
     expect(screen.getByRole('button', { name: '+ Add stop' })).toBeInTheDocument()
   })
 
-  it('renders the excursion-analysis placeholder copy (pending, no excursion)', () => {
+  // The two figures read off the price bars: a number, or a dash with its reason. Never "Pending", "N/A" or a made-up number.
+  it.each([
+    ['not worked out yet', 't1', '—', /Worked out overnight/, '—', /Worked out overnight/],
+    ['worked out', 'treal', '67%', null, '+2.50R', null],
+    ['no price bars', 'tinsuff', '—', /There are no price bars/, '—', /There are no price bars/],
+    ['an option, and the price never went against it', 'tunder', '—', /Not worked out for options/, '—', /never moved against you/],
+  ])('exit efficiency and true R, %s', (_, id, efficiency, whyE, trueR, whyR) => {
+    renderPage(id)
+    for (const [name, says, why] of [['Exit efficiency', efficiency, whyE], ['True R', trueR, whyR]]) {
+      const value = figure(name)
+      expect(value.textContent.startsWith(says)).toBe(true)
+      if (why) expect(within(value).getByText('—').title).toMatch(why)
+      else expect(value.textContent).toBe(says)
+      // what a number means is on the number
+      expect(Boolean(value.parentElement.title)).toBe(!why)
+    }
+    expect(screen.queryByText(/Pending|N\/A|bar-approx|underlying-based/)).toBeNull()
+  })
+
+  it('keeps the executions folded until they are asked for', () => {
     renderPage()
-    expect(
-      screen.getByText('Excursion analysis coming — computed nightly from intraday bars'),
-    ).toBeInTheDocument()
-  })
-
-  it('null excursion shows the Pending exit-efficiency state', () => {
-    renderPage()
-    // BOTH excursion-fed cells (Exit efficiency + True R) share the honest
-    // pending state — exactly two, never a fabricated number.
-    expect(screen.getAllByText('Pending')).toHaveLength(2)
-  })
-
-  it('a real excursion renders the % + bar-approx resolution label', () => {
-    renderPage('treal')
-    expect(screen.getByText('66.70%')).toBeInTheDocument()          // 0.667 ratio
-    expect(screen.getByText('bar-approx · 5m')).toBeInTheDocument()
-    // footer swaps off the pending copy to the methodology
-    expect(screen.getByText(/exit efficiency = captured/)).toBeInTheDocument()
-  })
-
-  it('renders True R from the excursion (stop-free, signed, colored)', () => {
-    renderPage('treal')
-    expect(screen.getByText('+2.50R')).toBeInTheDocument()
-  })
-
-  it('True R shows the no-adverse dash when trueR is null on a computed excursion', () => {
-    renderPage('tunder') // fixture has no trueR field
-    const dashes = screen.getAllByTitle(/Never traded against your entry/)
-    expect(dashes).toHaveLength(1)
-  })
-
-  it('insufficient data quality shows N/A', () => {
-    renderPage('tinsuff')
-    // Exit efficiency + True R both degrade to N/A on the insufficient tier.
-    expect(screen.getAllByText('N/A')).toHaveLength(2)
-    expect(screen.queryByText('Pending')).not.toBeInTheDocument()
-  })
-
-  it('underlying data quality is labeled underlying-based', () => {
-    renderPage('tunder')
-    expect(screen.getByText('underlying-based')).toBeInTheDocument()
-  })
-
-  it('keeps the executions section collapsed by default', () => {
-    renderPage()
-    const summary = screen.getByText('Executions')
-    expect(summary.closest('details')).not.toHaveAttribute('open')
+    const door = screen.getByRole('button', { name: 'Executions' })
+    expect(door).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('table')).toBeNull()
+    fireEvent.click(door)
+    expect(door).toHaveAttribute('aria-expanded', 'true')
+    expect(within(screen.getByRole('table')).getByText('Entry')).toBeVisible()
   })
 
   it('ArrowRight navigates to the next trade in the filtered set', () => {
@@ -324,19 +315,20 @@ describe('TradeDetailPage — nothing stands on the arrows', () => {
 })
 
 // A trade saved with a date and no time: its arrows belong to its own dates on the daily chart and to no bar of
-// an intraday chart, and the chart card says why. The caption used to test the stamp for a missing 'T', which a
+// an intraday chart, and there the chart says why. The caption used to test the stamp for a missing 'T', which a
 // SAVED stamp always has, so it never showed; and the arrow was drawn on the first intraday bar of the entry day.
+// On a daily chart nothing is missing, so nothing is said.
 describe('TradeDetailPage — a trade logged with a date and no time', () => {
-  const CAPTION = /No execution times logged, so the arrows show on daily and weekly charts\./
+  const CAPTION = 'This trade was logged without times, so its arrows show on the daily and weekly charts.'
   const chart = () => screen.findByTestId('chart', {}, { timeout: 8000 })
 
-  it('daily chart: the arrows sit on the trade\'s own dates, and the caption shows', async () => {
+  it('daily chart: the arrows sit on the trade\'s own dates, and there is nothing to explain', async () => {
     renderPage('tstored')
     expect(await chart()).toHaveAttribute('data-markers', 'BUY 100@2026-05-01|SELL Win@2026-05-04')
-    expect(screen.getByText(CAPTION)).toBeInTheDocument()
+    expect(screen.queryByText(CAPTION)).toBeNull()
   })
 
-  it('intraday chart: no arrow is drawn, and the caption still shows', async () => {
+  it('intraday chart: no arrow is drawn, and the page says why', async () => {
     renderPage('tstored')
     await chart()
     fireEvent.click(screen.getByRole('button', { name: '5m' }))
@@ -361,7 +353,8 @@ describe('TradeDetailPage — a trade logged with a date and no time', () => {
 describe('TradeDetailPage — Save to Notebook (Wave 1, P1-1: tradeRef)', () => {
   it('captures this trade\'s chart, framed to the holding window, tagged with tradeRef', async () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /save to notebook/i }))
+    more()
+    fireEvent.click(row('Save to Notebook'))
     fireEvent.click(await screen.findByText('Notebook inbox'))
 
     await waitFor(() => expect(sendCaptureMock).toHaveBeenCalledTimes(1))
@@ -384,71 +377,53 @@ describe('TradeDetailPage — Save to Notebook (Wave 1, P1-1: tradeRef)', () => 
   })
 })
 
-describe('TradeDetailPage — Research trigger (Full Research / Ask AI / Compare)', () => {
-  it('opens without disturbing the other 4 CTA elements', () => {
+describe('TradeDetailPage — Research (Full research / Ask the UCT Agent / Compare)', () => {
+  it('is one button beside Replay, and holds the three', () => {
     renderPage()
-    expect(screen.getByRole('button', { name: /research/i })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /^research$/i }))
-    expect(screen.getByRole('button', { name: 'Full Research' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /ask the uct agent about nvda/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /compare nvda with/i })).toBeInTheDocument()
-    // The pre-existing CTA elements are untouched (ShareToFloor renders null
-    // under this file's SWR stub — /api/community/status resolves to null —
-    // same as every other test in this file, so it's not asserted here).
     expect(screen.getByRole('button', { name: 'Replay' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /save to notebook/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /save image/i })).toBeInTheDocument()
+    research()
+    expect(screen.getAllByRole('menuitem')).toEqual([row('Full research'), row('Ask the UCT Agent about NVDA'), row('Compare NVDA with…')])
   })
 
-  it('Full Research navigates to the canonical /research/:sym route, tagged with a return-context marker (Seam 12), and closes the menu', () => {
+  it('Full research navigates to the canonical /research/:sym route, tagged with a return-context marker (Seam 12), and closes the menu', () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /^research$/i }))
-    fireEvent.click(screen.getByRole('button', { name: 'Full Research' }))
+    research()
+    fireEvent.click(row('Full research'))
     expect(navigateSpy).toHaveBeenCalledWith('/research/NVDA?from=trade%3At1')
-    expect(screen.queryByRole('button', { name: 'Full Research' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('Ask AI navigates to the same route with ?section=ai, tagged with a return-context marker (Seam 12)', () => {
+  it('Ask the UCT Agent navigates to the same route with ?section=ai, tagged with a return-context marker (Seam 12)', () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /^research$/i }))
-    fireEvent.click(screen.getByRole('button', { name: /ask the uct agent about nvda/i }))
+    research()
+    fireEvent.click(row('Ask the UCT Agent about NVDA'))
     expect(navigateSpy).toHaveBeenCalledWith('/research/NVDA?section=ai&from=trade%3At1')
   })
 
-  it('Compare reveals the "+ Compare" picker, and a comparator navigates to the exact canonical compare route (uppercased), tagged with a return-context marker (Seam 12)', () => {
+  it('Compare opens the ticker search with the real current sym (Identity Normalization Hardening V1), and a comparator navigates to the exact canonical compare route (uppercased), tagged with a return-context marker (Seam 12)', async () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /^research$/i }))
-    fireEvent.click(screen.getByRole('button', { name: /compare nvda with/i }))
-    fireEvent.click(screen.getByRole('button', { name: '+ Compare' }))
+    research()
+    fireEvent.click(row('Compare NVDA with…'))
+    expect(screen.queryByRole('menu')).toBeNull()
+    const search = await waitFor(() => { const el = document.querySelector('[data-sym="NVDA"]'); expect(el).not.toBeNull(); return el })
+    fireEvent.click(search)
     expect(navigateSpy).toHaveBeenCalledWith('/research/NVDA/compare/AMD?from=trade%3At1')
-    expect(screen.queryByRole('button', { name: 'Full Research' })).not.toBeInTheDocument()
-  })
-
-  it('the Compare picker receives the real current sym, not null (Identity Normalization Hardening V1)', () => {
-    renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /^research$/i }))
-    fireEvent.click(screen.getByRole('button', { name: /compare nvda with/i }))
-    expect(screen.getByRole('button', { name: '+ Compare' })).toHaveAttribute('data-sym', 'NVDA')
   })
 })
 
-describe('TradeDetailPage — trade-card PNG actions', () => {
-  it('hides Save/Copy image when the tradePng flag is off', () => {
+describe('TradeDetailPage — the picture of a trade', () => {
+  it('is not in the menu when the tradePng flag is off', () => {
     mockFlags.tradePng = false
     renderPage()
-    expect(screen.queryByRole('button', { name: /save image/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /copy image/i })).not.toBeInTheDocument()
+    more()
+    expect(row('Save to Notebook')).toBeInTheDocument()      // the menu did open
+    expect(screen.queryByRole('menuitem', { name: /picture/i })).toBeNull()
   })
 
-  it('shows Save/Copy image buttons when the flag is on', () => {
+  it('Save picture renders the card then downloads it', async () => {
     renderPage()
-    expect(screen.getByRole('button', { name: /save image/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /copy image/i })).toBeInTheDocument()
-  })
-
-  it('clicking Save image renders the card then downloads it', async () => {
-    renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /save image/i }))
+    more()
+    fireEvent.click(row('Save picture'))
     await waitFor(() => expect(downloadBlobMock).toHaveBeenCalled())
     expect(renderTradeCardPngMock).toHaveBeenCalledWith(
       expect.objectContaining({ symbol: 'NVDA' }),
@@ -456,10 +431,42 @@ describe('TradeDetailPage — trade-card PNG actions', () => {
     expect(downloadBlobMock).toHaveBeenCalledWith(FAKE_BLOB, 'NVDA-trade.png')
   })
 
-  it('clicking Copy image renders the card then copies it to the clipboard', async () => {
+  it('Copy picture renders the card, copies it to the clipboard, and the page says so', async () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /copy image/i }))
+    more()
+    fireEvent.click(row('Copy picture'))
     await waitFor(() => expect(copyBlobMock).toHaveBeenCalledWith(FAKE_BLOB))
+    expect(await screen.findByText('Picture copied.')).toBeInTheDocument()
+  })
+
+  it('a browser that cannot copy one, and a picture that could not be made, are said in words', async () => {
+    copyBlobMock.mockResolvedValue(false)
+    renderPage()
+    more()
+    fireEvent.click(row('Copy picture'))
+    expect(await screen.findByText('This browser cannot copy pictures. Use Save picture.')).toBeInTheDocument()
+    renderTradeCardPngMock.mockRejectedValue(new Error('canvas'))
+    more()
+    fireEvent.click(row('Save picture'))
+    expect(await screen.findByText('The picture could not be made.')).toBeInTheDocument()
+  })
+})
+
+describe('TradeDetailPage — what the member writes', () => {
+  // Each saved for this page alone: the log and the boards kept the old setup and the old R until they were next read (2026-12-28).
+  it('a change that is in the numbers is told to the whole Journal; a note is in none of them', async () => {
+    renderPage()
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'a thought' } })
+    fireEvent.blur(screen.getByLabelText('Notes'))
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trades/t1', expect.objectContaining({ body: JSON.stringify({ notes: 'a thought' }) })))
+    await act(async () => {})
+    expect(everywhere).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '+ Add stop' }))
+    fireEvent.change(screen.getByLabelText('Your stop when you entered'), { target: { value: '95' } })
+    fireEvent.click(within(screen.getByTestId('trade-outcome-grid')).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(everywhere).toHaveBeenCalledTimes(1))
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trades/t1', expect.objectContaining({ body: JSON.stringify({ originalStop: 95 }) }))
+    expect(everywhere.mock.calls[0][0]('/api/j2/trades')).toBe(true)
   })
 
   // Seam 12 fix (Journal / Trade Lifecycle Convergence V1): a confirmed
@@ -473,7 +480,7 @@ describe('TradeDetailPage — trade-card PNG actions', () => {
       fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'unsaved thought' } })
       // No blur fired — this is exactly the gap onBlur-only flushing left open.
       unmount()
-      expect(global.fetch).toHaveBeenCalledWith(
+      expect(globalThis.fetch).toHaveBeenCalledWith(
         '/api/j2/trades/t1',
         expect.objectContaining({
           method: 'PATCH',
@@ -499,7 +506,7 @@ describe('TradeDetailPage — trade-card PNG actions', () => {
     it('does not fire a PATCH on unmount when the Notes draft was never edited', () => {
       const { unmount } = renderPage()
       unmount()
-      expect(global.fetch).not.toHaveBeenCalledWith(
+      expect(globalThis.fetch).not.toHaveBeenCalledWith(
         '/api/j2/trades/t1',
         expect.objectContaining({ method: 'PATCH' }),
       )
@@ -509,7 +516,7 @@ describe('TradeDetailPage — trade-card PNG actions', () => {
       renderPage()
       fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'blurred thought' } })
       fireEvent.blur(screen.getByLabelText('Notes'))
-      expect(global.fetch).toHaveBeenCalledWith(
+      expect(globalThis.fetch).toHaveBeenCalledWith(
         '/api/j2/trades/t1',
         expect.objectContaining({
           method: 'PATCH',
@@ -523,7 +530,7 @@ describe('TradeDetailPage — trade-card PNG actions', () => {
 // Finish program, lane KEYS3 (Q6): after a move to a trade's page, keyboard focus lands on the
 // trade's own heading (lib/routeFocus.jsx reads `data-route-landing`), so the page's actions are
 // the next stops. It used to land before the page: the back link and Previous / Next came
-// first, and "Save to Notebook" was the fifth stop.
+// first, and "Save to Notebook" was the fifth stop. (Since 2026-12-28 it is a row of the "…" menu.)
 describe('lane KEYS3 (Q6): the trade page marks its landing on the trade\'s heading', () => {
   const TABBABLE = 'a[href], button:not([disabled]), select, input, textarea, [tabindex]:not([tabindex="-1"])'
   const stopsAfter = (el) => [...document.body.querySelectorAll(TABBABLE)]
@@ -536,31 +543,30 @@ describe('lane KEYS3 (Q6): the trade page marks its landing on the trade\'s head
     expect(h1.getAttribute('tabindex')).toBe('-1')
   })
 
-  it('"Save to Notebook" is within two stops of the landing (it was the fifth stop of the page)', async () => {
+  it('Replay, Research and the "…" menu are the next three stops', async () => {
     renderPage('t1')
     const h1 = await screen.findByRole('heading', { level: 1, name: 'NVDA' })
-    const save = await screen.findByRole('button', { name: /Save to Notebook/ })
-    const after = stopsAfter(h1)
-    expect(after.indexOf(save)).toBeGreaterThanOrEqual(0)
-    expect(after.indexOf(save)).toBeLessThanOrEqual(1)
+    expect(stopsAfter(h1).slice(0, 3).map((n) => n.getAttribute('aria-label'))).toEqual(['Replay', 'Research', 'More for this trade'])
     // NON-VACUITY: the back link and the Previous / Next buttons are real, and BEFORE the landing
-    const back = screen.getByRole('link', { name: /Trade Journal/ })
+    const back = screen.getByRole('link', { name: /Trades/ })
     expect(h1.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
   })
 })
 
-// P0.16: the plan-grade card sat below the fold (y about 1176 on a desktop, 1501 on a phone),
-// under the outcome grid, the excursion strip and the notes. It is the page's verdict on the
-// trade, so it now sits straight after the entry-context card and above the outcome numbers.
-describe('P0.16: the plan-grade card moves up', () => {
+// P0.16: the plan-grade card sat below the fold (y about 1176 on a desktop, 1501 on a phone), under the outcome grid, the
+// excursion strip and the notes. Since 2026-12-28 the page opens on the result and the chart, and the plan is the next
+// thing: with the strip and the empty cards gone it starts at about y 680 on a computer.
+describe('P0.16: the plan-grade card is high on the page', () => {
   beforeEach(() => latchNotebookFlags({ notebook_plan_grading_enabled: true }))
   afterEach(() => __resetNotebookFlags())
 
-  it('sits right after the entry-context card, above the outcome grid', async () => {
+  it('comes right after the result and the chart, above the notes', async () => {
     renderPage('t1')
     const stub = await screen.findByTestId('plan-grade-stub')
-    const outcome = screen.getByTestId('trade-outcome-grid')
-    expect(stub.compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const before = (el) => el.compareDocumentPosition(stub) & Node.DOCUMENT_POSITION_FOLLOWING
+    expect(before(screen.getByTestId('trade-outcome-grid'))).toBeTruthy()
+    expect(before(await screen.findByTestId('chart', {}, { timeout: 8000 }))).toBeTruthy()
+    expect(before(screen.getByRole('heading', { name: 'Notes and tags' }))).toBeFalsy()
   })
 
   it('is still below the page header, and is rendered ONCE (moved, not copied)', async () => {
@@ -571,7 +577,7 @@ describe('P0.16: the plan-grade card moves up', () => {
     expect(screen.getAllByTestId('plan-grade-stub')).toHaveLength(1)
   })
 
-  it('NON-VACUITY: with the flag off there is no card at all, and the outcome grid is still there', () => {
+  it('NON-VACUITY: with the flag off there is no card at all, and the result is still there', () => {
     __resetNotebookFlags()
     latchNotebookFlags({ notebook_plan_grading_enabled: false })
     renderPage('t1')

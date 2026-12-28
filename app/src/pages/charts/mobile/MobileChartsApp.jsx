@@ -738,7 +738,7 @@ export default function MobileChartsApp({
       {chartWidget ? (
         <>
           <div className={styles.chartCol}>
-          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} onSwipe={onStripSwipe} scrubStore={scrubStore} />
+          <MobileSymbolStrip sym={sym} onOpenSearch={() => setSheet('symbol')} tf={tf} onOpenTf={() => setSheet('tf')} onSwipe={onStripSwipe} scrubStore={scrubStore} appMenu={!embedded} />
           <div className={styles.chartArea}>
             {(review.position.total > 0 || navProbe) && (
               <ReviewNavControl
@@ -795,7 +795,7 @@ export default function MobileChartsApp({
           <MobileChartToolbar
             onOpenType={() => setSheet('type')}
             onOpenIndicators={(e) => openSheetFrom('indicators', e)}
-            onOpenWatchlist={handleOpenWatchlist}
+            onOpenWatchlist={embedded ? null : handleOpenWatchlist}
             onOpenMore={(e) => openSheetFrom('more', e)}
             indicatorCount={indicatorCount}
             onCreateIndicator={createIndicatorAllowed ? createIndicator : null}
@@ -899,8 +899,8 @@ export default function MobileChartsApp({
         sym={sym}
         widgets={otherWidgets}
         onOpenWidget={openWidgetScreen}
-        onAddWidget={handleAddFromSheet}
-        onOpenLayouts={() => setSheet('layouts')}
+        onAddWidget={embedded ? undefined : handleAddFromSheet}
+        onOpenLayouts={embedded ? undefined : () => setSheet('layouts')}
         activeLayoutName={layoutsActive?.name || null}
         onOpenBoards={() => setSheet('boards')}
         activeBoardName={_activeBoard ? tracingLabel(_activeBoard) : null}

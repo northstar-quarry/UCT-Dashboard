@@ -1,139 +1,64 @@
 /**
- * Advisory nudges strip (Phase F).
- *
- * Renders 0-3 nudges based on the state from useJ2Nudges:
- *   - loss-streak: count >= threshold.loss
- *   - win-streak: count >= threshold.win
- *   - stale: count >= 1
- *
- * Each nudge has a "Snooze" button that stores a 1-hour expiry in
- * localStorage keyed by accountId + nudge-type. Snoozed nudges don't
- * render until expiry.
+ * What there is to look at, over the open positions: one line ("4 things to look at") that opens to a row each; one thing
+ * alone is the line itself. A reminder can be put off for an hour (nudges.js), the broker's trades without a setup can be
+ * closed until the page is opened again.
  */
-
-import { useState, useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import useSWR from 'swr'
 import UIcon from '../../../components/ui/UIcon'
-import { tint } from '../lib/tint'
+import { nudgeItems, readSnoozed, reviewWords, snooze } from './nudges'
+import p from './pageParts.module.css'
+import s from './NudgesBanner.module.css'
 
-const SNOOZE_MS = 60 * 60 * 1000   // 1 hour
-const STORAGE_KEY_PREFIX = 'uct.j2.nudges.dismissed.'
-
-function readSnoozed(accountId) {
-  if (!accountId) return {}
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_PREFIX + accountId)
-    return raw ? JSON.parse(raw) : {}
-  } catch {
-    return {}
-  }
-}
-
-function writeSnoozed(accountId, map) {
-  if (!accountId) return
-  try {
-    localStorage.setItem(STORAGE_KEY_PREFIX + accountId, JSON.stringify(map))
-  } catch {
-    // ignore quota errors
-  }
-}
+const CLOSED_TRADES = '/journal/trades?seg=closed'
+const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : { total: 0 }))
 
 export default function NudgesBanner({ accountId, state }) {
+  const navigate = useNavigate()
   const [snoozed, setSnoozed] = useState(() => readSnoozed(accountId))
+  const [open, setOpen] = useState(false)
+  const [reviewClosed, setReviewClosed] = useState(false)
+  const { data } = useSWR('/api/j2/broker/unreviewed', fetcher, { refreshInterval: 60_000, revalidateOnFocus: false, shouldRetryOnError: false })
+  const review = reviewClosed ? 0 : data?.total ?? 0
 
-  // Reload when accountId changes (e.g., user switches accounts).
-  useEffect(() => {
-    setSnoozed(readSnoozed(accountId))
-  }, [accountId])
+  useEffect(() => { setSnoozed(readSnoozed(accountId)) }, [accountId])
 
-  const now = Date.now()
-
-  const isSnoozed = (key) => {
-    const expiry = snoozed[key]
-    return typeof expiry === 'number' && expiry > now
-  }
-
-  const snooze = (key) => {
-    const next = { ...snoozed, [key]: Date.now() + SNOOZE_MS }
-    setSnoozed(next)
-    writeSnoozed(accountId, next)
-  }
-
-  const visible = useMemo(() => {
-    if (!state) return []
-    const out = []
-    const { lossStreakCount, winStreakCount, staleCount, thresholds } = state
-    const T = thresholds || { loss: 3, win: 5, staleDays: 30 }
-    if (lossStreakCount >= T.loss && !isSnoozed('loss')) {
-      out.push({
-        key: 'loss',
-        icon: 'noEntry',
-        message: `${lossStreakCount} down today. Take 15?`,
-        tint: tint('set-bad', 10),
-        border: tint('set-bad', 50),
-      })
-    }
-    if (winStreakCount >= T.win && !isSnoozed('win')) {
-      out.push({
-        key: 'win',
-        icon: 'star-fill',
-        message: `${winStreakCount} in a row. Don't size up out of euphoria.`,
-        tint: tint('set-good', 10),
-        border: tint('set-good', 50),
-      })
-    }
-    if (staleCount > 0 && !isSnoozed('stale')) {
-      out.push({
-        key: 'stale',
-        icon: 'clock',
-        message: `${staleCount} position${staleCount === 1 ? '' : 's'} held ${T.staleDays}+ days with no notes — review these.`,
-        tint: tint('set-warn', 10),
-        border: tint('set-warn', 50),
-      })
-    }
+  const items = useMemo(() => {
+    const out = nudgeItems(state, snoozed)
+    if (review > 0) out.push({ key: 'review', sev: 'warning', icon: 'edit', message: reviewWords(review) })
     return out
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, snoozed])
+  }, [state, snoozed, review])
+  if (items.length === 0) return null
 
-  if (visible.length === 0) return null
-
+  const many = items.length > 1
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '0 0 12px' }}>
-      {visible.map((n) => (
-        <div
-          key={n.key}
-          role="status"
-          style={{
-            padding: '8px 12px',
-            background: n.tint,
-            border: `1px solid ${n.border}`,
-            borderRadius: 6,
-            fontSize: 12,
-            color: 'var(--text-bright)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-          }}
-        >
-          <span style={{ fontSize: 14 }}><UIcon name={n.icon} size={14} /></span>
-          <span style={{ flex: 1 }}>{n.message}</span>
-          <button
-            type="button"
-            onClick={() => snooze(n.key)}
-            aria-label={`Snooze ${n.key}-streak nudge`}
-            style={{
-              padding: '2px 10px',
-              background: 'transparent',
-              border: '1px solid var(--border)',
-              borderRadius: 6,
-              color: 'var(--text-muted)',
-              fontSize: 11,
-              cursor: 'pointer',
-            }}
-          >
-            Snooze 1h
-          </button>
-        </div>
-      ))}
+    <div className={s.box} role="region" aria-label="Things to look at">
+      {many && (
+        <button type="button" className={s.head} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <UIcon name="chevronRight" size={13} gold={false} />
+          <span className={s.count}>{items.length} things to look at</span>
+          {!open && <span className={s.first}>{items[0].message}</span>}
+        </button>
+      )}
+      {(open || !many) && (
+        <ul className={s.list}>
+          {items.map((n) => (
+            <li key={n.key} className={s.row} data-sev={n.sev}>
+              <UIcon name={n.icon} size={14} gold={false} />
+              <span className={s.words}>{n.message}</span>
+              {n.key === 'review' ? (
+                <>
+                  <button type="button" className={p.btn} onClick={() => navigate(CLOSED_TRADES)}>Add setups</button>
+                  <button type="button" className={s.close} aria-label="Dismiss" title="Dismiss" onClick={() => setReviewClosed(true)}><UIcon name="x" size={13} gold={false} /></button>
+                </>
+              ) : (
+                <button type="button" className={p.btn} aria-label={n.snoozeName} title="It comes back in an hour" onClick={() => setSnoozed(snooze(accountId, n.key, snoozed))}>Snooze 1 hour</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

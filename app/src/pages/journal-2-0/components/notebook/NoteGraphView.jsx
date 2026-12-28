@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { SkeletonBlock } from '../../../../components/Skeleton'
 import LoadFailed from '../LoadFailed'
+import p from './library/parts.module.css'
+import v from './noteViews.module.css'
 import styles from './NoteGraphView.module.css'
 import {
   ARROWS, byTitle, nearestInDirection, readGraphView, titleOf, writeGraphView,
@@ -570,25 +572,14 @@ export default function NoteGraphView({ onOpenNote }) {
     // (SkeletonBlock -- the same primitive SkeletonChart wraps elsewhere in
     // the app) standing in for the canvas, instead of bare centered text.
     return (
-      <div className={styles.state} role="status" aria-label="Loading the graph…">
+      <div role="status" aria-label="Loading the graph…">
         <SkeletonBlock width="100%" height={420} />
       </div>
     )
   }
-  if (error && !data) {
-    return (
-      <div className={styles.state}>
-        <LoadFailed what="your note graph" error={error} onRetry={() => mutate()} />
-      </div>
-    )
-  }
+  if (error && !data) return <LoadFailed what="your note graph" error={error} onRetry={() => mutate()} />
   if (!graph.nodes.length) {
-    return (
-      <div className={styles.state}>
-        No notes yet. Link notes to each other with <code>@</code> and they will
-        appear here.
-      </div>
-    )
+    return <p className={v.empty}>The graph shows which notes link to each other. Type @ in a note to link another one.</p>
   }
 
   const orphans = graph.nodes.filter((n) => !n.degree).length
@@ -599,24 +590,19 @@ export default function NoteGraphView({ onOpenNote }) {
   const spoken = chosen ? `${titleOf(chosen)}, ${plural(chosen.degree || 0, 'link')}` : ''
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.legend}>
-        <span><b>{graph.nodes.length}</b> {graph.nodes.length === 1 ? 'note' : 'notes'}</span>
-        <span><b>{graph.edges.length}</b> {graph.edges.length === 1 ? 'link' : 'links'}</span>
-        <span className={styles.orphan}><b>{orphans}</b> unlinked</span>
-        {graph.truncated ? (
-          <span className={styles.truncated}>
-            showing the {graph.nodes.length} most recently edited — older notes are not drawn
-          </span>
-        ) : null}
-        <button
-          type="button"
-          className={styles.viewToggle}
-          aria-pressed={view === 'list'}
-          onClick={toggleView}
-        >
-          Show as list
-        </button>
+    <div className={v.view}>
+      <div className={v.bar}>
+        <span className={v.note} data-graph-counts="">
+          {plural(graph.nodes.length, 'note')}, {plural(graph.edges.length, 'link')}{orphans > 0 && `, ${orphans} unlinked`}
+        </span>
+        {graph.truncated && (
+          <span className={v.note}>{`The ${graph.nodes.length} most recently edited. Older notes are not drawn.`}</span>
+        )}
+        <span className={v.barEnd}>
+          <button type="button" className={`${p.btn} ${p.ghost}`} onClick={toggleView} data-graph-toggle="">
+            {view === 'list' ? 'Show as graph' : 'Show as list'}
+          </button>
+        </span>
       </div>
       {view === 'list' ? (
         <div className={styles.listWrap}>

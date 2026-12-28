@@ -31,8 +31,8 @@ const mount = (props = {}) => render(
 const open = () => { fireEvent.click(screen.getByRole('button', { name: 'Add to your notebook' })); return screen.getByRole('dialog', { name: 'Add' }) }
 
 describe('the floating "+"', () => {
-  it('opens a sheet of Quick note, Voice note, Photo, Ask your Notebook and Help & feedback (every gate on)', () => {
-    mount({ onVoiceNote: vi.fn(), onPhoto: vi.fn(), onAskNotebook: vi.fn() })
+  it('opens a sheet of the ways to add a note, then Ask your Notebook and Help & feedback (every gate on)', () => {
+    mount({ onVoiceNote: vi.fn(), onPhoto: vi.fn(), onMoreWays: vi.fn(), onAskNotebook: vi.fn() })
     const sheet = open()
     expect(screen.getByRole('button', { name: 'Add to your notebook' })).toHaveAttribute('aria-expanded', 'true')
     for (const name of ['Quick note', 'Voice note', 'Ask your Notebook', 'Help & feedback']) {
@@ -41,8 +41,12 @@ describe('the floating "+"', () => {
     expect(within(sheet).getByLabelText('Photo / chart screenshot')).toHaveAttribute('type', 'file')
     // Task 1 fix round 1: the rows, exactly and in order, so an "Ask AI" row (the Compass door this replaced) cannot
     // come back beside the new one unseen.
-    const rows = [...sheet.querySelectorAll('[class*="rows"] > button, [class*="rows"] > label')].map((el) => el.textContent.trim())
-    expect(rows).toEqual(['Quick note', 'Voice note', 'Photo / chart screenshot', 'Ask your Notebook', 'Help & feedback'])
+    const groups = [...sheet.querySelectorAll('[class*="group"]')]
+      .map((g) => [...g.querySelectorAll('button, label')].map((el) => el.textContent.trim()))
+    expect(groups).toEqual([
+      ['Quick note', 'Voice note', 'Photo / chart screenshot', 'More ways to start'],
+      ['Ask your Notebook', 'Help & feedback'],
+    ])
   })
 
   // Simplify pass 2 (A8): the row was "Ask AI" and opened Compass (the voice coach page). It is the Notebook's own
@@ -62,6 +66,14 @@ describe('the floating "+"', () => {
     fireEvent.click(within(open()).getByRole('button', { name: 'Help & feedback' }))
     await waitFor(() => expect(feedback).toHaveBeenCalledTimes(1))   // on the next frame (fix round 2, N2)
     window.removeEventListener(OPEN_FEEDBACK_EVENT, feedback)
+  })
+
+  it('More ways to start opens the New note window, and the sheet is gone first', () => {
+    const onMoreWays = vi.fn(() => expect(screen.queryByRole('dialog', { name: 'Add' })).not.toBeNull())
+    mount({ onMoreWays })
+    fireEvent.click(within(open()).getByRole('button', { name: 'More ways to start' }))
+    expect(onMoreWays).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog', { name: 'Add' })).toBeNull()
   })
 
   it('Photo / chart screenshot is the file input label (the picker opens inside the tap) and hands the file on', () => {

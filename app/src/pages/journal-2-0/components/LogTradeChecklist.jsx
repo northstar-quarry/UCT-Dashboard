@@ -58,7 +58,7 @@ export default function LogTradeChecklist({ setup, requireAll, checked, onChange
   if (!items.length) {
     return (
       <>
-        <p className={styles.muted}>{`No checklist for ${setup} yet. Add its rules in Journal settings, under Trade setups.`}</p>
+        <p className={styles.muted}>{`No checklist for ${setup} yet. Add its rules in Account settings, under Setups and tags.`}</p>
         {ruleLine && <p className={styles.muted}>{ruleLine}</p>}
       </>
     )

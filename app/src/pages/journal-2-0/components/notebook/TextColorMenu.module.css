@@ -3,36 +3,31 @@
    (lib/noteContent.css: .uct-tc-*, mark.uct-hl-*); nothing here maps a
    palette name to a colour. */
 .popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
+  position: fixed;
   z-index: 45;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popover);
-  padding: 10px;
-  /* Preview fix round 1: its own width. An absolute box with `left` set and `width: auto` shrinks to fit the width
-     of its containing block -- its anchor, a ~30 px button -- so the wrapping swatch rows collapsed to one swatch per
-     row and "Text color" broke onto two lines when the picker hung from "Aa". `max-content` is its widest row (the
-     seven swatches of a group) whatever it hangs from. */
+  box-shadow: var(--set-shadow);
+  padding: 8px;
+  /* Its own width: `max-content` is its widest row (the seven swatches of a group). */
   width: max-content;
 }
 .menu {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   font-family: var(--font-sans);
 }
 .groupLabel {
-  font-size: 11px;
+  font-size: var(--text-base);
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
 .swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
 }
 .swatch {
   display: inline-flex;
@@ -42,22 +37,35 @@
   height: 32px;
   padding: 0;
   background: transparent;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-md);
-  color: var(--text-bright);
+  color: var(--set-bright);
   cursor: pointer;
 }
-.swatch:hover { border-color: var(--border-accent); }
-.swatch:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
-.swatch[aria-pressed="true"] { border-color: var(--ut-gold); background: var(--bg-hover); }
+.swatch:hover { background: var(--set-soft); }
+.swatch:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+/* The one in use: a filled square with a gold dot under its letter. */
+.swatch[aria-pressed="true"] {
+  position: relative;
+  background: var(--set-selected);
+}
+.swatch[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ut-gold);
+}
 .sample {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 16px;
+  font-size: var(--text-xl);
   font-weight: 700;
   line-height: 1;
   padding: 2px 4px;
 }
-.none { text-decoration: line-through; color: var(--text-muted); }
+.none { text-decoration: line-through; color: var(--set-dim); }
 
 /* Touch tier: finger-sized swatches (the sheet itself is the Sheet primitive). */
 @media (max-width: 1024px) {

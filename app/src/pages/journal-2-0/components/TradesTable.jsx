@@ -1,400 +1,133 @@
 /**
- * Trade Journal table — Journal 2.0.
- * Spec §11.3.
+ * What was closed, as a table; on a phone, where a table is a column or two, as a list. The figures, the columns and how they sort
+ * are in lib/tradeLog.js; the table is BookTable.jsx and the rows of the list are BookList.jsx, the same as the open book's.
+ *
+ * A press on a row shows the trade on the board's chart when one follows, and opens it when none does. The symbol always opens it:
+ * shares on a page of their own (`hrefOf`), an option strategy in a window (`onOption`).
  */
-
-import {
-  money,
-  moneySigned,
-  percent,
-  rMultiple as fmtR,
-  shares as fmtShares,
-  dateWord,
-  holdDaysDisplay,
-} from '../../../lib/journal-2-0'
+import { useMemo } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import UIcon from '../../../components/ui/UIcon'
-import { useGridSort } from '../../../lib/presentation/dataGrid'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
+import { dateWord, money, moneySigned, percent, rMultiple, shares as fmtShares } from '../../../lib/journal-2-0'
 import { usePlanStatuses } from '../hooks/usePlanGrade'
-import useGridRoving from '../lib/useGridRoving'
 import { pickOfTrade, useBoardPick, useBoardPickedId } from '../lib/boardChart'
-import styles from './TradesTable.module.css'
+import { isFractional } from '../lib/positionColumns'
+import { PRIVATE_TRADE_COLUMNS, TRADES_SORT, tradeDays, tradeFigures } from '../lib/tradeLog'
+import useBookRows from '../lib/useBookRows'
+import BookList, { BookRow } from './BookList'
+import BookTable, { MoreRows } from './BookTable'
+import { NoFigure, Signed } from './pageParts'
+import l from './BookList.module.css'
+import t from './TradesTable.module.css'
 
-export function buildTradesColumns() {
-  return [
-    { key: 'symbol', label: 'Symbol', nonHideable: true, align: 'left', tooltip: 'Ticker.' },
-    { key: 'side', label: 'Side', align: 'left', tooltip: 'Long or short.' },
-    { key: 'result', label: 'Result', align: 'left', tooltip: 'Win / Loss / BE per settings.breakevenRange.' },
-    { key: 'shares', label: 'Shares', align: 'right', tooltip: 'Shares closed in this trade record.' },
-    { key: 'entryPrice', label: 'Entry $', align: 'right', tooltip: 'Entry price.' },
-    { key: 'entryDate', label: 'Entry date', align: 'left', tooltip: 'Entry date. Default sort (newest first).' },
-    { key: 'exitPrice', label: 'Exit $', align: 'right', tooltip: 'Exit price.' },
-    { key: 'exitDate', label: 'Exit date', align: 'left', tooltip: 'Exit date.' },
-    { key: 'pnlDollar', label: 'P&L $', align: 'right', tooltip: 'Gross (exit − entry) × shares (Long); sign-flipped for Short.' },
-    { key: 'pnlDollarNet', label: 'Net P&L', align: 'right', tooltip: 'P&L minus fees/commissions.' },
-    { key: 'fees', label: 'Fees', align: 'right', tooltip: 'Commissions and fees for this trade.', hiddenByDefault: true },
-    { key: 'pnlPercent', label: 'P&L %', align: 'right', tooltip: '(exit − entry) / entry.' },
-    { key: 'rMultiple', label: 'R', align: 'right', tooltip: 'Reward / risk, using the ORIGINAL stop — frozen for R math.' },
-    { key: 'holdDays', label: 'Hold', align: 'right', tooltip: 'Calendar days between entry and exit, UTC.' },
-    { key: 'setup', label: 'Setup', align: 'left', tooltip: 'Setup classification.' },
-    { key: 'originalStop', label: 'Stop', align: 'right', tooltip: 'Original stop (frozen — used for R math).', hiddenByDefault: true },
-  ]
+const NO_PLAN = 'No plan was written for this trade before entry'
+const REVIEWED = 'Compass reviewed this trade'
+const without = (status) => ['unplanned', 'member_none'].includes(status)
+
+/** Why a figure is not there. */
+const MISSING = {
+  side: 'It was held neither long nor short.', entryDate: 'The day it was opened is not known.', exitDate: 'The day it was closed is not known.',
+  entryPrice: 'The entry price is not known.', exitPrice: 'The exit price is not known.', holdDays: 'The days are not known.',
+  rMultiple: 'There was no stop, so there is nothing to compare it with.', originalStop: 'There was no stop.', fees: 'No fees.', setup: 'No setup.',
 }
 
-function resultBadge(result) {
-  const cls =
-    result === 'Win'
-      ? styles.badgeWin
-      : result === 'Loss'
-        ? styles.badgeLoss
-        : styles.badgeBe
-  return <span className={`${styles.resultBadge} ${cls}`}>{result}</span>
-}
-
-const dash = <span className={styles.dash}>—</span>
-
-/** Long or Short, in words. An option strategy has neither, so it says nothing rather than guess. */
-function sideWord(trade) {
-  if (trade.isOption || (trade.side !== 'Long' && trade.side !== 'Short')) return dash
-  return <span className={trade.side === 'Short' ? styles.sideShort : styles.side}>{trade.side}</span>
-}
-
-// Privacy mode (lib/privacyMode.js): the member's own size and dollars, masked as "••••" while it is on. Prices,
-// percents and R stay.
-export const PRIVATE_COLUMNS = new Set(['shares', 'pnlDollar', 'pnlDollarNet', 'fees'])
-
-function cellFor(key, trade, opts) {
+/** One figure in words. */
+function figure(key, v, trade) {
   switch (key) {
-    case 'symbol': {
-      const reviewed = opts?.reviewedIds?.has?.(String(trade.id))
-      return (
-        <span className={styles.symbolCell}>
-          {trade.symbol}
-          {trade.source === 'broker' && (
-            <span
-              title="Auto-imported from your connected brokerage"
-              role="img"
-              aria-label="Imported from brokerage"
-              style={{ marginLeft: 4, opacity: 0.7, fontSize: '0.85em' }}
-            >
-              <UIcon name="link" size={12} />
-            </span>
-          )}
-          {/* Wave 13 lane 13A: a trade with no prior plan is FLAGGED, never hidden or
-              filtered (dark behind notebook_plan_grading_enabled; no statuses = no chip). */}
-          {!trade.isOption && ['unplanned', 'member_none'].includes(opts?.planStatuses?.[trade.id]?.status) && (
-            <>
-              <span
-                className={styles.unplannedChip}
-                title="No plan was written for this trade before entry"
-                data-testid="unplanned-chip"
-              >
-                Unplanned
-              </span>
-              {/* FIN-A11Y (review R4, M-8): the chip's title is mouse-only. The same words for a
-                  screen reader, right after it, without widening a dense table. */}
-              <span className="sr-only" data-testid="unplanned-reason">No plan was written for this trade before entry.</span>
-            </>
-          )}
-          {reviewed && (
-            <span
-              className={styles.compassDot}
-              title="Compass has a post-mortem for this trade"
-              role="img"
-              aria-label="Compass post-mortem available"
-            >
-              <UIcon name="compass" size={12} />
-            </span>
-          )}
-        </span>
-      )
-    }
-    case 'side':
-      return sideWord(trade)
-    case 'result':
-      return resultBadge(trade.result)
-    case 'shares':
-      return fmtShares(trade.shares, !Number.isInteger(trade.shares))
-    case 'entryPrice':
-      return /* privacy: price */ money(trade.entryPrice)
-    case 'entryDate':
-      return dateWord(trade.entryDate)
-    case 'exitPrice':
-      return /* privacy: price */ money(trade.exitPrice)
-    case 'exitDate':
-      return dateWord(trade.exitDate)
-    case 'pnlDollar':
-      return (
-        <span
-          className={
-            trade.pnlDollar > 0 ? styles.pos : trade.pnlDollar < 0 ? styles.neg : ''
-          }
-        >
-          {/* privacy: pnlDollar is in PRIVATE_COLUMNS, rendered in a data-private span */ moneySigned(trade.pnlDollar)}
-        </span>
-      )
-    case 'pnlDollarNet': {
-      const net = trade.pnlDollarNet ?? trade.pnlDollar
-      return (
-        <span className={net > 0 ? styles.pos : net < 0 ? styles.neg : ''}>
-          {/* privacy: pnlDollarNet is in PRIVATE_COLUMNS, rendered in a data-private span */ moneySigned(net)}
-        </span>
-      )
-    }
-    case 'fees':
-      return trade.fees && trade.fees > 0
-        ? <span>{/* privacy: fees is in PRIVATE_COLUMNS, rendered in a data-private span */ moneySigned(-trade.fees)}</span>
-        : dash
-    case 'pnlPercent':
-      return (
-        <span
-          className={
-            trade.pnlPercent > 0 ? styles.pos : trade.pnlPercent < 0 ? styles.neg : ''
-          }
-        >
-          {percent(trade.pnlPercent, { signed: true, dp: 2 })}
-        </span>
-      )
-    case 'rMultiple':
-      return fmtR(trade.rMultiple)
-    case 'holdDays':
-      return holdDaysDisplay(trade.holdDays)
-    case 'originalStop':
-      return /* privacy: price (the stop level) */ money(trade.originalStop)
-    case 'setup': {
-      // Inline setup tagging — equity trades only. Option rows are backed by a
-      // strategy id (not a j2_trades row), so they stay read-only text.
-      if (!opts?.onUpdateSetup || trade.isOption) return trade.setup || dash
-      const known = opts.setups || []
-      return (
-        <span className={styles.setupWrap}>
-        <span className={styles.setupFace} data-empty={trade.setup ? undefined : ''} aria-hidden="true">{trade.setup || '+ tag setup'}</span>
-        <select
-          className={`${styles.setupSelect} ${trade.setup ? '' : styles.setupSelectEmpty}`}
-          value={trade.setup || ''}
-          aria-label={`Setup for ${trade.symbol}`}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => opts.onUpdateSetup(trade, e.target.value || null)}
-        >
-          <option value="">+ tag setup</option>
-          {known.map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-          {trade.setup && !known.includes(trade.setup) && (
-            <option value={trade.setup}>{trade.setup}</option>
-          )}
-        </select>
-        </span>
-      )
-    }
-    default:
-      return null
+    case 'side': return v === 'Short' ? <span className={t.short}>{v}</span> : v
+    case 'entryDate': case 'exitDate': return dateWord(v)
+    case 'shares': return trade.isOption ? String(v) : fmtShares(v, isFractional(trade))
+    case 'entryPrice': case 'exitPrice': case 'originalStop': return /* privacy: price */ money(v)
+    case 'pnlDollarNet': case 'pnlDollar': return <Signed n={v}>{/* privacy: PRIVATE_TRADE_COLUMNS, masked by BookTable */ moneySigned(v)}</Signed>
+    case 'pnlPercent': return <Signed n={v}>{percent(v, { signed: true, dp: trade.isOption ? 1 : 2 })}</Signed>
+    case 'rMultiple': return rMultiple(v)
+    case 'fees': return /* privacy: PRIVATE_TRADE_COLUMNS, masked by BookTable */ money(v)
+    case 'holdDays': return `${Math.round(v)}d`
+    default: return v
   }
 }
 
-// Columns that sort numerically; everything else sorts as text. Dates are
-// ISO strings, so lexical comparison already orders them chronologically.
-const NUMERIC_SORT_KEYS = new Set([
-  'shares', 'entryPrice', 'exitPrice', 'pnlDollar', 'pnlDollarNet',
-  'fees', 'pnlPercent', 'rMultiple', 'holdDays', 'originalStop',
-])
-const DATE_SORT_KEYS = new Set(['entryDate', 'exitDate'])
-
-// First click on a column picks the most useful direction: biggest/newest
-// first for numbers + dates, A→Z for text.
-function defaultDirFor(key) {
-  return NUMERIC_SORT_KEYS.has(key) || DATE_SORT_KEYS.has(key) ? 'desc' : 'asc'
-}
-
-function sortValue(key, trade) {
-  if (key === 'pnlDollarNet') return trade.pnlDollarNet ?? trade.pnlDollar
-  return trade[key]
-}
-
-const isNumericSortKey = (key) => NUMERIC_SORT_KEYS.has(key)
-
-// Stable tiebreak: newest entry first, then id.
-function tradesTiebreak(a, b) {
-  if (a.entryDate !== b.entryDate) return a.entryDate > b.entryDate ? -1 : 1
-  return String(a.id) < String(b.id) ? -1 : 1
-}
-
-/**
- * Phone card — one closed trade per card (headline P&L + entry→exit meta +
- * read-only setup chip), replacing the dense table on ≤640px. Tap opens the
- * trade drawer (same as tapping the symbol cell on desktop). The inline
- * setup <select> stays desktop-only.
- */
-function TradeCard({ trade, onRowAction, reviewedIds, planStatuses }) {
-  const net = trade.pnlDollarNet ?? trade.pnlDollar
-  const pnlCls = net > 0 ? styles.pos : net < 0 ? styles.neg : ''
+/** What stands beside a trade's symbol: that it had no plan, and that Compass has written about it. */
+function Marks({ unplanned, reviewed }) {
   return (
-    <button
-      type="button"
-      className={styles.card}
-      data-testid="trade-card"
-      data-trade-row=""
-      onClick={onRowAction ? () => onRowAction('open', trade) : undefined}
-    >
-      <div className={styles.cardHead}>
-        <span className={styles.cardIdent}>
-          {cellFor('symbol', trade, { reviewedIds, planStatuses })}
-          {resultBadge(trade.result)}
-        </span>
-        <span className={styles.cardFigures}>
-          <span className={`${styles.cardPnl} ${pnlCls}`} data-private>{moneySigned(net)}</span>
-          <span className={styles.cardR}>{fmtR(trade.rMultiple)}</span>
-        </span>
-      </div>
-      <div className={styles.cardMeta}>
-        {!trade.isOption && trade.side === 'Short' ? 'Short ' : ''}<span data-private>{fmtShares(trade.shares, !Number.isInteger(trade.shares))}</span> @ {/* privacy: price; the share count is marked */ money(trade.entryPrice)} → {money(trade.exitPrice)}
-      </div>
-      <div className={styles.cardMeta}>
-        {dateWord(trade.entryDate)} – {dateWord(trade.exitDate)}
-        {trade.setup && <span className={styles.cardSetup}>{trade.setup}</span>}
-      </div>
-    </button>
+    <>
+      {unplanned && <span className={t.mark} title={NO_PLAN} data-testid="unplanned-chip">Unplanned<span className="sr-only">. {NO_PLAN}.</span></span>}
+      {reviewed && <span className={t.mark} role="img" aria-label={REVIEWED} title={REVIEWED}><UIcon name="compass" size={13} gold={false} /></span>}
+    </>
   )
 }
 
-// `quietPlans` (a journal board): when NONE of the trades shown had a plan, that is one sentence, not a chip on every row.
-export const NO_PLANS = 'None of these trades had a plan written before entry.'
-export default function TradesTable({ trades, visibleColumns, onRowAction, reviewedIds, setups, onUpdateSetup, quietPlans = false, boxRef = null }) {
-  const isPhone = useIsPhone()
-  // Option rows are strategies, not j2_trades rows: they are never graded in v1.
-  const { statuses } = usePlanStatuses(
-    (trades || []).filter((t) => !t.isOption).map((t) => String(t.id)),
+/** The setup of a trade: words until it is pressed, then the member's own list. An option strategy's is read here and changed in its own form. */
+function Setup({ trade, setups, onPick }) {
+  if (!onPick || trade.isOption) return trade.setup || <NoFigure why={MISSING.setup} />
+  const names = !trade.setup || setups.includes(trade.setup) ? setups : [...setups, trade.setup]      // one taken off the list since
+  return (
+    <ChoiceMenu
+      ariaLabel={`Setup for ${trade.symbol}`} title={trade.setup ? 'Change the setup' : 'Add a setup'} btnClassName={t.setup} value={trade.setup || ''}
+      options={[{ value: '', label: 'No setup' }, ...names.map((n) => ({ value: n, label: n }))]}
+      face={trade.setup || <span className={t.unset}><span>—</span><span>Add setup</span></span>}
+      onChange={(v) => onPick(trade, v || null)}
+    />
   )
-  const known = Object.values(statuses || {})
-  const nonePlanned = quietPlans && known.length > 1 && known.every((x) => ['unplanned', 'member_none'].includes(x?.status))
-  const planStatuses = nonePlanned ? null : statuses
-  // A press anywhere on a trade opens it, except on something that has its own use (the setup list), and not
-  // when the press was the end of selecting text.
-  // Beside a chart that follows (a Journal board), the row goes to the chart and its symbol opens the trade.
+}
+
+export default function TradesTable({ trades, columns, reviewedIds = null, setups = [], onSetup = null, hrefOf, onOption, boxRef = null }) {
+  const navigate = useNavigate()
+  const isPhone = useIsPhone()
   const toChart = useBoardPick()
   const onChart = useBoardPickedId()
-  const openRow = (e, trade) => {
-    if (e.target.closest('select, button, a, input, label')) return
-    if (window.getSelection?.()?.toString()) return
-    if (toChart && !e.target.closest('[data-grid-cell]') && toChart(pickOfTrade(trade))) return
-    onRowAction('open', trade)
-  }
-  // Default sort: entryDate DESC (spec §11.3). Clicking a header re-sorts.
-  // The sort state, the blanks-sink comparator and the header semantics come
-  // from the S10 DataGrid seed (TERM-065); the markup below is unchanged.
-  const { sorted, requestSort, ariaSort, caret, sort } = useGridSort(trades, {
-    initialKey: 'entryDate',
-    initialDir: 'desc',
-    defaultDirFor,
-    valueOf: sortValue,
-    isNumeric: isNumericSortKey,
-    tiebreak: tradesTiebreak,
-  })
-  // Lane KEYS3 (Q6): the trades are ONE Tab stop, in the table and in the phone cards. Every
-  // row used to be two stops (its symbol cell and its Setup select), so the sixth trade was
-  // eleven Tabs down. Down and Up move trade to trade, Home and End go to the ends, Right and
-  // Left reach the row's Setup select (the same hook as the Notebook's notes list).
-  // A letter typed on a trade goes to the next trade whose symbol starts with it. The list
-  // stops a key it takes, so it does not also reach the Journal's "g then letter" shortcuts.
-  const tradesGrid = useGridRoving({ rowSelector: '[data-trade-row]', typeahead: true })
+  const rows = useMemo(() => trades.map((x) => ({ id: `${x.isOption ? 'o' : 's'}-${x.id}`, of: x, is: tradeFigures(x) })), [trades])
+  const list = useBookRows(rows, TRADES_SORT)
+  // Option strategies are not graded. When none of the trades had a plan, the member does not write them: that is not said on every row.
+  const { statuses } = usePlanStatuses(useMemo(() => list.drawn.filter((r) => !r.of.isOption).map((r) => String(r.of.id)), [list.drawn]))
+  const plans = useMemo(() => {
+    const known = Object.values(statuses || {})
+    return known.length > 1 && known.every((x) => without(x?.status)) ? null : statuses
+  }, [statuses])
 
-  if (sorted.length === 0) {
-    return (
-      <div className={styles.empty}>
-        <p>No trades yet.</p>
-        <p className={styles.emptyHint}>
-          Close a position or use <strong>+ Add trade</strong> to record one.
-        </p>
-        <p className={styles.emptyHint}>
-          Or <a href="/settings?section=connections">connect your brokerage</a> to auto-import every trade.
-        </p>
-      </div>
-    )
-  }
+  const marks = (x) => <Marks unplanned={!x.isOption && without(plans?.[x.id]?.status)} reviewed={reviewedIds?.has?.(String(x.id))} />
+  const open = (x) => (x.isOption ? onOption(x) : navigate(hrefOf(x)))
+  const press = (x) => { if (!toChart?.(pickOfTrade(x))) open(x) }
+  const name = (x, className) => (x.isOption
+    ? <button type="button" className={className} title="Open the trade" aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)}>{x.symbol}</button>
+    : <Link className={className} to={hrefOf(x)} title="Open the trade" data-row-key={String(x.id)}>{x.symbol}</Link>)
 
   if (isPhone) {
     return (
-      <div className={styles.cardList} tabIndex={-1} data-route-landing="" aria-label="Trades" data-grid-typeahead=""
-        ref={tradesGrid.ref} onKeyDown={tradesGrid.onKeyDown} onFocus={tradesGrid.onFocus}>
-        {sorted.map((t) => (
-          <TradeCard key={t.id} trade={t} onRowAction={onRowAction} reviewedIds={reviewedIds} planStatuses={planStatuses} />
-        ))}
-      </div>
+      <>
+        <BookList label="Trades" landing>
+          {list.drawn.map(({ id, of: x, is }) => (
+            <BookRow
+              key={id} sym={x.underlying || x.symbol} find={x.symbol} lit={toChart != null && onChart === String(x.id)}
+              cover={toChart
+                ? <button type="button" className={l.cover} aria-label={`Show ${x.symbol} on the chart`} title="Show on the chart" onClick={() => press(x)} />
+                : x.isOption
+                  ? <button type="button" className={l.cover} aria-label={`Open ${x.symbol}`} aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)} />
+                  : <Link className={l.cover} to={hrefOf(x)} aria-label={`Open ${x.symbol}`} data-row-key={String(x.id)} />}
+              name={<>{toChart ? name(x, l.open) : x.symbol}{marks(x)}</>}
+              under={<span className={t.one}>{!x.isOption && `${x.side} `}<span data-private>{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{x.setup && ` · ${x.setup}`}</span>}
+              made={is.pnlDollarNet} pct={is.pnlPercent} dp={x.isOption ? 1 : 2} why="The result is not known."
+              beneath={is.rMultiple == null ? null : rMultiple(is.rMultiple)}
+            />
+          ))}
+        </BookList>
+        {list.more && <MoreRows key={list.more.upTo} {...list.more} />}
+      </>
     )
   }
 
+  const cell = (key, { of: x, is }) => {
+    if (key === 'symbol') return <span className={t.named}>{name(x, t.name)}{marks(x)}</span>
+    if (key === 'setup') return <Setup trade={x} setups={setups} onPick={onSetup} />
+    return is[key] == null ? <NoFigure why={MISSING[key] || 'It is not known.'} /> : figure(key, is[key], x)
+  }
   return (
-    <div className={styles.tableWrap} ref={boxRef}>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            {visibleColumns.map((c) => {
-              const active = sort.key === c.key
-              return (
-                <th
-                  key={c.key}
-                  className={`${styles.th} ${c.align === 'right' ? styles.thRight : styles.thLeft}`}
-                  title={c.tooltip || undefined}
-                  scope="col"
-                  aria-sort={ariaSort(c.key)}
-                >
-                  <button
-                    type="button"
-                    className={`${styles.thBtn} ${active ? styles.thBtnActive : ''}`}
-                    onClick={() => requestSort(c.key)}
-                  >
-                    <span>{c.label}</span>
-                    <span className={styles.sortCaret} aria-hidden="true">
-                      {caret(c.key)}
-                    </span>
-                  </button>
-                </th>
-              )
-            })}
-          </tr>
-        </thead>
-        {/* Where keyboard focus lands after a move to this page (lib/routeFocus.jsx): the next
-            Tab is the first trade, not the column headers. Focusable by script only. */}
-        <tbody tabIndex={-1} data-route-landing="" aria-label="Trades" data-grid-typeahead=""
-          ref={tradesGrid.ref} onKeyDown={tradesGrid.onKeyDown} onFocus={tradesGrid.onFocus}>
-          {sorted.map((t) => (
-            <tr key={t.id} className={onRowAction ? `${styles.row} ${styles.rowOpens}` : styles.row} data-trade-row="" data-on-chart={toChart && onChart === String(t.id) ? '' : undefined}
-              title={toChart ? 'Show on the chart. The symbol opens the trade.' : undefined}
-              onClick={onRowAction ? (e) => openRow(e, t) : undefined}>
-              {visibleColumns.map((c) => (
-                <td
-                  key={c.key}
-                  className={`${styles.td} ${c.align === 'right' ? styles.tdRight : styles.tdLeft}`}
-                  // Seam: the phone TradeCard above is already a real
-                  // <button> (fully keyboard-accessible); this desktop
-                  // symbol-cell click-through was not -- the same feature
-                  // giving keyboard members a working path on one form
-                  // factor and none on the other. Deliberately NO
-                  // role="button" -- overriding a <td>'s native cell role
-                  // breaks table-structure semantics for real assistive
-                  // tech; tabIndex + onKeyDown alone close the actual gap
-                  // (no keyboard path to activate it at all).
-                  {...(onRowAction && c.key === 'symbol' ? {
-                    tabIndex: 0,
-                    'data-grid-cell': '',
-                    onKeyDown: (e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        onRowAction('open', t)
-                      }
-                    },
-                  } : {})}
-                >
-                  {PRIVATE_COLUMNS.has(c.key)
-                    ? <span data-private>{cellFor(c.key, t, { reviewedIds, setups, onUpdateSetup, planStatuses })}</span>
-                    : cellFor(c.key, t, { reviewedIds, setups, onUpdateSetup, planStatuses })}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {nonePlanned && <p className={styles.tableNote} data-testid="no-plans">{NO_PLANS}</p>}
-    </div>
+    <BookTable
+      label="Trades" list={list} columns={columns} cell={cell} masked={PRIVATE_TRADE_COLUMNS} boxRef={boxRef} landing
+      rowProps={({ of: x }) => ({ 'data-on-chart': toChart && onChart === String(x.id) ? '' : undefined })}
+      onRow={({ of: x }) => press(x)}
+    />
   )
 }

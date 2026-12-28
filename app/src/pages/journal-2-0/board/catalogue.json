@@ -255,38 +255,10 @@
    }
   },
   {
-   "id": "fees",
-   "name": "Fees",
-   "group": "Performance",
-   "blurb": "What commissions and fees took out of your gross result.",
-   "w": 4,
-   "h": 3,
-   "minW": 3,
-   "minH": 2,
-   "plan": {
-    "v": 1,
-    "source": "closed_trades",
-    "measures": [
-     {
-      "key": "fees"
-     },
-     {
-      "key": "gross_pnl"
-     }
-    ],
-    "range": {
-     "token": "last_90d"
-    },
-    "view": {
-     "type": "number"
-    }
-   }
-  },
-  {
    "id": "profitable-days",
    "name": "Profitable days",
    "group": "Performance",
-   "blurb": "Share of the days you traded that finished green.",
+   "blurb": "Share of the days you traded that made money.",
    "w": 4,
    "h": 3,
    "minW": 3,
@@ -314,7 +286,7 @@
    "id": "avg-day",
    "name": "Average day",
    "group": "Performance",
-   "blurb": "Your average daily result and how often a day is green.",
+   "blurb": "What an average trading day makes.",
    "w": 4,
    "h": 3,
    "minW": 3,
@@ -325,9 +297,6 @@
     "measures": [
      {
       "key": "avg_day_pnl"
-     },
-     {
-      "key": "green_day_pct"
      }
     ],
     "range": {
@@ -651,35 +620,6 @@
      "top": 10
     }
    }
-  },
-  {
-   "id": "goal",
-   "name": "Goal progress",
-   "group": "Performance",
-   "blurb": "Where this month's result stands against your goal.",
-   "w": 4,
-   "h": 4,
-   "minW": 3,
-   "minH": 4,
-   "plan": {
-    "v": 1,
-    "source": "closed_trades",
-    "measures": [
-     {
-      "key": "net_pnl"
-     }
-    ],
-    "range": {
-     "token": "this_month"
-    },
-    "view": {
-     "type": "progress"
-    },
-    "display": {
-     "targetGoal": true
-    }
-   },
-   "ownRange": true
   },
   {
    "id": "setup-net",
@@ -1138,7 +1078,7 @@
   {
    "id": "size-expectancy",
    "name": "Expectancy by position size",
-   "group": "Edge",
+   "group": "Risk",
    "blurb": "Average R from your smallest positions to your largest.",
    "w": 6,
    "h": 6,
@@ -1250,7 +1190,7 @@
   {
    "id": "accounts",
    "name": "Accounts side by side",
-   "group": "Edge",
+   "group": "Performance",
    "blurb": "Trades, win rate and net result for each account.",
    "w": 6,
    "h": 4,
@@ -1395,7 +1335,7 @@
    "id": "stop-use",
    "name": "With and without a stop",
    "group": "Risk",
-   "blurb": "Trades, win rate and average R for trades that had a stop and those that did not.",
+   "blurb": "Trades, win rate and net result for trades that had a stop and those that did not.",
    "w": 6,
    "h": 4,
    "minW": 4,
@@ -1411,7 +1351,7 @@
       "key": "win_rate"
      },
      {
-      "key": "expectancy_r"
+      "key": "net_pnl"
      }
     ],
     "range": {
@@ -1554,7 +1494,7 @@
   {
    "id": "result-split",
    "name": "Wins, losses and breakeven",
-   "group": "Psychology",
+   "group": "Performance",
    "blurb": "How your trades split by result, with the money behind each.",
    "w": 6,
    "h": 4,
@@ -1585,8 +1525,8 @@
   {
    "id": "day-result",
    "name": "Days by weekday",
-   "group": "Psychology",
-   "blurb": "How often each weekday ends green, and its average result.",
+   "group": "Edge",
+   "blurb": "How often each weekday makes money, and its average result.",
    "w": 6,
    "h": 6,
    "minW": 4,
@@ -1639,35 +1579,10 @@
    }
   },
   {
-   "id": "expectancy-r",
-   "name": "Expectancy in R",
-   "group": "Performance",
-   "blurb": "What the average trade makes, in units of risk.",
-   "w": 3,
-   "h": 3,
-   "minW": 2,
-   "minH": 2,
-   "plan": {
-    "v": 1,
-    "source": "closed_trades",
-    "measures": [
-     {
-      "key": "expectancy_r"
-     }
-    ],
-    "range": {
-     "token": "last_90d"
-    },
-    "view": {
-     "type": "number"
-    }
-   }
-  },
-  {
    "id": "gross-net",
    "name": "Gross, fees and net",
    "group": "Performance",
-   "blurb": "What you made before costs, what costs took, and what was left.",
+   "blurb": "What you made before costs, what commissions and fees took, and what was left.",
    "w": 6,
    "h": 3,
    "minW": 4,
@@ -1684,34 +1599,6 @@
      },
      {
       "key": "net_pnl"
-     }
-    ],
-    "range": {
-     "token": "last_90d"
-    },
-    "view": {
-     "type": "number"
-    }
-   }
-  },
-  {
-   "id": "days-traded",
-   "name": "Trading days",
-   "group": "Performance",
-   "blurb": "Days you traded, and how many of them made money.",
-   "w": 4,
-   "h": 3,
-   "minW": 3,
-   "minH": 2,
-   "plan": {
-    "v": 1,
-    "source": "closed_trades",
-    "measures": [
-     {
-      "key": "days_traded"
-     },
-     {
-      "key": "profitable_days"
      }
     ],
     "range": {
@@ -1976,40 +1863,6 @@
    }
   },
   {
-   "id": "side-table",
-   "name": "Long and short scorecard",
-   "group": "Edge",
-   "blurb": "Trades, win rate and net for each side.",
-   "w": 6,
-   "h": 4,
-   "minW": 4,
-   "minH": 4,
-   "plan": {
-    "v": 1,
-    "source": "closed_trades",
-    "measures": [
-     {
-      "key": "trades"
-     },
-     {
-      "key": "win_rate"
-     },
-     {
-      "key": "net_pnl"
-     }
-    ],
-    "range": {
-     "token": "last_90d"
-    },
-    "split": {
-     "by": "side"
-    },
-    "view": {
-     "type": "table"
-    }
-   }
-  },
-  {
    "id": "regime-win-rate",
    "name": "Win rate by market regime",
    "group": "Edge",
@@ -2125,43 +1978,9 @@
    }
   },
   {
-   "id": "stop-table",
-   "name": "Stops scorecard",
-   "group": "Risk",
-   "blurb": "Trades with a stop against trades without one.",
-   "w": 6,
-   "h": 4,
-   "minW": 4,
-   "minH": 3,
-   "plan": {
-    "v": 1,
-    "source": "closed_trades",
-    "measures": [
-     {
-      "key": "trades"
-     },
-     {
-      "key": "avg_loss"
-     },
-     {
-      "key": "net_pnl"
-     }
-    ],
-    "range": {
-     "token": "last_90d"
-    },
-    "split": {
-     "by": "had_stop"
-    },
-    "view": {
-     "type": "table"
-    }
-   }
-  },
-  {
    "id": "worst-day-table",
    "name": "Worst trade by weekday",
-   "group": "Risk",
+   "group": "Edge",
    "blurb": "Your worst trade and average loss on each weekday.",
    "w": 6,
    "h": 6,
@@ -2301,40 +2120,6 @@
     },
     "split": {
      "by": "emotion"
-    },
-    "view": {
-     "type": "table"
-    }
-   }
-  },
-  {
-   "id": "plan-table",
-   "name": "Planned trades scorecard",
-   "group": "Psychology",
-   "blurb": "Trades that came from a plan against those that did not.",
-   "w": 6,
-   "h": 4,
-   "minW": 4,
-   "minH": 4,
-   "plan": {
-    "v": 1,
-    "source": "closed_trades",
-    "measures": [
-     {
-      "key": "trades"
-     },
-     {
-      "key": "expectancy_r"
-     },
-     {
-      "key": "net_pnl"
-     }
-    ],
-    "range": {
-     "token": "last_90d"
-    },
-    "split": {
-     "by": "plan_linked"
     },
     "view": {
      "type": "table"
@@ -3771,7 +3556,7 @@
   {
    "id": "rolling-r",
    "name": "Rolling expectancy (R)",
-   "group": "Risk",
+   "group": "Edge",
    "blurb": "Your average R per trade over your last 20 trades, day by day.",
    "w": 6,
    "h": 6,

@@ -2,11 +2,11 @@
  * Wave 6 (lane E, item 5) — a RELATION property's value: the notes it links,
  * as chips that open them, and a picker to link another.
  *
- * ⛔ A DELETED OR TRASHED TARGET RENDERS AS "missing note", NEVER AS A CRASH.
+ * ⛔ A DELETED OR TRASHED TARGET RENDERS AS "Missing note", NEVER AS A CRASH.
  * Titles come from the one batched, owner-scoped resolver noteLinks already use
  * (`lib/noteLinkTargetsBatch.js` over `/notes/link-targets`): an id it cannot
  * find — deleted, purged, another member's — resolves to null, and a trashed
- * one to `status: 'trashed'`. Both read "missing note", and the member can
+ * one to `status: 'trashed'`. Both read "Missing note", and the member can
  * still remove it.
  *
  * ⛔ The picker is `NoteSearchPicker` — the QUICK SWITCHER's search — not a
@@ -15,20 +15,14 @@
  * ⛔ The note chip and its remove (×) are two buttons side by side, never one
  * inside the other.
  */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
-import { requestNoteLinkTarget, subscribeNoteLinkTargets } from '../../lib/noteLinkTargetsBatch'
 import { useNoteNavigation } from '../../lib/splitView'
+import useLinkTargets from './useLinkTargets'
 import NoteSearchPicker from './NoteSearchPicker'
 import styles from './RelationPropertyValue.module.css'
 
-export const MISSING_NOTE_LABEL = 'missing note'
-
-function useLinkTargets(ids) {
-  const [, bump] = useState(0)
-  useEffect(() => subscribeNoteLinkTargets(() => bump((n) => n + 1)), [])
-  return ids.map((id) => ({ id, target: requestNoteLinkTarget(id) }))
-}
+export const MISSING_NOTE_LABEL = 'Missing note'
 
 export default function RelationPropertyValue({ value, onChange, labelId, currentNoteId = null }) {
   const ids = Array.isArray(value) ? value : []
@@ -67,9 +61,9 @@ export default function RelationPropertyValue({ value, onChange, labelId, curren
               type="button"
               className={styles.chipRemove}
               onClick={() => unlink(id)}
-              aria-label={`Unlink ${label}`}
+              aria-label={`Unlink ${missing ? 'missing note' : label}`}
             >
-              <UIcon name="x" size={10} gold={false} />
+              <UIcon name="x" size={16} gold={false} />
             </button>
           </span>
         )
@@ -84,7 +78,7 @@ export default function RelationPropertyValue({ value, onChange, labelId, curren
         />
       ) : (
         <button type="button" className={styles.add} onClick={() => setPicking(true)}>
-          <UIcon name="plus" size={10} gold={false} />
+          <UIcon name="plus" size={16} gold={false} />
           Link a note
         </button>
       )}

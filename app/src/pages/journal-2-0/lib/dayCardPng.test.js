@@ -54,8 +54,19 @@ describe('renderDayCardPng', () => {
     expect(drawn).toContain('DAY RECAP')
     expect(drawn).toContain('80% win rate')
     expect(drawn).toContain('4 / 1')
-    expect(drawn).toContain('NVDA')            // best trade by |P&L|
+    expect(drawn).toContain('NVDA')            // best trade
     expect(drawn).toContain('uctintelligence.com')
+  })
+
+  it('names an option by its stock, which is what there is room for', async () => {
+    await renderDayCardPng('Friday, December 25, 2026', METRICS, [...TRADES, { symbol: 'TSLA 240/250 put credit spread Jan 15', underlying: 'TSLA', isOption: true, pnlDollar: 900 }])
+    expect(ctx.fillText.mock.calls.map((c) => c[0])).toContain('TSLA +$900.00')
+  })
+
+  it('the best trade is the one that made the most, not the one that moved the most', async () => {
+    await renderDayCardPng('Friday, August 22, 2026', METRICS, [{ symbol: 'TSLA', pnlDollar: -900 }, { symbol: 'AMD', pnlDollar: 40 }, { symbol: 'NVDA', pnlDollar: 120 }])
+    const drawn = ctx.fillText.mock.calls.map((c) => c[0])
+    expect(drawn[drawn.indexOf('BEST TRADE') + 1]).toBe('NVDA +$120.00')
   })
 
   it('does not throw on null metrics / empty trades — dashes, never undefined', async () => {

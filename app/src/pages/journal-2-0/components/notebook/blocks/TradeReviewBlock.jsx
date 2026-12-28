@@ -12,10 +12,12 @@
 // longer holds the items the trade ticked, gets a sentence saying so instead of a list that could name the
 // wrong items. Every failed or pending read says so in words of its own, and "gone" (a 404) is never
 // "couldn't load".
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { Link } from 'react-router-dom'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import useChecklistSources from '../../../hooks/useChecklistSources'
+import useCardMenu from '../../../lib/cardMenu'
 import { CHECKLIST_ACCOUNT_LINES, checklistItems, uncheckedItems } from '../../../lib/blocks/checklistItems'
 import { checkDetail, checkVerdict, px } from '../../../lib/planGradeText'
 import { BlockEmpty, BlockError, BlockLoading, BlockNeedsSwitch } from './blockStates'
@@ -63,21 +65,24 @@ function TradePicker({ setParams }) {
   if (!trades.length) return <BlockEmpty title="You have no closed trades to review yet." />
   return (
     <>
-      <label className={styles.row}>
-        <span>Trade to review</span>
-        <select aria-label="Trade to review" className={styles.tap} value=""
-          onChange={(e) => setNotSaved(setParams({ tradeId: e.target.value }) === false)}>
-          <option value="" disabled>Pick a trade</option>
-          {trades.map((t) => {
-            const key = t.tradeRef || t.id
+      <div className={styles.field}>
+        <span className={styles.fieldName} aria-hidden="true">Trade to review</span>
+        <ChoiceMenu ariaLabel="Trade to review" value="" btnClassName={styles.pick}
+          onChange={(v) => setNotSaved(setParams({ tradeId: v }) === false)}
+          options={[{ value: '', label: 'Pick a trade', disabled: true }, ...trades.map((t) => {
             const closed = shortDay(t.exitDate)
-            return <option key={key} value={key}>{[t.symbol, closed && `closed ${closed}`, t.result].filter(Boolean).join(' · ')}</option>
-          })}
-        </select>
-      </label>
+            return { value: t.tradeRef || t.id, label: [t.symbol, closed && `closed ${closed}`, t.result].filter(Boolean).join(' · ') }
+          })]} />
+      </div>
       {notSaved && <NotSaved />}
     </>
   )
+}
+
+/** "Stop: Not honored. Stop 96.00 · exit 94.50"; a check with no verdict yet says only what is known. */
+function checkLine(key, label, check, plan) {
+  const { word } = checkVerdict(key, check)
+  return `${label}: ${word === '—' ? '' : `${word}. `}${checkDetail(key, check, plan)}`
 }
 
 function PlanGrade({ grade }) {
@@ -87,10 +92,10 @@ function PlanGrade({ grade }) {
   const checks = grade.checks || {}
   return (
     <div className={styles.empty}>
-      <p className={styles.emptyTitle}>Plan vs execution</p>
+      <p className={styles.fieldName}>Plan vs execution</p>
       <ul className={styles.list} aria-label="Plan checks">
         {PLAN_CHECKS.map(([key, label]) => (
-          <li key={key}>{`${label}: ${checkVerdict(key, checks[key]).word}. ${checkDetail(key, checks[key], grade.plan || {})}`}</li>
+          <li key={key}>{checkLine(key, label, checks[key], grade.plan || {})}</li>
         ))}
       </ul>
     </div>
@@ -141,12 +146,14 @@ function TradeReview({ tradeId, setParams, editable }) {
   const [notSaved, setNotSaved] = useState(false)
   const { data, error, isLoading, mutate } = useSWR(`/api/j2/trader-blocks/review/${encodeURIComponent(tradeId)}`, fetcher, SWR_OPTIONS)
   const { settings, settingsState, accountId } = useChecklistSources({ wantRules: false })
+  useCardMenu(useMemo(() => (editable
+    ? [{ label: 'Pick another trade', icon: 'refresh', run: () => setNotSaved(setParams({ tradeId: '' }) === false) }] : []), [editable, setParams]))
   if (isLoading) return <BlockLoading />
   if (error?.status === 404) {
     return (
       <BlockEmpty title="This trade is no longer in your journal.">
         {editable && (
-          <button type="button" className={`btn btn-ghost ${styles.tap}`}
+          <button type="button" className={styles.btn}
             onClick={() => setNotSaved(setParams({ tradeId: '' }) === false)}>
             Pick another trade
           </button>
@@ -158,16 +165,17 @@ function TradeReview({ tradeId, setParams, editable }) {
   if (error || !data?.trade) return <BlockError onRetry={() => mutate()} />
   const t = data.trade
   const closed = shortDay(t.exitDate)
-  const numbers = [`Entry ${px(t.entryPrice)} → exit ${px(t.exitPrice)}`, rText(t.rMultiple), closed && `closed ${closed}`].filter(Boolean)
+  const numbers = [`Entry ${px(t.entryPrice)}, exit ${px(t.exitPrice)}`, rText(t.rMultiple), closed && `closed ${closed}`].filter(Boolean)
   return (
     <div className={styles.empty}>
-      <p className={styles.emptyTitle}>{[t.symbol, t.side, t.result].filter(Boolean).join(' · ')}</p>
+      <p className={styles.heading}>{[t.symbol, t.side, t.result].filter(Boolean).join(' · ')}</p>
+      {notSaved && <NotSaved />}
       <p className={styles.muted}>{numbers.join(' · ')}</p>
       <PlanGrade grade={data.planGrade} />
       <Tags tags={data.tags} />
       <Unticked preEntry={data.preEntry} settings={settings} settingsState={settingsState}
         tradeAccountId={data.accountId} accountId={accountId} />
-      <Link className={`btn btn-ghost ${styles.tap}`} to={`/journal-2-0/trade/${encodeURIComponent(t.id)}`}>Open the trade</Link>
+      <Link className={styles.btn} to={`/journal-2-0/trade/${encodeURIComponent(t.id)}`}>Open the trade</Link>
     </div>
   )
 }

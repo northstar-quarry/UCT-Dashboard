@@ -1,8 +1,10 @@
 import { useId } from 'react'
 import ToolEditor from './ToolEditor'
 import {
-  CHECK, COPY, TRACKER_DAYS, charCount, TRACKER_KINDS, UNIT_MAX, blankTracker, checkTracker, kindWords, trackerBody, trackerDraft,
+  CHECK, COPY, TRACKER_DAYS, charCount, TRACKER_KINDS, UNIT_MAX, blankTracker, checkTracker, kindWords, errProps, trackerBody, trackerDraft,
 } from './toolEditorLib'
+import { ErrorLine, Setting } from './fields'
+import p from '../library/parts.module.css'
 import styles from './routines.module.css'
 
 /**
@@ -26,7 +28,7 @@ export const TRACKER_SPEC = Object.freeze({
 export default function TrackerEditorSheet({ trackerId = null, ...rest }) {
   return (
     <ToolEditor spec={TRACKER_SPEC} toolId={trackerId} {...rest}
-      renderForm={(p) => <TrackerForm {...p} />}
+      renderForm={(form) => <TrackerForm {...form} />}
       renderSummary={(tool) => <TrackerSummary tool={tool} />} />
   )
 }
@@ -34,77 +36,57 @@ export default function TrackerEditorSheet({ trackerId = null, ...rest }) {
 function TrackerSummary({ tool }) {
   const days = TRACKER_DAYS.find(([k]) => k === tool.settings?.days)?.[1] || TRACKER_DAYS[0][1]
   return (
-    <div className={styles.summary}>
-      <p className={styles.summaryName}>{tool.name}</p>
-      <p className={styles.hint}>{`${kindWords(tool.kind)}${tool.unit ? ` (${tool.unit})` : ''} · ${days}`}</p>
-      {tool.readOnly === true && <p className={styles.sentence}>{COPY.builtin}</p>}
+    <div className={p.facts}>
+      <p className={p.sectionTitle}>{tool.name}</p>
+      <p className={p.note}>{`${kindWords(tool.kind)}${tool.unit ? ` (${tool.unit})` : ''} · ${days}`}</p>
+      {tool.readOnly === true && <p className={p.factsLead}>{COPY.builtin}</p>}
     </div>
   )
 }
 
-const errProps = (e) => (e ? { 'aria-invalid': true, 'aria-describedby': e.id } : {})
-const ErrorLine = ({ e }) => (e ? <p className={styles.fieldError} id={e.id}>{e.text}</p> : null)
-
 function TrackerForm({ draft, setDraft, error, mode }) {
   const id = useId()
-  const fixed = mode !== 'new'
   const errName = error('name')
   const errKind = error('kind')
   const errUnit = error('unit')
-  const errDays = error('days')
-  const kindDescribed = [fixed ? `${id}-fixed` : null, errKind?.id].filter(Boolean).join(' ') || undefined
   return (
     <div className={styles.form}>
-      <div className={styles.field} data-field-box="">
-        <label className={styles.fieldLabel} htmlFor={`${id}-name`}>Name</label>
-        <input id={`${id}-name`} className={styles.input} value={draft.name} data-field="name" autoComplete="off"
+      <div className={p.field} data-field-box="">
+        <label htmlFor={`${id}-name`}>Name</label>
+        <input id={`${id}-name`} className={p.input} value={draft.name} data-field="name" autoComplete="off"
           onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} {...errProps(errName)} />
         <ErrorLine e={errName} />
       </div>
 
-      <fieldset className={styles.fieldset} data-field-box="">
-        <legend className={styles.legend}>Type</legend>
-        <div className={styles.radios}>
-          {TRACKER_KINDS.map(([k, label]) => (
-            <label key={k} className={styles.radioRow}>
-              <input type="radio" name={`${id}-kind`} value={k} checked={draft.kind === k}
-                data-field={draft.kind === k ? 'kind' : undefined} aria-disabled={fixed || undefined}
-                aria-describedby={kindDescribed} aria-invalid={errKind ? true : undefined}
-                onChange={() => { if (!fixed) setDraft((d) => ({ ...d, kind: k })) }} />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-        {fixed && <p className={styles.hint} id={`${id}-fixed`}>{CHECK.kindFixed}</p>}
-        <ErrorLine e={errKind} />
-      </fieldset>
+      <div className={p.settings}>
+        {mode === 'new' ? (
+          <Setting name="Type" field="kind" value={draft.kind} options={TRACKER_KINDS} error={errKind}
+            onChange={(kind) => setDraft((d) => ({ ...d, kind }))} />
+        ) : (
+          <div data-field-box="">
+            <div className={p.setting} role="group" tabIndex={-1} data-field="kind" aria-labelledby={`${id}-type`}
+              aria-describedby={errKind ? errKind.id : `${id}-fixed`}>
+              <span className={p.settingName} id={`${id}-type`}>Type</span>
+              <span>{kindWords(draft.kind)}</span>
+            </div>
+            {errKind ? <ErrorLine e={errKind} /> : <p className={p.note} id={`${id}-fixed`}>{CHECK.kindFixed}</p>}
+          </div>
+        )}
+        <Setting name="Days it logs" field="days" value={draft.days} options={TRACKER_DAYS} error={error('days')}
+          onChange={(days) => setDraft((d) => ({ ...d, days }))} />
+      </div>
 
       {draft.kind === 'number' && (
-        <div className={styles.field} data-field-box="">
-          <label className={styles.fieldLabel} htmlFor={`${id}-unit`}>Unit</label>
-          <input id={`${id}-unit`} className={styles.input} value={draft.unit} data-field="unit" autoComplete="off"
+        <div className={p.field} data-field-box="">
+          <label htmlFor={`${id}-unit`}>Unit</label>
+          <input id={`${id}-unit`} className={p.input} value={draft.unit} data-field="unit" autoComplete="off"
             aria-describedby={[`${id}-unit-hint`, errUnit?.id].filter(Boolean).join(' ')}
             aria-invalid={errUnit ? true : undefined}
             onChange={(e) => setDraft((d) => ({ ...d, unit: e.target.value }))} />
-          <p className={styles.hint} id={`${id}-unit-hint`}>{`Optional, like hours or pages. Up to ${UNIT_MAX} characters.`}</p>
+          <p className={p.note} id={`${id}-unit-hint`}>{`Optional, like hours or pages. Up to ${UNIT_MAX} characters.`}</p>
           <ErrorLine e={errUnit} />
         </div>
       )}
-
-      <fieldset className={styles.fieldset} data-field-box="">
-        <legend className={styles.legend}>Days it logs</legend>
-        <div className={styles.radios}>
-          {TRACKER_DAYS.map(([k, label]) => (
-            <label key={k} className={styles.radioRow}>
-              <input type="radio" name={`${id}-days`} value={k} checked={draft.days === k}
-                data-field={draft.days === k ? 'days' : undefined} {...(draft.days === k ? errProps(errDays) : {})}
-                onChange={() => setDraft((d) => ({ ...d, days: k }))} />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-        <ErrorLine e={errDays} />
-      </fieldset>
     </div>
   )
 }

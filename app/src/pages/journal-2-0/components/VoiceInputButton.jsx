@@ -66,6 +66,7 @@ import { forwardRef, useState, useRef, useEffect, useLayoutEffect, useCallback, 
 import { useIsPaid } from '../../../context/AuthContext'
 import UIcon from '../../../components/ui/UIcon'
 import { placeHint, HINT_GUTTER } from './voiceHintPlacement'
+import styles from './VoiceInputButton.module.css'
 
 function getSpeechRecognitionCtor() {
   if (typeof window === 'undefined' && typeof global === 'undefined') return null
@@ -97,7 +98,7 @@ function markHintSeen() {
 // monthly dictation cap AND for its 60-a-minute rate limit, 402 when the plan
 // does not include voice, 400 when voice is off in settings; anything else is
 // the server's failure.
-const KEPT = 'Nothing was added — your recording is kept.'
+const KEPT = 'Nothing was added. Your recording is kept.'
 export const FAILURE_SENTENCES = {
   cap: { sentence: `You've used this month's dictation. ${KEPT}` },
   rate: { sentence: `Too many dictations in a minute. ${KEPT} Try again in a moment.` },
@@ -105,7 +106,7 @@ export const FAILURE_SENTENCES = {
   disabled: { sentence: `Voice is turned off in your settings. ${KEPT}` },
   network: { sentence: `Couldn't reach the server. ${KEPT}` },
   server: { sentence: `Couldn't transcribe that. ${KEPT}` },
-  microphone: { sentence: "Couldn't use the microphone — allow it for this site in your browser, then try again." },
+  microphone: { sentence: "Couldn't use the microphone. Allow it for this site in your browser, then try again." },
 }
 
 export function transcribeFailureSentence(status, detail) {
@@ -114,13 +115,6 @@ export function transcribeFailureSentence(status, detail) {
   if (status === 402) return FAILURE_SENTENCES.plan
   if (status === 400 && said.includes('disabled')) return FAILURE_SENTENCES.disabled
   return FAILURE_SENTENCES.server
-}
-
-const FAILURE_BUTTON = {
-  background: 'transparent', color: 'var(--text-bright)',
-  border: '1px solid var(--border)', borderRadius: 6,
-  padding: '4px 10px', fontSize: 12, cursor: 'pointer',
-  minHeight: 'var(--tap-min)', display: 'inline-flex', alignItems: 'center',
 }
 
 const VoiceInputButton = forwardRef(function VoiceInputButton(
@@ -358,14 +352,9 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
         aria-label="Voice not supported in this browser"
         title="Voice not supported in this browser (try Chrome or Edge)"
         disabled
-        style={{
-          padding: '6px 10px', fontSize: 14,
-          background: 'transparent', color: 'var(--text-muted)',
-          border: '1px solid var(--border)', borderRadius: 6,
-          cursor: 'not-allowed', opacity: 0.5,
-        }}
+        className={className || styles.mic}
       >
-        <UIcon name="mic" size={14} />
+        <UIcon name="mic" size={14} gold={false} />
       </button>
     )
   }
@@ -386,14 +375,13 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       style={{
         position: 'relative', display: 'flex', alignItems: 'center', gap: 4, order: -1,
         flex: '1 0 100%', maxWidth: '100%', boxSizing: 'border-box',
-        background: 'color-mix(in srgb, var(--text) 6%, transparent)',
-        borderRadius: 8, padding: '2px 4px 2px 10px',
-        fontSize: 12, lineHeight: 1.45, color: 'var(--text-bright)',
+        background: 'var(--set-soft)', borderRadius: 9, padding: '2px 4px 2px 12px',
+        fontSize: 12.5, lineHeight: 1.45, color: 'var(--set-text)',
       }}
     >
       <span style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>
-        <strong><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
-        speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={11} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
+        <strong><UIcon name="mic" size={12} gold={false} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
+        speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={12} gold={false} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
       </span>
       <button
         type="button"
@@ -401,7 +389,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
         onClick={dismissHint}
         style={{
           flex: 'none', background: 'transparent', border: 'none',
-          color: 'var(--text-muted)', cursor: 'pointer',
+          color: 'var(--set-dim)', cursor: 'pointer',
           fontSize: 13, lineHeight: 1, padding: 2,
           minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)',
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -428,14 +416,14 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
             position: 'absolute', bottom: 'calc(100% + 8px)', left: hintLeft,
             zIndex: 20, width: 230, maxWidth: `calc(100vw - ${2 * HINT_GUTTER}px)`,
             background: 'var(--set-raised)',
-            border: '1px solid var(--border-accent)',
-            borderRadius: 6, padding: '8px 10px',
-            fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)',
+            border: '1px solid var(--set-outline)',
+            borderRadius: 10, padding: '10px 30px 10px 12px',
+            fontSize: 12.5, lineHeight: 1.45, color: 'var(--set-text)',
             boxShadow: 'var(--set-shadow)',
           }}
         >
-          <strong><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
-          speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={11} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
+          <strong><UIcon name="mic" size={12} gold={false} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
+          speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={12} gold={false} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
           <button
             type="button"
             aria-label="Dismiss tip"
@@ -443,48 +431,31 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
             style={{
               position: 'absolute', top: -6, right: -4,
               background: 'transparent', border: 'none',
-              color: 'var(--text-muted)', cursor: 'pointer',
+              color: 'var(--set-dim)', cursor: 'pointer',
               fontSize: 13, lineHeight: 1, padding: 2,
               // audited 17x19 — an unhittable dismiss keeps the tip up forever
               minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)',
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             }}
           >
-            <UIcon name="x" size={13} />
+            <UIcon name="x" size={13} gold={false} />
           </button>
         </span>
       )}
       <button
         type="button"
         aria-label={recording ? 'Stop voice input' : 'Start voice input'}
-        title={recording
-          ? 'Stop recording (click)'
-          : (whisperAvailable
-              ? 'Voice input — high accuracy (Whisper)'
-              : 'Voice input (browser STT)')}
+        title={recording ? 'Stop' : 'Dictate'}
         onClick={toggle}
         disabled={disabled || uploading}
-        className={className}
-        style={{
-          // `className`: the host's own button face (the note toolbar), so the mic is one of the row's buttons.
-          ...(className ? null : { padding: '6px 10px', fontSize: 14, minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)' }),
-          background: recording ? 'var(--error)' : className ? undefined : 'transparent',
-          color: recording ? 'var(--on-loss)' : 'var(--text-bright)',
-          border: `1px solid ${recording ? 'var(--error)' : className ? 'transparent' : 'var(--border)'}`,
-          borderRadius: 6,
-          cursor: (disabled || uploading) ? 'not-allowed' : 'pointer',
-          animation: recording ? 'compass-pulse 1.2s ease-in-out infinite' : 'none',
-          opacity: uploading ? 0.6 : 1,
-          // Inline styles can't media-query; the tap-min rides everywhere a host brings no face of its own.
-          // Audited 36x31 on every dictation surface (app-wide sweep).
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        }}
+        // `className`: the host's own button face (the note toolbar), so the mic is one of the row's buttons.
+        className={`${className || styles.mic} ${recording ? styles.recording : ''}`}
       >
-        {recording ? <UIcon name="noEntry" size={14} /> : <UIcon name="mic" size={14} />}
+        {recording ? <UIcon name="noEntry" size={14} gold={false} /> : <UIcon name="mic" size={14} gold={false} />}
       </button>
       {showStatus && (
         <span style={{
-          fontSize: 11, color: uploading ? 'var(--text-muted)' : 'var(--set-bad)',
+          fontSize: 12, color: uploading ? 'var(--set-dim)' : 'var(--set-bad)',
           marginLeft: 6, display: 'inline-flex', alignItems: 'center',
         }}>
           {statusText}
@@ -495,27 +466,19 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
         <span
           role="alert"
           data-testid="dictation-failure"
-          style={{
-            position: 'absolute', top: 'calc(100% + 8px)', left: 0,
-            zIndex: 20, width: 260,
-            background: 'var(--set-raised)',
-            border: '1px solid var(--set-bad)',
-            borderRadius: 6, padding: '8px 10px',
-            fontSize: 12, lineHeight: 1.45, color: 'var(--text-bright)',
-            boxShadow: 'var(--set-shadow)',
-          }}
+          className={styles.failed}
         >
           {failure.sentence}
-          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+          <span className={styles.failedActions}>
             {heldBlobRef.current && (
-              <button type="button" onClick={retryHeld} style={FAILURE_BUTTON}>Try again</button>
+              <button type="button" onClick={retryHeld} className={styles.failedBtn}>Try again</button>
             )}
             {webSpeechAvailable && (
-              <button type="button" onClick={() => startWebSpeech()} style={FAILURE_BUTTON}>
+              <button type="button" onClick={() => startWebSpeech()} className={styles.failedBtn}>
                 Use browser speech
               </button>
             )}
-            <button type="button" onClick={clearHeld} style={FAILURE_BUTTON}>
+            <button type="button" onClick={clearHeld} className={styles.failedBtn}>
               {heldBlobRef.current ? 'Discard recording' : 'Dismiss'}
             </button>
           </span>

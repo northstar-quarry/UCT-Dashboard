@@ -1,229 +1,97 @@
-/* Wave 13 lane 13G-1: Passed setups on Research Home. Same section and row idiom as
-   ReportingSoon.module.css; real controls with the 44px floor on touch. */
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 820px;
-  margin-bottom: 24px;
-}
-.header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.scope {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.quiet,
-.note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-.error {
-  margin: 0;
-  font-size: 13px;
-  color: var(--error-ink);
-}
-.addRow {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.fieldLabel {
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-.input {
-  font: inherit;
-  font-size: 13px;
-  color: var(--text-bright);
-  background: var(--bg-surface);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-md, 6px);
-  padding: 4px 8px;
-  min-height: 32px;
-  width: 140px;
-  box-sizing: border-box;
-}
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+/* Wave 13 lane 13G-1: Passed setups. Its rows are page.module.css's, its field and buttons library/parts.module.css's. */
 .row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-}
-.main {
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  min-width: 0;
+  padding-block: 8px;
 }
-.symbol {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-bright);
-  text-decoration: none;
-}
-.symbol:hover,
-.symbol:focus-visible {
-  text-decoration: underline;
-}
-.chip {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-}
-.when {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  flex: 1;
-  min-width: 0;
-}
-.remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md, 6px);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.remove:hover,
-.remove:focus-visible {
-  border-color: var(--field-edge);
+.saved {
+  flex: 0 0 132px;
 }
 .cells {
   display: grid;
+  flex: 1 1 380px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px 8px;
+}
+.cells[data-no-bars] {
+  display: block;
 }
 .cell {
   display: flex;
   flex-direction: column;
-  gap: 1px;
   min-width: 0;
 }
 .cellLabel {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  color: var(--set-faint);
 }
 .cellValue {
-  font-size: 13px;
+  color: var(--set-bright);
   font-variant-numeric: tabular-nums;
-  color: var(--text-bright);
   overflow-wrap: anywhere;
 }
-.up {
+.cellValue.up {
   color: var(--set-up);
 }
-.down {
+.cellValue.down {
   color: var(--set-down);
 }
-.gap {
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-.suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 4px 10px;
-  font-size: 12.5px;
-  color: var(--text-bright);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.action:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.primary {
-  border-color: var(--warn-border);
+.cellValue.gap {
+  font-size: var(--text-base);
+  color: var(--set-faint);
 }
 
+.add,
+.day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.add {
+  margin-top: var(--space-md);
+}
+.day {
+  gap: 4px 8px;
+  font-size: var(--text-base);
+  color: var(--set-dim);
+}
+.ticker {
+  width: 108px;
+  text-transform: uppercase;
+}
+.ticker::placeholder {
+  text-transform: none;
+}
+.date {
+  width: auto;
+}
+/* "Added NVDA." / "Removed NVDA.": always in the tree, no room while empty. */
+.notice:empty {
+  display: block;
+  height: 0;
+  margin: 0;
+}
+
+/* A mouse sees the cross on the row it is over; a finger and a keyboard always have it. */
+@media (min-width: 1025px) {
+  .remove {
+    opacity: 0;
+  }
+  .row:is(:hover, :focus-within) .remove {
+    opacity: 1;
+  }
+}
+@media (max-width: 1024px) {
+  .saved {
+    flex: 1 1 0;
+  }
+  .cells {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
 @media (max-width: 640px) {
   .cells {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-}
-
-@media (max-width: 1024px) {
-  .action,
-  .input,
-  .remove,
-  .symbol {
-    min-height: var(--tap-min, 44px);
-  }
-  .remove {
-    min-width: var(--tap-min, 44px);
-  }
-  .symbol {
-    display: inline-flex;
-    align-items: center;
-  }
-}
-
-/* "Added NVDA." / "Removed NVDA.": always in the tree, no room while empty. */
-.notice:empty { display: block; margin: 0; height: 0; }
-
-/* "Show all N passed setups" (the list is capped). A real tap target at the touch tier. */
-.showAll {
-  align-self: flex-start;
-  padding: 4px 10px;
-  background: transparent;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-md, 6px);
-  color: var(--text-bright);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.showAll:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-@media (max-width: 1024px) {
-  .showAll { min-height: var(--tap-min, 44px); }
 }

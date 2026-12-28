@@ -191,10 +191,10 @@ test('a hidden index is excluded from the capture, not just from the view', asyn
 test('the “choose where” trigger opens the destination picker', async () => {
   mockData.mockReturnValue(SNAPSHOT)
   render(<Wrap />)
-  expect(screen.queryByText('Send to Notebook')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Save to Notebook' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /send to journal — choose where/i }))
-  expect(await screen.findByText('Send to Notebook')).toBeInTheDocument()
-  expect(screen.getByLabelText('Capture comment')).toBeInTheDocument()
+  expect(await screen.findByText('Save to Notebook')).toBeInTheDocument()
+  expect(screen.getByLabelText('Comment')).toBeInTheDocument()
 })
 
 // ── Hide, and the way back ──────────────────────────────────────────────────

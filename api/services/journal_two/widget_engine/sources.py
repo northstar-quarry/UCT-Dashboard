@@ -863,9 +863,7 @@ def scan_days(conn: sqlite3.Connection, plan: dict, settings: dict | None,
             extremes.setdefault(d, []).append(v)
 
     checkins = _checkins(conn, user_id, lo_s, hi_s)
-    noted = {r[0] for r in conn.execute(
-        "SELECT date FROM j2_day_notes WHERE user_id = ? AND date BETWEEN ? AND ?",
-        (user_id, lo_s, hi_s)).fetchall()}
+    noted = j2_calendar.noted_days(user_id, lo_s, hi_s, conn)      # the calendar's own mark
 
     rows = []
     for d in reversed(days):                      # newest first, like every scan

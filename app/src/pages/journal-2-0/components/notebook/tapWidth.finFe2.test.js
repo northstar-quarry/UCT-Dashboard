@@ -41,8 +41,8 @@ const floorOf = (css, cls, prop) => new RegExp(`${prop}:\\s*var\\(--tap-min(, 44
 
 describe('P5 — 44 px wide as well as tall, at 1024 px and below', () => {
   const embed = read('WidgetEmbedView.module.css')
-  const soon = read('ReportingSoon.module.css')
-  const picker = read('TemplatePicker.module.css')
+  const page = read('page.module.css')
+  const parts = read('library/parts.module.css')
 
   it('the chart block toolbar: every button and the timeframe select', () => {
     for (const cls of ['toolBtn', 'toolSelect']) {
@@ -62,16 +62,16 @@ describe('P5 — 44 px wide as well as tall, at 1024 px and below', () => {
     expect(tb).toMatch(/max-width:\s*calc\(100% - 16px\)/)
   })
 
-  it('Reporting soon: the symbol link and the row actions', () => {
-    for (const cls of ['symbol', 'action']) {
-      expect(floorOf(soon, cls, 'min-width'), `${cls} min-width`).toBe(true)
-      expect(floorOf(soon, cls, 'min-height'), `${cls} min-height`).toBe(true)
-    }
-  })
-
-  it('the template picker’s family chips ("All" was 37 px)', () => {
-    expect(floorOf(picker, 'chip', 'min-width')).toBe(true)
-    expect(floorOf(picker, 'chip', 'min-height') || /min-height:\s*var\(--tap-min\)/.test(rules(media(picker, TOUCH), 'chip'))).toBe(true)
+  it('Reporting soon: the symbol link (48 px at every width) and the row actions, both from the shared parts', () => {
+    expect(Number(/min-width:\s*(\d+)px/.exec(rules(page, 'symbol'))?.[1])).toBeGreaterThanOrEqual(44)
+    expect(floorOf(page, 'symbol', 'min-height'), 'symbol min-height').toBe(true)
+    for (const prop of ['min-width', 'min-height']) expect(floorOf(parts, 'btn', prop), `btn ${prop}`).toBe(true)
+    const soon = read('ReportingSoon.jsx')
+    expect(soon).toMatch(/import s from '\.\/page\.module\.css'/)
+    expect(soon).toMatch(/className=\{s\.symbol\}/)
+    const buttons = soon.match(/<button\b[^>]*>/g)
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const b of buttons) expect(b).toMatch(/p\.btn/)
   })
 
   it('CONTROL — the reader tells a declared floor from a missing one', () => {

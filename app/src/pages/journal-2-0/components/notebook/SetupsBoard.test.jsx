@@ -16,6 +16,7 @@
 // nightly job over a fixed universe and the route reads the rows it stored.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { useLocation } from 'react-router-dom'
 
 const h = vi.hoisted(() => ({ live: new Map(), everMounted: [], released: new Set() }))
 
@@ -63,6 +64,10 @@ function stub(routes) {
   return calls
 }
 const renderBoard = () => render(<Providers route="/journal/notebook/setups"><SetupsBoard /></Providers>)
+function Where() {
+  const at = useLocation()
+  return <p data-testid="where">{`${at.pathname}${at.search}`}</p>
+}
 
 const pending = () => [...h.live.keys()].filter((s) => !h.released.has(s)).length
 async function release(s) {
@@ -169,11 +174,18 @@ describe('SetupsBoard', () => {
     expect(said).toEqual({
       waiting: '2.94% to the entry · 0.60R',
       'waiting:short': '2.44% to the entry · 0.50R',
-      triggered: 'Triggered · 0.94% through the entry · 0.20R',
+      triggered: '0.94% through the entry · 0.20R',
       watching: '7.69% to the entry',
       invalidated: 'Through the stop · 5.00% from the entry · 1.00R',
       no_price: 'No price yet',
     })
+    // The state is said once, beside the symbol; a card without a price has only its line.
+    const state = Object.fromEntries(board.cards.map((c) => [
+      c.state, container.querySelector(`[data-board-card="${c.symbol}"] span[data-state]`)?.textContent ?? null,
+    ]))
+    expect(state.triggered).toBe('Triggered')
+    expect(state.no_price).toBeNull()
+    for (const [key, word] of Object.entries(state)) if (key !== 'no_price') expect(word, key).toMatch(/^[A-Z][a-z ]+$/)
     // the server's order is kept: closest to the entry first, the broken and the blind last
     expect([...container.querySelectorAll('[data-board-card]')].map((el) => el.getAttribute('data-board-card')))
       .toEqual(board.cards.map((c) => c.symbol))
@@ -185,13 +197,49 @@ describe('SetupsBoard', () => {
     latchNotebookFlags({ notebook_setups_board_enabled: true, notebook_chart_plan_enabled: true })
     stub([[/\/api\/j2\/setups-board$/, contractBody('setups-board.empty')]])
     renderBoard()
-    expect(await screen.findByText(FIRST_PLAN.title)).toBeTruthy()
-    for (const step of FIRST_PLAN.steps) expect(screen.getByText(step)).toBeTruthy()
+    expect(await screen.findByText(FIRST_PLAN.line)).toBeTruthy()
     expect(screen.getByLabelText('Ticker to plan')).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: /^Plan (NVDA|SPY|QQQ)$/ }).map((a) => a.getAttribute('href'))).toEqual([
-      '/journal/notebook/research/NVDA', '/journal/notebook/research/SPY', '/journal/notebook/research/QQQ'])
+    expect(screen.getByRole('button', { name: 'Plan it' })).toBeDisabled()          // nothing typed yet
     expect(h.everMounted).toEqual([])
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('"Plan it" makes the plan note for the typed ticker once and opens it', async () => {
+    latchNotebookFlags({ notebook_setups_board_enabled: true, notebook_chart_plan_enabled: true, notebook_trade_canvas_enabled: true })
+    const calls = stub([
+      [/\/api\/j2\/setups-board$/, contractBody('setups-board.empty')],
+      [/^\/api\/j2\/notes$/, { note: { id: 'plan-1', title: 'NVDA trade plan' } }],
+    ])
+    render(<Providers route="/journal/notebook/setups"><SetupsBoard /><Where /></Providers>)
+    fireEvent.change(await screen.findByLabelText('Ticker to plan'), { target: { value: ' $nvda ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan it' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/journal/notebook?note=plan-1'))
+    expect(calls.filter((u) => u === '/api/j2/notes')).toHaveLength(1)
+    const sent = JSON.parse(global.fetch.mock.calls.find(([u]) => u === '/api/j2/notes')[1].body)
+    expect(sent.ticker).toBe('NVDA')
+  })
+
+  it('something that is not a ticker is said beside the field, and nothing is made', async () => {
+    latchNotebookFlags({ notebook_setups_board_enabled: true, notebook_chart_plan_enabled: true, notebook_trade_canvas_enabled: true })
+    const calls = stub([[/\/api\/j2\/setups-board$/, contractBody('setups-board.empty')]])
+    renderBoard()
+    const field = await screen.findByLabelText('Ticker to plan')
+    fireEvent.change(field, { target: { value: 'the big one' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan it' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(FIRST_PLAN.notATicker)
+    expect(calls).not.toContain('/api/j2/notes')
+    fireEvent.change(field, { target: { value: 'NV' } })
+    expect(screen.queryByRole('alert')).toBeNull()                                  // typing again clears it
+  })
+
+  it('with the plan maker off, "Plan it" goes to the ticker\'s research page', async () => {
+    latchNotebookFlags({ notebook_setups_board_enabled: true, notebook_chart_plan_enabled: true })
+    const calls = stub([[/\/api\/j2\/setups-board$/, contractBody('setups-board.empty')]])
+    render(<Providers route="/journal/notebook/setups"><SetupsBoard /><Where /></Providers>)
+    fireEvent.change(await screen.findByLabelText('Ticker to plan'), { target: { value: 'spy' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan it' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/journal/notebook/research/SPY'))
+    expect(calls).not.toContain('/api/j2/notes')
   })
 
   // P0.5: the board had no way back to the Notebook home.
@@ -258,7 +306,8 @@ describe('SetupsBoard', () => {
     latchNotebookFlags({ notebook_setups_board_enabled: true })
     stub([[/\/api\/j2\/setups-board$/, contractBody('setups-board.signed-out'), 401]])
     renderBoard()
-    await waitFor(() => expect(screen.queryByText('Reading your plans…')).toBeNull())
+    expect(await screen.findByText(/your setups/)).toBeTruthy()
+    expect(screen.queryByText('Loading your setups…')).toBeNull()
     expect(screen.queryByText(/No open setups yet/)).toBeNull()
     expect(document.querySelector('[data-setups-board]').textContent).toMatch(/your setups/)
     expect(h.everMounted).toEqual([])
@@ -299,8 +348,8 @@ describe('SetupsBoard', () => {
     const rows = [...container.ownerDocument.querySelectorAll('[data-reasons]')].map((el) => el.textContent)
     expect(rows).toHaveLength(10)
     expect(rows[1]).toBe(SECOND_ROW)
-    expect(screen.getByText('98 match')).toBeTruthy()
-    expect(screen.getByText(/as of 2026-10-02/)).toBeTruthy()
+    expect(screen.getByText('98 of 100')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Names like SBNV' })).toHaveTextContent(/ chart on Oct 2\. The first value is the name’s/)
     expect(calls).toContain(path)
     expect(screen.queryByRole('button', { name: 'Find more like SBAM' })).toBeNull()   // untagged
   })

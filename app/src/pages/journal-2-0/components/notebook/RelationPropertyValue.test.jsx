@@ -4,8 +4,8 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 /**
  * Wave 6 (lane E, item 5) — a relation's value: chips that open the notes it
  * links, a picker over the quick switcher's search, and ⛔ a deleted or trashed
- * target rendered as "missing note", never as a crash. Also: the wired path
- * through the note's Properties section, and "Related from" on the target.
+ * target rendered as "Missing note", never as a crash. Also: the wired path
+ * through the note's Properties section, and "Related" in the target's Links.
  */
 const navSpy = vi.fn()
 vi.mock('react-router-dom', async (importOriginal) => ({
@@ -53,12 +53,12 @@ beforeEach(() => {
 })
 
 describe('the chips', () => {
-  it('open the linked note; a trashed or deleted target reads "missing note" and does not crash', async () => {
+  it('open the linked note; a trashed or deleted target reads "Missing note" and does not crash', async () => {
     const onChange = vi.fn()
     render(<RelationPropertyValue value={['live', 'binned', 'gone']} onChange={onChange} labelId="l" />)
     const open = await screen.findByRole('button', { name: 'NVDA thesis' })
-    expect(screen.getAllByRole('button', { name: 'missing note' })).toHaveLength(2)
-    screen.getAllByRole('button', { name: 'missing note' }).forEach((b) => expect(b).toBeDisabled())
+    expect(screen.getAllByRole('button', { name: 'Missing note' })).toHaveLength(2)
+    screen.getAllByRole('button', { name: 'Missing note' }).forEach((b) => expect(b).toBeDisabled())
     fireEvent.click(open)
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=live')
   })
@@ -150,7 +150,7 @@ describe('wired', () => {
     expect(screen.queryByText('live')).not.toBeInTheDocument()
   })
 
-  it('the target note lists what is Related from it, with the relation’s name, and opens it', () => {
+  it('the target note’s Links list what is related to it, with the relation’s name, and open it', () => {
     relatedResult = {
       count: 2, isLoading: false, error: null,
       notes: [
@@ -159,19 +159,20 @@ describe('wired', () => {
       ],
     }
     render(<NoteBacklinksSection noteId="t" />)
-    fireEvent.click(screen.getByText('Related from (2)'))
-    expect(screen.getByText('Peers · Supply chain')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Links/ }))
+    expect(screen.getByRole('button', { name: /^Links/ })).toHaveTextContent('Related 2')
+    expect(within(screen.getByRole('region', { name: 'Related' })).getByText('Peers · Supply chain')).toBeInTheDocument()
     fireEvent.click(screen.getByText('B thesis'))
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=b')
   })
 
-  it('shows no Related from at zero', () => {
+  it('shows no Links at zero', () => {
     const { container } = render(<NoteBacklinksSection noteId="t" />)
     expect(container).toBeEmptyDOMElement()
   })
 })
 
-// Wave 6 (lane E, item 7): a chip and a "Related from" row open their note the
+// Wave 6 (lane E, item 7): a chip and a row of the Links open their note the
 // Notebook's one way — beside on Ctrl/Cmd+click, in their own pane when split.
 describe('split view', () => {
   const inPane = (ui, split, pane) => (
@@ -193,14 +194,14 @@ describe('split view', () => {
     expect(navSpy).not.toHaveBeenCalled()
   })
 
-  it('a Related from row opens in its own pane', () => {
+  it('a related note opens in its own pane', () => {
     // CollapsibleSection remembers open/closed in localStorage by id, and the
     // wired test above opened this one.
     window.localStorage.clear()
     relatedResult = { count: 1, isLoading: false, error: null, notes: [{ id: 'b', title: 'B thesis', properties: ['Peers'] }] }
     const open = vi.fn()
     render(inPane(<NoteBacklinksSection noteId="t" />, { canSplit: true, openToSide: vi.fn() }, { pane: 'main', open }))
-    fireEvent.click(screen.getByText('Related from (1)'))
+    fireEvent.click(screen.getByRole('button', { name: /^Links/ }))
     fireEvent.click(screen.getByText('B thesis'))
     expect(open).toHaveBeenCalledWith('b')
     expect(navSpy).not.toHaveBeenCalled()

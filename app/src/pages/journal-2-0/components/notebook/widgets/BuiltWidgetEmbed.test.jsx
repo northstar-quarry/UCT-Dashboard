@@ -1,20 +1,25 @@
 // Wave 8 (Tasks 8.13-8.14): a placed built widget, drawn from its params alone: the Number and Table views, "Show as
-// table", drill-down and the ⋯ menu (How this is made, Manage…, an update, an archived or a missing widget). The
-// seven chart views have their own file (builtViews/builtViews.test.jsx). Asserted by RENDERED TEXT.
+// table", drill-down and its rows in the card's one "…" (How this is made, Manage this widget, an update, an archived or
+// a missing widget). The seven chart views have their own file (builtViews/builtViews.test.jsx). Asserted by RENDERED TEXT.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { useRef, useState } from 'react'
 import BuiltWidgetEmbed, {
-  SAVED_COPY_SENTENCE, ARCHIVED_SENTENCE, CHECK_FAILED_SENTENCE, UNAVAILABLE_SENTENCE,
+  SAVED_COPY_SENTENCE, RESTORE_ROW, CHECK_FAILED_SENTENCE, UNAVAILABLE_SENTENCE,
 } from './BuiltWidgetEmbed'
-import { anchorPosition, PANEL_MAX_H, PANEL_MIN_H } from './builtViews/DrillPanel'
-import SnapshotFrame, { useSnapshotFrame } from './SnapshotFrame'
-import frameStyles from './SnapshotFrame.module.css'
+import DrillPanel, { anchorPosition, PANEL_MAX_H, PANEL_MIN_H } from './builtViews/DrillPanel'
+import BarView from './builtViews/BarView'
+import LineView from './builtViews/LineView'
+import { CARD_MENU } from '../CardMenu'
 import { widgetEmbedNode } from '../../../lib/notebookWidgets'
 import { __resetBuiltCaches } from '../../../lib/builtWidgets'
 import { buildExtensions } from '../../../lib/tiptap'
 import { Editor } from '@tiptap/core'
 import { openWidgetBuilder } from '../widgetBuilder/openWidgetBuilder.js'
 import { openMyTools } from '../myTools/openMyTools.js'
+import { closeMenu, menuRow, menuRows, pressRow, queryRow, rowNames } from '../../../lib/testing/card.testkit'
 
 // Ruling R-2: Tasks 8.15 and 8.17 replace these placeholder doors; here they are mocked, so the test sees the call.
 vi.mock('../widgetBuilder/openWidgetBuilder.js', () => ({ openWidgetBuilder: vi.fn(() => true) }))
@@ -66,7 +71,25 @@ const tradeRows = (n) => Array.from({ length: n }, (_, i) => ({
   id: `t-${i}`, symbol: `SYM${i}`, side: 'long', day: '2026-10-02', net: 100 + i, r: 1.5, setup: 'Flag',
   flagged: i === 1,
 }))
-const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More for this widget' }))
+/** A press of the row that stands there once the menu's read has come back. */
+const pressWhenThere = async (name) => { await waitFor(() => expect(queryRow(name)).toBeTruthy()); pressRow(name) }
+/** The menu has asked what it asks and heard back: the test's answer has settled. */
+const settled = async () => { menuRows(); await act(async () => { await new Promise((r) => setTimeout(r, 5)) }) }
+
+/** The drill list ANCHORED in its own box, as a view drawn outside a card's window opens it: `View` with a panel in it. */
+function Anchored(props) {
+  const { View, params } = props
+  const box = useRef(null)
+  const [drill, setDrill] = useState(null)
+  return (
+    <div data-snapshot-frame="" data-testid="frame">
+      <div ref={box} data-testid="box">
+        <View params={params} onDrill={(cell, what, opener) => { if (drill?.opener !== opener) setDrill({ cell, what, opener }) }} />
+        {drill && <DrillPanel params={params} {...drill} container={box} onClose={() => setDrill(null)} />}
+      </div>
+    </div>
+  )
+}
 
 describe('BuiltWidgetEmbed', () => {
   it('renders_number_and_table_from_params_without_fetch', () => {
@@ -74,11 +97,11 @@ describe('BuiltWidgetEmbed', () => {
     expect(screen.getByText('Net P&L by setup')).toBeInTheDocument()            // the frame title is the member's
     const view = screen.getByTestId('built-number-view')
     expect(within(view).getByText('+$2,140.00')).toBeInTheDocument()
-    expect(within(view).getByText('from 47 trades')).toBeInTheDocument()
-    // a small sample keeps its value with the badge; a hidden one says why, never a zero
+    // what each figure was made from stands under it; a small sample keeps its value and says so in words
+    expect(within(view).getAllByTestId('figure-count').map((n) => n.textContent)).toEqual(['47 trades', '12 trades, small sample', '3 trades'])
     expect(within(view).getByText('55.0%')).toBeInTheDocument()
-    expect(within(view).getByText('small sample')).toBeInTheDocument()
-    expect(within(view).getByText('Not enough trades yet (3)')).toBeInTheDocument()
+    // a hidden one says why, never a zero: in two words on the card, in full to a screen reader
+    expect(within(view).getByRole('button', { name: 'Expectancy: Not enough trades yet (3)' })).toHaveTextContent('Too few')
     expect(screen.getByText('Main account · Last 90 days')).toBeInTheDocument()
     unmount()
     render(<BuiltWidgetEmbed attrs={attrsOf(TABLE)} />)
@@ -87,27 +110,26 @@ describe('BuiltWidgetEmbed', () => {
     expect(within(flag).getByText('+$1,500.00')).toBeInTheDocument()
     // a label that names an Object.prototype member is an ordinary row
     expect(within(within(table).getByText('__proto__').closest('tr')).getByText('-$200.00')).toBeInTheDocument()
-    // an unknown value is "no data", never $0.00
-    expect(within(within(table).getByText('VCP').closest('tr')).getByText('no data')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Show as table' })).toBeNull()   // a table is one already
+    // an unknown value is a dash that reads "no data", never $0.00
+    expect(within(within(table).getByText('VCP').closest('tr')).getByLabelText('no data')).toHaveTextContent('—')
+    expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()         // a table is one already
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
   it('table_alt_matches_rows', () => {
     const bar = { ...TABLE, view: 'bar' }
     render(<BuiltWidgetEmbed attrs={attrsOf(bar)} />)
-    const toggle = screen.getByRole('button', { name: 'Show as table' })
-    expect(toggle).toHaveAttribute('aria-pressed', 'false')
-    fireEvent.click(toggle)
+    expect(menuRow('Show as table')).toHaveAttribute('aria-checked', 'false')
+    pressRow('Show as table')
     const alt = screen.getByTestId('built-table-alt')
     const rows = [...alt.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
     expect(rows).toEqual([['Flag', '+$1,500.00'], ['__proto__', '-$200.00'], ['VCP', 'no data']])
     expect(alt.querySelector('caption').textContent).toBe('Net P&L by setup, as a table')
-    // M2: one fixed label; the state is aria-pressed
-    expect(screen.getByRole('button', { name: 'Show as table' })).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    // M2: one fixed label; the state is its tick
+    expect(menuRow('Show as table')).toHaveAttribute('aria-checked', 'true')
+    pressRow('Show as table')
     expect(screen.queryByTestId('built-table-alt')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Show as table' })).toHaveAttribute('aria-pressed', 'false')
+    expect(menuRow('Show as table')).toHaveAttribute('aria-checked', 'false')
   })
 
   it('W10.7 walk fix: the editor body never relabels (no client relabel table); a public render shows no control', () => {
@@ -125,39 +147,39 @@ describe('BuiltWidgetEmbed', () => {
     expect(shared.container.textContent).not.toContain('Main account')           // the scope label stays hidden
     shared.unmount()
     // A public render (shareView) of the server's reduced params draws exactly those, and none of the member's
-    // controls: no Show as table, no See it now, no Change, no share switch, no ⋯ menu (the W8.7 walk fix).
+    // controls: no Show as table, no See it now, no Change, no tick to share it: no menu at all (the W8.7 walk fix).
     const reduced = { ...byAccount, view: 'bar', share: true, rows: [
       { label: 'Account 1', label2: 'Account 2', v1: 10, n1: 1, s1: '', n: 1 },
       { label: 'Account 2', label2: 'Account 1', v1: 20, n1: 1, s1: '', n: 1 }] }
     const pub = render(<BuiltWidgetEmbed attrs={attrsOf(reduced)} shareView editable={false} />)
     expect(pub.container.textContent).toContain('Account 1')
-    for (const name of ['Show as table', 'See it now', 'Change', 'More for this widget']) {
-      expect(screen.queryByRole('button', { name })).toBeNull()
-    }
-    expect(screen.queryByText('Show on shared pages')).toBeNull()
+    expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()
     pub.unmount()
     // control: the member's own page DOES offer Show as table (the public absence is the shareView rule)
     render(<BuiltWidgetEmbed attrs={attrsOf(reduced)} />)
-    expect(screen.getByRole('button', { name: 'Show as table' })).toBeInTheDocument()
+    expect(rowNames()).toEqual(['Show as table'])
   })
 
   it('M5: a hidden value with no count says Not enough trades yet, with no number', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, value: { v1: 5, n1: 4, s1: '', v2: null, s2: 'hide', v3: null, s3: 'hide',
       n3: 2, n: 4 } })} />)
     expect(screen.getByText('Not enough trades yet')).toBeInTheDocument()
-    expect(screen.getByText('Not enough trades yet (2)')).toBeInTheDocument()
+    // control: with a count, the count stands under it
+    const counted = screen.getByRole('button', { name: 'Expectancy: Not enough trades yet (2)' })
+    expect(within(counted).getByTestId('figure-count')).toHaveTextContent('2 trades')
   })
 
   it('the number view as a table is its total, one row per measure slot', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+    pressRow('Show as table')
     const alt = screen.getByTestId('built-table-alt')
     const head = [...alt.querySelectorAll('thead th')].map((th) => th.textContent)
-    // an average or a rate gets its count column, in its own unit (spec 5.2)
-    expect(head).toEqual(['Group', 'Net P&L', 'Win rate', 'Win rate (n)', 'Expectancy', 'Expectancy (n)'])
-    const cells = [...alt.querySelectorAll('tbody td')].map((td) => td.textContent)
-    expect(cells).toEqual(['All', '+$2,140.00', '55.0% (small sample)', '12 decisive trades',
-      'Not enough trades yet (3)', '3 trades'])
+    // one count column, then the figures as the card draws them
+    expect(head).toEqual(['Group', 'Trades', 'Net P&L', 'Win rate', 'Expectancy'])
+    const cells = [...alt.querySelectorAll('tbody td')]
+    expect(cells[0].textContent).toBe('All')
+    expect(cells.slice(2).map((td) => td.textContent)).toEqual(['+$2,140.00', '55.0%, small sample', 'Too few'])
+    expect(cells[4]).toHaveAttribute('title', 'Not enough trades yet (3)')
   })
 
   it('an empty payload shows its sentence, never a zero or a blank chart', () => {
@@ -174,12 +196,13 @@ describe('BuiltWidgetEmbed', () => {
     expect(screen.getByText('Last 90 days')).toBeInTheDocument()
   })
 
-  it('the frame says Only you while private, and offers See it now and Change when editable', () => {
+  it("the card's one menu holds the frame's rows and the widget's own", async () => {
+    fetchSpy.mockImplementation(() => answer({ id: 'd-1', rev: 1, placedRev: 1, etag: 4, archived: false, summary: 'x' }))
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
-    expect(screen.getByText('Only you')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'See it now' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(rowNames()).toEqual(['See it now', 'Change', 'Show on shared pages', 'Show as table', 'How this is made', 'Manage this widget'])
+    expect(menuRow('Show on shared pages')).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByText('Your closed trades in the Journal.')).toBeInTheDocument()
+    await settled()
   })
 
   it('the too-large form shows its sentence through the frame', () => {
@@ -197,7 +220,7 @@ describe('BuiltWidgetEmbed', () => {
     }
     for (const [view, extra] of Object.entries(views)) {
       const { unmount } = render(<BuiltWidgetEmbed attrs={attrsOf({ ...TABLE, view, ...extra })} />)
-      fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
+      pressRow('Show as table')
       const alt = screen.getByTestId('built-table-alt')
       expect(alt.querySelector('table'), view).not.toBeNull()
       expect(alt.querySelectorAll('tbody tr').length, view).toBe(1)
@@ -226,12 +249,10 @@ describe('BuiltWidgetEmbed', () => {
     const body = bodyOf(0)
     expect(body.cell).toEqual({ label: '__proto__' })
     expect(body).toMatchObject({ defId: 'd-1', defRev: 1, snapshotCount: 47, snapshotAt: ASOF })
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Close' }))
-    // a NON-modal dialog anchored inside the widget
-    expect(panel.hasAttribute('aria-modal')).toBe(false)
-    expect(screen.getByTestId('built-widget-embed').contains(panel)).toBe(true)
-    expect(panel.style.left).not.toBe('')
-    expect(panel.style.top).not.toBe('')
+    // a window over the page, never a list squeezed into a card that is as tall as its figures
+    expect(panel).toHaveAttribute('aria-modal', 'true')
+    expect(screen.getByTestId('built-widget-embed').contains(panel)).toBe(false)
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true))
     fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(marks[1])                  // focus is back on the bar that opened it
@@ -318,12 +339,12 @@ describe('BuiltWidgetEmbed', () => {
     for (const canary of ['CANARY-SUMMARY', 'CANARY-FILTER', 'CANARY-SUBTITLE', 'Main account']) {
       expect(body.textContent, canary).not.toContain(canary)
     }
-    expect(screen.queryByRole('button', { name: 'More for this widget' })).toBeNull()   // nor the ⋯ menu
+    expect(rowNames()).toEqual(['See it now', 'Change', 'Show on shared pages', 'Show as table'])   // nor how it is made
     shared.unmount()
-    // control: private, the member sees their subtitle and gets the menu (the summary is behind it)
+    // control: private, the member sees their subtitle and gets the row (the summary is behind it)
     const own = render(<BuiltWidgetEmbed attrs={attrsOf({ ...p, share: false })} editable onUpdateParams={() => true} />)
     expect(own.getByTestId('built-widget-embed').textContent).toContain('CANARY-SUBTITLE')
-    expect(screen.getByRole('button', { name: 'More for this widget' })).toBeInTheDocument()
+    expect(rowNames()).toEqual(expect.arrayContaining(['How this is made', 'Manage this widget']))
   })
 
   it('How this is made shows the summary and opens the builder at this node; Manage opens My tools', async () => {
@@ -333,16 +354,15 @@ describe('BuiltWidgetEmbed', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, summary: 'Net P&L of every closed trade in the last 90 days.' })}
       editable onUpdateParams={() => true} editor={editor} getPos={getPos} />)
     expect(fetchSpy).toHaveBeenCalledTimes(0)                       // nothing is read until the menu opens
-    openMenu()
+    menuRows()
     expect(urlOf(0)).toBe('/api/j2/widget-definitions/d-1')
-    fireEvent.click(screen.getByRole('button', { name: 'How this is made' }))
+    pressRow('How this is made')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     expect(within(sheet).getByText('Net P&L of every closed trade in the last 90 days.')).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Edit widget' }))
     await waitFor(() => expect(openWidgetBuilder).toHaveBeenCalledTimes(1))
     expect(openWidgetBuilder).toHaveBeenCalledWith({ editor, from: { defId: 'd-1', getPos }, returnFocus: expect.any(HTMLElement) })
-    openMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Manage…' }))
+    pressRow('Manage this widget')
     await waitFor(() => expect(openMyTools).toHaveBeenCalledTimes(1))
     expect(openMyTools).toHaveBeenCalledWith({ editor, defId: 'd-1' })
   })
@@ -350,8 +370,7 @@ describe('BuiltWidgetEmbed', () => {
   it('a firm example says Edit a copy, and is not read from the member\'s widgets', async () => {
     fetchSpy.mockImplementation(() => answer({ examples: [] }))
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, defId: 'shelf:pnl-by-setup' })} editable onUpdateParams={() => true} />)
-    openMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'How this is made' }))
+    pressRow('How this is made')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     expect(within(sheet).getByRole('button', { name: 'Edit a copy' })).toBeInTheDocument()
     expect(within(sheet).queryByRole('button', { name: 'Edit widget' })).toBeNull()
@@ -367,9 +386,7 @@ describe('BuiltWidgetEmbed', () => {
       : answer({ id: 'd-1', rev: 3, placedRev: 2, etag: 9, archived: false, summary: NEW })))
     const onUpdateParams = vi.fn(() => true)
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, defRev: 2, summary: OLD })} editable onUpdateParams={onUpdateParams} />)
-    openMenu()
-    const item = await screen.findByRole('button', { name: 'Updated version available' })
-    fireEvent.click(item)
+    await pressWhenThere('Updated version available')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     // the new sentence beside the one this note runs
     expect(within(sheet).getAllByText(OLD).length).toBeGreaterThan(0)
@@ -388,9 +405,9 @@ describe('BuiltWidgetEmbed', () => {
   it('a widget at its latest revision offers no update', async () => {
     fetchSpy.mockImplementation(() => answer({ id: 'd-1', rev: 2, placedRev: 2, etag: 9, archived: false, summary: 's' }))
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, defRev: 2 })} editable onUpdateParams={() => true} />)
-    openMenu()
-    await waitFor(() => expect(screen.queryByText('Checking this widget…')).toBeNull())
-    expect(screen.queryByRole('button', { name: 'Updated version available' })).toBeNull()
+    await settled()
+    expect(rowNames()).toContain('How this is made')
+    expect(queryRow('Updated version available')).toBeUndefined()
   })
 
   it('archived_shows_restore', async () => {
@@ -398,10 +415,9 @@ describe('BuiltWidgetEmbed', () => {
       ? answer({ id: 'd-1', archived: false })
       : answer({ id: 'd-1', rev: 1, placedRev: 1, etag: 3, archived: true, summary: 's' })))
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText(ARCHIVED_SENTENCE)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
-    await waitFor(() => expect(screen.queryByText(ARCHIVED_SENTENCE)).toBeNull())
+    await pressWhenThere(RESTORE_ROW)
+    expect(await screen.findByText('It is back in your widgets.')).toBeInTheDocument()
+    expect(queryRow(RESTORE_ROW)).toBeUndefined()
     const post = fetchSpy.mock.calls.findIndex(([, init]) => init?.method === 'POST')
     expect(urlOf(post)).toBe('/api/j2/widget-definitions/d-1/unarchive')
   })
@@ -414,14 +430,12 @@ describe('BuiltWidgetEmbed', () => {
         : answer({ id: 'd-1', rev: 1, placedRev: 1, etag: 3, archived: true, summary: 's' })
     })
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText('Widgets need a paid plan.')).toBeInTheDocument()
-    expect(screen.queryByText("Couldn't check for updates.")).toBeNull()
-    openMenu()                                                       // closed, then reopened: read again
+    await waitFor(() => expect(queryRow('Widgets need a paid plan.')).toBeTruthy())
+    expect(menuRow('Widgets need a paid plan.')).toBeDisabled()       // it says so; there is nothing to press
+    expect(queryRow("Couldn't check for updates.")).toBeUndefined()
+    closeMenu()                                                      // closed, then reopened: read again
     plan = false
-    openMenu()
-    expect(await screen.findByText(ARCHIVED_SENTENCE)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await pressWhenThere(RESTORE_ROW)
     expect(await screen.findByText('Widgets need a paid plan.')).toBeInTheDocument()
     expect(screen.queryByText("Couldn't refresh. The saved snapshot is unchanged.")).toBeNull()
   })
@@ -429,16 +443,16 @@ describe('BuiltWidgetEmbed', () => {
   it('missing_definition_says_saved_copy', async () => {
     fetchSpy.mockImplementation(() => answer({ detail: 'Not Found' }, 404))
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText(SAVED_COPY_SENTENCE)).toBeInTheDocument()
+    await waitFor(() => expect(queryRow(SAVED_COPY_SENTENCE)).toBeTruthy())
     expect(SAVED_COPY_SENTENCE).toBe('Running from the saved copy in this note.')
     // the widget still draws its snapshot
     expect(screen.getByText('+$2,140.00')).toBeInTheDocument()
   })
 
-  it('a read-only placed widget has no menu', () => {
+  it('a read-only placed widget offers its table and nothing that changes it', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} />)
-    expect(screen.queryByRole('button', { name: 'More for this widget' })).toBeNull()
+    expect(rowNames()).toEqual(['Show as table'])
+    expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
   it('an empty closed-trades widget offers Log a trade', () => {
@@ -453,9 +467,9 @@ describe('BuiltWidgetEmbed', () => {
     expect(screen.getByText('Based on your newest 5,000 trades.')).toBeInTheDocument()
     expect(screen.getByTestId('built-footnotes').textContent).toBe('Max drawdown: within your newest 5,000 trades.')
   })
-  it('the desktop drill panel closes on an outside click, and NOT when focus leaves it (non-modal)', async () => {
+  it('an anchored drill panel closes on an outside click, and NOT when focus leaves it (non-modal)', async () => {
     fetchSpy.mockImplementation(() => answer({ rows: tradeRows(1), more: 0, count: 1, live: false, note: null }))
-    render(<><button type="button">Elsewhere</button><BuiltWidgetEmbed attrs={attrsOf({ ...TABLE, view: 'bar' })} /></>)
+    render(<><button type="button">Elsewhere</button><Anchored View={BarView} params={{ ...TABLE, view: 'bar' }} /></>)
     const marks = screen.getByTestId('built-bar-view').querySelectorAll('[data-built-cell]')
     fireEvent.click(marks[0])
     await screen.findByRole('dialog')
@@ -509,39 +523,30 @@ describe('BuiltWidgetEmbed', () => {
     expect(document.activeElement).not.toBe(editor)
   })
 
-  it('the ⋯ menu is a plain popover of buttons: Escape returns focus to ⋯, Tab out closes it', async () => {
+  it('the window opened from the menu gives the focus back to the "…" when it closes', async () => {
     fetchSpy.mockImplementation(() => answer({ id: 'd-1', rev: 1, placedRev: 1, etag: 3, archived: false, summary: 's' }))
-    render(<><BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} /><button type="button">After</button></>)
-    const more = screen.getByRole('button', { name: 'More for this widget' })
-    fireEvent.click(more)
-    const pop = screen.getByTestId('built-menu')
+    render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
+    await settled()
+    pressRow('How this is made')
+    const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(screen.queryByRole('menuitem')).toBeNull()
-    expect(more).not.toHaveAttribute('aria-haspopup', 'menu')
-    expect(more).toHaveAttribute('aria-expanded', 'true')
-    expect(document.activeElement).toBe(within(pop).getByRole('button', { name: 'How this is made' }))
-    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
-    expect(screen.queryByTestId('built-menu')).toBeNull()
-    expect(document.activeElement).toBe(more)
-    fireEvent.click(more)
-    const pop2 = screen.getByTestId('built-menu')
-    fireEvent.blur(within(pop2).getByRole('button', { name: 'Manage…' }), { relatedTarget: screen.getByRole('button', { name: 'After' }) })
-    expect(screen.queryByTestId('built-menu')).toBeNull()
+    await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(sheet, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: CARD_MENU }))
   })
 
   it('a menu read that fails, or offline, says it could not check; a 404 while wave 8 is dark says Not available', async () => {
     fetchSpy.mockImplementation(() => answer({ detail: 'boom' }, 500))
     const r = render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText(CHECK_FAILED_SENTENCE)).toBeInTheDocument()
+    await waitFor(() => expect(queryRow(CHECK_FAILED_SENTENCE)).toBeTruthy())
     expect(CHECK_FAILED_SENTENCE).toBe("Couldn't check for updates.")
     r.unmount()
     // offline: no request, the same sentence
     fetchSpy.mockClear()
     const online = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
     const off = render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText(CHECK_FAILED_SENTENCE)).toBeInTheDocument()
+    await waitFor(() => expect(queryRow(CHECK_FAILED_SENTENCE)).toBeTruthy())
     expect(fetchSpy).toHaveBeenCalledTimes(0)
     off.unmount()
     online.mockRestore()
@@ -549,20 +554,19 @@ describe('BuiltWidgetEmbed', () => {
     flags.w8 = false
     fetchSpy.mockImplementation(() => answer({ detail: 'Not Found' }, 404))
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText(UNAVAILABLE_SENTENCE)).toBeInTheDocument()
+    await waitFor(() => expect(queryRow(UNAVAILABLE_SENTENCE)).toBeTruthy())
     expect(UNAVAILABLE_SENTENCE).toBe('Not available right now.')
-    expect(screen.queryByText(SAVED_COPY_SENTENCE)).toBeNull()
+    expect(queryRow(SAVED_COPY_SENTENCE)).toBeUndefined()
   })
   it('the anchored panel re-anchors when the window resizes, and its height fits the widget\u2019s visible area', async () => {
     fetchSpy.mockImplementation(() => answer({ rows: tradeRows(1), more: 0, count: 1, live: false, note: null }))
-    render(<BuiltWidgetEmbed attrs={attrsOf({ ...TABLE, view: 'bar' })} />)
+    render(<Anchored View={BarView} params={{ ...TABLE, view: 'bar' }} />)
     const mark = screen.getByTestId('built-bar-view').querySelectorAll('[data-built-cell]')[1]
     fireEvent.click(mark)
     const panel = await screen.findByRole('dialog')
     expect(panel.style.left).toBe('0px')
     // the layout moves: the mark is now 200 px in, the widget 600 wide, the frame 300 tall
-    const frame = screen.getByTestId('built-widget-embed').querySelector('[data-snapshot-frame]')
+    const frame = screen.getByTestId('frame')
     Object.defineProperty(frame, 'clientHeight', { configurable: true, get: () => 300 })
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
       if (this === mark) return { left: 200, top: 30, bottom: 58, right: 600, width: 400, height: 28 }
@@ -583,7 +587,7 @@ describe('BuiltWidgetEmbed', () => {
     const overlay = screen.getByTestId('built-line-view').querySelector('[data-overlay]')
     fireEvent.pointerDown(overlay, { pointerType: 'mouse' })
     fireEvent.click(overlay, { clientX: 9999 })
-    const panel = await screen.findByRole('dialog', { name: 'Behind 2026-10' })
+    const panel = await screen.findByRole('dialog', { name: 'Behind Oct 2026' })
     fireEvent.mouseDown(overlay)
     fireEvent.pointerDown(overlay, { pointerType: 'mouse' })
     fireEvent.click(overlay, { clientX: 9999 })
@@ -597,12 +601,12 @@ describe('BuiltWidgetEmbed', () => {
 
   it('a press on ANOTHER widget\u2019s drill surface closes this widget\u2019s panel (only its own is exempt)', async () => {
     fetchSpy.mockImplementation(() => answer({ rows: tradeRows(1), more: 0, count: 1, live: false, note: null }))
-    render(<><BuiltWidgetEmbed attrs={attrsOf(LINE)} /><BuiltWidgetEmbed attrs={attrsOf(LINE)} /></>)
+    render(<><Anchored View={LineView} params={LINE} /><Anchored View={LineView} params={LINE} /></>)
     const [a, b] = screen.getAllByTestId('built-line-view').map((svg) => svg.querySelector('[data-overlay]'))
     fireEvent.pointerDown(a, { pointerType: 'mouse' })
     fireEvent.click(a, { clientX: 9999 })
-    const panel = await screen.findByRole('dialog', { name: 'Behind 2026-10' })
-    expect(screen.getAllByTestId('built-widget-embed')[0].contains(panel)).toBe(true)
+    const panel = await screen.findByRole('dialog', { name: 'Behind Oct 2026' })
+    expect(screen.getAllByTestId('box')[0].contains(panel)).toBe(true)
     // control: a press on its OWN surface leaves it open
     fireEvent.mouseDown(a)
     expect(screen.getByRole('dialog')).toBe(panel)
@@ -617,7 +621,7 @@ describe('BuiltWidgetEmbed', () => {
     const overlay = screen.getByTestId('built-line-view').querySelector('[data-overlay]')
     fireEvent.pointerDown(overlay, { pointerType: 'mouse' })
     fireEvent.click(overlay, { clientX: 9999 })
-    const panel = await screen.findByRole('dialog', { name: 'Behind 2026-10' })
+    const panel = await screen.findByRole('dialog', { name: 'Behind Oct 2026' })
     expect(screen.queryByTestId('built-line-readout')).toBeNull()            // a click selects nothing
     fireEvent.mouseDown(within(panel).getByRole('button', { name: 'Close' }))
     fireEvent.click(within(panel).getByRole('button', { name: 'Close' }))
@@ -628,10 +632,11 @@ describe('BuiltWidgetEmbed', () => {
     // control: Escape (a key) brings focus back AND its readout, which is the keyboard's to have
     fireEvent.pointerDown(overlay, { pointerType: 'mouse' })
     fireEvent.click(overlay, { clientX: 9999 })
-    const again = await screen.findByRole('dialog', { name: 'Behind 2026-10' })
+    const again = await screen.findByRole('dialog', { name: 'Behind Oct 2026' })
+    await waitFor(() => expect(again.contains(document.activeElement)).toBe(true))
     fireEvent.keyDown(again, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByTestId('built-line-readout').firstChild.textContent).toBe('2026-10')
+    expect(screen.getByTestId('built-line-readout').firstChild.textContent).toBe('Oct 2026')
   })
 
   it('a short widget: with no room above, the panel keeps a floor of min(PANEL_MIN_H, frame client height - 16)', () => {
@@ -654,11 +659,11 @@ describe('BuiltWidgetEmbed', () => {
 
   it('the panel reads its frame\u2019s client height for that floor', async () => {
     fetchSpy.mockImplementation(() => answer({ rows: tradeRows(1), more: 0, count: 1, live: false, note: null }))
-    render(<BuiltWidgetEmbed attrs={attrsOf({ ...TABLE, view: 'bar' })} />)
+    render(<Anchored View={BarView} params={{ ...TABLE, view: 'bar' }} />)
     const mark = screen.getByTestId('built-bar-view').querySelectorAll('[data-built-cell]')[1]
     fireEvent.click(mark)
     const panel = await screen.findByRole('dialog')
-    const frame = screen.getByTestId('built-widget-embed').querySelector('[data-snapshot-frame]')
+    const frame = screen.getByTestId('frame')
     Object.defineProperty(frame, 'clientHeight', { configurable: true, get: () => 90 })
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
       if (this === mark) return { left: 0, top: 40, bottom: 68, right: 600, width: 600, height: 28 }
@@ -670,18 +675,11 @@ describe('BuiltWidgetEmbed', () => {
     vi.restoreAllMocks()
   })
 
-  it('only a built widget reserves the frame\u2019s scrollbar gutter (H14), never another kind', () => {
-    const r = render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} />)
-    expect(r.container.querySelector('[data-snapshot-frame]').className).toContain(frameStyles.frameGutter)
-    r.unmount()
-    function Other() {
-      const attrs = widgetEmbedNode('myPnlStats', { asOf: ASOF, source: 'manual', netPnl: 1, tradeCount: 1 }).attrs
-      const frame = useSnapshotFrame('myPnlStats', attrs, {})
-      return <SnapshotFrame {...frame}><p>body</p></SnapshotFrame>
-    }
-    const o = render(<Other />)
-    expect(o.container.querySelector('[data-snapshot-frame]').className).not.toContain(frameStyles.frameGutter)
-    expect(frameStyles.frameGutter).toBeTruthy()
+  it('the card is as tall as what stands in it: its frame neither has a height of its own nor scrolls', () => {
+    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/widgets/SnapshotFrame.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    const rule = /(?:^|\})\s*\.frame\s*\{([^}]*)\}/.exec(css)[1]
+    expect(rule).not.toMatch(/overflow|(?:^|[^-])height\s*:|scrollbar-gutter/)
   })
 })
 
@@ -726,23 +724,21 @@ describe('a ready-made widget and its newer revision', () => {
   it('shelf_placement_without_def_rev_is_rev_one: no defRev is offered revision 2, and is not offered revision 1', async () => {
     serveShelf(2)
     const { unmount } = render(<BuiltWidgetEmbed attrs={attrsOf(PLACED)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByRole('button', { name: 'Updated version available' })).toBeInTheDocument()
+    await waitFor(() => expect(queryRow('Updated version available')).toBeTruthy())
     unmount()
     __resetBuiltCaches()
     serveShelf(1)
     render(<BuiltWidgetEmbed attrs={attrsOf(PLACED)} editable onUpdateParams={() => true} />)
-    openMenu()
-    await waitFor(() => expect(screen.queryByText('Checking this widget…')).toBeNull())
-    expect(screen.queryByRole('button', { name: 'Updated version available' })).toBeNull()
+    await settled()
+    expect(rowNames()).toContain('How this is made')
+    expect(queryRow('Updated version available')).toBeUndefined()
   })
 
   it('newer_rev_shows_control_and_side_by_side_summaries', async () => {
     serveShelf(2)
     render(<BuiltWidgetEmbed attrs={attrsOf(PLACED)} editable onUpdateParams={() => true} />)
     expect(fetchSpy).toHaveBeenCalledTimes(0)                       // nothing is read until the menu opens
-    openMenu()
-    fireEvent.click(await screen.findByRole('button', { name: 'Updated version available' }))
+    await pressWhenThere('Updated version available')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     expect(within(sheet).getByText('In this note')).toBeInTheDocument()
     expect(within(sheet).getByText('Updated')).toBeInTheDocument()
@@ -761,24 +757,22 @@ describe('a ready-made widget and its newer revision', () => {
   it('same_rev_no_control', async () => {
     serveShelf(2)
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...PLACED, defRev: 2 })} editable onUpdateParams={() => true} />)
-    openMenu()
-    await waitFor(() => expect(screen.queryByText('Checking this widget…')).toBeNull())
-    expect(screen.queryByRole('button', { name: 'Updated version available' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'How this is made' })).toBeInTheDocument()
-    expect(screen.queryByText("Couldn't check for updates.")).toBeNull()
+    await settled()
+    expect(rowNames()).toContain('How this is made')
+    expect(queryRow('Updated version available')).toBeUndefined()
+    expect(queryRow("Couldn't check for updates.")).toBeUndefined()
   })
 
   it('no_change_until_click: opening the menu and the sheet and closing them makes zero document transactions', async () => {
     serveShelf(2)
     const host = hosted(PLACED)
     render(<BuiltWidgetEmbed attrs={host.attrs} editable onUpdateParams={host.onUpdateParams} />)
-    openMenu()
-    fireEvent.click(await screen.findByRole('button', { name: 'Updated version available' }))
+    await pressWhenThere('Updated version available')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     fireEvent.keyDown(sheet, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'How this is made' })).toBeNull())
-    openMenu()                                                       // and the menu reopened and closed again
-    fireEvent.keyDown(screen.getByTestId('built-menu'), { key: 'Escape' })
+    menuRows()                                                       // and the menu reopened and closed again
+    closeMenu()
     expect(host.changes).toHaveLength(0)
     expect(runCalls()).toHaveLength(0)                               // the widget was not even re-run
     expect(placedParams(host.ed).defRev).toBeUndefined()             // the placement is exactly what it was
@@ -789,8 +783,7 @@ describe('a ready-made widget and its newer revision', () => {
     serveShelf(2)
     const host = hosted(PLACED)
     render(<BuiltWidgetEmbed attrs={host.attrs} editable onUpdateParams={host.onUpdateParams} />)
-    openMenu()
-    fireEvent.click(await screen.findByRole('button', { name: 'Updated version available' }))
+    await pressWhenThere('Updated version available')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Use the updated version' }))
     await waitFor(() => expect(host.changes).toHaveLength(1))        // counted: ONE transaction changed the note
@@ -812,8 +805,7 @@ describe('a ready-made widget and its newer revision', () => {
       : answer(shelfBody(2))))
     const host = hosted(PLACED)
     render(<BuiltWidgetEmbed attrs={host.attrs} editable onUpdateParams={host.onUpdateParams} />)
-    openMenu()
-    fireEvent.click(await screen.findByRole('button', { name: 'Updated version available' }))
+    await pressWhenThere('Updated version available')
     const sheet = await screen.findByRole('dialog', { name: 'How this is made' })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Use the updated version' }))
     expect(await screen.findByText('Busy right now. Try again in a moment.')).toBeInTheDocument()
@@ -824,28 +816,24 @@ describe('a ready-made widget and its newer revision', () => {
   it('shelf_get_failure_sentence: a failed read says the check did not happen, and offers no update', async () => {
     fetchSpy.mockImplementation(() => answer({ detail: 'boom' }, 500))
     render(<BuiltWidgetEmbed attrs={attrsOf(PLACED)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText("Couldn't check for updates.")).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Updated version available' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'How this is made' })).toBeInTheDocument()
+    await waitFor(() => expect(queryRow("Couldn't check for updates.")).toBeTruthy())
+    expect(queryRow('Updated version available')).toBeUndefined()
+    expect(rowNames()).toContain('How this is made')
   })
 
   it('a shelf read refused while wave 8 is dark says Not available right now.', async () => {
     fetchSpy.mockImplementation(() => answer({ detail: 'Not Found' }, 404))
     render(<BuiltWidgetEmbed attrs={attrsOf(PLACED)} editable onUpdateParams={() => true} />)
-    openMenu()
-    expect(await screen.findByText(UNAVAILABLE_SENTENCE)).toBeInTheDocument()
+    await waitFor(() => expect(queryRow(UNAVAILABLE_SENTENCE)).toBeTruthy())
   })
 
   it('the shelf is read once per tab: a SECOND embed mounted later asks nobody', async () => {
     serveShelf(2)
     const first = render(<BuiltWidgetEmbed attrs={attrsOf(PLACED)} editable onUpdateParams={() => true} />)
-    openMenu()
-    await screen.findByRole('button', { name: 'Updated version available' })
+    await waitFor(() => expect(queryRow('Updated version available')).toBeTruthy())
     first.unmount()
     render(<BuiltWidgetEmbed attrs={attrsOf(PLACED)} editable onUpdateParams={() => true} />)   // another widget, same tab
-    openMenu()
-    expect(await screen.findByRole('button', { name: 'Updated version available' })).toBeInTheDocument()
+    await waitFor(() => expect(queryRow('Updated version available')).toBeTruthy())
     expect(fetchSpy.mock.calls.filter(([u]) => u.endsWith('/shelf'))).toHaveLength(1)
   })
 })

@@ -1,14 +1,11 @@
 /**
- * Adherence card (Journal A+ P5-A4) — mounts in the Trade page's "story"
- * section next to the setup select. Given the trade's `setup`, it renders that
- * setup's rule checklist (`settings.setupRules[setup]`, authored in P5-A2) as
- * checkboxes; the checked set persists to `PUT /api/j2/trades/{id}/adherence`
- * optimistically (via `useJ2Adherence`) and a summary shows
- * "N of M rules followed · adherence X%".
+ * The checklist on a trade's page (Journal A+ P5-A4), a field of its "Notes and tags". Given the trade's `setup`, it
+ * renders that setup's rules (`settings.setupRules[setup]`, authored in P5-A2) as tick boxes; the ticked set persists to
+ * `PUT /api/j2/trades/{id}/adherence` optimistically (via `useJ2Adherence`), and "N of M followed" says the score.
+ * Where there is nothing to tick there is nothing here: no setup, or a setup with no rules, is not a card of its own.
  *
  * Gated on `useFeatureFlag('adherence')` — renders null when off so it is
- * instantly revertible per-browser. Mirrors DayRulesChecklist's checkbox-row
- * idiom, but writes to the adherence side-table (not day-notes).
+ * instantly revertible per-browser. Writes to the adherence side-table (not day-notes).
  *
  * Robust to setup edits: only CURRENT setup items render, and a stored setup
  * item id whose item was later deleted/renamed simply drops out of a write.
@@ -42,6 +39,8 @@ import useChecklistSources from '../../hooks/useChecklistSources'
 import useJ2Adherence from '../../hooks/useJ2Adherence'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import { RULE_PREFIX, checklistItems } from '../../lib/blocks/checklistItems'
+import { Field } from '../pageParts'
+import p from '../pageParts.module.css'
 import styles from './AdherenceChecklist.module.css'
 
 const OTHER_ACCOUNT = 'This trade is in another account. Switch to that account to see its checklist.'
@@ -111,18 +110,14 @@ export default function AdherenceChecklist({ trade, settings }) {
 
   let checkedCount
   let total
-  let pct
   if (adherence && !touched) {
     // The record's own numbers, never re-scored by a list that changed since it was written.
     checkedCount = Array.isArray(adherence.checkedRuleIds) ? adherence.checkedRuleIds.length : 0
     total = Number.isFinite(adherence.totalRules) ? adherence.totalRules : 0
-    const stored = Number.isFinite(adherence.adherencePct) ? adherence.adherencePct : (total ? checkedCount / total : 0)
-    pct = Math.round(stored * 100)
   } else {
     const counted = items.filter((i) => counts(i, answeredIds))
     total = counted.length + kept.length
     checkedCount = counted.filter((i) => checked.has(i.id)).length + kept.length
-    pct = total > 0 ? Math.round((checkedCount / total) * 100) : 0
   }
 
   const toggle = (item) => {
@@ -142,58 +137,34 @@ export default function AdherenceChecklist({ trade, settings }) {
     save({ setup, checkedRuleIds: nextChecked, totalRules: counted.length + kept.length })
   }
 
-  const row = (r) => {
-    const isChecked = checked.has(r.id)
-    return (
-      <li key={r.id} className={`${styles.item} ${isChecked ? styles.itemChecked : ''}`}>
-        <label className={styles.itemLabel}>
-          <input
-            type="checkbox"
-            className={styles.checkbox}
-            checked={isChecked}
-            disabled={waiting}
-            onChange={() => toggle(r)}
-          />
-          <span className={styles.text}>{r.label}</span>
-        </label>
-      </li>
-    )
-  }
+  const row = (r) => (
+    <li key={r.id}>
+      <label className={styles.row}>
+        <input type="checkbox" checked={checked.has(r.id)} disabled={waiting} onChange={() => toggle(r)} />
+        <span>{r.label}</span>
+      </label>
+    </li>
+  )
   const addedHeadId = `adherence-added-${tradeId}`
+  const says = !setup ? null : otherAccount ? OTHER_ACCOUNT : rulesState === 'error' ? RULES_FAILED : null
+  if (!items.length && !total && !says) return null
 
   return (
-    <div className={styles.card}>
-      <div className={styles.header}>
-        <span className={styles.title}>Adherence</span>
-        {total > 0 && (
-          <span className={styles.summary}>
-            {`${checkedCount} of ${total} rules followed · adherence ${pct}%`}
-          </span>
-        )}
-      </div>
-
-      {items.length === 0 ? (
-        <p className={styles.affordance}>
-          {setup
-            ? `Define rules for ${setup} in Settings`
-            : 'Tag a setup to track adherence'}
-        </p>
-      ) : (
-        listed.length > 0 && <ul className={styles.list}>{listed.map(row)}</ul>
-      )}
+    <Field label="Checklist">
+      {listed.length > 0 && <ul className={styles.list}>{listed.map(row)}</ul>}
       {added.length > 0 && (
-        <div role="group" aria-labelledby={addedHeadId} className={styles.list}>
-          <p id={addedHeadId} className={styles.title}>Not answered on this trade</p>
+        <div role="group" aria-labelledby={addedHeadId}>
+          <p id={addedHeadId} className={styles.quiet}>Not answered on this trade</p>
           <ul className={styles.list}>{added.map(row)}</ul>
         </div>
       )}
-      {setup && otherAccount && <p className={styles.affordance}>{OTHER_ACCOUNT}</p>}
-      {setup && !otherAccount && rulesState === 'error' && <p className={styles.affordance}>{RULES_FAILED}</p>}
+      {total > 0 && <p className={styles.quiet}>{`${checkedCount} of ${total} followed`}</p>}
+      {says && <p className={styles.quiet}>{says}</p>}
       {kept.length > 0 && (
-        <p className={styles.affordance}>
+        <p className={styles.quiet}>
           {`Also counted as followed: ${kept.length} ${kept.length === 1 ? 'rule' : 'rules'} ticked earlier that ${kept.length === 1 ? 'is' : 'are'} not listed here.`}
         </p>
       )}
-    </div>
+    </Field>
   )
 }

@@ -1,34 +1,40 @@
 /* G-064 — the inline picker inside the Ask panel. */
-.picker { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.picker { display: flex; flex-direction: column; gap: 4px; }
 .search {
   width: 100%;
-  padding: 6px 8px;
-  font-size: 13px;
-  color: inherit;
-  background: transparent;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--text-md);
+  color: var(--set-bright);
+  background: var(--set-well);
   border: 1px solid var(--field-edge); /* a field edge: 3:1 on every surface (visual audit 10) */
   border-radius: var(--radius-md);
 }
+.search::placeholder { color: var(--set-faint); }
+.search:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .row {
   text-align: left;
-  padding: 6px 8px;
-  font-size: 12px;
-  color: inherit;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: var(--text-base);
+  color: var(--set-text);
   background: transparent;
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
 }
-.row:not(:disabled):hover { background: var(--bg-surface); }
-.row:disabled { opacity: 0.6; cursor: default; }
+.row:not(:disabled):hover { background: var(--set-soft); color: var(--set-bright); }
+.row:disabled { color: var(--set-faint); cursor: default; }
 /* The note rows are NoteLinkList's (shared with the `[[` menu), so they are
    reached through the state they announce rather than a class of their own:
    while a create is in flight they read as disabled, the same as .row. */
-.picker [role='option'][aria-disabled='true'] { opacity: 0.6; cursor: default; }
-.error { font-size: 12px; }
+.picker [role='option'][aria-disabled='true'] { color: var(--set-faint); cursor: default; }
+.error { color: var(--set-bad); font-size: var(--text-md); }
 /* Touch tier is <=1024px (canonical breakpoint, breakpoints.css). 16px input
    stops iOS zooming the page on focus. */
 @media (max-width: 1024px) {
-  .search { font-size: 16px; min-height: var(--tap-min, 44px); }
+  .search { font-size: var(--text-xl); min-height: var(--tap-min, 44px); }
   .row { min-height: var(--tap-min, 44px); }
 }

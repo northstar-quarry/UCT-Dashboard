@@ -16,7 +16,6 @@ import useLongPress from '../mobile/useLongPress'
 import UIcon from '../ui/UIcon'
 import useHideOnScroll from '../../hooks/useHideOnScroll'
 import useScrollLocked from '../../hooks/useScrollLocked'
-import { isCompactHeaderRoute } from '../../pages/journal-2-0/lib/compactHeaderRoute'
 import styles from './FloatingOrb.module.css'
 
 const POS_KEY = 'voice.orb.position'
@@ -149,13 +148,13 @@ export default function FloatingOrb({ context = 'global' }) {
   // (showCoachmark untouched) and shows on the next ordinary page. The list is measured,
   // not guessed: viewportLockedRoutes.js.
   const onViewportLockedPage = isViewportLockedRoute(useLocation().pathname)
-  // Notebook simplify: nor anywhere on the Notebook, at any width. The Notebook is the quiet surface; the card
-  // waits (not dismissed) and shows once on another page. (This subsumes Tier 1b fix round 1's phone-only term: on a
-  // PHONE's Notebook the cluster gives way to the Notebook's own "+", S12, FloatingOrb.module.css.)
+  // Nor anywhere in the Journal, at any width: its pages are figures and notes from edge to edge, and the card, with the whole
+  // button it points at, lay over them. The card waits (not dismissed) and shows once on another page. (The Notebook had this
+  // first; on a PHONE's Notebook the cluster gives way to the Notebook's own "+", S12, FloatingOrb.module.css.)
   const pathname = useLocation().pathname
-  const onNotebook = isCompactHeaderRoute(pathname)
+  const onJournal = pathname.startsWith('/journal')
   const coachmarkOn = showCoachmark && Boolean(firstRunSlot) && !firstRunStageHeld && !onViewportLockedPage
-    && !onNotebook
+    && !onJournal
   const hiddenOnScroll = useHideOnScroll()
   const scrollLocked = useScrollLocked()   // a modal/sheet is open
 
@@ -165,15 +164,17 @@ export default function FloatingOrb({ context = 'global' }) {
   // leaving a small sliver; hover/tap/focus glides it back out.
   // The Journal is figures from edge to edge: there the orb starts out of the way, and after use goes back sooner. It lay
   // over the last column of the corner card for its first four seconds on every board (2026-12-28).
-  const onJournal = pathname.startsWith('/journal')
   const [hovered, setHovered] = useState(false)
   const [idleTucked, setIdleTucked] = useState(() => onJournal || touchWidth())
   const idleTimerRef = useRef(null)
   const inUseRef = useRef(false)
   // A live session or drag pins the orb out; while the coachmark is up, the button it
-  // tells the member to tap stays out where they can see it.
+  // tells the member to tap stays out where they can see it. So does a picture that is being picked, read or shown, and the open list
+  // of specialists: the small buttons leave the page when the orb tucks, and took the picture and its reading with them.
+  const [pictureOn, setPictureOn] = useState(false)
+  const [listOn, setListOn] = useState(false)
   const inSessionLive = voice.mode === 'c' && voice.status !== 'idle' && voice.status !== 'error'
-  const tuckBlocked = hovered || inSessionLive || dragging || coachmarkOn
+  const tuckBlocked = hovered || inSessionLive || dragging || coachmarkOn || pictureOn || listOn
   useEffect(() => {
     if (tuckBlocked) {
       inUseRef.current = true
@@ -323,7 +324,7 @@ export default function FloatingOrb({ context = 'global' }) {
   // a drag, or while the pointer/focus is on it (hover always wins the tuck).
   // Nor while the first-run card is up: a tucked orb is a 14 px sliver, and the card
   // tells the member to tap the compass (the idle tuck is already held by `tuckBlocked`).
-  const tucked = (hiddenOnScroll || idleTucked) && !inSession && !dragging && !hovered && !coachmarkUp
+  const tucked = (hiddenOnScroll || idleTucked) && !inSession && !dragging && !hovered && !coachmarkUp && !pictureOn && !listOn
   // Which edge to tuck into: nearest horizontal edge to the dragged position
   // (default bottom-right placement tucks right).
   const tuckSide = pos && typeof window !== 'undefined' && pos.x < window.innerWidth / 2 ? 'left' : 'right'
@@ -477,11 +478,11 @@ export default function FloatingOrb({ context = 'global' }) {
             aria-label="Train Me — teach the assistant a preference"
             title="Train Me — teach me a preference or correction"
           >
-            <UIcon name="education" size={16} />
+            <UIcon name="education" size={16} gold={false} />
           </button>
         )}
-        {!inSession && !minimized && !tucked && <VisionAttachButton />}
-        {!inSession && !minimized && !tucked && <AgentPicker onMinimize={() => setMin(true)} onHide={() => setOrbHidden(true)} />}
+        {!inSession && !minimized && !tucked && <VisionAttachButton onInUse={setPictureOn} />}
+        {!inSession && !minimized && !tucked && <AgentPicker onInUse={setListOn} onMinimize={() => setMin(true)} onHide={() => setOrbHidden(true)} />}
         {inTrainMode && (
           <div className={styles.trainBadge}>Training</div>
         )}

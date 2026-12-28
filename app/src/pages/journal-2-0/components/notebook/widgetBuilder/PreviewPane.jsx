@@ -13,6 +13,7 @@ import ProgressView from '../widgets/builtViews/ProgressView'
 import { CoverageNote, Footnotes } from '../widgets/builtViews/Counts'
 import { measuresOf, cellOf, countNoun, emptySentenceOf } from '../widgets/builtViews/builtModel'
 import { failureText, LAST_RESULT_SENTENCE } from '../../../lib/builtWidgets'
+import p from '../library/parts.module.css'
 import styles from './WidgetBuilderSheet.module.css'
 
 /**
@@ -42,19 +43,24 @@ export const ANNOUNCE_DELAY_MS = 1000
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v)
 
-/** The phone summary line: "<name> · <count> <unit> · <first value>" (the value only when there is one total). */
+/** The phone summary line: "<name> · <count> <unit> · <first value>" (the value only when there is one total). Before
+ *  there is a name it says what a press opens: "Preview". */
 export function summaryLine(name, payload, unit) {
   // Fix 1, I-4: a preview on the bundled sample book says so first, wherever its summary is read.
-  const parts = payload?.sample === true ? [SAMPLE_LABEL, name || 'Widget'] : [name || 'Widget']
+  const parts = payload?.sample === true ? [SAMPLE_LABEL, name || 'Preview'] : [name || 'Preview']
   // W11-R81 PD-2 (plan w7-w8 :666): an `empty` payload says its spec 5.9 sentence, never a zero count or a zero value
   // ("Daily P&L bars · 0 trades · $0.00" over an empty range). The same test as the preview body's (`empty`, not
   // tooLarge), so the bar and the body say one thing.
   const empty = emptySentenceOf(payload)
   if (empty) return [...parts, empty].join(' · ')
-  if (payload && finite(payload.count)) parts.push(`${payload.count.toLocaleString('en-US')} ${countNoun(unit, payload.count)}`)
+  const count = payload && finite(payload.count) ? payload.count.toLocaleString('en-US') : null
+  if (count !== null) parts.push(`${count} ${countNoun(unit, payload.count)}`)
   const m = measuresOf(payload || {})[0]
   const v = payload?.value
-  if (m && v && typeof v === 'object' && (finite(v.v1) || v.s1 === 'hide')) parts.push(cellOf(v, 1, m).text)
+  if (m && v && typeof v === 'object' && (finite(v.v1) || v.s1 === 'hide')) {
+    const text = cellOf(v, 1, m).text
+    if (text !== count) parts.push(text)     // a widget that counts its trades says how many once
+  }
   return parts.join(' · ')
 }
 
@@ -81,49 +87,52 @@ function PreviewBody({ payload, status, error, onRetry, onSuggestRange, canSugge
   const text = failed ? failureText(error.code, error.message) : ''
   if (!payload) {
     return (
-      <div className={styles.previewEmpty}>
+      <div className={styles.previewFail}>
         {failed ? (
           <>
-            <p className={styles.previewMsg}>{text}</p>
+            <p className={p.warn}>{text}</p>
             <PreviewActions code={error.code} onRetry={onRetry} onSuggestRange={onSuggestRange}
               canSuggestRange={canSuggestRange} suggestOff={suggestOff} />
           </>
-        ) : <p className={styles.sectionHint}>Working out your preview…</p>}
+        ) : <p className={p.note}>Working out your preview…</p>}
       </div>
     )
   }
   const view = Object.hasOwn(VIEWS, payload.view) ? payload.view : 'number'
   const View = VIEWS[view]
   const empty = emptySentenceOf(payload)
-  const canToggle = !empty && view !== 'table'
+  const canToggle = !empty && view !== 'table' && measuresOf(payload).length > 0
   return (
     <>
-      {payload.sample === true && <p className={styles.sampleRibbon}>{SAMPLE_LABEL}</p>}
+      {payload.sample === true && <p className={p.label}>{SAMPLE_LABEL}</p>}
       {failed && (
         <div className={styles.previewFail}>
-          <p className={styles.previewMsg}>{text}</p>
+          <p className={p.warn}>{text}</p>
           <PreviewActions code={error.code} onRetry={onRetry} onSuggestRange={onSuggestRange}
             canSuggestRange={canSuggestRange} suggestOff={suggestOff} />
         </div>
       )}
-      {last && <p className={styles.previewLast} data-testid="builder-preview-last">{LAST_RESULT_SENTENCE}</p>}
+      {last && <p className={p.note} data-testid="builder-preview-last">{LAST_RESULT_SENTENCE}</p>}
       <div className={`${styles.previewView} ${last ? styles.dimmed : ''}`} aria-busy={status === 'loading'}
         data-stale={stale ? '' : undefined}
         data-testid="builder-preview-view">
         {payload.title && <p className={styles.previewTitle}>{payload.title}</p>}
         {(payload.scopeLabel || payload.rangeLabel) && (
-          <p className={styles.previewLabels}>{[payload.scopeLabel, payload.rangeLabel].filter(Boolean).join(' · ')}</p>
+          <p className={p.note}>{[payload.scopeLabel, payload.rangeLabel].filter(Boolean).join(' · ')}</p>
         )}
-        {empty ? <p className={styles.sectionHint}>{empty}</p>
+        {empty ? <p className={p.note}>{empty}</p>
           : asTable && canToggle ? <TableAlt params={payload} onDrill={null} />
             : <View params={payload} onDrill={null} />}
         {!empty && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={payload} />}
-        {typeof payload.notice === 'string' && payload.notice && <p className={styles.sectionHint}>{payload.notice}</p>}
+        {typeof payload.notice === 'string' && payload.notice && <p className={p.note}>{payload.notice}</p>}
         {!empty && <Footnotes params={payload} />}
         {canToggle && (
-          <button type="button" className={styles.btn} aria-pressed={asTable} onClick={() => setAsTable((v) => !v)}>
-            Show as table
-          </button>
+          <div>
+            <button type="button" className={`${p.btn} ${p.ghost} ${styles.asTable}`} aria-pressed={asTable}
+              onClick={() => setAsTable((v) => !v)}>
+              Show as table
+            </button>
+          </div>
         )}
       </div>
     </>
@@ -135,16 +144,13 @@ function PreviewBody({ payload, status, error, onRetry, onSuggestRange, canSugge
 function PreviewActions({ code, onRetry, onSuggestRange, canSuggestRange, suggestOff }) {
   if (code === 'offline' || code === 'superseded') return null
   return (
-    <div className={styles.pickerActions}>
+    <div className={p.actions}>
       {code === 'too_long' && canSuggestRange && (
-        <button type="button" className={styles.btn} aria-disabled={suggestOff || undefined} onClick={onSuggestRange}>
+        <button type="button" className={p.btn} aria-disabled={suggestOff || undefined} onClick={onSuggestRange}>
           Last 90 days
         </button>
       )}
-      <button type="button" className={styles.btn} onClick={onRetry}>
-        <UIcon name="refresh" size={14} gold={false} aria-hidden="true" />
-        <span>Try again</span>
-      </button>
+      <button type="button" className={p.btn} onClick={onRetry}>Try again</button>
     </div>
   )
 }
@@ -190,7 +196,7 @@ export default function PreviewPane({
               {open && (
                 <>
                   {body}
-                  {summary && <p className={styles.summary}>{summary}</p>}
+                  {summary && <p className={p.note}>{summary}</p>}
                 </>
               )}
             </div>
@@ -204,7 +210,7 @@ export default function PreviewPane({
     <aside className={styles.preview} aria-label="Preview" data-testid="builder-preview">
       <h3 className={styles.previewHeading}>Preview</h3>
       {body}
-      {summary && <p className={styles.summary}>{summary}</p>}
+      {summary && <p className={p.note}>{summary}</p>}
       {live}
     </aside>
   )

@@ -1,347 +1,99 @@
 /**
- * CloseOptionStrategyModal — per-leg exit price entry for an open strategy.
- *
- * Body posted to POST /api/j2/options/:id/close:
- *   exitPrices: { "0": 1.23, "1": 0.45, ... } keyed by leg_index
- *   exitDate:   "YYYY-MM-DD"
- *   exitFees:   number
- *   status:     "closed" | "expired" | "assigned" | "rolled"
- *   notes:      optional append string
- *
- * Live P&L preview shows gross P&L (exit − entry) and net (minus fees)
- * using optionCalcs mirror. Same fee-autofill story as Add modal.
+ * Closing an open option strategy: the exit price of each leg, how it ended, and what that comes to after fees.
+ * Saved with POST /api/j2/options/:id/close { exitPrices: { "0": 1.23, … by leg_index }, exitDate, exitFees, status, notes? }.
  */
-
-import { useState, useId, useEffect, useMemo } from 'react'
-import StrategyIcon from './StrategyIcon'
-import {
-  computeNetEntry,
-  computeNetExit,
-  computePnl,
-  computeMaxRisk,
-  prettyStrategyType,
-  buildStrategyLabel,
-} from '../../lib/optionCalcs'
-import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
-import styles from './AddOptionStrategyModal.module.css'
-import Input from '../../../../components/ui/Input'
+import { useId, useState } from 'react'
+import { money } from '../../../../lib/journal-2-0'
+import { dateWord } from '../../../../lib/journal-2-0/format'
 import { todayET } from '../../lib/calendar'
+import { computeMaxRisk, computeNetExit, computePnl, prettyStrategyType } from '../../lib/optionCalcs'
+import { AreaField, CancelButton, ChoiceField, FormRow, FormWindow, MainButton, NumberBox, NumberField, Result, TextField } from '../formParts'
+import f from '../formParts.module.css'
+import o from './optionForm.module.css'
 
-const STATUS_OPTIONS = [
-  { value: 'closed', label: 'Closed' },
-  { value: 'expired', label: 'Expired' },
-  { value: 'assigned', label: 'Assigned' },
-  { value: 'rolled', label: 'Rolled' },
+const ENDINGS = [
+  { value: 'closed', label: 'Closed' }, { value: 'expired', label: 'Expired' }, { value: 'assigned', label: 'Assigned' }, { value: 'rolled', label: 'Rolled' },
 ]
+const dollars = (n) => `$${/* privacy: price */ Number(n).toFixed(2)}`
 
-export default function CloseOptionStrategyModal({
-  strategy,
-  defaultFeePerContract = 0,
-  onSave,
-  onClose,
-}) {
-  const titleId = useId()
+export default function CloseOptionStrategyModal({ strategy, defaultFeePerContract = 0, onSave, onClose }) {
+  const notesId = useId()
   const legs = strategy.legs || []
-  const [exitPrices, setExitPrices] = useState(
-    () => Object.fromEntries(legs.map((l) => [String(l.legIndex), ''])),
-  )
+  const contracts = legs.reduce((n, l) => n + (l.qty || 0), 0)
+  const usualFees = defaultFeePerContract > 0 && contracts > 0 ? String(Math.round(defaultFeePerContract * contracts * 100) / 100) : ''
+  const [typed, setTyped] = useState({})                // the exit prices, by leg_index
   const [exitDate, setExitDate] = useState(todayET())
-  const [exitFees, setExitFees] = useState('')
-  const [feesAuto, setFeesAuto] = useState(null) // null | true | false
+  const [fees, setFees] = useState(null)               // null: still filled in from the fee per contract
   const [status, setStatus] = useState('closed')
   const [notes, setNotes] = useState('')
-  const [errorMsg, setErrorMsg] = useState('')
+  const [wrong, setWrong] = useState(null)              // { field, words }: why it was not saved
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  // Expired: every price the member did not type is 0.
+  const priceOf = (l) => typed[l.legIndex] ?? (status === 'expired' ? '0' : '')
+  const feesNow = fees ?? usualFees
+  const paid = Number(feesNow) || 0
 
-  // When user picks "expired", all legs default to 0. Don't overwrite
-  // explicit user prices though — only fill in the blanks.
-  useEffect(() => {
-    if (status !== 'expired') return
-    setExitPrices((prev) => {
-      const next = { ...prev }
-      for (const l of legs) {
-        const key = String(l.legIndex)
-        if (next[key] === '' || next[key] === undefined) next[key] = '0'
-      }
-      return next
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status])
+  const netExit = computeNetExit(legs.map((l) => ({ ...l, exitPrice: priceOf(l) === '' ? null : Number(priceOf(l)) })))
+  const net = legs.length ? computePnl(strategy.netEntry, netExit, Number(strategy.fees) || 0, paid) : null
+  const risk = computeMaxRisk(strategy.strategyType, legs, strategy.netEntry)
 
-  // Auto-fill exit-side fees based on defaultFeePerContract × total contracts.
-  useEffect(() => {
-    if (!defaultFeePerContract || defaultFeePerContract <= 0) return
-    if (feesAuto === false) return
-    const totalContracts = legs.reduce((s, l) => s + (l.qty || 0), 0)
-    if (totalContracts === 0) return
-    const auto = Math.round(defaultFeePerContract * totalContracts * 100) / 100
-    setExitFees(String(auto))
-    setFeesAuto(true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultFeePerContract])
-
-  // Live P&L preview from entered exit prices (falls back to null if incomplete)
-  const preview = useMemo(() => {
-    const legsWithExit = legs.map((l) => {
-      const raw = exitPrices[String(l.legIndex)]
-      const exitPrice = raw === '' || raw == null ? null : Number(raw)
-      return {
-        side: l.side,
-        qty: l.qty,
-        entryPrice: l.entryPrice,
-        exitPrice,
-      }
-    })
-    const netExit = computeNetExit(legsWithExit)
-    if (netExit == null) return null
-    const feesNum = Number(strategy.fees) || 0
-    const exitFeesNum = exitFees === '' ? 0 : Number(exitFees) || 0
-    const pnl = computePnl(strategy.netEntry, netExit, feesNum, exitFeesNum)
-    const pnlGross = Math.round((netExit - strategy.netEntry) * 100) / 100
-    const maxRisk = computeMaxRisk(strategy.strategyType, legs, strategy.netEntry)
-    const rMult = maxRisk != null && maxRisk > 0 ? pnl / maxRisk : null
-    const pnlPct = Math.abs(strategy.netEntry) > 1e-9
-      ? pnl / Math.abs(strategy.netEntry)
-      : 0
-    return { netExit, pnl, pnlGross, rMult, pnlPct }
-  }, [legs, exitPrices, exitFees, strategy])
-
-  const validate = () => {
-    if (!exitDate) return 'Exit date is required.'
-    for (const l of legs) {
-      const raw = exitPrices[String(l.legIndex)]
-      if (raw === '' || raw == null) {
-        return `Exit price required for leg ${l.legIndex + 1}.`
-      }
-      if (Number(raw) < 0) {
-        return `Leg ${l.legIndex + 1}: exit price must be ≥ 0.`
-      }
-    }
-    return null
+  const problemWith = () => {
+    const leg = legs.find((l) => priceOf(l) === '' || !(Number(priceOf(l)) >= 0))
+    if (leg) return { field: leg.legIndex, words: priceOf(leg) === '' ? 'Enter the exit price.' : 'A price can’t be below zero.' }
+    return exitDate ? null : { field: 'exitDate', words: 'Enter the exit date.' }
   }
 
-  const submit = async () => {
-    const e = validate()
-    if (e) { setErrorMsg(e); return }
+  const save = async () => {
+    const no = problemWith()
+    setWrong(no)
+    if (no) return
     setSaving(true)
-    setErrorMsg('')
     try {
-      const payload = {
-        exitPrices: Object.fromEntries(
-          Object.entries(exitPrices).map(([k, v]) => [k, Number(v)]),
-        ),
-        exitDate,
-        exitFees: exitFees === '' ? 0 : Number(exitFees),
-        status,
-        ...(notes ? { notes } : {}),
-      }
-      await onSave?.(payload)
-    } catch (err) {
-      console.error('Failed to close option strategy:', err)
-      setErrorMsg("Couldn't close this strategy. Nothing was changed — try again.")
+      await onSave?.({
+        exitPrices: Object.fromEntries(legs.map((l) => [String(l.legIndex), Number(priceOf(l))])),
+        exitDate, exitFees: paid, status,
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+      })
+    } catch (e) {
+      console.error('Failed to close option strategy:', e)
+      setWrong({ field: null, words: 'Couldn’t close this strategy. Nothing was changed; try again.' })
     } finally {
       setSaving(false)
     }
   }
 
+  const way = strategy.netEntry > 0 ? ' debit' : strategy.netEntry < 0 ? ' credit' : ''
   return (
-    <div
-      className={styles.backdrop}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}
-      role="presentation"
+    <FormWindow
+      title={`Close ${strategy.underlying} ${prettyStrategyType(strategy.strategyType).toLowerCase()}`} width={560} onClose={onClose} onEdit={() => setWrong(null)} problem={wrong?.words}
+      aside={<Result of={net == null ? null : { net, r: risk > 0 ? net / risk : null, fees: (Number(strategy.fees) || 0) + paid }} />}
+      foot={<><CancelButton onClick={onClose} disabled={saving} /><MainButton onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Close strategy'}</MainButton></>}
     >
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className={styles.header}>
-          <h2 id={titleId} className={styles.title}>
-            Close {strategy.underlying} {prettyStrategyType(strategy.strategyType)}
-          </h2>
-          <button type="button" className={styles.xBtn} onClick={onClose} aria-label="Close">×</button>
-        </div>
-
-        <div style={{ margin: '10px 22px 0', display: 'flex', gap: 10, alignItems: 'center' }}>
-          <StrategyIcon type={strategy.strategyType} size={28} />
-          <div style={{ fontSize: 13, color: 'var(--text-bright)' }}>
-            {buildStrategyLabel(strategy)}
-          </div>
-        </div>
-
-        <div className={styles.body}>
-          {errorMsg && <div className={styles.errorBanner} role="alert">{errorMsg}</div>}
-
-          <div className={styles.grid2}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Exit date *</span>
-              <input
-                type="date"
-                value={exitDate}
-                onChange={(e) => setExitDate(e.target.value)}
-                max={todayET()}
-                className={styles.textInput}
-              />
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>Outcome</span>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className={styles.textInput}
-              >
-                {STATUS_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div className={styles.legsWrap}>
-            <div className={styles.legsHeader}>
-              <span className={styles.legsTitle}>Exit prices (per leg)</span>
-              {status === 'expired' && (
-                <span className={styles.legsHint}>Defaulted to 0 (expired worthless)</span>
-              )}
+      <p className={f.facts} data-testid="strategy-facts">
+        {strategy.entryDate ? `Opened ${dateWord(strategy.entryDate)} for ` : 'Opened for '}<span data-private>{money(Math.abs(strategy.netEntry))}</span>{way}
+      </p>
+      <div role="group" aria-label="Legs">
+        <div className={o.legs} data-legs="close">
+          <div className={o.names} aria-hidden="true"><span /><span>Entry</span><span>Exit price *</span></div>
+          {legs.map((l, i) => (
+            <div key={l.id ?? l.legIndex} className={o.leg}>
+              <span className={o.kind}>
+                {l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 ? ` ×${l.qty}` : ''} <small>{dateWord(l.expiration)}</small>
+              </span>
+              <span className={o.entry}>{/* privacy: price */ dollars(l.entryPrice)}</span>
+              <NumberBox aria-label={`Leg ${i + 1} exit price`} money autoFocus={i === 0} value={priceOf(l)} wrong={wrong?.field === l.legIndex}
+                onChange={(price) => setTyped((was) => ({ ...was, [l.legIndex]: price }))} />
             </div>
-            <table className={styles.legsTable}>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Leg</th>
-                  <th>Entry $</th>
-                  <th>Exit $ *</th>
-                </tr>
-              </thead>
-              <tbody>
-                {legs.map((l) => (
-                  <tr key={l.id}>
-                    <td>{l.legIndex + 1}</td>
-                    <td>
-                      <span style={{ color: 'var(--text-bright)', fontWeight: 600 }}>
-                        {l.side === 'buy' ? '+' : '−'}{l.qty} {l.contractType === 'call' ? 'C' : 'P'}
-                      </span>
-                      <span style={{ color: 'var(--text-muted)', marginLeft: 6 }}>
-                        {l.strike} · {l.expiration}
-                      </span>
-                    </td>
-                    <td>${Number(l.entryPrice).toFixed(2)}</td>
-                    <td>
-                      <Input aria-label={`Leg ${l.legIndex + 1} exit price`}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={exitPrices[String(l.legIndex)] ?? ''}
-                        onChange={(e) => setExitPrices({
-                          ...exitPrices,
-                          [String(l.legIndex)]: e.target.value,
-                        })}
-                        className={styles.legInput}
-                        placeholder="0.00"
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>
-              Exit fees
-              {feesAuto && <span className={styles.autoTag}> auto</span>}
-            </span>
-            <div className={styles.prefixInput}>
-              <span className={styles.prefix}>$</span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={exitFees}
-                onChange={(e) => { setExitFees(e.target.value); setFeesAuto(false) }}
-                className={styles.numberInputInner}
-                placeholder="0.00"
-              />
-            </div>
-          </label>
-
-          <label className={styles.field}>
-            <span className={styles.fieldLabel}>Close notes</span>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className={styles.textarea}
-              placeholder="What happened? Why did you close?"
-              rows={3}
-            />
-          </label>
-        </div>
-
-        <div className={styles.stickyFooter}>
-          <ClosePreview preview={preview} entryFees={strategy.fees} />
-          <div className={styles.actions}>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={onClose}
-              disabled={saving}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={submit}
-              disabled={saving || !preview}
-            >
-              {saving ? 'Saving…' : 'Close Strategy'}
-            </button>
-          </div>
+          ))}
         </div>
       </div>
-    </div>
-  )
-}
-
-function ClosePreview({ preview, entryFees }) {
-  if (!preview) {
-    return (
-      <div className={styles.liveCalc}>
-        <span style={{ color: 'var(--text-muted)', fontSize: 12, padding: 8 }}>
-          Enter exit prices to see P&L preview
-        </span>
-      </div>
-    )
-  }
-  const { pnl, pnlGross, rMult, pnlPct } = preview
-  const tone = pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : null
-  return (
-    <div className={styles.liveCalc}>
-      <Cell isPrivate label="Gross P&L" value={moneySigned(pnlGross)} tone={pnlGross > 0 ? 'pos' : pnlGross < 0 ? 'neg' : null} />
-      <Cell isPrivate label="Net P&L" value={moneySigned(pnl)} tone={tone} title={`After entry fees (${money(entryFees || 0)}) + exit fees`} />
-      <Cell label="P&L %" value={percent(pnlPct, { dp: 1, isRatio: true, signed: true })} tone={tone} />
-      <Cell label="R-Multiple" value={rMult == null ? '—' : `${rMult >= 0 ? '+' : ''}${rMult.toFixed(2)}R`} tone={tone} />
-    </div>
-  )
-}
-
-function Cell({ label, value, tone, title, isPrivate }) {
-  return (
-    // privacy: a private cell drops its title, which spells the fees out (no CSS reaches a tooltip)
-    <div className={styles.calcCell} title={isPrivate ? undefined : title}>
-      <div className={styles.calcLabel}>{label}</div>
-      <div
-        data-private={isPrivate || undefined}
-        className={[
-          styles.calcValue,
-          tone === 'pos' ? styles.pos : '',
-          tone === 'neg' ? styles.neg : '',
-        ].filter(Boolean).join(' ')}
-      >
-        {value}
-      </div>
-    </div>
+      <FormRow three>
+        <ChoiceField label="How it ended" value={status} options={ENDINGS} onChange={(next) => { setStatus(next); setWrong(null) }} />
+        <TextField label="Exit date" needed type="date" max={todayET()} value={exitDate} onChange={setExitDate} wrong={wrong?.field === 'exitDate'} />
+        <NumberField label="Exit fees" money value={feesNow} onChange={setFees} hint={fees == null && usualFees !== '' && 'From your fee per contract.'} />
+      </FormRow>
+      <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes} />
+    </FormWindow>
   )
 }

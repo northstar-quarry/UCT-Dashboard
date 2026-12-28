@@ -1,11 +1,6 @@
 /**
- * Today — manual (no broker sync) market-session lead.
- *
- * A synced account gets the live BrokerAccountHero; a manual account can't, so
- * this is the honest fallback: today's realized P&L (from the coach overview,
- * which already computes it), the open-positions list (reused HoldingsList),
- * and a "log today's trades" quick-entry so the day stays current. No fabricated
- * live equity curve — manual books don't have a broker net-liq to draw.
+ * Today while the market is open, for an account without a broker: what the day made, the open positions, and the way to log
+ * what was traded. There is no account value to draw a line of.
  *
  * Props:
  *   overview   the coach overview payload (today.net_pnl_dollar / trade_count)
@@ -15,47 +10,27 @@
  */
 import { moneySigned } from '../../../../lib/journal-2-0'
 import HoldingsList from '../../components/HoldingsList'
-import UIcon from '../../../../components/ui/UIcon'
-import styles from '../TodaySurface.module.css'
+import FigureStrip, { Figure } from '../../components/calendar/FigureStrip'
+import p from '../../components/pageParts.module.css'
+import s from './leads.module.css'
 
-export default function TodayNoSync({
-  overview, positions = [], prices = {}, onLogTrade, onLogPosition,
-}) {
-  const today = overview?.today || {}
-  const pnl = today.net_pnl_dollar
-  const tone = pnl == null ? '' : pnl > 0 ? styles.pos : pnl < 0 ? styles.neg : ''
-  const hasPositions = positions.length > 0
-
+export default function TodayNoSync({ overview, positions = [], prices = {}, onLogTrade, onLogPosition }) {
+  const { net_pnl_dollar: pnl, trade_count: trades } = overview?.today || {}
   return (
-    <section className={styles.card} data-testid="today-no-sync" aria-label="Today (manual account)">
-      <header className={styles.manualHead}>
-        <div>
-          <div className={styles.cardEyebrow}>Today’s realized P&amp;L</div>
-          <div className={`${styles.bigNumber} ${tone}`} data-private>
-            {pnl == null ? '—' : moneySigned(pnl)}
-          </div>
-          <div className={styles.cardSub}>
-            {today.trade_count ? `${today.trade_count} trade${today.trade_count === 1 ? '' : 's'} logged today` : 'No trades logged yet today'}
-          </div>
+    <section className={p.card} data-testid="today-no-sync" aria-label="Today (manual account)">
+      <div className={s.head}>
+        <FigureStrip>
+          <Figure label="P&L today" value={pnl == null ? '—' : moneySigned(pnl)} sign={pnl} money />
+          <Figure label="Trades today" value={trades ?? '—'} />
+        </FigureStrip>
+        <div className={p.btns}>
+          <button type="button" className={p.btn} onClick={onLogPosition}>Log a position</button>
+          <button type="button" className={`${p.btn} ${s.main}`} onClick={onLogTrade}>Log a trade</button>
         </div>
-        <div className={styles.manualActions}>
-          <button type="button" className={styles.checkBtnPrimary} onClick={onLogTrade}>
-            <UIcon name="plus" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-            Log a trade
-          </button>
-          <button type="button" className={styles.checkBtn} onClick={onLogPosition}>
-            Log a position
-          </button>
-        </div>
-      </header>
-
-      {hasPositions ? (
-        <HoldingsList positions={positions} prices={prices} />
-      ) : (
-        <p className={styles.cardSub}>
-          No open positions. Log today’s trades above and they’ll show here.
-        </p>
-      )}
+      </div>
+      {positions.length > 0
+        ? <HoldingsList positions={positions} prices={prices} />
+        : <p className={p.quiet}>You have no open positions.</p>}
     </section>
   )
 }

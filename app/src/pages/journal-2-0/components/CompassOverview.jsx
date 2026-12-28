@@ -1,180 +1,76 @@
 /**
- * CompassOverview — compact horizontal command-center card.
+ * How things stand now, as Compass sees them: rows with their names. The week so far and today, what to work on, the market,
+ * and its reviews of the last trades, each a link to its trade. Nothing is drawn before it was read.
  *
- * Surfaces:
- *  - Profile excerpt (truncated, with "Edit" link to scroll to profile editor)
- *  - This week's focus
- *  - Week-to-date (trades, R, $P&L)
- *  - Today (regime, trade count, EOD recap state)
- *  - Active interventions count + pending suggestions count
- *  - 3 most-recent trade reviews
- *
- * Renders null when overview is null (loading) or empty fresh account
- * with no profile + no trades.
+ * `children`: rows that come first (what Compass wants the member to know or to decide).
  */
-
-import UIcon from '../../../components/ui/UIcon'
-import { renderInlineMarkdown } from '../../../lib/inlineMarkdown'
+import { Link } from 'react-router-dom'
 import { dateWord } from '../../../lib/journal-2-0'
+import { renderInline } from '../lib/coachMarkdown'
+import { plural, rText, sentence, toneOf } from './analytics/partWords'
+import c from './compass/compass.module.css'
 
-// A result in dollars: its sign first, its thousands grouped, coloured only when there is one ("+$5,010", "-$748", "$0").
+/** A result in whole dollars, its sign first: "+$5,010", "-$748", "$0". */
 function Net({ value }) {
   const n = Math.round(value)
-  return (
-    <span data-private style={{ marginLeft: 4, color: n > 0 ? 'var(--set-up)' : n < 0 ? 'var(--set-down)' : undefined }}>
-      {`${n > 0 ? '+' : n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`}
-    </span>
-  )
+  return <span data-private data-tone={toneOf(n)}>{`${n > 0 ? '+' : n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`}</span>
+}
+const known = (v) => typeof v === 'number'
+/** "4 trades, 3 won"; break-even trades are in the count and in neither side. */
+function traded(t) {
+  if (!t?.trade_count) return 'No closed trades'
+  return [plural(t.trade_count, 'trade'), known(t.wins) && `${t.wins} won`, known(t.losses) && `${t.losses} lost`].filter(Boolean).join(', ')
 }
 
-// `quiet`: on a Journal board, where gold marks only what is chosen.
-export default function CompassOverview({ overview, onScrollToProfile, quiet = false }) {
-  if (!overview) return null
-  const {
-    profile_excerpt, onboarded, this_weeks_focus, week_to_date, today,
-    regime, active_interventions_count, pending_profile_suggestions_count,
-    recent_trade_reviews,
-  } = overview
-
-  const wtdNetD = week_to_date?.net_pnl_dollar
-  const wtdAvgR = week_to_date?.avg_r
-  const todayPnlD = today?.net_pnl_dollar
-
-  // Hide the card entirely on a fresh account with nothing to show
-  const isEmpty = !onboarded && !profile_excerpt && !this_weeks_focus &&
-                  (week_to_date?.trade_count ?? 0) === 0 &&
-                  (today?.trade_count ?? 0) === 0 &&
-                  recent_trade_reviews?.length === 0
-  if (isEmpty) return null
-
+export default function CompassOverview({ overview, children = null }) {
+  if (!overview) return children ? <ul className={c.now}>{children}</ul> : null
+  const { this_weeks_focus: focus, week_to_date: week, today, regime, recent_trade_reviews: reviews = [] } = overview
   return (
-    <section style={{
-      background: 'var(--bg-elevated)',
-      border: '1px solid var(--border)',
-      borderRadius: 8,
-      padding: '12px 16px',
-      margin: '12px 0 8px',
-    }}>
-      <header style={{
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid var(--border)',
-      }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: quiet ? 'var(--text-muted)' : 'var(--text-bright)' }}>
-          <UIcon name="compass" size={12} gold={!quiet} style={{ verticalAlign: '-1px', marginRight: 5 }} />Compass overview
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', gap: 12 }}>
-          {/* PACKET-W CP1 (fingerprint 425778f2c): label only -- the `regime`
-              prop/field name is unchanged, only the displayed word is. Each fact is its own item, so no
-              separator dangles when the next one is absent. */}
-          {regime && <span>Exposure backdrop: <strong style={{ color: 'var(--text-bright)' }}>{String(regime).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())}</strong></span>}
-          {active_interventions_count > 0 && (
-            <span style={{ color: 'var(--set-bad)' }}>
-              {active_interventions_count} alert{active_interventions_count === 1 ? '' : 's'}
-            </span>
-          )}
-          {pending_profile_suggestions_count > 0 && (
-            <span style={{ color: 'var(--text)' }}>
-              {pending_profile_suggestions_count} suggestion{pending_profile_suggestions_count === 1 ? '' : 's'}
-            </span>
-          )}
-        </div>
-      </header>
-
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-        gap: 12, marginBottom: 8,
-      }}>
-        {/* Profile */}
-        <div>
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
-            Profile {!onboarded && <span>· not set up yet</span>}
-          </div>
-          <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)', maxHeight: 60, overflow: 'hidden' }}>
-            {renderInlineMarkdown(profile_excerpt) || <em style={{ color: 'var(--text-muted)' }}>No profile yet. Compass builds one as you talk.</em>}
-          </div>
-          {onScrollToProfile && (
-            <button
-              type="button"
-              onClick={onScrollToProfile}
-              style={{
-                marginTop: 4, fontSize: 10, color: 'var(--text-muted)',
-                background: 'transparent', border: 'none', cursor: 'pointer',
-                padding: 0, textDecoration: 'underline',
-              }}
-            >Edit profile →</button>
-          )}
-        </div>
-
-        {/* This week */}
-        <div>
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
-            This week's focus
-          </div>
-          {this_weeks_focus ? (
-            <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)' }}>
-              {renderInlineMarkdown(this_weeks_focus)}
-            </div>
-          ) : (
-            <em style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              Generate a weekly review to set focus.
-            </em>
-          )}
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
-            So far: <strong>{week_to_date?.trade_count ?? 0}</strong>{' '}
-            ({week_to_date?.wins ?? 0}W/{week_to_date?.losses ?? 0}L)
-            {typeof wtdNetD === 'number' && <Net value={wtdNetD} />}
-            {typeof wtdAvgR === 'number' && (
-              <span style={{ marginLeft: 4 }}>
-                · avg {wtdAvgR >= 0 ? '+' : ''}{wtdAvgR.toFixed(1)}R
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Today */}
-        <div>
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 3 }}>
-            Today{today?.date ? `, ${dateWord(today.date)}` : ''}
-          </div>
-          <div style={{ fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)' }}>
-            <strong>{today?.trade_count ?? 0}</strong> trade{today?.trade_count === 1 ? '' : 's'}
-            {typeof todayPnlD === 'number' && <Net value={todayPnlD} />}
-          </div>
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
-            {today?.has_eod_recap
-              ? <><UIcon name="check" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />Recap ready</>
-              : <>Recap at 4:30 PM ET</>}
-          </div>
-        </div>
-      </div>
-
-      {recent_trade_reviews && recent_trade_reviews.length > 0 && (
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
-            Recent trade reviews
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {recent_trade_reviews.map((r) => (
-              <span key={r.id} style={{
-                fontSize: 11, padding: '2px 8px',
-                background: 'var(--set-soft)',
-                border: '1px solid var(--border)', borderRadius: 999,
-              }}>
-                <strong>{r.symbol || '?'}</strong>
-                {typeof r.r_multiple === 'number' && (
-                  <span style={{
-                    marginLeft: 4,
-                    color: r.r_multiple >= 0 ? 'var(--set-up)' : 'var(--set-down)',
-                  }}>
-                    {r.r_multiple >= 0 ? '+' : ''}{r.r_multiple.toFixed(1)}R
-                  </span>
-                )}
-              </span>
-            ))}
-          </div>
-        </div>
+    <ul className={c.now}>
+      {children}
+      <li>
+        <h3>Week so far</h3>
+        <p className={c.line}>
+          <b>{traded(week)}</b>
+          {week?.trade_count > 0 && known(week.net_pnl_dollar) && <Net value={week.net_pnl_dollar} />}
+          {week?.trade_count > 0 && known(week.avg_r) && <span>{rText(week.avg_r)} on average</span>}
+        </p>
+      </li>
+      <li>
+        <h3>Today{today?.date ? `, ${dateWord(today.date)}` : ''}</h3>
+        <p className={c.line}>
+          <b>{traded(today)}</b>
+          {today?.trade_count > 0 && known(today.net_pnl_dollar) && <Net value={today.net_pnl_dollar} />}
+          {today?.has_eod_recap ? <small>The recap is ready.</small> : today?.trade_count > 0 && <small>The recap is written at 4:30 PM ET.</small>}
+        </p>
+      </li>
+      <li>
+        <h3>This week’s focus</h3>
+        <p className={c.line}>{focus ? <span>{renderInline(focus)}</span> : <small>Your next weekly review sets it.</small>}</p>
+      </li>
+      {/* `overview.regime` keeps its name; a member reads "exposure backdrop". */}
+      {regime && (
+        <li>
+          <h3>Exposure backdrop</h3>
+          <p className={c.line}>{sentence(String(regime).replace(/_/g, ' '))}</p>
+        </li>
       )}
-    </section>
+      {reviews.length > 0 && (
+        <li>
+          <h3>Its reviews of your last trades</h3>
+          <ul className={c.trades}>
+            {reviews.map((r) => (
+              <li key={r.id}>
+                <Link to={`/journal-2-0/trade/${encodeURIComponent(r.trade_id)}`}>
+                  <b>{r.symbol || 'Trade'}</b>
+                  {known(r.r_multiple) && <span data-tone={toneOf(r.r_multiple)}>{rText(r.r_multiple)}</span>}
+                  {r.summary && <small>{renderInline(r.summary)}</small>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </li>
+      )}
+    </ul>
   )
 }

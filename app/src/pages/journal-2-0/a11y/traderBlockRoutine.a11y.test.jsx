@@ -1,17 +1,20 @@
 // app/src/pages/journal-2-0/a11y/traderBlockRoutine.a11y.test.jsx
 //
 // Wave 9 Task 9.13: the routine block through 8A's axe harness, in the REAL BlockNodeView frame (its named group and
-// Remove button), in the states a member meets: editable with ticks (a negative item reading "Didn't happen", the
-// partial, Skip, the lines and the ⋯ button), the ⋯ menu open, read-only (items as text, no buttons), archived, a
-// read failure with its Retry, and offline. Each recipe asserts what painted before axe runs, so an empty screen
+// one "…"), in the states a member meets: editable with ticks (a negative item reading "Didn't happen", the partial
+// and the lines), the "…" open, read-only (items as text, no control in the block), archived, a read failure with its
+// Try again, and offline. Each recipe asserts what painted before axe runs, so an empty screen
 // cannot pass as a clean one. `fetch` is a fake routines server; nothing reaches the network.
-import { render, screen, within, fireEvent, act } from '@testing-library/react'
+import { render, screen, within, act } from '@testing-library/react'
 import { vi, expect, afterEach } from 'vitest'
 import { axeSurface } from './surface'
 
 vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
 import BlockNodeView from '../components/notebook/blocks/BlockNodeView'
+import { CARD_MENU } from '../components/notebook/CardMenu'
+import { ROUTINE_FLIP } from '../components/notebook/blocks/VsPnlPanel'
 import { TOOL_COPY } from '../lib/blocks/toolsApi'
+import { closeMenu, rowNames } from '../lib/testing/card.testkit'
 
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 const setOnline = (v) => Object.defineProperty(globalThis.navigator, 'onLine', { value: v, configurable: true })
@@ -48,10 +51,8 @@ axeSurface('trader-block-routine', async () => {
   expect(within(frame).getAllByRole('checkbox')).toHaveLength(3)
   expect(within(frame).getByText("Didn't happen")).toBeTruthy()
   expect(within(frame).getByText('2 of 3')).toBeTruthy()
-  expect(within(frame).getByRole('button', { name: 'Skip this day' })).toBeTruthy()
   expect(within(frame).getByText('7 sessions in a row')).toBeTruthy()
-  expect(within(frame).getByRole('button', { name: 'Routine options' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Remove Routine' })).toBeTruthy()
+  expect(within(frame).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([CARD_MENU])   // one "…", no other door
 })
 
 // Task 9.15: the from-your-trades hint beside an unticked item, read with it.
@@ -69,9 +70,9 @@ axeSurface('trader-block-routine:menu', async () => {
   mount()
   const frame = await screen.findByRole('group', { name: 'Routine' })
   await within(frame).findByRole('checkbox', { name: 'Read the morning wire' })
-  fireEvent.click(within(frame).getByRole('button', { name: 'Routine options' }))
-  const menu = screen.getByRole('menu')
-  expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Edit routine', 'Manage…', 'Follow today', 'Show the P&L comparison first'])
+  expect(rowNames()).toEqual(['Skip this day', ROUTINE_FLIP, 'Follow today', 'Edit routine', 'Manage routines', 'Remove'])
+  const ticks = screen.getAllByRole('menuitemcheckbox')
+  expect(ticks.map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
 })
 
 axeSurface('trader-block-routine:readonly', async () => {
@@ -80,8 +81,9 @@ axeSurface('trader-block-routine:readonly', async () => {
   const frame = await screen.findByRole('group', { name: 'Routine' })
   expect(await within(frame).findByText('Read the morning wire')).toBeTruthy()
   expect(within(frame).queryAllByRole('checkbox')).toEqual([])
-  // No write control: the vs P&L flip (a view, Task 9.15 I-1) is the one button a reader has.
-  expect(within(frame).queryAllByRole('button').map((b) => b.getAttribute('data-pnl-flip'))).toEqual([''])
+  // No write control: the vs P&L comparison (a view, Task 9.15 I-1) is the one thing a reader can press.
+  expect(rowNames()).toEqual([ROUTINE_FLIP])
+  closeMenu()
 })
 
 axeSurface('trader-block-routine:archived', async () => {
@@ -97,7 +99,7 @@ axeSurface('trader-block-routine:read-failed', async () => {
   mount()
   const frame = await screen.findByRole('group', { name: 'Routine' })
   expect(await within(frame).findByText(TOOL_COPY.readFailedRoutine)).toBeTruthy()
-  expect(within(frame).getByRole('button', { name: 'Retry' })).toBeTruthy()
+  expect(within(frame).getByRole('button', { name: 'Try again' })).toBeTruthy()
 })
 
 axeSurface('trader-block-routine:offline', async () => {

@@ -4,14 +4,14 @@
  * These tests mock the union sources (nudges / interventions / broker-review /
  * unviewed EOD / discipline lock) and assert:
  *   - a nudge + intervention + broker-review render as CONSISTENT rows,
- *     severity-ordered with the discipline lock first
+ *     severity-ordered, and a trading lock is one line above them
  *   - dismiss on an intervention calls its dismiss; snooze on a nudge works
  *   - NULL when every source is empty (the calm-surface guarantee)
  *   - a deep-link row navigates to the right surface
  *   - no emoji
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 
 // ── controllable mock state ──────────────────────────────────────────────────
 // P0 poller collapse: nudges / interventions / broker-review are now folded into
@@ -59,6 +59,7 @@ vi.mock('swr', () => ({
 vi.mock('react-router-dom', () => ({ useNavigate: () => navSpy }))
 
 import CoachStrip from './CoachStrip'
+import { BoardPartContext } from '../lib/tabHotkey'
 
 beforeEach(() => {
   accountId = 'a1'
@@ -76,7 +77,7 @@ beforeEach(() => {
 })
 
 describe('CoachStrip — union + severity ordering', () => {
-  it('renders nudge + intervention + broker-review as consistent rows, discipline lock first', () => {
+  it('renders intervention + broker-review + nudge as consistent rows, a trading lock in its own line above them', () => {
     disciplineState = { locked: true, reasons: [{ type: 'daily_loss', message: 'Daily loss cap hit.' }] }
     interventions = [{ id: 'iv1', rule: 'loss_streak', severity: 'warning', message: 'Three losers in a row.' }]
     brokerData = { total: 2 }
@@ -85,14 +86,18 @@ describe('CoachStrip — union + severity ordering', () => {
     render(<CoachStrip />)
 
     const rows = screen.getAllByTestId('coach-row')
-    // one row per source: lock, intervention, review, nudge(loss)
-    expect(rows).toHaveLength(4)
+    // one row per source: intervention, review, nudge(loss)
+    expect(rows).toHaveLength(3)
     // every row shares the same consistent base testid + role
     rows.forEach((r) => expect(r).toHaveAttribute('role', 'status'))
-    // severity order: discipline lock is first
-    expect(rows[0]).toHaveAttribute('data-kind', 'lock')
     const kinds = rows.map((r) => r.getAttribute('data-kind'))
-    expect(kinds).toEqual(['lock', 'intervention', 'review', 'nudge'])
+    expect(kinds).toEqual(['intervention', 'review', 'nudge'])
+    // the lock comes first, and is said once
+    const lock = screen.getByRole('region', { name: 'Trade entry locked' })
+    expect(lock).toHaveTextContent('Trade entry locked. Daily loss cap hit.')
+    expect(lock.compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getAllByText(/daily loss cap hit/i)).toHaveLength(1)
+    expect(within(lock).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open Compass'])
   })
 
   it('orders interventions danger before warning within the group', () => {
@@ -126,11 +131,32 @@ describe('CoachStrip — dismiss / snooze semantics', () => {
   it('snooze on a nudge removes the row (localStorage-backed)', () => {
     nudges = { lossStreakCount: 4, winStreakCount: 0, staleCount: 0, thresholds: { loss: 3, win: 5, staleDays: 30 } }
     render(<CoachStrip />)
-    expect(screen.getByText(/4 down today/i)).toBeInTheDocument()
+    expect(screen.getByText('4 losses in a row today. Take a break before the next trade.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /snooze loss-streak nudge/i }))
-    expect(screen.queryByText(/4 down today/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/4 losses in a row/i)).not.toBeInTheDocument()
     // persisted so the Open positions strip stays in sync
     expect(localStorage.getItem('uct.j2.nudges.dismissed.a1')).toContain('loss')
+  })
+})
+
+describe('CoachStrip — on a board', () => {
+  it('two reasons are one line with one way to Compass, and nothing else is said when there is nothing else', () => {
+    disciplineState = { locked: true, reasons: [{ type: 'daily_loss', message: 'You are down 3.2% today' }, { type: 'cooling_off', message: 'Cooling off after a losing trade' }] }
+    render(<CoachStrip />)
+    expect(screen.getByRole('status').textContent).toBe('Trade entry locked. You are down 3.2% today. Cooling off after a losing trade.')
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.queryByTestId('coach-strip')).toBeNull()
+  })
+
+  it('leaves the lock to the line above the board, and keeps everything else', () => {
+    disciplineState = { locked: true, reasons: [{ type: 'daily_loss', message: 'Daily loss cap hit.' }] }
+    brokerData = { total: 2 }
+    const { rerender } = render(<BoardPartContext.Provider value><CoachStrip /></BoardPartContext.Provider>)
+    expect(screen.getAllByTestId('coach-row').map((r) => r.getAttribute('data-kind'))).toEqual(['review'])
+    expect(screen.queryByText(/daily loss cap hit/i)).toBeNull()
+    rerender(<BoardPartContext.Provider value={false}><CoachStrip /></BoardPartContext.Provider>)
+    expect(screen.getAllByTestId('coach-row').map((r) => r.getAttribute('data-kind'))).toEqual(['review'])
+    expect(screen.getByText(/daily loss cap hit/i)).toBeInTheDocument()
   })
 })
 
@@ -145,7 +171,8 @@ describe('CoachStrip — deep-links', () => {
   it('broker-review row navigates to the closed-trades surface', () => {
     brokerData = { total: 1 }
     render(<CoachStrip />)
-    fireEvent.click(screen.getByRole('button', { name: /tag in trade journal/i }))
+    expect(screen.getByText('1 trade from your broker has no setup yet.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add setups' }))
     expect(navSpy).toHaveBeenCalledWith('/journal/trades?seg=closed')
   })
 
@@ -211,10 +238,10 @@ describe('CoachStrip — broken broker connection re-auth nudge', () => {
     const reauth = rows.find((r) => r.getAttribute('data-kind') === 'reauth')
     expect(reauth).toBeTruthy()
     expect(reauth).toHaveAttribute('role', 'status')
-    expect(reauth).toHaveTextContent(/Robinhood connection needs re-auth/i)
-    // Deep-links to the accounts surface (where broker connections are managed).
-    fireEvent.click(screen.getByRole('button', { name: /reconnect/i }))
-    expect(navSpy).toHaveBeenCalledWith('/journal/accounts')
+    expect(reauth).toHaveTextContent('Robinhood has to be connected again. Until then new trades may be missing.')
+    // Connections are managed in Settings.
+    fireEvent.click(screen.getByRole('button', { name: 'Connect again' }))
+    expect(navSpy).toHaveBeenCalledWith('/settings?section=connections')
   })
 
   it('also fires for an expiring token', () => {
@@ -223,7 +250,7 @@ describe('CoachStrip — broken broker connection re-auth nudge', () => {
       accounts: [{ brokerAccountId: 'b1', brokerageName: 'Schwab', tokenState: 'expiring', status: 'active' }],
     }
     render(<CoachStrip />)
-    expect(screen.getByText(/Schwab connection needs re-auth/i)).toBeInTheDocument()
+    expect(screen.getByText(/Schwab has to be connected again/i)).toBeInTheDocument()
   })
 
   it('absent when the connection is healthy', () => {
@@ -232,7 +259,7 @@ describe('CoachStrip — broken broker connection re-auth nudge', () => {
       accounts: [{ brokerAccountId: 'b1', brokerageName: 'Robinhood', tokenState: 'ok', status: 'active' }],
     }
     render(<CoachStrip />)
-    expect(screen.queryByText(/needs re-auth/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/connected again/i)).not.toBeInTheDocument()
     expect(screen.queryByTestId('coach-strip')).not.toBeInTheDocument()
   })
 })

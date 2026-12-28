@@ -46,7 +46,7 @@ const ROWS = [
   ['GET /api/j2/notes/{id}/evidence-candidates', 'components/notebook/NoteEditorPage.jsx', "this note's evidence sources", 'hooks/useEvidenceCandidates.js', '/evidence-candidates`'],
   ['GET /api/j2/notes/{id}/backlinks', 'components/notebook/NoteBacklinksSection.jsx', 'the notes that link here', 'hooks/useNoteBacklinksList.js', '/backlinks`'],
   ['GET /api/j2/notes/{id}/related-from', 'components/notebook/NoteBacklinksSection.jsx', 'the notes related to this one', 'hooks/useNoteRelatedFrom.js', '/related-from`'],
-  ['GET /api/j2/notes/{id}/unlinked-mentions', 'components/notebook/UnlinkedMentions.jsx', 'the notes that mention this one', 'components/notebook/UnlinkedMentions.jsx', '/unlinked-mentions`'],
+  ['GET /api/j2/notes/{id}/unlinked-mentions', 'components/notebook/NoteBacklinksSection.jsx', 'the notes that mention this one', 'components/notebook/UnlinkedMentions.jsx', '/unlinked-mentions`'],
   ['GET /api/j2/notes/research/{sym}/summary', 'components/notebook/TickerResearchWorkspace.jsx', 'your research on', 'hooks/useTickerResearch.js', '/summary`'],
   ['GET /api/j2/notes/{id}/share', 'components/notebook/NoteSharePanel.jsx', "this note's share link", 'lib/noteShareLink.js', '/share'],
   ['GET /api/j2/publish', 'components/notebook/NoteSharePanel.jsx', "this note's published pages", 'lib/notePublishLink.js', "'/api/j2/publish'"],

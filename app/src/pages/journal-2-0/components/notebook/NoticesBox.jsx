@@ -29,6 +29,7 @@ import { useContext } from 'react'
 import useSWR from 'swr'
 import { Link } from 'react-router-dom'
 import { AuthContext } from '../../../../context/AuthContext'
+import UIcon from '../../../../components/ui/UIcon'
 import { toNotices } from '../../lib/notices'
 import { BoardPartContext } from '../../lib/tabHotkey'
 import styles from './NoticesBox.module.css'
@@ -83,11 +84,14 @@ export default function NoticesBox() {
       ))}
     </ul>
   )
-  // On a board the card is the frame and has the title: a folded "Notices · 1" in it said nothing. The notices are open.
+  // On a board the card is the frame and has the title: a folded "Notices 1" in it said nothing. The notices are open.
   if (onBoard) return <div className={styles.board} data-tour="home-notices" data-export-exclude>{list}</div>
   return (
     <details className={styles.box} data-tour="home-notices" data-export-exclude>
-      <summary className={styles.summary}>Notices · {items.length}</summary>
+      <summary className={styles.summary}>
+        <UIcon name="chevronRight" size={16} gold={false} className={styles.chevron} />
+        Notices <span className={styles.count}>{items.length}</span>
+      </summary>
       {list}
     </details>
   )

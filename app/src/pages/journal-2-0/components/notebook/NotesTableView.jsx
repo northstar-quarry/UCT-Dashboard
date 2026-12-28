@@ -1,10 +1,15 @@
 import ResponsiveTable from '../../../../components/mobile/ResponsiveTable'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import UIcon from '../../../../components/ui/UIcon'
+import { dateWord } from '../../../../lib/journal-2-0/format'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import BlockedBadge from './BlockedBadge'
 import LockedGlyph from './LockedGlyph'
 import ComputedValue from './ComputedValue'
 import ComputedFilterControl from './ComputedFilterControl'
+import { usedColumns } from './tableColumns'
+import { whenText } from './whenText'
+import v from './noteViews.module.css'
 import styles from './NotesTableView.module.css'
 
 function formatCellValue(def, value) {
@@ -25,6 +30,8 @@ function formatCellValue(def, value) {
     const n = Array.isArray(value) ? value.length : 0
     return n ? `${n} linked note${n === 1 ? '' : 's'}` : null
   }
+  // A date property holds free text: only what starts as a real day is said in words.
+  if (def.type === 'date' && /^\d{4}-\d{2}-\d{2}/.test(value)) return dateWord(String(value).slice(0, 10))
   return String(value)
 }
 
@@ -70,7 +77,9 @@ export default function NotesTableView({
    *  them" would be true of half the product. */
   blockedNoteIds = null,
   /** Wave 5 bulk operations — `{ isSelected(id), onToggle(note, {shift}),
-   *  allSelected, someSelected, onToggleAll() }`, or null for no checkboxes.
+   *  allSelected, someSelected, onToggleAll(), picking }`, or null for no checkboxes.
+   *  They are drawn when they are wanted: on the note under the pointer or the
+   *  keyboard, and on every note while any is selected or "Select" is on (`picking`).
    *  ⛔ Every checkbox stops its click at its own label: the row opens the
    *  note on click, and selecting must never also navigate away. */
   selection = null,
@@ -93,19 +102,15 @@ export default function NotesTableView({
       />
     </label>
   )
-  const userDefs = (propertyDefs || []).filter((d) => d.source === 'user_set')
-  // Wave 11: a formula or rollup column is ALWAYS shown once the member made one --
-  // its values are computed for every note, so "no note uses it" is never true of it.
-  const usedDefs = userDefs.filter((d) => d.computed || notes.some(
-    (n) => n.propertiesJson && n.propertiesJson[d.id] !== undefined && n.propertiesJson[d.id] !== null,
-  ))
+  const usedDefs = usedColumns(propertyDefs, notes)
+  const selecting = Boolean(selection && (selection.picking || selection.someSelected))
   const computedCond = (id) => {
     const c = (propertyFilter || []).find((x) => x.propertyId === id)
     return c ? { op: c.op, value: c.value } : null
   }
 
   const sortIcon = (active, dir) => (
-    <UIcon name={dir === 'asc' ? 'chevronUp' : 'chevronDown'} size={10} style={{ marginLeft: 4, visibility: active ? undefined : 'hidden' }} />
+    <UIcon name={dir === 'asc' ? 'chevronUp' : 'chevronDown'} {...TOOLBAR_ICON} style={active ? undefined : { visibility: 'hidden' }} />
   )
 
   // FX2 (wave 10, proof-walk item 2): which column is the CURRENT sort, and
@@ -129,8 +134,9 @@ export default function NotesTableView({
   // `updated_asc` = `updated_at ASC, id ASC`, `title_desc` = `title COLLATE
   // NOCASE DESC, id ASC`), so caret/aria-sort and the actual row order can
   // never disagree.
-  const titleActive = sort === 'title' || sort === 'title_desc'
-  const updatedActive = sort === 'updated' || sort === 'updated_asc' || !sort
+  // A property's order wins over both on the server, so while one is on neither of these is the order.
+  const titleActive = !propertySort && (sort === 'title' || sort === 'title_desc')
+  const updatedActive = !propertySort && (sort === 'updated' || sort === 'updated_asc' || !sort)
   const titleDir = sort === 'title_desc' ? 'desc' : titleActive ? 'asc' : null
   const updatedDir = sort === 'updated_asc' ? 'asc' : updatedActive ? 'desc' : null
 
@@ -138,7 +144,7 @@ export default function NotesTableView({
     <button
       type="button"
       className={styles.sortBtn}
-      onClick={() => onSortChange(sort === 'title' ? 'title_desc' : 'title')}
+      onClick={() => onSortChange(titleActive && sort === 'title' ? 'title_desc' : 'title')}
     >
       Title{sortIcon(titleActive, titleDir || 'asc')}
     </button>
@@ -147,11 +153,15 @@ export default function NotesTableView({
     <button
       type="button"
       className={styles.sortBtn}
-      onClick={() => onSortChange(sort === 'updated' || !sort ? 'updated_asc' : 'updated')}
+      onClick={() => onSortChange(updatedActive && sort !== 'updated_asc' ? 'updated_asc' : 'updated')}
     >
-      Updated {sortIcon(updatedActive, updatedDir || 'desc')}
+      Updated{sortIcon(updatedActive, updatedDir || 'desc')}
     </button>
   )
+
+  const ariaSortOf = (def) => (propertySort?.propertyId !== def.id ? undefined
+    : propertySort.direction === 'desc' ? 'descending' : 'ascending')
+  const numberAlign = phone ? undefined : 'right'
 
   const columns = [
     ...(selection ? [{
@@ -197,12 +207,12 @@ export default function NotesTableView({
     // capability, out of scope for surfacing the column itself.
     {
       key: 'ticker', header: 'Ticker', secondary: true, cardHide: (n) => !n.ticker,
-      render: (n) => (n.ticker ? <span className={styles.tickerCell}>${n.ticker}</span> : <span className={styles.emptyCell}>—</span>),
+      render: (n) => (n.ticker ? <span className={styles.tickerCell}>${n.ticker}</span> : <span className={styles.none}>—</span>),
     },
     {
       key: 'updated', header: updatedHeader, cardLabel: 'Updated', secondary: true,
       ariaSort: updatedDir === 'asc' ? 'ascending' : updatedDir === 'desc' ? 'descending' : undefined,
-      render: (n) => timeAgo(n.updatedAt),
+      render: (n) => <span className={styles.when}>{whenText(n.updatedAt)}</span>,
     },
     ...usedDefs.map((def) => (def.computed ? {
       key: def.id,
@@ -221,9 +231,10 @@ export default function NotesTableView({
         </span>
       ),
       cardLabel: def.name,
-      ariaSort: propertySort?.propertyId === def.id
-        ? (propertySort.direction === 'desc' ? 'descending' : 'ascending') : undefined,
+      ariaSort: ariaSortOf(def),
+      align: numberAlign,
       secondary: true,
+      cardHide: (n) => n.computed?.[def.id]?.value == null,
       render: (n) => <ComputedValue cell={n.computed?.[def.id]} />,
     } : {
       key: def.id,
@@ -240,11 +251,14 @@ export default function NotesTableView({
         </button>
       ),
       cardLabel: def.name,
+      ariaSort: ariaSortOf(def),
+      align: def.type === 'number' ? numberAlign : undefined,
       secondary: true,
+      cardHide: (n) => !formatCellValue(def, n.propertiesJson?.[def.id]),
       render: (n) => {
         const raw = n.propertiesJson?.[def.id]
         const formatted = formatCellValue(def, raw)
-        if (!formatted) return <span className={styles.emptyCell}>—</span>
+        if (!formatted) return <span className={styles.none}>—</span>
         if (def.type === 'select' || def.type === 'multi_select') {
           // Same single button, same onClick/title (onQuickFilter is called
           // with the exact same args as before this fix) -- ONLY the visual
@@ -253,12 +267,12 @@ export default function NotesTableView({
           return (
             <button
               type="button"
-              className={styles.valueChip}
+              className={styles.value}
               onClick={(e) => { e.stopPropagation(); onQuickFilter(def.id, raw) }}
               title={`Filter by ${def.name}: ${formatted}`}
             >
               {selectedOptionsFor(def, raw).map((opt) => (
-                <span key={opt.id} className={styles.optionPill}>
+                <span key={opt.id} className={styles.option}>
                   <span
                     className={`${styles.optionDot} ${styles[`c_${opt.color}`] || ''}`}
                     aria-hidden="true"
@@ -275,23 +289,27 @@ export default function NotesTableView({
     })),
   ]
 
-  // On a phone each note is a card, and a card names its values in plain words. The headers' sort and filter buttons
-  // stand once, above the cards (they used to be repeated inside every card).
-  const phoneSorts = phone && notes.length > 0 ? (
-    <div className={styles.phoneSorts} role="group" aria-label="Sort and filter the table">
-      {columns.filter((c) => c.key !== '__select' && typeof c.header !== 'string')
-        .map((c) => <span key={c.key}>{c.header}</span>)}
-    </div>
-  ) : null
+  // On a phone each note is a card. Its order is picked in the bar's Sort menu; a formula's filter has no header to
+  // stand in, so it stands over the cards.
+  const computedDefs = phone && onComputedFilter ? usedDefs.filter((d) => d.computed) : []
 
   return (
     <>
-    {phoneSorts}
+    {computedDefs.length > 0 && (
+      <div className={v.bar} role="group" aria-label="Filter the table">
+        {computedDefs.map((d) => (
+          <ComputedFilterControl key={d.id} name={d.name} cond={computedCond(d.id)} words
+            onChange={(cond) => onComputedFilter(d.id, cond)} />
+        ))}
+      </div>
+    )}
+    <div className={styles.scroller}>
     <ResponsiveTable
       columns={columns}
       rows={notes}
       rowKey={(n) => n.id}
       mode="card"
+      className={`${styles.table} ${selecting ? styles.selecting : ''}`}
       cardTitle={(n) => (selection ? (
         <span className={styles.cardTitleRow}>{rowCheckbox(n)}<span>{n.title || 'Untitled'}<LockedGlyph note={n} /></span></span>
       ) : (<>{n.title || 'Untitled'}<LockedGlyph note={n} /></>))}
@@ -318,19 +336,9 @@ export default function NotesTableView({
       // Lane KEYS3: the rows are ONE Tab stop (Down / Up between notes, Right / Left to a
       // row's tick box and value chips), as the card view's list already is.
       oneTabStop
-      emptyText="No notes match this view."
+      emptyText="No notes here."
     />
+    </div>
     </>
   )
-}
-
-function timeAgo(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const diffMs = Date.now() - d.getTime()
-  const days = Math.floor(diffMs / (24 * 60 * 60 * 1000))
-  if (days <= 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  if (days < 30) return `${days}d ago`
-  return d.toLocaleDateString()
 }

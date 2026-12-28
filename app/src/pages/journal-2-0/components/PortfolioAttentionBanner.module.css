@@ -1,146 +1,23 @@
-.wrap {
-  margin: 0 0 12px;
+/* What is new with the names held: a line each, with a hairline between them. The same on a page and on a board. */
+.name { margin: 0; padding: 4px 0; color: var(--set-text); font: 600 12.5px/1.4 var(--font-sans, inherit); }
+.rows { container-type: inline-size; }
+.row {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr) max-content; align-items: baseline; gap: 0 12px; margin: 0 -8px; padding: 6px 8px;
+  border-radius: 6px; color: var(--set-text); font: 13px/1.45 var(--font-sans, inherit); text-decoration: none;
 }
+.row + .row { position: relative; }
+.row + .row::before { content: ''; position: absolute; top: 0; right: 8px; left: 8px; border-top: 1px solid var(--set-line); }
+.row:hover { background: var(--set-soft); }
+.row > b { color: var(--set-bright); font-weight: 600; }
+.facts { display: flex; flex-wrap: wrap; gap: 0 18px; min-width: 0; }
+.facts small { color: var(--set-dim); font-size: 12px; }
+.facts em { color: var(--set-warn); font-size: 12px; font-style: normal; }
+.context { color: var(--set-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-.header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-
-.grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.card {
-  display: block;
-  min-width: 150px;
-  flex: 1 1 190px;
-  max-width: 260px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: inherit;
-  text-decoration: none;
-}
-
-.card:hover {
-  border-color: var(--border-accent);
-}
-
-.cardNotable {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-}
-
-.symRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-mono, monospace);
-  font-weight: 700;
-  font-size: 12px;
-  color: var(--text-bright);
-}
-
-.notableDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  display: inline-block;
-}
-
-.statusPill {
-  margin-left: auto;
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
-.factList {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.fact {
-  font-size: 11px;
-  color: var(--text-bright);
-  line-height: 1.4;
-}
-
-.factDate {
-  color: var(--text-muted);
-}
-
-.factMeta {
-  color: var(--text-muted);
-}
-
-.noFacts {
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.unavailable {
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.context {
-  margin-top: 6px;
-  display: flex;
-  gap: 10px;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-/* One card across on a phone: it takes the whole row, not two thirds of it. */
-@media (max-width: 640px) { .card { max-width: none; } }
-
-/* ── Inside a Journal board widget (UCT Signature): a line a name under the holdings, not a second row of boxes. A name
-   nothing happened to has no line, and with none at all the heading goes too. The page itself is unchanged. ── */
-:global([data-jboard-part]) .wrap { margin: 0; }
-:global([data-jboard-part]) .wrap:has(.card):not(:has(.card:not([data-quiet]))) { display: none; }
-:global([data-jboard-part]) .header { margin: 0; padding: 0 8px 4px; font-size: 11.5px; font-weight: 500; }
-:global([data-jboard-part]) .header svg { display: none; }
-:global([data-jboard-part]) .grid { display: block; }
-:global([data-jboard-part]) .card {
-  display: grid;
-  grid-template-columns: 68px minmax(0, 1fr) max-content;
-  align-items: baseline;
-  max-width: none;
-  padding: 5px 8px;
-  border: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-}
-:global([data-jboard-part]) .card:hover { background: color-mix(in srgb, var(--set-tint) 4%, transparent); }
-:global([data-jboard-part]) .card[data-quiet] { display: none; }
-:global([data-jboard-part]) .notableDot { display: none; }
-:global([data-jboard-part]) .symRow { font-family: inherit; font-size: 13px; }
-:global([data-jboard-part]) .factList { flex-flow: row wrap; gap: 0 18px; margin: 0; }
-:global([data-jboard-part]) .fact { font-size: 12.5px; }
-:global([data-jboard-part]) .factMeta { opacity: 1; }
-:global([data-jboard-part]) .context { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 @container (max-width: 620px) {
-  :global([data-jboard-part]) .card { grid-template-columns: 56px minmax(0, 1fr); }
-  :global([data-jboard-part]) .context { grid-column: 2; }
+  .row { grid-template-columns: 56px minmax(0, 1fr); }
+  .context { grid-column: 2; }
+}
+@media (max-width: 1024px) {
+  .row { min-height: var(--tap-min); padding-block: 9px; box-sizing: border-box; }
 }

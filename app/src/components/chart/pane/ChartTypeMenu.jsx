@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import TypeGlyph from '../ChartTypeGlyph'
+import { menusOfPage } from '../menusOf'
 import styles from './ChartTypeMenu.module.css'
 
 export const CHART_TYPE_OPTIONS = [
@@ -60,7 +61,7 @@ export default function ChartTypeMenu({ value = 'candles', onPick }) {
         <span className={styles.glyphBig}><TypeGlyph kind={cur.val} size={19} /></span>
       </button>
       {open && pos && createPortal(
-        <div ref={menuRef} className={styles.menu} style={{ left: pos.left, top: pos.top }} role="menu" aria-label="Chart type">
+        <div ref={menuRef} className={styles.menu} data-menus={menusOfPage()} style={{ left: pos.left, top: pos.top }} role="menu" aria-label="Chart type">
           {CHART_TYPE_OPTIONS.map((o) => (
             <button
               key={o.val}

@@ -480,8 +480,8 @@
     {
       "key": "green_day_pct",
       "kind": "rate",
-      "label": "Green day %",
-      "meaning": "Share of days with trades that ended green.",
+      "label": "Profitable days %",
+      "meaning": "Share of days with trades that made money in total.",
       "needs": [],
       "sources": [
         "trading_days"

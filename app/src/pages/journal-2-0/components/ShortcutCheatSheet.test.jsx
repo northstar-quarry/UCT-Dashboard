@@ -1,300 +1,116 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+// The window of keyboard shortcuts: only keys that work, in the words of the member's own keyboard, a chord told from a sequence, the
+// notes' keys first on the Notebook, and a window that keeps the keyboard and gives it back (components/mobile/Sheet.jsx does that part).
 import { useState } from 'react'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ShortcutCheatSheet from './ShortcutCheatSheet'
+import { HOTKEY_ROUTES } from '../JournalLayout'
 import { pageSection } from '../lib/shortcutPage'
 
-describe('ShortcutCheatSheet', () => {
-  it('renders nothing when closed', () => {
-    render(<ShortcutCheatSheet open={false} onClose={vi.fn()} />)
-    expect(screen.queryByText('Keyboard shortcuts')).not.toBeInTheDocument()
-  })
+const setPlatform = (value) => Object.defineProperty(navigator, 'platform', { value, configurable: true })
+afterEach(() => { delete navigator.platform })
+const show = (props) => render(<ShortcutCheatSheet open onClose={vi.fn()} {...props} />)
+const heads = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+const group = (title) => screen.getByRole('heading', { level: 3, name: title }).closest('section')
+/** What stands beside a label: "Ctrl + Shift + H". */
+const keys = (title, label) => within(group(title)).getByText(label).closest('li').textContent.slice(label.length)
 
-  it('renders title + the grouped sections when open', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(screen.getByText('Keyboard shortcuts')).toBeInTheDocument()
-    expect(screen.getByText('Navigation')).toBeInTheDocument()
-    expect(screen.getByText('General')).toBeInTheDocument()
-    expect(screen.getByText('Open positions')).toBeInTheDocument()
-    expect(screen.getByText('Trade Journal')).toBeInTheDocument()
+describe('what it lists', () => {
+  it('nothing while it is closed', () => {
+    show({ open: false })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
-
-  it('documents every current g> navigation chord', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    for (const label of [
-      'Go to Today',
-      'Go to open positions',
-      'Go to closed trades',
-      'Go to Calendar',
-      'Go to Notebook',
-      'Go to Insights',
-      'Go to Accounts',
-      'Go to Compass',
-      'Go to Community',
-    ]) {
-      expect(screen.getByText(label)).toBeInTheDocument()
-    }
+  it('five groups; the keys that work everywhere first', () => {
+    show()
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
+    expect(heads()).toEqual(['Go to', 'Anywhere', 'Writing a note', 'A list of notes', 'The graph of notes'])
   })
-
-  it('lists the cheat-sheet toggle + the in-tab actions', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(screen.getByText('Show this cheat sheet')).toBeInTheDocument()
-    expect(screen.getByText('Add position')).toBeInTheDocument()
-    expect(screen.getByText('Add trade')).toBeInTheDocument()
+  it('on the Notebook the notes’ keys come first, and every group is still there', () => {
+    show({ page: pageSection('/journal/notebook') })
+    expect(heads()).toEqual(['Writing a note', 'A list of notes', 'The graph of notes', 'Go to', 'Anywhere'])
   })
-
-  it('Wave B: documents the Notebook section (command palette + find-in-note)', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(screen.getByText('Notebook')).toBeInTheDocument()
-    expect(screen.getByText(/Open command palette/)).toBeInTheDocument()
-    expect(screen.getByText('Find in the current note')).toBeInTheDocument()
+  it.each(['/journal', '/journal/trades', '/journal/calendar', '/journal-2-0/trade/1', undefined])('%s has no keys of its own', (path) => {
+    expect(pageSection(path)).toBeNull()
   })
-
-  it('wave 5: documents the quick switcher (jump to any note by title)', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(screen.getByText('Jump to any note: type part of its title, then Enter')).toBeInTheDocument()
+  // The two that can drift apart: the shell's own list of chords, and what this window says about them.
+  it('every "g, then a letter" the Journal answers is in it, and no other', () => {
+    show()
+    const listed = within(group('Go to')).getAllByRole('listitem').map((li) => within(li).getAllByText((_, el) => el.tagName === 'KBD').map((k) => k.textContent).join('>'))
+    expect(listed.sort()).toEqual(Object.keys(HOTKEY_ROUTES).sort())
   })
-
-  it('wave 5: documents selecting notes in bulk (Shift+click range, Esc clears)', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(screen.getByText('Select every note between the last one checked and this one')).toBeInTheDocument()
-    expect(screen.getByText('Clear the selected notes')).toBeInTheDocument()
-  })
-
-  it('renders g-then-<key> keycaps for each navigation chord', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    // Nine two-key nav chords → at least nine leading "g" keycaps + "then" links.
-    expect(screen.getAllByText('g').length).toBeGreaterThanOrEqual(9)
-    expect(screen.getAllByText('then').length).toBeGreaterThanOrEqual(9)
-  })
-
-  it('Esc closes', () => {
-    const onClose = vi.fn()
-    render(<ShortcutCheatSheet open onClose={onClose} />)
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(onClose).toHaveBeenCalled()
-  })
-
-  it('backdrop click closes', async () => {
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    const { container } = render(<ShortcutCheatSheet open onClose={onClose} />)
-    await user.click(container.firstChild)
-    expect(onClose).toHaveBeenCalled()
+  // "a" and "t" once added a position and a trade; they are the drawing tools of the chart a board may hold (2026-12-28).
+  it('names no key that does nothing: no single letters', () => {
+    show()
+    const single = screen.getAllByRole('listitem').map((li) => within(li).getAllByText((_, el) => el.tagName === 'KBD').map((k) => k.textContent)).filter((k) => k.length === 1 && /^[a-z]$/i.test(k[0]))
+    expect(single).toEqual([])
+    expect(document.body.textContent).not.toMatch(/add (a )?(position|trade)/i)
   })
 })
 
-// A2R-04 (a11y second review, 2026-10-01): the dialog had no initial focus, no
-// trap and no restore-on-close -- Tab walked straight out into the page
-// behind it, and closing left focus wherever it fell (usually <body>). This
-// mirrors ConfirmModal's own "keyboard (F4, A2R-05)" block, adapted for a
-// component that stays mounted with `open` toggling rather than being
-// conditionally rendered by its caller.
-function Page() {
-  const [open, setOpen] = useState(false)
-  return (
-    <div>
-      <button type="button" onClick={() => setOpen(true)}>Open shortcuts</button>
-      <button type="button">Something else on the page</button>
-      <ShortcutCheatSheet open={open} onClose={() => setOpen(false)} />
-    </div>
-  )
-}
-
-describe('ShortcutCheatSheet — keyboard (A2R-04)', () => {
-  it('Enter on the opener button opens the dialog with focus on Close', async () => {
-    const user = userEvent.setup()
-    render(<Page />)
-    screen.getByRole('button', { name: 'Open shortcuts' }).focus()
-    await user.keyboard('{Enter}')
-    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' })))
-    expect(dialog.contains(document.activeElement)).toBe(true)
+// Wave 5 final round (review N9): keys pressed TOGETHER read "Ctrl + Shift + H"; "then" is kept for true sequences (g, then o). With
+// "then" between every key a chord read as three presses. And N8: a Mac member reads Cmd and Option, never somebody else's keyboard.
+describe('how a row reads', () => {
+  it.each([
+    ['Win32', { find: 'Ctrl + F', replace: 'Ctrl + H', mark: 'Ctrl + Shift + H', heading: 'Ctrl + Alt + 1–6', code: 'Ctrl + Alt + L', bar: 'Alt + F10', home: 'Home', end: 'End' }],
+    ['MacIntel', { find: 'Cmd + F', replace: 'Cmd + Option + F', mark: 'Cmd + Shift + H', heading: 'Cmd + Option + 1–6', code: 'Cmd + Option + L', bar: 'Option + F10', home: 'Fn + ←', end: 'Fn + →' }],
+  ])('on %s', (platform, want) => {
+    setPlatform(platform)
+    show()
+    const note = (label) => keys('Writing a note', label)
+    expect({
+      find: note('Find in the note'), replace: note('Find and replace'), mark: note('Highlight what is selected'), heading: note('Make the line a heading of that level'),
+      code: note('Choose the language, in a block of code'), bar: note('The table’s own bar (Esc goes back to the cell)'),
+      home: keys('The graph of notes', 'First note by title'), end: keys('The graph of notes', 'Last note by title'),
+    }).toEqual(want)
+    expect(keys('Go to', 'Today')).toBe('g then o')
+    expect(keys('Anywhere', 'Save the chart under the pointer to your Notebook')).toBe('Ctrl + Alt + J')
+    expect(keys('A list of notes', 'Select every note between the last one checked and this one')).toBe('Shift + Click')
   })
-
-  it('Tab and Shift+Tab stay on the dialog\'s one focusable control (the trap)', async () => {
-    const user = userEvent.setup()
-    render(<Page />)
-    screen.getByRole('button', { name: 'Open shortcuts' }).focus()
-    await user.keyboard('{Enter}')
-    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    const closeBtn = screen.getByRole('button', { name: 'Close' })
-    await waitFor(() => expect(document.activeElement).toBe(closeBtn))
-    for (let i = 0; i < 3; i += 1) {
-      await user.tab()
-      expect(document.activeElement).toBe(closeBtn)
-    }
-    for (let i = 0; i < 3; i += 1) {
-      await user.tab({ shift: true })
-      expect(document.activeElement).toBe(closeBtn)
-    }
+  it('"then" stands only between the keys of a sequence', () => {
+    show()
+    const rows = screen.getAllByText('then').map((el) => el.closest('section'))
+    expect(rows).toHaveLength(9)
+    expect(new Set(rows)).toEqual(new Set([group('Go to')]))
   })
+})
 
-  it('Escape closes it and returns focus to the button that opened it', async () => {
+// A2R-04 (second accessibility review, 2026-10-01): the keyboard walked out of it into the page behind, and closing left it nowhere.
+describe('the keyboard', () => {
+  function Page() {
+    const [open, setOpen] = useState(false)
+    return <><button type="button" onClick={() => setOpen(true)}>Open shortcuts</button><button type="button">Something else</button><ShortcutCheatSheet open={open} onClose={() => setOpen(false)} /></>
+  }
+  const opened = async (how = '{Enter}') => {
     const user = userEvent.setup()
     render(<Page />)
     const opener = screen.getByRole('button', { name: 'Open shortcuts' })
     opener.focus()
-    await user.keyboard('{Enter}')
-    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    await user.keyboard('{Escape}')
+    await user.keyboard(how)
+    const box = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
+    await waitFor(() => expect(box.contains(document.activeElement)).toBe(true))
+    return { user, opener, box }
+  }
+  it.each(['{Enter}', ' '])('%s opens it and the keyboard goes in, and stays in', async (how) => {
+    const { user, box } = await opened(how)
+    for (let i = 0; i < 3; i += 1) { await user.tab(); expect(box.contains(document.activeElement)).toBe(true) }
+    for (let i = 0; i < 3; i += 1) { await user.tab({ shift: true }); expect(box.contains(document.activeElement)).toBe(true) }
+  })
+  it.each([['Escape', (user) => user.keyboard('{Escape}')], ['its close button', (user) => user.click(screen.getByRole('button', { name: 'Close' }))]])('%s closes it and gives the keyboard back', async (_, close) => {
+    const { user, opener } = await opened()
+    await close(user)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(opener))
   })
-
-  it('the X button also closes it and restores focus to the opener', async () => {
-    const user = userEvent.setup()
-    render(<Page />)
-    const opener = screen.getByRole('button', { name: 'Open shortcuts' })
-    await user.click(opener)
-    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    await user.click(screen.getByRole('button', { name: 'Close' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(opener))
-  })
-
-  it('a re-render of the page behind it does not pull focus back to Close', async () => {
-    const onClose = vi.fn()
-    // A real, focusable element outside the dialog to prove focus STAYS where
-    // a caller (or the member) put it on purpose, across a re-render — the
-    // dialog itself offers nothing else to Tab to.
-    const elsewhere = document.createElement('button')
-    elsewhere.textContent = 'elsewhere'
-    document.body.appendChild(elsewhere)
-    const { rerender } = render(<ShortcutCheatSheet open onClose={() => onClose()} />)
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' })))
-    // Nothing else focusable INSIDE the dialog to Tab to, but a stray
-    // re-render with a FRESH onClose arrow (every real caller passes one)
-    // must not re-run the open-transition effect and yank focus back.
-    elsewhere.focus()
-    expect(document.activeElement).toBe(elsewhere)
-    rerender(<ShortcutCheatSheet open onClose={() => onClose()} />)
-    rerender(<ShortcutCheatSheet open onClose={() => onClose()} />)
-    expect(document.activeElement).toBe(elsewhere)
-    // and Escape still reaches the LATEST onClose
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(onClose).toHaveBeenCalledTimes(1)
-    elsewhere.remove()
-  })
-})
-
-// Wave 5 fix round 1 (N8): the editor's chords are listed, for the member's
-// own keyboard.
-describe('ShortcutCheatSheet — Notebook editor chords, per platform', () => {
-  const keysOf = (label) => within(screen.getByText(label).closest('li')).getAllByText((_, el) => el.tagName === 'KBD').map((k) => k.textContent)
-  const setPlatform = (value) => Object.defineProperty(navigator, 'platform', { value, configurable: true })
-  afterEach(() => { delete navigator.platform })
-
-  it.each([
-    ['MacIntel', { replace: ['Cmd', 'Option', 'F'], hl: ['Cmd', 'Shift', 'H'], heading: ['Cmd', 'Option', '1–6'], code: ['Cmd', 'Option', 'L'], find: ['Cmd', 'F'] }],
-    ['Win32', { replace: ['Ctrl', 'H'], hl: ['Ctrl', 'Shift', 'H'], heading: ['Ctrl', 'Alt', '1–6'], code: ['Ctrl', 'Alt', 'L'], find: ['Ctrl', 'F'] }],
-  ])('on %s', (platform, want) => {
-    setPlatform(platform)
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(keysOf('Find and replace in the current note')).toEqual(want.replace)
-    expect(keysOf('Highlight the selection')).toEqual(want.hl)
-    expect(keysOf('Make the line a heading of that level (1–6)')).toEqual(want.heading)
-    expect(keysOf("Choose a code block's language (inside a code block)")).toEqual(want.code)
-    expect(keysOf('Find in the current note')).toEqual(want.find)
-  })
-})
-
-// Wave 5 final round (review N9): keys pressed TOGETHER read "Ctrl + Shift + H";
-// "then" is kept for true SEQUENCES (g, then o). The renderer put "then"
-// between every key, so a chord read as a sequence.
-describe('ShortcutCheatSheet — a chord reads as a chord, a sequence as a sequence', () => {
-  const setPlatform = (value) => Object.defineProperty(navigator, 'platform', { value, configurable: true })
-  afterEach(() => { delete navigator.platform })
-  const keysText = (label) => {
-    const li = screen.getByText(label).closest('li')
-    return li.textContent.slice(label.length)
-  }
-
-  it('renders the rendered TEXT of chords and sequences', () => {
-    setPlatform('Win32')
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(keysText('Highlight the selection')).toBe('Ctrl + Shift + H')
-    expect(keysText('Capture the hovered chart to your Notebook inbox')).toBe('Ctrl + Alt + J')
-    expect(keysText('Make the line a heading of that level (1–6)')).toBe('Ctrl + Alt + 1–6')
-    expect(keysText('Find and replace in the current note')).toBe('Ctrl + H')
-    expect(keysText('Select every note between the last one checked and this one')).toBe('Shift + Click')
-    expect(keysText('Go to Today')).toBe('g then o')
-    expect(keysText('Go to Community')).toBe('g then c')
-    expect(keysText('Show this cheat sheet')).toBe('?')
-  })
-
-  it('"then" appears only between the keys of a sequence', () => {
-    setPlatform('MacIntel')
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    const thenRows = screen.getAllByText('then').map((el) => el.closest('li').textContent)
-    expect(thenRows.length).toBe(9)                                   // the nine g-sequences
-    expect(thenRows.every((t) => /^Go to .+g then [a-z]$/.test(t))).toBe(true)
-    expect(keysText('Find and replace in the current note')).toBe('Cmd + Option + F')
-  })
-})
-
-// Wave 8 (lane 8A, ruling D-A3): the graph canvas's keys are on the ONE list,
-// in the member's own keyboard's words -- a Mac has no Home or End key.
-describe('ShortcutCheatSheet -- the graph canvas keys', () => {
-  const setPlatform = (value) => Object.defineProperty(navigator, 'platform', { value, configurable: true })
-  afterEach(() => { delete navigator.platform })
-  const keysText = (label) => {
-    const li = screen.getByText(label).closest('li')
-    return li.textContent.slice(label.length)
-  }
-
-  it.each([
-    ['Win32', 'Home', 'End'],
-    ['MacIntel', 'Fn + ←', 'Fn + →'],
-  ])('on %s', (platform, home, end) => {
-    setPlatform(platform)
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(keysText('Graph view: move to the nearest note in that direction')).toBe('Arrow keys')
-    expect(keysText('Graph view: go to the first note by title')).toBe(home)
-    expect(keysText('Graph view: go to the last note by title')).toBe(end)
-    expect(keysText('Graph view: open the selected note')).toBe('Enter')
-    expect(keysText('Graph view: clear the selected note')).toBe('Esc')
-    // the way out of a table, in the member's own keyboard's words
-    expect(keysText('In a table: move to the table toolbar (Esc returns to the cell)'))
-      .toBe(platform === 'MacIntel' ? 'Option + F10' : 'Alt + F10')
-  })
-})
-
-// S14 (audit 2026-11-05, detail #70): grouped by where the keys work, this page's group first.
-describe('ShortcutCheatSheet: this page first (S14)', () => {
-  const headings = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-
-  it('no page: the standing order', () => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} />)
-    expect(headings()).toEqual(['Navigation', 'General', 'Open positions', 'Trade Journal', 'Notebook'])
-  })
-
-  it.each([
-    ['/journal/notebook', '', 'Notebook'],
-    ['/journal/notebook', '?note=n1', 'Notebook'],
-    ['/journal/trades', '', 'Open positions'],
-    ['/journal/trades', '?seg=closed', 'Trade Journal'],
-    ['/journal/calendar', '', 'Navigation'],
-  ])('%s%s puts %s first, and every section is still there', (path, search, first) => {
-    render(<ShortcutCheatSheet open onClose={vi.fn()} page={pageSection(path, search)} />)
-    const h = headings()
-    expect(h[0]).toBe(first)
-    expect([...h].sort()).toEqual(['General', 'Navigation', 'Notebook', 'Open positions', 'Trade Journal'])
-  })
-
-  it('the Notebook chords use this platform\'s modifier (Ctrl on Windows, never a Mac symbol)', () => {
-    const real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
-    Object.defineProperty(navigator, 'platform', { value: 'Win32', configurable: true })
-    try {
-      render(<ShortcutCheatSheet open onClose={vi.fn()} page="notebook" />)
-      const notebook = screen.getAllByRole('heading', { level: 3 })[0].closest('section')
-      const keys = within(notebook).getAllByText((_, el) => el?.tagName === 'KBD').map((k) => k.textContent)
-      expect(keys).toContain('Ctrl')
-      expect(keys.join(' ')).not.toMatch(/⌘|Cmd/)
-    } finally {
-      delete navigator.platform
-      if (real) Object.defineProperty(Navigator.prototype, 'platform', real)
-    }
+  it('a page that draws again behind it does not pull the keyboard back, and the newest onClose answers', async () => {
+    const first = vi.fn(), last = vi.fn()
+    const { rerender } = render(<ShortcutCheatSheet open onClose={first} />)
+    const shut = await screen.findByRole('button', { name: 'Close' })
+    shut.focus()
+    rerender(<ShortcutCheatSheet open onClose={() => last()} />)
+    expect(document.activeElement).toBe(shut)
+    fireEvent.keyDown(shut, { key: 'Escape' })
+    expect(last).toHaveBeenCalledTimes(1)
+    expect(first).not.toHaveBeenCalled()
   })
 })

@@ -3,24 +3,26 @@
  *
  * Two units, one file:
  *   A. FirstEdgeReport (presentational) — composes "Your first edge report" from
- *      a mocked `/api/j2/analytics` payload: best setup, Edge Score, biggest leak,
- *      win rate + expectancy. Coverage-gated (thin stats gray, absent stats omit),
- *      one deterministic closing sentence, dismiss/explore actions, flag gate.
+ *      a mocked `/api/j2/analytics` payload: best setup, win rate, result in R,
+ *      edge score, biggest leak. A thin figure says so and an absent one is left
+ *      out; loading and failed say so; dismiss/explore actions; flag gate.
  *   B. useFirstReport (trigger) — flag + closed-trade-count(≥10) + seen gating.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, renderHook, act } from '@testing-library/react'
+import { render, screen, fireEvent, renderHook, act, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const { navigateSpy } = vi.hoisted(() => ({ navigateSpy: vi.fn() }))
 
 // ── controllable mock state ──────────────────────────────────────────────────
 let analyticsData = null
+let analyticsError = null
+const refresh = vi.fn()
 let selAccountId = 'a1'
 let comparison = [{ id: 'a1', tradeCount: 12 }]
 
 vi.mock('../../hooks/useJ2Analytics', () => ({
-  default: () => ({ data: analyticsData, isLoading: false, error: null, refresh: vi.fn() }),
+  default: () => ({ data: analyticsData, isLoading: !analyticsData && !analyticsError, error: analyticsError, refresh }),
 }))
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({
   default: () => ({ accountId: selAccountId, account: null, accounts: [], setAccount: vi.fn(), isLoading: false }),
@@ -71,8 +73,8 @@ const RICH = {
   },
 }
 
-// A thin payload: no tagged setups (best setup omitted), no R (edge score dim),
-// no mistakes + risk not covered (leak omitted), win rate on n=4 (grayed).
+// A thin payload: no tagged setups (best setup omitted), no R (no edge score),
+// no mistakes + risk not covered (leak omitted), win rate on n=4 (a count, no rate).
 const THIN = {
   tradeCount: 4,
   attribution: { bySetup: [] },
@@ -96,48 +98,77 @@ function renderReport(props = {}) {
 beforeEach(() => {
   localStorage.clear()
   navigateSpy.mockClear()
+  refresh.mockClear()
   analyticsData = RICH
+  analyticsError = null
   selAccountId = 'a1'
   comparison = [{ id: 'a1', tradeCount: 12 }]
 })
 
+const words = (id) => screen.getByTestId(id).textContent
+
 describe('FirstEdgeReport — composition from analytics', () => {
-  it('renders every headline stat from a rich payload', () => {
+  it('leads with the setup that makes the most a trade, and shows the other figures of a rich payload', () => {
     renderReport()
-    expect(screen.getByTestId('first-edge-report')).toBeInTheDocument()
-    // best setup = highest expectancy (VCP), expectancy $80/trade
-    expect(screen.getByTestId('stat-best-setup')).toHaveTextContent('VCP')
-    expect(screen.getByTestId('stat-best-setup')).toHaveTextContent('+$80.00')
-    // edge score
-    expect(screen.getByTestId('stat-edge-score')).toHaveTextContent('0.842')
-    // biggest leak (top mistake in $)
-    expect(screen.getByTestId('stat-leak')).toHaveTextContent('no_stop')
-    expect(screen.getByTestId('stat-leak')).toHaveTextContent('-$412.00')
-    expect(screen.getByTestId('stat-leak')).toHaveTextContent('6 trades')
-    // win rate + expectancy
-    expect(screen.getByTestId('stat-winrate')).toHaveTextContent('57%')
-    expect(screen.getByTestId('stat-winrate')).toHaveTextContent('+0.3R')
+    expect(screen.getByRole('heading', { name: 'Your first edge report' })).toBeInTheDocument()
+    expect(screen.getByText('From your 42 closed trades')).toBeInTheDocument()
+    // VCP makes 1200/15 = $80 a trade, Flat Base 300/12 = $25
+    expect(words('stat-best-setup')).toBe('Your best setupVCP+$80.00 a trade on average, over 15 trades')
+    expect(within(screen.getByTestId('stat-best-setup')).getByText('+$80.00')).toHaveAttribute('data-private')
+    expect(words('stat-winrate')).toBe('Win rate57% (23 of 40)')
+    expect(words('stat-expectancy')).toBe('Average R+0.32R')
+    expect(words('stat-edge-score')).toBe('Edge score0.842')
+    // the mistake that cost the most, in words
+    expect(words('stat-leak')).toBe('Biggest leak-$412.00No stop, 6 trades')
+    expect(within(screen.getByTestId('stat-leak')).getByText('-$412.00')).toHaveAttribute('data-private')
   })
 
-  it('writes the deterministic closing sentence + honesty line', () => {
+  it('has one main figure: the best setup, or the win rate where no setup is named', () => {
+    const { unmount } = renderReport()
+    expect(document.querySelectorAll('[data-lead]')).toHaveLength(0)
+    unmount()
+    analyticsData = { ...RICH, attribution: { bySetup: [] } }
     renderReport()
-    const closing = screen.getByText(/Your VCP trades carry your edge/i)
-    expect(closing).toHaveTextContent('no_stop')
-    expect(closing).toHaveTextContent('$412.00')
-    expect(closing).toHaveTextContent('Compass will watch both')
-    expect(screen.getByText(/Generated from your 42 closed trades/i)).toBeInTheDocument()
+    expect(screen.queryByTestId('stat-best-setup')).toBeNull()
+    expect([...document.querySelectorAll('[data-lead]')].map((el) => el.textContent)).toEqual(['57% (23 of 40)'])
   })
 
-  it('greys thin stats and omits stats with no data', () => {
+  it('a setup with one lucky trade does not go before one with enough trades to judge', () => {
+    analyticsData = { ...RICH, attribution: { bySetup: [{ setup: 'Lucky', totalPnl: 5000, winRate: 1, avgR: 9, tradeCount: 1 }, ...RICH.attribution.bySetup] } }
+    renderReport()
+    expect(words('stat-best-setup')).toContain('VCP')
+    expect(document.body.textContent).not.toContain('Lucky')
+  })
+
+  it('where every setup has too few trades the best of them is shown and called that', () => {
+    analyticsData = { ...RICH, attribution: { bySetup: [{ setup: 'VCP', totalPnl: 120, tradeCount: 3 }, { setup: 'Flag', totalPnl: -30, tradeCount: 2 }] } }
+    renderReport()
+    expect(words('stat-best-setup')).toBe('Your best setupVCP+$40.00 a trade on average, over 3 trades. Too few to judge')
+    expect(within(screen.getByTestId('stat-best-setup')).getByText('+$40.00')).not.toHaveAttribute('data-tone')
+  })
+
+  it('a thin book: a count instead of a rate, what is missing left out, and what the score needs', () => {
     analyticsData = THIN
     renderReport()
-    // no tagged setups → best-setup card omitted; no leak source → leak omitted
-    expect(screen.queryByTestId('stat-best-setup')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('stat-leak')).not.toBeInTheDocument()
-    // edge score has no R-multiples → honest dim em-dash, not a fabricated number
-    expect(screen.getByTestId('stat-edge-score')).toHaveTextContent('—')
-    // win rate on n=4 → ConfidenceStat low-confidence affordance
-    expect(screen.getByLabelText(/50% — low confidence/i)).toBeInTheDocument()
+    // no tagged setups → no best setup; no leak source → no leak; no R → no score and no average
+    for (const id of ['stat-best-setup', 'stat-leak', 'stat-edge-score', 'stat-expectancy']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
+    expect(words('stat-winrate')).toBe('Win rate2 of 4Too few to judge')
+    expect(document.body.textContent).not.toMatch(/50%|—/)
+    expect(screen.getByText('Your edge score shows once your trades have a stop: it needs your results in R.')).toBeInTheDocument()
+  })
+
+  it('while it loads and when it did not load it states no number at all', () => {
+    analyticsData = null
+    const { unmount } = renderReport()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading')
+    expect(document.body.textContent).not.toMatch(/\d/)
+    unmount()
+    analyticsError = new Error('500')
+    renderReport()
+    expect(screen.getByText("Couldn't load your first edge report.")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/\d/)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
   it('falls back to the largest drawdown when no mistakes are tagged', () => {
@@ -146,10 +177,8 @@ describe('FirstEdgeReport — composition from analytics', () => {
       psychology: { costOfMistakes: { total: 0, byMistake: [] }, taggedTradeCount: 0 },
     }
     renderReport()
-    // leak now comes from risk.drawdown.maxDrawdownDollar ($800)
-    expect(screen.getByTestId('stat-leak')).toHaveTextContent('Drawdown')
-    expect(screen.getByTestId('stat-leak')).toHaveTextContent('-$800.00')
-    expect(screen.getByText(/your biggest leak is a \$800\.00 drawdown/i)).toBeInTheDocument()
+    // it comes from risk.drawdown.maxDrawdownDollar ($800), and is called what it is
+    expect(words('stat-leak')).toBe('Max drawdown-$800.00From peak to low')
   })
 
   it('"Continue to Today" calls onDismiss', () => {

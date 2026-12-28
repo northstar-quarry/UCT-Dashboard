@@ -23,7 +23,9 @@ import DockOwnership from './DockOwnership'
 import CompanySearch from './CompanySearch'
 import { companyTabFor, companyTabsFor, MAX_RIGHT_FRAC, MAX_STRIP_FRAC, MIN_RIGHT_W, MIN_STRIP_H, companyPanelFit } from './chartDock'
 import { COMPANY_INFO, setFeatureOpen } from './chartFeatures'
-import { dockColorVars } from './dockThemeColors'
+import { dockColorVars, dockInkVars } from './dockThemeColors'
+import { isDarkCanvas } from '../../../components/chart/pane/headerChrome'
+import { useThemeInk } from '../../../lib/theme'
 import { clearNewsPrefetch, prefetchPanel } from './dockPrefetch'
 import ChartEarningsStrip from './ChartEarningsStrip'
 import styles from './ChartDetailDock.module.css'
@@ -64,7 +66,11 @@ function useDockResize(current, commit, rootRef, min, axis = 'x', maxFrac = MAX_
   return { size: live == null ? current : live, onDown }
 }
 
-export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, chartSettings, onGoToDate, children }) {
+const PAGE_PAIR = { up: ['--success-ink', '#2faf68'], down: ['--danger-ink', '#e87878'] }
+
+/** `canvas`: the colour of the chart it is docked to. The panel, the strip and the rail stand on that colour, so their words
+ *  are readable on it whatever the page's theme is (`.onChart`, ChartDetailDock.module.css). */
+export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, chartSettings, canvas, onGoToDate, children }) {
   const rootRef = useRef(null)
   const chartColRef = useRef(null)
   const [colW, setColW] = useState(0)
@@ -74,6 +80,9 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
   // own panel. Null when the settings carry nothing parseable, which leaves the
   // stylesheet defaults in place rather than half-theming the panel.
   const themeVars = useMemo(() => dockColorVars(chartSettings), [chartSettings])
+  const page = useThemeInk(PAGE_PAIR)
+  const ink = useMemo(() => dockInkVars(chartSettings, canvas, page), [chartSettings, canvas, page])
+  const ground = isDarkCanvas(canvas) ? 'dark' : 'light'
 
   const commitRightW = useCallback((w) => setDock(d => ({ ...d, rightW: Math.round(w) })), [setDock])
   const rightResize = useDockResize(dock.rightW, commitRightW, rootRef, MIN_RIGHT_W)
@@ -149,7 +158,7 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
         <div className={styles.dockChartCol} ref={chartColRef}>
           <div className={styles.dockChartPane}>{children}</div>
           {stripOpen && (
-            <div className={styles.stripWrap} style={{ height: stripResize.size }}>
+            <div className={`${styles.stripWrap} ${styles.onChart}`} data-canvas={ground} style={{ ...ink, height: stripResize.size }}>
               {/* The gridline between the volume pane and the strip IS the grab
                   handle — same affordance as the Company Panel's own divider. */}
               <div
@@ -163,7 +172,7 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
         </div>
 
         {rightOpen && (
-          <div className={styles.dockRight} style={{ width: fit.width }} data-testid="company-panel">
+          <div className={`${styles.dockRight} ${styles.onChart}`} data-canvas={ground} style={{ ...ink, width: fit.width }} data-testid="company-panel">
             <div className={styles.resizerV} onPointerDown={rightResize.onDown} />
             <div className={styles.rdHeader}>
               <div className={styles.rdTabs}>
@@ -226,7 +235,7 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
             the panel folded to its edge, not a toolbar. When the widget is too
             narrow to show the panel it stands in for it, and says why. */}
         {railShown && (
-          <div className={styles.dockRail}>
+          <div className={`${styles.dockRail} ${styles.onChart}`} data-canvas={ground}>
             <button
               type="button"
               className={styles.railBtn}

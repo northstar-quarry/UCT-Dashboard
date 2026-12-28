@@ -20,6 +20,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { parseRules, declarations, stripComments } from '../../a11y/cssAudit'
 
 import NoteBoardView from './NoteBoardView'
+import { choose } from '../../tabs/__tests__/menuDoors'
 
 const STATUS = {
   id: 'builtin:thesis_status',
@@ -176,7 +177,7 @@ describe('the board scroll cue -- rendered (jsdom scroll metrics driven by hand)
     try {
       renderBoard()
       expect(cue()).toBe('true') // 4 columns * 300 = 1200 > 700
-      fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'builtin:confidence' } })
+      choose('Group by', 'Confidence')
       // Confidence has 1 option -> 2 columns (High + No value) * 300 = 600 <= 700.
       await waitFor(() => expect(cue()).toBe('false'))
     } finally {

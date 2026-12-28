@@ -77,6 +77,16 @@ def test_two_way_split_uses_label2(conn):
     assert len(_drill(plan, {"label": "Flag"})["rows"]) == 2
 
 
+def test_a_row_of_a_list_is_its_own_trade_and_not_every_trade_in_the_symbol(conn):
+    add_trade(conn, UID, day="2026-10-20", symbol="META", pnl=10)
+    wanted = add_trade(conn, UID, day="2026-10-21", symbol="META", pnl=20)
+    add_trade(conn, UID, day="2026-10-21", symbol="NVDA", pnl=30)
+    plan = raw_plan(view={"type": "list"})
+    assert [r["id"] for r in _drill(plan, {"label": "META", "label2": "2026-10-21"})["rows"]] == [wanted]
+    assert len(_drill(plan, {"label": "META"})["rows"]) == 2           # a cell with no day still means the symbol
+    assert _drill(plan, {"label": "META", "label2": "2026-10-19"})["rows"] == []
+
+
 def test_scatter_point(conn):
     add_trade(conn, UID, day="2026-10-20", pnl=100, r=2.0, symbol="P1")
     add_trade(conn, UID, day="2026-10-20", pnl=-50, r=-1.0, symbol="P2")
@@ -159,10 +169,23 @@ def test_days_and_positions_row_shapes(conn):
     assert out["rows"] == [{"day": "2026-10-20", "net": 40.0, "trades": 1}]
     days = _drill(raw_plan(source="trading_days", measures=("avg_day_pnl",),
                            range={"token": "last_7d"}))["rows"]
-    assert {"day": "2026-10-20", "net": 40.0, "trades": 1} in days
+    assert days == [{"day": "2026-10-20", "net": 40.0, "trades": 1}]
     add_position(conn, UID, symbol="AAPL")
     pos = _drill(raw_plan(source="open_positions", measures=("open_positions",)))["rows"]
     assert pos and pos[0]["symbol"] == "AAPL" and "id" in pos[0] and pos[0]["flagged"] is False
+
+
+def test_the_days_behind_a_figure_are_the_days_it_counts(conn):
+    """Average day P&L counts days with a trade; the panel used to list every session, "0 trades" and all."""
+    for day, pnl in (("2026-10-20", 40), ("2026-10-20", -10), ("2026-10-22", -5)):
+        add_trade(conn, UID, day=day, pnl=pnl)
+    plan = raw_plan(source="trading_days", measures=("avg_day_pnl",), range={"token": "last_30d"})
+    out = _drill(plan)
+    assert [(r["day"], r["trades"]) for r in out["rows"]] == [("2026-10-22", 1), ("2026-10-20", 2)]
+    assert out["more"] == 0
+    # the sessions it read are still what the widget's own count says, so nothing looks changed since the snapshot
+    assert out["count"] > 2
+    assert _drill(plan, snapshot_count=out["count"])["live"] is False
 
 
 @pytest.mark.parametrize("cell", [

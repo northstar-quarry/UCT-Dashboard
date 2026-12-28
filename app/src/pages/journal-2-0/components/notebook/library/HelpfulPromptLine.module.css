@@ -1,31 +1,27 @@
-/* Notebook widgets wave 11 (Task 11.18): the 3rd-day "Was <title> helpful?" line above a note's body. */
+/* The 3rd-day "Was <title> helpful?" line above a note's body: one quiet line with its three answers. */
 .line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm, 8px);
+  gap: var(--space-xs) var(--space-sm);
   margin: 0 0 12px;
-  padding: 6px 8px 6px 12px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--radius-md);
+  background: var(--set-card);
 }
-
 .question {
   margin: 0;
   min-width: 0;
-  font-size: var(--text-md, 15px);
-  color: var(--text-primary);
+  font-size: var(--text-md);
+  color: var(--set-text);
 }
-
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm, 8px);
+  gap: var(--space-xs);
 }
-
 .btn,
 .iconBtn {
   display: inline-flex;
@@ -33,26 +29,28 @@
   justify-content: center;
   min-height: var(--tap-min);
   min-width: var(--tap-min);
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
+  border: 0;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--set-text);
   font: inherit;
-  font-size: var(--text-md, 15px);
+  font-size: var(--text-base);
+  font-weight: 500;
   cursor: pointer;
 }
-
 .btn {
-  padding: 0 14px;
+  padding: 0 12px;
   white-space: nowrap;
 }
-
 .iconBtn {
   padding: 0;
-  border-color: transparent;
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
-
+.btn:hover,
+.iconBtn:hover {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
 .btn:focus-visible,
 .iconBtn:focus-visible {
   outline: 2px solid var(--ut-gold);

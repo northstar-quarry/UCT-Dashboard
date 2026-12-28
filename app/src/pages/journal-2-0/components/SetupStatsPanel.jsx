@@ -1,74 +1,49 @@
 /**
- * Live coaching panel rendered inline with the setup picker in
- * AddPosition / AddTrade. Shows the user's historical performance on
- * the chosen setup so the entry decision is informed by their own data.
+ * The member's own record on the setup that is picked in a trade form, so that the decision is made with it in view.
  *
  * Props:
- *   stats: setup-stats object from useJ2SetupStats (may be undefined or null)
- *   isAPlus: boolean — whether the chosen setup is in the user's A+ whitelist
+ *   stats: the answer of useJ2SetupStats: undefined while it loads, null with no setup picked; both show nothing
+ *   isAPlus: the setup is on the member's own A+ list
+ *
+ * Break-even trades are in the count and in the average, not in the win rate.
  */
+import { fmtSignedDollar } from '../lib/calendar'
+import { plural, rateText, rText, tooFew, toneOf } from './analytics/partWords'
+import { Few } from './analytics/parts'
+import styles from './CoachNote.module.css'
 
-const fmtPct = (x) => x == null ? '—' : `${Math.round(x * 100)}%`
-const fmtR = (x, dp = 2) => x == null ? '—' : `${x >= 0 ? '+' : ''}${x.toFixed(dp)}R`
-const fmtMoney = (x) => x == null ? '—' : (
-  x >= 0 ? `+$${/* privacy: formatter; its figures are marked where they render */ Math.abs(x).toFixed(0)}` : `-$${Math.abs(x).toFixed(0)}`
-)
+const LETTERS = { W: 'win', L: 'loss', B: 'break-even' }
 
-import styles from './AlertBanner.module.css'
-
-const LETTER_COLOR = {
-  W: 'var(--set-up)',
-  L: 'var(--set-down)',
-  B: 'var(--text-muted)',
+function Fact({ name, tone, isPrivate, children }) {
+  return <div><dt>{name}</dt><dd data-tone={tone} data-private={isPrivate || undefined}>{children}</dd></div>
 }
 
 export default function SetupStatsPanel({ stats, isAPlus = false }) {
   if (!stats) return null
-
-  const { setup, tradeCount, winRate, avgR, totalR, totalPnlDollar, lastFive } = stats
-
+  const { setup, tradeCount, winCount = 0, lossCount = 0, winRate, avgR, totalR, totalPnlDollar, lastFive = [] } = stats
+  const decided = winCount + lossCount
   return (
-    <div
-      className={styles.info}
-      style={{ margin: '6px 0 4px', fontSize: 12 }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-        <strong style={{ color: 'var(--text-bright)' }}>Your record on {setup}</strong>
-        {isAPlus && (
-          <span
-            style={{
-              padding: '0 6px',
-              fontSize: 10, fontWeight: 700, letterSpacing: 0.5,
-              color: 'var(--text-bright)',
-              border: '1px solid var(--border-accent)',
-              borderRadius: 4,
-            }}
-          >
-            A+
-          </span>
-        )}
-      </div>
-
-      {tradeCount === 0 ? (
-        <span style={{ color: 'var(--text-muted)' }}>
-          No history yet on <strong>{setup}</strong> in this account.
-        </span>
-      ) : (
-        <>
-          <div>
-            <strong>{tradeCount}</strong> trades · win rate <strong>{fmtPct(winRate)}</strong> ·
-            {' '}<strong>{fmtR(avgR)} avg</strong> · <strong>{fmtR(totalR, 1)} total</strong> ·
-            {' '}<span style={{ color: 'var(--text-muted)' }}><span data-private>{fmtMoney(totalPnlDollar)}</span> P&amp;L</span>
-          </div>
-          <div
-            aria-label="Last 5 trades"
-            style={{ display: 'flex', gap: 4, marginTop: 4, fontFamily: 'var(--font-mono, monospace)', letterSpacing: 1 }}
-          >
-            {lastFive.map((ch, i) => (
-              <span key={i} style={{ color: LETTER_COLOR[ch] || 'var(--text-muted)' }}>{ch}</span>
-            ))}
-          </div>
-        </>
+    <div className={styles.record} role="group" aria-label={`Your record on ${setup}`}>
+      <p>
+        {tradeCount ? <>Your record on <b>{setup}</b>: {plural(tradeCount, 'trade')}</> : <>You have no closed trades on <b>{setup}</b> yet.</>}
+        {isAPlus && <span className={styles.aPlus}>A+ setup</span>}
+        {tradeCount > 0 && <Few n={tradeCount} />}
+      </p>
+      {tradeCount > 0 && (
+        <dl>
+          <Fact name="Win rate">{rateText(winRate, decided || tradeCount, decided ? winCount : null)}</Fact>
+          <Fact name="Average" tone={tooFew(tradeCount) ? undefined : toneOf(avgR)}>{rText(avgR)}</Fact>
+          <Fact name="In all" tone={toneOf(totalPnlDollar)} isPrivate>{totalPnlDollar == null ? '—' : fmtSignedDollar(totalPnlDollar)}</Fact>
+          {totalR != null && <Fact name="In R" tone={toneOf(totalR)}>{rText(totalR)}</Fact>}
+          {lastFive.length > 0 && (
+            <div>
+              <dt>Last {lastFive.length === 1 ? 'one' : lastFive.length}</dt>
+              <dd aria-label={`Last ${plural(lastFive.length, 'trade')}: ${lastFive.map((c) => LETTERS[c] || c).join(', ')}`} className={styles.letters}>
+                {lastFive.map((c, i) => <span key={i} data-tone={c === 'W' ? 'up' : c === 'L' ? 'down' : undefined}>{c}</span>)}
+              </dd>
+            </div>
+          )}
+        </dl>
       )}
     </div>
   )

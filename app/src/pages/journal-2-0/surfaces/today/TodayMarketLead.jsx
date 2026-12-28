@@ -98,6 +98,7 @@ export default function TodayMarketLead({
           <SyncFreshnessChip />
         </div>
         <BrokerAccountHero
+          full
           preferBrokerMarks={preferBrokerMarks}
           account={account}
           aggregates={aggregates}

@@ -1,139 +1,143 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { optionClosedToRow } from '../lib/optionCalcs'
 import TradeDrawer from './TradeDrawer'
 
 const navigateMock = vi.fn()
-const { sendCaptureMock } = vi.hoisted(() => ({
-  sendCaptureMock: vi.fn(() => Promise.resolve('NVDA sent to “Tuesday”')),
+const { sendCaptureMock, paid, swr } = vi.hoisted(() => ({
+  sendCaptureMock: vi.fn(() => Promise.resolve('NVDA sent to “Tuesday”')), paid: { on: false }, swr: { moves: null },
 }))
-
 vi.mock('react-router-dom', () => ({ useNavigate: () => navigateMock }))
-vi.mock('../lib/sendToJournal', () => ({
-  sendCaptureToJournal: (...a) => sendCaptureMock(...a),
-}))
-// The canonical SymbolSearch component has its own dedicated coverage
-// elsewhere; stub it here exactly as TickerPopup.test.jsx does so the Compare
-// action can be exercised without its real dropdown/fetch machinery. The
-// stub deliberately hands back a LOWERCASE comparator so these tests pin the
-// drawer's own uppercasing, not SymbolSearch's.
+vi.mock('../lib/sendToJournal', () => ({ sendCaptureToJournal: (...a) => sendCaptureMock(...a) }))
+// The ticker search has its own tests; this stand-in answers in LOWER case, so the upper case below is the window's own.
 vi.mock('../../../components/chart/SymbolSearch', () => ({
-  default: ({ sym, onSymbolChange, displayLabel }) => (
-    <button data-sym={sym == null ? '' : String(sym)} onClick={() => onSymbolChange('amd')}>{displayLabel || sym || 'search'}</button>
-  ),
+  default: ({ sym, onSymbolChange, displayLabel }) => <button data-sym={sym == null ? '' : String(sym)} onClick={() => onSymbolChange('amd')}>{displayLabel || sym || 'search'}</button>,
 }))
-vi.mock('../../../hooks/useMobileSWR', () => ({ default: () => ({ data: null }) }))
-vi.mock('../../../hooks/useBreakpoint', () => ({ useIsPhone: () => false, useIsTouch: () => false }))
-vi.mock('../../../context/AuthContext', () => ({ useIsPaid: () => false }))
-vi.mock('../hooks/useTradeReview', () => ({
-  default: () => ({
-    review: null, isLoading: false, generate: vi.fn(), regenerate: vi.fn(),
-    feedback: vi.fn(), forget: vi.fn(), reset: vi.fn(), error: null,
-  }),
-}))
+vi.mock('../../../hooks/useMobileSWR', () => ({ default: () => ({ data: swr.moves }) }))
+vi.mock('../../../context/AuthContext', () => ({ useIsPaid: () => paid.on }))
 
-const TRADE = {
-  id: 'strat_7', symbol: 'NVDA', side: 'Long', result: 'Win',
-  entryPrice: 50, exitPrice: 56, entryDate: '2026-05-01', exitDate: '2026-05-04',
-  shares: 100, setup: 'VCP', pnlDollar: 600, pnlDollarNet: 588, pnlPercent: 0.12,
-  rMultiple: 2,
-  // Wave 3 regression rail: `tradeRef` here is the SEPARATE stable broker/
-  // annotation-reference (trade_refs.py, id:/ext: prefixed) — deliberately
-  // NOT what Notebook capture should send. If a future edit "simplifies"
-  // CaptureMenu's prop back to `trade.tradeRef`, this value's mismatch with
-  // the bare `id` below is what makes the capture assertion fail.
+const leg = (legIndex, side, strike, entryPrice, exitPrice, qty = 2, contractType = 'call') => ({ id: `l${legIndex}`, legIndex, side, contractType, strike, expiration: '2026-06-18', qty, entryPrice, exitPrice })
+const CALL = {
+  id: 'strat_7', underlying: 'NVDA', strategyType: 'long_call', netEntry: 1000, netExit: 1600, fees: 1.5, exitFees: 1.5, status: 'closed',
+  entryDate: '2026-05-01T00:00:00+00:00', closedAt: '2026-05-11T00:00:00+00:00', pnlDollar: 597, pnlPercent: 0.597, rMultiple: 0.6, result: 'Win', setup: 'VCP', notes: 'Held for the gap.',
+  // Not what a saved chart is tied to: that is the row's own id. This one belongs to the broker import.
   tradeRef: 'id:some-stable-reference',
+  legs: [leg(0, 'buy', 550, 5, 8)],
 }
+const SPREAD = { ...CALL, id: 'strat_8', strategyType: 'vertical_debit_call', legs: [leg(0, 'buy', 550, 8, 12), leg(1, 'sell', 560, 3, 4)] }
+const open = (strategy = CALL, props) => render(<TradeDrawer trade={optionClosedToRow(strategy)} accountId="a1" onClose={() => {}} {...props} />)
+const win = () => screen.getByRole('dialog')
 
 beforeEach(() => {
-  sendCaptureMock.mockClear()
-  navigateMock.mockClear()
+  sendCaptureMock.mockClear(); navigateMock.mockClear(); paid.on = false; swr.moves = null
   global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
 })
 
-describe('TradeDrawer — Save to Notebook (Wave 1, P1-1: tradeRef)', () => {
-  it('captures this trade\'s chart, framed to the holding window, tagged with tradeRef', async () => {
-    render(<TradeDrawer trade={TRADE} accountId="a1" onClose={() => {}} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /save to notebook/i }))
-    fireEvent.click(await screen.findByText('Notebook inbox'))
-
-    await waitFor(() => expect(sendCaptureMock).toHaveBeenCalledTimes(1))
-    const [widgetId, capture, opts] = sendCaptureMock.mock.calls[0]
-    expect(widgetId).toBe('chart')
-    expect(capture.symbol).toBe('NVDA')
-    expect(capture.tf).toBe('D')
-    // Framed around the holding window, not "now" — a closed trade's chart
-    // should show the setup, not whatever the market is doing today.
-    expect(capture.from).toBeLessThan(Date.parse('2026-05-01') / 1000)
-    expect(capture.to).toBeGreaterThan(Date.parse('2026-05-04') / 1000)
-    expect(opts.target).toBe('inbox')
-    // Wave 3 (Thesis-Trade Link) regression rail: Notebook capture must send
-    // the AUTHORITATIVE DB ROW ID + explicit type -- never the SEPARATE
-    // stable broker/annotation-reference (TRADE.tradeRef, deliberately a
-    // different-looking value above). A future "simplification" back to
-    // `trade.tradeRef` fails this assertion.
-    expect(opts.tradeRef).toBe('strat_7')
-    expect(opts.tradeRefType).toBe('equity_trade')
+describe('a closed option trade in its window', () => {
+  it('says what it made, what happened and at what prices, in words', () => {
+    open()
+    expect(win()).toHaveAccessibleName(/^NVDA Jun 18 \$550C/)
+    expect(win()).toHaveTextContent('Long call · Win')
+    expect(screen.getByText('+$597.00')).toHaveAttribute('data-private')
+    expect(screen.getByText('+59.70%')).toBeInTheDocument()
+    expect(screen.getByTestId('option-story')).toHaveTextContent(/^Paid \$1,000\.00 on May 1(, 2026)?, sold for \$1,600\.00 on May 11(, 2026)?\. Fees \$3\.00\.$/)
+    expect(within(screen.getAllByRole('row')[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual([expect.stringMatching(/^Long 550 call ×2 Jun 18/), '$5.00', '$8.00'])
+    expect(win()).toHaveTextContent('VCP'); expect(win()).toHaveTextContent('Held for the gap.')
+    expect(win()).not.toHaveTextContent(/shares/i)
   })
 
-  it('tags an OPTION STRATEGY capture with tradeRefType "option_strategy", never the stable reference', async () => {
-    const STRATEGY = { ...TRADE, id: 'strat_9', isOption: true, tradeRef: 'id:some-other-stable-reference' }
-    render(<TradeDrawer trade={STRATEGY} accountId="a1" onClose={() => {}} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /save to notebook/i }))
-    fireEvent.click(await screen.findByText('Notebook inbox'))
-
-    await waitFor(() => expect(sendCaptureMock).toHaveBeenCalledTimes(1))
-    const [, , opts] = sendCaptureMock.mock.calls[0]
-    expect(opts.tradeRef).toBe('strat_9')
-    expect(opts.tradeRefType).toBe('option_strategy')
+  it('a spread has its own name and net prices, not its first leg\'s, and shows every leg', () => {
+    const row = optionClosedToRow(SPREAD)
+    expect(row).toMatchObject({ symbol: 'NVDA 550/560 call debit spread Jun 18', side: 'Long', shares: 2, entryPrice: 5, exitPrice: 8 })
+    open(SPREAD)
+    expect(screen.getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual([expect.stringContaining('Long 550 call'), expect.stringContaining('Short 560 call')])
   })
 
-  it('renders nothing when no trade is selected', () => {
-    const { container } = render(<TradeDrawer trade={null} accountId="a1" onClose={() => {}} />)
+  it('one that brought money in, and one that expired', () => {
+    open({ ...SPREAD, strategyType: 'vertical_credit_call', netEntry: -300, netExit: -100 })
+    expect(screen.getByTestId('option-story')).toHaveTextContent(/^Received \$300\.00 on May 1(, 2026)?, bought back for \$100\.00 on May 11/)
+  })
+  it('one that expired', () => {
+    open({ ...CALL, status: 'expired', netExit: 0, fees: 0, exitFees: 0 })
+    expect(screen.getByTestId('option-story')).toHaveTextContent(/^Paid \$1,000\.00 on May 1(, 2026)?, expired on May 11(, 2026)?\.$/)
+  })
+
+  it('a figure that is not known is a dash that says why; the option\'s own figures only when its prices are known', () => {
+    const { rerender } = open({ ...CALL, rMultiple: null })
+    expect(screen.getByText(/no risk to measure by/)).toHaveClass('sr-only')
+    expect(screen.queryByText('Exit efficiency')).toBeNull()
+    swr.moves = { dataQuality: 'underlying', exitEfficiency: 0.5, trueR: 2 }
+    rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'b' })} accountId="a1" onClose={() => {}} />)
+    expect(screen.queryByText('Exit efficiency')).toBeNull()
+    swr.moves = { dataQuality: 'option_daily', exitEfficiency: 0.5, trueR: null }
+    rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'c' })} accountId="a1" onClose={() => {}} />)
+    expect(screen.getByText('50%')).toBeInTheDocument()
+    expect(screen.getByText(/never traded below your entry/)).toHaveClass('sr-only')
+  })
+
+  it('nothing is drawn when no trade is picked, and Escape closes it', () => {
+    const onClose = vi.fn()
+    const { container, rerender } = render(<TradeDrawer trade={null} accountId="a1" onClose={onClose} />)
     expect(container).toBeEmptyDOMElement()
+    rerender(<TradeDrawer trade={optionClosedToRow(CALL)} accountId="a1" onClose={onClose} />)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('TradeDrawer — Research trigger (Full Research / Ask AI / Compare)', () => {
-  it('opens the dropdown without disturbing Save-to-Notebook / Close', () => {
-    render(<TradeDrawer trade={TRADE} accountId="a1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Research actions' }))
-    expect(screen.getByRole('button', { name: 'Full Research' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /ask the uct agent about nvda/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /compare nvda with/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /save to notebook/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Close drawer' })).toBeInTheDocument()
+describe('Save to Notebook', () => {
+  it('saves the STOCK\'s chart over the days it was held, tied to this strategy', async () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByText('Notebook inbox'))
+    await waitFor(() => expect(sendCaptureMock).toHaveBeenCalledTimes(1))
+    const [widgetId, capture, opts] = sendCaptureMock.mock.calls[0]
+    expect(widgetId).toBe('chart')
+    // ⚰️ it asked for a chart of "NVDA Jun 18 $550C", which is no ticker
+    expect(capture).toMatchObject({ symbol: 'NVDA', tf: 'D' })
+    expect(capture.from).toBeLessThan(Date.parse('2026-05-01') / 1000)
+    expect(capture.to).toBeGreaterThan(Date.parse('2026-05-11') / 1000)
+    // The row's own id and its kind: never `tradeRef`, which is the broker import's name for it.
+    expect(opts).toMatchObject({ target: 'inbox', tradeRef: 'strat_7', tradeRefType: 'option_strategy' })
   })
+})
 
-  it('Full Research navigates to the canonical /research/:sym route, tagged with a return-context marker (Seam 12), and closes the menu', () => {
-    render(<TradeDrawer trade={TRADE} accountId="a1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Research actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Full Research' }))
-    expect(navigateMock).toHaveBeenCalledWith('/research/NVDA?from=trade%3Astrat_7')
-    expect(screen.queryByRole('button', { name: 'Full Research' })).not.toBeInTheDocument()
+describe('Research', () => {
+  const menu = () => fireEvent.click(screen.getByRole('button', { name: 'Research' }))
+  it('opens the stock\'s page, or the agent on it, and the page knows the way back', () => {
+    open(); menu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Full research' }))
+    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA?from=trade%3Astrat_7')
+    menu(); fireEvent.click(screen.getByRole('menuitem', { name: 'Ask the UCT Agent about NVDA' }))
+    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA?section=ai&from=trade%3Astrat_7')
   })
-
-  it('Ask AI navigates to the same route with ?section=ai, tagged with a return-context marker (Seam 12)', () => {
-    render(<TradeDrawer trade={TRADE} accountId="a1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Research actions' }))
-    fireEvent.click(screen.getByRole('button', { name: /ask the uct agent about nvda/i }))
-    expect(navigateMock).toHaveBeenCalledWith('/research/NVDA?section=ai&from=trade%3Astrat_7')
+  it('compares the stock with another', async () => {
+    open(); menu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Compare NVDA with…' }))
+    const search = await waitFor(() => { const el = document.querySelector('[data-sym="NVDA"]'); expect(el).toBeTruthy(); return el })
+    fireEvent.click(search)
+    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA/compare/AMD?from=trade%3Astrat_7')
   })
+})
 
-  it('Compare reveals the "+ Compare" picker, and a comparator navigates to the exact canonical compare route (uppercased), tagged with a return-context marker (Seam 12)', () => {
-    render(<TradeDrawer trade={TRADE} accountId="a1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Research actions' }))
-    fireEvent.click(screen.getByRole('button', { name: /compare nvda with/i }))
-    fireEvent.click(screen.getByRole('button', { name: '+ Compare' }))
-    expect(navigateMock).toHaveBeenCalledWith('/research/NVDA/compare/AMD?from=trade%3Astrat_7')
-    expect(screen.queryByRole('button', { name: 'Full Research' })).not.toBeInTheDocument()
+describe('Compass review', () => {
+  const answer = (body, ok = true) => { global.fetch = vi.fn(async (url) => ({ ok: String(url).includes('trade-reviews') ? ok : true, status: ok ? 200 : 500, json: async () => (String(url).includes('trade-reviews') ? body : {}) })) }
+  it('is for paid members, asks for this strategy and shows what came back', async () => {
+    open(); expect(screen.queryByText('Compass review')).toBeNull()
   })
-
-  it('the Compare picker receives the real trade symbol, not null (Identity Normalization Hardening V1)', () => {
-    render(<TradeDrawer trade={TRADE} accountId="a1" onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Research actions' }))
-    fireEvent.click(screen.getByRole('button', { name: /compare nvda with/i }))
-    expect(screen.getByRole('button', { name: '+ Compare' })).toHaveAttribute('data-sym', 'NVDA')
+  it('asks once for this strategy', async () => {
+    paid.on = true; answer({ id: 'r1', body: 'The spread did its job.' }); open()
+    fireEvent.click(screen.getByRole('button', { name: 'Review this trade' }))
+    expect(await screen.findByText('The spread did its job.')).toBeInTheDocument()
+    const [url, sent] = global.fetch.mock.calls.find(([u]) => String(u).includes('trade-reviews'))
+    expect(url).toBe('/api/j2/accounts/a1/coach/trade-reviews/generate')
+    expect(JSON.parse(sent.body)).toEqual({ trade_id: 'strat_7' })
+  })
+  it('an answer that is an error is said, not drawn as an empty review', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    paid.on = true; answer({ error: 'trade strat_7 not found' }); open()
+    fireEvent.click(screen.getByRole('button', { name: 'Review this trade' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Compass couldn't review this trade. Try again.")
+    expect(screen.getByRole('button', { name: 'Review this trade' })).toBeEnabled()
   })
 })

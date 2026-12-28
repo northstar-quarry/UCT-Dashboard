@@ -1,341 +1,126 @@
 /**
- * Compass tab — top-level J2 surface for Phase G v1.
+ * The whole of Compass on one page: the chat, and beside it one card with what there is to read, a part at a time: how
+ * things stand now, the week in review, the day recap, and what Compass knows about the member. Where there is no room for
+ * two, the card is under the chat.
  *
- * Lists weekly reviews, exposes a Generate CTA when this week's review is
- * missing, renders the Trader Profile editor at the bottom.
+ *   - With All accounts chosen it coaches all accounts together, and says which.
+ *   - Today's recap and Sunday's review are read aloud for a member who asked for that in the voice settings.
  */
-
-import { useContext, useState } from 'react'
-import { dateWord } from '../../../lib/journal-2-0'
-import { BoardPartContext } from '../lib/tabHotkey'
-import bannerStyles from '../components/AlertBanner.module.css'
+import { useRef, useState } from 'react'
+import { CardMenuContext } from '../lib/cardMenu'
+import { todayET } from '../lib/calendar'
+import { DayRecap, TraderProfile, WeekReview } from '../board/CoachReads'
+import MenuButton from '../board/MenuButton'
+import Waiting from '../board/Waiting'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import useJ2CoachReviews from '../hooks/useJ2CoachReviews'
-import useJ2TraderProfile from '../hooks/useJ2TraderProfile'
-import useJ2Settings from '../hooks/useJ2Settings'
+import useCompassOff from '../hooks/useCompassOff'
 import useJ2EODRecaps from '../hooks/useJ2EODRecaps'
 import useHandsFreeEodRecap from '../hooks/useHandsFreeEodRecap'
 import useHandsFreeWeeklyReview from '../hooks/useHandsFreeWeeklyReview'
-import CompassReview from '../components/CompassReview'
-import EODRecap from '../components/EODRecap'
-import TraderProfileEditor from '../components/TraderProfileEditor'
-import CompassChat from '../components/CompassChat'
 import useInterventions from '../hooks/useInterventions'
-import InterventionBanner from '../components/InterventionBanner'
 import useProfileSuggestions from '../hooks/useProfileSuggestions'
 import useCompassOverview from '../hooks/useCompassOverview'
+import CompassChat from '../components/CompassChat'
 import CompassOverview from '../components/CompassOverview'
-import UIcon from '../../../components/ui/UIcon'
-import UnlimitedBadge from '../components/UnlimitedBadge'
-import { lastClosedWeek } from '../lib/coachWeek'
-import { todayET } from '../lib/calendar'
-import LoadFailed from '../components/LoadFailed'
+import ConfirmModal from '../components/ConfirmModal'
+import InterventionBanner from '../components/InterventionBanner'
+import LoadFailed, { SaveFailed } from '../components/LoadFailed'
+import CompassOff from '../components/compass/CompassOff'
+import PageTabs from '../components/compass/PageTabs'
+import p from '../components/analytics/parts.module.css'
+import { renderInline } from '../lib/coachMarkdown'
+import w from '../components/CoachWriting.module.css'
+import c from '../components/compass/compass.module.css'
+
+const PARTS = [['now', 'Now'], ['week', 'Week in review'], ['day', 'Day recap'], ['you', 'About you']]
+const GO_THROUGH = 'Let us go through what you want to add to what you know about me.'
+
+/** How things stand now. What Compass wants to add to its notes is gone through in the chat (`onAsk`), or put aside. */
+function Now({ accountId, onAsk }) {
+  const { overview, isLoading, error, refresh } = useCompassOverview(accountId)
+  const { interventions, dismiss: dismissHeadsUp } = useInterventions(accountId)
+  const { suggestions, dismiss: dismissSuggestion } = useProfileSuggestions(accountId)
+  const [asking, setAsking] = useState(false)
+  const [failed, setFailed] = useState(null)
+  const putAside = async (work) => {
+    setFailed(null)
+    try { await work() } catch { setFailed('It could not be dismissed. Try again.') }
+  }
+  if (isLoading && !overview) return <Waiting kind="list" />
+  return (
+    <>
+      <LoadFailed compact what="how things stand" error={error} onRetry={refresh} stale={!!overview} />
+      <CompassOverview overview={overview}>
+        {interventions.length > 0 && <li><InterventionBanner interventions={interventions} onDismiss={(id) => putAside(() => dismissHeadsUp(id))} /></li>}
+        {suggestions.length > 0 && (
+          <li>
+            <h3>Compass would like to add this to what it knows about you</h3>
+            <ul className={w.list}>{suggestions.map((s) => s.suggestion && <li key={s.id}>{renderInline(s.suggestion)}</li>)}</ul>
+            <div className={w.foot}>
+              <button type="button" className={w.act} onClick={() => onAsk(GO_THROUGH)}>Go through it in the chat</button>
+              <button type="button" className={w.act} onClick={() => setAsking(true)}>Dismiss</button>
+            </div>
+          </li>
+        )}
+        {failed && <li><SaveFailed message={failed} /></li>}
+      </CompassOverview>
+      {asking && (
+        <ConfirmModal
+          title="Dismiss this?" body="Compass does not add it to what it knows about you, and does not ask again." confirmLabel="Dismiss"
+          onConfirm={() => putAside(() => Promise.all(suggestions.map((s) => dismissSuggestion(s.id))))} onClose={() => setAsking(false)}
+        />
+      )}
+    </>
+  )
+}
+
+/** One part at a time, by name; what can be done with it stands in the "…" at the end of the names. */
+function Reading({ accountId, onAsk }) {
+  const [part, setPart] = useState('now')
+  const [items, setItems] = useState(null)
+  const name = PARTS.find(([id]) => id === part)[1]
+  return (
+    <section className={c.card} aria-label="What Compass wrote">
+      <div className={c.strip}>
+        <PageTabs tabs={PARTS} value={part} onChange={setPart} label="What Compass wrote" className={c.tabs} />
+        <MenuButton label={`Options for ${name}`} title="Options" items={items || []} className={p.icon} testId="compass-menu" />
+      </div>
+      <CardMenuContext.Provider value={setItems}>
+        <div className={c.shown} role="tabpanel" aria-label={name}>
+          {part === 'now' && <Now accountId={accountId} onAsk={onAsk} />}
+          {part === 'week' && <WeekReview accountId={accountId} />}
+          {part === 'day' && <DayRecap accountId={accountId} />}
+          {part === 'you' && <TraderProfile accountId={accountId} />}
+        </div>
+      </CardMenuContext.Provider>
+    </section>
+  )
+}
 
 export default function CompassTab() {
-  const { accountId } = useJ2SelectedAccount()
-  // accountId === null → "All accounts" selected → unified coaching identity.
-  const isUnified = accountId === null
+  const { accountId, isAllAccounts } = useJ2SelectedAccount()
   const { accounts } = useJ2Accounts()
-  const inScope = (accounts || []).filter((a) => a.compassEnabled !== false)
-  const { interventions, dismiss: dismissIntervention } = useInterventions(accountId)
-  const { suggestions: profileSuggestions, dismiss: dismissSuggestion } = useProfileSuggestions(accountId)
-  const { settings } = useJ2Settings()
-  const { reviews, isLoading, error, refresh: refreshReviews, generate, regenerate, feedback, forget } = useJ2CoachReviews(accountId)
-  const {
-    recaps: eodRecaps,
-    isLoading: eodLoading,
-    generate: generateEod,
-    regenerate: regenerateEod,
-    feedback: eodFeedback,
-    forget: forgetEod,
-  } = useJ2EODRecaps(accountId)
-  const { profile, save: saveProfile, refresh: refreshProfile } = useJ2TraderProfile(accountId)
-  const { overview } = useCompassOverview(accountId)
-  // P5-B: when the user opens this tab post-close on a day with a recap,
-  // and proactive_speak is ON, read today's EOD recap aloud. Once.
-  const todaysEodRecap = (eodRecaps || []).find(
-    (r) => r?.day_or_week === todayET() || r?.day === todayET(),
-  )
-  useHandsFreeEodRecap({ accountId, todaysEodRecap })
+  const { off, openSettings } = useCompassOff(accountId)
+  const { recaps } = useJ2EODRecaps(accountId)
+  const { reviews } = useJ2CoachReviews(accountId)
+  const today = todayET()
+  useHandsFreeEodRecap({ accountId, todaysEodRecap: recaps.find((r) => (r?.day || r?.metadata?.day) === today) })
+  useHandsFreeWeeklyReview({ accountId, latestReview: reviews[0] })
+  const chat = useRef(null)
 
-  // P5-G: on Sunday, auto-read this week's weekly review aloud.
-  const latestReview = (reviews || [])[0]
-  useHandsFreeWeeklyReview({ accountId, latestReview })
-  const [generating, setGenerating] = useState(false)
-  const [errorMsg, setErrorMsg] = useState(null)
-
-  // In unified mode `settings` is the Default account's fallback, so its
-  // compassEnabled flag isn't meaningful — the backend gates unified access
-  // via the per-user unified toggle instead.
-  const compassEnabled = isUnified || settings?.compassEnabled !== false
-  // Inside a board widget its card has the name, and gold marks only what is chosen: headings are quiet, buttons soft.
-  const onBoard = useContext(BoardPartContext)
-  const heading = onBoard
-    ? { fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', margin: '0 0 8px' }
-    : { fontSize: 16, color: 'var(--text-bright)', marginBottom: 8 }
-  if (!compassEnabled) {
-    return (
-      <div style={{ padding: 24, color: 'var(--text-muted)' }}>
-        <h1 style={{ fontSize: 22, marginBottom: 8 }}>Compass</h1>
-        <p style={{ fontSize: 13 }}>
-          Compass is disabled for this account. Re-enable it in
-          <strong> Settings → COMPASS</strong> to generate new weekly reviews.
-        </p>
-      </div>
-    )
-  }
-
-  const expectedWeek = lastClosedWeek(todayET())
-  const haveCurrent = reviews.some((r) => (r.week_start || r.metadata?.week_start) === expectedWeek)
-
-  const onGenerate = async (weekStart) => {
-    setErrorMsg(null)
-    setGenerating(true)
-    try {
-      await generate(weekStart)
-      await refreshProfile()
-    } catch (e) {
-      console.error('Failed to generate weekly review:', e)
-      setErrorMsg("Couldn't generate this week's review. Nothing was lost — try again.")
-    } finally {
-      setGenerating(false)
-    }
-  }
-
-  const onClearProfile = async () => {
-    try {
-      await saveProfile('')
-    } catch (e) {
-      console.error('Failed to clear trader profile:', e)
-      setErrorMsg("Couldn't clear your Trader Profile. Nothing was changed — try again.")
-    }
-  }
-
-  const onImportProfile = async (sourceAccountId) => {
-    setErrorMsg(null)
-    try {
-      const r = await fetch(
-        `/api/j2/accounts/${sourceAccountId}/coach/profile`,
-        { credentials: 'include' },
-      )
-      if (!r.ok) throw new Error(`${r.status}`)
-      const { profile: src } = await r.json()
-      if (!src) {
-        setErrorMsg('That account has no Trader Profile to import yet.')
-        return
-      }
-      await saveProfile(src)
-      await refreshProfile()
-    } catch (e) {
-      console.error('Failed to import trader profile:', e)
-      setErrorMsg("Couldn't import that Trader Profile. Nothing was changed — try again.")
-    }
-  }
-
+  if (off) return <CompassOff openSettings={openSettings} />
+  const inScope = isAllAccounts ? accounts.filter((a) => a.compassEnabled !== false).map((a) => a.name) : []
   return (
-    <div style={{ padding: onBoard ? 0 : '16px 20px' }}>
-      {!onBoard && <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
-        <h1 style={{ fontSize: 22, margin: 0 }}>
-          <UIcon name="compass" size={20} style={{ verticalAlign: '-3px', marginRight: 6 }} />Compass{isUnified ? ' — Portfolio' : ''}
-        </h1>
-        <UnlimitedBadge />
-      </div>}
-      <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 0 }}>
-        {isUnified
-          ? 'Coaching across every account where Compass is enabled.'
-          : "Your trading coach. Generates a weekly review of your closed trades, what worked, what didn't, and what to focus on next."}
-      </p>
-      {isUnified && inScope.length > 0 && (
-        <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: '6px 0 0' }}>
-          Coaching across {inScope.map((a) => a.name).join(' + ')} ({inScope.length} account{inScope.length === 1 ? '' : 's'}).
-        </p>
-      )}
-
-      <CompassOverview overview={overview} quiet={onBoard} />
-
-      <InterventionBanner
-        interventions={interventions}
-        onDismiss={dismissIntervention}
-      />
-
-      {profileSuggestions.length > 0 && (
-        <div style={{
-          margin: '8px 0', padding: '10px 14px',
-          background: 'var(--bg-elevated)',
-          border: '1px solid var(--border)',
-          borderRadius: 6,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          gap: 10,
-        }}>
-          <div style={{ fontSize: 12 }}>
-            <strong style={{ color: 'var(--text-bright)' }}><UIcon name="compass" size={13} gold={!onBoard} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass wants to refine its understanding of you.</strong>
-            <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>
-              {profileSuggestions.length} pending suggestion{profileSuggestions.length === 1 ? '' : 's'} from your recent feedback. Start a chat to walk through them.
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => profileSuggestions.forEach((s) => dismissSuggestion(s.id))}
-            style={{
-              padding: '4px 12px', fontSize: 11,
-              background: 'transparent', color: 'var(--text-muted)',
-              border: '1px solid var(--border)', borderRadius: 4, cursor: 'pointer',
-            }}
-          >Dismiss all</button>
+    <CardMenuContext.Provider value={null}>
+      <div className={c.page}>
+        {inScope.length > 1 && <p className={c.all}>Coaching across every account: {inScope.join(', ')}.</p>}
+        <div className={c.cols}>
+          <div className={c.card} data-chat=""><CompassChat accountId={accountId} ref={chat} /></div>
+          <Reading accountId={accountId} onAsk={(words) => chat.current?.ask(words)} />
         </div>
-      )}
-
-      {onBoard
-        ? <div style={{ height: 'min(60vh, 520px)', margin: '12px 0', padding: '12px 14px', boxSizing: 'border-box', background: 'var(--bg-elevated)', borderRadius: 8 }}><CompassChat accountId={accountId} fill /></div>
-        : <CompassChat accountId={accountId} />}
-
-      {errorMsg && (
-        <div role="alert" className={bannerStyles.alertSm} style={{ margin: '12px 0' }}>
-          {errorMsg}
-        </div>
-      )}
-
-      {!haveCurrent && (
-        <div
-          className={bannerStyles.info}
-          style={{ margin: '16px 0', padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <span style={{ fontSize: 13 }}>
-            No review yet for the week of <strong>{dateWord(expectedWeek)}</strong>.
-          </span>
-          <button
-            type="button"
-            onClick={() => onGenerate(expectedWeek)}
-            disabled={generating}
-            className={bannerStyles.infoCtaBtn}
-          >
-            {generating ? 'Compass is reviewing your week…' : 'Generate this week\'s review →'}
-          </button>
-        </div>
-      )}
-
-      <section style={{ marginTop: 24 }}>
-        <h2 style={heading}>
-          Daily recaps
-        </h2>
-
-        {(() => {
-          const today = todayET()
-          const haveToday = eodRecaps.some((r) => (r.day || r.metadata?.day) === today)
-          if (!haveToday) {
-            return (
-              <div
-                style={{
-                  margin: '8px 0',
-                  padding: '10px 14px',
-                  background: 'var(--bg-elevated)',
-                  border: onBoard ? '1px solid transparent' : '1px solid var(--border)',
-                  borderRadius: 6,
-                  fontSize: 13,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 10,
-                }}
-              >
-                <span>No recap yet for today, {dateWord(today)}.</span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setErrorMsg(null)
-                    setGenerating(true)
-                    try {
-                      const out = await generateEod()
-                      if (out?.skipped) {
-                        setErrorMsg('No activity today — Compass took the day off.')
-                      }
-                    } catch (e) {
-                      console.error('Failed to generate EOD recap:', e)
-                      setErrorMsg("Couldn't generate today's recap. Nothing was lost — try again.")
-                    } finally {
-                      setGenerating(false)
-                    }
-                  }}
-                  disabled={generating}
-                  style={{
-                    padding: '4px 12px', fontSize: 12, fontWeight: 600,
-                    ...(onBoard ? { background: 'color-mix(in srgb, var(--text) 10%, transparent)', color: 'var(--text)', padding: '8px 14px' } : { background: 'color-mix(in srgb, var(--text) 10%, transparent)', color: 'var(--text-bright)' }),
-                    border: 'none', borderRadius: 6, cursor: 'pointer',
-                  }}
-                >
-                  {generating ? 'Working…' : "Generate today's recap →"}
-                </button>
-              </div>
-            )
-          }
-          return null
-        })()}
-
-        {eodLoading && eodRecaps.length === 0 && (
-          <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading recaps…</p>
-        )}
-
-        {eodRecaps.slice(0, 7).map((r) => (
-          <EODRecap
-            key={r.id}
-            recap={r}
-            accountId={accountId}
-            onFeedback={(v) => eodFeedback(r.id, v)}
-            onRegenerate={async () => {
-              try {
-                await regenerateEod(r.id)
-              } catch (e) {
-                console.error('Failed to regenerate EOD recap:', e)
-                setErrorMsg("Couldn't regenerate that recap. Nothing was lost — try again.")
-              }
-            }}
-            onForget={() => forgetEod(r.id)}
-          />
-        ))}
-      </section>
-
-      {isLoading && reviews.length === 0 && (
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading reviews…</p>
-      )}
-
-      <LoadFailed what="your weekly reviews" error={error} onRetry={refreshReviews} stale={reviews.length > 0} />
-
-      {reviews.map((r) => (
-        <CompassReview
-          key={r.id}
-          review={r}
-          accountId={accountId}
-          onFeedback={(v) => feedback(r.id, v)}
-          onRegenerate={async () => {
-            try {
-              setGenerating(true)
-              await regenerate(r.id)
-              await refreshProfile()
-            } catch (e) {
-              console.error('Failed to regenerate weekly review:', e)
-              setErrorMsg("Couldn't regenerate this week's review. Nothing was lost — try again.")
-            } finally {
-              setGenerating(false)
-            }
-          }}
-          onForget={() => forget(r.id)}
-        />
-      ))}
-
-      {!isLoading && reviews.length === 0 && (
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-          No reviews yet. Click "Generate" above to write your first one.
-        </p>
-      )}
-
-      <TraderProfileEditor
-        profile={profile}
-        onSave={saveProfile}
-        onClear={onClearProfile}
-        importSources={isUnified ? inScope : undefined}
-        onImport={isUnified ? onImportProfile : undefined}
-      />
-    </div>
+      </div>
+    </CardMenuContext.Provider>
   )
 }

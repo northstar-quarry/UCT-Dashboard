@@ -2,15 +2,15 @@
   position: relative;
   display: inline-block;
   max-width: 100%;
-  margin: 14px 0;
+  margin: 16px 0;
   line-height: 0;
 }
 .wrap .img {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 0;
-  border-radius: var(--radius-sm);
+  margin: 16px 0;
+  border-radius: var(--radius-md);
 }
 .selected .img { outline: 2px solid var(--set-outline); }
 
@@ -21,39 +21,32 @@
 .wrap[data-align="full"] { display: block; width: 100%; }
 .wrap[data-align="full"] .img { width: 100%; }
 
-/* The image's own bar (alignment + caption), while it is selected. */
-.bar {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 3;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 3px;
-  line-height: 1.2;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
+/* The image's own "…", at its corner as on a card: it shows when the image is pointed at or selected, always on touch. It lies
+   on a picture of any colour, so it has a ground of its own. */
+.menu { position: absolute; top: 8px; right: 8px; z-index: 3; line-height: 1.2; opacity: 0; }
+.wrap:hover .menu,
+.selected .menu,
+.menu:focus-within,
+.menu:has([data-open]) { opacity: 1; }
+.menuBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--set-outline);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-popover);
-  font-family: var(--font-sans);
-}
-.barBtn {
-  padding: 3px 8px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text-bright);
-  font: inherit;
-  font-size: 12px;
+  background: var(--set-raised);
+  color: var(--set-text);
   cursor: pointer;
-  white-space: nowrap;
 }
-.barBtn:hover { background: var(--bg-hover); }
-.barBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
-.barBtn[aria-pressed="true"] { color: var(--text-bright); border-color: transparent; background: var(--set-soft-hi); box-shadow: inset 0 -2px 0 var(--ut-gold); }
-@media (max-width: 1024px) {
-  .barBtn { min-height: var(--tap-min); min-width: var(--tap-min); font-size: 14px; }
+.menuBtn:hover,
+.menuBtn[data-open] { background: linear-gradient(var(--set-soft-hi), var(--set-soft-hi)) var(--set-raised); color: var(--set-bright); }
+.menuBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+@media (hover: none), (max-width: 1024px) {
+  .menu { opacity: 1; }
+  .menuBtn { width: var(--tap-min); height: var(--tap-min); }
 }
 .wrap.resizing { user-select: none; }
 
@@ -78,5 +71,5 @@
   border: 2px solid var(--set-faint);
   border-left: none;
   border-top: none;
-  border-radius: 0 0 2px 0;
+  border-radius: 0 0 var(--radius-sm) 0;
 }

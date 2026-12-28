@@ -1,141 +1,63 @@
-// Template picker grid — the Notebook's "what kind of note?" surface.
-// Rendered inside a Sheet from the toolbar AND inline on the empty-notebook
-// state. Families come from the catalog; "Blank note" is always first, and
-// the last card points setup-documentation work at My Playbook (which owns
-// that artifact — see the templates plan §3).
+// The New note window's content: everything a note can start from, as ONE list of rows under ONE search field.
 //
-// Wave 10 lane D2 (design finding D-4): a BROWSABLE gallery, the way Notion's and
-// Evernote's are. Every built-in card shows the template's name, its one-line
-// description and a short preview of the note it makes -- its first lines, taken
-// from the template's own STRUCTURE (`templatePreview`, lib/notebookTemplates.js:
-// the headings and prompts it writes for everyone, never its no-data scaffold),
-// never a second, hand-typed list. Grouped by family, as the catalog declares.
-// A card is named by the template's name and described by its "when" line and its
-// description only (fix round 1, M-3); the preview is a visual sample and is
-// hidden from assistive tech, which already has the description.
-// Arrow keys move between cards (Home/End to the ends); Tab still walks every one.
-// Picking a card hands `onPick` the catalog's own object, exactly as before.
+// In order: Blank note; the note types, the ones used last first (styles/KindSection.jsx, handed in by the host while
+// its switch is on); the member's own templates (MemberTemplates.jsx); the ready-made templates of the catalog, folded
+// while the note types are shown; the other ways to start (a voice note, a trade-plan canvas, an import, a review
+// draft, a setup page); and the door to the Template library. A search looks through all of them at once.
 //
-// Wave 10 lane DR-C (design finding D-4, breadth + a real gallery): three
-// additions, none of which touch the card's own click/Enter/Space behaviour
-// above (so every rail this header already describes stays green byte-for-
-// byte on the default, unfiltered view):
-//   * a search box + category chips (derived from FAMILIES -- never a typed
-//     second list) that filter which family sections and cards render;
-//   * a "Preview" action beside each card (own sibling control, never nested
-//     inside the card's <button> -- a button in a button is one control to a
-//     screen reader) that opens the template's full body READ-ONLY
-//     (TemplatePreview.jsx) with a "Use this template" button which calls the
-//     exact same `onPick`/`onPickMember` the card itself calls -- creation
-//     still goes through ONE door (`createNoteViaApi`, wired by the caller);
-//   * the catalog has grown from 9 to 25 built-ins (breadth) -- every test in
-//     this file's sibling `.gallery.test.jsx` is derived from `TEMPLATES`, so
-//     it covers the new ones without being told their names.
+// Every row is a PickerRow (`data-template-card`): one press starts the note, and "Preview" beside it (a sibling
+// control, never inside it) shows the note first, read-only. Picking a ready-made template hands `onPick` the
+// catalog's own object; every note is still made by the host's one create door.
 //
-// Wave 12 lane 12A: while notebook_template_gallery_enabled is LATCHED on, a "Browse the
-// community gallery" door below the chips swaps this dialog's content for
-// TemplateGallery.jsx (members' shared templates, reviewed by UCT); its Back button
-// returns here with focus on the door. "Make a note from it" there calls the same
-// `onPickMember` this picker hands MemberTemplates. Gate off: no door, nothing changes.
+// Keyboard:
+//   * Tab walks every row; the arrow keys, Home and End move between rows (onRowsKeyDown).
+//   * With `autoFocusSearch` (the window asks for it) the search field holds focus on open. Up and Down there move a
+//     virtual "active row" and Enter presses it, through the row's OWN onClick. Real focus never leaves the field, so
+//     Left, Right, Home and End stay the text caret's (SEARCH_MOVES). A query aims at the first match, never at a row
+//     that is always there (`data-template-anchor`: Blank); a query matching nothing aims at nothing.
+//   * The field points assistive technology at that row (aria-activedescendant), and a polite line says what Enter
+//     opens. A finger has no Enter: there the line says how many matches are left instead.
 //
-// Wave 13 lane 13Q-5 (click-budget: Q2, "new note from a template"). Measured
-// (docs/notebook/evidence/wave13-13q3/run-remeasure-final/): once a member has
-// reached this dialog, finding one named card by Tab alone costs 23+ presses --
-// the dialog's OWN card order, not shared chrome. Two additions, neither of
-// which touches the card's own click/Enter/Space contract (so every byte of
-// the header above this one stays true):
-//   * `autoFocusSearch` (opt-in -- the Sheet caller passes it; the inline
-//     empty-notebook mount does not, so landing there never steals focus on
-//     page load) lands real DOM focus on the search box the instant the
-//     dialog opens, via the SAME `autoFocus` convention `Sheet.jsx` already
-//     special-cases for a dozen other dialogs (Sheet.autoFocus.test.jsx) --
-//     no new focus-timing code, no re-fighting the Q1 background-page finding.
-//   * a virtual "active card" the search box itself drives: typing narrows
-//     `visibleFamilies`/`MemberTemplates` as before (unchanged), the active
-//     index snaps to the first REAL match (never the always-present Blank/
-//     Playbook anchors -- marked `data-template-anchor`, the one new attribute
-//     this lane adds) whenever the query or category changes, ArrowUp/ArrowDown
-//     from the search box move it one card (lane FIN-A11Y narrowed this from
-//     all four arrows plus Home/End, which had taken the text caret's keys --
-//     see SEARCH_MOVES), and Enter there clicks the active
-//     card -- reusing its EXISTING onClick, never a second onPick call site.
-//     Real DOM focus never leaves the input, so this is additive: a member who
-//     never types still has the full Tab-everywhere path below unchanged, and
-//     `data-template-card`'s `tabindex` is never touched (the pinned "no
-//     roving tabindex hides one" rail in TemplatePicker.gallery.test.jsx stays
-//     green because nothing here sets `tabIndex` on a card).
-//   * KNOWN LIMITATION, stated rather than hidden: the active-card highlight
-//     (`data-active`) is recomputed in a parent-level effect, so it can lag by
-//     one tick behind a member template arriving from MemberTemplates' own
-//     async fetch (a child component's state, invisible to this effect's deps).
-//     The keyboard FUNCTION never lags -- Enter reads the live DOM at the
-//     moment it fires -- only the visual ring can be briefly stale.
-//
-// Notebook widgets wave 11 (Task 11.16): while `widgetsWaveOn(11)`, the Template library (UCT's official templates,
-// library/TemplateLibrarySection.jsx) sits between Blank and "Your templates", loaded on demand. It reads this
-// picker's search box and category chips; its cards are not picker cards, so every keyboard rail above holds.
-// Wave 11 off: the section's chunk is never asked for and the picker is exactly as before.
-// Fix round 1 (review I-2): the section reports how many templates it shows (`onMatches`). While it shows any, the
-// "No templates match" line is not drawn, and the search box's live line names the library's count instead of
-// "No template matches"; Enter still does nothing there (library cards are not picker cards).
-//
-// Wave 7 Task 7.4 ("bytes first"): the catalog (lib/notebookTemplates.js, ~64 kB of
-// source) is no longer a static import. `FAMILIES`, `templatesByFamily` and
-// `templatePreview` come from `loadTemplates()` (lib/templatesLoader.js, one memoised,
-// retried import), and NotebookTab mounts this module as its own lazy chunk. Until the
-// catalog has arrived the picker renders TemplatePickerSkeleton (the same box, holding
-// the tour's gallery-door anchor); everything below the loader is the picker exactly as
-// it was, handed the catalog module as a prop.
+// The catalog (lib/notebookTemplates.js) is large, so it is asked for on demand (lib/templatesLoader.js) and this
+// module is a lazy chunk of its own; until the catalog is here TemplatePickerSkeleton holds the window's shape. The
+// Template library's window and UCT's official templates load on demand too.
 import { cloneElement, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { loadTemplates, loadedTemplates } from '../../lib/templatesLoader'
 import TemplatePickerSkeleton from './TemplatePickerSkeleton'
+import PickerRow, { RowSide } from './TemplatePickerRow'
 import MemberTemplates from './MemberTemplates'
 import TemplatePreview from './TemplatePreview'
 import { templateGalleryEnabled } from '../../lib/templateGallery'
+import { styleLibraryEnabled } from '../../lib/styleLibraryFlag'
 import { widgetsWaveOn } from '../../lib/notebookWidgetsFlags'
+import { trackMenuRow } from '../../lib/notebookTelemetry'
+import { REVIEW_PERIODS } from '../../lib/reviewPeriods'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import lazyChunk from '../../lib/lazyChunk'
 import UIcon from '../../../../components/ui/UIcon'
 import { useHasCoarsePointer } from '../../../../hooks/useBreakpoint'
+import LibrarySheet from './library/LibrarySheet'
+import p from './library/parts.module.css'
 import styles from './TemplatePicker.module.css'
 
-// The Template library (and the admin review panel it carries) is dark behind
-// notebook_template_gallery_enabled and reached by one button, so it loads when that button
-// is pressed, never with the picker: it was ~25 kB of source in every member's first open.
-const TemplateGallery = lazyChunk(() => import('./TemplateGallery'))
-// Wave 11 (Task 11.16): the Template library section, asked for only while wave 11 is on.
 const TemplateLibrarySection = lazyChunk(() => import('./library/TemplateLibrarySection'))
 
 const CARD = '[data-template-card]'
 const MOVES = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
-// ⛔ Lane FIN-A11Y (review R4, I-5): from the SEARCH BOX only Up and Down drive the list.
-// Left, Right, Home and End are the text caret's -- taking them meant a member could not
-// edit what they had typed. (Between the cards themselves all four arrows still move
-// focus: MOVES above, onGalleryKeyDown below.)
+// ⛔ From the SEARCH FIELD only Up and Down drive the list: Left, Right, Home and End are the text caret's.
 const SEARCH_MOVES = { ArrowDown: 1, ArrowUp: -1 }
-/** The words a card is known by: its accessible name when it sets one (built-in cards
- *  do), else its first line (Blank, Playbook and member cards lead with their label). */
-const cardName = (el) => (
-  el?.getAttribute('aria-label') || el?.firstElementChild?.textContent || el?.textContent || ''
-).trim()
-const ALL = 'all'
-const MEMBER = 'member'
+/** The words a row is known by: its accessible name. */
+const cardName = (el) => (el?.getAttribute('aria-label') || el?.textContent || '').trim()
 
-/** The live line when only the Template library matches the search (n >= 1). */
-export const libraryMatchWords = (n) => (n === 1
-  ? '1 template in the Template library matches. Enter does nothing.'
-  : `${n} templates in the Template library match. Enter does nothing.`)
-
-/** The live line on a touch screen (n >= 0): how many templates the search and chip leave, never a key to press. */
 // The settle before the touch count is spoken: PoliteStatus.jsx's SETTLE_MS, for the same reason (a live region
 // announces a CHANGE, so the text is set once the children have reported, not in the commit before they do).
 const TOUCH_SETTLE_MS = 60
-// How long the picker waits for "Your templates" and the Template library to answer before it speaks (and shows "No
-// templates match") with what it has. Its own number, not borrowed: long enough for an ordinary list request on a
-// phone connection to land (so the count is usually complete), short enough that a member who tapped a chip still
-// hears the answer to THAT tap, not one many seconds later.
+// How long the window waits for a list still loading (the note types, "Your templates", the official templates) before
+// it speaks, and says "Nothing matches", with what it has: long enough for an ordinary request on a phone connection to
+// land, short enough that the member still hears the answer to THAT search.
 const TOUCH_COUNT_WAIT_MS = 3000
-const touchMatchWords = (n) => (n === 1 ? '1 template.' : `${n} templates.`)
+const touchMatchWords = (n) => (n === 1 ? '1 match.' : `${n} matches.`)
 
 /** Case-insensitive substring match over a template's searchable text. */
 function templateMatches(tpl, q) {
@@ -144,8 +66,8 @@ function templateMatches(tpl, q) {
   return hay.includes(q)
 }
 
-/** Arrow / Home / End move focus between the gallery's cards (enabled ones only). */
-function onGalleryKeyDown(e) {
+/** Arrow / Home / End move focus between the rows (enabled ones only). */
+function onRowsKeyDown(e) {
   const from = e.target.closest?.(CARD)
   if (!from) return
   const cards = [...e.currentTarget.querySelectorAll(CARD)].filter((c) => !c.disabled)
@@ -160,13 +82,11 @@ function onGalleryKeyDown(e) {
   to.focus()
 }
 
-// Task 7.4: what the picker shows when the catalog could not load (the retry included). Blank note, the
-// member's own templates and the Playbook pointer still work, and a status line says why the rest is missing.
-const NO_CATALOG = Object.freeze({
-  FAMILIES: Object.freeze([]),
-  templatesByFamily: () => [],
-  templatePreview: () => [],
-})
+// What the window shows when the catalog could not load (the retry included). Every other way to start still works,
+// and a status line says why the ready-made templates are missing.
+const NO_CATALOG = Object.freeze({ FAMILIES: Object.freeze([]), templatesByFamily: () => [] })
+const NO_STARTS = Object.freeze({})
+const NO_KINDS = Object.freeze([])
 
 /** The catalog module as soon as it is here: synchronously when it already arrived, else after the load. */
 function useTemplateCatalog() {
@@ -191,135 +111,118 @@ export default function TemplatePicker(props) {
   return <TemplatePickerSkeleton />
 }
 
-// Wave 6: `onPickMember` adds "Your templates" (the member's own, saved from
-// their notes) right after Blank — the templates a member made are the ones
-// they reach for first. Absent, the picker is exactly the built-in catalog.
-// `onManageTemplates(place)` (follow-up C): the host's door to the template manager, handed to "Your templates" for
-// its "Manage" and daily "Change" links. Absent, neither link is drawn.
-// `onLandNote(note)` (11.20 walk D1): the host's door for a note the Template library's Use already made -- the same
-// close-and-open a member template's pick ends in. Absent, the library's Use navigates to the note as before.
-function TemplatePickerBody({ onPick, onPickMember, onLandNote, onManageTemplates = null, busy = false, autoFocusSearch = false, kindSection, catalog, catalogFailed = false }) {
-  const { FAMILIES, templatesByFamily, templatePreview } = catalog
+/** What a list inside the window shows for the search: `null` while it is still loading, 0 while it is not drawn. */
+function useShown(drawn) {
+  const [n, setN] = useState(null)
+  return { n: drawn ? (n || 0) : 0, known: !drawn || n !== null, report: setN }
+}
+
+// `onPickMember` adds "Your templates". `onManageTemplates(place)` is the host's door to the template manager.
+// `onLandNote(note)` is the host's door for a note the Template library's Use already made (close the window, open it).
+// `starts` holds the host's other doors, each absent while its switch is off: `onVoice`, `onCanvas`, `onImport`,
+// `onReview(period)`, and `reviewing` while a review drafts. `recentKinds`: the ids of the note types used last.
+function TemplatePickerBody({
+  onPick, onPickMember, onLandNote, onManageTemplates = null, busy = false, autoFocusSearch = false,
+  kindSection = null, recentKinds = NO_KINDS, starts = NO_STARTS, catalog, catalogFailed = false,
+}) {
+  const { FAMILIES, templatesByFamily } = catalog
   const navigate = useNavigate()
-  // A picker can be on screen twice (the empty notebook and the New-note sheet),
-  // so the label ids are per instance.
   const uid = useId()
   const wrapRef = useRef(null)
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState(ALL)
-  // A touch screen (VoiceOver, TalkBack) has no Up, Down or Enter to press: the search box's key hint is not drawn
-  // there, and the live line says how many templates are left instead of what Enter would open.
-  // A coarse pointer, not a narrow width: an iPad with a keyboard attached still reads as coarse, and there the
-  // keys keep working (the handlers are unchanged); only the spoken hint is gone.
+  const [filtered, setFiltered] = useState(false)      // false until the member first searches
+  // A coarse pointer, not a narrow width: an iPad with a keyboard attached still reads as coarse, and there the keys
+  // keep working; only the spoken hint is gone, and the field does not take focus (a phone would raise its keyboard).
   const coarse = useHasCoarsePointer()
   const [touchSaid, setTouchSaid] = useState('')       // the touch live line, set once its count has settled
-  const [filtered, setFiltered] = useState(false)      // false until the member first searches or picks a chip
-  // The search-box-driven virtual focus (13Q-5): which `data-template-card`
-  // Enter would pick right now. Painted via `data-active`, never via real
-  // DOM focus -- the input keeps it.
+  // Which row the search field's Enter presses. Painted via `data-active`, never via real focus.
   const [activeIdx, setActiveIdx] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
-  // I-5: what the search box points assistive technology at (aria-activedescendant), and
-  // the name said in the polite status. Read from the live DOM by the paint effect below,
-  // because member templates are a child component's cards.
   const [activeCard, setActiveCard] = useState(null)   // { id, name } | null
   const [targetName, setTargetName] = useState(null)   // the Enter target, focused or not
   const cardSeq = useRef(0)
+  const [preview, setPreview] = useState(null)         // { label, subtitle, body, onUse } | null
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const [readyOpen, setReadyOpen] = useState(false)
+  const [reviewsOpen, setReviewsOpen] = useState(false)
 
   const visibleCards = () => (wrapRef.current
     ? [...wrapRef.current.querySelectorAll(CARD)].filter((c) => !c.disabled)
     : [])
-  // The previewed template: { label, subtitle, body, onUse } | null. A built-in
-  // preview is synchronous (the catalog already holds the body); a member
-  // preview fetches the full record first (see MemberTemplates.jsx) and is
-  // opened by that component through `onPreviewMember` below.
-  const [preview, setPreview] = useState(null)
-  const galleryOn = templateGalleryEnabled()
-  const [community, setCommunity] = useState(false)
-  const [backToDoor, setBackToDoor] = useState(false)
-  const doorRef = useRef(null)
-  useEffect(() => {
-    if (backToDoor && !community) {
-      doorRef.current?.focus()
-      setBackToDoor(false)
-    }
-  }, [backToDoor, community])
 
   const q = query.trim().toLowerCase()
-  const showFamily = (famKey) => category === ALL || category === famKey
-  const visibleFamilies = useMemo(
+  const families = useMemo(
     () => FAMILIES
-      .filter((f) => showFamily(f.key))
       .map((f) => ({ ...f, items: templatesByFamily(f.key).filter((t) => templateMatches(t, q)) }))
       .filter((f) => f.items.length > 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [q, category, catalog],
+    [q, catalog],
   )
-  const showMemberSection = Boolean(onPickMember) && (category === ALL || category === MEMBER)
-  // Wave 11 (Task 11.16 fix round 1, I-2): what the Template library section shows right now (0 while it is off).
-  const libraryOn = widgetsWaveOn(11)
-  // `known` is false while the library's list is still being asked for (it reports 0 then, which is not an answer).
-  const [libraryShown, setLibraryShown] = useState({ n: 0, known: false })
-  const onLibraryMatches = useCallback((n, known = true) => {
-    setLibraryShown((prev) => (prev.n === n && prev.known === known ? prev : { n, known }))
+  const readyCount = families.reduce((n, f) => n + f.items.length, 0)
+  // The ready-made templates wait behind their own row while the note types are the way in; a search opens them.
+  const folded = Boolean(kindSection) && !q && !readyOpen
+
+  // The Template library is a window of its own. While it can open, UCT's official templates live in it and only a
+  // search brings them here; without it they are listed here.
+  const doorOn = templateGalleryEnabled() || styleLibraryEnabled()
+  const officialOn = widgetsWaveOn(11) && (!doorOn || Boolean(q))
+
+  // The other ways to start, each while the host has a door for it and the search finds its words.
+  const finds = (...words) => !q || words.join(' ').toLowerCase().includes(q)
+  const ways = {
+    voice: Boolean(starts.onVoice) && finds('Voice note record upload audio Desk session'),
+    canvas: Boolean(starts.onCanvas) && finds('Trade-plan canvas board chart levels'),
+    import: Boolean(starts.onImport) && finds('Import notes Notion Obsidian Evernote files'),
+    reviews: Boolean(starts.onReview) && finds('Draft a review recap', ...REVIEW_PERIODS.map((r) => r.label)),
+    setup: finds('Document a setup playbook'),
+  }
+  const wayCount = q ? Object.values(ways).filter(Boolean).length : 0
+  const showReviews = ways.reviews && (reviewsOpen || Boolean(q))
+
+  // How many rows each list shows for this search; a list still loading is not an answer.
+  const kinds = useShown(Boolean(kindSection))
+  const own = useShown(Boolean(onPickMember))
+  const [officialShown, setOfficialShown] = useState({ n: 0, known: false })
+  const onOfficialMatches = useCallback((n, known = true) => {
+    setOfficialShown((prev) => (prev.n === n && prev.known === known ? prev : { n, known }))
   }, [])
-  const libraryCount = libraryOn ? libraryShown.n : 0
-  const libraryKnown = !libraryOn || libraryShown.known
-  // How many of the member's own templates "Your templates" shows (MemberTemplates' `onMatches`): null while their
-  // list is loading, 0 while the section is not drawn.
-  const [memberShown, setMemberShown] = useState(null)
-  const memberCount = showMemberSection ? (memberShown || 0) : 0
-  const memberKnown = !showMemberSection || memberShown !== null
-  const builtInCount = visibleFamilies.reduce((n, f) => n + f.items.length, 0)
-  const allKnown = memberKnown && libraryKnown
-  // ⛔ BOUNDED: a request that never answers must not keep the picker silent for good. TOUCH_COUNT_WAIT_MS after the
-  // first filter with an addend still unknown, `gaveUp` lets the touch line speak what IS known (and keep doing so; a
-  // late answer changes the number, which is spoken again), and lets "No templates match" stop waiting for "Your
-  // templates". Runs on every pointer: the status it unblocks is shown on desktop too.
+  const officialCount = officialOn ? officialShown.n : 0
+  const allKnown = kinds.known && own.known && (!officialOn || officialShown.known)
+  const total = readyCount + kinds.n + own.n + officialCount + wayCount
+  // ⛔ BOUNDED: a request that never answers must not keep the window silent for good. TOUCH_COUNT_WAIT_MS after the
+  // first search with a list still unknown, `gaveUp` lets both lines below speak what IS known (a late answer changes
+  // the number, which is spoken again).
   const [gaveUp, setGaveUp] = useState(false)
   useEffect(() => {
     if (!filtered || allKnown || gaveUp) return undefined
     const t = setTimeout(() => setGaveUp(true), TOUCH_COUNT_WAIT_MS)
     return () => clearTimeout(t)
   }, [filtered, allKnown, gaveUp])
-  // N3: the "No templates match" status counts every section's matches, so it never sits beside the member's own,
-  // and waits for "Your templates" to answer (a list still loading is not "none": it would show, then vanish) -- but
-  // only up to the wait above, or a hung list would leave a zero-match search with nothing said at all.
-  const noBuiltInMatches = !catalogFailed && visibleFamilies.length === 0 && category !== MEMBER && libraryCount === 0
-    && memberCount === 0 && (memberKnown || gaveUp)
+  const nothingFound = Boolean(q) && !catalogFailed && total === 0 && (allKnown || gaveUp)
 
-  // The touch live line: built-in + the member's own + the Template library's, DERIVED from what each section says it
-  // shows (never a DOM count: that went stale when the member's list loaded, and missed a card being renamed). Said
-  // only once every addend is known for this filter, and after a short settle (PoliteStatus's), so the one commit in
-  // which a child has not yet reported the new filter's number is never spoken. Only once the member has filtered,
-  // so opening the picker announces nothing over the dialog's own name.
-  // Bounded by `gaveUp` above.
-  const touchTotal = builtInCount + memberCount + libraryCount
+  // The touch live line: said only once every list has answered this search and after a short settle, so a number that
+  // is about to change is never spoken; and only once the member has searched, so opening announces nothing.
   const touchReady = coarse && filtered && (allKnown || gaveUp)
   useEffect(() => {
     if (!touchReady) return undefined
-    const t = setTimeout(() => setTouchSaid(touchTotal ? touchMatchWords(touchTotal) : ''), TOUCH_SETTLE_MS)
+    const t = setTimeout(() => setTouchSaid(q && total ? touchMatchWords(total) : ''), TOUCH_SETTLE_MS)
     return () => clearTimeout(t)
-  }, [touchReady, touchTotal])
+  }, [touchReady, total, q])
 
-  // 13Q-5: a query or a category change re-aims the search box's "Enter picks
-  // this" target. Never at Blank/Playbook (`data-template-anchor`, always
-  // visible, never filtered) -- a member who just typed "thesis" and pressed
-  // Enter must get the thesis card, not the blank page it would read as index 0.
-  // ⛔ A query that matches NO real template sets `activeIdx` to -1 (nothing),
-  // never falling back to Blank -- Enter on "zzzznosuchtemplate" must do
-  // nothing, not silently create a blank note (the same status message
-  // `noBuiltInMatches` already shows explains why there is nothing to pick).
+  // ⛔ A query aims at the first MATCH, never at Blank, which is always there: a member who typed "thesis" and pressed
+  // Enter gets the thesis. No match aims at nothing (-1), so Enter then does nothing.
+  const firstMatch = () => visibleCards().findIndex((el) => !el.hasAttribute('data-template-anchor'))
   useEffect(() => {
-    const list = visibleCards()
-    if (!q) { setActiveIdx(list.length ? 0 : -1); return }
-    setActiveIdx(list.findIndex((el) => !el.hasAttribute('data-template-anchor')))
+    setActiveIdx(q ? firstMatch() : (visibleCards().length ? 0 : -1))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, category])
+  }, [q])
+  // A list that answers after the search still gives Enter its target.
+  useEffect(() => {
+    if (q) setActiveIdx((i) => (i < 0 ? firstMatch() : i))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, total])
 
-  // Paints the ring on whichever card Enter would pick, only while the search
-  // box itself holds real focus (a card that already has real focus paints its
-  // own :focus-visible ring -- this is for the one moment nothing does).
+  // Paints the row Enter would press, only while the search field holds focus (a focused row has its own ring).
   useEffect(() => {
     const list = visibleCards()
     list.forEach((el, i) => {
@@ -333,267 +236,172 @@ function TemplatePickerBody({ onPick, onPickMember, onLandNote, onManageTemplate
     const next = el && searchFocused ? { id: el.id, name } : null
     setActiveCard((prev) => (prev?.id === next?.id && prev?.name === next?.name ? prev : next))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIdx, searchFocused, q, category])
+  }, [activeIdx, searchFocused, q, total, folded, showReviews])
 
   function onSearchKeyDown(e) {
     if (e.key in SEARCH_MOVES) {
       const list = visibleCards()
       if (!list.length) return
       e.preventDefault()
-      setActiveIdx((i) => Math.min(list.length - 1, Math.max(0, i + SEARCH_MOVES[e.key])))
+      const to = Math.min(list.length - 1, Math.max(0, activeIdx + SEARCH_MOVES[e.key]))
+      setActiveIdx(to)
+      list[to]?.scrollIntoView?.({ block: 'nearest' })
     } else if (e.key === 'Enter') {
       const list = visibleCards()
-      // activeIdx is -1 when the query matches no real template -- nothing to
-      // click, and the member's own query decided that, not an index clamp.
       if (!list.length || activeIdx < 0 || activeIdx >= list.length) return
       e.preventDefault()
-      // Reuses the card's OWN onClick -- never a second onPick call site, so
-      // "every card hands onPick the catalog's own template object" (the
-      // gallery rail) covers this path too, for free.
-      list[activeIdx]?.click()
+      list[activeIdx]?.click()   // the row's OWN onClick, never a second way to pick
     }
   }
 
-  const openBuiltInPreview = (tpl) => setPreview({
+  const openReadyPreview = (tpl) => setPreview({
     label: tpl.label,
     subtitle: tpl.when,
     body: tpl.build({}),
     onUse: () => { setPreview(null); onPick(tpl) },
   })
-
-  const closePreview = () => setPreview(null)
-
-  if (galleryOn && community) {
-    return (
-      <div className={styles.wrap}>
-        <Suspense fallback={<p role="status">Loading the Template library…</p>}>
-          <TemplateGallery
-            onBack={() => { setCommunity(false); setBackToDoor(true) }}
-            onUseNow={onPickMember}
-            landNote={onLandNote}
-            busy={busy}
-          />
-        </Suspense>
-      </div>
-    )
-  }
+  // A press on a counted row says which one it was (`menu_row_used`), then runs.
+  const start = (run) => (e) => { trackMenuRow('new', e.currentTarget.dataset.row); run() }
 
   return (
-    // The keys are handled for the card buttons inside (see onGalleryKeyDown).
-    <div className={styles.wrap} ref={wrapRef} id={`${uid}cards`} onKeyDown={onGalleryKeyDown} data-template-gallery="">
-      {/* One way into the Template library per window: this picker's own, so the section above brings none. */}
-      {kindSection && cloneElement(kindSection, { door: !galleryOn })}
-      <div className={styles.toolbar}>
-        <div className={styles.searchField}>
-          <UIcon name="search" size={14} gold={false} className={styles.searchIcon} />
+    // The keys are handled for the row buttons inside (see onRowsKeyDown).
+    <div className={styles.wrap} ref={wrapRef} id={`${uid}cards`} onKeyDown={onRowsKeyDown} data-template-gallery="">
+      <div className={p.searchBar}>
+        <div className={p.search}>
+          <UIcon name="search" {...TOOLBAR_ICON} className={p.searchIcon} />
           <input
             type="search"
-            className={styles.searchInput}
+            className={`${p.input} ${p.searchInput}`}
             value={query}
             onChange={(e) => { setFiltered(true); setQuery(e.target.value) }}
             onKeyDown={onSearchKeyDown}
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setSearchFocused(false)}
-            placeholder="Search templates…"
+            placeholder="Search"
             aria-label="Search templates"
             aria-autocomplete="list"
             aria-controls={`${uid}cards`}
             aria-activedescendant={activeCard?.id}
             aria-describedby={coarse ? undefined : `${uid}keys`}
-            autoFocus={autoFocusSearch}
+            autoFocus={autoFocusSearch && !coarse}
           />
           {!coarse && (
             <span id={`${uid}keys`} className="sr-only">
               Up and Down choose a template. Enter opens it.
             </span>
           )}
-          {/* Always mounted, so a change of text is announced (a status that mounts with
-              its text is often skipped). Says what Enter will do right now. A live
-              region, not role="status": the "no matches" message below is the one
-              status this dialog has. */}
+          {/* Always mounted, so a change of text is announced (a status that mounts with its text is often skipped).
+              A live region, not role="status": the "Nothing matches" line below is the one status this window has. */}
           <span className="sr-only" aria-live="polite" data-template-search-status="">
             {coarse
-              // 0 says nothing here: the "No templates match" status below is drawn then, and speaks for it.
               ? touchSaid
-              : targetName
-                ? `Enter opens ${targetName}.`
-                : (q ? (libraryCount > 0 ? libraryMatchWords(libraryCount) : 'No template matches. Enter does nothing.') : '')}
+              : targetName ? `Enter opens ${targetName}.` : (q ? 'No template matches. Enter does nothing.' : '')}
           </span>
           {query && (
-            <button
-              type="button"
-              className={styles.searchClear}
-              onClick={() => { setFiltered(true); setQuery('') }}
-              aria-label="Clear search"
-            >
-              <UIcon name="x" size={12} gold={false} />
+            <button type="button" className={`${p.btn} ${p.icon} ${p.searchClear}`}
+              onClick={() => { setFiltered(true); setQuery('') }} aria-label="Clear search">
+              <UIcon name="x" {...TOOLBAR_ICON} />
             </button>
           )}
         </div>
-        <div className={styles.chipRow} role="group" aria-label="Filter templates by category">
-          <button
-            type="button"
-            className={`${styles.chip} ${category === ALL ? styles.chipActive : ''}`}
-            aria-pressed={category === ALL}
-            onClick={() => { setFiltered(true); setCategory(ALL) }}
-          >
-            All
-          </button>
-          {FAMILIES.map((fam) => (
-            <button
-              key={fam.key}
-              type="button"
-              className={`${styles.chip} ${category === fam.key ? styles.chipActive : ''}`}
-              aria-pressed={category === fam.key}
-              onClick={() => { setFiltered(true); setCategory(fam.key) }}
-            >
-              {fam.label}
-            </button>
-          ))}
-          {onPickMember && (
-            <button
-              type="button"
-              className={`${styles.chip} ${category === MEMBER ? styles.chipActive : ''}`}
-              aria-pressed={category === MEMBER}
-              onClick={() => { setFiltered(true); setCategory(MEMBER) }}
-            >
-              Your templates
-            </button>
-          )}
-        </div>
-        {galleryOn && (
-          <button
-            type="button"
-            ref={doorRef}
-            className={styles.galleryDoor}
-            onClick={() => setCommunity(true)}
-            data-community-gallery-door=""
-            data-tour="template-gallery-door"
-          >
-            <UIcon name="community" size={14} gold={false} />
-            <span>Browse the Template library</span>
-          </button>
-        )}
       </div>
 
-      <button
-        type="button"
-        className={`${styles.card} ${styles.blankCard}`}
-        onClick={() => onPick(null)}
-        disabled={busy}
-        data-template-card=""
-        data-template-anchor=""
-      >
-        <span className={styles.cardLabel}>Blank note</span>
-        <span className={styles.cardDesc}>An empty page — structure it your way.</span>
-      </button>
+      <PickerRow icon="document" name="Blank note" data-row="blank" data-template-anchor="" disabled={busy}
+        onClick={start(() => onPick(null))} />
 
-      {libraryOn && (
+      {nothingFound && <p className={`${p.note} ${styles.nothing}`} role="status">No templates match “{query.trim()}”.</p>}
+
+      {kindSection && cloneElement(kindSection, { query: q, recent: recentKinds, onMatches: kinds.report })}
+
+      {onPickMember && (
+        <MemberTemplates onPick={onPickMember} busy={busy} query={q} onPreview={setPreview} onMatches={own.report}
+          onManage={onManageTemplates} />
+      )}
+
+      {officialOn && (
         <Suspense fallback={null}>
-          <TemplateLibrarySection query={q} category={category} busy={busy} navigate={navigate}
-            onMatches={onLibraryMatches} landNote={onLandNote} />
+          <TemplateLibrarySection query={q} busy={busy} navigate={navigate}
+            onMatches={onOfficialMatches} landNote={onLandNote} />
         </Suspense>
       )}
 
-      {showMemberSection && (
-        <MemberTemplates
-          onPick={onPickMember}
-          busy={busy}
-          query={q}
-          onPreview={(p) => setPreview(p)}
-          onMatches={setMemberShown}
-          onManage={onManageTemplates}
-        />
-      )}
-
       {catalogFailed && (
-        <p className={styles.emptyFilter} role="status" data-template-catalog-failed="">
-          The templates could not load. Reload the page to try again; a blank note still works.
+        <p className={`${p.note} ${styles.nothing}`} role="status" data-template-catalog-failed="">
+          The ready-made templates could not load. Reload the page to try again; everything else here still works.
         </p>
       )}
 
-      {noBuiltInMatches && (
-        <p className={styles.emptyFilter} role="status">
-          {q ? `No templates match “${query.trim()}”.` : 'No templates in this category.'}
-        </p>
+      {kindSection && !q && readyCount > 0 && (
+        <PickerRow icon="library" name="Ready-made templates" hint={`${readyCount} to pick from`} end={readyOpen ? 'chevronDown' : 'chevronRight'}
+          aria-expanded={readyOpen} onClick={() => setReadyOpen((o) => !o)} data-ready-made="" data-template-anchor="" />
       )}
-
-      {visibleFamilies.map((fam) => (
-        <section key={fam.key} className={styles.family}>
-          {/* Wave 8 (8A): each family's cards are a group named by its label. The label is an h3, a peer of the
-              Template library's and "Your templates"' h3 (the picker's top level), so heading navigation reaches
-              every family; `.famLabel` resets the heading's margin and weight, so it looks exactly as the div did. */}
-          <h3 className={styles.famLabel} id={`${uid}-family-${fam.key}`}>{fam.label}</h3>
-          <div className={styles.grid} role="group" aria-labelledby={`${uid}-family-${fam.key}`}>
-            {fam.items.map((tpl) => {
-              const id = `${uid}-tpl-${tpl.key}`
-              const lines = templatePreview(tpl)
-              return (
-                <div key={tpl.key} className={styles.cardWrap}>
-                  <button
-                    type="button"
-                    className={styles.card}
-                    onClick={() => onPick(tpl)}
-                    disabled={busy}
-                    data-template-card=""
-                    data-template-key={tpl.key}
-                    aria-label={tpl.label}
-                    aria-describedby={`${id}-when ${id}-desc`}
-                  >
-                    <span className={styles.cardWhen} id={`${id}-when`}>{tpl.when}</span>
-                    <span className={styles.cardLabel}>{tpl.label}</span>
-                    <span className={styles.cardDesc} id={`${id}-desc`}>{tpl.description}</span>
-                    {lines.length > 0 && (
-                      <span className={styles.cardPreview} aria-hidden="true" data-template-preview="">
-                        {lines.map((line, i) => (
-                          <span
-                            // a preview's lines are fixed for a given template: the index is its identity
-                            key={i}
-                            className={`${styles.previewLine} ${styles[`preview_${line.kind}`] || ''}`}
-                          >
-                            {line.kind === 'bullet' ? `• ${line.text}` : line.text}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </button>
-                  {/* A sibling control, never nested in the card's own <button>
-                      (a button in a button is one control to a screen reader). */}
-                  <div className={styles.cardActions}>
-                    <button
-                      type="button"
-                      className={styles.miniBtn}
-                      onClick={() => openBuiltInPreview(tpl)}
-                      disabled={busy}
-                      aria-label={`Preview ${tpl.label}`}
-                    >
-                      <UIcon name="eye" size={13} gold={false} /> Preview
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
+      {!folded && families.map((fam) => (
+        <section key={fam.key} className={p.group}>
+          <div className={p.groupHead}>
+            <h3 className={p.label} id={`${uid}-family-${fam.key}`}>{fam.label}</h3>
+          </div>
+          <div role="group" aria-labelledby={`${uid}-family-${fam.key}`}>
+            {fam.items.map((tpl) => (
+              <PickerRow key={tpl.key} name={tpl.label} hint={tpl.description} disabled={busy}
+                data-template-key={tpl.key} onClick={() => onPick(tpl)}
+                side={(
+                  <RowSide onClick={() => openReadyPreview(tpl)} disabled={busy} aria-label={`Preview ${tpl.label}`}>
+                    Preview
+                  </RowSide>
+                )} />
+            ))}
           </div>
         </section>
       ))}
 
-      <button
-        type="button"
-        className={`${styles.card} ${styles.pointerCard}`}
-        onClick={() => navigate('/model-book?view=builder')}
-        disabled={busy}
-        data-template-card=""
-        data-template-anchor=""
-      >
-        <span className={styles.cardLabel}>Documenting a setup?</span>
-        <span className={styles.cardDesc}>
-          Build it in My Playbook — annotated charts, entry criteria, linked notes. →
-        </span>
-      </button>
+      {(ways.voice || ways.canvas || ways.import || ways.reviews || ways.setup) && (
+        <section className={p.group} aria-labelledby={`${uid}-ways`}>
+          <div className={p.groupHead}><h3 className={p.label} id={`${uid}-ways`}>Other ways to start</h3></div>
+          {ways.voice && (
+            <PickerRow icon="mic" name="Voice note" hint="Record, upload, or use a Desk session" disabled={busy}
+              data-tour="new-note-voice" data-row="voice" onClick={start(starts.onVoice)} />
+          )}
+          {ways.canvas && (
+            <PickerRow icon="board" name="Trade-plan canvas" hint="A chart, your levels and notes on one board" disabled={busy}
+              onClick={starts.onCanvas} />
+          )}
+          {ways.import && (
+            <PickerRow icon="upload" name="Import notes" hint="From Notion, Obsidian, Evernote or files" disabled={busy}
+              data-row="import" onClick={start(starts.onImport)} />
+          )}
+          {ways.reviews && (
+            <PickerRow icon="edit" name="Draft a review" hint="Written from your trades, for you to edit" disabled={busy}
+              end={showReviews ? 'chevronDown' : 'chevronRight'} aria-expanded={showReviews}
+              data-tour="review-drafts-open" data-row="reviews" onClick={start(() => setReviewsOpen((o) => !o))} />
+          )}
+          {showReviews && REVIEW_PERIODS.map(({ period, label }) => {
+            const row = {
+              name: label, sub: true, disabled: busy || Boolean(starts.reviewing), 'data-row': `review_${period}`,
+              onClick: start(() => starts.onReview(period)),
+            }
+            if (period === 'daily') return <PickerRow key={period} {...row} data-tour="review-drafts-daily" />
+            if (period === 'weekly') return <PickerRow key={period} {...row} data-tour="review-drafts-weekly" />
+            return <PickerRow key={period} {...row} />
+          })}
+          {ways.setup && (
+            <PickerRow icon="patterns" name="Document a setup" hint="A Playbook page with annotated charts and rules" disabled={busy}
+              data-template-anchor={q ? undefined : ''} onClick={() => navigate('/model-book?view=builder')} />
+          )}
+        </section>
+      )}
+
+      {doorOn && !q && (
+        <PickerRow icon="community" name="Browse the Template library" hint="From UCT and other members" end="chevronRight"
+          aria-haspopup="dialog" data-community-gallery-door="" data-tour="template-gallery-door" data-template-anchor=""
+          onClick={() => setLibraryOpen(true)} />
+      )}
+      {libraryOpen && (
+        <LibrarySheet onClose={() => setLibraryOpen(false)} onUseNow={onPickMember} landNote={onLandNote} busy={busy} />
+      )}
 
       <TemplatePreview
         open={Boolean(preview)}
-        onClose={closePreview}
+        onClose={() => setPreview(null)}
         title={preview?.label}
         subtitle={preview?.subtitle}
         body={preview?.body}

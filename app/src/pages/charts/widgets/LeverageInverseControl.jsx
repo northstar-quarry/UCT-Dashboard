@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useChartSingleStockEtfs as useSingleStockEtfs } from '../../../components/chart/restedReaders'
+import { menusOfPage } from '../../../components/chart/menusOf'
 import styles from './LeverageInverseControl.module.css'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
 
@@ -45,8 +46,7 @@ const PANEL_ROW_H = 30
 const GUTTER = 8
 const GAP = 4
 
-// variant 'tabs' (the /charts chart widget's symbol menu): plain text tabs with a gold
-// underline on the current seat, matching the header. Default = the bordered pill.
+// variant 'tabs' (the symbol menu of a chart on a board): plain words, the current seat bright. Default = the bordered pill.
 export default function LeverageInverseControl({ sym, onSelect, themeVars = null, candleColors = null, variant = null }) {
   // Long/short + factor labels track the chart's candle up/down colors so the pill
   // and the family panel match the canvas (e.g. blue up / pink down) out of the box.
@@ -56,6 +56,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         ...(candleColors.down ? { '--li-down': candleColors.down } : {}),
       }
     : null
+  const menus = menusOfPage()   // the Journal's lists wear the member's theme, its up and down included
   const { family, hasFamily } = useSingleStockEtfs(sym)
   // Panel state carries the sym it was opened FOR: `open` derives false the
   // moment the ticker changes under us (via this control or any other path),
@@ -176,7 +177,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
       </span>
       <span className={styles.rowVol}>{fmtVol(row.avg_dollar_vol)}</span>
       {row.ticker === best
-        ? <span className={styles.rowBest}>★ most liquid</span>
+        ? <span className={styles.rowBest}>Most liquid</span>
         : <span className={styles.rowBestPad} aria-hidden="true" />}
       {/* filled indicator on the currently-charted member — an empty span
           (reserved on every row) so it never pollutes the row's textContent */}
@@ -236,22 +237,23 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         <div
           ref={panelRef}
           className={styles.panel}
-          style={{ ...(themeVars || {}), ...(liVars || {}), top: panel.top, left: panel.left, maxHeight: panel.maxHeight }}
+          data-menus={menus}
+          style={{ ...(menus ? null : themeVars), ...(menus ? null : liVars), top: panel.top, left: panel.left, maxHeight: panel.maxHeight }}
           role="menu"
           aria-label={`${family.underlying} single-stock ETFs`}
         >
           <div className={styles.panelScroll}>
-            <div className={`${styles.groupLabel} ${styles.groupStock}`}>Stock</div>
+            <div className={styles.groupLabel}>Stock</div>
             {renderStockRow()}
             {longs.length > 0 && (
               <>
-                <div className={`${styles.groupLabel} ${styles.groupLong}`}>Long</div>
+                <div className={styles.groupLabel}>Long</div>
                 {longs.map(row => renderRow(row, 'long', bestLong))}
               </>
             )}
             {shorts.length > 0 && (
               <>
-                <div className={`${styles.groupLabel} ${styles.groupShort}`}>Short</div>
+                <div className={styles.groupLabel}>Short</div>
                 {shorts.map(row => renderRow(row, 'short', bestShort))}
               </>
             )}

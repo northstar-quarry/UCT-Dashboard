@@ -1,363 +1,242 @@
 /**
- * Print-friendly report page. Opens in a new tab via the Generate
- * Report modal. Single-column, serif-friendly, hides all chrome when
- * printed. User hits Ctrl/Cmd+P.
+ * The report: a page of paper, white in every theme, to read, to print or to save as a PDF. The account, the time and the
+ * parts it holds are in its address (GenerateReportModal.jsx).
+ *
+ *   - Nothing is drawn before the results were read; a read that failed says so, with Try again.
+ *   - Printing gives every page and only the paper: the app's frame is as high as the window and hides the rest, so while
+ *     the paper is open everything it stands in is marked for the print rule that opens it up (ReportPage.module.css).
  */
-
-import { useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import useSWR from 'swr'
-import useJ2Accounts from '../hooks/useJ2Accounts'
-import {
-  fmtSignedDollar,
-  fmtSignedPct,
-} from '../lib/calendar'
-import { money } from '../../../lib/journal-2-0'
+import { dateWord, money } from '../../../lib/journal-2-0'
 import { formatETFull } from '../../../utils/timeAgo'
-import UIcon from '../../../components/ui/UIcon'
+import Waiting from '../board/Waiting'
+import useJ2Accounts from '../hooks/useJ2Accounts'
+import { fmtSignedDollar, fmtSignedPct, tradeDay } from '../lib/calendar'
+import { REPORT_PARTS, REPORT_PERIODS } from '../lib/reportParts'
+import { WORDING } from '../lib/sampleSize'
+import LoadFailed from './LoadFailed'
 import WrappedDoor from './WrappedDoor'
-import styles from './ReportPage.module.css'
+import PaperLine from './analytics/PaperLine'
+import { factorText, hourWord, plural, rateText, rText, sentence, tooFew, toneOf, weekdayWord } from './analytics/partWords'
+import { Figure, Figures } from './analytics/parts'
+import p from './analytics/parts.module.css'
+import s from './ReportPage.module.css'
 
-const fetcher = (url) =>
-  fetch(url, { credentials: 'include' }).then((r) => {
-    if (!r.ok) throw new Error(`${r.status}`)
-    return r.json()
-  })
-
-const PERIOD_LABELS = {
-  week: 'This week',
-  month: 'This month',
-  'last-month': 'Last month',
-  ytd: 'Year to Date',
-  all: 'All time',
-}
+const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => {
+  if (!r.ok) throw new Error(`${r.status}`)
+  return r.json()
+})
+const READ = { revalidateOnFocus: false }   // the paper does not change under the reader
+const long = (day) => dateWord(day, 0)      // a day with its year, whatever year it is
+const pct = (v) => `${Math.round(v * 100)}%`
 
 export default function ReportPage() {
-  const [searchParams] = useSearchParams()
-  const from = searchParams.get('from')
-  const to = searchParams.get('to')
-  const period = searchParams.get('period') || 'month'
-  const accountId = searchParams.get('account_id')
-  const sections = (searchParams.get('sections') || '').split(',').filter(Boolean)
-  const show = (key) => sections.includes(key)
-
-  // Build analytics URL
-  const analyticsParams = new URLSearchParams()
-  if (accountId) analyticsParams.set('account_id', accountId)
-  if (from) analyticsParams.set('date_from', from)
-  if (to) analyticsParams.set('date_to', to)
-  const analyticsUrl = `/api/j2/analytics?${analyticsParams.toString()}`
-  const { data: analytics } = useSWR(analyticsUrl, fetcher)
-
-  // Trades URL
-  const tradesParams = new URLSearchParams()
-  if (accountId) tradesParams.set('account_id', accountId)
-  const tradesUrl = `/api/j2/trades?${tradesParams.toString()}`
-  const { data: tradesData } = useSWR(
-    show('trades') ? tradesUrl : null, fetcher,
-  )
-
+  const [search] = useSearchParams()
+  const [from, to, accountId] = ['from', 'to', 'account_id'].map((k) => search.get(k))
+  const parts = search.has('sections') ? search.get('sections').split(',') : REPORT_PARTS.map(([key]) => key)
+  const inAccount = accountId ? { account_id: accountId } : {}
+  const results = useSWR(`/api/j2/analytics?${new URLSearchParams({ ...inAccount, ...(from && { date_from: from }), ...(to && { date_to: to }) })}`, fetcher, READ)
+  const log = useSWR(`/api/j2/trades?${new URLSearchParams(inAccount)}`, fetcher, READ)
   const { accounts } = useJ2Accounts()
-  const accountName = accountId
-    ? accounts.find((a) => a.id === accountId)?.name ?? '—'
-    : 'All accounts'
 
-  const filteredTrades = useMemo(() => {
-    if (!tradesData?.trades) return []
-    let arr = tradesData.trades
-    if (from) arr = arr.filter((t) => t.exitDate.slice(0, 10) >= from)
-    if (to) arr = arr.filter((t) => t.exitDate.slice(0, 10) <= to)
-    return arr.sort((a, b) => a.exitDate.localeCompare(b.exitDate))
-  }, [tradesData, from, to])
+  const trades = useMemo(() => (log.data?.trades ?? [])
+    .map((t) => ({ ...t, day: tradeDay(t.exitDate) || '' }))
+    .filter((t) => (!from || t.day >= from) && (!to || t.day <= to))
+    .sort((a, b) => a.exitDate.localeCompare(b.exitDate)), [log.data, from, to])
 
-  if (!analytics) {
-    return <div className={styles.loading}>Preparing report…</div>
+  if (!results.data) {
+    return (
+      <div className={s.before}>
+        {results.error ? <LoadFailed what="your report" error={results.error} onRetry={() => results.mutate()} /> : <Waiting kind="table" n={8} />}
+      </div>
+    )
   }
-
+  const account = accountId ? accounts.find((a) => a.id === accountId)?.name : 'All accounts'
+  const period = REPORT_PERIODS.find(([key]) => key === (search.get('period') || 'month'))?.[1]
   return (
-    <div className={styles.wrap}>
-      <div className={styles.noPrint}>
+    <Paper accountId={accountId} about={[account, period, from && to && `${long(from)} to ${long(to)}`].filter(Boolean)}>
+      {results.data.tradeCount === 0
+        ? <p className={s.none}>No trades in this period.</p>
+        : <Parts a={results.data} parts={parts} trades={trades} log={log} />}
+    </Paper>
+  )
+}
+
+/** The sheet: what it is about, what is in it, and above it, on screen only, what can be done with it. */
+function Paper({ accountId, about, children }) {
+  const sheet = useRef(null)
+  const go = useNavigate()
+  const [made] = useState(() => formatETFull(Date.now()))
+  useEffect(() => {
+    const path = []
+    for (let el = sheet.current.parentElement; el; el = el.parentElement) { el.setAttribute('data-print-path', ''); path.push(el) }
+    return () => path.forEach((el) => el.removeAttribute('data-print-path'))
+  }, [])
+  // The name of the tab is the name a browser gives the PDF.
+  const name = ['Trading report', ...about].join(', ')
+  useEffect(() => {
+    const was = document.title
+    document.title = name
+    return () => { document.title = was }
+  }, [name])
+  // A browser closes only a tab that a page opened; in any other one this leads back to the Journal.
+  const close = () => { window.close(); setTimeout(() => { if (!window.closed) go('/journal') }, 200) }
+  return (
+    <div ref={sheet} className={s.wrap}>
+      <div className={s.bar}>
         <WrappedDoor accountId={accountId} />
-        <button type="button" className={styles.printBtn} onClick={() => window.print()}>
-          <UIcon name="document" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Print / Save as PDF
-        </button>
-        <button type="button" className={styles.closeBtn} onClick={() => window.close()}>
-          Close
-        </button>
+        <button type="button" className={p.btn} data-main="" onClick={() => window.print()}>Print or save as PDF</button>
+        <button type="button" className={p.btn} onClick={close}>Close</button>
       </div>
-
-      <header className={styles.header}>
-        <h1 className={styles.title}>Trading report</h1>
-        <div className={styles.meta}>
-          <span><strong>Account:</strong> {accountName}</span>
-          <span><strong>Period:</strong> {PERIOD_LABELS[period] || period}</span>
-          {from && to && (
-            <span><strong>Range:</strong> {from} → {to}</span>
-          )}
-          <span><strong>Generated:</strong> {formatETFull(Date.now())}</span>
-        </div>
+      <header className={s.header}>
+        <h1>Trading report</h1>
+        <p>{about.map((words) => <span key={words}>{words}</span>)}</p>
       </header>
-
-      {analytics.tradeCount === 0 ? (
-        <p className={styles.empty}>No trades in this period.</p>
-      ) : (
-        <>
-          {show('summary') && <SummarySection analytics={analytics} />}
-          {show('equity') && <EquitySection equity={analytics.equity} />}
-          {show('daily') && <DailySection performance={analytics.performance} />}
-          {show('dow') && <DowSection performance={analytics.performance} />}
-          {show('hourly') && <HourlySection performance={analytics.performance} />}
-          {show('bySetup') && <BySetupSection attribution={analytics.attribution} />}
-          {show('bySymbol') && <BySymbolSection attribution={analytics.attribution} />}
-          {show('trades') && <TradesSection trades={filteredTrades} />}
-        </>
-      )}
-
-      <footer className={styles.footer}>
-        Generated by UCT Journal 2.0 · {new Date().getFullYear()}
-      </footer>
+      {children}
+      <footer className={s.footer}>{`Made in the UCT Journal on ${made}`}</footer>
     </div>
   )
 }
 
-function SummarySection({ analytics }) {
-  const longShort = analytics.distribution?.longVsShort
-  const totalPnl = (longShort?.long?.totalPnl ?? 0) + (longShort?.short?.totalPnl ?? 0)
-  const totalTrades = analytics.tradeCount
-  const lWins = Math.round((longShort?.long?.winRate ?? 0) * (longShort?.long?.tradeCount ?? 0))
-  const sWins = Math.round((longShort?.short?.winRate ?? 0) * (longShort?.short?.tradeCount ?? 0))
-  const totalWins = lWins + sWins
-  const winRate = totalTrades > 0 ? totalWins / totalTrades : 0
+function Section({ name, hint, children }) {
   return (
-    <section className={styles.section}>
-      <h2>Summary</h2>
-      <div className={styles.statGrid}>
-        <Stat isPrivate label="Net P&L" value={fmtSignedDollar(totalPnl)} positive={totalPnl > 0} negative={totalPnl < 0} />
-        <Stat label="Total trades" value={totalTrades} />
-        <Stat label="Win rate" value={`${(winRate * 100).toFixed(1)}%`} />
-        <Stat isPrivate label="Peak P&L" value={fmtSignedDollar(analytics.equity.kpis.peakPnl)} positive />
-        <Stat isPrivate label="Max drawdown" value={fmtSignedDollar(analytics.equity.kpis.maxDrawdown)} negative />
-        <Stat label="Max drawdown %" value={fmtSignedPct(analytics.equity.kpis.maxDrawdownPct, 2)} negative />
-      </div>
-      {analytics.edgeScore?.score != null && (
-        <p className={styles.edge}>
-          <strong>Edge Score:</strong> {analytics.edgeScore.score.toFixed(3)}
-          &nbsp;(Win {(analytics.edgeScore.components.winRate * 100).toFixed(0)}%
-          × PF {analytics.edgeScore.components.profitFactor.toFixed(2)}
-          × R-Consistency {(analytics.edgeScore.components.rConsistency * 100).toFixed(0)}%)
-        </p>
-      )}
+    <section className={s.section}>
+      <h2>{name}{hint && <small>{hint}</small>}</h2>
+      {children}
     </section>
   )
 }
 
-function EquitySection({ equity }) {
+/** Rows on paper. `columns`: `[name, cell(row), { text?, money?, sign?(row), result?, top?, low? }]`; one that is not `text`
+ *  stands at the right. More than four do not fit a phone: there a row is its name (with the `top` ones beside it) and its
+ *  `result`, and the rest in small words under them, the `low` ones last and without their column's name. */
+function Table({ columns, rows, keyOf }) {
+  const alone = !columns.some(([, , o]) => o?.top)
+  const place = (o, i) => (o.result ? 'result' : o.low ? 'low' : i > 0 && !o.top ? undefined : alone ? 'name' : 'top')
   return (
-    <section className={styles.section}>
-      <h2>Equity curve</h2>
-      <table className={styles.table}>
-        <thead>
-          <tr><th>Date</th><th className={styles.right}>Equity</th><th className={styles.right}>Drawdown</th></tr>
-        </thead>
+    <div className={s.scroll}>
+      <table className={s.table} data-wide={columns.length > 4 || undefined}>
+        <thead><tr>{columns.map(([name, , o = {}]) => <th key={name} scope="col" className={o.text ? undefined : s.right}>{name}</th>)}</tr></thead>
         <tbody>
-          {equity.curve.map((p) => (
-            <tr key={p.date}>
-              <td>{p.date}</td>
-              <td data-private className={styles.right}>{money(p.equity)}</td>
-              <td data-private className={`${styles.right} ${p.drawdown < 0 ? styles.neg : ''}`}>
-                {fmtSignedDollar(p.drawdown)}
-              </td>
+          {rows.map((r) => (
+            <tr key={keyOf(r)}>
+              {columns.map(([name, cell, o = {}], i) => {
+                const said = cell(r)
+                return <td key={name} className={o.text ? undefined : s.right} data-label={name} data-place={place(o, i)} data-unknown={said === '—' || undefined} data-tone={toneOf(o.sign?.(r))}><span data-private={o.money || undefined}>{said}</span></td>
+              })}
             </tr>
           ))}
         </tbody>
       </table>
-    </section>
-  )
-}
-
-function DailySection({ performance }) {
-  return (
-    <section className={styles.section}>
-      <h2>Daily P&L</h2>
-      <table className={styles.table}>
-        <thead><tr><th>Date</th><th className={styles.right}>P&L</th></tr></thead>
-        <tbody>
-          {performance.byDay.map((d) => (
-            <tr key={d.date}>
-              <td>{d.date}</td>
-              <td data-private className={`${styles.right} ${d.pnl > 0 ? styles.pos : d.pnl < 0 ? styles.neg : ''}`}>
-                {fmtSignedDollar(d.pnl)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function DowSection({ performance }) {
-  return (
-    <section className={styles.section}>
-      <h2>Day of week</h2>
-      <table className={styles.table}>
-        <thead><tr><th>Day</th><th className={styles.right}>Trades</th><th className={styles.right}>P&L</th></tr></thead>
-        <tbody>
-          {performance.dayOfWeek.map((d) => (
-            <tr key={d.day}>
-              <td>{d.day}</td>
-              <td className={styles.right}>{d.tradeCount}</td>
-              <td data-private className={`${styles.right} ${d.pnl > 0 ? styles.pos : d.pnl < 0 ? styles.neg : ''}`}>
-                {fmtSignedDollar(d.pnl)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function HourlySection({ performance }) {
-  const filtered = performance.hourly.filter((h) => h.tradeCount > 0)
-  if (filtered.length === 0) return null
-  return (
-    <section className={styles.section}>
-      <h2>Hourly performance (ET)</h2>
-      <table className={styles.table}>
-        <thead><tr><th>Hour</th><th className={styles.right}>Trades</th><th className={styles.right}>P&L</th></tr></thead>
-        <tbody>
-          {filtered.map((h) => (
-            <tr key={h.hour}>
-              <td>{h.hour}:00</td>
-              <td className={styles.right}>{h.tradeCount}</td>
-              <td data-private className={`${styles.right} ${h.pnl > 0 ? styles.pos : h.pnl < 0 ? styles.neg : ''}`}>
-                {fmtSignedDollar(h.pnl)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function BySetupSection({ attribution }) {
-  if (!attribution.bySetup?.length) return null
-  return (
-    <section className={styles.section}>
-      <h2>By setup</h2>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th>Setup</th>
-            <th className={styles.right}>Trades</th>
-            <th className={styles.right}>Win rate</th>
-            <th className={styles.right}>Avg R</th>
-            <th className={styles.right}>P&L</th>
-          </tr>
-        </thead>
-        <tbody>
-          {attribution.bySetup.map((s) => (
-            <tr key={s.setup}>
-              <td>{s.setup}</td>
-              <td className={styles.right}>{s.tradeCount}</td>
-              <td className={styles.right}>{s.winRate != null ? `${(s.winRate * 100).toFixed(0)}%` : '—'}</td>
-              <td className={styles.right}>{s.avgR != null ? `${s.avgR.toFixed(2)}R` : '—'}</td>
-              <td data-private className={`${styles.right} ${s.totalPnl > 0 ? styles.pos : styles.neg}`}>
-                {fmtSignedDollar(s.totalPnl)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function BySymbolSection({ attribution }) {
-  if (!attribution.bySymbol?.length) return null
-  return (
-    <section className={styles.section}>
-      <h2>By symbol</h2>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th>Symbol</th>
-            <th className={styles.right}>Trades</th>
-            <th className={styles.right}>Win rate</th>
-            <th className={styles.right}>Avg P&L</th>
-            <th className={styles.right}>P&L</th>
-          </tr>
-        </thead>
-        <tbody>
-          {attribution.bySymbol.map((s) => (
-            <tr key={s.symbol}>
-              <td>{s.symbol}</td>
-              <td className={styles.right}>{s.tradeCount}</td>
-              <td className={styles.right}>{s.winRate != null ? `${(s.winRate * 100).toFixed(0)}%` : '—'}</td>
-              <td data-private className={styles.right}>{s.avgPnl != null ? fmtSignedDollar(s.avgPnl) : '—'}</td>
-              <td data-private className={`${styles.right} ${s.totalPnl > 0 ? styles.pos : styles.neg}`}>
-                {fmtSignedDollar(s.totalPnl)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function TradesSection({ trades }) {
-  if (!trades.length) return null
-  return (
-    <section className={styles.section}>
-      <h2>Trade Log ({trades.length})</h2>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Symbol</th>
-            <th>Side</th>
-            <th className={styles.right}>Shares</th>
-            <th className={styles.right}>Entry</th>
-            <th className={styles.right}>Exit</th>
-            <th>Setup</th>
-            <th className={styles.right}>R</th>
-            <th className={styles.right}>P&L</th>
-            <th>Result</th>
-          </tr>
-        </thead>
-        <tbody>
-          {trades.map((t) => (
-            <tr key={t.id}>
-              <td>{t.exitDate.slice(0, 10)}</td>
-              <td>{t.symbol}</td>
-              <td>{t.side}</td>
-              <td className={styles.right}>{t.shares}</td>
-              <td className={styles.right}>${t.entryPrice.toFixed(2)}</td>
-              <td className={styles.right}>${t.exitPrice.toFixed(2)}</td>
-              <td>{t.setup || '—'}</td>
-              <td className={styles.right}>{t.rMultiple != null ? `${t.rMultiple.toFixed(2)}R` : '—'}</td>
-              <td data-private className={`${styles.right} ${t.pnlDollar > 0 ? styles.pos : t.pnlDollar < 0 ? styles.neg : ''}`}>
-                {fmtSignedDollar(t.pnlDollar)}
-              </td>
-              <td>{t.result}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function Stat({ label, value, positive, negative, isPrivate }) {
-  return (
-    <div className={styles.stat}>
-      <div className={styles.statLabel}>{label}</div>
-      <div className={`${styles.statValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`} data-private={isPrivate || undefined}>
-        {value}
-      </div>
     </div>
+  )
+}
+
+const PNL = (of) => ['P&L', (r) => fmtSignedDollar(of(r)), { money: true, sign: of, result: true }]   // privacy: a money column (Table)
+const TRADES = ['Trades', (r) => r.tradeCount.toLocaleString('en-US')]
+const FEW = sentence(WORDING.too_few)
+/** A win rate with its count. The results give the share alone; the count is that of the trades themselves, where it agrees. */
+const RATE = (trades, isIn) => ['Win rate', (r) => {
+  if (r.winRate == null) return '—'
+  const of = (result) => trades.filter((t) => isIn(t, r) && t.result === result).length
+  const [won, lost] = [of('Win'), of('Loss')]
+  return Math.abs(won / (won + lost) - r.winRate) < 0.005 ? rateText(r.winRate, won + lost, won) : pct(r.winRate)
+}]
+/** Setups or symbols. Which of them stand on too few trades to judge is said once where all of them do. */
+function Groups({ title, name, of, rows, trades, columns = [] }) {
+  const allFew = rows.every((r) => tooFew(r.tradeCount))
+  const counted = trades.filter((t) => !t.analyticsExcluded)
+  return (
+    <Section name={title} hint={allFew ? FEW : null}>
+      <Table rows={rows} keyOf={of} columns={[
+        [name, (r) => <>{of(r)}{!allFew && tooFew(r.tradeCount) && <small>{FEW}</small>}</>, { text: true }],
+        TRADES, RATE(counted, (t, r) => of(t) === of(r)), ...columns, PNL((r) => r.totalPnl),
+      ]} />
+    </Section>
+  )
+}
+
+function Parts({ a, parts, trades, log }) {
+  const { kpis, curve } = a.equity
+  const { long: bought, short: sold } = a.distribution.longVsShort
+  const net = (bought?.totalPnl ?? 0) + (sold?.totalPnl ?? 0)
+  const { score, components: c = {} } = a.edgeScore || {}
+  const decided = a.risk?.decisiveCount ?? 0
+  const uncounted = trades.filter((t) => t.analyticsExcluded).length
+
+  // The equity curve and the results of each day are one list of days.
+  const [asCurve, asDays] = [parts.includes('equity'), parts.includes('daily')]
+  const days = useMemo(() => {
+    const byDay = new Map()
+    const at = (day) => byDay.get(day) || byDay.set(day, { day }).get(day)
+    if (asCurve) curve.forEach((d) => Object.assign(at(d.date), { balance: d.equity, drawdown: d.drawdown }))
+    if (asDays) a.performance.byDay.forEach((d) => Object.assign(at(d.date), { pnl: d.pnl }))
+    return [...byDay.values()].sort((x, y) => x.day.localeCompare(y.day))
+  }, [a, curve, asCurve, asDays])
+  const hours = a.performance.hourly.filter((h) => h.tradeCount > 0)
+  const { bySetup = [], bySymbol = [] } = a.attribution
+
+  return (
+    <>
+      {parts.includes('summary') && (
+        <Section name="Summary">
+          <Figures>
+            <Figure label="Net P&L" value={fmtSignedDollar(net)} sign={net} money lead />
+            <Figure label="Trades" value={a.tradeCount.toLocaleString('en-US')} />
+            <Figure label="Win rate" value={rateText(c.winRate, decided, Math.round((c.winRate ?? 0) * decided))} />
+            <Figure label="Peak P&L" value={fmtSignedDollar(kpis.peakPnl)} sign={kpis.peakPnl} money />
+            <Figure label="Max drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} sign={kpis.maxDrawdown} money note={fmtSignedPct(kpis.maxDrawdownPct, 1)} />
+          </Figures>
+          {score != null && <p className={s.note}>{`Edge score ${score.toFixed(3)}: win rate ${pct(c.winRate)} × profit factor ${factorText(c.profitFactor)} × R consistency ${pct(c.rConsistency)}.`}</p>}
+        </Section>
+      )}
+      {asCurve && curve.length > 1 && <Section name="Equity curve"><PaperLine label="Balance" points={curve.map((d) => ({ day: d.date, value: d.equity }))} /></Section>}
+      {parts.includes('dow') && (
+        <Section name="By weekday">
+          <Table rows={a.performance.dayOfWeek} keyOf={(d) => d.day} columns={[['Day', (d) => weekdayWord(d.day), { text: true }], TRADES, PNL((d) => d.pnl)]} />
+        </Section>
+      )}
+      {parts.includes('hourly') && hours.length > 0 && (
+        <Section name="By hour" hint="New York time, by when the trade was closed">
+          <Table rows={hours} keyOf={(h) => h.hour} columns={[['Hour', (h) => hourWord(h.hour), { text: true }], TRADES, PNL((h) => h.pnl)]} />
+        </Section>
+      )}
+      {parts.includes('bySetup') && bySetup.length > 0 && (
+        <Groups title="By setup" name="Setup" of={(r) => r.setup} rows={bySetup} trades={trades} columns={[['Average R', (r) => rText(r.avgR), { sign: (r) => r.avgR }]]} />
+      )}
+      {parts.includes('bySymbol') && bySymbol.length > 0 && (
+        <Groups title="By symbol" name="Symbol" of={(r) => r.symbol} rows={bySymbol} trades={trades} columns={[
+          ['Average P&L', (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)), { money: true, sign: (r) => r.avgPnl }],   // privacy: a money column (Table)
+        ]} />
+      )}
+      {days.length > 0 && (
+        <Section name="Day by day">
+          <Table rows={days} keyOf={(d) => d.day} columns={[
+            ['Day', (d) => long(d.day), { text: true }],
+            asDays && ['P&L', (d) => (d.pnl == null ? '—' : fmtSignedDollar(d.pnl)), { money: true, sign: (d) => d.pnl }],   // privacy: a money column (Table)
+            asCurve && ['Balance', (d) => money(d.balance), { money: true }],   // privacy: a money column (Table)
+            asCurve && ['Drawdown', (d) => (d.drawdown == null ? '—' : fmtSignedDollar(d.drawdown)), { money: true }],   // privacy: a money column (Table)
+          ].filter(Boolean)} />
+        </Section>
+      )}
+      {parts.includes('trades') && (
+        <Section name="Every trade" hint={trades.length ? plural(trades.length, 'trade') : null}>
+          {log.error && !log.data && <LoadFailed what="the list of trades" error={log.error} onRetry={() => log.mutate()} />}
+          {log.isLoading && <Waiting kind="table" n={6} />}
+          {trades.length > 0 && (
+            <Table rows={trades} keyOf={(t) => t.id} columns={[
+              ['Closed', (t) => long(t.day), { text: true }], ['Symbol', (t) => t.symbol, { text: true, top: true }], ['Side', (t) => t.side, { text: true, top: true }],
+              ['Shares', (t) => t.shares?.toLocaleString('en-US') ?? '—'],
+              ['Entry', (t) => money(t.entryPrice)],   // privacy: a price, not an amount of the member's
+              ['Exit', (t) => money(t.exitPrice)],     // privacy: a price, not an amount of the member's
+              ['Setup', (t) => t.setup || '—', { text: true, low: true }], ['R', (t) => rText(t.rMultiple), { low: true }], PNL((t) => t.pnlDollar), ['Result', (t) => t.result || '—', { text: true, low: true }],
+            ]} />
+          )}
+          {uncounted > 0 && <p className={s.note}>{`${plural(uncounted, 'trade')} in this list ${uncounted === 1 ? 'is' : 'are'} not counted in the results above.`}</p>}
+        </Section>
+      )}
+    </>
   )
 }

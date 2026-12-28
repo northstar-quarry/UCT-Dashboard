@@ -22,7 +22,9 @@ export default function useTradeReview(accountId) {
       try { const j = await r.json(); if (j?.detail) msg = j.detail } catch {}
       throw new Error(msg)
     }
-    return r.json()
+    const data = await r.json()
+    if (data?.error) throw new Error(data.error)       // answered, and it says why there is none
+    return data
   }, [])
 
   const generate = useCallback(async (tradeId) => {

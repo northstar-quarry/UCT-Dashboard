@@ -1,50 +1,25 @@
 // The open book's rows: which positions a board's filter bar leaves, and an option strategy drawn as one of them.
-import { buildStrategyLabel, classifyDebitCredit } from './optionCalcs'
+import { hasNoRealStop } from '../../../lib/journal-2-0'
+import { optionFits, strategyFace } from './optionCalcs'
 
 const some = v => (Array.isArray(v) && v.length ? v : null)
 
-/** The positions and option strategies a board's side, setup and symbol leave. Off a board, everything (the same
- *  arrays back). An option strategy has no long or short side of its own, so only its symbol narrows it. */
+/** The positions and option strategies a board's side, setup and symbol leave. Off a board, everything (the same arrays back).
+ *  A mistake or a feeling is asked of finished trades: it takes nothing off what is open. */
 export function narrowBook(positions, strategies, scope) {
   const sides = some(scope?.sides), setups = some(scope?.setups), symbol = scope?.symbol || null
   if (!sides && !setups && !symbol) return { positions, strategies }
   return {
     positions: positions.filter(p => (!sides || sides.includes(p.side)) && (!setups || setups.includes(p.setup)) && (!symbol || p.symbol === symbol)),
-    strategies: symbol ? strategies.filter(s => s.underlying === symbol) : strategies,
+    strategies: strategies.filter(s => optionFits(s, { symbol, exact: true, sides, setups })),
   }
 }
 
-// Normalize an OPEN option strategy into a position-table row so options show
-// alongside shares. Single-leg types get the compact "CRWV Oct 16 $110C" +
-// "Long call" treatment; MULTI-LEG strategies (verticals, condors, ...) use
-// buildStrategyLabel + a debit/credit-derived side — the old first-leg-only
-// logic labeled a long call debit spread "Short call" at the wrong strike.
+// An OPEN option strategy as a row of the positions table, so options show beside shares (its name, side and
+// price: strategyFace, lib/optionCalcs.js, the same for a closed one).
 export function optionToRow(s, optionMarks) {
-  const leg = (s.legs && s.legs[0]) || {}
-  const qty = leg.qty ?? 0
-  const type = s.strategyType || ''
-  const singleLeg = ['long_call', 'long_put', 'short_call', 'short_put'].includes(type)
-  let sideLabel
-  let symbol
-  let isLong
-  if (singleLeg) {
-    isLong = type.startsWith('long_')
-    const isCall = type.endsWith('call')
-    sideLabel = `${isLong ? 'Long' : 'Short'} ${isCall ? 'call' : 'put'}`
-    let when = ''
-    if (leg.expiration) {
-      const d = new Date(`${leg.expiration}T00:00:00`)
-      if (!Number.isNaN(d.getTime())) {
-        when = `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()}`
-      }
-    }
-    symbol = `${s.underlying}${when ? ` ${when}` : ''} $${leg.strike}${isCall ? 'C' : 'P'}`
-  } else {
-    // Multi-leg: net debit = you own the structure (long-ish), credit = short-ish.
-    isLong = classifyDebitCredit(s.netEntry) !== 'credit'
-    sideLabel = isLong ? 'Long' : 'Short'
-    symbol = buildStrategyLabel(s)
-  }
+  const face = strategyFace(s)
+  const qty = face.contracts ?? 0
   // Live mark (Massive option aggs) preferred over the sync-time broker mark.
   const liveCur = optionMarks?.[s.id]?.currentValue
   const bcv = Number.isFinite(liveCur) ? liveCur : s.brokerCurrentValue
@@ -52,13 +27,13 @@ export function optionToRow(s, optionMarks) {
   return {
     id: s.id,
     isOption: true,
-    symbol,
-    side: sideLabel,
-    sideKind: isLong ? 'long' : 'short',
+    symbol: face.symbol,
+    side: face.side,
+    sideKind: face.long ? 'long' : 'short',
     underlying: s.underlying,
     entryDate: s.entryDate,
     shares: qty,                                   // contracts
-    entryPrice: leg.entryPrice ?? null,            // premium per contract
+    entryPrice: face.entryPrice,                   // premium per contract
     optCurrent: (bcv != null && qty) ? Math.abs(bcv) / (qty * 100) : null,  // mark/contract
     optMarketValue: bcv == null ? null : Math.abs(bcv),
     optPnlDollar: pnlDollar,
@@ -68,9 +43,15 @@ export function optionToRow(s, optionMarks) {
   }
 }
 
-/** What to say when the board's filters hide the whole book, or null. "No open positions" would be untrue. */
-export function hiddenBook({ held, heldOptions, positions, optionStrategies }) {
-  const n = held.length + heldOptions.length
+/** How many of these positions have a stop, and how many have none: what the risk of the book is, and is not, added up from. */
+export function countStops(positions) {
+  const without = positions.filter(hasNoRealStop).length
+  return { with: positions.length - without, without }
+}
+
+/** What to say when the board's filters hide the whole book, or null. "No open positions" would be untrue. `inBook`: how many are open,
+ *  of what the member trades (shares, options or both). */
+export function hiddenBook({ inBook: n, positions, optionStrategies }) {
   if (!n || positions.length + optionStrategies.length) return null
   return n === 1 ? 'Your open position does not match this board’s filters.' : `None of your ${n} open positions match this board’s filters.`
 }

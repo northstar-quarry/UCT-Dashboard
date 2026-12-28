@@ -36,7 +36,7 @@ describe('DateSuggestList', () => {
     const { onActiveChange } = mount()
     for (const o of screen.getAllByRole('option')) expect(o.getAttribute('aria-selected')).toBe('false')
     expect(onActiveChange).toHaveBeenLastCalledWith(null, true)
-    expect(screen.getByText('Press the down arrow to choose, or Tab for the first')).toBeTruthy()
+    expect(screen.getByText('Down arrow to choose, Tab for the first')).toBeTruthy()
   })
 
   it('⛔ Enter with nothing selected is NOT taken and inserts nothing (Enter ends a line)', () => {

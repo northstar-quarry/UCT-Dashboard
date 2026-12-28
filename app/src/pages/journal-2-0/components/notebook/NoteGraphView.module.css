@@ -1,55 +1,12 @@
-/*
- * TOKENS, NOT --color- NAMES. G-104 (2026-09-21) repointed the neighbouring
- * modules this comment used to warn about: they wrote undefined names not
- * declared anywhere in tokens.css and lived on their fallback literal
- * forever, never following a theme change. The declared names are
- * --text-muted, --border, --bg-surface and --ut-gold. This file was
- * already correct.
- */
-
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  flex: 1;
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.legend b {
-  color: var(--text-bright);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Unlinked notes are the finding, so the count that names them is not dimmed
-   into furniture. */
-.orphan b {
-  color: var(--ut-gold);
-}
-
-.truncated {
-  font-style: italic;
-  color: var(--text-muted);
-}
-
+/* The note graph. Its row of tools: noteViews.module.css. */
 .canvasWrap {
   position: relative;
   flex: 1;
   min-height: 360px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface);
   overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--set-card);
 }
-
 .canvas {
   display: block;
   cursor: pointer;
@@ -61,21 +18,17 @@
      which keeps the ring on the theme and in front of the contrast rail. */
   color: var(--ut-gold);
 }
-
-/* Wave 10 (9b): every colour the canvas paints, as a theme token. NoteGraphView
-   reads each `.ink*` element's computed `color` (never shown), so the graph
-   follows dark, oled and light, and a11y/contrastAudit.js `graphInkRows`
-   measures each one against `.canvasWrap`'s background: 3:1 for the marks,
-   4.5:1 for the hub labels (small text). */
+/* Every colour the canvas paints, as a theme token. NoteGraphView reads each `.ink*` element's computed `color` (never
+   shown), so the graph follows every theme, and a11y/contrastAudit.js `graphInkRows` measures each one against
+   `.canvasWrap`'s background: 3:1 for the marks, 4.5:1 for the hub labels (small text). */
 .inks { display: none; }
-.inkNode { color: var(--info); }
-.inkOrphan { color: var(--text-muted); }
+.inkNode { color: var(--set-blue); }
+.inkOrphan { color: var(--set-dim); }
 .inkHover { color: var(--ut-gold); }
-.inkLabel { color: var(--text-muted); }
-.inkLabelHover { color: var(--text-bright); }
-.inkEdge { color: var(--text-muted); }
+.inkLabel { color: var(--set-dim); }
+.inkLabelHover { color: var(--set-bright); }
+.inkEdge { color: var(--set-dim); }
 .inkEdgeLit { color: var(--ut-gold); }
-
 /* The wrapper clips (overflow: hidden) and the canvas fills it, so the global
    :focus-visible outline -- drawn 2px OUTSIDE the element -- would be cut off.
    Draw it inside instead. */
@@ -84,92 +37,66 @@
   outline-offset: -3px;
 }
 
-.viewToggle {
-  margin-left: auto;
-  padding: 4px 10px;
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-sm, 4px);
-  background: var(--bg-elevated);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.viewToggle[aria-pressed='true'] {
-  color: var(--text-bright);
-  border-color: transparent;
-  background: var(--set-soft-hi);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-
-/* ── list mode ─────────────────────────────────────────────────────────── */
-
+/* ── the same notes as a list ── */
 .listWrap {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface);
 }
-
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
-  color: var(--text);
+  font-size: var(--text-md);
+  color: var(--set-text);
 }
-
 .table th,
 .table td {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid var(--set-line);
   text-align: left;
-  vertical-align: top;
+  vertical-align: baseline;
 }
-
 .table thead th {
   position: sticky;
   top: 0;
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-  font-size: 12px;
+  background: var(--set-panel);
+  color: var(--set-faint);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
-
 .table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
 .noteBtn,
 .linkBtn {
-  padding: 2px 0;
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--text-bright);
+  color: var(--set-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-
 .noteBtn {
-  font-weight: 600;
+  font-weight: 500;
 }
-
 .linkBtn {
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--set-dim);
 }
-
 .noteBtn:hover,
 .linkBtn:hover {
-  color: var(--text-bright);
+  color: var(--set-bright);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-
+.noteBtn:focus-visible,
+.linkBtn:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .linked {
   display: flex;
   flex-wrap: wrap;
@@ -178,29 +105,12 @@
   padding: 0;
   list-style: none;
 }
-
 .none {
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
-
 @media (max-width: 1024px) {
-  .viewToggle,
   .noteBtn,
   .linkBtn {
     min-height: var(--tap-min);
   }
-}
-
-.state {
-  padding: 32px 16px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.state code {
-  padding: 1px 5px;
-  border-radius: var(--radius-sm, 4px);
-  background: var(--bg-elevated);
-  color: var(--ut-gold);
 }

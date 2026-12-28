@@ -1336,11 +1336,15 @@ def q6_link_trade(cx: Ctx, pg, m: Meter, width: str) -> dict:
         m.tab_to("el.hasAttribute && el.hasAttribute('data-grid-roving')", "the trades list (one Tab stop)")
         m.key("c", "type the first letter of CRWD (the list moves to it)")
     m.press(opener, "CRWD trade row")
-    save = pg.get_by_role("button", name=re.compile(r"Save to Notebook")).filter(visible=True)
+    more = pg.get_by_role("button", name="More for this trade", exact=True).filter(visible=True)
     try:
-        save.first.wait_for(state="visible", timeout=15000)
+        more.first.wait_for(state="visible", timeout=15000)
+        m.press(more, "More for this trade")                                  # the trade page keeps it in its "..." menu
     except Exception:  # noqa: BLE001
         pass
+    save = pg.get_by_role("menuitem", name="Save to Notebook", exact=True).filter(visible=True)
+    if save.count() == 0:
+        save = pg.get_by_role("button", name=re.compile(r"Save to Notebook")).filter(visible=True)   # the side panel's button
     if save.count() == 0:
         raise Inconclusive(f"no 'Save to Notebook' door on the trade view reached (url {pg.url})")
     m.press(save, "Save to Notebook")

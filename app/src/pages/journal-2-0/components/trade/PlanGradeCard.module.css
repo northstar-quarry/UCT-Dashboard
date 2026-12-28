@@ -1,138 +1,33 @@
-/* Wave 13 lane 13A — Plan vs execution card on the closed-trade page. */
-.card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface);
-  padding: 14px 16px;
-  margin: 16px 0;
-}
-
-.title {
-  margin: 0 0 10px;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--text);
-}
-
-.muted { color: var(--text-muted); font-size: 13px; margin: 0; }
-.error { color: var(--error-ink); font-size: 13px; margin: 8px 0 0; }
-
-.statusLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-}
-.chipUnplanned {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
-}
-
-.source { margin: 0 0 10px; font-size: 13px; color: var(--text); }
-
-.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.check {
-  display: grid;
-  grid-template-columns: 64px minmax(96px, auto) 1fr;
-  align-items: baseline;
-  gap: 10px;
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-}
-.check:first-child { border-top: 0; }
-.checkName { color: var(--text-muted); font-weight: 600; }
+/* Wave 13 lane 13A — Plan vs execution on the closed-trade page. Its card, words and buttons are ../pageParts.module.css. */
+.checks { list-style: none; margin: 8px 0 0; padding: 0; }
+.check { display: grid; grid-template-columns: 64px minmax(96px, auto) 1fr; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--set-line); font-size: 13px; }
+.checkName { color: var(--set-dim); }
 .verdict { font-weight: 600; }
-.checkDetail { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.checkDetail { color: var(--set-dim); font-variant-numeric: tabular-nums; }
 .tone_good { color: var(--set-good); }
 .tone_bad { color: var(--set-bad); }
-.tone_warn { color: var(--warn); }
-.tone_muted { color: var(--text-muted); }
+.tone_warn { color: var(--set-warn); }
+.tone_muted { color: var(--set-dim); }
 
-.labels { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.label {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-}
+/* What there is to know about the grade, one line each. */
+.labels { list-style: none; margin: 8px 0 0; padding: 0; color: var(--set-dim); font-size: 12.5px; line-height: 1.6; }
+.frozen { margin-top: 8px; }
+.actions { margin-top: 12px; }
 
-.frozen { margin: 10px 0 0; font-size: 12px; color: var(--text-muted); }
+/* "Linked to ...": always in the tree (PlanGradeCard.jsx), on a line of its own, no room while empty. */
+.said { flex: 1 0 100%; margin: 8px 0 0; }
+.said:empty { display: none; }
 
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.actionBtn,
-.setupChip {
-  border: 0;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text);
-  border-radius: var(--radius-md, 8px);
-  padding: 6px 12px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.setupChip { margin-top: 10px; }
-.actionBtn:hover:not(:disabled),
-.setupChip:hover { background: var(--set-soft-hi); }
-.actionBtn:disabled { opacity: 0.6; cursor: default; }
-
-.linkBtn {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
-.candidates { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
-.candidate {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  text-align: left;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  border-radius: var(--radius-md, 8px);
-  padding: 8px 10px;
-  cursor: pointer;
-}
-.candidate:hover:not(:disabled) { border-color: var(--border-accent); }
-.candidateTitle { font-size: 13px; font-weight: 600; }
-.candidateMeta { font-size: 12px; color: var(--text-muted); }
+.candidates { list-style: none; flex: 1 0 100%; margin: 8px 0 0; padding: 0; }
+.candidates > li + li { border-top: 1px solid var(--set-line); }
+.candidate { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px; border: 0; border-radius: 6px; background: none; color: var(--set-text); font: inherit; text-align: left; cursor: pointer; }
+.candidate:hover:not(:disabled) { background: var(--set-soft); }
+.candidateTitle { font-size: 13px; font-weight: 500; }
+.candidateMeta { color: var(--set-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* Touch tier (phone AND tablet): every control a finger can hit is at least --tap-min. */
 @media (max-width: 1024px) {
-  .actionBtn,
-  .setupChip,
-  .candidate,
-  .linkBtn {
-    min-height: var(--tap-min, 44px);
-  }
-  /* min-height is inert on an inline element: the plan link (an <a>) measured 16 px at 390 in
-     walk 2 (walk-a78cee85cf, row P8). inline-flex makes the floor apply. */
-  .linkBtn { display: inline-flex; align-items: center; }
+  .candidate { min-height: var(--tap-min, 44px); }
   .check { grid-template-columns: 56px 1fr; }
   .checkDetail { grid-column: 1 / -1; }
 }
-
-/* "Linked to ...": always in the tree (PlanGradeCard.jsx), no room while empty. */
-.notice { margin: 8px 0 0; }
-.notice:empty { margin: 0; }

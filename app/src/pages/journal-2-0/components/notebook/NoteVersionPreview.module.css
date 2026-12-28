@@ -2,26 +2,28 @@
   padding: 4px 2px 16px;
 }
 .title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: calc(var(--text-3xl) * 1.25);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--set-bright);
   margin-bottom: 4px;
 }
 .subtitle {
-  font-size: 14px;
-  color: var(--text-muted);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: var(--text-lg);
+  font-style: italic;
+  color: var(--set-dim);
   margin-bottom: 12px;
 }
+/* How the text itself reads is lib/noteContent.css (`.uctProse`), as in the editor; this is its size here. */
 .body {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text);
+  font-size: var(--text-read);
+  line-height: 1.65;
+  color: var(--set-text);
 }
 /* Wave 8 (8A): a mouse click on the read-only preview draws no ring; a
    keyboard focus still does (the app-wide :focus-visible rule). */
 .body :global(.ProseMirror):focus:not(:focus-visible) {
   outline: none;
 }
-/* Wave 10 fix round 1 (review I-2): a resized table scrolls sideways inside its
-   own wrapper, never widening the version preview. */
-.body :global(.tableWrapper) { overflow-x: auto; max-width: 100%; }

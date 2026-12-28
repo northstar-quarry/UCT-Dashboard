@@ -14,7 +14,6 @@
  */
 import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react'
-import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { mutate as globalMutate } from 'swr'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -31,13 +30,16 @@ import { useWidgetDoor } from '../widgetDoors'
 import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalToast'
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
+import useCardMenu from '../../journal-2-0/lib/cardMenu'
 import { HM_METRICS, TIER_SCORES, TIER_TIP_COLORS, TIER_CELL_COLORS } from '../../breadth/heatmapMetrics'
 import { buildBreadthCapture, breadthCaptureSettings, breadthCurrentRow, breadthSeries, breadthUpdated } from './captures/breadthCapture'
 import BreadthSettingsPanel from './BreadthSettingsPanel'
+import TickListMenu from './TickListMenu'
 import {
   BREADTH_WIDGET_SETTINGS_KEY, mergeBreadthWidgetSettings, breadthDefaultsForTheme,
   breadthWidgetStyleVars, customBreadthColors, isLightCanvas,
   LIGHT_TIER_CELL_COLORS, LIGHT_TIER_TIP_COLORS,
+  CARD_CELLS,
 } from './breadthWidgetSettings'
 import styles from './BreadthWidget.module.css'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
@@ -50,20 +52,20 @@ const ALL_METRICS = HM_METRICS.filter(m => !m.isHeader)
 // Heatmap group display order + labels (match the /breadth board).
 const HEATMAP_GROUPS = ['Score', 'Primary', 'Internals', 'MA', 'Regime', 'Highs/Lows', 'Sentiment']
 const GROUP_LABELS = {
-  Score: 'Score', Primary: 'Primary Breadth', Internals: 'Internals', MA: 'MA Breadth',
-  Regime: 'Regime', 'Highs/Lows': 'Highs / Lows', Sentiment: 'Sentiment',
+  Score: 'Score', Primary: 'Primary breadth', Internals: 'Internals', MA: 'MA breadth',
+  Regime: 'Regime', 'Highs/Lows': 'Highs and lows', Sentiment: 'Sentiment',
 }
 
-// ── Ratio Bars view: horizontal split gauges for the paired bull/bear internals.
+// ── Ratio bars view: horizontal split gauges for the paired bull/bear internals.
 // Each pair renders one bar — the winning side's share fills from its end in the
 // up/down color, with the raw counts flanking and the dominant % centered. Values
 // resolve straight off the live currentRow; a pair with no data is skipped. ──
 const RATIO_PAIRS = [
-  { key: 'advdec', label: 'Advance / Decline',      up: 'advancing',     upLabel: 'Advancing',     dn: 'declining',      dnLabel: 'Declining' },
-  { key: 'nhnl',   label: 'New Highs / New Lows',   up: 'new_52w_highs', upLabel: 'New Highs',     dn: 'new_52w_lows',   dnLabel: 'New Lows' },
-  { key: 'p4',     label: 'Up 4% / Down 4%',        up: 'up_4pct_today', upLabel: 'Up 4%',         dn: 'down_4pct_today', dnLabel: 'Down 4%' },
-  { key: 'open',   label: 'Up / Down from Open',    up: 'up_from_open',  upLabel: 'Up from Open',  dn: 'down_from_open', dnLabel: 'Down from Open' },
-  { key: 'vol',    label: 'Up / Down on Volume',    up: 'up_on_volume',  upLabel: 'Up on Volume',  dn: 'down_on_volume', dnLabel: 'Down on Volume' },
+  { key: 'advdec', label: 'Advance / decline',      up: 'advancing',     upLabel: 'Advancing',     dn: 'declining',      dnLabel: 'Declining' },
+  { key: 'nhnl',   label: 'New highs / new lows',   up: 'new_52w_highs', upLabel: 'New highs',     dn: 'new_52w_lows',   dnLabel: 'New lows' },
+  { key: 'p4',     label: 'Up 4% / down 4%',        up: 'up_4pct_today', upLabel: 'Up 4%',         dn: 'down_4pct_today', dnLabel: 'Down 4%' },
+  { key: 'open',   label: 'Up / down from open',    up: 'up_from_open',  upLabel: 'Up from open',  dn: 'down_from_open', dnLabel: 'Down from open' },
+  { key: 'vol',    label: 'Up / down on volume',    up: 'up_on_volume',  upLabel: 'Up on volume',  dn: 'down_on_volume', dnLabel: 'Down on volume' },
 ]
 
 // FLIP: animate tiles sliding to their new spot when one is removed/added. Reads
@@ -161,7 +163,7 @@ function HeatmapView({ currentRow, visibleKeys, tileStyle, seriesFor, onDrill, o
                     className={`${styles.hmTile}${backdrop ? ' ' + styles.hmTileBackdrop : ''}`}
                     style={{ background: cellColors[tier] ?? cellColors[''] }}
                     onClick={() => onDrill?.(m)}
-                    title={onDrill ? `${m.label} — open Breadth` : m.label}
+                    title={onDrill ? `${m.label}: open the Breadth page` : m.label}
                   >
                     {backdrop && spark}
                     {onRemove && (
@@ -255,80 +257,10 @@ function RatioBarsView({ ratioRow, upColor, dnColor, upText, dnText, textColor }
   )
 }
 
-// ── ＋ menu: every reading, grouped, with a checkmark on the shown ones. Opens
-// BESIDE the widget (portaled to <body>, placed toward the layout middle) just
-// like the ⚙ settings panel — so it never covers the tiles you're toggling. ──
-const ADD_MENU_W = 300
-function AddMenu({ hidden, onToggle, onClose, anchorEl, hostEl, themeVars }) {
-  const ref = useRef(null)
-  const [pos, setPos] = useState(null)
-  useLayoutEffect(() => {
-    if (!hostEl) return undefined
-    const place = () => {
-      const r = hostEl.getBoundingClientRect()
-      const gap = 8
-      const preferRight = (r.left + r.width / 2) < window.innerWidth / 2
-      let left = preferRight ? r.right + gap : r.left - gap - ADD_MENU_W
-      if (preferRight && left + ADD_MENU_W > window.innerWidth - 8) left = r.left - gap - ADD_MENU_W
-      if (!preferRight && left < 8) left = Math.min(window.innerWidth - ADD_MENU_W - 8, r.right + gap)
-      left = Math.max(8, Math.min(left, window.innerWidth - ADD_MENU_W - 8))
-      let top = Math.max(8, r.top)
-      const h = Math.min(Math.round(window.innerHeight * 0.72), 560)
-      if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - 8 - h)
-      setPos({ left: Math.round(left), top: Math.round(top) })
-    }
-    place()
-    window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
-  }, [hostEl])
-  useEffect(() => {
-    const onDown = (e) => {
-      if (ref.current?.contains(e.target)) return
-      if (anchorEl?.contains(e.target)) return
-      onClose()
-    }
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    const t = setTimeout(() => document.addEventListener('mousedown', onDown), 0)
-    window.addEventListener('keydown', onKey)
-    return () => { clearTimeout(t); document.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey) }
-  }, [onClose, anchorEl])
-  return createPortal((
-    <div
-      ref={ref}
-      className={styles.addMenu}
-      style={{ ...(themeVars || {}), width: ADD_MENU_W, ...(pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }) }}
-    >
-      <div className={styles.addMenuHead}>Readings</div>
-      <div className={styles.addMenuScroll}>
-        {HEATMAP_GROUPS.map(g => {
-          const metrics = ALL_METRICS.filter(m => m.group === g)
-          if (!metrics.length) return null
-          return (
-            <div key={g} className={styles.addMenuGroup}>
-              <div className={styles.addMenuGroupLabel}>{GROUP_LABELS[g] || g}</div>
-              <div className={styles.addChipGrid}>
-                {metrics.map(m => {
-                  const on = !hidden.has(m.key)
-                  return (
-                    <button
-                      key={m.key} type="button"
-                      className={`${styles.addChip}${on ? ' ' + styles.addChipOn : ''}`}
-                      onClick={() => onToggle(m.key)} role="menuitemcheckbox" aria-checked={on}
-                      title={on ? `Hide ${m.label}` : `Show ${m.label}`}
-                    >
-                      <span className={styles.addChipDot} aria-hidden="true" />
-                      <span className={styles.addChipLbl}>{m.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  ), document.body)
-}
+// ── The list of readings (TickListMenu), opened by the ＋ here and by the card's "…" on a Journal board ──
+const READING_GROUPS = HEATMAP_GROUPS.map(g => ({ name: GROUP_LABELS[g] || g, items: ALL_METRICS.filter(m => m.group === g).map(m => ({ key: m.key, label: m.label })) })).filter(g => g.items.length)
+
+const NO_TIPS = Object.freeze({})
 
 export default function BreadthWidget({
   opts, onOptsChange,
@@ -340,6 +272,8 @@ export default function BreadthWidget({
   // drill (navigates away), and the footer refresh (globalMutate refetches
   // app-wide — the structural-readOnly audit finding).
   frozen = null, readOnly = false, journalDoor = true,
+  // On a Journal board (board/PartWidget.jsx): the card's look (CARD_CELLS) and the card's one menu.
+  card = false,
 }) {
   const navigate = useNavigate()
 
@@ -351,9 +285,9 @@ export default function BreadthWidget({
     [prefs, frozen, placedTheme],
   )
   const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
-  const [addOpen, setAddOpen] = useState(false)
+  const [choosing, setChoosing] = useState(null)   // the button that opened the list of readings
+  const closeChoosing = useCallback(() => setChoosing(null), [])
   const settingsBtnRef = useRef(null)
-  const addBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback((patch) => {
     setPref(BREADTH_WIDGET_SETTINGS_KEY, JSON.stringify(tagAppTheme({ ...bwSettings, ...patch }, placedTheme)))
@@ -361,7 +295,7 @@ export default function BreadthWidget({
   const resetSettings = useCallback(() => {
     setPref(BREADTH_WIDGET_SETTINGS_KEY, JSON.stringify(breadthDefaultsForTheme(placedTheme)))
   }, [setPref, placedTheme])
-  const bwStyle = useMemo(() => breadthWidgetStyleVars(bwSettings), [bwSettings])
+  const bwStyle = useMemo(() => (card ? undefined : breadthWidgetStyleVars(bwSettings)), [bwSettings, card])
   const bwMenuVars = useMemo(() => {
     const canvas = bwSettings.bgMode === 'gradient' ? (bwSettings.bgGradient?.top || bwSettings.bg) : bwSettings.bg
     return menuThemeVars(canvas) || {}
@@ -401,7 +335,6 @@ export default function BreadthWidget({
     if (frozen) return Array.isArray(frozen.series?.[key]) ? frozen.series[key] : []
     return breadthSeries(key, rows, liveBreadth, currentRow)
   }, [frozen, liveBreadth, rows, currentRow])
-  const tileStyle = bwSettings.tileStyle || 'values'
 
   // When we last pulled the data (client-side), so the footer always shows a TIME
   // like the Scanner widget — not just a date once the live row is superseded.
@@ -443,15 +376,21 @@ export default function BreadthWidget({
 
   const lightCanvas = useMemo(() => isLightCanvas(bwSettings), [bwSettings])
   const custom = useMemo(() => customBreadthColors(bwSettings, lightCanvas), [bwSettings, lightCanvas])
-  const cellColors = custom ? custom.cellColors : (lightCanvas ? LIGHT_TIER_CELL_COLORS : TIER_CELL_COLORS)
-  const tipColors = custom ? custom.tipColors : (lightCanvas ? LIGHT_TIER_TIP_COLORS : TIER_TIP_COLORS)
+  const cellColors = card ? CARD_CELLS : custom ? custom.cellColors : (lightCanvas ? LIGHT_TIER_CELL_COLORS : TIER_CELL_COLORS)
+  const tipColors = card ? NO_TIPS : custom ? custom.tipColors : (lightCanvas ? LIGHT_TIER_TIP_COLORS : TIER_TIP_COLORS)
+  const readingInk = card ? 'var(--set-bright)' : bwSettings.valueColor || null
 
   // ── View: Heatmap (default) ⇄ Ratio Bars (persist via workspace opts; a local
   // fallback keeps the toggle live in frozen/journal embeds with no onOptsChange) ──
   const [localView, setLocalView] = useState(null)
   // a change that arrives through opts (the layout, Undo, the Agent) wins over the last click here
   useEffect(() => { setLocalView(null) }, [opts?.view])
-  const view = localView ?? (opts?.view === 'ratio' ? 'ratio' : 'heatmap')
+  const ownTiles = bwSettings.tileStyle || 'values'
+  // A Journal card keeps the choice of a trend line on the tiles with the card ('trend'), not in the Charts settings.
+  const asked = localView ?? opts?.view
+  const view = asked === 'ratio' ? 'ratio' : 'heatmap'
+  const trend = card && asked !== 'heatmap' && (asked === 'trend' || ownTiles !== 'values')
+  const tileStyle = !card ? ownTiles : trend ? (ownTiles === 'values' ? 'spark' : ownTiles) : 'values'
   const setView = useCallback((v) => {
     setLocalView(v)
     onOptsChange?.({ ...(opts || {}), view: v })
@@ -460,12 +399,12 @@ export default function BreadthWidget({
   // Ratio-bar hues: the custom up/down override wins, else the UCT green/red —
   // the same family as the heatmap tiles + the app's up/down values (medium,
   // flat; NOT the neon bright and NOT the dark tile fill).
-  const ratioUp = custom ? custom.viewPalette.tier.g3 : (lightCanvas ? '#15833f' : '#1c9b54')
-  const ratioDn = custom ? custom.viewPalette.tier.r3 : (lightCanvas ? '#c0392f' : '#bf3b34')
+  const ratioUp = card ? 'var(--gain)' : custom ? custom.viewPalette.tier.g3 : (lightCanvas ? '#15833f' : '#1c9b54')
+  const ratioDn = card ? 'var(--loss)' : custom ? custom.viewPalette.tier.r3 : (lightCanvas ? '#c0392f' : '#bf3b34')
   // Brighter text for the % + counts (the heatmap idiom: medium fill, bright value)
   // so the labels stay legible on the widget canvas instead of reading dull.
-  const ratioUpText = custom ? custom.viewPalette.tier.g3 : (lightCanvas ? '#15803d' : '#3ad684')
-  const ratioDnText = custom ? custom.viewPalette.tier.r3 : (lightCanvas ? '#c0392f' : '#f57368')
+  const ratioUpText = card ? 'var(--set-up)' : custom ? custom.viewPalette.tier.g3 : (lightCanvas ? '#15803d' : '#3ad684')
+  const ratioDnText = card ? 'var(--set-down)' : custom ? custom.viewPalette.tier.r3 : (lightCanvas ? '#c0392f' : '#f57368')
 
   // The row the Ratio-Bars view reads: REAL-TIME only during the regular session;
   // otherwise the frozen last-close internals (held until the next 9:30 open).
@@ -477,9 +416,18 @@ export default function BreadthWidget({
     return (frozen && Object.keys(frozen).length) ? { ...currentRow, ...frozen } : currentRow
   }, [liveBreadth.marketOpen, liveBreadth.row, liveBreadth.frozen, currentRow])
 
+  // On a Journal card the choices stand in the card's own "…" menu (lib/cardMenu.js), and nothing is drawn for them here.
+  const cardItems = useMemo(() => (!card ? null : [
+    { label: 'Heatmap', on: view === 'heatmap' && !trend, run: () => setView('heatmap') },
+    { label: 'Heatmap with trend lines', on: view === 'heatmap' && trend, run: () => setView('trend') },
+    { label: 'Ratio bars', on: view === 'ratio', run: () => setView('ratio') },
+    ...(view === 'heatmap' ? [{ label: 'Choose readings', icon: 'columns', line: true, run: el => setChoosing(el) }] : []),
+  ]), [card, view, trend, setView])
+  useCardMenu(cardItems)
+
   return (
-    <div ref={rootRef} className={styles.root} style={bwStyle}>
-      {settingsOpen && (
+    <div ref={rootRef} className={`${styles.root}${card ? ' ' + styles.onCard : ''}`} style={bwStyle}>
+      {settingsOpen && !card && (
         <BreadthSettingsPanel
           settings={bwSettings} onChange={patchSettings} onReset={resetSettings}
           onClose={() => setSettingsOpen(false)} gearEl={settingsBtnRef.current}
@@ -490,7 +438,7 @@ export default function BreadthWidget({
       {/* Single top row (no "Breadth Monitor" title): the Heatmap/Ratio Bars view
           tabs (flat, like the Watchlist/Scanner pickers) + the journal/add/⚙ buttons
           on the right. */}
-      <div className={styles.tabBar} data-chrome="subrow">
+      {!card && <div className={styles.tabBar} data-chrome="subrow">
         {currentRow && (
           <>
             <button
@@ -502,7 +450,7 @@ export default function BreadthWidget({
               type="button"
               className={`${styles.pill}${view === 'ratio' ? ' ' + styles.pillOn : ''}`}
               onClick={() => setView('ratio')} aria-pressed={view === 'ratio'}
-            >Ratio Bars</button>
+            >Ratio bars</button>
           </>
         )}
         <span className={styles.tabSpacer} />
@@ -544,9 +492,9 @@ export default function BreadthWidget({
         )}
         {!readOnly && (
         <button
-          ref={addBtnRef} type="button"
-          className={`${styles.iconBtn}${addOpen ? ' ' + styles.iconBtnActive : ''}`}
-          onClick={() => setAddOpen(o => !o)} title="Add / remove readings" aria-label="Add or remove readings"
+          type="button"
+          className={`${styles.iconBtn}${choosing ? ' ' + styles.iconBtnActive : ''}`} aria-haspopup="menu" aria-expanded={Boolean(choosing)}
+          onClick={(e) => { const el = e.currentTarget; setChoosing(o => (o ? null : el)) }} title="Add / remove readings" aria-label="Add or remove readings"
         ><UIcon name="plus" size={14} /></button>
         )}
         {!readOnly && (
@@ -556,13 +504,11 @@ export default function BreadthWidget({
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)} title="Breadth widget settings" aria-label="Breadth widget settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
         )}
-        {addOpen && (
-          <AddMenu
-            hidden={hidden} onToggle={toggleMetric} onClose={() => setAddOpen(false)}
-            anchorEl={addBtnRef.current} hostEl={rootRef.current} themeVars={bwMenuVars}
-          />
-        )}
-      </div>
+      </div>}
+      {choosing && (
+        <TickListMenu title="Readings" groups={READING_GROUPS} hidden={hidden} onToggle={toggleMetric} onClose={closeChoosing}
+          opener={choosing} toggler={card ? null : choosing} hostEl={rootRef.current} themeVars={bwMenuVars} />
+      )}
 
       {!currentRow && (
         <div className={styles.hint}>{data || liveBreadth.meta ? 'No breadth data yet.' : 'Loading breadth…'}</div>
@@ -574,15 +520,15 @@ export default function BreadthWidget({
             ? <RatioBarsView
                 ratioRow={ratioRow} upColor={ratioUp} dnColor={ratioDn}
                 upText={ratioUpText} dnText={ratioDnText}
-                textColor={bwSettings.valueColor || null}
+                textColor={card ? null : bwSettings.valueColor || null}
               />
             : visibleKeys.length === 0
-              ? <div className={styles.hint}>All readings hidden — add some with ＋.</div>
+              ? <div className={styles.hint}>{card ? 'No readings are chosen. Pick some under “Choose readings” in this card\'s menu.' : 'All readings hidden. Add some with ＋.'}</div>
               : <HeatmapView
                   currentRow={currentRow} visibleKeys={visibleKeys}
                   tileStyle={tileStyle} seriesFor={seriesFor}
-                  onDrill={readOnly ? null : drill} onRemove={readOnly ? null : removeMetric}
-                  cellColors={cellColors} tipColors={tipColors} textColor={bwSettings.valueColor || null}
+                  onDrill={readOnly ? null : drill} onRemove={readOnly || card ? null : removeMetric}
+                  cellColors={cellColors} tipColors={tipColors} textColor={readingInk}
                 />}
         </div>
       )}
@@ -590,7 +536,7 @@ export default function BreadthWidget({
       {/* Footer: last-updated + refresh (mirrors the Scanner widget). */}
       <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
-        {!readOnly && (
+        {!readOnly && !card && (
         <button type="button" className={styles.footerRefresh} onClick={refreshAll} title="Refresh" aria-label="Refresh">
           <UIcon name="refresh" size={12} gold={false} className={spinning ? styles.footerRefreshSpin : undefined} />
         </button>

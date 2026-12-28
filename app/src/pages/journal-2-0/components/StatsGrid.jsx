@@ -1,102 +1,39 @@
 /**
- * Trade Journal stats grid — 6×2 = 12 stat cards.
- * Spec §11.1, §14.6.
+ * What a list of closed trades comes to (spec §11.1, §14.6), from the object of `summaryStats()`: the result first, then
+ * the averages, the single trades and the runs. Break-even trades are in the count and in the averages a trade, not in
+ * the win rate, the average win or the average loss.
  *
- * Pure presentational. Consumes a summary object from `summaryStats()`
- * in calculations.js. BE trades excluded from Win rate, Avg win, Avg
- * Loss per §14.6 — the summary object already honors this.
+ * Trades that another member shares come without their dollars (every one is 0): the figures in dollars are left out then.
  */
-
-import {
-  money,
-  moneySigned,
-  percent,
-  profitFactor as formatPF,
-  holdDaysDisplay,
-} from '../../../lib/journal-2-0'
+import { holdDaysDisplay, moneySigned, percent, profitFactor as formatPF } from '../../../lib/journal-2-0'
+import { WORDING } from '../lib/sampleSize'
+import { plural, rateText, sentence, tooFew } from './analytics/partWords'
+import { Figure, Nothing } from './analytics/parts'
 import styles from './StatsGrid.module.css'
 
-function Card({ label, value, sublabel, valueClass, isPrivate }) {
-  return (
-    <div className={styles.card}>
-      <div className={styles.label}>{label}</div>
-      <div className={`${styles.value} ${valueClass || ''}`} data-private={isPrivate || undefined}>{value}</div>
-      {sublabel && <div className={styles.sublabel}>{sublabel}</div>}
-    </div>
-  )
-}
+const pct = (v) => (v == null ? '—' : percent(v, { dp: 2, signed: true }))
+const dollars = (v) => (v ? moneySigned(v) : '—')   // privacy: a formatter, its figures are `money` below
 
 export default function StatsGrid({ summary }) {
-  if (!summary) {
-    return <div className={styles.empty}>No data</div>
-  }
-
-  const hasTrades = summary.totalTrades > 0
-  const dash = '—'
-
+  if (!summary) return <Nothing>No data</Nothing>
+  const { totalTrades: n, wins, losses, bes, largestWin, largestLoss } = summary
+  const decided = wins + losses
+  const few = decided > 0 && tooFew(decided)
+  const inDollars = !decided || largestWin !== 0 || largestLoss !== 0
   return (
-    <div className={styles.grid} role="group" aria-label="Trade summary stats">
-      <Card
-        label="Total trades"
-        value={summary.totalTrades}
-        sublabel={
-          hasTrades
-            ? `${summary.wins}W / ${summary.losses}L / ${summary.bes}BE`
-            : null
-        }
-      />
-      <Card
-        label="Win rate"
-        value={summary.winRate == null ? dash : percent(summary.winRate, { dp: 1, isRatio: false })}
-      />
-      <Card
-        label="Avg win"
-        value={summary.avgWinPercent == null ? dash : percent(summary.avgWinPercent, { dp: 2, signed: true })}
-        valueClass={summary.avgWinPercent != null ? styles.pos : ''}
-      />
-      <Card
-        label="Avg loss"
-        value={summary.avgLossPercent == null ? dash : percent(summary.avgLossPercent, { dp: 2, signed: true })}
-        valueClass={summary.avgLossPercent != null ? styles.neg : ''}
-      />
-      <Card isPrivate
-        label="Avg P&L / trade"
-        value={summary.avgPnlPerTrade == null ? dash : moneySigned(summary.avgPnlPerTrade)}
-        valueClass={
-          summary.avgPnlPerTrade > 0
-            ? styles.pos
-            : summary.avgPnlPerTrade < 0
-              ? styles.neg
-              : ''
-        }
-      />
-      <Card
-        label="Profit factor"
-        value={hasTrades ? formatPF(summary.profitFactor) : dash}
-      />
-      <Card isPrivate
-        label="Total P&L"
-        value={hasTrades ? moneySigned(summary.totalPnl) : dash}
-        valueClass={
-          summary.totalPnl > 0 ? styles.pos : summary.totalPnl < 0 ? styles.neg : ''
-        }
-      />
-      <Card isPrivate
-        label="Largest win"
-        value={hasTrades && summary.largestWin > 0 ? money(summary.largestWin) : dash}
-        valueClass={summary.largestWin > 0 ? styles.pos : ''}
-      />
-      <Card isPrivate
-        label="Largest loss"
-        value={hasTrades && summary.largestLoss < 0 ? money(summary.largestLoss) : dash}
-        valueClass={summary.largestLoss < 0 ? styles.neg : ''}
-      />
-      <Card
-        label="Avg hold"
-        value={summary.avgHold == null ? dash : holdDaysDisplay(summary.avgHold)}
-      />
-      <Card label="Max consec. wins" value={summary.maxConsecWins} />
-      <Card label="Max consec. losses" value={summary.maxConsecLosses} />
-    </div>
+    <dl className={styles.stats} role="group" aria-label="Trade summary stats" data-dollars={inDollars || undefined}>
+      {inDollars && <Figure label="Total P&L" value={n ? moneySigned(summary.totalPnl) : '—'} sign={summary.totalPnl} money />}
+      <Figure label="Win rate" value={rateText(decided ? wins / decided : null, decided, wins)} few={few} note={few ? sentence(WORDING.too_few) : null} />
+      <Figure label="Trades" value={n.toLocaleString('en-US')} note={n ? `${plural(wins, 'win')}, ${plural(losses, 'loss', 'losses')}${bes ? `, ${bes} even` : ''}` : null} />
+      {inDollars && <Figure label="Average P&L" value={summary.avgPnlPerTrade == null ? '—' : moneySigned(summary.avgPnlPerTrade)} sign={summary.avgPnlPerTrade} money />}
+      {inDollars && <Figure label="Profit factor" value={n ? formatPF(summary.profitFactor) : '—'} />}
+      <Figure label="Average hold" value={summary.avgHold == null ? '—' : holdDaysDisplay(summary.avgHold)} />
+      <Figure label="Average win" value={pct(summary.avgWinPercent)} sign={summary.avgWinPercent} />
+      <Figure label="Average loss" value={pct(summary.avgLossPercent)} sign={summary.avgLossPercent} />
+      {inDollars && <Figure label="Largest win" value={dollars(Math.max(0, largestWin))} sign={Math.max(0, largestWin)} money />}
+      {inDollars && <Figure label="Largest loss" value={dollars(Math.min(0, largestLoss))} sign={Math.min(0, largestLoss)} money />}
+      <Figure label="Longest winning streak" value={n ? plural(summary.maxConsecWins, 'win') : '—'} />
+      <Figure label="Longest losing streak" value={n ? plural(summary.maxConsecLosses, 'loss', 'losses') : '—'} />
+    </dl>
   )
 }

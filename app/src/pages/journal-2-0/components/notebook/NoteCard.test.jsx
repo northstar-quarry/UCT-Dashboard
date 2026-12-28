@@ -89,8 +89,9 @@ describe('NoteCard — wave 5 selection', () => {
   })
 })
 
-// Notebook simplify, Task 3: `layout="row"`, the notes list's default. Line one the title, line two the meta line in
-// this order: relative date, $TICKER, up to three tags (muted text), the subtitle; then the lock and "Not synced" marks.
+// Notebook simplify, Task 3: `layout="row"`, the notes list's default. Line one the title with the date at the row's end,
+// line two the meta line in this order: $TICKER, up to three tags (muted text), the subtitle; then the lock and "Not
+// synced" marks.
 describe('NoteCard — the row layout', () => {
   const full = note({
     ticker: 'NVDA', tags: ['semis', 'thesis', 'ai', 'extra'], subtitle: 'Data centre cycle', locked: true,
@@ -98,12 +99,13 @@ describe('NoteCard — the row layout', () => {
   const metaWords = (container) => [...container.querySelector('[data-note-meta]').children]
     .map((el) => el.getAttribute('aria-label') || el.textContent.trim())
 
-  it('the title, then the meta line: date, ticker, three tags at most, subtitle, then the marks', () => {
+  it('the title, the meta line (ticker, three tags at most, subtitle, then the marks), the date at the end', () => {
     const { container } = render(<NoteCard note={full} onOpen={vi.fn()} layout="row" blocked />)
     expect(container.querySelector('[data-note-title]')).toHaveTextContent('NVDA thesis')
-    const words = metaWords(container)
-    expect(words[0]).toBe('now')
-    expect(words.slice(1)).toEqual(['$NVDA', '#semis', '#thesis', '#ai', 'Data centre cycle', 'Locked', BLOCKED_BADGE])
+    expect(metaWords(container)).toEqual(['$NVDA', '#semis', '#thesis', '#ai', 'Data centre cycle', 'Locked', BLOCKED_BADGE])
+    const date = container.querySelector('[data-note-date]')
+    expect(date).toHaveTextContent(/^Just now$/)
+    expect(date.nextElementSibling).toBeNull()                             // the last thing in the row
   })
 
   it('opens the note on click; the hub identity stays on ONE element, the button', () => {
@@ -146,7 +148,7 @@ describe('NoteCard — the row layout', () => {
     expect(onUnarchive).toHaveBeenCalledWith(full)
   })
 
-  it('`selecting` marks a row so its tick box shows with nothing hovered; a card ignores it', () => {
+  it('`selecting` marks a note so its tick box shows with nothing hovered, a row and a card alike', () => {
     const { container, rerender } = render(
       <NoteCard note={full} onOpen={vi.fn()} layout="row" selectable onToggleSelect={vi.fn()} />,
     )
@@ -155,7 +157,21 @@ describe('NoteCard — the row layout', () => {
     rerender(<NoteCard note={full} onOpen={vi.fn()} layout="row" selectable selecting onToggleSelect={vi.fn()} />)
     expect(wrap().className).toMatch(/_selectingAny_/)
     rerender(<NoteCard note={full} onOpen={vi.fn()} selectable selecting onToggleSelect={vi.fn()} />)
-    expect(wrap().className).not.toMatch(/_selectingAny_|_selectRow_/)    // Cards are unchanged
+    expect(wrap().className).toMatch(/_selectingAny_/)
+    expect(wrap().className).not.toMatch(/_selectRow_/)
+  })
+
+  it('`pickOnPress` ("Select" is on, touch): a press on the note ticks it and does not open it', () => {
+    const onOpen = vi.fn(), onToggleSelect = vi.fn()
+    const { container, rerender } = render(
+      <NoteCard note={full} onOpen={onOpen} layout="row" selectable pickOnPress onToggleSelect={onToggleSelect} />,
+    )
+    fireEvent.click(container.querySelector('[data-note-card-id]'))
+    expect(onToggleSelect).toHaveBeenCalledWith(full, { shift: false })
+    expect(onOpen).not.toHaveBeenCalled()
+    rerender(<NoteCard note={full} onOpen={onOpen} layout="row" selectable onToggleSelect={onToggleSelect} />)   // CONTROL
+    fireEvent.click(container.querySelector('[data-note-card-id]'))
+    expect(onOpen).toHaveBeenCalledWith(full)
   })
 })
 

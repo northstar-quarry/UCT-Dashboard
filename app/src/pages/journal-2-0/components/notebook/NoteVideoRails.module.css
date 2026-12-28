@@ -1,241 +1,60 @@
-/* Watch rails for a Notebook video-note — visual language mirrors the Desk
-   theater's rails (VideoDockSlot.module.css) so a session reads the same in
-   both places. */
-.rail {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.insHead {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
+/* What a video note's Desk session was about, beside the note (NoteVideoRails.jsx): the same content as the Desk theater's rails. */
+.rail { display: flex; flex-direction: column; gap: 24px; min-width: 0; color: var(--set-text); font-size: var(--text-md); }
+.insHead { margin-bottom: 8px; color: var(--set-dim); font-size: var(--text-base); font-weight: 600; }
 
 /* ── Chapters ── */
-.chapterList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 260px;
-  overflow-y: auto;
-}
+.chapterList { max-height: 260px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .chapterRow {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
-  text-align: left;
-  padding: 6px 8px;
-  border: none;
-  border-radius: var(--radius-lg);
-  background: transparent;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out);
+  display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 28px; padding: 4px 8px; border: 0; border-radius: var(--radius-md); background: none;
+  color: inherit; font: inherit; line-height: 1.4; text-align: left; cursor: pointer;
 }
-.chapterRow:hover {
-  background: var(--set-soft);
-}
-.chapterRowActive {
-  background: var(--set-soft-hi);
-  box-shadow: inset 2px 0 0 var(--ut-gold);
-}
-.chapterRowActive .chapterTitle {
-  color: var(--text-bright);
-  font-weight: 600;
-}
-.chapterRowActive .chapterTime {
-  color: var(--text-bright);
-}
-.chapterTime {
-  flex: none;
-  min-width: 52px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
-  color: var(--text-bright);
-  font-variant-numeric: tabular-nums;
-}
-.chapterTitle {
-  font-size: 13px;
-  color: var(--text-bright);
-  line-height: 1.35;
-}
+.chapterRow:hover { background: var(--set-soft); }
+.chapterRowActive { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 0 50% / 2px calc(100% - 12px) no-repeat, var(--set-soft); color: var(--set-bright); font-weight: 500; } /* gold: the part that is playing */
+.chapterTime { flex: none; min-width: 40px; color: var(--set-faint); font-size: var(--text-base); font-weight: 400; font-variant-numeric: tabular-nums; }
+.chapterTitle { min-width: 0; }
 
-/* ── Setups covered — deep-link into the Setup Library ── */
-.setupRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+/* ── Setups covered: each opens in the Setup Library ── */
+.setupRow,
+.tickerRow { display: flex; flex-wrap: wrap; gap: 4px; }
 .setupChip {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--text-bright);
-  padding: 4px 11px;
-  border-radius: var(--radius-pill);
-  border: 1px solid color-mix(in srgb, var(--set-good) 42%, transparent);
-  background: color-mix(in srgb, var(--set-good) 12%, transparent);
-  cursor: pointer;
-  text-decoration: none;
-  transition: background var(--duration-fast) var(--ease-out);
+  display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: var(--radius-md); background: var(--set-soft); color: var(--set-text);
+  font-size: var(--text-base); font-weight: 500; text-decoration: none; cursor: pointer;
 }
-.setupChip:hover { background: color-mix(in srgb, var(--set-good) 24%, transparent); }
-/* Wave 8 (8A, A5): the app's focus gold -- the literal green measured 2.3:1 on light. */
-.setupChip:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.setupChip:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 
 /* ── Recap poster ── */
-.posterLink {
-  display: block;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid var(--set-edge);
-  line-height: 0;
-}
-.poster {
-  display: block;
-  width: 100%;
-  height: auto;
-}
+.posterLink { display: block; overflow: hidden; border-radius: var(--radius-lg); line-height: 0; }
+.poster { display: block; width: 100%; height: auto; }
 
 /* ── Key takeaways ── */
-.summaryList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.summaryList li {
-  position: relative;
-  padding-left: 16px;
-  margin-bottom: 7px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-bright);
-}
-.summaryList li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 7px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-bright);
-}
+.summaryList { margin: 0; padding: 0 0 0 16px; }
+.summaryList li { margin-bottom: 8px; line-height: 1.5; }
+.summaryList li::marker { color: var(--set-faint); }
 
 /* ── Tickers covered ── */
-.tickersToggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
-  text-align: left;
-}
-.tickersToggle .insHead {
-  margin-bottom: 0;
-}
-.tickersChevron {
-  flex: none;
-  color: var(--text-muted);
-  transform: rotate(-90deg); /* collapsed → points right */
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-.tickersChevronOpen {
-  transform: rotate(0deg);
-}
-.tickersCount {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-bright);
-  background: var(--set-soft-hi);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-pill);
-  padding: 0 7px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-}
-.tickerScroll {
-  margin-top: 8px;
-  max-height: 168px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-.tickerRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.tickerChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-accent);
-  background: var(--set-soft-hi);
-  transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
-}
-.tickerChip:hover {
-  background: var(--set-soft-hi);
-  border-color: var(--border-accent);
-}
-.tickerChipActive {
-  background: var(--set-soft-hi);
-  border-color: transparent;
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-.tickerSym {
-  border: none;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--text-bright);
-}
-.tickerSym:hover {
-  text-decoration: underline;
-}
-.tickerTime {
-  border: none;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.tickerTime:hover {
-  color: var(--text-bright);
-}
+.tickersToggle { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; min-height: 24px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; font: inherit; text-align: left; cursor: pointer; }
+.tickersToggle .insHead { margin: 0; }
+.tickersToggle:hover .insHead { color: var(--set-text); }
+.tickersChevron { flex: none; color: var(--set-faint); transform: rotate(-90deg); transition: transform var(--duration-fast) var(--ease-out); } /* closed: points right */
+.tickersChevronOpen { transform: none; }
+.tickersCount { color: var(--set-faint); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
+.tickerScroll { max-height: 168px; margin-top: 4px; overflow-y: auto; }
+.tickerChip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border-radius: var(--radius-md); background: var(--set-soft); }
+.tickerChipActive { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 50% 100% / calc(100% - 12px) 2px no-repeat, var(--set-soft-hi); }
+.tickerSym,
+.tickerTime { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.tickerSym { color: var(--set-text); font-size: var(--text-base); font-weight: 600; }
+.tickerTime { color: var(--set-faint); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
+.tickerSym:hover,
+.tickerTime:hover { color: var(--set-bright); text-decoration: underline; text-underline-offset: 3px; }
 
-/* ── Loading skeletons ── */
-.skelList {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.skelRow { height: 30px; border-radius: var(--radius-lg); }
-.skelLine { height: 13px; border-radius: var(--radius-md); }
+/* ── Waiting ── */
+.skelList { display: flex; flex-direction: column; gap: 8px; }
+.skelRow { height: 28px; border-radius: var(--radius-md); }
+.skelLine { height: 13px; border-radius: var(--radius-sm); }
 .skelLine:nth-child(3n) { width: 72%; }
 .skelRow,
-.skelLine {
-  background: linear-gradient(90deg,
-    color-mix(in srgb, var(--set-tint) 4%, transparent) 25%,
-    var(--set-soft-top) 37%,
-    color-mix(in srgb, var(--set-tint) 4%, transparent) 63%);
-  background-size: 400% 100%;
-  animation: skelShimmer 1.4s ease infinite;
-}
+.skelLine { background: linear-gradient(90deg, var(--set-soft) 25%, var(--set-soft-hi) 37%, var(--set-soft) 63%); background-size: 400% 100%; animation: skelShimmer 1.4s ease infinite; }
 @keyframes skelShimmer {
   0% { background-position: 100% 0; }
   100% { background-position: 0 0; }
@@ -245,13 +64,19 @@
   .skelLine { animation: none; }
 }
 
-/* Visible keyboard focus. */
 .chapterRow:focus-visible,
+.setupChip:focus-visible,
 .tickersToggle:focus-visible,
 .tickerSym:focus-visible,
 .tickerTime:focus-visible,
-.posterLink:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-  border-radius: var(--radius-md);
+.posterLink:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; border-radius: var(--radius-md); }
+
+@media (max-width: 1024px) {
+  .chapterRow,
+  .setupChip,
+  .tickersToggle,
+  .tickerSym,
+  .tickerTime { min-height: var(--tap-min); }
+  .tickerSym,
+  .tickerTime { min-width: 32px; }
 }

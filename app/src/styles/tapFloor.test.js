@@ -133,12 +133,25 @@ describe('the 44px touch floor covers TABLET, not just phone', () => {
   })
 })
 
-// Wave 8 (Task 8.15): the widget builder. Its controls are the member-facing surface of built widgets, and spec 5.11
-// requires every one of them -- view thumbnails and chip remove buttons included -- to be a 44px target at EVERY
-// touch tier. The rule above only catches a phone-only floor; it says nothing about a control with NO floor. This
-// derives the builder's controls from its own stylesheet (every class whose rule sets `cursor: pointer`), so a
-// control added tomorrow is covered the day it lands, and asks that each is floored at 390 AND 820.
-const BUILDER_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'widgetBuilder', 'WidgetBuilderSheet.module.css')
+// The Notebook's windows: My tools, Manage templates, the Template library, the widget builder and its examples, the
+// routine and tracker editors, the import, the first run. They are made of ONE set of controls
+// (library/parts.module.css) and some have a few of their own. With a mouse they are quiet; spec 5.11 requires every
+// one of them -- view choices and remove buttons included -- to be a 44px target at EVERY touch tier. The rule above
+// only catches a phone-only floor; it says nothing about a control with NO floor. This derives the controls from the
+// stylesheets (every class whose rule sets `cursor: pointer`), so a control added tomorrow is covered the day it
+// lands, and asks that each is floored at 390 AND 820.
+const NOTEBOOK = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook')
+const WINDOWS = [
+  ['the controls they share', 'library/parts.module.css', ['.btn', '.link', '.tab', '.rowMain', '.itemMain', '.tick']],
+  ['My tools', 'myTools/myTools.module.css', ['.noteLink', '.option']],
+  ['Manage templates', 'styles/StylesManager.module.css', ['.iconChoice']],
+  ['sharing and using a template', 'library/library.module.css', ['.btn', '.btnPrimary', '.switch', '.check', '.choice']],
+  ['the widget builder', 'widgetBuilder/WidgetBuilderSheet.module.css', ['.summaryBar']],
+  ['"Start from an example"', 'widgetBuilder/ExamplesGallery.module.css', ['.card']],
+  ['"Your own fields"', 'widgetBuilder/sections/FormulaSection.module.css', ['.option']],
+  ['the import', 'import/ImportWizard.module.css', ['.pick']],
+  ['the first run', 'FirstRunSheet.module.css', ['.option']],
+]
 
 /** Classes whose rule declares `cursor: pointer` (the last class of each comma-separated part, as above). */
 function clickableClasses(css) {
@@ -161,124 +174,12 @@ function unflooredAt(css, width) {
   return [...clickableClasses(clean)].filter((c) => !floored.has(c)).sort()
 }
 
-describe('the widget builder floors every control at 44px on touch', () => {
-  it('the builder has clickable controls at all (non-vacuity)', () => {
-    const classes = clickableClasses(stripComments(readFileSync(BUILDER_CSS, 'utf8')))
-    for (const c of ['.chip', '.chipRemove', '.thumb', '.option', '.btnPrimary', '.summaryBar']) expect(classes).toContain(c)
-  })
-
-  it('every clickable class is floored at phone AND tablet width', () => {
-    const css = readFileSync(BUILDER_CSS, 'utf8')
-    expect(unflooredAt(css, 390), 'no 44px floor at 390px').toEqual([])
-    expect(unflooredAt(css, 820), 'no 44px floor at 820px').toEqual([])
-  })
-
-  it('CONTROL: a clickable class with no floor is SEEN', () => {
-    const bad = '.a { cursor: pointer; } .b { cursor: pointer; }\n@media (max-width: 1024px) { .a { min-height: var(--tap-min); } }'
-    expect(unflooredAt(bad, 390)).toEqual(['.b'])
-    expect(unflooredAt(bad, 820)).toEqual(['.b'])
-    const phoneOnly = '.a { cursor: pointer; }\n@media (max-width: 640px) { .a { min-height: var(--tap-min); } }'
-    expect(unflooredAt(phoneOnly, 820)).toEqual(['.a'])
-  })
-})
-
-// Wave 8 (Task 8.17): My tools. The owner's bar for it is "every control is 44 px or larger", at EVERY width, so this
-// asks more than the builder rail does: each clickable class (derived from the stylesheet, as above) must be floored at
-// 390, 820 AND 1200 px, which in practice means in its base rule.
-const MY_TOOLS_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'myTools', 'myTools.module.css')
-
-describe('My tools floors every control at 44px at every width', () => {
-  it('My tools has clickable controls at all (non-vacuity)', () => {
-    const classes = clickableClasses(stripComments(readFileSync(MY_TOOLS_CSS, 'utf8')))
-    for (const c of ['.btn', '.btnPrimary', '.btnDanger', '.filter', '.moreBtn', '.backBtn', '.linkBtn', '.noteLink', '.option']) {
-      expect(classes).toContain(c)
-    }
-  })
-
-  it('every clickable class is floored at phone, tablet AND desktop width', () => {
-    const css = readFileSync(MY_TOOLS_CSS, 'utf8')
-    expect(unflooredAt(css, 390), 'no 44px floor at 390px').toEqual([])
-    expect(unflooredAt(css, 820), 'no 44px floor at 820px').toEqual([])
-    expect(unflooredAt(css, 1200), 'no 44px floor at 1200px').toEqual([])
-  })
-
-  it('CONTROL: a control floored on touch only is SEEN at desktop width', () => {
-    const touchOnly = '.a { cursor: pointer; }\n@media (max-width: 1024px) { .a { min-height: var(--tap-min); } }'
-    expect(unflooredAt(touchOnly, 820)).toEqual([])
-    expect(unflooredAt(touchOnly, 1200)).toEqual(['.a'])
-  })
-})
-
-// Wave 8 (Task 8.16): "Start from an example", the builder's start screen. Its cards, Start blank, the sample banner's
-// two links and Try again are 44 px at EVERY width (the My tools bar), derived from its own stylesheet as above.
-const GALLERY_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'widgetBuilder', 'ExamplesGallery.module.css')
-
-describe('the examples gallery floors every control at 44px at every width', () => {
-  it('the gallery has clickable controls at all (non-vacuity)', () => {
-    const classes = clickableClasses(stripComments(readFileSync(GALLERY_CSS, 'utf8')))
-    for (const c of ['.card', '.btn', '.btnPrimary', '.linkBtn']) expect(classes).toContain(c)
-  })
-
-  it('every clickable class is floored at phone, tablet AND desktop width', () => {
-    const css = readFileSync(GALLERY_CSS, 'utf8')
-    expect(unflooredAt(css, 390), 'no 44px floor at 390px').toEqual([])
-    expect(unflooredAt(css, 820), 'no 44px floor at 820px').toEqual([])
-    expect(unflooredAt(css, 1200), 'no 44px floor at 1200px').toEqual([])
-  })
-})
-
-// Wave 9 (Task 9.16): the routine and tracker editors. The My tools bar: every clickable class (derived from the
-// stylesheet, as above) is floored at 390, 820 AND 1200 px, and so is every text field and select, at 16 px or larger
-// so a phone does not zoom into it.
-const ROUTINES_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'routines', 'routines.module.css')
-
-/** The font-size a class's base rule declares, '' when none. */
-function baseFontSize(css, cls) {
-  const rule = /([^{}]+)\{([^{}]*)\}/g
-  let m
-  let found = ''
-  while ((m = rule.exec(withoutMedia(stripComments(css))))) {
-    const parts = m[1].split(',').map((p) => p.trim())
-    if (!parts.includes(cls)) continue
-    const fs = /font-size:\s*([^;]+);/.exec(m[2])
-    if (fs) found = fs[1].trim()
-  }
-  return found
+/** Classes whose HEIGHT is pinned to `var(--tap-min)` at `width` (a floor on the width alone is not a finger target). */
+function tallAt(css, width) {
+  const clean = stripComments(css)
+  const only = (block) => tapTargetClasses(block.replace(/min-width:\s*var\(--tap-min[^;]*;/g, ''))
+  return new Set([...only(mediaBodies(clean, width)), ...only(withoutMedia(clean))])
 }
-
-describe('the routine and tracker editors floor every control at 44px at every width', () => {
-  it('the editors have clickable controls at all (non-vacuity)', () => {
-    const classes = clickableClasses(stripComments(readFileSync(ROUTINES_CSS, 'utf8')))
-    for (const c of ['.btn', '.btnPrimary', '.btnDanger', '.chip', '.day', '.iconBtn', '.switch', '.radioRow', '.select', '.linkBtn', '.noteLink', '.backBtn']) {
-      expect(classes).toContain(c)
-    }
-  })
-
-  it('every clickable class is floored at phone, tablet AND desktop width', () => {
-    const css = readFileSync(ROUTINES_CSS, 'utf8')
-    expect(unflooredAt(css, 390), 'no 44px floor at 390px').toEqual([])
-    expect(unflooredAt(css, 820), 'no 44px floor at 820px').toEqual([])
-    expect(unflooredAt(css, 1200), 'no 44px floor at 1200px').toEqual([])
-  })
-
-  it('text fields and selects are floored too, at 16px type or larger', () => {
-    const css = readFileSync(ROUTINES_CSS, 'utf8')
-    const floored = tapTargetClasses(withoutMedia(stripComments(css)))
-    for (const c of ['.input', '.select']) {
-      expect(floored, `${c} has no 44px floor`).toContain(c)
-      expect(baseFontSize(css, c)).toMatch(/^max\(16px,|^(1[6-9]|[2-9]\d)px$/)
-    }
-  })
-
-  it('CONTROL: a field at 14px type is SEEN', () => {
-    expect(baseFontSize('.input { font-size: 14px; min-height: var(--tap-min); }', '.input')).not.toMatch(/^max\(16px,|^(1[6-9]|[2-9]\d)px$/)
-  })
-})
-
-// Wave 9 (Task 9.18): My tools' Routines and Trackers tabs. Their rows ARE My tools rows (the `.row` class of
-// myTools.module.css, floored above with every other My tools control), and a row is 56px at phone width: a list row
-// is a finger target as a whole, so it gets more than the 44px a single control gets.
-const TOOLS_TAB = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'myTools', 'ToolsTab.jsx')
 
 /** Whether a `@media` condition applies at `width` (the same reading `mediaBodies` makes). */
 function mediaApplies(cond, width) {
@@ -322,48 +223,86 @@ function minHeightAt(css, cls, width) {
   return won
 }
 
-// Follow-up C: the rows live in myTools/TemplateList.jsx (the list the tab and the template manager both render).
-// Wave 11 (Task 11.19): the Templates tab's rows are My tools rows too (56px), and every control in the tab wears a
-// class from myTools.module.css, so the floors above cover it. Read from the source, never a list typed here.
-const TEMPLATES_TAB = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'myTools', 'TemplateList.jsx')
-const classNamesIn = (src) => [...src.matchAll(/styles\.([A-Za-z][\w]*)/g)].map((m) => m[1])
-
-describe('My tools: the Templates tab rows are 56px and every control is floored', () => {
-  it('the template rows are drawn with My tools’ own row class, from My tools’ own stylesheet', () => {
-    const src = readFileSync(TEMPLATES_TAB, 'utf8')
-    expect(src).toMatch(/className=\{`\$\{styles\.row\}/)
-    expect(src).toMatch(/import styles from '\.\/myTools\.module\.css'/)
-    expect(src).not.toMatch(/style=\{\{/)                                   // no inline geometry beside the floors
+describe('the Notebook windows floor every control at 44px on touch', () => {
+  it.each(WINDOWS)('%s: it has clickable controls at all (non-vacuity)', (_name, file, some) => {
+    const classes = clickableClasses(stripComments(readFileSync(join(NOTEBOOK, file), 'utf8')))
+    for (const c of some) expect(classes).toContain(c)
   })
 
-  it('every class the tab uses exists in myTools.module.css (so the floors above reach it)', () => {
-    const css = readFileSync(MY_TOOLS_CSS, 'utf8')
-    const used = [...new Set(classNamesIn(readFileSync(TEMPLATES_TAB, 'utf8')))]
-    expect(used.length).toBeGreaterThan(10)                               // non-vacuity
-    expect(used.filter((c) => !new RegExp(`\\.${c}(?![\\w-])`).test(css))).toEqual([])
-    expect(classNamesIn('<b className={styles.nope} />')).toEqual(['nope'])  // CONTROL: the reader sees one
+  it.each(WINDOWS)('%s: every clickable class is 44px tall at phone AND tablet width', (_name, file) => {
+    const css = readFileSync(join(NOTEBOOK, file), 'utf8')
+    for (const w of [390, 820]) {
+      expect(unflooredAt(css, w), `no 44px floor at ${w}px`).toEqual([])
+      const tall = tallAt(css, w)
+      expect([...clickableClasses(stripComments(css))].filter((c) => !tall.has(c)), `a width floor only at ${w}px`).toEqual([])
+    }
+  })
+
+  it('a button is 44px WIDE too (an icon, "All", "OK")', () => {
+    const css = stripComments(readFileSync(join(NOTEBOOK, 'library/parts.module.css'), 'utf8'))
+    for (const w of [390, 820]) {
+      expect(tapTargetClasses(mediaBodies(css, w).replace(/min-height:\s*var\(--tap-min[^;]*;/g, '')), `at ${w}px`).toContain('.btn')
+    }
+  })
+
+  it('CONTROL: a clickable class with no floor, or floored on the phone or on its width only, is SEEN', () => {
+    const bad = '.a { cursor: pointer; } .b { cursor: pointer; }\n@media (max-width: 1024px) { .a { min-height: var(--tap-min); } }'
+    expect(unflooredAt(bad, 390)).toEqual(['.b'])
+    expect(unflooredAt(bad, 820)).toEqual(['.b'])
+    const phoneOnly = '.a { cursor: pointer; }\n@media (max-width: 640px) { .a { min-height: var(--tap-min); } }'
+    expect(unflooredAt(phoneOnly, 820)).toEqual(['.a'])
+    expect([...tallAt('@media (max-width: 1024px) { .a { min-width: var(--tap-min); } }', 390)]).toEqual([])
+    expect([...tallAt('@media (max-width: 1024px) { .a { min-height: var(--tap-min); } }', 390)]).toEqual(['.a'])
   })
 })
 
-describe('My tools: the Routines and Trackers rows are 56px on phone', () => {
-  it('the tool rows are drawn with My tools’ own row class', () => {
-    const src = readFileSync(TOOLS_TAB, 'utf8')
-    expect(src).toMatch(/className=\{`\$\{styles\.row\}/)
-    expect(src).toMatch(/import styles from '\.\/myTools\.module\.css'/)
+// A text field in those windows: 44px tall on touch, and its words at 16px or larger there, so a phone does not zoom
+// into it. The size is the one rule of tokens.css for every field of the app.
+describe('the Notebook windows: a field is 44px tall and 16px in type on touch', () => {
+  it.each([
+    ['library/parts.module.css', ['.input']],
+    ['library/library.module.css', ['.input', '.textarea']],
+  ])('%s: the fields are floored at phone AND tablet width', (file, fields) => {
+    const css = readFileSync(join(NOTEBOOK, file), 'utf8')
+    for (const w of [390, 820]) for (const c of fields) expect(tallAt(css, w), `${c} at ${w}px`).toContain(c)
   })
 
-  it('a row is at least 56px at 390, 820 and 1200px', () => {
-    const css = readFileSync(MY_TOOLS_CSS, 'utf8')
-    for (const w of [390, 820, 1200]) expect(minHeightAt(css, '.row', w), `at ${w}px`).toBeGreaterThanOrEqual(56)
+  const fieldSize = (css, width) => /input, select, textarea\s*\{\s*font-size:\s*(\d+)px\s*!important/
+    .exec(mediaBodies(stripComments(css), width))?.[1]
+  it('every field of the app is 16px in type at 390 and 820, whatever its own rule says', () => {
+    const css = readFileSync(join(SRC, 'styles', 'tokens.css'), 'utf8')
+    for (const w of [390, 820]) expect(Number(fieldSize(css, w)), `at ${w}px`).toBeGreaterThanOrEqual(16)
+    expect(fieldSize(css, 1200)).toBeUndefined()
   })
 
-  it('CONTROL: a row floored at 44px, or only on desktop, is SEEN', () => {
-    expect(minHeightAt('.row { min-height: 44px; }', '.row', 390)).toBeLessThan(56)
-    expect(minHeightAt('@media (min-width: 1025px) { .row { min-height: 56px; } }', '.row', 390)).toBeLessThan(56)
-    expect(minHeightAt('.row { min-height: 56px; }', '.row', 390)).toBe(56)
+  it('CONTROL: a phone-only size is not a tablet one', () => {
+    const phone = '@media (max-width: 640px) { input, select, textarea { font-size: 16px !important; } }'
+    expect(fieldSize(phone, 390)).toBe('16')
+    expect(fieldSize(phone, 820)).toBeUndefined()
+  })
+})
+
+// My tools and Manage templates: a member's own thing is ONE row (library/ItemRow.jsx), and the row itself opens it.
+describe('My tools: a row is one finger target, from the shared parts', () => {
+  const rowSrc = readFileSync(join(NOTEBOOK, 'library', 'ItemRow.jsx'), 'utf8')
+
+  it.each(['WidgetsTab.jsx', 'ToolsTab.jsx', 'TemplateList.jsx'])('%s draws its rows with ItemRow', (file) => {
+    const src = readFileSync(join(NOTEBOOK, 'myTools', file), 'utf8')
+    expect(src).toMatch(/import ItemRow from '\.\.\/library\/ItemRow'/)
+    expect(src).toMatch(/<ItemRow\b/)
+    expect(src).not.toMatch(/style=\{\{/)                                   // no inline geometry beside the floors
   })
 
-  it('CONTROL: the WINNING rule is read, so a phone override below 56px is SEEN under a 56px base', () => {
+  it('the row is its parts’ `.item` and `.itemMain`: 36px with a mouse, 44px under a finger', () => {
+    expect(rowSrc).toMatch(/import p from '\.\/parts\.module\.css'/)
+    expect(rowSrc).toMatch(/p\.itemMain/)
+    expect(rowSrc).not.toMatch(/style=\{\{/)
+    const css = readFileSync(join(NOTEBOOK, 'library/parts.module.css'), 'utf8')
+    expect(minHeightAt(css, '.itemMain', 1200)).toBeGreaterThanOrEqual(36)
+    for (const w of [390, 820]) expect(tallAt(css, w), `at ${w}px`).toContain('.itemMain')
+  })
+
+  it('CONTROL: the WINNING rule is read, so a lower override is SEEN', () => {
     const lowered = '.row { min-height: 56px; }\n@media (max-width: 640px) { .row { min-height: 40px; } }'
     expect(minHeightAt(lowered, '.row', 390)).toBe(40)
     expect(minHeightAt(lowered, '.row', 820)).toBe(56)                // the phone block does not apply there
@@ -372,85 +311,30 @@ describe('My tools: the Routines and Trackers rows are 56px on phone', () => {
   })
 })
 
-// Wave 10 (Task 10.16): "Your own fields" in the widget builder. The My tools bar: every clickable class (derived
-// from the stylesheet, as above: the autocomplete options, "Add as a measure", "Split by this", "Filter by this",
-// Remove) is floored at 390, 820 AND 1200 px, and the Name, Formula and Format fields are floored too, at 16 px type
-// or larger so a phone does not zoom into them.
-const FORMULA_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'widgetBuilder', 'sections', 'FormulaSection.module.css')
+// The cards of a note. Everything a card can do is in its one "…" (CardMenu.module.css); what it asks while it is being
+// set up, and its answers, are the frame's (widgets/SnapshotFrame.module.css). The ready-made cards have nothing of their
+// own to press: their bars and cells are pictures. Derived from the stylesheets, so a control added tomorrow is covered
+// the day it lands.
+const CARDS = join(NOTEBOOK, 'widgets')
 
-describe('"Your own fields" floors every control at 44px at every width', () => {
-  it('the section has clickable controls at all (non-vacuity)', () => {
-    const classes = clickableClasses(stripComments(readFileSync(FORMULA_CSS, 'utf8')))
-    for (const c of ['.option', '.offer', '.remove']) expect(classes).toContain(c)
+describe('the cards of a note floor every control at 44px on touch', () => {
+  it('a ready-made card has no control of its own, and its bars are thin pictures', () => {
+    const css = stripComments(readFileSync(join(CARDS, 'DedicatedEmbeds.module.css'), 'utf8'))
+    expect(clickableClasses(css)).toEqual(new Set())
+    expect(/\.bar\s*\{[^}]*height:\s*10px/.test(withoutMedia(css))).toBe(true)
   })
 
-  it('every clickable class is floored at phone, tablet AND desktop width', () => {
-    const css = readFileSync(FORMULA_CSS, 'utf8')
+  it('every clickable class of the frame they share is floored at phone AND tablet width', () => {
+    const css = readFileSync(join(CARDS, 'SnapshotFrame.module.css'), 'utf8')
+    for (const c of ['.btn', '.main']) expect(clickableClasses(stripComments(css))).toContain(c)
     expect(unflooredAt(css, 390), 'no 44px floor at 390px').toEqual([])
     expect(unflooredAt(css, 820), 'no 44px floor at 820px').toEqual([])
-    expect(unflooredAt(css, 1200), 'no 44px floor at 1200px').toEqual([])
   })
 
-  it('the Name, Formula and Format fields are floored too, at 16px type or larger', () => {
-    const css = readFileSync(FORMULA_CSS, 'utf8')
-    const floored = tapTargetClasses(withoutMedia(stripComments(css)))
-    for (const c of ['.input', '.box']) {
-      expect(floored, `${c} has no 44px floor`).toContain(c)
-      expect(baseFontSize(css, c)).toMatch(/^max\(16px,|^(1[6-9]|[2-9]\d)px$/)
-    }
-  })
-})
-
-// Wave 10 (Task 10.15): the seven ready-made widget embeds. Their one control of their own is "Show as table" (the
-// n/a reasons and See it now are the snapshot frame's, floored above); it is floored at 390, 820 AND 1200 px, derived
-// from the stylesheet so a control added tomorrow is covered the day it lands.
-const DEDICATED_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'widgets', 'DedicatedEmbeds.module.css')
-
-describe('the dedicated widget embeds floor every control at 44px at every width', () => {
-  it('the embeds have clickable controls at all (non-vacuity)', () => {
-    const classes = clickableClasses(stripComments(readFileSync(DEDICATED_CSS, 'utf8')))
-    expect(classes).toContain('.tableToggle')
-  })
-
-  it('every clickable class is floored at phone, tablet AND desktop width', () => {
-    const css = readFileSync(DEDICATED_CSS, 'utf8')
-    expect(unflooredAt(css, 390), 'no 44px floor at 390px').toEqual([])
-    expect(unflooredAt(css, 820), 'no 44px floor at 820px').toEqual([])
-    expect(unflooredAt(css, 1200), 'no 44px floor at 1200px').toEqual([])
-  })
-
-  it('every bar is drawn 44 px tall', () => {
-    const css = stripComments(readFileSync(DEDICATED_CSS, 'utf8'))
-    expect(/\.bar\s*\{[^}]*height:\s*44px/.test(withoutMedia(css))).toBe(true)
-  })
-})
-
-// Wave 11 (Task 11.15): the template library's sheets (the share preview first; Tasks 11.16, 11.17 and 11.19 add to the
-// same stylesheet, ruling W11-R16). The My tools bar: every clickable class (derived from the stylesheet, as above) is
-// floored at 390, 820 AND 1200 px, and every text field and select is floored too, at 16 px type or larger.
-const LIBRARY_CSS = join(SRC, 'pages', 'journal-2-0', 'components', 'notebook', 'library', 'library.module.css')
-
-describe('the template library floors every control at 44px at every width', () => {
-  it('the library has clickable controls at all (non-vacuity)', () => {
-    const classes = clickableClasses(stripComments(readFileSync(LIBRARY_CSS, 'utf8')))
-    for (const c of ['.btn', '.btnPrimary', '.switch', '.check']) expect(classes).toContain(c)
-    // Task 11.17: the adoption sheet's radio and checkbox answers ("Use your …", "Any setup") are whole-row targets.
-    expect(classes).toContain('.choice')
-  })
-
-  it('every clickable class is floored at phone, tablet AND desktop width', () => {
-    const css = readFileSync(LIBRARY_CSS, 'utf8')
-    expect(unflooredAt(css, 390), 'no 44px floor at 390px').toEqual([])
-    expect(unflooredAt(css, 820), 'no 44px floor at 820px').toEqual([])
-    expect(unflooredAt(css, 1200), 'no 44px floor at 1200px').toEqual([])
-  })
-
-  it('text fields and selects are floored too, at 16px type or larger', () => {
-    const css = readFileSync(LIBRARY_CSS, 'utf8')
-    const floored = tapTargetClasses(withoutMedia(stripComments(css)))
-    for (const c of ['.input', '.select', '.textarea']) {
-      expect(floored, `${c} has no 44px floor`).toContain(c)
-      expect(baseFontSize(css, c)).toMatch(/^max\(16px,|^(1[6-9]|[2-9]\d)px$/)
+  it('the "…" is a finger\'s square on phone AND tablet', () => {
+    const css = stripComments(readFileSync(join(NOTEBOOK, 'CardMenu.module.css'), 'utf8'))
+    for (const w of [390, 820]) {
+      expect(mediaBodies(css, w)).toMatch(/\.btn\s*\{[^}]*(?<![-\w])width:\s*var\(--tap-min\)[^}]*(?<![-\w])height:\s*var\(--tap-min\)/)
     }
   })
 })

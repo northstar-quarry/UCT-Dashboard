@@ -1,6 +1,8 @@
 import { useId } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
+import UIcon from '../../../../components/ui/UIcon'
+import p from '../pageParts.module.css'
 import styles from './LinkedNotesPanel.module.css'
 
 const _fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : { notes: [] }))
@@ -23,20 +25,18 @@ export default function LinkedNotesPanel({ tradeRef, tradeRefType }) {
   const openNote = (noteId) => navigate(`/journal?j2tab=notebook&note=${noteId}`)
 
   return (
-    <div className={styles.panel} data-testid="linked-notes-panel">
+    <section className={`${p.card} ${p.line}`} aria-labelledby={headingId} data-testid="linked-notes-panel">
       {/* Wave 8 (8A): the list is named by its heading. */}
-      <div className={styles.heading} id={headingId}>
-        Linked research{notes.length > 1 ? ` (${notes.length})` : ''}
-      </div>
-      <ul className={styles.noteList} aria-labelledby={headingId}>
+      <h2 className={p.title} id={headingId}>Linked notes</h2>
+      <ul className={styles.notes} aria-labelledby={headingId}>
         {notes.map((n) => (
           <li key={n.id}>
-            <button type="button" className={styles.noteRow} onClick={() => openNote(n.id)}>
-              {n.title || 'Untitled note'}
+            <button type="button" className={`${p.btn} ${styles.note}`} onClick={() => openNote(n.id)}>
+              <UIcon name="journal" size={16} gold={false} /><span className={styles.name}>{n.title || 'Untitled note'}</span>
             </button>
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   )
 }

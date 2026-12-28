@@ -3,9 +3,10 @@
 //
 // 1. (C1) A class that sets `display` beats the `hidden` attribute, so any class rendered with `hidden={...}` that
 //    sets display must carry its own `.x[hidden] { display: none }`. The sections were visible under every picker.
-// 2. (I-5) A label-wrapped radio or checkbox (the input visually hidden) shows its focus on the LABEL: the class
-//    needs a `:has(:focus-visible)` rule with a ring. `:focus-within` also lit on a mouse click.
-// 3. (I-11) A disabled view's reason is read at 4.5:1 in every theme; the dimming is on the drawing and name only.
+// 2. (I-5) A radio or checkbox is a square of its own (components/window.module.css draws it), so its own focus ring
+//    shows. One that is visually hidden inside its label shows its focus on the LABEL: the class needs a
+//    `:has(:focus-visible)` rule with a ring. `:focus-within` also lit on a mouse click.
+// 3. (I-11) A view that cannot be picked: its name and its reason are read at 4.5:1 in every theme, never faded.
 // 4. The dimmed last-good preview stays readable: bright text at the dimmed opacity reaches 4.5:1.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -83,7 +84,11 @@ export function hiddenDefects(sources, css) {
   return [...hidden].filter((c) => sets.has(c) && !guarded.has(c)).sort()
 }
 
-/** Classes of labels that wrap a radio or a checkbox. */
+/** Every radio and checkbox input, as its own tag's text. */
+export const choiceInputs = (src) =>
+  openingTags(src).filter((t) => t.tag === 'input' && /type="(radio|checkbox)"/.test(t.text)).map((t) => t.text)
+
+/** Classes of labels that wrap a radio or a checkbox that is visually hidden. */
 export function wrappedInputLabels(src) {
   const out = new Set()
   for (const t of openingTags(src)) {
@@ -92,7 +97,7 @@ export function wrappedInputLabels(src) {
     const inner = src.slice(t.end, close < 0 ? t.end : close)
     // The label's BASE class (its first): the state modifiers (`optionOn`) ride on it.
     const base = classesOf(t.text)[0]
-    if (base && /type="(radio|checkbox)"/.test(inner)) out.add(base)
+    if (base && choiceInputs(inner).some((text) => /srOnly/.test(text))) out.add(base)
   }
   return out
 }
@@ -141,10 +146,10 @@ describe('the builder stylesheet against its markup', () => {
     expect(hiddenDefects(['<p data-hiddenish="1" className={styles.box}>x</p>'], '.box { display: grid; }')).toEqual([])
   })
 
-  it('I-5: every label-wrapped radio or checkbox shows a focus ring through :has(:focus-visible)', () => {
-    const labels = new Set()
-    SOURCES.forEach((src) => wrappedInputLabels(src).forEach((c) => labels.add(c)))
-    expect([...labels]).toEqual(expect.arrayContaining(['option', 'thumb', 'swatch']))  // non-vacuity
+  it('I-5: every radio and checkbox is a square of its own, so its focus shows on it', () => {
+    const inputs = SOURCES.flatMap(choiceInputs)
+    expect(inputs.length).toBeGreaterThanOrEqual(4)                             // non-vacuity
+    expect(inputs.filter((text) => /className=|\shidden(?=[\s=>/])/.test(text))).toEqual([])   // none hidden or redrawn
     expect(focusRingDefects(SOURCES, CSS)).toEqual([])
     expect(CSS).not.toMatch(/:focus-within/)
   })
@@ -155,17 +160,19 @@ describe('the builder stylesheet against its markup', () => {
     expect(focusRingDefects([jsx], '.pick:has(:focus-visible) { outline: 2px solid red; }')).toEqual([])
   })
 
-  it('I-11: a disabled view dims its drawing only; its name and its reason reach 4.5:1 in every theme', () => {
-    expect(declOf('.thumbOff', 'opacity')).toBeUndefined()
-    expect(Number(declOf('.thumbOff svg', 'opacity')?.value)).toBeLessThan(1)
-    expect(declOf('.thumbOff .thumbLabel', 'opacity')).toBeUndefined()
-    for (const sel of ['.thumbReason', '.thumbOff .thumbLabel']) {
+  it('I-11: a view that cannot be picked is never faded; its name and its reason reach 4.5:1 in every theme', () => {
+    const OFF = ".option[aria-disabled='true']"
+    // The class is the rows' own (sections/Section.jsx PickRow), and such a row is aria-disabled there.
+    const row = SOURCES.join('\n').match(/<button[^]*?styles\.option\b[^]*?aria-disabled=\{off/)
+    expect(row).not.toBeNull()
+    for (const sel of [OFF, `${OFF} .optionPicture`, '.optionMeta']) expect(declOf(sel, 'opacity'), sel).toBeUndefined()
+    for (const sel of [OFF, '.optionMeta']) {
       const text = declOf(sel, 'color').value
       for (const theme of THEMES) {
-        const bg = colour('var(--bg-elevated)', theme)
+        const bg = colour('var(--set-panel)', theme)
         const surface = opaque(bg, parseColor(resolveVars('var(--bg)', VARS[theme])).rgb)
         const ratio = contrast(opaque(colour(text, theme), surface), surface)
-        expect(ratio, `${theme}: ${sel} ${text} on --bg-elevated`).toBeGreaterThanOrEqual(4.5)
+        expect(ratio, `${theme}: ${sel} ${text} on --set-panel`).toBeGreaterThanOrEqual(4.5)
       }
     }
   })
@@ -186,7 +193,7 @@ describe('the builder stylesheet against its markup', () => {
   it.each(PREVIEW_OPACITY_SELECTORS)('%s: bright text at that opacity reaches 4.5:1', (sel) => {
     const alpha = alphaOf(declOf(sel, 'opacity'))
     for (const theme of THEMES) {
-      for (const s of ['--bg-base', '--bg-surface']) {
+      for (const s of ['--bg-base', '--bg-surface', '--set-panel']) {
         const surface = opaque(colour(`var(${s})`, theme), parseColor(resolveVars('var(--bg)', VARS[theme])).rgb)
         const fg = colour('var(--text-bright)', theme)
         const ratio = contrast(opaque({ rgb: fg.rgb, alpha: alpha * fg.alpha }, surface), surface)
@@ -215,7 +222,7 @@ describe('the builder stylesheet against its markup', () => {
     const fails = []
     for (const ink of inks) {
       for (const theme of THEMES) {
-        for (const s of ['--bg-base', '--bg-surface']) {
+        for (const s of ['--bg-base', '--bg-surface', '--set-panel']) {
           const surface = opaque(colour(`var(${s})`, theme), parseColor(resolveVars('var(--bg)', VARS[theme])).rgb)
           const fg = colour(ink, theme)
           const ratio = contrast(opaque({ rgb: fg.rgb, alpha: alpha * fg.alpha }, surface), surface)

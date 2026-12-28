@@ -27,9 +27,11 @@ async function ask(cards) {
     err.code = got.code
     throw err
   }
+  // `asked`: the plan an answer is for, so a widget changed into another is not drawn with the figures of what it was (cardOf).
+  const plans = new Map(cards.filter(c => c.def).map(c => [c.key, JSON.stringify(c.def)]))
   const out = {}
   for (const c of Array.isArray(got.data.cards) ? got.data.cards : []) {
-    if (c && typeof c.key === 'string') out[c.key] = c
+    if (c && typeof c.key === 'string') out[c.key] = plans.has(c.key) ? { ...c, asked: plans.get(c.key) } : c
   }
   return out
 }

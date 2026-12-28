@@ -1,115 +1,19 @@
-/* The one capture surface. Calm, not celebratory: members may do this dozens of
-   times a day, so nothing here animates, shouts, or takes a victory lap.
-   Chrome (backdrop, panel sizing, header, close button, drag-to-dismiss,
-   body scroll lock, safe-area) is <Sheet>'s (competitive-audit UX #13 second
-   half, 2026-09-22) -- what's left here is CaptureDialog's own body content. */
-.heading { margin: 0; font-size: 15px; letter-spacing: 0.2px; }
+/* "Save to Notebook", from anywhere (CaptureDialog.jsx). Calm, not celebratory: members may do this dozens of times a day.
+   The window, its fields and its foot are formParts.jsx's; the two kinds are the Journal windows' own tabs. */
+.form { display: flex; flex-direction: column; gap: 16px; }
+.kinds > div { margin: 0; }
 
-/* Destination is never hidden behind an advanced menu. */
-.destRow {
-  display: flex; align-items: baseline; gap: 8px;
-  padding: 8px 10px; margin-bottom: 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--set-raised);
-}
-.destLabel { font-size: 11px; color: var(--text-muted); }
-.destValue { font-size: 14px; font-weight: 600; }
+/* One line about what is typed, with what can be done about it: a link, an alert in words (CaptureAlertOffer.jsx), a page
+   that may not be kept in full. */
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 4px 4px 12px; border-radius: var(--radius-lg); background: var(--set-soft); color: var(--set-text); font-size: var(--text-md); line-height: 1.5; }
+.offer:empty { display: none; }
+.offer > svg { flex: none; color: var(--set-dim); }
+.offer > span { flex: 1 1 200px; min-width: 0; }
+.link { flex: none; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-bright); font: 600 var(--text-base) var(--font-sans, inherit); cursor: pointer; }
+.link:hover { background: var(--set-soft-hi); }
 
-.label { display: block; font-size: 12px; margin: 10px 0 4px; color: var(--text); }
-.input, .textarea {
-  width: 100%; box-sizing: border-box;
-  padding: 8px 10px;
-  /* 16px so iOS does not zoom the viewport on focus. */
-  font-size: 16px; line-height: 1.45;
-  color: inherit;
-  background: var(--set-well);
-  border: 1px solid var(--field-edge);
-  border-radius: 6px;
-}
-.textarea { resize: vertical; min-height: 44px; }
-
-/* The passage LOOKS like a quotation, so it can never be mistaken for the
-   member's own writing (§2). The distinction is carried by the rule, the indent
-   and the label -- never by colour alone. */
-.quoted {
-  border-left: 3px solid var(--field-edge);
-  padding-left: 12px;
-  font-style: italic;
-}
-/* Wave 10 follow-up F5 (axe color-contrast, light theme): `opacity: 0.6` over the
-   inherited text colour measured 4.12:1 in light (#74777a on #f4f5f6) -- under 1.4.3's
-   4.5. The dimming now comes from the theme's own secondary-text token, which every
-   theme declares at >= 4.5:1, never from opacity and never a hard-coded colour.
-   Rail: CaptureDialog.hintContrast.test.js. */
-.hint { margin: 4px 0 0; font-size: 11px; color: var(--text-muted); }
-
-.refusal, .error, .saved {
-  margin-top: 12px; padding: 9px 11px; border-radius: 6px; font-size: 13px; line-height: 1.45;
-}
-.refusal { border: 1px solid color-mix(in srgb, var(--set-warn) 40%, transparent); background: color-mix(in srgb, var(--set-warn) 8%, transparent); }
-.refusalText { margin: 0 0 8px; }
-.error { border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent); background: var(--set-bad-soft); }
-.saved {
-  border: 1px solid color-mix(in srgb, var(--set-good) 35%, transparent); background: color-mix(in srgb, var(--set-good) 10%, transparent);
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-}
-.link { background: none; border: none; cursor: pointer; color: inherit; text-decoration: underline; padding: 0; }
-
-.foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
-.blockers { font-size: 12px; color: var(--text-muted); }
-.actions { display: flex; gap: 8px; }
-
-/* ⛔ THE FINGER FLOOR IS A TOUCH-TIER RULE, NOT A PHONE RULE. This lived in the
-   <=640px block below, so a tablet (641-1024, which is squarely a touch device
-   in this app) got sub-44px action buttons in a dialog whose whole job is to be
-   tapped. The tier boundaries are 640 / 1024 and nothing else --
-   `app/src/styles/breakpoints.css` owns them. `styles/tapFloor.test.js` is the
-   rail, and it had been reporting this. */
+/* The finger floor is a TOUCH-TIER rule (<= 1024), not a phone rule. */
 @media (max-width: 1024px) {
-  .actions button { min-height: var(--tap-min, 44px); }
-}
-
-.destPicker {
-  flex: 1; min-height: var(--tap-min, 44px);
-  font-size: 16px; padding: 6px 8px; color: inherit;
-  background: var(--set-well);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.change {
-  margin-left: auto; background: none; border: none; cursor: pointer;
-  color: var(--text-muted); text-decoration: underline; font-size: 12px;
-  min-height: var(--tap-min, 44px); padding: 0 4px;
-}
-/* The switch between kinds is a visible, deliberate act -- never automatic. */
-.modeSwitch {
-  display: block; margin-top: 12px; padding: 0;
-  background: none; border: none; cursor: pointer;
-  color: var(--text-muted); font-size: 12px; text-decoration: underline;
-}
-.offer {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-top: 8px; padding: 7px 10px; font-size: 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-/* ⛔ Phone-width audit findings, 2026-09-08 (tools/capture_phone_audit.py):
-   the single-line inputs measured 352x41 and the mode-switch links 270x14 and
-   192x14 — all under the 44px touch floor. Found by driving the real dialog at
-   390px, which is the only way to see a control that only exists once a
-   shortcut has opened it.
-   Applied on the canonical TOUCH tier (<=1024), not just phones: a tablet has
-   the same finger. */
-@media (max-width: 1024px) {
-  .input { min-height: var(--tap-min, 44px); }
-  .modeSwitch {
-    min-height: var(--tap-min, 44px);
-    display: flex; align-items: center;
-    width: 100%;
-    text-align: left;
-  }
-  .offer { min-height: var(--tap-min, 44px); }
-  .link { min-height: var(--tap-min, 44px); display: inline-flex; align-items: center; }
+  .offer { font-size: var(--text-lg); }
+  .link { min-height: var(--tap-min); font-size: var(--text-lg); }
 }

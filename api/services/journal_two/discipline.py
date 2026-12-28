@@ -63,7 +63,7 @@ def compute_discipline_state(
         if cap is not None and account_size > 0 and today_pnl_pct <= -float(cap):
             reasons.append({
                 "type": "daily_loss",
-                "message": f"Down {today_pnl_pct:.2f}% today (limit: -{cap}%)",
+                "message": f"Down {abs(today_pnl_pct):.2f}% today (limit {cap}%)",
                 "severity": "block",
                 "accountSizeNote": size_note,
             })

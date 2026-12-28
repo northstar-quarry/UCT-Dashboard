@@ -4,7 +4,7 @@
  * A compact, one-tap-accept row of suggested mistake/emotion tags for a closed
  * trade. Each chip is individually acceptable — clicking it calls the matching
  * onAccept (mistake vs emotion) with that tag; a `title` tooltip carries the
- * heuristic reason. A ✕ dismisses the whole row locally (this mount only). The
+ * reason. A ✕ dismisses the whole row locally (this mount only). The
  * accept itself flows through the caller's EXISTING optimistic tag write, so
  * there is one tag-write path.
  *
@@ -23,6 +23,7 @@
 import { useMemo, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
 import { useFeatureFlag } from '../../featureFlags'
+import { Field } from '../pageParts'
 import styles from './TagSuggestions.module.css'
 
 export default function TagSuggestions({
@@ -55,36 +56,32 @@ export default function TagSuggestions({
   if (!flagOn || dismissed || chips.length === 0) return null
 
   return (
-    <div className={styles.row} role="group" aria-label="Suggested tags">
-      <span className={styles.label}>
-        <UIcon name="sparkle" size={13} data-gold="" style={{ verticalAlign: '-2px', marginRight: 5 }} />
-        Suggested
-      </span>
-      <div className={styles.chips}>
+    <Field label={<><UIcon name="sparkle" size={12} data-gold="" style={{ verticalAlign: '-1px', marginRight: 5 }} />Suggested</>}>
+      <div className={styles.row} role="group" aria-label="Suggested tags">
         {chips.map(({ tag, kind }) => (
           <button
             key={`${kind}:${tag}`}
             type="button"
             className={styles.chip}
-            title={reasons[tag] || 'Suggested from this trade’s pattern.'}
+            title={reasons[tag] || 'Suggested from how this trade went.'}
             onClick={() =>
               kind === 'mistake' ? onAcceptMistake?.(tag) : onAcceptEmotion?.(tag)
             }
           >
-            <UIcon name="plus" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+            <UIcon name="plus" size={11} gold={false} />
             {tag}
           </button>
         ))}
+        <button
+          type="button"
+          className={styles.dismiss}
+          aria-label="Dismiss suggestions"
+          title="Dismiss"
+          onClick={() => setDismissed(true)}
+        >
+          <UIcon name="x" size={12} gold={false} />
+        </button>
       </div>
-      <button
-        type="button"
-        className={styles.dismiss}
-        aria-label="Dismiss suggestions"
-        title="Dismiss"
-        onClick={() => setDismissed(true)}
-      >
-        <UIcon name="x" size={13} />
-      </button>
-    </div>
+    </Field>
   )
 }

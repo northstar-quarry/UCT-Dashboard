@@ -1,0 +1,33 @@
+/* One line over the open positions, and the rows it opens to: hairlines, no boxes. */
+.box { margin: 0 0 8px; border-bottom: 1px solid var(--set-line); font-family: var(--font-sans); }
+
+.head {
+  display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); min-height: 32px; margin: 0 -8px; padding: 4px 8px;
+  border: 0; border-radius: 7px; background: none; color: var(--set-text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.head:hover { background: var(--set-soft); }
+.head > svg { flex: none; color: var(--set-dim); transition: transform 0.12s ease; }
+.head[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.count { flex: none; font-weight: 600; }
+.first { min-width: 0; overflow: hidden; color: var(--set-dim); text-overflow: ellipsis; white-space: nowrap; }
+
+.list { margin: 0; padding: 0 0 4px; list-style: none; }
+.row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 3px 0; box-sizing: border-box; font-size: 13px; }
+.row + .row { border-top: 1px solid var(--set-line); }
+.row > svg { flex: none; color: var(--set-dim); }
+.row[data-sev='danger'] > svg { color: var(--set-bad); }
+.words { flex: 1; min-width: 0; color: var(--set-text); line-height: 1.4; }
+.close { display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; margin-right: -6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer; }
+.close:hover { background: var(--set-soft); color: var(--set-bright); }
+
+@media (max-width: 1024px) {
+  .head { min-height: var(--tap-min); }
+  .row { padding: 6px 0; }
+  .close { width: var(--tap-min); height: var(--tap-min); margin-right: -12px; }
+}
+/* A phone: the button under its words. */
+@media (max-width: 640px) {
+  .row { flex-wrap: wrap; }
+  .words { flex-basis: calc(100% - 30px); }
+  .row > svg + .words + button { margin-left: 22px; }
+}

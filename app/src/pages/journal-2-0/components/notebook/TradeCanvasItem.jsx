@@ -49,15 +49,14 @@ function ChartBody({ item, levels, showChart }) {
     annotations: levelAnnotations(levels, canvas),
   }), [item.symbol, item.tf, item.mode, item.asOf, levels, canvas])
   const placeholder = (
-    <p className={styles.chartNote}>
-      {item.symbol} · {tfLabel(item.tf)} chart{showChart ? ' — loading…' : ' — zoom in to see it'}
-    </p>
+    <p className={styles.chartNote}>{showChart ? 'Loading the chart…' : 'Zoom in to see the chart'}</p>
   )
   if (!showChart) return placeholder
   return (
     <ChartBoundary>
       <Suspense fallback={placeholder}>
-        <ChartEmbed attrs={attrs} backgroundWarm={false} />
+        {/* the card's own head names the chart, so the pane draws none */}
+        <ChartEmbed attrs={attrs} backgroundWarm={false} ownHead />
       </Suspense>
     </ChartBoundary>
   )
@@ -91,7 +90,7 @@ function TextBody({ item, editing, api }) {
   }
   return item.text
     ? <p className={styles.cardText}>{item.text}</p>
-    : <p className={styles.cardEmpty}>Empty — press Enter or double-click to write</p>
+    : <p className={styles.cardEmpty}>Nothing written yet</p>
 }
 
 function CanvasItem({ item, selected, current, editing, readOnly, levels, zoomOk, api }) {
@@ -101,7 +100,7 @@ function CanvasItem({ item, selected, current, editing, readOnly, levels, zoomOk
     width: `${item.w}px`,
     height: `${item.h}px`,
   }
-  const kindClass = item.kind === 'chart' ? styles.chartCard
+  const kindClass = item.kind === 'chart' ? ''
     : item.kind === 'sticky' ? `${styles.sticky} ${styles[`sticky_${item.color}`] || ''}` : styles.textCard
   return (
     <div
@@ -121,10 +120,7 @@ function CanvasItem({ item, selected, current, editing, readOnly, levels, zoomOk
         <>
           <div className={styles.chartHead}>
             <span className={styles.chartSym}>{item.symbol}</span>
-            <span className={styles.chartTf}>{tfLabel(item.tf)}</span>
-            {item.mode === 'frozen'
-              ? <span className={styles.badgeFrozen}>Frozen · {dayLabel(item.asOf)}</span>
-              : <span className={styles.badgeLive}>Live</span>}
+            <span className={styles.chartFacts}>{tfLabel(item.tf)} · {item.mode === 'frozen' ? `as of ${dayLabel(item.asOf)}` : 'Live'}</span>
             {levels.length > 0 && (
               <span className={styles.chartLevels}>
                 {levels.map((lv) => (

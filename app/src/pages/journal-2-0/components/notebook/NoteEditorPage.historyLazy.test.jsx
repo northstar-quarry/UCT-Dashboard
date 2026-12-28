@@ -10,6 +10,7 @@ import { render, screen, waitFor, fireEvent, within, act } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
+import { noteOption } from '../../lib/testing/note.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -76,8 +77,7 @@ describe('version history loads on its first open', () => {
     await renderEditor()
     await new Promise((r) => setTimeout(r, 20))
     expect(historyLoads.factoryRuns).toBe(0)
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Version history' }))
+    fireEvent.click(noteOption('Version history'))
     expect(await screen.findByRole('dialog', { name: 'Version history panel' })).toBeTruthy()
     expect(historyLoads.factoryRuns).toBe(1)
   })

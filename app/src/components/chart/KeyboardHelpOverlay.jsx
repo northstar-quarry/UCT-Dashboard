@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import useFocusTrap from '../mobile/useFocusTrap';
+import UIcon from '../ui/UIcon';
+import { menusOfPage } from './menusOf';
 import styles from './KeyboardHelpOverlay.module.css';
 import { SHORTCUTS } from './keyboardShortcuts';
 
@@ -37,11 +39,11 @@ export default function KeyboardHelpOverlay({ open, onClose }) {
   };
 
   return (
-    <div className={styles.backdrop} onClick={onClose}>
+    <div className={styles.backdrop} data-menus={menusOfPage()} onClick={onClose}>
       <div ref={modalRef} className={styles.modal} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
         <div className={styles.header}>
-          <h2 className={styles.title}>Keyboard Shortcuts</h2>
-          <button ref={closeRef} type="button" className={styles.close} onClick={onClose} aria-label="Close">×</button>
+          <h2 className={styles.title}>Keyboard shortcuts</h2>
+          <button ref={closeRef} type="button" className={styles.close} onClick={onClose} aria-label="Close"><UIcon name="x" size={12} strokeWidth={2} gold={false} /></button>
         </div>
         <div className={styles.groups}>
           {Object.entries(groups).map(([groupName, items]) => (

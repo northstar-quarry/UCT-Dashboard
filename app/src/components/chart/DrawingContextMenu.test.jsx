@@ -241,7 +241,7 @@ describe('the rows do what they say', () => {
     fireEvent.click(screen.getByText('Set alert…'))
     expect(screen.getByText('Follows the line')).toBeTruthy()
     expect(screen.getByText('Fixed level')).toBeTruthy()
-    fireEvent.click(screen.getByText('▲ Above'))
+    fireEvent.click(screen.getByText('Above'))
     expect(h.onSetAlert).toHaveBeenCalledWith('above', expect.objectContaining({ bound: expect.any(Boolean) }))
   })
 
@@ -275,7 +275,7 @@ describe('the chrome the migration was told not to redesign', () => {
   it('Delete keeps its destructive treatment, and is the only row that has it', () => {
     open('rect')
     const danger = [...document.querySelectorAll('button')]
-      .filter((b) => (b.style.color || '').includes('danger'))
+      .filter((b) => (b.style.color || '').includes('--signature-down'))
       // the row's LABEL (its first span) — the faint `Del` shortcut beside it is not part of it
       .map((b) => (b.querySelector('span')?.textContent || b.textContent).trim())
     expect(danger).toEqual(['Delete drawing'])

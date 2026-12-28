@@ -7,6 +7,7 @@ import { openMyTools } from './openMyTools'
 import { installFetch, refuse } from './__fixtures__/myToolsFixtures'
 import { COPY } from './myToolsLib'
 import { FAILURE_COPY } from '../../../lib/builtWidgets'
+import { chosen, choose } from '../../../tabs/__tests__/menuDoors'
 
 const bp = vi.hoisted(() => ({ phone: false, touch: false }))
 vi.mock('../../../../../hooks/useBreakpoint', () => ({
@@ -19,13 +20,18 @@ vi.mock('../widgets/SetsDialog', () => ({ openSetsDialog: vi.fn(() => () => {}) 
 const live = () => screen.getByTestId('my-tools-message')
 const saysLive = (text) => waitFor(() => expect(live()).toHaveTextContent(text))
 const rowOf = (name) => screen.getAllByTestId('my-tools-row').find((r) => within(r).queryByText(name, { exact: true }))
-const actionsOf = (name) => screen.getByRole('button', { name: `Actions for ${name}` })
+const actionsOf = (name) => screen.getByRole('button', { name: `Options for ${name}` })
 async function menuFor(name) {
   fireEvent.click(actionsOf(name))
   return bp.touch ? null : screen.findByRole('menu', { name })
 }
 const menuItem = (label) => screen.getByRole(bp.touch ? 'button' : 'menuitem', { name: label })
-const showList = (label) => fireEvent.click(screen.getByRole('button', { name: label, pressed: false }))
+const showList = (label) => choose('Show', label)
+/** "Used in N notes": a row of the widget's "…". */
+async function usedIn(name) {
+  await menuFor(name)
+  fireEvent.click(menuItem(/^Used in \d+ notes?$/))
+}
 /** A promise the test resolves by hand, for a server answer that must arrive LATER. */
 function later() {
   let resolve
@@ -122,7 +128,7 @@ describe('focus after a row leaves', () => {
     showList('Archived')
     await screen.findByRole('heading', { name: '2 archived' })
     await menuFor('Old edge')
-    fireEvent.click(menuItem('Delete permanently'))
+    fireEvent.click(menuItem('Delete'))
     const field = await screen.findByLabelText('Type Old edge to confirm')
     fireEvent.change(field, { target: { value: 'Old edge' } })
     fireEvent.submit(field.closest('form'))
@@ -196,7 +202,7 @@ describe('closing and navigating', () => {
       </MemoryRouter>,
     )
     await screen.findByRole('heading', { name: '2 widgets' })
-    fireEvent.click(within(rowOf('Net P&L by setup')).getByRole('button', { name: /^Used in 3 notes/ }))
+    await usedIn('Net P&L by setup')
     fireEvent.click(await screen.findByRole('link', { name: /Weekly review/ }), { button: 0 })
     expect(screen.getByTestId('where')).toHaveTextContent('/journal/notebook?note=n1')
     // No pushState of a URL: the Sheet's own same-URL history entry (useSheetHistory, no URL argument) is not one.
@@ -241,7 +247,7 @@ describe('reads and refusals', () => {
 })
 
 describe('the row', () => {
-  it('the ⋯ button says what it opens and whether it is open: a menu on desktop, a dialog on touch', async () => {
+  it('the … button says what it opens and whether it is open: a menu on desktop, a dialog on touch', async () => {
     await openSheet()
     const btn = actionsOf('Net P&L by setup')
     expect(btn).toHaveAttribute('aria-haspopup', 'menu')
@@ -254,16 +260,15 @@ describe('the row', () => {
     expect(actionsOf('Net P&L by setup')).toHaveAttribute('aria-haspopup', 'dialog')
   })
 
-  it('a long name and summary carry a tooltip of their full text', async () => {
+  it('a long name carries a tooltip of its full text', async () => {
     await openSheet()
     const row = rowOf('Net P&L by setup')
     expect(within(row).getByText('Net P&L by setup', { exact: true }).closest('[title]')).toHaveAttribute('title', 'Net P&L by setup')
-    expect(within(row).getByText(/split by setup/)).toHaveAttribute('title', 'Net P&L, split by setup, for closed trades in the last 90 days.')
   })
 })
 
 describe('openMyTools', () => {
-  it('called again while open, the open sheet switches to the new widget (here an archived one)', async () => {
+  it('called again while open, the open window switches to the new widget (here an archived one)', async () => {
     let close
     await act(async () => { close = openMyTools({ editor: null, defId: 'w1', uid: 'u1' }) })
     await waitFor(() => expect(actionsOf('Net P&L by setup')).toHaveFocus())
@@ -272,7 +277,7 @@ describe('openMyTools', () => {
     expect(again).toBe(close)
     expect(document.querySelectorAll('[data-my-tools-root]')).toHaveLength(1)
     await waitFor(() => expect(actionsOf('Old edge')).toHaveFocus())
-    expect(screen.getByRole('button', { name: 'Archived', pressed: true })).toBeInTheDocument()
+    expect(chosen('Show')).toBe('Archived')
     await act(async () => { close() })
     await waitFor(() => expect(document.querySelector('[data-my-tools-root]')).toBeNull())
   })

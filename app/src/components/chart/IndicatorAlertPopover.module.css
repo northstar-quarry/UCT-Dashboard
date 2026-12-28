@@ -1,21 +1,28 @@
 /* app/src/components/chart/IndicatorAlertPopover.module.css */
+/* The bell's form, in the look of every other chart window: grey names, plain fields, one filled button, and no gold.
+   --signature-*: graphite on the Charts board, the member's theme on a page that asks for it (styles/signature.css). */
 .popover {
   position: absolute;
   top: 40px;
   right: 8px;
   width: 320px;
   max-height: calc(100vh - 80px);
-  background: var(--bg-elevated, #1f1f1f);
-  border: 1px solid var(--border, #2a2a2a);
-  border-radius: var(--radius-lg);
-  padding: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+  background: var(--signature-panel);
+  border: 1px solid var(--signature-outline);
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: 0 14px 36px var(--menu-shadow, rgba(0, 0, 0, 0.55));
   z-index: 1000;
+  color: var(--signature-text);
+  color-scheme: var(--pick-scheme, dark);
   font-size: 13px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .header {
@@ -23,122 +30,109 @@
   justify-content: space-between;
   align-items: center;
 }
-.title {
-  font-weight: 600;
-  color: var(--text-heading, #f0f0f0);
-  letter-spacing: 0.5px;
-}
-.sym {
-  margin-left: 6px;
-  font-family: var(--font-mono);
-  color: var(--ut-gold, #dcbb5e);
-  font-size: 12px;
-}
+.title { font-size: 14px; font-weight: 700; color: var(--signature-bright); }
+.sym { margin-left: 7px; font-size: 13px; font-weight: 500; color: var(--signature-dim); }
 .close {
-  background: transparent;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: var(--pick-fill, rgba(248, 247, 243, 0.06));
   border: none;
-  color: var(--text-muted, #888);
-  font-size: 20px;
-  line-height: 1;
+  border-radius: 7px;
+  color: var(--signature-dim);
   cursor: pointer;
-  padding: 0 4px;
 }
-.close:hover {
-  color: var(--text-heading, #f0f0f0);
-}
+.close:hover { background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11)); color: var(--signature-bright); }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border, #2a2a2a);
+  gap: 7px;
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .label {
-  color: var(--text-muted, #888);
-  font-size: 11px;
-  width: 70px;
+  width: 78px;
   flex-shrink: 0;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: var(--signature-dim);
+  font-size: 12.5px;
 }
 .select,
 .input {
   flex: 1;
-  background: var(--bg-surface, #161616);
-  color: var(--text, #e5e5e5);
-  border: 1px solid var(--border, #2a2a2a);
-  padding: 5px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
   min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  background-color: var(--signature-well);
+  border: 1px solid var(--signature-outline);
+  border-radius: 7px;
+  color: var(--signature-text);
+  font: inherit;
+  font-size: 12.5px;
 }
-.select:focus,
-.input:focus {
-  outline: none;
-  border-color: var(--ut-gold, #dcbb5e);
+/* The arrow is a grey that reads on the graphite form and on a light one. */
+.select {
+  appearance: none;
+  padding-right: 26px;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.8l3 3 3-3' fill='none' stroke='%2385858c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
 }
+.select option { background: var(--signature-panel); color: var(--signature-text); }
+.select:focus-visible,
+.input:focus-visible,
+.close:focus-visible,
+.addBtn:focus-visible,
+.toggle:focus-visible,
+.remove:focus-visible,
+.levelChip:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.45)); outline-offset: 1px; }
 
 .addBtn {
-  background: var(--ut-gold, #dcbb5e);
-  color: var(--bg);
-  border: none;
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 12px;
+  height: 30px;
   margin-top: 4px;
+  padding: 0 14px;
+  background: var(--pick-main, #f8f7f3);
+  border: none;
+  border-radius: 7px;
+  color: var(--pick-main-ink, #111214);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
 }
-.addBtn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
+.addBtn:hover:not(:disabled) { background: var(--pick-main-hi, #ffffff); }
+.addBtn:disabled { opacity: 0.45; cursor: default; }
 
 .listHeader {
-  font-size: 10px;
-  color: var(--text-muted, #888);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--signature-line);
+  color: var(--signature-rest);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 220px;
-  overflow-y: auto;
+  flex: none;
 }
-.empty {
-  color: var(--text); font-weight: 500;
-  font-size: 12px;
-  text-align: center;
-  padding: 12px 0;
-  font-style: italic;
-}
+.empty { color: var(--signature-dim); font-size: 12.5px; }
 
 .alertRow {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface, #161616);
-  border: 1px solid transparent;
+  padding: 7px 0;
 }
-.alertRow.inactive {
-  opacity: 0.5;
-}
-.alertRow.triggered {
-  border-color: rgba(34, 197, 94, 0.35);
-}
+.alertRow + .alertRow { border-top: 1px solid var(--signature-line); }
 
 .alertMain {
   flex: 1;
@@ -148,66 +142,64 @@
   gap: 2px;
 }
 .alertText {
-  font-family: var(--font-mono);
-  color: var(--text-heading, #f0f0f0);
-  font-size: 11px;
+  color: var(--signature-text);
+  font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* a paused alert, said in ink */
+.alertRow.inactive .alertText { color: var(--signature-faint); }
 .alertSub {
-  font-size: 10px;
-  color: var(--text-muted, #888);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  color: var(--signature-faint);
+  font-size: 11.5px;
 }
-.trigCheck {
-  color: #22c55e;
-  font-weight: 700;
-}
+.alertRow.triggered .alertSub { color: var(--signature-rest); }
+.trigCheck { display: inline-flex; color: var(--signature-bright); }
 
 .toggle,
 .remove {
-  background: transparent;
-  border: 1px solid var(--border, #2a2a2a);
-  color: var(--text-muted, #888);
-  font-size: 11px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--signature-faint);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 3px;
 }
-.toggle:hover {
-  color: var(--text-heading, #f0f0f0);
-  border-color: var(--ut-gold, #dcbb5e);
-}
-.toggle.on {
-  color: #22c55e;
-  border-color: rgba(34, 197, 94, 0.4);
-}
-.remove:hover {
-  color: var(--loss, #f55);
-  border-color: rgba(255, 85, 85, 0.4);
-}
+.toggle { background: var(--pick-fill, rgba(248, 247, 243, 0.06)); }
+.toggle:hover { background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11)); color: var(--signature-bright); }
+.toggle.on { color: var(--signature-bright); }
+.remove:hover { background: color-mix(in srgb, var(--signature-down) 12%, transparent); color: var(--signature-down); }
 
 /* The served catalog could not be fetched. The form stays mounted and
    DISABLED rather than falling back to a hardcoded list — see the component
    header for why a fallback here would be worse than an empty dropdown. */
 .catalogError {
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--error, #f55);
-  border: 1px solid rgba(255, 85, 85, 0.35);
-  background: rgba(255, 85, 85, 0.08);
-  border-radius: 3px;
-  padding: 6px 8px;
-  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--signature-down);
+  background: color-mix(in srgb, var(--signature-down) 9%, transparent);
+  border-radius: 7px;
+  padding: 7px 9px;
 }
 
 /* A stored alert whose indicator the evaluator has no value function for. */
 .cannotFire {
-  color: var(--loss, #f55);
+  color: var(--signature-down);
 }
 
 /* An alert whose chart indicator was removed. It still fires, so it takes the row's own muted text and no colour of
@@ -224,7 +216,7 @@
    `.alertSub` is a nowrap-ish flex row and a truncated diagnosis is no
    diagnosis. */
 .needsAttention {
-  color: var(--warning, #e0a83b);
+  color: var(--signature-warn);
   white-space: normal;
   line-height: 1.35;
 }
@@ -236,21 +228,19 @@
 .refused {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border, #2a2a2a);
+  gap: 6px;
 }
 .confirmed {
-  margin-top: 6px; padding: 6px 8px; border-radius: 6px; font-size: 11.5px; line-height: 1.4;
-  color: var(--text-primary, #e6e6e6); background: rgba(72, 187, 120, 0.12);
+  padding: 7px 9px; border-radius: 7px; font-size: 12px; line-height: 1.45;
+  color: var(--signature-text); background: var(--pick-fill, rgba(248, 247, 243, 0.06));
 }
-.runsNote { margin: 6px 0 0; font-size: 11px; line-height: 1.4; color: var(--text-muted, #8a8f98); }
+.runsNote { margin: 2px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--signature-faint); }
 
 .refusedLede {
   margin: 0;
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.45;
-  color: var(--text-muted, #888);
+  color: var(--signature-faint);
 }
 .refusedList {
   list-style: none;
@@ -269,29 +259,28 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface, #161616);
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--signature-card);
 }
 .refusedName {
-  font-family: var(--font-mono);
-  color: var(--text-heading, #f0f0f0);
-  font-size: 11px;
+  color: var(--signature-text);
+  font-size: 12px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 /* The gate's own sentence. ⚠️ WARNING-COLOURED because this is not a property
    of an indicator — it is a REFUSAL of the member's own work, and something
    they may be able to fix.
-   ⛔ `--ind-warn`, NEVER `--warn`: tokens.css states outright that `--warn` IS
+   ⛔ `--signature-warn`, NEVER `--warn`: tokens.css states outright that `--warn` IS
    the premium gold, so using it for a warning conflates "warning" with
-   "premium brand". Same choice, same reason, as `.refusedWhy` on the library
-   dialog one surface over.
+   "premium brand".
    `white-space: normal` + `overflow-wrap` because these are real sentences and
    a truncated refusal is no refusal — the `[gate:…]` suffix is at the END. */
 .refusedWhy {
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.45;
-  color: var(--ind-warn);
+  color: var(--signature-warn);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -300,29 +289,31 @@
 .scopeRow {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--text-muted, #888);
+  gap: 8px;
+  min-height: 26px;
+  font-size: 12.5px;
+  color: var(--signature-text);
   cursor: pointer;
 }
 .scopeRow input {
-  accent-color: var(--ut-gold, #dcbb5e);
+  accent-color: var(--signature-rest);
   cursor: pointer;
 }
 
 /* 2026-10-01 — a short truthful note (chart-only indicator; parameters are the
    alert's own). Muted, like `.label`, so it informs without competing. */
 .note {
-  color: var(--text-muted, #888);
-  font-size: 11px;
-  line-height: 1.4;
+  color: var(--signature-faint);
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
 /* (2026-12-12) the levels an indicator draws, one tap each */
 .levelChips { display: flex; flex-wrap: wrap; gap: 6px; }
 .levelChip {
-  background: #1a1b1f; color: #ededed; border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer;
+  height: 26px; padding: 0 9px; background: var(--pick-fill, rgba(248, 247, 243, 0.06)); color: var(--signature-text); border: none;
+  border-radius: 6px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
 }
-.levelChip[aria-pressed="true"] { border-color: var(--ut-gold); color: var(--ut-gold); }
+.levelChip:hover { background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11)); }
+.levelChip[aria-pressed="true"] { background: var(--signature-sel); color: var(--signature-bright); font-weight: 600; }
 @media (max-width: 1024px) { .levelChip { min-height: var(--tap-min); min-width: var(--tap-min); } }

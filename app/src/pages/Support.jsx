@@ -654,10 +654,10 @@ export const FAQS = [
     topic: 'notebook',
     q: 'How do templates and the daily note work?',
     keywords: 'template templates daily note today journal save as template your templates thesis',
-    a: <>On the notes list, open the arrow beside <strong>+ New</strong> and choose{' '}
-      <strong>From a template</strong> to start a note from a template: a thesis, a daily note and more.{' '}
-      <strong>Today&apos;s note</strong> opens today&apos;s daily note, and creates it the first time you
-      open it each day. To make a template of your own, open a note and choose{' '}
+    a: <>On the notes list, open the arrow beside <strong>+ New</strong> to start a note from a
+      template: a trade plan, a thesis, a weekly review and more.{' '}
+      <strong>Today&apos;s note</strong>, in the folders panel, opens today&apos;s daily note, and creates it
+      the first time you open it each day. To make a template of your own, open a note and choose{' '}
       <strong>Save as template</strong> from its menu; it then appears under
       <strong> Your templates</strong>.</>,
   },
@@ -683,7 +683,7 @@ export const FAQS = [
       note (from its menu) to keep it out of your lists without deleting it, and
       <strong> Lock</strong> it to switch editing off until you unlock it. Select several notes to
       move, tag, archive or delete them together. Deleted notes go to Trash, where you can restore
-      them. Trash and Archived are under <strong>More</strong> in the folders panel.</>,
+      them. Trash and Archived are under <strong>Other notes</strong> in the folders panel.</>,
   },
   {
     id: 'notebook-search-quick-switcher',
@@ -727,8 +727,9 @@ export const FAQS = [
     topic: 'notebook',
     q: 'How do I import notes from Notion, Obsidian or Evernote?',
     keywords: 'import notion obsidian evernote markdown files word docx html zip vault bring migrate move',
-    a: <>Choose <strong>Import</strong> in the Notebook's toolbar and add an export from Notion,
-      Obsidian or Evernote, or Markdown, text, web page or Word files. Folders, tags, images and the
+    a: <>On the notes list, open the arrow beside <strong>+ New</strong>, choose{' '}
+      <strong>Import notes</strong> and add an export from Notion, Obsidian or Evernote, or Markdown,
+      text, web page or Word files. Folders, tags, images and the
       links between the imported notes come with them. You see what will be added before anything
       is saved, and importing the same files again does not make duplicates. A Notebook export —
       Markdown, web page or JSON — imports back too.</>,
@@ -738,8 +739,8 @@ export const FAQS = [
     topic: 'notebook',
     q: 'How do I export my notes, and what does each format keep?',
     keywords: 'export download backup markdown html web page json word docx pdf print zip formats leave',
-    a: <>Open the notes list's <strong>More</strong> menu and choose <strong>Export</strong> to download every
-      note as one zip, in the format you pick:
+    a: <>On the notes list, open <strong>Options for the Notebook</strong> (the three dots) and choose{' '}
+      <strong>Export</strong> to download every note as one zip, in the format you pick:
       <ul>
         <li><strong>Markdown</strong> — plain-text files with your folders, tags and attachments.
           Opens in Obsidian and any Markdown app, and imports back into UCT.</li>
@@ -750,7 +751,7 @@ export const FAQS = [
         <li><strong>Word (.docx)</strong> — headings, lists, tables and images as Word's own;
           anything Word has no match for becomes plain text.</li>
       </ul>
-      For one note, open the note's <strong>More</strong> menu, then <strong>Export</strong>. For a
+      For one note, open <strong>Options for this note</strong> (the three dots), then <strong>Export</strong>. For a
       PDF, choose <strong>Print</strong> there, then Save as PDF.</>,
   },
   {
@@ -782,9 +783,9 @@ export const FAQS = [
     a: <>When your Notebook is empty, the notes list offers <strong>Add a sample notebook</strong>:
       five example notes in a folder called "Sample notebook" (a welcome note, a research note, a
       thesis, a daily note and a checklist) to look around and practise on. It is only offered
-      while you have no notes. To remove it, open <strong>More notebook actions</strong> (the three
+      while you have no notes. To remove it, open <strong>Options for the Notebook</strong> (the three
       dots) on the notes list and choose <strong>Remove the sample notebook</strong>; the sample notes
-      move to Trash (under <strong>More</strong> in the folders panel), where you can still restore them. Deleting the folder alone keeps its notes: they
+      move to Trash (under <strong>Other notes</strong> in the folders panel), where you can still restore them. Deleting the folder alone keeps its notes: they
       move to Unfiled.<TourLink /></>,
   },
   {

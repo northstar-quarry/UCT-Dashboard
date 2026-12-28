@@ -1,77 +1,110 @@
-.sortBtn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
+/* The table of notes (components/mobile/ResponsiveTable: a table, or a card per note on a phone). `.table` is said twice
+   where its own rule has to win whatever order the stylesheets arrive in. A table wider than the pane scrolls in its own
+   box, so the bar over it stays; the box makes room for a column's open filter. */
+@media (min-width: 641px) {
+  .scroller {
+    overflow-x: auto;
+  }
+  .scroller:has(.filterPop) {
+    min-height: 240px;
+  }
+}
+.table.table {
+  font-size: var(--text-md);
+}
+.table.table th {
+  padding: 4px 12px 4px 0;
+  border-color: var(--set-line);
+  color: var(--set-faint);
+  font-size: var(--text-base);
   font-weight: 600;
-  cursor: pointer;
-  padding: 6px 4px;
+}
+.table.table td {
+  padding: 8px 12px 8px 0;
+  border-color: var(--set-line);
+  color: var(--set-text);
+  line-height: 1.5;
+}
+.table.table tbody tr[data-note-card-id]:hover {
+  background: var(--set-soft);
+}
+.sortBtn {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .sortBtn:hover {
-  color: var(--text-bright);
+  color: var(--set-bright);
+}
+.sortBtn:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
 }
 .titleCell {
-  font-size: 13px;
-  color: var(--text-bright);
+  display: inline-block;
+  min-width: 160px;
+  color: var(--set-bright);
   font-weight: 500;
 }
-/* Same treatment as NoteCard.module.css/NoteBoardView.module.css's own
-   `.ticker` -- one visual convention for a ticker wherever it appears. */
 .tickerCell {
-  color: var(--text-bright);
+  color: var(--set-text);
   font-weight: 600;
-  font-family: var(--font-mono);
-  letter-spacing: 0.5px;
-  font-size: 13px;
 }
-.emptyCell {
+.none {
   color: var(--set-faint);
 }
-/* Positioning ONLY -- BlockedBadge.module.css now owns color/background/
-   border/padding/font-size (UX #15, 2026-09-22), the same visual across all
-   four note-list views instead of a per-view copy that could drift. */
+.when {
+  color: var(--set-dim);
+  white-space: nowrap;
+}
 .unsynced {
   margin-left: 8px;
 }
-.valueChip {
+/* A choice of a property: a coloured dot and its words. A press shows the notes that have the same. */
+.value {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 24px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--set-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.value:hover {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
+.value:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
+.option {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: var(--set-soft-hi);
-  border: 1px solid var(--border-accent);
-  color: var(--text-bright);
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  cursor: pointer;
-  min-height: 28px;
-}
-.valueChip:hover {
-  background: var(--set-soft-hi);
-}
-/* One pill per selected option (select: always 1, multi_select: N) --
-   label + a small color dot, mirroring Board view's column-header dot
-   idiom exactly rather than inventing a second color convention.
-   Competitive audit finding UX #3, 2026-09-22. */
-.optionPill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 .optionDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-muted);
   flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--set-faint);
 }
-/* Same 7-swatch categorical palette as NoteBoardView.module.css -- a
-   deliberate duplicate, not a token gap: this is a categorical tag/option
-   color set with no design-token equivalent, the same reasoning that kept
-   Board's own copy untouched through the G-104 token-adoption pass. */
 .c_green  { background: var(--set-good); }
 .c_red    { background: var(--set-bad); }
 .c_amber  { background: var(--set-warn); }
@@ -80,10 +113,13 @@
 .c_purple { background: var(--set-violet); }
 .c_teal   { background: var(--set-teal); }
 
-/* Wave 5 bulk operations: the select column and its checkboxes. The label is
-   the target, so the finger floor applies to the label, not the 16px box. */
+/* Wave 5 bulk operations: the select column. The label is the pointer's target; the box in it is 24px at every width
+   (WCAG 2.5.8), the square a member sees 16px. It is drawn when it is wanted (NotesTableView.jsx). */
 .selectCol {
-  width: 40px;
+  width: 28px;
+}
+.table.table .selectCol {
+  padding-right: 4px;
 }
 .selectBox {
   display: inline-flex;
@@ -93,147 +129,105 @@
   min-height: 28px;
   cursor: pointer;
 }
-/* Wave 10 lane DR-F (design finding D-8): 16x16 at 1200 -- under WCAG 2.5.8's
-   24px floor with no exception to excuse it (this IS the focusable control a
-   keyboard/switch/screen-reader user lands on; its 28px `.selectBox` wrapper
-   is a bigger POINTER hit area, not a substitute target). 24px at every
-   width; the touch tier below used to carry its own copy of the same 24px
-   value -- now redundant and removed, not two authorities over one number. */
 .selectBox input {
   width: 24px;
   height: 24px;
   margin: 0;
   cursor: pointer;
-  accent-color: var(--text-bright);
 }
-/* The phone's one row of sort and filter buttons, above the cards. */
-.phoneSorts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 16px;
-  margin-bottom: 4px;
+@media (min-width: 1025px) {
+  .table:not(.selecting) .selectBox {
+    opacity: 0;
+  }
+  .table:not(.selecting) tr:is(:hover, :focus-within) .selectBox {
+    opacity: 1;
+  }
 }
-.phoneSorts .sortBtn { min-height: var(--tap-min); padding-inline: 0; }
 .cardTitleRow {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-@media (max-width: 1024px) {
-  .selectBox {
-    min-width: var(--tap-min);
-    min-height: var(--tap-min);
-  }
-  /* In a phone card the box lines up with the words under it; its 44px target is unchanged. */
-  .cardTitleRow .selectBox { justify-content: flex-start; margin-left: -4px; }
-  /* Wave 10 follow-up F5 (keyboard review A2R-10): the row checkbox itself was 16x16
-     at 820; it grows to 24 (WCAG 2.5.8). Its 44 px label is unchanged. Restated
-     (not just inherited) here on purpose: this is what A2R-10's own rail reads at
-     the touch media query. The base rule above now carries the SAME 24px floor
-     for 1200 (D-8 -- it was also missing there), which is what D-8's own rail
-     reads. */
-  .selectBox input {
-    width: 24px;
-    height: 24px;
-  }
+  gap: 8px;
 }
 
-/* Wave 11 (lane 11B): sort + filter by a formula or rollup column. */
+/* Sort and filter by a formula or rollup column. */
 .headCell {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .filterWrap {
   position: relative;
   display: inline-flex;
 }
-.filterBtn {
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-muted);
-  min-width: 24px;
-  min-height: 24px;
-  padding: 2px 4px;
-  cursor: pointer;
-}
-.filterBtn:hover {
-  color: var(--text-bright);
-  border-color: var(--border);
-}
-/* Keyboard focus: an outline that reaches 3:1 in every theme (the plain border was 1.1-1.2:1). */
-.filterBtn:focus-visible {
-  color: var(--text-bright);
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.filterBtnOn {
-  color: var(--ut-gold);
-  border-color: var(--border-accent);
-}
 .filterPop {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 4px);
   right: 0;
   z-index: 30;
-  min-width: 220px;
   display: flex;
+  box-sizing: border-box;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  text-align: left;
+  gap: 8px;
+  width: 260px;
+  padding: 12px;
+  border: 1px solid var(--set-edge);
+  border-radius: var(--radius-lg);
+  background: var(--set-raised);
+  box-shadow: var(--set-shadow);
   font-weight: 400;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 6px);
-  box-shadow: var(--set-shadow-card);
+  text-align: left;
+  white-space: normal;
 }
-.filterLabel {
-  font-size: 11px;
-  color: var(--text-muted);
+.filterWrap[data-words] .filterPop {
+  right: auto;
+  left: 0;
 }
-.filterInput {
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 13px;
-  background: var(--bg);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-bright);
-}
-.filterError {
-  font-size: 12px;
-  color: var(--error-ink);
-}
-.filterActions {
+.filterFields {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
 }
-.filterApply,
-.filterClear {
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 12px;
-  border-radius: var(--radius-sm, 4px);
-  cursor: pointer;
-}
-.filterApply {
-  background: var(--set-soft-hi);
-  color: var(--text-bright);
-  border: none;
-}
-.filterClear {
-  background: none;
-  color: var(--text-bright);
-  border: 1px solid var(--border);
-}
+
+/* Touch: no tick boxes until "Select" is on (NotebookTab.jsx); then each is a 44px finger target. A phone's cards are
+   rows with a thin line between them. */
 @media (max-width: 1024px) {
-  .filterBtn,
-  .filterApply,
-  .filterClear,
-  .filterInput {
-    min-height: var(--tap-min);
+  .table:not(.selecting) :is(.selectCol, .selectBox) {
+    display: none;
+  }
+  .selectBox {
     min-width: var(--tap-min);
+    min-height: var(--tap-min);
+  }
+  .selectBox input {
+    width: 24px;
+    height: 24px;
+  }
+  .sortBtn,
+  .value {
+    min-height: var(--tap-min);
+  }
+}
+@media (max-width: 640px) {
+  .table.table {
+    gap: 0;
+  }
+  .table.table > div {
+    padding: 12px 0;
+    border: 0;
+    border-bottom: 1px solid var(--set-line);
+    border-radius: 0;
+    background: none;
+  }
+  .table .value {
+    min-height: 24px;
+  }
+  .cardTitleRow {
+    font-size: var(--text-lg);
+    font-weight: 600;
+    color: var(--set-bright);
+  }
+  .cardTitleRow .selectBox {
+    justify-content: flex-start;
+    margin-block: -12px;
   }
 }

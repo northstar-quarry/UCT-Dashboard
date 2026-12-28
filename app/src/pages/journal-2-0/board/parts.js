@@ -22,7 +22,7 @@ export const BUILD_HREF = '/journal/notebook'
 export const PARTS = Object.freeze([
   { id: 'trade-log', name: 'Trade log', group: PARTS_GROUP, part: 'trade-log', follows: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Every closed trade, sortable, with its setup, tags and review.' },
-  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, follows: true, openNow: true, phoneLeast: 480, w: 12, h: 10, minW: 6, minH: 6,
+  { id: 'open-book', name: 'Open book', group: PARTS_GROUP, part: 'open-book', ownRange: true, follows: true, openNow: true, phoneFirst: 340, w: 12, h: 10, minW: 6, minH: 6,
     blurb: 'Your open positions with live prices, stops, risk and the account.' },
   { id: 'open-summary', name: 'Open book summary', group: PARTS_GROUP, part: 'open-summary', ownRange: true, follows: true, openNow: true, w: 12, h: 3, minW: 4, minH: 2,
     blurb: 'What is open now in one strip: positions, value, risk to your stops, heat and open P&L.' },
@@ -32,14 +32,12 @@ export const PARTS = Object.freeze([
     blurb: 'Nudges, reviews waiting for you and anything your coach has flagged.' },
   { id: 'week-strip', name: 'This week', group: PARTS_GROUP, part: 'week-strip', ownRange: true, unfiltered: true, w: 12, h: 4, minW: 6, minH: 3,
     blurb: 'The week so far, day by day.' },
-  { id: 'goals', name: 'Goals', group: PARTS_GROUP, part: 'goals', ownRange: true, w: 6, h: 6, minW: 4, minH: 4,
-    blurb: 'Progress toward the goals set on this account.' },
+  { id: 'goals', name: 'Goals', group: PARTS_GROUP, part: 'goals', ownRange: true, w: 6, h: 6, minW: 3, minH: 3,
+    blurb: 'What you want to make in a day, a week, a month or a year, and how far you are.' },
   { id: 'checklist-today', name: 'Today\'s checklist', group: PARTS_GROUP, part: 'checklist-today', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
     blurb: 'Your routine for the day, ticked off as you go.' },
   { id: 'my-rules', name: 'My rules', group: PARTS_GROUP, part: 'my-rules', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
     blurb: 'The rules you trade by, in front of you.' },
-  { id: 'regime', name: 'Market regime', group: PARTS_GROUP, part: 'regime', ownRange: true, w: 6, h: 4, minW: 4, minH: 3,
-    blurb: 'What kind of market it is today.' },
   { id: 'today-note', name: 'Today\'s note', group: PARTS_GROUP, part: 'today-note', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
     blurb: 'Your note for the day: prep, mid-day and recap.' },
   { id: 'notices', name: 'Notices', group: PARTS_GROUP, part: 'notices', ownRange: true, w: 6, h: 4, minW: 4, minH: 2,
@@ -68,10 +66,16 @@ export const PARTS = Object.freeze([
     blurb: 'The Breadth monitor\'s heat map for today: health, exposure, highs and lows, moving averages.' },
   { id: 'market-context', name: 'Market context', group: MARKET_GROUP, part: 'market-context', ownRange: true, market: true, icon: 'markets', w: 4, h: 6, minW: 3, minH: 4,
     blurb: 'The regime, exposure and breadth readings from the morning wire, as on the Charts board.' },
+  { id: 'regime', name: 'Market regime', group: MARKET_GROUP, part: 'regime', ownRange: true, market: true, w: 6, h: 4, minW: 4, minH: 3,
+    blurb: 'What kind of market it is today.' },
   { id: 'market-indexes', name: 'Indexes', group: MARKET_GROUP, part: 'market-indexes', ownRange: true, market: true, icon: 'chart', w: 4, h: 6, minW: 3, minH: 3,
     blurb: 'The major indexes, futures and crypto, live.' },
   { id: 'community-page', name: 'Community', group: PARTS_GROUP, part: 'community-page', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Traders who share their record, and what they hold.' },
 ].map(Object.freeze))
 // Three widgets worked out the open book a second time and could disagree with it.
-export const RETIRED = Object.freeze({ 'open-risk': 'open-summary', 'open-pnl': 'open-summary', 'open-positions': 'open-book' })
+export const RETIRED = Object.freeze({
+  'open-risk': 'open-summary', 'open-pnl': 'open-summary', 'open-positions': 'open-book',
+  // the same widget under a second name, or one whose figures another shows with more beside them (2026-12-28)
+  goal: 'goals', 'side-table': 'long-short', 'plan-table': 'plan-linked', 'stop-table': 'stop-use', fees: 'gross-net', 'expectancy-r': 'expectancy', 'days-traded': 'profitable-days',
+})

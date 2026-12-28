@@ -18,6 +18,7 @@ import lazyChunk from '../lib/lazyChunk'
 import { BoardChartContext, inked, positionLines } from '../lib/boardChart'
 import { useTradeInk } from '../lib/tradeInk'
 import { keepChart, largestHolding, readChart } from './chartPrefs'
+import Waiting from './Waiting'
 import s from './Board.module.css'
 
 const MobileChartsApp = lazyChunk(() => import('../../charts/mobile/MobileChartsApp'))
@@ -100,7 +101,7 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
         <div className={s.chartHost} data-charts-theme={chartsTheme} data-testid="journal-chart" data-sym={shown || ''} data-phone={phone ? '' : undefined}
           style={{ '--chart-down': ink.loss, '--chart-quiet': ink.flat }}>
           {phone
-            ? <Suspense fallback={null}><MobileChartsApp embedded widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
+            ? <Suspense fallback={<Waiting kind="chart" />}><MobileChartsApp embedded widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
             : <WidgetHost widget={widget} onOptsChange={onOptsChange} onReplaceWidget={onReplaceWidget} onColorChange={noop} noTabs uctFrame integratedChartHeader hostChrome={chrome} />}
         </div>
       </ChartHostOverlayContext.Provider>

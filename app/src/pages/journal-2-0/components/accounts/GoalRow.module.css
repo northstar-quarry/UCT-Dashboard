@@ -1,0 +1,33 @@
+/* Goals and milestones: a row each, the bars and the figures of all rows under one another. */
+.rows { display: grid; grid-template-columns: max-content minmax(48px, 1fr) max-content max-content auto; column-gap: 16px; margin: 0; padding: 0; list-style: none; }
+.rows > li + li { border-top: 1px solid var(--set-line); }
+
+.row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 36px; font-size: 13px; }
+.name { color: var(--set-text); font-weight: 500; }
+.note { display: block; margin: -1px 0 5px; color: var(--set-dim); font-size: 11.5px; font-weight: 400; }
+.bar { height: 4px; overflow: hidden; border-radius: 2px; background: var(--set-soft-hi); }
+.fill { display: block; height: 100%; border-radius: 2px; background: var(--set-up); }
+.amount { color: var(--set-dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.amount b { color: var(--set-bright); font-weight: 600; }
+.amount .pos { color: var(--set-up); }
+.amount .neg { color: var(--set-down); }
+.last { grid-column: 3 / -1; }
+.end { color: var(--set-text); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* Too narrow for one line: the bar goes under the words, a note under the bar. */
+@container (max-width: 460px) {
+  .rows { grid-template-columns: minmax(0, 1fr) max-content max-content auto; column-gap: 12px; }
+  .row { padding: 7px 0 10px; row-gap: 6px; }
+  .bar { grid-row: 2; grid-column: 1 / -1; }
+  .last { grid-column: 2 / -1; }
+  .name { display: contents; }
+  .note { grid-row: 3; grid-column: 1 / -1; margin: 0; }
+}
+/* A card so small that a name and its figure do not fit side by side: the figure has a line of its own. */
+@container (max-width: 300px) {
+  .rows { grid-template-columns: minmax(0, 1fr) max-content auto; }
+  .row { row-gap: 4px; }
+  .amount { grid-row: 2; grid-column: 1 / -1; text-align: left; }
+  .bar { grid-row: 3; margin-top: 2px; }
+  .note { grid-row: 4; }
+}

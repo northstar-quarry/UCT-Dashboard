@@ -1238,12 +1238,13 @@
   background: var(--chart-panel-hover-low, rgba(255, 255, 255, 0.07));
 }
 
-/* Selected scale — gold highlight, theme-aware (darker gold on the light theme). */
+/* Selected scale: bright on a soft ground, as on the board. It follows the canvas; the page's gold is a dark one in the light
+   themes and stood 2.6:1 on a dark chart. */
 .scaleToggleActive,
 .scaleToggleActive:hover {
   opacity: 1;
-  background: var(--menu-accent-bg, rgba(220, 187, 94, 0.2));
-  color: var(--accent, #dcbb5e);
+  background: var(--chart-panel-hover-low, rgba(255, 255, 255, 0.1));
+  color: var(--chart-panel-text-strong-low, #f8f7f3);
 }
 
 :global([data-charts-theme='sunrise']) .scaleToggle {
@@ -1600,7 +1601,7 @@
   margin-left: auto;
   font: 600 12px 'Instrument Sans', sans-serif;
   font-variant-numeric: tabular-nums;
-  color: #f8f7f3;
+  color: var(--signature-bright);
   white-space: nowrap;
 }
 .legMenuSub {
@@ -1947,21 +1948,21 @@
    ChartsWorkspace.module.css, M4). Header: name left 13px/600, live value right #c9c6be, padded
    like the rows. Rows (`chipMenuSigRow`): a page row ends in its value (dimmed) + a quiet ▸; a
    not-yet row is one greyed line with a small "Soon" chip (ChartSettingsModal `.soonTag`). */
-.legMenuHeadSig { padding: 6px 10px 7px; margin: 0 0 3px; border-bottom-color: #2a2c31; }
-.legMenuHeadSig .legMenuName { font-size: 13px; font-weight: 600; color: #ededed; }
-.legMenuHeadSig .legMenuVal { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: #c9c6be; }
-.legMenuHeadSig .legMenuSub { margin-top: 2px; font-size: 11px; color: #93939a; }
+.legMenuHeadSig { padding: 6px 10px 7px; margin: 0 0 3px; border-bottom-color: var(--signature-line); }
+.legMenuHeadSig .legMenuName { font-size: 13px; font-weight: 600; color: var(--signature-text); }
+.legMenuHeadSig .legMenuVal { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--signature-rest); }
+.legMenuHeadSig .legMenuSub { margin-top: 2px; font-size: 11px; color: var(--signature-faint); }
 .sigRow { display: flex; align-items: center; min-width: 0; }
 .sigName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sigTrail {
   margin-left: auto; padding-left: 14px; max-width: 120px; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #93939a;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--signature-faint);
 }
-.sigCaret { margin-left: auto; padding-left: 10px; font-size: 10px; color: #93939a; }
+.sigCaret { margin-left: auto; padding-left: 10px; font-size: 10px; color: var(--signature-faint); }
 .sigTrail + .sigCaret { margin-left: 0; padding-left: 6px; }
 .sigSoon {
   margin-left: auto; padding: 1px 6px; border-radius: 4px; flex: none;
-  font-size: 10.5px; font-weight: 600; line-height: 1.35; color: #93939a; background: rgba(248, 247, 243, 0.06);
+  font-size: 10.5px; font-weight: 600; line-height: 1.35; color: var(--signature-faint); background: var(--pick-fill, rgba(248, 247, 243, 0.06));
 }
 
 /* The Preset row in the menu: `Preset   Classic (O'Neil) ›`. */
@@ -2021,8 +2022,8 @@
    body #a9a59b, the category a quiet grey line. `div.` outranks ContextPopover's `.menuTitle` whatever the
    stylesheets' load order. */
 div.legAboutTitle {
-  font: 600 13px 'Instrument Sans', sans-serif; letter-spacing: normal; color: #ededed;
-  padding: 6px 10px 7px; margin: 0 0 3px; border-bottom: 1px solid #2a2c31;
+  font: 600 13px 'Instrument Sans', sans-serif; letter-spacing: normal; color: var(--signature-text);
+  padding: 6px 10px 7px; margin: 0 0 3px; border-bottom: 1px solid var(--signature-line);
 }
 .legAboutText { padding: 4px 10px 10px; font-size: 12px; line-height: 1.55; color: var(--text-secondary, #a9a59b); }
 .legAboutCat { margin-top: 8px; font-size: 11px; color: var(--text-muted); }
@@ -2055,10 +2056,10 @@ div.legAboutTitle {
 .legAskBtn {
   appearance: none; display: inline-flex; align-items: center; gap: 6px;
   height: 26px; padding: 0 10px; border: 0; border-radius: 7px;
-  background: rgba(248, 247, 243, 0.06); color: var(--text);
+  background: var(--pick-fill, rgba(248, 247, 243, 0.06)); color: var(--text);
   font: 600 12px 'Instrument Sans', sans-serif; cursor: pointer;
 }
-.legAskBtn:hover:not(:disabled), .legAskBtn:focus-visible { background: rgba(248, 247, 243, 0.11); color: var(--text-bright); }
+.legAskBtn:hover:not(:disabled), .legAskBtn:focus-visible { background: var(--pick-fill-hi, rgba(248, 247, 243, 0.11)); color: var(--text-bright); }
 .legAskBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 /* The shared CompassAssistButton is a 24 px chip; in the readout SHEET every other row
    is a 44 px tap, so on a touch width the ask button takes the same floor (4-11 pass). */
@@ -2158,13 +2159,13 @@ div.legAboutTitle {
   .legTourSkip, .legTourBack, .legTourNext { font-size: 14px; padding: 6px 14px; }
 }
 /* The chip menu's one icon: the UCT Agent's ✦, flat gold (was ContextPopover `.iconGold`). */
-.sigGold { display: inline-flex; color: var(--ut-gold); }
+.sigGold { display: inline-flex; color: var(--menu-accent); }
 .sigGold svg, .sigGold svg * { stroke: currentColor; }
-.sigCheck { margin-left: auto; padding-left: 12px; color: #f8f7f3; font-weight: 600; }
+.sigCheck { margin-left: auto; padding-left: 12px; color: var(--signature-bright); font-weight: 600; }
 /* The Display in page (`displayPageSigRows`): a quiet grey ‹ on the back row; the current
    destination stays readable while refused (a disabled row is greyed), bold with its white ✓. */
-.sigBack { flex: none; margin-right: 8px; font-size: 14px; line-height: 1; color: #93939a; }
-.sigChosen { color: #f8f7f3; font-weight: 600; }
+.sigBack { flex: none; margin-right: 8px; font-size: 14px; line-height: 1; color: var(--signature-faint); }
+.sigChosen { color: var(--signature-bright); font-weight: 600; }
 
 /* ── TC2000-style margin handles (owner 12-01, chart/ChartMarginHandles.jsx) ──
    Positioned by `transform` from JS (no React render per move). Quiet until the chart is hovered; a handle the
@@ -2211,7 +2212,8 @@ div.legAboutTitle {
   margin: 0;
   z-index: 45;
   background: var(--chart-panel-bg-low, var(--bg-elevated));
-  color: var(--text-muted);
+  /* the canvas' own ink: the page's muted grey was dark on a dark chart in the light themes */
+  color: var(--chart-cmd-icon, var(--chart-panel-text, var(--text-muted)));
 }
 .wrapper > .chartMoreDoor:not([data-axis-w]) { visibility: hidden; }
 

@@ -18,6 +18,7 @@ vi.mock('../../lib/offline/settleNoteWrite', () => ({
 
 import NoteBoardView, { groupableDefs, columnsFor, columnIdFor } from './NoteBoardView'
 import { WRITE_FAILED_MESSAGE } from '../../lib/useOptimisticNoteProperty'
+import { choiceBtn, choicesOf, choose, chosen } from '../../tabs/__tests__/menuDoors'
 
 const STATUS = {
   id: 'builtin:thesis_status',
@@ -65,11 +66,15 @@ const renderBoard = (props = {}) => render(
   />,
 )
 
-// ⛔ Address a column by its LABELLED REGION, never by getByText. Every column
-// label also appears inside every card's move <select>, so a text query matches
-// N+1 nodes and the failure reads like a missing column rather than an
-// ambiguous query.
+// ⛔ Address a column by its LABELLED REGION, never by getByText: a column's
+// label is also a row of the "Move to" menu.
 const columnNamed = (name) => screen.getByRole('region', { name })
+
+// The way to move a card without dragging: its "…" lists the columns.
+const moveBtn = (title) => screen.queryByRole('button', { name: `Move ${title} to` })
+const openMove = (title) => { fireEvent.click(moveBtn(title)); return screen.getByRole('menu', { name: 'Move to' }) }
+const moveTo = (title, column) =>
+  fireEvent.click(within(openMove(title)).getByRole('menuitemcheckbox', { name: new RegExp(`^${column}`) }))
 
 // ── the pure grouping rules ──────────────────────────────────────────────
 
@@ -134,7 +139,24 @@ describe('NoteBoardView', () => {
     // Confidence is a valid board property but nothing uses it; opening on it
     // would show four empty columns.
     renderBoard()
-    expect(screen.getByLabelText('Group by')).toHaveValue('builtin:thesis_status')
+    expect(chosen('Group by')).toBe('Thesis status')
+    expect(choicesOf('Group by')).toEqual(['Thesis status', 'Confidence'])
+  })
+
+  it('a board nobody has sorted yet opens on its notes: No value leads, and no column moves when a card does', async () => {
+    renderBoard({ notes: NOTES.map((n) => ({ ...n, propertiesJson: {} })) })
+    const order = () => screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))
+    expect(order()).toEqual(['No value', 'Watching', 'Active', 'Closed'])
+    moveTo('NVDA thesis', 'Closed')
+    expect(within(columnNamed('Closed')).getByText('NVDA thesis')).toBeInTheDocument()
+    expect(order()).toEqual(['No value', 'Watching', 'Active', 'Closed'])
+    await waitFor(() => expect(settleSpy).toHaveBeenCalled())
+  })
+
+  it('CONTROL: with one note sorted the columns keep their declared order', () => {
+    renderBoard()
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')))
+      .toEqual(['Watching', 'Active', 'Closed', 'No value'])
   })
 
   it('says what to do when the notebook has no select property at all', () => {
@@ -145,8 +167,7 @@ describe('NoteBoardView', () => {
   // ⛔ THE ONE THAT PROTECTS MEMBER WORK
   it('a move RECORDS its revision — otherwise the drain forks the note', async () => {
     renderBoard()
-    const card = screen.getByText('NVDA thesis').closest('article')
-    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'closed' } })
+    moveTo('NVDA thesis', 'Closed')
 
     await waitFor(() => expect(settleSpy).toHaveBeenCalledTimes(1))
     expect(settleSpy.mock.calls[0][0]).toBe('n1')
@@ -154,8 +175,7 @@ describe('NoteBoardView', () => {
 
   it('a move MERGES the one property, never replacing the note properties', async () => {
     renderBoard()
-    const card = screen.getByText('NVDA thesis').closest('article')
-    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'closed' } })
+    moveTo('NVDA thesis', 'Closed')
 
     await waitFor(() => expect(global.fetch).toHaveBeenCalled())
     const [url, opts] = global.fetch.mock.calls[0]
@@ -170,8 +190,7 @@ describe('NoteBoardView', () => {
 
   it('dropping on No value CLEARS the property (sends null, not the string)', async () => {
     renderBoard()
-    const card = screen.getByText('NVDA thesis').closest('article')
-    fireEvent.change(within(card).getByRole('combobox'), { target: { value: '__unset__' } })
+    moveTo('NVDA thesis', 'No value')
 
     await waitFor(() => expect(global.fetch).toHaveBeenCalled())
     const body = JSON.parse(global.fetch.mock.calls[0][1].body)
@@ -181,13 +200,12 @@ describe('NoteBoardView', () => {
   it('a failed move puts the card BACK where it came from, not into No value', async () => {
     global.fetch = vi.fn(() => Promise.resolve({ ok: false, status: 500 }))
     renderBoard()
-    const card = screen.getByText('NVDA thesis').closest('article')
-    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'closed' } })
+    moveTo('NVDA thesis', 'Closed')
 
     // ⛔ THE SENTENCE, not just the element. A blank message still satisfies
-    // getByRole('status'), so existence-only is how a member ends up staring at
+    // getByRole('alert'), so existence-only is how a member ends up staring at
     // an empty red box after a failed save.
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(WRITE_FAILED_MESSAGE))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(WRITE_FAILED_MESSAGE))
     // Back under Watching — landing it in No value would be a property the
     // member never cleared.
     expect(within(columnNamed('Watching')).getByText('NVDA thesis')).toBeInTheDocument()
@@ -198,7 +216,8 @@ describe('NoteBoardView', () => {
     renderBoard({ blockedNoteIds: new Set(['n1']) })
     const card = screen.getByText('NVDA thesis').closest('article')
     // No move control at all on a blocked card — and the badge explains it.
-    expect(within(card).queryByRole('combobox')).toBeNull()
+    expect(moveBtn('NVDA thesis')).toBeNull()
+    expect(moveBtn('AMD thesis')).not.toBeNull()                     // CONTROL: the others keep theirs
     expect(within(card).getByText(/edit again to sync/i)).toBeInTheDocument()
     expect(card).toHaveAttribute('draggable', 'false')
     expect(global.fetch).not.toHaveBeenCalled()
@@ -218,7 +237,7 @@ describe('NoteBoardView', () => {
   it('a DROP carrying a blocked note is refused by move() itself', async () => {
     // ⛔ THE RENDER GUARD AND THE move() GUARD ARE TWO DIFFERENT GUARDS, and
     // the test above only reaches the first: a blocked card renders a badge
-    // instead of a <select>, so it proves nothing about move(). The drop
+    // instead of its "…", so it proves nothing about move(). The drop
     // handler does NOT consult `blocked` -- it looks the note up by the id in
     // dataTransfer and calls move() directly -- so move()'s own check is the
     // only thing standing between a dropped blocked note and a write on top of
@@ -228,23 +247,33 @@ describe('NoteBoardView', () => {
     fireEvent.drop(columnNamed('Closed'), {
       dataTransfer: { getData: () => 'n1' },
     })
-    await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument())
-    expect(screen.getByRole('status').textContent).toMatch(/not reached the server/i)
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(screen.getByRole('alert').textContent).toMatch(/not reached the server/i)
     expect(global.fetch).not.toHaveBeenCalled()
     expect(settleSpy).not.toHaveBeenCalled()
   })
 
   it('every card is movable WITHOUT dragging — touch never fires HTML5 drag', () => {
     renderBoard()
-    // One real <select> per unblocked card. A drag-only board is unusable on
-    // the touch tier and fails WCAG 2.1.1.
-    expect(screen.getAllByRole('combobox')).toHaveLength(NOTES.length + 1) // +1 = Group by
+    // One "…" per unblocked card, listing every column, with a tick at the one the card is in. A drag-only board is
+    // unusable on the touch tier and fails WCAG 2.1.1.
+    expect(screen.getAllByRole('button', { name: /^Move .+ to$/ })).toHaveLength(NOTES.length)
+    const rows = within(openMove('AMD thesis')).getAllByRole('menuitemcheckbox')
+    expect(rows.map((r) => r.textContent.replace('✓', '').trim())).toEqual(['Watching', 'Active', 'Closed', 'No value'])
+    expect(rows.map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false'])
+  })
+
+  it('picking the column a card is already in writes nothing', async () => {
+    renderBoard()
+    moveTo('AMD thesis', 'Active')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(within(columnNamed('Active')).getByText('AMD thesis')).toBeInTheDocument()
   })
 
   it('a successful move tells the parent so the list can re-fetch', async () => {
     renderBoard()
-    const card = screen.getByText('AMD thesis').closest('article')
-    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'closed' } })
+    moveTo('AMD thesis', 'Closed')
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
   })
 
@@ -254,8 +283,7 @@ describe('NoteBoardView', () => {
     // property in the EDITOR, come back, and the board still showed the old
     // one -- a second authority over a value the server owns.
     const { rerender } = renderBoard()
-    const card = screen.getByText('NVDA thesis').closest('article')
-    fireEvent.change(within(card).getByRole('combobox'), { target: { value: 'closed' } })
+    moveTo('NVDA thesis', 'Closed')
     await waitFor(() => expect(settleSpy).toHaveBeenCalled())
     expect(within(columnNamed('Closed')).getByText('NVDA thesis')).toBeInTheDocument()
 
@@ -284,7 +312,7 @@ describe('NoteBoardView', () => {
 
   it('regrouping to another property redraws the columns', () => {
     renderBoard()
-    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'builtin:confidence' } })
+    choose('Group by', 'Confidence')
     expect(columnNamed('High')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Watching' })).toBeNull()
   })
@@ -319,8 +347,8 @@ describe('a captured grouping (R-W0-3)', () => {
     expect(within(columnNamed('Red')).getByText('NVDA thesis')).toBeInTheDocument()
     expect(within(columnNamed('Yellow')).getByText('AMD thesis')).toBeInTheDocument()
     expect(within(columnNamed('No value')).getByText('Untriaged note')).toBeInTheDocument()
-    // No move door: the only <select> on the board is "Group by".
-    expect(screen.getAllByRole('combobox')).toHaveLength(1)
+    // No move door on any card.
+    expect(screen.queryAllByRole('button', { name: /^Move .+ to$/ })).toHaveLength(0)
     // No drag door: no card is draggable.
     for (const title of ['NVDA thesis', 'AMD thesis', 'Untriaged note']) {
       expect(screen.getByText(title).closest('article').getAttribute('draggable')).toBe('false')
@@ -332,65 +360,64 @@ describe('a captured grouping (R-W0-3)', () => {
     expect(settleSpy).not.toHaveBeenCalled()
     expect(within(columnNamed('Red')).getByText('NVDA thesis')).toBeInTheDocument()
     // The member is told why, in words.
-    expect(screen.getByText(/recorded when a note is written/i)).toBeInTheDocument()
+    expect(screen.getByText('Regime when written is set when a note is written, so notes stay in their columns.')).toBeInTheDocument()
   })
 
   it('a def that names NO source is read-only: the predicate fails closed (M-3)', () => {
     const { source, ...noSource } = STATUS
     expect(source).toBe('user_set')                                    // control: the fixture had one
     renderBoard({ propertyDefs: [noSource] })
-    expect(screen.getAllByRole('combobox')).toHaveLength(1)           // Group by only
+    expect(screen.queryAllByRole('button', { name: /^Move .+ to$/ })).toHaveLength(0)
     expect(screen.getByText('NVDA thesis').closest('article').getAttribute('draggable')).toBe('false')
   })
 
   it('switching back to a property the member sets brings the move door back (control)', () => {
     renderBoard({ notes: RNOTES, propertyDefs: [REGIME, STATUS], initialGroupById: 'builtin:regime_at_write' })
-    expect(screen.getAllByRole('combobox')).toHaveLength(1)
-    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'builtin:thesis_status' } })
-    expect(screen.getAllByRole('combobox')).toHaveLength(RNOTES.length + 1)
+    expect(screen.queryAllByRole('button', { name: /^Move .+ to$/ })).toHaveLength(0)
+    choose('Group by', 'Thesis status')
+    expect(screen.getAllByRole('button', { name: /^Move .+ to$/ })).toHaveLength(RNOTES.length)
     expect(screen.getByText('NVDA thesis').closest('article').getAttribute('draggable')).toBe('true')
-    expect(screen.queryByText(/recorded when a note is written/i)).toBeNull()
+    expect(screen.queryByText(/so notes stay in their columns/)).toBeNull()
   })
 })
 
 // ── F4 / A2R-03 (WCAG 2.4.3): focus follows a card moved from the keyboard ──
 // Lane 10E-2's keyboard walk: the move worked, and focus fell to <body> -- the card
-// re-mounts in its new column and the focused <select> goes with the old node. Focus now
-// follows the card: its title while the write is in flight (the <select> is disabled then),
-// its <select> once the write lands, so the member can keep moving it.
+// re-mounts in its new column and the focused "…" goes with the old node. Focus now
+// follows the card: its title while the write is in flight (the "…" is off then),
+// its "…" once the write lands, so the member can keep moving it.
 describe('keyboard move keeps focus on the card (F4, A2R-03)', () => {
   const pendingFetch = () => {
     let resolve
     global.fetch = vi.fn(() => new Promise((r) => { resolve = r }))
     return () => resolve({ ok: true, json: () => Promise.resolve({ note: { id: 'n1', updatedAt: '2026-09-19T00:00:00Z' } }) })
   }
-  const moveNvdaTo = (value) => {
-    const select = within(screen.getByText('NVDA thesis').closest('article')).getByRole('combobox')
-    select.focus()
-    fireEvent.change(select, { target: { value } })
+  const moveNvdaTo = (column) => {
+    moveBtn('NVDA thesis').focus()
+    moveTo('NVDA thesis', column)
   }
 
-  it('lands on the moved card while the write is in flight, then on its <select>', async () => {
+  it('lands on the moved card while the write is in flight, then on its "…"', async () => {
     const land = pendingFetch()
     renderBoard()
-    moveNvdaTo('closed')
+    moveNvdaTo('Closed')
     const card = within(columnNamed('Closed')).getByText('NVDA thesis').closest('article')
     await waitFor(() => expect(card.contains(document.activeElement)).toBe(true))
     expect(document.activeElement).not.toBe(document.body)
     land()
     await waitFor(() => {
-      const select = within(within(columnNamed('Closed')).getByText('NVDA thesis').closest('article')).getByRole('combobox')
-      expect(select.disabled).toBe(false)
-      expect(document.activeElement).toBe(select)
+      const options = within(columnNamed('Closed')).getByRole('button', { name: 'Move NVDA thesis to' })
+      expect(options.disabled).toBe(false)
+      expect(document.activeElement).toBe(options)
     })
   })
 
   it('never takes focus back from where the member has put it since', async () => {
     const land = pendingFetch()
     renderBoard()
-    moveNvdaTo('closed')
+    moveNvdaTo('Closed')
     await waitFor(() => expect(document.activeElement).not.toBe(document.body))
-    const groupBy = screen.getByLabelText('Group by')
+    const groupBy = choiceBtn('Group by')
     groupBy.focus()
     land()
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
@@ -400,7 +427,7 @@ describe('keyboard move keeps focus on the card (F4, A2R-03)', () => {
   it('a card that leaves the board hands focus to the board, never to <body>', async () => {
     pendingFetch()
     const { rerender } = renderBoard()
-    moveNvdaTo('closed')
+    moveNvdaTo('Closed')
     await waitFor(() => expect(document.activeElement).not.toBe(document.body))
     rerender(
       <NoteBoardView
@@ -411,7 +438,7 @@ describe('keyboard move keeps focus on the card (F4, A2R-03)', () => {
         onChanged={onChanged}
       />,
     )
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Group by')))
+    await waitFor(() => expect(document.activeElement).toBe(choiceBtn('Group by')))
   })
 })
 

@@ -37,8 +37,9 @@ const CompassTab = lazyChunk(() => import('../tabs/CompassTab'))
 const NotebookSurface = lazyChunk(() => import('../surfaces/NotebookSurface'))
 const AccountsSurface = lazyChunk(() => import('../surfaces/AccountsSurface'))
 const CommunitySurface = lazyChunk(() => import('../surfaces/CommunitySurface'))
-// The market widgets are the Charts board's own (pages/charts/widgets): same data, same settings, same look.
-// `journalDoor={false}`: their "Send to Journal" door would send a widget into the page it already sits on.
+// The market widgets are the Charts board's own (pages/charts/widgets), with the same data. `card`: here they wear the
+// card they stand on and keep their choices in its one menu, like every other piece. `journalDoor={false}`: their
+// "Send to Journal" door would send a widget into the page it already sits on.
 const BreadthWidget = lazyChunk(() => import('../../charts/widgets/BreadthWidget'))
 const MarketContextWidget = lazyChunk(() => import('../../charts/widgets/MarketContextWidget'))
 const IndexesWidget = lazyChunk(() => import('../../charts/widgets/IndexesWidget'))
@@ -71,8 +72,7 @@ const BOUND = {
   'month-calendar': () => <CalendarTab />,
   'coach-strip': ({ accountId }) => <CoachStrip accountId={accountId} />,
   'week-strip': () => <TodayWeekStrip />,
-  // Goals belong to ONE account: with All accounts chosen there is nothing to draw.
-  goals: ({ account }) => (account ? <GoalProgress account={account} /> : null),
+  goals: ({ account }) => <GoalProgress account={account} />,
   'checklist-today': ({ account, accountId }) => <ChecklistTodayPanel account={account} accountId={accountId} />,
   'my-rules': ({ account, accountId }) => <MyRulesPanel account={account} accountId={accountId} />,
   regime: () => <RegimePanel />,
@@ -89,9 +89,9 @@ const BOUND = {
   'accounts-page': () => <AccountsSurface />,
   'community-page': () => <CommunitySurface />,
   chart: ({ id, opts, chrome, phone }) => <JournalChart id={id} pinned={opts?.pin === true} chrome={chrome} phone={phone} />,
-  'market-breadth': ({ opts, onOptsChange }) => <BreadthWidget opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
-  'market-context': () => <MarketContextWidget journalDoor={false} />,
-  'market-indexes': ({ opts, onOptsChange }) => <IndexesWidget opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
+  'market-breadth': ({ opts, onOptsChange }) => <BreadthWidget card opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
+  'market-context': () => <MarketContextWidget card journalDoor={false} />,
+  'market-indexes': ({ opts, onOptsChange }) => <IndexesWidget card opts={opts} onOptsChange={onOptsChange} journalDoor={false} />,
 }
 export const BOUND_PARTS = Object.freeze(Object.keys(BOUND))
 const MARKET_PARTS = new Set(['market-breadth', 'market-context', 'market-indexes'])

@@ -116,6 +116,8 @@ const settingsOf = (title, tab = null) => {
   if (tab) fireEvent.click(within(panel).getByRole('tab', { name: tab }))
   return panel
 }
+/** A row of the Place page of its settings: a tab, floating, a window of its own, moving it from the keyboard. */
+const place = (title, name) => fireEvent.click(within(within(settingsOf(title, 'Place')).getByTestId('widget-place')).getByRole('button', { name }))
 const customize = (tab = null) => {
   if (!screen.queryByTestId('customize-window')) fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
   const panel = screen.getByTestId('customize-window')
@@ -128,8 +130,9 @@ const removeFirst = () => {
   fireEvent.click(screen.getByRole('menuitem', { name: /^Remove .* from the board$/ }))
 }
 
-// The picker shows one kind of widget at a time.
+// The picker shows one part of the list at a time, and a kind of widget unfolds into the ones to pick from.
 const section = name => fireEvent.click(within(screen.getByRole('tablist', { name: 'Kinds of widget' })).getByRole('tab', { name }))
+const unfold = name => fireEvent.click(within(screen.getByTestId('widget-picker')).getAllByRole('button').find(b => b.hasAttribute('aria-expanded') && b.textContent.startsWith(name)))
 
 beforeEach(() => { window.localStorage.removeItem(ROOM_KEY); forgetRooms(); prefs.value = onNumbers(); prefs.setPref = vi.fn(); prefs.setPrefMerged = vi.fn(); prefs.loading = false; prefs.readFailed = false; fakeServer() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -199,6 +202,8 @@ describe('the Journal workspace', () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    // Their line is there from the start, so the first one ticked does not push the window down under the pointer.
+    expect(screen.getByTestId('board-status').textContent).toBe('No filters yet: every trade counts.')
     fireEvent.click(within(await screen.findByRole('group', { name: 'Setup' })).getByRole('checkbox', { name: 'Flag' }))
     await waitFor(() => expect(lastCards().some(c => c.settings.scope)).toBe(true))
     for (const c of lastCards()) expect(c.settings.scope).toEqual({ setups: ['Flag'] })
@@ -212,6 +217,8 @@ describe('the Journal workspace', () => {
     // Clearing goes back to a view already loaded (no new request inside a second): the bar says so.
     fireEvent.click(screen.getByRole('button', { name: 'Stop filtering by Setup: Flag' }))
     expect(screen.getByRole('button', { name: 'Filter' })).toBeTruthy()
+    expect(screen.getByTestId('board-status').textContent).toBe('No filters yet: every trade counts.')
+    fireEvent.click(within(screen.getByTestId('board-filters')).getByRole('button', { name: 'Done' }))
     expect(screen.queryByTestId('board-status')).toBeNull()
   })
 
@@ -230,7 +237,7 @@ describe('the Journal workspace', () => {
     expect(screen.getAllByTestId('board-widget')).toHaveLength(before)
   })
 
-  it('the picker shows one kind at a time, the common ones first, and the search looks through all of them', async () => {
+  it('the picker shows one part at a time, a row for each kind of widget, and the search looks through every one', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     customize()
@@ -239,11 +246,20 @@ describe('the Journal workspace', () => {
     expect(rows()).toContain('trade-log')
     expect(rows()).not.toContain('win-rate')
     section('Edge')
-    const few = rows()
-    expect(few).toContain('setup-net')
-    fireEvent.click(within(picker).getByRole('button', { name: /^Show \d+ more$/ }))
-    expect(rows().length).toBeGreaterThan(few.length)
-    expect(rows().slice().sort()).toEqual(WIDGET_LIST.filter(w => w.group === 'Edge').map(w => w.id).sort())     // none is out of reach
+    expect(rows()).toContain('long-short')
+    expect(rows()).not.toContain('setup-net')
+    const kinds = () => within(picker).getAllByRole('button').filter(b => b.hasAttribute('aria-expanded'))
+    const reached = new Set(rows())
+    for (const name of kinds().map(b => b.textContent)) {
+      const row = () => kinds().find(b => b.textContent === name)
+      fireEvent.click(row())
+      expect(row().getAttribute('aria-expanded')).toBe('true')
+      expect(kinds().filter(b => b.getAttribute('aria-expanded') === 'true')).toHaveLength(1)        // one is open at a time
+      rows().forEach(id => reached.add(id))
+      fireEvent.click(row())
+      expect(row().getAttribute('aria-expanded')).toBe('false')
+    }
+    expect([...reached].sort()).toEqual(WIDGET_LIST.filter(w => w.group === 'Edge').map(w => w.id).sort())     // none is out of reach
     find('kelly')
     expect(rows()).toEqual(['kelly'])
     expect(within(picker).queryByRole('tablist', { name: 'Kinds of widget' })).toBeNull()
@@ -308,13 +324,14 @@ describe('the Journal workspace', () => {
     expect(within(screen.getByTestId('boards-panel')).getAllByText(/^(Add a board|This board)$/).map(e => e.textContent)).toEqual(['Add a board', 'This board'])
   })
 
-  it('moves a widget from the keyboard, from its own menu', async () => {
+  it('moves a widget from the keyboard, from its settings', async () => {
     draw()
     await waitFor(() => expect(posts.length).toBe(1))
     const bar = screen.getByRole('group', { name: /^Net P&L widget/ })
     expect(bar.tabIndex).toBe(-1)                                   // not one more Tab stop on every widget
-    fireEvent.click(within(optionsOf('Net P&L')).getByRole('menuitem', { name: 'Move Net P&L with the arrow keys' }))
-    expect(document.activeElement).toBe(bar)
+    place('Net P&L', /^Move with the arrow keys/)
+    expect(screen.queryByTestId('widget-settings')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(bar))
     fireEvent.keyDown(bar, { key: 'ArrowRight' })
     expect(screen.getByTestId('board-said').textContent).toBe('Net P&L moved right.')
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
@@ -328,6 +345,36 @@ describe('the Journal workspace', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'This year' }))
     await waitFor(() => expect(lastCards().some(c => c.settings.range?.token === 'ytd')).toBe(true))
     expect(lastCards().filter(c => c.settings.range?.token === 'ytd')).toHaveLength(1)
+  })
+
+  it('a card is turned into another of its kind in its settings: the figure changes, its place and its range do not', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    const panel = settingsOf('Net by setup')
+    fireEvent.click(within(panel).getByRole('button', { name: /Date range/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'This year' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show: Net P&L' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Win rate' }))
+    const card = () => screen.getAllByTestId('board-widget').find(w => w.getAttribute('aria-label') === 'Win rate by setup')
+    expect(card()).toBeTruthy()
+    expect(within(screen.getByTestId('widget-settings')).getByRole('button', { name: 'Show: Win rate' })).toBeTruthy()       // the same window, still open
+    const PLAN = WIDGET_LIST.find(w => w.id === 'setup-win-rate').plan
+    await waitFor(() => expect(lastCards().find(c => c.key === 'w-5')).toMatchObject({ def: PLAN, settings: { range: { token: 'ytd' } } }))
+    // a widget with no others of its kind has nothing to choose
+    expect(within(settingsOf('Equity curve')).queryByRole('button', { name: /^Show: / })).toBeTruthy()
+  })
+  it('a card a ready-made board named takes the name of what it now shows; a name of the member\'s own stays', async () => {
+    const named = PRESETS.flatMap(p => p.widgets).find(w => w.title && WIDGET_LIST.some(d => d.id === w.type))
+    prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'Mine', widgets: [
+      { id: 'w-1', type: 'hold-expectancy', x: 0, y: 0, w: 4, h: 5, title: named.title }, { id: 'w-2', type: 'hour-net', x: 4, y: 0, w: 4, h: 5, title: 'My mornings' }] }] }) }
+    draw()
+    const pick = async (title, option) => {
+      fireEvent.click(within(settingsOf(title)).getByRole('button', { name: /^Show: / }))
+      fireEvent.click(await screen.findByRole('option', { name: option }))
+    }
+    await pick(named.title, 'Win rate')
+    await pick('My mornings', 'Win rate')
+    expect(screen.getAllByTestId('board-widget').map(w => w.getAttribute('aria-label'))).toEqual(['Win rate by hold time', 'My mornings'])
   })
 
   it('a widget\'s settings window offers its fine settings, and each one is applied and undone by Reset', async () => {
@@ -926,11 +973,11 @@ describe('the Journal workspace', () => {
       const more = screen.getByRole('button', { name: 'Options for Net P&L' })
       fireEvent.click(more)
       const items = within(screen.getByTestId('widget-menu')).getAllByRole('menuitem')
-      expect(items.map(i => i.textContent)).toEqual(['Settings', 'Add a tab here', 'Float over the board', 'Move with the arrow keys', 'Open in its own window', 'Remove from the board'])
+      expect(items.map(i => i.textContent)).toEqual(['Settings', 'Remove from the board'])      // where it stands is a page of its settings
       expect(document.activeElement).toBe(items[0])
       fireEvent.keyDown(items[0], { key: 'ArrowUp' })
-      expect(document.activeElement).toBe(items[5])
-      fireEvent.keyDown(items[3], { key: 'Escape' })
+      expect(document.activeElement).toBe(items[1])
+      fireEvent.keyDown(items[1], { key: 'Escape' })
       expect(screen.queryByTestId('widget-menu')).toBeNull()
       expect(document.activeElement).toBe(more)
       fireEvent.click(more)
@@ -947,11 +994,7 @@ describe('the Journal workspace', () => {
     it('opens a widget in its own window, leaves a note in its place, and brings it back', async () => {
       seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }])
       draw()
-      // the widget's actions are written out in its menu, and it closes once one is chosen
-      optionsOf('Net P&L')
-      expect(screen.getByRole('button', { name: 'Options for Net P&L' }).getAttribute('aria-expanded')).toBe('true')
-      fireEvent.click(within(screen.getByTestId('widget-menu')).getByRole('menuitem', { name: 'Open Net P&L in its own window' }))
-      expect(screen.queryByTestId('widget-menu')).toBeNull()
+      place('Net P&L', /^Open in its own window/)
       const popout = screen.getByTestId('popout-window')
       expect(popout.dataset.title).toBe('Net P&L')
       expect(within(popout).getByTestId('board-widget')).toBeTruthy()
@@ -1006,6 +1049,7 @@ describe('the Journal workspace', () => {
         draw()
         customize()
         section('Performance')
+        unfold('One figure')
         const row = within(screen.getByTestId('widget-picker')).getAllByRole('button').find(b => b.dataset.widget === 'win-rate')
         fireEvent.mouseEnter(row)
         expect(scrolled).not.toHaveBeenCalled()
@@ -1019,6 +1063,7 @@ describe('the Journal workspace', () => {
       draw()
       customize()
       section('Performance')
+      unfold('One figure')
       const picker = screen.getByTestId('widget-picker')
       const row = within(picker).getAllByRole('button').find(b => b.dataset.widget === 'win-rate')
       fireEvent.mouseEnter(row)
@@ -1026,8 +1071,9 @@ describe('the Journal workspace', () => {
       fireEvent.mouseLeave(row)
       expect(screen.queryByTestId('ghost')).toBeNull()
       fireEvent.click(within(screen.getByTestId('customize-window')).getByRole('button', { name: 'Close' }))
-      fireEvent.click(within(optionsOf('Net P&L')).getByRole('menuitem', { name: 'Add a tab to Net P&L' }))
+      place('Net P&L', /^Add a tab here/)
       section('Performance')
+      unfold('One figure')
       const tabPicker = screen.getByTestId('widget-picker')
       expect(screen.getByTestId('customize-window').getAttribute('aria-label')).toBe('Add a tab to Net P&L')
       fireEvent.click(within(tabPicker).getAllByRole('button').find(b => b.dataset.widget === 'win-rate'))

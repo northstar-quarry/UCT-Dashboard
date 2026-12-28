@@ -1,17 +1,2 @@
-/* The ONE visual identity for "this note has unsent words, edit it again to
-   sync" -- matches what Card/Table already agreed on independently before
-   this file existed (NoteCard.module.css/NotesTableView.module.css's own
-   former `.unsynced` rules). Board's former `.blocked` (text-only, a
-   different token, no pill) and Calendar's former nothing-at-all both now
-   render this same class instead. Competitive audit finding UX #15,
-   2026-09-22. */
-.badge {
-  color: var(--color-warning);
-  background: color-mix(in srgb, var(--set-warn) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--set-warn) 22%, transparent);
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  font-size: 10px;
-  font-weight: 500;
-  white-space: nowrap;
-}
+/* The ONE look of "this note has unsent words, edit it again to sync", in every list of notes (BlockedBadge.jsx). */
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--set-warn) 10%, transparent); color: var(--set-warn); font-size: var(--text-sm); font-weight: 500; line-height: 16px; white-space: nowrap; }

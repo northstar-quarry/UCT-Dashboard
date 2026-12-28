@@ -1,98 +1,66 @@
-/* Wave 6 relation property — chips that open the linked notes, and a picker. */
-.wrap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
+/* The notes a relation links to, and the picker that links another (RelationPropertyValue.jsx, NoteSearchPicker.jsx). */
+.wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding-left: 8px; }
+.chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border-radius: var(--radius-md); background: var(--set-soft); }
+.chipOpen {
+  min-width: 0; height: 26px; padding: 0 4px 0 8px; overflow: hidden; border: 0; background: none; color: var(--set-text); font: 500 var(--text-base) var(--font-sans, inherit);
+  text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
-.chip {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 6px);
-  overflow: hidden;
-}
-.chipOpen,
-.chipRemove,
-.add,
-.result {
-  padding: 2px 6px;
-  font-size: 12px;
-  color: var(--text);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.chipOpen:disabled {
-  cursor: default;
-}
-.chipMissing {
-  color: var(--text-muted);
-  font-style: italic;
-}
+.chipOpen:hover:not(:disabled) { color: var(--set-bright); }
+.chipOpen:disabled { cursor: default; }
+.chipMissing { color: var(--set-faint); }
 .chipRemove {
-  color: var(--text-muted);
-  border-left: 1px solid var(--border);
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-md); background: none;
+  color: var(--set-faint); cursor: pointer;
 }
+.chipRemove:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 .add {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--text-muted);
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-dim);
+  font: 500 var(--text-base) var(--font-sans, inherit); cursor: pointer;
 }
-.add:hover,
-.chipOpen:hover:not(:disabled) {
-  color: var(--text-bright);
-}
-.picker {
-  position: relative;
-  display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
-}
+.wrap > .add:first-child { margin-left: -8px; }
+.add:hover { background: var(--set-soft); color: var(--set-bright); }
+.chipOpen:focus-visible,
+.chipRemove:focus-visible,
+.add:focus-visible,
+.result:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+
+/* The search hangs over what is below it: nothing moves while a note is looked for. */
+.picker { position: relative; display: inline-flex; flex-direction: column; width: min(280px, 100%); }
 .search {
-  min-width: 180px;
-  padding: 2px 6px;
-  font-size: 12px;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--field-edge); /* a field edge: 3:1 on every surface (visual audit 10) */
-  border-radius: var(--radius-sm, 6px);
+  box-sizing: border-box; width: 100%; height: 28px; padding: 0 8px; border: 1px solid var(--field-edge); border-radius: var(--radius-md); background: var(--set-well);
+  color: var(--set-text); font: 400 var(--text-md) var(--font-sans, inherit);
 }
+.search::placeholder { color: var(--set-faint); opacity: 1; }
+.search:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .results {
-  list-style: none;
-  margin: 0;
-  padding: 2px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 6px);
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; max-height: 320px; margin: 0; padding: 4px; overflow-y: auto; list-style: none;
+  border: 1px solid var(--set-outline); border-radius: var(--radius-lg); background: var(--set-raised); box-shadow: var(--set-shadow-card);
 }
 .result {
-  display: block;
-  width: 100%;
-  text-align: left;
+  display: block; width: 100%; min-height: 30px; padding: 4px 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-text);
+  font: 500 var(--text-md) var(--font-sans, inherit); text-align: left; cursor: pointer;
 }
-.hint {
-  font-size: 11px;
-  color: var(--error-ink);
-}
-/* Wave 10 F6 (fix round 2): the row Enter takes, shown as such. */
-.resultEnter {
-  background: var(--bg-hover);
-}
-/* Wave 10 F6: why a note whose title lacks the typed words is listed. */
-.resultCue {
-  font-size: 11px;
-  color: var(--text-muted);
-}
+.result:hover,
+.resultEnter { background: var(--set-soft-hi); color: var(--set-bright); } /* .resultEnter: the note Enter takes */
+.resultCue { color: var(--set-faint); font-size: var(--text-base); font-weight: 400; } /* why a note whose title lacks the typed words is listed */
+.hint { margin-top: 4px; color: var(--set-bad); font-size: var(--text-base); }
+.none { margin-top: 4px; padding: 0 8px; color: var(--set-dim); font-size: var(--text-base); }
+.wide { width: 100%; }
+.wide .search { height: 34px; padding: 0 8px; font-weight: 500; }
+.wide .results { position: static; max-height: none; margin-top: 4px; padding: 0; overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none; }
+
 @media (max-width: 1024px) {
   .chipOpen,
   .chipRemove,
   .add,
   .result,
-  .search {
-    min-height: var(--tap-min);
-  }
-  .chipRemove {
-    min-width: var(--tap-min);
-  }
+  .search { min-height: var(--tap-min); }
+  .chipRemove { min-width: var(--tap-min); }
+  /* The note stays small in the middle of a finger's row. */
+  .wrap { gap: 0 4px; }
+  .chip { position: relative; isolation: isolate; background: none; }
+  .chip::before { content: ''; position: absolute; inset: 7px 0; z-index: -1; border-radius: var(--radius-md); background: var(--set-soft); }
+}
+@media (max-width: 1024px) {
+  .search { font-size: var(--text-xl); }
 }

@@ -12,7 +12,7 @@
 // the viewer's own markup (toolbar, page frames, scanned-text control) is what
 // axe reads. The painted page itself is covered by the real-browser check.
 import { describe, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { Routes, Route } from 'react-router-dom'
 import { installFetch, latchWave8Flags, Providers, AUTH, FOLDERS } from './fixtures'
 import { axeSurface } from './surface'
@@ -21,7 +21,9 @@ import CaptureDialog from '../components/notebook/CaptureDialog'
 import CaptureDialogDoor, { CAPTURE_UNAVAILABLE, captureDialogLoaders } from '../components/notebook/CaptureDialogDoor'
 import CapturedSourceSheet from '../components/notebook/CapturedSourceSheet'
 import ImportWizard from '../components/notebook/import/ImportWizard'
+import ImportReport from '../components/notebook/import/ImportReport'
 import TemplatePicker from '../components/notebook/TemplatePicker'
+import TemplatePickerSheet from '../components/notebook/TemplatePickerSheet'
 import TemplatePickerSkeleton from '../components/notebook/TemplatePickerSkeleton'
 import MemberTemplates from '../components/notebook/MemberTemplates'
 import SavedViewEditor from '../components/notebook/SavedViewEditor'
@@ -192,6 +194,53 @@ describe('notebook dialogs', () => {
     await settle()
   })
 
+  // What an import did: a run that saved some notes and lost others, and one that saved nothing (no tick, the reason).
+  const report = (over) => (
+    <main>
+      <ImportReport docs={[]} folders={[]} arrived={0} attention={0} excluded={0} warnings={[]} scan={null} apply={null}
+        onApply={() => {}} onDismiss={() => {}} onUndo={() => {}} {...over} />
+    </main>
+  )
+  axeSurface('import-report', async () => {
+    render(report({
+      kind: 'partly', arrived: 2, attention: 1, excluded: 1, warnings: ['old.zip was empty.'],
+      docs: [{ importKey: 'k3', title: 'Weekly plan' }],
+      folders: [{ label: 'Research', arrived: 2, unchanged: 1, attention: 1 }],
+      result: {
+        created: 1, updated: 1, skipped: 1, outcomes: { k1: 'created', k2: 'updated', k3: 'batch_failed' },
+        failedBatches: [{ reason: 'HTTP 503: down', notes: 1 }],
+        keptEdited: [{ importKey: 'k4', name: 'NVDA thesis' }], unfinished: [{ importKey: 'k5', name: 'Levels' }],
+        unconnectedLinks: [{ note: 'NVDA thesis', text: 'AMD' }],
+        notices: [{ importKey: 'k1', note: 'Levels', name: 'chart.png', reason: 'missing', sourceUrl: 'https://example.com/chart' }],
+      },
+    }))
+    screen.getByText('Imported 2 notes (1 needs attention).')
+    screen.getByRole('list', { name: 'By folder' })
+    within(screen.getByRole('region', { name: 'Needs attention' })).getByText('Weekly plan')
+    for (const name of ['Couldn’t be copied', 'Kept as you edited them', 'Stopped before finishing', 'Links not connected yet', 'Not in this import']) {
+      screen.getByRole('region', { name })
+    }
+  })
+  axeSurface('import-report-failed', async () => {
+    render(report({
+      kind: 'failed', docs: [{ importKey: 'k1', title: 'Levels' }],
+      result: { created: 0, outcomes: { k1: 'batch_failed' }, failedBatches: [{ reason: 'HTTP 500: boom', notes: 1 }] },
+    }))
+    screen.getByText('The server could not save them just now.')
+    screen.getByText('Nothing was added to your Notebook, and nothing in it was changed.')
+    within(screen.getByRole('region', { name: 'Not imported' })).getByText('Levels')
+  })
+
+  // The window behind the ▾ beside "+ New": the list below in its frame.
+  axeSurface('new-note-window', async () => {
+    render(<Providers><TemplatePickerSheet open onClose={() => {}} onPick={() => {}} onPickMember={() => {}} onStart={() => {}} /></Providers>)
+    const sheet = await screen.findByRole('dialog', { name: 'New note' })
+    await within(sheet).findByRole('searchbox', { name: 'Search templates' })
+    within(sheet).getByRole('button', { name: 'Blank note' })
+    await within(sheet).findAllByText('Morning prep')
+    await settle()
+  })
+
   axeSurface('template-picker', async () => {
     render(<Providers><TemplatePicker onPick={() => {}} onPickMember={() => {}} /></Providers>)
     await screen.findAllByText('Morning prep')
@@ -234,11 +283,27 @@ describe('notebook dialogs', () => {
       </Providers>,
     )
     await screen.findByText(/2 selected/)
-    // the folder picker is fed by the real folders hook
-    await screen.findAllByText(FOLDERS[0].name)
-    // open the add-tag field too, so its suggestions render
-    const add = screen.queryByRole('button', { name: /add a tag/i })
-    if (add) fireEvent.click(add)
+    // the Tags panel open, so its field, its suggestions and the tags on the notes render
+    fireEvent.click(screen.getByRole('button', { name: /^Tags/ }))
+    await screen.findByRole('button', { name: /semis/ })
+    await settle()
+  })
+
+  axeSurface('bulk-action-bar:move-to', async () => {
+    render(
+      <Providers>
+        <BulkActionBar
+          count={2} totalInView={3} allSelected={false} onSelectAll={() => {}} onClear={() => {}}
+          selectedTags={[]} tagNodes={[]} onMove={() => {}} onAddTag={() => {}} onRemoveTag={() => {}}
+          onFavorite={() => {}} onUnfavorite={() => {}} onExport={() => {}} onTrash={() => {}} onRestore={() => {}}
+          onArchive={() => {}} onUnarchive={() => {}}
+        />
+      </Providers>,
+    )
+    // the folder list is fed by the real folders hook
+    fireEvent.click(screen.getByRole('button', { name: /^Move to/ }))
+    const list = screen.getByRole('menu', { name: 'Folder to move the selected notes to' })
+    await within(list).findByRole('menuitem', { name: FOLDERS[0].name })
     await settle()
   })
 

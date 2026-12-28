@@ -71,57 +71,62 @@ const DATASET = [
   mkTrade('Win', 300, 0.03),
 ]
 
+/** Every figure on screen by its name, as it reads. */
+const figures = () => Object.fromEntries([...document.querySelectorAll('dl > div')].map((d) => [d.querySelector('dt').textContent, [...d.children].slice(1).map((c) => c.textContent).join(', ')]))
+const figure = (name) => [...document.querySelectorAll('dl > div')].find((d) => d.querySelector('dt').textContent === name).querySelector('dd')
+
 describe('StatsGrid on the 10-trade reference dataset (§17 Phase 5)', () => {
   const summary = summaryStats(DATASET)
 
-  it('renders all 12 cards', () => {
+  it('renders all 12 figures, the result first', () => {
     render(<StatsGrid summary={summary} />)
-    expect(screen.getByText('Total trades')).toBeInTheDocument()
-    expect(screen.getByText('Win rate')).toBeInTheDocument()
-    expect(screen.getByText('Avg win')).toBeInTheDocument()
-    expect(screen.getByText('Avg loss')).toBeInTheDocument()
-    expect(screen.getByText('Avg P&L / trade')).toBeInTheDocument()
-    expect(screen.getByText('Profit factor')).toBeInTheDocument()
-    expect(screen.getByText('Total P&L')).toBeInTheDocument()
-    expect(screen.getByText('Largest win')).toBeInTheDocument()
-    expect(screen.getByText('Largest loss')).toBeInTheDocument()
-    expect(screen.getByText('Avg hold')).toBeInTheDocument()
-    expect(screen.getByText('Max consec. wins')).toBeInTheDocument()
-    expect(screen.getByText('Max consec. losses')).toBeInTheDocument()
+    expect(Object.keys(figures())).toEqual(['Total P&L', 'Win rate', 'Trades', 'Average P&L', 'Profit factor', 'Average hold', 'Average win', 'Average loss',
+      'Largest win', 'Largest loss', 'Longest winning streak', 'Longest losing streak'])
+    expect(screen.getByRole('group', { name: 'Trade summary stats' })).toBeInTheDocument()
   })
 
-  it('Total trades = 10 with 5W/3L/2BE sublabel', () => {
+  it('Trades = 10, with how they ended in words', () => {
     render(<StatsGrid summary={summary} />)
-    expect(screen.getByText('10')).toBeInTheDocument()
-    expect(screen.getByText('5W / 3L / 2BE')).toBeInTheDocument()
+    expect(figures().Trades).toBe('10, 5 wins, 3 losses, 2 even')
   })
 
-  it('Win rate = 62.5% (BE excluded from denominator)', () => {
+  it('Win rate = 5 of 8 (BE excluded from denominator), and too few to judge', () => {
     render(<StatsGrid summary={summary} />)
-    // 5/(5+3) = 0.625 → "62.5%"
-    expect(screen.getByText('62.5%')).toBeInTheDocument()
+    expect(figures()['Win rate']).toBe('5 of 8, Too few to judge')
   })
 
-  it('Total P&L = +$580.00', () => {
+  it('Win rate with enough trades is a percentage, and nothing is said about it', () => {
+    render(<StatsGrid summary={summaryStats([...DATASET, ...DATASET])} />)
+    // 10/(10+6) = 0.625
+    expect(figures()['Win rate']).toBe('63% (10 of 16)')
+  })
+
+  it('Total P&L = +$580.00, and a trade on average +$58.00', () => {
     // 800 - 225 + 5 = 580
     render(<StatsGrid summary={summary} />)
-    expect(screen.getByText('+$580.00')).toBeInTheDocument()
+    expect(figures()).toMatchObject({ 'Total P&L': '+$580.00', 'Average P&L': '+$58.00' })
   })
 
   it('Profit factor = 3.56 (800 / 225)', () => {
     render(<StatsGrid summary={summary} />)
     // profitFactor formatter produces 2 dp
-    expect(screen.getByText('3.56')).toBeInTheDocument()
+    expect(figures()['Profit factor']).toBe('3.56')
   })
 
-  it('Largest win = $300.00', () => {
+  it('Largest win = +$300.00, largest loss = -$100.00', () => {
     render(<StatsGrid summary={summary} />)
-    expect(screen.getByText('$300.00')).toBeInTheDocument()
+    expect(figures()).toMatchObject({ 'Largest win': '+$300.00', 'Largest loss': '-$100.00' })
   })
 
-  it('Largest loss = -$100.00', () => {
+  it('the longest runs, in words', () => {
     render(<StatsGrid summary={summary} />)
-    expect(screen.getByText('-$100.00')).toBeInTheDocument()
+    expect(figures()).toMatchObject({ 'Longest winning streak': '2 wins', 'Longest losing streak': '2 losses' })
+  })
+
+  it('every amount is masked in privacy mode; what is not money can still be read', () => {
+    render(<StatsGrid summary={summary} />)
+    for (const name of ['Total P&L', 'Average P&L', 'Largest win', 'Largest loss']) expect(figure(name).closest('[data-private]') || figure(name).querySelector('[data-private]'), name).not.toBeNull()
+    for (const name of ['Win rate', 'Trades', 'Average win', 'Average hold']) expect(figure(name).closest('[data-private]') || figure(name).querySelector('[data-private]'), name).toBeNull()
   })
 
   it('Max consec. wins = 3 (BEs do not break Win streaks — W W BE W)', () => {
@@ -147,6 +152,17 @@ describe('StatsGrid on the 10-trade reference dataset (§17 Phase 5)', () => {
 })
 
 describe('StatsGrid edge cases (§17 Phase 5 + §14.6)', () => {
+  it('trades shared without their dollars: no figure of $0.00 and no profit factor of them', () => {
+    render(<StatsGrid summary={summaryStats([mkTrade('Win', 0, 0.02), mkTrade('Loss', 0, -0.01)])} />)
+    expect(Object.keys(figures())).toEqual(['Win rate', 'Trades', 'Average hold', 'Average win', 'Average loss', 'Longest winning streak', 'Longest losing streak'])
+    expect(document.body.textContent).not.toMatch(/\$|∞/)
+  })
+
+  it('a list without a loss has no largest loss of $0', () => {
+    render(<StatsGrid summary={summaryStats([mkTrade('Win', 100, 0.01)])} />)
+    expect(figures()).toMatchObject({ 'Largest win': '+$100.00', 'Largest loss': '—' })
+  })
+
   it('Profit factor shows ∞ when losses = 0 and wins > 0', () => {
     const wins = [mkTrade('Win', 100, 0.01), mkTrade('Win', 50, 0.005)]
     const summary = summaryStats(wins)
@@ -177,13 +193,9 @@ describe('StatsGrid edge cases (§17 Phase 5 + §14.6)', () => {
   })
 
   it('empty dataset renders dashes, not crashes', () => {
-    const summary = summaryStats([])
-    render(<StatsGrid summary={summary} />)
-    // Total trades renders 0 (but maxConsecWins/Losses also render 0 —
-    // so getAllByText, not getByText)
-    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(1)
-    // Win rate, Avg win, Avg loss, etc. should all dash out
-    const dashes = screen.getAllByText('—')
-    expect(dashes.length).toBeGreaterThan(3)
+    render(<StatsGrid summary={summaryStats([])} />)
+    const { Trades, ...others } = figures()
+    expect(Trades).toBe('0')
+    expect(new Set(Object.values(others))).toEqual(new Set(['—']))
   })
 })

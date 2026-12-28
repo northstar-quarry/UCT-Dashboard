@@ -1,297 +1,94 @@
-/* Declared tokens only: --text-muted / --border / --bg-surface / --ut-gold.
-   G-104 (2026-09-21) repointed the neighbouring files this comment used to
-   warn about (they referenced --color-text-etc names tokens.css never
-   defined, so they rendered their fallback literal forever, never
-   responding to theme). This file was already correct; keep new code
-   this way too. */
-
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-  flex: 1;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.navBtn,
-.todayBtn {
-  background: var(--bg-elevated);
-  color: var(--text-bright);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 4px);
-  cursor: pointer;
-  min-height: 32px;
-  min-width: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 10px;
-  font-size: 12px;
-}
-
-/* The previous-month arrow is the next-month glyph turned around — the
-   registry has one chevron and two directions is a transform, not a second
-   piece of art. */
-.navBtn:first-child svg { transform: rotate(180deg); }
-
-/* FX4 (proof-walk item 2): the visible half of the `aria-current="date"` fix
-   -- Today already reads as current to assistive tech; this is the sighted
-   cue, same gold accent the active month uses elsewhere in this file. */
-.todayBtn[aria-current] {
-  background: var(--set-soft-hi);
-  box-shadow: inset 0 -2px 0 var(--ut-gold);
-}
-
-.monthLabel {
-  font-size: 13px;
-  font-weight: 600;
-  min-width: 132px;
-  text-align: center;
-  color: var(--text-bright);
-}
-
-.by {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.byLabel {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-/* A dropdown reads as the toolbar's own buttons: a soft fill, bold words, ONE chevron. (The browser's own arrow is
-   off; the chevron beside the select lies over its right end and lets the click through.) */
-.pick {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-.pick > svg {
-  position: absolute;
-  right: var(--space-sm);
-  pointer-events: none;
-  color: var(--text-muted);
-}
-.bySelect {
-  appearance: none;
-  background: var(--bg-elevated);
-  color: var(--text-bright);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  font-weight: 600;
-  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-md);
-  min-height: 32px;
-  cursor: pointer;
-}
-
-.elsewhere {
-  font-size: 11px;
-  font-style: italic;
-  color: var(--text-muted);
-}
-
+/* The month grid of the notes calendar. Its row of tools, its chips and the notes without a date: noteViews.module.css. */
 .grid {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
   overflow: hidden;
-  background: var(--bg-surface);
+  border: 1px solid var(--set-line);
+  border-radius: var(--radius-lg);
 }
-
 .dowRow,
 .week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
-
 .dow {
-  padding: 6px 4px;
-  font-size: 11px;
-  text-align: center;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border);
+  padding: 4px 8px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--set-faint);
 }
-
 .cell,
 .padCell {
-  min-height: 92px;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  padding: 4px;
   display: flex;
+  box-sizing: border-box;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  min-height: 92px;
+  padding: 4px;
   overflow: hidden;
+  border-top: 1px solid var(--set-line);
+  border-right: 1px solid var(--set-line);
 }
-
-.padCell { background: color-mix(in srgb, var(--set-tint) 1.5%, transparent); }
-
 .cell:nth-child(7n),
-.padCell:nth-child(7n) { border-right: none; }
-
-.cellToday {
+.padCell:nth-child(7n) {
+  border-right: 0;
+}
+.dayNum {
+  align-self: flex-start;
+  padding: 0 4px;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--set-faint);
+}
+/* Today as the Journal's own calendar marks it: a short gold line under the number. */
+.cellToday .dayNum {
+  font-weight: 700;
+  color: var(--set-bright);
+  box-shadow: 0 2px 0 var(--ut-gold);
+}
+/* The day a note is held over. */
+.cellOver {
   background: var(--set-soft-hi);
 }
-/* Today as the Journal's own calendar marks it: a short gold line under the number, never a gold frame. */
-.cellToday .dayNum { align-self: flex-start; color: var(--text-bright); box-shadow: 0 2px 0 var(--ut-gold); }
-
-.dayNum {
-  font-size: 10px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
+.chipMark {
+  margin-right: 4px;
+}
+.chipComputed {
+  margin-left: 8px;
+  color: var(--set-faint);
 }
 
-.chip {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 4px);
-  color: var(--text-bright);
-  font-size: 11px;
-  line-height: 1.3;
-  padding: 3px 5px;
-  /* Wave 10 lane L3 (clause 6c): 22.3 px tall at 820 and 1200; beside the hub's fixed
-     "Notebook actions" button it had no spacing to excuse it (WCAG 2.5.8). Rail:
-     a11y/targetFloors.test.js. */
-  min-height: 24px;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chip:hover {
-  border-color: var(--border-accent);
-  color: var(--text-bright);
-}
-
-.unscheduled {
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-md, 8px);
-  padding: 10px;
-}
-
-.unschedHead {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.count {
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.unschedList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.unschedList .chip { width: auto; max-width: 220px; }
-
-.state {
-  padding: 32px 16px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-muted);
-  line-height: 1.6;
-}
-
-/* The phone's list of this month's notes, by day (NoteCalendarView.jsx draws it at <=640px only). */
+/* The phone's list of this month's notes, by day. */
 .agenda {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
 }
-.agendaDay { display: flex; flex-direction: column; gap: var(--space-sm); }
-.agendaDate { margin: 0; font-size: var(--text-base); font-weight: 600; color: var(--text-muted); }
-.agendaNotes { display: flex; flex-direction: column; gap: var(--space-sm); }
+.agendaDay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
 .dayDot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: var(--text-bright);
+  border-radius: 999px;
+  background: var(--set-text);
 }
 
-/* Phone: the whole month fits the screen. Its days are short, with the number and a dot in the middle; the notes are
-   in the list below. The month's name takes the room between its arrows, and "Date" stays with its own menu. */
+/* Phone: the whole month fits the screen, a short day with its number and a dot in the middle. */
 @media (max-width: 640px) {
-  .nav { flex: 1 1 100%; }
-  .monthLabel { flex: 1; min-width: 0; }
-  .by { margin-left: 0; }
-  .cell, .padCell { min-height: 48px; align-items: center; justify-content: center; }
-  .dayNum { font-size: var(--text-base); }
-  .cellToday .dayNum { align-self: center; }
-  .agendaNotes .chip { font-size: var(--text-md); padding: var(--space-xs) var(--space-md); }
-}
-
-/* A day being hovered with a note in the air. Same gold as the board's column,
-   because it means the same thing. */
-.cellOver {
-  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
-  box-shadow: inset 0 0 0 1px var(--ut-gold);
-}
-
-.chipBusy { opacity: 0.55; }
-/* The compact BlockedBadge sits inline before the title inside a single-line,
-   nowrap chip (UX #15, 2026-09-22) -- it supplies its own icon spacing via
-   the icon's `marginRight: 0` (compact), so this is purely the gap between
-   the badge and the title text that follows it. */
-.chipBlockedIcon { margin-right: 3px; }
-
-.error {
-  font-size: 11px;
-  /* Wave 8 (8A, A5): the error colour, not the error BORDER tint (1.2:1 as text). */
-  color: var(--error-ink);
-}
-
-.emptyUnsched {
-  margin: 0;
-  font-size: 11px;
-  font-style: italic;
-  color: var(--text-muted);
-}
-
-/* Wave 10 lane L3, fix round 1 (review I-1): on the touch tier a note chip is a finger
-   target, like the timeline's bars and the tag remove x. Same selector as the base rule
-   and LATER in the file, so it wins at <=1024 px. Day cells grow to fit (min-height, not a
-   fixed height): measured with three chips on one day, before and after, in
-   docs/notebook/proof/l3-layout-0e72ad573/r1-calendar-{before,after}/ (calendar_cells).
-   Rail: a11y/targetFloors.test.js. */
-@media (max-width: 1024px) {
-  .chip {
-    min-height: var(--tap-min);
+  .dow {
+    padding: 4px 0;
+    text-align: center;
   }
-  .bySelect { min-height: var(--tap-min); }
-  .navBtn,
-  .todayBtn { min-height: var(--tap-min); min-width: var(--tap-min); }
-}
-
-/* Wave 11 (lane 11B): formula + rollup values on the card. */
-.chipComputed {
-  margin-left: 6px;
-  color: var(--text-muted);
+  .cell,
+  .padCell {
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+  }
+  .dayNum {
+    align-self: center;
+    font-size: var(--text-base);
+  }
 }

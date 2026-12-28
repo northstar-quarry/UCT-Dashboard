@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import Sheet from '../../../../components/mobile/Sheet'
 import { formatET } from '../../../../utils/timeAgo'
+import { MainButton } from '../formParts'
 import { useJ2NoteVersion } from '../../hooks/useJ2NoteVersions'
 import NoteVersionPreview from './NoteVersionPreview'
 import { SkeletonLine } from '../../../../components/Skeleton'
@@ -42,15 +43,13 @@ export default function ResurfaceVersionSheet({ noteId, versionId, onClose }) {
       maxWidth={760}
       footer={(
         <div className={styles.footer}>
-          <button type="button" className="btn btn-primary" onClick={onClose} data-tour="resurface-back">
-            Back to the note as it is now
-          </button>
+          <MainButton onClick={onClose} data-tour="resurface-back">Back to the note as it is now</MainButton>
         </div>
       )}
     >
-      <div className={styles.wrap} data-testid="resurface-version">
+      <div data-testid="resurface-version">
         {isLoading && (
-          <div role="status" aria-label="Loading what you wrote…">
+          <div className={styles.waiting} role="status" aria-label="Loading what you wrote…">
             <SkeletonLine width="45%" height={16} />
             <SkeletonLine width="90%" height={13} />
             <SkeletonLine width="80%" height={13} />
@@ -64,8 +63,8 @@ export default function ResurfaceVersionSheet({ noteId, versionId, onClose }) {
         {!isLoading && version && (
           <>
             <p className={styles.note} data-tour="resurface-then">
-              Saved <time dateTime={version.createdAt}>{formatET(version.createdAt)}</time>. This is the
-              version that first named the level. Your note itself is unchanged.
+              Saved <time dateTime={version.createdAt}>{formatET(version.createdAt)}</time>, when you first named the level.
+              Your note itself is unchanged.
             </p>
             <NoteVersionPreview title={version.title} subtitle={version.subtitle} bodyJson={version.bodyJson} />
           </>

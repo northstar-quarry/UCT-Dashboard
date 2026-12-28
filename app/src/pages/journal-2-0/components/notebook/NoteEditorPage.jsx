@@ -15,7 +15,7 @@ import { nodeActiveAtCursor, canBlockquoteFast } from '../../lib/fastToolbarProb
 import Toast from '../Toast'
 import { targetFromParams, applyTargetToParams, citationTarget,
          reviewTargetFromParams } from '../../lib/searchNavigation'
-import { openExcerptCitation, openDocumentCitation, openDocumentPage, SOURCE_NOWHERE,
+import { openExcerptCitation, openDocumentCitation, openDocumentPage, openSpanningCitation, SOURCE_NOWHERE,
          PASSAGE_GONE, PASSAGE_NOT_PINPOINTED, NOTE_LEVEL_SOURCE,
          passageFromNavigationState } from '../../lib/openCitation'
 import { SOURCE_WEB } from '../../lib/searchResultLabel'
@@ -40,7 +40,7 @@ import linkifyTimestamps from '../../lib/linkifyTimestamps'
 import UIcon from '../../../../components/ui/UIcon'
 import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { openJournalTools, registerJournalToolsDoor } from '../../lib/journalToolsDoor'
-import ContextPopover from '../../../../components/mobile/ContextPopover'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { SkipLinkPortal } from '../../../../components/skipLinks'
 import { useAuth } from '../../../../context/AuthContext'
 import { ownerIs } from '../../../../lib/persistence/memberOwner'
@@ -49,7 +49,7 @@ import {
   recordLandedRevision, settleOwnerFork, SESSION_ID, newEditLineage, nextEditSeq, connectNotebookDb,
 } from '../../lib/offline/useDurableNote'
 import { useBlockedNotes } from '../../lib/offline/useBlockedNotes'
-import { blockedLabel, unsyncedLabel, saveIndicatorWords } from '../../lib/offline/unsyncedCopy'
+import { saveIndicatorWords } from '../../lib/offline/unsyncedCopy'
 import { takeImageForNote } from '../../lib/pendingImageInsert'
 import { usableBaseline, isUsableBaseline, isSupersededBaseline } from '../../lib/offline/baseline'
 import { settleNoteWrite } from '../../lib/offline/settleNoteWrite'
@@ -62,29 +62,29 @@ import { ownerReconcilePlan, LANDED, FORK } from '../../lib/offline/ownerReconci
 // live in their own files so neither lane edits this one.
 import NoteShareControls from './NoteShareControls'
 import NoteExportControls from './NoteExportControls'
-import NoteMoreMenu from './NoteMoreMenu'
+import NoteMoreMenu, { MoreGroup, MoreFileSlot } from './NoteMoreMenu'
 import moreStyles from './NoteMoreMenu.module.css'
 import NoteFormatMenu from './NoteFormatMenu'
-import { useMenuButton } from './NewNoteMenu'
-import menuStyles from './NewNoteMenu.module.css'
-import AskPanel, { PRECISE_CITATION } from './AskPanel'
+import NoteGlyph from './noteGlyphs'
+import { PRECISE_CITATION } from './askPrecise'
 import { PRECISE_STATES, resolveNoteCitation, selectResolvedPassage } from '../../lib/askCitation'
 import { appendAskInsert } from '../../lib/askInsert'
 import { VOICE_NOTE_EVENT, VOICE_NOTE_LOCKED_SENTENCE, appendVoiceNote, voiceNotesEnabled } from '../../lib/voiceNote'
 import usePendingAskInsert from '../../hooks/usePendingAskInsert'
-import TextColorMenu, { TEXT_COLOR_MENU_LABEL } from './TextColorMenu'
+import TextColorMenu from './TextColorMenu'
 import { isReplaceChord, modKeyLabel } from '../../lib/platform'
 import NoteStats from './NoteStats'
 import NoteOutline from './NoteOutline'
 import LinkPasteMenu from './LinkPasteMenu'
-import UnlinkedMentions from './UnlinkedMentions'
 import { TextSelection } from '@tiptap/pm/state'
 import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history'
 import { taskIndexFromParams, findTaskItemPos } from '../../lib/noteTasks'
-import { NOTEBOOK_EVENTS, startNoteOpenTimer, trackNotebookEvent } from '../../lib/notebookTelemetry'
+import { NOTEBOOK_EVENTS, startNoteOpenTimer, trackMenuRow, trackNotebookEvent } from '../../lib/notebookTelemetry'
+import { NOTEBOOK_DOORS, onNotebookDoor } from '../../lib/notebookDoors'
 import { noteIsLocked, setNoteLock } from '../../lib/lockedNote'
 import SourceRemovedNotice, { noteIsSourceRemoved } from './SourceRemovedNotice'
 import NoteTagsField from './NoteTagsField'
+import rows from './PropertiesSection.module.css'
 import useJ2NoteTags from '../../hooks/useJ2NoteTags'
 import { fallbackNodes } from '../../lib/tagTree'
 import { mergeTagDelta, sameTagList } from '../../lib/tagDelta'
@@ -94,7 +94,6 @@ import { openNotebookDb, getNote as getDurableRecord } from '../../lib/offline/n
 import { forkConflictedCopy } from '../../lib/offline/useOutboxDrain'
 import { conflictedCopyTitle } from '../../lib/offline/noteCopy'
 import { holdsUnsentWork } from '../../lib/unsentWork'
-import { textColorClass } from '../../lib/textColor'
 import NoteBacklinksSection from './NoteBacklinksSection'
 import PropertiesSection from './PropertiesSection'
 import ThesisSection, { THESIS_KIND, isThesisShaped } from './ThesisSection'
@@ -114,6 +113,7 @@ import { createNoteViaApi } from '../../lib/noteCreation'
 import { refreshEvidenceCandidates } from '../../hooks/useEvidenceCandidates'
 import { invalidateNoteLinkTarget } from '../../lib/noteLinkTargetsBatch'
 import { SkeletonLine } from '../../../../components/Skeleton'
+import { etShort } from './captureStamp'
 import {
   noteContentGuardOptions, replaceDocument, undoCrossesSwap, HistoryCompleteWatch, NoImplicitAtomSelection,
   isUnreadable, useUnreadableNote,
@@ -123,21 +123,21 @@ import {
 } from '../../lib/notebookSchema'
 import UnreadableNoteNotice from '../../lib/UnreadableNoteNotice'
 import styles from './NoteEditorPage.module.css'
-import useDisclosureFocus from '../../lib/useDisclosureFocus'
-import { focusableWithin } from '../../../../components/mobile/useFocusTrap'
 import { MQ } from '../../../../styles/breakpoints'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import { claimFirstRunStage } from '../../../../components/firstRun/firstRunStage'
 import { FONT_OPTIONS } from '../../../../utils/fontFamilies'
 import { DICTATE_EVENT, insertDictation } from '../../lib/dictationInsert'
 import {
-  WRITING_HELP_EVENT, acceptWritingHelp, captureWritingHelpScope, INSIDE_ANSWER_SENTENCE,
+  WRITING_HELP_EVENT, acceptWritingHelp, captureWritingHelpScope,
 } from '../../lib/writingHelp'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { pasteTerminalCommand } from '../../lib/terminalCommandPaste'
 import lazyChunk, { RETRY_WAIT_MS, importWithOneRetry } from '../../lib/lazyChunk'
 import whenIdle from '../../lib/whenIdle'
-import { FindBarSlot, TableToolbarSlot, WidgetPaletteSlot, warmEditorTools, warmWidgetPalette } from './EditorToolSlots'
+import {
+  FindBarSlot, NoteAiSlot, TableToolbarSlot, WidgetPaletteSlot, warmEditorTools, warmNoteAi, warmWidgetPalette,
+} from './EditorToolSlots'
 import useToolbarRoving from '../../lib/useToolbarRoving'
 import { CANVAS_EVENT, extraBlockCount, isTradeCanvasDoc } from '../../lib/tradeCanvasModel'
 import { STYLE_EVENT, PLAN_EVENT, journalStylesEnabled } from '../../lib/journalStylesFlag'
@@ -148,6 +148,7 @@ import { notePath } from '../../../../hooks/useNoteBacklinks'
 import { useNoteNavigation } from '../../lib/splitView'
 import { TranscriptInsertHost } from './TranscriptDoors'
 import { TWEET_EVENT, tweetImportEnabled } from '../../lib/tweetImport'
+import { ATTACH_EVENT, SCAN_EVENT } from './SlashMenu'
 import { normalizeNoteTicker } from '../../lib/noteTicker'
 import { noteDayOf } from '../../lib/blocks/toolDays'
 import { smartChipsEnabled } from '../../lib/smartChipsFlag'
@@ -168,6 +169,9 @@ const fieldTicker = (raw) => {
   const text = String(raw ?? '').trim()
   return text ? (normalizeNoteTicker(text).ticker || text) : null
 }
+/** The AI window's parts as rows of `menu_row_used`, and the one row the server's list has no name for yet. */
+const AI_ROWS = { note: 'ask_note', notebook: 'ask_notebook', writing: 'writing_help' }
+const FAVORITE_ROW = 'favorite'
 /** How many tags the one-line details summary names before it says "+N". */
 const DETAILS_TAGS_SHOWN = 3
 
@@ -182,13 +186,10 @@ const DETAILS_TAGS_SHOWN = 3
 // sent the first failure straight to the route boundary -- the whole Notebook blanked
 // over an optional control. Railed tree-wide in tabs/NotebookTab.lazyViews.test.js.
 const VoiceInputButton = lazyChunk(() => import('../VoiceInputButton'))
-// Wave 7 lane H2 — the writing-help preview. LAZY for the same reason: it is
-// fetched the first time a member opens it, never on note open.
-const WritingHelpPanel = lazyChunk(() => import('./WritingHelpPanel'))
 // Import a tweet's sheet host. LAZY, and mounted only while its flag is on, so a member without
 // the flag never fetches it (`docs/notebook/perf-budgets.json`).
 const TweetInsertHost = lazyChunk(() => import('./TweetDoors'))
-// Wave 11 lane 11A: the voice-note dialog loads on first use, like writing help.
+// Wave 11 lane 11A: the voice-note dialog loads on first use.
 const VoiceNoteDialog = lazyChunk(() => import('./VoiceNoteDialog'))
 // Wave 11 lane 11D — the trade-plan canvas board. LAZY: only a canvas note
 // renders it, and only a chart card on it ever loads the chart.
@@ -203,6 +204,8 @@ const NoteHistoryPanel = lazyChunk(() => import('./NoteHistoryPanel'))
 // 120". LAZY, and mounted only while the smart-chips switch is on (an off switch never fetches it). Its mount
 // is also what switches the alert plugin on (lib/alertPhraseOffer.js: HOSTED ONLY).
 const AlertPhraseMenu = lazyChunk(() => import('./AlertPhraseMenu'))
+// The small window that asks for a link's address: LAZY, it exists once the format bar's link button is pressed.
+const LinkField = lazyChunk(() => import('./LinkField'))
 // Item 10: the "Tag NVDA · Daily" chip on a pasted chart screenshot. LAZY: it exists only after a paste, with both
 // switches on, once the screenshot read has found exactly one ticker.
 const ScreenshotTagOffer = lazyChunk(() => import('./ScreenshotTagOffer'))
@@ -335,7 +338,7 @@ function LinkCanvasOffer({ canvasId, onAdd, onDismiss }) {
   const name = target.title || 'the trade plan'
   return (
     <div className={styles.lockBanner} role="region" aria-label="Link a trade plan" data-export-exclude>
-      <UIcon name="link" size={14} gold={false} style={{ verticalAlign: '-2px' }} />
+      <UIcon name="link" size={16} gold={false} style={{ verticalAlign: '-2px' }} />
       <span>Add a link to “{name}” at the end of this note?</span>
       <button type="button" className={styles.lockBannerBtn} onClick={onAdd}>Add link</button>
       <button type="button" className={styles.lockBannerBtn} onClick={onDismiss}>Not now</button>
@@ -384,20 +387,40 @@ const RETRY_BACKOFFS_MS = [1000, 2000, 4000, 8000, 15000, 30000]
 // A TypeError that is not a network word is a code fault: never called the network,
 // never shown verbatim (it is plumbing too), and said as a plain failed save.
 const BROWSER_NETWORK_FAILURE = /^(failed to fetch|load failed|networkerror when attempting to fetch resource\.?|network request failed)$/i
-function friendlySaveError(e, status, { retrying = false } = {}) {
+function friendlySaveError(e, status) {
   const msg = e?.message
   const browserSaid = Boolean(msg && BROWSER_NETWORK_FAILURE.test(msg.trim()))
   const codeFault = e instanceof TypeError && !browserSaid
-  if (codeFault) return retrying ? 'Could not save — retrying automatically.' : 'Could not save. Please try again.'
-  if (msg && !browserSaid && !/^\d{3}$/.test(msg)) return msg
-  if (!status || status >= 500) {
-    return retrying
-      ? "Couldn't reach the server — your note is unchanged, retrying automatically."
-      : "Couldn't reach the server. Your note is unchanged — please try again."
-  }
+  if (codeFault) return 'Could not save. Please try again.'
+  // A sentence somebody wrote, never a bare code or an object read as text ("[object Object]", a JSON body).
+  if (msg && !browserSaid && !/^\d{3}$|^\s*[[{]|\[object /.test(msg)) return msg
+  if (!status || status >= 500) return "Couldn't reach the server. Your note is unchanged. Please try again."
   if (status === 404) return 'This note could not be found.'
   if (status === 403) return "You don't have permission to edit this note."
   return 'Could not save. Please try again.'
+}
+
+/** A note that could not be saved and is not tried again by itself: what the member can do about it. By status, never the
+ *  server's own text (it names fields and limits nobody here can act on). */
+function notSavedWords(status) {
+  if (status === 404) return 'This note is not there any more, so it cannot be saved. Copy your words before you leave.'
+  if (status === 403) return 'You cannot change this note.'
+  if (status === 413) return 'This note is too large to save. Take out a picture or some text.'
+  return 'This note could not be saved. Change anything in it to try again.'
+}
+/** The one line under the note's top row while its words are not on the server, or null. */
+export function saveNoticeWords({ status, error = '', unsynced = false, persisted = false, offline = false, blocked = false }) {
+  const kept = persisted === true ? 'on this device' : 'in this browser'
+  // The queue has given this note's write up; the member's next change sends it again (lib/offline/unsyncedCopy.js).
+  if (blocked) return `These words are only ${kept} so far. Change anything in the note to send them again.`
+  if (status === 'conflict') return CHANGED_ELSEWHERE_MESSAGE
+  if (status === 'refused') return REFUSED_COPY_MESSAGE
+  // Offline with the words kept here is said in the top row, once.
+  if ((status !== 'reconnecting' && status !== 'error') || (offline && unsynced)) return null
+  if (status === 'error') return `${error || notSavedWords()}${unsynced ? ` Your words are kept ${kept}.` : ''}`
+  return unsynced
+    ? `Not saved yet. Your words are kept ${kept} and will be sent again.`
+    : 'Not saved yet. Keep this page open; it tries again by itself.'
 }
 
 // Wave 0 (P1-10) local draft safety net: the network autosave is debounced
@@ -477,6 +500,7 @@ export function canRunHistory(editor, cmd) {
  *   ------------------------------------------------------------|----------------
  *   NoteEditorPage.jsx isActive('bold')                          | bold
  *   NoteEditorPage.jsx isActive('italic')                        | italic
+ *   NoteEditorPage.jsx isActive('link')                          | link
  *   NoteEditorPage.jsx isActive('heading',{level:1})             | h1
  *   NoteEditorPage.jsx isActive('heading',{level:2})             | h2
  *   NoteEditorPage.jsx isActive('bulletList')                    | bulletList
@@ -573,10 +597,12 @@ export function readToolbarFormatState(editor) {
   return {
     bold: editor.isActive('bold'),
     italic: editor.isActive('italic'),
+    link: editor.isActive('link'),
     h1: nodeActiveAtCursor(editor, 'heading', { level: 1 }),
     h2: nodeActiveAtCursor(editor, 'heading', { level: 2 }),
     bulletList: nodeActiveAtCursor(editor, 'bulletList'),
     orderedList: nodeActiveAtCursor(editor, 'orderedList'),
+    taskList: nodeActiveAtCursor(editor, 'taskList'),
     blockquote: nodeActiveAtCursor(editor, 'blockquote'),
     canBlockquote: canBlockquoteFast(editor, canRunHistory),
     codeBlock: nodeActiveAtCursor(editor, 'codeBlock'),
@@ -615,7 +641,8 @@ const ASK_INSERT_SUCCESS_MSG = 'Answer inserted at the end of this note.'
 // recovered (an old tab's queued copy, a crash draft) because the version of the
 // app that wrote them could not read this note. The words are NOT lost: they are
 // the `(conflicted copy)` sibling, and the page shows the note as it is.
-export const REFUSED_COPY_MESSAGE = 'Unsaved changes on this device came from an older version of the app and could not safely replace this note. They were kept as a separate copy (conflicted copy).'
+export const REFUSED_COPY_MESSAGE = 'Some unsaved words on this device were written with an older version of the app. They are kept as a separate note, marked “(conflicted copy)”.'
+export const CHANGED_ELSEWHERE_MESSAGE = 'This note was changed somewhere else. Your version is kept as a separate note, marked “(conflicted copy)”.'
 
 // Toolbar Font dropdown — the app's approved family set (each option previews in
 // its own face). Value is a full CSS font-family stack; '' clears.
@@ -642,6 +669,11 @@ function _capAgeText(capturedAt) {
   if (!Number.isFinite(t)) return null
   const days = Math.floor((Date.now() - t) / (24 * 60 * 60 * 1000))
   return days >= 1 ? `${days}d ago` : null
+}
+/** A capture by its own words: "[chart: AMD 5m]" is how the search keeps it, "Chart: AMD 5m" is how it is read. */
+const captureName = (cap) => {
+  const words = String(cap.searchText || cap.widgetId || 'Saved item').replace(/^\[([\s\S]*)\]$/, '$1')
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 export function CaptureInboxTray({ editor, onPlaced }) {
   const { data, mutate } = useSWR('/api/j2/inbox', _inboxFetcher, {
@@ -701,40 +733,30 @@ export function CaptureInboxTray({ editor, onPlaced }) {
   }
 
   return (
-    <div data-export-exclude style={{
-      display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8,
-      margin: '8px 0 4px', padding: '7px 10px', borderRadius: 8,
-      border: '1px solid var(--border)', background: 'var(--set-raised)',
-      fontSize: 12,
-    }}>
-      <span style={{ color: 'var(--text-bright)', fontWeight: 700 }}>
+    <div className={styles.inbox} data-export-exclude>
+      <span className={styles.inboxTitle}>
         Notebook inbox ({captures.length})
       </span>
       {captures.map((cap) => {
         const age = _capAgeText(cap.capturedAt)
         return (
-          <span key={cap.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <span key={cap.id} className={styles.inboxItem}>
             <button
               type="button"
               onClick={() => place(cap)}
-              title={`Insert at cursor${cap.capturedAt ? ` — captured ${new Date(cap.capturedAt).toLocaleDateString()}` : ''}`}
-              style={{
-                background: 'none', border: '1px solid var(--border)', borderRadius: 6,
-                color: 'var(--text)', padding: '2px 8px', cursor: 'pointer', font: 'inherit',
-              }}
+              title={`Put it where the cursor is${cap.capturedAt ? ` (saved ${etShort(cap.capturedAt)})` : ''}`}
+              className={styles.chip}
             >
-              {cap.searchText || cap.widgetId}
-              {age && <span style={{ color: 'var(--text-dim)', marginLeft: 5, fontSize: 11 }}>· {age}</span>}
+              {captureName(cap)}
+              {age && <span className={styles.inboxAge}>{age}</span>}
             </button>
             <button
               type="button"
               onClick={() => discard(cap)}
               aria-label={confirmId === cap.id ? 'Confirm discard' : 'Discard capture'}
-              style={confirmId === cap.id
-                ? { background: 'none', border: '1px solid var(--border-accent)', borderRadius: 6, color: 'var(--text-bright)', padding: '2px 7px', cursor: 'pointer', font: 'inherit', fontSize: 11 }
-                : { background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', font: 'inherit' }}
+              className={confirmId === cap.id ? `${styles.chip} ${styles.inboxSure}` : styles.inboxDrop}
             >
-              {confirmId === cap.id ? 'Discard?' : <UIcon name="x" size={12} gold={false} />}
+              {confirmId === cap.id ? 'Discard?' : <UIcon name="x" size={16} gold={false} />}
             </button>
           </span>
         )
@@ -788,11 +810,11 @@ export function NoteLinkedTradeChips({ noteId }) {
             <button
               key={key}
               type="button"
-              className={styles.linkedTradeChip}
+              className={styles.chip}
               onClick={goto}
               title={res.kind === 'equity_trade' ? 'Open the linked equity trade' : 'Open the linked option strategy'}
             >
-              <UIcon name="link" size={12} gold={false} />
+              <UIcon name="link" size={16} gold={false} />
               {label}
             </button>
           )
@@ -807,11 +829,11 @@ export function NoteLinkedTradeChips({ noteId }) {
             <button
               key={key}
               type="button"
-              className={styles.linkedTradeChip}
+              className={styles.chip}
               onClick={() => navigate('/journal?j2tab=positions')}
-              title="Open positions — this position hasn't closed into a trade yet"
+              title="Open your positions. This one hasn't been closed yet."
             >
-              <UIcon name="link" size={12} gold={false} />
+              <UIcon name="link" size={16} gold={false} />
               {label}
             </button>
           )
@@ -820,10 +842,10 @@ export function NoteLinkedTradeChips({ noteId }) {
           return (
             <span
               key={key}
-              className={styles.linkedTradeChipMuted}
-              title="This note's linked trade reference predates typed references and matches more than one record -- it can't be safely resolved. The note and its stored reference are unaffected."
+              className={styles.chipQuiet}
+              title="This link was made before trades and positions were told apart, and it fits more than one of them. Nothing in the note was changed."
             >
-              Linked trade — ambiguous
+              Linked trade: more than one fits
             </span>
           )
         }
@@ -831,10 +853,10 @@ export function NoteLinkedTradeChips({ noteId }) {
           return (
             <span
               key={key}
-              className={styles.linkedTradeChipMuted}
-              title="This note's linked trade could not be found (it may have been deleted)."
+              className={styles.chipQuiet}
+              title="The trade this note was linked to is not there any more. It may have been deleted."
             >
-              Linked trade — not found
+              Linked trade: not found
             </span>
           )
         }
@@ -885,28 +907,44 @@ function JournalToolsDoorMark() {
 }
 
 /** Final polish: a textarea as tall as its text (the title wraps instead of clipping). Re-measured when the value
- *  changes and when the window resizes (a narrower column wraps more). */
+ *  changes and when its width does (a narrower column wraps more): with the window, or with a panel beside the note. */
 export function useAutoGrow(ref, value) {
   useLayoutEffect(() => {
     const el = ref.current
     if (!el || el.tagName !== 'TEXTAREA') return undefined
-    const fit = () => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` }
+    let width = 0
+    const fit = () => { width = el.clientWidth; el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` }
     fit()
+    const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (el.clientWidth !== width) fit() }) : null
+    seen?.observe(el)
     window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
+    return () => { seen?.disconnect(); window.removeEventListener('resize', fit) }
   }, [ref, value])
 }
+
+/** Marks the title, the subtitle or the body while the Tab key brought the caret there. The browser calls every focus
+ *  of an editable text "focus-visible", a click too, and the gold ring is for whoever moves by keyboard. */
+const TAB_FOCUS = (() => {
+  let fresh = false
+  return {
+    onFocus: () => { fresh = true },
+    onKeyDown: () => { fresh = false },
+    onKeyUp: (e) => { if (fresh && e.key === 'Tab') e.currentTarget.dataset.tabbed = '' },
+    onBlur: (e) => { delete e.currentTarget.dataset.tabbed },
+  }
+})()
 
 /** The note body's accessible shape: a named, multi-line text field (fix round 2). */
 export const NOTE_BODY_ARIA = Object.freeze({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Note body' })
 
-function ToolButton({ active, onClick, label, title, disabled, className = '' }) {
+function ToolButton({ active, onClick, label, title, disabled }) {
   const ranOnPressRef = useRef(false)
   return (
     <button
       type="button"
-      className={`${styles.toolBtn} ${active ? styles.toolBtnActive : ''} ${disabled ? styles.toolBtnDisabled : ''} ${className}`}
+      className={`${styles.toolBtn} ${active ? styles.toolBtnActive : ''}`}
       disabled={disabled}
+      aria-pressed={active}
       onMouseDown={(e) => { e.preventDefault(); ranOnPressRef.current = true; onClick() }}
       onKeyDown={() => { ranOnPressRef.current = false }}
       onClick={() => {
@@ -1123,15 +1161,13 @@ export default function NoteEditorPage({
   // hides the app and Ctrl+H is ProseMirror's delete-backward). The platform
   // test is lib/platform.js -- the Notebook's ONE answer to "is this a Mac?".
   const [findWithReplace, setFindWithReplace] = useState(false)
-  // The visible Find door (the header button, and on a phone the More panel's item).
+  // The visible Find door, in the note's options.
   const openFind = () => setFindOpen(true)
   // S10 (M4): the save indicator is mounted empty, then filled (a live region that arrives holding words is often
   // not read). Finish review 1: keyed on WHERE the region lives (`indicatorHome`, below), not on this component's
   // first mount -- the region first mounts when the note ARRIVES (the loading skeleton has none), and again when a
   // phone crosses 640 px, and each of those inserts must be empty. Rail: NoteEditorPage.phoneHeaderRow.test.jsx.
-  const [indicatorOnFor, setIndicatorOnFor] = useState(null)
-  // The More panel's "Move to folder" select on a phone (its label's target).
-  const moveFolderId = useId()
+  const [indicatorOn, setIndicatorOn] = useState(false)
   const onPageKeyDown = (e) => {
     const key = e.key.toLowerCase()
     if (isReplaceChord(e)) {
@@ -1237,6 +1273,7 @@ export default function NoteEditorPage({
 
   // Wave C: version history / trust panel.
   const [historyOpen, setHistoryOpen] = useState(false)
+  const historyOpenerRef = useRef(null) // the "…" the window was opened from: focus goes back there
   // Tier 1a bytes: the history chunk mounts on the first open and stays (a closed Sheet renders nothing either way).
   const [historyEverOpen, setHistoryEverOpen] = useState(false)
   if (historyOpen && !historyEverOpen) setHistoryEverOpen(true)
@@ -1304,7 +1341,6 @@ export default function NoteEditorPage({
   // unchanged. The editor keeps the column they rasterize and the message line
   // they speak through.
   const columnRef = useRef(null)
-  const [chromeMsg, setChromeMsg] = useState(null)
   // Widget palette (point-and-click inserts) — toggled from the toolbar row.
   const [paletteOpen, setPaletteOpen] = useState(false)
   // Follow-up A: which door opened the palette (`block_inserted`'s via).
@@ -1313,28 +1349,46 @@ export default function NoteEditorPage({
   useEffect(warmSourceSheets, [])
   useEffect(warmEditorToolsWhenIdle, [])
   useEffect(warmTickerPopupWhenIdle, [])
-  // Wave 5: the text colour + highlight picker, toggled from the toolbar row.
+  // Wave 5: the text colour + highlight picker, opened from the "Aa" menu and hung from its button.
   const [colorOpen, setColorOpen] = useState(false)
-  const colorToggleRef = useRef(null)
+  const [linkAt, setLinkAt] = useState(null)   // where the link window stands, or null
   const colorMenuId = useId()
-  // Notebook simplify, Task 4: which door opened the picker -- the row's own toggle (the touch tier) or the
-  // desktop row's "Aa" menu -- so it hangs from, and hands focus back to, the control that opened it.
-  const [colorFrom, setColorFrom] = useState('row')
   const formatTriggerRef = useRef(null)
-  // Wave 5: the note outline panel / sheet, toggled from the toolbar row.
+  // Wave 5: the note outline panel / sheet, opened from the note's options. Closing it hands focus back to the "…",
+  // which stays on screen (its own row hides with the options).
   const [outlineOpen, setOutlineOpen] = useState(false)
-  const outlineToggleRef = useRef(null)
-  // Notebook phone pass (2026-10-10): the control that opened the outline -- the header button,
-  // or the More panel's Outline on a phone -- so closing it hands focus back to THAT one (the
-  // header button is not displayed on a phone). Both doors call `toggleOutline`.
   const outlineOpenerRef = useRef(null)
   const toggleOutline = (opener) => {
-    // S10: the header's Outline button moved into More; the More door (always on screen) is the fallback.
-    outlineOpenerRef.current = opener || outlineToggleRef.current
-      || pageRef.current?.querySelector('[data-note-header] [data-more-trigger]') || null
+    outlineOpenerRef.current = opener || pageRef.current?.querySelector('[data-note-header] [data-more-trigger]') || null
     setPaletteOpen(false)
     setOutlineOpen((o) => !o)
   }
+  // The note's one AI window (NoteAiPanel): ask about this note, ask the Notebook, get help with the writing. Mounted on
+  // its first use and kept, so an answer or a draft is still there when it is opened again.
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiUsed, setAiUsed] = useState(false)
+  const [aiTab, setAiTab] = useState('note')
+  const [aiTurn, setAiTurn] = useState(0)
+  const aiBtnRef = useRef(null)
+  const aiFromNoteRef = useRef(false)
+  const openAi = useCallback((tab) => {
+    aiFromNoteRef.current = Boolean(document.activeElement?.closest?.('.ProseMirror'))
+    if (tab) { setAiTab(tab); trackMenuRow('note_ai', AI_ROWS[tab]) }
+    setPaletteOpen(false)
+    setOutlineOpen(false)
+    setAiUsed(true)
+    setAiOpen(true)
+    setAiTurn((n) => n + 1)
+  }, [])
+  const closeAi = useCallback(() => {
+    setAiOpen(false)
+    const ed = editorRef.current
+    if (aiFromNoteRef.current && ed && !ed.isDestroyed) ed.commands.focus()
+    else aiBtnRef.current?.focus()
+  }, [])
+  const onAiTab = useCallback((tab) => { setAiTab(tab); trackMenuRow('note_ai', AI_ROWS[tab]) }, [])
+  // Lane KEYS3 (Q9): the command palette's "Ask about this note".
+  useEffect(() => onNotebookDoor(NOTEBOOK_DOORS.ASK, () => { openAi('note'); return true }), [openAi])
   // The sticky chrome's MEASURED height, published as --uct-chrome-h on the
   // page root: the watch rails' sticky offset reads it (a literal there goes
   // stale the moment the header wraps — review finding).
@@ -1353,8 +1407,7 @@ export default function NoteEditorPage({
     e.preventDefault()
     toolbarSkipRef.current?.focus()
   }
-  // Wave 8 (8A, A4): focus has somewhere to land -- the note on an explicit
-  // open, the Ask toggle when Ask closes (see `askRowRef` below).
+  // Wave 8 (8A, A4): focus has somewhere to land on an explicit open.
   // ⛔⛔ Final-review fix I-1: an EXISTING note's open lands on the note's
   // heading (`landmarkRef`, tabIndex -1), NEVER in the title input. With a live
   // caret in the title, a reader's Space typed into the title and autosave wrote
@@ -1376,7 +1429,6 @@ export default function NoteEditorPage({
   const tickerInputRef = useRef(null)
   const landmarkRef = useRef(null)
   const openFocusDoneRef = useRef(false)
-  const askRowRef = useRef(null)
   useEffect(() => {
     if (!openFocus || openFocus === 'body' || openFocus === 'field' || openFocus === 'collapsed' || openFocusDoneRef.current) return
     // Lane KEYS3 (Q2): 'ticker' is a fresh note from a template that asks for one. A note
@@ -1413,39 +1465,6 @@ export default function NoteEditorPage({
     raf = requestAnimationFrame(look)
     return () => cancelAnimationFrame(raf)
   }, [openFocus, isLoading, note, onOpenFocused])
-  /** Ask's panel lives in AskPanel; its toggle is the button that opened it.
-   *  Closing the panel unmounts what held focus, so focus goes back there.
-   *  M-6: found by the hook AskPanel puts on its own toggle, never by its
-   *  label -- a wording change must not silently break the way back. */
-  // Notebook phone pass (2026-10-10): on a phone the Ask toggle is not displayed (the header
-  // keeps Star, Share and More; Ask lives in More there), so focus goes back to whatever opened
-  // the panel -- the More item when that was the door -- and, if that cannot take focus, the
-  // toggle, then the More door. `focus()` on an element that is not rendered is a silent no-op
-  // in a browser, so each candidate is CHECKED by where focus actually landed.
-  const askOpenerRef = useRef(null)
-  const focusAskToggle = () => {
-    const opener = askOpenerRef.current
-    askOpenerRef.current = null
-    const row = askRowRef.current
-    for (const el of [opener, row?.querySelector('[data-ask-toggle]'), row?.querySelector('[data-more-trigger]')]) {
-      if (!el?.isConnected || el.closest('[hidden]')) continue
-      el.focus()
-      if (document.activeElement === el) return
-    }
-  }
-  /** The ONE Ask door outside AskPanel: it presses the header's own toggle, so the panel opens
-   *  exactly as that button opens it (no second implementation). */
-  const openAskFrom = (opener) => {
-    const toggle = askRowRef.current?.querySelector('[data-ask-toggle]')
-    // Final fix (C5): pressing the toggle of an Ask that is already open CLOSED it. A door named "Ask about this note"
-    // leaves it open and puts the cursor in its question field (the panel keeps the opener it was opened from).
-    if (toggle?.getAttribute('aria-expanded') === 'true') {
-      document.getElementById('ask-input-note')?.focus()
-      return
-    }
-    askOpenerRef.current = opener || null
-    toggle?.click()
-  }
   useEffect(() => {
     const chrome = chromeRef.current
     const page = pageRef.current
@@ -1456,11 +1475,28 @@ export default function NoteEditorPage({
     set()
     return () => ro.disconnect()
   }, [])
+  // The note's name takes its place in the top row once the big title has gone under it.
+  const [titleAway, setTitleAway] = useState(false)
+  const hasNote = Boolean(note)
   useEffect(() => {
-    if (!chromeMsg) return undefined
-    const t = setTimeout(() => setChromeMsg(null), 2400)
-    return () => clearTimeout(t)
-  }, [chromeMsg])
+    if (!hasNote) return undefined
+    let frame = 0
+    const check = () => {
+      frame = 0
+      const box = titleInputRef.current?.getBoundingClientRect()
+      const top = chromeRef.current?.getBoundingClientRect()
+      setTitleAway(Boolean(box && top && box.height > 0 && box.bottom <= top.bottom))
+    }
+    // The app scrolls its inner .main, not the window: capture phase, one read per frame.
+    const onMove = () => { if (!frame) frame = requestAnimationFrame(check) }
+    window.addEventListener('scroll', onMove, true)
+    window.addEventListener('resize', onMove)
+    return () => {
+      window.removeEventListener('scroll', onMove, true)
+      window.removeEventListener('resize', onMove)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [hasNote])
   const saveTimerRef = useRef(null)
   const retryTimerRef = useRef(null)
   // ⛔ W8-R56: false once this page has unmounted. A save that fails AFTER that (the unmount flush, or one already in
@@ -2179,7 +2215,7 @@ export default function NoteEditorPage({
       // Same resolution as a refused save — preserve both, show the server's.
       if (isSchemaRefusal(e) && await keepRefusedWords(carriedAtSend)) return
       setSaveStatus('error')
-      setSaveErrorMsg(friendlySaveError(e, e?.status))
+      setSaveErrorMsg(notSavedWords(e?.status))
       reportSaveFailed(e, false)
     } finally {
       restoringDraftRef.current = false
@@ -2349,6 +2385,8 @@ export default function NoteEditorPage({
   // PDF upload can take, which is a worse experience than the image case
   // this was copied from.
   const [uploadToast, setUploadToast] = useState(null)
+  // What an action says once it is done (Share, Export, Make this a thesis).
+  const say = useCallback((message, tone = 'info') => setUploadToast(message ? { message, tone } : null), [])
   const navigateTo = useNavigate()
   // Wave I: { href, name } of the PDF currently open in the preview Sheet, or
   // null. Wave J extends it with `documentId` (needed to save an excerpt
@@ -2404,9 +2442,9 @@ export default function NoteEditorPage({
       // tag and unlock doors -- or the editor's save baseline stays on the old revision and the
       // next autosave 409s into the reconcile.
       await settleMetadataRevision(await update({ properties: { [NOTE_KIND_PROPERTY]: THESIS_KIND } }))
-      setChromeMsg('This note is now a thesis. Evidence, the changelog and reviews are under its details.')
-    } catch (e) {
-      setChromeMsg(e?.message || "Couldn't make this note a thesis. Try again.")
+      say('This note is now a thesis. Its evidence, changes and reviews are under Details.', 'success')
+    } catch {
+      say("Couldn't make this note a thesis. Try again.", 'error')
     } finally {
       setMakingThesis(false)
     }
@@ -2658,7 +2696,7 @@ export default function NoteEditorPage({
       // The network sentences already say the note is unchanged; say it once.
       const tail = /unchanged/i.test(said) ? '' : ' Your note is unchanged.'
       setUploadToast({
-        message: `Couldn't upload ${file.name || 'image'} — ${said}${tail}`,
+        message: `Couldn't upload ${file.name || 'the picture'}. ${said}${tail}`,
         tone: 'error',
       })
     }
@@ -2669,7 +2707,7 @@ export default function NoteEditorPage({
   const insertDictated = useCallback((text) => {
     if (insertDictation(editorRef.current, text)) return
     setUploadToast({
-      message: "Couldn't add what you said — this note can't take changes right now.",
+      message: "Couldn't add what you said. This note can't be changed right now.",
       tone: 'error',
     })
   }, [])
@@ -2681,43 +2719,15 @@ export default function NoteEditorPage({
   const writingHelpOn = notebookFlag('notebook_writing_help_enabled') === true && isPaid === true
   const writingHelpOnRef = useRef(writingHelpOn)
   writingHelpOnRef.current = writingHelpOn
-  // The request captured when the panel OPENS (lib/writingHelp.js), or null.
-  const [writingHelp, setWritingHelp] = useState(null)
+  // The "/" menu's Writing help: the AI window at that part. It reads what is selected when it is asked to write.
   const openWritingHelp = useCallback(() => {
     const ed = editorRef.current
     if (!writingHelpOnRef.current || !ed || ed.isDestroyed || !ed.isEditable) return
-    const req = captureWritingHelpScope(ed)
-    if (!req) return
-    // ⛔ D-H7: the caret (or selection) is in an Ask answer. Refused UP FRONT, in the product's
-    // own sentence, so no panel opens and none of the member's daily writing-help allowance is
-    // spent on a draft that could never be placed. Accept refuses it again (lib/writingHelp.js).
-    if (req.insideAnswer) {
-      setUploadToast({ message: INSIDE_ANSWER_SENTENCE, tone: 'error' })
-      return
-    }
-    writingHelpFromButtonRef.current = false
-    setWritingHelp(req)
-  }, [])
-  // VIS-5 (audit 2026-11-05, issue 25): closing Writing help sent focus to "Share". The header button
-  // keeps the editor's selection on a mouse press (mousedown is prevented), so the Sheet's own restore read
-  // the wrong opener. Opened from the button, focus goes back to the button; from the slash menu, the
-  // Sheet's default restore (the editor) stands.
-  // Fix round 1 (review Minor 13): which Insert door opened the widget palette (the toolbar's, or the phone "+"
-  // menu's), so its Escape and close return focus THERE.
+    openAi('writing')
+  }, [openAi])
+  const captureWriting = useCallback(() => captureWritingHelpScope(editorRef.current), [])
+  // Which Insert door opened the widget palette, so its Escape and close return focus THERE.
   const paletteOpenerRef = useRef(null)
-  const writingHelpButtonRef = useRef(null)
-  const writingHelpFromButtonRef = useRef(false)
-  // Notebook simplify, Task 4: where the panel hands focus back when a header door opened it -- the
-  // Writing help button, or the desktop "AI" menu's button when the menu item opened it.
-  const writingHelpReturnRef = useRef(null)
-  const openWritingHelpFromButton = useCallback((returnTo = writingHelpButtonRef.current) => {
-    openWritingHelp()
-    writingHelpFromButtonRef.current = true
-    writingHelpReturnRef.current = returnTo
-  }, [openWritingHelp])
-  // Notebook simplify, Task 4: the desktop header's ONE "AI" menu (Ask about this note, Writing help), on the
-  // notes list's menu engine. Called here, above the early returns, as every hook must be.
-  const aiMenu = useMenuButton('note_ai')
   // ── Wave 11 lane 11A: voice notes ─────────────────────────────────────────
   // ⛔ DARK behind `notebook_voice_notes_enabled` and paid-only, like the routes.
   // "Add to this note" is ONE editor transaction at the end of the note (never a
@@ -2768,7 +2778,7 @@ export default function NoteEditorPage({
     const ed = editorRef.current
     if (!tradeCanvasEnabled() || !ed || ed.isDestroyed || creatingCanvasRef.current) return
     if (lockedRef.current || !ed.isEditable) {
-      setUploadToast({ message: 'This note is locked — unlock it in the Notebook first', tone: 'error' })
+      setUploadToast({ message: 'This note is locked. Unlock it first.', tone: 'error' })
       return
     }
     creatingCanvasRef.current = true
@@ -2809,7 +2819,7 @@ export default function NoteEditorPage({
       return
     }
     if (lockedRef.current || !ed.isEditable) {
-      setUploadToast({ message: 'This note is locked — unlock it in the Notebook first', tone: 'error' })
+      setUploadToast({ message: 'This note is locked. Unlock it first.', tone: 'error' })
       return
     }
     creatingPlanRef.current = true
@@ -2853,7 +2863,7 @@ export default function NoteEditorPage({
     const canvasId = linkCanvasId
     if (!canvasId) return
     if (lockedRef.current) {
-      setUploadToast({ message: 'This note is locked — unlock it in the Notebook first', tone: 'error' })
+      setUploadToast({ message: 'This note is locked. Unlock it first.', tone: 'error' })
       return
     }
     // ⛔ Walk run 1 (11D): the offer is shown the moment the note opens, while the editor
@@ -2869,8 +2879,8 @@ export default function NoteEditorPage({
     }
     if (!ed || ed.isDestroyed || !ed.isEditable || lockedRef.current) {
       setUploadToast({
-        message: lockedRef.current ? 'This note is locked — unlock it in the Notebook first'
-          : 'This note is still opening — press Add link again in a moment.',
+        message: lockedRef.current ? 'This note is locked. Unlock it first.'
+          : 'This note is still opening. Press Add link again in a moment.',
         tone: 'error',
       })
       return
@@ -2940,7 +2950,7 @@ export default function NoteEditorPage({
       // exactly what the next unsafe version would also claim.
       const why = friendlySaveError(e, e?.status)
       setUploadToast({
-        message: `Couldn't upload ${file.name || 'file'} — ${why}`,
+        message: `Couldn't upload ${file.name || 'the file'}. ${why}`,
         tone: 'error',
       })
     }
@@ -3199,7 +3209,7 @@ export default function NoteEditorPage({
       // first", about the excerpt they are looking at. Measured on a
       // phone, end to end, in one sitting.
       refreshEvidenceCandidates(noteId)
-    } catch (e) {
+    } catch {
       setUploadToast({ message: "Couldn't save that excerpt. Your note is unchanged.", tone: 'error' })
     }
   }
@@ -3220,9 +3230,8 @@ export default function NoteEditorPage({
   // player. Plain/external videos resolve to null and keep the simple column.
   const { video: deskVideo } = useDeskVideoByYoutube(ytId)
   const insights = useVideoInsights(deskVideo?.id ?? null)
-  const hasLeftRail = !!deskVideo && (insights.loading ||
-    insights.chapters.length > 0 || insights.setups.length > 0 || !!insights.posterUrl)
-  const hasRightRail = !!deskVideo && (insights.loading ||
+  const hasRails = !!deskVideo && (insights.loading ||
+    insights.chapters.length > 0 || insights.setups.length > 0 || !!insights.posterUrl ||
     insights.summary.length > 0 || insights.tickerMoments.length > 0)
   // When the note carries a YouTube hero, upgrade any legacy bold "[MM:SS]"
   // text prefixes into clickable videoTimestamp chips before the editor sees them.
@@ -3306,7 +3315,7 @@ export default function NoteEditorPage({
       // Tier 4 fix round 2 (live scorecard, axe serious `aria-prohibited-attr` at every profile): the editor no longer
       // stamps a role, and `aria-label` is prohibited on a role-less div. The body IS a multi-line text field, so it
       // says so: NOTE_BODY_ARIA (role textbox, aria-multiline). Rail: a11y/noteBodyRole.a11y.test.jsx.
-      attributes: { class: styles.proseEditor, ...NOTE_BODY_ARIA, tabindex: '0' },
+      attributes: { class: `${styles.proseEditor} uctProse`, ...NOTE_BODY_ARIA, tabindex: '0' },
       handlePaste(view, event) {
         const items = event.clipboardData?.items
         const terminalLink = !Array.from(items || []).some((i) => i.kind === 'file')
@@ -3587,138 +3596,8 @@ export default function NoteEditorPage({
     return () => { editor.off('transaction', update); editor.off('selectionUpdate', update) }
   }, [editor])
 
-  // Wave 10 fix round 1 (review M-5): on a phone the chrome is NOT sticky
-  // (`.chrome { position: static }` at <=640 -- a wrapped header + toolbar would
-  // pin ~200px over a ~600px screen), so the touch Undo / Redo scrolled out of
-  // reach the moment a member typed past the first screen -- the very case
-  // G-144 exists for. Once the pair's PLACE in the toolbar has scrolled up under
-  // the top bar, the pair FLOATS at the top-right (`.historyFloat`, <=640 only);
-  // back in view, it returns to the row.
-  // ⛔ What is observed is a SENTINEL left in the row where the pair sits
-  // (`.historySentinel`), never the pair itself (a floated pair is always on
-  // screen, so observing it would un-float it, which would hide it, which would
-  // float it: a loop) and never the whole row (at 390 px the row wraps to
-  // ~340 px, so the pair at its top was off screen while the row was not --
-  // measured in real Chromium by the lane walk's mutant run). The sentinel
-  // arrives through a state ref, so the check attaches whenever it mounts (the
-  // row renders only after the note loads). A hidden sentinel (zero height:
-  // above 640 px, or a locked note) never floats the pair.
-  // ⛔ A SCROLL CHECK, not an IntersectionObserver: an observer reports only a
-  // CROSSING, and a phone's first tap into the note jumps the sentinel from
-  // below the screen to above it in one scroll -- "not visible" to "not
-  // visible", so it never fired (measured in real Chromium, fix round 1). The
-  // app scrolls its inner .main, not the window: capture phase, one read per
-  // frame, and an unchanged answer re-renders nothing (TableToolbar does the
-  // same for its own position).
-  const [historySentinelEl, setHistorySentinelEl] = useState(null)
-  const [historyFloating, setHistoryFloating] = useState(false)
-  useEffect(() => {
-    if (!historySentinelEl) return undefined
-    const topBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mobile-topbar-h')) || 0
-    let frame = 0
-    const check = () => {
-      frame = 0
-      const r = historySentinelEl.getBoundingClientRect()
-      setHistoryFloating(r.height > 0 && r.bottom <= topBar)
-    }
-    const onMove = () => { if (!frame) frame = requestAnimationFrame(check) }
-    window.addEventListener('scroll', onMove, true)
-    window.addEventListener('resize', onMove)
-    check()
-    return () => {
-      window.removeEventListener('scroll', onMove, true)
-      window.removeEventListener('resize', onMove)
-      if (frame) cancelAnimationFrame(frame)
-      setHistoryFloating(false)
-    }
-  }, [historySentinelEl])
-
-  // Wave 10 lane D3P (D-3 PHONE): at 390 px the formatting row wrapped to about eight rows,
-  // so a note opened to a screen of controls with the title below them, and the phone's Log
-  // FAB sat over one of them at rest (L3's measurement). On a PHONE (<= 640 px) the row keeps
-  // Undo / Redo, Bold, Italic and the mic (plus, since P0.6, the "+" insert door), and every other
-  // formatting control, the bullet list included, sits behind ONE "Aa" disclosure (its word
-  // "Format" is visually hidden on a phone; the accessible name stays "Format"). The collapse is CSS, inside the 640 query
-  // (`.formatToggle`, `.formatRun`): the DOM is the same at every width, so desktop and
-  // tablet keep their order, their Tab order and their layout (`.formatRun` is
-  // `display: contents` there, and the toggle is `display: none`).
-  // ⛔ The disclosure is the TOOLBAR ROW, expanded in place. The moved controls are four runs
-  // in the row's own order (font + size; colour + H1 + H2; numbered list .. Attach; rule +
-  // Insert), and the toggle's `aria-controls` names all four. The row is the container the keyboard contract
-  // (lib/useDisclosureFocus.js) acts on: focus moves to the first moved control, Tab stays in
-  // the toolbar, Escape closes it and hands focus back to the toggle. It could not be one
-  // container of moved controls alone without reordering the desktop row, whose kept and moved
-  // controls are interleaved (Undo, Redo, [font, size], B, I, [colour, H1, H2], List, [...], mic, [...]).
-  // The runs stay MOUNTED while closed (only hidden by CSS), so a half-open colour picker keeps
-  // its state. The mic is kept visible on phones by controller ruling, outside every run.
-  const [formatOpen, setFormatOpen] = useState(false)
-  const formatToggleRef = useRef(null)
-  const toolbarRowRef = useRef(null)
-  // Lane KEYS: the formatting toolbar is ONE Tab stop (Left and Right inside it, Home and End
-  // to its ends). Off while the phone's Format panel is open: that panel keeps Tab inside the
-  // row, so there every control stays an ordinary stop.
-  const editorToolbarRoving = useToolbarRoving({ enabled: !formatOpen })
-  const formatRunId = useId()
-  const closeFormat = useCallback(() => setFormatOpen(false), [])
-  const firstFormatControl = useCallback(
-    () => focusableWithin(toolbarRowRef.current?.querySelector('[data-format-run]'))[0] || null,
-    [],
-  )
-  const { disclosureProps: formatDisclosureProps } = useDisclosureFocus({
-    open: formatOpen && Boolean(editor) && !locked,
-    containerRef: toolbarRowRef,
-    onClose: closeFormat,
-    openerRef: formatToggleRef,
-    // ⛔ The toggle is INSIDE the row it opens, so the hook's own "focus moves in" sees focus
-    // already inside and (by design: "unless a child already took it") does nothing. Focus
-    // is moved to the first moved control here instead, once the runs are displayed.
-    focusOnOpen: false,
-  })
-  useEffect(() => {
-    if (formatOpen) firstFormatControl()?.focus?.()
-  }, [formatOpen, firstFormatControl])
-  // Widening past 640 px with it open (a rotated phone, a resized window): the toggle is gone
-  // there, so a disclosure left open would keep Tab inside the toolbar with nothing on screen
-  // saying why. It closes on the media change.
-  useEffect(() => {
-    if (!formatOpen || typeof window === 'undefined' || !window.matchMedia) return undefined
-    const mq = window.matchMedia(MQ.phone)
-    const onChange = (e) => { if (!e.matches) setFormatOpen(false) }
-    mq.addEventListener?.('change', onChange)
-    return () => mq.removeEventListener?.('change', onChange)
-  }, [formatOpen])
-  // Locking the note unmounts the toolbar row. Left open, the disclosure would come back
-  // EXPANDED on unlock with nothing moving focus into it, so the lock closes it.
-  useEffect(() => {
-    if (locked) setFormatOpen(false)
-  }, [locked])
-  // P0.6 (notebook discoverability): the phone's "+" insert menu. At 390 px the row had room
-  // for two of its fifteen controls after "Format", the mic was clipped, and the image / file /
-  // camera-scan / chart inserts sat behind a sideways scroll. The phone row is now Undo, Redo,
-  // B, I, Format, "+" and the mic; the "+" lists the four inserts, each calling the SAME door
-  // its desktop button calls (the same input refs and `setPaletteOpen`). The menu is the shared
-  // ContextPopover (a bottom sheet on touch, an anchored menu otherwise), rendered OUTSIDE the
-  // toolbar row so its keys never reach the row's roving handler. It exists only on a phone,
-  // so it closes when the member widens past 640 px or the note is locked, exactly like Format.
-  const [insertPhoneOpen, setInsertPhoneOpen] = useState(false)
-  const [insertPhoneAnchor, setInsertPhoneAnchor] = useState(null)
-  const insertPhoneRef = useRef(null)
-  const closeInsertPhone = useCallback(() => setInsertPhoneOpen(false), [])
-  const toggleInsertPhone = useCallback(() => {
-    const r = insertPhoneRef.current?.getBoundingClientRect?.()
-    setInsertPhoneAnchor(r ? { x: r.left, y: r.bottom + 4 } : { x: 8, y: 8 })
-    setInsertPhoneOpen((o) => !o)
-  }, [])
-  useEffect(() => {
-    if (!insertPhoneOpen || typeof window === 'undefined' || !window.matchMedia) return undefined
-    const mq = window.matchMedia(MQ.phone)
-    const onChange = (e) => { if (!e.matches) setInsertPhoneOpen(false) }
-    mq.addEventListener?.('change', onChange)
-    return () => mq.removeEventListener?.('change', onChange)
-  }, [insertPhoneOpen])
-  useEffect(() => {
-    if (locked) setInsertPhoneOpen(false)
-  }, [locked])
+  // Lane KEYS: the formatting toolbar is ONE Tab stop (Left and Right inside it, Home and End to its ends).
+  const editorToolbarRoving = useToolbarRoving()
   // Wave 10 lane D3P round 2 (owner-delegated ruling (a)): on a PHONE, while this editor is
   // open, the two first-run moments WAIT -- the "Meet Compass" coach card (FloatingOrb) and the
   // mic's in-flow dictation hint (VoiceInputButton). At 390x844 they pushed the first body line
@@ -3730,24 +3609,9 @@ export default function NoteEditorPage({
   // Above 640 px the coach card is unchanged; the mic's hint, since the 2026-10-10 UX pass,
   // waits at EVERY width (see the mic below). Rails: NoteEditorPage.firstRunDefer.test.jsx.
   const deferFirstRun = useIsPhone()
-  // Finish batch (2026-11-05, iPhone at 360-390 px): the header row has room for back, Folders and the four controls,
-  // not for the indicator's words too, so a phone says them at the end of the line under the title (NoteDetailsLine
-  // `trail`). ONE indicator is mounted at a time, so there is one polite region. Rail: NoteEditorPage.phoneHeaderRow.test.jsx.
-  const savedOnTitleLine = deferFirstRun
-  const indicatorHome = !note ? null : (savedOnTitleLine ? 'title-line' : 'header')
-  // The commit that inserts the region renders it empty; this effect runs after that commit and fills it.
-  useEffect(() => { setIndicatorOnFor(indicatorHome) }, [indicatorHome])
-  const indicatorOn = indicatorHome !== null && indicatorOnFor === indicatorHome
-  const saveIndicator = (className) => (
-    <span className={className} role="status" aria-live="polite" data-save-indicator="">
-      {indicatorOn ? saveIndicatorWords({
-        status: saveStatus, unsynced: Boolean(durable.unsynced), persisted: durable.persisted,
-        offline: isOffline, blocked: noteIsBlocked, held: Boolean(durable.held), loading: isLoading || !note,
-        // Follow-up D (F3, fix round 1): no saved claim until the device has answered for this note or a save landed.
-        decided: recoveryDecidedFor === note.id || savedHere,
-      }) : ''}
-    </span>
-  )
+  // The commit that inserts the save indicator renders it empty; this effect runs after that commit and fills it, so a
+  // screen reader hears its first words. Keyed on the note: the loading skeleton has no indicator.
+  useEffect(() => { setIndicatorOn(hasNote) }, [hasNote])
   useEffect(() => (deferFirstRun ? claimFirstRunStage() : undefined), [deferFirstRun])
 
   // The lock IS `editable`: every surface that edits the note asks
@@ -4488,7 +4352,7 @@ export default function NoteEditorPage({
       if (!retryable) {
         console.error('autosave failed (non-retryable)', e)
         setSaveStatus('error')
-        setSaveErrorMsg(friendlySaveError(e, status))
+        setSaveErrorMsg(notSavedWords(status))
         retryAttemptsRef.current = 0
         reportSaveFailed(e, false)
         return
@@ -4501,7 +4365,7 @@ export default function NoteEditorPage({
       retryAttemptsRef.current = attempt + 1
       console.warn(`autosave failed (retry ${attempt + 1} in ${delay}ms)`, e)
       setSaveStatus('reconnecting')
-      setSaveErrorMsg(friendlySaveError(e, status, { retrying: true }))
+      setSaveErrorMsg('')
       retryTimerRef.current = setTimeout(() => commitSaveRef.current(), delay)
     } finally {
       // ⛔ A FAILED SAVE MUST NOT LEAVE THE NOTE UNSWEEPABLE. Without this a
@@ -4576,6 +4440,8 @@ export default function NoteEditorPage({
   useEffect(() => {
     if (!editor) return undefined
     const onOpenPicker = () => fileInputRef.current?.click()
+    const onAttach = () => attachFileInputRef.current?.click()
+    const onScan = () => scanInputRef.current?.click()
     const onOpenNote = (e) => {
       const noteId = e?.detail?.noteId
       if (!noteId) return
@@ -4588,7 +4454,7 @@ export default function NoteEditorPage({
     // the mic would do nothing; that is said, never silent.
     const onDictate = () => {
       if (micRef.current?.start?.()) return
-      setChromeMsg("Dictation isn't available right now")
+      say("Dictation isn't available right now.", 'error')
     }
     // Wave 7 lane H2: the slash menu's "Writing help", same per-editor target.
     const onWritingHelp = () => openWritingHelp()
@@ -4603,6 +4469,8 @@ export default function NoteEditorPage({
     const detach = () => {
       if (dom) {
         dom.removeEventListener('uct:notebook-open-image-picker', onOpenPicker)
+        dom.removeEventListener(ATTACH_EVENT, onAttach)
+        dom.removeEventListener(SCAN_EVENT, onScan)
         dom.removeEventListener(DICTATE_EVENT, onDictate)
         dom.removeEventListener(WRITING_HELP_EVENT, onWritingHelp)
         dom.removeEventListener(VOICE_NOTE_EVENT, onVoiceNote)
@@ -4620,6 +4488,8 @@ export default function NoteEditorPage({
       detach()
       dom = next
       dom.addEventListener('uct:notebook-open-image-picker', onOpenPicker)
+      dom.addEventListener(ATTACH_EVENT, onAttach)
+      dom.addEventListener(SCAN_EVENT, onScan)
       dom.addEventListener(DICTATE_EVENT, onDictate)
       dom.addEventListener(WRITING_HELP_EVENT, onWritingHelp)
       dom.addEventListener(VOICE_NOTE_EVENT, onVoiceNote)
@@ -4971,10 +4841,10 @@ export default function NoteEditorPage({
   const holdsUnsent = (verdict) => holdsUnsentWork(verdict) || unsentInEditor().length > 0
   const describeUnsent = (verdict) => {
     const parts = unsentInEditor()
-    if (parts.length) return `Not on the server yet: ${parts.join(', ')}.`
-    if (verdict?.why === 'unreadable') return 'This device could not check whether every edit to this note reached the server.'
-    if (verdict?.why === 'queued') return 'Edits made to this note earlier on this device are still waiting to send.'
-    return 'Edits to this note are still waiting to send.'
+    if (parts.length) return `Not saved yet: ${parts.join(', ')}.`
+    if (verdict?.why === 'unreadable') return 'This browser could not check whether every change to this note is saved.'
+    if (verdict?.why === 'queued') return 'Changes you made to this note earlier in this browser are still waiting to be saved.'
+    return 'Changes to this note are still waiting to be saved.'
   }
   const onDeleteConfirm = async () => {
     // Write what is typed to the durable copy NOW (it no longer waits out the
@@ -5103,7 +4973,7 @@ export default function NoteEditorPage({
       <div className={styles.loading} role="status" aria-label="Loading…">
         <JournalToolsDoorMark />
         <SkeletonLine width="45%" height={26} />
-        <div style={{ height: 20 }} />
+        <div style={{ height: 4 }} />
         <SkeletonLine width="92%" height={14} />
         <SkeletonLine width="88%" height={14} />
         <SkeletonLine width="70%" height={14} />
@@ -5128,12 +4998,12 @@ export default function NoteEditorPage({
   if (!note && String(loadError?.message) === '404') {
     return (
       <div className={styles.loadError} role="alert" data-note-missing="">
-        <p>This note doesn't exist or was deleted</p>
+        <p>This note doesn't exist or was deleted.</p>
         <div className={styles.loadErrorActions}>
-          <button type="button" className="btn btn-primary" onClick={() => navigateTo('/journal/notebook?view=all')}>
+          <button type="button" className={styles.mainBtn} onClick={() => navigateTo('/journal/notebook?view=all')}>
             Back to All notes
           </button>
-          <button type="button" className="btn btn-secondary" onClick={() => navigateTo('/journal/notebook?folder=__trash__')}>
+          <button type="button" className={styles.secondBtn} onClick={() => navigateTo('/journal/notebook?folder=__trash__')}>
             Check Trash
           </button>
         </div>
@@ -5145,16 +5015,15 @@ export default function NoteEditorPage({
       <div className={styles.loadError} role="alert">
         <p>Couldn't load this note.</p>
         <p className={styles.loadErrorHint}>
-          Nothing here has been changed or lost — this looks like a connection
-          problem, not a save problem.
+          Nothing in it was changed or lost. Check your connection and try again.
         </p>
         <div className={styles.loadErrorActions}>
-          <button type="button" className="btn btn-primary" onClick={refresh}>
+          <button type="button" className={styles.mainBtn} onClick={refresh}>
             Try again
           </button>
-          {showBack && (
-            <button type="button" className="btn btn-ghost" onClick={onBack}>
-              ← Notebook
+          {(showBack || ownsDocumentTitle) && (
+            <button type="button" className={styles.secondBtn} onClick={onBack}>
+              Back to your notes
             </button>
           )}
         </div>
@@ -5178,138 +5047,59 @@ export default function NoteEditorPage({
     return out
   })()
 
-  // Writing help's ONE visibility condition: the header button and, on a phone, the More
-  // panel's item both read it, so the two doors can never disagree about when it exists.
+  // Writing help is offered on an open text note, to a member whose plan has it.
   const showWritingHelp = Boolean(editor && !locked && writingHelpOn && editor.isEditable && !isCanvas)
-  // Notebook simplify, Task 4: at desktop width Ask and Writing help are ONE "AI" menu -- when both are offered.
-  // Ask is offered on every note (AskPanel has no gate here), so that is exactly when Writing help is; with Writing
-  // help absent, Ask stays the plain "Ask about this note" button (AskPanel's own toggle; simplify pass 2 A6 gave it
-  // the menu item's words). The touch tier keeps both buttons as they were.
-  const aiMenuOn = showWritingHelp
-  // Writing help's door: the header button (`menu` null; folded at desktop, the touch tier's), or the desktop "AI"
-  // menu's item (`menu` the AI menu). Both open the same panel, and focus comes back to the control that opened it.
-  // Go-live wave 1 (C5): each form carries its OWN walkthrough anchor -- `writing-help` on the header button (the
-  // touch tier's step) and `writing-help-menu` on the menu item (the desktop step) -- written once each
-  // (onboarding/tourAnchors.test.js). With one anchor on both, the folded header button (first in the page) answered
-  // for both and the desktop step never found its item.
-  const writingHelpDoorProps = (menu) => ({
-    type: 'button',
-    role: menu ? 'menuitem' : undefined,
-    className: menu ? menuStyles.item : `${styles.chromeBtn} ${styles.foldDesktop}`,
-    ref: menu ? undefined : writingHelpButtonRef,
-    onMouseDown: (e) => e.preventDefault(),
-    onClick: menu
-      ? menu.run(() => openWritingHelpFromButton(menu.triggerProps.ref.current), 'writing_help')
-      : () => openWritingHelpFromButton(),
-    'aria-label': 'Writing help',
-    title: 'Writing help — summarize, rewrite, continue or translate',
-  })
-  const writingHelpDoor = (menu) => (menu ? (
-    <button {...writingHelpDoorProps(menu)} data-tour="writing-help-menu" data-row="writing_help">
-      <UIcon name="sparkle" {...TOOLBAR_ICON} />
-      Writing help
-    </button>
-  ) : (
-    <button {...writingHelpDoorProps(null)} data-tour="writing-help">
-      <UIcon name="sparkle" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-      <span className={styles.phoneIconLabel}>Writing help</span>
-    </button>
-  ))
-  // The widget palette's two row doors (the touch row's "Insert widget", the desktop row's "Insert"): its Escape
-  // and close hand focus back to whichever opened it.
-  const togglePalette = (e) => { paletteOpenerRef.current = e.currentTarget; setPaletteVia('palette'); setOutlineOpen(false); setPaletteOpen((o) => !o) }
-
-  // Notebook phone pass (2026-10-10): on a phone the note header keeps Star, Share and More;
-  // these are the header actions More carries there (NoteMoreMenu renders them only when it was
-  // opened on a phone). Each calls the SAME handler as its header control -- `openAskFrom`
-  // presses Ask's own toggle, `openFind`, `openWritingHelp`, `toggleOutline`, `onFolderChange`
-  // -- so there is no second implementation of any of them. Ask, Writing help and Outline open
-  // their own sheets (the panel stays open behind them, like Delete's question, and focus comes
-  // back to the item); Find puts the member back on the note, so it closes the panel.
-  // S10 (M4): Ask stays a phone-only item (the header's AI group holds it elsewhere); Find and Outline are lead items on
-  // every width (`moreLead`), and the folder sits under the title.
-  // Final polish (WebKit at 390 px): the Journal header's tools fold away on a phone note, and this is their door (Log
-  // Trade, Help, the account, report, settings, More), as the list's ⋯ row is on the list. A phone item (NoteMoreMenu
-  // `phoneTail`, after Find and Outline); JournalLayout opens the tools and moves focus to them.
-  const journalToolsItem = ({ close }) => (
+  // What AI can do here, as the tabs of its one window (NoteAiPanel draws them through this, so the walkthrough's mark on
+  // Writing help is written in this file: onboarding/tourAnchors.test.js).
+  const drawAiTab = (id, props, name) => {
+    if (id === 'writing') return <button key={id} {...props} data-tour="writing-help-menu" data-row="writing_help">{name}</button>
+    if (id === 'notebook') return <button key={id} {...props} data-row="ask_notebook">{name}</button>
+    return <button key={id} {...props} data-row="ask_note">{name}</button>
+  }
+  const aiButton = (
     <button
+      ref={aiBtnRef}
       type="button"
       className={styles.chromeBtn}
-      onClick={() => { close?.(); openJournalTools() }}
-      data-journal-tools-door=""
-      data-row="journal_tools"
+      onClick={() => (aiOpen ? closeAi() : openAi())}
+      onPointerEnter={warmNoteAi}
+      onFocus={warmNoteAi}
+      aria-haspopup="dialog"
+      aria-expanded={aiOpen}
+      title={showWritingHelp ? 'Ask about your notes, or get help with the writing' : 'Ask about your notes'}
+      data-tour="note-ai"
+      data-ask-toggle=""
     >
-      <UIcon name="sliders" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-      {/* Simplify pass 2 (A9): "Trade journal tools", so it is not read as a sibling of "My tools". */}
-      Trade journal tools
+      <UIcon name="sparkle" {...TOOLBAR_ICON} gold data-gold="" />
+      AI
     </button>
   )
-  const phoneTools = () => (
-    <div className={styles.phoneTools}>
-      <button
-        type="button"
-        className={styles.chromeBtn}
-        onClick={(e) => openAskFrom(e.currentTarget)}
-        aria-label="Ask about this note"
-        data-row="ask_note"
-      >
-        <UIcon name="sparkle" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-        Ask about this note
-      </button>
-    </div>
-  )
-  const moreLead = ({ close, trigger }) => (
-    <div className={styles.phoneTools}>
-      {!isCanvas && (
-        <button
-          type="button"
-          className={styles.chromeBtn}
-          onClick={() => { openFind(); close() }}
-          aria-label="Find in note"
-          data-row="find"
-          title="Find in this note"
-        >
-          <UIcon name="search" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-          Find in note
-        </button>
-      )}
-      {editor && (
-        // The outline closes back to the More door, which stays on screen (this item hides with the panel).
-        <button
-          type="button"
-          className={`${styles.chromeBtn} ${outlineOpen ? styles.toolBtnActive : ''}`}
-          onClick={() => { toggleOutline(trigger); close() }}
-          data-row="outline"
-          aria-expanded={outlineOpen}
-          aria-label="Outline"
-          title="Outline — every heading in this note"
-        >
-          <UIcon name="rows" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-          Outline
-        </button>
-      )}
-    </div>
-  )
-  // S10 (M4): the folder, a small select on the line under the title (it was a header control).
+  // A source of an answer from the whole Notebook: a page or a passage opens here, another note as the note.
+  const openAnySource = (source, { signal } = {}) => openSpanningCitation(source, {
+    signal, openDocument: setPreviewDoc, openCapturedSource: setCapturedSource,
+    openNote: ({ id }) => {
+      if (id !== noteId) setSearchParams((prev) => applyTargetToParams(prev, { noteId: id, depth: 'note' }), { replace: false })
+    },
+  })
+  // The widget palette's door: its Escape and close hand focus back to the button that opened it.
+  const togglePalette = (e) => {
+    paletteOpenerRef.current = e.currentTarget
+    setPaletteVia(window.matchMedia?.(MQ.phone)?.matches ? 'phone_plus' : 'palette')
+    setOutlineOpen(false)
+    setAiOpen(false)
+    setPaletteOpen((o) => !o)
+  }
+  const saveNotice = saveNoticeWords({
+    status: saveStatus, error: saveErrorMsg, unsynced: Boolean(durable.unsynced), persisted: durable.persisted,
+    offline: isOffline, blocked: noteIsBlocked,
+  })
+  // S10 (M4): the folder and the linked trades, first on the line under the title.
   const folderLead = (
     <>
-      {/* Final polish (WebKit at 390 px): with a border set, Safari drew its native LIGHT select -- a white box with
-          grey "Unfiled". The select is unstyled native chrome now (appearance: none, the field edge, our ink), and its
-          chevron is drawn beside it, because appearance: none takes the native one away. Rail: fieldEdges.test.js. */}
-      <span className={styles.folderInlineWrap}>
-        <select
-          className={styles.folderInline}
-          value={note.folderId || ''}
-          onChange={(e) => onFolderChange(e.target.value)}
-          aria-label="Folder"
-          data-note-folder=""
-        >
-          <option value="">Unfiled</option>
-          {folders.map((f) => (
-            <option key={f.id} value={f.id}>{f.name}</option>
-          ))}
-        </select>
-        <UIcon name="chevronDown" {...TOOLBAR_ICON} className={styles.folderInlineChev} aria-hidden="true" />
+      <span data-note-folder="">
+        <ChoiceMenu ariaLabel="Folder" title="Move this note to another folder" value={note.folderId || ''}
+          btnClassName={styles.folderPick} onChange={onFolderChange}
+          options={[{ value: '', label: 'Unfiled' }, ...folders.map((x) => ({ value: x.id, label: x.name }))]} />
       </span>
       <NoteLinkedTradeChips noteId={noteId} />
     </>
@@ -5380,281 +5170,134 @@ export default function NoteEditorPage({
       <h2 ref={toolbarSkipRef} tabIndex={-1} className="sr-only">Editor toolbar</h2>
       {/* `data-note-header`: NotebookTab's phone rule reserves room here for its back chevron. */}
       <header className={styles.header} data-note-header="">
-        {showBack && (
-          <button type="button" className={styles.backBtn} onClick={onBack}>
-            ← Notebook
+        {(showBack || ownsDocumentTitle) && (
+          <button type="button" className={`${styles.chromeBtn} ${styles.backBtn}`} onClick={onBack} aria-label="Back to your notes" title="Back to your notes">
+            <UIcon name="chevronLeft" {...TOOLBAR_ICON} />
+            Notes
           </button>
         )}
-        {/* Only surface a PROBLEM (reconnecting / save failed) — the steady
-            "Saved"/"Saving"/"Editing" chatter is dropped so the formatting
-            toolbar sits at the far left of the header. */}
-        {/* ⛔ CSS-module classes are hashes, not strings: `styles.saveState`
-            would have compiled to `undefined` and rendered unstyled. Reuse the
-            class the other save states already use. */}
-        {/* Wave Q1 — PERMANENT RULE: SAVED ON THIS DEVICE ≠ SYNCED TO UCT.
-            Shown only while the server does NOT have the work (the healthy
-            path already stays quiet), and only once the durable write has
-            actually COMMITTED — never while it is pending, in flight, or
-            failed. `durable.unsynced` is that commit, not an intention.
-
-            ⛔ AND THE NOUN NARROWS WHEN THE PLATFORM WILL NOT PROMISE RETENTION.
-            "This device" implies the words outlive the browsing session; only a
-            granted `persisted()` supports that. Everywhere else — a private
-            window, a fresh profile, Safari and Firefox as measured — the honest
-            claim is "in this browser", which is true in every environment in the
-            §32 matrix.
-
-            ⛔ THIS IS NOT PRIVATE-MODE DETECTION AND MUST NEVER BECOME IT.
-            `persisted() === false` is equally true of a brand-new ordinary
-            profile; it means only that persistent-storage protection has not
-            been positively granted. No badge, no claim, no behaviour change. */}
-        {/* ⛔ THE BLOCKED CASE WINS, and it is NOT gated on the editor's own
-            save attempt. The queue has retired this note's write from retrying:
-            that is true whether or not a save is in flight right now, and the
-            member's next edit is what changes it. Two lines at once would read
-            as two different states, so this is an either/or, not an also.
-            ⛔ The words come from `unsyncedCopy` — one authority, so the list
-            and the header can never drift apart. */}
-        {noteIsBlocked ? (
-          <div className={styles.saveStatus} role="status">
-            <UIcon name="warning" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            {blockedLabel(durable.persisted)}
-          </div>
-        ) : durable.unsynced && !isOffline && (saveStatus === 'error' || saveStatus === 'reconnecting') && (
-          <div className={styles.saveStatus} role="status">
-            <UIcon name="check" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            {unsyncedLabel(durable.persisted)}
-          </div>
-        )}
-        {saveStatus === 'conflict' && (
-          <div className={styles.saveStatus} role="status">
-            <UIcon name="warning" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            {'Conflict — this note changed elsewhere. Your version was kept as a conflicted copy.'}
-          </div>
-        )}
-        {/* ⛔ B1: the server refused recovered words their writer could not have
-            read this note to produce — kept as a copy, never lost, never retried. */}
-        {saveStatus === 'refused' && (
-          <div className={styles.saveStatus} role="status">
-            <UIcon name="warning" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            {REFUSED_COPY_MESSAGE}
-          </div>
-        )}
-        {/* VIS-5 (audit 2026-11-05, issue 17): offline, the member reads ONE message -- the indicator's pill below,
-            "Offline · saved on this device", in its reserved slot. ⚰️ Three lines used to appear together here
-            (the unsynced line, "Viewing an earlier saved copy — you're offline." and "Couldn't reach the server —
-            … retrying…") and push the header down 26 px. The unsynced line and the retrying line stand down while
-            offline WITH the work committed locally; a save that failed with nothing committed still speaks. */}
-        {/* ⛔ Wave 10 F7 (Part A, 5d): the retrying state used to put its whole sentence
-            (`friendlySaveError(..., {retrying:true})`, e.g. "Couldn't reach the server —
-            your note is unchanged, retrying automatically.") ONLY in the `title` tooltip
-            attribute, and rendered nothing but the single word "Reconnecting…" as VISIBLE
-            text. A member reading the screen -- never hovering a status line -- saw one word
-            with no explanation of what failed or whether their words were safe: the proof
-            walk's silent-failure sweep read this as SILENT under a forced-offline autosave
-            PUT (`is_sentence` requires 3+ words; "Reconnecting…" is one). The sentence is
-            now the VISIBLE text, same as the 'error' branch already did. */}
-        {(saveStatus === 'error' || saveStatus === 'reconnecting') && !(isOffline && durable.unsynced) && (
-          <div className={styles.saveStatus} role="status">
-            <UIcon name="warning" size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            {saveStatus === 'reconnecting'
-              ? (saveErrorMsg || 'Reconnecting…')
-              : `Save failed${saveErrorMsg ? `: ${saveErrorMsg}` : ''}`}
-          </div>
-        )}
-        {/* Audit 2026-11-05, spec S10 (M4): "Saved", "Saving…" or "Offline · saved on this device" (VIS-5), always visible,
-            read from the editor's save state and the outbox (`saveIndicatorWords`, lib/offline/unsyncedCopy.js, the
-            one authority). A polite region MOUNTED EMPTY and filled after (`indicatorOn`), so its first words are
-            announced; its width is reserved (`.savedIndicator`), so the header never jumps as the words change. */}
-        {/* Finish batch (2026-11-05, iPhone): on a phone the indicator sits on the line under the title
-            (`savedOnTitleLine`), so the header is ONE row: back · Folders · ★ · AI · Share · ⋯. */}
-        {!savedOnTitleLine && saveIndicator(styles.savedIndicator)}
-        {/* S10 (M4): four controls -- Favorite · AI · Share · ⋯ (`data-header-control`). Find, Outline and Move to
-            Trash are in ⋯; the folder and the linked trades are on the line under the title. */}
-        <div className={styles.headerControls} data-tour="ask-row" ref={askRowRef}>
-          <button
-            type="button"
-            className={styles.chromeBtn}
-            data-header-control="favorite"
-            onClick={onToggleFavorite}
-            disabled={favoriteBusy}
-            aria-pressed={isFavorite}
-            aria-label={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
-            title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
-          >
-            <UIcon name={isFavorite ? 'star-fill' : 'star'} {...TOOLBAR_ICON} gold={isFavorite} data-gold="" />
-          </button>
-          {/* S10 (M4): the AI control -- Ask and Writing help, one group. */}
-          <div className={styles.aiGroup} role="group" aria-label="AI" data-header-control="ai">
-          {/* Notebook phone pass (2026-10-10): `.askSlot` lays out as if it were not there; on a
-              phone it hides ONLY the toggle (the panel is a Sheet there and must still open,
-              from More's "Ask about this note"). */}
-          {/* Notebook simplify, Task 4: `.askFolded` hides ONLY the toggle at desktop while the "AI" menu is there
-              (the panel lives in the same box and must still open, from the menu's "Ask about this note"). */}
-          <div className={`${styles.askSlot} ${aiMenuOn ? styles.askFolded : ''}`}>
-          <AskPanel
-            scope="note"
-            target={noteId}
-            /* The LIVE doc, unsaved edits included -- it is where the member
-               would actually land, so it is what a citation must verify
-               against. */
-            getEditorDoc={() => editorRef.current?.state?.doc}
-            onNavigate={jumpToCitation}
-            onInsert={askInsertHere}
-            onClose={focusAskToggle}
-          />
-          </div>
-          {/* Phone pass follow-up (2026-10-10): Writing help STAYS in the phone row, as an icon
-              (`.phoneIconLabel` hides the word, the aria-label keeps the name). Moving it into More
-              left its walkthrough pointing at nothing: the Writing help tour opens on this button.
-              Notebook simplify, Task 4: at desktop it is folded into the "AI" menu below (`writingHelpDoor`). */}
-          {showWritingHelp && writingHelpDoor(null)}
-          {/* Notebook simplify, Task 4: the desktop "AI" menu -- Ask about this note, Writing help -- each item
-              pressing the same door as the button it folds (`openAskFrom`, `writingHelpDoor`). */}
-          {aiMenuOn && (
-            <span className={styles.desktopOnly}>
-              <span className={styles.menuAnchor}>
-                <button
-                  {...aiMenu.triggerProps}
-                  type="button"
-                  className={`${styles.chromeBtn} ${styles.aiBtn}`}
-                  aria-label="AI"
-                  title="AI: ask about this note, or get writing help"
-                  data-tour="note-ai"
-                >
-                  <UIcon name="sparkle" {...TOOLBAR_ICON} />
-                  <span>AI</span>
-                  <UIcon name="chevronDown" {...TOOLBAR_ICON} />
-                </button>
-                {aiMenu.open && (
-                  <div {...aiMenu.menuProps} aria-label="AI">
-                    <button type="button" role="menuitem" className={menuStyles.item} data-row="ask_note"
-                      onClick={aiMenu.run(() => openAskFrom(aiMenu.triggerProps.ref.current), 'ask_note')}>
-                      <UIcon name="search" {...TOOLBAR_ICON} />
-                      Ask about this note
-                    </button>
-                    {writingHelpDoor(aiMenu)}
-                  </div>
-                )}
-              </span>
-            </span>
-          )}
-          </div>
-          {/*
-            ⛔ FIND HAD NO VISIBLE ENTRY POINT -- Cmd/Ctrl+F was the ONLY door
-            (grepped the whole file for setFindOpen(true): one call site, the
-            keydown handler). History, two buttons over, has always had a
-            labeled button in this same row. Competitive audit finding UX #5,
-            2026-09-22. NoteFindBar's own Escape/Enter handling is untouched
-            by this -- purely a missing entry point, not new find logic.
-          */}
-          {/* Notebook phone pass (2026-10-10): `.phoneInMore` -- not displayed on a phone, where
-              the same action is the More panel's "Find in note" (`phoneTools` below). */}
-          {/* S10: Find is now the first item in ⋯ (`moreLead`, every width; Cmd/Ctrl+F still opens it). */}
-          <span className={styles.shareSlot} data-header-control="share">
-            <NoteShareControls noteId={noteId} noteTitle={title} onMessage={setChromeMsg} />
-          </span>
-          {/* Wave 8 (8A): the folder select moved under the title (S10, `folderLead`). */}
-          {/* Notebook UX pass (2026-10-10): the Ticker field moved out of this row into the
-              note's details, beside the properties it derives (Sector, Industry, Theme). It
-              was also mirrored there as a read-only "Ticker" property, so the ticker showed
-              twice; now there is ONE control, the same input on the same door. */}
-          {/* Finish review 3: `.headerMsg` -- on a phone a header message takes a line of its own, so the one-row
-              header never wraps while it shows. */}
-          <SaveFailed message={tagWriteFailure} onDismiss={() => setTagWriteFailure(null)} className={styles.headerMsg} />
-          <SaveFailed message={favoriteFailure} onDismiss={() => setFavoriteFailure(null)} className={styles.headerMsg} />
-          <SaveFailed message={trashFailure} onDismiss={() => setTrashFailure(null)} className={styles.headerMsg} />
-          {chromeMsg && <span className={`${styles.chromeMsg} ${styles.headerMsg}`} role="status">{chromeMsg}</span>}
-          {/* Wave 10 lane K2 (D-3): Writing help and Outline moved up from the formatting row
-              so the formatting row fits ONE line at 1200 px. Both keep their names, their
-              `onMouseDown` / `aria-expanded` behaviour and their keyboard doors. */}
-          {/* Phone pass follow-up (2026-10-10): Writing help STAYS in the phone row, as an icon
-              (`.phoneIconLabel` hides the word, the aria-label keeps the name). Moving it into More
-              left its walkthrough pointing at nothing: the Writing help tour opens on this button. */}
-          {/* S10: Writing help sits in the AI group above; the Outline is an item in ⋯ (`moreLead`). */}
-          {/* Wave 10 lane K2 (design finding D-3): the page-level actions live behind ONE
-              "More note actions" door, Notion's "…" -- the review measured up to five rows of
-              controls above the title at 1200 px with a red Delete among the first. Delete is
-              LAST in it, apart from the rest; the tags moved under the title, beside the
-              note's other properties. Every action keeps its name and its keyboard door
-              (NoteMoreMenu.jsx; rails: NoteEditorPage.moreMenu.test.jsx). */}
-          {/* The tour's Export step points here now: the file doors are inside. */}
-          <span className={styles.tourWrap} data-tour="note-export" data-header-control="more">
-          <NoteMoreMenu buttonClassName={styles.chromeBtn} phoneItems={phoneTools} leadItems={moreLead} phoneTail={journalToolsItem}>
-            <button
-              type="button"
-              className={styles.chromeBtn}
-              onClick={() => setHistoryOpen(true)}
-              data-row="history"
-              title="See earlier versions of this note and restore one"
-              aria-label="Version history"
-            >
-              <UIcon name="clock" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-              History
-            </button>
-            <button
-              type="button"
-              className={styles.chromeBtn}
-              onClick={onDuplicate}
-              data-row="duplicate"
-              disabled={duplicating}
-              title="Create a copy of this note"
-              aria-label="Duplicate note"
-            >
-              <UIcon name="copy" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-              {duplicating ? 'Duplicating…' : 'Duplicate'}
-            </button>
-            {/* Audit 2026-11-05, spec S2: thesis controls appear only for a real thesis, so a member
-                who wants them on a plain note asks here. It writes kind Thesis through the note's
-                own property door (`update`, the one PropertiesSection uses); ThesisSection and the
-                details line then read it from the note. Never offered on a thesis, a trade-plan
-                canvas, or a locked note. */}
-            {note && !detailsThesis && !thesisLoading && !thesisError && !isCanvas && !locked && !unreadable && (
-              <button
-                type="button"
-                className={styles.chromeBtn}
-                onClick={makeThesis}
-                data-row="make_thesis"
-                disabled={makingThesis}
-                title="Add evidence, a changelog and reviews to this note"
-              >
-                <UIcon name="book" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                Make this a thesis
-              </button>
+        <span className={styles.headerTitle} aria-hidden="true">{titleAway ? title.trim() || 'Untitled note' : ''}</span>
+        {/* S10 (M4): "Saved", "Saving…" or "Offline · saved in this browser", read from the editor's save state and the
+            outbox (`saveIndicatorWords`, lib/offline/unsyncedCopy.js). A problem is the line under this row. */}
+        <span className={styles.savedIndicator} role="status" aria-live="polite" data-save-indicator="">
+          {indicatorOn ? saveIndicatorWords({
+            status: saveStatus, unsynced: Boolean(durable.unsynced), persisted: durable.persisted,
+            offline: isOffline, blocked: noteIsBlocked, held: Boolean(durable.held), loading: isLoading || !note,
+            // Follow-up D (F3, fix round 1): no saved claim until the device has answered for this note or a save landed.
+            decided: recoveryDecidedFor === note.id || savedHere,
+          }) : ''}
+        </span>
+        <div className={styles.headerControls} data-tour="ask-row">
+          <span className={styles.aiGroup} data-header-control="ai">
+            {showWritingHelp ? <span className={styles.tourWrap} data-tour="writing-help">{aiButton}</span> : aiButton}
+            {aiUsed && (
+              <NoteAiSlot
+                open={aiOpen} tab={aiTab} turn={aiTurn} onTab={onAiTab} onClose={closeAi} writing={showWritingHelp} drawTab={drawAiTab}
+                editor={editor} noteId={noteId}
+                /* The LIVE doc, unsaved edits included: it is where the member would actually land, so it is what a
+                   citation must verify against. */
+                getEditorDoc={() => editorRef.current?.state?.doc}
+                onNavigate={jumpToCitation} onOpenAny={openAnySource} onInsert={askInsertHere}
+                onOpenNote={({ id }) => goToNoteRef.current(id)}
+                captureWriting={captureWriting} onAcceptDraft={acceptWritingHelpDraft}
+              />
             )}
-            {/* Wave 6 (lane E) fix round 1, I1 — the note menu's organisation
-                actions (Lock, Archive, Save as template, Open beside). Lane E's
-                own file (NoteMenuActions.jsx) renders itself; this is the one
-                line that reads the render prop NotebookTab has passed since wave
-                6 landed.
-                M2 (wave 6 fix round 2): `unlockNote` is THIS editor's own
-                unlock — the one that lands the revision, moves the save
-                baseline when the server moved by metadata only, and settles
-                the offline queue (`settleMetadataRevision`). The menu's own
-                Unlock button used a second door (`setNoteLock` alone) that did
-                only the first of those three, costing the next save a 409 +
-                re-fetch; passing this through lets the menu route through the
-                SAME settle instead of restating a worse copy of it. */}
-            {noteMenu?.(note, { refresh, unlockNote, sendPendingEdits })}
-            {editor && (<>
-              <div className={moreStyles.sep} role="separator" />
-              {/* Final review M-9: the four file formats are built from the server's copy, so
-                  this editor's pending edits are sent first (the Save-as-template precedent). */}
-              <NoteExportControls noteId={noteId} title={title} columnRef={columnRef} onMessage={setChromeMsg}
-                onBeforeExport={sendPendingEdits} />
-              {/* Wave 5: word count + reading time (the selection's share while
-                  text is selected). */}
-              <div className={moreStyles.meta}><NoteStats editor={editor} /></div>
+          </span>
+          <span className={styles.shareSlot} data-header-control="share">
+            <NoteShareControls noteId={noteId} noteTitle={title} onMessage={say} />
+          </span>
+          {/* The tour's Export step points here: the file doors are inside. */}
+          <span className={styles.tourWrap} data-tour="note-export" data-header-control="more">
+          <NoteMoreMenu buttonClassName={styles.chromeBtn}>
+            {({ close, trigger, onPhone }) => (<>
+              <MoreGroup label="This note">
+                <button type="button" className={moreStyles.row} onClick={onToggleFavorite} data-row={FAVORITE_ROW}
+                  aria-disabled={favoriteBusy || undefined}>
+                  <UIcon name={isFavorite ? 'star-fill' : 'star'} {...TOOLBAR_ICON} className={isFavorite ? moreStyles.starOn : undefined} data-gold={isFavorite ? '' : undefined} />
+                  {isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                </button>
+                <button type="button" className={moreStyles.row} onClick={onDuplicate} data-row="duplicate" disabled={duplicating}
+                  title="Create a copy of this note" aria-label="Duplicate note">
+                  <UIcon name="copy" {...TOOLBAR_ICON} />
+                  {duplicating ? 'Duplicating…' : 'Duplicate'}
+                </button>
+                {/* Audit 2026-11-05, spec S2: thesis controls appear only for a real thesis, so a member
+                    who wants them on a plain note asks here. It writes kind Thesis through the note's
+                    own property door (`update`, the one PropertiesSection uses); ThesisSection and the
+                    details line then read it from the note. Never offered on a thesis, a trade-plan
+                    canvas, or a locked note. */}
+                {note && !detailsThesis && !thesisLoading && !thesisError && !isCanvas && !locked && !unreadable && (
+                  <button type="button" className={moreStyles.row} onClick={makeThesis} data-row="make_thesis" disabled={makingThesis}
+                    title="Add evidence, a changelog and reviews to this note">
+                    <UIcon name="book" {...TOOLBAR_ICON} />
+                    Make this a thesis
+                  </button>
+                )}
+                {/* Lock, Archive, Open beside and (drawn in the next group) Save as template: NoteMenuActions, through the
+                    render prop NotebookTab passes. `unlockNote` is THIS editor's own unlock: it lands the revision, moves
+                    the save baseline and settles the offline queue (`settleMetadataRevision`). */}
+                {noteMenu?.(note, { refresh, unlockNote, sendPendingEdits })}
+              </MoreGroup>
+              <MoreGroup label="Share and export">
+                {/* Final review M-9: the file formats are built from the server's copy, so this editor's pending edits are
+                    sent first (the Save-as-template precedent). */}
+                {editor && (
+                  <NoteExportControls noteId={noteId} title={title} columnRef={columnRef} onMessage={say} onBeforeExport={sendPendingEdits} />
+                )}
+                <MoreFileSlot />
+              </MoreGroup>
+              <MoreGroup label="Tools">
+                {editor && !isCanvas && (
+                  <button type="button" className={moreStyles.row} onClick={() => { openFind(); close() }} data-row="find">
+                    <UIcon name="search" {...TOOLBAR_ICON} />
+                    Find in note
+                    {!onPhone && <span className={moreStyles.rowEnd} aria-hidden="true">{modKeyLabel()}+F</span>}
+                  </button>
+                )}
+                {editor && (
+                  <button type="button" className={moreStyles.row} onClick={() => { toggleOutline(trigger); close() }} data-row="outline"
+                    aria-expanded={outlineOpen} title="Every heading in this note">
+                    <UIcon name="rows" {...TOOLBAR_ICON} />
+                    Outline
+                  </button>
+                )}
+                <button type="button" className={moreStyles.row} onClick={() => { historyOpenerRef.current = trigger; close(); setHistoryOpen(true) }} data-row="history"
+                  title="See earlier versions of this note and restore one" aria-label="Version history">
+                  <UIcon name="clock" {...TOOLBAR_ICON} />
+                  History
+                </button>
+                {/* Final polish (WebKit at 390 px): the Journal header's tools fold away on a phone note, and this is their
+                    door (Log Trade, Help, the account, report, settings); JournalLayout opens them and moves focus there. */}
+                {onPhone && (
+                  <button type="button" className={moreStyles.row} onClick={() => { close(); openJournalTools() }}
+                    data-journal-tools-door="" data-row="journal_tools">
+                    <UIcon name="sliders" {...TOOLBAR_ICON} />
+                    Trade journal tools
+                  </button>
+                )}
+              </MoreGroup>
+              <div className={moreStyles.last}>
+                {/* Wave 5: word count and reading time (the selection's share while text is selected). */}
+                {editor && <div className={moreStyles.meta}><NoteStats editor={editor} /></div>}
+                {/* S7 (one vocabulary): the note menu's "Delete" is "Move to Trash", the sidebar's word. */}
+                <button type="button" className={`${moreStyles.row} ${moreStyles.danger}`} onClick={onDeleteRequest} data-row="trash">
+                  <UIcon name="trash" {...TOOLBAR_ICON} />
+                  Move to Trash
+                </button>
+              </div>
             </>)}
-            <div className={moreStyles.sep} role="separator" />
-            {/* S7 (one vocabulary): the note menu's "Delete" is "Move to Trash", the sidebar's word. */}
-            <button type="button" className={`${styles.chromeBtn} ${moreStyles.danger}`} onClick={onDeleteRequest} data-row="trash">
-              Move to Trash
-            </button>
           </NoteMoreMenu>
           </span>
         </div>
       </header>
+      {/* What went wrong with this note, one line each. The save's own line is mounted empty, so it is read out when it
+          arrives. ⛔ B1: words the server refused are kept as a copy, never lost and never sent again. */}
+      <div className={saveNotice ? styles.notice : undefined} role="status" data-save-notice="">
+        {saveNotice && <><UIcon name="warning" {...TOOLBAR_ICON} className={styles.noticeMark} />{saveNotice}</>}
+      </div>
+      <SaveFailed message={tagWriteFailure} onDismiss={() => setTagWriteFailure(null)} className={styles.headerMsg} />
+      <SaveFailed message={favoriteFailure} onDismiss={() => setFavoriteFailure(null)} className={styles.headerMsg} />
+      <SaveFailed message={trashFailure} onDismiss={() => setTrashFailure(null)} className={styles.headerMsg} />
 
       {unsentTrash && (
         <UnsentTrashDialog
@@ -5742,18 +5385,12 @@ export default function NoteEditorPage({
         </div>
       )}
 
-      {/* The editor toolbar ROW (owner ask, chart-parity round): the font/
-          formatting cluster and the PNG/Print exports grouped as ONE
-          discoverable surface, full-width under the header instead of split
-          across a crowded header line. Sticky via the shared .chrome wrapper;
-          data-export-exclude keeps the row out of the PNG rasterization. */}
-      {/* Wave 6: a locked note shows no editing controls at all -- a control that would do
-          nothing is hidden, never silent. Since wave 10 lane K2 (D-3) every control left in
-          this row is an editing control, so on a locked note the ROW is not rendered at all
-          (review M-4: it rendered as an empty, named toolbar). */}
+      {/* The format bar: one line, the same at every width (it slides sideways where the screen is narrower).
+          Wave 6: a locked note shows no editing controls at all -- a control that would do nothing is hidden, never
+          silent -- so its bar is not rendered. data-export-exclude keeps it out of the PNG. */}
       {editor && !locked && !isCanvas && (
         <div
-          ref={(el) => { toolbarRowRef.current = el; editorToolbarRoving.ref.current = el }}
+          ref={editorToolbarRoving.ref}
           className={styles.toolbarRow}
           role="toolbar"
           aria-label="Editor toolbar"
@@ -5761,319 +5398,93 @@ export default function NoteEditorPage({
           onFocus={editorToolbarRoving.onFocus}
           data-tour="note-toolbar"
           data-export-exclude
-          data-format-open={formatOpen ? 'true' : undefined}
-          {...(formatOpen ? formatDisclosureProps : {})}
         >
-          <>
-            {/* Wave 10 (G-144): Undo / Redo on the touch tier. A phone has no
-                Ctrl+Z, so without these a mistaken tap on a phone had no way
-                back. Shown only at <=1024px (`.historyBtn`, like Scan); each
-                runs the editor's OWN history command, so one tap is exactly one
-                of the steps Ctrl+Z would take. A control with nothing to undo
-                is disabled, never silent. `onMouseDown` keeps the caret (and a
-                phone's keyboard) where it was. The pair floats once the row
-                has scrolled away on a phone (review M-5, `historyFloating`);
-                the sentinel stays in the row to say when. */}
-            <span ref={setHistorySentinelEl} className={styles.historySentinel} aria-hidden="true" />
-            <span className={`${styles.historyGroup}${historyFloating ? ` ${styles.historyFloat}` : ''}`}
-              data-history-floating={historyFloating ? 'true' : undefined}>
-              <button
-                type="button"
-                className={`${styles.toolBtn} ${styles.historyBtn}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => editor.chain().focus().undo().run()}
-                disabled={!canRunHistory(editor, 'undo')}
-                aria-label="Undo"
-                title="Undo the last change"
-              >
-                Undo
-              </button>
-              <button
-                type="button"
-                className={`${styles.toolBtn} ${styles.historyBtn}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => editor.chain().focus().redo().run()}
-                disabled={!canRunHistory(editor, 'redo')}
-                aria-label="Redo"
-                title="Redo the change you undid"
-              >
-                Redo
-              </button>
-            </span>
-            {/* Wave 10 lane D3P: the phone's ONE formatting disclosure (display: none above
-                640 px, so a desktop or tablet row is unchanged). It opens the four runs below
-                in place; see `formatOpen` for the keyboard contract and why the row is the
-                container. The name is "Format" (the "Aa" glyph is decoration). */}
-            <button
-              ref={formatToggleRef}
-              type="button"
-              className={`${styles.toolBtn} ${styles.formatToggle}${formatOpen ? ` ${styles.toolBtnActive}` : ''}`}
-              onClick={() => setFormatOpen((o) => !o)}
-              aria-expanded={formatOpen}
-              aria-controls={`${formatRunId}-a ${formatRunId}-b ${formatRunId}-c ${formatRunId}-d`}
-              data-tour="note-format"
-              title="More formatting: font, size, color, headings, numbered list, quote, code, links, images, files, rule and widgets"
-              data-format-toggle=""
-            >
-              <span aria-hidden="true" className={styles.formatGlyph}>Aa</span>
-              {/* P0.6 fix round 1: on a phone the toggle is the "Aa" glyph alone (the row has to fit
-                  seven 44 px controls); the word stays for the accessible name. */}
-              <span className={styles.phoneIconLabel}>Format</span>
+          {/* Wave 10 (G-144): Undo and Redo on the touch tier, where there is no Ctrl+Z: each runs the editor's OWN
+              history command. `onMouseDown` keeps the caret (and a phone's keyboard) where it was. */}
+          <span className={`${styles.toolGroup} ${styles.touchTools}`}>
+            <button type="button" className={styles.toolBtn} onMouseDown={(e) => e.preventDefault()}
+              onClick={() => editor.chain().focus().undo().run()} disabled={!canRunHistory(editor, 'undo')}
+              aria-label="Undo" title="Undo the last change">
+              <NoteGlyph name="undo" />
             </button>
-            {/* P0.6: the phone's ONE insert door (display: none above 640 px, like Format). It
-                opens the menu rendered beside the palette below, which lists the four inserts
-                a phone had hidden behind a sideways scroll. It carries no `data-tour`: this file
-                is one tourAnchors.test.js reads, and no tour step names this door. */}
-            <button
-              ref={insertPhoneRef}
-              type="button"
-              className={`${styles.toolBtn} ${styles.insertPhone}${insertPhoneOpen ? ` ${styles.toolBtnActive}` : ''}`}
-              aria-haspopup="menu"
-              aria-expanded={insertPhoneOpen}
-              aria-label="Insert"
-              title="Insert an image, a file, a camera scan or a chart"
-              onClick={toggleInsertPhone}
-            >
-              <UIcon name="plus" {...TOOLBAR_ICON} />
+            <button type="button" className={styles.toolBtn} onMouseDown={(e) => e.preventDefault()}
+              onClick={() => editor.chain().focus().redo().run()} disabled={!canRunHistory(editor, 'redo')}
+              aria-label="Redo" title="Redo the change you undid">
+              <NoteGlyph name="redo" />
             </button>
-            <span className={styles.formatRun} id={`${formatRunId}-a`} data-format-run="">
-            <select
-              className={`${styles.fontSelect} ${styles.foldDesktop}`}
-              value={editor.getAttributes('textStyle').fontFamily || ''}
-              onChange={(e) => {
-                const v = e.target.value
-                if (v) editor.chain().focus().setFontFamily(v).run()
-                else editor.chain().focus().unsetFontFamily().run()
-              }}
-              title="Font"
-              aria-label="Font family"
-            >
-              {FONT_OPTIONS.map((f) => (
-                <option key={f.label} value={f.value} style={f.value ? { fontFamily: f.value } : undefined}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-            <select
-              className={`${styles.fontSizeSelect} ${styles.foldDesktop}`}
-              value={editor.getAttributes('textStyle').fontSize || ''}
-              onChange={(e) => {
-                const v = e.target.value
-                if (v) editor.chain().focus().setFontSize(v).run()
-                else editor.chain().focus().unsetFontSize().run()
-              }}
-              title="Text size"
-              aria-label="Text size"
-            >
-              <option value="">Size</option>
-              {FONT_SIZES.map((s) => <option key={s} value={`${s}px`}>{s}</option>)}
-            </select>
-            </span>
-            <ToolButton
-              active={editor.isActive('bold')}
-              onClick={() => editor.chain().focus().toggleBold().run()}
-              label="B"
-            />
-            <ToolButton
-              active={editor.isActive('italic')}
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-              label="I"
-            />
-            {/* Wave 5: text colour + highlight. The glyph's underline shows the
-                colour at the caret; the picker is a popover on desktop and a
-                bottom sheet on touch (TextColorMenu). */}
-            <span className={styles.formatRun} id={`${formatRunId}-b`} data-format-run="">
-            <span className={`${styles.colorAnchor} ${styles.foldDesktop}`}>
-              <button
-                ref={colorToggleRef}
-                type="button"
-                className={`${styles.toolBtn} ${colorOpen && colorFrom === 'row' ? styles.toolBtnActive : ''}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => { setColorFrom('row'); setColorOpen((o) => !(o && colorFrom === 'row')) }}
-                // A disclosure, not a menu: the picker is a GROUP of pressed-state
-                // buttons, so `aria-haspopup` (which announces a menu) would
-                // promise arrow-key menu behaviour it does not have.
-                aria-expanded={colorOpen && colorFrom === 'row'}
-                aria-controls={colorOpen && colorFrom === 'row' ? colorMenuId : undefined}
-                aria-label={TEXT_COLOR_MENU_LABEL}
-                title={`${TEXT_COLOR_MENU_LABEL} — ${modKeyLabel()}+Shift+H highlights`}
-              >
-                <span className={`${styles.colorGlyph} ${editor.getAttributes('textColor').color ? textColorClass(editor.getAttributes('textColor').color) : ''}`}>A</span>
-              </button>
-              {colorOpen && colorFrom === 'row' && (
-                <TextColorMenu id={colorMenuId} editor={editor} onClose={() => setColorOpen(false)} toggleRef={colorToggleRef} />
-              )}
-            </span>
-            <ToolButton
-              active={editor.isActive('heading', { level: 1 })}
-              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-              label="H1"
-            />
-            <ToolButton
-              active={editor.isActive('heading', { level: 2 })}
-              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-              label="H2"
-            />
-            </span>
-            {/* P0.6: the bullet list moved INTO the third run (it was the one formatting control
-                kept in the phone row). It is still between H2 and "1. List" in the DOM, so the
-                desktop and tablet row, its Tab order and its roving order are exactly what they
-                were; on a phone it now sits behind "Format" and the row has room for the "+". */}
-            <span className={styles.formatRun} id={`${formatRunId}-c`} data-format-run="">
-            <ToolButton
-              active={editor.isActive('bulletList')}
-              onClick={() => editor.chain().focus().toggleBulletList().run()}
-              label="• List"
-            />
-            <ToolButton
-              active={editor.isActive('orderedList')}
-              onClick={() => editor.chain().focus().toggleOrderedList().run()}
-              label="1. List"
-            />
-            <ToolButton
-              active={editor.isActive('blockquote')}
-              onClick={() => editor.chain().focus().toggleBlockquote().run()}
-              // VIS-6 fix round 1 (review 8): the UIcon quote glyph, not a text glyph; its name is "Quote".
-              label={<UIcon name="quote" {...TOOLBAR_ICON} />}
-              disabled={!canRunHistory(editor, 'toggleBlockquote')}
-              title={canRunHistory(editor, 'toggleBlockquote') ? 'Quote' : "Quote isn't available inside a list -- exit the list first"}
-              className={styles.foldDesktop}
-            />
-            <ToolButton
-              active={editor.isActive('codeBlock')}
-              onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-              label="</>"
-              className={styles.foldDesktop}
-            />
-            <ToolButton
-              onClick={() => {
-                const url = prompt('Link URL (https only):')
-                if (url) editor.chain().focus().setLink({ href: url }).run()
-              }}
-              label={<UIcon name="link" {...TOOLBAR_ICON} />}
-              title="Insert link"
-            />
-            <ToolButton
-              onClick={() => fileInputRef.current?.click()}
-              label={<UIcon name="document" {...TOOLBAR_ICON} />}
-              title="Insert image"
-            />
-            {/* Wave 7 (lane G's G5, built by H): photograph a page on a phone or
-                tablet. The touch tier only (`.scanBtn` is display:none above
-                1024px); the photo goes through the SAME image upload as Insert
-                image, so with J2_OCR_ENABLED on it becomes a searchable
-                document. */}
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${styles.scanBtn}`}
-              onClick={() => scanInputRef.current?.click()}
-              aria-label="Scan a document with the camera"
-              title="Scan a document with the camera"
-              data-tour="note-scan"
-            >
-              <UIcon name="camera" {...TOOLBAR_ICON} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-              Scan
+          </span>
+          <span className={styles.toolGroup}>
+            <ToolButton active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}
+              label={<NoteGlyph name="bold" />} title="Bold" />
+            <ToolButton active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}
+              label={<NoteGlyph name="italic" />} title="Italic" />
+            <ToolButton active={editor.isActive('heading', { level: 1 })}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} label="H1" title="Heading 1" />
+            <ToolButton active={editor.isActive('heading', { level: 2 })}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} label="H2" title="Heading 2" />
+          </span>
+          <span className={styles.toolGroup}>
+            <ToolButton active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}
+              label={<NoteGlyph name="bullets" />} title="Bulleted list" />
+            <ToolButton active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              label={<NoteGlyph name="numbers" />} title="Numbered list" />
+            <ToolButton active={editor.isActive('taskList')} onClick={() => editor.chain().focus().toggleTaskList().run()}
+              label={<NoteGlyph name="checks" />} title="Checklist" />
+          </span>
+          {/* The tours point at this part of the line on a phone, where it stands off to the right. */}
+          <span className={styles.farTools} data-tour="note-format">
+          <span className={styles.toolGroup}>
+            <button type="button" className={`${styles.toolBtn} ${toolbarFormat?.link || linkAt ? styles.toolBtnActive : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setLinkAt({ x: r.left, y: r.bottom + 6 }) }}
+              aria-label="Insert link" title="Insert link" aria-haspopup="dialog" aria-expanded={!!linkAt}>
+              <UIcon name="link" {...TOOLBAR_ICON} />
             </button>
-            <ToolButton
-              onClick={() => attachFileInputRef.current?.click()}
-              label={<UIcon name="paperclip" {...TOOLBAR_ICON} />}
-              title="Attach a file"
-              className={styles.foldDesktop}
-            />
-            {/* Import a tweet: the same event as /tweet, on this editor's own DOM root.
-                Absent while notebook_tweet_import_enabled is off. */}
-            {tweetImportEnabled() && (
-              <ToolButton
-                onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(TWEET_EVENT, { bubbles: true }))}
-                label={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><UIcon name="xLogo" {...TOOLBAR_ICON} />Import a tweet</span>}
-                title="Import a tweet"
-                disabled={!editor.isEditable}
-              />
-            )}
-            </span>
-            {/* Wave 7 lane H1: dictation into THIS editor (the slash menu's
-                "Dictate" starts the same mic). Paid members only — the mic
-                renders nothing for anyone else, and is not even loaded.
-                `holdOnFailure` (review I-4): a failed transcription keeps the
-                member's recording and says why, never a silent drop.
-                `hintInFlow` (wave 10 follow-up F5): the first-run hint takes its
-                own place in this wrapping row instead of hanging over the tag
-                input (1200 px) and the formatting row (820 / 390 px).
-                Notebook UX pass (2026-10-10): `hintDeferred` at EVERY width now, not only on a
-                phone -- the editor no longer auto-shows the "speak instead of type" tip over its
-                toolbar. Deferred, never dismissed: the tip is not marked seen and still shows on
-                the next Journal surface with a mic. Dictation stays one tap away here (this mic,
-                and the slash menu's "Dictate"). `hintInFlow` stays, so a later ruling that brings
-                the tip back gets the in-flow placement. */}
+            <ToolButton onClick={() => fileInputRef.current?.click()} label={<NoteGlyph name="image" />} title="Insert image" />
+            {/* Wave 7 (G5): photograph a page, on the touch tier only. The photo goes through the SAME image upload as
+                Insert image, so with J2_OCR_ENABLED on it becomes a searchable document. */}
+            <button type="button" className={`${styles.toolBtn} ${styles.touchTools}`} onClick={() => scanInputRef.current?.click()}
+              aria-label="Scan a document with the camera" title="Scan a document with the camera" data-tour="note-scan">
+              <UIcon name="camera" {...TOOLBAR_ICON} />
+            </button>
+            {/* Wave 7 lane H1: dictation into THIS editor (the slash menu's "Dictate" starts the same mic). Paid members
+                only: the mic renders nothing for anyone else, and is not even loaded. `holdOnFailure` (review I-4): a
+                failed transcription keeps the recording and says why. `hintDeferred` (2026-10-10): the "speak instead of
+                type" tip waits for the next Journal surface with a mic, and is not marked seen here. */}
             {isPaid === true && (
               <Suspense fallback={null}>
                 <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} holdOnFailure hintInFlow hintDeferred />
               </Suspense>
             )}
-            {/* Wave 7 lane H2: writing help — the draft opens in a PREVIEW and
-                reaches the note only on Accept. Since wave 10 lane K2 (D-3) its button
-                sits in the header row, beside Outline. */}
-            {/* D3P (controller ruling): the mic stays OUT of the runs, so it stays visible
-                on phones beside Undo/Redo, B, I, Format and the "+". The last run
-                resumes here for the rule and the widget door. */}
-            <span className={styles.formatRun} id={`${formatRunId}-d`} data-format-run="">
-            <ToolButton
-              onClick={() => editor.chain().focus().setHorizontalRule().run()}
-              label="―"
-              title="Horizontal rule"
-              className={styles.foldDesktop}
-            />
-          {/* Widget palette door — point-and-click inserts for people who
-              don't reach for slash commands (owner ask). Notebook simplify, Task 4: the touch tier's; at desktop
-              the row's last control is the "Insert" below. */}
+          </span>
+          </span>
+          <NoteFormatMenu
+            editor={editor}
+            format={toolbarFormat}
+            fontSizes={FONT_SIZES}
+            onColor={() => setColorOpen(true)}
+            onAttach={() => attachFileInputRef.current?.click()}
+            triggerRef={formatTriggerRef}
+            buttonClassName={styles.toolBtn}
+            activeClassName={styles.toolBtnActive}
+          >
+            {colorOpen && (
+              <TextColorMenu id={colorMenuId} editor={editor} onClose={() => setColorOpen(false)} toggleRef={formatTriggerRef} />
+            )}
+          </NoteFormatMenu>
+          {/* Everything that can be put into a note, for people who do not reach for "/" (WidgetPalette). */}
           <button
             type="button"
-            className={`${styles.toolBtn} ${styles.foldDesktop} ${paletteOpen ? styles.toolBtnActive : ''}`}
+            className={`${styles.toolBtn} ${styles.insertBtn} ${paletteOpen ? styles.toolBtnActive : ''}`}
             onClick={togglePalette}
             onPointerEnter={warmWidgetPalette}
             onFocus={warmWidgetPalette}
-            title="Insert a chart or preset: pick ticker and timeframe by clicking"
-            aria-label="Insert widget"
+            aria-expanded={paletteOpen}
+            title="Insert a chart, a card, an image or anything else"
           >
-            ⊞ Insert
+            <UIcon name="plus" {...TOOLBAR_ICON} />
+            Insert
           </button>
-          </span>
-          {/* Notebook simplify, Task 4: the DESKTOP row's last two controls (`.desktopOnly`: not displayed at 1024 px
-              and below, where the touch row above is unchanged). "Aa" ("More formatting", NOT the phone's Format
-              disclosure) holds the row controls folded at desktop (`.foldDesktop`), each item running what its row
-              control runs; "Insert" opens the widget palette, as the touch row's "Insert widget" does.
-              `hidden` while the phone's Format disclosure is open: the disclosure traps Tab inside this row, and its
-              trap cannot see a stylesheet's display: none, so a hidden last control would break the wrap. */}
-          <span className={styles.desktopOnly} hidden={formatOpen || undefined}>
-            <NoteFormatMenu
-              editor={editor}
-              format={toolbarFormat}
-              fontSizes={FONT_SIZES}
-              onColor={() => { setColorFrom('format'); setColorOpen(true) }}
-              onAttach={() => attachFileInputRef.current?.click()}
-              triggerRef={formatTriggerRef}
-              buttonClassName={styles.toolBtn}
-              activeClassName={styles.toolBtnActive}
-            >
-              {colorOpen && colorFrom === 'format' && (
-                <TextColorMenu id={colorMenuId} editor={editor} onClose={() => setColorOpen(false)} toggleRef={formatTriggerRef} />
-              )}
-            </NoteFormatMenu>
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${paletteOpen ? styles.toolBtnActive : ''}`}
-              onClick={togglePalette}
-              onPointerEnter={warmWidgetPalette}
-              onFocus={warmWidgetPalette}
-              title="Insert a chart or preset: pick ticker and timeframe by clicking"
-              aria-label="Insert"
-            >
-              ⊞ Insert
-            </button>
-          </span>
-          </>
-          {/* Wave 10 lane K2 (D-3): Outline moved to the header row; PNG, Print, Export and the
-              word count moved into "More note actions". The row is the formatting controls. */}
         </div>
       )}
       {/* Absolute child of the sticky chrome — anchored to its bottom edge,
@@ -6083,39 +5494,18 @@ export default function NoteEditorPage({
       {paletteOpen && editor && !locked && (
         <WidgetPaletteSlot editor={editor} onClose={() => setPaletteOpen(false)} returnFocusTo={paletteOpenerRef} via={paletteVia} />
       )}
-      {/* P0.6: the phone "+" menu. Each row calls the same door its desktop button calls. */}
-      {editor && !locked && !isCanvas && (
-        <ContextPopover
-          open={insertPhoneOpen}
-          onClose={closeInsertPhone}
-          anchor={insertPhoneAnchor}
-          title="Insert"
-          items={[
-            { label: 'Image', onClick: () => fileInputRef.current?.click() },
-            { label: 'Attach a file', onClick: () => attachFileInputRef.current?.click() },
-            { label: 'Scan with camera', onClick: () => scanInputRef.current?.click() },
-            { label: 'Chart or block', onClick: () => { paletteOpenerRef.current = insertPhoneRef.current; setPaletteVia('phone_plus'); setOutlineOpen(false); setPaletteOpen(true) } },
-          ]}
-        />
-      )}
       {outlineOpen && editor && (
         <NoteOutline editor={editor} onClose={() => setOutlineOpen(false)} toggleRef={outlineOpenerRef} />
       )}
+      {findOpen && <FindBarSlot editor={editor} initialReplace={findWithReplace} onClose={closeFind} />}
       </div>
 
-      <div
-        className={
-          `${styles.watchWrap} ${hasLeftRail ? styles.hasLeft : ''} ${hasRightRail ? styles.hasRight : ''}`
-        }
-      >
-        {hasLeftRail && (
-          <div className={styles.railLeft}><NoteRailLeft insights={insights} /></div>
-        )}
+      <div className={hasRails ? styles.watchWrap : undefined}>
         <div className={styles.column} ref={columnRef} data-print-root>
         {locked && (
           <div className={styles.lockBanner} role="status" data-export-exclude>
-            <UIcon name="lock" size={14} gold={false} style={{ verticalAlign: '-2px' }} />
-            <span>Locked — editing is off</span>
+            <UIcon name="lock" size={16} gold={false} style={{ verticalAlign: '-2px' }} />
+            <span>Locked. Editing is off.</span>
             {unlockState === 'failed' && (
               <span className={styles.lockBannerError}>Couldn&apos;t unlock. Try again.</span>
             )}
@@ -6170,6 +5560,9 @@ export default function NoteEditorPage({
           ref={titleInputRef}
           rows={1}
           className={styles.titleInput}
+          onFocus={TAB_FOCUS.onFocus}
+          onKeyUp={TAB_FOCUS.onKeyUp}
+          onBlur={TAB_FOCUS.onBlur}
           readOnly={locked || unreadable}
           value={title}
           onChange={(e) => {
@@ -6196,8 +5589,9 @@ export default function NoteEditorPage({
           readOnly={locked || unreadable}
           value={subtitle}
           hidden={!detailsOpen && !subtitle && !subtitleFocused}
-          onFocus={() => setSubtitleFocused(true)}
-          onBlur={() => setSubtitleFocused(false)}
+          onFocus={() => { TAB_FOCUS.onFocus(); setSubtitleFocused(true) }}
+          onKeyUp={TAB_FOCUS.onKeyUp}
+          onBlur={(e) => { TAB_FOCUS.onBlur(e); setSubtitleFocused(false) }}
           onChange={(e) => {
             const v = e.target.value
             setSubtitle(v)
@@ -6210,8 +5604,7 @@ export default function NoteEditorPage({
           aria-label="Subtitle"
         />
         <NoteDetailsLine items={detailItems} open={detailsOpen} onToggle={toggleDetails}
-          controls={`${subtitleId} ${detailsRegionId}`} lead={folderLead}
-          trail={savedOnTitleLine ? saveIndicator(styles.savedLine) : null} />
+          controls={`${subtitleId} ${detailsRegionId}`} lead={folderLead} />
         {/* The ticker's refusal is said OUTSIDE the details region, so collapsing the details
             never hides a write that did not land (wave 10 F7). */}
         <SaveFailed message={tickerFailure} onDismiss={() => setTickerFailure(null)} />
@@ -6242,7 +5635,8 @@ export default function NoteEditorPage({
           {/* Wave 10 lane K2 (D-3): the tags sit with the note's other properties, under the
               title, instead of a row of their own above it. Their failure sentence stays in the
               header's SaveFailed slot (wave 10 F7), unchanged. */}
-          <div className={styles.tagsRow} data-export-exclude>
+          <div className={rows.row} data-export-exclude>
+            <span className={rows.label}>Tags</span>
             <NoteTagsField
               tags={note.tags || []}
               nodes={tagNodes}
@@ -6256,12 +5650,12 @@ export default function NoteEditorPage({
               (`j2_notes.ticker`); `builtin:ticker` in the properties is a read-only value the
               server DERIVES from it, so that mirror is left out below (DETAILS_OMIT). Same
               input, same check (normalizeNoteTicker), same metadata door (onTickerChange). */}
-          <div className={styles.tickerRow} data-export-exclude>
-            <label className={styles.tickerLabel} htmlFor={`${detailsRegionId}-ticker`}>Ticker</label>
+          <div className={rows.row} data-export-exclude>
+            <label className={rows.label} htmlFor={`${detailsRegionId}-ticker`}>Ticker</label>
             <input
               id={`${detailsRegionId}-ticker`}
               ref={tickerInputRef}
-              className={styles.tickerInput}
+              className={`${rows.input} ${styles.tickerInput}`}
               placeholder="e.g. NVDA"
               defaultValue={note.ticker || ''}
               onChange={screenshotOffer ? (e) => setTickerDraft(e.target.value) : undefined}
@@ -6313,25 +5707,21 @@ export default function NoteEditorPage({
           <CaptureInboxTray editor={editor} onPlaced={(id) => pendingInboxConsumeRef.current.add(id)} />
         )}
 
-        {findOpen && (
-          <FindBarSlot
-            editor={editor}
-            initialReplace={findWithReplace}
-            onClose={closeFind}
-          />
-        )}
-
         {/* Wave 6: the table toolbar floats over the table the caret is in,
             and renders nothing anywhere else (or on a read-only note). */}
         <TableToolbarSlot editor={editor} />
         <LinkPasteMenu editor={editor} />
+        {editor && linkAt && (
+          <Suspense fallback={null}><LinkField editor={editor} at={linkAt} onClose={() => setLinkAt(null)} /></Suspense>
+        )}
         {smartChipsEnabled() && (
           <Suspense fallback={null}><AlertPhraseMenu editor={editor} noteTicker={note?.ticker || null} /></Suspense>
         )}
         {/* Notebook widgets W1: the $TICKER chip's card, a lazy chunk (widgets/TickerCardSlot.jsx). */}
         {widgetsWaveOn(1) && <TickerCardSlot editor={editor} />}
         {/* S13 (audit 2026-11-05): the one-time tips at the moment of need -- the first $TICKER, the first chart. */}
-        <NotebookTipSlot editor={editor} />
+        {/* a passing hint is not part of the note: not in its picture, not on paper */}
+        <div data-export-exclude><NotebookTipSlot editor={editor} /></div>
         {smartChipsEnabled() && screenshotOffer && screenshotOffer.noteId === noteId && (
           <Suspense fallback={null}>
             <ScreenshotTagOffer editor={editor} offer={screenshotOffer}
@@ -6368,6 +5758,7 @@ export default function NoteEditorPage({
             only blocks other than the board are shown, under a heading. */}
         <div
           onClickCapture={handleEditorClickCapture}
+          {...TAB_FOCUS}
           hidden={isCanvas && canvasExtra === 0}
           className={isCanvas ? styles.canvasExtra : undefined}
           data-tour="note-body"
@@ -6376,10 +5767,8 @@ export default function NoteEditorPage({
           <EditorContent editor={editor} />
         </div>
 
-        {/* Wave D: "Linked from" backlinks -- renders nothing until this
-            note has at least one real backlink (directive §70/§16). */}
+        {/* The notes that link here, are related, or name this one: one "Links" fold, nothing when there are none. */}
         <NoteBacklinksSection noteId={noteId} />
-        <UnlinkedMentions noteId={noteId} />
 
         <input
           ref={fileInputRef}
@@ -6424,8 +5813,8 @@ export default function NoteEditorPage({
           }}
         />
         </div>
-        {hasRightRail && (
-          <div className={styles.railRight}><NoteRailRight insights={insights} /></div>
+        {hasRails && (
+          <div className={styles.rails}><NoteRailLeft insights={insights} /><NoteRailRight insights={insights} /></div>
         )}
       </div>
       {historyEverOpen && (
@@ -6433,6 +5822,7 @@ export default function NoteEditorPage({
           <NoteHistoryPanel
             open={historyOpen}
             onClose={() => setHistoryOpen(false)}
+            returnFocusTo={historyOpenerRef}
             noteId={noteId}
             currentNote={note}
             onRestored={onVersionRestored}
@@ -6459,17 +5849,6 @@ export default function NoteEditorPage({
       {tweetImportEnabled() && (
         <Suspense fallback={null}>
           <TweetInsertHost editor={editor} noteId={noteId} ticker={note?.ticker} noteTitle={title} />
-        </Suspense>
-      )}
-      {writingHelp && (
-        <Suspense fallback={null}>
-          <WritingHelpPanel
-            noteId={noteId}
-            request={writingHelp}
-            onAccept={acceptWritingHelpDraft}
-            onClose={() => setWritingHelp(null)}
-            returnFocusTo={writingHelpFromButtonRef.current ? writingHelpReturnRef : undefined}
-          />
         </Suspense>
       )}
     </div>

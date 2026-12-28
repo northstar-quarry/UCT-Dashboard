@@ -59,13 +59,6 @@
       ],
       "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane"
     },
-    "components/community/ShareToFloor.module.css": {
-      "count": 1,
-      "inks": [
-        "--ut-red"
-      ],
-      "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane"
-    },
     "components/fundamentals/AnalystPanel.module.css": {
       "count": 1,
       "inks": [
@@ -79,10 +72,6 @@
         "--ut-red-bright"
       ],
       "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane"
-    },
-    "components/mobile/ContextPopover.module.css": {
-      "count": 6,
-      "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
     "components/provenance/CoverageLine.module.css": {
       "count": 1,
@@ -363,10 +352,6 @@
       "count": 4,
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
-    "pages/charts/mobile/MobileCharts.module.css": {
-      "count": 5,
-      "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
-    },
     "pages/charts/review/ReviewNavControl.module.css": {
       "count": 1,
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
@@ -399,17 +384,8 @@
       "count": 3,
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
-    "pages/charts/widgets/BreadthSettingsPanel.module.css": {
-      "count": 14,
-      "inks": [
-        "--menu-accent",
-        "--menu-text",
-        "--menu-text-dim"
-      ],
-      "why": "menu/sheet inks (--menu-text, -dim, -faint, -accent) read under AA on catalog themes' raised surfaces - a TOKEN fix (tokens.css / appThemes.js), not per-file | raised 12 -> 14 on 2026-12-05: the UCT Signature restyle's palette inks (same debt as the files added that day)"
-    },
     "pages/charts/widgets/BreadthWidget.module.css": {
-      "count": 12,
+      "count": 6,
       "inks": [
         "--bg",
         "--bw-text-dim",
@@ -436,7 +412,7 @@
       "why": "a fixed literal ink (tracked as literal debt by themeColours.rail) under AA on some theme | widget chart-theme inks (--dock-*, --wl-*, --fw-*, ...) are painted at runtime from components/chart/chartThemes.js (owner-blocked lane); the rail can only read the CSS fallback | raised 3 -> 6 on 2026-12-05: the UCT Signature restyle's palette inks (same debt as the files added that day)"
     },
     "pages/charts/widgets/ChartDateNav.module.css": {
-      "count": 18,
+      "count": 17,
       "inks": [
         "#12202c",
         "#45515f",
@@ -487,7 +463,7 @@
       "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
     "pages/charts/widgets/LeverageInverseControl.module.css": {
-      "count": 10,
+      "count": 2,
       "inks": [
         "--li-down",
         "--li-up",

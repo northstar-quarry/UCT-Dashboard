@@ -120,6 +120,40 @@ def trades_where(spec: FilterSpec, *, user_id: str | None = None,
     return (" ".join(frag), params)
 
 
+#: An option trade's side, as the trade log names it (app/.../lib/optionCalcs.js strategyFace): a single leg by its
+#: own name, several legs by what they cost, where money received is short.
+_OPTION_SIDE = ("CASE WHEN {t}strategy_type IN ('long_call', 'long_put') THEN 'Long'"
+                " WHEN {t}strategy_type IN ('short_call', 'short_put') OR {t}net_entry < 0 THEN 'Short'"
+                " ELSE 'Long' END")
+
+
+def strategies_where(spec: FilterSpec | None, *, alias: str = "") -> tuple[str, list]:
+    """The same filter over option trades (j2_option_strategies), AND-prefixed like `trades_where`.
+
+    By symbol (the underlying), by side and by setup. A mistake or a feeling is never stored on an option trade, so a
+    filter that asks for one leaves none, exactly as it leaves out a share trade without it. (Until 2026-12-28 only the
+    symbol counted: a board filtered to one setup still listed and summed every option trade.)
+
+    The dates are the caller's: a list is ranged on the day of entry, a calendar on the day of the close."""
+    if spec is None:
+        return "", []
+    t = f"{alias}." if alias else ""
+    frag, params = [], []
+    if spec.symbol:
+        frag.append(f"AND UPPER({t}underlying) = ?" if spec.symbol_exact
+                    else f"AND UPPER({t}underlying) LIKE ? || '%'")
+        params.append(spec.symbol.strip().upper())
+    if spec.sides:
+        frag.append(f"AND {_OPTION_SIDE.format(t=t)} IN ({','.join('?' * len(spec.sides))})")
+        params.extend(spec.sides)
+    if spec.setups:
+        frag.append(f"AND {t}setup IN ({','.join('?' * len(spec.setups))})")
+        params.extend(spec.setups)
+    if spec.tags or spec.mistakes or spec.emotions:
+        frag.append("AND 0")
+    return " ".join(frag), params
+
+
 def parse_filter_query(
     date_from: str | None = None, date_to: str | None = None,
     symbol: str | None = None, sides: str | None = None,

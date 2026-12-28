@@ -35,7 +35,8 @@ describe('renderMonthCardPng', () => {
     expect(drawn).toContain('MONTH RECAP')
     expect(drawn).toContain('67% win rate')          // 4 / 6 decisive
     expect(drawn).toContain('2 green days of 3')     // untraded day excluded
-    expect(drawn).toContain('2026-08-06')            // best day
+    expect(drawn).toContain('(Aug 6)')               // best day, in words
+    expect(drawn).not.toMatch(/\d{4}-\d{2}-\d{2}/)
   })
 
   it('empty month never throws or draws undefined', async () => {

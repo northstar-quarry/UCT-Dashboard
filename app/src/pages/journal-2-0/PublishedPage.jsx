@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PUBLISHED_ENDPOINT, publishedPath } from './lib/notePublishLink'
 import { SkeletonLine } from '../../components/Skeleton'
+import UIcon from '../../components/ui/UIcon'
 import ReadOnlyNote from './public/ReadOnlyNote'
 import PublicPageMeta from './public/PublicPageMeta'
 import styles from './SharedNotePage.module.css'
@@ -84,7 +85,7 @@ export default function PublishedPage() {
               {data.folder && (
                 <nav className={styles.crumbs} aria-label="Published folder">
                   <Link className={styles.crumbLink} to={data.folder.path || publishedPath(slug)}>
-                    ← {data.folder.title}
+                    <UIcon name="chevronLeft" size={16} gold={false} /> {data.folder.title}
                   </Link>
                 </nav>
               )}
@@ -93,7 +94,7 @@ export default function PublishedPage() {
           )}
       </main>
       <footer className={styles.brandFoot}>
-        Published with <span className={styles.brandName}>UCT Intelligence</span> — Navigate the market, effectively.
+        Published with <span className={styles.brandName}>UCT Intelligence</span>. Navigate the market, effectively.
       </footer>
     </div>
   )

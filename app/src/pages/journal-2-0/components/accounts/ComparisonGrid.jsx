@@ -1,65 +1,51 @@
 /**
- * Side-by-side per-account metrics. One card per account.
+ * The accounts side by side: a figure to a row, an account to a column. Where they do not fit, the table scrolls inside its card
+ * and the names of the figures stay in place.
  */
-
 import { colorHex } from '../../lib/accountColors'
-import { money } from '../../../../lib/journal-2-0'
-import styles from './ComparisonGrid.module.css'
+import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import s from './ComparisonGrid.module.css'
 
-const fmtPct = (v, dp = 1) => v == null ? '—' : `${(v * 100).toFixed(dp)}%`
-const fmtPf = (v) => {
-  if (v == null) return '∞'
-  return v.toFixed(2)
-}
-const fmtSignedDollar = (v) => v == null ? '—' : v === 0 ? money(0) : (v > 0 ? `+${money(v)}` : `-${money(Math.abs(v))}`)
+const tone = (n) => (n > 0 ? 'up' : n < 0 ? 'down' : undefined)
+// Averages of no trades at all are not zero: there are none.
+const none = (a) => !a.tradeCount
 
 export default function ComparisonGrid({ accounts = [], isLoading }) {
-  if (isLoading && accounts.length === 0) {
-    return <p className={styles.hint}>Loading comparison…</p>
-  }
-  if (accounts.length === 0) {
-    return <p className={styles.empty}>No accounts to compare yet.</p>
-  }
+  if (accounts.length === 0) return <p className={s.none}>{isLoading ? 'Loading…' : 'No accounts to compare yet.'}</p>
   return (
-    <div className={styles.grid}>
-      {accounts.map((a) => (
-        <div key={a.id} className={styles.card} style={{ borderTopColor: colorHex(a.color) }}>
-          <div className={styles.head}>
-            <span className={styles.dot} style={{ background: colorHex(a.color) }} />
-            <span className={styles.name}>{a.name}</span>
-          </div>
-          <div className={styles.balanceRow}>
-            <span data-private className={styles.balance}>{money(a.currentBalance)}</span>
-            <span className={`${styles.return} ${a.totalReturn > 0 ? styles.pos : a.totalReturn < 0 ? styles.neg : ''}`}>
-              {`${a.totalReturn > 0 ? '+' : ''}${fmtPct(a.totalReturn, 2)}`}
-            </span>
-          </div>
-          <div className={styles.metricsList}>
-            <Row isPrivate label="Total P&L" value={fmtSignedDollar(a.totalPnl)}
-                 positive={a.totalPnl > 0} negative={a.totalPnl < 0} />
-            <Row label="Trades" value={a.tradeCount} />
-            <Row label="Win rate" value={fmtPct(a.winRate)} />
-            <Row label="Profit factor" value={a.tradeCount ? fmtPf(a.profitFactor) : '—'} />
-            <Row isPrivate label="Max drawdown" value={fmtSignedDollar(a.maxDrawdown)} negative={a.maxDrawdown < 0} />
-            <Row label="Max drawdown %" value={fmtPct(a.maxDrawdownPct, 2)} negative={a.maxDrawdownPct < 0} />
-            <Row isPrivate label="Average win" value={a.avgWin == null ? '—' : `+${money(a.avgWin)}`} positive={a.avgWin > 0} />
-            <Row isPrivate label="Average loss" value={a.avgLoss == null ? '—' : money(a.avgLoss)} negative={a.avgLoss < 0} />
-            <Row isPrivate label="Expectancy" value={a.expectancy == null ? '—' : fmtSignedDollar(a.expectancy)}
-                 positive={a.expectancy > 0} negative={a.expectancy < 0} />
-          </div>
-        </div>
-      ))}
+    <div className={s.scroll} tabIndex={0} role="region" aria-label="Accounts side by side">
+      <table className={s.table}>
+        <thead>
+          <tr>
+            <td />
+            {accounts.map((a) => <th key={a.id} scope="col"><span className={s.account} title={a.name}><i style={{ background: colorHex(a.color) }} />{a.name}</span></th>)}
+          </tr>
+        </thead>
+        <tbody>
+          <Row name="Balance" accounts={accounts} of={(a) => <b data-private>{money(a.currentBalance)}</b>} />
+          <Row name="Return" accounts={accounts} of={(a) => <span data-tone={tone(a.totalReturn)}>{percent(a.totalReturn, { signed: true })}</span>} />
+          <Row name="Total P&L" accounts={accounts} of={(a) => <span data-private data-tone={tone(a.totalPnl)}>{moneySigned(a.totalPnl)}</span>} />
+          <Row name="Trades" accounts={accounts} of={(a) => a.tradeCount} />
+          <Row name="Win rate" accounts={accounts} of={(a) => percent(a.winRate, { dp: 1 })} />
+          {/* no losses at all: the factor has no end; no trades: there is none */}
+          <Row name="Profit factor" accounts={accounts} of={(a) => (none(a) ? '—' : a.profitFactor == null ? '∞' : a.profitFactor.toFixed(2))} />
+          <Row name="Average win" accounts={accounts} of={(a) => (none(a) ? '—' : <span data-private data-tone={tone(a.avgWin)}>{moneySigned(a.avgWin)}</span>)} />
+          <Row name="Average loss" accounts={accounts} of={(a) => (none(a) ? '—' : <span data-private data-tone={tone(a.avgLoss)}>{money(a.avgLoss)}</span>)} />
+          <Row name="Average per trade" title="Expectancy: what one trade makes on average" accounts={accounts} of={(a) => (none(a) ? '—' : <span data-private data-tone={tone(a.expectancy)}>{moneySigned(a.expectancy)}</span>)} />
+          <Row name="Max drawdown" title="The largest fall from a high" accounts={accounts} of={(a) => (
+            <><span data-private data-tone={tone(a.maxDrawdown)}>{money(a.maxDrawdown)}</span>{a.maxDrawdownPct < 0 && <small>{percent(a.maxDrawdownPct, { dp: 1 })}</small>}</>
+          )} />
+        </tbody>
+      </table>
     </div>
   )
 }
 
-function Row({ label, value, positive, negative, isPrivate }) {
+function Row({ name, title, accounts, of }) {
   return (
-    <div className={styles.metricRow}>
-      <span className={styles.metricLabel}>{label}</span>
-      <span className={`${styles.metricValue} ${positive ? styles.pos : ''} ${negative ? styles.neg : ''}`} data-private={isPrivate || undefined}>
-        {value}
-      </span>
-    </div>
+    <tr>
+      <th scope="row" title={title}>{name}</th>
+      {accounts.map((a) => <td key={a.id}>{of(a)}</td>)}
+    </tr>
   )
 }

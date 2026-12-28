@@ -1,305 +1,187 @@
 /**
- * PlaybookSection — the Insights → Playbook section (P3 Task B4).
+ * Insights, Playbook: how each setup did, one row to a setup, and under it the symbols that made and lost the most.
  *
- * One CARD per setup (from the B1 `/accounts/{id}/playbook` aggregate, fetched
- * Scope-aware via `useJ2Playbook`). Each card surfaces win-rate / profit-factor
- * / expectancy ($) / avg-R / exit-efficiency through `<ConfidenceStat>` so any
- * stat computed on n<10 trades renders grayed with the "n=X, need 10"
- * affordance (Global Constraint: confidence threshold = 10 everywhere), plus a
- * small last-five W/L/B streak.
- *
- * ── Drill-through (the P3 headline) ──────────────────────────────────────────
- * The whole card is a native <button> (keyboard-operable for free). Clicking it
- * sets the global Scope `setups` facet to THIS setup and lands on the Trade
- * Journal, which then shows that setup scoped:
- *   1. `setFacet('setups', [name])` — the canonical scope write (preserves every
- *      other URL param).
- *   2. `navigate(target)` where `target` = the CURRENT querystring + `sc_setup`
- *      + `j2tab=journal`. We build the complete target ourselves so the tab
- *      switch can't clobber the setup facet: setFacet and this navigate are two
- *      `{replace}` navigations in the same tick, and the later, COMPLETE one
- *      wins. `sc_setup` is member-encoded exactly like the A6 scope codec
- *      (`encodeURIComponent` per member) so `useScope` reads it back cleanly on
- *      the journal tab.
- *
- * NO emoji — the drill affordance glyph is a `<UIcon>`.
+ *   - "Trades" opens those trades in the journal. The setup goes into the address the way the filters write it
+ *     (`sc_setup`, each name encoded once), together with the tab: two address writes in one tick would keep only the last.
+ *   - "Details" opens My Playbook at that setup: ranges, the trades behind every number, what was written before them.
+ *   - Exit efficiency shows only where at least 10 trades and 90% of the setup's trades were analysed, as on Exit quality,
+ *     so the two pages never disagree. Rule adherence is ticked by hand, so there the 10 trades are enough.
+ *   - The per-setup figures are kept per account. With all accounts chosen the rows come from the page's own answer.
  */
-
-import { useCallback } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import UIcon from '../../../../components/ui/UIcon'
-import ConfidenceStat from '../analytics/ConfidenceStat'
-import useScope from '../../hooks/useScope'
-import useJ2Playbook from '../../hooks/useJ2Playbook'
-import { useFeatureFlag } from '../../featureFlags'
 import { SCOPE_VERSION } from '../../../../lib/journal-2-0/scope'
-import { playbookEnabled, PLAYBOOK_PATH } from '../../lib/myPlaybookLink'
-import { RouteLanding } from '../../lib/routeFocus'
-import styles from './PlaybookSection.module.css'
+import Waiting from '../../board/Waiting'
+import { useFeatureFlag } from '../../featureFlags'
+import useJ2Playbook from '../../hooks/useJ2Playbook'
+import useScope from '../../hooks/useScope'
 import { fmtSignedDollar } from '../../lib/calendar'
+import { PLAYBOOK_PATH, playbookEnabled } from '../../lib/myPlaybookLink'
+import { RouteLanding } from '../../lib/routeFocus'
+import { TOO_FEW_BELOW } from '../../lib/sampleSize'
+import LoadFailed from '../LoadFailed'
+import { factorText, plural, rateText, rText, tooFew } from '../analytics/partWords'
+import { Nothing, Part, StatTable } from '../analytics/parts'
+import p from '../analytics/parts.module.css'
+import styles from './PlaybookSection.module.css'
 
-const CONF_MIN = 10
-
-// ── Exit-efficiency confidence gate — MIRRORS the P2 Exit Quality tab ─────────
-// RiskExitsSection.jsx gates exit quality on `coverageReady && computed >=
-// MIN_COMPUTED`, where MIN_COMPUTED = 10 (the backend's
-// `_EXIT_QUALITY_MIN_COMPUTED`, replicated there as a module const) and
-// `coverageReady` means the excursion coverage ratio computed/eligible >= 0.9.
-// playbook_stats gives us `exitEffCoverage:{eligible, computed}` but no
-// per-setup `coverageReady` boolean, so we derive the same gate here. Without
-// this, the SAME setup+scope could show a confident "62%" on the Playbook card
-// while Exit Quality withholds it — the cross-surface contradiction this fixes.
-// (Neither constant is exported by RiskExitsSection, so they're replicated.)
-const EXIT_EFF_MIN_COMPUTED = 10
-const EXIT_EFF_MIN_COVERAGE = 0.9
-
-function exitEffConfident(coverage) {
-  const eligible = coverage?.eligible ?? 0
-  const computed = coverage?.computed ?? 0
-  if (computed < EXIT_EFF_MIN_COMPUTED) return false
-  if (eligible === 0) return false
-  return computed / eligible >= EXIT_EFF_MIN_COVERAGE
+const MIN_COVERAGE = 0.9
+const exitShown = (r) => {
+  const { eligible = 0, computed = 0 } = r.exitEffCoverage || {}
+  return computed >= TOO_FEW_BELOW && eligible > 0 && computed / eligible >= MIN_COVERAGE
 }
+const rulesShown = (r) => (r.adherenceCoverage?.computed ?? 0) >= TOO_FEW_BELOW
 
-// ── Adherence confidence gate — SAMPLE-SIZE ONLY (no coverage ratio) ──────────
-// Adherence records are OPT-IN: the trader manually ticks the per-trade rule
-// checklist, so a coverage-RATIO gate like exit-eff's (computed/eligible >= 0.9)
-// would withhold the Adherence % for basically EVERY real user — almost nobody
-// records the checklist on 90% of a setup's trades. Exit-eff keeps its ratio
-// gate because excursions are AUTO-computed (a low ratio there means thin data);
-// adherence instead trusts the mean once enough trades have a record, so it gates
-// on sample size alone (computed >= CONF_MIN). computed === 0 still falls through
-// to the honest empty "—" state (ConfidenceStat's own n<10 shading still applies
-// via the n={computed} it's passed).
-function adherenceConfident(coverage) {
-  return (coverage?.computed ?? 0) >= CONF_MIN
-}
+const SORTS = [['pnl', 'Highest P&L'], ['trades', 'Most trades'], ['win', 'Highest win rate']].map(([value, label]) => ({ value, label }))
+const sorted = (rows, by, pnlOf) => [...rows].sort((a, b) => {
+  if (by === 'trades') return b.tradeCount - a.tradeCount
+  // A rate that stands on too few trades to judge goes after the ones that can be judged.
+  if (by === 'win') return tooFew(a.tradeCount) - tooFew(b.tradeCount) || (b.winRate ?? -1) - (a.winRate ?? -1)
+  return pnlOf(b) - pnlOf(a)
+})
+const pnlOfSetup = (r) => r.totalPnlDollar ?? r.totalPnl ?? 0
+const pnlOfSymbol = (r) => r.totalPnl
 
-// ── stat formatters ──────────────────────────────────────────────────────────
-const fmtPct = (v) => `${(v * 100).toFixed(0)}%`
-const fmtPF = (v) => (v >= 5 ? '5.0+' : Number(v).toFixed(2))
-const fmtDollar = (v) => fmtSignedDollar(v || 0)
-const fmtR = (v) => {
-  if (v === 0) return '0R'
-  const sign = v > 0 ? '+' : ''
-  return `${sign}${v.toFixed(2)}R`
-}
-
-const PIP_CLASS = { W: styles.pipW, L: styles.pipL, B: styles.pipB }
-
-export default function PlaybookSection() {
+export default function PlaybookSection({ analytics = null }) {
   const { apiParams, setFacet } = useScope()
-  const { stats, isLoading, error, allAccounts } = useJ2Playbook(apiParams)
+  const { stats, isLoading, error, allAccounts, refresh } = useJ2Playbook(apiParams)
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  // A5 adherence read surface (the card cell + the adhered-vs-broke split) is
-  // gated on the SAME `adherence` feature flag as the Trade-page checklist, so
-  // window.__uctJ2Feature('adherence', false) fully reverts adherence everywhere.
-  const adherenceOn = useFeatureFlag('adherence')
+  const rulesOn = useFeatureFlag('adherence')
+  const [by, setBy] = useState('pnl')
+  const doorOn = playbookEnabled()
 
-  const openSetup = useCallback(
-    (name) => {
-      // 1. Canonical scope write (also preserves the rest of the querystring).
-      setFacet('setups', [name])
-      // 2. Land on the Trade Journal, scoped to this setup — build the COMPLETE
-      //    target so the tab switch can't drop the facet (later nav wins).
-      const next = new URLSearchParams(searchParams)
-      next.set('sc_setup', encodeURIComponent(name)) // member-encode (A6 codec)
-      next.set('sc_v', String(SCOPE_VERSION))
-      next.set('j2tab', 'journal')
-      navigate(`?${next.toString()}`, { replace: true })
-    },
-    [setFacet, navigate, searchParams],
-  )
+  const openTrades = useCallback((name) => {
+    setFacet('setups', [name])
+    const next = new URLSearchParams(searchParams)
+    next.set('sc_setup', encodeURIComponent(name))
+    next.set('sc_v', String(SCOPE_VERSION))
+    next.set('j2tab', 'journal')
+    navigate(`?${next.toString()}`, { replace: true })
+  }, [setFacet, navigate, searchParams])
 
-  // Wave 13 lane 13B: the door to My Playbook (ranges, the trades behind every number, what you
-  // wrote before losses vs wins), in every state of this section. Only while the gate is on; My
-  // Playbook also reads every account at once, so the door stays when this section cannot.
-  // The landing in front of it is where keyboard focus arrives after a move to Insights
-  // (lib/routeFocus.jsx), so the door is the next Tab.
-  const door = playbookEnabled() ? (
+  const bySetup = analytics?.attribution?.bySetup
+  const all = useMemo(() => (allAccounts ? bySetup || [] : stats), [allAccounts, bySetup, stats])
+  const rows = useMemo(() => sorted(all, by, pnlOfSetup), [all, by])
+
+  // A column nobody has a figure for is left out: eight dashes under a heading say nothing.
+  const columns = useMemo(() => {
+    const first = rows[0]?.setup
+    return [
+      { key: 'setup', label: 'Setup', cell: (r) => r.setup },
+      { key: 'pnl', label: 'P&L', main: true, money: true, bar: pnlOfSetup, sign: pnlOfSetup, cell: (r) => fmtSignedDollar(pnlOfSetup(r)) },   // privacy: a money column (StatTable)
+      {
+        key: 'trades', label: 'Trades',
+        cell: (r) => (
+          <button type="button" className={styles.trades} aria-label={`View ${r.tradeCount} ${r.setup} ${r.tradeCount === 1 ? 'trade' : 'trades'} in the journal`} onClick={() => openTrades(r.setup)}>
+            {r.tradeCount}<UIcon name="chevronRight" size={11} gold={false} />
+          </button>
+        ),
+      },
+      { key: 'win', label: 'Win rate', cell: (r) => (r.winCount == null ? rateText(r.winRate, r.tradeCount) : rateText(r.winRate, r.winCount + r.lossCount, r.winCount)) },
+      { key: 'r', label: 'Average R', extra: doorOn, cell: (r) => rText(r.avgR) },
+      rows.some((r) => r.expectancy != null) && { key: 'exp', label: 'Expectancy', money: true, extra: doorOn, cell: (r) => fmtSignedDollar(r.expectancy) },   // privacy: a money column (StatTable)
+      rows.some((r) => r.profitFactor != null) && { key: 'pf', label: 'Profit factor', extra: doorOn, cell: (r) => factorText(r.profitFactor) },
+      rows.some(exitShown) && { key: 'exit', label: 'Exit efficiency', cell: (r) => (exitShown(r) ? `${Math.round(r.exitEfficiency * 100)}%` : '—') },
+      rulesOn && rows.some(rulesShown) && { key: 'rules', label: 'Rules kept', cell: (r) => (rulesShown(r) ? `${Math.round(r.adherence * 100)}%` : '—') },
+      rows.some((r) => r.lastFive?.length) && { key: 'last', label: 'Last 5', extra: doorOn, cell: (r) => <LastFive results={r.lastFive} /> },
+      doorOn && {
+        key: 'door', label: 'Details', blank: true,
+        cell: (r) => (
+          <Link className={styles.details} to={`${PLAYBOOK_PATH}?setup=${encodeURIComponent(r.setup)}`} aria-label={`Details of ${r.setup}`} data-testid={r.setup === first ? 'open-my-playbook' : undefined}>Details</Link>
+        ),
+      },
+    ].filter(Boolean)
+  }, [rows, rulesOn, doorOn, openTrades])
+
+  // Where a move to Insights puts the keyboard: the door to My Playbook follows it (lib/routeFocus.jsx).
+  const landing = doorOn ? <RouteLanding title="Insights, Playbook" /> : null
+  const door = doorOn ? <Link className={p.quiet} to={PLAYBOOK_PATH} data-testid="open-my-playbook">Open My Playbook</Link> : null
+  const waiting = isLoading && !stats.length
+  return (
     <>
-      <RouteLanding title="Insights, Playbook" />
-      <Link className={styles.playbookLink} to={PLAYBOOK_PATH} data-testid="open-my-playbook">
-        Open My Playbook: ranges, the trades behind every number, and what you wrote before losses vs wins
-      </Link>
-    </>
-  ) : null
-
-  // ── Non-card states — never a bare blank ──────────────────────────────────
-  if (allAccounts) {
-    return (
-      <>{door}<Note
-        icon="dollar"
-        text="Select a single account to see per-setup playbook stats. The Playbook is built per account so its profit factor, expectancy, and exit efficiency stay honest."
-      /></>
-    )
-  }
-  if (error) {
-    return (
-      <Note
-        icon="warning"
-        text="Couldn't load your playbook right now. Refresh to try again."
-      />
-    )
-  }
-  if (isLoading && stats.length === 0) {
-    return <Note icon="chart" text="Loading your playbook…" />
-  }
-  if (stats.length === 0) {
-    return (
-      <>{door}<Note
-        icon="tag"
-        text="No setup performance yet — tag your trades' setups to see your playbook: win rate, profit factor, expectancy, and exit efficiency per setup."
-      /></>
-    )
-  }
-
-  return (
-    <div className={styles.wrap}>
-      <div className={styles.head}>
-        {door}
-        <h4 className={styles.title}>Setup performance</h4>
-        <p className={styles.sub}>
-          Every setup you've tagged, ranked by total P&amp;L. Click a card to see
-          those trades in the journal. Stats on fewer than {CONF_MIN} trades are
-          grayed — they're estimates, not an edge yet.
-        </p>
-      </div>
-
-      <div className={styles.grid}>
-        {stats.map((s) => (
-          <SetupCard key={s.setup} s={s} onOpen={openSetup} adherenceOn={adherenceOn} />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function SetupCard({ s, onOpen, adherenceOn }) {
-  const n = s.tradeCount || 0
-  const computed = s.exitEffCoverage?.computed ?? 0
-  // Only surface a confident exit-efficiency number when the excursion coverage
-  // clears the SAME gate the P2 Exit Quality tab uses. Below it, withhold the
-  // number (value=null) so ConfidenceStat renders the honest dim "—" state.
-  const exitEffOk = exitEffConfident(s.exitEffCoverage)
-  // Adherence (P5-A5) uses a SAMPLE-SIZE-only gate (computed >= 10, NO coverage
-  // ratio) — records are opt-in, so exit-eff's 0.9 ratio would withhold the % for
-  // nearly everyone. Below the gate, or when computed === 0, the number is
-  // withheld (value=null → honest dim "—", never a misleading "0%").
-  const adhComputed = s.adherenceCoverage?.computed ?? 0
-  const adhOk = adherenceConfident(s.adherenceCoverage)
-  // Adhered-vs-broke-rules expectancy split — shown only when BOTH buckets have
-  // trades AND a value (no fake split). Expectancy formatted like the card's own
-  // Expectancy stat (fmtDollar).
-  const ave = s.adherenceVsExpectancy
-  const adhered = ave?.adhered
-  const broke = ave?.notAdhered
-  const showSplit =
-    !!adhered &&
-    !!broke &&
-    adhered.n > 0 &&
-    broke.n > 0 &&
-    adhered.expectancy != null &&
-    broke.expectancy != null
-  const lastFive = Array.isArray(s.lastFive) ? s.lastFive : []
-
-  return (
-    <button
-      type="button"
-      className={styles.card}
-      onClick={() => onOpen(s.setup)}
-      aria-label={`View ${n} ${s.setup} trade${n === 1 ? '' : 's'} in the journal`}
-    >
-      <div className={styles.cardTop}>
-        <span className={styles.setupName}>{s.setup}</span>
-        <span className={styles.count}>
-          {n} trade{n === 1 ? '' : 's'}
-        </span>
-      </div>
-
-      <div className={styles.stats}>
-        <div className={styles.statCell}>
-          <ConfidenceStat value={s.winRate} n={n} min={CONF_MIN} format={fmtPct} label="Win rate" />
-        </div>
-        <div className={styles.statCell}>
-          <ConfidenceStat value={s.profitFactor} n={n} min={CONF_MIN} format={fmtPF} label="Profit factor" />
-        </div>
-        <div className={styles.statCell}>
-          <ConfidenceStat value={s.expectancy} n={n} min={CONF_MIN} format={fmtDollar} label="Expectancy" />
-        </div>
-        <div className={styles.statCell}>
-          <ConfidenceStat value={s.avgR} n={n} min={CONF_MIN} format={fmtR} label="Avg R" />
-        </div>
-        <div className={styles.statCell}>
-          {/* Exit efficiency confidence keys off computed excursion COVERAGE,
-              not tradeCount — a well-traded setup with thin excursion data is
-              still a thin exit-efficiency estimate. The gate matches the P2 Exit
-              Quality tab (computed >= 10 AND coverage ratio >= 0.9); below it the
-              number is withheld (value=null → honest dim "—") so the two surfaces
-              can never disagree on the same setup+scope. */}
-          <ConfidenceStat
-            value={exitEffOk ? s.exitEfficiency : null}
-            n={computed}
-            min={CONF_MIN}
-            format={fmtPct}
-            label="Exit eff."
-          />
-        </div>
-        {adherenceOn && (
-          <div className={styles.statCell}>
-            {/* Rule adherence — mean % of the setup's rules followed, over trades
-                that have an adherence record. Confidence keys off adherence
-                sample size (records >= 10, NO coverage ratio — records are opt-in);
-                below the gate or at computed 0 the number is withheld (value=null →
-                honest dim "—", never "0%"). Gated on the `adherence` feature flag
-                so the read surface reverts with the Trade-page checklist. */}
-            <ConfidenceStat
-              value={adhOk ? s.adherence : null}
-              n={adhComputed}
-              min={CONF_MIN}
-              format={fmtPct}
-              label="Adherence"
-            />
-          </div>
+      <Part
+        title="By setup"
+        help="Each setup you tagged, with what it made or lost. The number under Trades opens those trades. Details shows the trades behind every figure and what you wrote before them."
+        right={rows.length > 2 ? <ChoiceMenu ariaLabel="Sort setups by" value={by} options={SORTS} onChange={setBy} /> : null}
+      >
+        <LoadFailed what="your playbook" error={error} onRetry={refresh} stale={stats.length > 0} />
+        {waiting && <Waiting kind="table" />}
+        {rows.length > 0 && <>{landing}<StatTable label="Results by setup" columns={columns} rows={rows} keyOf={(r) => r.setup} countOf={(r) => r.tradeCount} lineOf={rulesOn ? rulesNote : undefined} /></>}
+        {!rows.length && !waiting && !error && (
+          <>{landing}<Nothing action={door}>{allAccounts && !analytics ? 'Choose one account to see your setups.' : 'No setups yet. Give your trades a setup and this shows how each one did.'}</Nothing></>
         )}
-      </div>
-
-      {adherenceOn && showSplit && (
-        <div className={styles.adhSplit}>
-          Adhered exp <span data-private>{fmtDollar(adhered.expectancy)}</span> (n={adhered.n}) &middot; Broke
-          rules <span data-private>{fmtDollar(broke.expectancy)}</span> (n={broke.n})
-        </div>
-      )}
-
-      {lastFive.length > 0 && (
-        <div className={styles.lastFive}>
-          <span className={styles.lastFiveLabel}>Last {lastFive.length}</span>
-          <span className={styles.streak}>
-            {lastFive.map((r, i) => (
-              <span key={i} className={`${styles.pip} ${PIP_CLASS[r] || styles.pipB}`}>
-                {r}
-              </span>
-            ))}
-          </span>
-        </div>
-      )}
-
-      <span className={styles.viewRow}>
-        View {n} trade{n === 1 ? '' : 's'}
-        <span className={styles.viewIcon} aria-hidden="true">
-          <UIcon name="chevronRight" size={13} gold={false} />
-        </span>
-      </span>
-    </button>
+        {allAccounts && rows.length > 0 && <p className={styles.note}>Choose one account to see expectancy, profit factor and the last five trades too.</p>}
+      </Part>
+      <BySymbol symbols={analytics?.attribution?.bySymbol} />
+    </>
   )
 }
 
-function Note({ icon, text }) {
+// What keeping the rules was worth, only where there are trades on both sides of it.
+function rulesNote(r) {
+  const { adhered, notAdhered } = r.adherenceVsExpectancy || {}
+  if (!(adhered?.n > 0 && notAdhered?.n > 0) || adhered.expectancy == null || notAdhered.expectancy == null) return null
   return (
-    <div className={styles.note}>
-      <UIcon name={icon} size={24} className={styles.noteGlyph} />
-      <p className={styles.noteText}>{text}</p>
-    </div>
+    <>
+      Rules kept: <span data-private>{fmtSignedDollar(adhered.expectancy)}</span> a trade ({adhered.n}). Broken: <span data-private>{fmtSignedDollar(notAdhered.expectancy)}</span> ({notAdhered.n}).
+    </>
+  )
+}
+
+const RESULT = { W: 'win', L: 'loss', B: 'break-even' }
+
+function LastFive({ results }) {
+  if (!results?.length) return '—'
+  return (
+    <span className={styles.last}>
+      <span className="sr-only">{results.map((x) => RESULT[x] || x).join(', ')}</span>
+      {results.map((x, i) => <span key={i} data-result={x} aria-hidden="true">{x}</span>)}
+    </span>
+  )
+}
+
+// ── By symbol ──
+
+const SYMBOL_COLUMNS = [
+  { key: 'symbol', label: 'Symbol', cell: (r) => r.symbol },
+  { key: 'pnl', label: 'P&L', main: true, money: true, bar: pnlOfSymbol, sign: pnlOfSymbol, cell: (r) => fmtSignedDollar(r.totalPnl) },   // privacy: a money column (StatTable)
+  { key: 'n', label: 'Trades', cell: (r) => r.tradeCount },
+  { key: 'win', label: 'Win rate', cell: (r) => rateText(r.winRate, r.tradeCount) },
+  { key: 'avg', label: 'Average', money: true, cell: (r) => fmtSignedDollar(r.avgPnl) },   // privacy: a money column (StatTable)
+]
+const SHORT_COLUMNS = SYMBOL_COLUMNS.slice(0, 3)
+const ENDS = 5
+
+function BySymbol({ symbols }) {
+  const [all, setAll] = useState(false)
+  const [by, setBy] = useState('pnl')
+  const rows = useMemo(() => sorted(symbols || [], all ? by : 'pnl', pnlOfSymbol), [symbols, all, by])
+  // Both ends on one scale, so a bar in one list compares with a bar in the other.
+  const scale = useMemo(() => rows.map(pnlOfSymbol), [rows])
+  if (!rows.length) return null
+  const many = rows.length > 2 * ENDS
+  const table = (label, some, columns) => <StatTable label={label} columns={columns} rows={some} keyOf={(r) => r.symbol} scale={scale} countOf={columns === SYMBOL_COLUMNS ? (r) => r.tradeCount : undefined} />
+  if (!many || all) {
+    return (
+      <Part title="By symbol" right={(
+        <>
+          {rows.length > 2 && many && <ChoiceMenu ariaLabel="Sort symbols by" value={by} options={SORTS} onChange={setBy} />}
+          {many && <button type="button" className={p.btn} onClick={() => setAll(false)}>Show fewer</button>}
+        </>
+      )}>
+        {table('Results by symbol', rows, SYMBOL_COLUMNS)}
+      </Part>
+    )
+  }
+  return (
+    <Part title="By symbol" right={<button type="button" className={p.btn} onClick={() => setAll(true)}>Show all {plural(rows.length, 'symbol')}</button>}>
+      <div className={p.pair}>
+        <div><h4 className={styles.end}>Highest result</h4>{table('Symbols with the highest result', rows.slice(0, ENDS), SHORT_COLUMNS)}</div>
+        <div><h4 className={styles.end}>Lowest result</h4>{table('Symbols with the lowest result', rows.slice(-ENDS).reverse(), SHORT_COLUMNS)}</div>
+      </div>
+    </Part>
   )
 }

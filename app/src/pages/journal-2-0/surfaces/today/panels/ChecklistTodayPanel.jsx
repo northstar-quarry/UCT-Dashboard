@@ -22,7 +22,6 @@
  *
  * Lazy-only: this file is reached through the Today route's lazy chunk and must not be imported by an eager file.
  */
-import TileCard from '../../../../../components/TileCard'
 import usePreferences from '../../../../../hooks/usePreferences'
 import useJ2DayDetail from '../../../hooks/useJ2DayDetail'
 import useJ2DayNotesMutation from '../../../hooks/useJ2DayNotesMutation'
@@ -30,13 +29,15 @@ import DayRulesChecklist from '../../../components/calendar/DayRulesChecklist'
 import useJournalRules from '../../../hooks/useJournalRules'
 import { todayET } from '../../../lib/calendar'
 import { effectiveDayBasis } from '../../../lib/dayBasis'
-import styles from './panels.module.css'
+import Waiting from '../../../board/Waiting'
+import LoadFailed from '../../../components/LoadFailed'
+import PanelFrame from './PanelFrame'
 
 export default function ChecklistTodayPanel({ account, accountId }) {
   const { prefs } = usePreferences()
   const date = todayET()
   const { notes, isLoading, error, refresh } = useJ2DayDetail(date, accountId, effectiveDayBasis(account, prefs))
-  const { save, saving } = useJ2DayNotesMutation(date)
+  const { save } = useJ2DayNotesMutation(date)
   // The rules this account trades by (the My rules panel), offered for today's list. Read only.
   const { rules: mine } = useJournalRules(accountId)
   const myRules = Array.isArray(mine) ? mine.map((r) => r?.label).filter((l) => typeof l === 'string' && l.trim()) : []
@@ -45,23 +46,14 @@ export default function ChecklistTodayPanel({ account, accountId }) {
 
   let body
   if (isLoading) {
-    body = <p className={styles.muted}>Loading today&apos;s checklist…</p>
+    body = <Waiting />
   } else if (error && !notes) {
     // useJ2DayDetail does not retry a failed read on its own (and does not re-read on focus), so the way
     // out is the member's: ask again.
-    body = (
-      <div>
-        <p className={styles.muted}>Today&apos;s checklist isn&apos;t available right now.</p>
-        <button type="button" className={styles.retryButton} onClick={refresh}>Try again</button>
-      </div>
-    )
+    body = <LoadFailed compact what="today's checklist" error={error} onRetry={refresh} />
   } else {
-    body = <DayRulesChecklist rules={notes?.rules ?? []} onSave={saveRules} saving={saving} myRules={myRules} />
+    body = <DayRulesChecklist rules={notes?.rules ?? []} onSave={saveRules} myRules={myRules} />
   }
 
-  return (
-    <TileCard title="Checklist for today" icon="check">
-      {body}
-    </TileCard>
-  )
+  return <PanelFrame title="Today's checklist">{body}</PanelFrame>
 }

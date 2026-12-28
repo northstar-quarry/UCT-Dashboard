@@ -51,7 +51,7 @@ describe('AccountSelector: long-press never deletes', () => {
       : new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }))
     fireEvent.click(await openMenuOn('Swing'))
     fireEvent.click(await screen.findByRole('button', { name: /^delete account$/i }))
-    expect(await screen.findByRole('button', { name: /move \+ delete/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Move and delete' })).toBeInTheDocument()
     expect(screen.queryByText(/couldn.t delete this account/i)).toBeNull()
     expect(deletes()).toEqual(['DELETE /api/j2/accounts/a2'])
   })

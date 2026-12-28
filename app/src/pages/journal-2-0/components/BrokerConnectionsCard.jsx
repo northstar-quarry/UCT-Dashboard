@@ -2,11 +2,16 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import TileCard from '../../../components/TileCard'
 import UIcon from '../../../components/ui/UIcon'
 import { useAuth } from '../../../context/AuthContext'
-import BrokerImportingBanner from './BrokerImportingBanner'
-import useBrokerWarming from '../hooks/useBrokerWarming'
-import styles from './BrokerConnectionsCard.module.css'
-import ConfirmModal from './ConfirmModal'
 import { PurchaseSurface, canSellOnWeb } from '../../../lib/billingMode'
+import { dateWord } from '../../../lib/journal-2-0'
+import useBrokerWarming from '../hooks/useBrokerWarming'
+import BrokerImportingBanner from './BrokerImportingBanner'
+import ConfirmModal from './ConfirmModal'
+import LoadFailed from './LoadFailed'
+import { CancelButton, FormWindow, MainButton } from './formParts'
+import f from './formParts.module.css'
+import { brokerName, brokerState, broughtWords, isCut, refusedWords, syncCounts } from './trust/brokerWords'
+import c from './connectors/connections.module.css'
 
 /**
  * Brokerage connections (SnapTrade) — Settings panel.
@@ -14,29 +19,34 @@ import { PurchaseSurface, canSellOnWeb } from '../../../lib/billingMode'
  * Flow: consent → SnapTrade Connection Portal (full redirect) → return to
  * /settings?broker=connected → refresh accounts. Premium-gated; status is
  * readable by anyone so the upsell + "not available" states render.
+ *
+ * Each account is a row: its name (renamed in place), its broker, how it is doing
+ * (trust/brokerWords.js, the same words as on the Journal) and whether it syncs.
  */
 export default function BrokerConnectionsCard() {
   const { isPaid, startCheckout } = useAuth()
   const { warming, broker: warmingBroker } = useBrokerWarming()
   const [status, setStatus] = useState(null)
+  const [readError, setReadError] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [showConsent, setShowConsent] = useState(false)
+  const [connecting, setConnecting] = useState(false)   // the consent window is open
   // Disconnect asks in the page (ConfirmModal), never a native window.confirm: the phone shells cannot show one,
   // and the destructive half (also delete what was imported) is a separate, unticked choice inside the same dialog.
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const [purgeTrades, setPurgeTrades] = useState(false)
-  const [consentChecked, setConsentChecked] = useState(false)
   const [error, setError] = useState(null)
-  const [dupFlags, setDupFlags] = useState(null)   // null = not loaded
-  const [syncResult, setSyncResult] = useState(null)
+  const [said, setSaid] = useState(null)            // what the last sync brought
+  const [dupFlags, setDupFlags] = useState(null)    // null = not loaded
 
   const load = useCallback(async () => {
     try {
       const r = await fetch('/api/j2/broker/status', { credentials: 'include' })
-      if (r.ok) setStatus(await r.json())
-    } catch {
-      /* leave status null → render falls back to neutral state */
+      if (!r.ok) throw new Error(`${r.status}`)
+      setStatus(await r.json())
+      setReadError(null)
+    } catch (e) {
+      setReadError(e)
     } finally {
       setLoading(false)
     }
@@ -51,25 +61,21 @@ export default function BrokerConnectionsCard() {
     let cancelled = false
     ;(async () => {
       setBusy(true)
+      const failed = 'Your broker is connected, but the first import did not work. Press Sync now to try again.'
       try {
         const rr = await fetch('/api/j2/broker/accounts/refresh', {
           method: 'POST', credentials: 'include',
         })
         if (!rr.ok) {
-          const d = await rr.json().catch(() => ({}))
-          setError(d.detail || 'Could not import your accounts — try reconnecting.')
+          setError(refusedWords(rr.status, 'Your accounts did not come in. Connect your broker again.'))
         } else {
           // First connect → full historical backfill; show what landed.
           const r = await fetch('/api/j2/broker/sync?full=1', { method: 'POST', credentials: 'include' })
-          if (r.ok) {
-            setSyncResult(summarizeSync(await r.json()))
-          } else {
-            const d = await r.json().catch(() => ({}))
-            setError(d.detail || 'Your accounts connected but the first import failed — click "Sync now" to retry.')
-          }
+          if (r.ok) setSaid(broughtWords(syncCounts(await r.json())))
+          else setError(refusedWords(r.status, failed))
         }
       } catch {
-        setError('Your connection finished but the first import failed — click "Sync now" to retry.')
+        setError(failed)
       }
       params.delete('broker')
       const qs = params.toString()
@@ -97,7 +103,7 @@ export default function BrokerConnectionsCard() {
         })
         if (r.ok) {
           const sr = await fetch('/api/j2/broker/sync?full=1&force=1', { method: 'POST', credentials: 'include' })
-          if (sr.ok) setSyncResult(summarizeSync(await sr.json()))
+          if (sr.ok) setSaid(broughtWords(syncCounts(await sr.json())))
         }
       } catch { /* status reload below still reflects reality */ }
       await load()
@@ -105,8 +111,257 @@ export default function BrokerConnectionsCard() {
     })()
   }, [status, load])
 
-  const startConnect = async () => {
-    setBusy(true); setError(null)
+  const toggleSync = async (acct) => {
+    setError(null)
+    try {
+      const r = await fetch(`/api/j2/broker/accounts/${acct.id}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ syncEnabled: !acct.syncEnabled }),
+      })
+      if (!r.ok) throw new Error(`${r.status}`)
+    } catch {
+      setError(`Couldn't turn syncing ${acct.syncEnabled ? 'off' : 'on'} for ${acct.accountName || brokerName(acct)}. Try again.`)
+    }
+    load()
+  }
+
+  const syncNow = async () => {
+    setBusy(true); setError(null); setSaid(null)
+    const failed = 'The sync did not work. Try again in a few minutes.'
+    try {
+      // full=1 re-fetches ALL history (catches activities SnapTrade backfilled
+      // after the first sync, e.g. options); force=1 also bypasses the cooldown.
+      const r = await fetch('/api/j2/broker/sync?full=1&force=1', { method: 'POST', credentials: 'include' })
+      if (r.ok) setSaid(broughtWords(syncCounts(await r.json())))
+      else setError(refusedWords(r.status, failed))
+    } catch {
+      setError(failed)
+    }
+    await load()
+    setBusy(false)
+  }
+
+  const loadDups = async () => {
+    setError(null)
+    try {
+      const r = await fetch('/api/j2/broker/dup-flags', { credentials: 'include' })
+      if (!r.ok) throw new Error(`${r.status}`)
+      setDupFlags((await r.json()).flags || [])
+    } catch {
+      setError("Couldn't load the trades that may be there twice. Try again.")
+    }
+  }
+
+  const resolveDup = async (id, action) => {
+    setError(null)
+    try {
+      const r = await fetch(`/api/j2/broker/dup-flags/${id}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      if (!r.ok) throw new Error(`${r.status}`)
+    } catch {
+      setError("Couldn't save that. Both trades are still there. Try again.")
+      return
+    }
+    await loadDups()
+    load()
+  }
+
+  const disconnect = async () => {
+    setBusy(true); setError(null); setSaid(null)
+    try {
+      const r = await fetch('/api/j2/broker/connections', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ purgeTrades }),
+      })
+      if (!r.ok) throw new Error(`${r.status}`)
+      setDupFlags(null)
+    } catch {
+      setError("Couldn't disconnect. Your brokers are still connected. Try again.")
+    }
+    await load()
+    setBusy(false)
+  }
+
+  // ── Render states ──────────────────────────────────────────────────────────
+
+  const card = (inside) => <TileCard icon="link" title="Brokerage connections">{inside}</TileCard>
+
+  if (loading) return card(<p className={c.lead}>Loading…</p>)
+
+  // in the phone apps a locked feature is not drawn (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
+  if (!isPaid && !canSellOnWeb()) return null
+  if (!isPaid) {
+    return card(
+      <>
+        <p className={c.lead}>Connect your broker and your trades, positions and balances come into the Journal by themselves. Broker sync is a premium feature.</p>
+        <PurchaseSurface>
+          <div className={c.foot}><button type="button" className={c.main} onClick={() => startCheckout?.()}>Upgrade to connect</button></div>
+        </PurchaseSurface>
+      </>
+    )
+  }
+
+  if (!status) return card(<LoadFailed compact what="the state of your broker connections" error={readError} onRetry={load} />)
+  if (status.snaptradeConfigured === false) return card(<p className={c.lead}>Connecting a broker is not possible right now. You can import a CSV file in the Journal.</p>)
+
+  const accounts = status.accounts || []
+  const twice = status.dupFlagsPending || 0
+
+  return card(
+    <>
+      {warming && <BrokerImportingBanner broker={warmingBroker} />}
+      {readError && <LoadFailed compact stale what="the state of your broker connections" error={readError} onRetry={load} />}
+      {error && <p className={c.said} data-level="3" role="alert">{error}</p>}
+
+      {!status.connected ? (
+        <>
+          <p className={c.lead}>Connect a broker once, and every trade, position and balance comes into your Journal by itself.</p>
+          <div className={c.foot}><button type="button" className={c.main} disabled={busy} onClick={() => setConnecting(true)}>Connect a broker</button></div>
+        </>
+      ) : (
+        <>
+          {accounts.length === 0 && (
+            <p className={c.lead}>{busy ? 'Bringing in your accounts…' : 'Your broker is connected, but no account has come in yet. Press Sync now to ask again.'}</p>
+          )}
+          <ul className={c.rows}>
+            {accounts.map((a) => (
+              <AccountRow key={a.id} account={a} busy={busy} onToggle={() => toggleSync(a)} onConnect={() => setConnecting(true)} onFailed={setError} onSaved={load} />
+            ))}
+            {twice > 0 && dupFlags === null && (
+              <li className={c.row}>
+                <p className={`${c.who} ${c.note}`}>{twice} {twice === 1 ? 'trade' : 'trades'} may be there twice: logged by you and sent by your broker.</p>
+                <button type="button" className={c.btn} onClick={loadDups}>Look at {twice === 1 ? 'it' : 'them'}</button>
+              </li>
+            )}
+            {dupFlags?.length > 0 && (
+              <li className={c.row}><p className={`${c.who} ${c.note}`}>These look like the same trade, once logged by you and once sent by your broker. “Keep one” keeps your broker&rsquo;s and moves your notes to it.</p></li>
+            )}
+            {dupFlags?.map((d) => (
+              <li key={d.id} className={c.row}>
+                <div className={c.who}>
+                  <span className={c.name}>{d.broker.symbol}</span>
+                  <span className={c.note}>{[d.broker.side, `${Number(d.broker.shares).toLocaleString('en-US')} shares`].filter(Boolean).join(', ')}. {twiceDays(d)}</span>
+                </div>
+                <div className={c.acts}>
+                  <button type="button" className={c.btn} aria-label={`Keep one ${d.broker.symbol} trade`} onClick={() => resolveDup(d.id, 'merge')}>Keep one</button>
+                  <button type="button" className={c.btn} aria-label={`Keep both ${d.broker.symbol} trades`} onClick={() => resolveDup(d.id, 'dismiss')}>Keep both</button>
+                </div>
+              </li>
+            ))}
+            {dupFlags?.length === 0 && <li className={c.row}><p className={c.note}>No trade is there twice any more.</p></li>}
+          </ul>
+          <div className={c.foot}>
+            <button type="button" className={c.btn} disabled={busy} onClick={syncNow}>{busy ? 'Syncing…' : 'Sync now'}</button>
+            <button type="button" className={c.btn} disabled={busy} onClick={() => setConnecting(true)}>Connect another</button>
+            {said && !busy && <p className={c.said} role="status">{said}</p>}
+            <button type="button" className={c.plain} disabled={busy} onClick={() => { setPurgeTrades(false); setConfirmDisconnect(true) }}>Disconnect</button>
+          </div>
+        </>
+      )}
+
+      {connecting && <ConnectWindow onClose={() => setConnecting(false)} />}
+      {confirmDisconnect && (
+        <ConfirmModal
+          title="Disconnect all brokers?"
+          body={
+            <>
+              <p>New trades stop coming in. The trades that came in stay in your Journal, unless you tick the box.</p>
+              <label className={f.tick} style={{ marginTop: 14 }}>
+                <input type="checkbox" checked={purgeTrades} onChange={(e) => setPurgeTrades(e.target.checked)} />
+                <span className={f.tickWords}>Also delete all trades and positions that came from a broker. This cannot be undone.</span>
+              </label>
+            </>
+          }
+          confirmLabel={purgeTrades ? 'Disconnect and delete' : 'Disconnect'}
+          tone="danger"
+          onConfirm={disconnect}
+          onClose={() => setConfirmDisconnect(false)}
+        />
+      )}
+    </>
+  )
+}
+
+function twiceDays({ manual, broker }) {
+  const [mine, theirs] = [manual, broker].map((t) => dateWord(t?.entry_date?.slice(0, 10)))
+  return mine === theirs ? `Both opened on ${mine}.` : `You logged it on ${mine}, your broker has ${theirs}.`
+}
+
+/** One broker account. Its name IS the linked Journal account's name, so a new one follows it everywhere. */
+function AccountRow({ account: a, busy, onToggle, onConnect, onFailed, onSaved }) {
+  const [draft, setDraft] = useState(null)   // the new name while it is typed
+  const name = a.accountName || brokerName(a)
+  const facts = [name !== brokerName(a) && brokerName(a), a.accountType && String(a.accountType).toLowerCase(), a.isPaper && 'paper account'].filter(Boolean)
+  const state = brokerState(a)
+
+  const save = async () => {
+    const next = draft?.trim()
+    setDraft(null)
+    if (!next || next === (a.accountName || '')) return
+    onFailed(null)
+    try {
+      const r = await fetch(`/api/j2/accounts/${a.j2AccountId}`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: next }),
+      })
+      if (!r.ok) onFailed(r.status === 409 ? `You already have an account named “${next}”.` : `Couldn't rename ${name}. Try again.`)
+    } catch {
+      onFailed(`Couldn't rename ${name}. Try again.`)
+    }
+    onSaved()
+  }
+
+  return (
+    <li className={c.row}>
+      <div className={c.who}>
+        {draft == null ? (
+          <span className={c.name}>
+            {name}
+            {a.j2AccountId && (
+              <button type="button" className={c.icon} title="Rename" aria-label={`Rename ${name}`} onClick={() => setDraft(a.accountName || '')}>
+                <UIcon name="edit" size={13} gold={false} />
+              </button>
+            )}
+          </span>
+        ) : (
+          <input
+            className={c.input} value={draft} autoFocus maxLength={60} aria-label="Account nickname"
+            onChange={(e) => setDraft(e.target.value)} onBlur={save}
+            onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setDraft(null) }}
+          />
+        )}
+        <span className={c.note}>
+          {facts.length > 0 && <span>{facts.join(', ')}</span>}
+          <span data-level={state.level || undefined}>{state.words}</span>
+        </span>
+      </div>
+      {isCut(a)
+        ? <button type="button" className={c.main} disabled={busy} onClick={onConnect}>Connect again</button>
+        : <label className={c.tick}><input type="checkbox" checked={!!a.syncEnabled} onChange={onToggle} aria-label={`Sync ${name}`} />Sync</label>}
+    </li>
+  )
+}
+
+/** What a member agrees to before the broker's own login opens. */
+function ConnectWindow({ onClose }) {
+  const [agreed, setAgreed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+
+  const go = async () => {
+    setBusy(true)
+    setProblem('')
+    const failed = 'The connection could not be started. Try again.'
     try {
       const r = await fetch('/api/j2/broker/connect', {
         method: 'POST',
@@ -122,392 +377,28 @@ export default function BrokerConnectionsCard() {
           customRedirect: `${window.location.origin}/settings?section=connections&broker=connected`,
         }),
       })
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}))
-        setError(d.detail || 'Could not start the connection. Try again.')
-        setBusy(false)
-        return
-      }
+      if (!r.ok) { setProblem(refusedWords(r.status, failed)); setBusy(false); return }
       const { redirectUri } = await r.json()
       window.location.href = redirectUri  // hand off to SnapTrade's portal
     } catch {
-      setError('Could not start the connection. Try again.')
+      setProblem(failed)
       setBusy(false)
     }
   }
 
-  // Nickname editing — the nickname IS the linked j2 account's name, so it
-  // follows the account everywhere (selector, comparison, analytics).
-  const [editingId, setEditingId] = useState(null)
-  const [editName, setEditName] = useState('')
-
-  const saveNickname = async (acct) => {
-    const name = editName.trim()
-    setEditingId(null)
-    if (!name || name === (acct.accountName || '')) return
-    setError(null)
-    try {
-      const r = await fetch(`/api/j2/accounts/${acct.j2AccountId}`, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      })
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}))
-        setError(typeof d.detail === 'string' ? d.detail : 'Could not rename the account.')
-      }
-    } catch {
-      setError('Could not rename the account.')
-    }
-    load()
-  }
-
-  const toggleSync = async (acct) => {
-    const next = !acct.syncEnabled
-    await fetch(`/api/j2/broker/accounts/${acct.id}`, {
-      method: 'PUT',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ syncEnabled: next }),
-    }).catch(() => {})
-    load()
-  }
-
-  const syncNow = async (full = false) => {
-    setBusy(true); setError(null)
-    try {
-      // full=1 re-fetches ALL history (catches activities SnapTrade backfilled
-      // after the first sync, e.g. options); force=1 also bypasses the cooldown.
-      const url = full ? '/api/j2/broker/sync?full=1&force=1' : '/api/j2/broker/sync'
-      const r = await fetch(url, { method: 'POST', credentials: 'include' })
-      if (r.ok) {
-        setSyncResult(summarizeSync(await r.json()))
-      } else {
-        const d = await r.json().catch(() => ({}))
-        setError(d.detail || 'Sync failed — try again shortly.')
-      }
-    } catch {
-      setError('Sync failed — try again shortly.')
-    }
-    await load()
-    setBusy(false)
-  }
-
-  const loadDups = async () => {
-    try {
-      const r = await fetch('/api/j2/broker/dup-flags', { credentials: 'include' })
-      if (r.ok) setDupFlags((await r.json()).flags || [])
-    } catch { setDupFlags([]) }
-  }
-
-  const resolveDup = async (id, action) => {
-    await fetch(`/api/j2/broker/dup-flags/${id}`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
-    }).catch(() => {})
-    await loadDups()
-    load()
-  }
-
-  const disconnect = async () => {
-    setBusy(true)
-    await fetch('/api/j2/broker/connections', {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ purgeTrades }),
-    }).catch(() => {})
-    setSyncResult(null)
-    await load()
-    setBusy(false)
-  }
-
-  // ── Render states ──────────────────────────────────────────────────────────
-
-  if (loading) {
-    return <TileCard icon="link" title="Brokerage connections"><div className={styles.muted}>Loading…</div></TileCard>
-  }
-
-  // in the phone apps a locked feature is not drawn (App Store 3.1.1 / 3.1.3(b), owner decision 2026-12-22)
-  if (!isPaid && !canSellOnWeb()) return null
-  if (!isPaid) {
-    return (
-      <TileCard icon="link" title="Brokerage connections">
-        <div className={styles.section}>
-          <p className={styles.lead}>
-            Connect your brokerage and your trades, positions, and balances sync
-            into Journal 2.0 automatically — no manual entry.
-          </p>
-          <p className={styles.muted}>Brokerage sync is a premium feature.</p>
-          <PurchaseSurface>
-            <button className="btn btn-primary" onClick={() => startCheckout?.()}>
-              Upgrade to connect
-            </button>
-          </PurchaseSurface>
-        </div>
-      </TileCard>
-    )
-  }
-
-  if (status && status.snaptradeConfigured === false) {
-    return (
-      <TileCard icon="link" title="Brokerage connections">
-        <div className={styles.section}>
-          <p className={styles.muted}>
-            Brokerage sync isn’t available on this server yet. Check back soon.
-          </p>
-        </div>
-      </TileCard>
-    )
-  }
-
-  const accounts = status?.accounts || []
-  const connected = !!status?.connected
-
   return (
-    <TileCard icon="link" title="Brokerage connections">
-      <div className={styles.section}>
-        {warming && <BrokerImportingBanner broker={warmingBroker} />}
-        {error && <div className={styles.error}>{error}</div>}
-
-        {!connected && !showConsent && (
-          <>
-            <p className={styles.lead}>
-              Connect a brokerage (read-only) and every buy, sell, position, and
-              balance flows into your journal automatically.
-            </p>
-            <button className="btn btn-primary" disabled={busy}
-                    onClick={() => setShowConsent(true)}>
-              Connect a brokerage
-            </button>
-          </>
-        )}
-
-        {!connected && showConsent && (
-          <div className={styles.consent}>
-            <p className={styles.lead}>Before you connect</p>
-            <ul className={styles.consentList}>
-              <li>We request <strong>read-only</strong> access — we can never place trades.</li>
-              <li>We import your positions, balances, and trade history.</li>
-              <li>Connections are handled securely by <strong>SnapTrade</strong>; your broker login is never seen by us.</li>
-              <li>You can disconnect anytime. Imported trades stay in your journal.</li>
-            </ul>
-            <label className={styles.consentCheck}>
-              <input type="checkbox" checked={consentChecked}
-                     onChange={e => setConsentChecked(e.target.checked)} />
-              I authorize UCT Intelligence to access my brokerage data read-only via SnapTrade.
-            </label>
-            <div className={styles.row}>
-              <button className="btn btn-primary" disabled={!consentChecked || busy}
-                      onClick={startConnect}>
-                {busy ? 'Opening…' : 'Continue to broker login'}
-              </button>
-              <button className="btn btn-ghost" disabled={busy}
-                      onClick={() => { setShowConsent(false); setConsentChecked(false) }}>
-                Cancel
-              </button>
-            </div>
-            <p className={styles.fine}>Powered by SnapTrade.</p>
-          </div>
-        )}
-
-        {connected && (
-          <>
-            {accounts.length === 0 && (
-              <p className={styles.muted}>
-                {busy ? 'Importing your accounts…' : 'No accounts found yet.'}
-              </p>
-            )}
-            {accounts.map(a => (
-              <div key={a.id} className={styles.acctRow}>
-                <div className={styles.acctMain}>
-                  {editingId === a.id ? (
-                    <input
-                      className={styles.nickInput}
-                      value={editName}
-                      autoFocus
-                      maxLength={60}
-                      aria-label="Account nickname"
-                      onChange={e => setEditName(e.target.value)}
-                      onBlur={() => saveNickname(a)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') saveNickname(a)
-                        if (e.key === 'Escape') setEditingId(null)
-                      }}
-                    />
-                  ) : (
-                    <span className={styles.acctName}>
-                      {a.accountName
-                        || `${a.brokerageName || 'Brokerage'}${a.accountNumberMasked ? ` ${a.accountNumberMasked}` : ''}`}
-                      {!a.accountName && a.accountType ? <span className={styles.acctType}> · {a.accountType}</span> : null}
-                      {a.isPaper ? <span className={styles.paperChip} title="Paper-trading (simulated) account">Paper</span> : null}
-                      {a.j2AccountId && (
-                        <button
-                          type="button"
-                          className={styles.nickBtn}
-                          title="Rename this account"
-                          aria-label={`Rename ${a.accountName || a.brokerageName || 'account'}`}
-                          onClick={() => { setEditingId(a.id); setEditName(a.accountName || '') }}
-                        >
-                          <UIcon name="edit" size={12} />
-                        </button>
-                      )}
-                    </span>
-                  )}
-                  <span className={styles.acctMeta}>
-                    {a.accountName
-                      ? `${a.brokerageName || 'Brokerage'}${a.accountNumberMasked ? ` ${a.accountNumberMasked}` : ''}${a.accountType ? ` · ${a.accountType}` : ''} · `
-                      : ''}
-                    {a.status === 'broken'
-                      ? <span className={styles.broken}>Reconnect needed</span>
-                      : a.status === 'disabled'
-                        // Removed at the brokerage (or at SnapTrade). Saying
-                        // "Synced 3d ago" here reads as healthy when the
-                        // connection is actually gone and the account has been
-                        // reverted to manual — the member needs to know why
-                        // their balances stopped being live.
-                        ? <span className={styles.broken}>Connection removed — reconnect to resume syncing</span>
-                        : (a.lastSyncAt ? `Synced ${relTime(a.lastSyncAt)}` : 'Not synced yet')}
-                  </span>
-                </div>
-                {a.status === 'broken' || a.status === 'disabled' ? (
-                  <button className="btn btn-primary" disabled={busy}
-                          onClick={() => setShowConsent(true)}
-                          title="Re-authorize this brokerage">
-                    Reconnect
-                  </button>
-                ) : (
-                  <label className={styles.toggle} title="Auto-sync this account">
-                    <input type="checkbox" checked={a.syncEnabled} onChange={() => toggleSync(a)} />
-                    <span>{a.syncEnabled ? 'On' : 'Off'}</span>
-                  </label>
-                )}
-              </div>
-            ))}
-            {syncResult && (
-              <p className={styles.muted} style={{ marginTop: 8 }}>
-                Imported {syncResult.imported} trade{syncResult.imported === 1 ? '' : 's'}
-                {' · '}{syncResult.positions} position{syncResult.positions === 1 ? '' : 's'}
-                {syncResult.options ? ` · ${syncResult.options} option${syncResult.options === 1 ? '' : 's'}` : ''}
-              </p>
-            )}
-            <div className={styles.row} style={{ marginTop: 12 }}>
-              <button className="btn btn-primary" disabled={busy} onClick={() => syncNow(true)}>
-                {busy ? 'Syncing…' : 'Sync now'}
-              </button>
-              <button className="btn btn-ghost" disabled={busy} onClick={() => setShowConsent(true)}>
-                Connect another
-              </button>
-              <button className="btn btn-danger" disabled={busy}
-                      onClick={() => { setPurgeTrades(false); setConfirmDisconnect(true) }}>
-                Disconnect
-              </button>
-            </div>
-
-            {/* Possible-duplicate review (manual trade vs broker import). */}
-            {status?.dupFlagsPending > 0 && dupFlags === null && (
-              <button className="btn btn-ghost" style={{ marginTop: 12 }} onClick={loadDups}>
-                Review {status.dupFlagsPending} possible duplicate{status.dupFlagsPending === 1 ? '' : 's'}
-              </button>
-            )}
-            {Array.isArray(dupFlags) && dupFlags.length > 0 && (
-              <div className={styles.dupWrap}>
-                <p className={styles.lead}>Possible duplicate trades</p>
-                <p className={styles.muted}>
-                  These broker imports look like trades you logged manually. Merge keeps
-                  the broker trade and folds in your manual notes; Dismiss keeps both.
-                </p>
-                {dupFlags.map(f => (
-                  <div key={f.id} className={styles.dupRow}>
-                    <div className={styles.dupPair}>
-                      <span className={styles.dupSym}>
-                        {f.broker.symbol} {f.broker.side} · {f.broker.shares} sh
-                      </span>
-                      <span className={styles.dupMeta}>
-                        manual {f.manual.entry_date?.slice(0, 10)} ↔ broker {f.broker.entry_date?.slice(0, 10)}
-                        {' · '}{Math.round(f.confidence * 100)}% match
-                      </span>
-                    </div>
-                    <div className={styles.row}>
-                      <button className="btn btn-primary" onClick={() => resolveDup(f.id, 'merge')}>Merge</button>
-                      <button className="btn btn-ghost" onClick={() => resolveDup(f.id, 'dismiss')}>Dismiss</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {Array.isArray(dupFlags) && dupFlags.length === 0 && (
-              <p className={styles.muted} style={{ marginTop: 8 }}>No duplicates to review.</p>
-            )}
-            {/* "Connect another" re-uses the consent panel above when connected */}
-            {showConsent && (
-              <div className={styles.consent} style={{ marginTop: 12 }}>
-                <label className={styles.consentCheck}>
-                  <input type="checkbox" checked={consentChecked}
-                         onChange={e => setConsentChecked(e.target.checked)} />
-                  I authorize read-only access via SnapTrade.
-                </label>
-                <div className={styles.row}>
-                  <button className="btn btn-primary" disabled={!consentChecked || busy} onClick={startConnect}>
-                    {busy ? 'Opening…' : 'Continue'}
-                  </button>
-                  <button className="btn btn-ghost" disabled={busy}
-                          onClick={() => { setShowConsent(false); setConsentChecked(false) }}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      {confirmDisconnect && (
-        <ConfirmModal
-          title="Disconnect all brokerages?"
-          body={
-            <>
-              <p>The live connection is removed. Your imported trades stay in the journal unless you choose otherwise below.</p>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 12 }}>
-                <input type="checkbox" checked={purgeTrades} onChange={(e) => setPurgeTrades(e.target.checked)} />
-                <span>Also delete all broker-imported trades and positions (cannot be undone)</span>
-              </label>
-            </>
-          }
-          confirmLabel={purgeTrades ? 'Disconnect and delete' : 'Disconnect'}
-          tone="danger"
-          onConfirm={disconnect}
-          onClose={() => setConfirmDisconnect(false)}
-        />
-      )}
-    </TileCard>
+    <FormWindow title="Connect a broker" onClose={onClose} problem={problem}
+      foot={<><CancelButton onClick={onClose} /><MainButton disabled={!agreed || busy} onClick={go}>{busy ? 'Opening…' : 'Continue to broker login'}</MainButton></>}>
+      <ul className={c.points}>
+        <li>It is read only: nobody can place a trade through it.</li>
+        <li>Your positions, balances and past trades come in, and new trades follow by themselves.</li>
+        <li>You sign in at your broker through SnapTrade. We never see your login.</li>
+        <li>You can disconnect at any time. The trades that came in stay in your Journal.</li>
+      </ul>
+      <label className={f.tick}>
+        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+        <span className={f.tickWords}>I authorize UCT Intelligence to access my brokerage data read-only via SnapTrade.</span>
+      </label>
+    </FormWindow>
   )
-}
-
-function summarizeSync(data) {
-  const results = data?.results || {}
-  let imported = 0, positions = 0, options = 0
-  for (const v of Object.values(results)) {
-    if (v && typeof v === 'object') {
-      imported += v.imported || 0
-      positions += v.positionsUpserted || 0
-      options += v.optionsImported || 0
-    }
-  }
-  return { imported, positions, options }
-}
-
-function relTime(iso) {
-  try {
-    const then = new Date(iso).getTime()
-    const secs = Math.max(0, (Date.now() - then) / 1000)
-    if (secs < 60) return 'just now'
-    if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
-    if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`
-    return `${Math.floor(secs / 86400)}d ago`
-  } catch {
-    return ''
-  }
 }

@@ -52,6 +52,7 @@ import { keepIndicatorState } from './indicatorPreservation'
 import { recordIndicatorChange } from './indicatorHistoryStore'
 import TypeGlyph from './ChartTypeGlyph'
 import ChoiceMenu from './ChoiceMenu'
+import { menusOfPage } from './menusOf'
 import WidgetSettingsSection, { useWidgetLook, ChartsOnBoardSection } from '../../pages/charts/density/WidgetSettingsSection'
 import { APPEARANCE_SECTION_KEYS } from './chartAppearance'
 import Switch from '../ui/Switch'
@@ -717,6 +718,11 @@ function ChartSettingsModal({
   const watermark = settings?.watermark || {}
   const isCandleType = curType === 'candles' || curType === 'hollow'
   const bgMode = settings?.bgMode || 'solid'
+  // In the Journal this window and its lists wear the member's theme; everywhere else the lists stay graphite.
+  const menus = menusOfPage()
+  // The chart's own ground, for the line samples that are drawn as they look on the chart.
+  const canvas = settings?.theme === 'light' ? '#ffffff'
+    : (bgMode === 'gradient' && settings?.bgGradient?.top) || settings?.background || undefined
 
   // A color "target" → the nested settings path it writes. Covers candles + canvas.
   const COLOR_PATHS = {
@@ -1146,7 +1152,7 @@ function ChartSettingsModal({
           Indicators tab, so the feed must not be gated on which tab is active. */}
       <UserFormulaFeed onLoaded={onUserDefsLoaded} />
       {createPortal(
-        <div ref={dialogRef} tabIndex={-1} className={styles.backdrop} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label="Chart settings">
+        <div ref={dialogRef} tabIndex={-1} className={styles.backdrop} data-menus={menus} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label="Chart settings">
       <div
         /* ⚰️⚰️⚰️ THREE TIMES, AND THE THIRD IS THE LAST. Chart Data widened
            this modal to 880 for a two-column pane map and was reverted; the
@@ -1163,9 +1169,10 @@ function ChartSettingsModal({
            class — one shell, one content width, every tab. */
         className={styles.panel}
         data-guide="chartSettings"
+        data-page-look=""
         ref={panelRef}
         onMouseDown={(e) => e.stopPropagation()}
-        style={{ ...(themeVars || {}), ...(pos ? { position: 'fixed', left: pos.left, top: pos.top, margin: 0, animation: 'none' } : {}) }}
+        style={{ ...(themeVars || {}), '--cs-canvas': canvas, ...(pos ? { position: 'fixed', left: pos.left, top: pos.top, margin: 0, animation: 'none' } : {}) }}
       >
         {/* ⭐ S2 · sidebar sections (owner 11-15): the five tabs are a left rail with grey icons,
             the open one brighter with a thin light bar; templates, themes and Restore defaults sit
@@ -2130,6 +2137,7 @@ function ChartSettingsModal({
         <div
           data-color-panel
           data-guide="chartSettings.colorPanel"
+          data-menus={menus}
           style={{ position: 'fixed', left: panelPos.left, bottom: panelPos.bottom, zIndex: 9100 }}
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -2157,7 +2165,8 @@ function ChartSettingsModal({
         onApply={applyTheme}
         canApplyAll={!!onApplyThemeAll}
         currentSettings={settings}
-        themeVars={themeVars}
+        themeVars={menus ? null : themeVars}
+        menus={menus}
       />
     </>
   )

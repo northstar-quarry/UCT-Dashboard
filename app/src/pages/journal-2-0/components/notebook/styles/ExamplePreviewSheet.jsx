@@ -24,9 +24,9 @@
 //    (markReplaced). DocBody is memoised and its input never changes for one mount, so React never touches the
 //    text nodes again after they are split.
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
-import Switch from '../../../../../components/ui/Switch'
 import { DocBody } from '../TemplatePreview'
+import Window from '../library/Window'
+import p from '../library/parts.module.css'
 import {
   EXAMPLE_IMAGE_COUNT_SENTENCE, EXAMPLE_IMAGE_EXTENSIONS, EXAMPLE_IMAGE_SIZE_SENTENCE, EXAMPLE_IMAGE_TYPE_SENTENCE,
   EXAMPLE_MAX_IMAGES, previewExample, previewExampleTitle, publishExample,
@@ -37,7 +37,7 @@ import styles from './ExampleNote.module.css'
 export const PREVIEW_TITLE = 'Preview your example'
 export const SHARE_IMAGE_LABEL = 'Share this image'
 export const EXAMPLE_SENT_SENTENCE = 'Sent for review. It will show on your template once approved.'
-export const OCR_UNREAD_SENTENCE = "We couldn't read this image yet. Check it yourself before switching it on."
+export const OCR_UNREAD_SENTENCE = "We couldn't read this image yet. Check it yourself before you share it."
 export const CONFIRM_SENTENCE = 'This image may show an account detail. Share it anyway?'
 // M-8: the sheet offers no "pick another" control, so the sentence names none.
 export const NOT_AN_EXAMPLE_SENTENCE = "This note can't be shared as an example."
@@ -212,7 +212,7 @@ function ReplacedBody({ body, changes, describedBy }) {
   useLayoutEffect(() => {
     markReplaced(ref.current, body, changes, describedBy, styles.replaced, styles.srOnly, (k) => wordsFor(k)[2])
   }, [body, changes, describedBy])
-  return <div ref={ref} className={styles.body}><StaticDocBody body={body} /></div>
+  return <div ref={ref}><StaticDocBody body={body} /></div>
 }
 
 /** A refusal the server explains (and, for a publish, its 500 sentence: "Couldn't copy an image..."), the 404
@@ -228,7 +228,7 @@ function exampleError(err, fallback) {
  * @param note        `{id, title}`: the author's note (from the picker)
  * @param styleItemId the author's shared style item the example belongs to
  * @param onSent      `(sentence) => void` after the server took it
- * @param onClose     Cancel, Escape, or the Sheet's own close
+ * @param onClose     Escape, or the window's own close
  */
 export default function ExamplePreviewSheet({ note, styleItemId, onSent, onClose }) {
   const uid = useId()
@@ -331,14 +331,14 @@ export default function ExamplePreviewSheet({ note, styleItemId, onSent, onClose
     if (needsSecondConfirm(image)) { setAsking(image.src); return }
     turn(image.src, true)
   }
-  // OI-P3b-15: the confirm takes focus when it opens, and either answer hands it back to that image's switch
+  // OI-P3b-15: the confirm takes focus when it opens, and either answer hands it back to that image's tick box
   // (each answer removes the button that was focused, which would otherwise drop focus to <body>).
   useEffect(() => { if (asking) askFirst.current?.focus() }, [asking])
-  const switchId = (i) => `${uid}-img-${i}-switch`
+  const shareId = (i) => `${uid}-img-${i}-share`
   const answer = (image, i, share) => {
     if (share) turn(image.src, true)
     else setAsking(null)
-    document.getElementById(switchId(i))?.focus()
+    document.getElementById(shareId(i))?.focus()
   }
   // OI-P3b-20: a failed preview offers to re-run the last one asked for, so it is not read as a dead end.
   const retry = () => { const { on, typed } = lastAsked.current; run(on, typed) }
@@ -368,59 +368,58 @@ export default function ExamplePreviewSheet({ note, styleItemId, onSent, onClose
   const kindsShown = [...new Set((preview?.changes || []).map((c) => (CHANGE_KINDS[c?.kind] ? c.kind : 'other')))]
 
   return (
-    <Sheet open onClose={onClose} title={PREVIEW_TITLE} labelledByTitle variant="auto" maxWidth={640}
+    <Window open onClose={onClose} title={PREVIEW_TITLE} maxWidth={640}
       footer={(
-        <div className={styles.footer}>
-          <div className={styles.field}>
-            <label htmlFor={`${uid}-title`}>Title in the library</label>
-            <input id={`${uid}-title`} type="text" className={styles.titleInput} value={title ?? ''} maxLength={MAX_TITLE}
-              required onChange={(e) => setTitle(e.target.value)}
-              aria-describedby={shownTitle ? `${uid}-shown-title` : undefined} />
-            {shownTitle && (
-              <p className={styles.hint} id={`${uid}-shown-title`} data-example-shown-title="">
-                {shownTitleSentence(shownTitle)}
-              </p>
-            )}
-          </div>
-          {titleError && <p className={styles.error} role="alert" data-example-title-error="">{titleError}</p>}
-          {rateError && <p className={styles.error} role="alert" data-example-rate-error="">{rateError}</p>}
-          {sendError && <p className={styles.error} role="alert">{sendError}</p>}
-          <div className={styles.actions}>
-            <button type="button" className={styles.btn} onClick={onClose}>Cancel</button>
-            <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={submit}
-              disabled={sending || !current || !String(title || '').trim()}>
-              {sending ? 'Sending…' : 'Submit for review'}
-            </button>
-          </div>
-        </div>
+        <>
+          {sendError && <p className={`${p.error} ${styles.footError}`} role="alert">{sendError}</p>}
+          <button type="button" className={`${p.btn} ${p.main}`} onClick={submit}
+            disabled={sending || !current || !String(title || '').trim()}>
+            {sending ? 'Sending…' : 'Submit for review'}
+          </button>
+        </>
       )}>
-      <div className={styles.sheet}>
+      <div className={p.stack}>
         {kindsShown.map((k) => (
           <span key={k} id={`${uid}-kind-${k}`} hidden>{k === 'other' ? UNKNOWN_KIND[2] : CHANGE_KINDS[k][2]}</span>
         ))}
-        {loadError && <p className={styles.error} role="alert">{loadError}</p>}
-        {/* a note that may not be an example is refused for good: there is nothing to try again */}
-        {loadError && loadError !== NOT_AN_EXAMPLE_SENTENCE && (
-          <button type="button" className={styles.btn} onClick={retry} disabled={loading} data-example-retry="">
-            Try again
-          </button>
+        {loadError && (
+          <div className={p.actions}>
+            <p className={p.error} role="alert">{loadError}</p>
+            {/* a note that may not be an example is refused for good: there is nothing to try again */}
+            {loadError !== NOT_AN_EXAMPLE_SENTENCE && (
+              <button type="button" className={p.btn} onClick={retry} disabled={loading} data-example-retry="">
+                Try again
+              </button>
+            )}
+          </div>
         )}
-        {!preview && !loadError && <p className={styles.hint} role="status">Making your preview…</p>}
+        {rateError && <p className={p.error} role="alert" data-example-rate-error="">{rateError}</p>}
+        {!preview && !loadError && <p className={p.note} role="status">Making your preview…</p>}
         {preview && (
           <>
-            <p className={styles.summary} role="status">{countsSentence(preview.counts)}</p>
-            <section className={styles.bodyFrame} aria-label="What other members will see">
+            <div className={p.facts}>
+              <label className={p.field} htmlFor={`${uid}-title`}>
+                Title in the library
+                <input id={`${uid}-title`} type="text" className={p.input} value={title ?? ''} maxLength={MAX_TITLE}
+                  required onChange={(e) => setTitle(e.target.value)}
+                  aria-describedby={shownTitle ? `${uid}-shown-title` : undefined} />
+              </label>
+              {shownTitle && (
+                <p className={p.note} id={`${uid}-shown-title`} data-example-shown-title="">{shownTitleSentence(shownTitle)}</p>
+              )}
+              {titleError && <p className={p.error} role="alert" data-example-title-error="">{titleError}</p>}
+            </div>
+            <p className={p.factsLead} role="status">{countsSentence(preview.counts)}</p>
+            <section className={styles.body} aria-label="What other members will see">
               <ReplacedBody key={revision} body={preview.bodyJson} changes={preview.changes} describedBy={describedBy} />
             </section>
             {images.length > 0 && (
-              <section className={styles.images} aria-labelledby={`${uid}-images`}>
-                <h4 className={styles.subhead} id={`${uid}-images`}>Images</h4>
-                <div className={styles.limits} data-example-limits="">
-                  <p className={styles.hint}>{EXAMPLE_IMAGE_COUNT_SENTENCE}</p>
-                  <p className={styles.hint}>{EXAMPLE_IMAGE_TYPE_SENTENCE}</p>
-                  <p className={styles.hint}>{EXAMPLE_IMAGE_SIZE_SENTENCE}</p>
-                </div>
-                <ul className={styles.imageList}>
+              <section aria-labelledby={`${uid}-images`}>
+                <h4 className={p.sectionTitle} id={`${uid}-images`}>Images</h4>
+                <p className={p.note} data-example-limits="">
+                  {EXAMPLE_IMAGE_COUNT_SENTENCE} {EXAMPLE_IMAGE_TYPE_SENTENCE} {EXAMPLE_IMAGE_SIZE_SENTENCE}
+                </p>
+                <ul className={p.list}>
                   {images.map((image, i) => {
                     const on = imagesOn.includes(image.src)
                     const typeOk = shareableType(image)
@@ -431,28 +430,21 @@ export default function ExamplePreviewSheet({ note, styleItemId, onSent, onClose
                       <li key={image.src} className={styles.imageRow} data-example-image={image.src}>
                         <img className={styles.thumb} src={image.src} alt={`Your image ${image.name || ''}`.trim()} />
                         <div className={styles.imageText}>
-                          <span className={styles.imageName} id={`${rid}-name`}>{image.name}</span>
-                          <span className={styles.hint} id={`${rid}-ocr`}>{ocrLine(image)}</span>
-                          {reason && <span className={styles.hint} id={`${rid}-why`}>{reason}</span>}
+                          <span className={p.itemName} id={`${rid}-name`}>{image.name}</span>
+                          <span className={p.note} id={`${rid}-ocr`}>{ocrLine(image)}</span>
+                          {reason && <span className={p.note} id={`${rid}-why`}>{reason}</span>}
                         </div>
-                        {/* P3b-T9-G1: the shared Switch (formControls census). It renders only its knob, so the name
-                            is its aria-label and the visible words sit beside it in the label, which also passes a
-                            click on the words to the switch. */}
-                        <label className={styles.switch}>
-                          <Switch id={switchId(i)} checked={on} aria-label={SHARE_IMAGE_LABEL} className={styles.track} knobClassName={styles.knob}
+                        <label className={`${p.tick} ${styles.share}`}>
+                          <input type="checkbox" id={shareId(i)} checked={on} onChange={() => flip(image)}
                             aria-describedby={[`${rid}-name`, `${rid}-ocr`, reason ? `${rid}-why` : null].filter(Boolean).join(' ')}
-                            disabled={!on && Boolean(reason)} onClick={() => flip(image)} />
-                          <span aria-hidden="true">{SHARE_IMAGE_LABEL}</span>
+                            disabled={!on && Boolean(reason)} />
+                          {SHARE_IMAGE_LABEL}
                         </label>
                         {asking === image.src && (
-                          <div className={styles.confirm} role="group" aria-labelledby={`${rid}-ask`}>
-                            <p className={styles.ask} id={`${rid}-ask`}>{CONFIRM_SENTENCE}</p>
-                            <div className={styles.actions}>
-                              <button type="button" className={styles.btn} ref={askFirst}
-                                onClick={() => answer(image, i, false)}>Cancel</button>
-                              <button type="button" className={`${styles.btn} ${styles.primary}`}
-                                onClick={() => answer(image, i, true)}>Share it</button>
-                            </div>
+                          <div className={`${p.band} ${styles.confirm}`} role="group" aria-labelledby={`${rid}-ask`}>
+                            <p className={`${p.factsLead} ${p.bandText}`} id={`${rid}-ask`}>{CONFIRM_SENTENCE}</p>
+                            <button type="button" className={p.btn} ref={askFirst} onClick={() => answer(image, i, false)}>Cancel</button>
+                            <button type="button" className={p.btn} onClick={() => answer(image, i, true)}>Share it</button>
                           </div>
                         )}
                       </li>
@@ -464,8 +456,8 @@ export default function ExamplePreviewSheet({ note, styleItemId, onSent, onClose
           </>
         )}
         {/* review M-9: always mounted, so the re-run is announced when it starts */}
-        <p className={styles.hint} role="status">{preview && loading ? 'Updating the preview…' : ''}</p>
+        <p className={p.note} role="status">{preview && loading ? 'Updating the preview…' : ''}</p>
       </div>
-    </Sheet>
+    </Window>
   )
 }

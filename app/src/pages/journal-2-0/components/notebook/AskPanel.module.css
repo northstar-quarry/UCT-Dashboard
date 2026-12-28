@@ -10,36 +10,42 @@
 .askToggle {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  border: 0;
   background: transparent;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
 }
-.askToggle:hover {
-  color: var(--text-bright);
-  border-color: var(--border-accent);
+.askToggle:hover,
+.askToggle[aria-expanded='true'] {
+  background: var(--set-soft);
+  color: var(--set-bright);
 }
 
 .panel {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 6px);
   right: 0;
   z-index: 50;
-  width: 400px;
+  box-sizing: border-box;
+  width: 420px;
   max-width: calc(100vw - 32px);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: var(--set-shadow-card);
-  padding: 10px;
+  background: var(--set-panel);
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--set-shadow);
+  color: var(--set-text);
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 /* Hung from the toggle's LEFT edge when hanging from the right would cross the clipping
    ancestor's left edge (PanelShell measures; see choosePanelAnchor in AskPanel.jsx). */
@@ -58,91 +64,106 @@
 /* Scope is legible text, never a colour or an icon-only affordance — a
    wrong-scope answer is a trust defect, so the member can always read what
    was searched. */
-.scopeChip {
-  display: inline-flex;
-  align-items: center;
+.scopeLine {
   min-width: 0;
-  font-size: 11px;
+  color: var(--set-bright);
+  font-size: var(--text-md);
   font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--text-bright);
-  background: var(--set-soft-hi);
-  border: 1px solid var(--border-accent);
-  border-radius: 5px;
-  padding: 3px 7px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .closeBtn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 2px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--set-dim);
+  cursor: pointer;
 }
-.closeBtn:hover { color: var(--text-bright); }
+.closeBtn:hover {
+  background: var(--set-soft);
+  color: var(--set-bright);
+}
+
+/* The question and its answer inside another window (the note's AI window): that window's own column. */
+.embedded {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 
 .inputRow {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 .input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  box-sizing: border-box;
+  height: 32px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--field-edge);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 13px;
+  background: var(--set-well);
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-md);
 }
-.input:focus {
-  outline: none;
-  border-color: var(--accent);
+.input::placeholder { color: var(--set-faint); }
+.input:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: -1px;
 }
 .askBtn {
   flex: none;
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: var(--set-soft-hi);
-  color: var(--text-bright);
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  border: 0;
+  background: var(--set-soft-top);
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-base);
   font-weight: 600;
   cursor: pointer;
 }
-.askBtn:disabled { opacity: 0.45; cursor: default; }
+.askBtn:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.askBtn:disabled {
+  color: var(--set-faint);
+  cursor: default;
+}
 
 .errorMsg {
-  font-size: 12px;
-  color: var(--error-ink);
+  font-size: var(--text-md);
+  color: var(--set-bad);
   line-height: 1.5;
 }
 
 /* Surfaced only when the system KNOWS it did not search everything. A banner
    on every answer trains members to ignore the one that matters. */
 .coverage {
-  font-size: 11.5px;
+  font-size: var(--text-base);
   line-height: 1.5;
-  color: var(--warn);
+  color: var(--set-text);
   background: color-mix(in srgb, var(--set-warn) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--set-warn) 22%, transparent);
-  border-radius: 6px;
-  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
 }
+.coverage svg { color: var(--set-warn); }
 
 .answer {
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.65;
-  color: var(--text);
-  max-height: 320px;
+  color: var(--set-text);
+  max-height: min(46vh, 420px);
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-word;
@@ -150,53 +171,50 @@
 
 .citationChip {
   display: inline;
-  padding: 1px 5px;
-  margin: 0 1px;
-  border-radius: 4px;
-  border: 1px solid var(--border-accent);
+  padding: 0 4px;
+  margin: 0 2px;
+  border-radius: var(--radius-sm);
+  border: 0;
   background: var(--set-soft-hi);
-  color: var(--text-bright);
-  font-size: 11.5px;
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-base);
   font-weight: 600;
   cursor: pointer;
   vertical-align: baseline;
 }
-.citationChip:hover {
-  background: var(--set-soft-hi);
-  border-color: var(--border-accent);
-}
+.citationChip:hover { background: var(--set-selected); }
 
 .sources {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--set-line);
   padding-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 .sourcesTitle {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
+  padding: 0 8px;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--set-dim);
   margin-bottom: 2px;
 }
 .sourceRow {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   width: 100%;
-  padding: 5px 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
   background: none;
-  color: var(--text);
-  font-size: 12px;
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-base);
   text-align: left;
   cursor: pointer;
 }
-.sourceRow:hover {
-  border-color: var(--border);
-  background: color-mix(in srgb, var(--set-tint) 3%, transparent);
-}
+.sourceRow:hover { background: var(--set-soft); }
 .sourceNum {
   flex: none;
   width: 18px;
@@ -204,11 +222,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--set-soft-hi);
-  color: var(--text-bright);
-  font-size: 10.5px;
-  font-weight: 700;
+  color: var(--set-bright);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 /* TERM-050: the label and its origin chip are drawn by S8's <Provenance>.
    This class only lays that wrapper out in the row: it takes the label's old
@@ -218,7 +237,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 .sourceProvenance > :first-child {
   flex: 1;
@@ -227,14 +246,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Where the words came from ("Scanned text"): a quiet word at the end of the row, like the precision beside it. */
+.sourceProvenance > [data-testid='provenance-origin'] {
+  padding: 0;
+  border: 0;
+  color: var(--set-faint);
+  font-size: var(--text-sm);
+  letter-spacing: normal;
+  text-transform: none;
+}
 /* Precision is stated in words, never by colour alone. */
 .sourceApprox {
   flex: none;
-  font-size: 10px;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
+  font-size: var(--text-sm);
+  color: var(--set-faint);
 }
 
 /* ⚰️ `.sourceScanned` (Wave P3 §35's quiet scanned-text chip) moved to S8's
@@ -245,7 +270,6 @@
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
@@ -261,15 +285,16 @@
   .citationChip {
     min-height: var(--tap-min, 44px);
   }
-  .askToggle, .askBtn { padding: 0 14px; }
+  .askToggle, .askBtn { padding: 0 12px; }
   .closeBtn { min-width: var(--tap-min, 44px); }
-  .input { height: var(--tap-min, 44px); font-size: 16px; /* no iOS zoom */ }
+  .input { height: var(--tap-min, 44px); font-size: var(--text-xl); /* no iOS zoom */ }
   /* Fin-ai K7: the chip measured 32 x 44 at 390: tall enough, too narrow. A REAL 44 px box,
      never a wider invisible hit area: two real boxes side by side cannot overlap, so
      run-together chips `[1][2]` each keep their own source (the in-note chip's `::after`
      extension once let `[2]` open source 3; see AskCitationView.module.css, which hands this
      width back for a chip inside a line of prose). */
-  .citationChip { padding: 4px 8px; min-width: var(--tap-min, 44px); text-align: center; }
+  /* The box is the finger's; what is drawn is the small chip inside its clear border. */
+  .citationChip { min-width: var(--tap-min, 44px); padding: 2px 8px; border: 9px solid transparent; border-radius: var(--radius-xl); background-clip: padding-box; text-align: center; }
 }
 
 /* PHONE / TOUCH — geometry belongs to `Sheet` now (see PanelShell). A
@@ -298,19 +323,29 @@
 }
 
 /* G-064 — Insert an answer into a note. */
-.insertRow { display: flex; margin-top: 10px; }
+.insertRow { display: flex; }
 .insertBtn {
   display: inline-flex;
   align-items: center;
-  padding: 6px 10px;
-  font-size: 12px;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--border);
+  min-height: 30px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--set-text);
+  background: var(--set-soft);
+  border: 0;
   border-radius: var(--radius-md);
   cursor: pointer;
 }
-.insertBtn:disabled { opacity: 0.6; cursor: default; }
+.insertBtn:hover:not(:disabled) {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
+.insertBtn:disabled {
+  color: var(--set-faint);
+  cursor: default;
+}
 @media (max-width: 1024px) {
   .insertBtn { min-height: var(--tap-min, 44px); }
 }

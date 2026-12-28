@@ -9,7 +9,7 @@
 // PURE / deterministic given its inputs (no Date.now / new Date()); every
 // value dash-guarded — an empty month never throws or draws "undefined".
 
-import { moneySigned } from '../../../lib/journal-2-0'
+import { dateWord, moneySigned } from '../../../lib/journal-2-0'
 
 const W = 1200
 const H = 630
@@ -98,7 +98,7 @@ function drawCard(ctx, monthLabel, days, totals) {
   }
 
   const statsY = 470
-  const cellW = (W - PAD * 2) / 4
+  const cellW = (W - PAD * 2) / 3
   const cells = [
     { label: 'TRADES', value: t.tradeCount != null ? String(t.tradeCount) : DASH, color: TEXT },
     {
@@ -107,13 +107,8 @@ function drawCard(ctx, monthLabel, days, totals) {
       color: TEXT,
     },
     {
-      label: 'GREEN DAYS',
-      value: traded.length ? `${green.length} / ${traded.length}` : DASH,
-      color: GOLD,
-    },
-    {
       label: 'BEST DAY',
-      value: best ? `${moneySigned(best.pnlDollar ?? null)} (${best.date})` : DASH,
+      value: best ? `${moneySigned(best.pnlDollar ?? null)} (${dateWord(best.date, Number(best.date.slice(0, 4)))})` : DASH,
       color: best ? pnlColor(best.pnlDollar) : TEXT,
     },
   ]
