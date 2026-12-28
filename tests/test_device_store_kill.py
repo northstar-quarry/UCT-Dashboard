@@ -209,7 +209,8 @@ def test_a_chart_speed_cookie_failure_does_not_lose_the_device_kill(auth):
 def test_an_unreadable_kill_never_raises_and_never_costs_the_other(auth, monkeypatch, unreadable):
     """The parsers are read INSIDE the tries (review of #2583, LOW-2: `_set_chart_speed_cookie` used to evaluate them as
     arguments, outside any try). A kill that cannot be read gets NO header, neither a set nor a deletion, so the
-    browser keeps what it holds (a kill once seen stays until an auth answer says otherwise); the other is written."""
+    browser keeps what it holds (a kill once seen stays until an auth answer says otherwise); the other is written.
+    (2026-12-28) ...and so is the extended-hours packs' switch after it (`_set_eth_packs_cookie`, off here: a deletion)."""
     def boom():
         raise RuntimeError("env unreadable")
 
@@ -220,8 +221,9 @@ def test_an_unreadable_kill_never_raises_and_never_costs_the_other(auth, monkeyp
     auth._set_chart_speed_cookie(r)    # must not raise
     other = "uct_device_store" if unreadable == "speed" else "uct_chart_speed"
     got = r.headers.getlist("set-cookie")
-    assert [h.split("=", 1)[0] for h in got] == [other], got
+    assert [h.split("=", 1)[0] for h in got] == [other, auth.ETH_PACKS_COOKIE], got
     assert got[0].startswith(f"{other}=0;")
+    assert "max-age=0" in got[1].lower()
 
 
 #: (CHART_SPEED_ENABLED, DEVICE_STORE_ENABLED) -> the values the auth path must write: (uct_chart_speed, uct_device_store),
@@ -243,7 +245,10 @@ AUTH_WIRE = [
 def test_the_auth_path_wire_exactly(auth, speed, device, speed_value, device_value):
     """The auth path's WHOLE Set-Cookie list, byte for byte and in order, against `_set_kill_cookie` called with the
     values the mapping must produce. Green on the implementation before the review of #2583 and after it: one helper
-    now states the mapping for both writers, and this answer must not move."""
+    now states the mapping for both writers, and this answer must not move.
+    (2026-12-28) A third cookie follows the two kills on the auth path only: the extended-hours packs' switch
+    (`_set_eth_packs_cookie`), a deletion while ETH_PACKS_ENABLED is unset, as here. The two kills' own bytes and order
+    are as they were; tests/test_eth_packs_switch.py pins all three together."""
     _set(SPEED_ENV, speed)
     _set(ENV, device)
     r = Response()
@@ -252,6 +257,8 @@ def test_the_auth_path_wire_exactly(auth, speed, device, speed_value, device_val
     auth._set_kill_cookie(want, auth.CHART_SPEED_COOKIE, speed_value)
     auth._set_kill_cookie(want, auth.DEVICE_STORE_COOKIE, device_value)
     assert len(want.headers.getlist("set-cookie")) == 2
+    assert r.headers.getlist("set-cookie")[:2] == want.headers.getlist("set-cookie")
+    auth._set_kill_cookie(want, auth.ETH_PACKS_COOKIE, None)
     assert r.headers.getlist("set-cookie") == want.headers.getlist("set-cookie")
 
 
