@@ -36,6 +36,16 @@ describe('the preset boards', () => {
     const slots = board.widgets.filter(w => !isDocked(w))
     expect(slots.reduce((n, w) => n + w.w * w.h, 0)).toBe(COLS * SCREEN_ROWS)
   })
+  // A tablet held upright (820 wide) is the narrowest screen that draws a third of a board as a third: a column is 67px there,
+  // the card's "…" and edges take 52 and a letter about 6.6 (measured 2026-12-28, "Days by weekday" was cut off).
+  it('gives tabs that share a slot names that fit side by side on a tablet', () => {
+    const tight = PRESETS.flatMap(p => p.widgets.map((host, i) => {
+      const names = [host, ...p.widgets.filter(w => w.tabOf === i)].map(w => w.title || WIDGETS[w.type].name)
+      const need = names.reduce((n, name) => n + name.length * 6.6 + 16, 0)
+      return names.length > 1 && need > host.w * 67 - 52 ? `${p.id}: ${names.join(' | ')}` : null
+    }).filter(Boolean))
+    expect(tight).toEqual([])
+  })
   it.each(PRESETS.map(p => [p.id, p]))('%s puts each of its tabs in the slot it names', (_id, p) => {
     const board = boardFromPreset(p, 'b-x', TYPES)
     p.widgets.forEach((w, i) => expect(board.widgets.find(o => o.id === `w-x-${i + 1}`).opts?.dock).toBe(w.tabOf === undefined ? undefined : `w-x-${w.tabOf + 1}`))

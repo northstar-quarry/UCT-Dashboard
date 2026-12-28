@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import BuiltWidgetEmbed from '../BuiltWidgetEmbed'
 import { wholeDollars } from './builtModel'
-import { clipName, nameW } from './svg'
+import { clipName, nameLines, nameW } from './svg'
 import BarView, { VALUE_MAX, VALUE_SLACK, valueLines, lineWidth } from './BarView'
 import HeatView, { TEXT_MIN_CELL, MAX_CELL, SNAP_SLOP, cellLines } from './HeatView'
 import LineView, { nearestIndex, readoutPlace } from './LineView'
@@ -1636,6 +1636,12 @@ describe('a row name on a board: whole when it fits', () => {
     expect(names(show({ board: true, width }).container)).toEqual(['Held loser too long', 'Chased the entry', 'FOMO entry'])
   })
   it('one that cannot fit is cut to its room, at a word\'s end when it falls there', () => {
+    // a row with room for two lines splits a long name at the word that leaves them most even, and cuts it only when a line alone is too wide
+    expect(nameLines('Opening range break', 115, 2)).toEqual(['Opening', 'range break'])
+    expect(nameLines('Pullback to 21 EMA', 115, 2)).toEqual(['Pullback', 'to 21 EMA'])
+    expect(nameLines('Opening range break', 115, 1)).toEqual([clipName('Opening range break', 115)])
+    expect(nameLines('VCP', 115, 2)).toEqual(['VCP'])
+    expect(nameLines('Consolidation breakout', 60, 2)).toEqual([expect.stringMatching(/^Con.*…$/), 'breakout'])
     expect(clipName('Held loser too long', 60)).toBe('Held lo…')
     expect(clipName('Held loser too long', 44)).toBe('Held…')
     for (const w of [40, 45, 60, 90]) expect(nameW(clipName('MMMM WWWW illicit', w).replace('…', 'm'))).toBeLessThanOrEqual(w)

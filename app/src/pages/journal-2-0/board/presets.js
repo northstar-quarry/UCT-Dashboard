@@ -24,7 +24,7 @@ export const PRESETS = Object.freeze([
   { id: 'calendar', name: 'Calendar', starter: true, section: true, blurb: 'The month day by day, with how each weekday goes.',
     widgets: [
       W('month-calendar', 0, 0, 8, 16),
-      W('daily-pnl', 8, 0, 4, 8), W('weekday-net', 8, 8, 4, 8), W('day-result', 8, 8, 4, 8, { tabOf: 2 }),
+      W('daily-pnl', 8, 0, 4, 8), W('weekday-net', 8, 8, 4, 8, { title: 'By weekday' }), W('day-result', 8, 8, 4, 8, { tabOf: 2, title: 'Average day' }),
     ] },
   { id: 'notebook', name: 'Notebook', starter: true, section: true, blurb: 'Your whole Notebook, edge to edge. Add a widget and it makes room.',
     widgets: [W('notebook-page', 0, 0, 12, SCREEN_ROWS)] },
@@ -34,13 +34,13 @@ export const PRESETS = Object.freeze([
       W('results', 0, 0, 12, 3),
       W('equity-curve', 0, 3, 8, 7), W('setup-net', 8, 3, 4, 7),
       W('daily-pnl', 0, 10, 4, 6), W('monthly-pnl', 0, 10, 4, 6, { tabOf: 3 }),
-      W('weekday-net', 4, 10, 4, 6, { title: 'By weekday' }), W('hour-net', 4, 10, 4, 6, { tabOf: 5, title: 'By hour' }), W('hold-net', 4, 10, 4, 6, { tabOf: 5, title: 'By hold time' }),
-      W('symbol-table', 8, 10, 4, 6, { title: 'By symbol' }), W('long-short', 8, 10, 4, 6, { tabOf: 8, title: 'By side' }), W('r-distribution', 8, 10, 4, 6, { tabOf: 8 }),
+      W('weekday-net', 4, 10, 4, 6, { title: 'Weekday' }), W('hour-net', 4, 10, 4, 6, { tabOf: 5, title: 'Hour' }), W('hold-net', 4, 10, 4, 6, { tabOf: 5, title: 'Hold time' }),
+      W('symbol-table', 8, 10, 4, 6, { title: 'Symbol' }), W('long-short', 8, 10, 4, 6, { tabOf: 8, title: 'Side' }), W('r-distribution', 8, 10, 4, 6, { tabOf: 8, title: 'R multiple' }),
     ] },
   { id: 'compass', name: 'Compass', starter: true, section: true, blurb: 'Talk to your coach, with the reviews and recaps it wrote beside you.',
     widgets: [
       W('coach-chat', 0, 0, 7, 16),
-      W('week-review', 7, 0, 5, 16), W('day-recap', 7, 0, 5, 16, { tabOf: 1 }), W('trader-profile', 7, 0, 5, 16, { tabOf: 1 }),
+      W('week-review', 7, 0, 5, 16), W('day-recap', 7, 0, 5, 16, { tabOf: 1 }), W('trader-profile', 7, 0, 5, 16, { tabOf: 1, title: 'About you' }),
     ] },
   { id: 'edge', name: 'Edge', blurb: 'Where your edge is: by setup, symbol, side, time of day and hold time.',
     widgets: [

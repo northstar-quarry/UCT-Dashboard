@@ -175,6 +175,16 @@ export function clipName(text, maxW, px = 12) {
   return `${all.slice(0, n).join('').trimEnd()}…`
 }
 
+/** A name on one line when it fits, else on two at the word that leaves them most even (the row has room for `lines`). Each line
+ *  is cut only when it alone is too wide. */
+export function nameLines(text, maxW, lines = 1, px = 12) {
+  const words = String(text ?? '').split(' ')
+  if (lines < 2 || words.length < 2 || nameW(text, px) <= maxW) return [clipName(text, maxW, px)]
+  const cuts = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')])
+  const wide = (pair) => Math.max(...pair.map((t) => nameW(t, px)))
+  return cuts.reduce((best, pair) => (wide(pair) < wide(best) ? pair : best)).map((t) => clipName(t, maxW, px))
+}
+
 /** `n` evenly spaced positions across [a, b] (one in the middle when there is one). */
 export function spread(n, a, b) {
   if (n <= 1) return [(a + b) / 2]
