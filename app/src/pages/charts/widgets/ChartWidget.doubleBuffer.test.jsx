@@ -1168,9 +1168,11 @@ const paneRenders = () => Object.values(renders.pane).reduce((a, b) => a + b, 0)
 const lastBarsOf = (sym, tf = 'D') => [...renders.reports].reverse().find((r) => r.sym === sym && (r.bars?.[1] === 'W') === (tf === 'W'))?.bars ?? null
 /** The store takes other bars for `sym` than its charts drew; the charts on screen take them at once, a hidden chart's
  *  re-render WAITS (`tell`: which charts are told at all, by the props each holds). */
-const storeMoves = (sym, n, tell = () => true) => {
-  renders.storeBars[sym] = Object.freeze([sym, n])
-  renders.storeBars[`${sym}@W`] = Object.freeze([sym, 'W', n])
+// (`rows`: how many rows the store then holds for it, when the count matters: the freshen's row cap reads it)
+const storeMoves = (sym, n, tell = () => true, rows = 0) => {
+  const of = (head) => { if (!(rows > head.length)) return Object.freeze(head); const a = new Array(rows).fill(0); head.forEach((v, i) => { a[i] = v }); return Object.freeze(a) }
+  renders.storeBars[sym] = of([sym, n])
+  renders.storeBars[`${sym}@W`] = of([sym, 'W', n])
   storeRev += 1
   act(() => { for (const cb of [...renders.feed]) { const q = renders.feedOf.get(cb)?.(); if (q && tell(q)) cb() } })
 }
@@ -1377,9 +1379,6 @@ test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is r
   expect(layers('shadow').map(symIn), 'NON-VACUITY: both hidden layers took the next row').toEqual(['CCC', 'CCC'])
   // both charts' hidden layers behind, both re-renders waiting
   dbm.__resetDoubleBufferStatsForTests()
-  // (E1 of the second review: more than one chart is freshened only when the page's estimate of their total is within the
-  // press budget. This page's freshens have cost 3 ms: two of them fit.)
-  dbm.doubleBufferStats().freshenMs.push(3)
   storeMoves('CCC', 2)
   p = pressCounted('CCC')
   expect(p.decided, `the pair did not swap (freshened ${dbm.doubleBufferStats().freshened}, refused ${dbm.doubleBufferStats().freshenRefused})`).toBe('applied')
@@ -1392,26 +1391,44 @@ test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is r
   expect(groupFreshenStats().many, 'the pair was not counted as one press of many').toBe(1)
 })
 
-// ── E1 (the second review of #6671): the press pays the sum ──
-// (with no freshen yet on the page the estimate is each layer's own pass of the row: useDoubleBuffer.freshen F19 and
-// handoffGroups.freshen G16; here the page's own freshens decide)
-for (const [name, seed] of [['one freshen of 12 ms on the page (24 for the pair)', [12]], ['freshens that cost 12 ms each (24 for the pair)', [12, 12, 12]]]) {
-  test(`W24g a linked pair, both waiting, ${name}: nobody is freshened, the press is the React switch`, async () => {
-    await w24({ second: true })
-    const layers = (role) => [...document.querySelectorAll(`[data-db-layer="${role}"]`)]
-    expect(layers('shadow').map(symIn), 'NON-VACUITY: two charts, each with the row ahead on its hidden layer').toEqual(['BBB', 'BBB'])
-    dbm.__resetDoubleBufferStatsForTests()
-    for (const ms of seed) dbm.doubleBufferStats().freshenMs.push(ms)
-    const was = groupFreshenStats()
-    storeMoves('BBB', 2)
-    const p = pressCounted('BBB')
-    expect(p.decided, 'a pair whose freshens would cost what its React switch costs was freshened').not.toBe('applied')
-    expect(dbm.doubleBufferStats().freshened, 'a chart was freshened for a press that took the React switch').toBe(0)
-    expect(groupFreshenStats().manyHeld - was.manyHeld, 'the held pair was not counted').toBe(1)
-    expect(groupFreshenStats().many - was.many).toBe(0)
-    await rest()
-    expect(layers('front').map(symIn)).toEqual(['BBB', 'BBB'])
-    expect(dbm.doubleBufferStats().stalePending.sym, 'the React-rendered charts are not in stalePending').toBe(2)
-  })
-}
-// ── (end of E1) ──
+// ── (the referee's runs on #6671) a layer too deep is not freshened: doubleBuffer FRESHEN_MAX_ROWS ──
+// (ONE 60-minute chart holding 32,196 and 40,875 rows cost its press 41 and 25.4 ms of handler)
+test('W24g ONE chart whose hidden layer will hold a deep history: it is not freshened, the press is the React switch; a shallow one is', async () => {
+  await w24()
+  dbm.__resetDoubleBufferStatsForTests()
+  const was = groupFreshenStats()
+  // the row's deep history lands in the store (40,000 rows); the hidden chart drew its first page and its re-render waits
+  storeMoves('BBB', 2, () => true, 40000)
+  expect(renders.storeBars.BBB.length, 'NON-VACUITY: the store holds 40,000 rows for the row').toBe(40000)
+  let p = pressCounted('BBB')
+  expect(p.decided, 'a layer over the row cap was freshened in the press').not.toBe('applied')
+  expect(dbm.doubleBufferStats().freshened).toBe(0)
+  expect(dbm.doubleBufferStats().freshenHeld.rows, 'the press held back was not counted').toBeGreaterThan(0)
+  expect([groupFreshenStats().one - was.one, groupFreshenStats().many - was.many]).toEqual([0, 0])
+  await rest()
+  expect(symIn(layer('front')), 'the React switch did not show the row').toBe('BBB')
+  expect(symIn(layer('shadow')), 'NON-VACUITY: the hidden layer took the next row').toBe('CCC')
+  // CONTROL: the same press on a shallow layer freshens and swaps
+  storeMoves('CCC', 2, () => true, 1500)
+  p = pressCounted('CCC')
+  expect(p.decided, 'a shallow layer was not freshened').toBe('applied')
+  expect(dbm.doubleBufferStats().freshened).toBe(1)
+  expect(dbm.doubleBufferStats().freshenCosts.map((c) => c.rows)).toEqual([1500])
+  expect(groupFreshenStats().one - was.one).toBe(1)
+})
+
+test('W24h a linked pair, both waiting, their layers deep: nobody is freshened, the press is the React switch', async () => {
+  await w24({ second: true })
+  const layers = (role) => [...document.querySelectorAll(`[data-db-layer="${role}"]`)]
+  expect(layers('shadow').map(symIn), 'NON-VACUITY: two charts, each with the row ahead on its hidden layer').toEqual(['BBB', 'BBB'])
+  dbm.__resetDoubleBufferStatsForTests()
+  const was = groupFreshenStats()
+  storeMoves('BBB', 2, () => true, 40000)
+  const p = pressCounted('BBB')
+  expect(p.decided, 'a pair of deep layers was freshened').not.toBe('applied')
+  expect(dbm.doubleBufferStats().freshened).toBe(0)
+  expect(dbm.doubleBufferStats().freshenHeld.rows).toBeGreaterThan(0)
+  expect([groupFreshenStats().one - was.one, groupFreshenStats().many - was.many]).toEqual([0, 0])
+  await rest()
+  expect(layers('front').map(symIn)).toEqual(['BBB', 'BBB'])
+})

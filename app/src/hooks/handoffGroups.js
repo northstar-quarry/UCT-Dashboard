@@ -251,13 +251,8 @@ export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = fa
   return applied ? 'applied' : true
 }
 
-/** The most the freshens of ONE press may be estimated to cost together when more than one chart is freshened, ms: the
- *  sprint's bound on a press handler (a frame). */
-export const FRESHEN_PRESS_BUDGET_MS = 16
-// presses that freshened ONE chart (`one`), more than one (`many`), and presses whose charts were NOT freshened because
-// their estimated total was over the budget or unknown (`manyHeld`: the React switch; `manyUnknown`: those of them where
-// a member could give no estimate at all). On `window.__uctGroupFreshen`.
-const _pressFreshens = { one: 0, many: 0, manyHeld: 0, manyUnknown: 0 }
+// presses that freshened ONE chart (`one`) and more than one (`many`), for the count test. On `window.__uctGroupFreshen`.
+const _pressFreshens = { one: 0, many: 0 }
 export function groupFreshenStats() { return { ..._pressFreshens } }
 try { if (typeof window !== 'undefined') window.__uctGroupFreshen = _pressFreshens } catch { /* no window */ }
 /** (2026-12-28, design A; see decideGroupShow) Phase 1: every member answers `freshenWould` ('swap' | 'freshen' | no), and
@@ -272,23 +267,12 @@ function _freshenThenSwap(entries, sym, canSwap, press = null) {
     else if (w !== 'swap') return false
   }
   if (!stale.length) return false   // (nothing to freshen: whatever refused the swap above still does)
-  // ⭐ (2026-12-28, the second review of #6671, E1) THE PRESS PAYS THE SUM. Each freshen is a hidden chart's render and
-  // pass inside this handler. One chart is the clear win (10 to 16 ms against a React switch of 20 to 40). Two were
-  // measured at 32 ms on an arrow, the cost of the both-charts React switch they replace (27 to 37 ms), so nothing is
-  // gained. MORE THAN ONE chart is freshened only when the members' own estimates (`freshenCost`: the page's recent
-  // freshens) add up to FRESHEN_PRESS_BUDGET_MS or less; an estimate nobody can give counts as over. Otherwise nothing
-  // is rendered and the press is the React switch, as before the freshener. Counted per PRESS (groupFreshenStats).
-  if (stale.length > 1) {
-    let sum = 0
-    for (const m of stale) {
-      let c = null
-      try { c = typeof m.freshenCost === 'function' ? m.freshenCost(sym) : null } catch { c = null }
-      if (!(typeof c === 'number' && c >= 0)) { sum = Infinity; break }
-      sum += c
-    }
-    if (!(sum <= FRESHEN_PRESS_BUDGET_MS)) { _pressFreshens.manyHeld += 1; if (sum === Infinity) _pressFreshens.manyUnknown += 1; return false }
-    _pressFreshens.many += 1
-  } else _pressFreshens.one += 1
+  // (2026-12-28, the referee's runs on #6671) What a freshen costs follows the ROWS its layer will hold, not how many
+  // charts a press freshens, so nothing is added up here: each chart refuses for itself a layer too deep to be worth
+  // freshening (its `freshenWould` is then no: chart/doubleBuffer FRESHEN_MAX_ROWS), and one "no" is the React switch
+  // for all, as above. Counted per PRESS (groupFreshenStats).
+  if (stale.length > 1) _pressFreshens.many += 1
+  else _pressFreshens.one += 1
   for (const m of stale) {
     let ok = false
     try { ok = m.freshenForSwap(sym, press) === true } catch { ok = false }
@@ -403,7 +387,7 @@ export function groupReady(group, sym, id, show, tf = null, holds = null) {
 
 /** @internal tests: forget every round and decision (members unregister through their own cleanup). */
 export function __resetHandoffGroupsForTests() {
-  _pressFreshens.one = 0; _pressFreshens.many = 0; _pressFreshens.manyHeld = 0; _pressFreshens.manyUnknown = 0
+  _pressFreshens.one = 0; _pressFreshens.many = 0
   for (const r of _rounds.values()) if (r.timer) clearTimeout(r.timer)
   _rounds.clear()
   _seq = 0

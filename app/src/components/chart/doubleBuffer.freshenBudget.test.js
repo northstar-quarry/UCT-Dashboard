@@ -12,7 +12,9 @@
 //      after FRESHEN_BUDGET_MIN_SAMPLES of its own the freshen is judged on itself, whatever the pointer verdict still says
 //   B6 a verdict that clears starts the next over-budget wait afresh
 //   B7 the counts: freshenHeld by why, freshenThrew, freshenOver; reset with the stats
-//   B8 (the second review, E1) freshenEstimate: what ONE freshen costs on this page (one sample is enough; null with none)
+//   B8 (the referee's runs on #6671) the row cap: a layer whose pass will hold more than FRESHEN_MAX_ROWS rows is too
+//      deep to freshen; an unknown count is not refused by it
+//   B9 `freshenCosts`: each freshen with the rows its layer held; bounded; reset with the stats
 import { describe, it, expect, beforeEach } from 'vitest'
 import * as db from './doubleBuffer'
 
@@ -112,16 +114,16 @@ describe('the freshen budget', () => {
   })
 
   it('B7 the counts, and their reset', () => {
-    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 0 })
+    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 0, rows: 0 })
     db.noteFreshenHeld('budget'); db.noteFreshenHeld('budget'); db.noteFreshenHeld('backoff')
     db.noteFreshenThrew()
-    expect(stats().freshenHeld).toEqual({ budget: 2, backoff: 1 })
+    expect(stats().freshenHeld).toEqual({ budget: 2, backoff: 1, rows: 0 })
     expect(stats().freshenThrew).toBe(1)
     ran(BUDGET * 2, 1); ran(BUDGET * 2, 2); ran(BUDGET * 2, 3)
     expect(stats().freshenOver).toBe(true)
     expect(db.freshenAllowed(4)).toBe(false)
     db.__resetDoubleBufferStatsForTests()
-    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 0 })
+    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 0, rows: 0 })
     expect(stats().freshenThrew).toBe(0)
     expect(stats().freshenOver).toBe(false)
     expect(db.freshenAllowed(4), 'the reset kept the samples').toBe(true)
@@ -132,20 +134,30 @@ describe('the freshen budget', () => {
     expect(stats().freshenMissed).toBe(1)
   })
 
-  // ── E1 (the second review of #6671): the press pays the sum ──
-  it('B8 freshenEstimate: the median of the recent freshens, from the first one on; null with none', () => {
-    expect(db.freshenEstimate()).toBe(null)
-    ran(14, 1)
-    expect(db.freshenEstimate(), 'one sample is an estimate').toBe(14)
-    expect(db.freshenMedian(), 'CONTROL: the budget still waits for its minimum of samples').toBe(null)
-    ran(10, 2)
-    expect(db.freshenEstimate()).toBe(14)
-    ran(9, 3)
-    expect(db.freshenEstimate()).toBe(10)
-    for (let i = 0; i < SAMPLES; i++) ran(4, 10 + i)
-    expect(db.freshenEstimate(), 'old samples leave the window').toBe(4)
+  // ── (the referee's runs on #6671) what a freshen costs follows the rows of its layer ──
+  it('B8 the row cap: over FRESHEN_MAX_ROWS is too deep; an unknown count is not refused by it', () => {
+    expect(db.FRESHEN_MAX_ROWS, 'NON-VACUITY: the number chosen (doubleBuffer.js says why)').toBe(14000)
+    // the layers the referee saw freshened within a frame, and the deepest full pass it saw swap clean
+    for (const rows of [0, 1003, 1783, 11476, 13949, 14000]) expect(db.freshenTooDeep(rows), `${rows} rows`).toBe(false)
+    // one 60-minute chart at these cost its press 41 and 25.4 ms
+    for (const rows of [14001, 16771, 32196, 40875, 62020]) expect(db.freshenTooDeep(rows), `${rows} rows`).toBe(true)
+    for (const unknown of [null, undefined, NaN, Infinity, '40000', {}]) expect(db.freshenTooDeep(unknown), String(unknown)).toBe(false)
+  })
+
+  it('B9 freshenCosts: each freshen with the rows its layer held; bounded; reset with the stats', () => {
+    db.noteFreshen(true, true, 'click', 9.84, 1, 1500.7)
+    db.noteFreshen(true, false, 'sym', 31, 2, 13949)
+    ran(12, 3)                                    // (rows not known: a sample of the budget, no entry here)
+    db.noteFreshen(false, false, 'sym', 5, 4, 900)   // (nothing ran: no sample at all)
+    expect(stats().freshenCosts).toEqual([{ rows: 1500, ms: 9.8 }, { rows: 13949, ms: 31 }])
+    expect(stats().freshenMs).toEqual([9.8, 31, 12])
+    for (let i = 0; i < 80; i++) db.noteFreshen(true, true, 'sym', 7, 10 + i, 1000)
+    expect(stats().freshenCosts.length, 'the log is bounded').toBe(64)
+    db.noteFreshenHeld('rows')
+    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 0, rows: 1 })
     db.__resetDoubleBufferStatsForTests()
-    expect(db.freshenEstimate()).toBe(null)
+    expect(stats().freshenCosts).toEqual([])
+    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 0, rows: 0 })
   })
   // ── (end of E1) ──
 })

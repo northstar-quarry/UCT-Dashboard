@@ -19,7 +19,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { registerMember, decideGroupShow, beginGroupSwitch, decisionFor, subscribeDecisions, __resetHandoffGroupsForTests, __resetScopeForTests, groupFreshenStats, FRESHEN_PRESS_BUDGET_MS } from './handoffGroups'
+import { registerMember, decideGroupShow, beginGroupSwitch, decisionFor, subscribeDecisions, __resetHandoffGroupsForTests, __resetScopeForTests, groupFreshenStats } from './handoffGroups'
 
 let scope
 beforeEach(() => { vi.useFakeTimers(); __resetHandoffGroupsForTests(); scope = {} })
@@ -27,8 +27,8 @@ afterEach(() => { __resetScopeForTests(scope); vi.useRealTimers() })
 
 /** A member whose swap state is `st.can`; `would`: its freshenWould answer; `fresh`: what a freshen makes of it
  *  (true: it can swap afterwards). */
-// `cost`: what it says one freshen of it costs, ms (null: it has no `freshenCost`; a function: called); `asked.cost`: how
-// often it was asked
+// `cost`: a `freshenCost` it offers (the door of an earlier rule: the group must never call it); `asked.cost`: how often
+// it was called
 const member = (log, id, { can = true, would = undefined, fresh = true, swaps = true, bare = false, throws = false, cost = 1, asked = { cost: 0 } } = {}) => {
   const st = { can }
   const m = {
@@ -140,78 +140,44 @@ describe('decideGroupShow: freshen, then swap', () => {
     expect(of(log2, 'freshen')).toEqual(['freshen 1 BBB'])
   })
 
-  // ── E1 (the second review of #6671): the press pays the sum ──
-  it('G12 two stale members whose estimates fit the press budget: both freshen, the group swaps; counted as one press of many', () => {
+  // ── the count per press. (The second review's "the press pays the sum" rule is gone: what a freshen costs follows the
+  // rows of its layer, not the number of charts, so each chart refuses a layer too deep for itself, chart/doubleBuffer
+  // FRESHEN_MAX_ROWS, and its `freshenWould` is then no: G2.) ──
+  it('G12 two stale members: both freshen, the group swaps; counted as one press of many', () => {
     const log = []
-    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen', cost: 5 }))
-    registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen', cost: FRESHEN_PRESS_BUDGET_MS - 5 }))
+    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen' }))
+    registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen' }))
     expect(decideGroupShow(scope, 'g', 'BBB', { swap: true })).toBe('applied')
     expect(of(log, 'freshen')).toEqual(['freshen 1 BBB', 'freshen 2 BBB'])
-    expect(groupFreshenStats()).toEqual({ one: 0, many: 1, manyHeld: 0, manyUnknown: 0 })
+    expect(groupFreshenStats()).toEqual({ one: 0, many: 1 })
   })
 
-  it('G13 two stale members whose estimates add up to more than the press budget: nobody is freshened, the React render', () => {
+  it('G13 ONE stale member: counted as a press of one; a press that freshens nothing is not counted', () => {
     const log = []
-    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen', cost: 10 }))
-    registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen', cost: FRESHEN_PRESS_BUDGET_MS - 9 }))
-    expect(FRESHEN_PRESS_BUDGET_MS, 'NON-VACUITY: the budget is a frame').toBe(16)
-    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true }), 'a press whose freshens cost what its React switch costs was freshened').toBe(true)
-    expect(of(log, 'freshen'), 'a chart was rendered for a press that then took the React render').toEqual([])
-    expect(of(log, 'swap')).toEqual([])
-    expect(decisionFor(scope, 'g')?.sym, 'the decision was not published').toBe('BBB')
-    expect(groupFreshenStats(), 'held on a known total: not counted as unknown').toEqual({ one: 0, many: 0, manyHeld: 1, manyUnknown: 0 })
+    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen' }))
+    registerMember(scope, 'g', 2, member(log, 2))
+    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true })).toBe('applied')
+    expect(of(log, 'freshen')).toEqual(['freshen 1 BBB'])
+    expect(groupFreshenStats()).toEqual({ one: 1, many: 0 })
+    // a member that says no (a layer too deep, a view difference...): nothing freshened, nothing counted
+    __resetScopeForTests(scope); scope = {}
+    const log2 = []
+    registerMember(scope, 'g', 1, member(log2, 1, { can: false, would: 'freshen' }))
+    registerMember(scope, 'g', 2, member(log2, 2, { can: false, would: false }))
+    expect(decideGroupShow(scope, 'g', 'CCC', { swap: true })).toBe(true)
+    expect(of(log2, 'freshen')).toEqual([])
+    expect(groupFreshenStats()).toEqual({ one: 1, many: 0 })
   })
 
-  for (const [name, cost] of [['says no number', () => null], ['has no estimate at all', null], ['throws', () => { throw new Error('x') }], ['says a negative one', -3]]) {
-    it(`G14 two stale members, one that ${name}: nobody is freshened`, () => {
-      const log = []
-      registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen', cost: 1 }))
-      registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen', cost }))
-      expect(decideGroupShow(scope, 'g', 'BBB', { swap: true })).toBe(true)
-      expect(of(log, 'freshen')).toEqual([])
-      expect(groupFreshenStats(), 'a pair held for want of any estimate is counted as such').toEqual({ one: 0, many: 0, manyHeld: 1, manyUnknown: 1 })
-    })
-  }
-
-  it('G15 ONE stale member is never asked its cost: it freshens whatever it says; counted as a press of one', () => {
+  it('G14 the group adds nothing up: no member is asked what a freshen costs, whatever it would say', () => {
     const log = []
     const asked = { cost: 0 }
     registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen', cost: 500, asked }))
-    registerMember(scope, 'g', 2, member(log, 2, { cost: 500, asked }))
-    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true })).toBe('applied')
-    expect(of(log, 'freshen')).toEqual(['freshen 1 BBB'])
-    expect(asked.cost, 'a press that freshens one chart asked for an estimate').toBe(0)
-    expect(groupFreshenStats()).toEqual({ one: 1, many: 0, manyHeld: 0, manyUnknown: 0 })
-  })
-  // (the review of #6688) A BOARD WHOSE CHARTS ALWAYS GO STALE TOGETHER never freshens ONE chart, so it never took a
-  // freshen's sample. Its members answer from the start with what their own hidden layer's pass of the row took
-  // (useDoubleBuffer `cost`; useDoubleBuffer.freshen.test.jsx F19): the pair is decided on that, press after press, and
-  // nothing is freshened to find out.
-  it('G16 a pair that is always stale together: decided from the first press on its layers own pass times; over budget it is never freshened', () => {
-    const log = []
-    const asked = { cost: 0 }
-    // each layer drew its row in 30 and 40 ms: over the budget together
-    const a = member(log, 1, { can: false, would: 'freshen', cost: 30, asked })
-    const b = member(log, 2, { can: false, would: 'freshen', cost: 40, asked })
-    registerMember(scope, 'g', 1, a)
-    registerMember(scope, 'g', 2, b)
-    for (let press = 1; press <= 5; press++) {
-      expect(decideGroupShow(scope, 'g', `S${press}`, { swap: true, now: Date.now() + press * 10_000 }), `press ${press}`).toBe(true)
-    }
-    expect(of(log, 'freshen'), 'a pair over the press budget was freshened').toEqual([])
-    expect(asked.cost, 'NON-VACUITY: every press had an estimate to decide on').toBe(10)
-    expect(groupFreshenStats()).toEqual({ one: 0, many: 0, manyHeld: 5, manyUnknown: 0 })
-  })
-
-  it('G16b ...and where its layers drew their rows within the budget together it freshens from the first press', () => {
-    const log = []
-    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen', cost: 6 }))
-    registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen', cost: 7 }))
-    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true })).toBe('applied')
+    registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen', cost: () => { throw new Error('x') }, asked }))
+    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true }), 'a pair was held on a sum of estimates').toBe('applied')
     expect(of(log, 'freshen')).toEqual(['freshen 1 BBB', 'freshen 2 BBB'])
-    expect(groupFreshenStats()).toEqual({ one: 0, many: 1, manyHeld: 0, manyUnknown: 0 })
+    expect(asked.cost, 'a member was asked what its freshen costs').toBe(0)
   })
-  // ── (end of E1) ──
 
   it('G5 a member without the freshener, or one that throws, is a no', () => {
     const log = []

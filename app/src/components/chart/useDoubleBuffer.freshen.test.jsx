@@ -31,10 +31,10 @@
 //   F16 a page over budget on POINTER draws is held too, and is re-probed the same way (never off until reload)
 //   F17 the stop after a lost freshen is counted `freshenHeld.backoff`; a press with nothing waiting asks no decision
 //   F18 (the second review) a freshen is counted under the press KIND the host handed down (`freshenBy`); none: 'sym'
-//   F19 (E1; the review of #6688) the cost door: before any freshen on the page, what the hidden layer's own pass of the
-//       row took (its re-target to its report), so a pair that is always stale together has an estimate from the
-//       start and nothing is freshened to find out; then the median of the page's own freshens
-//       (the budget's own arithmetic: doubleBuffer.freshenBudget.test.js)
+//   F19 (the referee's runs on #6671) A LAYER TOO DEEP IS NOT FRESHENED: when the rows its pass WILL hold (the store's
+//       now, not the rows it drew) are over FRESHEN_MAX_ROWS, `would` is no before anything is rendered, counted
+//       `freshenHeld.rows`; at the cap it freshens, and the freshen is logged with its rows (`freshenCosts`)
+//       (the cap's own arithmetic: doubleBuffer.freshenBudget.test.js B8, B9)
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -66,7 +66,7 @@ vi.mock('./boardVisibility', async (orig) => {
 })
 
 const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, __setDoubleBufferRevForTests, __endProofTaskForTests, __resetFlipSwapStatsForTests, __resetFreshenForTests, FRESHEN_LOST_BACKOFF_MS, flipSwapStats } = await import('./useDoubleBuffer')
-const { flipFreshenWould, flipFreshen, flipFreshenCost, flipSwapCan, flipSwapApply, flipReadyFor } = await import('./flipReady')
+const { flipFreshenWould, flipFreshen, flipSwapCan, flipSwapApply, flipReadyFor } = await import('./flipReady')
 const { __setPressFreshenForTests } = await import('./pressSwitch')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -481,7 +481,7 @@ describe('useDoubleBuffer: freshen, then swap', () => {
     })
     FR.pending = true
     act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
-    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 1 })
+    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 1, rows: 0 })
     // nothing waiting: the two free questions answer before any view is read
     __resetFreshenForTests()
     FR.pending = false
@@ -508,29 +508,32 @@ describe('useDoubleBuffer: freshen, then swap', () => {
     }
   })
 
-  // ── E1 (the second review of #6671): the press pays the sum ──
-  it('F19 the cost door: before any freshen on the page, what the hidden layer own pass of the row took; then the median of the page freshens', () => {
-    vi.useFakeTimers({ toFake: CLOCK })
-    nf.publishScanNeighbors('AAA', ['BBB'], [])
-    render(<Widget sym="AAA" />)
-    report(0, 'AAA')
-    flushFrames()
-    expect(last.syms, 'NON-VACUITY: the hidden layer was set to the row ahead').toEqual(['AAA', 'BBB'])
-    expect(flipFreshenCost(MEMBER, 'BBB'), 'an estimate for a layer that has not drawn its row yet').toBe(null)
-    // the layer's chart draws the row and reports 23 ms after its re-target
-    act(() => { vi.advanceTimersByTime(23) })
-    report(1, 'BBB')
-    const seed = flipFreshenCost(MEMBER, 'BBB')
-    expect(seed, 'no estimate on a page that never freshened: a pair that is always stale together would never start').not.toBe(null)
-    expect(seed, 'the estimate is not the layer own pass time (re-target to report)').toBeGreaterThanOrEqual(23)
-    expect(seed).toBeLessThan(60)
-    expect(db.freshenEstimate(), 'NON-VACUITY: the page has no freshen of its own').toBe(null)
-    expect(flipFreshenCost(MEMBER, 'CCC'), 'an estimate for a row the layer does not hold').toBe(null)
-    expect(stats().freshened, 'something was freshened to find out').toBe(0)
-    // the page's own freshens, once it has any, are the estimate
-    for (const ms of [9, 30, 12]) db.noteFreshen(true, true, 'sym', ms, performance.now())
-    expect(flipFreshenCost(MEMBER, 'BBB')).toBe(12)
-    expect(db.freshenEstimate()).toBe(12)
+  // ── (the referee's runs on #6671) what a freshen costs follows the rows of its layer ──
+  it('F19 a layer too deep is not freshened: refused on the rows its pass will hold, before anything is rendered; at the cap it freshens', () => {
+    start()
+    goStale()
+    // a deep 60-minute history lands in the store for the row (the layer drew 3 rows of it; an older bar differs: stale)
+    const deep = (n) => Object.freeze(Array.from({ length: n }, (_, i) => bar(i + 1, i === 0 ? 7 : 5)))
+    bars.BBB = deep(db.FRESHEN_MAX_ROWS + 1)
+    rev += 1
+    act(() => { expect(flipFreshenWould(MEMBER, 'BBB'), 'a layer over the row cap would be freshened').toBe(false) })
+    expect(FR.pending, 'the waiting re-render was run').toBe(true)
+    expect(FR.inSync, 'a synchronous pass ran').toEqual([])
+    expect(stats().freshenHeld, 'the press held back was not counted').toEqual({ budget: 0, backoff: 0, rows: 1 })
+    // asked to run all the same: nothing is rendered
+    act(() => { expect(flipFreshen(MEMBER, 'BBB')).toBe(false) })
+    expect(FR.pending).toBe(true)
+    expect(stats().freshened).toBe(0)
+    // CONTROL, at the cap: the same press freshens and swaps, and is logged with its rows
+    __endProofTaskForTests()
+    bars.BBB = deep(db.FRESHEN_MAX_ROWS)
+    rev += 1
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB'), 'a layer AT the cap was refused').toBe('freshen')
+      expect(flipFreshen(MEMBER, 'BBB', 'click')).toBe(true)
+    })
+    expect(stats().freshened).toBe(1)
+    expect(stats().freshenCosts).toEqual([{ rows: db.FRESHEN_MAX_ROWS, ms: expect.any(Number) }])
   })
   // ── (end of E1) ──
 

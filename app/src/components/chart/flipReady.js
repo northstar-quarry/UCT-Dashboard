@@ -64,7 +64,7 @@ export function flipSwapApply(member, sym) {
 // the swap that needs no render came on 12-19.
 const _freshens = new WeakMap()
 /** `member`'s double buffer freshens through `{ would(sym) -> 'swap' | 'freshen' | false, run(sym, kind) -> boolean }`; null
- *  takes it away. `cost(sym) -> ms | null` (optional): what one freshen of it is estimated to cost (flipFreshenCost). */
+ *  takes it away. */
 export function setFlipFreshen(member, api) {
   if (!member || typeof member !== 'object') return
   if (api && typeof api.would === 'function' && typeof api.run === 'function') _freshens.set(member, api)
@@ -85,14 +85,6 @@ export function flipFreshen(member, sym, kind = null) {
   const api = _freshens.get(member)
   if (!api) return false
   try { return api.run(sym, kind) === true } catch { return false }
-}
-/** What one freshen of `member` is estimated to cost, ms (its page's recent freshens); null: nobody can say (no freshener,
- *  no sample yet, a throw). The group adds them up before it freshens more than one chart in a press (handoffGroups). */
-export function flipFreshenCost(member, sym) {
-  if (!member || typeof member !== 'object') return null
-  const api = _freshens.get(member)
-  if (!api || typeof api.cost !== 'function') return null
-  try { const c = api.cost(sym); return typeof c === 'number' && Number.isFinite(c) && c >= 0 ? c : null } catch { return null }
 }
 
 /** `member`'s double buffer answers flipReadyFor through `fn(sym) -> boolean`; null takes it away. `soon(sym) -> boolean`

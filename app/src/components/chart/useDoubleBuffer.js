@@ -50,7 +50,7 @@ import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/bar
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, freshenEstimate } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, freshenTooDeep } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
 import { isRatioSymbol } from '../../lib/ratioSymbol'
@@ -556,8 +556,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // in this task ({ tok, sym }): the press it belongs to says so in its log entry (`fresh`: swapped, or React-rendered after all)
   const wouldRef = useRef(null)
   const freshRef = useRef(null)
-  // (per layer: the row it last reported and what that pass took, ms: `cost`, below)
-  const passMsRef = useRef({})
   // (the mirror, defined below the probe's effect: `mirrorNow` of the render that last committed; read when a freshen runs)
   const mirrorNowRef = useRef(null)
   const freshenedNow = (s) => { const fr = freshRef.current; return !!(fr && fr.tok === _task && fr.sym === s) }
@@ -652,6 +650,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // (the review of #6671, 9) the two free questions first: a re-render WAITING on a layer that has reported. A press
       // with nothing to freshen asks nothing else (it paid two more decisions before it took the React switch).
       if (!hasPendingCurrent(handles[h]) || !reportsRef.current[h]) return null
+      // ⛔ A LAYER TOO DEEP IS NOT FRESHENED (doubleBuffer FRESHEN_MAX_ROWS: what a freshen costs follows the rows its pass
+      // will hold, and deep it is no cheaper than the React switch). The rows the pass WILL hold: the store's now for
+      // the row this layer reported (`barsNowFor`: the array its chart is handed; read, never made), not the rows it
+      // drew. Refused here, before anything is rendered; counted (`freshenHeld.rows`).
+      let rows = null
+      try { const now = barsNowFor(reportsRef.current[h]); rows = now ? now.length : null } catch { rows = null }
+      if (freshenTooDeep(rows)) { noteFreshenHeld('rows'); return null }
       // ⛔ THE FRESHEN'S OWN BUDGET (doubleBuffer freshenAllowed: its measured cost on this page, one re-probe per
       // FRESHEN_REPROBE_MS; the press pre-render's verdict only until it has samples of its own), then the stop after a
       // freshen that did not end in a swap. Both counted (`freshenHeld`): this press had something to freshen.
@@ -667,7 +672,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const now = decideRef.current(s, b, ok, set, cut, anch)
         if (now.d.flip || now.d.why !== 'stale' || now.s !== h) return null
         if (decideRef.current(s, b, ok, set, cut, anch, null, { asIfCurrent: true }).d.flip !== true) return null
-        return { tok: _taskNow(), sym: s, b, h }
+        return { tok: _taskNow(), sym: s, b, h, rows }
       } catch { return null }
     }
     setFlipFreshen(member, {
@@ -678,24 +683,6 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const t = freshenTarget(s)
         wouldRef.current = t
         return t ? 'freshen' : false
-      },
-      // ⭐ WHAT ONE FRESHEN OF THIS CHART IS ESTIMATED TO COST (the group adds its members' before it freshens more than
-      // one in a press: hooks/handoffGroups FRESHEN_PRESS_BUDGET_MS). The page's own freshens when it has any
-      // (doubleBuffer freshenEstimate: their median). ⭐ (2026-12-28, the review of #6688) BEFORE ANY, the time this
-      // hidden layer's own pass of the row took, from its re-target to its report (the stage clock, `toReport`): a
-      // freshen is that layer's render and pass again on the same rows, and the first pass of a row also waits for its
-      // lane and draws every series from nothing, so it is the larger of the two. A board whose charts always go
-      // stale together never freshens ONE chart, so it never took a sample and its pairs had no estimate at all: every
-      // such press was held, whatever its charts cost. With this a pair is freshened from the start where its two
-      // layers drew their rows within the press budget together, and held where they did not; nothing is freshened
-      // to find out.
-      cost: (s) => {
-        const known = freshenEstimate()
-        if (known != null) return known
-        const b = bufRef.current
-        const h = IDX.find((i) => i !== b.front)
-        const p = h != null ? passMsRef.current[h] : null
-        return p && String(b.syms[h] || '').toUpperCase() === p.sym && String(s || '').toUpperCase() === p.sym ? p.ms : null
       },
       run: (s, kind = null) => {
         // (the answer `would` just gave, in this task, on these layers; anything else is asked again)
@@ -722,7 +709,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         freshRef.current = ran > 0 ? { tok: _taskNow(), sym: s } : null
         const t1 = _now()
         // (the press's kind, as the host handed it down: 'click', 'arrow', 'typed', 'button'; none said: 'sym')
-        noteFreshen(ran > 0, swaps, typeof kind === 'string' && /^[a-z]{1,12}$/.test(kind) ? kind : 'sym', t1 - t0, t1)
+        noteFreshen(ran > 0, swaps, typeof kind === 'string' && /^[a-z]{1,12}$/.test(kind) ? kind : 'sym', t1 - t0, t1, t.rows)
         if (ran > 0 && !swaps) _freshenLostUntil = _now() + FRESHEN_LOST_BACKOFF_MS
         return swaps
       },
@@ -1027,12 +1014,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (reportNamesRow(r, bufRef.current, i, anchorRef.current)) {
       handles[i].promptUntil = 0
       const st = stageRef.current[i]
-      if (st && i !== bufRef.current.front && String(r.sym || '').toUpperCase() === String(st.rec.sym).toUpperCase()) {
-        st.rec.toReport = Math.round(_now() - st.at)
-        // (the freshen's estimate, before any freshen has run on the page: what THIS layer's own pass of the row took)
-        passMsRef.current[i] = { sym: String(r.sym || '').toUpperCase(), ms: st.rec.toReport }
-        stageRef.current[i] = null
-      }
+      if (st && i !== bufRef.current.front && String(r.sym || '').toUpperCase() === String(st.rec.sym).toUpperCase()) { st.rec.toReport = Math.round(_now() - st.at); stageRef.current[i] = null }
     }
     // the re-target that holds the lane is done once ITS layers report ITS rows (a pass of the row a layer held before is
     // not). (P1) one re-target can move more than one hidden layer: the lane is held until every one of them reported.
