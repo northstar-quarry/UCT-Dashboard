@@ -5,7 +5,7 @@
 // StockChart.originIntraday's.
 //   W1 (red first) the next older window is asked at the press; the frame is held until it is drawn, never a blank left
 //   W2 (red first) the store already holds rows the chart has not drawn: held until they are drawn, nothing asked
-//   W3 the window never comes: framed on the rows drawn after RANGE_WINDOW_HOLD_MS (as before), never stuck
+//   W3 the window never comes: framed on the rows drawn after RANGE_READ_WAIT_MS (2026-12-28: while the read runs), never stuck
 //   W4 (control) a frame the drawn rows already fill: framed in the click, nothing asked
 //   W6 the window answers "nothing older": framed at once, not at the hold's end
 //   W5 a re-render while held (a new candle from the tail) does not end the hold
@@ -151,7 +151,7 @@ const NOW_ISO = '2026-11-11T17:47:20Z'
 const clock = pinWallClock(NOW_ISO)
 afterAll(() => clock.restore())
 
-let StockChart, BARSTORE_ON, RANGE_WINDOW_HOLD_MS
+let StockChart, BARSTORE_ON, RANGE_WINDOW_HOLD_MS, RANGE_READ_WAIT_MS
 // (New York wall clock: EDT, UTC-4, until 2026-11-01; EST after. On a flat +5 the EDT sessions' last hour read as post-market,
 // rows a regular-hours view never draws, and the store counted as the view draws it (viewRowsOf) came up short of the frame)
 const et = (m, d, h, mi) => Math.floor(Date.UTC(2026, m - 1, d, h + (m < 11 || (m === 11 && d < 1) ? 4 : 5), mi) / 1000)
@@ -221,7 +221,7 @@ beforeEach(async () => {
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
   const mod = await loadWithBarStore(true, () => import('./StockChart'))
   StockChart = mod.default; BARSTORE_ON = mod.__barStore
-  ;({ RANGE_WINDOW_HOLD_MS } = await import('./chart/rangeNav'))
+  ;({ RANGE_WINDOW_HOLD_MS, RANGE_READ_WAIT_MS } = await import('./chart/rangeNav'))
 }, 60_000)
 
 async function mount() {
@@ -303,7 +303,7 @@ describe('an intraday range press reaching past the rows drawn (real StockChart)
   it('W3 the window never comes: framed on the rows drawn after the bounded hold, never stuck', async () => {
     await mount()   // (T.older null: the older read never answers)
     await press()
-    await wait(RANGE_WINDOW_HOLD_MS - 300)
+    await wait(RANGE_READ_WAIT_MS - 300)
     expect(isRange(frame()), 'NON-VACUITY: held').toBe(false)
     expect(await until(() => isRange(frame()), 1500), 'the hold never ended').not.toBeNull()
     expect(frame().from, 'NON-VACUITY: the honest blank of the rows drawn').toBeLessThan(-1000)
@@ -350,7 +350,7 @@ describe('an intraday range press reaching past the rows drawn (real StockChart)
     T.eth = true
     await mount()
     await press()
-    await wait(RANGE_WINDOW_HOLD_MS - 300)
+    await wait(RANGE_READ_WAIT_MS - 300)
     expect(isRange(frame()), 'NON-VACUITY: held for the window asked, as W3').toBe(false)
     expect(await until(() => isRange(frame()), 1500), 'the hold never ended').not.toBeNull()
     expect(T.olderAsks).toBe(1)
@@ -386,7 +386,7 @@ describe('an intraday range press reaching past the rows drawn (real StockChart)
     const plot = document.querySelector('[data-guide="chart.plot"]')
     expect(plot, 'NON-VACUITY: the plot').not.toBeNull()
     act(() => { fireEvent.wheel(plot, { deltaY: 100 }) })
-    await wait(RANGE_WINDOW_HOLD_MS + 400)
+    await wait(RANGE_READ_WAIT_MS + 400)
     expect(isRange(frame()), 'the held press framed over the member\'s own move').toBe(false)
   }, 30_000)
   it('W9 a drag past 8 px during the hold drops it: never framed over the member later', async () => {
@@ -397,7 +397,7 @@ describe('an intraday range press reaching past the rows drawn (real StockChart)
     const plot = document.querySelector('[data-guide="chart.plot"]')
     expect(plot, 'NON-VACUITY: the plot').not.toBeNull()
     act(() => { fireEvent.pointerDown(plot, { clientX: 100, clientY: 100 }); fireEvent.pointerMove(plot, { clientX: 120, clientY: 100 }); fireEvent.pointerUp(plot) })
-    await wait(RANGE_WINDOW_HOLD_MS + 400)
+    await wait(RANGE_READ_WAIT_MS + 400)
     expect(isRange(frame()), 'the held press framed over the member\'s own drag').toBe(false)
   }, 30_000)
   it('W8 (control for W7) a plain click during the hold (under 8 px) does not drop it', async () => {
@@ -407,6 +407,6 @@ describe('an intraday range press reaching past the rows drawn (real StockChart)
     await wait(100)
     const plot = document.querySelector('[data-guide="chart.plot"]')
     act(() => { fireEvent.pointerDown(plot, { clientX: 100, clientY: 100 }); fireEvent.pointerMove(plot, { clientX: 103, clientY: 101 }); fireEvent.pointerUp(plot) })
-    expect(await until(() => isRange(frame()), RANGE_WINDOW_HOLD_MS + 1000), 'a click dropped the press').not.toBeNull()
+    expect(await until(() => isRange(frame()), RANGE_READ_WAIT_MS + 1000), 'a click dropped the press').not.toBeNull()
   }, 30_000)
 })

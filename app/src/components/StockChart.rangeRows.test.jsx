@@ -252,3 +252,32 @@ describe('C. a range one older window does not cover', () => {
   }, 90_000)
 })
 
+describe('D. a press that waits says so', () => {
+  it('D1 in the press, with no chart render; past 1.2 s while the read runs; framed at the bound, and silent then', async () => {
+    answerAfter = null
+    await mount()
+    const renders = S.renders
+    await pressRaw('1Y')
+    expect(line()?.textContent).toBe('Loading older bars…')
+    expect(line().getAttribute('role')).toBe('status')
+    expect(S.renders, 'the chart was rendered for the line').toBe(renders)
+    const t0 = Date.now()
+    await wait(M.nav.RANGE_WINDOW_HOLD_MS + 700)
+    expect(shown().across, 'framed short while the read was running').toBeLessThan(700)
+    expect(line()).not.toBeNull()
+    expect(await until(() => shown().across > 1000, 2500), 'stuck').not.toBeNull()
+    expect(Date.now() - t0).toBeGreaterThan(M.nav.RANGE_READ_WAIT_MS - 150)
+    expect(line()).toBeNull()
+  }, 90_000)
+  it('D2 the member moving the view ends the wait and its line', async () => {
+    answerAfter = null
+    await mount()
+    await act(async () => { button('1Y').click() })
+    expect(line()).not.toBeNull()
+    act(() => { fireEvent.wheel(document.querySelector('[data-guide="chart.plot"]'), { deltaY: 1 }) })
+    expect(line()).toBeNull()
+    await wait(M.nav.RANGE_READ_WAIT_MS + 300)
+    expect(shown().across, 'framed over the member').toBeLessThan(1000)
+  }, 90_000)
+})
+

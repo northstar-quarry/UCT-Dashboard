@@ -2053,7 +2053,7 @@ import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
 import { prepareFrameConflation } from './chart/prepareFrame'
 import { afterPaint } from '../utils/afterPaint'
 // (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
-import { covers, rangeAlreadyWidest, rangeAsked, RANGE_OLDER_READS } from './chart/rangeNav'
+import { covers, rangeAlreadyWidest, rangeAsked, RANGE_OLDER_READS, RANGE_READ_WAIT_MS } from './chart/rangeNav'
 import { rangeOn } from './chart/rangeSwitches'
 import RangeHint from './chart/RangeHint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
@@ -9795,7 +9795,7 @@ function StockChartBody({
   // so quick ticker-flips while scanning never deepen.
   const [_intradayDeepArmed, _setIntradayDeepArmed] = useState(false)
   const [originReady, setOriginReady] = useState(0)          // an intraday Origin's rows are in (startIntradayOrigin)
-  const dropPendingNav = () => { if (!pendingNavRef.current) return; pendingNavRef.current = null; originSawFetchRef.current = false; setOriginLoading(false) }
+  const dropPendingNav = () => { if (!pendingNavRef.current) return; pendingNavRef.current = null; originSawFetchRef.current = false; setOriginLoading(false); rangeHintRef.current?.endWait() }
   const pendingNavRef = useRef(null)   // deferred time-nav awaiting full history: null | { kind:'origin'|'date'|'year', target }
   const originSawFetchRef = useRef(false)   // saw the deep fetch actually start (isValidating→true)
   const originBaseLenRef = useRef(0)        // filteredBars length at click — detects the deeper history landing
@@ -22498,14 +22498,28 @@ function StockChartBody({
     // transition (useBarSnapshot), behind everything else; this plain update, in the press, renders the chart on the store's
     // newest rows, and the effect above frames them in the same task.
     if (!plan.ask && rangeOn('asked')) setOriginReady((n) => n + 1)
+    const unwatch = _watchMemberMove(() => { if (stallStillOurs(pendingNavRef.current, nav)) dropPendingNav() })
+    let bound = null
+    const holdFor = (ms) => {
+      clearTimeout(bound)
+      bound = setTimeout(() => { unwatch(); if (stallStillOurs(pendingNavRef.current, nav)) { applyPendingNav(); dropPendingNav() } }, ms)
+    }
+    holdFor(RANGE_WINDOW_HOLD_MS)
     if (plan.ask) {
       nav.settled = false
-      const settle = () => { if (!stallStillOurs(pendingNavRef.current, nav)) return; nav.settled = true; setOriginReady((n) => n + 1) }
+      const waits = rangeOn('wait')
+      // ⭐ (2026-12-28) THE WAIT SAYS SO, and lasts as long as the read runs (RANGE_READ_WAIT_MS at most): framing short while the
+      // rows were on their way painted twice. The hold's own bound then starts when the read ends: the time to draw its rows.
+      if (waits) { holdFor(RANGE_READ_WAIT_MS); rangeHintRef.current?.show({ wait: true, tf: resolvedTf, sym }) }
+      const settle = () => {
+        if (!stallStillOurs(pendingNavRef.current, nav)) return
+        nav.settled = true
+        if (waits) holdFor(RANGE_WINDOW_HOLD_MS)
+        setOriginReady((n) => n + 1)
+      }
       const read = readRangeRows(val)
       Promise.resolve().then(() => read.p).then(settle, settle)
     }
-    const unwatch = _watchMemberMove(() => { if (stallStillOurs(pendingNavRef.current, nav)) dropPendingNav() })
-    setTimeout(() => { unwatch(); if (stallStillOurs(pendingNavRef.current, nav)) { applyPendingNav(); dropPendingNav() } }, RANGE_WINDOW_HOLD_MS)
     return true
   }
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
