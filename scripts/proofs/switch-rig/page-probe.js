@@ -312,9 +312,26 @@
   }
   const timeMs = (t) => (typeof t === 'number' ? t * 1000 : t && typeof t === 'object' ? Date.UTC(t.year, t.month - 1, t.day) : Date.parse(t))
   const TOL_DAYS = { W: 14, M: 45, D: 7 }
+  // (rig design 7, 2026-12-27) A RANGE PRESS HAS PAINTED WHEN ITS VIEW MOVED, never when the store's rows did. Design 6 also took a
+  // change of the store's row count (`hk`) as the move: an Origin press pending on a 60m pane while ~50,000 rows of its history
+  // arrive under the OLD view (rangeNav 'load', StockChart startIntradayOrigin) was timed and based there, the real move came
+  // 100-1,900 ms later and was scored STAGED ("view moved"), with no second picture for the member (one view change): Origin@60 44 of
+  // 115 slow and 25 of 189 normal on master's own design-6 rows. fr / tr count from the newest bar, so rows joined on the left move
+  // neither. A date jump keeps the row count: its pane is back at the present before every jump and its view must ALSO stand at the
+  // date (below), and a date window may replace the series with the view at the same distance from its newest bar.
+  const viewMoved = (b, s) => !b || b.fr == null || s.fr == null || Math.abs(s.fr - b.fr) > 1 || Math.abs(s.tr - b.tr) > 1
+  // (design 7, review of #6608) rows that arrive under the OLD view of a range press still paint when the member SEES them: the old
+  // view had a blank left edge (fr past the oldest bar: older rows fill it), or bars were appended (the count grew, the oldest bar
+  // the same). A prepend under a view inside the rows (the Origin artifact above) changes nothing drawn and does not paint.
+  const seenUnderOldView = (b, s) => {
+    if (!b || s.hk === b.hk) return false
+    const [n0, o0] = String(b.hk).split('|'), [n1, o1] = String(s.hk).split('|')
+    return (b.fr != null && b.ni != null && b.fr > b.ni + 1) || (o0 === o1 && Number(n1) > Number(n0))
+  }
   const viewThere = (c, h, s, view) => {
     const b = c.before
-    const moved = !b || b.fr == null || s.fr == null || Math.abs(s.fr - b.fr) > 1 || Math.abs(s.tr - b.tr) > 1 || s.hk !== b.hk
+    if (view.kind === 'range') return viewMoved(b, s) || seenUnderOldView(b, s)
+    const moved = viewMoved(b, s) || s.hk !== b.hk
     if (!moved) return false
     if (view.kind === 'session') return !b || s.hk !== b.hk
     if (view.kind !== 'date') return true
@@ -329,9 +346,9 @@
         const h = front(c.id); const s = cheap(h)
         if (!c.first) {
           if (s && me.t0 != null && s.sym === me.spec.sym && s.tf === c.tf && rowsOf(s.hk) > 0 && (!me.spec.view || viewThere(c, h, s, me.spec.view))) {
-            c.first = { t, ms: t - me.t0, s }; c.last = s
+            c.first = { t, ms: t - me.t0, s: { ...s, at: 0 } }; c.last = s
             c.prevPaint = lastPaint.get(c.id) ?? null; lastPaint.set(c.id, t)   // (this chart's paint before this one)
-            afterFrame(() => { if (st !== me) return; const f1 = front(c.id), s1 = f1 ? cheap(f1) : null; if (s1 && s1.sym === s.sym && s1.tf === s.tf) { c.first.s = s1; c.last = s1 } if (api.inject) doInject(c); snapshot(c, 'first'); c.store = storeOf(c.id, me.spec.sym, c.tf)
+            afterFrame(() => { if (st !== me) return; const f1 = front(c.id), s1 = f1 ? cheap(f1) : null; if (s1 && s1.sym === s.sym && s1.tf === s.tf) { c.first.s = { ...s1, at: Math.round(now() - c.first.t) }; c.last = s1 } if (api.inject) doInject(c); snapshot(c, 'first'); c.store = storeOf(c.id, me.spec.sym, c.tf)
               for (const d of [60, 150, 300, 600, 1000, 1500, 2000]) if (d < me.spec.observe) setTimeout(() => { if (st === me && !me.done) snapshot(c, d) }, d) })
           } else all = false
         } else if (s) {

@@ -45,7 +45,7 @@ def _pair(n, design=None, quiet=None, n_date=20):
 
 
 def test_pair_records_the_design_of_its_mix_and_it_is_the_verdicts():
-    assert P.MIX_DESIGN == V.DESIGN == {"core": 2, "all": 6}
+    assert P.MIX_DESIGN == V.DESIGN == {"core": 2, "all": 7}
     src = (RIG / "pair.py").read_text(encoding="utf-8")
     assert '"design": MIX_DESIGN[a.mix]' in src, "pair.json must record the design"
     assert '"box", "turns", "rangePlan", "bootCheck",' in src, "pair.json must carry the sweep's turn facts (rig-meta turns) and its range plan"
@@ -336,7 +336,7 @@ def test_design_five_drives_one_sequence_from_the_range_plan():
     and dates are the plan's, keyed by (round, step), never the build's packs, the ledger or the account's list as shown"""
     src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
     lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
-    assert "export const TURN_DESIGN = 6" in lib   # (design 6 keeps design 5's plan: THE TYPED GAP below)
+    assert "export const TURN_DESIGN = 7" in lib   # (designs 6 and 7 keep design 5's plan: THE TYPED GAP below, the range press's first paint)
     i = src.index("THE RANGE PLAN (rig design 5): drawn once")
     plan = src[i:src.index("\n  universe = queue.map", i)]
     assert "const src = shuffle([...RANGE_UNIVERSE], rng(planSeed(SEED, PAIR_N)))" in plan, "the plan's source: the rig's universe, (seed, pair) only"
@@ -405,6 +405,33 @@ def test_the_lib_self_check_of_the_turn_passes():
     r = subprocess.run(["node", str(RIG / "lib.mjs"), "--self-check"], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "the quiet date turn" in r.stdout
+    # (design 7) the real page-probe in a simulated page: a pending Origin press paints once at its view's move, real two-paints stay staged
+    assert "the range press (design 7, the real page-probe in a simulated page)" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_offline_reclassifier_self_check_passes():
+    """(design 7) reclassify.mjs reads design-6 rows the design-7 way: a pending Origin press cleared, a real two-paint kept"""
+    r = subprocess.run(["node", str(RIG / "reclassify.mjs"), "--self-check"], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "a fill or a reversal after the re-base and a 3M press stay staged" in r.stdout
+
+
+def test_design_7_a_range_press_paints_when_its_view_moves_or_the_member_sees_its_rows():
+    """(design 7) page-probe viewThere: a range press is the view's move, or rows the member sees under the old view (design 6 took the store's row count under the old view
+    as the press's paint: Origin@60 staged 44 of 115 slow presses of master's own design-6 rows); a date jump keeps the row count, the
+    sweep stamps the design it runs, and the grader never reads another design's noise for design 7 (verdict.py OWN_AA_FROM)"""
+    probe = (RIG / "page-probe.js").read_text(encoding="utf-8")
+    assert "if (view.kind === 'range') return viewMoved(b, s) || seenUnderOldView(b, s)\n" in probe.replace("\r\n", "\n")
+    # (review of #6608) rows the member sees under the old view: a blank left edge filled, or bars appended (a prepend inside the rows is not)
+    assert "(b.fr != null && b.ni != null && b.fr > b.ni + 1) || (o0 === o1 && Number(n1) > Number(n0))" in probe
+    assert "stamp_why = design_stamp_why(pairs)" in (RIG / "verdict.py").read_text(encoding="utf-8"), "pair.json's design is held to the sweep's stamp"
+
+    assert "const moved = viewMoved(b, s) || s.hk !== b.hk" in probe
+    assert "at: Math.round(now() - c.first.t)" in probe, "the late first read is stamped with its time (lib.mjs viewSteps orders the log by it)"
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "export const TURN_DESIGN = 7" in lib and "'range-moved-view'" in lib
+    assert V.OWN_AA_FROM == 7 == V.DESIGN["all"]
 
 
 def test_verdict_refuses_a_folder_of_two_designs(tmp_path):
@@ -1146,5 +1173,5 @@ def test_the_pack_wait_never_reopens_the_page_while_the_device_waits_its_jitter(
     assert "packStallFacts(await deviceInfo(), prog)" in body and "if (left.length === was && packGrew(prog, pg)) moved = Date.now()" in body, "bytes arriving are no quiet wait"
     assert "api.packProgress = async () =>" in (RIG / "page-probe.js").read_text(encoding="utf-8")
     lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
-    assert "...bootRowsSelfCheck(), ...packWaitSelfCheck()]" in lib, "lib's --self-check (test_the_lib_self_check_of_the_turn_passes runs it) holds the rule's cases"
+    assert "...bootRowsSelfCheck(), ...packWaitSelfCheck()," in lib, "lib's --self-check (test_the_lib_self_check_of_the_turn_passes runs it) holds the rule's cases"
     assert "if (jit && quietMs < JITTER_QUIET_MS) return { reopen: false" in lib and "JITTER_QUIET_MS = (DOWNLOAD_JITTER_MIN + 1) * 60000" in lib
