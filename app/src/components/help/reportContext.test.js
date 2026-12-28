@@ -270,7 +270,7 @@ describe('pageNameFor', () => {
     ['/journal/notebook', 'Notebook'],
     ['/settings', 'Settings'],
     ['/support', 'Support'],
-    ['/alerts', 'Price alerts'],
+    ['/alerts', 'My alerts'],
   ])('%s is "%s"', (path, name) => { expect(pageNameFor(path)).toBe(name) })
 
   it('a page the route table does not name is called by its own route words, never by an id', () => {
@@ -321,7 +321,7 @@ describe('the fold', () => {
     expect(by.browser).toBe('Name and version')
     expect(by.account).toBe('Your plan, and whether you use the web or the app')
     // all five pages go, each with its time: the newest two by name, then how many more
-    expect(by.trail).toBe('Charts, Price alerts, +3 more, with times')
+    expect(by.trail).toBe('Charts, My alerts, +3 more, with times')
     expect(by.failed).toBe('1, with its address')
     expect(rows.find((r) => r.key === 'failed').note).toBe('and how many errors we logged for you in the last 24 hours')
   })
