@@ -26,8 +26,27 @@ export const WINDOW_ROWS_STEP = 1000
 /** The bars a regular-hours chart draws of the first page (1,152 rows of the whole day). */
 export const WINDOW_PAGE_DRAWN = Math.floor(1152 * RTH_VISIBLE_FRACTION)
 const _steps = (rows) => Math.ceil(rows / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP
+// (the view's own bars, without the averages' lookback: paintLog rowsLeftOfDate)
+const _grossed = (rows, extended) => !extended && rows - (COVER_ROWS - 200) > WINDOW_PAGE_DRAWN
 export function windowReadRows(rows, extended = false) {
   if (!(Number.isFinite(rows) && rows > 0)) return 0
-  const onScreen = rows - (COVER_ROWS - 200)   // (the view's own bars, without the averages' lookback: paintLog rowsLeftOfDate)
-  return _steps(extended || onScreen <= WINDOW_PAGE_DRAWN ? rows : rows / RTH_VISIBLE_FRACTION)
+  return _steps(_grossed(rows, extended) ? rows / RTH_VISIBLE_FRACTION : rows)
+}
+
+/**
+ * ⚡ (2026-12-26, the cloud A/A rig's date jumps: R4, "lake read + its main-thread merge", 739 late) THE ROWS OF A WIDE
+ * READ THE VIEW DRAWS. windowReadRows grosses a wide regular-hours view up by RTH_VISIBLE_FRACTION, the share of a BUSY
+ * name's whole day that is regular hours. A thin name's day is mostly regular hours, and so is a 60m regular-session grid
+ * (every row of it): the same read held far more drawn rows than the view draws (the rig, median rows a regular-hours
+ * chart held for a 7,119-bar view: 1m 18,061 of 19,000, 5m 13,188, 60m 6,000 of 6,000 for 1,849 across), and the page
+ * merged and drew every one of them before the paint. This is the drawn rows such a read holds for the BUSY name the
+ * gross-up was sized on: at least `rows` (the view's own bars and the averages' lookback, paintLog rowsLeftOfDate), and
+ * exactly what a busy name's answer already gives the view today. The read keeps its newest rows holding this many drawn
+ * rows and no more (network `_trimWindow`); the URL, the pieces and the origin's ask are unchanged.
+ * 0 where windowReadRows does not gross up (a narrow view, an extended-hours view: every row counted is drawn): nothing
+ * is trimmed there.
+ */
+export function windowDrawnRows(rows, extended = false) {
+  if (!(Number.isFinite(rows) && rows > 0) || !_grossed(rows, extended)) return 0
+  return Math.max(Math.ceil(rows), Math.ceil(windowReadRows(rows, false) * RTH_VISIBLE_FRACTION))
 }

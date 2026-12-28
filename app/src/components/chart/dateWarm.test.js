@@ -68,10 +68,22 @@ describe('the front chart own window is read into the store ahead of Go (2026-12
     expect(ensured.length).toBe(3)
     for (const e of ensured) expect(e.o.depth).toBe(7419)
   })
+  it('(2026-12-26, R4) ...and the drawn rows that view needs, on every read-ahead; none named, none sent', () => {
+    const { dw, ensured } = rig2()
+    dw.draft(ms('2006-03-14'), { ...ctx, tf: '5', depth: 19000, drawn: 7719 })
+    expect(ensured.length).toBe(3)
+    for (const e of ensured) expect(e.o).toMatchObject({ depth: 19000, drawn: 7719 })
+    const b = rig2()
+    b.dw.draft(ms('2006-03-14'), { ...ctx, tf: '5', depth: 19000 })
+    for (const e of b.ensured) expect(e.o.drawn).toBeUndefined()
+  })
   it('(2026-12-10) wiring: the date box gives its draft the rows of the view Go would give', () => {
     const src = readFileSync(join(process.cwd(), 'src/pages/charts/widgets/ChartWidget.jsx'), 'utf8')
     expect(src).toContain('const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null')
-    expect(src).toContain('depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0 })')
+    expect(src).toContain('depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0,')
+    // (2026-12-26, R4) ...and the drawn rows of that view, all its read-ahead lands (network `_trimWindow`)
+    // ...raised by the page's charts' studies' lookback (review of #6571 F1: windowLookback)
+    expect(src).toContain('drawn: width > 0 ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(width), !!paneExtRef.current), pageWindowLookback(c.tf, !!paneExtRef.current)) : 0 })')
   })
   it('a read that rejects or throws breaks nothing', async () => {
     const store = { primeLake: vi.fn(), lakeCarriesWindow: () => true, ensure: vi.fn(() => Promise.reject(new Error('x'))) }

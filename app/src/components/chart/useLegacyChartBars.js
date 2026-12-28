@@ -1690,5 +1690,8 @@ export function useLegacyChartBars({
     // (the BarStore source's press painted short of its view past the hold, follow-up of #3380; the legacy source never)
     _historyPartial: false,   // (the BarStore source's 'press' | 'first' | false)
     _historyUnavailable: 0,
+    // (the BarStore source's study hold: a dated window landed short of a new study's reach, review R2 of #6571; the
+    // legacy source never trims, so never holds)
+    _studyHold: false,
   }
 }

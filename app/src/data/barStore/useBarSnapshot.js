@@ -83,7 +83,8 @@ export function olderRowsOnly(shown, next) {
   return true
 }
 
-export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all' } = {}) {
+// `drawn` (2026-12-26): a dated window's view, the drawn rows it needs (coverRows windowDrawnRows; network `_trimWindow`)
+export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'visible', store = null, wake = 'all', drawn = 0 } = {}) {
   const s = store ?? getBarStore()
   // wake 'base': re-render only on BASE changes (the registry's split notify); the snapshot
   // returned is the one as of the last base change — a developing-bar tick never re-renders.
@@ -178,14 +179,14 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
       : forwardWhileShown(layer, cb, () => syncCb(), { idle: true })
     // ⭐ (2026-12-01) a hidden layer's subscription says so: the store keeps its key's DEPTH (the lake) for when it is
     // shown, or a quiet moment (network `_owe`); its first answer comes as any other's. The layer's show / hide is told on.
-    const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all', hidden: !!layer && boardHiddenNow(layer), unseen: layerOwnHidden(layer) })
+    const off = s.subscribe(key, f.cb, { depth, session: sessionRef.current, priority, wake: base ? 'base' : 'all', hidden: !!layer && boardHiddenNow(layer), unseen: layerOwnHidden(layer), ...(drawn > 0 ? { drawn } : {}) })
     subRef.current = off
     fwdRef.current = f
     const offVis = layer && typeof layer.subscribe === 'function' && typeof off.setHidden === 'function'
       ? layer.subscribe(() => { try { off.setHidden(boardHiddenNow(layer), layerOwnHidden(layer)) } catch { /* ignore */ } })
       : null
     return () => { if (subRef.current === off) subRef.current = null; if (fwdRef.current === f) fwdRef.current = null; if (offVis) offVis(); unwatch(); f.stop(); off() }
-  }, [s, key, depth, priority, base, layer])
+  }, [s, key, depth, priority, base, layer, drawn])
   useEffect(() => { subRef.current?.retune?.({ session }) }, [session])
   const get = useCallback(() => {
     if (!key) return null
