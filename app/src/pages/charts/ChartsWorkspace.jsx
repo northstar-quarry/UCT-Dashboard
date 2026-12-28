@@ -48,7 +48,6 @@ const AgentPanel = lazy(loadAgentPanel)
 import { ContextChannelsProvider } from '../../lib/context/contextChannels'
 import LayoutDock from './LayoutDock'
 import WorkspaceShotButton from './WorkspaceShotButton'
-import { ALERTS_V2 } from '../../alerts2/flag'
 import WorkspaceBell from '../../alerts2/WorkspaceBell'
 import { UCT_DEFAULT_ID, UCT_DEFAULT_OFFERED, arrangementSig, layoutAutoSaves } from './layoutDockPins'
 import { observeActive, recentLayouts } from './layoutTrail'
@@ -5930,7 +5929,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
             ><UIcon name="columns" size={16} gold={false} /></button>
           )}
           {/* Alerts v2 (build flag): the bell beside the camera and Merge, its inbox, and the Test alert button. */}
-          {ALERTS_V2 && <WorkspaceBell className={styles.tbIcon} />}
+          <WorkspaceBell className={styles.tbIcon} />
           {agentAllowed && (
             <button
               type="button"

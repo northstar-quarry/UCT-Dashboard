@@ -342,7 +342,7 @@ const BARE_POLL_SITES = {
   // curve itself moves once a night. `useMobileSWR`'s focus revalidate would cost more than
   // halving a 10-minute tick saves, so it stays bare on purpose.
   'app/src/hooks/useVolumeCurve.js': 1,
-  // A POST-CENSUS PAIR (2026-12-28, Alerts v2, behind VITE_ALERTS_V2): the workspace bell and the center-alert host
+  // A POST-CENSUS PAIR (2026-12-28, Alerts v2): the workspace bell and the center-alert host
   // read the SAME key (`['/api/alerts?limit=20', userId]`), so SWR makes one request a minute for both. It is the
   // /charts desktop workspace's bell (the phone keeps its own), and a fired price alert already revalidates it at
   // once through POP_EVENT, so the minute tick is only the backstop. Bare, so the app-global

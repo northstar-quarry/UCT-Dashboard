@@ -14,6 +14,7 @@ import { POP_EVENT, popFromFeedRow } from './popBus'
 import useAlertSettings, { inQuietHours, soundFor } from './alertSettings'
 import { templateOf } from './alertTemplates'
 import { playSound, NO_SOUND } from './alertSounds'
+import { claimRing } from './ringClaim'
 import styles from './AlertPop.module.css'
 
 const feedFetcher = (url) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : []))
@@ -42,7 +43,12 @@ export default function AlertPopHost() {
     const pageOk = s.popupWhere === 'everywhere' || (s.popupWhere === 'charts' && String(pathRef.current || '').startsWith('/charts'))
     const pops = a.sample || (!quiet && pageOk && s.popupWhere !== 'off' && (!tpl || tpl.popup !== false))
     const key = soundFor(s, { template: tpl, direction: a.direction }, def)
-    if (on && !quiet && key !== NO_SOUND) playSound(key, s.volume)
+    // ⛔ ONE RING PER ALERT ACROSS TABS (the old bell's rule, kept when v1 left): every open tab and desktop-app tab
+    // polls the same feed, so only the tab that claims the row plays it. A sample is this tab's own.
+    if (on && !quiet && key !== NO_SOUND) {
+      if (a.sample || a.feedId == null) playSound(key, s.volume)
+      else claimRing(a.feedId).then((mine) => { if (mine) playSound(key, s.volume) })
+    }
     if (pops) setQueue((q) => (q.some((x) => x.id === a.id) ? q : [...q, { ...a, template: tpl ? tpl.name : null }]))
   }, [])
 

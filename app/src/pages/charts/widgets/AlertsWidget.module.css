@@ -653,3 +653,5 @@
 .v2FootLink { border: 0; padding: 0; background: none; cursor: pointer; font: inherit; font-weight: 600;
   color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
 .v2FootLink:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Send to Journal in the title row: it leaves before the settings icon as the widget narrows. */
+@container (max-width: 470px) { .v2JournalBtn { display: none; } }

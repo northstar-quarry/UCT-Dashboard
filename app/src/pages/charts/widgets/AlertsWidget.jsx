@@ -1,16 +1,11 @@
 /**
- * Alerts widget — a standalone price-alert command center.
+ * Alerts widget — every alert the member has, whatever the neighboring widgets show (it never READS a color group;
+ * clicking a row only sends its symbol to the widget's group).
  *
- * NOT linked to any chart / color group: it always lists ALL of the user's price
- * alerts (the same `watchlist_alerts` that power the bell + email/Discord), no
- * matter what the neighboring widgets are showing. Add an alert for ANY ticker
- * from the box at the top; each active alert shows when it was created and a live
- * "Price above / below" status vs its level. Recently-triggered alerts list below.
- *
- * ⭐ Lane R1 (2026-12-22): every alert kind the phone sheet has. The quick-add takes Price or "% move today", Goes off
- * (once / every time) and Expires, in the phone's words (lib/alertKinds.js); the list reads the full key
- * (`include_moves=true`) and says each alert's options; an armed alert's pencil opens it in the chart's alert card
- * (AlertSpotlightCard), which edits level, side, once / every time and expiry.
+ * Alerts v2 (2026-12-28, v1 removed): tabs Active / Triggered / Expired in the frame's title row, one Watchlist-sized
+ * row per alert (status light · logo · symbol · what it waits for · last · % away), hover actions (Pause, Renew, Edit,
+ * Delete? two-step), the member's indicator alerts in Active, and "Create alert", which opens the centered window
+ * (alerts2/CreateAlertHost). Edit opens the same window on the row (alerts2/EditAlertWindow).
  *
  * Appearance (canvas + text color + text size) is a per-widget ⚙ blob persisted
  * like the other widget settings; a widget with NO explicit look follows the app
@@ -23,15 +18,13 @@ import { alertRefusal } from '../../../lib/priceAlert'
 import { alertPriceText } from '../../../lib/alertPrice'
 import { createPriceAlert } from '../../../hooks/useWatchlistAlerts'
 import {
-  PCT_MOVE, alertState, expiredOn, followsLine, isMoveAlert, levelOk, moveText, newAlertBody, optionTags, renewBody,
+  alertState, expiredOn, followsLine, isMoveAlert, moveText, optionTags, renewBody,
 } from '../../../lib/alertKinds'
 import { deletePriceAlert, setPriceAlertPaused } from '../../../hooks/priceAlertEdits'
 import {
   useIndicatorAlerts, useIndicatorAlertCatalog, deleteIndicatorAlert, toggleIndicatorAlert, snoozeIndicatorAlert, alertsKey as indicatorAlertsKey,
 } from '../../../hooks/useIndicatorAlerts'
 import { plotsByAddress, indicatorAlertText } from '../../../lib/indicatorAlertLabels'
-import { setAlertSpotlight } from '../../../lib/alertSpotlight'
-import AlertOptionSelects from '../AlertOptionSelects'
 import { useWorkspace } from '../WorkspaceContext'
 import { useAuth } from '../../../context/AuthContext'
 import usePreferences from '../../../hooks/usePreferences'
@@ -41,10 +34,9 @@ const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useLivePrices from '../../../hooks/useLivePrices'
 import { menuThemeVars } from '../../../utils/dividerColor'
-import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
 import { useWidgetDoor } from '../widgetDoors'
+import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
 import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalToast'
-import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import { alertsWidgetStyleVars, ALERTS_TEXT_SIZES } from './alertsWidgetSettings'
@@ -52,13 +44,12 @@ import { useUctHeaderScale, headerScaleFor, useUctHeaderSlotAlways } from '../uc
 import { createPortal } from 'react-dom'
 import { ALERTS_URL, levelNow, alertsCaptureSettings, alertPriceOf, buildAlertsCapture } from './captures/alertsCapture'
 import styles from './AlertsWidget.module.css'
-import Input from '../../../components/ui/Input'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
-import { ALERTS_V2, ALERTS_TEST_TOOLS } from '../../../alerts2/flag'
+import { ALERTS_TEST_TOOLS } from '../../../alerts2/flag'
 import { popSampleAlert, openAlertSettings, popAlert, openCreateAlert, openBell } from '../../../alerts2/popBus'
 import { SAMPLE_PRICES, samplePriceFor } from '../../../alerts2/samplePrices'
 import useAlertSettings from '../../../alerts2/alertSettings'
-import { templateById, templateOf, rememberTemplate } from '../../../alerts2/alertTemplates'
+import { templateOf } from '../../../alerts2/alertTemplates'
 import CompanyLogo from '../../../components/CompanyLogo'
 
 const fetcher = url => fetch(url).then(r => (r.ok ? r.json() : []))
@@ -100,8 +91,6 @@ export default function AlertsWidget({
   )
   const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const [journalMsg, setJournalMsg] = useJournalToast()
-  // Wave 1 (P1-1): the destination+comment picker state; {anchor, capture}.
-  const [captureMenu, setCaptureMenu] = useState(null)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(
@@ -182,42 +171,9 @@ export default function AlertsWidget({
   )
   useWidgetDoor(() => ({ capture: () => (journalDoor && !readOnly && allAlerts.length > 0 ? { kind: 'alerts', capture: doorCapture(), label: `${active.length} alerts` } : null) }))
 
-  // ── Quick-add — any ticker, a price or a % move today, above/below, once or every time, an expiry ──
-  const [ticker, setTicker] = useState('')
-  const [dir, setDir] = useState('above')
-  const [priceStr, setPriceStr] = useState('')
-  const [kind, setKind] = useState('price')      // 'price' | 'pct_move'
-  const [repeat, setRepeat] = useState(false)
-  const [expiry, setExpiry] = useState('never')
+  // A refused Renew or Pause says why, on one line above the list.
   const [addRefused, setAddRefused] = useState(null)
-  const move = kind === PCT_MOVE
-  const cleanTicker = ticker.trim().toUpperCase()
-  const canAdd = !!cleanTicker && levelOk(kind, priceStr, dir)
-  // Alerts v2: the add row takes its options (once / every time, expiry) from the member's default template.
   const { settings: alertCenter } = useAlertSettings()
-  const defaultTpl = ALERTS_V2 ? templateById(alertCenter, alertCenter.defaultTemplate) : null
-  const addAlert = useCallback(async () => {
-    if (!canAdd) return
-    // A plain alert (price, once, never expires) is `{sym, target_price, direction}`, as before; only a chosen
-    // option adds its key (the phone sheet's body).
-    const r = await createPriceAlert(newAlertBody(defaultTpl
-      ? { sym: cleanTicker, kind: 'price', value: priceStr, direction: dir, repeat: defaultTpl.fires === 'every', expiry: defaultTpl.expires || 'never' }
-      : { sym: cleanTicker, kind, value: priceStr, direction: dir, repeat, expiry }))
-    const refused = alertRefusal(r)
-    setAddRefused(refused)
-    if (refused) return                     // what was typed stays, to be corrected
-    if (defaultTpl && r?.alert?.id) rememberTemplate(r.alert.id, defaultTpl.id)
-    setTicker('')
-    setPriceStr('')
-    mutate()
-  }, [canAdd, cleanTicker, priceStr, dir, kind, repeat, expiry, mutate, defaultTpl])
-
-  // An armed alert's pencil: its own card on the chart (level, side, once / every time, expiry), the same editor a
-  // notification opens. The linked chart follows the symbol.
-  const editAlert = useCallback((a) => {
-    goToSym(a.sym)
-    setAlertSpotlight({ id: a.id, sym: String(a.sym || '').toUpperCase() })
-  }, [goToSym])
 
   // Renew an expired alert in one tap: the same alert with a fresh expiry; the expired row is cleared once it is set.
   // Delete asks first (owner 12-28): the first click turns the x into a red "Delete?", the second deletes.
@@ -239,76 +195,6 @@ export default function AlertsWidget({
     } catch { /* non-fatal */ }
   }, [mutate])
 
-  const renderRow = (a, isTriggered, isExpired = false) => {
-    const dirCls = a.direction === 'above' ? styles.above : styles.below
-    const live = isTriggered ? null : (frozenAlerts ? (a.priceAtCapture ?? null) : liveFor(a.sym))
-    const level = frozenAlerts ? (a.levelAtCapture ?? Number(a.target_price)) : levelNow(a)
-    const priceAbove = live != null ? live >= level : null
-    const dirWord = a.direction === 'above' ? 'above ' : 'below '
-    const isMove = isMoveAlert(a)
-    const tags = optionTags(a)
-    return (
-      <div
-        key={a.id}
-        data-guide="alerts.row"
-        className={`${styles.row}${isTriggered ? ' ' + styles.rowTriggered : ''}`}
-        data-chrome-row=""
-        onClick={readOnly ? undefined : () => goToSym(a.sym)}
-        title={readOnly ? undefined : `Show ${a.sym} on the linked chart`}
-      >
-        <span className={`${styles.dirIcon} ${dirCls}`} title={a.direction === 'above' ? 'Cross above' : 'Cross below'} aria-hidden="true">
-          {a.direction === 'above' ? '▲' : '▼'}
-        </span>
-        <div className={styles.main}>
-          <div className={styles.line1}>
-            <span className={styles.rowSym}>{a.sym}</span>
-            <span className={styles.cond}>
-              {isMove
-                ? <span className={styles.target}>{moveText(a)}</span>
-                : a.alert_type === 'line'
-                ? <>{dirWord}line <span className={styles.target}>{alertPriceText(a.sym, a.target_price)}</span></>
-                : a.alert_type === 'trendline'
-                  ? <>{dirWord}trendline <span className={styles.target}>{alertPriceText(a.sym, level)}</span></>
-                  : <>{dirWord}<span className={styles.target}>{alertPriceText(a.sym, a.target_price)}</span></>}
-            </span>
-          </div>
-          <div className={styles.sub}>
-            {isExpired
-              ? `Expired${expiredOn(a) ? ` ${expiredOn(a)}` : ''} before it went off`
-              : isTriggered
-              ? (fmtDate(a.triggered_at) ? `Triggered ${fmtDate(a.triggered_at)}` : 'Triggered')
-              : (fmtDate(a.created_at) ? `Set ${fmtDate(a.created_at)}` : '')}
-            {tags && !isExpired && <span data-testid="alert-row-tags">{fmtDate(isTriggered ? a.triggered_at : a.created_at) ? tags : tags.replace(/^ · /, '')}</span>}
-          </div>
-          {/* the server's own sentence for an alert it can never check (alert_checkability.note) */}
-          {!isTriggered && a.check_note && <div className={styles.refused} data-testid="alert-check-note">{a.check_note}</div>}
-        </div>
-        {!isTriggered && !isMove && (
-          <span className={styles.right}>
-            <span className={`${styles.status}${priceAbove == null ? '' : priceAbove ? ' ' + styles.statusAbove : ' ' + styles.statusBelow}`}>
-              {priceAbove == null ? '—' : priceAbove ? 'Price above' : 'Price below'}
-            </span>
-          </span>
-        )}
-        {!readOnly && isExpired && (
-        <button type="button" className={styles.renewBtn} data-testid="alert-row-renew" disabled={renewing === a.id}
-          onClick={(e) => { e.stopPropagation(); renewAlert(a) }} aria-label={`Renew the ${a.sym} alert`}>Renew</button>
-        )}
-        {!readOnly && !isTriggered && !followsLine(a) && (
-        <button type="button" className={styles.delBtn} data-testid="alert-row-edit"
-          onClick={(e) => { e.stopPropagation(); editAlert(a) }} title="Edit alert" aria-label={`Edit the ${a.sym} alert`}>
-          <UIcon name="edit" size={13} strokeWidth={2.2} gold={false} />
-        </button>
-        )}
-        {!readOnly && (
-        <button type="button" className={styles.delBtn} data-guide="alerts.delete" onClick={(e) => { e.stopPropagation(); removeAlert(a.id) }} title="Delete alert" aria-label="Delete alert">
-          <UIcon name="x" size={13} strokeWidth={2.4} gold={false} />
-        </button>
-        )}
-      </div>
-    )
-  }
-
   // ── Alerts v2 (build flag): the same widget, with tabs instead of three stacked sections, one quiet row per alert
   // (symbol · what it waits for · how far price is from it), and a footer into Alert settings and the Test alert.
   // The frame, header, gear, settings panel, quick-add and Journal doors above are unchanged. ──
@@ -323,7 +209,7 @@ export default function AlertsWidget({
   // Round 10 (2026-12-28): the member's INDICATOR alerts list here too (Active tab), each with Pause / Resume (the
   // server's toggle: not checked while off), Snooze 1 hour (still checked, quiet) and Delete. Their edit is the chart's
   // indicator alert form; the row opens the symbol on the linked chart.
-  const indOn = ALERTS_V2 && !frozenAlerts && !readOnly
+  const indOn = !frozenAlerts && !readOnly
   const { alerts: indAlerts } = useIndicatorAlerts(null, { enabled: indOn })
   const { catalog: indCatalog } = useIndicatorAlertCatalog({ enabled: indOn && indAlerts.length > 0 })
   const indByAddress = useMemo(() => plotsByAddress(indCatalog), [indCatalog])
@@ -470,7 +356,7 @@ export default function AlertsWidget({
     )
   }
 
-  const v2BarInner = ALERTS_V2 ? (
+  const v2BarInner = (
     <>
       <span className={styles.v2Tabs} role="tablist" aria-label="Alerts">
         {[['active', 'Active', activeCount], ['fired', 'Triggered', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
@@ -491,6 +377,15 @@ export default function AlertsWidget({
       {!readOnly && (
         <>
           {ALERTS_TEST_TOOLS && <button type="button" className={styles.v2BarBtn} onClick={popSampleAlert} title="Show a sample alert (localhost)" data-testid="widget-test-alert">Test</button>}
+          {/* Send to Journal: freeze the list as it stands into a note (deleted alerts are gone; the capture is the only
+              record of the list as it stood). The same capture the board's widget door hands the UCT Agent. */}
+          {journalDoor && allAlerts.length > 0 && (
+            <button type="button" className={`${styles.v2BarIcon} ${styles.v2JournalBtn}`} title="Send these alerts to Journal" aria-label="Send these alerts to Journal"
+              onClick={async () => {
+                setJournalMsg('sending…')
+                setJournalMsg(await sendCaptureToJournal('alerts', doorCapture(), { label: `${active.length} alerts` }))
+              }}><UIcon name="journal" size={13} gold={false} /></button>
+          )}
           <button type="button" className={styles.v2BarIcon} onClick={() => openAlertSettings('templates')}
             title="Alert settings" aria-label="Alert settings"><UIcon name="sliders" size={13} gold={false} /></button>
           <button type="button" className={styles.v2Create} onClick={() => openCreateAlert()} data-testid="widget-create-alert" title="Create alert" aria-label="Create alert">
@@ -498,11 +393,11 @@ export default function AlertsWidget({
         </>
       )}
     </>
-  ) : null
+  )
 
   return (
     <div ref={rootRef} className={styles.root} style={rootStyle}>
-      {ALERTS_V2 && uctTitleRow && createPortal(
+      {uctTitleRow && createPortal(
         // Owner 12-28: the tabs live in the title row, so the table starts where the Watchlist's does and rows line up.
         <span className={styles.v2Title}><span className={styles.v2TitleName}>Alerts</span><span className={styles.v2TitleSep} aria-hidden="true" /><span className={styles.v2TopBar}>{v2BarInner}</span></span>,
         uctTitleRow,
@@ -536,53 +431,8 @@ export default function AlertsWidget({
         <span className={styles.titleWrap}>
           <UIcon name="bell" size={14} />
           <span className={styles.title}>Alerts</span>
-          {!ALERTS_V2 && active.length > 0 && <span className={styles.countBadge}>{active.length}</span>}
         </span>
-        {/* Send to Journal: freeze the alert list + live state into the note
-            (payload capture — deleted alerts are unrecoverable; the capture is
-            the only durable record of the list as it stood). */}
-        {/* Cluster note (panel finding): .gearBtn here is ABSOLUTE right:8 —
-            a position:static door floated beside the title instead of beside
-            the gear. right:34 pairs them, same geometry as the calendar's. */}
-        {!ALERTS_V2 && journalDoor && !readOnly && allAlerts.length > 0 && (
-          <>
-            <button
-              type="button"
-              className={styles.gearBtn}
-              style={{ right: 34 }}
-              onClick={async () => {
-                setJournalMsg('sending…')
-                setJournalMsg(await sendCaptureToJournal('alerts', doorCapture(), { label: `${active.length} alerts` }))
-              }}
-              title="Send these alerts to Journal"
-              aria-label="Send these alerts to Journal"
-            ><UIcon name="journal" size={13} /></button>
-            {/* Wave 1 (P1-1): the optional destination + comment picker —
-                a separate trigger next to the one-click default above. */}
-            <button
-              type="button"
-              className={styles.gearBtn}
-              style={{ right: 56 }}
-              onClick={(e) => setCaptureMenu({
-                anchor: { x: e.clientX, y: e.clientY }, capture: doorCapture(),
-              })}
-              title="Send to Journal — choose where"
-              aria-label="Send to Journal — choose where"
-            ><UIcon name="chevronDown" size={13} /></button>
-          </>
-        )}
         <JournalToast msg={journalMsg} />
-        {captureMenu && (
-          <CaptureMenu
-            open
-            onClose={() => setCaptureMenu(null)}
-            anchor={captureMenu.anchor}
-            widgetId="alerts"
-            capture={captureMenu.capture}
-            label={`${active.length} alerts`}
-            onSent={setJournalMsg}
-          />
-        )}
         {!readOnly && (
         <UctCtrlPortal><button
           ref={settingsBtnRef}
@@ -596,56 +446,9 @@ export default function AlertsWidget({
         )}
       </div>
 
-      {/* Quick-add — any ticker, a level, above/below. Hidden in a frozen
-          embed: it is a REAL POST. */}
-      {/* Alerts v2 (owner 12-28): no add row; "Create alert" in the tabs row opens the Create alert window. */}
-      {!readOnly && !ALERTS_V2 && (
-      <div className={styles.quickAdd} data-guide="alerts.quickAdd" data-chrome="subrow">
-        <Input aria-label="Ticker"
-          className={styles.tickerInput}
-          type="text"
-          placeholder="Ticker"
-          value={ticker}
-          onChange={e => setTicker(e.target.value.toUpperCase())}
-          onKeyDown={e => { if (e.key === 'Enter') addAlert() }}
-          spellCheck={false}
-          autoCapitalize="characters"
-          maxLength={8}
-        />
-        <span className={styles.dirToggle} data-guide-dir="">
-          <button
-            type="button"
-            className={`${styles.dirBtn} ${styles.dirBtnAbove}${dir === 'above' ? ' ' + styles.dirBtnOn : ''}`}
-            onClick={() => setDir('above')}
-          >{move ? 'Up' : 'Above'}</button>
-          <button
-            type="button"
-            className={`${styles.dirBtn} ${styles.dirBtnBelow}${dir === 'below' ? ' ' + styles.dirBtnOn : ''}`}
-            onClick={() => setDir('below')}
-          >{move ? 'Down' : 'Below'}</button>
-        </span>
-        <Input aria-label="Price" {...(move ? { 'aria-label': 'Move in percent' } : {})}
-          className={styles.priceInput}
-          type="number"
-          inputMode="decimal"
-          step="0.01"
-          placeholder={move ? '%' : 'Price'}
-          value={priceStr}
-          onChange={e => setPriceStr(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') addAlert() }}
-        />
-        <button type="button" className={styles.addBtn} data-guide="alerts.set" onClick={addAlert} disabled={!canAdd}>
-          <UIcon name="bell" size={11} gold={false} /> Set
-        </button>
-        <AlertOptionSelects className={styles.quickOptions} kind={kind} onKind={setKind}
-          repeat={repeat} onRepeat={setRepeat} expiry={expiry} onExpiry={setExpiry} />
-      </div>
-      )}
+      {!readOnly && addRefused && <div role="alert" className={styles.v2Refused}>{addRefused}</div>}
 
-      {!readOnly && addRefused && <div role="alert" className={ALERTS_V2 ? styles.v2Refused : styles.refused}>{addRefused}</div>}
-
-      {ALERTS_V2 && (
-        <>
+      <>
           {!uctTitleRow && <div className={styles.v2Bar}>{v2BarInner}</div>}
           <div className={styles.v2List} role="tabpanel">
             {(v2Rows.length > 0 || (v2Tab === 'active' && indRows.length > 0)) && (
@@ -670,39 +473,8 @@ export default function AlertsWidget({
               </div>
             )}
           </div>
-        </>
-      )}
+      </>
 
-      {/* Body */}
-      {!ALERTS_V2 && <div className={styles.list}>
-        {active.length === 0 && triggered.length === 0 && expired.length === 0 && (
-          <div className={styles.empty}>
-            <span className={styles.emptyIcon}><UIcon name="bell" size={26} /></span>
-            No alerts yet.<br />Add one above — any ticker, a price, above or below.
-          </div>
-        )}
-
-        {active.length > 0 && (
-          <>
-            <div className={styles.sectionLabel}>Live Alerts · {active.length}</div>
-            {active.map(a => renderRow(a, false))}
-          </>
-        )}
-
-        {triggered.length > 0 && (
-          <>
-            <div className={styles.sectionLabel}>Recently triggered</div>
-            {triggered.slice(0, 12).map(a => renderRow(a, true))}
-          </>
-        )}
-
-        {expired.length > 0 && (
-          <>
-            <div className={styles.sectionLabel}>Expired · {expired.length}</div>
-            {expired.slice(0, 12).map(a => renderRow(a, true, true))}
-          </>
-        )}
-      </div>}
     </div>
   )
 }

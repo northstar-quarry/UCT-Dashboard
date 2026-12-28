@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { SETTINGS_EVENT, popSampleAlert } from './popBus'
+import Switch from '../components/ui/Switch'
 import useAlertSettings, { FIRES, EXPIRES, POPUP_WHERE, POPUP_HIDE, QUIET } from './alertSettings'
 import { templateSummary } from './alertTemplates'
 import {
@@ -23,12 +24,13 @@ const Play = () => (
   <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>
 )
 
+// A whole-row switch on the shared primitive (components/ui/Switch, row mode): its semantics, this window's look.
 function Toggle({ on, onChange, label }) {
   return (
-    <button type="button" role="switch" aria-checked={on} className={styles.toggleRow} onClick={() => onChange(!on)}>
+    <Switch checked={!!on} knob={false} className={styles.toggleRow} aria-label={label} onClick={() => onChange(!on)}>
       <span className={`${styles.sq} ${on ? styles.sqOn : ''}`} aria-hidden="true">{on && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4"><path d="M5 12l5 5 9-10" /></svg>}</span>
       {label}
-    </button>
+    </Switch>
   )
 }
 

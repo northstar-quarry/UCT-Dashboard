@@ -62,7 +62,6 @@ import { isAppVisible } from './lib/deskVisibility'
 // board is popped out; the route itself renders nothing. Eager and tiny; the page chunk stays lazy.
 import { ChartsRouteSlot } from './pages/charts/ChartsDeskHost'
 import { importChartsWorkspace } from './pages/charts/chartsWorkspaceImporter'
-import { ALERTS_V2 } from './alerts2/flag'
 
 // ─── Route chunk prefetch ────────────────────────────────────────────────────
 // React.lazy only begins downloading a page's chunk when that component first
@@ -507,7 +506,7 @@ export default function App() {
         <Suspense fallback={null}>
           <GlobalAddPositionProvider />
         </Suspense>
-        {ALERTS_V2 && <Suspense fallback={null}><AlertsV2Root /></Suspense>}
+        <Suspense fallback={null}><AlertsV2Root /></Suspense>
         {/* Warm the browser logo cache for the user's flagged + watchlist symbols
             at app load, so opening a list paints real logos with no monogram flash.
             Null render; no-op when logged out. */}

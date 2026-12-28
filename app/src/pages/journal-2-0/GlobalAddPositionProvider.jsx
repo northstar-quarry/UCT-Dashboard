@@ -28,10 +28,6 @@ import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import AddPositionModal from './components/AddPositionModal'
 import ChartContextMenu from '../../components/chart/ChartContextMenu'
 import Toast from './components/Toast'
-import { money } from '../../lib/journal-2-0'
-import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
-import { alertRefusal } from '../../lib/priceAlert'
-import { ALERTS_V2 } from '../../alerts2/flag'
 import { openQuickAlert } from '../../alerts2/popBus'
 
 async function postPosition(payload) {
@@ -66,7 +62,6 @@ export default function GlobalAddPositionProvider() {
   const { settings } = useJ2Settings(authReady)
   const { accountId, accounts } = useJ2SelectedAccount(authReady)
   const { mutate } = useSWRConfig()
-  const { createAlert } = useWatchlistAlerts()
   const { toggle: toggleFlag, isFlagged } = useFlagged()
   const { getTag, setTag, removeTag } = useTickerTags()
   const { tagColors } = useTagColors(authReady)
@@ -229,23 +224,11 @@ export default function GlobalAddPositionProvider() {
   if (menu?.clickPrice != null) {
     const p = menu.clickPrice
     const fmt = p >= 1 ? p.toFixed(2) : p.toFixed(4)
-    const direction = menu.currentPrice != null && p < menu.currentPrice ? 'below' : 'above'
-    // Alerts v2 (build flag): "Add alert at $X…" opens the quick alert popup (level from the click, a template for the rest).
-    const alertItem = ALERTS_V2 ? {
+    // Alerts v2: "Add alert at $X…" opens the quick alert popup (level from the click, a template for the rest).
+    const alertItem = {
       id: 'set-alert',
       label: `🔔 Add alert at $${/* privacy: alert price level */ fmt}…`,
       onSelect: () => openQuickAlert({ sym: menu.sym, price: p, currentPrice: menu.currentPrice, x: menu.clientX, y: menu.clientY, digits: p >= 1 ? 2 : 4 }),
-    } : {
-      id: 'set-alert',
-      label: `🔔 Alert when ${direction} $${/* privacy: alert price level */ fmt}`,
-      onSelect: () => {
-        const sym = menu.sym
-        Promise.resolve(createAlert(sym, p, direction)).then((r) => {
-          const refused = alertRefusal(r)
-          setToast(refused ? { message: refused, tone: 'error' }
-            : { message: `Alert set: ${sym} ${direction} $${/* privacy: alert price level */ fmt}`, tone: 'success' })
-        })
-      },
     }
     const idx = regionSections.findIndex((s) => s.id === 'priceactions')
     if (idx >= 0) {
