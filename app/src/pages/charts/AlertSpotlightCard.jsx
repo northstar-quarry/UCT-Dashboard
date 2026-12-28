@@ -131,8 +131,9 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
       pushedLevel.current = rowKey
       updateAlertSpotlight(spot.id, { sym: info.sym, price: flat ? info.level : null })
     }
-    // A link with no symbol (`/charts?alert=<id>`): the alert names it.
-    if (!spot.sym && info.sym && typeof setGroupSym === 'function') setGroupSym('A', info.sym)
+    // A link with no symbol (`/charts?alert=<id>`): the alert names it. (2026-12-28, the review of #6671, finding 6) Written
+    // from this effect, and said so: the Charts page freshens no hidden layer for it (pages/charts/freshenPress.js).
+    if (!spot.sym && info.sym && typeof setGroupSym === 'function') setGroupSym('A', info.sym, { fromEffect: true })
   }, [spot, row, info, setGroupSym])
 
   // A different alert in the spotlight: its own card, not the last one's message.

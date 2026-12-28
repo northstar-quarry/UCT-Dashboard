@@ -91,6 +91,7 @@ import { readChartsLink, stripChartsLink } from '../../lib/chartDeepLink'
 import { setAlertSpotlight } from '../../lib/alertSpotlight'
 import { setActiveTracing } from '../../components/chart/drawingsStore'
 import AlertSpotlightCard from './AlertSpotlightCard'
+import { freshenForWrite } from './freshenPress'
 import useDoorParam from '../../hooks/useDoorParam'
 import PoppedLayout from './popout/PoppedLayout'
 import { saveRecord, listOrphans, confirmRestored, holdOwnerLock, boardWindowName, widgetWindowName, planDeskRepop } from './popout/deskStore'
@@ -1575,8 +1576,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const [groupsAhead] = useState(() => createAheadWrites(groupSymsStore))
   // `fromEffect` (review of #3082; back 2026-12-28 with the freshener): a write made from an effect (a deep link), not a
   // press: no stale hidden layer is brought current for it (handoffGroups decideGroupShow `freshen`: React refuses a
-  // synchronous render inside an effect, so the freshen would cost and prove nothing)
-  const setGroupSym = useCallback((color, sym, { fromEffect = false } = {}) => {
+  // synchronous render inside an effect, so the freshen would cost and prove nothing). (the review of #6671, finding 6)
+  // ...and no write freshens unless the member pressed just now (freshenPress.js): a caller that forgets to say it
+  // writes from an effect is covered at every quiet moment. `opts` may be anything a caller passes (null included).
+  const setGroupSym = useCallback((color, sym, opts) => {
+    const fromEffect = opts?.fromEffect === true
     const repeat = groupsLastSetRef.current[color] === sym
     groupsLastSetRef.current[color] = sym
     // (a press repeating the symbol a swap already shows: its write is on its way)
@@ -1594,7 +1598,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // until after that frame (a frame, then a task). ⛔ The symbol the group SHOWS is what a press is compared with (a
     // swap's write may still be waiting): a press back to the symbol React still holds is a switch too.
     const showing = groupsAhead.showing(color)
-    const decided = !repeat && showing !== sym ? beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { swap: true, freshen: !fromEffect }) : false
+    const decided = !repeat && showing !== sym ? beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { swap: true, freshen: freshenForWrite({ fromEffect, lastInput: lastBoardInput(), now: Date.now() }) }) : false
     if (!repeat) {
       groupsScanningRef.current = groupsScanTimerRef.current != null
       if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)

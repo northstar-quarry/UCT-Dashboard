@@ -115,8 +115,9 @@ describe('decideGroupShow: freshen, then swap', () => {
   it('G10 the board hands it on: its press asks for the freshen, its deep link (an effect) does not', () => {
     const js = fs.readFileSync(path.resolve(import.meta.dirname, '../pages/charts/ChartsWorkspace.jsx'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-    expect(js.match(/const setGroupSym = useCallback\(\(color, sym, \{ fromEffect = false \} = \{\}\) => \{/g), 'setGroupSym lost its fromEffect option').toHaveLength(1)
-    expect(js.match(/beginGroupSwitch\(groupSymsStore, chartGroupKey\(color\), sym, \{ swap: true, freshen: !fromEffect \}\)/g), 'the press does not hand the freshen on').toHaveLength(1)
+    expect(js.match(/const setGroupSym = useCallback\(\(color, sym, opts\) => \{\s*const fromEffect = opts\?\.fromEffect === true\n/g), 'setGroupSym lost its fromEffect option (read off whatever a caller passes, null included)').toHaveLength(1)
+    // (the review of #6671, finding 6) ...and only a write the member pressed for: pages/charts/freshenPress.js
+    expect(js.match(/beginGroupSwitch\(groupSymsStore, chartGroupKey\(color\), sym, \{ swap: true, freshen: freshenForWrite\(\{ fromEffect, lastInput: lastBoardInput\(\), now: Date\.now\(\) \}\) \}\)/g), 'the press does not hand the freshen on').toHaveLength(1)
     expect(js.match(/beginGroupSwitch\(/g), 'CONTROL: the one press').toHaveLength(1)
     // the deep link is applied from an effect: React refuses a synchronous render there, so its write freshens nothing
     expect(js.match(/setGroupSym\('A', link\.symbol, \{ fromEffect: true \}\)/g), 'the deep link (an effect) asks for the freshen').toHaveLength(1)
