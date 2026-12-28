@@ -550,3 +550,26 @@
 .v2What { flex: 0 1 auto; }
 .v2Sub { flex: 0 1 auto; opacity: 0.85; }
 .v2Note { flex: 1 0 100%; }
+
+/* ── Owner 12-28: line up with the Watchlist. The tabs moved into the title row, the header is the Watchlist's 30px and
+      each row its 34px, so the column headers and every row line up across side-by-side widgets. ── */
+.v2Title { flex: 1 1 auto; gap: 8px; }
+.v2TitleSep { width: 1px; align-self: center; height: 16px; flex: none; background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 12%, transparent); }
+.v2TopBar { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; }
+.v2TopBar > * { flex-shrink: 0; }
+.v2TopBar > .v2Tabs { flex-shrink: 1; }
+.v2TopBar .v2Tab, .v2TopBar .v2TabOn { height: 24px; font-size: 12px; }
+.v2TopBar .v2Create { height: 24px; }
+.v2Row { min-height: 34px; padding-block: 0; }
+.v2Main { padding-block: 3px; }
+/* The title row is shared with the widget's own icons, so it sheds sooner than the old tabs row did. */
+@container (max-width: 640px) {
+  .v2Sample, .v2BarBtn { display: none; }
+  .v2Create { width: auto; padding: 0 9px; }
+  .v2CreateLabel { display: none; }
+  .v2CreatePlus { display: inline-block; }
+  .v2CreateShort { display: inline; }
+}
+@container (max-width: 470px) { .v2TabN { display: none; } .v2Tab, .v2TabOn { padding: 0 6px; } }
+@container (max-width: 400px) { .v2TitleName, .v2TitleSep { display: none; } }
+@container (max-width: 330px) { .v2BarIcon { display: none; } .v2CreateShort { display: none; } .v2Create { padding: 0 7px; } }

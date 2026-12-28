@@ -393,10 +393,35 @@ export default function AlertsWidget({
     )
   }
 
+  const v2BarInner = ALERTS_V2 ? (
+    <>
+      <span className={styles.v2Tabs} role="tablist" aria-label="Alerts">
+        {[['active', 'Active', active.length], ['fired', 'Triggered', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
+          <button key={id} type="button" role="tab" aria-selected={v2Tab === id}
+            className={v2Tab === id ? styles.v2TabOn : styles.v2Tab} onClick={() => setV2Tab(id)}>
+            {label}{n > 0 && <span className={styles.v2TabN}>{n}</span>}
+          </button>
+        ))}
+      </span>
+      <span className={styles.v2Grow} />
+      {SAMPLE_PRICES && <span className={styles.v2Sample} title="Localhost: no live feed, so prices are samples">Sample prices</span>}
+      {!readOnly && (
+        <>
+          <button type="button" className={styles.v2BarBtn} onClick={popSampleAlert} title="Show a sample alert" data-testid="widget-test-alert">Test</button>
+          <button type="button" className={styles.v2BarIcon} onClick={() => openAlertSettings('templates')}
+            title="Alert settings" aria-label="Alert settings"><UIcon name="sliders" size={13} gold={false} /></button>
+          <button type="button" className={styles.v2Create} onClick={() => openCreateAlert()} data-testid="widget-create-alert" title="Create alert" aria-label="Create alert">
+            <svg className={styles.v2CreatePlus} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span className={styles.v2CreateLabel}>Create alert</span><span className={styles.v2CreateShort} aria-hidden="true">Create</span></button>
+        </>
+      )}
+    </>
+  ) : null
+
   return (
     <div ref={rootRef} className={styles.root} style={rootStyle}>
       {ALERTS_V2 && uctTitleRow && createPortal(
-        <span className={styles.v2Title}><span className={styles.v2TitleName}>Alerts</span>{active.length > 0 && <span className={styles.v2TitleCount}>{active.length}</span>}</span>,
+        // Owner 12-28: the tabs live in the title row, so the table starts where the Watchlist's does and rows line up.
+        <span className={styles.v2Title}><span className={styles.v2TitleName}>Alerts</span><span className={styles.v2TitleSep} aria-hidden="true" /><span className={styles.v2TopBar}>{v2BarInner}</span></span>,
         uctTitleRow,
       )}
       {settingsOpen && (
@@ -538,27 +563,7 @@ export default function AlertsWidget({
 
       {ALERTS_V2 && (
         <>
-          <div className={styles.v2Bar}>
-            <span className={styles.v2Tabs} role="tablist" aria-label="Alerts">
-              {[['active', 'Active', active.length], ['fired', 'Triggered', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
-                <button key={id} type="button" role="tab" aria-selected={v2Tab === id}
-                  className={v2Tab === id ? styles.v2TabOn : styles.v2Tab} onClick={() => setV2Tab(id)}>
-                  {label}{n > 0 && <span className={styles.v2TabN}>{n}</span>}
-                </button>
-              ))}
-            </span>
-            <span className={styles.v2Grow} />
-            {SAMPLE_PRICES && <span className={styles.v2Sample} title="Localhost: no live feed, so prices are samples">Sample prices</span>}
-            {!readOnly && (
-              <>
-                <button type="button" className={styles.v2BarBtn} onClick={popSampleAlert} title="Show a sample alert" data-testid="widget-test-alert">Test</button>
-                <button type="button" className={styles.v2BarIcon} onClick={() => openAlertSettings('templates')}
-                  title="Alert settings" aria-label="Alert settings"><UIcon name="sliders" size={13} gold={false} /></button>
-                <button type="button" className={styles.v2Create} onClick={() => openCreateAlert()} data-testid="widget-create-alert" title="Create alert" aria-label="Create alert">
-                  <svg className={styles.v2CreatePlus} width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span className={styles.v2CreateLabel}>Create alert</span><span className={styles.v2CreateShort} aria-hidden="true">Create</span></button>
-              </>
-            )}
-          </div>
+          {!uctTitleRow && <div className={styles.v2Bar}>{v2BarInner}</div>}
           <div className={styles.v2List} role="tabpanel">
             {v2Rows.length > 0 && (
               <div className={styles.v2Head} aria-hidden="true">
