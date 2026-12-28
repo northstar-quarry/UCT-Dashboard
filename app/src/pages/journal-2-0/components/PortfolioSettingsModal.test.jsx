@@ -185,7 +185,7 @@ describe('PortfolioSettingsModal', () => {
 
   it('shareJournalData toggle ships in the save payload', async () => {
     const { user, onSave } = show()
-    const toggle = screen.getByRole('checkbox', { name: /Share my trades with the community.*open positions and your notes on them/i })
+    const toggle = screen.getByRole('checkbox', { name: /Share this account’s trades with the community.*open positions and your notes on them/i })
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
     await save(user)

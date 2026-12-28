@@ -35,7 +35,7 @@ function sorted(traders, key) {
 const HOW = (
   <>
     <p>Traders who chose to share their trades. Results are in percent and in R: amounts in dollars and numbers of shares are never shown.</p>
-    <p>To be listed yourself, open Account settings in the “…” menu at the top and turn on “Share my trades with the community”.</p>
+    <p>To be listed yourself, open Account settings in the “…” menu at the top and turn on “Share this account’s trades with the community”.</p>
   </>
 )
 
@@ -93,7 +93,7 @@ export default function CommunityTab() {
           {!some && isLoading && <Waiting kind="list" />}
           {!some && !isLoading && (
             <div className={s.none}>
-              <span>Nobody shares their trades yet. To be the first, turn on “Share my trades with the community” in Account settings.</span>
+              <span>Nobody shares their trades yet. To be the first, turn on “Share this account’s trades with the community” in Account settings.</span>
               {openSettings && <button type="button" className={s.btn} onClick={openSettings}>Open Account settings</button>}
             </div>
           )}

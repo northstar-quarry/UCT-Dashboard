@@ -191,7 +191,7 @@ function Basics({ of, settings }) {
         </label>
         <label className={f.tick}>
           <input type="checkbox" checked={form.shareJournalData} onChange={(e) => set({ shareJournalData: e.target.checked })} />
-          <span className={f.tickWords}>Share my trades with the community<small>Others see your closed trades, your open positions and your notes on them, under your name. Never your account size, numbers of shares or dollars.</small></span>
+          <span className={f.tickWords}>Share this account’s trades with the community<small>Others see its closed trades, its open positions and your notes on them, under your name. Never your account size, numbers of shares or dollars.</small></span>
         </label>
       </Part>
     </>

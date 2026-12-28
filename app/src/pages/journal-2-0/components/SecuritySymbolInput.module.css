@@ -1,8 +1,5 @@
 /* app/src/pages/journal-2-0/components/SecuritySymbolInput.module.css
-   Seam 17 remainder (Journal Symbol Input Assist V1). Design tokens match
-   ModalShell.module.css's .textInput/.helper (global CSS custom
-   properties, not scoped to that module) so this drops into either modal
-   visually unchanged. */
+   Seam 17 remainder (Journal Symbol Input Assist V1). */
 
 .wrap {
   position: relative;

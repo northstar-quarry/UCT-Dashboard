@@ -97,7 +97,7 @@ describe('the list of traders', () => {
   it('says how to be the first when nobody shares, with nothing to search or sort', async () => {
     answers.traders = { traders: [] }
     show()
-    expect(await screen.findByText(/Nobody shares their trades yet.*“Share my trades with the community” in Account settings/)).toBeInTheDocument()
+    expect(await screen.findByText(/Nobody shares their trades yet.*“Share this account’s trades with the community” in Account settings/)).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Sort by/ })).toBeNull()
   })

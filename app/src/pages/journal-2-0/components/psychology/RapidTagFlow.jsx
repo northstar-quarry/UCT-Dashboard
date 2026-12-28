@@ -5,13 +5,16 @@
  *
  *   - The tags to pick are the account's own; an account that has none gets the Journal's standard lists.
  *   - A trade whose tags did not save stays on screen, with the tags as they were picked.
+ *   - Closed halfway, the Journal reads its numbers again too: the tags saved until then are in them.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { useSWRConfig } from 'swr'
 import { dateWord, moneySigned } from '../../../../lib/journal-2-0'
 import Waiting from '../../board/Waiting'
 import { useFeatureFlag } from '../../featureFlags'
 import useJ2Settings from '../../hooks/useJ2Settings'
 import useTagSuggestions from '../../hooks/useTagSuggestions'
+import { invalidateJournal } from '../../lib/invalidateJournal'
 import tagWords from '../../lib/tagWords'
 import LoadFailed from '../LoadFailed'
 import TagChipPicker from '../TagChipPicker'
@@ -55,6 +58,9 @@ export default function RapidTagFlow({ open, onClose, onComplete }) {
   const [draft, setDraft] = useState(null)     // what is picked for one trade: { id, wrong, felt }
   const [saving, setSaving] = useState(false)
   const [unsaved, setUnsaved] = useState(null) // the trade whose tags did not save
+  const [wrote, setWrote] = useState(false)    // some tags were saved
+  const { mutate } = useSWRConfig()
+  const leave = (then, saved = wrote) => { if (saved) invalidateJournal(mutate); then?.() }
 
   const read = useCallback(async (still = () => true) => {
     const query = new URLSearchParams({ ...(accountId ? { account_id: accountId } : {}), limit: String(MAX_TRADES) })
@@ -95,7 +101,7 @@ export default function RapidTagFlow({ open, onClose, onComplete }) {
   const picked = draft?.id === trade.id ? draft : { id: trade.id, wrong: trade.mistakeTags || [], felt: trade.emotionTags || [] }
   const pick = (key, list) => setDraft({ ...picked, [key]: list })
   const add = (key) => (tag) => { if (!picked[key].includes(tag)) pick(key, [...picked[key], tag]) }
-  const next = () => (last ? (onComplete || onClose)?.() : setIndex(index + 1))
+  const next = (saved) => (last ? leave(onComplete || onClose, saved) : setIndex(index + 1))
   const save = async () => {
     setSaving(true)
     setUnsaved(null)
@@ -106,7 +112,8 @@ export default function RapidTagFlow({ open, onClose, onComplete }) {
       })
       if (!res.ok) throw new Error(`${res.status}`)
       setSaving(false)
-      next()
+      setWrote(true)
+      next(true)
     } catch {
       setSaving(false)
       setUnsaved(trade.id)
@@ -118,12 +125,12 @@ export default function RapidTagFlow({ open, onClose, onComplete }) {
   const feelings = settings?.emotionTags?.length ? settings.emotionTags : STANDARD_EMOTIONS
   return (
     <FormWindow
-      title="Tag recent trades" onClose={onClose} width={520}
+      title="Tag recent trades" onClose={() => leave(onClose)} width={520}
       problem={unsaved === trade.id ? 'These tags could not be saved. They are still picked here: try again.' : ''}
       aside={<span className={s.place} aria-live="polite">{index + 1} of {trades.length}</span>}
       foot={(
         <>
-          <PlainButton disabled={saving} onClick={next}>{last ? 'Finish' : 'Skip'}</PlainButton>
+          <PlainButton disabled={saving} onClick={() => next()}>{last ? 'Finish' : 'Skip'}</PlainButton>
           <MainButton disabled={saving} onClick={save}>{saving ? 'Saving…' : last ? 'Save and finish' : 'Save and next'}</MainButton>
         </>
       )}

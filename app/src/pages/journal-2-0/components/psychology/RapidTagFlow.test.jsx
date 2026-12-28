@@ -10,6 +10,8 @@ vi.mock('../../hooks/useJ2Settings', () => ({
   }),
 }))
 
+vi.mock('../../lib/invalidateJournal', () => ({ invalidateJournal: vi.fn() }))
+import { invalidateJournal } from '../../lib/invalidateJournal'
 import RapidTagFlow from './RapidTagFlow'
 
 // The running year is left out of a date in words, and the dates here are of 2026.
@@ -46,6 +48,7 @@ function makeFetch(list) {
 beforeEach(() => {
   patchCalls = []
   patchOk = true
+  invalidateJournal.mockClear()
 })
 
 // Wait for the flow to be INTERACTIVE, not merely painted.
@@ -137,6 +140,22 @@ describe('RapidTagFlow', () => {
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
     expect(patchCalls).toHaveLength(2)
+  })
+
+  it('closed halfway, the Journal reads its numbers again when something was saved, and only then', async () => {
+    globalThis.fetch = makeFetch(TRADES)
+    const onClose = vi.fn()
+    const { unmount } = render(<RapidTagFlow open onClose={onClose} onComplete={vi.fn()} />)
+    await openedOn('NVDA')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(invalidateJournal).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save and next' }))
+    await openedOn('TSLA')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(invalidateJournal).toHaveBeenCalledTimes(1)
+    unmount()
   })
 
   it('Skip advances without a PATCH', async () => {
