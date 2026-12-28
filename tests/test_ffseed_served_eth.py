@@ -818,6 +818,63 @@ def test_G11_the_pre_open_pass_holds_the_steps_seconds_before_its_extended_publi
     assert src.count("eth_publish_s() if ext_built else eth_own_s()") == 2, "both the reserve and the too-late test"
 
 
+@pytest.mark.parametrize("switch, named, changed, room, want", [
+    ("1", "main,eth", {"main": 3}, 7200, ["main", "eth"]),          # a main republish: the `e` packs follow it, this turn
+    ("dry", "main,eth/5", {"main": 3}, 7200, ["main", "eth"]),      # dry too: the same lines
+    ("0", "main,eth", {"main": 3}, 7200, ["main"]),                 # off: as before, only when a row of theirs changed
+    (None, "main,eth", {"main": 3}, 7200, ["main"]),                # unset: as before
+    ("1", "main", {"main": 3}, 7200, ["main"]),                     # no `e` pack named: as before
+    ("1", None, {"main": 3}, 7200, ["main"]),                       # the list unset (main alone): as before
+    ("1", "main,eth", {"eth": 2}, 7200, ["eth"]),                   # nothing of the main packs changed: as before
+    ("0", "main,eth", {"main": 3, "eth": 2}, 7200, ["main", "eth"]),    # both changed, the switch off: as before
+    ("1", "main,eth", {"main": 3}, 60, []),                         # too near the open for the main packs: no `e` either
+    ("1", "main,eth", {"main": 3}, 3000, ["main"]),                 # the main publish left the `e` packs no room: too late
+])
+def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(monkeypatch, switch, named, changed, room, want):
+    """THE MAIN PACKS FIRST, AND NEVER AT THEIR COST: the main publish is decided and made exactly as before (its own
+    need, `MAIN_PUBLISH_S`, against the quiet gap), then the `e` packs when there is still room for them; when there is
+    not, they are marked too late, as any extended publish of the pass is, and the main packs are out already."""
+    from api.services import ffseed_intraday, ffseed_preopen as pre
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    if switch is not None:
+        monkeypatch.setenv("FFSEED_SERVED", switch)
+    if named is not None:
+        monkeypatch.setenv("FFSEED_SERVED_PACKS", named)
+    state = {"asof": ASOF.isoformat(), "read": True, "changed": dict(changed), "published": {}, "done": False, "tries": 0}
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(pre, "load_state", lambda: state)
+    monkeypatch.setattr(pre, "save_state", lambda st: True)
+    monkeypatch.setattr(pre, "_runs", {})
+    monkeypatch.setattr(pre, "wm_now", lambda: False)
+    monkeypatch.setattr(pre.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: 1000.0 + room)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: {"build": "MAIN"})
+    order, owed = [], []
+
+    def publish_main(asof, wm_reserve_s=0.0):
+        order.append("main")
+        owed.append(wm_reserve_s)
+        clock["t"] += 1500.0                                       # the main build and its uploads take 25 minutes
+        return {"build": "M2"}
+    monkeypatch.setattr(pre, "_publish_main", publish_main)
+    monkeypatch.setattr(eth, "publish", lambda asof, main, **kw: (order.append("eth"), {"build": "E2"})[-1])
+    main_fits = room >= pre.MAIN_PUBLISH_S + pre.OPEN_MARGIN_S
+    follows = switch in ("1", "dry") and named is not None and "eth" in named and bool(changed.get("main"))
+    pre._run(ASOF)
+    assert order == want
+    assert pre.served_eth_follows(changed) is follows
+    if changed.get("main"):
+        # the main packs' own decision reads nothing of the `e` packs: their need against the gap, as before
+        assert (order[:1] == ["main"]) is main_fits and state["published"]["main"] == ("M2" if main_fits else "too-late")
+        if main_fits:
+            assert owed == [pre.eth_own_s() if follows or changed.get("eth") else 0], "the main build is told what the turn still owes"
+    if follows and main_fits:
+        late = room - 1500.0 < pre.eth_own_s() + pre.OPEN_MARGIN_S
+        assert state["published"].get("eth") == ("too-late" if late else "E2") and ("eth" in order) is not late
+    if follows and not main_fits:
+        assert "eth" not in state["published"], "no main republish this turn: nothing for the `e` packs to follow"
+
+
 def test_G12_the_daily_is_read_first_then_the_e_packs_then_the_main_intraday_packs_by_a_variable(monkeypatch):
     by = {"ext/5": [], "eth/1": [], "5": [], "eth/5": [], "60": [], "eth/60": [], "D": [], "ext/D": [], "30": []}
     assert sv.ORDER == ("D", "eth", "main", "ext") and sv.order() == sv.ORDER
