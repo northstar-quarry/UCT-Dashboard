@@ -10,6 +10,7 @@ import SendToPhone from '../../components/SendToPhone'
 import useFilingWatch from '../../hooks/useFilingWatch'
 import { formatCurrency, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import styles from './ResearchPage.module.css'
+import ResearchPhoneBar from './ResearchPhoneBar'
 
 // S7 filing watch — "Notify me about new SEC filings for {sym}". Placed in
 // the header (not inside the Filings tab) so the action is visible
@@ -111,6 +112,8 @@ export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChang
             )}
           </div>
         )}
+        {/* phone only (CSS): the price line, range chips and Chart · Alert · Watchlist (UX audit 2026-12-27, #5) */}
+        <ResearchPhoneBar sym={sym} />
         <div className={styles.hdrSearch}>
           <SymbolSearch sym={sym} onSymbolChange={onSymbolChange} />
         </div>

@@ -384,3 +384,27 @@
 .historyRow:last-child { border-bottom: 0; }
 .historyDate { font-variant-numeric: tabular-nums; }
 .historySource { display: block; font-size: var(--text-sm); }
+
+/* ── The phone stock page's top (UX audit 2026-12-27, finding 5): a light SVG line + range chips + Chart · Alert ·
+   Watchlist under the price (ResearchPhoneBar.jsx). Phone only: above 640 px the header is unchanged. ── */
+.phoneBar { display: none; }
+@media (max-width: 640px) {
+  .phoneBar { display: block; margin-top: 8px; }
+  .phoneSpark { height: 64px; }
+  .phoneSpark svg { display: block; width: 100%; }
+  .phoneSparkEmpty { height: 64px; border-radius: 8px; background: var(--bg-hover); opacity: 0.5; }
+  .phoneRanges { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .phoneRange {
+    min-height: var(--tap-min); min-width: var(--tap-min); padding: 0 10px;
+    border: 1px solid var(--border); border-radius: 999px; background: none;
+    color: var(--text-muted); font: inherit; font-size: var(--text-sm); font-weight: 600;
+  }
+  .phoneRangeOn { color: var(--ut-gold); border-color: var(--ut-gold); }
+  .phoneRangePct { margin-left: auto; font-size: var(--text-sm); font-weight: 700; }
+  .phoneActions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .phoneAction {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: var(--tap-min); border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg-surface); color: var(--text-heading); font: inherit; font-weight: 600;
+  }
+}
