@@ -192,7 +192,9 @@ describe('indicator alerts on the phone', () => {
     expect(box.textContent).toContain('Indicator alerts on NVDA')
     expect(box.textContent).toContain('RSI(14) crosses_above @ 70 · D')
     expect(box.textContent).toContain('MACD crosses_signal · 60')
-    expect(box.textContent).toContain('No stored bars for this timeframe.')
+    // a member reads the plain sentence for the sweep's diagnosis (alertState.jsx plainFaultSentence, UX audit 2026-12-27)
+    expect(box.textContent).toContain('No price data for this symbol on this timeframe yet.')
+    expect(box.textContent).not.toContain('No stored bars for this timeframe.')
     expect(box.textContent).not.toContain('crosses_below')       // AMD's is not this chart's
     expect(screen.getByRole('button', { name: /RSI\(14\).*: on, turn it off/ }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByRole('button', { name: /MACD.*: off, turn it on/ }).getAttribute('aria-pressed')).toBe('false')
