@@ -113,6 +113,48 @@ def test_the_reroute_says_what_it_opened():
     assert "<opened>" not in seen[1] + seen[2]
 
 
+def test_a_reroute_for_data_reads_it_and_never_answers_in_words_or_from_the_web(monkeypatch):
+    """(live) "is the market healthy right now": the regime read was open, the web was asked for, and no call was left."""
+    monkeypatch.setattr(turn, "_research", lambda *a: pytest.fail("the web was searched"))
+    m = ScriptedModel()
+    m.queue = [{**env("apply", [PROFILE_OP]), "research": {"query": "market health", "recency": "day"}}] + [env("apply", [PROFILE_OP])] * 4
+    opened = {"groups": ["data"], "actions": ["stock.profile"]}
+
+    class Spent:
+        def call(self, category, fn, *, counts_as_call=True, **kw):
+            return fn(**kw)
+
+        def calls_left(self):
+            return 0
+
+        def affords(self, *a):
+            return True
+    out = run(m, "is the market healthy right now", reroute=True, opened=opened, meter=Spent())
+    assert [o["action"] for o in out["envelope"]["ops"]] == ["stock.profile"]
+    assert turn.RESEARCH_STEP_LIMIT not in str(out["envelope"]) and "research_skipped" not in out["usage"]
+    run(m, reroute=True, opened={**opened, "groups": ["data", "agent"]})     # a control was opened too: any answer
+    run(m, reroute=True, opened={**opened, "actions": ["made.up"]})
+    run(m, reroute=True)
+    run(m, opened=opened)                                                    # not a reroute
+    said_may = [kw["output_config"]["format"]["schema"]["properties"]["disposition"]["enum"] for kw in m.calls]
+    assert said_may == [list(turn.READ_DISPOSITIONS)] + [list(turn.DISPOSITIONS)] * 4
+
+
+def test_a_section_never_promises_a_read_that_is_switched_off(monkeypatch):
+    """(live) "what did congress buy lately" was sent to a section whose Congress answer is off."""
+    from api.services.uct_agent.marketdata import gateway as gw
+    monkeypatch.setenv(gw.DATA_ENV, "1")
+    monkeypatch.setenv(gw.ISOLATED_ENV, "1")
+    monkeypatch.setenv(gw.KINDS_ENV, "quote,analyst.ratings,congress.trades")
+    monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, "analyst.ratings")
+    assert gw.served_kinds() == {"quote", "analyst.ratings"}                 # listed, but every read of it is refused
+    assert "Congress" not in gp.holds("stockResearch") and gp.holds("stockResearch") == gp.HOLDS["stockResearch"]
+    monkeypatch.setenv(gw.ISOLATED_KINDS_ENV, "analyst.ratings,congress.trades")
+    assert gp.holds("stockResearch").endswith("; what Congress is buying or selling")
+    known = set(gw.registry().names())
+    assert all(g in gp.HOLDS and kind in known for g, rows in gp.WHILE_SERVED.items() for kind, _ in rows)
+
+
 def test_a_late_pick_is_not_waited_for(pick, monkeypatch):
     monkeypatch.setattr(gp, "WAIT_S", 0.05)
     pick.answer, pick.delay = ["stockStudies"], 0.6
