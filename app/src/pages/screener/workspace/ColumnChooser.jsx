@@ -16,19 +16,19 @@ const WIDTH = 320
 
 /** `own`: these columns were chosen (by the member, or saved with the screen); null: they follow the screen. `btn`: the button that opens it;
  *  `drawn: false` when that button is not here but on the list's headings (LineHead.jsx). `setup`: whether the setup's words show. */
-export default function ColumnChooser({ keys, own, meta, open, setOpen, onChange, btn, drawn = true, setup, onSetup }) {
+export default function ColumnChooser({ keys, own, meta, failed = false, open, setOpen, onChange, btn, drawn = true, setup, onSetup }) {
   const float = useFloatMenu(open, btn, { width: WIDTH, height: 480 })
   return (
     <>
       {drawn && <button ref={btn} type="button" className={`${focus.linkBtn} ${focus.choice}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}><b className={focus.listHeadValue}>Columns</b><Down /></button>}
       {open && (!float.floats || float.style) && float.draw(
-        <Panel keys={keys} own={own} meta={meta} onChange={onChange} setup={setup} onSetup={onSetup} table={drawn} button={btn} style={float.style ? { ...float.style, height: 480 } : { width: WIDTH }}
+        <Panel keys={keys} own={own} meta={meta} failed={failed} onChange={onChange} setup={setup} onSetup={onSetup} table={drawn} button={btn} style={float.style ? { ...float.style, height: 480 } : { width: WIDTH }}
           onClose={back => { setOpen(false); if (back) btn.current?.focus() }} />)}
     </>
   )
 }
 
-function Panel({ keys, own, meta, onChange, setup, onSetup, table, onClose, button, style }) {
+function Panel({ keys, own, meta, failed, onChange, setup, onSetup, table, onClose, button, style }) {
   const [q, setQ] = useState('')
   const root = useRef(null), search = useRef(null)
   const close = useRef(onClose)
@@ -76,7 +76,8 @@ function Panel({ keys, own, meta, onChange, setup, onSetup, table, onClose, butt
           const left = needle ? g.columns : g.columns.filter(c => !keys.includes(c.key))
           return left.length ? <section key={g.key}><h3 className={css.group}>{g.label}</h3>{left.map(c => row(c.key, c.label))}</section> : null
         })}
-        {needle && !found.length && !'setup'.includes(needle) && <p className={css.nothing}>No column matches &ldquo;{q.trim()}&rdquo;.</p>}
+        {!meta && <p className={css.nothing} role="status">{failed ? "The other columns couldn't be loaded." : 'Loading the other columns…'}</p>}
+        {meta && needle && !found.length && !'setup'.includes(needle) && <p className={css.nothing}>No column matches &ldquo;{q.trim()}&rdquo;.</p>}
       </div>
       <div className={css.foot}>
         {sets.length > 0 && (

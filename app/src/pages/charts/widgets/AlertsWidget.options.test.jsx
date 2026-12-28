@@ -1,93 +1,87 @@
-// Lane R1 (2026-12-22): the Alerts widget offers what the phone sheet offers — Price or % move today, once or every
-// time, an expiry — reads every kind, says each alert's options, and opens an armed alert in the chart's alert card.
+// The Alerts widget (Alerts v2, 2026-12-28; v1 removed): reads every kind, says each alert in the phone sheet's words,
+// opens Create and Edit in the centered window, pauses, renews, deletes only when asked twice, and a frozen capture
+// reads its own rows.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react'
 import { SWRConfig, mutate as globalMutate } from 'swr'
 
 vi.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../../../hooks/useLivePrices', () => ({ default: () => ({ prices: { NVDA: { price: 180 }, AMD: { price: 149 } } }) }))
 vi.mock('../WorkspaceContext', () => ({ useWorkspace: () => ({ setGroupSym: groupSym }) }))
-vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, updatePref: () => {} }) }))
+vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, updatePref: () => {}, setPref: () => {}, setPrefMerged: () => {} }) }))
 vi.mock('../../../hooks/usePlacedTheme', () => ({ default: () => null }))
 
 const groupSym = vi.fn()
 import AlertsWidget from './AlertsWidget'
 import { createPriceAlert, ALERTS_WIDGET_KEY, ALL_ALERTS_KEY } from '../../../hooks/useWatchlistAlerts'
-import { getAlertSpotlight, setAlertSpotlight } from '../../../lib/alertSpotlight'
-import { expiryFor } from '../../../lib/alertKinds'
 import { ALERTS_URL } from './captures/alertsCapture'
+import { CREATE_EVENT } from '../../../alerts2/popBus'
 
 const answer = (status, body) => ({ ok: status < 400, status, json: async () => body })
-const MOVE = { id: 'm1', sym: 'NVDA', target_price: 5, direction: 'above', is_active: 1, alert_type: 'pct_move', repeat: 1, expires_at: '2026-12-29T12:00:00Z', created_at: '2026-12-20T10:00:00Z' }
-const PRICE = { id: 'p1', sym: 'AMD', target_price: 150, direction: 'below', is_active: 1, alert_type: 'price', created_at: '2026-12-20T10:00:00Z' }
+const MOVE = { id: 'm1', sym: 'NVDA', target_price: 5, direction: 'above', is_active: 1, alert_type: 'pct_move', repeat: 1, expires_at: '2099-12-29T12:00:00Z', created_at: '2026-12-20T10:00:00Z' }
+const PRICE = { id: 'p1', sym: 'AMD', target_price: 150, direction: 'below', is_active: 1, alert_type: 'price', created_at: '2026-12-20T10:00:00Z', note: 'from the base' }
 const LINE = { id: 'l1', sym: 'AMD', target_price: 151, direction: 'above', is_active: 1, alert_type: 'line', drawing_id: 'd1', created_at: '2026-12-20T10:00:00Z' }
-let rows, posts, gets
+const IND = { id: 9, sym: 'TSLA', indicator: 'rsi', condition: 'crosses_above', threshold: 70, tf: '1D', active: true, state: 'armed', created_at: 1 }
+let rows, posts, gets, deletes, opened
+const onCreate = (e) => opened.push(e.detail)
 beforeEach(() => {
   rows = [MOVE, PRICE, LINE]
-  posts = []
-  gets = []
+  posts = []; gets = []; deletes = []; opened = []
+  window.addEventListener(CREATE_EVENT, onCreate)
   vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-    if (init?.method === 'POST') { const b = JSON.parse(init.body); posts.push(b); return answer(200, { id: 'n1', is_active: 1, ...b }) }
-    gets.push(String(url))
+    const u = String(url)
+    if (u.startsWith('/api/indicator-alerts/catalog')) return answer(200, { catalog: [] })
+    if (u.startsWith('/api/indicator-alerts')) return answer(200, { alerts: [IND] })
+    if (init?.method === 'POST') { const b = init.body ? JSON.parse(init.body) : {}; posts.push({ url: u, ...b }); return answer(200, { id: 'n1', is_active: 1, ...b }) }
+    if (init?.method === 'DELETE') { deletes.push(u); rows = rows.filter((r) => !u.endsWith(r.id)); return answer(200, { ok: true }) }
+    gets.push(u)
     return answer(200, rows)
   }))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); setAlertSpotlight(null); groupSym.mockReset() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); groupSym.mockReset(); window.removeEventListener(CREATE_EVENT, onCreate) })
 
 const mount = () => render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><AlertsWidget color="A" /></SWRConfig>)
 
-describe('the Alerts widget, every kind', () => {
-  it('reads the full list and says a move alert in the phone sheet\'s words, with no price-vs-level status', async () => {
+describe('the Alerts widget', () => {
+  it('reads the full list and says each alert in the phone sheet\'s words, with its note', async () => {
     mount()
     await screen.findByText('+5% on the day')
     expect(gets[0]).toBe('/api/watchlist-alerts?active_only=false&include_moves=true')
-    // one key: the widget, its Send to Journal, the Notebook's /alerts insert, /alerts and the chart's card
+    // one key: the widget, its Send to Journal, the Notebook's /alerts insert, /alerts and the alert window
     expect(ALERTS_URL).toBe(ALL_ALERTS_KEY)
-    expect(screen.getAllByTestId('alert-row-tags').map((n) => n.textContent)).toEqual([' · every time · until Dec 29'])
-    // the price row keeps its status; the move row has none (its level is a percent)
-    expect(screen.getAllByText(/^Price (above|below)$/)).toHaveLength(2)
+    expect(screen.getByText('Crosses below 150.00')).toBeTruthy()
+    expect(screen.getByText(/“from the base”/)).toBeTruthy()
   })
 
-  it('a plain quick-add is the old body; % move + every time + 1 week rides on one POST', async () => {
+  it('Create alert opens the centered window; a row\'s Edit opens it on that row and puts the linked chart on it; a line alert has no Edit', async () => {
     mount()
     await screen.findByText('+5% on the day')
-    fireEvent.change(screen.getByLabelText('Ticker'), { target: { value: 'nvda' } })
-    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '190' } })
-    fireEvent.click(screen.getByRole('button', { name: /^set$/i }))
-    await waitFor(() => expect(posts).toHaveLength(1))
-    expect(posts[0]).toEqual({ sym: 'NVDA', target_price: 190, direction: 'above' })
-
-    fireEvent.change(screen.getByLabelText('Alert kind'), { target: { value: 'pct_move' } })
-    expect(screen.getByRole('button', { name: 'Up' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Down' }))
-    fireEvent.change(screen.getByLabelText('Ticker'), { target: { value: 'NVDA' } })
-    fireEvent.change(screen.getByLabelText('Move in percent'), { target: { value: '3' } })
-    fireEvent.change(screen.getByLabelText('Goes off'), { target: { value: 'every' } })
-    fireEvent.change(screen.getByLabelText('Expires'), { target: { value: 'week' } })
-    fireEvent.click(screen.getByRole('button', { name: /^set$/i }))
-    await waitFor(() => expect(posts).toHaveLength(2))
-    const { expires_at, ...rest } = posts[1]
-    expect(rest).toEqual({ sym: 'NVDA', target_price: 3, direction: 'below', alert_type: 'pct_move', repeat: true })
-    expect(Math.abs(Date.parse(expires_at) - Date.parse(expiryFor('week')))).toBeLessThan(60_000)
-  })
-
-  it('a drop of 100% or more cannot be set', async () => {
-    mount()
-    await screen.findByText('+5% on the day')
-    fireEvent.change(screen.getByLabelText('Alert kind'), { target: { value: 'pct_move' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Down' }))
-    fireEvent.change(screen.getByLabelText('Ticker'), { target: { value: 'NVDA' } })
-    fireEvent.change(screen.getByLabelText('Move in percent'), { target: { value: '100' } })
-    expect(screen.getByRole('button', { name: /^set$/i }).disabled).toBe(true)
-  })
-
-  it('an armed alert\'s pencil opens it in the chart\'s alert card and puts the linked chart on it; a line alert has none', async () => {
-    mount()
-    await screen.findByText('+5% on the day')
+    fireEvent.click(screen.getByTestId('widget-create-alert'))
+    expect(opened).toEqual([{}])
     expect(screen.getAllByTestId('alert-row-edit')).toHaveLength(2)   // the move and the price alert, not the line
     fireEvent.click(screen.getByRole('button', { name: 'Edit the NVDA alert' }))
-    expect(getAlertSpotlight()).toMatchObject({ id: 'm1', sym: 'NVDA' })
+    expect(opened[1].edit).toMatchObject({ id: 'm1', sym: 'NVDA' })
     expect(groupSym).toHaveBeenCalledWith('A', 'NVDA')
+  })
+
+  it('Pause sends the pause; Delete asks first, then deletes', async () => {
+    mount()
+    await screen.findByText('+5% on the day')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Pause the AMD alert' })[0])   // the price alert (the line one is second)
+    await waitFor(() => expect(posts.some((p) => p.url === '/api/watchlist-alerts/p1/pause' && p.paused === true)).toBe(true))
+    const del = screen.getAllByTestId('alert-row-delete')[0]
+    fireEvent.click(del)
+    expect(deletes).toEqual([])
+    fireEvent.click(screen.getByTestId('alert-row-delete-confirm'))
+    await waitFor(() => expect(deletes).toHaveLength(1))
+  })
+
+  it('lists the member\'s indicator alerts in Active', async () => {
+    mount()
+    const row = await screen.findByTestId('alert-row-indicator')
+    expect(row.textContent).toContain('TSLA')
+    expect(row.textContent).toContain('70 · 1D')
+    expect(screen.getByRole('tab', { name: /Active/ }).textContent).toBe('Active4')   // 3 price-kind rows + 1 indicator
   })
 })
 
@@ -109,29 +103,27 @@ describe('createPriceAlert: a new row lands at once where it can be read', () =>
 
 describe('the Alerts widget, expired alerts (Lane R1 #2)', () => {
   const EXP = { id: 'e1', sym: 'NVDA', target_price: 5, direction: 'below', is_active: 0, triggered_at: null, alert_type: 'pct_move', created_at: '2026-12-01T10:00:00Z', expires_at: '2026-12-01T23:59:59Z' }
-  it('lists an expired alert as expired (not "triggered") with Renew, which sets it again and clears it', async () => {
+  it('lists an expired alert under Expired (not Triggered) with Renew, which sets it again and clears it', async () => {
     rows = [EXP, PRICE]
-    const deletes = []
-    fetch.mockImplementation(async (url, init) => {
-      if (init?.method === 'POST') { const b = JSON.parse(init.body); posts.push(b); return answer(200, { id: 'n1', is_active: 1, ...b }) }
-      if (init?.method === 'DELETE') { deletes.push(String(url)); rows = rows.filter((r) => !String(url).endsWith(r.id)); return answer(200, { ok: true }) }
-      return answer(200, rows)
-    })
     mount()
-    await screen.findByText('Expired · 1')
-    expect(screen.queryByText('Recently triggered')).toBeNull()
-    expect(screen.getByText('Expired Dec 1 before it went off')).toBeTruthy()
+    await screen.findByText('Crosses below 150.00')
+    fireEvent.click(screen.getByRole('tab', { name: /Expired/ }))
+    await screen.findByText('Expired Dec 1')
     fireEvent.click(screen.getByRole('button', { name: 'Renew the NVDA alert' }))
     await waitFor(() => expect(deletes).toEqual(['/api/watchlist-alerts/e1']))
-    const { expires_at, ...rest } = posts[0]
+    const { expires_at, url, ...rest } = posts[0]
+    expect(url).toBe('/api/watchlist-alerts')
     expect(rest).toEqual({ sym: 'NVDA', target_price: 5, direction: 'below', alert_type: 'pct_move' })
     expect(Date.parse(expires_at)).toBeGreaterThan(Date.now())
   })
 
-  it('a frozen capture reads its own rows, never today\'s clock: an armed row stays armed', async () => {
+  it('a frozen capture reads its own rows, never today\'s clock: an armed row stays armed, and nothing is fetched', async () => {
     const armedThen = { ...PRICE, expires_at: '2020-01-01T00:00:00Z', levelAtCapture: 150, priceAtCapture: 149 }
     render(<SWRConfig value={{ provider: () => new Map() }}><AlertsWidget frozenAlerts={[armedThen]} readOnly /></SWRConfig>)
-    await screen.findByText('Live Alerts · 1')
-    expect(screen.queryByText(/Expired/)).toBeNull()
+    await screen.findByText('Crosses below 150.00')
+    expect(screen.getByRole('img', { name: 'Waiting' })).toBeTruthy()
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(gets).toEqual([])
+    expect(screen.queryByTestId('alert-row-delete')).toBeNull()
   })
 })

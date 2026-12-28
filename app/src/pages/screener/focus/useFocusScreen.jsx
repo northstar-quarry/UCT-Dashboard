@@ -42,7 +42,8 @@ import { livePriceOf } from './livePrice'
 import { PAGE_HOME, POOL_KEYS, normalSpec, readNamed, rememberNamed } from './screenHome'
 import useFocusSelection from './useFocusSelection'
 import useWatchlistTarget from './useWatchlistTarget'
-import { whyItsHere, whyColumns } from './whyItsHere'
+import { namingOf, whyItsHere, whyColumns } from './whyItsHere'
+import { bareName } from './bareDef'
 import { rowFact, factColumns } from './rowFact'
 import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
@@ -645,7 +646,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportCsv = async () => {
     if (serverExport) { await serverExportAs('csv'); return }
     try {
-      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || c]))
+      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || bareName(c)]))
       const out = await exportScreen({ spec: exportBody, columns: outColumns, labels, snapshotDate: listed?.snapshot_date })
       say(`Exported ${fmtN(out.rows)} rows${out.truncated ? ' (capped at 5,000)' : ''}`)
     } catch { say('Export failed. Nothing was downloaded.') }
@@ -724,9 +725,10 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // RS screens: facts about the selected row the screen did not test (its Setup words, the age of
   // its RS high, how far it is below its own high, its place), as notes after the filter checks.
   const rsFacts = useMemo(() => (rsRow && selected ? rowFacts(selected, rsRow) : null), [rsRow, selected])
-  const why = useMemo(() => whyItsHere({ filters: shown.filters, logic: shown.logic, rank: shown.rank, metaFilters: meta?.filters,
-    row: selected || {}, live: selected ? livePriceOf(selected, Number.isFinite(selPx) ? { price: selPx, change_pct: selChg } : null) : null, snapshotDate, facts: rsFacts }),
-  [shown.filters, shown.logic, shown.rank, meta, selected, selPx, selChg, snapshotDate, rsFacts])
+  const naming = !meta && !metaError
+  const why = useMemo(() => (naming ? namingOf(countFilters(shown.filters) + (shown.logic ? 1 : 0)) : whyItsHere({ filters: shown.filters, logic: shown.logic, rank: shown.rank, metaFilters: meta?.filters,
+    row: selected || {}, live: selected ? livePriceOf(selected, Number.isFinite(selPx) ? { price: selPx, change_pct: selChg } : null) : null, snapshotDate, facts: rsFacts })),
+  [naming, shown.filters, shown.logic, shown.rank, meta, selected, selPx, selChg, snapshotDate, rsFacts])
   // S3: the screen menu counts each screen in the member's universe/list.
   const poolKey = JSON.stringify(poolOf(s.baseSpec))
   const pool = useMemo(() => JSON.parse(poolKey), [poolKey])
@@ -736,7 +738,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
   const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), fact: rowFact(shown.filters, meta?.filters) }),
     [shown.filters, meta])
-  const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || COLUMN_DEFS[k]?.label || k
+  const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || bareName(k)
   const sortArrow = s.sort?.dir === 'asc' ? '↑' : '↓'
   // A ranked screen is "Your ranking" and a sorted one names its column, unless the open starter
   // names its own order and the working spec still carries it (unit U7: UCT RS Leaders reads

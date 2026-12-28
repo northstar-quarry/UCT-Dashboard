@@ -1958,6 +1958,19 @@ def _stalest(tickers, limit):
     return ordered[:limit] if limit else ordered
 
 
+def never_built_count() -> int:
+    """How many symbols of the universe hold no row. `_stalest` takes them before every row, and one that has no
+    daily bars (VIX, an index) never gets a row, so it is first in line every time: a run capped at the rows that are
+    behind needs a place for each of them as well, or the last stocks in line are cut off. 0 when it cannot be read:
+    the run is then capped at the rows behind alone. Never raises."""
+    try:
+        with snapshot_db.connect() as conn:
+            have = {str(r[0]).upper() for r in conn.execute("SELECT ticker FROM screener_rows") if r[0]}
+        return len({str(t).upper() for t in _load_universe()} - have)
+    except Exception:                                        # noqa: BLE001 - a count, never the run
+        return 0
+
+
 def _read_prev_closes() -> dict:
     """``{TICKER: price}`` off last night's already-persisted ``screener_rows``
     -- ONE query, before the per-ticker loop.
@@ -2319,6 +2332,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
     _prune_second_spellings(universe)
     targets = _stalest(universe, _per_run_cap(max_tickers))
     built = skipped = errors = 0
+    no_bars = []                          # the skipped ones, by name
     batch = []
     # ⛔ DERIVED FROM THE SCHEMA, never a hand-listed set — a 66th column is
     # counted the day it lands, with nothing to remember to add here.
@@ -2589,6 +2603,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
             bars = bars_through(_read_daily_bars(t), through_ymd)
             if not bars:
                 skipped += 1
+                no_bars.append(t)
                 continue
             if settled_rows:
                 # In memory only; `bars` is this ticker's own fresh list.
@@ -2721,8 +2736,8 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                            and c not in snapshot_db.LIVE_ONLY_COLUMNS
                            and c not in snapshot_db.POST_PASS_COLUMNS)
     log.info("[screener] build done built=%s skipped=%s errors=%s "
-             "rs_map=%s bulk_map=%s empty_columns=%s",
-             built, skipped, errors, len(rs_map), len(bulk_map),
+             "no_daily_bars=%s rs_map=%s bulk_map=%s empty_columns=%s",
+             built, skipped, errors, ",".join(no_bars[:20]) or "none", len(rs_map), len(bulk_map),
              ",".join(empty_columns) or "none")
     if sources:
         # NAMED, never a count alone: "RuntimeError x3708 from massive_market_cap"
@@ -2763,6 +2778,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
     rc_receipt = row_columns.receipt(rc_ctx)
     log.info("[screener] row columns step: %s", rc_receipt)
     stats = {"built": built, "skipped": skipped, "errors": errors,
+             "skipped_tickers": no_bars[:20],
              "targets": len(targets), "sector_rs": sector_rs,
              "populated": populated, "empty_columns": empty_columns,
              "sources": sources, "identity_refusals": identity_state,

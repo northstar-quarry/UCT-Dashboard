@@ -115,6 +115,38 @@ describe('a list and the widgets on its colour', () => {
     await waitFor(() => expect(sym()).toBe('NVDA'))
     expect(widget('w-y')).toHaveTextContent('NVDA')
   })
+  test('no reason is worded before its filter has a name, and none by the filter\'s key', async () => {
+    const plain = globalThis.fetch
+    let names
+    const held = new Promise(r => { names = r })
+    globalThis.fetch = vi.fn(async (u, o) => { if (String(u).startsWith('/api/screener/meta')) await held; return plain(u, o) })
+    open()
+    await rowOf('w-r', 'NVDA')
+    await waitFor(() => expect(widget('w-y')).toHaveTextContent('Loading the reasons'))
+    expect(widget('w-y').textContent).not.toMatch(/rs_rank|security_type|≥/)
+    await act(async () => { names() })
+    await waitFor(() => expect(widget('w-y')).not.toHaveTextContent('Loading the reasons'))
+    expect(widget('w-y')).toHaveTextContent(/RS rank/i)
+  })
+  test.each(['list', 'Filters drawer'])('names that cannot be loaded leave the page\'s own words, and a way to ask again: the %s', async where => {
+    const plain = globalThis.fetch
+    let down = true
+    globalThis.fetch = vi.fn(async (u, o) => (down && String(u).startsWith('/api/screener/meta') ? { ok: false, status: 503, json: async () => ({}) } : plain(u, o)))
+    open()
+    await rowOf('w-r', 'NVDA')
+    expect(await inWidget('w-r').findByRole('alert')).toHaveTextContent("Filters couldn't be loaded.")
+    expect(widget('w-y').textContent).not.toMatch(/Loading|rs_rank|security_type/)
+    expect(widget('w-y')).toHaveTextContent('RS ≥ 85') // as the column's own heading says it
+    let said = inWidget('w-r')
+    if (where !== 'list') {
+      fireEvent.click(said.getByRole('button', { name: /Filters/ }))
+      said = within(await screen.findByRole('dialog', { name: 'Filters' }))
+      expect(said.getByRole('alert')).toHaveTextContent("Filters couldn't be loaded.")
+    }
+    down = false
+    fireEvent.click(said.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(said.queryByRole('alert')).toBeNull())
+  })
   test('a stock picked in the list moves both, and nothing is saved for it', async () => {
     open()
     fireEvent.click(await rowOf('w-r', 'AMD'))

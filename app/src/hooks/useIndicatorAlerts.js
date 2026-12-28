@@ -96,10 +96,11 @@ const catalogFetcher = async (url) => {
  *   listing, i.e. byte-identical to every call site that predates per-chart
  *   sets.
  */
-export function useIndicatorAlerts(chartId = null) {
+export function useIndicatorAlerts(chartId = null, { enabled = true } = {}) {
   const { user } = useAuth()
   const key = alertsKey(chartId)
-  const { data, error, isLoading } = useSWR(user ? key : null, fetcher, {
+  // `enabled: false` (Alerts v2 off, a frozen capture) reads nothing: the hook is still called, so hook order holds.
+  const { data, error, isLoading } = useSWR(user && enabled ? key : null, fetcher, {
     refreshInterval: 30000,
     dedupingInterval: 10000,
   })
@@ -141,9 +142,9 @@ export function useIndicatorAlerts(chartId = null) {
  *
  * @returns {{catalog: Array, refusals: Array, isLoading: boolean, error: any}}
  */
-export function useIndicatorAlertCatalog() {
+export function useIndicatorAlertCatalog({ enabled = true } = {}) {
   const { user } = useAuth()
-  const { data, error, isLoading } = useSWR(user ? CATALOG_KEY : null, catalogFetcher, {
+  const { data, error, isLoading } = useSWR(user && enabled ? CATALOG_KEY : null, catalogFetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 300000,
   })
@@ -250,6 +251,20 @@ export async function deleteIndicatorAlert(id) {
     revalidateListings()
   } catch {
     // ignore
+  }
+}
+
+/** Alerts v2: quiet for `minutes`, still evaluated (the server's snooze, not toggle). The updated alert, or null. */
+export async function snoozeIndicatorAlert(id, minutes = 60) {
+  try {
+    const r = await fetch(`${KEY}/${id}/snooze`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ minutes }),
+    })
+    revalidateListings()
+    return r.ok ? await r.json() : null
+  } catch {
+    return null
   }
 }
 

@@ -562,7 +562,13 @@ function _read(payload, asked) {
     }
   }
   const note = payload && typeof payload.note === 'string' ? payload.note : ''
-  return { bars, status: note ? SOURCE_STATUS.UNSUPPORTED : SOURCE_STATUS.NO_DATA, note: note || undefined }
+  // ⭐ (2026-12-28) AN EMPTY ANSWER KEEPS THE SERVER'S OWN REASON. A UCT data series with no rows for this symbol answers
+  // `history`, a sentence saying why (its archive holds no session of the column for the symbol; the column is still being
+  // indexed; the member's own series holds no values yet). ⚰️ It was dropped here, and a member whose read drew nothing
+  // was told only "no data". Kept as `why` (a plain field: it crosses the worker with the entry); `emptyWhy.js::emptyWhyOf` reads it.
+  const why = !note && payload && typeof payload.history === 'string' ? payload.history.trim().slice(0, 400) : ''
+  return { bars, status: note ? SOURCE_STATUS.UNSUPPORTED : SOURCE_STATUS.NO_DATA, note: note || undefined,
+    ...(why ? { why } : {}) }
 }
 
 /**

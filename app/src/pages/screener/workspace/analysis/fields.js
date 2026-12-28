@@ -1,14 +1,15 @@
 // The fields a widget can measure or group by, from the server's own list of filters, and how a value of one reads.
 import { MINUS } from '../../../../lib/presentation/quoteCore'
 import { ABSENT, formatCompact, formatNumber, formatNumberMax, formatPercent } from '../../../../lib/presentation/presentationPrimitives'
-import { valueWord } from '../../chipLabel'
+import { codeWords, offeredWord } from '../../chipLabel'
 import { COLUMN_DEFS } from '../../columnDefs'
+import { bareName } from '../../focus/bareDef'
 import { sessionCloseLabel } from '../../focus/dates'
 import { plainColumnLabel, sentenceCase } from '../../focus/plainWords'
 
 const KINDS = ['range', 'bool', 'enum']
 const isDate = f => /_date$/.test(f.key) // a control with two ends, over words: there is no average of it
-export const labelOf = f => plainColumnLabel(f.key) || plainColumnLabel(f.column) || sentenceCase(f.label) || f.key
+export const labelOf = f => plainColumnLabel(f.key) || plainColumnLabel(f.column) || sentenceCase(f.label) || bareName(f.key)
 const NAMES = /^(Mansfield|Clenow|Weinstein|Quicksand|Grateful|Russell|Nasdaq|Dow)\b/
 /** The same inside a sentence: "Average change today". */
 export const midLabel = label => (/^[A-Z][a-z]/.test(label) && !NAMES.test(label) ? label[0].toLowerCase() + label.slice(1) : label)
@@ -38,10 +39,7 @@ export const isList = field => (field?.presets || []).some(p => p?.op === 'conta
 export const tileColor = (ink, share) => `color-mix(in srgb, var(${ink}) ${Math.round(share * (ink === '--scr-text' ? 34 : 52))}%, var(--scr-raised))`
 
 /** A stored word of a field in the registry's own words: a candle is kept as `hammer` and offered as `,hammer,`. */
-export const wordOf = (field, value) => {
-  const said = valueWord(field, value)
-  return said === String(value) ? valueWord(field, `,${value},`).replace(/^,|,$/g, '') : said
-}
+export const wordOf = (field, value) => offeredWord(field, value) ?? offeredWord(field, `,${value},`) ?? codeWords(value)
 
 const whole = v => /^[-+]?\$?\d+%?$/.test(v)
 /** The minus the lists print, and none on a number that rounds to zero. */

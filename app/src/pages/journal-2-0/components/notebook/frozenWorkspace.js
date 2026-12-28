@@ -82,6 +82,9 @@ export function frozenWorkspaceValue({ symbol = null } = {}) {
     // the door must not be offered inside an embed. Enumerated here, like the
     // breadth drill's own host (drillWorkspace.js), not left to undefined.
     canOpenCompare: false,
+    // (2026-12-28) the save receipt's "Show on my board" writes the /charts board; a note has no board, so the
+    // door is absent (null ⇒ the receipt offers no such step).
+    showIndicatorOnBoard: null,
     // "Widgets match the chart" (11-27) is a /charts layout switch; no layout here, so the
     // door is absent (null ⇒ no "Match the chart" controls offered).
     matchChart: null,
