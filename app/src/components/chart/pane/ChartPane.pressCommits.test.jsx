@@ -13,6 +13,9 @@
 //       chart REPORTS the row: the pane's commits, the component renders and the body's renders. No piece may raise a commit
 //       or a body render there. MEASURED 2026-12-28, off -> all on: on 60m 3 commits -> 2, 149 renders -> 114, the body 3 -> 1; on
 //       D 3 -> 2, 132 -> 113, the body 1 -> 1. "Off" counted the same here with master's own chart sources in place of these
+//   PC4 (2026-12-28, `uct.press.tfUnsplit`, chart/tfUnsplit.js) A DEEP HIDDEN LAYER ON THE BAR STORE, sent to a row in one synchronous
+//       commit as a timeframe button's preparation sends it: marked, its chart reports inside that commit though it holds over
+//       9,000 rows (its lines are handed the plot window); not marked, only after it
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { Profiler, startTransition, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -130,7 +133,7 @@ const hourlyRows = (days, k) => {
 }
 const SYMS = { AAA: 1, BBB: 1.5, CCC: 2, DDD: 2.5, EEE: 3 }
 // rows of different lengths, as real symbols have (different listing dates)
-const LEN = { AAA: 1, BBB: 0.6, CCC: 1.3, DDD: 0.8, EEE: 1 }
+const LEN = { AAA: 1, BBB: 0.6, CCC: 1.3, DDD: 0.8, EEE: 10 }   // (EEE: the deep one, PC4)
 function stubFetch() {
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
@@ -257,6 +260,41 @@ async function scanRetargets(M, tf) {
   r.unmount()
   return out
 }
+/** The hidden pane sent to EEE in one synchronous commit: the rows its chart reported inside it (null: none), and after it. */
+async function deepLayer(M, tf, marked) {
+  let setSym = null
+  const got = []
+  const vis = M.createBoardVisibility({ layer: true, current: true })
+  function Layer() {
+    const [sym, set] = useState('AAA')
+    setSym = set
+    return (
+      <M.BoardVisibilityContext.Provider value={vis}>
+        <M.LayerPaintContext.Provider value={(r) => { if (r.sym === 'EEE') got.push(r.bars?.length ?? 0) }}>
+          <M.PaintMemberContext.Provider value={MEMBER}>
+            <M.ChartPane sym={sym} tf={tf} onTfChange={noop} onSymbolChange={noop} onTypedIntent={noop} stockChartProps={{ backgroundWarm: true, alwaysShowLegend: true }} />
+          </M.PaintMemberContext.Provider>
+        </M.LayerPaintContext.Provider>
+      </M.BoardVisibilityContext.Provider>
+    )
+  }
+  S.series.length = 0
+  const r = render(<Layer />)
+  await wait(2500)
+  act(() => { vis.set('hidden') })
+  await wait(300)
+  const keyOf = (sym, ext) => M.chartKeyFor({ sym, resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
+  const key = keyOf('EEE', M.store.isActive(keyOf('AAA', true)))
+  M.store.registry.acquire(key)
+  await act(async () => { await M.store.ensure(key, { priority: 'urgent' }) })
+  await wait(400)
+  vis.tfAim = marked ? { sym: 'EEE', tf, until: performance.now() + 60000 } : null
+  let inside = null
+  act(() => { flushSync(() => setSym('EEE')); inside = got[0] ?? null })
+  await wait(1500)
+  r.unmount()
+  return { inside, after: got[0] ?? null }
+}
 /** The least of the three re-targets: about one in fifty holds an extra commit of the page's own, with every piece on or off. */
 const least = (l, k) => Math.min(...l.map((x) => x[k]))
 const mean = (l, k) => Math.round((l.reduce((n, x) => n + x[k], 0) / l.length) * 10) / 10
@@ -278,6 +316,16 @@ describe('one press on a real pane', () => {
   }, 60_000)
   const set = (v) => { for (const p of PIECES) M.press.__setPressSwitchForTests(p, v) }
   afterEach(() => { set(null); cleanup() })
+
+  it('PC4 (red first) a deep hidden layer a timeframe button named reports inside its commit; not named, after it', async () => {
+    set(false)
+    const named = await deepLayer(M, '60', true)
+    expect(named.inside, 'reported nothing inside the commit').not.toBe(null)
+    expect(named.inside, 'NON-VACUITY: a deep layer').toBeGreaterThan(9000)
+    const plain = await deepLayer(M, '60', false)
+    expect(plain.inside, 'CONTROL: a layer nobody named is still split').toBe(null)
+    expect(plain.after).toBeGreaterThan(9000)
+  }, 60_000)
 
   for (const tf of ['D', '60']) {
     it(`${tf}: PC1 the counts with design B on and off; PC2 the first frame with the new candles has the new header and readout`, async () => {

@@ -18,8 +18,7 @@
 //   H10 (2026-12-18) nor the pass of a layer a list ROW named (`rowAimUntil`, a resting mouse or a press): the same as H9
 //   H11 (2026-12-28, `uct.press.tfUnsplit`, chart/tfUnsplit.js) nor the pass of the row a TIMEFRAME BUTTON named (`tfAim`): every
 //       series and the report in its task. Only that row: another symbol, another timeframe or a lapsed mark is split as before
-//   H12 ...and never a pass that would hand a line more than TF_UNSPLIT_MAX_ROWS rows: a deep layer under the plot window is drawn
-//       unsplit, the same rows with the window off are split
+//   H12 ...and never a pass that would hand a line more than TF_UNSPLIT_MAX_ROWS rows
 //   H9 (2026-12-17, the slow-PC typed sweeps) nor the pass of a layer a DECIDED typed name aims (`typedAimUntil`): every series
 //      and the report in its task; once the aim lapsed, the next new row is split again
 //   H5 the switch uct.splitHidden.off = '1' turns it off
@@ -494,10 +493,10 @@ describe('a hidden layer full pass is split across tasks', () => {
     view.unmount()
   })
 
-  it('H12 a deep layer: unsplit while its lines are handed the plot window, split when they would be handed every row', async () => {
-    const DEEP = Array.from({ length: 5200 }, (_, i) => ({ t: new Date(Date.UTC(2026, 1, 20) - (5199 - i) * 86400000).toISOString().slice(0, 10), o: 10, h: 11, l: 9, c: 10 + (i % 7) / 10, v: 1000 }))
-    const run = async (windowOff) => {
-      if (windowOff) localStorage.setItem('uct.plotwindow.off', '1'); else localStorage.removeItem('uct.plotwindow.off')
+  it('H12 a pass that hands a line more than TF_UNSPLIT_MAX_ROWS rows stays split; one that hands it that many does not', async () => {
+    const { TF_UNSPLIT_MAX_ROWS } = await import('./chart/tfUnsplit')
+    const rows = (n) => Array.from({ length: n }, (_, i) => ({ t: new Date(Date.UTC(2026, 1, 20) - (n - 1 - i) * 86400000).toISOString().slice(0, 10), o: 10, h: 11, l: 9, c: 10 + (i % 7) / 10, v: 1000 }))
+    const run = async (n) => {
       const reports = []
       const vis = createBoardVisibility({ layer: true })
       vis.state = 'hidden'
@@ -506,16 +505,18 @@ describe('a hidden layer full pass is split across tasks', () => {
       await idle()
       vis.tfAim = { sym: 'BBBB', tf: 'D', until: performance.now() + 60000 }
       lw.log.length = 0; reports.length = 0; lw.tick = 1
-      act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={DEEP} onReport={(r) => reports.push(r)} />) })
+      act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={rows(n)} onReport={(r) => reports.push(r)} />) })
       lw.tick = 2
-      const out = { candle: lw.log.some((x) => x.tick === 1 && x.kind === 'candle'), reports: reports.length }
+      // (this chart's bars are handed to it whole, `barsOverride`: every line is handed every row. A chart on the bar store is
+      // handed the plot window, however deep it is: ChartPane.pressCommits PC4, tfUnsplit.test)
+      const out = { candle: lw.log.some((x) => x.tick === 1 && x.kind === 'candle'), inPass: reports.length }
       await idle(); await idle()
       out.all = reports.filter((r) => r.sym === 'BBBB').length
       view.unmount(); cleanup()
       return out
     }
-    expect(await run(false), 'a deep layer under the plot window').toEqual({ candle: true, reports: 1, all: 1 })
-    expect(await run(true), 'every row handed to every line, in one task').toEqual({ candle: true, reports: 0, all: 1 })
+    expect(await run(TF_UNSPLIT_MAX_ROWS)).toEqual({ candle: true, inPass: 1, all: 1 })
+    expect(await run(TF_UNSPLIT_MAX_ROWS + 1), 'every row handed to every line, in one task').toEqual({ candle: true, inPass: 0, all: 1 })
   })
 
   it('H4 a visible pass is never split', async () => {
