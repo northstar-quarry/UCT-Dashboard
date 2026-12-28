@@ -174,6 +174,7 @@ export default function WorkspaceBell({ className = '' }) {
               ? <div className={styles.empty}>No armed alerts. Right-click a chart and pick Add alert.</div>
               : armed.map((a) => (
                 <button key={a.id} type="button" className={styles.row} onClick={() => openArmed(a)}>
+                  <span className={styles.armedDot} title="Waiting" aria-hidden="true" />
                   <span className={styles.rowSym}>{String(a.sym || '').toUpperCase()}</span>
                   <span className={styles.rowBody}>
                     <span className={styles.rowTitle}>{isMoveAlert(a) ? moveText(a) : `Crosses ${a.direction === 'below' ? 'below' : 'above'} ${alertPriceText(a.sym, a.target_price, { dollar: false })}`}</span>

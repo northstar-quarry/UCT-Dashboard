@@ -50,3 +50,8 @@
 .footGhost:hover { color: var(--signature-text, #ededed); }
 .grow { flex: 1; }
 .row:focus-visible, .tab:focus-visible, .tabOn:focus-visible, .icon:focus-visible, .footBtn:focus-visible, .footGhost:focus-visible { outline: 2px solid var(--signature-rest, #c9c6be); outline-offset: -2px; }
+/* Active rows: the widget's status light (Peer fill green = waiting) */
+.armedDot { width: 7px; height: 7px; flex: none; margin: 6px 0 0 2px; border-radius: 50%; background: var(--ut-green-bright, #34d17c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ut-green-bright, #34d17c) 16%, transparent); }
+.row:has(.armedDot) { gap: 9px; }
+.row:has(.armedDot) .rowSym { line-height: 1.35; padding-top: 0; }
