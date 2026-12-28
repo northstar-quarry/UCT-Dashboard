@@ -527,3 +527,11 @@
   .v2List { --v2-grid: 70px minmax(0, 1fr); }
   .v2Head > .v2HeadAway { display: none; }
 }
+/* Owner 12-28 (round 2): compacted, keep the company logos and drop Away — Symbol (with logo) | Alert. */
+@container (max-width: 480px) {
+  .v2List { --v2-grid: 104px minmax(0, 1fr); }
+  .v2Logo { display: inline-flex; }
+  .v2Away, .v2AwayNear, .v2Head > .v2HeadAway { display: none; }
+  .v2Head > span:nth-child(2) { border-right: 0; }
+}
+@container (max-width: 280px) { .v2List { --v2-grid: 92px minmax(0, 1fr); } }
