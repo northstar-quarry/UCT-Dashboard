@@ -1952,17 +1952,62 @@
 :global(.uct-frame) .colMenuCheck svg { color: inherit !important; filter: none !important; }
 :global(.uct-frame) .colMenuCheck svg * { stroke: currentColor !important; }
 :global(.uct-frame) .colMenuDivider { margin: 6px 4px; background: var(--border, #2a2c31); }
-/* Add-a-ticker, round 5 (owner 11-13): drops straight down from the list's header section at
-   its exact width (positioned by Watchlists.jsx). The row fills that floating box. */
-.addFloat { position: fixed; z-index: 6000; }
+/* Add-a-ticker, round 6 — UCT Signature floating menu (owner 12-27). Round 5 hung the row
+   under the header at the header cluster's exact width: a sliver in a narrow widget (field
+   squeezed to a box, names cut, "✓ in Flagged" clipped to a stray tick). Now a fixed-width
+   graphite panel under the "+" (placed by Watchlists.jsx): the search well with the icon in
+   it and the ✕ "Done adding" at its right end, then the rows (TickerCombobox `menu`).
+   Esc, a click away or the ✕ closes it. */
+.addFloat {
+  position: fixed;
+  z-index: 6000;
+  box-sizing: border-box;
+  padding: 6px;
+  background: var(--signature-panel);
+  border: 1px solid var(--signature-outline);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px var(--menu-shadow);
+  color: var(--signature-text);
+  font-family: var(--font-sans);
+  color-scheme: dark;
+}
+/* the row is only a layout box now: the panel above is the surface */
 .addFloat .inlineAddRow {
-  position: static;
-  width: 100%;
+  position: relative;
   top: auto;
   right: auto;
+  z-index: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+  padding: 0;
   box-sizing: border-box;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 .addFloat .inlineAddRow > :first-child { flex: 1 1 auto; min-width: 0; }
+.addFloat .inlineAddClose {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--signature-dim);
+}
+.addFloat .inlineAddClose:hover { background: color-mix(in srgb, var(--signature-text) 7%, transparent); color: var(--signature-text); }
+.addFloat .inlineAddErr {
+  margin: 6px 10px 2px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: normal;
+}
 
 /* ── Empty list (owner 11-13): a centred card with an icon, the list name, one line, and the
       next step (white "Add tickers", quiet "Paste a list"). Board only. ── */
