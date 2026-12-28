@@ -45,7 +45,7 @@ describe('Figures', () => {
     expect(v.container.querySelector('dl')).toHaveAttribute('data-cols', '3')
   })
 
-  it('where only the last one would fall onto a second row, the rows are halved', () => {
+  it('where a few would fall onto a second row, the rows are halved', () => {
     // A row of boxes 100 wide and 32 apart that wraps at `room`.
     const widest = (count, room, css = 'display: flex; column-gap: 32px') => {
       const per = Math.floor((room + 32) / 132)
@@ -61,7 +61,8 @@ describe('Figures', () => {
       return max
     }
     expect([7, 6, 5, 4].map((n) => widest(n, (n - 1) * 132))).toEqual(['497px', '365px', '365px', '233px'])   // 4+3, 3+3, 3+2, 2+2
-    expect([widest(7, 7 * 132), widest(7, 5 * 132), widest(7, 3 * 132), widest(3, 2 * 132)]).toEqual(['', '', '', ''])   // one row, 5+2, three rows, three figures
+    expect([widest(7, 5 * 132), widest(9, 7 * 132)]).toEqual(['497px', '629px'])   // 5+2 is 4+3, 7+2 is 5+4
+    expect([widest(7, 7 * 132), widest(7, 4 * 132), widest(7, 3 * 132), widest(3, 2 * 132)]).toEqual(['', '', '', ''])   // one row, even already, three rows, three figures
     expect(widest(5, 4 * 132, 'display: grid; column-gap: 16px')).toBe('')   // the phone's columns
   })
 })

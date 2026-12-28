@@ -72,7 +72,7 @@ describe('I-10 -- a number that opens its trades says so and moves focus', () =>
     const drill = within(card).getByTestId('playbook-drill')
     expect(win.getAttribute('aria-controls')).toBe(drill.id)
     // the others on the card are still collapsed
-    expect(number(card, 'Avg R')).toHaveAttribute('aria-expanded', 'false')
+    expect(number(card, 'Average R')).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('opening moves focus to the heading of the trades table', async () => {
@@ -89,11 +89,11 @@ describe('I-10 -- a number that opens its trades says so and moves focus', () =>
     renderPage()
     const card = await screen.findByRole('article', { name: 'Pullback' })
     await user.click(number(card, 'Win rate'))
-    await user.click(number(card, 'Avg R'))
-    const heading = within(card).getByRole('heading', { name: /Pullback avg R: the 25 trades with an R behind it/ })
+    await user.click(number(card, 'Average R'))
+    const heading = within(card).getByRole('heading', { name: /Pullback average R: the 25 trades with an R behind it/ })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(number(card, 'Win rate')).toHaveAttribute('aria-expanded', 'false')
-    expect(number(card, 'Avg R')).toHaveAttribute('aria-expanded', 'true')
+    expect(number(card, 'Average R')).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('Close returns focus to the number that opened it', async () => {

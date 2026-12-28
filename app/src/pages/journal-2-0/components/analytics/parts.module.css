@@ -108,7 +108,7 @@
 }
 .help:hover, .help[aria-expanded='true'] { background: var(--set-soft-hi); color: var(--set-bright); }
 .helpBox {
-  position: fixed; z-index: 80; width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 10px 12px; box-sizing: border-box;
+  position: fixed; z-index: 9300; width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 10px 12px; box-sizing: border-box;
   border: 1px solid var(--set-outline); border-radius: 10px; background: var(--set-raised); box-shadow: var(--set-shadow);
   color: var(--set-text); font-size: 12.5px; line-height: 1.5;
 }

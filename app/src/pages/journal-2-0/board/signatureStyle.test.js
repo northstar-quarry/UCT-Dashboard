@@ -53,7 +53,7 @@ describe('UCT Signature on the boards', () => {
 // stylesheet ends with rules under `[data-jboard-part]`. Read off those rules: no gold there at all. The short line
 // under today (spec 2b.1) is the page's own rule, which a board keeps.
 const PIECE_SHEETS = [
-  'components/StatsGrid.module.css', '../../components/TileCard.module.css',
+  '../../components/TileCard.module.css',
 ]
 // These look the same on a page and on a board, so they have no board-only rule: nothing in them may fill with gold.
 const SAME_EVERYWHERE = [

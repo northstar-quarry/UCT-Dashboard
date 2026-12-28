@@ -179,7 +179,7 @@ describe('My Playbook (wave 13, lane 13B)', () => {
     fewer.setups.find((x) => x.setup === 'EP').avgRStat = { n: 6, mean: 0.4, band: 'too_few', wording: 'too few to judge', range: null }
     globalThis.fetch = vi.fn((url) => json(String(url).startsWith('/api/j2/my-playbook') ? fewer : {}))
     renderPage()
-    const avg = (name) => within(screen.getByRole('article', { name })).getByText('Avg R').closest('[data-stat]')
+    const avg = (name) => within(screen.getByRole('article', { name })).getByText('Average R').closest('[data-stat]')
     await screen.findByRole('article', { name: 'Pullback' })
     expect(within(avg('Pullback')).getByText('from 21 trades')).toBeTruthy()
     expect(within(avg('Pullback')).getByText('likely -0.10R to +0.90R')).toBeTruthy()
@@ -197,7 +197,7 @@ describe('My Playbook (wave 13, lane 13B)', () => {
   it('every number opens the trades it was computed from, exactly n of them', async () => {
     renderPage()
     const card = await screen.findByRole('article', { name: 'Breakout' })
-    for (const [label, n] of [['Win rate', 24], ['Avg R', 24], ['Expectancy', 24], ['Total P&L', 24]]) {
+    for (const [label, n] of [['Win rate', 24], ['Average R', 24], ['Expectancy', 24], ['P&L', 24]]) {
       await userEvent.click(within(card).getByRole('button', { name: new RegExp(`^${label} `) }))
       const drill = within(card).getByTestId('playbook-drill')
       expect(drill.querySelectorAll('tbody tr').length).toBe(n)

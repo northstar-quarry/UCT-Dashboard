@@ -24,7 +24,7 @@ export default function ComparisonGrid({ accounts = [], isLoading }) {
         <tbody>
           <Row name="Balance" accounts={accounts} of={(a) => <b data-private>{money(a.currentBalance)}</b>} />
           <Row name="Return" accounts={accounts} of={(a) => <span data-tone={tone(a.totalReturn)}>{percent(a.totalReturn, { signed: true })}</span>} />
-          <Row name="Total P&L" accounts={accounts} of={(a) => <span data-private data-tone={tone(a.totalPnl)}>{moneySigned(a.totalPnl)}</span>} />
+          <Row name="P&L" accounts={accounts} of={(a) => <span data-private data-tone={tone(a.totalPnl)}>{moneySigned(a.totalPnl)}</span>} />
           <Row name="Trades" accounts={accounts} of={(a) => a.tradeCount} />
           <Row name="Win rate" accounts={accounts} of={(a) => percent(a.winRate, { dp: 1 })} />
           {/* no losses at all: the factor has no end; no trades: there is none */}

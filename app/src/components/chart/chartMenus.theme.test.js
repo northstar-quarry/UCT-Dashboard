@@ -29,6 +29,11 @@ const POPUPS = {
   'leveraged funds': ['pages/charts/widgets/LeverageInverseControl.jsx', 'pages/charts/widgets/LeverageInverseControl.module.css',
     ['.pill', '.seg', '.caretBtn', '.wrap', ':global([data-charts-theme=']],
   'a list of ticks': ['pages/charts/widgets/TickListMenu.jsx', 'pages/charts/widgets/TickListMenu.module.css', []],
+  'a quick alert': ['alerts2/QuickAlertHost.jsx', 'alerts2/QuickAlert.module.css', []],
+  'an alert that goes off': ['alerts2/AlertPopHost.jsx', 'alerts2/AlertPop.module.css', []],
+  'alert settings': ['alerts2/AlertSettingsHost.jsx', 'alerts2/AlertSettings.module.css', []],
+  'create an alert': ['alerts2/CreateAlertHost.jsx', 'alerts2/CreateAlert.module.css', []],
+  'edit an alert': ['alerts2/EditAlertWindow.jsx', 'alerts2/CreateAlert.module.css', []],
   'breadth settings': ['pages/charts/widgets/BreadthSettingsPanel.jsx', 'pages/charts/widgets/BreadthSettingsPanel.module.css', []],
 }
 const ALSO_MARKED = ['components/chart/ChartToolbar.jsx', 'components/chart/pane/SymbolActionsMenu.jsx', 'pages/charts/widgets/ChartWidget.jsx',

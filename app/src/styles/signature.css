@@ -133,6 +133,9 @@
   --pick-main-ink: var(--set-bright);
   --pick-scrim: var(--set-scrim);
   --pick-switch-on: var(--set-text);
+  --pick-solid-hi: var(--set-text);   /* a button filled with the brightest ink, under the pointer */
+  --pick-up: var(--set-up);
+  --pick-down: var(--set-down);
   --pick-swatch-edge: color-mix(in srgb, var(--set-bright) 14%, transparent);   /* a white swatch keeps an edge on a white panel */
   --pick-check-a: #2a2c31;   /* the checker under a see-through colour */
   --pick-check-b: #1d1e22;
@@ -152,6 +155,7 @@
   --signature-faint: var(--set-faint);
   --signature-down: var(--set-bad);
   --signature-warn: var(--set-warn);
+  --signature-on: var(--set-good);
 }
 /* `inherit` would be the custom property's own keyword, not the word: it took the parent's empty value, and a list opened
    on a light page had a dark scroll bar. */

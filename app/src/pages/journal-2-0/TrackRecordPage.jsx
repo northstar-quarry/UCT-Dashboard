@@ -1,151 +1,109 @@
 /**
- * TrackRecordPage — the far end of a public track-record share link.
+ * TrackRecordPage — the far end of a public track-record link (Insights, Analytics, Public track record).
  *
- * OUTSIDE AuthGuard on purpose (a link that only opens for people who
- * already have an account is not sharing); the token is the credential and
- * `GET /api/j2/public/track-record/{token}` 404s identically for unknown,
- * revoked, and kill-switched tokens. Route path derives from
- * lib/trackRecordLink.js — one authority, same posture as the screener and
- * notebook share links.
+ * OUTSIDE AuthGuard on purpose (a link that only opens for people who already have an account is not sharing); the token is
+ * the credential, and `GET /api/j2/public/track-record/{token}` answers unknown, revoked and switched-off tokens with the
+ * same 404. Route path derives from lib/trackRecordLink.js — one authority, as the screener's and the Notebook's links do.
  *
- * Everything rendered comes from the audited pipeline server-side; this
- * page adds nothing and hides nothing (owner decision: stats + dollars +
- * recent trades).
+ * Every number comes from the server's one pipeline (owner decision: stats + dollars + recent trades); this page adds
+ * nothing and hides nothing. It says how many of the trades a broker reported, and claims no more than that: the others were
+ * typed in or imported by the member.
  */
-
-import { useEffect, useState } from 'react'
+import { useMemo } from 'react'
 import { useParams } from 'react-router-dom'
-import ReactECharts from 'echarts-for-react'
+import { dateWord, moneySigned, percent, rMultiple } from '../../lib/journal-2-0'
 import { withAlpha } from '../../lib/theme'
-import { useChartInk } from './lib/chartInk'
+import Chart from './components/analytics/Chart'
+import { lineAxis, tipLines, tipMoney, useKit } from './components/analytics/charts'
+import { plural } from './components/analytics/partWords'
+import { Figure, Figures, Part, StatTable } from './components/analytics/parts'
+import parts from './components/analytics/parts.module.css'
+import PublicPage from './public/PublicPage'
+import usePublicRead from './public/usePublicRead'
+import page from './SharedNotePage.module.css'
 import styles from './TrackRecordPage.module.css'
 
-const usd = (v) => (v == null ? '—' : `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}`)
-const pct = (v, dp = 1) => (v == null ? '—' : `${(v * 100).toFixed(dp)}%`)
-const num = (v, dp = 2) => (v == null ? '—' : Number(v).toFixed(dp))
+const GONE = {
+  title: 'This link is no longer available', why: 'The track record was turned off, or its link was replaced.', testId: 'track-record-gone',
+}
+const ratio = (v) => (v == null ? '—' : Number(v).toFixed(2))
+const share = (v, opts) => (v == null ? '—' : percent(v, { dp: 1, ...opts }))
+
+const COLUMNS = [
+  { key: 'symbol', label: 'Symbol', cell: (t) => t.symbol },
+  { key: 'net', label: 'Net P&L', main: true, money: true, cell: (t) => moneySigned(t.netPnl), sign: (t) => t.netPnl },
+  { key: 'side', label: 'Side', cell: (t) => t.side || '—' },
+  { key: 'day', label: 'Closed', cell: (t) => dateWord(t.date) },
+  { key: 'r', label: 'R', cell: (t) => (t.rMultiple == null ? '—' : rMultiple(t.rMultiple)) },
+]
+
+/** "236 closed trades on 198 days. 180 of them came from a connected broker." */
+function madeOf({ tradeCount: n = 0, tradingDays: days, brokerTradeCount: fromBroker = 0 }) {
+  const trades = `${plural(n, 'closed trade')}${days ? ` on ${plural(days, 'day')}` : ''}.`
+  if (!n || !fromBroker) return trades
+  if (fromBroker >= n) return `${trades} ${n === 1 ? 'It' : 'All of them'} came from a connected broker.`
+  return `${trades} ${fromBroker} of them came from a connected broker.`
+}
 
 export default function TrackRecordPage() {
   const { token } = useParams()
-  const [data, setData] = useState(null)
-  const [state, setState] = useState('loading')
-  const ink = useChartInk()
-
-  useEffect(() => {
-    let dead = false
-    fetch(`/api/j2/public/track-record/${encodeURIComponent(token || '')}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
-      .then((d) => { if (!dead) { setData(d); setState('ok') } })
-      .catch(() => { if (!dead) setState('missing') })
-    return () => { dead = true }
-  }, [token])
-
-  if (state === 'loading') {
-    return <div className={styles.page}><p className={styles.centerNote}>Loading…</p></div>
-  }
-  if (state === 'missing' || !data) {
-    return (
-      <div className={styles.page}>
-        <div className={styles.missing}>
-          <h1 className={styles.brand}>UCT INTELLIGENCE</h1>
-          <p>This track record link doesn't exist or was revoked by its owner.</p>
-          <a className={styles.cta} href="https://uctintelligence.com">uctintelligence.com</a>
-        </div>
-      </div>
-    )
-  }
-
-  const s = data.stats || {}
-  const up = (s.totalPnl ?? 0) >= 0
-  const curve = data.curve || []
-  const line = up ? ink.up : ink.down
-  const chartOption = curve.length >= 2 ? {
-    grid: { left: 8, right: 12, top: 10, bottom: 22, containLabel: true },
-    tooltip: { trigger: 'axis', backgroundColor: ink.raised, borderColor: ink.edge, textStyle: { color: ink.bright, fontSize: 12 } },
-    xAxis: { type: 'category', data: curve.map((p) => p.date), boundaryGap: false, axisLabel: { color: ink.text, fontSize: 10 }, axisLine: { lineStyle: { color: ink.edge } } },
-    yAxis: { type: 'value', scale: true, splitLine: { lineStyle: { color: ink.rule } }, axisLabel: { color: ink.text, fontSize: 10 } },
-    series: [{
-      type: 'line', data: curve.map((p) => p.equity), smooth: true, symbol: 'none',
-      lineStyle: { color: line, width: 2 },
-      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: withAlpha(line, 0.22) }, { offset: 1, color: withAlpha(line, 0) }] } },
-    }],
-  } : null
-
+  const read = usePublicRead(`/api/j2/public/track-record/${encodeURIComponent(token || '')}`)
+  const name = read.body?.displayName || 'UCT Trader'
   return (
-    <div className={styles.page}>
-      <header className={styles.head}>
-        <span className={styles.brand}>UCT INTELLIGENCE</span>
-        <span className={styles.eyebrow}>VERIFIED TRACK RECORD</span>
-      </header>
+    <PublicPage read={read} gone={GONE} title={`${name}, track record`} made="Kept in" testId="track-record">
+      <TrackRecord name={name} data={read.body} />
+    </PublicPage>
+  )
+}
 
-      <section className={styles.hero}>
-        <h1 className={styles.name}>{data.displayName}</h1>
-        <div className={`${styles.totalPnl} ${up ? styles.pos : styles.neg}`}>
-          {s.totalPnl != null && s.totalPnl >= 0 ? '+' : ''}{usd(s.totalPnl)}
-        </div>
-        <p className={styles.sub}>
-          {s.tradeCount} trades · {s.tradingDays ?? '—'} trading days · broker-synced &amp; audit-verified
-        </p>
-      </section>
-
-      {chartOption && (
-        <section className={styles.chartCard}>
-          <ReactECharts option={chartOption} style={{ height: 240 }} />
-        </section>
-      )}
-
-      <section className={styles.statGrid}>
-        <Stat label="Win rate" value={pct(s.winRate)} />
-        <Stat label="Payoff" value={num(s.payoff)} />
-        <Stat label="Avg win" value={usd(s.avgWin)} />
-        <Stat label="Avg loss" value={usd(s.avgLoss)} neg />
-        <Stat label="Sharpe (annualized)" value={num(s.sharpe)} />
-        <Stat label="Annualized" value={pct(s.annualizedReturn)} />
-        <Stat label="Max drawdown" value={pct(s.maxDrawdownPct)} neg />
-        <Stat label="Profitable days" value={pct(s.profitableDayPct)} />
-      </section>
-
-      {data.recentTrades?.length > 0 && (
-        <section className={styles.tradesCard}>
-          <h3 className={styles.sectionTitle}>Recent trades</h3>
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr><th>Date</th><th>Symbol</th><th>Side</th><th>Result</th><th className={styles.right}>Net P&amp;L</th></tr>
-              </thead>
-              <tbody>
-                {data.recentTrades.map((t, i) => (
-                  <tr key={`${t.symbol}-${t.date}-${i}`}>
-                    <td>{t.date}</td>
-                    <td className={styles.sym}>{t.symbol}</td>
-                    <td>{t.side}</td>
-                    <td className={t.result === 'Win' ? styles.pos : t.result === 'Loss' ? styles.neg : ''}>{t.result}</td>
-                    <td className={`${styles.right} ${t.netPnl >= 0 ? styles.pos : styles.neg}`}>
-                      {t.netPnl >= 0 ? '+' : ''}{usd(t.netPnl)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      <footer className={styles.foot}>
-        <span className={styles.brand}>UCT INTELLIGENCE</span>
-        <span className={styles.tagline}>Navigate the market, effectively.</span>
-        <a className={styles.cta} href="https://uctintelligence.com">
-          Track your own — uctintelligence.com
-        </a>
-      </footer>
+function TrackRecord({ name, data }) {
+  const s = data.stats || {}
+  const trades = data.recentTrades || []
+  return (
+    <div className={styles.column}>
+      <h1 className={`${page.title} ${styles.title}`}>{name}</h1>
+      <p className={styles.sub}>Track record. {madeOf(s)}</p>
+      <div className={styles.card}>
+        <Part>
+          <Figures>
+            <Figure label="Net P&L" value={s.totalPnl == null ? '—' : moneySigned(s.totalPnl)} sign={s.totalPnl} money lead />
+            <Figure label="Win rate" value={share(s.winRate)} />
+            <Figure label="Average win" value={s.avgWin == null ? '—' : moneySigned(s.avgWin)} sign={s.avgWin} money />
+            <Figure label="Average loss" value={s.avgLoss == null ? '—' : moneySigned(-Math.abs(s.avgLoss))} sign={s.avgLoss == null ? null : -1} money />
+            <Figure label="Payoff" value={ratio(s.payoff)} />
+            <Figure label="Days with a gain" value={share(s.profitableDayPct)} />
+            <Figure label="Max drawdown" value={share(s.maxDrawdownPct)} sign={s.maxDrawdownPct} />
+            <Figure label="Return in a year" value={share(s.annualizedReturn, { signed: true })} sign={s.annualizedReturn} />
+            <Figure label="Sharpe" value={ratio(s.sharpe)} />
+          </Figures>
+          <Equity curve={data.curve || []} />
+        </Part>
+        {trades.length > 0 && (
+          <Part title="Recent trades" hint="Newest first, after fees">
+            <StatTable label="Recent trades" columns={COLUMNS} rows={trades.map((t, i) => ({ ...t, id: `${t.symbol}-${t.date}-${i}` }))} keyOf={(t) => t.id} />
+          </Part>
+        )}
+      </div>
     </div>
   )
 }
 
-function Stat({ label, value, neg }) {
+function Equity({ curve }) {
+  const kit = useKit()
+  const option = useMemo(() => ({
+    ...kit.base,
+    tooltip: { ...kit.base.tooltip, formatter: ([at]) => tipLines(dateWord(curve[at.dataIndex].date), `Balance ${tipMoney(curve[at.dataIndex].equity)}`) },
+    xAxis: lineAxis(kit, curve.map((d) => d.date), (d) => dateWord(d)),
+    yAxis: { ...kit.money, scale: true },
+    series: [{
+      type: 'line', name: 'Balance', symbol: 'none', data: curve.map((d) => d.equity), itemStyle: { color: kit.ink.bright },
+      lineStyle: { color: kit.ink.bright, width: 2 }, areaStyle: { color: withAlpha(kit.ink.bright, 0.07) },
+    }],
+  }), [kit, curve])
+  if (curve.length < 2) return null
   return (
-    <div className={styles.stat}>
-      <span className={styles.statLabel}>{label}</span>
-      <span className={`${styles.statValue} ${neg ? styles.mutedNeg : ''}`}>{value}</span>
+    <div className={parts.under}>
+      <Chart option={option} height={240} money label={`Balance after each closed trade, ${dateWord(curve[0].date)} to ${dateWord(curve[curve.length - 1].date)}`} />
     </div>
   )
 }

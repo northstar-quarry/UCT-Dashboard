@@ -18,6 +18,7 @@ import { PCT_MOVE, EXPIRY_CHOICES, REPEAT_CHOICES, NOTE_MAX, levelOk, expiryFor,
 import { createPriceAlert } from '../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../lib/priceAlert'
 import { alertPriceText } from '../lib/alertPrice'
+import { menusOfPage } from '../components/chart/menusOf'
 import s from './AlertSettings.module.css'
 import c from './CreateAlert.module.css'
 
@@ -120,7 +121,7 @@ export default function EditAlertWindow({ alert: a, onClose }) {
   const onEnter = (e) => { if (e.key === 'Enter') save() }
 
   return (
-    <div className={s.scrim} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className={s.scrim} data-menus={menusOfPage()} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className={`${s.dialog} ${c.editDialog}`} role="dialog" aria-modal="true" aria-label={armed ? `Edit the ${sym} alert` : `The ${sym} alert`} tabIndex={-1}
         data-testid="edit-alert" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
         <div className={s.body}>

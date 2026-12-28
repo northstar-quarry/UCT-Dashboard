@@ -29,18 +29,19 @@ export function Part({ title, help, hint, right, children, ...rest }) {
   )
 }
 
-// Where only the last figure falls onto a second row, the rows are halved: seven stand as four and three.
-function noneAlone(dl) {
+// Where a few figures fall onto a second row, the rows are halved: seven stand as four and three, nine as five and four.
+function evenRows(dl) {
   if (!dl) return
   dl.style.maxWidth = ''
   const at = [...dl.children].map((f) => f.getBoundingClientRect())
   const n = at.length
-  if (n < 4 || at[n - 1].top <= at[0].top || at[n - 2].top > at[0].top) return
+  const half = Math.ceil(n / 2)
+  const first = at.filter((r) => r.top <= at[0].top).length
+  if (n < 4 || first <= half || first === n || at[n - 1].top > at[first].top) return   // even already, one row, or three
   const css = getComputedStyle(dl)
   if (css.display !== 'flex') return
-  const half = Math.ceil(n / 2)
   const above = at[half - 1].right - at[0].left
-  const under = at[n - 2].right - at[half].left + (parseFloat(css.columnGap) || 0) + at[n - 1].width
+  const under = at[first - 1].right - at[half].left + (parseFloat(css.columnGap) || 0) + at[n - 1].right - at[first].left
   const wide = Math.max(above, under)
   if (wide < at[half].right - at[0].left) dl.style.maxWidth = `${Math.ceil(wide) + 1}px`
 }
@@ -49,10 +50,10 @@ function noneAlone(dl) {
  *  name and value is short enough and the rows fill up, else two. */
 export function Figures({ children }) {
   const box = useRef(null)
-  useLayoutEffect(() => { noneAlone(box.current) })
+  useLayoutEffect(() => { evenRows(box.current) })
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return undefined
-    const seen = new ResizeObserver(() => noneAlone(box.current))
+    const seen = new ResizeObserver(() => evenRows(box.current))
     seen.observe(box.current.parentElement)
     return () => seen.disconnect()
   }, [])

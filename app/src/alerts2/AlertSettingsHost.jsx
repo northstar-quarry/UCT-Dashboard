@@ -13,6 +13,7 @@ import {
   BUILT_IN_GROUPS, MAX_BYTES, MAX_SECONDS, NO_SOUND, blobSeconds, deleteMySound, isMine, listMySounds,
   onMySoundsChange, playSound, renameMySound, saveMySound, soundName,
 } from './alertSounds'
+import { menusOfPage } from '../components/chart/menusOf'
 import styles from './AlertSettings.module.css'
 
 const SECTIONS = [['templates', 'Templates'], ['sounds', 'Sounds'], ['popup', 'Center alert'], ['quiet', 'Quiet hours']]
@@ -173,7 +174,7 @@ export default function AlertSettingsHost() {
   const close = () => setOpen(false)
 
   return createPortal(
-    <div className={styles.scrim} onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
+    <div className={styles.scrim} data-menus={menusOfPage()} onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
       <div
         ref={dialogRef}
         tabIndex={-1}

@@ -118,7 +118,7 @@ describe('the Signature names read in every theme', () => {
     expect(dark.length).toBeGreaterThan(8)
     expect(dark.filter(n => !mine.has(n)), 'a --menu-* name the Journal\'s pop-ups would still draw dark').toEqual([])
     const asked = new Set()
-    const sheets = ['components/chart', 'components/chart/pane', 'components/mobile', 'pages/charts/density', 'pages/charts/widgets', 'pages/charts']
+    const sheets = ['components/chart', 'components/chart/pane', 'components/mobile', 'pages/charts/density', 'pages/charts/widgets', 'pages/charts', 'alerts2']
       .flatMap(dir => readdirSync(join(SRC, dir)).filter(f => f.endsWith('.css')).map(f => join(dir, f)))
     for (const f of sheets) for (const m of readFileSync(join(SRC, f), 'utf8').matchAll(/var\((--pick-[a-z-]+)/g)) asked.add(m[1])
     expect(asked.size).toBeGreaterThan(8)

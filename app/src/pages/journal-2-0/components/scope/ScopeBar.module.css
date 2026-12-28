@@ -32,7 +32,7 @@
 
 /* A list to tick in, under its button. */
 .ticks {
-  position: fixed; z-index: 80; max-height: 320px; overflow-y: auto; box-sizing: border-box; padding: 4px; border: 1px solid var(--set-outline);
+  position: fixed; z-index: 9300; max-height: 320px; overflow-y: auto; box-sizing: border-box; padding: 4px; border: 1px solid var(--set-outline);
   border-radius: 10px; background: var(--set-raised); box-shadow: var(--set-shadow); color: var(--set-text); font-family: var(--font-sans); scrollbar-width: thin;
 }
 .ticks > button { min-height: 34px; padding: 4px 8px; border-radius: 6px; }

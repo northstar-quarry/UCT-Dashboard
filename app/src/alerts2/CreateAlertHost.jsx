@@ -23,6 +23,7 @@ import { alertKindFor } from '../components/chart/drawingAlertAnchors'
 import useSWR from 'swr'
 import { ALL_ALERTS_KEY } from '../hooks/useWatchlistAlerts'
 import EditAlertWindow from './EditAlertWindow'
+import { menusOfPage } from '../components/chart/menusOf'
 import s from './AlertSettings.module.css'
 import c from './CreateAlert.module.css'
 
@@ -155,7 +156,7 @@ function CreateAlertWindow({ start, onClose }) {
     if (e.key === 'Escape') { e.stopPropagation(); onClose() }
   }
   return (
-    <div className={s.scrim} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className={s.scrim} data-menus={menusOfPage()} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={dialogRef} className={`${s.dialog} ${c.dialog}`} role="dialog" aria-modal="true" aria-label="Create alert" data-guide="alerts.createWindow" tabIndex={-1} onKeyDown={onKey}
         data-testid="create-alert">
         <nav className={s.rail} aria-label="Kind of alert">

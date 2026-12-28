@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PUBLISHED_ENDPOINT, publishedPath } from './lib/notePublishLink'
-import { SkeletonLine } from '../../components/Skeleton'
 import UIcon from '../../components/ui/UIcon'
 import ReadOnlyNote from './public/ReadOnlyNote'
-import PublicPageMeta from './public/PublicPageMeta'
+import PublicPage from './public/PublicPage'
+import usePublicRead from './public/usePublicRead'
 import styles from './SharedNotePage.module.css'
 
 /**
@@ -25,78 +24,37 @@ import styles from './SharedNotePage.module.css'
  * ⛔ The page says `noindex` and `no-referrer` in every state (PublicPageMeta); the server
  * says it too, in headers, on the HTML and on every API response.
  */
+// One sentence for every dead page: unknown, unpublished, expired, trashed, archived and switched off all answer the same 404
+// on the server.
+const GONE = {
+  title: 'This page is no longer available', why: 'It may have expired, or been unpublished or removed.', testId: 'published-page-gone',
+}
+
 export default function PublishedPage() {
   const { slug, pid } = useParams()
-  const [state, setState] = useState({ status: 'loading', data: null })
-
-  useEffect(() => {
-    let alive = true
-    setState({ status: 'loading', data: null })
-    const s = encodeURIComponent(slug || '')
-    const url = pid ? `${PUBLISHED_ENDPOINT}/${s}/n/${encodeURIComponent(pid)}` : `${PUBLISHED_ENDPOINT}/${s}`
-    fetch(url)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((body) => {
-        if (!alive) return
-        const valid = (body?.kind === 'note' && body.note) || (body?.kind === 'folder' && Array.isArray(body.notes))
-        setState(valid ? { status: 'ok', data: body } : { status: 'gone', data: null })
-      })
-      .catch(() => { if (alive) setState({ status: 'gone', data: null }) })
-    return () => { alive = false }
-  }, [slug, pid])
-
-  if (state.status === 'loading') {
-    return (
-      <div className={styles.page}>
-        <PublicPageMeta />
-        <div className={styles.centered} role="status" aria-label="Loading…">
-          <SkeletonLine width="55%" height={20} />
-          <div style={{ height: 14 }} />
-          <SkeletonLine width="90%" height={13} />
-          <SkeletonLine width="75%" height={13} />
-        </div>
-      </div>
-    )
-  }
-  if (state.status !== 'ok') {
-    // One sentence for every dead page: unknown, unpublished, expired, trashed, archived and
-    // switched off all answer the same 404 on the server.
-    return (
-      <div className={styles.page}>
-        <PublicPageMeta title="This page is no longer available" />
-        <main className={styles.centered} data-testid="published-page-gone">
-          <h1 className={styles.goneTitle}>This page is no longer available.</h1>
-          <p className={styles.goneWhy}>It may have expired, or been unpublished or removed.</p>
-        </main>
-      </div>
-    )
-  }
-  const { data } = state
+  const at = `${PUBLISHED_ENDPOINT}/${encodeURIComponent(slug || '')}`
+  const read = usePublicRead(pid ? `${at}/n/${encodeURIComponent(pid)}` : at)
+  const data = read.body
+  const folder = data?.kind === 'folder' && Array.isArray(data.notes)
+  const known = folder || (data?.kind === 'note' && data.note)
   return (
-    <div className={styles.page} data-testid="published-page">
-      <PublicPageMeta
-        title={data.kind === 'folder' ? (data.title || 'Published notes') : (data.note.title || 'Untitled')}
-      />
-      <main>
-        {data.kind === 'folder'
-          ? <FolderIndex slug={slug} title={data.title} notes={data.notes} />
-          : (
-            <>
-              {data.folder && (
-                <nav className={styles.crumbs} aria-label="Published folder">
-                  <Link className={styles.crumbLink} to={data.folder.path || publishedPath(slug)}>
-                    <UIcon name="chevronLeft" size={16} gold={false} /> {data.folder.title}
-                  </Link>
-                </nav>
-              )}
-              <ReadOnlyNote note={data.note} />
-            </>
-          )}
-      </main>
-      <footer className={styles.brandFoot}>
-        Published with <span className={styles.brandName}>UCT Intelligence</span>. Navigate the market, effectively.
-      </footer>
-    </div>
+    <PublicPage read={read.status === 'ok' && !known ? { ...read, status: 'gone' } : read} gone={GONE}
+      title={folder ? (data.title || 'Published notes') : (data?.note?.title || 'Untitled')} made="Published with" testId="published-page">
+      {folder
+        ? <FolderIndex slug={slug} title={data.title} notes={data.notes} />
+        : (
+          <>
+            {data?.folder && (
+              <nav className={styles.crumbs} aria-label="Published folder">
+                <Link className={styles.crumbLink} to={data.folder.path || publishedPath(slug)}>
+                  <UIcon name="chevronLeft" size={16} gold={false} /> {data.folder.title}
+                </Link>
+              </nav>
+            )}
+            <ReadOnlyNote note={data?.note} />
+          </>
+        )}
+    </PublicPage>
   )
 }
 
