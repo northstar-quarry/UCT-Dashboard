@@ -188,7 +188,10 @@ def test_LP8_one_mapping_a_kill_added_once_reaches_both_writers(monkeypatch):
     auth._set_chart_speed_cookie(sign_in)
     assert [h.split(";")[0] for h in poll.headers.getlist("set-cookie")] == ["uct_planted=1"]
     got = sign_in.headers.getlist("set-cookie")
-    assert [h.split("=", 1)[0] for h in got] == ["uct_planted", "uct_planted_off"]
+    # (2026-12-28) the auth path writes ONE cookie more, after the kills and outside this mapping: the extended-hours
+    # packs' switch (`auth._set_eth_packs_cookie`; ETH_PACKS_ENABLED unset here, so a deletion). It is not a kill, so
+    # the poll's writer above never carries it: tests/test_eth_packs_switch.py.
+    assert [h.split("=", 1)[0] for h in got] == ["uct_planted", "uct_planted_off", auth.ETH_PACKS_COOKIE]
     assert got[0].startswith("uct_planted=1;")
     assert "max-age=0" in got[1].lower(), f"the auth path clears a kill not in force: {got[1]}"
 
