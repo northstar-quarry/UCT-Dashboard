@@ -9,7 +9,10 @@ What is pinned here, one rule of the design's containment table a test (each pro
   R  the reads: the door's own first reads, this module's User-Agent, 5 a second (3 in the overlap window), back-off on
      401 / 429 / 5xx / network, never an answer web gave, never in market hours, a stale-marked answer read twice,
      the read budget
-  C  the check before publish reads the FINAL bytes; a difference with an unmoved history_rev refuses the pack
+  C  the check before publish reads the FINAL bytes: every replaced record decodes to the rows that were judged, and a
+     sample of them is compared with a second answer's rows AS THEY CAME; a difference with an unmoved history_rev
+     refuses the pack
+  O  the one writer stands down for a pack published here; K  a known-wrong bar is never taken from the server
 """
 import copy
 import hashlib
@@ -903,7 +906,8 @@ def test_C2_a_series_the_server_rewrote_between_the_reads_is_counted_not_refused
     f = _factory(door, "on")
     data = _build(table, served=f)["packs"]["5"]
     rep = f.runs[0].report["5"]
-    assert rep["check"] == {"sample": 3, "same": 2, "moved": 1, "unread": 0, "differ": [], "secs": rep["check"]["secs"]}
+    assert rep["check"] == {"sample": 3, "of": 3, "same": 2, "moved": 1, "unread": 0, "differ": [],
+                            "secs": rep["check"]["secs"]}
     assert rep["result"] == "published" and fmt.read_served(data, "BBB") == _rth(door.rows[("BBB", "5")])
     # a moved history_rev with the SAME rows is the same record
     table, door = _world()
@@ -919,25 +923,36 @@ def test_C2_a_series_the_server_rewrote_between_the_reads_is_counted_not_refused
     assert f.runs[0].report["5"]["result"].startswith("REFUSED")
 
 
-def test_C3_the_check_reads_the_final_bytes(monkeypatch):
-    """A pack that is not what the reads said (a fault between the judge and the bytes) is caught by the check."""
-    table, door = _world()
+def test_C3_every_replaced_record_is_decoded_from_the_final_bytes(monkeypatch):
+    """A pack that is not what was judged (a fault between the judge and the bytes) is caught for EVERY replaced record,
+    with no read: here 1 of 60, which a sample of 40 would have missed one time in three."""
+    names = [f"S{i:02d}" for i in range(60)]
+    table, door = _world(names)
     plain = _build(table)
     real = fmt.splice
 
     def faulty(pack, donor, symbols):
         other = fmt.PackBuilder("5", asof=ASOF.isoformat(), build=fmt.read_trailer(pack)["build"], depth=DEPTH)
-        other.add_served("CCC", _rth(_five(vol=31337)))          # CCC's record is not the rows the door answered
-        return real(real(pack, donor, symbols), other.finish(), ["CCC"])
+        other.add_served("S41", _rth(_five(vol=31337)))          # S41's record is not the rows the door answered
+        return real(real(pack, donor, symbols), other.finish(), ["S41"])
     monkeypatch.setattr(sv.fmt, "splice", faulty)
+    monkeypatch.setattr(sv, "CHECK_SAMPLE", 0)                   # no second read at all: part a alone must see it
     f = _factory(door, "on")
     built = _build(table, served=f)
     rep = f.runs[0].report["5"]
-    assert rep["check"]["differ"] == ["CCC"] and rep["result"].startswith("REFUSED")
-    assert built["packs"] == plain["packs"]
+    assert rep["result"] == "REFUSED: S41: the record in the final bytes does not decode to the rows that were judged"
+    assert rep["check"] == {} and rep["decoded"] == 0 and len(door.calls) == 60
+    assert built["packs"] == plain["packs"] and built["manifest"] == plain["manifest"]
+    # CONTROL: the honest splice decodes, all 60
+    monkeypatch.setattr(sv.fmt, "splice", real)
+    f = _factory(door, "on")
+    assert _build(table, served=f)["packs"] != plain["packs"] and f.runs[0].report["5"]["decoded"] == 60
 
 
-def test_C4_the_sample_is_forty_seeded_by_the_build_and_the_pack():
+def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(monkeypatch):
+    # the size: the smallest sample that meets a fault in 1% of the replaced records 95 times in 100
+    assert sv.CHECK_SAMPLE == 299 and 0.99 ** 299 <= 0.05 < 0.99 ** 298
+    monkeypatch.setattr(sv, "CHECK_SAMPLE", 40)
     names = [f"S{i:02d}" for i in range(60)]
     table, door = _world(names)
     f = _factory(door, "dry")
@@ -952,7 +967,8 @@ def test_C4_the_sample_is_forty_seeded_by_the_build_and_the_pack():
             firsts.add(c[1])
         return out
     sample = again(door)
-    assert len(sample) == len(set(sample)) == sv.CHECK_SAMPLE == 40 and f.runs[0].report["5"]["check"]["same"] == 40
+    assert len(sample) == len(set(sample)) == 40 and f.runs[0].report["5"]["check"]["same"] == 40
+    assert f.runs[0].report["5"]["check"]["of"] == 60
     table2, door2 = _world(names)
     _build(table2, served=_factory(door2, "dry"))
     assert again(door2) == sample                                                # the same build: the same symbols
@@ -963,6 +979,26 @@ def test_C4_the_sample_is_forty_seeded_by_the_build_and_the_pack():
     run.apply("5", data, stats)
     other = again(door)[len(sample):]
     assert len(door.calls) - n0 == 100 and set(other[-40:]) != set(sample)       # another build: another sample
+    # every replaced record when there are fewer than the sample
+    monkeypatch.setattr(sv, "CHECK_SAMPLE", 299)
+    table3, door3 = _world(names)
+    f = _factory(door3, "dry")
+    _build(table3, served=f)
+    assert f.runs[0].report["5"]["check"]["sample"] == 60 and sorted(again(door3)) == names
+
+
+def test_C4b_the_sample_is_drawn_from_the_replaced_records_alone():
+    """A record equal to the server's is the worker's own bytes: reading it again finds nothing. 9 of 12 are equal
+    here; the three replaced ones are the whole sample."""
+    names = [f"S{i:02d}" for i in range(12)]
+    table, door = _world(names)
+    for s in names[:9]:
+        door.rows[(s, "5")] = _five()
+    f = _factory(door, "on")
+    _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert (rep["equal"], rep["replaced"], rep["check"]["sample"], rep["check"]["of"], rep["check"]["same"]) == (9, 3, 3, 3, 3)
+    assert [len(door.asked(s)) for s in names] == [1] * 9 + [2] * 3
 
 
 def test_C5_a_check_that_could_not_be_made_or_reads_that_went_stale_refuse_the_pack(monkeypatch):
@@ -1172,3 +1208,131 @@ def test_K4_the_shipped_list_names_the_22_bad_prints_and_the_packs_own_correctio
     # is what it was
     rows = [{"t": 1796660940 - 840, "o": 720.6, "h": 724.02, "l": 720.31, "c": 720.33, "v": 10}]
     assert kw.checked("SPY", "15", rows) == rows and kw.bad_print("SPY", "15", rows) == [1796660940, 724.02, None]
+
+
+# ---- C (review H4 of #6670): the sample is compared with the answer's rows AS THEY CAME ---------------------------
+
+def test_C8_a_fault_in_this_modules_own_cut_is_seen_by_the_second_read(monkeypatch):
+    """Both reads used to pass through `_clean` -> `select_window` -> the pack encoding, so a fault there was on both
+    sides of the comparison. The second read is now compared raw."""
+    table, door = _world()
+    plain = _build(table)
+    real = sv._clean
+    t_bad = _rth(_five())[-30]["t"]
+
+    def faulty(rows, tf):
+        return [dict(b, h=round(b["h"] + 0.01, 4)) if b["t"] == t_bad else b for b in real(rows, tf)]
+    monkeypatch.setattr(sv, "_clean", faulty)
+    f = _factory(door, "on")
+    built = _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert sorted(rep["check"]["differ"]) == ["AAA", "BBB", "CCC"] and rep["decoded"] == 3, "the bytes ARE what was judged"
+    assert rep["result"].startswith("REFUSED: 3 of 3 sampled records differ") and f"the bar {t_bad} differs" in rep["result"]
+    assert built["packs"] == plain["packs"]
+
+
+def test_C9_a_bar_of_the_answer_that_the_cut_dropped_is_seen_by_the_second_read(monkeypatch):
+    """The server holds a regular-session bar the worker lacks; a cut that loses it leaves a record no judge refuses
+    (the worker never held that bar). The raw comparison names it."""
+    gone = _rth(_five())[-30]["t"]
+    table, door = _world(("AAA", "BBB"))
+    two = DAYS[-2:]                                              # (156 regular bars: the depth, 200, cuts neither side)
+    table[("AAA", "5")] = _five(days=two, skip={gone})
+    door.rows[("AAA", "5")] = _five(vol=4321, days=two)
+    plain = _build(table)
+    real = sv.Run._select
+
+    def lossy(self, rows, tf):
+        return [b for b in real(self, rows, tf) if b["t"] != gone]
+    monkeypatch.setattr(sv.Run, "_select", lossy)
+    f = _factory(door, "on")
+    built = _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["result"].startswith("REFUSED") and f"the answer's bar {gone} is not in the record" in rep["result"]
+    assert built["packs"] == plain["packs"]
+    # CONTROL: the honest cut takes the bar, and the record gains it
+    monkeypatch.setattr(sv.Run, "_select", real)
+    f = _factory(door, "on")
+    data = _build(table, served=f)["packs"]["5"]
+    assert f.runs[0].report["5"]["result"] == "published" and gone in {b["t"] for b in fmt.read_served(data, "AAA")}
+    assert f.runs[0].report["5"]["bars"]["added"] == 1
+
+
+def test_C10_raw_fault_one_reason_each():
+    rows = _rth(_five(vol=7))
+    raw = _five(vol=7)                                           # the door's rows: extended hours and all
+    assert sv.raw_fault("5", rows, raw) is None
+    assert sv.raw_fault("5", rows, [dict(b, t=float(b["t"])) for b in raw]) is None, "a whole number sent as a float"
+    assert sv.raw_fault("5", rows, []) == "the answer holds no bar"
+    assert sv.raw_fault("5", rows, ["x", {"t": "2026-11-18"}]) == "the answer holds no bar"
+    t = rows[10]["t"]
+    assert sv.raw_fault("5", rows, [b for b in raw if b["t"] != t]) == f"the record's bar {t} is not in the answer"
+    for k in "ohlcv":
+        assert sv.raw_fault("5", rows, [dict(b, **{k: b[k] + 1}) if b["t"] == t else b for b in raw]) == f"the bar {t} differs"
+    assert sv.raw_fault("5", [b for b in rows if b["t"] != t], raw) == f"the answer's bar {t} is not in the record"
+    # an extended-hours bar of the answer inside the span is not the record's to hold, nor a bar outside the span
+    pre = next(b["t"] for b in raw if rows[0]["t"] < b["t"] < rows[-1]["t"] and not ffseed.is_rth_bar(b["t"]))
+    assert pre not in {b["t"] for b in rows} and sv.raw_fault("5", rows[5:-5], raw) is None
+    # the daily: the bars from the answer's first day on; the older ones are the worker's
+    worker, tail = _daily(), _daily(vol=2222)[-600:]
+    joined = worker[:300] + tail
+    assert sv.raw_fault("D", joined, tail) is None
+    assert sv.raw_fault("D", worker, tail) == f"the bar {tail[0]['t']} differs"
+    assert sv.raw_fault("D", joined[:-1], tail) is None, "(a later day of the answer is outside the record's span)"
+    assert sv.raw_fault("D", joined[:400] + joined[401:], tail) == f"the answer's bar {joined[400]['t']} is not in the record"
+    assert sv.raw_fault("D", worker[:200], tail) == "no bar of the record is in the answer's span"
+
+
+def test_C11_the_checks_reads_go_ahead_of_the_queued_ones():
+    """299 reads beside four reader threads at one shared pace would take five minutes: while the check reads, a queued
+    read waits its turn out."""
+    door = Door(latency=0.0)
+    door.rows[("AAA", "5")] = _bars()
+    r = _reader(door, [("5", "AAA")])
+    naps = []
+
+    def nap(s):
+        naps.append(s)
+        if len(naps) >= 3:
+            raise StopIteration                                  # (it would wait for ever: the test ends the wait)
+        door.sleep(s)
+    def bounded(s):
+        naps.append(s)
+        assert len(naps) < 50, "this read waits behind the front it should be past"
+        door.sleep(s)
+    with r.front():
+        r._sleep = nap
+        with pytest.raises(StopIteration):
+            r._slot()                                            # a queued read: not while the front is held
+        assert naps == [sv.FRONT_POLL_S] * 3 and door.calls == []
+        r._sleep = bounded
+        a = r.read_now("5", "AAA")                               # the caller's own read goes
+        assert a.ok and a.raw == _bars() and len(door.calls) == 1
+    assert r._front == 0
+    r._slot()                                                    # released: a queued read has its turn again
+
+
+def test_C12_a_stale_marked_second_answer_that_differs_is_read_once_more(monkeypatch):
+    table, door = _world()
+    rows = door.rows[("BBB", "5")]
+    old = [dict(b, v=1) for b in rows]
+    # the check's read of BBB: the stored rows, a refresh behind them (stale-marked, not yet what was judged), then
+    # the refreshed ones
+    door.script[("BBB", "5")] = [_ok(rows), _ok(old, stale=True), _ok(rows)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["result"] == "published" and rep["check"]["same"] == 3 and rep["check"]["stale"] == 1
+    a = door.asked("BBB")
+    assert len(a) == 3 and a[2][0] - a[1][0] >= sv.STALE_REREAD_S
+    # a stale-marked answer that says the same is not read again; one that still differs refuses
+    table, door = _world()
+    door.script[("BBB", "5")] = [_ok(rows), _ok(rows, stale=True)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert len(door.asked("BBB")) == 2 and "stale" not in f.runs[0].report["5"]["check"]
+    table, door = _world()
+    door.script[("BBB", "5")] = [_ok(rows), _ok(old, stale=True), _ok(old, stale=True)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert f.runs[0].report["5"]["result"].startswith("REFUSED: 1 of 3 sampled records differ")
