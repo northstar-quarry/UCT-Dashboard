@@ -69,7 +69,7 @@ async function board(tf) {
   const drawn = () => [...S.live.values()].filter((x) => x.kind === 'candle').map((x) => x.s.data())
   expect(await until(() => drawn().filter((d) => d.length > 0).length >= 2, 20_000), 'both charts are up').toBe(true)
   expect(await until(() => !!M.pf.settledRows('BRR', tf), 6000), `NON-VACUITY: the ${tf} rows are settled`).toBe(true)
-  const own = () => M.pf.settledRows('BRR', '1', { showExtended: false, viewWindow: M.vw.viewWindowOfDate(DATE, '1') })
+  const own = () => M.pf.settledRows('BRR', '1', { showExtended: false, viewWindow: M.vw.viewWindowOfDate(DATE, '1'), pastWindow: true })
   const key = `BRR_1@to=${M.vw.viewWindowOfDate(DATE, '1').to}`
   const said = () => { const e = M.store.peek(key) || {}; return JSON.stringify({ status: e.status, rest: e.restSeen, full: e.needsFull, err: String(e.error), n: e.bars?.length, rev: e.pendingHistoryRev, hole: e.localHoleFrom, gap: e.liveGapFrom, filling: M.store.network?.filling?.(key) }) }
   expect(await until(() => !!own(), 6000), `NON-VACUITY: the 1m window is settled ${said()}`).toBe(true)
