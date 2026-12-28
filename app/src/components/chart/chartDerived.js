@@ -11,7 +11,7 @@
 // `times` (optional) is `neighborFrames.chartTimesFor(bars, adjustTime)`: `adjustTime(bars[i].t)` for
 // every i, built once. Absent, each body converts each bar itself, exactly as it always did.
 
-import { keepRthBars } from './barTime'
+import { drawnInRth, keepRthBars, rthRowCount } from './barTime'
 import { foldOffGridBars } from './offGridBars'
 
 const timeAt = (bars, i, adjustTime, times) => (times ? times[i] : adjustTime(bars[i].t))
@@ -163,6 +163,23 @@ export function sessionBarsOf(bars, p) {
   // Regular session = 09:30 to the day's close (13:00 on an NYSE half-day): barTime.isRthBar.
   // The same array when every bar already is (the server's rth answer): no 45,000-row copy.
   return keepRthBars(gridBars)
+}
+
+/**
+ * ⭐ (2026-12-27, reviews of #6607 / #6613) THE STORE'S ROWS AS THIS VIEW DRAWS THEM: `{ n, first }`, the count of the rows
+ * of `bars` that sessionBarsOf keeps for view `p`, and the first of them (null: none). A regular-hours view of an intraday
+ * key that also holds pre- and post-market rows (5m / 15m, the 1h 'session' grid: ~41% drawn, data/barStore/prefetch
+ * `_viewRows`) draws only its regular-session rows (barTime.drawnInRth, the rule rthRowCount and keepRthBars use): the
+ * store's RAW rows compared with the rows the chart draws never agree there, so a press waiting for "the rows the store holds
+ * drawn" waited out its whole bound. Any other view: every row. (An off-grid row folded into its bucket is counted here; it
+ * only ever makes the count larger than the chart's, never the first row older.)
+ */
+export function viewRowsOf(bars, p) {
+  const rows = Array.isArray(bars) ? bars : []
+  if (!p?.intradayLike || p.showExtended) return { n: rows.length, first: rows[0] ?? null }
+  let first = null
+  for (let i = 0; i < rows.length; i++) { if (drawnInRth(rows[i])) { first = rows[i]; break } }
+  return { n: first ? rthRowCount(rows) : 0, first }
 }
 
 /**

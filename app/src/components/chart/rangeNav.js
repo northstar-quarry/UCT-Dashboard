@@ -95,3 +95,38 @@ export function rangeFrame({ lastIdx, windowBars, plotWidthPx, gapBars = null, u
  *  before rangeFrame clamped it, and opens the chart blank: its time half is not restored (StockChart's view lock). */
 export const MAX_LOCK_BARS = 6000 / MIN_BAR_SPACING
 export const lockWidthOk = (width) => typeof width === 'number' && width > 0 && width <= MAX_LOCK_BARS
+
+/**
+ * ⭐⭐ (2026-12-27, the cloud A/B's design-6 rows: a 3M press on a 5m chart at 3x CPU, a second or two after the ticker
+ * click, drew the ~1,050 rows the chart held with ~5,000 empty slots left of them, then "filled ->4000 visible bars"
+ * 200-420 ms later when the hook's background window (useBarSnapshotBars, DEEP_ARM_MS then a 6,000-row `scrollBack`)
+ * was drawn: every such press painted twice) AN INTRADAY RANGE PRESS WHOSE FRAME REACHES PAST THE ROWS DRAWN HOLDS ITS
+ * FRAME UNTIL THE ROWS IT FRAMES ARE DRAWN, for at most RANGE_WINDOW_HOLD_MS, then frames on what is there (as before).
+ * An intraday press never fetches the history to its cutoff (rangePressPlan `!intraday`: 3M of 5m is 12,000+ rows); it
+ * waits only for rows that are already coming: the store's rows not drawn yet, or the hook's next older window, asked
+ * at the press (`ask`: the same read the backfill makes, begun now, never a second one beside it).
+ *
+ * `from`: the frame's left edge (full index on the rows drawn; < 0 is blank before the first drawn row). `need`: the bars
+ * back from the newest the frame reaches (lastIdx - from). `drawnRows` / `drawnFirstMs`: the rows the chart draws.
+ * `storeRows` / `storeFirstMs`: the rows the store holds for the chart's key. `whole`: the store proved nothing is older.
+ * `canAsk`: an older window can be asked. Returns null (frame now) or { ask } (hold; `ask`: ask the next window too).
+ */
+export const RANGE_WINDOW_HOLD_MS = 1200
+const covers = (rows, need) => rows > 0 && rows - 1 >= need - 0.5
+export function rangeWindowHold({ from, need, drawnRows = 0, drawnFirstMs = NaN, storeRows = 0, storeFirstMs = NaN,
+  whole = false, canAsk = false } = {}) {
+  if (!(from < -0.5) || covers(drawnRows, need)) return null   // nothing blank to fill
+  const undrawn = Number.isFinite(storeFirstMs) && Number.isFinite(drawnFirstMs) && storeFirstMs < drawnFirstMs && storeRows > drawnRows
+  const ask = !whole && canAsk && !covers(storeRows, need)
+  return undrawn || ask ? { ask } : null
+}
+/**
+ * Is a held range press's window here (rangeWindowHold)? Yes once the rows drawn cover the frame, or once they are all the
+ * store holds and the asked window has settled (`settled`: true when nothing was asked). Never while the store holds rows
+ * the chart has not drawn yet.
+ */
+export function rangeWindowReady({ need, drawnRows = 0, drawnFirstMs = NaN, storeRows = 0, storeFirstMs = NaN, settled = false } = {}) {
+  if (covers(drawnRows, need)) return true
+  if (Number.isFinite(storeFirstMs) && Number.isFinite(drawnFirstMs) && storeFirstMs < drawnFirstMs && storeRows > drawnRows) return false
+  return !!settled
+}
