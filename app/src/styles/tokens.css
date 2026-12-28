@@ -249,6 +249,7 @@
   --signature-dim: #a9a59b;
   --signature-faint: #93939a;
   --signature-down: #e8665a;
+  --signature-on: #34d17c;   /* green = "on" (the guide, 2c): a running switch, the check mark of what is open */
 
 
   /* Spacing scale */

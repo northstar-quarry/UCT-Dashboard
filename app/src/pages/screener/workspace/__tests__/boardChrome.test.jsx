@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import BoardTabs from '../BoardTabs'
 import { LayoutsMenu } from '../WorkspaceMenus'
+import RowSheet from '../phone/RowSheet'
+import boardItems from '../boardItems'
 import ControlMenus from '../ControlMenus'
 import useActs from '../useActs'
 import { LEADERS } from '../../focus/__tests__/rsScreensFixture'
@@ -86,6 +88,25 @@ describe('the Layouts menu', () => {
     press('Delete'); expect(a.deleteBoard).not.toHaveBeenCalled()
     press('Delete this board?')
     expect([onRename.mock.calls, a.duplicateBoard.mock.calls, a.deleteBoard.mock.calls]).toEqual([[['b']], [['b']], [['b']]])
+  })
+  it('draws each board small beside its name, says what a ready-made one is for in its tip, and shows news on the row', () => {
+    const at = (type, x, y, w, h) => ({ id: `${type}${x}`, type, x, y, w, h })
+    const boards = [BOARDS[0], { ...BOARDS[1], widgets: [at('chart', 0, 0, 16, 20), at('screenResults', 16, 0, 8, 20)] }]
+    const workspace = { boards, board: boards[1], canUndo: false, deleted: [] }, community = { waiting: 3, browse: vi.fn(), share: vi.fn() }
+    const presets = [{ id: 'p-list', name: 'List first', blurb: 'The list on the left, a chart beside it.', widgets: [at('screenResults', 0, 0, 10, 20), at('chart', 10, 0, 14, 20), at('news', 10, 12, 14, 8)] }]
+    const all = { workspace, api: api(), presets, onPick: vi.fn(), onRename: vi.fn(), onNew: vi.fn(), community }
+    const { unmount } = render(<LayoutsMenu {...all} />)
+    press('Layouts, Swing')
+    const row = name => screen.getByText(name).closest('button'), drawn = name => { const pic = row(name).querySelector('[data-bare]'); return [pic.querySelectorAll('i').length, pic.querySelectorAll('i[data-chart]').length] }
+    expect([drawn('Swing'), drawn('List first'), drawn('Board')]).toEqual([[2, 1], [3, 1], [0, 0]])
+    expect(row('List first')).toHaveAttribute('title', 'The list on the left, a chart beside it.')
+    expect(screen.queryByText('The list on the left, a chart beside it.')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Community boards/ })).toHaveTextContent('3 waiting for review')
+    unmount()
+    // a phone has no tip: the same rows say it under the name, and news goes before it
+    render(<RowSheet open onClose={() => {}} title="Boards" groups={boardItems({ ...all, onStart: vi.fn() })} />)
+    expect(screen.getByRole('button', { name: /^List first/ })).toHaveTextContent('The list on the left, a chart beside it.')
+    expect(screen.getByRole('button', { name: /^Community boards/ })).toHaveTextContent(/3 waiting for review$/)
   })
   it('brings a deleted board back', () => {
     const { a } = draw()

@@ -235,6 +235,345 @@
     "typed|le60": -0.391,
     "typed|p50": -12.875,
     "typed|p90": -98.987
+   },
+   "veto": {
+    "c": {
+     "16": 2.5686,
+     "24": 2.6173,
+     "4": 2.4785,
+     "8": 2.4844
+    },
+    "cAA": {
+     "16": 2.5686,
+     "24": 2.8846,
+     "4": 2.7971,
+     "8": 2.6614
+    },
+    "calibratedOn": {
+     "design": 6,
+     "draws": 2000,
+     "graded": [
+      "typed",
+      "click",
+      "arrow",
+      "tf",
+      "date",
+      "range"
+     ],
+     "ks": [
+      4,
+      8,
+      16,
+      24
+     ],
+     "method": "pairs resampled with replacement, sides coin-flipped; per reading v(k) = a + b/k (least squares, a, b >= 0); c(k) = the (1 - fw) quantile of the run's max over readings of x / max(sqrt(a + b/k), the run's own centred sd/sqrt(k)), at least 1.645; cAA(k) = the same quantile against sqrt(a + b/k) alone; past cAA(k) * sqrt(a + b/k) but not WORSE reads UNRESOLVED",
+     "mix": "all",
+     "pairCount": 8,
+     "pairs": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8"
+     ],
+     "run": "52057135698",
+     "seed": 23
+    },
+    "fw": 0.1,
+    "heldOut": {
+     "folds": [
+      {
+       "calibratedOn": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "evaluatedOn": [
+        "5",
+        "6",
+        "7",
+        "8"
+       ],
+       "verdicts": {
+        "date*0.9@16": {
+         "ARM": 43,
+         "MORE": 56,
+         "NO-ARM": 1
+        },
+        "date*0.9@24": {
+         "ARM": 70,
+         "MORE": 28,
+         "NO-ARM": 2
+        },
+        "date*0.9@8": {
+         "ARM": 2,
+         "MORE": 87,
+         "NO-ARM": 11
+        },
+        "same@16": {
+         "MORE": 97,
+         "NO-ARM": 3
+        },
+        "same@24": {
+         "MORE": 96,
+         "NO-ARM": 4
+        },
+        "same@8": {
+         "MORE": 94,
+         "NO-ARM": 6
+        }
+       }
+      },
+      {
+       "calibratedOn": [
+        "5",
+        "6",
+        "7",
+        "8"
+       ],
+       "evaluatedOn": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "verdicts": {
+        "date*0.9@16": {
+         "ARM": 41,
+         "MORE": 51,
+         "NO-ARM": 8
+        },
+        "date*0.9@24": {
+         "ARM": 43,
+         "MORE": 48,
+         "NO-ARM": 9
+        },
+        "date*0.9@8": {
+         "ARM": 4,
+         "MORE": 76,
+         "NO-ARM": 20
+        },
+        "same@16": {
+         "MORE": 90,
+         "NO-ARM": 10
+        },
+        "same@24": {
+         "MORE": 90,
+         "NO-ARM": 10
+        },
+        "same@8": {
+         "MORE": 84,
+         "NO-ARM": 16
+        }
+       }
+      }
+     ],
+     "n": 100,
+     "pooled": {
+      "date*0.9@16": {
+       "arm": 0.42,
+       "armWilson95": [
+        0.3537,
+        0.4893
+       ],
+       "noArm": 0.045,
+       "noArmWilson95": [
+        0.0239,
+        0.0833
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 84,
+        "MORE": 107,
+        "NO-ARM": 9
+       }
+      },
+      "date*0.9@24": {
+       "arm": 0.565,
+       "armWilson95": [
+        0.4957,
+        0.6318
+       ],
+       "noArm": 0.055,
+       "noArmWilson95": [
+        0.031,
+        0.0958
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 113,
+        "MORE": 76,
+        "NO-ARM": 11
+       }
+      },
+      "date*0.9@8": {
+       "arm": 0.03,
+       "armWilson95": [
+        0.0138,
+        0.0639
+       ],
+       "noArm": 0.155,
+       "noArmWilson95": [
+        0.1114,
+        0.2116
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 6,
+        "MORE": 163,
+        "NO-ARM": 31
+       }
+      },
+      "same@16": {
+       "arm": 0.0,
+       "armWilson95": [
+        0.0,
+        0.0188
+       ],
+       "noArm": 0.065,
+       "noArmWilson95": [
+        0.0384,
+        0.108
+       ],
+       "runs": 200,
+       "verdicts": {
+        "MORE": 187,
+        "NO-ARM": 13
+       }
+      },
+      "same@24": {
+       "arm": 0.0,
+       "armWilson95": [
+        0.0,
+        0.0188
+       ],
+       "noArm": 0.07,
+       "noArmWilson95": [
+        0.0422,
+        0.1141
+       ],
+       "runs": 200,
+       "verdicts": {
+        "MORE": 186,
+        "NO-ARM": 14
+       }
+      },
+      "same@8": {
+       "arm": 0.0,
+       "armWilson95": [
+        0.0,
+        0.0188
+       ],
+       "noArm": 0.11,
+       "noArmWilson95": [
+        0.0738,
+        0.1609
+       ],
+       "runs": 200,
+       "verdicts": {
+        "MORE": 178,
+        "NO-ARM": 22
+       }
+      }
+     },
+     "seed": 1,
+     "summary": "2-fold (calibrated on one half of the pairs, read on the other): same@8: NO-ARM 11.0% (7.4%-16.1%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@8: NO-ARM 15.5% (11.1%-21.2%), ARM 3.0% (1.4%-6.4%) of 200; same@16: NO-ARM 6.5% (3.8%-10.8%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@16: NO-ARM 4.5% (2.4%-8.3%), ARM 42.0% (35.4%-48.9%) of 200; same@24: NO-ARM 7.0% (4.2%-11.4%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@24: NO-ARM 5.5% (3.1%-9.6%), ARM 56.5% (49.6%-63.2%) of 200"
+    },
+    "model": {
+     "all|staged": {
+      "a": 0.0,
+      "b": 2.95761
+     },
+     "all|wrongBar": {
+      "a": 0.0,
+      "b": 0.254172
+     },
+     "arrow|le60": {
+      "a": 0.00512129,
+      "b": 10.6735
+     },
+     "arrow|p50": {
+      "a": 0.133678,
+      "b": 3.92814
+     },
+     "arrow|p90": {
+      "a": 0.0,
+      "b": 46.8953
+     },
+     "click|le60": {
+      "a": 0.0195485,
+      "b": 24.3673
+     },
+     "click|p50": {
+      "a": 0.0,
+      "b": 6815.88
+     },
+     "click|p90": {
+      "a": 0.0,
+      "b": 14839.4
+     },
+     "date|le60": {
+      "a": 0.0,
+      "b": 42.1848
+     },
+     "date|p90": {
+      "a": 0.496823,
+      "b": 5732.64
+     },
+     "date|phl": {
+      "a": 0.0,
+      "b": 0.0159306
+     },
+     "other|staged": {
+      "a": 0.0,
+      "b": 2.9153
+     },
+     "other|wrongBar": {
+      "a": 0.0,
+      "b": 8.81612
+     },
+     "range|le60": {
+      "a": 0.0,
+      "b": 42.2676
+     },
+     "range|p50": {
+      "a": 0.0202361,
+      "b": 10.1334
+     },
+     "range|p90": {
+      "a": 0.0,
+      "b": 3623.78
+     },
+     "tf|le60": {
+      "a": 0.0,
+      "b": 38.3826
+     },
+     "tf|p50": {
+      "a": 0.0574075,
+      "b": 1.50661
+     },
+     "tf|p90": {
+      "a": 0.0,
+      "b": 94.7637
+     },
+     "typed|le60": {
+      "a": 0.0,
+      "b": 0.958927
+     },
+     "typed|p50": {
+      "a": 0.0,
+      "b": 1568.95
+     },
+     "typed|p90": {
+      "a": 0.0,
+      "b": 40357.3
+     }
+    },
+    "version": 1
    }
   },
   "slow": {
@@ -506,6 +845,346 @@
     "typed|le60": 0.0,
     "typed|p50": 63.375,
     "typed|p90": 11.95
+   },
+   "veto": {
+    "c": {
+     "16": 2.4191,
+     "24": 2.3842,
+     "4": 2.4636,
+     "8": 2.4422
+    },
+    "cAA": {
+     "16": 2.4856,
+     "24": 2.4948,
+     "4": 2.5477,
+     "8": 2.494
+    },
+    "calibratedOn": {
+     "design": 6,
+     "draws": 2000,
+     "graded": [
+      "typed",
+      "click",
+      "arrow",
+      "tf",
+      "date",
+      "range"
+     ],
+     "ks": [
+      4,
+      8,
+      16,
+      24
+     ],
+     "method": "pairs resampled with replacement, sides coin-flipped; per reading v(k) = a + b/k (least squares, a, b >= 0); c(k) = the (1 - fw) quantile of the run's max over readings of x / max(sqrt(a + b/k), the run's own centred sd/sqrt(k)), at least 1.645; cAA(k) = the same quantile against sqrt(a + b/k) alone; past cAA(k) * sqrt(a + b/k) but not WORSE reads UNRESOLVED",
+     "mix": "all",
+     "pairCount": 8,
+     "pairs": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8"
+     ],
+     "run": "52057647972",
+     "seed": 23
+    },
+    "fw": 0.1,
+    "heldOut": {
+     "folds": [
+      {
+       "calibratedOn": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "evaluatedOn": [
+        "5",
+        "6",
+        "7",
+        "8"
+       ],
+       "verdicts": {
+        "date*0.9@16": {
+         "ARM": 19,
+         "MORE": 67,
+         "NO-ARM": 14
+        },
+        "date*0.9@24": {
+         "ARM": 63,
+         "MORE": 26,
+         "NO-ARM": 11
+        },
+        "date*0.9@8": {
+         "MORE": 87,
+         "NO-ARM": 13
+        },
+        "same@16": {
+         "ARM": 1,
+         "MORE": 85,
+         "NO-ARM": 14
+        },
+        "same@24": {
+         "MORE": 92,
+         "NO-ARM": 8
+        },
+        "same@8": {
+         "MORE": 86,
+         "NO-ARM": 14
+        }
+       }
+      },
+      {
+       "calibratedOn": [
+        "5",
+        "6",
+        "7",
+        "8"
+       ],
+       "evaluatedOn": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ],
+       "verdicts": {
+        "date*0.9@16": {
+         "ARM": 25,
+         "MORE": 67,
+         "NO-ARM": 8
+        },
+        "date*0.9@24": {
+         "ARM": 45,
+         "MORE": 45,
+         "NO-ARM": 10
+        },
+        "date*0.9@8": {
+         "MORE": 76,
+         "NO-ARM": 24
+        },
+        "same@16": {
+         "MORE": 89,
+         "NO-ARM": 11
+        },
+        "same@24": {
+         "ARM": 1,
+         "MORE": 92,
+         "NO-ARM": 7
+        },
+        "same@8": {
+         "MORE": 85,
+         "NO-ARM": 15
+        }
+       }
+      }
+     ],
+     "n": 100,
+     "pooled": {
+      "date*0.9@16": {
+       "arm": 0.22,
+       "armWilson95": [
+        0.1682,
+        0.2824
+       ],
+       "noArm": 0.11,
+       "noArmWilson95": [
+        0.0738,
+        0.1609
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 44,
+        "MORE": 134,
+        "NO-ARM": 22
+       }
+      },
+      "date*0.9@24": {
+       "arm": 0.54,
+       "armWilson95": [
+        0.4708,
+        0.6077
+       ],
+       "noArm": 0.105,
+       "noArmWilson95": [
+        0.0697,
+        0.1552
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 108,
+        "MORE": 71,
+        "NO-ARM": 21
+       }
+      },
+      "date*0.9@8": {
+       "arm": 0.0,
+       "armWilson95": [
+        0.0,
+        0.0188
+       ],
+       "noArm": 0.185,
+       "noArmWilson95": [
+        0.1373,
+        0.2446
+       ],
+       "runs": 200,
+       "verdicts": {
+        "MORE": 163,
+        "NO-ARM": 37
+       }
+      },
+      "same@16": {
+       "arm": 0.005,
+       "armWilson95": [
+        0.0009,
+        0.0278
+       ],
+       "noArm": 0.125,
+       "noArmWilson95": [
+        0.0861,
+        0.178
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 1,
+        "MORE": 174,
+        "NO-ARM": 25
+       }
+      },
+      "same@24": {
+       "arm": 0.005,
+       "armWilson95": [
+        0.0009,
+        0.0278
+       ],
+       "noArm": 0.075,
+       "noArmWilson95": [
+        0.046,
+        0.12
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 1,
+        "MORE": 184,
+        "NO-ARM": 15
+       }
+      },
+      "same@8": {
+       "arm": 0.0,
+       "armWilson95": [
+        0.0,
+        0.0188
+       ],
+       "noArm": 0.145,
+       "noArmWilson95": [
+        0.1029,
+        0.2005
+       ],
+       "runs": 200,
+       "verdicts": {
+        "MORE": 171,
+        "NO-ARM": 29
+       }
+      }
+     },
+     "seed": 1,
+     "summary": "2-fold (calibrated on one half of the pairs, read on the other): same@8: NO-ARM 14.5% (10.3%-20.1%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@8: NO-ARM 18.5% (13.7%-24.5%), ARM 0.0% (0.0%-1.9%) of 200; same@16: NO-ARM 12.5% (8.6%-17.8%), ARM 0.5% (0.1%-2.8%) of 200; date*0.9@16: NO-ARM 11.0% (7.4%-16.1%), ARM 22.0% (16.8%-28.2%) of 200; same@24: NO-ARM 7.5% (4.6%-12.0%), ARM 0.5% (0.1%-2.8%) of 200; date*0.9@24: NO-ARM 10.5% (7.0%-15.5%), ARM 54.0% (47.1%-60.8%) of 200"
+    },
+    "model": {
+     "all|staged": {
+      "a": 0.000535935,
+      "b": 0.621213
+     },
+     "all|wrongBar": {
+      "a": 0.0,
+      "b": 0.504505
+     },
+     "arrow|le60": {
+      "a": 0.0,
+      "b": 172.806
+     },
+     "arrow|p50": {
+      "a": 0.103837,
+      "b": 67.0749
+     },
+     "arrow|p90": {
+      "a": 0.0,
+      "b": 1744.58
+     },
+     "click|le60": {
+      "a": 0.0,
+      "b": 37.4251
+     },
+     "click|p50": {
+      "a": 0.0,
+      "b": 14905.8
+     },
+     "click|p90": {
+      "a": 0.0,
+      "b": 14100.1
+     },
+     "date|le60": {
+      "a": 0.012584,
+      "b": 5.22125
+     },
+     "date|p90": {
+      "a": 3113.65,
+      "b": 94858.4
+     },
+     "date|phl": {
+      "a": 0.0,
+      "b": 0.00749403
+     },
+     "other|staged": {
+      "a": 0.0,
+      "b": 3.01787
+     },
+     "other|wrongBar": {
+      "a": 0.0,
+      "b": 11.996
+     },
+     "range|le60": {
+      "a": 0.0,
+      "b": 43.3167
+     },
+     "range|p50": {
+      "a": 0.0,
+      "b": 258.984
+     },
+     "range|p90": {
+      "a": 0.0,
+      "b": 18169.8
+     },
+     "tf|le60": {
+      "a": 0.0241745,
+      "b": 139.886
+     },
+     "tf|p50": {
+      "a": 0.840083,
+      "b": 53.5332
+     },
+     "tf|p90": {
+      "a": 0.0,
+      "b": 688.992
+     },
+     "typed|le60": {
+      "a": 0.0,
+      "b": 0.0
+     },
+     "typed|p50": {
+      "a": 339.467,
+      "b": 23378.8
+     },
+     "typed|p90": {
+      "a": 997.429,
+      "b": 55716.9
+     }
+    },
+    "version": 1
    }
   }
  },

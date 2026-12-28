@@ -73,7 +73,9 @@ const HELP_PAGE = '/support'
 // Lane AL (top-tier audit round 3, #3): the rail's door to /alerts. The bell left this rail (owner request, below), so
 // on a desktop or a landscape iPad the alert center had no way in. A footer row like Support, and deliberately NOT in
 // NAV_ITEMS: the grouped list and its viewport measurement (viewportLockedRoutes.test.js) are unchanged.
-export const ALERTS_RAIL_ITEM = Object.freeze({ to: '/alerts', label: 'Alerts', icon: 'bell' })
+// (UX audit 2026-12-27) ONE word per thing: "My alerts" is what the member SET (price + indicator alerts, this page);
+// "Notifications" is what reached them (the bell's feed). The phone's More row, Today's card and the page say the same.
+export const ALERTS_RAIL_ITEM = Object.freeze({ to: '/alerts', label: 'My alerts', icon: 'bell' })
 
 // An entry whose surface also answers on another path (UCT Terminal: `/calendar` AND the
 // shell at `/terminal`) stays lit there. Read off `window.location` inside NavLink's own

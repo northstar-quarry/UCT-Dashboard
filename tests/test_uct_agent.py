@@ -611,7 +611,7 @@ def test_compact_array_args_are_checked_element_by_element():
 def test_an_EMPTY_answer_is_never_shown_as_a_blank_reply():
     with pytest.raises(turn.TurnError):
         turn.run_turn(message="what lists?", context=CTX, history=[], capabilities=CAPS,
-                      caller=caller_of(_resp(env("answer", reply="  "))))
+                      caller=caller_of(*[_resp(env("answer", reply="  "))] * 2))      # empty twice: it is asked once more
     # a plan whose ops were all dropped is the same case
     rogue = {"action": "account.delete", "target": "c1", "args": {}}
     with pytest.raises(turn.TurnError):

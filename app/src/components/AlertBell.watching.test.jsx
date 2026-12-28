@@ -37,9 +37,9 @@ describe('AlertBell empty state', () => {
     open()
     await waitFor(() => expect(screen.getByText('Nothing has fired yet. Watching 2 price alerts.')).toBeTruthy())
   })
-  it('control: nothing watched still reads "No alerts yet"', async () => {
+  it('control: nothing watched reads "No notifications yet" (the bell is the notification feed)', async () => {
     open()
-    await waitFor(() => expect(screen.getByText('No alerts yet')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('No notifications yet')).toBeTruthy())
   })
   it('a closed bell does not read the watched alerts (no poll for a closed panel)', async () => {
     render(

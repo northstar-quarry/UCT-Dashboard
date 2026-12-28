@@ -159,3 +159,20 @@ def test_every_stored_ticker_gets_tonights_prices_not_only_the_ones_due(ru, monk
     assert gone["rs_return"] == -9.0 and gone["accdis_ratio"] == 0.7      # no bars: the held figures stay
     with db._conn() as c:
         assert dict(c.execute("SELECT sym, updated_at FROM ticker_metrics").fetchall()) == before
+
+
+def test_one_tickers_empty_bar_never_stops_the_ranks(ru, monkeypatch):
+    """Live 2026-12-24 to 12-28: SCVL held one daily row with no prices, and the ranks were not rebuilt for four days."""
+    db = ru.ratings_db
+    for sym in ("SCVL", "MSFT", "BADD"):
+        db.upsert_metrics(sym, {"roe": 10.0, "rs_return": -9.0, "accdis_ratio": 0.7})
+    empty = _fake_bars("SCVL")
+    empty[100] = (empty[100][0], None, None, None, None, 0)
+    odd = [r[:4] + ("x",) + r[5:] for r in _fake_bars("BADD")]
+    monkeypatch.setenv("RATINGS_PERCENTILE_ENABLED", "1")
+    monkeypatch.setattr(ru, "_load_universe", lambda: ["SCVL", "MSFT", "BADD"])
+    monkeypatch.setattr(ru.bars_sqlite, "get_bars", lambda s, tf, n: {"SCVL": empty, "BADD": odd}.get(s) or _fake_bars(s))
+    out = ru.run_percentile_refresh()
+    assert out["status"] == "ok" and out["price_legs"] == 2 and out["distributions"]["rs_return"] == 3
+    assert db.get_ticker_metrics("SCVL")["rs_return"] > 0 and db.get_ticker_metrics("BADD")["rs_return"] == -9.0
+    assert not ru.distributions_stale()

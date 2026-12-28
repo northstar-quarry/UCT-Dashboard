@@ -52,6 +52,21 @@ test('dropped opens a list capped at 12 with a remainder', () => {
   expect(screen.getByText('+3 more')).toBeInTheDocument()
 })
 
+test('the dropped list closes on Escape and on a press anywhere else, and stays for a press on it', () => {
+  const heard = vi.fn()
+  render(<div onKeyDown={heard}><p>the chart</p><NewTodayLine nt={ok([], ['OUT'])} newOnly={false} onToggleNewOnly={() => {}} /></div>)
+  const button = screen.getByRole('button', { name: '1 dropped' }), is = open => { expect(button).toHaveAttribute('aria-expanded', String(open)); expect(!!screen.queryByText('OUT')).toBe(open) }
+  fireEvent.click(button); is(true)
+  fireEvent.pointerDown(screen.getByText('OUT')); is(true)
+  fireEvent.keyDown(button, { key: 'Escape' }); is(false)
+  expect(heard).not.toHaveBeenCalled() // that Escape was the list's: nothing under it closes too
+  fireEvent.keyDown(button, { key: 'Escape' }); expect(heard).toHaveBeenCalledTimes(1)
+  fireEvent.click(button); is(true)
+  fireEvent.pointerDown(screen.getByText('the chart')); is(false)
+  fireEvent.click(button); is(true)
+  fireEvent.pointerDown(button); fireEvent.click(button); is(false) // its own button: one press, one change
+})
+
 test('New only is a pressed toggle', () => {
   const onToggle = vi.fn()
   render(<NewTodayLine nt={ok(['A'], [])} newOnly onToggleNewOnly={onToggle} />)

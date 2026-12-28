@@ -4493,8 +4493,22 @@ var __trades = (function () {
   Object.defineProperty(api, "equity", { get: function () { return marked(st.eq); }, enumerable: true });
   return { reset: reset, step: step, api: api };
 })();
+// (2026-12-27) A LOOK INSIDE A RUN, for the program's author (the Code tab's "Look inside a bar"). A run that asks for
+// it (IN.inspect) keeps what bar.log wrote on each bar and returns the series the program named with bar.set; every
+// other run (a chart, an alert, a scan) keeps nothing, so bar.log costs it one comparison.
+// The bounds are the look's own: __LOG_CHARS a line, __LOG_PER_BAR lines a bar, __LOG_LINES a run; what is over is counted.
+var __LOG = null, __LOG_CHARS = 300, __LOG_PER_BAR = 20, __LOG_LINES = 2000;
+function __logText(v) {
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return isFinite(v) ? String(Math.round(v * 1e6) / 1e6) : String(v);
+  if (v === undefined) return "undefined";
+  if (v === null || typeof v === "boolean") return String(v);
+  if (typeof v === "function") return "[function]";
+  try { var j = JSON.stringify(v); return j === undefined ? String(v) : j; } catch (e) { return String(v); }
+}
 function __run(IN) {
   if (!__def) throw new Error("the script never called indicator({...})");
+  __LOG = IN.inspect === true ? { lines: Object.create(null), kept: 0, dropped: 0 } : null;
   // ⛔ a host that hands no caps gets none of the drawings: every drawing call is refused by name
   __caps = IN.caps && typeof IN.caps === "object" ? IN.caps : { maxDrawings: 0, maxTableCells: 0, maxTextChars: 0 };
   // ⛔ the declaration in the source is what the host supplied (the stored document's), or the run stops by name
@@ -4583,6 +4597,19 @@ function __run(IN) {
       var m = message === undefined || message === null ? "" : String(message);
       if (!__alerts[__i]) __alerts[__i] = [];
       __alerts[__i].push(m.slice(0, 512));
+      return true;
+    },
+    // (2026-12-27) bar.log(...values): a line beside THIS bar for the author looking inside the run. Never drawn, never
+    // an alert, and nothing at all on a run that was not asked to be looked at.
+    log: function () {
+      if (!__LOG) return true;
+      var here = __LOG.lines[__i];
+      if (__LOG.kept >= __LOG_LINES || (here && here.length >= __LOG_PER_BAR)) { __LOG.dropped += 1; return true; }
+      var parts = [];
+      for (var a = 0; a < arguments.length; a++) parts.push(__logText(arguments[a]).slice(0, __LOG_CHARS));
+      if (!here) here = __LOG.lines[__i] = [];
+      here.push(parts.join(" ").slice(0, __LOG_CHARS));
+      __LOG.kept += 1;
       return true;
     },
     // ⭐⭐ (2026-12-02 variety set, class 4) A COUNT BACK IS NEVER BELOW ZERO: bar.past(close, -3) read the bar three
@@ -4936,6 +4963,12 @@ function __run(IN) {
   // (2026-12-22) how many of each kind the chart does not hold because newer ones took their place: {} when none
   var dropped = {};
   for (var kd in __dropped) if (__dropped[kd] > 0) dropped[kd] = __dropped[kd];
+  // (2026-12-27) the look inside: the lines bar.log wrote, by bar, and the series the program named with bar.set
+  if (__LOG) {
+    var named = {};
+    for (var un in userSet) { var us = []; for (var ui = 0; ui < n; ui++) us.push(__num(__S[un][ui])); named[un] = us; }
+    return JSON.stringify({ meta: meta, columns: out, inspect: { logs: __LOG.lines, logsDropped: __LOG.dropped, named: named }, drawings: drawings, dropped: dropped, alerts: __alerts });
+  }
   return JSON.stringify({ meta: meta, columns: out, drawings: drawings, dropped: dropped, alerts: __alerts });
 }
 `

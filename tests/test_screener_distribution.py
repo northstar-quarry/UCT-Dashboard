@@ -543,7 +543,12 @@ def test_a_REBUILT_snapshot_invalidates_the_cache_with_no_hook_to_forget(
     fingerprint, so the nightly rebuild retires last night's bands by
     construction. A TTL-only cache would need `snapshot_builder` to call an
     invalidator — a second authority on freshness, and one nobody remembers.
+
+    ⛔ The request that finds the rebuild does not pay for it (2026-12-28, 69 s on a
+    process busy with its own start): it is answered with last night's bands, which name
+    their own date, and the rows are measured behind it. `_spawn` runs that here and now.
     """
+    monkeypatch.setattr(distribution, "_spawn", lambda fn: fn())
     db = _db(tmp_path, monkeypatch,
              _rows(400, price=[float(i + 1) for i in range(400)]))
     before = distribution.distributions()
@@ -556,6 +561,7 @@ def test_a_REBUILT_snapshot_invalidates_the_cache_with_no_hook_to_forget(
 
     sink = []
     _tracing_connect(monkeypatch, db, sink)
+    assert distribution.distributions() == before
     after = distribution.distributions()
     assert sum("PRAGMA table_info" in s for s in sink) == 1, (
         "the rebuilt snapshot served last night's bands")

@@ -37,7 +37,7 @@ import {
   ADD, ADD_COUNT_FROM, ADD_PLACEHOLDER, CALL_FAILED, CANCEL, CREDIT_LABEL, DELETE_ASK, DELETE_NAME, DELETE_YES, DISCORD_NOT_SET, DISCORD_TICK, EDIT,
   EDIT_BOX_NAME, GROUPS, GROUP_LABEL, HIDE, INTRO, IS_PUBLISHED, LINE_MAX, NO_LINES, PREVIEW_TITLE, PUBLISH, PUBLISH_YES,
   RETRY_DISCORD, SAID, SAVE, SESSION_TAG, TITLE, UNPUBLISH, UNPUBLISH_ASK, WEEK_LABEL, addName, counter, editorWeeks, lineCount,
-  linesOf, movedLine, postedLine, publishAsk, publishedLine, weekOption, withEntry,
+  linesOf, movedLine, openingWeek, postedLine, publishAsk, publishedLine, weekOption, withEntry,
 } from './whatsNewEditorCopy'
 import s from './WhatsNewEditor.module.css'
 import { failureDetail } from '../../lib/responseBody'
@@ -161,8 +161,12 @@ export default function WhatsNewEditor() {
   const loaded = data !== undefined
   const failed = !loaded && Boolean(error) && !isValidating
   const weeks = useMemo(() => editorWeeks(data), [data])
-  const [picked, setPicked] = useState('')              // '' is this week, the first one offered
-  const week = weeks.find((w) => w.week === picked) || weeks[0] || null
+  const [picked, setPicked] = useState('')              // '' is the week the editor opened on
+  // Settled once, from the first answer (whatsNewEditorCopy.js openingWeek): a publish must not move the list he is on.
+  const [opening, setOpening] = useState('')
+  const openKey = opening || openingWeek(weeks)?.week || ''
+  if (!opening && openKey) setOpening(openKey)
+  const week = weeks.find((w) => w.week === (picked || openKey)) || weeks[0] || null
   const weekKey = week?.week || ''
   const published = week?.status === 'published'
   const count = lineCount(week)

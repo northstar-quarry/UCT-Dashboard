@@ -3,7 +3,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import cases from './tvCompareCases.json'
 import { compareWithTv, compareWords, readPasted } from './tvCompare'
-import InspectBar, { barTimeOf } from './InspectBar'
+import InspectBar from './InspectBar'
+import { barTimeOf } from './barTime'
 import { sourceShas } from './TvCompareRow'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })

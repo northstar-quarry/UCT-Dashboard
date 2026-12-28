@@ -178,11 +178,16 @@ export function emptyPaneOf(meta, drawings = []) {
   return null
 }
 
-/** Run a program on the chart's bars. `{ok: true, meta}` or `{ok: false, error}` (the sandbox's own words). */
-export async function checkJs(source, chart) {
+/** The most bars a check runs over: the newest of the chart's. */
+export const CHECK_BARS = 5000
+
+/** Run a program on the chart's bars. `{ok: true, meta}` or `{ok: false, error}` (the sandbox's own words).
+ *  (2026-12-27) `maxBars` / `panes`: the Code tab's look while the member types (`handEdit.quickCheckJs`) runs fewer bars
+ *  and leaves the empty-pane check to Apply, which runs this as every answer does. With neither, nothing changed. */
+export async function checkJs(source, chart, { maxBars = CHECK_BARS, panes = true } = {}) {
   try {
     const Q = await loadSandbox()
-    const bars = (chart && Array.isArray(chart.bars) ? chart.bars : []).slice(-5000)
+    const bars = (chart && Array.isArray(chart.bars) ? chart.bars : []).slice(-maxBars)
     // (2026-12-21) on the chart's own symbol, as the chart runs it (`bar.ticker`): the studio's chart or the box's
     const ticker = chart && (typeof chart.symbol === 'string' ? chart.symbol : chart.ctx && chart.ctx.sym)
     const r = runScript(Q, source, { bars, data: {}, ticker })
@@ -194,7 +199,7 @@ export async function checkJs(source, chart) {
     if (why) return { ok: false, error: `${why.guard}: ${why.message}` }
     // ⭐⭐ (2026-12-12, plan V1) a program drawing in more than one pane draws something in every pane it names, or the
     // member's chart gets an empty rectangle (`engine/paneParts.js`)
-    const empty = emptyPaneOf(r.meta, r.drawings)
+    const empty = panes ? emptyPaneOf(r.meta, r.drawings) : null
     if (empty) return { ok: false, error: `script:pane-empty: the ${empty} pane holds no drawn output; draw something there or give its outputs another pane` }
     return { ok: true, meta: r.meta }
   } catch (e) {

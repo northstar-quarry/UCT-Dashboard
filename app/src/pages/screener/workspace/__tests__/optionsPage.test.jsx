@@ -24,6 +24,7 @@ import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
+import { line } from '../../focus/__tests__/line'
 import { WORKSPACE_PREF } from '../boardModel'
 import { CONTRACT, CONTRACTS, INTEREST, IV_RANK, RESULTS, VOLUME } from '../widgetTypes'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
@@ -219,7 +220,7 @@ describe('who leads the chart', () => {
     open(board([W('w-1', IV_RANK, 0, 0, 12, 20), CHART]))
     await grid('IV rank')
     expect(asks('iv-rank')).toEqual(['iv-rank?min_open_interest=25000'])
-    expect(screen.getByText(/Range of 49 closes · Tight quotes only$/)).toBeInTheDocument()
+    expect(screen.getByText(line(/Range of 49 closes · Tight quotes only$/))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^At least:/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Any number' }))
     await waitFor(() => expect(asks('iv-rank').at(-1)).toBe('iv-rank'))
@@ -300,13 +301,13 @@ describe('the other lists', () => {
     answers['unusual-volume'] = () => ({ status: 'ok', session: DAY, ranked: [{ ...TRADED[0], underlying: 'AMD' }], matched: 1, source: 'log' })
     const rows = within(await grid('Open interest change')).getAllByRole('row').slice(1).map(r => r.children[1].textContent)
     expect(rows).toEqual(['+2,000', '+1,000'])
-    expect(screen.getByText('The 4 biggest of 812, without 2 that expired · Dec 23 to Dec 24')).toBeInTheDocument()
+    expect(screen.getByText(line('The 4 biggest of 812, without 2 that expired · Dec 23 to Dec 24'))).toBeInTheDocument()
   })
   test('when every change was in a contract that has expired, it does not say nothing changed', async () => {
     answers['oi-change'] = () => ({ status: 'ok', session: DAY, prior_session: '2026-12-23', matched: 1, rows: [{ symbol: 'SPY', contract: 'SPY-740', expiration: DAY, type: 'put', strike: 740, oi: 9, prior_oi: 1, change: 8, change_pct: 800 }], source: 'log' })
     open(board([W('w-1', INTEREST, 0, 0, 12, 20, 'A', { by: 'contracts' }), CHART]))
     expect(await screen.findByText('The biggest changes were all in contracts that have expired.')).toBeInTheDocument()
-    expect(screen.getByText('Without 1 that expired · Dec 23 to Dec 24')).toBeInTheDocument()
+    expect(screen.getByText(line('Without 1 that expired · Dec 23 to Dec 24'))).toBeInTheDocument()
   })
   // Measured on the page at the normal size: eight digits and the space beside them take 83px, seven take 75px.
   test('no count is cut: a stock\'s own has room for eight digits, one contract\'s for seven', async () => {
@@ -360,9 +361,9 @@ describe('one contract', () => {
     await waitFor(() => expect(document.querySelector('dl').textContent).toContain('Rank 91 of 100'))
     expect(facts).toMatchObject({ Costs: '$2002.00 a share, at the ask', 'Breaks even at': '$112.00NVDA up 12.0%', Delta: '0.30$30 per $1 move', Spread: '5.1%1.90 bid, 2.00 ask', 'Open interest': '1,500' })
     // The stock's price is the last trade when the log was recorded, which can differ from the close the chart shows.
-    const foot = screen.getByText('The most held near the price · After the close of Dec 24, not live')
-    expect(foot.title).toContain('Recorded around 4:30 p.m. Eastern')
-    expect(screen.getByText(/stock at \$100\.00/).title).toContain('Recorded around 4:30 p.m. Eastern')
+    const foot = screen.getByText(line('The most held near the price · After the close of Dec 24, not live'))
+    expect(foot.closest('[title]').title).toContain('Recorded around 4:30 p.m. Eastern')
+    expect(screen.getByText(/stock at \$100\.00/).closest('[title]').title).toContain('Recorded around 4:30 p.m. Eastern')
     expect(screen.getByRole('img', { name: /^At expiry one contract loses at most \$200, breaks even with NVDA at \$112\.00, and makes more the higher it goes/ })).toBeInTheDocument()
   })
   test('one pressed in an open interest list, which has no quote, is looked up', async () => {

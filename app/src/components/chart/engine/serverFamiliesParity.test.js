@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest'
 import { computeFor, columnErrors } from './nativeRegistry'
 import { storeTickerOf } from './otherSymbols'
 import { FINANCIAL_KEY } from './pineFinancial'
+import { EVENTS_KEY } from './pineEvents'
 
 const FILE = path.resolve(process.cwd(), '../tests/fixtures/ast/unit8_server_families_parity.json')
 
@@ -41,6 +42,12 @@ const field = (id, points) => ({ id, period: 'D', state: 'ok', knownFrom: points
   points: points.map((p, k) => pt(p[0], p[1], p[2], k)) })
 const finDoc = (fields) => ({ schema: 'uct.pine-financial/v1', symbol: 'AAPL', family: 'financial', familyState: 'ok',
   state: 'ready', refreshedAt: 1, fields })
+
+// the events door's document (`pine_events.py`: {symbol, families: {<family>: {state, rows, knownFrom}}})
+const evFam = (knownFrom, rows) => ({ state: 'ok', rows, knownFrom })
+const evDoc = (families) => ({ schema: 'uct.pine-events/v1', symbol: 'AAPL', refreshedAt: 1, state: 'ready',
+  families: { earnings: { state: 'empty', rows: [], knownFrom: null }, dividends: { state: 'empty', rows: [], knownFrom: null },
+    splits: { state: 'empty', rows: [], knownFrom: null }, ...families } })
 
 const CASES = [
   { id: 'uct_breadth: UCTA50, sma over a day the series does not hold', family: 'uct_breadth',
@@ -103,6 +110,42 @@ const CASES = [
     bars: { UCTA50: { bars: rows((i) => 40 + i), freshness: daily('2026-12-04', '2026-12-08', '2026-12-07') } },
     financial: finDoc({ 'UCT_ATM_IV:D': field('UCT_ATM_IV', [['2026-11-03', 31, '2026-11-08'], ['2026-11-04', null],
       ['2026-11-05', 29, '2026-11-10'], ['2026-11-16', 33, '2026-12-30']]) }) },
+  // ⭐⭐ (2026-12-27) the market-wide series the server reads from the route's own producers since that day
+  // (`ast_data_supply.ROUTE_SERIES_FAMILIES`): the Breadth Library, UCT's economic series, FRED
+  { id: 'breadth_library: NYSE:ADV less NASDAQ:A50, a hole in one', family: 'breadth_library',
+    tree: op('-', sym('NYSE:ADV'), sym('NASDAQ:A50')),
+    bars: { 'NYSE:ADV': { bars: rows((i) => 1400 + ((i * 37) % 300)), freshness: daily('2026-12-04', '2026-12-08', '2026-12-07') },
+      'NASDAQ:A50': { bars: rows((i) => 48 + (i % 7), ['2026-11-12']), freshness: daily('2026-12-04', '2026-12-08', '2026-12-07') } } },
+  { id: 'econ: ECON:UST10Y2Y, a three-day average, the series late from 11-27', family: 'econ',
+    tree: call('sma', sym('ECON:UST10Y2Y'), num(3)),
+    bars: { 'ECON:UST10Y2Y': { bars: rows((i) => 0.4 + (i % 6) / 20), freshness: daily('2026-11-24', '2026-11-27', '2026-11-25') } } },
+  { id: 'fred: FRED:DGS10 above FRED:DFF, each day as it was published', family: 'fred',
+    tree: op('>', sym('FRED:DGS10'), sym('FRED:DFF')),
+    bars: { 'FRED:DGS10': { bars: rows((i) => 4.1 + ((i * 3) % 7) / 10, ['2026-11-11']), freshness: daily('2026-12-04', '2026-12-08', '2026-12-07') },
+      'FRED:DFF': { bars: rows((i) => (DAYS[i] < '2026-11-19' ? 4.33 : 4.58)), freshness: daily('2026-12-04', '2026-12-08', '2026-12-07') } } },
+  { id: 'econ_fred: FRED:AMTMNO, a monthly figure carried day to day and a month over month change', family: 'econ_fred',
+    tree: op('-', sym('FRED:AMTMNO'), { type: 'offset', value: 5, args: [sym('FRED:AMTMNO')] }),
+    bars: { 'FRED:AMTMNO': { bars: rows((i) => (DAYS[i] < '2026-11-05' ? 588000 : DAYS[i] < '2026-12-03' ? 591250 : 590100)),
+      freshness: { rule: 'monthly', lastUpdated: '2026-12-03', historyBegins: '1992-02-01', nextDue: '2027-01-06', lateFrom: '2027-01-09' } } } },
+  // ⭐⭐ (2026-12-28) a cash index (`ast_data_supply.INDEX_FAMILY`): the index chart's own bars, which carry no freshness
+  // block. A session the copy does not hold (a hole, and the two sessions after it ends) is unknown, never carried
+  { id: 'index: the chart\'s close over INDEX:SPX, a hole and a copy that ends two sessions early', family: 'index',
+    tree: op('/', CLOSE, call('sma', sym('INDEX:SPX'), num(2))),
+    bars: { 'INDEX:SPX': { bars: rows((i) => 6800 + ((i * 13) % 90), ['2026-11-12', '2026-12-03', '2026-12-04']) } } },
+  // ⭐⭐ (2026-12-28) the chart symbol's own earnings, dividends and splits (`ast_data_supply.event_series`, the port of
+  // `pineEvents.js::placeEvents` for the vocabulary's pairing: the newest event carried, read on the session after its date)
+  { id: 'earnings: EV-EA-00 less EV-EE-00 (the surprise), two reports inside the chart', family: 'earnings',
+    tree: op('-', sym('EV-EA-00'), sym('EV-EE-00')),
+    events: evDoc({ earnings: evFam('2026-11-05', [{ date: '2026-11-05', actual: 1.64, estimate: 1.5 }, { date: '2026-11-18', actual: 1.71, estimate: 1.8 }]) }) },
+  { id: 'earnings: a record that begins before its first report (a coverage start: known, no value yet)', family: 'earnings',
+    tree: sym('EV-EA-00'),
+    events: evDoc({ earnings: evFam('2026-11-03', [{ date: '2026-11-17', actual: 2.25, estimate: 2.1 }]) }) },
+  { id: 'dividends: EV-DG-00, single precision, an ex-date on a session', family: 'dividends',
+    tree: sym('EV-DG-00'),
+    events: evDoc({ dividends: evFam('2026-11-09', [{ exDate: '2026-11-09', gross: 0.26, currency: 'USD' }, { exDate: '2026-11-27', gross: 0.27, currency: 'USD' }]) }) },
+  { id: 'splits: EV-SN-00 over EV-SD-00, one dated on a day that is no session (11-26)', family: 'splits',
+    tree: op('/', sym('EV-SN-00'), sym('EV-SD-00')),
+    events: evDoc({ splits: evFam('2026-11-10', [{ date: '2026-11-10', numerator: 3, denominator: 2 }, { date: '2026-11-26', numerator: 4, denominator: 1 }]) }) },
   { id: 'two families in one tree: UCT breadth less Cboe VVIX, one of them late', family: 'mixed',
     tree: op('-', sym('UCTA50'), sym('CBOE:VVIX')),
     bars: { UCTA50: { bars: rows((i) => 40 + i), freshness: daily('2026-11-24', '2026-11-27', '2026-11-25') },
@@ -127,6 +170,7 @@ function chartColumn(c) {
   const secondary = new Map()
   for (const [t, p] of Object.entries(c.bars || {})) secondary.set(storeTickerOf(t), { status: 'available', ...p })
   if (c.financial) secondary.set(FINANCIAL_KEY, { status: 'available', financial: c.financial, symbol: 'AAPL', rev: '1' })
+  if (c.events) secondary.set(EVENTS_KEY, { status: 'available', events: c.events, symbol: 'AAPL', rev: '1' })
   const ctx = { tf: 'D', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, historyFromListing: false,
     exchangeOf: () => null, secondary }
   const cols = computeFor(def, CHART, undefined, ctx)
@@ -139,7 +183,7 @@ const derived = () => ({
     + 'tests/test_ast_data_supply.py holds the server lane to these columns, exactly. Never hand-edited.',
   tf: 'D', symbol: 'AAPL', chart: CHART,
   cases: CASES.map((c) => ({ id: c.id, family: c.family, tree: c.tree, bars: c.bars || {}, financial: c.financial || null,
-    expect: chartColumn(c).values })),
+    ...(c.events ? { events: c.events } : {}), expect: chartColumn(c).values })),
 })
 
 describe('the chart\'s columns for the server families (the parity fixture)', () => {

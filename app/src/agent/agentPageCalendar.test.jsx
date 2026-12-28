@@ -6,7 +6,7 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 
 import AgentPanel from './AgentPanel'
 import { buildCalendarPageHost } from './hosts/pageHosts'
-import { dayOf } from './capabilities/calendar'
+import { dayOf, weekOf } from './capabilities/calendar'
 
 const WEEK = {
   week_start: '2026-11-02', week_end: '2026-11-06',
@@ -56,7 +56,7 @@ describe('UCT Agent on /calendar (W2-C1)', () => {
     const { host } = makePage()
     mount(host)
     type('when does NVDA report next?')
-    await screen.findByText(/NVDA next reports on 2026-11-19, after the close/)
+    await screen.findByText(/NVDA next reports on Thu, Nov 19, 2026, after the close/)
     expect(fetched).toContain('/api/calendar/next-report?sym=NVDA')
     expect(turnBodies).toHaveLength(0)
   })
@@ -94,6 +94,23 @@ describe('UCT Agent on /calendar (W2-C1)', () => {
     turns.push((body) => env('apply', [{ action: 'calendar.day', target: body.context.calendar[0].ref, args: { date: '2026-11-04' } }]))
     type('what reports are on the 4th')
     await screen.findByText(/2026-11-04 isn't in that calendar week/)
+  })
+
+  it('a whole week: "next week" is the week after this one, and every day of it is on the card (live 2026-12-28: one Monday)', async () => {
+    const now = Date.parse('2026-12-28T14:00:00Z')      // a Monday
+    expect(weekOf('next week', now)).toBe('2027-01-04')
+    expect(weekOf('This week', now)).toBe('2026-12-28')
+    expect(weekOf('last week', now)).toBe('2026-12-21')
+    expect(weekOf('next week', Date.parse('2027-01-03T14:00:00Z'))).toBe('2027-01-04')   // asked on a Sunday
+    expect(weekOf('week of 2027-01-07', now)).toBe('2027-01-04')
+    expect([weekOf('2027-01-07', now), weekOf('someday', now), weekOf(null, now)]).toEqual([null, null, null])
+    const { host } = makePage()
+    mount(host)
+    turns.push((body) => env('apply', [{ action: 'calendar.day', target: body.context.calendar[0].ref, args: { date: 'week of 2026-11-10' } }]))
+    type('what big names report the week of the 10th')
+    await screen.findByText(/Earnings reports, week of/)
+    expect(screen.getAllByText('Before the open').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('HD').length).toBeGreaterThan(0)
   })
 
   it('day words: today / tomorrow / a weekday of the current week / ISO', () => {

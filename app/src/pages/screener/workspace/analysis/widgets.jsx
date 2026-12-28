@@ -4,6 +4,7 @@
 import { useMemo, useRef, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
 import { formatNumber, formatPercent } from '../../../../lib/presentation/presentationPrimitives'
+import Facts from '../../focus/Facts'
 import focus from '../../focus/FocusScreener.module.css'
 import { COMPARE, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
 import {
@@ -84,7 +85,7 @@ function Figure({ about, figure, onPick, onRemove }) {
       </>}>
       <span className={css.figureName}>{label}</span>
       <span className={css.figureValue} data-late={here.late ? '' : undefined} data-small={refused ? '' : undefined} data-way={figure.stat === 'share' ? undefined : way(field, here.answer?.value)}>{again ? '' : shown}</span>
-      <span className={css.figureOf} title={old?.text}>{[all || !market.answer ? '' : figure.stat === 'count' ? `of ${formatNumber(market.answer.value)}` : `Market ${say(market.answer)}`, old?.day].filter(Boolean).join(' · ')}</span>
+      <span className={css.figureOf} title={old?.text}><Facts text={[all || !market.answer ? '' : figure.stat === 'count' ? `of ${formatNumber(market.answer.value)}` : `Market ${say(market.answer)}`, old?.day].filter(Boolean).join(' · ')} /></span>
     </PickMeasure>
   )
   return again ? <div className={css.missed}>{picture}<button type="button" className={focus.linkBtn} aria-label={`Retry: ${label}`} onClick={about.retry}>Retry</button></div> : picture
@@ -170,7 +171,7 @@ function Histogram({ about, a, field, size }) {
   const [at0, setOver] = useState(null), [drawn, setDrag] = useState(null) // the bars being drawn over: [from, to]
   const from = useRef(null)
   const { width, height } = size
-  const left = 34, right = 10, top = 20, bottom = 22
+  const left = 34, right = 10, top = 26, bottom = 27
   const w = Math.max(40, width - left - right), h = Math.max(30, height - top - bottom)
   const { bins } = a, there = i => i < bins.length // the list is live: a bar under the pointer can be gone
   const over = at0 != null && there(at0) ? at0 : null, drag = drawn?.every(there) ? drawn : null
@@ -250,8 +251,12 @@ function Plot({ about, points, fields: [fx, fy, fs], size }) {
     const most = fs ? Math.max(...points.map(p => p[3]).filter(v => v > 0), 0) : 0
     return points.map(([t, vx, vy, vs]) => ({ t, vx, vy, vs, x: X.at(vx), y: Y.at(vy), r: fs ? (vs > 0 ? 3 + 13 * Math.sqrt(vs / most) : 3) : 4, text: t }))
   }, [points, X, Y, fs])
-  const names = useMemo(() => placeNames(dots.map(d => (d.t === about.stock ? { ...d, r: d.r + 3 } : d)), { // the chosen one has a ring
-    left: left + 2, width: width - 4, height: top + h, text: 11 * size.text, most: Math.max(4, Math.min(40, Math.round(w * h / 9000))) }), [dots, about.stock, width, w, h, size.text])
+  const names = useMemo(() => {
+    // The chosen one has a ring, and its name is placed first: none of the others is drawn under it.
+    const at = dots.findIndex(d => d.t === about.stock), order = at < 0 ? [...dots.keys()] : [at, ...[...dots.keys()].filter(i => i !== at)]
+    return placeNames(order.map(i => (i === at ? { ...dots[i], r: dots[i].r + 3 } : dots[i])), {
+      left: left + 2, width: width - 4, height: top + h, text: 11 * size.text, most: Math.max(4, Math.min(40, Math.round(w * h / 9000))) }).map(n => ({ ...n, i: order[n.i] }))
+  }, [dots, about.stock, width, w, h, size.text])
   const mark = about.lit?.mark, inBox = d => !mark || (d.vx >= mark[0] && d.vx <= mark[1] && d.vy >= mark[2] && d.vy <= mark[3])
   const mine = dots.find(d => d.t === about.stock)
   const spot = e => { const b = e.currentTarget.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top] }

@@ -2202,10 +2202,9 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         main, eth = _manifests(get or data_sync.get_bytes)
         if main is None:
             return None
-        # (SUB-FLOOR ADOPT) the switch is in the marker: turned on after a pair was compared, the pair is compared again
-        marker = f"{m}{'+adopt' if m == '1' and adopt_mode() == '1' else ''}|{main.get('build')}|{(eth or {}).get('build')}"
+        marker = _marker(m, main, eth)
         prev = _read_json(_DONE_FILE)
-        if prev.get("marker") == marker and not (prev.get("failed") and int(prev.get("failures") or 0) < RETRIES):
+        if _done_for(prev, marker):
             return None
         if _crash_looped(marker):
             return None
@@ -2247,6 +2246,27 @@ def step(now: Optional[datetime] = None, *, get=None, put=None, background: bool
         _running.clear()
         log.warning("[pack-reconcile] step failed: %s", type(e).__name__)
         return None
+
+
+def _marker(m: str, main: dict, eth: Optional[dict]) -> str:
+    """The run marker of a pair of builds. (SUB-FLOOR ADOPT) the switch is in it: turned on after a pair was compared,
+    the pair is compared again."""
+    return f"{m}{'+adopt' if m == '1' and adopt_mode() == '1' else ''}|{main.get('build')}|{(eth or {}).get('build')}"
+
+
+def _done_for(prev: dict, marker: str) -> bool:
+    """The done file names `marker` and no retry of a failed run is still owed."""
+    return prev.get("marker") == marker and not (prev.get("failed") and int(prev.get("failures") or 0) < RETRIES)
+
+
+def pair_done(get) -> bool:
+    """(2026-12-27, STORE REPAIRS) The published pair of builds has been compared in this mode (its done file names
+    its marker): `pack_reconcile_repairs` runs only after it, so the build-pair run keeps its priority. Never raises."""
+    try:
+        main, eth = _manifests(get)
+        return main is not None and _done_for(_read_json(_DONE_FILE), _marker(mode(), main, eth))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _crash_looped(marker: str) -> bool:
@@ -2293,6 +2313,8 @@ def _loop() -> None:
         try:
             time.sleep(LOOP_S)
             step()                                    # never raises; the loop outlives anything that does
+            from api.services import pack_reconcile_repairs
+            pack_reconcile_repairs.step()             # (2026-12-27, STORE REPAIRS) after it, never beside it
         except Exception:  # noqa: BLE001
             log.exception("[pack-reconcile] loop tick failed")
 

@@ -73,7 +73,7 @@ function Timeline({ about, days: all, live, moves, size }) {
   const left = 34, right = 10, top = 20, bottom = 24
   const w = Math.max(40, width - left - right), h = Math.max(30, height - top - bottom)
   const slot = w / all.length, X = i => left + slot * (i + 0.5)
-  const stick = Math.max(0.75, Math.min(Math.max(26, slot * 0.55), slot - (slot >= 5 ? 2 : slot >= 3 ? 1 : slot * 0.28)))
+  const stick = Math.max(0.75, Math.min(Math.max(16, slot * 0.42), slot - (slot >= 5 ? 2 : slot >= 3 ? 1 : slot * 0.28)))
   const most = Math.max(1, ...all.map(d => (moves ? d.new : d.n) ?? 0)), least = moves ? Math.max(1, ...all.map(d => d.gone ?? 0)) : 0
   const Y = v => top + h * (most - v) / (most + least)
   const base = Y(0)

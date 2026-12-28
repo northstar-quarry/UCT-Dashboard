@@ -10,7 +10,9 @@ re-derived.
   (MD-1 §3 allows a null as_of when a note says why).
 * `stale` when `stale_quarters` >= STALE_QUARTERS (two quarters behind what a typical filer has reported).
 * `next_report` is a SCHEDULED EVENT taken from the same payload's nearest forward row (its
-  `report_date`). It is never used as `as_of`, and no second service is read for it.
+  `report_date`). It is never used as `as_of`. A payload with no forward date (NVDA, live 2026-12-27) falls back to the
+  day the whole site shows (`member_ticker_context.next_earnings`: caches only), as `confirmed` when the company said so
+  and `estimated` otherwise.
 * freshness `periodic`.
 * `provider_calls`: the payload cannot say whether it was built on this read, so 1 per read (MD-1 §6.3,
   conservative).
@@ -55,6 +57,23 @@ def _date(v: Any) -> Optional[str]:
     return v[:10] if isinstance(v, str) and _DATE_RE.match(v[:10]) else None
 
 
+def _site_next(sym: str) -> Optional[dict]:
+    """The site's own next report day for `sym`, never a vendor read; None when none is held or it cannot be read."""
+    try:
+        from api.services import report_date
+        from api.services.member_ticker_context import next_earnings
+        from api.services.fundamentals_snapshot_store import get as held_get
+        day = _date((next_earnings(sym) or {}).get("date"))
+        if not day:
+            return None
+        held = held_get(report_date.KIND, sym)
+        said = held[0] if held and isinstance(held[0], dict) else {}
+        sure = bool(said.get("confirmed")) and said.get("date") == day
+        return {"report_date": day, "quarter": None, "eps_estimate": None, "rev_estimate": None, "kind": "confirmed" if sure else "estimated"}
+    except Exception:  # noqa: BLE001 - the reported figures are still an answer
+        return None
+
+
 def read_earnings(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per-user state
     kind = "earnings"
     why = validate(params)
@@ -89,6 +108,7 @@ def read_earnings(params: dict, ctx: dict) -> dict:  # noqa: ARG001 — no per-u
         next_report = {"report_date": _date(nxt.get("report_date")), "quarter": nxt.get("label"),
                        "eps_estimate": _num(nxt.get("eps_estimate")), "rev_estimate": _num(nxt.get("rev_estimate")),
                        "kind": "scheduled"}
+    next_report = next_report or _site_next(sym)
 
     notes = [NOTE_NO_DATE.format(label=through)]
     if stale:

@@ -149,7 +149,9 @@ def test_a_late_market_series_is_every_symbols_named_refusal_and_is_read_once(wo
 
 
 # --------------------------------------------------------------------------- the door
-@pytest.mark.parametrize("did", ["ECON:USCORECPINSA", "EV-FIV-D0"])
+# (2026-12-27) an economic series is read by a scan now (`ast_data_supply.ROUTE_SERIES_FAMILIES`), and (2026-12-28) a
+# cash index (`INDEX_FAMILY`); a symbol's daily document is not
+@pytest.mark.parametrize("did", ["EV-FSI-D0", "EV-FIV-D0"])
 def test_a_read_no_scan_has_is_refused_at_save_in_the_formula_scans_own_reason(did):
     said = []
     for doc in (script(did), formula(did)):
@@ -161,7 +163,8 @@ def test_a_read_no_scan_has_is_refused_at_save_in_the_formula_scans_own_reason(d
     assert all("reads UCT data a saved scan does not read yet: " + reason in s for s in said)
 
 
-@pytest.mark.parametrize("ids", [["SCR:IV_RANK"], ["INDUSTRY:A20"], ["UCTA50", "SCR:IV_RANK"], ["EV-FED-Q0"]])
+@pytest.mark.parametrize("ids", [["SCR:IV_RANK"], ["INDUSTRY:A20"], ["UCTA50", "SCR:IV_RANK"], ["EV-FED-Q0"],
+                                 ["INDEX:NDX"], ["INDEX:SPX", "SCR:BETA"]])
 def test_what_a_formula_scan_reads_a_script_scan_is_admitted_with(ids):
     assert scan_definition.assert_scannable(script(*ids))["plot"] == "hit"
 
@@ -202,7 +205,7 @@ def test_the_two_kinds_of_data_together_are_each_parts_own_column(world, monkeyp
 
 # --------------------------------------------------------------------------- the night
 def test_one_failing_document_never_stops_the_night(world, monkeypatch):
-    broken, refused, good = script("SCR:BETA"), script("ECON:USCORECPINSA"), script("SCR:IV_RANK")
+    broken, refused, good = script("SCR:BETA"), script("EV-FIV-D0"), script("SCR:IV_RANK")
     real = aus._script_data_fns
 
     def boom(def_id, definition):
@@ -282,3 +285,33 @@ def test_the_group_record_is_read_from_the_session_it_was_recorded_and_equals_th
     assert col == aus._script_data_supply(aus._script_data_fns("u_jsscan0data1", doc), rows, "D", "AAA")
     out = ev.evaluate_one(doc, "D", universe=["AAA", "ZZZ"], as_of=SESSION, tick=0, mode=ev.ON_DEMAND)
     assert out["hits"] == ["AAA"] and out["not_computable"] == 1
+
+
+# --------------------------------------------------------------------------- a cash index (2026-12-28)
+def _index_held(monkeypatch, days, close=6900.0):
+    import calendar
+    from api import index_bars
+    rows = [{"t": calendar.timegm((d // 10000, d // 100 % 100, d % 100, 0, 0, 0)), "o": close, "h": close, "l": close,
+             "c": close + i, "v": 0} for i, d in enumerate(days)]
+    asked = []
+    monkeypatch.setattr(index_bars, "held_index_bars", lambda sym, tf="D", bars=600: asked.append(sym) or rows)
+    fds.clear_cache()
+    return asked
+
+
+def test_a_scan_reads_a_cash_index_from_the_bars_this_server_holds_once_for_the_whole_universe(world, monkeypatch):
+    asked = _index_held(monkeypatch, DAYS)
+    got, want = run(script("INDEX:SPX", test="v > 6000")), run(formula("INDEX:SPX", 6000))
+    assert want["hits"] == UNIVERSE and got["hits"] == UNIVERSE and got["answered"] == 4
+    assert asked == ["SPX"]                                    # one series, read once (the lane's cache), both scans
+    # CONTROL: the number is read, not assumed: a level the index never reached hits nothing, and every stock answered
+    none = run(script("INDEX:SPX", test="v > 9000"))
+    assert none["hits"] == [] and none["answered"] == 4
+
+
+def test_a_held_index_that_ends_before_the_scans_session_answers_for_no_stock(world, monkeypatch):
+    """The held copy stops a session early: no stock is a hit on the session before's close, and none is a "no"."""
+    _index_held(monkeypatch, DAYS[:-1])
+    for doc in (script("INDEX:SPX", test="v > 6000"), formula("INDEX:SPX", 6000)):
+        out = run(doc)
+        assert out["hits"] == [] and out["answered"] == 0 and out["not_computable"] == 4, out

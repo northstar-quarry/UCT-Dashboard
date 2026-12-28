@@ -49,8 +49,11 @@ SOURCE = "FMP"
 #: one (46 different prices in 80 s on the page, 65 at FMP). The day's bytes hold about 25 viewed pairs at this pace around
 #: the clock; with more, `interval_s` stretches it.
 TICK_S = 0.5
-#: The list pairs (watchlist and board rows) ride every this-many-th tick.
-LIST_EVERY = 10
+#: The list pairs (watchlist and board rows) ride every this-many-th tick. (2026-12-28) every 2 s, from 5: with the short rows,
+#: and the full ones (380 bytes against 85) every `LIST_FULL_EVERY`-th tick, a list costs no more bytes than it did.
+LIST_EVERY = 4
+#: The full rows of a list: every 10 s, inside `crypto_bars.QUOTE_TTL_S`, or each row would ask FMP for its own quote.
+LIST_FULL_EVERY = 20
 #: Every this-many-th tick reads the full rows (the day's open, high and low); the ticks between read the short ones
 #: (price and volume, a fifth of the bytes), which is what a second a tick is paid with.
 FULL_EVERY = 10
@@ -304,8 +307,8 @@ def day_bytes(now: Optional[float] = None) -> int:
 def interval_s(n_chart: int, n_list: int, now: float) -> float:
     """Seconds to the next read: `TICK_S`, stretched so that reading these pairs until 00:00 UTC stays inside
     what is left of `DAY_BYTES` (never beyond `MAX_TICK_S`)."""
-    per_tick = (CALL_BYTES + ROW_BYTES * (n_chart / float(FULL_EVERY) + n_list / float(LIST_EVERY))
-                + SHORT_ROW_BYTES * n_chart * (1.0 - 1.0 / FULL_EVERY))
+    per_tick = (CALL_BYTES + ROW_BYTES * (n_chart / float(FULL_EVERY) + n_list / float(LIST_FULL_EVERY))
+                + SHORT_ROW_BYTES * (n_chart * (1.0 - 1.0 / FULL_EVERY) + n_list * (1.0 / LIST_EVERY - 1.0 / LIST_FULL_EVERY)))
     left = DAY_BYTES - day_bytes(now)
     if left <= 0:
         return MAX_TICK_S
@@ -687,7 +690,8 @@ def _run(max_ticks: Optional[int] = None) -> None:
                 if 0 <= gap < MIN_GAP_S:
                     time.sleep(MIN_GAP_S - gap)
                 last_poll = _now()
-                full = with_list or full_due or tick % FULL_EVERY == 1 or FULL_EVERY == 1
+                list_full = with_list and (due or tick % LIST_FULL_EVERY == 1)
+                full = list_full or full_due or (bool(chart) and (tick % FULL_EVERY == 1 or FULL_EVERY == 1))
                 ok = _poll(pairs, last_poll, short=not full)
                 backoff = 0.0 if ok else min(MAX_TICK_S, max(TICK_S, backoff * 2 or TICK_S * 2))
             wait = max(interval_s(len(chart), len(lst), _now()), backoff)

@@ -7,6 +7,8 @@ import Select from '../../components/ui/Select'
 import { REPORT_REASONS, adminAct, countUse, listCommunity, publishLayout, reportLayout, toReview, unpublishLayout } from '../screener/focus/board/communityApi'
 import { NAME_MAX, SHARED_VERSION, sharedWords, toShared } from './sharedBoard'
 import { toolGroups } from './panels/toolsModel'
+import { newTable, parseTableId, readDraft, tableOf } from './panels/buildTableModel'
+import useSavedScreens from '../screener/hooks/useSavedScreens'
 import styles from './CommunityBoards.module.css'
 
 const STATUS = { pending: 'Waiting for UCT to look at it', approved: 'Shared', declined: 'Not approved' }
@@ -24,7 +26,14 @@ export default function CommunityBoards({ layout, auth = null, name: suggested =
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const names = useMemo(() => new Map(toolGroups({}).flatMap((g) => g.tools).map((t) => [t.code, t.name])), [])
   const words = (board) => sharedWords(board, (c) => names.get(c) || c)
-  const mine = useMemo(() => toShared(layout), [layout])
+  // A TABLE panel's table as it is on screen: what is not saved yet first, then the saved one.
+  const { saved, loaded } = useSavedScreens()
+  const mine = useMemo(() => toShared(layout, (p) => {
+    const id = parseTableId(p.args?.[0])
+    const rec = id ? (saved || []).find((s) => Number(s.id) === id) : null
+    return readDraft(id) || (id ? rec && tableOf(rec.spec) : newTable())
+  }), [layout, saved])
+  const tablePanel = mine?.panels.find((p) => p.code === 'TABLE')
 
   const load = useCallback(async () => {
     const out = await listCommunity({ kind: 'terminal' })
@@ -65,6 +74,9 @@ export default function CommunityBoards({ layout, auth = null, name: suggested =
           <p className={styles.note}>
             What other members get: {words(mine)}, how they are arranged, and each one&apos;s settings, columns and filters. Your stocks,
             watchlists, positions and notes are never sent.
+            {tablePanel && (tablePanel.table
+              ? ' Your table goes with its columns, its order and its conditions; a list of your own stocks is replaced by every stock UCT follows.'
+              : loaded ? ' Your table is not sent: one with grouped rules, a ranking or a saved scan in it stays yours.' : ' Your table is still being read.')}
           </p>
           <label htmlFor={`${uid}-name`}>Name for this board</label>
           <div className={styles.actions}>

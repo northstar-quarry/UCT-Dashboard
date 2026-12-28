@@ -85,7 +85,8 @@ describe('a retired chart-lens link lands on the matching Charts study', () => {
       await waitFor(() => expect(query().get('tab')).toBe('charts'))
       expect(query().get('study')).toBe(study)
       // ⛔ Charts reads `?study=` once on mount — it must have mounted AFTER the rewrite.
-      expect(screen.getByTestId('tab-charts')).toHaveAttribute('data-study', study)
+      // (Charts is lazy since 2026-12-27, so it is found once its code is in, not got synchronously)
+      expect(await screen.findByTestId('tab-charts')).toHaveAttribute('data-study', study)
       expect(screen.getAllByTestId('tab-charts')).toHaveLength(1)
     })
   }

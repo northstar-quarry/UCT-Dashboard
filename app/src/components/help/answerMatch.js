@@ -4,6 +4,12 @@
 // The Support page's own search (pages/Support.jsx searchFaqs) wants EVERY word typed to be in an answer, which
 // suits a short search and never matches a sentence. Here the words that carry meaning are counted: an answer is
 // offered when it holds two of them (or the only one, when the member typed just one), the ones holding most first.
+//
+// A REPORT IS HELD TO MORE THAN A SEARCH (2026-12-28). "This might answer it" sits under a sentence the member is
+// writing about something else, and two ordinary words were enough to offer an answer about nothing they said: a
+// report about a filter sheet on a phone got a Notebook answer for "screen" and "phone". In a report an ordinary
+// word (WEAK) counts half, so an answer needs two words that say something, or one of those and two ordinary ones.
+// A search box is unchanged: there the member chose the words.
 
 const STOP = new Set((
   'the a an and or but is are was were be been it its this that these those to of in on at for with from by as my me '
@@ -23,6 +29,15 @@ const stem = (w) => {
 }
 const rawWordsOf = (s) => norm(s).split(' ').filter((w) => w.length >= 3 && !STOP.has(w))
 const wordsOf = (s) => rawWordsOf(s).map(stem)
+
+/** Words that do not say WHICH answer: the device, a piece of any screen, or only that something happened or is
+ *  wrong. Kept as they come out of stem(). "load", "blank", "froze" and the names of pages are not here: they are
+ *  what a report is about. */
+const WEAK = new Set((
+  'page phone mobile computer desktop browser app site web screen sheet tab menu button box list side top back '
+  + 'click tap open close show look work use add new change set keep move time today first last number word thing '
+  + 'nothing wrong broken problem issue help question'
+).split(' ').map(stem))
 
 /** How many typed words are looked at: a long report is not searched to its end. */
 const TERMS_MAX = 24
@@ -45,8 +60,9 @@ const holds = (words, term, prefix) => {
  * The order of `faqs` settles a tie.
  * `prefix`: a typed word also counts when an answer's word begins with it ("watch" finds "watchlist"). For a search
  * box, where the member is still typing the word; not for a report, where every word is whole.
+ * `strict` (a report, so on unless `prefix` is): an ordinary word (WEAK) counts half toward the two.
  */
-export function suggestFaqs(text, faqs, limit = 3, { prefix = false } = {}) {
+export function suggestFaqs(text, faqs, limit = 3, { prefix = false, strict = !prefix } = {}) {
   const terms = termsOf(text)
   if (!terms.length || !Array.isArray(faqs)) return []
   const need = Math.min(2, terms.length)
@@ -59,12 +75,13 @@ export function suggestFaqs(text, faqs, limit = 3, { prefix = false } = {}) {
     const all = new Set(prefix ? [...inQ, ...wordsOf(f.keywords), ...rawWordsOf(f.keywords)] : [...inQ, ...wordsOf(f.keywords)])
     let hits = 0
     let qHits = 0
+    let weight = 0
     for (const t of terms) {
-      if (holds(all, t, prefix)) hits += 1
+      if (holds(all, t, prefix)) { hits += 1; weight += strict && WEAK.has(t) ? 0.5 : 1 }
       if (holds(inQ, t, prefix)) qHits += 1
     }
-    if (hits >= need) scored.push({ f, hits, qHits, at })
+    if (hits >= need && weight >= need) scored.push({ f, hits, qHits, weight, at })
   })
-  scored.sort((a, b) => b.hits - a.hits || b.qHits - a.qHits || a.at - b.at)
+  scored.sort((a, b) => b.weight - a.weight || b.hits - a.hits || b.qHits - a.qHits || a.at - b.at)
   return scored.slice(0, Math.max(0, limit)).map((s) => s.f)
 }

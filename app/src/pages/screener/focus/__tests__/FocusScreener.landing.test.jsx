@@ -75,6 +75,20 @@ const scanMins = () => fetch.mock.calls.filter(([u]) => String(u) === '/api/scre
 const pin = ids => localStorage.setItem('uct.screener.pinned', JSON.stringify(ids))
 const seed = (items, who = 'member-a') => localStorage.setItem(landingSeedKey(who), JSON.stringify(items))
 
+test('filters that cannot be loaded: the page and its drawer say so, and Retry in the drawer brings them', async () => {
+  const plain = globalThis.fetch
+  let down = true
+  globalThis.fetch = vi.fn(async (u, o) => (down && String(u).startsWith('/api/screener/meta') ? { ok: false, status: 503, json: async () => ({}) } : plain(u, o)))
+  mount()
+  expect(await screen.findByText("Filters couldn't be loaded.")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Filters/ }))
+  const drawer = within(await screen.findByRole('dialog', { name: 'Filters' }))
+  expect(drawer.getByRole('alert')).toHaveTextContent("Filters couldn't be loaded.")
+  down = false
+  fireEvent.click(drawer.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(drawer.queryByRole('alert')).toBeNull())
+})
+
 const openMenu = async () => {
   await waitFor(() => screen.getByRole('button', { name: /Change screen/ }))
   fireEvent.click(screen.getByRole('button', { name: /Change screen/ }))

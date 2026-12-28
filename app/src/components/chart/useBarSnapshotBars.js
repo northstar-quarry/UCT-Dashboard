@@ -28,12 +28,14 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, use
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
-import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
+import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
+import { drawnWithLookback, NO_TRIM } from '../../data/barStore/windowLookback'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
+import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
@@ -351,12 +353,18 @@ function _boardOffNow(vis) {
   return root.state !== 'visible'
 }
 
+/** (review of #6571 R2-1) a study whose lookback rose on a trimmed window: the read it needs waits this long for the lookback
+ *  to settle (a dragged period control asks once). The whole answer, when kept, lands at once (`_studyHold`). */
+export const STUDY_REREAD_QUIET_MS = 250
+
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight = false, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
   // (2026-12-05) a currency pair (ChartPane): warmed on every timeframe a member flips to, like a stock
   roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
   anchorDate = null, anchorWidth = null,
+  // (2026-12-26, review of #6571 F1) the rows left of the view its drawing reads (historyLookbackOf through windowLookback trimLookback)
+  _windowLookback = NO_TRIM,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
   // (`_intradayDeepArmed` / `_setIntradayDeepArmed` are the legacy source's; this one arms by deadline, below)
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
@@ -396,10 +404,21 @@ export function useBarSnapshotBars({
   // ⛔ (a window, `_windowDepth`) ...NEVER MORE THAN AN ANSWERED WINDOW HOLDS: those rows are painted now, and a deeper read
   // of them would fill in after the paint. (The date box's read-ahead and the switch's prepare ask the view's own count.)
   // ...in whole steps, as every window's read (coverRows windowReadRows): under one step, the first-paint count.
+  // ⚡ (2026-12-26, R4) ...and the drawn rows that view needs (coverRows windowDrawnRows): the read lands only those
+  // (network `_trimWindow`). Per key, as the depth is: a new value would subscribe the key again.
+  // ⛔⛔ (review of #6571, F1) ...RAISED BY THE CHART'S OWN STUDIES' LOOKBACK (`_windowLookback`: windowLookback
+  // trimLookback of chart/historyLookback historyLookbackOf; none named: NO_TRIM, the read lands whole). `_drawnNow` is this render's; the subscription keeps
+  // the key's first (a study edited later never subscribes the key again: R2's nit), and a rise is `_studyHold`'s (below).
+  const _lookback = Number.isFinite(_windowLookback) ? _windowLookback : NO_TRIM
+  const _drawnNow = _windowDepth && !_isCustomTf ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(anchorWidth), !!showExtended), _lookback) : 0
+  const _subDrawn = useMemo(() => _drawnNow, [key])  // eslint-disable-line react-hooks/exhaustive-deps
   const _subDepth = useMemo(() => {
     if (!_windowDepth || _isCustomTf) return _wantDepth
     let held = null
     try { held = store.peek?.(key) ?? null } catch { held = null }
+    // (2026-12-26) rows that already hold the drawn rows this view needs (a read landed as them: network `_trimWindow`) stand
+    // for this read: its own depth, never a shallower one whose read would then land fewer drawn rows than the view draws
+    if (held?.restSeen && _subDrawn > 0 && Array.isArray(held.bars) && rthRowCount(held.bars, null, _subDrawn) >= _subDrawn) return _windowDepth
     return held?.restSeen && held.bars?.length ? Math.min(_windowDepth, Math.floor(held.bars.length / WINDOW_ROWS_STEP) * WINDOW_ROWS_STEP) : _windowDepth
   }, [key])  // eslint-disable-line react-hooks/exhaustive-deps
   // ⭐ THE BASE SNAPSHOT (wake 'base', the registry's split notify): this hook — and so the whole
@@ -410,7 +429,44 @@ export function useBarSnapshotBars({
   // ⛔ (#3753) A FIELD OF `snap` THIS HOOK RENDERS FROM MUST BE COMPARED by useBarSnapshot's sameNonBarFields
   // (SNAPSHOT_FIELDS_COMPARED): a flip that proved the bars defers the shown chart's catch-up only when every other field
   // is equal too. A new `snap.<field>` read here fails useBarSnapshot.snapshotFields.test.js until it is classified there.
-  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base' })
+  const snap = useBarSnapshot(key, { depth: _subDepth, session: _session, priority: 'visible', store, wake: 'base', ...(_subDrawn > 0 ? { drawn: _subDrawn } : {}) })
+  // ⛔⛔ (2026-12-26, review of #6571 R2-1) A STUDY ADDED TO A DATED CHART THAT LANDED TRIMMED IS NEVER DRAWN ON THE TRIMMED
+  // ROWS. Its lookback raised the drawn rows this view needs (`_drawnNow`) past what the landing kept (network
+  // `windowShort`): `_studyHold` is true, and the chart draws its studies as they were (StockChart `heldStudies`) until the
+  // rows hold them. Before this frame is painted (a layout effect) the landing's whole answer, when it is still kept,
+  // lands in this task (network `widenWindow`: no read, no frame between); else a read of the rows the view needs is
+  // asked once the lookback is quiet (STUDY_REREAD_QUIET_MS: a dragged period asks once), and the hold ends as it lands.
+  // A lookback that falls asks nothing (the rows held already cover it).
+  const _studyHold = !!key && _drawnNow > 0 && !!store.windowShort?.(key, _drawnNow)
+  useLayoutEffect(() => {
+    if (!_studyHold) return undefined
+    try { if (store.widenWindow?.(key, _drawnNow)) return undefined } catch { /* asked below */ }
+    // ⛔ (review of #6571 R3-1) THE HOLD NEVER OUTLIVES A FAILED READ: a read that fails, is shed (503) or aborts, or
+    // settles with the rows still short (a window record has no tick retry), is asked again with the network's error
+    // backoff (ERROR_RETRY_MS doubling to ERROR_RETRY_MAX_MS) for as long as the hold stands; the hold ends as the rows land
+    // (`_studyHold` turns false on that render, and this effect's cleanup stops the loop). A hook that goes away stops it,
+    // a read still in flight then included (`gone`).
+    let h = null
+    let gone = false
+    let tries = 0
+    const ask = () => {
+      h = null
+      if (gone) return
+      let p = null
+      try {
+        if (store.widenWindow?.(key, _drawnNow)) return
+        p = store.ensure?.(key, { depth: _windowDepth, drawn: _drawnNow, session: _session, priority: 'visible' })
+      } catch { p = null }
+      const after = () => {
+        if (gone) return   // (rows landed: `_studyHold` turned false and the cleanup set `gone`)
+        h = setTimeout(ask, Math.min(ERROR_RETRY_MAX_MS, ERROR_RETRY_MS * 2 ** Math.min(tries++, 8)))
+      }
+      if (p && typeof p.then === 'function') p.then(after, after)
+      else after()
+    }
+    h = setTimeout(ask, STUDY_REREAD_QUIET_MS)
+    return () => { gone = true; if (h != null) clearTimeout(h) }
+  }, [key, _drawnNow, _studyHold])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!key || isIntraday || !snap?.restSeen) return
     if (_wantDepth > (snap.depth || 0) && snap.status !== STATUS.UNAVAILABLE) {
@@ -1473,6 +1529,6 @@ export function useBarSnapshotBars({
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
     _histPrependOn, _loadOlder, _symU, _idbBasisMismatch: false, _staleContext, _tfSwitchHold, _historyStaging,
-    _historyPartial, _historyUnavailable,
+    _historyPartial, _historyUnavailable, _studyHold,
   }
 }

@@ -1,6 +1,6 @@
 // app/src/components/chart/builder/editor/languages.js
 //
-// ─── FOUR TOKENIZERS, ONE VOCABULARY AUTHORITY ───────────────────────────────
+// ─── FIVE TOKENIZERS, ONE VOCABULARY AUTHORITY ───────────────────────────────
 //
 // ⛔ THE FORMULA DIALECT'S NAMES ARE READ OFF THE CLOSED TABLE AT MODULE LOAD —
 // never typed here. `parse.js` configures jsep from the same manifest, so a name
@@ -28,7 +28,7 @@ import { TABLE, KEY_RE } from '../../engine/ast/parse'
 import { PINE_CALL_SHAPES } from '../../engine/ast/pine'
 import { PCF_FUSED, PCF_VOCABULARY, priceLetters } from '../../engine/ast/pcf'
 
-export const DIALECTS = Object.freeze(['formula', 'pine', 'thinkscript', 'pcf'])
+export const DIALECTS = Object.freeze(['formula', 'pine', 'thinkscript', 'pcf', 'js'])
 
 /** token name → lezer tag. The keys are the ONLY strings a tokenizer may return. */
 const TOKEN_TABLE = Object.freeze({
@@ -396,6 +396,75 @@ export const thinkscriptLanguage = StreamLanguage.define({
   },
 })
 
+// ── UCT JavaScript (a script indicator's own program) ───────────────────────
+// The language the script lane runs (`engine/jsLane/prelude.js`): plain JavaScript, with `indicator({...})` as its
+// registration and `bar` as what `compute` reads. Coloured by shape only: a word before `(` is a call, a word after a
+// dot is a member, and the helper names after `bar.ta.` are the helper table's own (`editor/jsCompletions.js` reads the
+// same rows), so a helper the lane gains colours here without a line of this file changing.
+// ⛔ A LINE TOKENIZER, NOT A PARSER: the sandbox decides what runs (`jsScriptAnswer.checkJs`); nothing here may refuse.
+const JS_KEYWORDS = new Set([
+  'var', 'let', 'const', 'function', 'return', 'if', 'else', 'for', 'while', 'do', 'break', 'continue', 'switch',
+  'case', 'default', 'new', 'typeof', 'instanceof', 'in', 'of', 'delete', 'void', 'try', 'catch', 'finally', 'throw',
+  'class', 'extends', 'this', 'super', 'yield', 'async', 'await',
+])
+const JS_LITERALS = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinity'])
+const JS_SYMBOLS = ['===', '!==', '**=', '<<=', '>>=', '&&=', '||=', '??=', '...', '=>', '==', '!=', '>=', '<=', '&&', '||', '??',
+  '?.', '++', '--', '+=', '-=', '*=', '/=', '%=', '**', '<<', '>>', '+', '-', '*', '/', '%', '>', '<', '=', '?', ':', '!', '&', '|', '^', '~']
+const JS_BRACKETS = /^[(){}[\],;]/
+const JS_WORD = /^[A-Za-z_$][A-Za-z0-9_$]*/
+const JS_NUMBER = /^(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/
+
+/** One template literal's text, to its closing backtick or the line's end. `${...}` is left to the next call. */
+function jsTemplate(stream, state) {
+  while (!stream.eol()) {
+    const c = stream.next()
+    if (c === '\\') { stream.next(); continue }
+    if (c === '`') { state.template = false; return 'string' }
+  }
+  return 'string'
+}
+
+export const jsLanguage = StreamLanguage.define({
+  name: 'uctjs',
+  tokenTable: TOKEN_TABLE,
+  startState: () => ({ block: false, template: false, afterDot: false }),
+  token(stream, state) {
+    if (state.block) {
+      if (stream.match(/^.*?\*\//)) state.block = false
+      else stream.skipToEnd()
+      return 'comment'
+    }
+    if (state.template) return jsTemplate(stream, state)
+    if (stream.eatSpace()) return null
+    if (stream.match('//')) { stream.skipToEnd(); return 'comment' }
+    if (stream.match('/*')) { state.block = true; return 'comment' }
+    if (stream.match(/^"(?:[^"\\]|\\.)*"?/) || stream.match(/^'(?:[^'\\]|\\.)*'?/)) { state.afterDot = false; return 'string' }
+    if (stream.match('`')) { state.template = true; state.afterDot = false; return jsTemplate(stream, state) }
+    if (stream.match(JS_NUMBER)) { state.afterDot = false; return 'number' }
+    if (stream.match(JS_WORD)) {
+      const w = stream.current()
+      const afterDot = state.afterDot
+      state.afterDot = false
+      const called = /^\s*\(/.test(stream.string.slice(stream.pos))
+      if (afterDot) return called ? 'fn' : 'scalar'
+      if (JS_KEYWORDS.has(w)) return 'keyword'
+      if (JS_LITERALS.has(w)) return 'literal'
+      if (w === 'bar' || w === 'indicator') return 'series'
+      return called ? 'fn' : 'name'
+    }
+    if (stream.match('?.') || (stream.peek() === '.' && !stream.match('...', false))) {
+      if (stream.current() !== '?.') stream.next()
+      state.afterDot = true
+      return 'punctuation'
+    }
+    state.afterDot = false
+    if (matchSymbol(stream, JS_SYMBOLS)) return 'operator'
+    if (stream.match(JS_BRACKETS)) return 'punctuation'
+    stream.next()
+    return 'unknown'
+  },
+})
+
 /** The one door `CodeEditor` uses. An unknown dialect is the formula tokenizer —
  *  a bad prop must not take the box down. */
 export function languageFor(dialect, inputs = undefined) {
@@ -403,6 +472,7 @@ export function languageFor(dialect, inputs = undefined) {
     case 'pine': return pineLanguage
     case 'pcf': return pcfLanguage
     case 'thinkscript': return thinkscriptLanguage
+    case 'js': return jsLanguage
     default: return formulaLanguage(inputs)
   }
 }

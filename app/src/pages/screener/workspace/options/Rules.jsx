@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import Input from '../../../../components/ui/Input'
+import Facts from '../../focus/Facts'
 import useFloatMenu from '../../focus/floatMenus'
 import focus from '../../focus/FocusScreener.module.css'
 import css from '../analysis/Analysis.module.css'
@@ -24,7 +25,7 @@ export default function Rules({ now, onRules }) {
   return (
     <>
       <button ref={btn} type="button" className={`${focus.linkBtn} ${css.choice} ${own.rules}`} aria-haspopup="dialog" aria-expanded={open} aria-label={`Filters: ${said.join(', ') || 'none'}. Change`} title={said.join(' · ') || undefined} onClick={() => setOpen(o => !o)}>
-        Filters <b>{said.join(' · ') || 'none'}</b><Down />
+        Filters <b><Facts text={said.join(' · ') || 'none'} /></b><Down />
       </button>
       {open && (!float.floats || float.style) && float.draw(<Panel now={now} onRules={onRules} button={btn} close={close} style={float.style ? { ...float.style, height: 'auto' } : { width: SIZE.width }} />)}
     </>

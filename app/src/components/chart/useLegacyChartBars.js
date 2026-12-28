@@ -33,6 +33,8 @@ import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedu
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, spliceDeepLeftOfFresh } from '../../utils/barsBackfill'
 import { barsHistoryUrl } from '../../data/barStore/network'
+import { pairCandidate } from '../../lib/cryptoPairs'
+import { onCoinPush, pushedPollMs, readForPush } from '../../lib/coinPush'
 
 // Cold-start first-paint safety valve: the longest the FIRST chart paint may wait on
 // the local IndexedDB read before falling through to a full server fetch. A fresh
@@ -864,10 +866,10 @@ export function useLegacyChartBars({
       livePollMs: latest?.live_poll_ms ?? null,
     })
     if (tailRetriesExhausted(_tailCatchupRef.current, key) !== _wasSpent) _bumpTailBudget(n => n + 1)
-    return _ms
+    return pushedPollMs(sym, latest, _ms)
   }, [sym, resolvedTf, _liveCadence])  // eslint-disable-line react-hooks/exhaustive-deps -- _liveCadence restarts SWR's timer (see above)
-  const _pairDailyPollMs = useCallback((latest) => dailyPollMs({ pairLive: true, livePollMs: latest?.live_poll_ms }),
-    [_liveCadence])  // eslint-disable-line react-hooks/exhaustive-deps -- _liveCadence restarts SWR's timer (see above)
+  const _pairDailyPollMs = useCallback((latest) => pushedPollMs(sym, latest, dailyPollMs({ pairLive: true, livePollMs: latest?.live_poll_ms })),
+    [sym, _liveCadence])  // eslint-disable-line react-hooks/exhaustive-deps -- _liveCadence restarts SWR's timer (see above)
   const refreshInterval = replayCutoff ? 0 : (isIntraday ? _intradayPollMs : (_pairDailyLive ? _pairDailyPollMs : 300_000))
   const { data, error, mutate, isValidating } = useSWR(
     swrUrl,
@@ -892,6 +894,10 @@ export function useLegacyChartBars({
   // even when refreshInterval polling is paused (hidden/popped-out window), which is
   // exactly the stall it recovers from.
   barsMutateRef.current = mutate
+  // (2026-12-28) a live coin is read the moment its price changes (lib/coinPush), its own clock slowed meanwhile
+  const _pushCoin = !replayCutoff && swrUrl && livePollOf(data?.live_poll_ms) ? pairCandidate(sym) : null
+  const _pushKey = _pushCoin ? String(swrUrl) : ''
+  useEffect(() => (_pushCoin ? onCoinPush(_pushCoin, () => readForPush(_pushKey, mutate)) : undefined), [_pushCoin, _pushKey, mutate])
 
   // ── Phase 5: deep SEALED history from the CDN edge (/api/bars-history) ──
   // Static within the session (sealed bars don't change intraday), so no refreshInterval —
@@ -1690,5 +1696,8 @@ export function useLegacyChartBars({
     // (the BarStore source's press painted short of its view past the hold, follow-up of #3380; the legacy source never)
     _historyPartial: false,   // (the BarStore source's 'press' | 'first' | false)
     _historyUnavailable: 0,
+    // (the BarStore source's study hold: a dated window landed short of a new study's reach, review R2 of #6571; the
+    // legacy source never trims, so never holds)
+    _studyHold: false,
   }
 }

@@ -111,6 +111,22 @@ _compute_lock = threading.Lock()
 
 # ── Disk persistence ──────────────────────────────────────────────────────────
 
+def _no_session_since(gen: datetime, now: datetime) -> bool:
+    """True when no US session has closed since `gen`: its returns are still the newest there are. Without this the 26
+    hours threw a good base away over every weekend and holiday, and whoever opened the themes first (or asked the
+    Agent which groups are strongest, 2026-12-27) was told they were not ready while they were worked out again.
+    Bounded (a five-day gap is the longest closure) and false on any doubt, which is the old rule."""
+    if now - gen > timedelta(days=5):
+        return False
+    try:
+        from zoneinfo import ZoneInfo
+        from api.services.uct_agent.marketdata.sessions import last_completed_session
+        et = ZoneInfo("America/New_York")
+        return last_completed_session(now=gen.astimezone(et)) == last_completed_session(now=now.astimezone(et))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _load_from_disk() -> Optional[dict]:
     """Load persisted results from Railway volume. Returns None if missing/stale."""
     try:
@@ -126,8 +142,8 @@ def _load_from_disk() -> Optional[dict]:
             gen = datetime.fromisoformat(gen_str)
             if gen.tzinfo is None:
                 gen = gen.replace(tzinfo=timezone.utc)
-            age = datetime.now(timezone.utc) - gen
-            if age > timedelta(hours=26):
+            now = datetime.now(timezone.utc)
+            if now - gen > timedelta(hours=26) and not _no_session_since(gen, now):
                 return None
         return data
     except Exception:

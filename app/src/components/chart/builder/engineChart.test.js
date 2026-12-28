@@ -67,7 +67,7 @@ describe('engineChart is the binder\'s own view of the chart', () => {
     // a getter, read at call time: it sits OUTSIDE the context (the nine facts are still the whole of it, above)
     // and the dependency list is what it was (the test above), so no tick hands the toolbar a new object for it
     expect(mine.indexOf('bindings: drawnBindingsReader')).toBeGreaterThan(mine.indexOf('...(tvRunStart ? { tvRunStart } : {}),'))
-    expect(mine.split('engineRef').length - 1).toBe(1)
+    expect(mine.split('engineRef').length - 1).toBe(2)                           // this reader, and the one below
     // ⛔ THE CLOSURE IS BUILT AT MODULE LEVEL, not inside the render (a closure written in a render keeps that
     // render's whole context alive, and this object is held by the toolbar and the dock): no arrow in the memo
     expect(mine.includes('=>'), 'a closure inside the memo').toBe(mine.split('=>').length - 1 === 1)   // only `useMemo(() => ({`
@@ -78,6 +78,21 @@ describe('engineChart is the binder\'s own view of the chart', () => {
     const body = all.slice(at, all.indexOf(LF + '}', at))
     expect(body.split(LF).map((l) => l.trim())).toEqual(['function drawnBindingsReader(engineRef) {', 'return () => engineRef.current?.binder?.bindings?.() || []'])
     // it only READS: nothing in it writes, syncs or computes
+    for (const never of ['sync(', 'computeFor', 'set', 'await']) expect(body.includes(never), never).toBe(false)
+  })
+
+  // ⭐ 2026-12-27 -- and a second one: what each JavaScript indicator on the chart is COMPUTED WITH (`binder.scriptRuns()`),
+  // for the Code tab's look inside a bar, which runs the member's program beside the chart on the chart's own reads.
+  it('and what its JavaScript indicators are computed with, by the same kind of getter', () => {
+    const lines = mine.split(LF).map((l) => l.trim())
+    expect(lines).toContain('scriptRuns: scriptRunsReader(engineRef),')
+    expect(mine.indexOf('scriptRuns: scriptRunsReader')).toBeGreaterThan(mine.indexOf('bindings: drawnBindingsReader'))
+    const all = code(CHART)
+    const at = all.indexOf('function scriptRunsReader(engineRef) {')
+    expect(at).toBeGreaterThan(-1)
+    expect(at).toBeLessThan(all.indexOf('function chartDebugHandle('))           // module level, above the component
+    const body = all.slice(at, all.indexOf(LF + '}', at))
+    expect(body.split(LF).map((l) => l.trim())).toEqual(['function scriptRunsReader(engineRef) {', 'return () => engineRef.current?.binder?.scriptRuns?.() || []'])
     for (const never of ['sync(', 'computeFor', 'set', 'await']) expect(body.includes(never), never).toBe(false)
   })
 

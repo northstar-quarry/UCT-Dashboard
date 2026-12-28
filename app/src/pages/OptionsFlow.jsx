@@ -51,7 +51,7 @@ import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
 import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
 import { buildLevelStrip, stripPosition, strikeCoverage, tradeLevels,
          nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent,
-         gammaBehaviour, gammaRole } from "./optionsFlow/gexLevels";
+         gammaBehaviour, gammaRole, flipMargin } from "./optionsFlow/gexLevels";
 import { matrixAbsMax, cellIntensity, formatGexShort, dteLabel, expiryLabel, spotRowIndex } from "./optionsFlow/gexHeatmap";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
 import { useTabLists } from "./optionsFlow/useTabLists";
@@ -4969,7 +4969,16 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   // below the flip AND within the near threshold (stops the
                   // "below danger" warning firing any time zg sits above spot).
                   const belowDangerLine = gexData.warnings ? !!gexData.warnings.below_danger_active : (zg && sp < zg);
-                  const zgDist = zg ? ((sp - zg) / zg * 100).toFixed(1) : null;
+                  // ⛔ THE SIDE COMES FROM THE RAW NUMBER (2026-12-27, caught on SPY).
+                  // This was `((sp - zg) / zg * 100).toFixed(1)` read back with
+                  // `parseFloat(...) >= 0` for the direction, and parseFloat("-0.0")
+                  // is NEGATIVE ZERO, which passes that test — so the footer read
+                  // "0% above" on the same card whose badge read "Below danger
+                  // line". flipMargin also answers whether the gap is too small to
+                  // assert a regime from at all; see its comment for why that must
+                  // NOT be fed back into `isPositive`.
+                  const flipM = flipMargin(sp, zg);
+                  const atFlip = !!(flipM && flipM.atFlip);
 
                   // Pre-compute strike helpers (needed by verdict, setup text, trade ideas)
                   const sortedStrikes = [...(gexData.strikes||[])].filter(s => sp > 0 ? (Math.abs(s.strike - sp) / sp <= 0.08 || s.strike === cwStrike || s.strike === pwStrike) : true);
@@ -5056,8 +5065,19 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     verdictText = "Price squeezed between $" + lo + " floor and $" + hi + " ceiling. " + fmtGex(cwGex + pwGex) + " combined traps price in a $" + wallSpread + " range." + (isIntraday?" Fade the edges.":" Swing the edges this week.");
                     verdictIcon = "↔"; verdictBg = P.ac+"22"; verdictColor = P.ac;
                   } else if (cwDominant && cwAboveSpot) {
-                    verdictText = isIntraday ? "Strong ceiling at $" + cwStrike + " — price drifts up but gets rejected there. Buy dips near support, don't chase into the ceiling." : "Strong ceiling at $" + cwStrike + " this week. Buy weekly pullbacks toward support, take profits near the ceiling.";
-                    verdictIcon = "↗"; verdictBg = P.bu+"22"; verdictColor = P.bu;
+                    // ⛔ THE REGIME IS NOT OPTIONAL HERE (2026-12-27, caught on SPY).
+                    // This branch gates on wall geometry alone — a dominant call
+                    // wall above spot — so it printed "Buy weekly pullbacks toward
+                    // support" in bull blue on the same screen whose badge read
+                    // "Below danger line — drops accelerate" and whose setup line
+                    // read "Safety net is OFF — size down". Its sibling branches
+                    // already carry the caveat; this one did not. Same shape as the
+                    // squeeze-gate regression #6612 closed, in the branch that fix
+                    // did not reach — so the colour moves off bull blue too, or the
+                    // card still READS bullish under a red badge.
+                    verdictText = (isIntraday ? "Strong ceiling at $" + cwStrike + " — price drifts up but gets rejected there. Buy dips near support, don't chase into the ceiling." : "Strong ceiling at $" + cwStrike + " this week. Buy weekly pullbacks toward support, take profits near the ceiling.")
+                      + (isPositive ? "" : (isIntraday ? " No safety net — moves can snowball, so size down." : " No safety net though — size down and use wider stops."));
+                    verdictIcon = "↗"; verdictBg = (isPositive?P.bu:P.ac)+"22"; verdictColor = isPositive?P.bu:P.ac;
                   } else if (cwDominant && !cwAboveSpot) {
                     const cwProxVerdict = (sp - cwStrike) / sp;
                     if (cwProxVerdict < 0.02) {
@@ -5405,8 +5425,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                         </div>
                       );
                     })()}
-                    <div style={{ fontSize:11, fontWeight:700, padding:"4px 10px", borderRadius:4, background:belowDangerLine?P.ac+"22":isPositive?P.bu+"22":P.be+"22", color:belowDangerLine?P.ac:isPositive?P.bu:P.be, display:"inline-block", marginBottom:10 }}>
-                      {belowDangerLine?<><FlowIcon name="warning"/> Below danger line — drops accelerate</>:isPositive?"Safety net ON — dips tend to bounce":"Safety net OFF — moves get wild"}{zgDist && !belowDangerLine?" · "+Math.abs(zgDist)+"% "+(parseFloat(zgDist)>=0?"above":"below")+" "+gexLevelName((_clsL.zero_gamma&&_clsL.zero_gamma.role),"danger line").toLowerCase():""}
+                    <div style={{ fontSize:11, fontWeight:700, padding:"4px 10px", borderRadius:4, background:(atFlip||belowDangerLine)?P.ac+"22":isPositive?P.bu+"22":P.be+"22", color:(atFlip||belowDangerLine)?P.ac:isPositive?P.bu:P.be, display:"inline-block", marginBottom:10 }}>
+                      {atFlip?<><FlowIcon name="bolt"/> At the danger line — the regime can flip either way</>:belowDangerLine?<><FlowIcon name="warning"/> Below danger line — drops accelerate</>:isPositive?"Safety net ON — dips tend to bounce":"Safety net OFF — moves get wild"}{flipM && (atFlip || !belowDangerLine)?" · "+flipM.text+" "+gexLevelName((_clsL.zero_gamma&&_clsL.zero_gamma.role),"danger line").toLowerCase():""}
                     </div>
 
                     {/* Quick Read — auto-generated narrative */}
@@ -5487,7 +5507,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
                       // Danger line proximity add-on
                       if (zgNearSpot) {
-                        parts.push("Danger line at $"+(zg?.toFixed(0)||"—")+" is RIGHT HERE — one bad candle flips the safety net off.");
+                        // ⛔ "one bad candle flips the safety net off" presumes spot
+                        // is ABOVE the line. SPY printed it on 2026-12-27 with the
+                        // net already off, two lines under a badge saying so.
+                        parts.push(flipM && !flipM.above
+                          ? "Danger line at $"+(zg?.toFixed(0)||"—")+" is RIGHT HERE and price is just under it — the safety net is already off, and one good candle turns it back on."
+                          : "Danger line at $"+(zg?.toFixed(0)||"—")+" is RIGHT HERE — one bad candle flips the safety net off.");
                       } else if (zgBelowClose) {
                         parts.push("Danger line at $"+(zg?.toFixed(0)||"—")+" is close — thin cushion before the safety net breaks.");
                       }
@@ -5578,7 +5603,10 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     ))}
                     <div style={{ height:1, background:P.bd, margin:"8px 0" }} />
                     <div style={{ display:"flex", justifyContent:"space-between", fontSize:10, color:"#555" }}>
-                      <span>Safety net breaks: ${zg?zg.toFixed(0):"—"}{zgDist?" ("+Math.abs(zgDist)+"% "+(parseFloat(zgDist)>=0?"above":"below")+")":""}</span>
+                      {/* ⛔ To the CENT when the gap is inside 0.3%: rounded to
+                          dollars, SPY's $737 spot and $738 flip read a dollar
+                          apart on 2026-12-27 when they were 15 cents apart. */}
+                      <span>Safety net breaks: ${zg?(atFlip?zg.toFixed(2):zg.toFixed(0)):"—"}{flipM?" ("+flipM.text+")":""}</span>
                       <span>{gexData.fetchedAt ? "Fetched: "+gexData.fetchedAt+" ET" : ""}</span>
                       <span>UCT Intelligence</span>
                     </div>

@@ -38,7 +38,7 @@
 // review of #6576, F2: owned separately).
 //
 // PURE: no React, no store. Imports the tombstone test and the session's minutes only. Rails: historyLookback.test.js,
-// with the shared table in historyLookback.cases.js (both callers' rails can import it).
+// with the shared table in __fixtures__/historyLookback.cases.js (both callers' rails can import it).
 import { isInstanceTombstone } from './instanceShape'
 import { RTH_OPEN_MIN, RTH_CLOSE_MIN } from './barTime'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'

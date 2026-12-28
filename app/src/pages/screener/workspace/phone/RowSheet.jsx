@@ -18,7 +18,7 @@ export default function RowSheet({ open, onClose, title, groups }) {
               <li key={row.key}>
                 <button type="button" disabled={row.off} aria-current={row.on ? 'true' : undefined} data-sure={asked === row.key ? '' : undefined} onClick={() => press(row)}>
                   {row.icon && <UIcon name={row.icon} size={17} gold={false} />}
-                  <span><b>{asked === row.key ? row.sure : row.label}</b>{row.hint && <small>{row.hint}</small>}</span>
+                  <span><b>{asked === row.key ? row.sure : row.label}</b>{(row.note || row.hint) && <small>{row.note || row.hint}</small>}</span>
                 </button>
               </li>
             ))}

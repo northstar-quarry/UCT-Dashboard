@@ -19,8 +19,17 @@ export const MAX_NAMED = 12
 // wrap of ticker chips exactly as it was.
 export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor = null }) {
   const [open, setOpen] = useState(false)
-  const btn = useRef(null)
+  const btn = useRef(null), pop = useRef(null)
   const float = useFloatMenu(open, btn, { width: 300 })
+  // Open, it stands over the controls under it: Escape or a press anywhere else puts it away, as with every menu here.
+  useEffect(() => {
+    if (!open) return undefined
+    const doc = btn.current?.ownerDocument || document // its own window's, for a list in one
+    const away = e => { if (!pop.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false) }
+    doc.addEventListener('pointerdown', away)
+    return () => doc.removeEventListener('pointerdown', away)
+  }, [open])
+  const onKeyDown = e => { if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false) } }
   // The reasons last asked for, filed under the names they were asked about.
   const [reasons, setReasons] = useState({ key: '', map: {} })
   // The newest asker, kept for the effect below (set in an effect, never during render).
@@ -47,7 +56,7 @@ export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor 
   const entered = nt.entered || []
   const exited = nt.exited || []
   return (
-    <span className={styles.ntLine}>
+    <span className={styles.ntLine} onKeyDown={onKeyDown}>
       <button type="button" className={styles.ntBtn} aria-pressed={newOnly} title={nt.new_since_label}
         onClick={onToggleNewOnly}>{entered.length} new</button>
       <span aria-hidden="true">·</span>
@@ -55,7 +64,7 @@ export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor 
         {exited.length} dropped
       </button>
       {open && float.draw(
-        <span style={float.style || undefined} className={anyWhy ? `${styles.ntPop} ${styles.ntPopRows}` : styles.ntPop} role="list" data-layout={anyWhy ? 'rows' : 'chips'}>
+        <span ref={pop} style={float.style || undefined} className={anyWhy ? `${styles.ntPop} ${styles.ntPopRows}` : styles.ntPop} role="list" data-layout={anyWhy ? 'rows' : 'chips'}>
           {exited.slice(0, MAX_NAMED).map(t => {
             const why = reasonOf(t)
             return why

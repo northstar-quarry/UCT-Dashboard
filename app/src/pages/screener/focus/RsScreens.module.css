@@ -42,19 +42,25 @@
    order the two stylesheets load in.) */
 .row[data-rs-row] { display: grid; grid-template-columns: 6px minmax(0, 1fr) auto 56px auto; grid-template-areas: "radar ticker lead spark nums" ". below below below nums"; column-gap: 10px; row-gap: 2px; align-items: center; }
 .row[data-rs-row].rowPlaced { grid-template-columns: 6px auto minmax(0, 1fr) auto 56px auto; grid-template-areas: "radar place ticker lead spark nums" ". . below below below nums"; }
+/* On a computer the RS, the line and the price each keep a column of their own, so they line up down the list; a phone gives
+   that room to the words. */
+@media (min-width: 641px) {
+  .row[data-rs-row] { grid-template-columns: 6px minmax(0, 1fr) 40px 56px minmax(66px, auto); }
+  .row[data-rs-row].rowPlaced { grid-template-columns: 6px auto minmax(0, 1fr) 40px 56px minmax(66px, auto); }
+}
 .row > .radar { grid-area: radar; }
 /* the place numeral: tabular, right-aligned, so 9 and 1,204 share a right edge */
 .place { grid-area: place; min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--scr-faint); white-space: nowrap; }
 .row > .ticker { grid-area: ticker; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The lead number: grey, and bright and heavier from 90 up. Never gold: a long list does not
    turn gold (spec 2b). */
-.lead { grid-area: lead; justify-self: end; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--scr-dim); white-space: nowrap; }
+.lead { grid-area: lead; justify-self: end; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; word-spacing: 0.16em; color: var(--scr-dim); white-space: nowrap; }
 .leadTop { color: var(--scr-bright); font-weight: 700; }
 .below { grid-area: below; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .capLine { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .caption { flex: 1 1 auto; min-width: 0; }
 /* A tag is words on a soft fill: never green or red (those mean direction of money), never gold. */
-.tag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: 10.5px; font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
+.tag { flex: none; padding: 0 5px; border-radius: 5px; background: var(--scr-soft); font-size: 10.5px; font-weight: 500; line-height: 16px; color: var(--scr-dim); white-space: nowrap; }
 /* the list's existing New pill, in the tag's place on the caption line */
 .capLine > .newTag { flex: none; margin-left: 0; }
 /* the list's sparkline box and price column, placed on the grid (their own margins belong to the flex row) */

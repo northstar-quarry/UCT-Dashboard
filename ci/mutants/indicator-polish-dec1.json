@@ -141,8 +141,8 @@
    "id": "PA3",
    "mutant": "a data read the chart refuses becomes a column of blanks",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "  if (dataSupply.refused) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)",
-   "to": "  if (false) return errorColumns(def, dataSupply.refused.guard, dataSupply.refused.message)",
+   "from": "  if (dataSupply.refused) return { refused: dataSupply.refused }",
+   "to": "  if (false) return { refused: dataSupply.refused }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
    "expectRed": "a read this chart does not serve"
   },
@@ -150,8 +150,8 @@
    "id": "PA4",
    "mutant": "a data read still gathering is drawn on as blanks",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "  if (dataSupply.pending) return {}",
-   "to": "  if (false) return {}",
+   "from": "  if (dataSupply.pending) return { pending: true }",
+   "to": "  if (false) return { pending: true }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneDailyData.test.js",
    "expectRed": "still gathering"
   },

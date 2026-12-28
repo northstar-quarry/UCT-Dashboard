@@ -37,7 +37,7 @@ import UIcon from '../ui/UIcon'
 import { emptyBoxes } from './pictureBoxes'
 import { createPictureKeeper } from './pictureKeeper'
 import {
-  ADD_CHOOSE, ADD_HINT, ADD_PICTURE, ADD_PICTURE_TITLE, ADD_THIS_PAGE, CHOSEN_BAD, CHOSEN_UNOPENED, HIDE_AMOUNTS,
+  ADD_CHOOSE, ADD_HINT, ADD_PICTURE, ADD_PICTURE_TITLE, ADD_THIS_PAGE, CHOSEN_BAD, CHOSEN_READING, CHOSEN_UNOPENED, HIDE_AMOUNTS,
   HIDE_AMOUNTS_LOCKED, PICTURE_ADDED, PICTURE_CANCEL, PICTURE_CHOSEN_LABEL, PICTURE_LABEL, PICTURE_NOT_TAKEN,
   PICTURE_REMOVE, PICTURE_REMOVE_NAME, PICTURE_RETAKEN, PICTURE_SLOW, PICTURE_TAKING, PICTURE_UNAVAILABLE,
   PICTURE_VIEW, PICTURE_VIEW_NAME, PICTURE_YOURS_ADDED,
@@ -60,6 +60,10 @@ function loadShotCode() {
 
 /** The automatic picture is given up when its code (or the server's say) is not here this long after first paint. */
 const CODE_WAIT_MS = 3000
+// A chosen file that is still being redrawn after this long says so under the row (CHOSEN_READING). A large phone
+// photo takes seconds (about 3 s for 5 MB, 5 s for 14 MB, the final walk 2026-12-28) and nothing said it was
+// working. A small file is done first and says nothing.
+const CHOSEN_READING_AFTER_MS = 300
 /** What "Choose a picture" asks the device for. */
 const CHOSEN_ACCEPT = 'image/png,image/jpeg,image/webp'
 /** The thumbnail's frame (the picture fills it, cut at the edges like object-fit: cover). */
@@ -458,12 +462,18 @@ const PictureRow = forwardRef(function PictureRow(
     // a PNG, JPEG or WebP that still gives no picture could not be opened; anything else is not a picture we take
     const rightKind = CHOSEN_ACCEPT.split(',').includes(String(file.type || '').toLowerCase())
     let opened = true
+    const slow = setTimeout(() => { if (keeper.run === flight) keeper.set({ line: CHOSEN_READING }) }, CHOSEN_READING_AFTER_MS)
     try {
       const mod = await loadShotCode()
       out = await mod.normalizeChosen(file)       // redrawn through a canvas: the file is never sent as it came
-    } catch { opened = false }
+    } catch { opened = false } finally { clearTimeout(slow) }
     // (the row may have been mounted again meanwhile: the file belongs to the panel, and lands in its keeper)
-    if (keeper.run !== flight || ctrl.signal.aborted) return false
+    if (keeper.run !== flight || ctrl.signal.aborted) {
+      // it was stopped and nothing took its place: "getting it ready" is no longer true. (Another file or a picture
+      // of the page that took its place owns the line now.)
+      if (!keeper.run && keeper.get().line === CHOSEN_READING) keeper.set({ line: '' })
+      return false
+    }
     keeper.run = null
     if (keep) hold(keep)
     setPhase('idle')

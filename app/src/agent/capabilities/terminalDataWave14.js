@@ -463,7 +463,7 @@ export const WAVE14_ROUTE_WORDS = Object.freeze({
 /** (AUDIT of #3066, c) what each guest adds to its host's title while it is there (routing.js guestTitle: the host's lead, then
  *  each guest's phrase in the order it joined; every mix of every wave's guests is pinned under the server's 160 characters) */
 export const GUEST_PHRASES = Object.freeze({
-  straddle: 'straddle history', maxPain: 'max pain and options positioning', filings: 'SEC filings', congress: 'congress trades',
+  straddle: 'straddle history', maxPain: 'max pain and options positioning', filings: 'SEC filings', congress: 'new Congress trades',
   deals: 'M&A and index changes', study: 'how setups acted', period: 'top movers between two dates',
 })
 /** The title `id` carries with only this wave's guests `keys` (capability keys, joined in KINDS order) on it. */

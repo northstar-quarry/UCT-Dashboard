@@ -70,6 +70,15 @@ export default function Subscribe() {
             access runs to the end of the period you paid for.
           </p>
 
+          {/* A member with no plan could only ask through the small "Help" in the footer (the final walk
+              2026-12-28). Said here, where the question comes up. /help is open to everyone. */}
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--sig-text)', lineHeight: 1.5 }}>
+            Have a question, or something is not working?{' '}
+            <Link to="/help" data-subscribe-help="" style={{ color: 'var(--sig-bright)', fontWeight: 600, display: 'inline-block', padding: '12px 10px', margin: '-12px -10px' }}>
+              Ask us
+            </Link>
+          </p>
+
           <button
             onClick={() => navigate('/settings?section=billing')}
             style={{

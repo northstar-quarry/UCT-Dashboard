@@ -437,7 +437,7 @@ function FocusList({ mode, onMode, modeTabs = null, boardTier = null }) {
           {metaError && !meta && (
             // The list still renders with the current screen; only the filter registry is missing.
             <div className={styles.metaNote} role="alert">
-              <span>Filters couldn&apos;t be loaded, so the drawer is empty for now.</span>
+              <span>Filters couldn&apos;t be loaded.</span>
               <button type="button" className={styles.btn} onClick={retryMeta}>Retry</button>
             </div>
           )}
@@ -450,7 +450,7 @@ function FocusList({ mode, onMode, modeTabs = null, boardTier = null }) {
         onPrev={stepPrev} onNext={stepNext} canPrev={sel.index > 0} canNext={sel.index < listRows.length - 1 || listHasMore}>
         <ChartPane {...paneProps} phone />
       </PhoneChartSheet>
-      <FiltersDrawer open={filtersOpen} onClose={() => setFiltersOpen(false)} meta={meta} filters={s.filters} logic={s.logic}
+      <FiltersDrawer open={filtersOpen} onClose={() => setFiltersOpen(false)} meta={meta} metaError={metaError} onRetry={retryMeta} filters={s.filters} logic={s.logic}
         onSetFilter={ed.setFilter} onClear={() => { ed.clearFilters(); ed.setLogic(null) }} onSetLogic={ed.setLogic}
         count={capToTopN(count, s.baseSpec)} countLoading={countLoading} countError={countError} lists={lists} />
       <Sheet open={sheet === 'howto'} onClose={() => setSheet(null)} variant="auto" title={howTo?.title || 'How to use this screen'}

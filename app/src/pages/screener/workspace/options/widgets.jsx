@@ -25,7 +25,7 @@ const EMPTY = []
 const plural = (n, one) => `${count(n)} ${n === 1 ? one : `${one}s`}`
 const contractWords = r => [expiryLabel(r.expiration), strikeLabel(r.strike)].filter(Boolean).join(' ') // OptionTable says call or put after it
 const closeOf = data => `Close of ${dayWords(data.session) || 'the last day'}`
-const Choice = ({ label, value, options, onChange }) => <span className={own.choice}><span aria-hidden="true">{label}</span><ChoiceMenu ariaLabel={label} value={value} options={options} onChange={onChange} /></span>
+const Choice = ({ label, value, options, onChange }) => <span className={own.choice}><span aria-hidden="true">{label}</span><ChoiceMenu ariaLabel={label} value={value} options={options} onChange={onChange} btnClassName={own.pick} /></span>
 
 // A column of a stock's own count has room for eight digits ("12,345,678" is 83px with the space beside it), of one contract's for seven (75px).
 const TOTAL = 84, ONE = 78

@@ -28,12 +28,15 @@ preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 const CAUTION = { state: 'caution', text: 'Leadership reverses hardest in rebounds after bear markets.', asof: '2026-12-23' }
 const W = (id, type, x, y, w, h, opts) => ({ id, type, x, y, w, h, color: 'A', ...(opts ? { opts } : {}) })
 const size = { clientWidth: 1200, clientHeight: 800 }
-const real = Object.fromEntries(Object.keys(size).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)]))
+const real = Object.fromEntries(Object.keys(size).map(k => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)])), realWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+// The title row as a browser would measure it: `wide` for what the name and the counts share, seven pixels a letter for the name (its count comes later).
 let wide
+const isTitle = el => /uctSlot/.test(el.className) && !!el.querySelector('[data-guide="screener.screens"]')
 beforeEach(() => {
   __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
-  wide = 543
-  for (const [k, value] of Object.entries(size)) Object.defineProperty(Element.prototype, k, { configurable: true, get() { return k === 'clientWidth' && this.dataset?.testid === 'results-w-r' ? wide : value } })
+  wide = 390
+  for (const [k, value] of Object.entries(size)) Object.defineProperty(Element.prototype, k, { configurable: true, get() { return k === 'clientWidth' && isTitle(this) ? wide : value } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return this.dataset.guide === 'screener.screens' ? this.querySelector('span').textContent.length * 7 : 0 } })
   net.starters = [LEADERS]
   net.market = CAUTION
   net.scan = () => RS_ROWS.map(r => ({ ...r, base_render: 'Climax Top', rs_flag: 'one_day_move', price: r.price ?? 100 }))
@@ -43,7 +46,7 @@ beforeEach(() => {
   pin([LEADERS.id])
   installFetch()
 })
-afterEach(async () => { await act(() => new Promise(r => setTimeout(r, 550))); for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d) })
+afterEach(async () => { await act(() => new Promise(r => setTimeout(r, 550))); for (const [k, d] of Object.entries(real)) if (d) Object.defineProperty(Element.prototype, k, d); Object.defineProperty(HTMLElement.prototype, 'offsetWidth', realWidth) })
 
 const open = () => render(
   <MemoryRouter><AuthContext.Provider value={{ user: { id: 'member-a' }, screenerNewTodayEnabled: true }}>
@@ -60,11 +63,27 @@ describe('above the first stock', () => {
     expect(screen.getAllByRole('button', { name: '2 dropped' })).toHaveLength(1)
     expect(list()).not.toContainElement(dropped)
     unmount()
-    wide = 340
+    wide = 187
     open()
     await first()
     const among = await screen.findByRole('button', { name: '2 dropped' })
     expect(within(list()).getByRole('button', { name: /^Filters/ }).parentElement).toContainElement(among)
+  })
+  test('with a few pixels less than the hairline between the two needs, the counts keep their place and the hairline goes', async () => {
+    const { unmount } = open()
+    await first()
+    const dropped = await screen.findByRole('button', { name: '2 dropped' }), counts = dropped.closest('[class*="counts"]')
+    expect(counts).not.toHaveAttribute('data-close')
+    const texts = document.querySelector('[data-guide="screener.screens"] span').textContent.length * 7 + (counts.textContent.length + 2) * 6.1 // the dot between the two has its spaces from the layout
+    unmount()
+    for (const [spare, beside, close] of [[30, true, false], [22, true, true], [12, false, false]]) {
+      wide = Math.ceil(texts) + spare
+      const { unmount: shut } = open()
+      await first()
+      const now = await screen.findByRole('button', { name: '2 dropped' })
+      expect([spare, !list().contains(now), !!now.closest('[data-close]')]).toEqual([spare, beside, close])
+      shut()
+    }
   })
   // The board opened on another screen than the strongest stocks.
   const onScreen = screenOf => {
@@ -93,7 +112,7 @@ describe('above the first stock', () => {
   test('a plain list with a long name says it under the stocks, never among the controls', async () => {
     const PLAIN = { id: 'starter_long', name: 'A rather long name for a ready-made screen', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] } }
     onScreen(PLAIN)
-    wide = 430
+    wide = 277
     open()
     await first()
     const dropped = await screen.findByRole('button', { name: '2 dropped' })

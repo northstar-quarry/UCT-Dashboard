@@ -160,6 +160,8 @@ FOLLOWER_ROUTES: dict[str, str] = {
                           "oldest bar held or any other symbol hands off. Rail: tests/test_crypto_mirror.py",
     "/api/crypto/quote/{symbol}": "HIT-ONLY: crypto_mirror.quote_ok, the same stores: a quote the leader read within "
                                   "4 minutes with the live price laid over it; else hands off",
+    "/api/stream/coins": "names of coins whose price changed, from the leader's live prices read from RAM (crypto_push, "
+                         "crypto_mirror.sync); asks no vendor, starts no job; its listeners are this process's own pages",
     "/api/crypto/pairs": "with symbol=: the pair list's file and the site's tickers, one lookup; the whole list (it "
                          "ranks by a market read) hands off",
     "/api/single-stock-etfs/{symbol}": "require_paid (DB) + ss.read_family: a read-only SQLite read every time, no "
@@ -172,6 +174,11 @@ FOLLOWER_ROUTES: dict[str, str] = {
                                    "nothing in memory",
     "/api/screener/grammar": "the grammar as code (grammar.describe): the field registry and env flags, the same in "
                              "every process",
+    # (2026-12-28) after a restart the leader took 3 to 30 s over the filters' names while followers ran scans in 0.2 s
+    "/api/screener/meta": "the filter registry as code + the ranges and choices the leader measures and saves beside "
+                          "screener.db (screener/distribution.py) + the member's own lists and scans, SQLite rows read per "
+                          "request. Rows newer than the saved copy: the copy is served and the leader is left a note "
+                          "(screener/shared_state.py). No copy at all hands off",
 }
 
 #: ⭐ (2026-12-24) A POST THAT ONLY READS: a screen to run is sent in a body because it does not fit an address. Template
@@ -224,6 +231,7 @@ FEED_ROUTES: dict[str, str] = {
     "/api/stream/prices": "the live price feed (stream.py); the SPA reconnects and falls back to REST polling",
     "/api/stream/bars": "the live bar feed (stream.py); the chart reconnects and re-merges by (ticker, tf, ts)",
     "/api/stream/quotes": "the quote feed (quote_stream.py)",
+    "/api/stream/coins": "a coin's price changed (crypto_stream.py); the page asks on its own clock until it reconnects",
     "/api/stream/time-and-sales/{sym}": "the time & sales tape (time_and_sales.py)",
     "/api/live/massive/stream": "the flow tape (massive_stream_router.py, or flow_proxy's passthrough)",
     "/api/live/massive/curated-stream": "the curated flow tape (massive_stream_router.py)",

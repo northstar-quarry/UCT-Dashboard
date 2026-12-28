@@ -5511,12 +5511,78 @@
       ]
     },
     {
+      "ticker": "SCR:BLENDED_GROWTH",
+      "family": "uct_screener_symbol",
+      "field": "blended_growth",
+      "period": null,
+      "venue": "bars",
+      "words": "the blended growth rate in percent: the screener's blend of quarterly EPS growth and quarterly sales growth, each against the same quarter twelve months earlier, EPS weighing more, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:CAPEX_TO_REVENUE",
+      "family": "uct_screener_symbol",
+      "field": "capex_to_revenue",
+      "period": null,
+      "venue": "bars",
+      "words": "the capital spending as a percent of revenue (capex to revenue), trailing twelve month, the data vendor's figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:CASH_RATIO",
+      "family": "uct_screener_symbol",
+      "field": "cash_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "the cash ratio: cash and equivalents divided by current liabilities, a ratio and not a percent; the data vendor's figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:CURRENT_RATIO",
+      "family": "uct_screener_symbol",
+      "field": "current_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "the current ratio: current assets divided by current liabilities, a ratio and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:DAYS_TO_LOCKUP",
       "family": "uct_screener_symbol",
       "field": "days_to_lockup",
       "period": null,
       "venue": "bars",
       "words": "the days to the IPO lockup expiry, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:DEBT_TO_EQUITY",
+      "family": "uct_screener_symbol",
+      "field": "debt_to_equity",
+      "period": null,
+      "venue": "bars",
+      "words": "the debt to equity ratio (D/E): total debt divided by shareholders' equity, a ratio and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:DIVIDEND_YIELD",
+      "family": "uct_screener_symbol",
+      "field": "dividend_yield",
+      "period": null,
+      "venue": "bars",
+      "words": "the dividend yield in percent: trailing twelve month dividends per share divided by the share price; a stock with no dividend reads 0 on recent sessions and has no value on older rebuilt sessions, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5533,12 +5599,67 @@
       ]
     },
     {
+      "ticker": "SCR:EBITDA_MARGIN",
+      "family": "uct_screener_symbol",
+      "field": "ebitda_margin",
+      "period": null,
+      "venue": "bars",
+      "words": "the EBITDA margin in percent: trailing twelve month EBITDA divided by revenue, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EBIT_MARGIN",
+      "family": "uct_screener_symbol",
+      "field": "ebit_margin",
+      "period": null,
+      "venue": "bars",
+      "words": "the EBIT margin in percent: trailing twelve month earnings before interest and taxes divided by revenue, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:ENTERPRISE_VALUE",
+      "family": "uct_screener_symbol",
+      "field": "enterprise_value",
+      "period": null,
+      "venue": "bars",
+      "words": "the enterprise value in dollars (EV): market value plus debt less cash, the data vendor's figure; a dollar figure, never in millions, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_ACCEL_REPORTS",
+      "family": "uct_screener_symbol",
+      "field": "eps_accel_reports",
+      "period": null,
+      "venue": "bars",
+      "words": "the number of consecutive earnings reports in which EPS growth against the same quarter twelve months earlier exceeded the report before it (EPS acceleration); 0 when the newest report did not accelerate, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:EPS_BEAT_STREAK",
       "family": "uct_screener_symbol",
       "field": "eps_beat_streak",
       "period": null,
       "venue": "bars",
       "words": "the earnings beat streak: reported quarters in a row that beat the EPS consensus, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_GROWTH_NEXT_Q",
+      "family": "uct_screener_symbol",
+      "field": "eps_growth_next_q",
+      "period": null,
+      "venue": "bars",
+      "words": "the EPS growth in percent that the analyst consensus for the next quarter implies against the same quarter twelve months earlier (next quarter EPS growth estimate); an estimate, never a reported figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5566,12 +5687,67 @@
       ]
     },
     {
+      "ticker": "SCR:EPS_STREAK_25",
+      "family": "uct_screener_symbol",
+      "field": "eps_streak_25",
+      "period": null,
+      "venue": "bars",
+      "words": "the number of consecutive quarters, from the newest reported quarter, with diluted EPS growing a quarter or more against the same quarter twelve months earlier (EPS growth streak), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:EPS_SURPRISE_LAST",
       "family": "uct_screener_symbol",
       "field": "eps_surprise_last",
       "period": null,
       "venue": "bars",
       "words": "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EPS_YOY_LAST",
+      "family": "uct_screener_symbol",
+      "field": "eps_yoy_last",
+      "period": null,
+      "venue": "bars",
+      "words": "the EPS growth in percent of the newest earnings report against the same quarter twelve months earlier, on the analyst basis (EPS growth of the newest report); no value when the earlier quarter was a loss, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EV_EBITDA",
+      "family": "uct_screener_symbol",
+      "field": "ev_ebitda",
+      "period": null,
+      "venue": "bars",
+      "words": "the enterprise value to EBITDA ratio (EV/EBITDA): enterprise value divided by trailing twelve month EBITDA, a ratio and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EV_FCF",
+      "family": "uct_screener_symbol",
+      "field": "ev_fcf",
+      "period": null,
+      "venue": "bars",
+      "words": "the enterprise value to free cash flow ratio (EV/FCF): enterprise value divided by trailing twelve month free cash flow, a ratio and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:EV_SALES",
+      "family": "uct_screener_symbol",
+      "field": "ev_sales",
+      "period": null,
+      "venue": "bars",
+      "words": "the enterprise value to sales ratio (EV/Sales, EV/revenue): enterprise value divided by trailing twelve month revenue, a ratio and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5632,12 +5808,34 @@
       ]
     },
     {
+      "ticker": "SCR:FLOAT_PCT",
+      "family": "uct_screener_symbol",
+      "field": "float_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the float as a percent of shares outstanding (float percent, free float percent), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:FUND_NET_ADDS",
       "family": "uct_screener_symbol",
       "field": "fund_net_adds",
       "period": null,
       "venue": "bars",
       "words": "fund adds: funds adding to or opening a stake less funds cutting or selling out, from 13F filings (the fund adds count), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:GUIDE_EPS_VS_EST",
+      "family": "uct_screener_symbol",
+      "field": "guide_eps_vs_est",
+      "period": null,
+      "venue": "bars",
+      "words": "the company's own EPS guidance for the next quarter against the analyst consensus, as a percent of the consensus (EPS guidance against the estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5654,12 +5852,34 @@
       ]
     },
     {
+      "ticker": "SCR:INDEX_DOW",
+      "family": "uct_screener_symbol",
+      "field": "index_dow",
+      "period": null,
+      "venue": "bars",
+      "words": "Dow Jones Industrials membership (the Dow, DJIA, the thirty Dow stocks), 1 a member of the index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:INDEX_NDX",
       "family": "uct_screener_symbol",
       "field": "index_ndx",
       "period": null,
       "venue": "bars",
       "words": "Nasdaq-100 membership, 1 a member of the Nasdaq-100 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:INDEX_R2K",
+      "family": "uct_screener_symbol",
+      "field": "index_r2k",
+      "period": null,
+      "venue": "bars",
+      "words": "Russell 2000 membership (R2K, the small-cap index), 1 a member of the Russell 2000 index, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5731,6 +5951,17 @@
       ]
     },
     {
+      "ticker": "SCR:INTEREST_COVERAGE",
+      "family": "uct_screener_symbol",
+      "field": "interest_coverage",
+      "period": null,
+      "venue": "bars",
+      "words": "the interest coverage ratio: operating earnings divided by interest expense, a ratio and not a percent; the data vendor's figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:IV_PERCENTILE",
       "family": "uct_screener_symbol",
       "field": "iv_percentile",
@@ -5748,6 +5979,28 @@
       "period": null,
       "venue": "bars",
       "words": "the IV rank, 0-100 (where the latest implied volatility sits between its 52-week low and high), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:LT_DEBT_TO_CAPITAL",
+      "family": "uct_screener_symbol",
+      "field": "lt_debt_to_capital",
+      "period": null,
+      "venue": "bars",
+      "words": "the long-term debt to capital ratio: long-term debt divided by total capital, a fraction and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:NET_DEBT_TO_EBITDA",
+      "family": "uct_screener_symbol",
+      "field": "net_debt_to_ebitda",
+      "period": null,
+      "venue": "bars",
+      "words": "the net debt to EBITDA ratio: total debt less cash, divided by trailing twelve month EBITDA, a ratio and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5830,6 +6083,17 @@
       ]
     },
     {
+      "ticker": "SCR:PAYOUT_RATIO",
+      "family": "uct_screener_symbol",
+      "field": "payout_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "the dividend payout ratio in percent: trailing twelve month dividends divided by earnings, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:PEG",
       "family": "uct_screener_symbol",
       "field": "peg",
@@ -5847,6 +6111,39 @@
       "period": null,
       "venue": "bars",
       "words": "the forward PE (forward P/E: price over the consensus forward earnings estimate), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:POST_EARN_DRIFT_5D",
+      "family": "uct_screener_symbol",
+      "field": "post_earn_drift_5d",
+      "period": null,
+      "venue": "bars",
+      "words": "the post earnings drift in percent: the price change across the five sessions after the newest earnings report's opening session; no value until the fifth session after it, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:P_OCF",
+      "family": "uct_screener_symbol",
+      "field": "p_ocf",
+      "period": null,
+      "venue": "bars",
+      "words": "the price to operating cash flow ratio (P/OCF, price to cash flow): market value divided by trailing twelve month operating cash flow, a ratio and not a percent, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:QUICK_RATIO",
+      "family": "uct_screener_symbol",
+      "field": "quick_ratio",
+      "period": null,
+      "venue": "bars",
+      "words": "the quick ratio: liquid current assets divided by current liabilities, a ratio and not a percent; the data vendor's figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5896,12 +6193,177 @@
       ]
     },
     {
+      "ticker": "SCR:REV_ACCEL_Q",
+      "family": "uct_screener_symbol",
+      "field": "rev_accel_q",
+      "period": null,
+      "venue": "bars",
+      "words": "the number of consecutive quarters in which sales growth against the same quarter twelve months earlier exceeded the quarter before it (sales acceleration); 0 when the newest quarter did not accelerate, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RND_TO_REVENUE",
+      "family": "uct_screener_symbol",
+      "field": "rnd_to_revenue",
+      "period": null,
+      "venue": "bars",
+      "words": "the research and development spending as a percent of revenue (R&D to revenue), trailing twelve month; no value, never 0, for a company that reports none, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:ROCE",
+      "family": "uct_screener_symbol",
+      "field": "roce",
+      "period": null,
+      "venue": "bars",
+      "words": "the return on capital employed in percent (ROCE), the data vendor's figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:ROIC",
+      "family": "uct_screener_symbol",
+      "field": "roic",
+      "period": null,
+      "venue": "bars",
+      "words": "the return on invested capital in percent (ROIC), the data vendor's figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:RRG_QUADRANT",
       "family": "uct_screener_symbol",
       "field": "rrg_quadrant",
       "period": null,
       "venue": "bars",
       "words": "the RRG rotation quadrant against SPY: 1 Leading, 2 Weakening, 3 Lagging, 4 Improving, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RS_LEADERS_MEMBER",
+      "family": "uct_screener_symbol",
+      "field": "rs_leaders_member",
+      "period": null,
+      "venue": "bars",
+      "words": "UCT RS Leaders list membership, 1 on a session the stock is on UCT's RS Leaders list, else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RS_RATING_1M",
+      "family": "uct_screener_symbol",
+      "field": "rs_rating_1m",
+      "period": null,
+      "venue": "bars",
+      "words": "the one month relative strength rating, 1-99 (the one month price return ranked against every rated stock) (RS 1M); not the RS Rating itself (EV-FRR-D0), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RS_RATING_3M",
+      "family": "uct_screener_symbol",
+      "field": "rs_rating_3m",
+      "period": null,
+      "venue": "bars",
+      "words": "the three month relative strength rating, 1-99 (the price return across one, two and three months ranked against every rated stock) (RS 3M); not the RS Rating itself (EV-FRR-D0), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RS_RATING_6M",
+      "family": "uct_screener_symbol",
+      "field": "rs_rating_6m",
+      "period": null,
+      "venue": "bars",
+      "words": "the six month relative strength rating, 1-99 (the three and six month price return ranked against every rated stock, the newest three months weighing more) (RS 6M); not the RS Rating itself (EV-FRR-D0), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:RS_RATING_9M",
+      "family": "uct_screener_symbol",
+      "field": "rs_rating_9m",
+      "period": null,
+      "venue": "bars",
+      "words": "the nine month relative strength rating, 1-99 (the three, six and nine month price return ranked against every rated stock, the newest three months weighing more) (RS 9M); not the RS Rating itself (EV-FRR-D0), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SALES_ACCEL_REPORTS",
+      "family": "uct_screener_symbol",
+      "field": "sales_accel_reports",
+      "period": null,
+      "venue": "bars",
+      "words": "the number of consecutive earnings reports in which sales growth against the same quarter twelve months earlier exceeded the report before it (sales acceleration); 0 when the newest report did not accelerate, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SALES_BEAT_STREAK",
+      "family": "uct_screener_symbol",
+      "field": "sales_beat_streak",
+      "period": null,
+      "venue": "bars",
+      "words": "the sales beat streak: consecutive earnings reports in which revenue beat the analyst consensus, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SALES_GROWTH_NEXT_Q",
+      "family": "uct_screener_symbol",
+      "field": "sales_growth_next_q",
+      "period": null,
+      "venue": "bars",
+      "words": "the sales growth in percent that the analyst consensus for the next quarter implies against the same quarter twelve months earlier (next quarter sales growth estimate); an estimate, never a reported figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SALES_SURPRISE_LAST",
+      "family": "uct_screener_symbol",
+      "field": "sales_surprise_last",
+      "period": null,
+      "venue": "bars",
+      "words": "the revenue surprise in percent of the newest earnings report: reported revenue against the analyst consensus (sales surprise, revenue beat), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SALES_YOY_LAST",
+      "family": "uct_screener_symbol",
+      "field": "sales_yoy_last",
+      "period": null,
+      "venue": "bars",
+      "words": "the sales growth in percent of the newest earnings report against the same quarter twelve months earlier (sales growth of the newest report), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SBC_TO_REVENUE",
+      "family": "uct_screener_symbol",
+      "field": "sbc_to_revenue",
+      "period": null,
+      "venue": "bars",
+      "words": "the stock compensation as a percent of revenue (SBC to revenue), trailing twelve month, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -5951,6 +6413,39 @@
       ]
     },
     {
+      "ticker": "SCR:SHARES_CHG_1Y",
+      "family": "uct_screener_symbol",
+      "field": "shares_chg_1y",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent change in shares outstanding against about twelve months earlier, split-adjusted (dilution, buyback), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SHORT_FLOAT_PCT",
+      "family": "uct_screener_symbol",
+      "field": "short_float_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the shares sold short as a percent of the float (short float, short interest percent of float), from FINRA's short interest reports, so it changes only with the next report, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:SHORT_INTEREST_CHG_PCT",
+      "family": "uct_screener_symbol",
+      "field": "short_interest_chg_pct",
+      "period": null,
+      "venue": "bars",
+      "words": "the percent change in shares sold short from one FINRA short interest report to the next (short interest change): a positive value is more shares short, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SCR:SPONSORSHIP",
       "family": "uct_screener_symbol",
       "field": "sponsorship",
@@ -5979,6 +6474,17 @@
       "period": null,
       "venue": "bars",
       "words": "the Weinstein stage 4 flag, 1 in stage 4 (the mirror of stage 2), else 0, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SCR:TAX_RATE",
+      "family": "uct_screener_symbol",
+      "field": "tax_rate",
+      "period": null,
+      "venue": "bars",
+      "words": "the effective tax rate in percent: trailing twelve month income tax divided by pretax income; the data vendor's figure, the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]

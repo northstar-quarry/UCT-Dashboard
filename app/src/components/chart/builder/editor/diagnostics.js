@@ -211,7 +211,8 @@ export function toDiagnostics(doc, refusal) {
 
 /** Lint severities the editor status panel's line marks render as
  *  (`builder/editorStatus.js::lineMarks`). The refusal above stays `error`. */
-const MARK_SEVERITY = Object.freeze({ withheld: 'warning', 'may-withhold': 'info', note: 'info' })
+// (2026-12-27) `error`: the line a JavaScript indicator's own run stopped on (`studio/ScriptCodeView.jsx`)
+const MARK_SEVERITY = Object.freeze({ withheld: 'warning', 'may-withhold': 'info', note: 'info', error: 'error' })
 
 /**
  * ⭐ The Pine editor status panel's per-line marks → whole-line lint diagnostics.

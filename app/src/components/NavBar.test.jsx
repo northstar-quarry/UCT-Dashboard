@@ -215,7 +215,7 @@ test('the rail links a paid member to the alert center, outside the measured NAV
   })))
   try {
     renderWithProviders(<NavBar />, { route: '/charts' })
-    const link = await screen.findByRole('link', { name: /^alerts$/i })
+    const link = await screen.findByRole('link', { name: /^my alerts$/i })
     expect(link).toHaveAttribute('href', '/alerts')
     expect(NAV_ITEMS.some((i) => i.to === '/alerts'), 'a NAV_ITEMS route needs a viewport measurement').toBe(false)
   } finally {
@@ -271,7 +271,7 @@ describe('the Help row', () => {
   test('takes the row class its neighbours have, so it is the same height and has the same hover and pill', async () => {
     stub({ plan: 'pro' })
     show()
-    const alerts = await screen.findByRole('link', { name: /^alerts$/i })
+    const alerts = await screen.findByRole('link', { name: /^my alerts$/i })
     const rowClasses = helpRow().className.split(/\s+/)
     const itemClass = alerts.className.split(/\s+/)[0]
     expect(itemClass).toMatch(/item/)

@@ -10,7 +10,7 @@ export default function Privacy() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Privacy Policy</h1>
-      <p className={styles.subheading}>Last updated: December 26, 2026</p>
+      <p className={styles.subheading}>Last updated: December 28, 2026</p>
 
       <div className={styles.prose}>
         <h2>Who we are</h2>
@@ -295,7 +295,7 @@ export default function Privacy() {
             recent encrypted copies. Something you delete can remain in those copies for up to 14
             days before it is overwritten.
           </li>
-          <li><strong>Report pictures and recordings</strong> — deleted 180 days after the conversation they belong to is closed. Reports sent through Discord are deleted 180 days after we handle them and are never kept longer than 545 days</li>
+          <li><strong>Report pictures, recordings and pictures in our replies</strong> — deleted 180 days after the conversation they belong to is closed. Reports sent through Discord are deleted 180 days after we handle them and are never kept longer than 545 days</li>
           <li><strong>Data sent to AI providers</strong> — kept by the provider only as their terms allow (see Section 3)</li>
           <li><strong>Deleted accounts</strong> — when you ask us to delete your account, your account and its data are deleted within 30 days of the request (a request made in Settings is carried out on day 30, and you can cancel it until then); copies in our backups are overwritten within 14 days after that, and a backup that is restored deletes deleted accounts again before it is used. Every part of our service that stores data under your account is erased by this deletion. What is deleted, and the few things that are kept, are listed on the <Link to="/delete-account">Delete your account</Link> page</li>
         </ul>
