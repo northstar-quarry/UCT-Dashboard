@@ -22382,9 +22382,12 @@ function StockChartBody({
   // the range the pointer is on ({ val, first }: the first row drawn when it was last prepared). Older rows drawn meanwhile drop
   // what the rest prepared (every series was set again), so it is prepared again after the paint that shows them.
   const rangeRestedRef = useRef(null)
+  // ⛔ (closureChains STRICT) the first row's TIME, read in the render: a closure that names `filteredBars` puts the array in this
+  // render's scope, and every callback made in it then keeps that symbol's rows alive after the chart has left it
+  const _firstRowT = filteredBars?.[0]?.t
   useEffect(() => {
     const on = rangeRestedRef.current
-    const first = filteredBars?.[0]?.t
+    const first = _firstRowT
     if (!on || on.first === first) return undefined
     on.first = first
     return afterPaint(() => { if (rangeRestedRef.current === on && !pendingNavRef.current) prepareRange(on.val) })
