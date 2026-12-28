@@ -31,6 +31,32 @@ class AlertCreate(BaseModel):
     # is a FIXED level: snapshotted at creation and thereafter independent of the
     # drawing, which is exactly what the seeded price-context alerts are.
     drawing_id: Optional[str] = None
+    # Alerts v2 (2026-12-28): the member's note and the alert template it was set with (see `_note`, `_template_id`).
+    note: Optional[str] = None
+    template_id: Optional[str] = None
+
+
+#: A note is one line the member reads in the alert ("breakout level from the base"), never a document.
+NOTE_MAX = 200
+
+
+def _note(raw) -> Optional[str]:
+    if raw is None:
+        return None
+    text = " ".join(str(raw).split())          # one line: no newlines or runs of spaces
+    if len(text) > NOTE_MAX:
+        raise HTTPException(status_code=400, detail=f"A note is at most {NOTE_MAX} characters")
+    return text or None
+
+
+def _template_id(raw) -> Optional[str]:
+    """A template id is the client's own short key (alerts2/alertSettings.js): kept as given, bounded."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if len(text) > 40 or not all(c.isalnum() or c in "-_" for c in text):
+        raise HTTPException(status_code=400, detail="template_id is not a template key")
+    return text or None
 
 
 @router.get("/api/watchlist-alerts")
@@ -81,6 +107,7 @@ def create_alert(body: AlertCreate, user: dict = Depends(get_current_user)):
         user["id"], body.sym, body.target_price, body.direction,
         alert_type=alert_type, anchors=anchors, drawing_id=body.drawing_id,
         expires_at=_expiry(body.expires_at), repeat=bool(body.repeat),
+        note=_note(body.note), template_id=_template_id(body.template_id),
     )
 
 
@@ -129,6 +156,9 @@ class AlertEdit(BaseModel):
     direction: str
     expires_at: Optional[str] = None
     repeat: Optional[bool] = None
+    # Alerts v2: left out = unchanged; null or "" clears.
+    note: Optional[str] = None
+    template_id: Optional[str] = None
 
 
 # ⛔ DECLARED AFTER `/bound/{drawing_id}` (first match wins, see above).
@@ -147,8 +177,27 @@ def edit_alert(alert_id: str, body: AlertEdit, user: dict = Depends(get_current_
         extra["expires_at"] = _expiry(body.expires_at)
     if body.repeat is not None:
         extra["repeat"] = bool(body.repeat)
+    if "note" in body.model_fields_set:
+        extra["note"] = _note(body.note)
+    if "template_id" in body.model_fields_set:
+        extra["template_id"] = _template_id(body.template_id)
     out = watchlist_alert_service.edit_alert(
         user["id"], alert_id, target_price=body.target_price, direction=body.direction, **extra)
+    if out is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    if isinstance(out, str):
+        raise HTTPException(status_code=409, detail=out)
+    return out
+
+
+class PauseBody(BaseModel):
+    paused: bool
+
+
+@router.post("/api/watchlist-alerts/{alert_id}/pause")
+def pause_alert(alert_id: str, body: PauseBody, user: dict = Depends(get_current_user)):
+    """Alerts v2 (2026-12-28): pause (kept, not checked) or resume one of the member's waiting alerts."""
+    out = watchlist_alert_service.set_paused(user["id"], alert_id, bool(body.paused))
     if out is None:
         raise HTTPException(status_code=404, detail="Alert not found")
     if isinstance(out, str):

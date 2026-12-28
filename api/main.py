@@ -291,6 +291,7 @@ from api.routers import community as community_router
 from api.routers import watchlists as watchlists_router
 from api.routers import ticker_tags as ticker_tags_router
 from api.routers import watchlist_alerts as watchlist_alerts_router
+from api.routers import alert_sounds as alert_sounds_router
 from api.routers import stream as stream_router
 from api.routers import rs_ranking as rs_ranking_router
 from api.routers import intelligence as intelligence_router
@@ -13541,6 +13542,7 @@ app.include_router(market_calendar_router.router)  # public: NYSE full closures,
 app.include_router(watchlists_router.router)
 app.include_router(ticker_tags_router.router)
 app.include_router(watchlist_alerts_router.router)
+app.include_router(alert_sounds_router.router)          # Alerts v2: a member's own alert sounds
 app.include_router(stream_router.router, dependencies=_OPEN_READS)
 # Pushed real-time list prices (/api/stream/quotes), dark behind QUOTE_STREAM_ENABLED. Also served by stream-edge.
 from api.routers import quote_stream as quote_stream_router  # noqa: E402
