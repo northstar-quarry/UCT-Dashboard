@@ -132,7 +132,7 @@
       "id": "COR-15",
       "mutant": "an answer whose figures are still being gathered is held for the whole hold",
       "file": "api/services/indicator_scan.py",
-      "from": "    if any(fds.is_gathering(why) for why in got[1].values()):\n        return got",
+      "from": "    if dr.passing(got[1]):\n        return got",
       "to": "    if False:\n        return got",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_nor_is_it_held_when_another_output"
@@ -141,7 +141,7 @@
       "id": "COR-16",
       "mutant": "no answer is ever held",
       "file": "api/services/indicator_scan.py",
-      "from": "    if any(fds.is_gathering(why) for why in got[1].values()):\n        return got",
+      "from": "    if dr.passing(got[1]):\n        return got",
       "to": "    if True:\n        return got",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_other_reads.py tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_CONTROL_a_figure_in_hand_is_held_for_the_ttl"

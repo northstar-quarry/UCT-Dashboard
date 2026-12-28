@@ -281,6 +281,14 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
     return columns, skipped
 
 
+def passing(skipped: Mapping[str, str]) -> bool:
+    """Does any of these reasons say the answer is on its way (figures still being gathered,
+    ``ast_data_supply.is_gathering``)? Such an answer is for now only: a cache must not hold it
+    (``indicator_scan.columns_on``)."""
+    from api.services import ast_data_supply as fds
+    return any(fds.is_gathering(why) for why in (skipped or {}).values())
+
+
 def _unsupplied_data(definition: Mapping[str, Any], kind: str, fn: Any, bars: Sequence[Mapping[str, Any]], tf: str,
                      sym: str) -> Optional[str]:
     """Why an output that reads UCT data has nothing to show, when the reason is that the server's supply could not

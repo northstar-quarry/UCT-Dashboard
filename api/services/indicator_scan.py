@@ -388,8 +388,7 @@ def columns_on(row: Mapping[str, Any], outputs: Sequence[str], sym: str, bars: L
         got = dr.compute_columns(row, bars, sym, tf, outputs=list(outputs), **more)
     # ⭐⭐ (2026-12-28, seen on production) an answer that says its figures are still being gathered is not held: the
     # next ask may have them, and holding it showed a blank for the whole of the hold
-    from api.services import ast_data_supply as fds
-    if any(fds.is_gathering(why) for why in got[1].values()):
+    if dr.passing(got[1]):
         return got
     with _CACHE_LOCK:
         _CACHE[key] = _pack(got)
