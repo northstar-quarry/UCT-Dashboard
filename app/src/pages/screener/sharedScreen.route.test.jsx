@@ -53,6 +53,11 @@ const SCREEN = Object.freeze({
   },
   is_public: true,
   share_token: TOKEN,
+  // The registry's words for these rules, as the server sends them with the screen (`filters.wording`).
+  words: [
+    { key: 'rs_rank', label: 'RS Rank', type: 'range', unit: null, presets: [] },
+    { key: 'pct_vs_ema20', label: 'EMA20 Distance', type: 'range', unit: '%', presets: [] },
+  ],
 })
 
 const H = { calls: [], screen: SCREEN }
@@ -117,8 +122,23 @@ describe('🔴 a share link opens the screen it points at', () => {
   it('the filters that were shared are the ones on screen', async () => {
     open(sharedScreenPath(TOKEN))
     const list = await screen.findByTestId('shared-screen-filters', {}, { timeout: 15000 })
-    // Derived from the fixture's own spec, so a page that invented labels reds.
-    for (const f of SCREEN.spec.filters) expect(list).toHaveTextContent(f.key)
+    // Said as the Screener itself says them, for a reader with no plan and so no filter registry; never by a column's key
+    // (until 2026-12-28 this page read "pct_vs_ema20: -2 to 2" to whoever opened a link).
+    expect([...list.children].map(li => li.textContent)).toEqual(['RS Rank: ≥ 80', '2% below to 2% above the 20-day exp. avg'])
+    expect(screen.getByTestId('shared-screen')).toHaveTextContent('Sorted byRS Rank ↓')
+    for (const f of SCREEN.spec.filters) expect(screen.getByTestId('shared-screen').textContent).not.toContain(f.key)
+  }, 40000)
+
+  it('without those words the page still says no column key, and custom criteria are not "no filters"', async () => {
+    H.screen = { ...SCREEN, words: undefined }
+    const { unmount } = open(sharedScreenPath(TOKEN))
+    const card = await screen.findByTestId('shared-screen', {}, { timeout: 15000 })
+    for (const f of SCREEN.spec.filters) expect(card.textContent).not.toContain(f.key)
+    unmount()
+    H.screen = { ...SCREEN, spec: { filters: [], logic: { any: [{ key: 'price', op: 'gte', min: 5 }] } } }
+    open(sharedScreenPath(TOKEN))
+    expect(await screen.findByTestId('shared-screen-filters', {}, { timeout: 15000 })).toHaveTextContent('Custom criteria')
+    expect(screen.queryByTestId('shared-screen-nofilters')).toBeNull()
   }, 40000)
 
   it('and the recipient is told what did and did not cross the line', async () => {

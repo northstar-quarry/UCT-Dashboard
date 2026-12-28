@@ -25,33 +25,35 @@
 // leaves the recipient guessing whether they are looking at somebody's
 // positions is the failure mode worth spending pixels on.
 //
-// ⛔ NO `/api/screener/meta` READ. Pretty filter labels live behind
+// ⛔ NO `/api/screener/meta` READ. The filter registry lives behind
 // `require_paid`, and this page's whole reason to exist is that the reader may
-// have no plan at all. `chipLabel` already takes a `{label, presets}` def and
-// `FilterChips` already passes `{label: key, presets: []}` for keys the
-// registry does not know — so the same fallback renders `rs_rank: ≥ 80` for
-// everybody rather than a blank chip for the logged-out.
+// have no plan at all. So the screen brings the registry's words for its own
+// rules (`words`, server `filters.wording`), and they read here as they do in the
+// Screener. `bareDef` is what every Screener surface says of a key it has no words
+// for: never a blank chip, never the key itself.
 
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import UIcon from '../../components/ui/UIcon'
-import { chipLabel } from './chipLabel'
+import { bareDef, bareName } from './focus/bareDef'
+import { compactDigits, focusChipLabel, logicWords, plainColumnLabel } from './focus/plainWords'
 import { scannerPathForSharedScreen, sharedScreenReadUrl } from './screenShareLink'
 import styles from './SharedScreen.module.css'
 
 /** One filter of the shared spec, in words.
- *  ⛔ Derived from the spec that was shared — this file invents no label. */
-function filterLabel(f) {
+ *  ⛔ Derived from the spec that was shared and the registry's own words — this file invents no label. */
+function filterLabel(f, words) {
   if (!f || !f.key) return ''
   const { key, ...rest } = f
-  return chipLabel({ label: key, presets: [] }, rest) || key
+  const def = words.get(key) || bareDef(key)
+  return compactDigits(focusChipLabel(def, rest)) || def.label
 }
 
 /** The screen's sort, in words, or `null` when the spec did not carry one. */
-export function sortLabel(spec) {
+export function sortLabel(spec, words = new Map()) {
   const sort = spec && spec.sort
   if (!sort || !sort.key) return null
-  return `${sort.key} ${sort.dir === 'asc' ? '↑' : '↓'}`
+  return `${plainColumnLabel(sort.key) || words.get(sort.key)?.label || bareName(sort.key)} ${sort.dir === 'asc' ? '↑' : '↓'}`
 }
 
 /**
@@ -112,8 +114,10 @@ export default function SharedScreen() {
 
   const { screen } = state
   const spec = screen.spec || {}
-  const filters = Array.isArray(spec.filters) ? spec.filters : []
-  const sort = sortLabel(spec)
+  const words = new Map((Array.isArray(screen.words) ? screen.words : []).map((d) => [d.key, d]))
+  const filters = (Array.isArray(spec.filters) ? spec.filters : []).map((f) => ({ key: f.key, said: filterLabel(f, words) }))
+  if (spec.logic) filters.push({ key: 'logic', said: logicWords(spec.logic) })
+  const sort = sortLabel(spec, words)
 
   return (
     <div className={styles.page}>
@@ -131,7 +135,7 @@ export default function SharedScreen() {
         ) : (
           <ul className={styles.chipRow} data-testid="shared-screen-filters">
             {filters.map((f) => (
-              <li key={f.key} className={styles.chip}>{filterLabel(f)}</li>
+              <li key={f.key} className={styles.chip}>{f.said}</li>
             ))}
           </ul>
         )}

@@ -174,6 +174,11 @@ FOLLOWER_ROUTES: dict[str, str] = {
                                    "nothing in memory",
     "/api/screener/grammar": "the grammar as code (grammar.describe): the field registry and env flags, the same in "
                              "every process",
+    # (2026-12-28) after a restart the leader took 3 to 30 s over the filters' names while followers ran scans in 0.2 s
+    "/api/screener/meta": "the filter registry as code + the ranges and choices the leader measures and saves beside "
+                          "screener.db (screener/distribution.py) + the member's own lists and scans, SQLite rows read per "
+                          "request. Rows newer than the saved copy: the copy is served and the leader is left a note "
+                          "(screener/shared_state.py). No copy at all hands off",
 }
 
 #: ⭐ (2026-12-24) A POST THAT ONLY READS: a screen to run is sent in a body because it does not fit an address. Template

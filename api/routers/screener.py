@@ -189,6 +189,9 @@ def screener_meta(user=Depends(require_paid)):
     """Filter registry + result views + filter categories (frontend-ready).
     The user rides along for one answer: whether the RS screens' keys and views are
     offered to them (RS_SCREENS_ENABLED at `admin` offers them to admins only)."""
+    from api.services.screener import distribution
+    if distribution.another_process_must_answer():
+        return hand_off_response()
     return scr_filters.meta(user_id=user["id"], user=user)
 
 
@@ -1427,4 +1430,5 @@ def screener_shared(share_token: str):
     rec = scr_saved.get_public(share_token)
     if not rec:
         raise HTTPException(status_code=404, detail="not found")
-    return rec
+    # The reader may have no plan, so the page cannot ask for the list of filters: the words for these come along.
+    return {**rec, "words": scr_filters.wording(rec.get("spec"))}

@@ -1,4 +1,5 @@
 import { chipLabel } from '../chipLabel'
+import { COLUMN_DEFS } from '../columnDefs'
 
 // Plain words for the Focus layout (owner decision 5, 2026-10-14). ONE place: the list's setup
 // line, the chart pane's facts and the sort menu all read it, so a column or a structure never
@@ -184,6 +185,10 @@ export const PLAIN_COLUMN_LABELS = {
 
 export const plainColumnLabel = key => PLAIN_COLUMN_LABELS[key] || null
 
+const keyWords = key => { const said = String(key || '').replace(/_+/g, ' ').trim(); return said.charAt(0).toUpperCase() + said.slice(1) }
+/** A column's name with no help from the registry: the plain one, else its own header. ⛔ Never the key. */
+export const bareName = key => plainColumnLabel(key) || COLUMN_DEFS[key]?.label || keyWords(key)
+
 // Preset labels are written to stand alone ("Over 4%"); mid-sentence the operator word reads
 // lowercase ("Avg daily range over 4%"). Only these words: a name, a ticker or an acronym keeps
 // its capitals.
@@ -203,7 +208,7 @@ export const yesNoWords = (label, spec) => (requiresFalse(spec.value) ? `Not ${/
 const SAID = { 'chg_pct_1d gte_col base_pivot_dist_pct': 'Closed at or under the buy point the day before' }
 const midSentence = s => String(s).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
 /** The sentence for a column-against-column rule, or null for any other. `labelOf`: a column's name when it has no plain one. */
-export function relationWords(key, label, spec, labelOf = k => k) {
+export function relationWords(key, label, spec, labelOf = bareName) {
   const side = SIDE[spec?.op]
   if (!side || !spec.other) return null
   return SAID[`${key} ${spec.op} ${spec.other}`] || `${label} ${side} ${midSentence(plainColumnLabel(spec.other) || labelOf(spec.other))}`
