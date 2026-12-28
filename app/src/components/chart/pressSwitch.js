@@ -29,7 +29,9 @@
 //       taken back before the paint if that commit did not draw the new candles (ChartPane `heldHead`)
 //   'quietResets'     uct.press.quietResets     VITE_PRESS_QUIET_RESETS      per-symbol state reads its initial value in the render
 //       that changes the symbol, and a write of the value already held calls React not at all (useKeyedState)
-// ⛔ THE LAST THREE move work PR #5868 moved, and that PR cost arrows: on only once the hidden layers' time from re-target to
+//   'tfUnsplit'       uct.press.tfUnsplit       VITE_PRESS_TF_UNSPLIT        the hidden layer a timeframe button names is drawn in
+//       one task and reports in it, as a list row's is, so the click finds it ready (chart/tfUnsplit.js)
+// ⛔ 'heldSpan', 'headerInRender' and 'quietResets' move work PR #5868 moved, and that PR cost arrows: on only once the hidden layers' time from re-target to
 // report and the share of arrows that swap have been measured with them.
 // ⛔ NEVER 'headerInRender' TOGETHER WITH DESIGN A'S `uct.press.earlyFit` UNTIL THE PAIR IS MEASURED (review of #6669, finding 9):
 // earlyFit reads the header's layout in a microtask of the commit that owes the read, which it takes to be the header's own commit,
@@ -40,7 +42,7 @@
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
 // turns it on for every browser that has not set the key. Anything else: off. Read once a page.
-// ⛔ THE SERVER'S CHART-SPEED KILL TURNS ALL EIGHT OFF, over a browser's '1' and the build's (`_ask`; lib/chartSpeed, CHART_SPEED_ENABLED=0
+// ⛔ THE SERVER'S CHART-SPEED KILL TURNS EVERY SWITCH HERE OFF, over a browser's '1' and the build's (`_ask`; lib/chartSpeed, CHART_SPEED_ENABLED=0
 // on web): one setting takes every press change of the sprint from every member at their next page load, with no rebuild.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
@@ -111,12 +113,13 @@ export function pressEarlyFitOn() {
 /** Tests: force the switch (null re-reads it). */
 export function __setPressEarlyFitForTests(v) { _earlyFit = v === null || v === undefined ? null : !!v }
 
-// ── DESIGN B's five (the table above) ──
+// ── DESIGN B's (the table above) ──
 export const PRESS_AFTER_PAINT_KEY = 'uct.press.afterPaint'
 export const PRESS_TF_ONE_PASS_KEY = 'uct.press.tfOnePass'
 export const PRESS_HELD_SPAN_KEY = 'uct.press.heldSpan'
 export const PRESS_HEADER_IN_RENDER_KEY = 'uct.press.headerInRender'
 export const PRESS_QUIET_RESETS_KEY = 'uct.press.quietResets'
+export const PRESS_TF_UNSPLIT_KEY = 'uct.press.tfUnsplit'
 
 const KEYS_READ = {
   afterPaint: () => globalThis.localStorage?.getItem(PRESS_AFTER_PAINT_KEY),
@@ -124,6 +127,7 @@ const KEYS_READ = {
   heldSpan: () => globalThis.localStorage?.getItem(PRESS_HELD_SPAN_KEY),
   headerInRender: () => globalThis.localStorage?.getItem(PRESS_HEADER_IN_RENDER_KEY),
   quietResets: () => globalThis.localStorage?.getItem(PRESS_QUIET_RESETS_KEY),
+  tfUnsplit: () => globalThis.localStorage?.getItem(PRESS_TF_UNSPLIT_KEY),
 }
 // (each spelled out: the build replaces the whole name)
 const BUILD_READ = {
@@ -132,6 +136,7 @@ const BUILD_READ = {
   heldSpan: () => import.meta.env.VITE_PRESS_HELD_SPAN,
   headerInRender: () => import.meta.env.VITE_PRESS_HEADER_IN_RENDER,
   quietResets: () => import.meta.env.VITE_PRESS_QUIET_RESETS,
+  tfUnsplit: () => import.meta.env.VITE_PRESS_TF_UNSPLIT,
 }
 const _read = (table, name) => { try { return table[name]?.() ?? null } catch { return null } }
 

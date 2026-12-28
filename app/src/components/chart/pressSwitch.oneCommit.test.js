@@ -1,6 +1,6 @@
-// (2026-12-28, press design B) DESIGN B'S FIVE SWITCHES (pressSwitch.js `pressOn`), under the module's one rule: off unless this browser
+// (2026-12-28, press design B) DESIGN B'S SWITCHES (pressSwitch.js `pressOn`), under the module's one rule: off unless this browser
 // or the build asks, the browser's key over the build both ways, read once a page.
-//   B1 nothing set: all five off
+//   B1 nothing set: every one off
 //   B2 each key turns its own piece on ('1') and no other
 //   B3 each build variable turns its own piece on ('1' alone), and a browser's '0' turns it off again
 //   B4 read once a page; the test override forces a piece and null reads it again
@@ -13,6 +13,7 @@ const PIECES = {
   heldSpan: ['uct.press.heldSpan', 'VITE_PRESS_HELD_SPAN'],
   headerInRender: ['uct.press.headerInRender', 'VITE_PRESS_HEADER_IN_RENDER'],
   quietResets: ['uct.press.quietResets', 'VITE_PRESS_QUIET_RESETS'],
+  tfUnsplit: ['uct.press.tfUnsplit', 'VITE_PRESS_TF_UNSPLIT'],
 }
 const NAMES = Object.keys(PIECES)
 const page = () => { for (const n of NAMES) __setPressSwitchForTests(n, null) }   // a new page load

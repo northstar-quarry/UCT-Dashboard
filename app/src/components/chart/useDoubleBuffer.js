@@ -40,6 +40,7 @@ import { chartKeyFor } from './useBarSnapshotBars'
 // (2026-12-21) the flip's "nothing more is coming" rule and the window a report read live in ./shadowWhole, which the
 // pane's typed device lane (pane/ChartPane `covers`) asks too: ONE rule for the lane that names and the flip that shows
 import { shadowWhole, reportWindow } from './shadowWhole'
+import { tfAimOf } from './tfUnsplit'
 export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
@@ -1234,6 +1235,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       pending = null
       if (!run(true)) schedule()
       markPressTarget()
+      // (2026-12-28, `uct.press.tfUnsplit`) ...and drawn unsplit, so it reports inside its pass (./tfUnsplit: the row named, what
+      // bounds it). Written before the re-target renders: this runs inside prepareTf's flushSync
+      const aim = tfAimOf(tfIntentRef.current, PRESS_TARGET_MS)
+      for (const i of hiddenOf(bufRef.current)) handles[i].tfAim = aim
     }
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
     else schedule()

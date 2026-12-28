@@ -16,6 +16,10 @@
 //   H6 a hidden pass inside a SYNCHRONOUS pass (the press's freshener, #3082) is never split: series and report in it
 //   H4 a visible pass is never split (every series in its task, the report in it)
 //   H10 (2026-12-18) nor the pass of a layer a list ROW named (`rowAimUntil`, a resting mouse or a press): the same as H9
+//   H11 (2026-12-28, `uct.press.tfUnsplit`, chart/tfUnsplit.js) nor the pass of the row a TIMEFRAME BUTTON named (`tfAim`): every
+//       series and the report in its task. Only that row: another symbol, another timeframe or a lapsed mark is split as before
+//   H12 ...and never a pass that would hand a line more than TF_UNSPLIT_MAX_ROWS rows: a deep layer under the plot window is drawn
+//       unsplit, the same rows with the window off are split
 //   H9 (2026-12-17, the slow-PC typed sweeps) nor the pass of a layer a DECIDED typed name aims (`typedAimUntil`): every series
 //      and the report in its task; once the aim lapsed, the next new row is split again
 //   H5 the switch uct.splitHidden.off = '1' turns it off
@@ -456,6 +460,62 @@ describe('a hidden layer full pass is split across tasks', () => {
     await idle()
     expect(reports.filter((r) => r.sym === 'CCCC').length).toBe(1)
     view.unmount()
+  })
+
+  it('H11 (red first) the row a timeframe button named is not split: every series and the report in the pass task; any other row is, as before', async () => {
+    const reports = []
+    const vis = createBoardVisibility({ layer: true })
+    vis.state = 'hidden'
+    const show = (sym, bars) => <Pane vis={vis} sym={sym} bars={bars} onReport={(r) => reports.push(r)} />
+    const view = render(show('AAPL', FIXTURE_BARS))
+    await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+    await idle()
+    const pass = async (sym, bars, aim) => {
+      vis.tfAim = aim
+      lw.log.length = 0; reports.length = 0; lw.tick = 1
+      act(() => { view.rerender(show(sym, bars)) })
+      lw.tick = 2
+      const inPass = { candle: lw.log.some((x) => x.tick === 1 && x.kind === 'candle'), lines: lw.log.filter((x) => x.tick === 1 && x.kind === 'line').length, reports: reports.length }
+      await idle()
+      return { ...inPass, linesLater: lw.log.filter((x) => x.tick === 2 && x.kind === 'line').length, reportsAll: reports.filter((r) => r.sym === sym).length }
+    }
+    const until = performance.now() + 60000
+    const named = await pass('BBBB', BARS_B, { sym: 'bbbb', tf: 'D', until })
+    expect(named.candle, 'NON-VACUITY: the pass ran').toBe(true)
+    expect(named.lines, 'the named layer was split: an average left for a later task').toBeGreaterThanOrEqual(OVERLAYS.length)
+    expect(named.reports, 'the named layer did not report in its pass').toBe(1)
+    expect([named.linesLater, named.reportsAll]).toEqual([0, 1])
+    // CONTROLS: the mark is the row's, for its time
+    const split = { candle: true, lines: 0, reports: 0, reportsAll: 1 }
+    expect(await pass('CCCC', FIXTURE_BARS, { sym: 'BBBB', tf: 'D', until }), 'another symbol').toMatchObject(split)
+    expect(await pass('DDDD', BARS_B, { sym: 'DDDD', tf: '60', until }), 'another timeframe').toMatchObject(split)
+    expect(await pass('EEEE', FIXTURE_BARS, { sym: 'EEEE', tf: 'D', until: performance.now() - 1 }), 'a lapsed mark').toMatchObject(split)
+    expect(await pass('FFFF', BARS_B, null), 'no mark').toMatchObject(split)
+    view.unmount()
+  })
+
+  it('H12 a deep layer: unsplit while its lines are handed the plot window, split when they would be handed every row', async () => {
+    const DEEP = Array.from({ length: 5200 }, (_, i) => ({ t: new Date(Date.UTC(2026, 1, 20) - (5199 - i) * 86400000).toISOString().slice(0, 10), o: 10, h: 11, l: 9, c: 10 + (i % 7) / 10, v: 1000 }))
+    const run = async (windowOff) => {
+      if (windowOff) localStorage.setItem('uct.plotwindow.off', '1'); else localStorage.removeItem('uct.plotwindow.off')
+      const reports = []
+      const vis = createBoardVisibility({ layer: true })
+      vis.state = 'hidden'
+      const view = render(<Pane vis={vis} onReport={(r) => reports.push(r)} />)
+      await waitFor(() => expect(lw.setData).toBeGreaterThan(0))
+      await idle()
+      vis.tfAim = { sym: 'BBBB', tf: 'D', until: performance.now() + 60000 }
+      lw.log.length = 0; reports.length = 0; lw.tick = 1
+      act(() => { view.rerender(<Pane vis={vis} sym="BBBB" bars={DEEP} onReport={(r) => reports.push(r)} />) })
+      lw.tick = 2
+      const out = { candle: lw.log.some((x) => x.tick === 1 && x.kind === 'candle'), reports: reports.length }
+      await idle(); await idle()
+      out.all = reports.filter((r) => r.sym === 'BBBB').length
+      view.unmount(); cleanup()
+      return out
+    }
+    expect(await run(false), 'a deep layer under the plot window').toEqual({ candle: true, reports: 1, all: 1 })
+    expect(await run(true), 'every row handed to every line, in one task').toEqual({ candle: true, reports: 0, all: 1 })
   })
 
   it('H4 a visible pass is never split', async () => {

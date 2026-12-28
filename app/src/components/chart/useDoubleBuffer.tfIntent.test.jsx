@@ -13,6 +13,10 @@
 //   I6 under a view lock, a press from D into an intraday timeframe IS prepared (doubleBuffer.lockedFlipPair, R8)
 //   I7 (2026-12-04) the preparation runs in a task of its own, never in the press's (I1). Mutant: back in the press's
 //      task -> I1 red.
+//   I10 (2026-12-28, `uct.press.tfUnsplit`, ./tfUnsplit) the layer the button named is marked with the row it was sent to, for
+//      PRESS_TARGET_MS, before it renders; a list row's layer never is; the switch off marks nothing
+//   I11 the press-draw budget: with the page's median draw within TF_UNSPLIT_ROOM_MS of it the mark is not made (split again);
+//      over it nothing is prepared at all, as before
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
@@ -32,6 +36,9 @@ const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const { __resetTfHabitForTests, noteTfPress } = await import('./tfHabit')
+const { __setPressSwitchForTests } = await import('./pressSwitch')
+const { PRESS_RENDER_BUDGET_MS, notePressRenderCost, pressRenderStats, __resetPressRenderForTests } = await import('./boardVisibility')
+const { TF_UNSPLIT_ROOM_MS } = await import('./tfUnsplit')
 
 const BAR = ['60', 'D', 'W']
 const keyOf = (sym, tf) => chartKeyFor({ sym, resolvedTf: tf, showExtended: false, replayCutoff: null, hasOverride: false })
@@ -61,7 +68,7 @@ beforeEach(() => {
   db.__resetDoubleBufferStatsForTests()
   __resetTfHabitForTests()
 })
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null) })
+afterEach(() => { __setPressSwitchForTests('tfUnsplit', null); __resetPressRenderForTests(); vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null) })
 
 
 describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', () => {
@@ -121,6 +128,46 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
     const hid = h.result.current.handles[1 - h.result.current.front]
     expect(hid.pressUntil, 'aimed').toBeGreaterThan(performance.now())
     expect(hid.pressUntil - performance.now()).toBeLessThanOrEqual(PRESS_TARGET_MS + 5)
+  })
+
+  const prepare = async (h, tf) => { act(() => { h.result.current.prepareTf(tf) }); await act(async () => { await vi.advanceTimersByTimeAsync(0) }) }
+
+  it('I10 (red first) the layer the button named is marked with its row; a list row layer is not; the switch off marks nothing', async () => {
+    const { PRESS_TARGET_MS } = await import('./useDoubleBuffer')
+    __setPressSwitchForTests('tfUnsplit', true)
+    const h = await listed()
+    const hid = h.result.current.handles[1]
+    expect(hid.tfAim ?? null, 'a list row marked the layer').toBe(null)
+    await prepare(h, '60')
+    expect(h.result.current.tfs, 'SCENE: the layer took the timeframe').toEqual(['D', '60'])
+    expect(hid.tfAim).toMatchObject({ sym: 'AAA', tf: '60' })
+    expect(hid.tfAim.until - performance.now()).toBeGreaterThan(0)
+    expect(hid.tfAim.until - performance.now()).toBeLessThanOrEqual(PRESS_TARGET_MS + 5)
+    expect(h.result.current.handles[0].tfAim ?? null, 'the chart on screen was marked').toBe(null)
+    h.unmount()
+    __setPressSwitchForTests('tfUnsplit', false)
+    const off = await listed()
+    await prepare(off, '60')
+    expect(off.result.current.tfs, 'SCENE').toEqual(['D', '60'])
+    expect(off.result.current.handles[1].tfAim ?? null, 'the switch off marked the layer').toBe(null)
+  })
+
+  it('I11 the press-draw budget: no mark within its last ms, and nothing prepared over it', async () => {
+    __setPressSwitchForTests('tfUnsplit', true)
+    const h = await listed()
+    const median = (ms) => { __resetPressRenderForTests(); for (let i = 0; i < 5; i++) notePressRenderCost(ms) }
+    median(PRESS_RENDER_BUDGET_MS - TF_UNSPLIT_ROOM_MS)
+    await prepare(h, '60')
+    expect(h.result.current.handles[1].tfAim, 'CONTROL: room under the budget').toMatchObject({ tf: '60' })
+    median(PRESS_RENDER_BUDGET_MS - TF_UNSPLIT_ROOM_MS + 1)
+    await prepare(h, 'W')
+    expect(h.result.current.tfs, 'still prepared, split').toEqual(['D', 'W'])
+    expect(h.result.current.handles[1].tfAim, 'the mark of the last button stood, or a new one was made').toBe(null)
+    median(PRESS_RENDER_BUDGET_MS + 1)
+    const skipped = pressRenderStats().skipped
+    await prepare(h, '60')
+    expect(h.result.current.tfs, 'an over-budget page prepared a timeframe').toEqual(['D', 'W'])
+    expect(pressRenderStats().skipped - skipped).toBe(1)
   })
 
   it('I2 a press with no click: after TF_INTENT_MS the hidden layer goes back to the row ahead', async () => {

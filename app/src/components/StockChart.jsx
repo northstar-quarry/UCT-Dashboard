@@ -2091,6 +2091,7 @@ import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
 import { heldRowsFor, heldSpanOn, heldLatchNext, HELD_LATCH_EMPTY } from './chart/heldSpanPlan'
 import { pressOn } from './chart/pressSwitch'
+import { tfAimNow } from './chart/tfUnsplit'
 import { useKeyedState, useQuietState, useClearUnkeyed } from './chart/useKeyedState'
 import { useCalcFrames } from './chart/engine/useCalcFrames'
 import { useFundamentalSources } from './chart/engine/useFundamentalSources'
@@ -13475,6 +13476,8 @@ function StockChartBody({
     // draw. Every series and the report in this pass, one draw after it.
     const _split = !_noop && !_incr && !_append && boardHiddenNow(boardVisibilityRef.current) && splitHiddenPassOn() && !syncPassRunning()
       && !typedAimNow(boardVisibilityRef.current)
+      // (2026-12-28, `uct.press.tfUnsplit`) ...nor for the layer a timeframe button named: the click is on it (chart/tfUnsplit.js)
+      && !tfAimNow(boardVisibilityRef.current, sym, resolvedTf, __heavy.committed.filteredBars.length - _plotStart)
     const _splitQ = _split ? { items: [], closed: false } : null
     // (2026-11-27) a pass on a hidden layer (the double buffer's shadow pane) is no group member's paint: the member is
     // the chart on screen, and a flip records its own (chart/useDoubleBuffer.js)
