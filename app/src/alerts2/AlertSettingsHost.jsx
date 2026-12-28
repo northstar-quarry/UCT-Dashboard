@@ -201,7 +201,7 @@ export default function AlertSettingsHost() {
           <div className={styles.scroll}>
             {sec === 'templates' && (
               <>
-                <p className={styles.lede}>A template is a saved setup for new alerts: everything except the price. The quick alert uses your default, and you can switch templates there in one click.</p>
+                <p className={styles.lede}>A template is a saved setup for new alerts: everything except the price. New alerts start from your default, and you can pick another template under More options.</p>
                 <div className={styles.tplGrid}>
                   <div className={styles.tplList}>
                     <div className={styles.card}>
@@ -285,7 +285,7 @@ export default function AlertSettingsHost() {
                   ))}
                 </div>
 
-                <div className={styles.cap}>Your sounds <span className={styles.hint}>kept in this browser for now</span></div>
+                <div className={styles.cap}>Your sounds <span className={styles.hint}>saved to your account</span></div>
                 <div className={styles.card}>
                   {mine.length === 0 && <div className={styles.empty}>No sounds yet. Record one or upload a file below.</div>}
                   {mine.map((m) => (
@@ -340,7 +340,7 @@ export default function AlertSettingsHost() {
                     <label className={styles.line}><span>To</span><input type="time" className={styles.field} value={settings.quietTo} onChange={(e) => save({ quietTo: e.target.value })} /></label>
                   </div>
                 )}
-                <p className={styles.lede}>During quiet hours nothing pops up and nothing plays. Alerts still land in the bell. The Test alert button always shows, so you can check your choices any time.</p>
+                <p className={styles.lede}>During quiet hours nothing pops up and nothing plays. Alerts still land in the bell.</p>
               </>
             )}
           </div>

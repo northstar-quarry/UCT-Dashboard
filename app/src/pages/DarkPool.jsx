@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, Fragment, lazy, Suspense } from "react";
+import { useState, useMemo, useRef, useEffect, Fragment, Suspense } from "react";
 import TickerPopup from "../components/TickerPopup";
 import UIcon from "../components/ui/UIcon";
 import { clusterDarkPoolPrints } from "../components/chart/darkPoolCluster";
@@ -7,12 +7,18 @@ import Input from '../components/ui/Input'
 // Lane P2 (2026-10-10): rebase-safe hooks. Sort decisions (TERM-065) and the mktcap batch read (TERM-033) live in these modules.
 import { usePairSort, tickerAscFirst } from "./optionsFlow/flowGridSort";
 import { readMktcapBatch } from "./darkPool/mktcapBatchRead";
-
+import useIdleWhen from "../hooks/useIdleWhen";
+import { useListPointer, useRowAsk } from "../components/chart/useRowAsk";
 // The SAME chart the /charts workspace renders — identity row, session
 // toggle, market clock, timeframe bar, market-cap/earnings/UCT-rating meta,
 // settings gear and drawing tools. Lazy, so none of it lands in the eager
-// entry chunk.
-const ChartPane = lazy(() => import("../components/chart/pane/ChartPane"));
+// entry chunk; asked for ahead of the click (chartAhead.js).
+import ChartPane from "../components/chart/pane/ReadyChartPane";
+import { OPENS_ON, askRow, chartAheadHere, loadChartCode, rowChartReady } from "./darkPool/chartAhead";
+
+/** A row whose click opens a chart says whose (the page's pointer reads it: DarkPool below). An open row says nothing: its click closes it. */
+const opens = (t, isOpen) => (isOpen ? undefined : t);
+const rowUnder = (el) => el.closest?.("[data-opens-chart]")?.dataset.opensChart || null;
 
 // ── Built-in CSV parser (no external dependencies) ───────────────────────────
 function parseCSVLine(line) {
@@ -338,7 +344,7 @@ function FlowTable({items, showCat=true, showZone=false, mktcapData = {}}){
             const isExpanded = expandedTicker === it.t;
             return (
               <Fragment key={it.t+it.cat}>
-                <tr style={{background:isExpanded ? C.bg3 : "transparent", cursor:"pointer"}}
+                <tr data-opens-chart={opens(it.t, isExpanded)} style={{background:isExpanded ? C.bg3 : "transparent", cursor:"pointer"}}
                   onClick={() => setExpandedTicker(isExpanded ? null : it.t)}
                   onMouseEnter={e=>{if(!isExpanded) e.currentTarget.style.background=C.bgH;}}
                   onMouseLeave={e=>{if(!isExpanded) e.currentTarget.style.background="transparent";}}
@@ -560,7 +566,7 @@ function NotableActivityPanel({filterByCat, mktcapData, fetchMktCap, mktcapLoadi
         const isExpanded = expandedTicker === it.t;
         return (
           <Fragment key={it.t}>
-            <div onMouseEnter={()=>setHov(i)} onMouseLeave={()=>setHov(null)}
+            <div data-opens-chart={opens(it.t, isExpanded)} onMouseEnter={()=>setHov(i)} onMouseLeave={()=>setHov(null)}
               onClick={()=>setExpandedTicker(isExpanded ? null : it.t)}
               title={isExpanded ? "Click to hide chart" : "Click to show dark pool chart"}
               style={{display:"flex",alignItems:"center",justifyContent:"space-between",
@@ -687,7 +693,7 @@ function BiggestPrintsPanel({filterByCat, mktcapData, fetchMktCap, mktcapLoading
         const isExpanded = expandedTicker === it.t;
         return (
           <Fragment key={it.t}>
-            <div onMouseEnter={()=>setHov(i)} onMouseLeave={()=>setHov(null)}
+            <div data-opens-chart={opens(it.t, isExpanded)} onMouseEnter={()=>setHov(i)} onMouseLeave={()=>setHov(null)}
               onClick={()=>setExpandedTicker(isExpanded ? null : it.t)}
               title={isExpanded ? "Click to hide chart" : "Click to show dark pool chart"}
               style={{display:"flex",alignItems:"center",justifyContent:"space-between",
@@ -791,13 +797,27 @@ function renderSignalTag(s, idx) {
   );
 }
 
+const ROW_CHART_BOX = {height:480, display:"flex", alignItems:"center", justifyContent:"center", color:C.tx3, fontSize:12};
+const ROW_CHART_LOADING = <div style={ROW_CHART_BOX}>Loading chart…</div>;
+// The chart's code could not be fetched: said in the row, and nothing else on the page is touched (its tab, dates, search and open rows are only in
+// memory). Opening a row asks again, and so does the button.
+const rowChartLost = (again) => (
+  <div role="status" style={{...ROW_CHART_BOX, flexDirection:"column", gap:10, textAlign:"center", padding:"0 24px"}}>
+    <span>{typeof navigator !== "undefined" && navigator.onLine === false
+      ? "You are offline, so this chart could not load. The rest of the page is as you left it."
+      : "This chart could not load. If it still does not after another try, a newer version of the site may be out: reload the page when it suits you."}</span>
+    <button type="button" onClick={again} style={{padding:"5px 14px", borderRadius:4, border:`1px solid ${C.bdr2}`, background:"transparent",
+      color:C.tx, fontSize:12, fontWeight:600, fontFamily:"inherit", cursor:"pointer"}}>Try again</button>
+  </div>
+);
+
 function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noCollapsedRow=false}){
   // When noCollapsedRow is true (search modal use case), start in expanded
   // state — caller is responsible for mount/unmount to toggle visibility.
   const [expanded, setExpanded] = useState(noCollapsedRow);
   // `timeframe` = how far back to fetch dark pool prints (data window).
   // Drives the `/ticker-detail?days=N` request below.
-  const [timeframe, setTimeframe] = useState("3M");
+  const [timeframe, setTimeframe] = useState(OPENS_ON.prints);
   // `chartTf` = candle aggregation (independent of the dark pool window).
   // Originally these were coupled — picking "3M" gave you Daily candles and
   // there was no way to view intraday. Now decoupled: the dark pool window
@@ -806,7 +826,7 @@ function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noColla
   // resets it to that smart default whenever the user picks a new window,
   // so e.g. clicking "1Y" snaps candles to Weekly automatically. User can
   // then override with the second button row.
-  const [chartTf, setChartTf] = useState(TF_MAP["3M"].chartTf);
+  const [chartTf, setChartTf] = useState(OPENS_ON.tf);
   useEffect(() => {
     const next = TF_MAP[timeframe]?.chartTf;
     if (next) setChartTf(next);
@@ -1025,7 +1045,7 @@ function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noColla
       {/* Collapsed row — hidden when noCollapsedRow=true (caller controls expansion) */}
       {!noCollapsedRow && (variant === "notable" ? (
         // Notable Stocks variant — wider ticker name, signal badges, $ and move
-        <div onClick={() => setExpanded(!expanded)}
+        <div data-opens-chart={opens(it.t, expanded)} onClick={() => setExpanded(!expanded)}
           style={{display:"flex", alignItems:"center", justifyContent:"space-between",
             padding:"9px 6px", cursor:"pointer", gap:10,
             background: expanded ? C.bg3 : "transparent", borderRadius:4}}
@@ -1051,7 +1071,7 @@ function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noColla
         </div>
       ) : (
         // Pattern variant — full grid with all columns
-        <div onClick={() => setExpanded(!expanded)}
+        <div data-opens-chart={opens(it.t, expanded)} onClick={() => setExpanded(!expanded)}
           style={{display:"grid", gridTemplateColumns:"56px 44px 60px 72px 44px 64px 76px 60px 1fr 20px",
             gap:8, alignItems:"center", padding:"8px 6px", cursor:"pointer",
             background: expanded ? C.bg3 : "transparent",
@@ -1191,8 +1211,11 @@ function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noColla
               is a contextual chart for the row the user expanded, so the
               identity row renders a static label, not a search box. */}
           <div style={{position:"relative", width:"100%", borderRadius:6, overflow:"hidden"}}>
-            <Suspense fallback={<div style={{height:480, display:"flex", alignItems:"center", justifyContent:"center", color:C.tx3, fontSize:12}}>Loading chart…</div>}>
+            <Suspense fallback={ROW_CHART_LOADING}>
               <ChartPane
+                plain={!rowChartReady()}
+                standIn={ROW_CHART_LOADING}
+                failed={rowChartLost}
                 sym={it.t}
                 tf={chartTf}
                 onTfChange={setChartTf}
@@ -1549,7 +1572,7 @@ function NotablePrintsPanel({allItems, mktcapData, USUAL}){
         const isExpanded = expandedTicker === it.t;
         return (
           <Fragment key={it.t}>
-            <div onMouseEnter={() => setHov(i)} onMouseLeave={() => setHov(null)}
+            <div data-opens-chart={opens(it.t, isExpanded)} onMouseEnter={() => setHov(i)} onMouseLeave={() => setHov(null)}
               onClick={() => setExpandedTicker(isExpanded ? null : it.t)}
               title={isExpanded ? "Click to hide chart" : "Click to show dark pool chart"}
               style={{display:"flex", alignItems:"center", justifyContent:"space-between",
@@ -2288,7 +2311,7 @@ export function SearchResultsTable({items, mktcapData = {}, initialExpanded = nu
             return (
               <Fragment key={it.t}>
                 {/* Main ticker row — click to toggle the chart view */}
-                <tr style={{background: isExpanded ? C.bg3 : C.bgH, cursor:"pointer"}}
+                <tr data-opens-chart={opens(it.t, isExpanded)} style={{background: isExpanded ? C.bg3 : C.bgH, cursor:"pointer"}}
                   onClick={() => setExpandedTicker(isExpanded ? null : it.t)}
                   title={isExpanded ? "Click to hide chart" : "Click to show dark pool chart"}>
                   <TD>
@@ -3332,6 +3355,13 @@ export default function DarkPool({embedded}){
   const [mktcapData,setMktcapData]=useState({}); // {AAPL: 2940000000000, ...}
   const [mktcapLoading,setMktcapLoading]=useState(false);
 
+  // The chart a click will open, asked for ahead of it (chartAhead.js): its code once the page has its rows, a row's days
+  // while the mouse rests on it. One pair of ears for every list on the page, the search's too.
+  const [ahead]=useState(chartAheadHere);
+  useIdleWhen(ahead && !!dpData, loadChartCode);
+  const rows=useRowAsk(askRow);
+  const rowPointer=useListPointer(ahead ? rows : null, rowUnder);
+
   // Tickers we've already attempted to fetch this session — kept in a ref
   // (not state) so updating it doesn't trigger renders. Stops repeat
   // fetches when the user toggles date ranges back and forth and dpData
@@ -3440,7 +3470,7 @@ export default function DarkPool({embedded}){
   const iwmItem = D.categories.find(c=>c.name==="Indexes")?.items.find(i=>i.t==="IWM");
 
   return (
-    <div className="dp-mroot" style={{background:embedded?"transparent":C.bg,minHeight:embedded?"auto":"100vh",color:C.tx,
+    <div className="dp-mroot" {...rowPointer} style={{background:embedded?"transparent":C.bg,minHeight:embedded?"auto":"100vh",color:C.tx,
       fontFamily:"'Instrument Sans','SF Pro Display',system-ui,sans-serif",fontSize:13}}>
       {!embedded && <style>{`
         ::-webkit-scrollbar{width:6px;height:6px}

@@ -211,6 +211,10 @@ describe('choosing columns', () => {
   })
 })
 
+test('every heading that can be changed has its menu beside its name, and the room for it', async () => {
+  await open({ ...kept(ONE), cols: ['price', 'rs_rank'] })
+  for (const name of ['Price', 'RS']) expect(head(name).querySelector('[class*="more"] [aria-haspopup="menu"]')).toBeTruthy()
+})
 test('a name an older build kept is never sent: the server would refuse the whole list', async () => {
   await open({ ...kept(ONE), cols: ['price', 'column_of_the_past'] })
   expect(asked.flatMap(b => b.columns)).not.toContain('column_of_the_past')

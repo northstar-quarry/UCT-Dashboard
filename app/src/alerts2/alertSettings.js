@@ -6,6 +6,7 @@
 // so this file never keeps a second copy of either.
 import { useCallback, useMemo } from 'react'
 import usePreferences from '../hooks/usePreferences'
+import { cleanMuted } from './inboxKinds'
 
 // (the same reading as usePreferences' parsePref, kept here so a test that fakes usePreferences need not fake it too)
 function readBlob(raw) {
@@ -68,6 +69,8 @@ export const DEFAULTS = {
   // member's settings (server preferences), so a cleared inbox stays cleared on every device.
   inboxClearedAt: 0,
   inboxHidden: [],
+  // Show in Inbox (owner 12-28): the groups (alerts2/inboxKinds.js) the member turned off. Not listed, no pop-up, no sound.
+  inboxMuted: [],
 }
 
 /** Any stored blob → a complete settings object (unknown fields dropped, missing ones defaulted). */
@@ -82,6 +85,7 @@ export function normalizeSettings(raw) {
   out.volume = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : DEFAULTS.volume
   out.inboxClearedAt = Number(out.inboxClearedAt) || 0
   out.inboxHidden = Array.isArray(out.inboxHidden) ? out.inboxHidden.filter((x) => typeof x === 'string').slice(-300) : []
+  out.inboxMuted = cleanMuted(out.inboxMuted)
   return out
 }
 

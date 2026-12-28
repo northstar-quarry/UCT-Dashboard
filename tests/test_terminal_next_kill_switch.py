@@ -726,6 +726,8 @@ ACKNOWLEDGED_FRONTEND_GATES = {
         "PLUMBING, not a gate: carries `cohorts_withdrawn` off the auth payload into context",
     "app/src/pages/terminal/TerminalShell.boardLayout.test.jsx":
         "TEST: fakes `cohorts` to open the Terminal-Next shell for the board layouts (1, 2, 3, 4, 6 or 8 panels)",
+    "app/src/pages/terminal/TerminalShell.realChart.test.jsx":
+        "TEST: fakes `cohorts` to open the Terminal shell with its real chart (#6682)",
     "app/src/pages/terminal/terminalGate.js":
         "THE TERMINAL-NEXT GATE: admits a member only when `cohorts` on the auth payload names "
         "the cohort, so the master switch (which empties `cohorts`) closes it",

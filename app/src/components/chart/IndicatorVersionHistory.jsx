@@ -7,11 +7,21 @@
 // what that save changed (`versionSummary.historyRows`), and restores any of them in one click: the server saves
 // that version again as a NEW version on top (`restoreDefinitionVersion`), so nothing is ever deleted and a restore
 // is itself undoable. The list is read only when the member opens the card.
+//
+// ⭐ (2026-12-28, the Charts page's first load) AND THE WORDS FOR IT ARE LOADED THEN TOO, beside the answer and under the same "Reading the saved
+// versions…": what compares two versions is 17 KB compressed that only this card needs, and it came with every first load of the page.
+// ⛔ If they cannot be loaded the card says so, offline or not, and opening it again asks again. The page is never reloaded for it.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchDefinitionHistory, restoreDefinitionVersion } from '../../hooks/useUserDefinitions'
-import { historyRows, whenWords } from './builder/authoring/versionSummary'
 import css from './IndicatorVersionHistory.module.css'
+
+let words = null   // builder/authoring/versionSummary, once it is here
+let asking = null
+const loadWords = () => (asking ??= import('./builder/authoring/versionSummary').then((m) => (words = m), (e) => { asking = null; throw e }))
+const noWords = () => (typeof navigator !== 'undefined' && navigator.onLine === false
+  ? 'You are offline, so the saved versions could not be shown. Open this card again once you are back online.'
+  : 'The saved versions could not be shown. Close this card and open it again. If they still do not show, a newer version of the site may be out: reload the page when it suits you.')
 
 /**
  * @param {{defId: string, readHistory?: Function, restore?: Function}} p — the two calls are injectable for tests only;
@@ -27,10 +37,12 @@ export default function IndicatorVersionHistory({ defId, readHistory = fetchDefi
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }))
-    const r = await readHistory(defId)
+    const [r] = await Promise.all([readHistory(defId), loadWords().catch(() => null)])
     if (!alive.current) return
-    if (r && r.ok) {
-      setState({ loading: false, rows: historyRows(r.versions, { olderVersions: r.olderVersions || 0 }),
+    if (r && r.ok && !words) {
+      setState((s) => ({ ...s, loading: false, error: noWords() }))
+    } else if (r && r.ok) {
+      setState({ loading: false, rows: words.historyRows(r.versions, { olderVersions: r.olderVersions || 0 }),
         older: r.olderVersions || 0, max: r.maxVersions || null, error: null })
     } else {
       setState((s) => ({ ...s, loading: false, error: (r && r.error) || 'The version history could not be read.' }))
@@ -76,7 +88,7 @@ export default function IndicatorVersionHistory({ defId, readHistory = fetchDefi
               {rows.map((row) => (
                 <li key={row.version} className={css.row} data-testid="indicator-version-row" data-version={row.version}>
                   <span className={css.what}>
-                    <span className={css.when}>{whenWords(row.at) || `Version ${row.version}`}</span>
+                    <span className={css.when}>{words.whenWords(row.at) || `Version ${row.version}`}</span>
                     <span className={css.meta}> Version {row.version}{row.current ? ' (current)' : ''}{row.label ? ` · ${row.label}` : ''}</span>
                     <span className={css.change} data-testid="indicator-version-change">{row.change}</span>
                   </span>

@@ -207,7 +207,7 @@ function CreateAlertWindow({ start, onClose }) {
                 {more && <><div className={s.card}>
                   <label className={s.line}><span>Template</span>
                     <select className={s.select} value={tplId} onChange={(e) => pickTemplate(e.target.value)}>
-                      {settings.templates.map((t) => <option key={t.id} value={t.id}>{(t.name || 'Untitled') + (t.id === settings.defaultTemplate ? ' (default)' : '')}</option>)}
+                      {settings.templates.map((t) => <option key={t.id} value={t.id}>{(t.name || 'Untitled') + (t.id === settings.defaultTemplate && !/^default$/i.test((t.name || '').trim()) ? ' (default)' : '')}</option>)}
                     </select>
                   </label>
                   <label className={s.line}><span>Goes off</span>

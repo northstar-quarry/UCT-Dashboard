@@ -15,20 +15,24 @@ import os
 import random
 import shutil
 import sqlite3
+import threading
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.test_options_screener import NOW, S, Seed, _tape_day, c, srow, trading_days, universe
+from api import flow_backup
 from api.middleware.auth_middleware import get_current_user_with_plan
 from api.routers import options_screener as routes
 from api.services import jobs_split, web_follower_proxy as wfp, web_roles
-from api.services.options_analytics import oi_change, sizzle
+from api.services.options_analytics import oi_change, oi_market, sizzle
 from api.services.research import iv_history, options_log_kept as kept, options_screener as svc
 
 URLS = ("/api/options-screener/screen", "/api/options-screener/unusual-volume", "/api/options-screener/iv-percentile")
 DAYS = trading_days("2026-08-31", 24)                       # the last of them is S
+INTEREST = "/api/options-screener/oi-change"                 # of every stock; with /AAA after it, of one
 CLOCK = {"now": NOW}
 
 
@@ -79,8 +83,11 @@ def pod(tmp_path, monkeypatch, the_log):
     monkeypatch.setenv("OPTIONS_SCREENER_ENABLED", "1")
     monkeypatch.setenv("OPTIONS_SIZZLE_ENABLED", "1")
     monkeypatch.setenv("OPTIONS_LOG_KEPT_DIR", str(tmp_path / "kept"))
+    monkeypatch.setattr(oi_change, "cache_dir", lambda: str(tmp_path / "interest"))
+    monkeypatch.setenv("OI_MARKET_PERSIST_DIR", str(tmp_path / "interest_lists"))
     monkeypatch.setattr(kept, "BREATH_S", 0)
-    monkeypatch.setattr(svc.R2Store, "_client", lambda self: (bucket, "b"))
+    monkeypatch.setattr(flow_backup, "_r2_client", lambda: bucket)
+    monkeypatch.setattr(flow_backup, "_bucket", lambda: "b")
     monkeypatch.setitem(CLOCK, "now", NOW)
     monkeypatch.setattr(iv_history, "_now_et", lambda now=None: now or CLOCK["now"])
     monkeypatch.setattr(svc, "_store_override", None)
@@ -97,6 +104,8 @@ def pod(tmp_path, monkeypatch, the_log):
             monkeypatch.setattr(kept, "_held", {"id": None, "store": None})
             for memory in (svc._RANK_CACHE, svc._SCREEN_CACHE, svc._LACKING):
                 memory.clear()
+            oi_change.reset()
+            oi_market.reset()
             bucket.listed, bucket.got = 0, []
 
         def look(self):
@@ -116,6 +125,8 @@ def pod(tmp_path, monkeypatch, the_log):
     yield it
     for memory in (svc._RANK_CACHE, svc._SCREEN_CACHE, svc._LACKING):
         memory.clear()
+    oi_change.reset()
+    oi_market.reset()
 
 
 def ask(url):
@@ -182,13 +193,64 @@ def test_a_question_it_cannot_read_is_refused_by_a_follower_too(pod):
     assert [ask(f"{url}?nonsense=1").status_code for url in URLS] == [422, 422, 422]
 
 
-def test_the_open_interest_change_has_both_its_files_at_once(pod):
+def test_after_a_restart_the_first_look_at_the_open_interest_change_has_its_rows(pod):
     pod.look()
     pod.restart()
     pair = oi_change.prepare()
-    assert (pair["prior_session"], pair["session"]) == (DAYS[-2], DAYS[-1])
     assert os.path.exists(pair["path"]) and os.path.exists(pair["prior_path"]) and pair["path"] != pair["prior_path"]
-    assert (pod.bucket.listed, pod.bucket.got) == (0, [])
+    oi_market._save(oi_market.build(pair))                  # the jobs process's part, as each evening
+    for url in (f"{INTEREST}/AAA", INTEREST):
+        pod.restart()
+        said = ask(url).json()
+        assert (said["status"], said["prior_session"], said["session"]) == ("ok", DAYS[-2], DAYS[-1]) and "rows" in said, url
+        assert (pod.bucket.listed, pod.bucket.got) == (0, []) and oi_market.builds_started == 0
+
+
+def test_the_first_look_after_a_new_session_is_that_sessions_open_interest(pod, monkeypatch):
+    pod.look()
+    assert ask(f"{INTEREST}/AAA").json()["session"] == S
+    a_day(pod.log, "2026-10-05", volume=900)
+    pod.look()
+    assert ask(f"{INTEREST}/AAA").json()["session"] == S    # what is held, until it is time to look again
+    monkeypatch.setattr(oi_change, "RECHECK_S", 0.0)
+    said = ask(f"{INTEREST}/AAA").json()
+    assert (said["status"], said["prior_session"], said["session"]) == ("ok", S, "2026-10-05")
+
+
+def _unreadable(store=None):
+    raise OSError("not readable")
+
+
+def test_files_that_cannot_be_read_leave_the_open_interest_there_is(pod, monkeypatch):
+    pod.look()
+    said = ask(f"{INTEREST}/AAA").json()
+    monkeypatch.setattr(oi_change, "RECHECK_S", 0.0)
+    monkeypatch.setattr(oi_change, "prepare", _unreadable)
+    assert [ask(f"{INTEREST}/AAA").json() for _ in range(2)] == [said, said]      # as it fails, and while that is held
+    pod.restart()
+    assert ask(f"{INTEREST}/AAA").status_code == 503                              # nothing to show: said in words
+
+
+def test_only_files_that_are_there_are_waited_for(pod, monkeypatch):
+    """A download is behind the request, as it always was: with nothing kept, and in a store of its own."""
+    waits = []
+
+    class Told(threading.Event):
+        def wait(self, timeout=None):
+            waits.append(timeout)
+            return super().wait(timeout)
+    monkeypatch.setattr(oi_change, "threading", SimpleNamespace(Event=Told, Thread=threading.Thread))
+    own = svc.LocalStore(pod.log.root)
+    ask(f"{INTEREST}/AAA")
+    assert waits.pop() == 0 and oi_change.oi_change("AAA", wait_s=60)["status"] == "ok"
+    pod.look()
+    pod.restart()
+    waits.clear()
+    oi_change.oi_change("AAA", store=own)
+    assert waits.pop() == 0 and oi_change.oi_change("AAA", store=own, wait_s=60)["status"] == "ok"
+    pod.restart()
+    waits.clear()
+    assert ask(f"{INTEREST}/AAA").json()["status"] == "ok" and waits == [oi_change.KEPT_WAIT_S]
 
 
 # ── with nothing kept, all is as it was ───────────────────────────────────────────────────────────────────────────────

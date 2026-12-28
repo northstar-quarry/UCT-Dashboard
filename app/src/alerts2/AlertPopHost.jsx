@@ -16,6 +16,7 @@ import { templateOf } from './alertTemplates'
 import { playSound, NO_SOUND } from './alertSounds'
 import { claimRing } from './ringClaim'
 import { menusOfPage } from '../components/chart/menusOf'
+import { isMutedRow } from './inboxKinds'
 import styles from './AlertPop.module.css'
 
 const feedFetcher = (url) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : []))
@@ -68,7 +69,9 @@ export default function AlertPopHost() {
     if (!userId || !Array.isArray(feed)) return
     const ids = new Set(feed.map((r) => r.id))
     if (seenRef.current === null) { seenRef.current = ids; return }
-    const fresh = feed.filter((r) => !seenRef.current.has(r.id) && !r.read && !r.data?.quiet)
+    // A group the member turned off in the bell's Show in Inbox neither pops nor plays.
+    const muted = settingsRef.current.settings.inboxMuted
+    const fresh = feed.filter((r) => !seenRef.current.has(r.id) && !r.read && !r.data?.quiet && !isMutedRow(muted, r))
     seenRef.current = ids
     fresh.slice(0, 3).reverse().forEach((r) => take(popFromFeedRow(r)))
   }, [feed, userId, take])

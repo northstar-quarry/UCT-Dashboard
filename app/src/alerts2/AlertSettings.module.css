@@ -1,5 +1,5 @@
 /* app/src/alerts2/AlertSettings.module.css — the Alert settings window (the Signature settings-window shape:
-   a rail on the left, grouped cards, dropdowns, soft squares; gold only for the ✓ and the rail's current mark). */
+   a rail on the left, grouped cards, dropdowns, soft squares; no gold: the ✓ is the bright text color). */
 .scrim { position: fixed; inset: 0; z-index: 2147482500; background: var(--pick-scrim, rgba(5, 6, 7, .5)); color-scheme: var(--pick-scheme, dark); display: grid; place-items: center; font-family: Inter, system-ui, sans-serif; }
 .dialog {
   width: min(820px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px)); display: flex; overflow: hidden; outline: 0;
@@ -20,7 +20,8 @@
 .lede { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--signature-dim, #a9a59b); }
 .cap { font-size: 11.5px; font-weight: 600; color: var(--signature-rest, #c9c6be); margin-top: 4px; }
 .hint { font-size: 11px; font-weight: 500; color: var(--signature-faint, #93939a); }
-.card { background: var(--signature-card, #1a1b1f); border-radius: 9px; overflow: hidden; }
+/* flex: none: in the scrolling column a card must keep its height (the Sounds card was squeezed and cut its rows off). */
+.card { background: var(--signature-card, #1a1b1f); border-radius: 9px; overflow: hidden; flex: none; }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--signature-row, #26282c); font-size: 13px; }
 .line:last-child, .lineToggle:last-child { border-bottom: 0; }
 .lineToggle { border-bottom: 1px solid var(--signature-row, #26282c); }
@@ -48,7 +49,7 @@
 .btn:disabled, .ghost:disabled { opacity: .55; cursor: default; }
 .iconBtn { width: 26px; height: 26px; flex: none; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--signature-bright, #f8f7f3) 6%, transparent); color: var(--signature-dim, #a9a59b); display: grid; place-items: center; cursor: pointer; }
 .iconBtn:hover { background: color-mix(in srgb, var(--signature-bright, #f8f7f3) 12%, transparent); color: var(--signature-text, #ededed); }
-.check { color: var(--menu-accent, #dcbb5e); flex: none; }
+.check { color: var(--signature-bright, #f8f7f3); flex: none; }
 .sq { width: 17px; height: 17px; border-radius: 5px; box-sizing: border-box; display: grid; place-items: center; flex: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--signature-bright, #f8f7f3) 22%, transparent); color: var(--signature-bright, #f8f7f3); }
 .sqOn { background: var(--signature-sel, #2c2e33); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signature-bright, #f8f7f3) 28%, transparent); }
 .toggleRow, .radioRow { width: 100%; min-height: 40px; border: 0; background: none; color: var(--signature-text, #ededed); display: flex; align-items: center; gap: 10px; padding: 4px 12px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; box-sizing: border-box; }
@@ -91,3 +92,6 @@
   .tplGrid { flex-direction: column; } .tplList { width: 100%; }
   .libGrid { grid-template-columns: 1fr; }
 }
+/* Price / percent boxes: no browser spinner arrows (the Edit window showed them on focus; Create never did). */
+.field[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+.field[type='number']::-webkit-inner-spin-button, .field[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

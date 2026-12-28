@@ -60,6 +60,7 @@ import { clampToExtendedSession, sessionClampApplies, inExtendedSession } from '
 import { historyReachesTail, prependOlder } from '../../utils/historyPrepend'
 import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
+import { extBandEnd, sharedSessionKey } from './extBand'
 import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
@@ -103,6 +104,13 @@ export function initialState(key, ctx = {}) {
     keptFrom: null,
     // ⭐⭐ (2026-11-18) the route's `newest_bar_is_forming` WITH the bar it describes ({t, forming}), or null
     newestForming: null,
+    // ⛔⛔ (2026-12-26, extBand.js) ON A KEY BOTH SESSIONS SHARE (1/5/15/30): `extAnswered`, a server answer IN the extended
+    // session landed on this entry; `extWhole`, the entry is known to hold no regular-hours band (true), known it may
+    // (false: a regular-hours copy's rows stand below the extended ones), or not judged yet (null). persist saves the
+    // `true` with the copy (meta `extWhole`), so a restored copy is not looked at again.
+    extAnswered: false, extWhole: null,
+    // (diagnostics) the rows the first extended answer's band cut took (applyRest rule 1), or 0
+    extCut: 0,
   }
   s.status = deriveStatus(s, { ...ctx, session: ctx.session ?? p.session ?? 'rth' })
   return Object.freeze(s)
@@ -181,6 +189,8 @@ function toBar(r, tf, extra) {
   if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
   const v = r.v ?? r.volume
   // (`vu`: the copy does not know this bar's volume, which is not the same as none: `_noTradeDay`)
+  // (`dv`, extBand.js: a saved row only a regular-hours device copy vouched for, persist `_cacheRowOf` `d: 1`)
+  if (r.d === 1) return v == null ? { t, o, h, l, c, v: 0, vu: true, dv: true, ...extra } : { t, o, h, l, c, v: _vol(v), dv: true, ...extra }
   return v == null ? { t, o, h, l, c, v: 0, vu: true, ...extra } : { t, o, h, l, c, v: _vol(v), ...extra }
 }
 
@@ -633,7 +643,7 @@ function _finishRows(rows, state) {
 export const PRE_INGEST_CHUNK = 2000
 const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
 const _ingestSig = (state, extra) =>
-  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}|${extra?.lk ? 1 : 0}`
+  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}|${extra?.lk ? 1 : 0}|${extra?.dv ? 1 : 0}`
 /**
  * The entry a LOCAL copy's rows are ingested on, and the stamps they carry: ONE place, read by `_applyLocal` (the dispatch)
  * and by `preIngestLocal` (ahead of it), so a payload's series rev, price-basis stamp and grid can never be read two ways.
@@ -643,7 +653,11 @@ function _localIngest(state, p, source = null) {
   const ab = _stampOf(p)
   // (`lk`: the row is the LAKE'S, `_partOfLake`. It goes with the row; a row that replaces it carries none)
   const lk = source === 'lake' ? { lk: true } : null
-  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}), ...lk } }
+  // ⛔⛔ (2026-12-26, extBand.js) `dv`: the row is a REGULAR-HOURS DEVICE copy's (the main pack, no `eth`) on a key both
+  // sessions share. A band day is a day of such rows ONLY (`extBandEnd`), so a thin name's real day with no pre- or
+  // post-market trade, held from the lake, a saved copy or the server, is never read as one. A row that replaces it carries none.
+  const dv = source === 'device' && p?.eth !== true && sharedSessionKey(state.key) ? { dv: true } : null
+  return { working: { ...state, grid: p?.grid ?? state.grid }, extra: { rev, fin: false, src: 'local', ...(ab != null ? { ab } : {}), ...lk, ...dv } }
 }
 /**
  * Build a LOCAL copy's rows (a lake load, a saved copy, a device copy) ahead of its dispatch. Resolves true when they were
@@ -733,7 +747,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart']
+const META_FIELDS = ['deviceThrough', 'verifiedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -1034,6 +1048,54 @@ function _formingOf(p, state) {
     : Object.freeze(u ? { t, forming: f, unconfirmed: true } : { t, forming: f })
 }
 
+/** (extBand.js) `rows` (a regular-hours device copy's, marked `dv`) with the mark taken off every row whose bucket `held`
+ *  already holds from another source (a row not marked): the bucket is then not the device's alone. The same array when none. */
+function _notDeviceAlone(held, rows) {
+  let out = null
+  for (let i = 0; i < rows.length; i++) {
+    const k = _idx(held, rows[i].t)
+    if (k < held.length && held[k].t === rows[i].t && held[k].dv !== true) {
+      if (!out) out = rows.slice()
+      const r = { ...rows[i] }
+      delete r.dv
+      out[i] = r
+    }
+  }
+  return out ?? rows
+}
+/** (extBand.js) `held` with the device mark taken off every row whose bucket an UNMARKED row of `rows` (sorted) also
+ *  holds; the SAME array when none is. ⚡ (review R3) The walk is over the HELD rows, a flag read each; only a marked row is
+ *  looked up (`_idx`): a 384k-row 1m lake join onto an entry with no device row does no lookup at all (it was one per
+ *  incoming row, +20-40 ms). Not gated on `deviceRows`: rows restored from IndexedDB with `d: 1` carry the mark without it. */
+function _heldNotDeviceAlone(held, rows) {
+  let out = null
+  for (let k = 0; k < held.length; k++) {
+    const b = held[k]
+    if (b.dv !== true) continue
+    _ingestCount.dvLookups = (_ingestCount.dvLookups || 0) + 1
+    const i = _idx(rows, b.t)
+    if (i < rows.length && rows[i].t === b.t && rows[i].dv !== true) {
+      if (!out) out = held.slice()
+      const r = { ...b }
+      delete r.dv
+      out[k] = Object.freeze(r)
+    }
+  }
+  return out ?? held
+}
+/** (extBand.js) The `extWhole` change local copy `p` from `source` makes, before any answer: none, false, or true. */
+function _extWholeOf(state, p, source) {
+  if (_regularCopy(state, p, source)) return { extWhole: false }
+  if ((source === 'idb' || source === 'mem') && p.ext_whole === true && sharedSessionKey(state.key)) return { extWhole: state.extWhole !== false }
+  return {}
+}
+/** (extBand.js) May local copy `p` from `source` put REGULAR-HOURS rows alone on `state`'s key both sessions share: a device
+ *  copy of the main pack (no `eth`), or a saved copy not restored whole (persist decodeEntry `ext_whole`)? */
+function _regularCopy(state, p, source) {
+  if (!sharedSessionKey(state.key)) return false
+  if (source === 'device') return p.eth !== true
+  return (source === 'idb' || source === 'mem') && p.ext_whole !== true
+}
 /** Does answer `p` name ANOTHER row series than `state` holds: another cache_key or adj_basis (`ckChanged`, `ckWhy`),
  *  or a risen history_rev (`histRose`)? The ONE test applyRest resets on and `answerReplacesHistory` reads. */
 function _identityChange(state, p) {
@@ -1258,7 +1320,7 @@ function applyRest(state, action, ctx, kind) {
       const sealedSpans = Object.freeze((state.sealedSpans || []).filter((sp) => sp[0] < keepBelow)
         .map((sp) => [sp[0], Math.min(sp[1], keepBelow)]))
       state = Object.freeze({ ...fresh, bars, sealedSpans, restFrom: bars.length ? state.restFrom : null,
-        serverFrom: bars.length ? state.serverFrom : null,
+        serverFrom: bars.length ? state.serverFrom : null, extWhole: bars.length ? state.extWhole : null,
         cacheKey: state.cacheKey, adjBasis: state.adjBasis, grid: state.grid, invalidatedFor: null })
     } else {
       state = Object.freeze(fresh)
@@ -1356,6 +1418,36 @@ function applyRest(state, action, ctx, kind) {
         baseRev: state.baseRev + 1, devRev: state.devRev + (dropDev ? 1 : 0) })
       working.bars = state.bars
       working.developing = state.developing
+    }
+  }
+  // ⛔⛔ RULE 1 (2026-12-26, extBand.js) THE FIRST EXTENDED ANSWER CUTS THE REGULAR-HOURS BAND BELOW IT. On a key both sessions
+  // share, a regular-hours copy's rows older than this answer (the device's main pack, a saved copy that carried them) were
+  // the only rows of their days, and the lake joins only rows older than the oldest held: kept, those days were drawn
+  // without their pre- and post-market bars for good. The newest band day and everything older go, so the lake and the
+  // server's extended windows seam at this answer's oldest row and bring that depth in both sessions. The session is the
+  // ANSWER'S (`session`: bar_contract, the session it was read in), never the key's (it has none). Only before any answer:
+  // an extended view never paints a regular-hours device copy (prefetch deviceRefusalOf 'ext-hours'), so nothing shown
+  // shrinks. An entry known whole (an x-slot copy alone, a copy restored whole) is not looked at; a lake that joined before
+  // the answer makes its days whole (extBand: a day the lake holds is no band day). The device's whole-series mark goes
+  // with its rows (it named a series those rows reached).
+  const extIn = rows.length > 0 && p.session === 'eth' && sharedSessionKey(state.key)
+  // ⛔ (review of #6538, F3) ...NOT WHILE A REGULAR-HOURS CHART SHOWS THE KEY (`rthShown`: the network's record has a
+  // subscriber in that session): that chart painted the device's rows, and the cut would take them back. The entry stays
+  // not whole (`extWhole` false): the next load's decode heals it, before any extended paint.
+  if (extIn && kind === 'full' && !state.restSeen && state.extWhole === false && working.bars.length && action.rthShown !== true) {
+    const end = extBandEnd(working.bars, rows[0].t, state.tf)
+    if (end != null) {
+      // (the oldest-row marks of a restored copy move up with its rows, as under the depth cap: `finalize`; its seals there
+      // go with them; a hole mark needs nothing here: this full answer clears it below, `localHoleFrom`)
+      const kept = working.bars.filter((b) => b.t > end)
+      const lift = (x) => (finite(x) && x <= end ? (kept.length ? kept[0].t : null) : x)
+      const sealedSpans = Object.freeze((state.sealedSpans || []).filter((sp) => sp[1] > end).map((sp) => [Math.max(sp[0], kept.length ? kept[0].t : sp[0]), sp[1]]))
+      // (`extCut`: how many rows this cut took, for the switch record's hold reason: useSymbolHandoff holdReason)
+      state = Object.freeze({ ...state, bars: kept.length ? Object.freeze(kept) : EMPTY_BARS, wholeFrom: null, baseRev: state.baseRev + 1,
+        extCut: working.bars.length - kept.length,
+        restFrom: lift(state.restFrom), serverFrom: lift(state.serverFrom), sealedSpans })
+      Object.assign(working, { bars: state.bars, sealedSpans: state.sealedSpans, restFrom: state.restFrom, serverFrom: state.serverFrom,
+        wholeFrom: null })
     }
   }
 
@@ -1514,6 +1606,12 @@ function applyRest(state, action, ctx, kind) {
     liveGapFrom: null, extGapFrom: null,   // the server answered: what it still lacks is its truth (P3-S2b)
     awaitingClosed: null,   // ...and its own status says whether it is current (review of #2721)
     newestForming: _formingOf(p, state),
+    // (extBand.js) the first full answer judges the entry: an extended one cut any band (rule 1); a regular-hours one leaves
+    // what a regular-hours copy put there (a regular chart draws it right; an extended view of its saved copy looks again)
+    ...(sharedSessionKey(state.key) ? {
+      extAnswered: state.extAnswered || extIn,
+      extWhole: !state.restSeen && kind === 'full' ? ((extIn && action.rthShown !== true) || state.extWhole !== false) : state.extWhole,
+    } : {}),
   }, ctx)
 }
 
@@ -1647,9 +1745,13 @@ function _supersedeRefused(state, p, action) {
  *  hold and so cannot supersede. persist `_joinRefused` lets a regular-hours device copy join a saved answer whose tail is
  *  the post-market of the copy's own last session ("the join keeps them"); dropped here, those bars vanished from the
  *  first paint and came back with the server's answer (a staged redraw). */
-function _supersededFrom(state, from, to, keepOlder, ctx) {
+function _supersededFrom(state, from, to, keepOlder, ctx, rthOnly = false) {
   const live = (b) => b.src === 'push' || b.src === 'final' || b.src === 'tick'
-  const bars = state.bars.filter((b) => live(b) || (keepOlder && (b.t < from || b.t > to)))
+  // ⛔⛔ (2026-12-26, extBand.js) ...AND, PROVEN, A REGULAR-HOURS COPY (`rthOnly`: no `eth`, on a key both sessions share)
+  // SUPERSEDES ONLY THE REGULAR SESSION: it says nothing of the saved pre- and post-market rows in its span (the same rule
+  // as the device's own replace, applyLocal "ONLY THE SESSION THE COPY CARRIES"). Dropped, every day of the copy's span
+  // stood as regular-session rows alone below the next answer, a band the lake could never fill.
+  const bars = state.bars.filter((b) => live(b) || (keepOlder && (b.t < from || b.t > to || (rthOnly && !isRthBar(b.t)))))
   const dev = state.developing && state.developing.src !== DEV_SRC.LOCAL && state.developing.src !== DEV_SRC.SERVER ? state.developing : null
   const kept = { bars: bars.length ? Object.freeze(bars) : EMPTY_BARS, developing: dev }
   if (!keepOlder) {
@@ -1812,6 +1914,8 @@ function _applyLocal(state, action, ctx, source) {
   let rows
   try { rows = ingestRows(p.bars, working, extra) } finally { _ingestSource = null }
   if (!rows.length) return state
+  // (extBand.js) ...and a bucket another source already holds is not the device's ALONE, whichever row the merge keeps
+  if (extra.dv && state.bars.length) rows = _notDeviceAlone(state.bars, rows)
   // ⭐ (2026-12-13) THE DEVICE COPY SUPERSEDES THE SAVED ONE (`_deviceOverSaved`): the saved rows from the device copy's first
   // on go, and the device's take their place; the deeper saved rows stay where the rows the two share prove one basis
   // (`basisVerdict`, prices only: a volume the server rewrote since the save is no other basis). 'built' unproven is the
@@ -1821,7 +1925,8 @@ function _applyLocal(state, action, ctx, source) {
     const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
     const proven = held.length > 0 && basisVerdict(rows, held) === 'same'
     if (proven || over === 'wm') {
-      state = _supersededFrom(state, rows[0].t, rows[rows.length - 1].t, proven, ctx)
+      state = _supersededFrom(state, rows[0].t, rows[rows.length - 1].t, proven, ctx,
+        sharedSessionKey(state.key) && p.eth !== true)
       ;({ working, extra } = _localIngest(state, p, source))
       superseded = true
     }
@@ -1912,6 +2017,13 @@ function _applyLocal(state, action, ctx, source) {
   }
 
   if (state.restSeen || olderCopy) {
+    // ⛔⛔ RULE 2 (2026-12-26, extBand.js) ...BUT NEVER A REGULAR-HOURS DEVICE COPY'S ROWS BELOW AN EXTENDED ANSWER. Its rows
+    // older than the answer would be the only rows of their days, and the lake joins only rows older than the oldest held:
+    // added here, the extended chart drew those days without their pre- and post-market bars (after its paint, too). The
+    // depth below an extended answer comes only from sources holding both sessions (the lake, the server's windows, an
+    // x-slot copy). A regular-hours chart's entry answered in the regular session still takes it (its view draws only
+    // those rows), and is marked not whole (below).
+    if (state.restSeen && source === 'device' && p.eth !== true && state.extAnswered === true && sharedSessionKey(state.key)) return state
     // A server answer (or a newer copy) is held: a local copy only adds DEEPER history, and
     // only on the held basis (stamped, or proven over its overlap with the held rows).
     const held = state.bars.length ? state.bars : (state.developing ? [state.developing] : [])
@@ -1925,7 +2037,7 @@ function _applyLocal(state, action, ctx, source) {
     // window until the lake joined again. Proven on the held basis just above, they now say so; a
     // full answer on another adj_basis still resets them ('changed').
     if (state.restSeen && state.adjBasis != null) rows = rows.map((r) => (r.ab != null ? r : freezeBar({ ...r, ab: state.adjBasis })))
-    return finalize(state, { bars: mergeRows(state, rows) }, ctx)
+    return finalize(state, { bars: mergeRows(state, rows), ...(_regularCopy(state, p, source) ? { extWhole: false } : null) }, ctx)
   }
   // No server answer yet: the local copy is the best we have. Its last row is the forming
   // bucket when the clock says that bucket has not ended...
@@ -1961,6 +2073,16 @@ function _applyLocal(state, action, ctx, source) {
   if (!lastRow._sealed && (namedForming || bucketEnd(lastRow.t, working) > nowSec)) { devIn = lastRow; rows = rows.slice(0, -1) }
   // (a device copy: a closed row the stream or a tick left behind yields to the copy's closed row of its bucket)
   if (source === 'device') working = _withoutLiveBehind(working, rows, numOrNull(p.through))
+  // ...and the same the other way (review R2-F1, the COMMON order: the device copy lands first, the lake decodes later): a
+  // held device row whose bucket another copy also holds is no longer the device's alone, whichever row the merge keeps
+  // (`_wins` keeps the device's regular-session row over the lake's). Else a thin name's real no-ETH lake day inside the
+  // device's span read as a band day, and the first extended answer cut it with all the lake's depth below it.
+  // ⛔ (review R3, Q6) ONLY HERE, where the copy is ACCEPTED into the union: a copy refused above (another basis) returns the
+  // same entry, its marks untouched, so the band it still holds is cut by the extended answer as before.
+  if (!extra.dv && working.bars.length && sharedSessionKey(state.key)) {
+    const held = _heldNotDeviceAlone(working.bars, rows)
+    if (held !== working.bars) working = { ...working, bars: Object.freeze(held) }
+  }
   let bars = mergeRows(working, rows)
   if (spans !== state.sealedSpans) {
     // Absences inside a restored span are the server's: drop earlier local-only rows there.
@@ -2069,6 +2191,10 @@ function _applyLocal(state, action, ctx, source) {
     // `deviceThrough`: the copy's stamp (persist: the newest minute the device applied), what the first answer may keep of
     // the device's rows (applyRest, P4-L3). Set with the marker and gone with it.
     ...(source === 'device' ? { deviceRows: true, deviceThrough: numOrNull(p.through) } : {}),
+    // (extBand.js) a regular-hours copy's rows on a key both sessions share: the entry may hold a band (rule 1 looks);
+    // ⛔ (review of #6538, F1) a saved copy restored WHOLE (persist decodeEntry `ext_whole`) says so, so a since= delta
+    // (no full answer judges it) keeps the mark and the next save writes it: the decode does not look again every load
+    ..._extWholeOf(state, p, source),
     // ⭐ `deviceExt` (2026-12-10): the device's rows hold BOTH sessions (an extended-hours pack's, persist `eth`), so an
     // extended view may draw them (prefetch.deviceRefusalOf). ⛔ Only of a seed, or of a join its shared rows prove leaving
     // no hole; a regular-session copy on the entry, before or after it, takes the mark away: its older rows lack the

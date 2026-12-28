@@ -782,8 +782,10 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
   `ffseed/latest.json` is not touched. Built once a session, after the main build is published, and again (2026-12-12,
   `rebuild_due`) when the 1m post-market of their symbols is read after them or the main packs are rebuilt.
 - Only symbols proven complete for the as-of day: every entry says `complete.proven`, and a device reads no other.
-- A device takes them only with `localStorage uct.deviceStore.eth = 1` and the account showing extended hours
-  (`app/src/data/deviceStore/extHours.js`), under its own slots (`e5.<gen>.pack`).
+- A device takes them only when its switch is on and the account shows extended hours (`app/src/data/deviceStore/extHours.js`),
+  under its own slots (`e5.<gen>.pack`). The switch (`ethSwitch.js`): this browser's `localStorage uct.deviceStore.eth` (`1` on,
+  `0` off), else the server's word, `ETH_PACKS_ENABLED` on web (`1`: every browser; `N%`: that share, by a draw each browser
+  keeps for itself; default off), sent as the cookie `uct_eth_packs` beside every sign-in answer. No deploy either way.
 - A browser's FIRST download of them starts at a moment of its own, 0 to 10 minutes after a page that wants them settled (kept
   across reloads), once the member pauses, and after the main packs (`app/src/data/deviceStore/ethFirst.js`, `client.js`).
   `uct.deviceStore.eth = 1` (by hand) does not wait.

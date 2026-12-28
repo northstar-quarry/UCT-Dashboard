@@ -253,6 +253,7 @@ describe('a press on a watchlist row', () => {
       pointer(row(view.container, 'D4'), { pointerType: 'touch', button: 0 })
       pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 2 })
     })
+    await act(async () => { await sleep(60) })   // (2026-12-28: a press names its row after its paint; read before it, this could not fail)
     expect(hoisted.named).toEqual([])
   })
 })
