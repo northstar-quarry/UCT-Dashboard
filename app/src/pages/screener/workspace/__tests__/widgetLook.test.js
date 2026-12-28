@@ -1,4 +1,6 @@
 import { describe, expect, it, test } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { showsIn, inkStyle, lookStyle, textScale } from '../widgetLook'
 
 test('a widget with nothing of its own wears nothing', () => {
@@ -23,6 +25,17 @@ test('the title row gets the ink and not the background', () => {
   expect(ink['--scr-bright']).toBe('#14181d')
   expect('background' in ink).toBe(false)
   expect(lookStyle({ bgMode: 'gradient', bgGradient: { top: '#e9f1fb', bottom: '#ffffff' } }).background).toContain('linear-gradient')
+})
+
+// In a narrow widget the title row gives its gaps to the screen's name, then its + and pop-out buttons (Widgets.module.css).
+// That row is the Charts page's own: what the rules ask for by name has to be there by that name.
+test('where a narrow widget takes the room for its screen\'s name from is still there', () => {
+  const src = f => readFileSync(resolve(globalThis.process.cwd(), 'src/pages', f), 'utf8')
+  const css = src('screener/workspace/Widgets.module.css').replace(/\/\*[\s\S]*?\*\//g, '')
+  const narrow = css.slice(css.indexOf('@container uctw (max-width: 315px)'), css.indexOf('.head[data-beside]'))
+  const asked = new Set([...narrow.matchAll(/\[(data-[\w-]+)(?:='([\w.]+)')?\]/g)].map(([, name, value = '']) => `${name}="${value}"`))
+  expect([...asked].sort()).toEqual(['data-guide="widget.addTab"', 'data-guide="widget.controls"', 'data-guide="widget.popOut"', 'data-uct-header=""', 'data-uct-slot=""'])
+  for (const hook of asked) expect(src('charts/WidgetHeader.jsx'), hook).toContain(hook)
 })
 
 describe('what a list draws beside each stock', () => {

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import BoardRow from '../BoardRow'
 import { shortWords, tightWords } from '../shortWords'
-import { setupWords } from '../../rsRows'
+import { EXIT_WARNING_NAMES, exitWarningWords, setupWords } from '../../rsRows'
 import { NO_FACT } from '../../rowFact'
 import { PLAIN_STRUCTURE_NAMES } from '../../plainWords'
 
@@ -13,7 +13,7 @@ describe('short words', () => {
   test.each([
     ['Uptrend, no setup', 'Uptrend'], ['Pullback to the 8-day', '8-day pullback'], ['Pullback to the 21-day', '21-day pullback'],
     ['Pullback to the 8-day, tight range', '8-day, tight'], ['At pivot, tight range', 'At pivot, tight'], ['Below its 50-day line', 'Below 50-day'],
-    ['RS high 12 sessions ago', 'RS high 12d ago'], ['14% below its high', '14% off high'],
+    ['RS high 12 sessions ago', 'RS high 12d ago'], ['RS high yesterday', 'RS high 1d ago'], ['14% below its high', '14% off high'],
   ])('%s is %s', (words, short) => expect(shortWords(words)).toBe(short))
   test('words that are short already are left as they are', () => {
     for (const w of ['Extended', 'At pivot', 'Tight range', 'RS high today', '', null]) expect(shortWords(w)).toBeNull()
@@ -22,6 +22,26 @@ describe('short words', () => {
     const all = ['below_50', 'extended', 'at_pivot', 'pullback_8', 'pullback_21', 'uptrend'].flatMap(rs_setup => [setupWords({ rs_setup }), setupWords({ rs_setup, rs_tight: 1 })])
     expect(all.every(Boolean)).toBe(true)
     for (const w of all) expect((shortWords(w) || w).length, w).toBeLessThanOrEqual(15)
+  })
+  test('an exit warning is its name where the list is narrowest', () => {
+    for (const name of EXIT_WARNING_NAMES) for (const age of [0, 1, 12]) {
+      const words = exitWarningWords({ rs_exit_last: name, rs_exit_bars_ago: age })
+      expect(tightWords(words)).toBe(name.replace(/^(Grateful Dead) Break$/, '$1'))
+    }
+    expect(tightWords('RS high yesterday')).toBeNull()
+  })
+  // A list 402 wide (a window 1440 across) on Windows, whose scrollbar takes ten of it: what its other cells leave for the
+  // longest names, each beside its dot. Widths of the names: the page's own type at 12.5px, measured 2026-12-28.
+  test('the longest names and the dot beside them fit the narrowest list that shows them', () => {
+    const css = readFileSync(join(process.cwd(), 'src/pages/screener/focus/board/Board.module.css'), 'utf8')
+    const at = (from, re) => Number(re.exec(css.slice(css.indexOf(from)))[1])
+    const band = '@container screener-results (min-width: 400.1px) and (max-width: 460px)', cells = '@container screener-results (min-width: 400.1px) and (max-width: 440px)'
+    expect(css.indexOf(band)).toBeGreaterThan(css.indexOf(cells)) // the later one counts
+    const row = { left: at(band, /padding-left: (\d+)px/), rs: at(band, /--w-rs_rank, calc\((\d+)px/), spark: at(band, /\.cSpark \{ width: (\d+)px/), ticker: at(cells, /--w-ticker, calc\((\d+)px/), chg: at(cells, /--w-chg_pct_1d, calc\((\d+)px/), price: at(cells, /--w-price, calc\((\d+)px/) }
+    const right = at('@container screener-results (max-width: 460px) { .rLine {', /padding-right: (\d+)px/), gap = at('@container screener-results (max-width: 460px) { .rLine {', /gap: (\d+)px/)
+    const room = 402 - 10 - Object.values(row).reduce((a, b) => a + b) - right - 6 - 18 - 7 * gap // 6 and 18: the radar's dot and the logo
+    const dot = at(band, /\.cSetup \{ gap: (\d+)px/) + 5
+    for (const [name, wide] of [['21-day pullback', 88.6], ['High Tight Flag', 87.5], ['Double bottom', 87.3], ['Exhaustion run', 86.3], ['Breaking down', 85.1], ['RS high 3d ago', 85], ['8-day pullback', 84.4], ['Grateful Dead', 79.9]]) expect(room - dot, name).toBeGreaterThanOrEqual(wide)
   })
   // The widths are the page's own (12.5px, measured 2026-12-27): the cell of a laptop's list holds about 90 pixels.
   test('every name in the base library fits the narrowest list that shows it', () => {
