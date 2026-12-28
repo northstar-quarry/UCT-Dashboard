@@ -7,7 +7,8 @@
 //                                         ahead of an arrow key (pages/screener/workspace/ResultsWidget.jsx)
 //   'themes'     uct.listPress.themes     the Themes widget's row clicks (pages/charts/widgets/ThemesWidget.jsx)
 //   'darkpool'   uct.listPress.darkpool   the dark pool's rows: nothing to name (a click builds the chart), so the chart's code and
-//                                         the row's days are asked for ahead (pages/darkPool/chartAhead.js)
+//                                         the row's days are asked for ahead (pages/darkPool/chartAhead.js), and the click draws the chart
+//                                         itself once its code is here (chart/pane/ReadyChartPane.jsx)
 //   'terminal'   uct.listPress.terminal   the Terminal's lists: the ticker a mouse rests on or presses, for the charts its click
 //                                         switches (components/terminal/useLoadingRows.js, pages/terminal/panels/ChartPanel.jsx)
 // ON by default. Per browser: localStorage key = '0' turns one off. The server's chart speed kill (lib/chartSpeed) turns all

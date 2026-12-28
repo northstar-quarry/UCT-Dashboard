@@ -13,7 +13,8 @@ import { useListPointer, useRowAsk } from "../components/chart/useRowAsk";
 // toggle, market clock, timeframe bar, market-cap/earnings/UCT-rating meta,
 // settings gear and drawing tools. Lazy, so none of it lands in the eager
 // entry chunk; asked for ahead of the click (chartAhead.js).
-import { ChartPane, OPENS_ON, askRow, chartAheadHere, loadChartCode } from "./darkPool/chartAhead";
+import ChartPane from "../components/chart/pane/ReadyChartPane";
+import { OPENS_ON, askRow, chartAheadHere, loadChartCode, rowChartReady } from "./darkPool/chartAhead";
 
 /** A row whose click opens a chart says whose (the page's pointer reads it: DarkPool below). An open row says nothing: its click closes it. */
 const opens = (t, isOpen) => (isOpen ? undefined : t);
@@ -796,6 +797,20 @@ function renderSignalTag(s, idx) {
   );
 }
 
+const ROW_CHART_BOX = {height:480, display:"flex", alignItems:"center", justifyContent:"center", color:C.tx3, fontSize:12};
+const ROW_CHART_LOADING = <div style={ROW_CHART_BOX}>Loading chart…</div>;
+// The chart's code could not be fetched: said in the row, and nothing else on the page is touched (its tab, dates, search and open rows are only in
+// memory). Opening a row asks again, and so does the button.
+const rowChartLost = (again) => (
+  <div role="status" style={{...ROW_CHART_BOX, flexDirection:"column", gap:10, textAlign:"center", padding:"0 24px"}}>
+    <span>{typeof navigator !== "undefined" && navigator.onLine === false
+      ? "You are offline, so this chart could not load. The rest of the page is as you left it."
+      : "This chart could not load. If it still does not after another try, a newer version of the site may be out: reload the page when it suits you."}</span>
+    <button type="button" onClick={again} style={{padding:"5px 14px", borderRadius:4, border:`1px solid ${C.bdr2}`, background:"transparent",
+      color:C.tx, fontSize:12, fontWeight:600, fontFamily:"inherit", cursor:"pointer"}}>Try again</button>
+  </div>
+);
+
 function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noCollapsedRow=false}){
   // When noCollapsedRow is true (search modal use case), start in expanded
   // state — caller is responsible for mount/unmount to toggle visibility.
@@ -1196,8 +1211,11 @@ function PatternTickerRow({it, sig, mktcap, onJumpTo, variant="pattern", noColla
               is a contextual chart for the row the user expanded, so the
               identity row renders a static label, not a search box. */}
           <div style={{position:"relative", width:"100%", borderRadius:6, overflow:"hidden"}}>
-            <Suspense fallback={<div style={{height:480, display:"flex", alignItems:"center", justifyContent:"center", color:C.tx3, fontSize:12}}>Loading chart…</div>}>
+            <Suspense fallback={ROW_CHART_LOADING}>
               <ChartPane
+                plain={!rowChartReady()}
+                standIn={ROW_CHART_LOADING}
+                failed={rowChartLost}
                 sym={it.t}
                 tf={chartTf}
                 onTfChange={setChartTf}

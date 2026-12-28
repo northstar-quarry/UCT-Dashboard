@@ -10,14 +10,14 @@
 //                   and a member who saves data fetch it when they open a row, as before
 //   askRow          the row a mouse has stayed on, or presses (components/chart/useRowAsk.js has the rules): its days
 // The switch: components/chart/listPressSwitch.js 'darkpool'.
-import lazyWithRetry from '../../utils/lazyWithRetry'
+import { loadChartPane } from '../../components/chart/pane/ReadyChartPane'
 import { prefetchBarOnIntent } from '../../utils/barsWarm'
 import { listPressOn } from '../../components/chart/listPressSwitch'
 import { ROW_PRESS_INTENT } from '../../components/chart/useRowAsk'
 
-/** The chart every row opens: the same one the Charts page draws. (lazyWithRetry: once its code is here the click draws the chart
- *  itself. React's own `lazy` would still show "Loading chart…" first, and hold what follows a fallback for 300 ms.) */
-export const ChartPane = lazyWithRetry(() => import('../../components/chart/pane/ChartPane'))
+/** Is a row's chart drawn by the click itself once its code is here, and does a row say so when it cannot be fetched
+ *  (components/chart/pane/ReadyChartPane.jsx)? Off: React's own `lazy`, as it was. */
+export const rowChartReady = () => listPressOn('darkpool')
 
 /** The window of prints a row opens on, and the timeframe of its candles. */
 export const OPENS_ON = Object.freeze({ prints: '3M', tf: 'D' })
@@ -38,7 +38,7 @@ function lineToSpare() {
 
 /** The chart's code, for a click that has not come yet. A head start only: a failure is the click's to meet. */
 export function loadChartCode() {
-  if (lineToSpare()) ChartPane.load().catch(() => {})
+  if (lineToSpare()) loadChartPane().catch(() => {})
 }
 
 let wanted = null
@@ -49,5 +49,5 @@ let wanted = null
  */
 export function askRow(sym) {
   wanted = sym
-  ChartPane.load().then(() => { if (wanted === sym) prefetchBarOnIntent(sym, OPENS_ON.tf, ROW_PRESS_INTENT) }).catch(() => {})
+  loadChartPane().then(() => { if (wanted === sym) prefetchBarOnIntent(sym, OPENS_ON.tf, ROW_PRESS_INTENT) }).catch(() => {})
 }

@@ -11,16 +11,21 @@
  *   A6 a press asks at once; a right press and a finger do not
  *   A7 a row a wheel turn left under a pointer that never moved is not asked for
  *   A8 an open row asks for nothing: its click closes it
+ *   A10 the chart's code cannot be fetched at the click: the row says so, offline or not; the tab and the rows stay, and nothing
+ *      reloads. Its button asks again, and so does opening a row
+ *   A11 its switch off, the chart is React's own `lazy`, as it was: its stand-in is drawn, and a failure is the error boundary's
  *   A9 with no mouse (a phone), or its switch off, nothing at all is asked for ahead; on a metered line the code waits for a row
- * Mutation proof: useIdleWhen's line removed -> A1, A2 red; its `dpData` dropped -> A1 red; React's own `lazy` for the chart -> A2 red; `rowPointer`
+ * Mutation proof: useIdleWhen's line removed -> A1, A2 red; its `dpData` dropped -> A1 red; React's own `lazy` for the chart (`plain` always) -> A2, A10 red; `plain` never -> A11 red; a failed load handed to the boundary -> A10 red; one
+ * sentence for both -> A10 red; `again` that does not ask -> A10 red; `rowPointer`
  * not handed to the page -> A3 to A7 red; the days asked for without waiting for the code -> A3 red; `wanted` ignored -> A5 red; the tag off
  * one list's rows -> A4 red; `opens` ignoring an open row -> A8 red; the mouse, the switch, the line's rule dropped -> A9 red; the key-quiet
  * rule out of useRowAsk -> A7 red.
  */
+import { Component } from 'react'
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const st = vi.hoisted(() => ({ codeAsked: 0, store: [], legacy: [], shown: [] }))
+const st = vi.hoisted(() => ({ codeAsked: 0, fails: false, store: [], legacy: [], shown: [] }))
 vi.mock('../components/TickerPopup', () => ({ default: ({ sym, children }) => <span>{children || sym}</span> }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarOnIntent: (sym, tf) => { st.legacy.push(`${sym} ${tf}`) } }))
 
@@ -40,7 +45,7 @@ let DarkPool, WARM, letIn, gate, pageIn
 beforeEach(async () => {
   fresh()
   gate = null
-  Object.assign(st, { codeAsked: 0, store: [], legacy: [], shown: [] })
+  Object.assign(st, { codeAsked: 0, fails: false, store: [], legacy: [], shown: [] })
   localStorage.clear()
   window.matchMedia = q => ({ matches: q.includes('hover'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
   window.requestIdleCallback = cb => setTimeout(cb, 0)
@@ -62,16 +67,23 @@ afterEach(() => {
 function fresh() {
   vi.resetModules()
   delete globalThis.__uctStoreWarmers
+  codeIs()
+}
+function codeIs() {
   vi.doMock('../components/chart/pane/ChartPane', () => {
     st.codeAsked += 1
+    if (st.fails) throw new TypeError('Failed to fetch dynamically imported module')
     globalThis.__uctStoreWarmers = { prefetchBarOnIntent: (sym, tf, o) => { st.store.push(`${sym} ${tf} ${o?.delay}`) } }
     return { default: ({ sym, tf }) => { st.shown.push(`${sym} ${tf}`); return <div data-testid="chart-pane" data-sym={sym} data-tf={tf} /> } }
   })
 }
 const load = async () => {
+  vi.doUnmock('../components/chart/pane/ReadyChartPane')
+  if (gate) { // the code is on its way until the test lets it in
+    const pane = await import('../components/chart/pane/ReadyChartPane'), once = gate.then(pane.loadChartPane)
+    vi.doMock('../components/chart/pane/ReadyChartPane', () => ({ ...pane, loadChartPane: () => once }))
+  }
   ({ default: DarkPool } = await import('./DarkPool')); ({ ROW_HOVER_WARM_MS: WARM } = await import('../components/chart/useRowAsk'))
-  const { ChartPane } = await import('./darkPool/chartAhead'), real = ChartPane.load
-  if (gate) { const once = gate.then(real); ChartPane.load = () => once } // the code is on its way until the test lets it in
 }
 const open = async (tab = 'Above Zone') => {
   await load()
@@ -222,5 +234,51 @@ describe('the dark pool asks for its chart ahead of the click', () => {
     expect(st.codeAsked).toBe(0)
     await rest(rowOf('BRVO'), { clientY: 90 })
     expect([st.codeAsked, st.store]).toEqual([1, ['BRVO D 0']])
+  })
+
+  const online = v => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => v })
+  test('A10 a chart whose code cannot be fetched says so in its row, and the page stays as it was', async () => {
+    window.requestIdleCallback = () => 0 // (never idle: the click is the first to ask)
+    st.fails = true
+    try {
+      online(false)
+      await open()
+      sessionStorage.clear()
+      fireEvent.click(rowOf('ALFA'))
+      expect(await screen.findByText(/You are offline, so this chart could not load/)).toBeTruthy()
+      online(true); codeIs() // (the test runner asks a module that failed only once: a new one each time stands for the browser asking again)
+      fireEvent.click(rowOf('CHRL'))
+      expect(await screen.findByText(/This chart could not load\. If it still does not/)).toBeTruthy()
+      expect(screen.getByText(/Trading Above Dark Pool Zone/), 'its tab').toBeTruthy()
+      expect(rowOf('ALFA'), 'its rows').toBeTruthy()
+      expect(sessionStorage.getItem('uct.chunk-reload-attempted'), 'the mark a reload leaves (utils/lazyWithRetry.js)').toBeNull()
+      const was = st.codeAsked
+      codeIs()
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(st.codeAsked, 'asked once more').toBe(was + 1))
+      st.fails = false; codeIs()
+      fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+      expect((await screen.findByTestId('chart-pane')).dataset.sym).toBe('CHRL')
+    } finally { delete navigator.onLine }
+  })
+
+  test('A11 with its switch off, as it was', async () => {
+    localStorage.setItem('uct.listPress.darkpool', '0')
+    await open()
+    const drawn = [], seen = new MutationObserver(rs => { for (const r of rs) for (const n of r.addedNodes) drawn.push(n.textContent) })
+    seen.observe(document.body, { childList: true, subtree: true })
+    fireEvent.click(rowOf('BRVO'))
+    expect((await screen.findByTestId('chart-pane')).dataset.sym).toBe('BRVO')
+    seen.disconnect()
+    expect(drawn.join(), "React's own stand-in").toContain('Loading chart…')
+    cleanup(); fresh(); st.fails = true
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    class Edge extends Component { state = { said: '' }; static getDerivedStateFromError() { return { said: 'the boundary' } } render() { return this.state.said ? <p>{this.state.said}</p> : this.props.children } }
+    await load()
+    render(<Edge><DarkPool /></Edge>)
+    await screen.findByText('DARK POOL SCANNER')
+    fireEvent.click(screen.getByRole('button', { name: /Above Zone/ }))
+    fireEvent.click(rowOf('BRVO'))
+    expect(await screen.findByText('the boundary')).toBeTruthy()
   })
 })
