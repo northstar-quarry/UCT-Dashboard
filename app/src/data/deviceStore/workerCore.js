@@ -573,14 +573,12 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** The extended-hours packs, after everything of the main manifest: their own manifest, beside it (`eth/latest.json`). A
    *  server that publishes none answers 404: nothing. */
   // `ext`: this ingest may ask for EXT packs (the page's switch, data saver): their ext packs too (engine.ingestEth)
-  // `onlyTf` (MORNING FIRST): that timeframe's `e` copy alone, never an ext one: the same manifest narrowed to it
-  async function _ingestEth(manifestUrl, ext = true, onlyTf = null) {
+  async function _ingestEth(manifestUrl, ext = true) {
     const url = new URL('eth/latest.json', manifestUrl).href
     const r = await fetchFn(url, { credentials: 'same-origin', cache: 'no-cache' })
     if (!r.ok) return []
     const m = await r.json()
     if (!engine || !m || m.v !== 1 || m.kind !== 'ffseed' || m.session !== 'eth' || !m.build || !m.tfs) return []
-    if (onlyTf != null) return engine.ingestEth({ ...m, tfs: { [onlyTf]: m.tfs[onlyTf] } }, { base: url, ext: false })
     return engine.ingestEth(m, { base: url, ext })
   }
 
@@ -830,6 +828,21 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         }
         return out
       }
+      /** Their manifest FOR THE COPIES THAT GO AHEAD (review of #6720, 6): read ONCE an ingest, and within the main
+       *  manifest's time limit (`_manifestOf`): an answer that never comes used to stand behind the main pass, and ahead of
+       *  it would hold the whole morning. Null: none (404, not theirs, no answer in time): nothing goes ahead, and their
+       *  own pass asks again where it always did. */
+      let ethDoc
+      const _ethDocAhead = async () => {
+        if (ethDoc !== undefined) return ethDoc
+        ethDoc = null
+        try {
+          const url = new URL('eth/latest.json', manifestUrl).href
+          const { r, json: m } = await _manifestOf(url)
+          if (r.ok && m && m.v === 1 && m.kind === 'ffseed' && m.session === 'eth' && m.build && m.tfs) ethDoc = { url, m }
+        } catch { ethDoc = null }
+        return ethDoc
+      }
       const seedFirst = async () => {
         for (;;) {
           const held = engine ? engine.info() : null
@@ -849,7 +862,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
               const tf = slot.slice(1)
               ethTried.add(tf)
               ethLoading = true
-              try { first.push(...await _ingestEth(manifestUrl, false, tf)) } catch { /* the extended pass asks again */ } finally { ethLoading = false }
+              try {
+                // that timeframe's copy ALONE, never an ext one: their manifest narrowed to it, `ext` off (no `y` file, no drop)
+                const doc = await _ethDocAhead()
+                if (doc?.m.tfs[tf] && engine) first.push(...await engine.ingestEth({ ...doc.m, tfs: { [tf]: doc.m.tfs[tf] } }, { base: doc.url, ext: false }))
+              } catch { /* the extended pass asks again */ } finally { ethLoading = false }
               continue
             }
             if (failedOnce.has(slot) && firstSeedRetryMs > 0) await wait(firstSeedRetryMs)

@@ -83,6 +83,7 @@ function edgeOf(site, { fails = [], holds = [], onFile = null } = {}) {
   const gates = new Map(holds.map((name) => { let open; const p = new Promise((r) => { open = r }); return [name, { p, open }] }))
   const fetchFn = vi.fn(async (url) => {
     const u = String(url)
+    if (gates.has(u)) await gates.get(u).p                            // (a manifest held: its whole address)
     if (site.docs[u]) return new Response(JSON.stringify(site.docs[u]))
     const name = u.slice(BASE.length)
     onFile?.(name)
@@ -452,6 +453,23 @@ export const scenarios = {
     expect(asked(edge)).toEqual(['eth/15', 'D', 'eth/5', '5', '15', '1', 'ext/5', 'ext/15', 'eth/ext/5'])
     const now = await B.ask({ op: 'read', sym: 'AAA', tf: 'e15' })
     expect(now?.build).toBe('h2')
+    // (finding 6) their manifest: read ONCE for the two copies that went ahead, and once by their own pass, as ever
+    expect(edge.mock.calls.map((c) => String(c[0])).filter((u) => u === ETH_MANIFEST)).toHaveLength(2)
+  },
+
+  // (review of #6720, finding 6) their manifest stood behind the main pass; ahead of it, an answer that never comes
+  // would hold the whole morning
+  'their manifest never answers: the copy does not go ahead, and after the manifest time limit the main pass goes on': async (mod) => {
+    const { edge, B } = await returning(mod, { eth: ['5'], edge: { holds: [ETH_MANIFEST] }, tabOpts: { manifestTimeoutMs: 40 } })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], inViewEth: ['5'], morning: 'order', eth: true })
+    await new Promise((r) => setTimeout(r, 200))
+    await settle()
+    // (the main packs are all in; what still waits is their own pass, on the same answer, where it always waited)
+    expect(asked(edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15'])
+    expect((await B.ask({ op: 'read', sym: 'AAA', tf: '5' }))?.build).toBe(B2)
+    edge.release(ETH_MANIFEST)
+    await finished(B)
+    expect(asked(edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15', 'eth/5'])
   },
 
   'the view is told DURING the ingest (an early ask goes before any chart has mounted): D moves ahead from the next turn': async (mod) => {
