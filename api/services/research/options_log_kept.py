@@ -12,7 +12,8 @@ leaves on the volume, in `<DATA_DIR>/options_log_kept/`:
     each with a count of what its contracts lack (`options_screener.lacking`);
   * the rankings that read every logged day (`options_screener.RANKINGS`, and the Sizzle ranking while it is on);
   * `kept.json`, written last and replaced whole: the one place that says what is there.
-Nothing new in the log = one listing, nothing fetched, nothing written.
+Nothing new in the log = one listing, nothing fetched, nothing written. Each look also reads the newest file through, so
+that it is in the machine's memory when a list is asked (`_at_hand`).
 
 A request in any web process reads that and nothing else (`Kept`): no listing, no download, no ranking. So a follower
 answers the lists too (`web_follower_proxy.FOLLOWER_ROUTES`).
@@ -166,6 +167,15 @@ def _mark(listed: dict, names) -> str:
     return hashlib.sha256(json.dumps([sorted(listed.items()), sorted(names), due, code()]).encode()).hexdigest()[:16]
 
 
+def _at_hand(root: str, said: dict) -> int:
+    """Read the newest screen file through. A list reads all of it, and after a restart nothing of it is in memory: the
+    volume takes 2 to 4 s to hand the 147 MB over, memory 0.03 s (measured 2026-12-28). Returns how much was read."""
+    if not said["screens"]:
+        return 0
+    with open(os.path.join(root, said["screens"][max(said["screens"])]["file"]), "rb", buffering=0) as fh:
+        return sum(iter(lambda: len(fh.read(CHUNK)), 0))
+
+
 def _write(path: str, said: dict) -> None:
     with open(path + ".part", "w", encoding="utf-8") as fh:
         json.dump(said, fh)
@@ -201,6 +211,7 @@ def look() -> str:
     was = _read(os.path.join(root, SAID))
     if not _whole(root, was):
         was = {"mark": None, "code": None, "screens": {}, "rankings": {}}
+    _at_hand(root, was)                                      # first: a bucket out of reach takes nothing from the lists
     own, rankings = osc.own_store(), _rankings()
     listed = own.listing()
     mark = _mark(listed, rankings)

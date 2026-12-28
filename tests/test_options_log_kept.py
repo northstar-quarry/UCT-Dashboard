@@ -410,6 +410,19 @@ def test_one_ranking_that_fails_holds_up_nothing_else(pod, monkeypatch, capsys):
     assert ask(URLS[2]).json() == first                     # the last one that was made, and it names its session
 
 
+def test_every_look_has_the_newest_file_read_through_before_anything_else(pod, monkeypatch):
+    read, really = [], kept._at_hand
+    pod.log.day(S, a_market(random.Random(1)))              # larger than the day before it
+    monkeypatch.setattr(kept, "_at_hand", lambda root, said: read.append((sorted(said["screens"]), really(root, said), pod.bucket.listed)))
+    pod.look()
+    assert read == [([], 0, 0)]                             # nothing is kept yet
+    monkeypatch.setattr(kept, "CHUNK", 5000)
+    pod.restart()
+    assert pod.look() == "unchanged"
+    older, newest = (os.path.getsize(kept.store().screen_db(d)) for d in (DAYS[-2], S))
+    assert newest > older > 2 * kept.CHUNK and read[1:] == [([DAYS[-2], S], newest, 0)]
+
+
 def test_the_bucket_out_of_reach_leaves_what_is_kept_where_it_is(pod, monkeypatch):
     pod.look()
     pod.restart()
