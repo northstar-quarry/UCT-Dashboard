@@ -17,7 +17,8 @@ import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import MoreDoor from './mobile/MoreDoor'
 import { useIsTouch } from '../hooks/useBreakpoint'
-import { prefetchAllTimeframes, prefetchBar } from '../utils/prefetchBars'
+import { hoverTicker, leaveTicker, popupOpened } from './popupAhead'
+import ChartPane, { loadChartPane } from './chart/pane/ReadyChartPane'
 import { prefetchBarsToIDB } from '../utils/barsWarm'
 import { packsSkipped } from '../lib/lightPacks'
 import JournalBacklinks from './JournalBacklinks'
@@ -34,8 +35,7 @@ import TerminalDoor from './TerminalDoor'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
-// gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
-const ChartPane = lazy(() => import('./chart/pane/ChartPane'))
+// gear and drawing tools. Lazy (chart/pane/ReadyChartPane), so none of it lands in the eager entry chunk.
 const FundamentalSnapshot = lazy(() => import('./FundamentalSnapshot'))
 const AboutPanel = lazy(() => import('./fundamentals/AboutPanel'))
 const TheStreetPanel = lazy(() => import('./fundamentals/TheStreetPanel'))
@@ -492,7 +492,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           // On touch, a tap opens the universal Ticker Hub sheet; desktop keeps
           // the full chart modal.
           if (isTouch) { openTicker(sym); return }
-          setModalOpen(true); setTab('Daily'); setView('chart'); prefetchAllTimeframes(sym)
+          setModalOpen(true); setTab('Daily'); setView('chart'); popupOpened(sym)
         }}
         onKeyDown={!focusable ? undefined : (e) => {
           // Enter AND Space activate it, same as a native <button> — this
@@ -505,24 +505,19 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
             e.preventDefault()
             if (isTouch) { openTicker(sym); return }
-            setModalOpen(true); setTab('Daily'); setView('chart'); prefetchAllTimeframes(sym)
+            setModalOpen(true); setTab('Daily'); setView('chart'); popupOpened(sym)
           }
         }}
-        onMouseEnter={() => {
-          prefetchBar(sym, 'D')
-          // Warm the ChartPane CHUNK too, not just the bars. The pane pulls the
-          // symbol search, day gain, market clock and settings modal with it, so
-          // on a cold first open the module fetch — not the data — is what holds
-          // the "Loading chart…" fallback up. Hovering a ticker is the earliest
-          // reliable signal that a popup is coming.
-          import('./chart/pane/ChartPane')
-        }}
+        // The chart's CODE and this ticker's days (popupAhead.js). The pane pulls the symbol search, day gain, market clock and settings
+        // modal with it, so on a cold first open the module fetch, not the data, is what holds the "Loading chart…" fallback up.
+        onMouseEnter={() => hoverTicker(sym)}
+        onMouseLeave={leaveTicker}
         // (2026-12-10, lib/lightPacks.js) a finger RESTS on a ticker of a browser without the bar packs: its sheet's chart and the
         // newest page of its daily bars (that alone, never its history) are asked now, not when the tap ends. `own`: for what the
         // finger is on, so its device read is not a warm's, held until the input has been quiet (prefetch `_warmFromEdge`).
         {...tickerActions.longPressProps(sym, packsSkipped() ? () => {
           prefetchBarsToIDB([sym], 'D', { edge: 'tail', own: true, warmers: false })
-          import('./chart/pane/ChartPane')
+          loadChartPane().catch(() => {})
         } : null)}
         {...(focusable ? { tabIndex: 0 } : null)}
         role="button"
@@ -763,6 +758,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                       OWN header ticker is the search box (drives `activeSym`), so
                       ChartPane's identity row stays a static company label. */}
                   <ChartPane
+                    plain
                     sym={activeSym}
                     tf={TAB_TO_TF[tab]}
                     onTfChange={next => setTab(TF_TO_TAB[next] || tab)}

@@ -5611,6 +5611,17 @@
       ]
     },
     {
+      "key": "uct.tickerPopup.warm",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its days asked for under a resting mouse, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
+      ]
+    },
+    {
       "key": "uct.tvRunStart.*",
       "store": "sessionStorage",
       "scope": "device-local",
