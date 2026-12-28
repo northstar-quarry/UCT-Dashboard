@@ -7,10 +7,11 @@
  *   T2 a press with no rest names its row after its own paint; the click switches, and the name goes once the charts have moved
  *   T3 a finger and a right press name nothing, nor does a theme's own line
  *   T4 its switch off: no row is named (the rows ahead of an arrow still are)
+ *   T6 a click that comes before its press has drawn anything ends that drawing, also while the charts still hold the old row
  *   T5 after a click the row below is next, going up the row above (useNameNextRows, the tracker's own rule until 2026-12-28)
  * Mutation proof: `rowPress` not handed to the tracker -> T1, T2 red; `rowPointer` not put on the table -> T1, T2 red; the rows'
  * data-theme-sym removed -> T1, T2 red; the linked timeframes cut to the colour's one -> T1 red; the row's own hover warm kept beside the table's -> T1 red; `shown` not handed on -> T2 red;
- * the switch ignored -> T4 red; useNameNextRows not called -> T4, T5 red.
+ * the switch ignored -> T4 red; clickCame() not called -> T6 red; useNameNextRows not called -> T4, T5 red.
  */
 import { useMemo } from 'react'
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
@@ -49,12 +50,13 @@ import { __resetPressClockForTests } from '../../../lib/pressClock'
 
 const settle = ms => act(() => new Promise(r => setTimeout(r, ms)))
 let store
+let held = false // the charts hold a pick for their hidden layer: the colour moves later
 function Board() {
   const ws = useMemo(() => {
     const groupTfStore = createGroupTfStore()
     groupTfStore.setTf('A', 'D')
     groupTfStore.setSets({ A: ['D', '60'], B: ['5'] })
-    return { ...WORKSPACE_FALLBACK, groupSymsStore: store, groupTfStore, activeWatchlistRef: { current: null }, setGroupSym: (c, s) => store.set(p => ({ ...p, [c]: s })) }
+    return { ...WORKSPACE_FALLBACK, groupSymsStore: store, groupTfStore, activeWatchlistRef: { current: null }, setGroupSym: (c, s) => { const go = () => store.set(p => ({ ...p, [c]: s })); if (held) setTimeout(go, 300); else go() } }
   }, [])
   return <WorkspaceContext.Provider value={ws}><ThemesWidget color="A" opts={{}} /></WorkspaceContext.Provider>
 }
@@ -71,7 +73,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView ??= () => {} // jsdom has none; the tracker keeps the row it steps to in view
   __resetScanForTests(); __setNeighborFramesForTests(true); __resetPressBoardForTests(); __resetPressRenderForTests(); __resetPressClockForTests()
   __setListPressForTests('themes', null)
-  seen.warmed.length = 0
+  seen.warmed.length = 0; held = false
   store = createGroupSymsStore({ A: 'AAPL', B: 'TSLA', C: null, D: null })
 })
 afterEach(() => { __setListPressForTests('themes', null) })
@@ -125,6 +127,16 @@ describe('a row of the Themes widget', () => {
     fireEvent.click(rowOf('MSFT'))
     await settle(80)
     expect(nextShadowSym('MSFT')).toBe('NVDA')
+  })
+
+  test('T6 a click ends the drawing its press had asked for', async () => {
+    await open()
+    held = true
+    act(() => { pointer('pointerDown', rowOf('NVDA')); fireEvent.click(rowOf('NVDA')) })
+    await settle(60)
+    expect(store.get().A, 'NON-VACUITY: the charts are still on the old row').toBe('AAPL')
+    expect(typedNextFor('AAPL'), 'the press drew its row after the click had come').toBe(null)
+    await act(() => new Promise(r => setTimeout(r, 300)))
   })
 
   test('T5 after a click the row below is next; going up, the row above', async () => {

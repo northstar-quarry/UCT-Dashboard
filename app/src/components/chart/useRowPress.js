@@ -70,8 +70,6 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     if (!sym || x !== undefined) return
     for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf)
   }, [])
-  // (a row the mouse has stayed on: useListPointer has done the waiting)
-  const warmRow = useCallback((sym) => { for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT) }, [])
   // ⚡ (2026-12-04, the owner's board: a click's flip was followed IN ITS OWN FRAME by a full draw of another row, frame
   // 24-31 ms -> 45-57 ms) A NAME A ROW PUBLISHED IS CONSUMED WHEN THE CHARTS LEAVE ITS CENTRE. A press (or a resting mouse)
   // names its row the next symbol of the symbol shown (`publishTypedNext`, the typed door), and that name stood
@@ -206,9 +204,13 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     ptrRef.current = { x: nx, y: ny, movedAt: Date.now() }
   }, [])
   useEffect(() => () => clearTimeout(hoverRestRef.current), [])
+  // (the key-quiet rule above, for the name and for the warm) a key, a wheel turn or a press this recently; and has the pointer
+  // moved since it?
+  const keyQuiet = (quiet) => Date.now() - lastPress(quiet) < ROW_HOVER_KEY_QUIET_MS
+  const movedSince = (quiet) => (ptrRef.current?.movedAt ?? -Infinity) > lastPress(quiet)
   const restNames = useCallback((sym, slow, still, { quiet = undefined } = {}) => {
-    if (Date.now() - lastPress(quiet) < ROW_HOVER_KEY_QUIET_MS) {
-      if (!((ptrRef.current?.movedAt ?? -Infinity) > lastPress(quiet))) { noteRowRest('quiet', sym); return }
+    if (keyQuiet(quiet)) {
+      if (!movedSince(quiet)) { noteRowRest('quiet', sym); return }
       noteRowRest('moved', sym)
     }
     const cur = io.current.center()
@@ -230,6 +232,12 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     else nameRowNext(cur, sym)
   }, [nameRowNext])
   restNamesRef.current = restNames
+  // (a row the mouse has stayed on: useListPointer has done the waiting) its bars are asked for, by the same rule: a row a scroll or
+  // an arrow walk left under a pointer that never moved is not one the member chose, and nothing is asked of the server for it
+  const warmRow = useCallback((sym) => {
+    if (keyQuiet() && !movedSince()) return
+    for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
+  }, [])
   const armRest = useCallback(() => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     const h = hoverRef.current
