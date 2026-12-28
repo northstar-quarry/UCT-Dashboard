@@ -157,7 +157,7 @@ describe('long headlines', () => {
     // the ticker link works in both states, and the text is never truncated
     expect(rowEl(container, 4).textContent).toContain('the end')
     fireEvent.click(within(rowEl(container, 4)).getByRole('button', { name: 'NVDA' }))
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA', { byPress: 'click' })
     fireEvent.click(within(rowEl(container, 4)).getByText('Show less'))
     expect(rowEl(container, 4).querySelector('[class*="headline"]').className).toMatch(/clamped/)
   })
@@ -217,7 +217,7 @@ describe('tickers without inline % change', () => {
     expect(within(r).getByRole('button', { name: 'AMD' }).className).toMatch(/symDown/)
     expect(nvda.title).toMatch(/\$100\.00 · \+2\.43% vs prior close/)
     fireEvent.click(nvda)
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA', { byPress: 'click' })
   })
 
   it('the retired % setting is gone from ⚙ and ignored in saved settings', () => {

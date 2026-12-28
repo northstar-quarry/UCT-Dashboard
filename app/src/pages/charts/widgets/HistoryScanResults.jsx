@@ -116,8 +116,9 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   // Set as the result is drawn (a layout effect), not after: a pick in the instant between the two only changed the
   // ticker (the replay test lane caught it, 2026-12-12).
   useLayoutEffect(() => { replayNow.current = { day, cutoff: replayCutoff, origin: replayOrigin, startReplayAt } })
-  const pickSym = useCallback((c, s) => {
-    setGroupSym?.(c, s)
+  // (`opts`: what the shared list says of the write, handed on as it is: pages/charts/freshenPress.js)
+  const pickSym = useCallback((c, s, opts) => {
+    setGroupSym?.(c, s, opts)
     const { day: d, cutoff, origin, startReplayAt: restart } = replayNow.current || {}
     if (d && cutoff && (cutoff !== d || (origin ?? cutoff) !== d)) restart?.(d)
   }, [setGroupSym])

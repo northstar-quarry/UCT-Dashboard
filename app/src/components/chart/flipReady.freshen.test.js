@@ -5,6 +5,7 @@
 //   R2 would passes 'swap' and 'freshen' through and nothing else; run answers true only for a strict true
 //   R3 a throw in either is a no
 //   R4 null takes it away; a half-made api is not registered; a member that is no object is ignored
+//   R5 (the second review of #6671) the press's KIND is handed to run as the host said it; none said: null
 import { describe, it, expect } from 'vitest'
 import { setFlipFreshen, flipFreshenWould, flipFreshen } from './flipReady'
 
@@ -52,5 +53,14 @@ describe('flipReady: the freshener door', () => {
     expect(flipFreshenWould(m, 'AAA'), 'registered without a run').toBe(false)
     setFlipFreshen('x', { would: () => 'freshen', run: () => true })
     expect(flipFreshenWould('x', 'AAA')).toBe(false)
+  })
+
+  it('R5 the press kind is handed to run', () => {
+    const m = {}
+    const got = []
+    setFlipFreshen(m, { would: () => 'freshen', run: (s, kind) => { got.push([s, kind]); return true } })
+    expect(flipFreshen(m, 'AAA', 'arrow')).toBe(true)
+    expect(flipFreshen(m, 'AAA')).toBe(true)
+    expect(got).toEqual([['AAA', 'arrow'], ['AAA', null]])
   })
 })

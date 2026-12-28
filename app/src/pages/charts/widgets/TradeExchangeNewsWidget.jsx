@@ -380,7 +380,8 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   }, [follow, patchOpts])
   useEffect(() => { setPending(0) }, [query, linked, watchlistId, categories])
 
-  const onSym = useCallback((sym) => setGroupSym?.(color, sym), [color, setGroupSym])
+  // (`opts`: what the press's own handler says of the write, handed on as it is: pages/charts/freshenPress.js)
+  const onSym = useCallback((sym, opts) => setGroupSym?.(color, sym, opts), [color, setGroupSym])
 
   // ── long headlines + related groups: open/closed per seq, never persisted, and
   //    untouched by arriving headlines (keyed by seq, not by position) ──

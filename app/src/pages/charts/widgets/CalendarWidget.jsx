@@ -161,7 +161,7 @@ const EarnRow = memo(function EarnRow({ c, im, onSelect, selected }) {
       className={`${styles.earnRow}${selected ? ' ' + styles.earnRowSelected : ''}`}
       data-earn-sym={c.sym}
       data-guide="calendar.row"
-      onClick={() => onSelect(c.sym)}
+      onClick={() => onSelect(c.sym, { byPress: 'click' })}
       title={`Show ${c.sym} on the linked chart`}
     >
       <CompanyLogo sym={c.sym} size={16} name={name} round />
@@ -252,22 +252,24 @@ function EarningsSection({ title, iconName, cls, items, imMap, mcapMap, onSelect
 
 export default function CalendarWidget({ color, opts, onOptsChange, journalDoor = true }) {
   const { setGroupSym } = useWorkspace() || {}
-  const goToSym = useCallback((sym) => { if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase()) }, [setGroupSym, color])
+  // (`opts`: what the caller says of the write, handed on as it is: a row's click or the arrow keys say `byPress`,
+  // pages/charts/freshenPress.js)
+  const goToSym = useCallback((sym, opts) => { if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase(), opts) }, [setGroupSym, color])
 
   // ── Selection + keyboard nav across the rendered earnings rows ──
   const [selectedSym, setSelectedSym] = useState(null)
   const listRef = useRef(null)
-  const selectSym = useCallback((sym, scroll) => {
+  const selectSym = useCallback((sym, scroll, opts) => {
     if (!sym) return
     setSelectedSym(sym)
-    goToSym(sym)
+    goToSym(sym, opts)
     if (scroll) requestAnimationFrame(() => {
       const el = listRef.current?.querySelector(`[data-earn-sym="${sym}"]`)
       el?.scrollIntoView({ block: 'nearest' })
     })
   }, [goToSym])
   // Click → select + publish to the chart, and focus the list so arrows work next.
-  const onRowSelect = useCallback((sym) => { selectSym(sym, false); listRef.current?.focus?.() }, [selectSym])
+  const onRowSelect = useCallback((sym, opts) => { selectSym(sym, false, opts); listRef.current?.focus?.() }, [selectSym])
   // ↑/↓ walk the rows in RENDERED order (across both sections, respecting sort/show-all).
   const onListKeyDown = useCallback((e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -278,7 +280,7 @@ export default function CalendarWidget({ color, opts, onOptsChange, journalDoor 
     let idx = syms.indexOf(selectedSym)
     if (idx < 0) idx = e.key === 'ArrowDown' ? -1 : syms.length
     const next = Math.max(0, Math.min(syms.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)))
-    selectSym(syms[next], true)
+    selectSym(syms[next], true, { byPress: 'arrow' })
   }, [selectedSym, selectSym])
 
   // ── Appearance settings (⚙) ──

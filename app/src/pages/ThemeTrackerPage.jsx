@@ -1124,7 +1124,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     markActiveWidget()   // clicking a name locks arrow-nav to this list widget
     setSelectedSym(sym)
     setSelectedNavKey(themeTicker ? `${themeTicker}::${sym}` : null)
-    setHubSym(sym)
+    setHubSym(sym, { byPress: 'click' })   // (a name's click: this write IS the press, pages/charts/freshenPress.js)
     setSelectedName(name || sym)
     // On mobile (stacked layout), scroll chart into view after selection
     if (window.innerWidth <= 900) {
@@ -1363,8 +1363,8 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     setSelectedSym(stock.sym)
     setSelectedNavKey(stock.key)
     setSelectedName(stock.name || stock.sym)
-    // Publish to hub so a paired Chart widget on the same color group follows.
-    setHubSym(stock.sym)
+    // Publish to hub so a paired Chart widget on the same color group follows. (`byPress`: the arrow key's own step)
+    setHubSym(stock.sym, { byPress: 'arrow' })
     setTimeout(() => {
       rowRefs.current[stock.key]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     }, 30)

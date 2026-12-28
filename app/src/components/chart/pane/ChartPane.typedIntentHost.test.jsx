@@ -98,7 +98,9 @@ test('PIN: Enter hands the host the symbol synchronously; only the chart\'s refo
   const onSymbolChange = vi.fn()
   render(<ChartPane sym="NVDA" tf="D" onTfChange={() => {}} onSymbolChange={onSymbolChange} />)
   chartSearch().onSymbolChange('AMD')
-  expect(onSymbolChange).toHaveBeenCalledWith('AMD')                 // in the key handler, before anything is awaited
+  // (2026-12-28) ...with the word that this change IS the member's press (the search box's own selection): the Charts
+  // page freshens only for a write that says so (pages/charts/freshenPress.js)
+  expect(onSymbolChange).toHaveBeenCalledWith('AMD', { byPress: 'typed' })   // in the key handler, before anything is awaited
   expect(document.activeElement).not.toBe(region())
   await new Promise((r) => requestAnimationFrame(() => r()))
   expect(document.activeElement).toBe(region())

@@ -19,7 +19,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { registerMember, decideGroupShow, beginGroupSwitch, decisionFor, subscribeDecisions, __resetHandoffGroupsForTests, __resetScopeForTests } from './handoffGroups'
+import { registerMember, decideGroupShow, beginGroupSwitch, decisionFor, subscribeDecisions, __resetHandoffGroupsForTests, __resetScopeForTests, groupFreshenStats } from './handoffGroups'
 
 let scope
 beforeEach(() => { vi.useFakeTimers(); __resetHandoffGroupsForTests(); scope = {} })
@@ -27,7 +27,9 @@ afterEach(() => { __resetScopeForTests(scope); vi.useRealTimers() })
 
 /** A member whose swap state is `st.can`; `would`: its freshenWould answer; `fresh`: what a freshen makes of it
  *  (true: it can swap afterwards). */
-const member = (log, id, { can = true, would = undefined, fresh = true, swaps = true, bare = false, throws = false } = {}) => {
+// `cost`: a `freshenCost` it offers (the door of an earlier rule: the group must never call it); `asked.cost`: how often
+// it was called
+const member = (log, id, { can = true, would = undefined, fresh = true, swaps = true, bare = false, throws = false, cost = 1, asked = { cost: 0 } } = {}) => {
   const st = { can }
   const m = {
     key: {},
@@ -40,7 +42,8 @@ const member = (log, id, { can = true, would = undefined, fresh = true, swaps = 
   }
   if (!bare) {
     m.freshenWould = (s) => { log.push(`would ${id} ${s}`); if (throws) throw new Error('x'); return would === undefined ? (st.can ? 'swap' : false) : would }
-    m.freshenForSwap = (s) => { log.push(`freshen ${id} ${s}`); st.can = !!fresh; return !!fresh }
+    m.freshenForSwap = (s, kind) => { log.push(kind ? `freshen ${id} ${s} ${kind}` : `freshen ${id} ${s}`); st.can = !!fresh; return !!fresh }
+    if (cost !== null) m.freshenCost = (s) => { asked.cost += 1; return typeof cost === 'function' ? cost(s) : cost }
   }
   return m
 }
@@ -115,13 +118,65 @@ describe('decideGroupShow: freshen, then swap', () => {
   it('G10 the board hands it on: its press asks for the freshen, its deep link (an effect) does not', () => {
     const js = fs.readFileSync(path.resolve(import.meta.dirname, '../pages/charts/ChartsWorkspace.jsx'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-    expect(js.match(/const setGroupSym = useCallback\(\(color, sym, opts\) => \{\s*const fromEffect = opts\?\.fromEffect === true\n/g), 'setGroupSym lost its fromEffect option (read off whatever a caller passes, null included)').toHaveLength(1)
-    // (the review of #6671, finding 6) ...and only a write the member pressed for: pages/charts/freshenPress.js
-    expect(js.match(/beginGroupSwitch\(groupSymsStore, chartGroupKey\(color\), sym, \{ swap: true, freshen: freshenForWrite\(\{ fromEffect, lastInput: lastBoardInput\(\), now: Date\.now\(\) \}\) \}\)/g), 'the press does not hand the freshen on').toHaveLength(1)
+    // (the reviews of #6671) a write freshens only when its caller says it is a press (pages/charts/freshenPress.js
+    // pressKindOf, read off whatever a caller passes, null included), and the kind goes on with it
+    expect(js.match(/const setGroupSym = useCallback\(\(color, sym, opts\) => \{\s*const press = pressKindOf\(opts\)\n/g), 'setGroupSym no longer asks what press the write is').toHaveLength(1)
+    expect(js.match(/beginGroupSwitch\(groupSymsStore, chartGroupKey\(color\), sym, \{ swap: true, freshen: press != null, press \}\)/g), 'the press does not hand the freshen on').toHaveLength(1)
     expect(js.match(/beginGroupSwitch\(/g), 'CONTROL: the one press').toHaveLength(1)
     // the deep link is applied from an effect: React refuses a synchronous render there, so its write freshens nothing
     expect(js.match(/setGroupSym\('A', link\.symbol, \{ fromEffect: true \}\)/g), 'the deep link (an effect) asks for the freshen').toHaveLength(1)
     expect(js.match(/fromEffect: true/g), 'CONTROL: no other write says it is made from an effect').toHaveLength(1)
+  })
+
+  it('G11 the press kind the host names goes to every freshen; none named, none handed', () => {
+    const log = []
+    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen' }))
+    expect(beginGroupSwitch(scope, 'g', 'BBB', { swap: true, press: 'arrow' })).toBe('applied')
+    expect(of(log, 'freshen')).toEqual(['freshen 1 BBB arrow'])
+    __resetScopeForTests(scope); scope = {}
+    const log2 = []
+    registerMember(scope, 'g', 1, member(log2, 1, { can: false, would: 'freshen' }))
+    expect(beginGroupSwitch(scope, 'g', 'BBB', { swap: true })).toBe('applied')
+    expect(of(log2, 'freshen')).toEqual(['freshen 1 BBB'])
+  })
+
+  // ── the count per press. (The second review's "the press pays the sum" rule is gone: what a freshen costs follows the
+  // rows of its layer, not the number of charts, so each chart refuses a layer too deep for itself, chart/doubleBuffer
+  // FRESHEN_MAX_ROWS, and its `freshenWould` is then no: G2.) ──
+  it('G12 two stale members: both freshen, the group swaps; counted as one press of many', () => {
+    const log = []
+    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen' }))
+    registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen' }))
+    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true })).toBe('applied')
+    expect(of(log, 'freshen')).toEqual(['freshen 1 BBB', 'freshen 2 BBB'])
+    expect(groupFreshenStats()).toEqual({ one: 0, many: 1 })
+  })
+
+  it('G13 ONE stale member: counted as a press of one; a press that freshens nothing is not counted', () => {
+    const log = []
+    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen' }))
+    registerMember(scope, 'g', 2, member(log, 2))
+    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true })).toBe('applied')
+    expect(of(log, 'freshen')).toEqual(['freshen 1 BBB'])
+    expect(groupFreshenStats()).toEqual({ one: 1, many: 0 })
+    // a member that says no (a layer too deep, a view difference...): nothing freshened, nothing counted
+    __resetScopeForTests(scope); scope = {}
+    const log2 = []
+    registerMember(scope, 'g', 1, member(log2, 1, { can: false, would: 'freshen' }))
+    registerMember(scope, 'g', 2, member(log2, 2, { can: false, would: false }))
+    expect(decideGroupShow(scope, 'g', 'CCC', { swap: true })).toBe(true)
+    expect(of(log2, 'freshen')).toEqual([])
+    expect(groupFreshenStats()).toEqual({ one: 1, many: 0 })
+  })
+
+  it('G14 the group adds nothing up: no member is asked what a freshen costs, whatever it would say', () => {
+    const log = []
+    const asked = { cost: 0 }
+    registerMember(scope, 'g', 1, member(log, 1, { can: false, would: 'freshen', cost: 500, asked }))
+    registerMember(scope, 'g', 2, member(log, 2, { can: false, would: 'freshen', cost: () => { throw new Error('x') }, asked }))
+    expect(decideGroupShow(scope, 'g', 'BBB', { swap: true }), 'a pair was held on a sum of estimates').toBe('applied')
+    expect(of(log, 'freshen')).toEqual(['freshen 1 BBB', 'freshen 2 BBB'])
+    expect(asked.cost, 'a member was asked what its freshen costs').toBe(0)
   })
 
   it('G5 a member without the freshener, or one that throws, is a no', () => {

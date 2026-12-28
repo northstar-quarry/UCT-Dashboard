@@ -101,7 +101,7 @@ test('AL2 active (pressed), it walks its rows', async () => {
   expect(activeRef.current).toBe('th1')
   hub.setSym.mockClear()
   expect(press().defaultPrevented).toBe(true)
-  expect(hub.setSym).toHaveBeenCalledWith('MSFT')
+  expect(hub.setSym).toHaveBeenCalledWith('MSFT', { byPress: 'arrow' })   // (the arrow key's own step says it is a press)
 })
 
 test('AL3 (red first) the active tracker names its next rows; an inactive one names none', async () => {
@@ -124,5 +124,5 @@ test('AL4 off a board (no shared ref) it answers the arrows as before', async ()
   render(<ThemeTrackerPage />)
   await screen.findByText('Test Theme', {}, { timeout: 8000 })
   expect(press().defaultPrevented).toBe(true)
-  expect(hub.setSym).toHaveBeenCalledWith('MSFT')
+  expect(hub.setSym).toHaveBeenCalledWith('MSFT', { byPress: 'arrow' })   // (the arrow key's own step says it is a press)
 })

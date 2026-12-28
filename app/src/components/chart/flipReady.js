@@ -63,7 +63,8 @@ export function flipSwapApply(member, sym) {
 // commit that deleted the first freshener (8b8813ddd3, 2026-12-02) deleted one that was followed by a React-rendered flip:
 // the swap that needs no render came on 12-19.
 const _freshens = new WeakMap()
-/** `member`'s double buffer freshens through `{ would(sym) -> 'swap' | 'freshen' | false, run(sym) -> boolean }`; null takes it away. */
+/** `member`'s double buffer freshens through `{ would(sym) -> 'swap' | 'freshen' | false, run(sym, kind) -> boolean }`; null
+ *  takes it away. */
 export function setFlipFreshen(member, api) {
   if (!member || typeof member !== 'object') return
   if (api && typeof api.would === 'function' && typeof api.run === 'function') _freshens.set(member, api)
@@ -78,12 +79,12 @@ export function flipFreshenWould(member, sym) {
   try { const w = api.would(sym); return w === 'swap' || w === 'freshen' ? w : false } catch { return false }
 }
 /** Bring `member`'s hidden layer current for a press to `sym` (only after flipFreshenWould said 'freshen', in the same task).
- *  True when the member swaps now. */
-export function flipFreshen(member, sym) {
+ *  True when the member swaps now. `kind`: the press it is counted under ('click', 'arrow', 'typed'...), if the host said. */
+export function flipFreshen(member, sym, kind = null) {
   if (!member || typeof member !== 'object' || !sym) return false
   const api = _freshens.get(member)
   if (!api) return false
-  try { return api.run(sym) === true } catch { return false }
+  try { return api.run(sym, kind) === true } catch { return false }
 }
 
 /** `member`'s double buffer answers flipReadyFor through `fn(sym) -> boolean`; null takes it away. `soon(sym) -> boolean`

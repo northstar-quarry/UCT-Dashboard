@@ -135,11 +135,11 @@ export function observeGroupSwitches(observer) { _observer = observer || null }
  *  can be shown in this task. Returns the decision's answer ('applied' when the group was SWAPPED imperatively: `swap`,
  *  see decideGroupShow). `freshen` false: a write that is not a press (a deep link applied from an effect): no stale
  *  hidden layer is brought current for it (React refuses a synchronous render inside an effect, and it would only cost). */
-export function beginGroupSwitch(scope, group, sym, { swap = false, freshen = true } = {}) {
+export function beginGroupSwitch(scope, group, sym, { swap = false, freshen = true, press = null } = {}) {
   const o = scope && group && sym ? _observer : null
   if (o) { try { o.press(scope, group, sym, _groupsOf(scope).get(group) || null) } catch { /* a measurement only */ } }
   primeGroup(scope, group, sym)
-  const decided = decideGroupShow(scope, group, sym, { swap, freshen })
+  const decided = decideGroupShow(scope, group, sym, { swap, freshen, press })
   if (o && decided) { try { o.decided(group, sym) } catch { /* a measurement only */ } }
   return decided
 }
@@ -210,7 +210,7 @@ const _decisionsOf = (scope) => { let m = _decisions.get(scope); if (!m) { m = n
  * group takes the React render, exactly as if nothing had been tried). Never without `swap` (a host that writes at once
  * would follow the freshen with a React render: the pairing deleted on 12-02), never with `freshen` false.
  */
-export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = false, freshen = true } = {}) {
+export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = false, freshen = true, press = null } = {}) {
   if (!scope || !group || !sym) return false
   const members = _groupsOf(scope).get(group)
   const decisions = _decisionsOf(scope)
@@ -231,7 +231,7 @@ export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = fa
   clock.applied(now)
   const canSwap = (m) => { try { return typeof m.canSwap === 'function' && m.canSwap(sym) === true } catch { return false } }
   let swapAll = !!swap && entries.every(([, m]) => canSwap(m))
-  if (swap && freshen && !swapAll) swapAll = _freshenThenSwap(entries, sym, canSwap)
+  if (swap && freshen && !swapAll) swapAll = _freshenThenSwap(entries, sym, canSwap, press)
   const decision = { sym, seq: ++_seq, tfs: {}, applied: {} }
   entries.forEach(([id, m], i) => {
     try { decision.tfs[id] = String(m.tf()) } catch { decision.tfs[id] = null }
@@ -251,10 +251,14 @@ export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = fa
   return applied ? 'applied' : true
 }
 
+// presses that freshened ONE chart (`one`) and more than one (`many`), for the count test. On `window.__uctGroupFreshen`.
+const _pressFreshens = { one: 0, many: 0 }
+export function groupFreshenStats() { return { ..._pressFreshens } }
+try { if (typeof window !== 'undefined') window.__uctGroupFreshen = _pressFreshens } catch { /* no window */ }
 /** (2026-12-28, design A; see decideGroupShow) Phase 1: every member answers `freshenWould` ('swap' | 'freshen' | no), and
  *  one "no" (or a member without the method, or a throw) ends it with nothing rendered. Phase 2: each 'freshen' member
  *  freshens; the first that does not swap afterwards ends it. True only when every member can swap now. */
-function _freshenThenSwap(entries, sym, canSwap) {
+function _freshenThenSwap(entries, sym, canSwap, press = null) {
   const stale = []
   for (const [, m] of entries) {
     let w = false
@@ -263,9 +267,15 @@ function _freshenThenSwap(entries, sym, canSwap) {
     else if (w !== 'swap') return false
   }
   if (!stale.length) return false   // (nothing to freshen: whatever refused the swap above still does)
+  // (2026-12-28, the referee's runs on #6671) What a freshen costs follows the ROWS its layer will hold, not how many
+  // charts a press freshens, so nothing is added up here: each chart refuses for itself a layer too deep to be worth
+  // freshening (its `freshenWould` is then no: chart/doubleBuffer FRESHEN_MAX_ROWS), and one "no" is the React switch
+  // for all, as above. Counted per PRESS (groupFreshenStats).
+  if (stale.length > 1) _pressFreshens.many += 1
+  else _pressFreshens.one += 1
   for (const m of stale) {
     let ok = false
-    try { ok = m.freshenForSwap(sym) === true } catch { ok = false }
+    try { ok = m.freshenForSwap(sym, press) === true } catch { ok = false }
     if (!ok) return false
   }
   return entries.every(([, m]) => canSwap(m))
@@ -377,6 +387,7 @@ export function groupReady(group, sym, id, show, tf = null, holds = null) {
 
 /** @internal tests: forget every round and decision (members unregister through their own cleanup). */
 export function __resetHandoffGroupsForTests() {
+  _pressFreshens.one = 0; _pressFreshens.many = 0
   for (const r of _rounds.values()) if (r.timer) clearTimeout(r.timer)
   _rounds.clear()
   _seq = 0

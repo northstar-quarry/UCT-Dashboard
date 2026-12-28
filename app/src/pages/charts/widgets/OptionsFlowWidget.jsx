@@ -151,8 +151,9 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange, frozen = 
   // (2026-12-01, the owner's board) the group's symbol AFTER the charts paint (WorkspaceContext.useLinkedSym): this widget
   // re-renders and refetches behind the charts' frame, never inside the press's task
   const linkedSym = useLinkedSym(color)
-  const goToSym = useCallback((sym) => {
-    if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase())
+  // (`opts`: what the press's own handler says of the write, handed on as it is: pages/charts/freshenPress.js)
+  const goToSym = useCallback((sym, opts) => {
+    if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase(), opts)
   }, [setGroupSym, color])
 
   // ── persisted view state (lead / scope / filters) ──
@@ -279,7 +280,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange, frozen = 
         key={r.id}
         className={`${styles.row}${flash.has(r.id) ? ' ' + styles.flash : ''}`}
         data-chrome-row=""
-        onClick={frozen ? undefined : () => goToSym(r.ticker)}
+        onClick={frozen ? undefined : () => goToSym(r.ticker, { byPress: 'click' })}
         title={frozen ? undefined : `Show ${r.ticker} on the linked chart`}
       >
         <span className={`${styles.dirIcon} ${dirCls}`} aria-hidden="true">{up ? '▲' : down ? '▼' : '•'}</span>
@@ -311,7 +312,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange, frozen = 
       <div
         key={it.sym || i}
         className={styles.card}
-        onClick={frozen ? undefined : () => goToSym(it.sym)}
+        onClick={frozen ? undefined : () => goToSym(it.sym, { byPress: 'click' })}
         title={frozen ? undefined : `Show ${it.sym} on the linked chart`}
       >
         <span className={styles.cardRank}>{it.rank ?? i + 1}</span>

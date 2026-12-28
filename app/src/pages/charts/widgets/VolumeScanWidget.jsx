@@ -119,7 +119,7 @@ function Row({ e, onPick, logos, onContext }) {
       role={onContext ? undefined : 'listitem'}
       className={`${styles.row} ${cls}`}
       data-chrome-row=""
-      onClick={onPick ? () => onPick(e.sym) : undefined}
+      onClick={onPick ? () => onPick(e.sym, { byPress: 'click' }) : undefined}
       {...(onContext ? rowPress : {})}
       aria-label={desc}
     >
@@ -153,8 +153,9 @@ export default function VolumeScanWidget({ color, opts, onOptsChange, frozen = n
   const { setGroupSym } = useWorkspace() || {}
   const showLogos = frozen ? frozen.showLogos === true : opts?.showLogos === true   // company logos next to tickers (default OFF)
 
-  const onPick = useCallback((sym) => {
-    if (color && sym) setGroupSym?.(color, sym)
+  // (`opts`: what the press's own handler says of the write, handed on as it is: pages/charts/freshenPress.js)
+  const onPick = useCallback((sym, opts) => {
+    if (color && sym) setGroupSym?.(color, sym, opts)
   }, [color, setGroupSym])
   const toggleLogos = useCallback((v) => onOptsChange?.({ ...opts, showLogos: v }), [opts, onOptsChange])
 

@@ -205,7 +205,7 @@ function AnswerSparklines({ tickers, onTicker }) {
     <div className={styles.sparkRow}>
       {rows.map((r) => (
         <button key={r.sym} type="button" className={styles.sparkItem}
-          onClick={() => onTicker(r.sym)} title={`Open ${r.sym} on the chart`}>
+          onClick={() => onTicker(r.sym, { byPress: 'click' })} title={`Open ${r.sym} on the chart`}>
           <span className={styles.sparkSym}>{r.sym}</span>
           <Sparkline closes={r.closes} />
           <span style={{ color: r.pct < 0 ? 'var(--danger-ink)' : 'var(--success-ink)', fontWeight: 600 }}>
@@ -268,7 +268,7 @@ function renderRich(text, onTicker, cites) {
     if (m) {
       const tk = m[2].toUpperCase()
       return (
-        <button key={i} type="button" className={styles.ticker} title={`Open ${tk} on the chart`} onClick={() => onTicker(tk)}>
+        <button key={i} type="button" className={styles.ticker} title={`Open ${tk} on the chart`} onClick={() => onTicker(tk, { byPress: 'click' })}>
           {m[1]}
         </button>
       )
@@ -278,7 +278,7 @@ function renderRich(text, onTicker, cites) {
     if (m) {
       const tk = m[1]
       return (
-        <button key={i} type="button" className={styles.ticker} title={`Open ${tk} on the chart`} onClick={() => onTicker(tk)}>
+        <button key={i} type="button" className={styles.ticker} title={`Open ${tk} on the chart`} onClick={() => onTicker(tk, { byPress: 'click' })}>
           {tk}
         </button>
       )
@@ -613,10 +613,11 @@ export default function AiSearchWidget({
 
   // Clicking a ticker/company name in an answer loads it on the chart linked to
   // THIS widget's color group (or a caller-supplied handler, e.g. the temp popup).
-  const handleTicker = useCallback((tk) => {
+  // (`opts`: what the press's own handler says of the write, handed on as it is: pages/charts/freshenPress.js)
+  const handleTicker = useCallback((tk, opts) => {
     if (!tk) return
     if (onTicker) { onTicker(tk); return }
-    if (color && setGroupSym) setGroupSym(color, tk)
+    if (color && setGroupSym) setGroupSym(color, tk, opts)
   }, [onTicker, color, setGroupSym])
 
   const [query, setQuery] = useState('')

@@ -30,7 +30,11 @@
 //       counted in `stalePending` beside `freshenLost`; one press per FRESHEN_REPROBE_MS freshens again
 //   F16 a page over budget on POINTER draws is held too, and is re-probed the same way (never off until reload)
 //   F17 the stop after a lost freshen is counted `freshenHeld.backoff`; a press with nothing waiting asks no decision
-//       (the budget's own arithmetic: doubleBuffer.freshenBudget.test.js)
+//   F18 (the second review) a freshen is counted under the press KIND the host handed down (`freshenBy`); none: 'sym'
+//   F19 (the referee's runs on #6671) A LAYER TOO DEEP IS NOT FRESHENED: when the rows its pass WILL hold (the store's
+//       now, not the rows it drew) are over FRESHEN_MAX_ROWS, `would` is no before anything is rendered, counted
+//       `freshenHeld.rows`; at the cap it freshens, and the freshen is logged with its rows (`freshenCosts`)
+//       (the cap's own arithmetic: doubleBuffer.freshenBudget.test.js B8, B9)
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -477,7 +481,7 @@ describe('useDoubleBuffer: freshen, then swap', () => {
     })
     FR.pending = true
     act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
-    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 1 })
+    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 1, rows: 0 })
     // nothing waiting: the two free questions answer before any view is read
     __resetFreshenForTests()
     FR.pending = false
@@ -487,6 +491,51 @@ describe('useDoubleBuffer: freshen, then swap', () => {
     act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
     expect(stats().freshenHeld, 'a press with nothing to freshen was counted as held').toEqual(held)
   })
+
+  it('F18 a freshen is counted under the press kind the host handed down; none handed, or a nonsense: sym', () => {
+    start()
+    for (const [n, kind, want] of [[1, 'arrow', { arrow: 1 }], [2, 'click', { arrow: 1, click: 1 }], [3, undefined, { arrow: 1, click: 1, sym: 1 }], [4, 'Not A Kind!', { arrow: 1, click: 1, sym: 2 }]]) {
+      bars.BBB = Object.freeze([bar(1, 30 + n), bar(2, 3), bar(3, 4), bar(4, 5)])
+      rev += 1
+      FR.pending = true
+      FR.onFlush = () => reportNow(1, 'BBB')
+      __endProofTaskForTests()
+      act(() => {
+        expect(flipFreshenWould(MEMBER, 'BBB')).toBe('freshen')
+        expect(flipFreshen(MEMBER, 'BBB', kind)).toBe(true)
+      })
+      expect(stats().freshenBy, String(kind)).toEqual(want)
+    }
+  })
+
+  // ── (the referee's runs on #6671) what a freshen costs follows the rows of its layer ──
+  it('F19 a layer too deep is not freshened: refused on the rows its pass will hold, before anything is rendered; at the cap it freshens', () => {
+    start()
+    goStale()
+    // a deep 60-minute history lands in the store for the row (the layer drew 3 rows of it; an older bar differs: stale)
+    const deep = (n) => Object.freeze(Array.from({ length: n }, (_, i) => bar(i + 1, i === 0 ? 7 : 5)))
+    bars.BBB = deep(db.FRESHEN_MAX_ROWS + 1)
+    rev += 1
+    act(() => { expect(flipFreshenWould(MEMBER, 'BBB'), 'a layer over the row cap would be freshened').toBe(false) })
+    expect(FR.pending, 'the waiting re-render was run').toBe(true)
+    expect(FR.inSync, 'a synchronous pass ran').toEqual([])
+    expect(stats().freshenHeld, 'the press held back was not counted').toEqual({ budget: 0, backoff: 0, rows: 1 })
+    // asked to run all the same: nothing is rendered
+    act(() => { expect(flipFreshen(MEMBER, 'BBB')).toBe(false) })
+    expect(FR.pending).toBe(true)
+    expect(stats().freshened).toBe(0)
+    // CONTROL, at the cap: the same press freshens and swaps, and is logged with its rows
+    __endProofTaskForTests()
+    bars.BBB = deep(db.FRESHEN_MAX_ROWS)
+    rev += 1
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB'), 'a layer AT the cap was refused').toBe('freshen')
+      expect(flipFreshen(MEMBER, 'BBB', 'click')).toBe(true)
+    })
+    expect(stats().freshened).toBe(1)
+    expect(stats().freshenCosts).toEqual([{ rows: db.FRESHEN_MAX_ROWS, ms: expect.any(Number) }])
+  })
+  // ── (end of E1) ──
 
   for (const [name, set] of [['the device rule', () => { HOLD.device = 'stale' }], ['the saved-copy rule', () => { HOLD.saved = 'behind' }], ['the cover (rows short of the view)', () => { HOLD.rows = 1 }]]) {
     it(`F14 ${name} is asked AGAIN after the freshen: a refusal that appears in the pass stops the swap`, () => {

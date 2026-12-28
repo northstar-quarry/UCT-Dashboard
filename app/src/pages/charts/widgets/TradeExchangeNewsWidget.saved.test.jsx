@@ -168,7 +168,7 @@ describe('Saved Headlines', () => {
     await waitFor(() => expect(savedList().querySelectorAll('[data-id]')).toHaveLength(2))
     expect([...savedList().querySelectorAll('[data-id]')].map((r) => r.dataset.id)).toEqual(['id3', 'id1'])
     fireEvent.click(within(savedRow('id3')).getByRole('button', { name: 'NVDA' }))
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA', { byPress: 'click' })
   })
 
   it('a note and two collections survive remove + Undo exactly; the headline itself is never touched', async () => {

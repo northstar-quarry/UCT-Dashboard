@@ -664,8 +664,10 @@ export function noteRetarget() { _stats.retargets += 1 }
 // re-render in its own task; `freshenMissed` it was asked and nothing was waiting any more; `freshenRefused` the layer was
 // freshened and its chart still did not swap (the freshens then stop for useDoubleBuffer FRESHEN_LOST_BACKOFF_MS);
 // `freshenSwapped` / `freshenLost` (noteDecision) the presses that swapped after a freshen / were React-rendered after one;
-// `freshenBy` per press kind; `freshenMs` the last freshens' own cost (the hidden render, its chart pass and the proof
-// asked again), ms. Counts and clocks only.
+// `freshenBy` per press kind ('click', 'arrow', 'typed', 'button' as the host says: pages/charts/freshenPress.js; 'sym' when
+// it says none; a timeframe press is never freshened); `freshenMs` the last freshens' own cost (the hidden render, its chart pass and the proof
+// asked again), ms; `freshenCosts` the same freshens with the rows their layer held (`{ rows, ms }`: what the row cap
+// below is judged on). Counts and clocks only.
 _stats.freshened = 0
 _stats.freshenMissed = 0
 _stats.freshenRefused = 0
@@ -673,23 +675,29 @@ _stats.freshenSwapped = 0
 _stats.freshenLost = 0
 _stats.freshenBy = {}
 _stats.freshenMs = []
+_stats.freshenCosts = []
 // (the review of #6671, findings 3 and 9) `freshenHeld`: presses with a re-render WAITING on a reported layer that were not
-// freshened, by why: `budget` (the freshen's own budget, below) or `backoff` (useDoubleBuffer FRESHEN_LOST_BACKOFF_MS).
+// freshened, by why: `budget` (the freshen's own budget, below), `backoff` (useDoubleBuffer FRESHEN_LOST_BACKOFF_MS) or
+// `rows` (a layer too deep to be worth freshening: FRESHEN_MAX_ROWS, below).
 // `freshenThrew`: the flush threw (counted apart from `freshenMissed`). `freshenOver`: the page is over the budget now.
 // ⭐ READ `stalePending.sym` BESIDE `freshenLost` (noteDecision, above): the presses React rendered that were refused 'stale'
 // with a re-render waiting. With the switch on that is every press a freshen could have taken and did not: the backoff
 // caps `freshenLost` at one in 20 s, so a freshen that always fails shows as a few losses and many of these.
-_stats.freshenHeld = { budget: 0, backoff: 0 }
+_stats.freshenHeld = { budget: 0, backoff: 0, rows: 0 }
 _stats.freshenThrew = 0
 _stats.freshenOver = false
 /** A press freshened a hidden layer (`ran` false: nothing was waiting). `swaps`: its chart swaps now; `ms`: what it cost;
- *  `now`: the page clock at its end (the budget's re-probe counts from it). */
-export function noteFreshen(ran, swaps = true, kind = 'sym', ms = null, now = _perfNow()) {
+ *  `now`: the page clock at its end (the budget's re-probe counts from it); `rows`: the rows its pass was to hold. */
+export function noteFreshen(ran, swaps = true, kind = 'sym', ms = null, now = _perfNow(), rows = null) {
   if (!ran) { _stats.freshenMissed += 1; return }
   _stats.freshened += 1
   _stats.freshenBy[kind] = (_stats.freshenBy[kind] || 0) + 1
   if (!swaps) _stats.freshenRefused += 1
   if (Number.isFinite(ms)) { _stats.freshenMs.push(Math.round(ms * 10) / 10); if (_stats.freshenMs.length > 64) _stats.freshenMs.splice(0, _stats.freshenMs.length - 64) }
+  if (Number.isFinite(ms) && typeof rows === 'number' && Number.isFinite(rows) && rows >= 0) {
+    _stats.freshenCosts.push({ rows: Math.floor(rows), ms: Math.round(ms * 10) / 10 })
+    if (_stats.freshenCosts.length > 64) _stats.freshenCosts.splice(0, _stats.freshenCosts.length - 64)
+  }
   if (Number.isFinite(now) && now > _freshenLastRun) _freshenLastRun = now
   _stats.freshenOver = freshenOverBudget()
 }
@@ -721,6 +729,25 @@ export function freshenMedian() {
   s.sort((a, b) => a - b)
   return s[Math.floor(s.length / 2)]
 }
+// ⭐⭐ (2026-12-28, the referee's runs on #6671 at normal speed) A LAYER TOO DEEP IS NOT FRESHENED. What a freshen costs
+// follows the ROWS of the layer it finishes, not how many charts a press freshens: 9.8 to 11.9 ms of handler where the
+// layer held 1,000 to 1,800 rows (the one-chart React switch it replaces: p50 11.3, p90 15.5), and 25.4 and 41 ms for
+// ONE 60-minute chart holding 40,875 and 32,196. The library is not what costs: it is handed the render window on this
+// pass as on any other (687 rows of 38,437, measured on the real chart and library). The chart body's own derivation
+// of a bars array it has not met is (the session filter, the candle base, the volume rows, the indicator columns, the
+// session bands), and the React switch of the same press pays that too. So on a deep layer the freshen is not the
+// cheaper of the two: it is refused BEFORE anything is rendered and the press is the React switch, as on master.
+// THE NUMBER, 14,000 rows the pass will hold (the store's rows of the layer's key: known before the freshen runs).
+// The deepest full-pass freshen the referee saw swap clean held 13,949. A line through the upper side of the measured
+// presses (6 ms and 0.6 ms per 1,000 rows) puts 14,000 at 14.4 ms: under the React switch's p90 and under a frame.
+// Past it there is one cheap sample (two charts at 16,771 rows: 11.9 ms) and then only dear ones. Under it, two charts
+// at 11,476 cost 32 ms against a two-chart React switch of 27 to 37: no worse. A judgment from two dozen presses on one
+// PC, not a law: every freshen is logged with its rows and cost (`freshenCosts`) so the next reading can move it.
+// The hard stop on a slow page stays the budget above (FRESHEN_BUDGET_MS).
+export const FRESHEN_MAX_ROWS = 14000
+/** Is a layer whose pass will hold `rows` too deep to freshen in a press? An unknown count is not refused here (the
+ *  proof that follows decides on the rows themselves). */
+export function freshenTooDeep(rows) { return typeof rows === 'number' && Number.isFinite(rows) && rows > FRESHEN_MAX_ROWS }
 /** Is the freshen over its budget on this page? `pressOver`: the page's press pre-render is over ITS budget (asked by the
  *  caller: this module reads nothing of the board), which decides only while the freshen has too few samples of its own. */
 export function freshenOverBudget(pressOver = false) {
@@ -796,8 +823,8 @@ export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
   _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
-  _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.freshenSwapped = 0; _stats.freshenLost = 0; _stats.freshenBy = {}; _stats.freshenMs.length = 0
-  _stats.freshenHeld = { budget: 0, backoff: 0 }; _stats.freshenThrew = 0; _stats.freshenOver = false
+  _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.freshenSwapped = 0; _stats.freshenLost = 0; _stats.freshenBy = {}; _stats.freshenMs.length = 0; _stats.freshenCosts.length = 0
+  _stats.freshenHeld = { budget: 0, backoff: 0, rows: 0 }; _stats.freshenThrew = 0; _stats.freshenOver = false
   _freshenLastRun = -Infinity; _freshenOverSeen = null
   __resetTransitionStarveForTests()
 }

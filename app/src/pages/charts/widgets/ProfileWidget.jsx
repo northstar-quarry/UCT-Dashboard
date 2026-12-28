@@ -215,7 +215,7 @@ export default function ProfileWidget({ color, opts, onOptsChange, frozen = null
               <div className={styles.sectionLabel}>Other coins</div>
               <div className={styles.chips}>
                 {peers.map(t => (
-                  <button key={t} type="button" className={styles.chip} onClick={() => setGroupSym?.(color, t)} title={`Show ${t}`}>{t}</button>
+                  <button key={t} type="button" className={styles.chip} onClick={() => setGroupSym?.(color, t, { byPress: 'click' })} title={`Show ${t}`}>{t}</button>
                 ))}
               </div>
             </div>
@@ -323,7 +323,7 @@ export default function ProfileWidget({ color, opts, onOptsChange, frozen = null
                     key={t}
                     type="button"
                     className={styles.chip}
-                    onClick={() => setGroupSym?.(color, t)}
+                    onClick={() => setGroupSym?.(color, t, { byPress: 'click' })}
                     title={`Show ${t}`}
                   >{t}</button>
                 ))}

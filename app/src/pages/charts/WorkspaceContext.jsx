@@ -220,7 +220,8 @@ export function useOwnLinkedSym(color, setGroupSym) {
   const value = useContext(WorkspaceContext) || FALLBACK
   const store = value.groupSymsStore || null
   const [own, setOwn] = useState(null)
-  const publish = useCallback((s) => { setOwn(s); setGroupSym(color, s) }, [color, setGroupSym])
+  // (`opts`: what the caller says of the write, handed on as it is: `{ byPress }` from a press handler, freshenPress.js)
+  const publish = useCallback((s, opts) => { setOwn(s); setGroupSym(color, s, opts) }, [color, setGroupSym])
   const live = store ? (store.get()?.[color] ?? null) : linked
   return [own != null && live === own ? own : linked, publish]
 }
@@ -250,7 +251,7 @@ export function useListLinkedSym(color, setGroupSym) {
     live ? live.subscribe : NO_SUBSCRIPTION,
     live ? live.getSnapshot : () => value.groupSyms?.[color] ?? null,
   )
-  const publish = useCallback((s) => { if (live) live.own(s); setGroupSym(color, s) }, [live, color, setGroupSym])
+  const publish = useCallback((s, opts) => { if (live) live.own(s); setGroupSym(color, s, opts) }, [live, color, setGroupSym])
   return [sym, publish]
 }
 

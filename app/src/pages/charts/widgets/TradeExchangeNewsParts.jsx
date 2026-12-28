@@ -120,7 +120,7 @@ function Headline({ item, linkedSym, onSym, colorMode, quotes = noQuotes, provis
             key={i}
             type="button"
             className={`${styles.sym}${tone ? ' ' + tone : ''}${p.sym === linkedSym ? ' ' + styles.symLinked : ''}`}
-            onClick={() => onSym(p.sym)}
+            onClick={() => onSym(p.sym, { byPress: 'click' })}
             onPointerEnter={titleOnHover}
             onFocus={titleOnHover}
             title={symTitle(quotes, p.sym, p.named, provisional)}

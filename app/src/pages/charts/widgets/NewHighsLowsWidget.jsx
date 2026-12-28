@@ -67,7 +67,7 @@ function StockRow({ e, tone, maxCount, onPick, nested }) {
       role="listitem"
       data-chrome-row=""
       className={`${styles.row}${nested ? ' ' + styles.subRow : ''}`}
-      onClick={onPick ? () => onPick(e.sym) : undefined}
+      onClick={onPick ? () => onPick(e.sym, { byPress: 'click' }) : undefined}
       title={`${e.sym} — ${e.count} ${tone === 'up' ? 'new high' : 'new low'}${e.count === 1 ? '' : 's'} today`}
     >
       <span className={styles.bar}
@@ -161,8 +161,9 @@ function descFromPick(sel) {
 export default function NewHighsLowsWidget({ color, opts, onOptsChange, frozen = null }) {
   const { setGroupSym } = useWorkspace() || {}
 
-  const onPick = useCallback((sym) => {
-    if (color && sym) setGroupSym?.(color, sym)
+  // (`opts`: what the press's own handler says of the write, handed on as it is: pages/charts/freshenPress.js)
+  const onPick = useCallback((sym, opts) => {
+    if (color && sym) setGroupSym?.(color, sym, opts)
   }, [color, setGroupSym])
 
   // ── Universe TABS — the exact model the Market Map (scatter) widget uses: a list

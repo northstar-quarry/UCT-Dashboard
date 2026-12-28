@@ -100,7 +100,7 @@ describe('TradeExchangeNewsWidget', () => {
   it('a ticker in a headline links the widget\'s colour group', () => {
     mount()
     fireEvent.click(screen.getByRole('button', { name: 'AMD' }))
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'AMD')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'AMD', { byPress: 'click' })
     expect(screen.getByRole('button', { name: '$NVDA' }).title).toMatch(/provisional/)
   })
 
@@ -178,14 +178,14 @@ describe('TradeExchangeNewsWidget', () => {
     const btn = screen.getByRole('button', { name: 'MICROSOFT' })
     expect(btn.title).toMatch(/^MSFT \(named in the headline\)/)
     fireEvent.click(btn)
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'MSFT')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'MSFT', { byPress: 'click' })
     expect(document.querySelector('[data-seq="1"]').textContent).toContain('MICROSOFT EXPECTS TO RAISE ABOUT $25 BILLION')
   })
 
   it('clicking a ticker links the chart but never leaves a highlighted row', () => {
     const { container } = mount()
     fireEvent.click(screen.getAllByRole('button', { name: /NVDA/ })[0])
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA', { byPress: 'click' })
     for (const row of container.querySelectorAll('[data-seq]')) expect(row.className).not.toMatch(/Selected/)
     expect(container.querySelector('[class*="flash"]')).toBeNull()
   })

@@ -656,7 +656,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // ⚡⚡ (2026-12-28, design A) freshen, then swap (chart/flipReady setFlipFreshen): what stands between this chart and a
       // swap ('swap' nothing, 'freshen' a drawn hidden layer that is only behind the store), and bring that layer current
       freshenWould: (sym) => flipFreshenWould(member, sym),
-      freshenForSwap: (sym) => flipFreshen(member, sym),
+      freshenForSwap: (sym, kind) => flipFreshen(member, sym, kind),
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)

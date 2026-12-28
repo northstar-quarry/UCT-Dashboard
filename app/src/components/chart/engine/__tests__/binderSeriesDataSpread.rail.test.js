@@ -233,7 +233,9 @@ describe('6. the chart opts in only where the candles are the indicators\' bars,
   it('the sync is handed `deferSeriesData` only when the candles are built from the very bars the binder is', () => {
     const sync = body('engineRef.current.binder.sync({', '\n      })')
     expect(sync).toMatch(/\n\s+bars: filteredBars,/)
-    expect(sync).toMatch(/\n\s+deferSeriesData: displayBars === filteredBars,/)
+    // (2026-12-28) ...and never inside a synchronous pass (the press's freshener shows the layer in the same task, so
+    // nothing may be left for a later one: StockChart.freshenLines.test.jsx, on the real chart)
+    expect(sync).toMatch(/\n\s+deferSeriesData: displayBars === filteredBars && !syncPassRunning\(\),/)
   })
   it('a live writer applies the queue before its first `update`', () => {
     const live = body('const _extendOverlaysLive = useCallback(', '}, [adjustTime, averageBindings])')

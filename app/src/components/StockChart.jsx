@@ -15686,7 +15686,14 @@ function StockChartBody({
         // over several tasks (`binder.js`, `SERIES_DATA_DEFER_MIN_ROWS`): only while the candles are built from the
         // very bars the indicators are (no session-preview candle, no Heikin-Ashi), so every point an indicator holds
         // meanwhile is on the candles' own time scale and the framing below reads the same index space either way.
-        deferSeriesData: __heavy.committed.displayBars === __heavy.committed.filteredBars,
+        // ⛔ (2026-12-28, measured on the real chart: StockChart.freshenLines.test.jsx) ...NEVER INSIDE A SYNCHRONOUS PASS
+        // (the press's freshener, chart/boardVisibility runSyncPass; the same exception the split of a hidden pass has,
+        // above): the layer is SHOWN in the task that ran the pass, so data left for a later task is a second picture.
+        // A freshened swap whose rows held 14 newer bars showed the candles through the newest bar and every average
+        // ending 14 bars earlier, until the queue drained one task later; the React switch of the same press sets them
+        // with the candles. Handed at once here, each series receives exactly the calls it would have (the binder's
+        // own contract, binderSeriesDataSpread.rail.test.js). No other pass is synchronous.
+        deferSeriesData: __heavy.committed.displayBars === __heavy.committed.filteredBars && !syncPassRunning(),
         // The declutter toggle. `visible` is part of the option set the binder
         // re-asserts on every bind, so without this a hidden engine series would
         // reappear on the next paint. Read from a ref, not a dependency — see the

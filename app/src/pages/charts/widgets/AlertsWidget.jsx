@@ -76,8 +76,9 @@ export default function AlertsWidget({
   // widget's color group (→ any chart on the same group jumps to it). We never
   // READ the group here, so scanning tickers on the chart never touches the list.
   const { setGroupSym } = useWorkspace() || {}
-  const goToSym = useCallback((sym) => {
-    if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase())
+  // (`opts`: what the press's own handler says of the write, handed on as it is: pages/charts/freshenPress.js)
+  const goToSym = useCallback((sym, opts) => {
+    if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase(), opts)
   }, [setGroupSym, color])
 
   // ── Appearance settings (⚙) — mirrors the News widget ──
@@ -184,8 +185,8 @@ export default function AlertsWidget({
 
   // An armed alert's pencil: its own card on the chart (level, side, once / every time, expiry), the same editor a
   // notification opens. The linked chart follows the symbol.
-  const editAlert = useCallback((a) => {
-    goToSym(a.sym)
+  const editAlert = useCallback((a, opts) => {
+    goToSym(a.sym, opts)
     setAlertSpotlight({ id: a.id, sym: String(a.sym || '').toUpperCase() })
   }, [goToSym])
 
@@ -221,7 +222,7 @@ export default function AlertsWidget({
         data-guide="alerts.row"
         className={`${styles.row}${isTriggered ? ' ' + styles.rowTriggered : ''}`}
         data-chrome-row=""
-        onClick={readOnly ? undefined : () => goToSym(a.sym)}
+        onClick={readOnly ? undefined : () => goToSym(a.sym, { byPress: 'click' })}
         title={readOnly ? undefined : `Show ${a.sym} on the linked chart`}
       >
         <span className={`${styles.dirIcon} ${dirCls}`} title={a.direction === 'above' ? 'Cross above' : 'Cross below'} aria-hidden="true">
@@ -264,7 +265,7 @@ export default function AlertsWidget({
         )}
         {!readOnly && !isTriggered && !followsLine(a) && (
         <button type="button" className={styles.delBtn} data-testid="alert-row-edit"
-          onClick={(e) => { e.stopPropagation(); editAlert(a) }} title="Edit alert" aria-label={`Edit the ${a.sym} alert`}>
+          onClick={(e) => { e.stopPropagation(); editAlert(a, { byPress: 'click' }) }} title="Edit alert" aria-label={`Edit the ${a.sym} alert`}>
           <UIcon name="edit" size={13} strokeWidth={2.2} gold={false} />
         </button>
         )}
