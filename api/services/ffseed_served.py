@@ -120,9 +120,10 @@ CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here 
     them that may rewrite the newest bars) is NEVER taken (review M1). It is read again after 2 s, and once more 30 s
     after that; the first answer that is not marked stale is the one used, and a record whose third answer is still
     marked keeps the worker's (`stale`).
-  * the read budget (FFSEED_SERVED_BUDGET_S, default 1200): the build waits for reads at most this long in all, and
-    for one pack only when its reads can land inside what is left; a record not read by its pack's turn keeps the
-    worker's.
+  * the budget (FFSEED_SERVED_BUDGET_S, default 1200): the longest this step may ADD to a build in all. Every second
+    it spends on the build's thread counts against it (review M7): the wait for a pack's reads, the check before
+    publish (60 to 100 s a pack), its own work. The build waits for one pack only when its reads can land inside what
+    is left; a record not read by its pack's turn keeps the worker's.
 
 COST. One pack's reads are its symbols / the pace (3,620 / 5 a second: 12 min; the daily twice that while every daily
 answer is marked stale), and the six packs' reads end about 72 to 84 min after the build begins. The build's own packs
@@ -1135,6 +1136,7 @@ class Run:
         self._splits = splits if splits is not None else ffseed.unapplied_splits
         self._budget_left = budget_s() if budget is None else float(budget)
         self.budget = self._budget_left
+        self._waited = 0.0                                 # seconds waited for reads, in all (the budget counts more)
         self.tfs = tuple(by_tf)
         self._depth = {tf: ffseed.depth_for(tf) for tf in self.tfs}
         self._order = order or _popular
@@ -1216,7 +1218,8 @@ class Run:
             secs = self.reader._mono() - self.reader.began
             log.warning("[ffseed-served] %s build=%s done: %s", self.how, self.build, json.dumps({
                 "reads": dict(self.reader.n), "asked": self.reader.total, "secs": round(secs, 1),
-                "budget_s": round(self.budget, 1), "waited_s": round(self.budget - self._budget_left, 1),
+                "budget_s": round(self.budget, 1), "waited_s": round(self._waited, 1),
+                "spent_s": round(self.budget - self._budget_left, 1),
                 "stopped": None if self.reader.stopped == "closed" else self.reader.stopped,
                 # (review M5) the replaced bars that differ from the worker's row and are older than the as-of session:
                 # the pack reconcile no longer sees them; only bars-api's own vendor check still can
@@ -1234,7 +1237,7 @@ class Run:
         replaced by the server's rows. Never raises."""
         if tf not in self.tfs:
             return data, stats
-        t0 = self.reader._mono()
+        t0, budget = self.reader._mono(), self._budget_left
         if tf in self._todo:
             self._todo.remove(tf)
         try:
@@ -1259,7 +1262,11 @@ class Run:
             self._moved.pop(tf, None)
             return data, stats
         finally:
-            self._spent += self.reader._mono() - t0
+            # (review M7) every second of this pack's step counts against the budget (and the caller's room): its
+            # wait, its check, its own work
+            spent = self.reader._mono() - t0
+            self._spent += spent
+            self._budget_left = max(0.0, budget - spent)
 
     def _apply(self, tf: str, data: bytes, stats: dict) -> Tuple[bytes, dict]:
         from api.services import ffseed
@@ -1288,7 +1295,7 @@ class Run:
             # ...and it never waits into what the step itself still needs, for this pack and the ones after it
             had = min(had, max(0.0, limit - self._cost(tf) - sum(self._cost(k) for k in self._todo)))
         waited = self.reader.wait(tf, had) if need <= had else 0.0
-        self._budget_left = max(0.0, self._budget_left - waited)
+        self._waited += waited
         if need > had:
             rep["not_waited"] = f"its reads need about {need:.0f} s more, the budget has {had:.0f} s left"
         partial = frozenset(tr.get("partial") or ())

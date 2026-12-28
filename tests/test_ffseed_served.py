@@ -118,11 +118,11 @@ def _factory(door, how="on", **kw):
     return served
 
 
-def _five(mult=1.0, days=DAYS, vol=None, skip=()):
-    """A 5m series as the store serves it (04:00-20:00 ET), prices scaled by `mult`."""
+def _five(mult=1.0, days=DAYS, vol=None, skip=(), step=5):
+    """A 5m series (`step`: another timeframe's) as the store serves it (04:00-20:00 ET), prices scaled by `mult`."""
     out = []
     for d in days:
-        for b in _eth_day(d, 5):
+        for b in _eth_day(d, step):
             if b["t"] in skip:
                 continue
             out.append({"t": b["t"], "o": round(b["o"] * mult, 4), "h": round(b["h"] * mult, 4),
@@ -1922,3 +1922,24 @@ def test_F2_the_mark_is_bars_apis_own_judged_as_the_evening_d_judges_it(monkeypa
         raise OSError("R2 is away")
     monkeypatch.setattr(data_sync, "get_bytes", boom)
     assert sv.daily_final(ASOF) == ("bars-api's final mark could not be read (OSError)", 0.0), "unreadable: not final"
+
+
+# ---- B (review M7 of #6670): the budget counts the check and the step's own work, not the waits alone -------------
+
+def test_B1_the_check_of_one_pack_comes_out_of_the_budget_the_next_pack_waits_with(caplog):
+    names = ("AAA", "BBB", "CCC")
+    table = {(sym, tf): rows for sym in names for tf, rows in (("15", _five(step=15)), ("5", _five()))}
+    door = Door(latency=1.0)
+    for sym in names:
+        door.rows[(sym, "15")], door.rows[(sym, "5")] = _five(vol=4321, step=15), _five(vol=4321)
+    f = _factory(door, "on", budget=8.0)
+    with caplog.at_level(logging.WARNING):
+        _build(table, served=f, tfs=("15", "5"))                 # the build takes the 15m pack first, then the 5m
+    run = f.runs[0]
+    first, second = run.report["15"], run.report["5"]
+    # 15m: 3 s of reads, then 3 s of its check: 6 of the 8 are spent before the 5m pack's turn
+    assert first["waited_s"] == 3.0 and first["check"]["same"] == 3 and first["replaced"] == 3
+    assert second["waited_s"] == 2.0 and second["kept"] == {"unread": 1} and second["replaced"] == 2
+    assert run._budget_left == 0.0 and run._waited == 5.0
+    done = json.loads(next(r.getMessage() for r in caplog.records if " done: " in r.getMessage()).split(" done: ", 1)[1])
+    assert done["waited_s"] == 5.0 and done["spent_s"] == 8.0 and done["budget_s"] == 8.0
