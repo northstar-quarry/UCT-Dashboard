@@ -2,7 +2,11 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import EmbedCard from './EmbedCard'
+import usePlacedTheme from '../../../../hooks/usePlacedTheme'
 import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+
+const site = vi.hoisted(() => ({ theme: 'oled' }))
+vi.mock('../../../../hooks/usePreferences', async (orig) => ({ ...(await orig()), default: () => ({ prefs: { theme: site.theme }, setPref: () => {} }) }))
 
 // A date of this year is written without its year, so the year stands still here.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-28T15:00:00Z')) })
@@ -36,6 +40,17 @@ describe('EmbedCard', () => {
 
   it('without a date it says none', () => {
     expect([...card({}).firstElementChild.children].map((n) => n.textContent)).toEqual(['Breadth'])
+  })
+
+  it('the widget in it follows the theme of the page at once (on Charts it keeps the one it was placed in)', () => {
+    function Widget() { return <output>{usePlacedTheme()}</output> }
+    site.theme = 'oled'
+    const tree = () => <EmbedCard attrs={attrs} title="Breadth"><Widget /></EmbedCard>
+    const { rerender } = render(tree())
+    expect(screen.getByRole('status')).toHaveTextContent('oled')
+    site.theme = 'light'
+    rerender(tree())
+    expect(screen.getByRole('status')).toHaveTextContent('light')
   })
 
   it('the widget\'s own bar and foot are left out, unless the card asks for them', () => {

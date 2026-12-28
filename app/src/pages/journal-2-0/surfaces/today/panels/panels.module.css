@@ -60,10 +60,14 @@
 .noteLines p { margin: 0; color: var(--set-text); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .noteLines p[data-kind='heading'] { margin-top: 4px; color: var(--set-bright); font-weight: 600; }
 .noteLines p[data-kind='heading']:first-child { margin-top: 0; }
-.noteLines p[data-kind='task'] { position: relative; padding-left: var(--space-lg); }
-.noteLines p[data-kind='task']::before { content: ''; position: absolute; left: 1px; top: 4px; width: 10px; height: 10px; border: 1px solid var(--set-dim); border-radius: var(--radius-sm); }
+/* A task's square is the Journal's tick box, one size down. */
+.noteLines p[data-kind='task'] { position: relative; padding-left: calc(var(--space-lg) + var(--space-xs)); }
+.noteLines p[data-kind='task']::before { content: ''; position: absolute; left: 0; top: 2px; width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--field-edge); }
 .noteLines p[data-done] { color: var(--set-dim); }
-.noteLines p[data-done]::before { background: var(--set-dim); }
+.noteLines p[data-done]::before { background: var(--set-selected); }
+.noteLines p[data-done]::after { content: ''; position: absolute; left: 2px; top: 4px; width: 10px; height: 10px; background: var(--set-bright);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .noteBlank { margin-bottom: var(--space-md); }
 .noteSaid { margin-top: var(--space-sm); }
 .noteSaid > button { margin-top: var(--space-sm); }

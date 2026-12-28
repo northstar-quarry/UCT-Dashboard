@@ -234,7 +234,7 @@
 }
 .disclaimer {
   margin-top: 12px; font-size: 10px; letter-spacing: 0.2px;
-  color: var(--text-muted, #6b7280); opacity: 0.75;
+  color: var(--text-muted, #6b7280);
 }
 .answerText { font-size: 13px; line-height: 1.62; color: var(--text, #dfe4ea); }
 .para { margin: 0 0 8px; }

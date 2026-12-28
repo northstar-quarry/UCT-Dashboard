@@ -27,6 +27,21 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+/* A widget's two views (Breadth) are plain words, as every tab in the Journal; its quiet words wear their ink in full. */
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed] {
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--bw-text-dim, var(--text-muted));
+  font-size: var(--text-base);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed='true'],
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed]:hover { color: var(--bw-text-strong, var(--text-bright)); }
+.card > div:not(.head) > [data-chrome='subrow'] > button[aria-pressed='true'] { font-weight: 600; }
+.card [class*='_v2Tab'] { opacity: 1; }
 /* Rows that do nothing do not show the hand; a real link still does. */
 .still *:not(a, a *) { cursor: default !important; }
 /* The widget's own bar and foot (`data-chrome`, or the first row of its root), which this card's head replaces; and its

@@ -354,6 +354,7 @@
 .lookPage :global([data-testid='board-page']) { gap: 10px; }
 .quiet { appearance: none; border: 0; background: none; color: var(--set-dim); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
 .quiet:hover { color: var(--set-text); }
+.panelFoot > span { display: flex; gap: 8px; }
 .askFoot { display: flex; justify-content: flex-end; gap: 8px; padding: 0 10px 10px; }
 /* The picker's sections: one kind of widget at a time. */
 .sections { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -2px; }
@@ -369,6 +370,8 @@
      voice orb (styles/tokens.css: what floats permanently sits BELOW every sheet a person opened). */
   .panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 82vh; border-radius: 14px 14px 0 0; z-index: var(--z-modal, 1000); }
   .panel[data-tabbed] { height: 82vh; }
+  .panelHead { padding: 4px 1px 0 14px; }
+  .panelFoot > span { gap: 16px; }
   .status { padding-left: 0; }
   /* Nothing on this board follows a date or a filter: the bar is one row, with whose trades these are beside the menu. */
   .head[data-quiet] :is(.log, .actions) { display: none; }
@@ -560,8 +563,8 @@
 .popPage { min-height: 100vh; padding: 8px; display: flex; box-sizing: border-box; }
 .popPage > .w { flex: 1; }
 
-/* ── "Show on board" from the widget settings window: a short ring around the widget. ── */
-.w[data-focused] { outline: 2px solid color-mix(in srgb, var(--text, var(--set-text)) 55%, transparent); outline-offset: 2px; }
+/* ── The widget whose settings are open, and one just added: a ring around it. On a phone the window covers the board. ── */
+@media (min-width: 641px) { .w[data-focused] { outline: 2px solid color-mix(in srgb, var(--text, var(--set-text)) 55%, transparent); outline-offset: 2px; } }
 
 /* ── A window beside the board: from 1200 px up it takes its own column and stays in view while the page scrolls, so
    the widget being changed is never under it. Its end stops above the Compass button in the corner. ── */

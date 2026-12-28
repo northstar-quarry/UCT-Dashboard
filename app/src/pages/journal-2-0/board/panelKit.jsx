@@ -1,6 +1,7 @@
 // The pieces every window of the Journal's boards is made of: the window itself, a row that ticks, a row that chooses.
 import { useEffect, useRef } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
+import UIcon from '../../../components/ui/UIcon'
 import s from './Board.module.css'
 
 // A floating panel: Escape closes it and focus goes back to whatever opened it. `tabs`: a <PanelTabs> under its name; a
@@ -26,7 +27,7 @@ export function Panel({ title, onClose, children, foot, testId, opener, tabs = n
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className={s.panelHead}>
         <h2 className={s.panelTitle}>{title}</h2>
-        <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Close" onClick={onClose}>×</button>
+        <button type="button" className={s.wBtn} aria-label="Close" onClick={onClose}><UIcon name="x" size={14} gold={false} /></button>
       </div>
       {tabs}
       <div className={s.panelBody}>{children}</div>

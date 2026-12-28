@@ -446,7 +446,7 @@ const followsOf = def => (def.chart ? 'Its colors, indicators and drawings are y
   : def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.openNow ? 'It shows what is open now, narrowed by the board\'s side, setup and symbol.'
     : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.')
 
-export function WidgetSettings({ widget, card, api, onClose, opener, board, onShow, onPop, popped = false, phone = false, onAddTab = null, onFloat = null, onArrows = null }) {
+export function WidgetSettings({ widget, card, api, onClose, opener, board, onPop, popped = false, phone = false, onAddTab = null, onFloat = null, onArrows = null }) {
   const def = widgetDef(widget.type)
   const [title, setTitle] = useState(widget.title || '')
   const [tab, setTab] = useState('settings')
@@ -491,7 +491,6 @@ export function WidgetSettings({ widget, card, api, onClose, opener, board, onSh
       </>}>
       {open === 'settings' && (
         <div className={s.tabBody}>
-          {onShow && <button type="button" className={`${s.quiet} ${s.atStart}`} onClick={() => onShow(widget.id)}>Show on board</button>}
           <div className={s.card}>
             <div className={s.field}>
               <span className={s.fieldName}>Name</span>
@@ -605,8 +604,8 @@ function Customize({ open, onTab, onClose, opener, children, here }) {
   )
 }
 
-/** The one window that is open (JournalWorkspace.jsx says which). `touch`: a phone or a tablet, where a widget is shown
- *  on the board by asking and never opens in a window of its own. */
+/** The one window that is open (JournalWorkspace.jsx says which). `touch`: a phone or a tablet, where a
+ *  widget never opens in a window of its own. */
 export default function Windows({ open, onClose, onTab, boards, board, api, card, widget, look, pair, onPair, here, phone, touch, onBuild, onGhost, onShow, onPop, popped, onMove, onAddTab, onFloat, onArrows }) {
   const at = { onClose, opener: open.opener }
   if (open.kind === 'filters') return <FilterWindow settings={boards.settings} api={api} {...at} />
@@ -620,7 +619,7 @@ export default function Windows({ open, onClose, onTab, boards, board, api, card
     )
   }
   if (open.kind === 'widget') {
-    return widget ? <WidgetSettings key={widget.id} widget={widget} card={card} board={board} phone={phone} api={api} onShow={touch ? onShow : null} onPop={touch ? null : onPop} popped={popped.has(widget.id)} onAddTab={onAddTab} onFloat={onFloat} onArrows={onArrows} {...at} /> : null
+    return widget ? <WidgetSettings key={widget.id} widget={widget} card={card} board={board} phone={phone} api={api} onPop={touch ? null : onPop} popped={popped.has(widget.id)} onAddTab={onAddTab} onFloat={onFloat} onArrows={onArrows} {...at} /> : null
   }
   return (
     <Customize open={open} onTab={onTab} here={here} {...at}>
