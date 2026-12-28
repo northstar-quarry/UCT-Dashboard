@@ -43,10 +43,16 @@ import { setIndicatorAgentRoute, resolveAgentChart } from '../../agent/indicator
 const loadAgentPanel = () => import('../../agent/AgentPanel')
 const AgentPanel = lazy(loadAgentPanel)
 // (2026-12-28, first-load bytes) Widget settings opens on a press, so its window comes after the board: once the page has settled, or
-// at the press if that is sooner. chartsFirstLoad.lazy.test.js keeps it out of the first load.
-const WidgetSettingsWindow = lazyWithRetry(() => import('./density/WidgetSettingsWindow'))
+// at the press if that is sooner (openWidgetSettings). chartsFirstLoad.lazy.test.js keeps it out of the first load.
+// ⛔ Held here once it lands, never React's `lazy`: that shows its stand-in for 300 ms however fast the file comes, and the app's own (lazyWithRetry)
+// answers a file it cannot fetch by reloading the page, board and all, offline too.
+let WidgetSettingsWindow = null
+let widgetSettingsCode = null   // (one fetch, however many presses wait on it; a failed one may be asked for again)
+const loadWidgetSettings = () => (widgetSettingsCode ??= import('./density/WidgetSettingsWindow')
+  .then((m) => { WidgetSettingsWindow = m.default }, (e) => { widgetSettingsCode = null; throw e }))
+const headStartWidgetSettings = () => { loadWidgetSettings().catch(() => {}) }   // (a failure is the press's to meet)
 const SETTLED_MS = 4000
-const loadWidgetSettings = () => { WidgetSettingsWindow.load().catch(() => {}) }   // (a head start: a failure is the press's to meet)
+const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false
 // TERM-079 — the board's typed context channels (list-ref, symbol-set, range, …).
 // A SEPARATE, never-changing context beside WorkspaceContext: its value is one store
 // created once per mount, so mounting it cannot re-render anything (H14 / PERF-4).
@@ -138,7 +144,6 @@ import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 import { resolveDensity, mergeDensity, densityAttrs, gapFor, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme } from './density/boardDensity'
 import { WidgetLookContext } from './density/WidgetSettingsSection'
-import lazyWithRetry from '../../utils/lazyWithRetry'
 import useIdleWhen from '../../hooks/useIdleWhen'
 import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
@@ -1080,17 +1085,32 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }), [density, setDensity, savedLooks, boardTheme, looksWriter])
   // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
   const [wsPage, setWsPage] = useState(null)
-  useIdleWhen(!isMobile && !awayLive, loadWidgetSettings, { afterMs: SETTLED_MS })   // (the phone shell has no such window)
+  useIdleWhen(!isMobile && !awayLive, headStartWidgetSettings, { afterMs: SETTLED_MS })   // (the phone shell has no such window)
+  // ⭐ THE PAGE IS SET ONCE THE WINDOW CAN BE DRAWN. Its code here (every press but one in the page's first seconds): in the press. Else the press
+  // fetches it, the button it came from reads as held down at once, and the window opens when the code lands. A widget reads as docked from the
+  // page (widgetDock), so set any sooner its panel would open beside it and then jump into the window. Of two presses the last one's page opens
+  // (one fetch, answered in the order they were made).
+  const openWidgetSettings = useCallback((page) => {
+    if (WidgetSettingsWindow) { setWsPage(page); return }
+    const button = window.event?.target?.closest?.('button') || null
+    const held = (on) => { button?.toggleAttribute('data-opening', on); if (on) button?.setAttribute('aria-busy', 'true'); else button?.removeAttribute('aria-busy') }
+    held(true)
+    loadWidgetSettings().then(() => setWsPage(page), () => {
+      workspaceNoticeRef.current?.(offlineNow()
+        ? 'You are offline, so Widget settings could not load. Your board is as you left it. Press it again once you are back online.'
+        : 'Widget settings could not load. Press it again. If it still does not open, a newer version of the site may be out: reload the page when it suits you.')
+    }).finally(() => held(false))
+  }, [])
   const [wsSlotEl, setWsSlotEl] = useState(null)
   // The docked panel's own reset, handed over (useDockedPanel) so the window's ONE Reset row can run it.
   const wsPanelResetRef = useRef(null)
   const setWsPanelReset = useCallback((fn) => { wsPanelResetRef.current = fn }, [])
   const widgetDock = useMemo(() => ({
-    open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
+    open: (id) => openWidgetSettings(id ? `w:${id}` : 'looks'),
     dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2).split('~')[0] : null,   // a tab's page docks its slot
     slotEl: wsSlotEl,
     setPanelReset: setWsPanelReset,
-  }), [wsPage, wsSlotEl, setWsPanelReset])
+  }), [wsPage, wsSlotEl, setWsPanelReset, openWidgetSettings])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
   // Maximize a chart widget (owner 2026-12-21): it fills the whole board, the others stay mounted but hidden, and the
   // same button puts the board back — Multi Chart's cell maximize, on the workspace. One per board, not saved.
@@ -5774,7 +5794,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           <div className={styles.toolbarBtnGroup}>
             <button type="button" className={styles.tbSoft} data-testid="open-widget-settings" data-guide="workspace.widgetSettings"
               aria-haspopup="dialog" aria-expanded={!!wsPage}
-              onClick={() => { closeToolbarMenus(); setWsPage(p => p ? null : 'looks') }}
+              onClick={() => { closeToolbarMenus(); if (wsPage) setWsPage(null); else openWidgetSettings('looks') }}
             ><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
           </div>
           )}
@@ -6175,8 +6195,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         {noticeHost}
         </>)}
       </div>
-      {wsPage && (
-        <Suspense fallback={null}>
+      {wsPage && WidgetSettingsWindow && (
         <WidgetSettingsWindow
           page={wsPage}
           setPage={setWsPage}
@@ -6198,7 +6217,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               onOptsChange={(opts) => handleOptsChange(w.id, opts)} />
           )}
         />
-        </Suspense>
       )}
     </WidgetDockContext.Provider>
     </WidgetLookContext.Provider>
