@@ -542,3 +542,5 @@
   .v2CreatePlus { display: none; }
   .v2CreateShort { display: inline; }
 }
+/* Owner 12-28: compacted, "+ New". */
+@container (max-width: 480px) { .v2CreatePlus { display: inline-block; } }
