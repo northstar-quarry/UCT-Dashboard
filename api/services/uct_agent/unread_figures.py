@@ -35,9 +35,20 @@ _NOT_TICKERS = frozenset(
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
-def _given_numbers(given: str) -> list[float]:
+def _anothers(given: str, at: int, symbol: Optional[str]) -> bool:
+    """The figure at `at` stands beside another stock's name and not beside `symbol`'s (live 2026-12-28: "is NVDA safe to
+    hold into earnings" was told "Next report is Jan 27 after close", which the conversation held for TSLA)."""
+    if not symbol:
+        return False
+    near = {t for t in _TICKER.findall(given[max(0, at - 160):at + 80]) if t not in _NOT_TICKERS}
+    return bool(near) and symbol not in near
+
+
+def _given_numbers(given: str, symbol: Optional[str] = None) -> list[float]:
     out = []
     for m in _NUMBER.finditer(given):
+        if _anothers(given, m.start(), symbol):
+            continue
         try:
             out.append(float(m.group(0).replace(",", "")))
         except ValueError:
@@ -53,29 +64,31 @@ def _number_given(fig: str, numbers: list[float]) -> bool:
     return any(abs(n - v) <= 0.5 * 10 ** -places + 1e-9 for n in numbers)
 
 
-def _date_given(m: re.Match, given: str) -> bool:
+def _date_given(m: re.Match, given: str, symbol: Optional[str] = None) -> bool:
     if m.group("iso"):
         month, day = int(m.group("iso")[5:7]), int(m.group("iso")[8:10])
     else:
         month, day = _MONTHS.index(m.group("mon").lower()[:3]) + 1, int(m.group("day"))
-    if f"-{month:02d}-{day:02d}" in given or not 1 <= month <= 12:
+    if not 1 <= month <= 12:
         return True
-    return bool(re.search(rf"\b{_MONTHS[month - 1]}[a-z]*\.?\s+{day}(?!\d)", given, re.I))
+    written = rf"-{month:02d}-{day:02d}|\b{_MONTHS[month - 1]}[a-z]*\.?\s+{day}(?!\d)"
+    return any(not _anothers(given, g.start(), symbol) for g in re.finditer(written, given, re.I))
 
 
-def claims(reply: Any, given: str) -> set[str]:
-    """Which of {"report", "price", "move"} `reply` states with a figure that is not in `given`."""
+def claims(reply: Any, given: str, symbol: Optional[str] = None) -> set[str]:
+    """Which of {"report", "price", "move"} `reply` states with a figure that is not in `given`, or, with the `symbol` the
+    reply is about, stands there only beside another stock."""
     found: set[str] = set()
     numbers: Optional[list[float]] = None
     for s in _SENTENCE.split(str(reply or "")):
         if _SUPPOSES.search(s):
             continue
         for m in _REPORT.finditer(s):
-            if not _date_given(m, given):
+            if not _date_given(m, given, symbol):
                 found.add("report")
         for kind, rx in (("price", _PRICE), ("move", _MOVE)):
             for m in rx.finditer(s):
-                numbers = _given_numbers(given) if numbers is None else numbers
+                numbers = _given_numbers(given, symbol) if numbers is None else numbers
                 if not _number_given(m.group("fig"), numbers):
                     found.add(kind)
     return found
@@ -94,9 +107,9 @@ def read_instead(env: Any, message: Any, given: str, cap_names: set[str], ref: O
     if not isinstance(env, dict) or env.get("disposition") != "answer" or env.get("ops"):
         return env, None
     reply = env.get("reply")
-    kinds = claims(reply, given)
-    symbol = stock_named(reply, message) if kinds else None
-    if not symbol:
+    symbol = stock_named(reply, message)
+    kinds = claims(reply, given, symbol) if symbol else set()
+    if not kinds:
         return env, None                      # an index, a rate, a lesson: other rules' business
     why = "+".join(sorted(kinds))
     wanted = []

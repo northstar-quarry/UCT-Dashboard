@@ -2530,9 +2530,12 @@ def says_shown(env: Any) -> bool:
 #: "Theme returns are unavailable right now" (twenty minutes after a real failure, the data long back: the model repeated its
 #: own history), "Gold miners' intraday moves aren't available from UCT yet". None had looked anything up. It reads the
 #: MODEL's reply, never the member's words.
-_SAYS_CANNOT = re.compile(r"\b(?:can(?:'|\u2019)?t|cannot|could ?n(?:'|\u2019)t|unable to)\b[^.!?]{0,40}\b(?:pull|read|reach|access|fetch|"
-                          r"retrieve|get|look up|show|find|provide|see)\b"
-                          r"|\bunavailable\b|(?:\bnot|n't|n\u2019t) (?:yet |currently )?available\b", re.I)
+#: A lasting limit ("sharing drawings with other members isn't available from here") is honest and is served at once
+#: (tests/test_uct_agent_w11_repair_b.py): only one said of the moment ("yet", "right now") goes back.
+_SAYS_CANNOT = re.compile(r"(?=[^.!?]*\b(?:yet|right now|at the moment|currently|for now)\b)[^.!?]*?"
+                          r"(?:\b(?:can(?:'|\u2019)?t|cannot|could ?n(?:'|\u2019)t|unable to)\b[^.!?]{0,40}\b(?:pull|read|reach|access|"
+                          r"fetch|retrieve|get|look up|show|find|provide|see)\b"
+                          r"|\bunavailable\b|(?:\bnot|n't|n\u2019t) (?:yet |currently )?available\b)", re.I)
 SAID_CANNOT = ("Your reply says something cannot be read or is not available, but nothing was looked up for this request, and an "
                "earlier turn does not say what UCT holds now. If a listed action reads it, plan that action, even if it failed "
                "before; if a group above names it, set need_groups. Only if neither can, answer as you did.")
@@ -2540,10 +2543,24 @@ SAID_CANNOT = ("Your reply says something cannot be read or is not available, bu
 NOT_LOOKED_UP = "[That was how it stood then. If it is asked again, look it up again.]"
 
 
+SAID_NOTHING = "Your reply is empty and nothing is planned. Plan the action that does what the member asked, or answer in words."
+
+
+def says_nothing(env: Any) -> bool:
+    """An empty reply with nothing planned, asked or researched (live 2026-12-28: "build a table of stocks under $50 with
+    heavy volume" was told the Agent "returned something unreadable")."""
+    if not isinstance(env, dict) or env.get("ops") or env.get("need_groups") or str(env.get("reply") or "").strip():
+        return False
+    req = env.get("research")
+    return env.get("disposition") in ("answer", *MUTATING) and not (isinstance(req, dict) and str(req.get("query") or "").strip())
+
+
 def says_cannot(env: Any) -> bool:
     """A reply with nothing planned, asked for or researched that tells the member UCT cannot read or does not have something."""
     if not isinstance(env, dict) or env.get("disposition") not in ("answer", "unsupported") or env.get("ops") or env.get("need_groups"):
         return False
+    if env.get("unsupported_category") not in (None, "", "other"):
+        return False                      # trading, an account: a settled limit, told at once
     req = env.get("research")
     if isinstance(req, dict) and str(req.get("query") or "").strip():
         return False
@@ -3434,14 +3451,15 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         if cannot and forced_research and env.get("disposition") == "unsupported":
             env = {**env, "disposition": "answer"}     # "what is moving gold miners today": the forced look-up below answers it
         if (round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn
-                and (says_shown(env) or (cannot and not forced_research)) and (meter is None or meter.calls_left() >= 1)):
-            why = SAID_CANNOT if cannot else SAID_SHOWN
+                and (says_shown(env) or (says_nothing(env) or cannot) and not forced_research)
+                and (meter is None or meter.calls_left() >= 1)):
+            why = SAID_CANNOT if cannot else SAID_SHOWN if says_shown(env) else SAID_NOTHING
             extra = [{"role": "assistant", "content": text},
                      {"role": "user", "content": _block("validation_error", {"errors": [why]})}]
             if _affords_next(meter, call_kw, extra):
                 repaired = True
                 usage["repaired"] = "server"
-                usage["said_cannot" if cannot else "said_shown"] = True
+                usage["said_cannot" if cannot else "said_shown" if says_shown(env) else "said_nothing"] = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
                 messages = messages + extra

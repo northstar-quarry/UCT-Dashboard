@@ -102,3 +102,13 @@ def test_an_old_dead_end_is_marked_in_the_history_and_nothing_else_is():
             {"role": "member", "text": "what is a stop"}, {"role": "agent", "text": "A stop is an exit order.", "data": None}]
     said = [m["content"] for m in turn.history_messages(rows) if m["role"] == "assistant"]
     assert said == [f"{DEAD[0]} {turn.NOT_LOOKED_UP}", "A stop is an exit order."]
+
+
+def test_an_empty_reply_gets_one_more_try_and_a_second_is_still_refused():
+    m = ScriptedModel()
+    m.queue = [env("answer"), env("apply", [PROFILE_OP])]
+    out = _run(m)
+    assert [o["action"] for o in out["envelope"]["ops"]] == ["stock.profile"] and out["usage"]["said_nothing"] is True
+    m.queue = [env("answer"), env("answer")]
+    with pytest.raises(turn.TurnError, match="unreadable"):
+        _run(m)
