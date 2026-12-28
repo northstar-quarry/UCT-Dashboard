@@ -1989,8 +1989,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
     `served` (2026-12-28, ONE SOURCE: `ffseed_served.begin`, passed by the nightly path alone): `served(asof, build,
-    {timeframe: its main pack's symbols})` -> None (FFSEED_SERVED off: the default, nothing changes) or the run whose
-    `apply` gives each fit main pack the rows the server serves, where every check holds (see `_build_loop`).
+    {pack key: its symbols})` (a main pack's key is its timeframe, an ext pack's `ext/<tf>`) -> None (FFSEED_SERVED
+    off: the default, nothing changes) or the run whose `apply` gives each fit pack it was asked for the rows the
+    server serves, where every check holds (see `_build_loop`). Which packs: FFSEED_SERVED_PACKS (default `main`).
 
     A pack that is `unfit` (under its symbol floor; a gated timeframe also under its completeness
     floor) is never published. For D and 1m that raises SeedBuildError, so a broken store never
@@ -2088,7 +2089,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     if served is not None:
         try:
             # (FFSEED_SERVED) its reads begin with the build and run beside it; they need only the symbols
-            run = served(asof, bid, {tf: list(specs[tf][0][1]) for tf in tfs if tf in specs and tf not in WM_TFS})
+            run = served(asof, bid, {key: list(spec[0][1]) for key, spec in specs.items()
+                                     if key.split("/")[-1] not in WM_TFS})
         except Exception:  # noqa: BLE001 - never a reason for a build not to run: every pack is the worker's own
             log.exception("[ffseed] the served rows could not begin (the packs are built as before)")
             run = None
@@ -2117,8 +2119,9 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 refuse_wm, basis: Optional[Dict[str, set]] = None, served=None) -> None:
     """`build`'s pack loop, in the serial build's order (see `build`). `basis` (when given) collects the symbols each
     intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish.
-    `served` (an `ffseed_served.Run`, or None): each MAIN pack that is fit to publish passes its `apply` before it is
-    named, uploaded or diffed; the ext and W / M packs never do."""
+    `served` (an `ffseed_served.Run`, or None): each main pack that is fit to publish, and each ext pack beside it,
+    passes its `apply` before it is named, uploaded or diffed (the run takes only the packs FFSEED_SERVED_PACKS names:
+    every other comes back as it went in); the W / M packs never do."""
     for tf in tfs:
         t0 = time.time()
         if tf in WM_TFS:
@@ -2209,8 +2212,11 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             _note_basis(basis, tf, xstats)
             ask_history(tf, xstats)
             if xstats["symbols"] > 0:
+                if served is not None:
+                    # (slice A) the ext pack through the same step, when FFSEED_SERVED_PACKS names it. Never raises.
+                    xdata, xstats = served.apply(f"{EXT_DIR}/{tf}", xdata, xstats)
                 xe = ext_entry(tf, bid, xdata, xstats)
-                xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True)
+                xv2, xdata, xe = _dual(pool, f"{EXT_DIR}/{tf}", xdata, xstats, xe, bid, ext=True, served=served)
                 manifest.setdefault("ext", {})[tf] = xe
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes in %.1fs %s%s", tf, xstats["symbols"],
                          xstats["bars"], len(xdata), time.time() - t2, xstats.get("secs"),
@@ -2235,7 +2241,7 @@ def _dual(pool, key: str, data: bytes, stats: dict, entry: dict, bid: str, ext: 
     tf = key.split("/")[-1]
     if tf not in fmt.DATE_TFS or not dual_v1_enabled():
         return None, data, entry
-    got = pool.v1_of(key, data, stats if served is None else served.before_v1(tf, data, stats))
+    got = pool.v1_of(key, data, stats if served is None else served.before_v1(key, data, stats))
     if got is None:
         return None, data, entry
     d1, s1 = got
@@ -3265,6 +3271,16 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     retry = gated_retry_due(now)
     if retry is not None:
         return retry_gated(retry, now)
+    # (2026-12-28, FFSEED_SERVED_PASS, unset by default) ONE DRY PASS of the served rows over the published session's
+    # packs, on a closed day: a local build that uploads nothing (ffseed_served.run_pass). Only when no build is due.
+    try:
+        from api.services import ffseed_served
+        dry = ffseed_served.pass_due(now)
+        if dry is not None:
+            ffseed_served.run_pass(dry)
+            return None
+    except Exception:  # noqa: BLE001 - a pass never costs the loop its turn
+        log.exception("[ffseed] the served rows' dry pass failed")
     # Not build time yet: the session's long-tail 1m pass runs as soon as the session has closed (or on
     # the first tick after a boot past that point), so the build itself finds the store current.
     from api.services import ffseed_onemin as onemin

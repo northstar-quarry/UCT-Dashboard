@@ -67,6 +67,30 @@ time than the reads need: what it does not read in time is the worker's record a
 ordinary first reads: 12 to 190 ms of bars-api's time each.
 
 UNDO. FFSEED_SERVED=0 and one forced rebuild (FFSEED_FORCE_ASOF): devices take the delta within 25 minutes.
+
+THE EXT PACKS (slice A, 2026-12-28; DESIGN.md section 12). The ext list's REGULAR packs (`ffseed/<build>/ext/<tf>.ffs`)
+go through the same `build_tf`, so the same step takes the server's rows for them, by the same rules and the same check
+before publish. FFSEED_SERVED_PACKS says which packs a build takes: `main` (the default: stage 1 alone), `ext` (all six
+ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timeframes of both. A pack is keyed `<tf>`
+(main) or `ext/<tf>`. The main packs are read first, then the ext packs, each family where the most bars differ first.
+  * NOTHING IS CARRIED BETWEEN BUILDS. Every record a pack takes was read during THAT build and checked before the pack
+    is uploaded; this module keeps no record on disk or in memory after a build. An ext pack the list does not name, or
+    whose reads did not land, is the worker's own rows, and its line says so (`not read in this build`, `unread`).
+  * THE FULL PASS. All of main + ext is about 79,000 reads (87,000 while every daily answer is read twice): 4.4 to 5
+    hours at 5 a second. That is a forced rebuild on a closed night with FFSEED_SERVED_BUDGET_S above it.
+  * THE DRY PASS THAT PUBLISHES NOTHING (`pass_due`, `run_pass`; FFSEED_SERVED_PASS=<session>[#token] on the worker).
+    A forced rebuild publishes a new build, and every open device then downloads the ext packs whole (322 MB: they have
+    no delta). So the dry count of the ext packs is one LOCAL build of the published session, by the builder loop on a
+    closed day: every pack is built and judged exactly as the nightly path does it, every line is logged, and nothing
+    is uploaded, named or pruned. Once per value of the variable (recorded BEFORE the work).
+  * THE DOOR. FFSEED_SERVED_DOOR=direct reads bars-api's own address (RAILWAY_SERVICE_BARS_API_URL, with the service
+    bearer the tier's origin gate knows): the same route and store, no edge, so a slow read can no longer send an edge
+    location's member reads to web for 5 seconds. Default: the public door, as stage 1.
+  * FETCHES. An answer bars-api had to ask the vendor for (FETCH_LAYERS) is counted; more than 5% of them in 200
+    answers halves the pace, once (a cold thin name's read is a first visit: it can make bars-api fetch and write).
+    Measured 2026-12-28 on 40 ext symbols x 6 timeframes: 23 of 278 answers were such fetches (8%), 68 were the
+    stored rows with a background vendor delta behind them (`stale-swr`, 24%), 187 plain store reads; in the main
+    packs' sample 0 and 3 of 542.
 """
 from __future__ import annotations
 
@@ -138,6 +162,17 @@ CHECK_UNREAD_MAX = 0.25             # more of the sample unreadable than this: n
 CHECK_MOVED_MAX = 0.5               # more of the sample rewritten between the two reads than this: the reads are stale
 EXAMPLES = 5                        # symbols named per reason in a pack's line
 
+#: (slice A) the ext packs' family name in a pack key (`ext/<tf>`: ffseed.EXT_DIR) and in FFSEED_SERVED_PACKS
+EXT = "ext"
+#: serve layers that say bars-api ASKED THE VENDOR to answer (a synchronous or a full fetch). `stale-swr` is not one:
+#: the stored rows, with one bounded background delta behind them.
+FETCH_LAYERS = frozenset({"fetch", "miss", "cold-wait", "cold-bg", "sd-partial", "sd-deadline", "deep-filling",
+                          "inflight-wait", "delta", "delta-deadline", "delta-async-heal"})
+FETCH_WINDOW = 200                  # answers judged together
+FETCH_SHARE_MAX = 0.05              # more fetches than this in a window: the pace halves, once a build
+PASS_MAX_S = 12 * 3600              # the longest a dry pass reads (FFSEED_SERVED_PASS_MAX_S)
+PASS_ENV = "FFSEED_SERVED_PASS"
+_PASS_FILE = ".ffseed_served_pass"
 _STALE_MARK = re.compile(r'bars;desc="?stale-swr"?')
 _LAYER = re.compile(r'bars;desc="?([A-Za-z0-9_-]+)')
 
@@ -156,6 +191,53 @@ def tfs() -> Tuple[str, ...]:
         return SUPPORTED_TFS
     want = {x.strip().upper() for x in raw.split(",") if x.strip()}
     return tuple(tf for tf in SUPPORTED_TFS if tf in want)
+
+
+def tf_of(key: str) -> str:
+    """The timeframe of a pack key: `5` is 5, `ext/5` is 5."""
+    return str(key).rsplit("/", 1)[-1]
+
+
+def is_ext(key: str) -> bool:
+    return str(key).startswith(EXT + "/")
+
+
+def packs() -> Tuple[str, ...]:
+    """FFSEED_SERVED_PACKS, read per build: `main` (the default), `ext`, `ext/<tf>`. A token it does not know is
+    ignored."""
+    raw = os.environ.get("FFSEED_SERVED_PACKS", "").strip() or "main"
+    out = []
+    for tok in (x.strip() for x in raw.split(",")):
+        low = tok.lower()
+        if low in ("main", EXT):
+            out.append(low)
+        elif low.startswith(EXT + "/") and tok.split("/", 1)[1].upper() in SUPPORTED_TFS:
+            out.append(EXT + "/" + tok.split("/", 1)[1].upper())
+    return tuple(dict.fromkeys(out))
+
+
+def wanted(key: str) -> bool:
+    """Does this build take the server's rows for the pack `key` (FFSEED_SERVED_PACKS and FFSEED_SERVED_TFS)?"""
+    if tf_of(key) not in tfs():
+        return False
+    named = packs()
+    return (EXT in named or key in named) if is_ext(key) else ("/" not in str(key) and "main" in named)
+
+
+def ext_named() -> bool:
+    return any(t == EXT or t.startswith(EXT + "/") for t in packs())
+
+
+def door() -> Tuple[str, bool]:
+    """(the origin the reads go to, is it bars-api's own address?). FFSEED_SERVED_DOOR=direct: the address Railway gives
+    this service for bars-api (RAILWAY_SERVICE_BARS_API_URL); unset there, the public door."""
+    if os.environ.get("FFSEED_SERVED_DOOR", "").strip().lower() == "direct":
+        host = (os.environ.get("RAILWAY_SERVICE_BARS_API_URL") or "").strip().rstrip("/")
+        if host:
+            return (host if "://" in host else "https://" + host), True
+        log.warning("[ffseed-served] FFSEED_SERVED_DOOR=direct but RAILWAY_SERVICE_BARS_API_URL is not set: the "
+                    "public door is read")
+    return base(), False
 
 
 def budget_s() -> float:
@@ -276,7 +358,14 @@ def _http_get(path: str) -> Tuple[int, Dict[str, str], bytes]:
         s = _tls.session = requests.Session()
         s.headers["User-Agent"] = USER_AGENT
         s.headers["Accept"] = "application/json"
-    r = s.get(base() + path, timeout=(5, 15), allow_redirects=False)
+    origin, direct = door()
+    extra = {}
+    if direct:
+        # bars-api's own address: the service bearer its origin gate knows (tier_origin_gate `service`), sent to the
+        # address Railway names and to no other
+        from api.bars_auth import bars_service_headers
+        extra = bars_service_headers()
+    r = s.get(origin + path, timeout=(5, 15), allow_redirects=False, headers=extra or None)
     return r.status_code, {k.lower(): v for k, v in r.headers.items()}, r.content
 
 
@@ -293,7 +382,11 @@ class Reader:
     def __init__(self, jobs: Iterable[Tuple[str, str]], select: Callable[[list, str], List[dict]], *,
                  fetch: Optional[Callable[[str], Tuple[int, Dict[str, str], bytes]]] = None,
                  now: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], None] = time.sleep, threads: int = THREADS):
+                 sleep: Callable[[float], None] = time.sleep, threads: int = THREADS, direct: bool = False,
+                 deadline: Optional[float] = None):
+        self._direct = bool(direct)                   # the door is bars-api itself: no edge stamps its answers
+        self._deadline = deadline                     # no read is made at or after this (unix s)
+        self._recent: List[bool] = []                 # the last answers: was each a vendor fetch (FETCH_LAYERS)?
         self._jobs = deque((tf, sym, False) for tf, sym in jobs)
         self._later: List[Tuple[float, Tuple[str, str, bool]]] = []      # a stale answer's second read: (not before, job)
         self._left: Dict[str, int] = {}
@@ -312,7 +405,8 @@ class Reader:
         self._trips = 0
         self._last_slow = -1e18
         self._workers: List[threading.Thread] = []
-        self.n = {"gets": 0, "ok": 0, "reread": 0, "backoff": 0, "edge_web": 0, "slow": 0, "bursts": 0, "bare_401": 0}
+        self.n = {"gets": 0, "ok": 0, "reread": 0, "backoff": 0, "edge_web": 0, "slow": 0, "bursts": 0, "bare_401": 0,
+                  "fetches": 0, "fetch_slowed": 0}
         #: {timeframe: {the serve layer the answer names (Server-Timing `bars;desc=`): answers}}: `sqlite` / `mem` are
         #: plain store reads; `stale-swr`, `sd-partial`, `fetch`, `cold-*` are answers behind which bars-api asked, or
         #: is asking, the vendor (the side effect a member's first visit has too). Counted, never a reason.
@@ -389,7 +483,7 @@ class Reader:
 
     # ---- one read
     def _read(self, tf: str, sym: str) -> Answer:
-        path = url_for(sym, tf)
+        path = url_for(sym, tf_of(tf))                    # (`tf` is the pack's key here: `5`, `ext/5`)
         bare, why = 0, "http"
         for attempt in range(ATTEMPTS):
             if self.stopped:
@@ -400,6 +494,9 @@ class Reader:
             if in_market_hours(self._utc()):              # asked AFTER the wait: the moment the read would be made
                 self.stop("market_hours")
                 return Answer.no("market_hours")
+            if self._deadline is not None and self._now() >= self._deadline:
+                self.stop("deadline")
+                return Answer.no("deadline")
             with self._cv:
                 self.n["gets"] += 1
             t0 = self._mono()
@@ -410,7 +507,7 @@ class Reader:
             if self._mono() - t0 > SLOW_S:
                 self._slow()                              # never keep reading into a slow tier
             edge = str(headers.get("x-bars-edge") or "").strip().lower()
-            if status == 200 and edge == "tier":
+            if status == 200 and (edge == "tier" or self._direct):
                 got = self._parse(body, headers, tf)
                 if got is not None:
                     return got
@@ -450,20 +547,32 @@ class Reader:
         rows = j.get("bars")
         if j.get("no_data") or j.get("error") or j.get("warming") or not isinstance(rows, list) or not rows:
             return Answer.no("no_rows")
+        frame = tf_of(tf)
         try:
-            sel = self._select(_clean(rows, tf), tf)
+            sel = self._select(_clean(rows, frame), tf)
             if not sel:
                 return Answer.no("no_rows")
-            blob, facts = _pack_rows(sel, tf)
+            blob, facts = _pack_rows(sel, frame)
         except fmt.SeedError:
             return Answer.no("unencodable")
         rev = j.get("history_rev")
         rev = rev if isinstance(rev, (int, float)) and not isinstance(rev, bool) else None
         m = _LAYER.search(str(headers.get("server-timing") or ""))
+        layer = m.group(1) if m else "unstated"
         with self._cv:
             box = self.layers.setdefault(tf, {})
-            box[m.group(1) if m else "unstated"] = box.get(m.group(1) if m else "unstated", 0) + 1
-        return Answer(True, rev=rev, tf=tf, blob=blob, facts=facts, at=self._now(), stale=_served_stale(headers))
+            box[layer] = box.get(layer, 0) + 1
+            # (slice A) a window with too many vendor fetches halves the pace: the reads are making bars-api work
+            self.n["fetches"] += layer in FETCH_LAYERS
+            self._recent.append(layer in FETCH_LAYERS)
+            if len(self._recent) >= FETCH_WINDOW:
+                share, self._recent = sum(self._recent) / len(self._recent), []
+                if share > FETCH_SHARE_MAX and not self.n["fetch_slowed"]:      # once: half the pace, no less
+                    self._factor = self._factor / 2.0
+                    self.n["fetch_slowed"] += 1
+                    log.warning("[ffseed-served] %.0f%% of the last %d answers were vendor fetches on bars-api: the "
+                                "pace is halved (now %.1f a second)", 100 * share, FETCH_WINDOW, self.pace())
+        return Answer(True, rev=rev, tf=frame, blob=blob, facts=facts, at=self._now(), stale=_served_stale(headers))
 
     # ---- the queue
     def _take(self) -> Optional[Tuple[str, str, bool]]:
@@ -541,7 +650,7 @@ class Reader:
         with self._cv:
             gets = 0
             for t in self._left:                          # (in the order the packs are read)
-                gets += max(0, self._left[t]) * GETS_PER_READ.get(t, 1)
+                gets += max(0, self._left[t]) * GETS_PER_READ.get(tf_of(t), 1)
                 if t == tf:
                     break
             else:
@@ -686,8 +795,10 @@ class Run:
     def __init__(self, asof: date, build: str, by_tf: Dict[str, List[str]], *, how: str,
                  order: Optional[Callable[[date, List[str]], List[str]]] = None,
                  splits: Optional[Callable[[str, List[dict]], list]] = None,
-                 budget: Optional[float] = None, **reader_kw):
+                 budget: Optional[float] = None, skipped: Iterable[str] = (), **reader_kw):
         from api.services import ffseed
+        #: (slice A) ext packs of this build that the list does not name: the worker's own rows, said in a line each
+        self.skipped = frozenset(skipped)
         self.asof, self.build, self.how = asof, build, how
         self.dry = how != "on"
         self._asof_ymd = int(asof.strftime("%Y%m%d"))
@@ -695,9 +806,11 @@ class Run:
         self._budget_left = budget_s() if budget is None else float(budget)
         self.budget = self._budget_left
         self.tfs = tuple(by_tf)
-        self._depth = {tf: ffseed.depth_for(tf) for tf in self.tfs}
+        self._depth = {key: ffseed.depth_for(tf_of(key)) for key in self.tfs}       # (`tfs`: the pack KEYS taken)
         order = order or _popular
-        self.read_tfs = tuple([tf for tf in READ_ORDER if tf in by_tf] + [tf for tf in by_tf if tf not in READ_ORDER])
+        # the main packs first, then the ext packs, each family where the most bars differ first
+        mine = [tf for tf in READ_ORDER if tf in by_tf] + [f"{EXT}/{tf}" for tf in READ_ORDER if f"{EXT}/{tf}" in by_tf]
+        self.read_tfs = tuple(mine + [k for k in by_tf if k not in mine])
         jobs = [(tf, s) for tf in self.read_tfs for s in order(asof, [str(x) for x in by_tf[tf]])]
         self.reader = Reader(jobs, self._select, **reader_kw)
         self.report: Dict[str, dict] = {}
@@ -705,7 +818,7 @@ class Run:
 
     def _select(self, rows: list, tf: str) -> List[dict]:
         from api.services import ffseed
-        return ffseed.select_window(rows, tf, self._depth[tf], self._asof_ymd)
+        return ffseed.select_window(rows, tf_of(tf), self._depth[tf], self._asof_ymd)
 
     def start(self) -> None:
         log.warning("[ffseed-served] %s build=%s as-of %s: %d reads begin, in the order %s (pace %.1f a second, budget "
@@ -732,6 +845,12 @@ class Run:
         """`(data, stats)` of the main pack `tf` as the build made it -> the pack to publish and its stats: the same two
         objects (dry, a refusal, a failure, a pack this module does not take), or the pack with every taken record
         replaced by the server's rows. Never raises."""
+        if tf in self.skipped:
+            # (slice A) an ext pack this build's list does not name: nothing was read for it, and it says so
+            self.report[tf] = {"symbols": stats.get("symbols"), "result": "not read in this build: the worker's own rows"}
+            log.warning("[ffseed-served] %s tf=%s build=%s: not read in this build (FFSEED_SERVED_PACKS): the "
+                        "worker's own rows, %s symbols", self.how, tf, self.build, stats.get("symbols"))
+            return data, stats
         if tf not in self.tfs:
             return data, stats
         try:
@@ -750,7 +869,10 @@ class Run:
         whole_pack = tr.get("whole") is True
         rep: dict = {"symbols": len(tr["symbols"])}
         self.report[tf] = rep
-        if tf == "D" and not whole_pack:
+        frame = tr["tf"]                                   # the pack's timeframe (`tf` is its KEY: `5`, `ext/5`)
+        if frame != tf_of(tf):
+            rep["result"] = f"not taken: a pack of timeframe {frame} under the key {tf}"
+        elif frame == "D" and not whole_pack:
             rep["result"] = "not taken: a shallow daily pack (FFSEED_DEPTH_D)"
         elif n != self._depth[tf]:
             rep["result"] = f"not taken: the pack's depth {n} is not the depth the reads were cut to ({self._depth[tf]})"
@@ -768,7 +890,7 @@ class Run:
         partial = frozenset(tr.get("partial") or ())
         rth_whole = frozenset(tr.get("rth_whole") or ())
         series_from = tr.get("series_from") or {}
-        donor = fmt.PackBuilder(tf, asof=tr["asof"], build=tr["build"], depth=n, comp=tr["comp"], whole=whole_pack)
+        donor = fmt.PackBuilder(frame, asof=tr["asof"], build=tr["build"], depth=n, comp=tr["comp"], whole=whole_pack)
         kept: Dict[str, int] = {}
         names: Dict[str, List[str]] = {}
         equal: List[str] = []
@@ -795,10 +917,10 @@ class Run:
             try:
                 worker = _record_rows(data, tr, sym)
                 served = a.rows()
-                if tf == "D":
+                if frame == "D":
                     why, rows = judge_daily(worker, sym not in partial, served)
                 else:
-                    why = judge_intraday(sym, tf, n, worker, served, sym in rth_whole or sym in series_from,
+                    why = judge_intraday(sym, frame, n, worker, served, sym in rth_whole or sym in series_from,
                                          self._splits)
                     rows = served
                 if why is not None:
@@ -889,7 +1011,7 @@ class Run:
                 out["unread"] += 1
                 continue
             final, again = _record_rows(new, tr, sym), a.rows()
-            if tf == "D":
+            if tr["tf"] == "D":
                 final = [b for b in final if b["t"] >= again[0]["t"]]
             if final == again:
                 out["same"] += 1
@@ -929,14 +1051,122 @@ class Run:
 
 def begin(asof: date, build: str, by_tf: Dict[str, List[str]]) -> Optional[Run]:
     """The served rows of one build (`ffseed.build`'s `served`): None when FFSEED_SERVED is off or names no pack of
-    this build, else its reads, begun. `by_tf`: {timeframe: the main pack's symbols}, in the order the packs are built."""
+    this build, else its reads, begun. `by_tf`: {pack key: its symbols} (a main pack's key is its timeframe, an ext
+    pack's `ext/<tf>`), in the order the packs are built; the packs taken are the ones FFSEED_SERVED_PACKS and
+    FFSEED_SERVED_TFS name (`wanted`)."""
     how = mode()
     if how == "off":
         return None
-    want = tfs()
-    mine = {tf: list(syms) for tf, syms in by_tf.items() if tf in want}
+    return _begin(asof, build, by_tf, how)
+
+
+def _begin(asof: date, build: str, by_pack: Dict[str, List[str]], how: str, **kw) -> Optional[Run]:
+    mine = {key: list(syms) for key, syms in by_pack.items() if wanted(key)}
     if not mine:
         return None
-    run = Run(asof, build, mine, how=how)
+    skipped = [key for key in by_pack if is_ext(key) and key not in mine] if ext_named() else []
+    run = Run(asof, build, mine, how=how, skipped=skipped, direct=door()[1], **kw)
     run.start()
     return run
+
+
+# --------------------------------------------------------------------------------------------
+# the dry pass that publishes nothing (slice A)
+# --------------------------------------------------------------------------------------------
+
+def _pass_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _PASS_FILE)
+
+
+def _pass_spent() -> str:
+    try:
+        with open(_pass_path(), encoding="ascii") as f:
+            return f.read().strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _spend_pass(raw: str) -> bool:
+    try:
+        tmp = _pass_path() + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            f.write(raw)
+        os.replace(tmp, _pass_path())
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_pass_said = ""
+
+
+def pass_due(now: Optional[datetime] = None) -> Optional[date]:
+    """The session FFSEED_SERVED_PASS asks ONE dry pass of, when that is due: the value names the newest closed session,
+    that session's build is published and no build is due, it is not market hours, and this value was not run before
+    (`.ffseed_served_pass`; a `#suffix` makes a value new). Else None; why is logged once a value and reason."""
+    raw = os.environ.get(PASS_ENV, "").strip()
+    if not raw:
+        return None
+
+    def no(why: str) -> None:
+        global _pass_said
+        if _pass_said != f"{raw}|{why}":
+            _pass_said = f"{raw}|{why}"
+            log.warning("[ffseed-served] %s=%s: no pass now (%s)", PASS_ENV, raw, why)
+        return None
+    try:
+        want = date.fromisoformat(raw.split("#", 1)[0].strip())
+    except ValueError:
+        return no("not YYYY-MM-DD")
+    from api.services import ffseed
+    now = now or datetime.now(ffseed.ET)
+    if _pass_spent() == raw:
+        return no("already run: add or change a #suffix to run it again")
+    if in_market_hours(now):
+        return no("market hours")
+    if want != ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN):
+        return no("not the newest closed session")
+    if ffseed._read_marker() < int(want.strftime("%Y%m%d")) or ffseed.should_build(now):
+        return no("that session's build is not published yet")
+    return want
+
+
+def run_pass(asof: date) -> Optional[dict]:
+    """ONE DRY PASS of `asof`, publishing nothing: a local build of the session (`ffseed.build`: nothing is uploaded,
+    named or pruned), each pack FFSEED_SERVED_PACKS names judged against the server's rows as the nightly path judges
+    it, every line logged as `dry`. Whatever FFSEED_SERVED says (this never publishes). The value of the variable is
+    recorded as run BEFORE the work. Returns {pack: its report}, or None. Never raises."""
+    from api.services import ffseed, ffseed_parallel
+    raw = os.environ.get(PASS_ENV, "").strip()
+    if not _spend_pass(raw):
+        log.warning("[ffseed-served] the pass of %s could not be recorded in %s: not run (it would run every turn)",
+                    asof, _pass_path())
+        return None
+    try:
+        longest = max(60.0, float(os.environ.get("FFSEED_SERVED_PASS_MAX_S", "") or PASS_MAX_S))
+    except (TypeError, ValueError):
+        longest = float(PASS_MAX_S)
+    runs: List[Run] = []
+
+    def served(a: date, build: str, by_pack: Dict[str, List[str]]) -> Optional[Run]:
+        run = _begin(a, build, by_pack, "dry", budget=longest, deadline=time.time() + longest)
+        if run is not None:
+            runs.append(run)
+        return run
+
+    def drop(*_a, **_k) -> None:                           # a pack of this build goes nowhere
+        return None
+    log.warning("[ffseed-served] dry pass of as-of %s begins: packs %s, nothing is published (at most %.0f s)",
+                asof, ",".join(packs()), longest)
+    ffseed._building.set()
+    try:
+        with ffseed_parallel.nightly_packs():
+            ffseed.build(asof=asof, on_pack=drop, on_ext=drop, served=served)
+    except Exception:  # noqa: BLE001 - a pass never costs the builder loop its turn
+        log.exception("[ffseed-served] the dry pass of %s did not finish", asof)
+    finally:
+        ffseed._building.clear()
+    out = dict(runs[0].report) if runs else None
+    log.warning("[ffseed-served] dry pass of as-of %s ended: %s", asof,
+                json.dumps({k: v.get("result") for k, v in (out or {}).items()}, sort_keys=True))
+    return out

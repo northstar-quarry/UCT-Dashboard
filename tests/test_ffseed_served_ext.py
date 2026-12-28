@@ -1,0 +1,337 @@
+"""ONE SOURCE, slice A (api/services/ffseed_served.py): the ext list's regular packs take the server's rows too.
+
+What is pinned here (each proven able to fail):
+  E1-E4   which packs a build takes (FFSEED_SERVED_PACKS): by default the main packs alone; an ext pack named goes
+          through the same step, by the same rules and the same check; one not named is the worker's and says so
+  E5      nothing is carried between builds
+  E6      the direct door: bars-api's own address, the service bearer sent there and nowhere else
+  E7-E8   too many vendor fetches halve the pace; a deadline ends the reads
+  E9-E11  the dry pass that publishes nothing: when it is due, that it uploads nothing, the builder loop's turn
+  E12     the version 1 copy of an ext daily pack keeps exact counts
+"""
+import hashlib
+import json
+import logging
+from datetime import date, datetime, timezone
+
+import pytest
+
+from api.services import ffseed, ffseed_format as fmt, ffseed_served as sv
+from tests.test_ffseed import _ALL, _fake_read
+from tests.test_ffseed_served import (ASOF, DAYS, DEPTH, NIGHT, Door, _bars, _build, _daily, _five, _offline,  # noqa: F401
+                                      _ok, _reader, _rth, _same_record)
+
+MAIN, EXT = ("AAA", "BBB"), ("XXX", "YYY", "ZZZ")
+
+
+@pytest.fixture(autouse=True)
+def _knobs(monkeypatch):
+    for k in ("FFSEED_SERVED_PACKS", "FFSEED_SERVED_DOOR", "FFSEED_SERVED_PASS", "FFSEED_SERVED_PASS_MAX_S",
+              "RAILWAY_SERVICE_BARS_API_URL", "PUSH_SECRET"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def _world():
+    table = {(s, "5"): _five() for s in MAIN + EXT}
+    door = Door()
+    for s in MAIN + ("XXX",):
+        door.rows[(s, "5")] = _five(vol=4321)                    # other volumes: taken
+    door.rows[("YYY", "5")] = _five(vol=4321, days=DAYS[-2:])    # a short answer: kept
+    return table, door                                           # ZZZ: no answer at all
+
+
+def _served(door, how="on", **more):
+    """`ffseed.build`'s `served` as the nightly path's (`_begin`: the packs FFSEED_SERVED_PACKS names), on `door`."""
+    runs = []
+
+    def served(asof, build, by_pack):
+        run = sv._begin(asof, build, by_pack, how, order=lambda a, syms: list(syms), splits=lambda s, rows: [],
+                        fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, threads=0, **more)
+        if run is not None:
+            runs.append(run)
+        return run
+    served.runs = runs
+    return served
+
+
+def _ext_build(table, served=None, **kw):
+    return _build(table, served=served, syms=list(MAIN), ext_symbols=list(EXT), **kw)
+
+
+# ---- which packs ---------------------------------------------------------------------------------------------
+
+def test_E1_the_packs_knob(monkeypatch):
+    assert sv.tf_of("5") == "5" and sv.tf_of("ext/60") == "60" and sv.is_ext("ext/D") and not sv.is_ext("D")
+    assert sv.packs() == ("main",) and sv.wanted("5") and not sv.wanted("ext/5") and not sv.ext_named()
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", " Main , EXT ")
+    assert sv.packs() == ("main", "ext") and sv.wanted("5") and sv.wanted("ext/5") and sv.ext_named()
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "ext/30, EXT/d ,ext/W,foo,ext/")
+    assert sv.packs() == ("ext/30", "ext/D") and sv.ext_named()
+    assert sv.wanted("ext/30") and sv.wanted("ext/D") and not sv.wanted("ext/5") and not sv.wanted("5")
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    monkeypatch.setenv("FFSEED_SERVED_TFS", "D")                 # the timeframes knob narrows both families
+    assert sv.wanted("D") and sv.wanted("ext/D") and not sv.wanted("5") and not sv.wanted("ext/5")
+    assert not sv.wanted("W") and not sv.wanted("ext/W") and not sv.wanted("eth/5")
+
+
+def test_E2_by_default_only_the_main_packs_are_taken():
+    table, door = _world()
+    plain = _ext_build(table)
+    f = _served(door)
+    built = _ext_build(table, served=f)
+    assert built["packs"]["ext/5"] == plain["packs"]["ext/5"] and built["manifest"]["ext"] == plain["manifest"]["ext"]
+    assert built["packs"]["5"] != plain["packs"]["5"]                      # stage 1, as before
+    assert {c[1] for c in door.calls} == set(MAIN) and list(f.runs[0].report) == ["5"]
+
+
+def test_E3_an_ext_pack_takes_the_servers_rows_by_the_same_rules(monkeypatch):
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    table, door = _world()
+    plain = _ext_build(table)
+    f = _served(door)
+    built = _ext_build(table, served=f)
+    data, e = built["packs"]["ext/5"], built["manifest"]["ext"]["5"]
+    assert fmt.read_served(data, "XXX") == _rth(door.rows[("XXX", "5")])              # the server's rows, bit for bit
+    assert _same_record(data, plain["packs"]["ext/5"], "YYY") and _same_record(data, plain["packs"]["ext/5"], "ZZZ")
+    assert set(fmt.read_trailer(data)["symbols"]) == set(EXT)                         # no symbol lost
+    assert e["sha256"] == hashlib.sha256(data).hexdigest() and e["bytes"] == len(data) and e["key"].endswith("/ext/5.ffs")
+    rep = f.runs[0].report["ext/5"]
+    assert (rep["replaced"], rep["kept"], rep["result"]) == (1, {"no_rows": 1, "short": 1}, "published")
+    assert rep["check"]["sample"] == 1 and rep["check"]["same"] == 1 and len(door.asked("XXX")) == 2   # the same check
+    assert f.runs[0].report["5"]["replaced"] == 2                                     # and the main pack with it
+    firsts = list(dict.fromkeys(c[1] for c in door.calls))
+    assert firsts[:2] == list(MAIN) and set(firsts[2:]) == set(EXT)                   # the main packs are read first
+    assert f.runs[0].reader.eta("ext/5") == 0.0 and f.runs[0].read_tfs == ("5", "ext/5")
+
+
+def test_E4_an_ext_pack_the_list_does_not_name_is_the_workers_own_and_says_so(monkeypatch, caplog):
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext/60")                          # the ext list is on, 5m is not in it
+    table, door = _world()
+    plain = _ext_build(table)
+    f = _served(door)
+    with caplog.at_level(logging.WARNING):
+        built = _ext_build(table, served=f)
+    assert built["packs"]["ext/5"] == plain["packs"]["ext/5"] and not any(c[1] in EXT for c in door.calls)
+    assert f.runs[0].report["ext/5"] == {"symbols": 3, "result": "not read in this build: the worker's own rows"}
+    said = [r.getMessage() for r in caplog.records if "tf=ext/5" in r.getMessage()]
+    assert len(said) == 1 and "not read in this build" in said[0] and "3 symbols" in said[0]
+    done = next(r.getMessage() for r in caplog.records if " done: " in r.getMessage())
+    assert '"ext/5": {"kept": null, "result": "not read in this build: the worker\'s own rows"' in done
+
+
+def test_E5_nothing_is_carried_from_one_build_to_the_next(monkeypatch):
+    """A record taken in one build is in no later pack unless that build read it again."""
+    table, door = _world()
+    plain = _ext_build(table)
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    first = _ext_build(table, served=_served(door))
+    assert first["packs"]["ext/5"] != plain["packs"]["ext/5"]
+    door.rows.clear()                                                                  # the next build reads nothing
+    later = _ext_build(table, served=_served(door))
+    assert later["packs"] == plain["packs"] and later["manifest"] == plain["manifest"]
+
+
+# ---- the door ------------------------------------------------------------------------------------------------
+
+def test_E6_the_direct_door_is_bars_apis_own_address_and_the_bearer_goes_nowhere_else(monkeypatch, caplog):
+    import requests
+    assert sv.door() == ("https://uctintelligence.com", False)
+    monkeypatch.setenv("FFSEED_SERVED_DOOR", "direct")
+    with caplog.at_level(logging.WARNING):
+        assert sv.door() == ("https://uctintelligence.com", False)                    # no address named: the public door
+    assert any("RAILWAY_SERVICE_BARS_API_URL is not set" in r.getMessage() for r in caplog.records)
+    monkeypatch.setenv("RAILWAY_SERVICE_BARS_API_URL", "bars-api-x.up.railway.app")
+    assert sv.door() == ("https://bars-api-x.up.railway.app", True)
+    monkeypatch.undo()                                                                 # (the autouse fixtures' stand-ins)
+    seen = []
+
+    class Resp:
+        status_code, headers, content = 200, {}, b"{}"
+
+    def get(self, url, **kw):
+        seen.append((url, {**dict(self.headers), **(kw.get("headers") or {})}))
+        return Resp()
+    monkeypatch.setattr(requests.Session, "get", get)
+    monkeypatch.setattr(sv, "_tls", type(sv._tls)())
+    monkeypatch.setenv("PUSH_SECRET", "s3cr3t-for-the-tier")
+    monkeypatch.delenv("FFSEED_SERVED_DOOR", raising=False)
+    monkeypatch.delenv("FFSEED_SERVED_BASE", raising=False)
+    sv._http_get("/api/bars/AAPL?tf=D&bars=600")                                       # the public door: no credential
+    monkeypatch.setenv("FFSEED_SERVED_DOOR", "direct")
+    monkeypatch.setenv("RAILWAY_SERVICE_BARS_API_URL", "bars-api-x.up.railway.app")
+    sv._http_get("/api/bars/AAPL?tf=D&bars=600")
+    (edge_url, edge_h), (tier_url, tier_h) = seen
+    assert edge_url.startswith("https://uctintelligence.com/") and "s3cr3t" not in json.dumps(edge_h)
+    assert tier_url == "https://bars-api-x.up.railway.app/api/bars/AAPL?tf=D&bars=600" and "s3cr3t-for-the-tier" in json.dumps(tier_h)
+    assert edge_h["User-Agent"] == tier_h["User-Agent"] == sv.USER_AGENT
+    # its answers carry no edge stamp: taken only when the door IS bars-api
+    for direct, ok in ((True, True), (False, False)):
+        door = Door(latency=0.0)
+        door.script[("AAA", "5")] = [_ok(_bars(), edge="")] * 4
+        r = _reader(door, [("5", "AAA")], direct=direct)
+        r.wait("5", 1e9)
+        assert r.answer("5", "AAA").ok is ok
+
+
+# ---- load ----------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("fetches, slowed", [(11, 1), (10, 0)])
+def test_E7_too_many_vendor_fetches_halve_the_pace(fetches, slowed):
+    door = Door(latency=0.0)
+    jobs = [("5", f"S{i:03d}") for i in range(sv.FETCH_WINDOW)]
+
+    def fetch(path):
+        i = int(path.split("/api/bars/S")[1].split("?")[0])
+        door.calls.append((door.m, i))
+        layer = "sd-partial" if i < fetches else "sqlite"
+        return 200, {"x-bars-edge": "tier", "server-timing": f'bars;desc="{layer}";dur=3.0'}, json.dumps({"bars": _bars()}).encode()
+    r = sv.Reader(jobs, lambda rows, tf: rows, fetch=fetch, now=door.now, mono=door.mono, sleep=door.sleep, threads=0)
+    r.wait("5", 1e9)
+    assert r.n["fetches"] == fetches and r.n["fetch_slowed"] == slowed and r.pace() == (2.5 if slowed else 5.0)
+    assert "stale-swr" not in sv.FETCH_LAYERS and "sqlite" not in sv.FETCH_LAYERS and "fetch" in sv.FETCH_LAYERS
+    for i in range(sv.FETCH_WINDOW):                              # a second window of fetches: half the pace, no less
+        r._parse(json.dumps({"bars": _bars()}).encode(), {"server-timing": 'bars;desc="fetch"'}, "5")
+    assert r.n["fetch_slowed"] == 1 and r.pace() == 2.5
+
+
+def test_E8_a_deadline_ends_the_reads():
+    door = Door(latency=0.0)
+    jobs = [("5", f"S{i}") for i in range(30)]
+    for _tf, s in jobs:
+        door.rows[(s, "5")] = _bars()
+    r = _reader(door, jobs, deadline=door.now() + 1.0)
+    r.wait("5", 1e9)
+    assert r.stopped == "deadline" and len(door.calls) == 5 and r.answer("5", "S29") is None      # 5 a second, 1 s
+
+
+# ---- the dry pass that publishes nothing ---------------------------------------------------------------------
+
+SAT = datetime(2026, 11, 21, 12, 0, tzinfo=ffseed.ET)             # a Saturday: the newest closed session is Fri 11-20
+
+
+@pytest.fixture
+def due(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("FFSEED_SERVED_PASS", "2026-11-20#a")
+    monkeypatch.setattr(ffseed, "_read_marker", lambda: 20261120)
+    monkeypatch.setattr(ffseed, "should_build", lambda now=None: False)
+    monkeypatch.setattr(sv, "_pass_said", "")
+    return tmp_path
+
+
+def test_E9_when_a_dry_pass_is_due(monkeypatch, due):
+    assert sv.pass_due(SAT) == date(2026, 11, 20)
+    for value in ("", "soon", "2026-11-19", "2026-11-23"):                             # unset, unreadable, not the newest session
+        monkeypatch.setenv("FFSEED_SERVED_PASS", value)
+        assert sv.pass_due(SAT) is None, value
+    monkeypatch.setenv("FFSEED_SERVED_PASS", "2026-11-20#a")
+    assert sv.pass_due(datetime(2026, 11, 23, 10, 0, tzinfo=ffseed.ET)) is None         # Monday 15:00Z: market hours
+    monkeypatch.setattr(ffseed, "_read_marker", lambda: 20261119)                       # its build is not out yet
+    assert sv.pass_due(SAT) is None
+    monkeypatch.setattr(ffseed, "_read_marker", lambda: 20261120)
+    monkeypatch.setattr(ffseed, "should_build", lambda now=None: True)                  # a build is due: that first
+    assert sv.pass_due(SAT) is None
+    monkeypatch.setattr(ffseed, "should_build", lambda now=None: False)
+    assert sv._spend_pass("2026-11-20#a") and sv.pass_due(SAT) is None                  # run before: once a value
+    monkeypatch.setenv("FFSEED_SERVED_PASS", "2026-11-20#b")
+    assert sv.pass_due(SAT) == date(2026, 11, 20)                                       # another suffix: once more
+
+
+@pytest.mark.parametrize("switch", [None, "0", "1"])
+def test_E10_the_dry_pass_judges_every_named_pack_and_publishes_nothing(monkeypatch, due, caplog, switch):
+    from api.services import data_sync
+    if switch is not None:
+        monkeypatch.setenv("FFSEED_SERVED", switch)
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    table, door = _world()
+    uploads, order = [], []
+    monkeypatch.setattr(data_sync, "put_bytes", lambda *a, **k: uploads.append(a[0]) or True)
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    real_build, real_run = ffseed.build, sv.Run
+
+    def build(**kw):
+        order.append(("build", sv._pass_spent(), ffseed.building()))
+        assert kw["asof"] == date(2026, 11, 20)                   # the session the pass was asked for
+        return real_build(tfs=["5"], symbols=list(MAIN), ext_symbols=list(EXT), read=_fake_read(table), now=NIGHT,
+                          min_symbols=1, complete=_ALL, **{**kw, "asof": ASOF})    # (this table's rows end on ASOF)
+    monkeypatch.setattr(ffseed, "build", build)
+    monkeypatch.setattr(sv, "Run", lambda *a, **k: real_run(*a, **{
+        **k, "order": lambda _a, syms: list(syms), "splits": lambda s, rows: [], "fetch": door.fetch, "now": door.now,
+        "mono": door.mono, "sleep": door.sleep, "threads": 0, "deadline": None}))
+    with caplog.at_level(logging.WARNING):
+        out = sv.run_pass(date(2026, 11, 20))
+    assert order == [("build", "2026-11-20#a", True)]             # recorded as run BEFORE the work; the builder is busy
+    assert uploads == [] and not ffseed.building()                # nothing uploaded, named or pruned
+    assert out["5"]["result"] == "dry: would publish" and out["5"]["replaced"] == 2
+    assert out["ext/5"]["result"] == "dry: would publish" and out["ext/5"]["kept"] == {"no_rows": 1, "short": 1}
+    lines = [r.getMessage() for r in caplog.records]
+    assert any("dry pass of as-of 2026-11-20 begins" in x and "nothing is published" in x for x in lines)
+    assert any("[ffseed-served] dry tf=ext/5" in x for x in lines) and not any("[ffseed-served] on " in x for x in lines)
+    assert sv.pass_due(SAT) is None                               # and never twice for one value
+
+
+def test_E10b_a_pass_that_cannot_be_recorded_or_cannot_build_never_raises(monkeypatch, due, tmp_path):
+    called = []
+    monkeypatch.setattr(ffseed, "build", lambda **kw: called.append(1))
+    blocked = tmp_path / "a-file"
+    blocked.write_text("x")
+    monkeypatch.setenv("DATA_DIR", str(blocked))                  # the record cannot be written: no pass (never a loop)
+    assert sv.run_pass(date(2026, 11, 20)) is None and called == []
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+
+    def boom(**kw):
+        raise ffseed.SeedBuildError("tf D: 0 symbols")
+    monkeypatch.setattr(ffseed, "build", boom)
+    assert sv.run_pass(date(2026, 11, 20)) is None and not ffseed.building()
+
+
+def test_E11_the_builder_loop_runs_a_due_pass_only_when_no_build_is_due(monkeypatch):
+    from api.services import data_sync, ffseed_intraday, ffseed_onemin
+    ran = []
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(ffseed, "withdraw_npd_if_off", lambda: None)
+    monkeypatch.setattr(ffseed, "forced_rebuild_due", lambda now=None: None)
+    monkeypatch.setattr(ffseed, "gated_retry_due", lambda now=None: None)
+    monkeypatch.setattr(ffseed, "nightly", lambda asof, **kw: ran.append(("nightly", asof)) or {"tfs": {}})
+    monkeypatch.setattr(ffseed_onemin, "pass_due", lambda now: ran.append(("1m-due",)) and None)
+    monkeypatch.setattr(ffseed_onemin, "catchup_due", lambda now: None)
+    monkeypatch.setattr(ffseed_intraday, "eth_catchup_due", lambda now: None)
+    monkeypatch.setattr(sv, "pass_due", lambda now=None: date(2026, 11, 20))
+    monkeypatch.setattr(sv, "run_pass", lambda asof: ran.append(("pass", asof)))
+    monkeypatch.setattr(ffseed, "should_build", lambda now=None: True)
+    ffseed.tick(SAT)
+    assert [r[0] for r in ran] == ["nightly"]                     # a build that is due comes first
+    ran.clear()
+    monkeypatch.setattr(ffseed, "should_build", lambda now=None: False)
+    assert ffseed.tick(SAT) is None and ran == [("pass", date(2026, 11, 20))]          # the pass is the whole turn
+    ran.clear()
+    monkeypatch.setattr(sv, "pass_due", lambda now=None: None)
+    ffseed.tick(SAT)
+    assert ran == [("1m-due",)]                                   # no pass: the loop's turn as before
+
+    def broken(now=None):
+        raise RuntimeError("the pass's own fault")
+    monkeypatch.setattr(sv, "pass_due", broken)
+    ran.clear()
+    ffseed.tick(SAT)
+    assert ran == [("1m-due",)]                                   # and its fault never costs the loop its turn
+
+
+def test_E12_the_version_1_copy_of_an_ext_daily_keeps_exact_counts(monkeypatch):
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    worker = _daily(700, end=date(1971, 6, 30)) + _daily(900)     # an ext symbol whose series starts before 1970
+    tail = sorted({b["t"]: b for b in [dict(b, v=2222) for b in worker[-600:]]
+                   + [dict(worker[-300], t="2025-01-01", v=7)]}.values(), key=lambda b: b["t"])
+    table = {("AAA", "D"): _daily(), ("XXX", "D"): worker}
+    door = Door()
+    door.rows[("AAA", "D")] = _daily(vol=2222)[-600:]
+    door.rows[("XXX", "D")] = tail
+    f = _served(door)
+    built = ffseed.build(tfs=["D"], symbols=["AAA"], ext_symbols=["XXX"], asof=ASOF, read=_fake_read(table), now=NIGHT,
+                         min_symbols=1, complete=_ALL, served=f)
+    m, packs = built["manifest"], built["packs"]
+    assert f.runs[0].report["ext/D"]["t_base_replaced"] == 1 and f.runs[0].report["ext/D"]["bars"]["added"] == 1
+    for entry, data in ((m["ext"]["D"], packs["ext/D"]), (m["v2"]["ext"]["D"], packs["v2/ext/D"])):
+        tr = fmt.read_trailer(data)
+        assert entry["bars"] == sum(e[2] for e in tr["symbols"].values()) and entry["sha256"] == hashlib.sha256(data).hexdigest()
+    assert len(fmt.read_served(packs["v2/ext/D"], "XXX")) == len(worker) + 1
