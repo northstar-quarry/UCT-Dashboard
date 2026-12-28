@@ -18,6 +18,8 @@
 //   J7 Origin: the first bar at the centre, a few hundred rows, cut on the right; older rows then joined in front keep the view
 //   J8 back from Origin: a range at the present re-places the window there (no cut); a range that overlaps it extends the end
 //   J9 a range button's frame from the present holds the newest bar: the ask moves nothing
+//   J10-J12 (review of build 2) back at the present after Origin, by scrollToRealTime (J10) or a pan (J11), or after a LOAD at a date
+//      in the first bars (J12), and the candles set again (the same rows, then older ones joined): the newest bar stays in
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 import { createWindowedChart, rawOf, renderWindowRows, RENDER_WINDOW_OFF_KEY } from './windowedChart'
@@ -202,6 +204,51 @@ describe('a view clear of the render window re-places it', () => {
     expect(b.chart.window.windowEnd()).toBeNull()
     expect(b.chart.window.windowStart()).toBe(c.chart.window.windowStart())
     expect(rawOf(b.candles).data().length).toBe(rawOf(c.candles).data().length)
+  })
+
+  // ⛔ (2026-12-28, review of build 2) the window moved to bar 0 named no start. The way back took its cut away, the next setData of the
+  // candles read "no window yet", and the library was cut back to the first bars: 500 rows of 12,000, the view at the present.
+  const setAll = (b, rows, vol = VOL, ma = MA) => { b.candles.setData(rows); b.vol.setData(vol); b.ma.setData(ma) }
+  const OLDER = Array.from({ length: 2500 }, (_, i) => ({ time: T(i - 2500), open: 100, high: 103, low: 98, close: 101 }))
+  const again = async (b, name) => {
+    const seen = b.ts.getVisibleRange()
+    expect(seen.to, `${name}: NON-VACUITY: back at the present`).toBe(T(N - 1))
+    setAll(b, BARS.map((x) => ({ ...x })), VOL.map((x) => ({ ...x })), MA.map((x) => ({ ...x })))   // (a settings change: the same rows, new objects)
+    await frame()
+    expect(rawOf(b.candles).data().at(-1).time, `${name}: set again, the newest bar`).toBe(T(N - 1))
+    expect(b.chart.window.windowEnd()).toBeNull()
+    expect(b.ts.getVisibleRange(), `${name}: the view`).toEqual(seen)
+    setAll(b, [...OLDER, ...BARS], [...OLDER.map((x) => ({ time: x.time, value: 5 })), ...VOL], [...OLDER.map((x) => ({ time: x.time, value: 101 })), ...MA])
+    await frame()
+    for (const s of [b.candles, b.vol, b.ma]) expect(rawOf(s).data().at(-1).time, `${name}: older rows joined, the newest bar`).toBe(T(N - 1))
+    expect(b.chart.window.windowEnd()).toBeNull()
+    expect(b.ts.getVisibleRange(), `${name}: the view, older rows joined`).toEqual(seen)
+    expect(b.candles.dataByIndex(N - 1 + 2500).time).toBe(T(N - 1))
+  }
+  const back = () => new Promise((r) => setTimeout(r, 700))   // (scrollToRealTime runs for 400 ms)
+  it('J10 Origin, back by scrollToRealTime, the candles set again: the newest bar stays in the library', async () => {
+    const b = board(); await open(b)
+    anchorFrame(b, ORIGIN); await frame()
+    b.ts.scrollToRealTime(); await back()
+    await again(b, 'the arrow')
+  })
+  it('J11 Origin, back by a pan, the candles set again: the newest bar stays in the library', async () => {
+    const b = board(); await open(b)
+    anchorFrame(b, ORIGIN); await frame()
+    const raw = b.chart.window.raw.timeScale()   // (what a drag moves: the library's own range, no ask of the facade)
+    for (let k = 0; k < 60 && b.chart.window.windowEnd() != null; k++) {
+      const r = raw.getVisibleLogicalRange(), d = Math.min(400, N + 5 - r.to)
+      raw.setVisibleLogicalRange({ from: r.from + d, to: r.to + d }); await frame()
+    }
+    raw.setVisibleLogicalRange({ from: N - SPAN, to: N + 5 }); await frame()
+    await again(b, 'a pan')
+  }, 30_000)
+  it('J12 a load opened at a date in the first bars, back by scrollToRealTime, the candles set again: the same', async () => {
+    const b = board(); await open(b, { from: -20, to: SPAN - 20 })
+    expect(b.chart.window.windowStart(), 'NON-VACUITY: it starts at the first bar').toBe(0)
+    expect(b.chart.window.windowEnd(), 'NON-VACUITY: cut on the right').not.toBeNull()
+    b.ts.scrollToRealTime(); await back()
+    await again(b, 'a dated load')
   })
 
   it('J6 a range set without the anchor frame\'s ask still extends: the window end stays', async () => {

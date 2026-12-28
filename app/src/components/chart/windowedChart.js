@@ -320,7 +320,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       // ...and so is the end's: bars appended (live) or prepended (history) never move what the library holds
       if (st.weTime != null) {
         const k = firstAtOrAfter(full, st.weTime)
-        if (k == null || k >= full.length || k <= st.ws) { st.we = null; st.weTime = null } else st.we = k
+        if (k == null || k >= full.length || k <= st.ws) { st.we = null; st.weTime = null; st.tailWanted = 0 } else st.we = k
       }
       return
     }
@@ -431,6 +431,11 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       st.tailWanted = Math.max(0, n - 1 - Math.floor(to))
       st.placePending = true
       placeWindow()
+      // ⛔ (2026-12-28, review of build 2) THE FIRST BAR IS AN ANCHOR HERE TOO, as in an extension that reached it (placeWindow). A
+      // window moved to the first bars (Origin) started at bar 0 and named no start: only its cut said that it was placed.
+      // Once the way back took the cut away, the next setData of the candles read "no window yet" and cut the library back to
+      // the first bars, with the view at the present.
+      if (st.wsTime == null) st.wsTime = full[st.ws]?.time ?? null
       if (primary) applyOne(primary)
       for (const w of series.keys()) if (w !== primary) applyOne(w)
     } finally { st.extending = false }
@@ -463,7 +468,9 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       if (shift) { try { tsr.applyOptions({ shiftVisibleRangeOnNewBar: false }) } catch { shift = null } }
     }
     try {
-      if (newWe == null || newWe >= full.length) { st.we = null; st.weTime = null } else { st.we = newWe; st.weTime = full[newWe].time }
+      // (2026-12-28) the cut is gone, and with it the dated view it was made for (`tailWanted`): a later placement that names no
+      // view of its own is never cut for that one. (A LOAD opened at a date in the first bars names no start either: it needs this.)
+      if (newWe == null || newWe >= full.length) { st.we = null; st.weTime = null; st.tailWanted = 0 } else { st.we = newWe; st.weTime = full[newWe].time }
       if (primary) applyOne(primary)
       for (const w of series.keys()) if (w !== primary) applyOne(w)
     } finally {
