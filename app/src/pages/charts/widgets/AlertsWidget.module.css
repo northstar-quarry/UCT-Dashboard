@@ -573,3 +573,11 @@
 @container (max-width: 470px) { .v2TabN { display: none; } .v2Tab, .v2TabOn { padding: 0 6px; } }
 @container (max-width: 400px) { .v2TitleName, .v2TitleSep { display: none; } }
 @container (max-width: 330px) { .v2BarIcon { display: none; } .v2CreateShort { display: none; } .v2Create { padding: 0 7px; } }
+/* Owner 12-28: nothing in the title row is ever cut off. The name never squeezes; it hides (the bell icon says what
+   the widget is) before the tabs would be clipped, and the tabs never clip — the extras go first. */
+.v2TitleName { flex: none; }
+.v2TopBar > .v2Tabs { flex-shrink: 0; overflow: visible; }
+@container (max-width: 600px) { .v2TitleName, .v2TitleSep { display: none; } .v2TabN { display: none; } }
+@container (max-width: 470px) { .v2CreateShort { display: none; } .v2Create { padding: 0 7px; } }
+@container (max-width: 400px) { .v2BarIcon { display: none; } }
+@container (max-width: 340px) { .v2Tab, .v2TabOn { padding: 0 5px; font-size: 11.5px; } }
