@@ -21,9 +21,14 @@ import { createWindowedChart, renderWindowRows, RENDER_WINDOW_OFF_KEY } from '..
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const SHIPPED = readFileSync(path.join(APP, 'node_modules', 'lightweight-charts', 'dist', 'lightweight-charts.production.mjs'), 'utf8')
 const LOOKS = PATCHES.filter((p) => p.looks).map((p) => p.name)
+const TAG_EDIT = 'a last-value tag shown or hidden copies no row of its series'
+// the seven edits #6581 added (A, B, C, B2, C2, D, E)
+const RANGE_EDITS = PATCHES.filter((p) => /can prepare its draw at a coming bar spacing|from birth \([BC]2|keeps no other conflation level|can be applied in the call as well as queued/.test(p.name)).map((p) => p.name)
 
 let L = null
 let SHIPPED_L = null
+let NO_F = null       // every edit but the last-value tag's (F1-F3's reference)
+let UNPREPARED = null // every edit but the range preparation's and the tag's (C1's reference: the library as master draws it)
 let log = null
 const queue = []
 let nextId = 0
@@ -73,6 +78,8 @@ beforeAll(async () => {
   }
   L = load(patchLightweightCharts(SHIPPED, LOOKS))
   SHIPPED_L = load(SHIPPED)
+  NO_F = load(patchLightweightCharts(SHIPPED, [...LOOKS, TAG_EDIT]))
+  UNPREPARED = load(patchLightweightCharts(SHIPPED, [...LOOKS, TAG_EDIT, ...RANGE_EDITS]))
 })
 
 /** Run the library's animation frames until none is asked for: each frame's calls, canvas by canvas. */
@@ -438,5 +445,91 @@ describe('a logical range applied in the call (setVisibleLogicalRangeNow) draws 
     frames()
     expect(r2(c.timeScale().getVisibleLogicalRange())).toEqual(r2({ from: N - 6000, to: N + 3 }))
     expect(make(SHIPPED_L).timeScale().setVisibleLogicalRangeNow).toBe(undefined)
+  })
+})
+
+// ── THE WORK OF A PRESS, COUNTED (2026-12-28, the dates-and-ranges build). Exact counts, no clock: the items a draw builds
+// (`_fillRawPoints`, `Dg`) and the items it copies for new options (`_updateOptions`, `Tg`), over every series.
+/** Count the items `r`'s pane views build and copy from now on. */
+function work(r) {
+  const c = { built: 0, copied: 0 }
+  for (const s of r.all) {
+    const v = paneView(s)
+    const dg = v.Dg.bind(v), tg = v.Tg.bind(v)
+    v.Dg = () => { dg(); c.built += v.bg.length }
+    v.Tg = () => { tg(); c.copied += v.bg.length }
+  }
+  return c
+}
+const tags = (r, on) => { for (const s of r.all) s.applyOptions({ lastValueVisible: on }) }
+
+describe('a last-value tag shown or hidden copies no row, and draws the same picture', () => {
+  it('F1 the newest bar taken off screen and brought back, every tag set in the same task: nothing copied', () => {
+    const a = rig(); a.load(rows(N)); a.view(...NARROW); a.draw()
+    const b = rig(NO_F); b.load(rows(N)); b.view(...NARROW); b.draw()
+    const x = work(a), y = work(b)
+    for (const [view, on] of [[[N - 1200, N - 900], false], [NARROW, true]]) {
+      for (const r of [a, b]) { r.view(...view); tags(r, on) }
+      same(a, b)
+    }
+    expect(x).toEqual({ built: 0, copied: 0 })
+    // control: without the edit each flip copies every row of every series
+    expect(y).toEqual({ built: 0, copied: 2 * 5 * N })
+  })
+
+  it('F2 any other option, alone or beside it, copies the items and draws the new colours', () => {
+    const a = rig(); a.load(rows(N)); a.view(...NARROW); a.draw()
+    const b = rig(NO_F); b.load(rows(N)); b.view(...NARROW); b.draw()
+    const x = work(a), y = work(b)
+    for (const o of [{ upColor: '#123456', downColor: '#654321' }, { lastValueVisible: false, upColor: '#00ff00' }, { lastValueVisible: true, visible: true }]) {
+      for (const r of [a, b]) r.candles.applyOptions(o)
+      same(a, b)
+    }
+    expect(x).toEqual({ built: 0, copied: 3 * N })
+    expect(y).toEqual(x)
+  })
+
+  it('F3 a range press that brings the newest bar back takes its prepared items as they are', () => {
+    const a = rig(); a.load(rows(N)); a.view(N - 1200, N - 900); tags(a, false); a.draw()
+    const b = rig(NO_F); b.load(rows(N)); b.view(N - 1200, N - 900); tags(b, false); b.draw()
+    a.prepare(...WIDE); b.prepare(...WIDE)
+    const items = a.all.map((s) => paneView(s).uctK.get(4))
+    expect(items.every((i) => Array.isArray(i) && i.length > 0)).toBe(true)
+    const x = work(a), y = work(b)
+    for (const r of [a, b]) { r.view(...WIDE); tags(r, true) }
+    same(a, b)
+    a.all.forEach((s, i) => expect(paneView(s).bg, `series ${i}`).toBe(items[i]))
+    expect(x).toEqual({ built: 0, copied: 0 })
+    // control: without the edit the prepared items were copied in the press's own frame
+    expect(y.built).toBe(0)
+    expect(y.copied).toBe(items.reduce((n, i) => n + i.length, 0))
+  })
+})
+
+// ⛔ (2026-12-27, the cloud A/B of #6581 at 3d22d64f59: the ticker click's p90 +88 ms on the normal device, no cause found)
+// THE TICKER CLICK AFTER RANGE PRESSES DOES THE WORK IT DID. A prepared chart and one on the library without the range
+// edits go through the same range presses, then the same click (every series set again, the view framed): the draw builds
+// the same items, once per series, copies none, and draws the same picture; nothing a range press kept is left behind.
+describe('a ticker click after prepared range presses', () => {
+  it('C1 builds the same items as the library without the range preparation, and keeps nothing of the old symbol', () => {
+    expect(RANGE_EDITS.length).toBe(7)
+    const a = rig(); a.load(rows(N)); a.view(...NARROW); a.draw()
+    const b = rig(UNPREPARED); b.load(rows(N)); b.view(...NARROW); b.draw()
+    expect(b.candles.prepareConflation).toBe(undefined)            // (non-vacuity: the reference has no preparation)
+    for (const v of [WIDE, WIDER, WIDE]) {
+      expect(a.prepare(...v)).toBe(5)
+      a.view(...v); b.view(...v)
+      same(a, b)
+    }
+    expect(a.all.every((s) => paneView(s).uctK.size > 0)).toBe(true)   // (non-vacuity: the presses kept levels)
+    for (const [view, shift] of [[WIDE, 500], [NARROW, 900]]) {        // the click at the range the press left, and at a narrow one
+      const x = work(a), y = work(b)
+      for (const r of [a, b]) { r.load(rows(N, shift)); r.view(...view) }
+      same(a, b)
+      expect(x).toEqual(y)
+      expect(x.copied).toBe(0)
+      expect(x.built).toBeGreaterThan(0)
+      for (const s of a.all) expect(paneView(s).uctK.size).toBe(0)
+    }
   })
 })

@@ -1,11 +1,12 @@
-// Twenty-one exact edits to lightweight-charts' production build, applied at BUILD time by
+// Twenty-two exact edits to lightweight-charts' production build, applied at BUILD time by
 // `patchChartLibrary()` in vite.config.js. Nothing in node_modules is changed. Edits 1-3 are the
 // data layer (below); edits 4-5 stop the series markers plugin copying the whole series on every
 // redraw and every data change; edit 6 stops `setData` rebuilding the time scale when no time
 // point was added or removed; edit 7 paints what a draw's own layout raised in that draw, and edits
 // 8-10 stop a canvas the paint resized asking for a second paint (see their entries in PATCHES).
 // Three let a series prepare a coming draw (a range press: its conflated rows and items), two give the objects those edits write to their fields from birth, one keeps a tick from leaving
-// another level's merged rows stale, one applies a range in the call. The last two change what is DRAWN: TradingView's own
+// another level's merged rows stale, one applies a range in the call, one lets a last-value tag be shown or hidden without
+// copying every row of its series. The last two change what is DRAWN: TradingView's own
 // dashes, and a scale number under a value tag.
 //
 // WHY. Flipping a chart to another symbol calls `series.setData` on every series. The library's
@@ -290,6 +291,21 @@ export const PATCHES = [
     find: 'setVisibleLogicalRange(t){o(t.from<=t.to,"The from index cannot be after the to index."),this.sn.tf(t)}resetTimeScale(){',
     replace: 'setVisibleLogicalRange(t){o(t.from<=t.to,"The from index cannot be after the to index."),this.sn.tf(t)}setVisibleLogicalRangeNow(t){this.setVisibleLogicalRange(t),this.ia.Jc(t)}resetTimeScale(){',
     introduces: ['setVisibleLogicalRangeNow'],
+  },
+  // ⚡ (2026-12-28, the dates-and-ranges build) A LAST-VALUE TAG SHOWN OR HIDDEN COPIES NO ROW. `applyOptions` marks the pane
+  // view's items for new options whatever the option was, and the next draw then copies EVERY item with its bar's colours
+  // computed again (`_updateOptions`, `Tg`: one object per row the series holds). `lastValueVisible` is read by the price
+  // axis and the price line only: no item, colour or coordinate depends on it. A view the app moves takes the newest bar
+  // off screen or brings it back, and #6577 sets every series' tag in the press, before the moved view's first frame (on
+  // the shipped timing they were set two frames later), so that copy landed IN the press's frame: 5 series x 8,000 rows =
+  // 40,000 items copied, counted on the patched build. It also dropped the levels a range press had prepared (edit C clears
+  // them on an options change). An options object that holds `lastValueVisible` alone now only marks the view moved
+  // (`wg`, as every pan does); any other option, alone or beside it, copies the items as before.
+  // Rail: chartLibraryPrepareConflation.test.js, F1-F3 (drawn call for call as without this edit).
+  {
+    name: 'a last-value tag shown or hidden copies no row of its series',
+    find: 'i.Ta(this),i.Ra(),this.Yh.kt("options")}',
+    replace: 'i.Ta(this),i.Ra(),this.Yh.kt(Object.keys(t).every((t=>"lastValueVisible"===t))?void 0:"options")}',
   },
   // ── TradingView's own dashes ──
   // Two more line styles beside the library's five: 5 = dashes of 5 widths, 6 apart; 6 = dots of 1 width, 3 apart. A level or a plot
