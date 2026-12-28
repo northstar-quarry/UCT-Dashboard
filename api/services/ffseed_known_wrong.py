@@ -29,6 +29,14 @@ bar there though both reach back past it (`drop`: the stored bar is another vend
 
 Off: `FFSEED_KNOWN_WRONG=0`. An unreadable list is an empty one, and a ticker whose entry cannot be read has none (both
 logged): the packs are then what they were before it.
+
+(2026-12-28, ONE SOURCE: ffseed_served; review H3 of #6670) THE VENDOR'S BAD PRINTS, BY MINUTE:
+  "bad_print": {ticker: [[minute start, the bad high or null, the bad low or null], ...]}
+the 22 single minutes of PR #4635's list (2026-12-07 and 12-09: a print out of place inside one minute, SPY 11:29 ET
+high 724.02 against 721.15). A bar of ANY timeframe HOLDS one when it contains the minute and its high is the bad high,
+or its low the bad low, to 4 decimals (`bad_print`). Read by `ffseed_served` alone: a record whose rows hold one is
+never taken from the server (the worker's own record stays). `checked`, the packs' own correction, does not read this
+key, so the packs of a build without that step are what they were.
 """
 from __future__ import annotations
 
@@ -49,10 +57,10 @@ def _load(path: str) -> dict:
         with open(path, encoding="ascii") as fh:
             got = json.load(fh)
         return {"fix": dict(got["fix"]), "out": dict(got["out"]), "drop": dict(got.get("drop") or {}),
-                "served": dict(got.get("served") or {})}
+                "served": dict(got.get("served") or {}), "bad_print": dict(got.get("bad_print") or {})}
     except Exception:  # noqa: BLE001 - never sinks a build
         log.exception("[ffseed] the known-wrong list could not be read: nothing is corrected or left out")
-        return {"fix": {}, "out": {}, "drop": {}, "served": {}}
+        return {"fix": {}, "out": {}, "drop": {}, "served": {}, "bad_print": {}}
 
 
 def _same(bar: dict, ohlc) -> bool:
@@ -90,3 +98,49 @@ def _checked(sym: str, tf: str, bars: List[dict]) -> Optional[List[dict]]:
             continue
         got.append({**b, **dict(zip(_FIELDS, fix[t][1]))} if t in fix and _same(b, fix[t][0]) else b)
     return got
+
+
+# ---- the vendor's bad prints, by minute (the module doc) --------------------------------------------------------------
+
+_PERIOD = {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 3600}
+
+
+def bad_print_symbols() -> frozenset:
+    """The tickers with a listed bad print. Never raises."""
+    try:
+        return frozenset(_load(PATH)["bad_print"])
+    except Exception:  # noqa: BLE001
+        return frozenset()
+
+
+def bad_print(sym: str, tf: str, bars: List[dict]) -> Optional[list]:
+    """The first listed bad print `[minute, bad high, bad low]` of `sym` that a bar of `bars` (timeframe `tf`) HOLDS, or
+    None. A bar holds one when it contains the minute (a daily bar: the minute's ET day) and its high is the bad high or
+    its low the bad low, to 4 decimals. An entry that cannot be read is skipped, and logged. Never raises."""
+    try:
+        listed = _load(PATH)["bad_print"].get(sym)
+        if not listed or not bars:
+            return None
+        return _bad_print(tf, bars, listed)
+    except Exception as e:  # noqa: BLE001 - one bad entry never fails a build
+        log.warning("[ffseed] the bad-print entry of %s tf=%s could not be used: %s", sym, tf, type(e).__name__)
+        return None
+
+
+def _bad_print(tf: str, bars: List[dict], listed) -> Optional[list]:
+    def same(a, b) -> bool:
+        return b is not None and round(float(a), 4) == round(float(b), 4)
+    step = _PERIOD.get(tf)
+    for minute, high, low in listed:
+        minute = int(minute)
+        if step is None:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            day = datetime.fromtimestamp(minute, ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+            held = [b for b in bars if str(b["t"])[:10] == day]
+        else:
+            held = [b for b in bars if int(b["t"]) <= minute < int(b["t"]) + step]
+        for b in held:
+            if same(b["h"], high) or same(b["l"], low):
+                return [minute, high, low]
+    return None

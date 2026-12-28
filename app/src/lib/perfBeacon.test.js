@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FIRST_CANDLES_MARK, INTERACTION_GLOBAL, MAX_API, MAX_BODY_BYTES, MAX_SWITCH_SENDS, REPORT_AFTER_MS, SWITCH_SEND_GAP_MS, SWITCH_SPEED_GLOBAL, apiTemplate, buildReport, formFactor, perfClient, interactionsBody, interactionsField, pageTemplate, startPerfBeacon, switchesField } from './perfBeacon'
-import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_RIG_KEY, RUM_TYPES } from './interactionSpeed'
+import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_RIG_KEY, RUM_TYPES, RUM_WIDGETS } from './interactionSpeed'
 import { FIRST_CHART_PAINT_EVENT } from './barsPackClient'
 import { SWITCH_SPEED_GLOBAL as INSTRUMENT_GLOBAL } from './switchSpeed'
 
@@ -395,7 +395,7 @@ describe('the interaction counts ride the same door', () => {
       null, 'x', { ...RUM(), v: 2 }, { ...RUM(), build: 'NVDA' }, { ...RUM(), build: 'https://x/a.js' },
       { ...RUM(), env: [4, 3, 3, 4] }, { ...RUM(), env: [4, 3, 3, 4, 32] }, { ...RUM(), env: [5, 3, 3, 4, 0] },
       { ...RUM(), counters: [0, 0, 0, 0] }, { ...RUM(), counters: [0, 0, 0, 0, 'x'] },
-      withCell(7, 'NVDA'), withCell(7, 1.5), withCell(0, 2), withCell(1, 7), withCell(2, 17), withCell(3, 2 ** 27),
+      withCell(7, 'NVDA'), withCell(7, 1.5), withCell(0, 2), withCell(1, 7), withCell(2, 17), withCell(3, 2 ** RUM_WIDGETS.length),
       withCell(18, 60001), { ...RUM(), cells: Array.from({ length: 65 }, () => RUM().cells[0]) },
       withScript(0, '/charts/NVDA'), withScript(0, 'https://uctintelligence.com/assets/a.js'), withScript(0, '(nvda)'),
       withScript(1, 'buy NVDA'), withScript(2, -1), withScript(4, 2.5),

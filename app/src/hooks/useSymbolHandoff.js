@@ -292,12 +292,19 @@ function olderWindowEmpty(sym, tf, sess) {
 }
 /** (diagnostics, the switch record's `hold`) why the intraday prepare's rows were not shown: 'unreported' (the prepare had not
  *  reported: the record's `wait` names its await), 'short:<rows>/<need>', 'behind:<rule>' (a bar behind the clock, and the
- *  rule of prefetch.newestBarWhy that refused it), or null. Read by no decision. */
+ *  rule of prefetch.newestBarWhy that refused it), or null. Read by no decision.
+ *  (2026-12-26, review of #6538 F6) A short hold on a key the extended-hours band cut shortened reads
+ *  'short:<rows>/<need>:ext-band=<rows cut>' (prefetch.extBandCutOf): the A/B counts the first paints that waited for the
+ *  lake because of the cut. */
 function holdReason(sym, tf, sess, need, reported) {
   try {
     if (!reported) return 'unreported'
     const rows = storePrefetch.heldRows?.(sym, fetchTf(tf), { ...sess, upTo: need }) ?? 0
-    if (rows < need) return `short:${rows}/${need}`
+    if (rows < need) {
+      let cut = 0
+      try { cut = storePrefetch.extBandCutOf?.(sym, fetchTf(tf), sess) || 0 } catch { cut = 0 }
+      return cut > 0 ? `short:${rows}/${need}:ext-band=${cut}` : `short:${rows}/${need}`
+    }
     return peekDisplayable(sym, tf, sess) ? null : `behind:${storePrefetch.newestBarWhy?.(sym, fetchTf(tf), sess) ?? 'unknown'}`
   } catch { return null }
 }

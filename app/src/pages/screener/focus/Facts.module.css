@@ -2,7 +2,7 @@
 .dot { margin: 0 0.28em; }
 @media (max-width: 640px) { .dot { margin: 0 0.06em; } } /* a phone gives the room to the words */
 /* On several lines each dot hangs in the gap to the left of its fact, so at the start of a line it falls outside the box and is
-   clipped (sideways only). */
-.wrap { display: flex; flex-wrap: wrap; column-gap: 1.5em; row-gap: 1px; overflow-x: clip; }
+   clipped (sideways only). `--facts-gap`: that gap, for a place with less room. */
+.wrap { display: flex; flex-wrap: wrap; column-gap: var(--facts-gap, 1.5em); row-gap: 1px; overflow-x: clip; }
 .wrap > .part { position: relative; min-width: 0; }
-.wrap > .part > .dot { position: absolute; left: -0.75em; margin: 0; transform: translateX(-50%); }
+.wrap > .part > .dot { position: absolute; left: calc(var(--facts-gap, 1.5em) / -2); margin: 0; transform: translateX(-50%); }

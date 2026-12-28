@@ -32,6 +32,22 @@ sink pages its webhook and emails ONLY a critical, so nothing here reaches Disco
 The feed is in memory per process, so the alert is ALSO kept in the stored digest (`alert`), which is the durable copy:
 `GET /api/admin/charts/daily` reads it. `read()` gives the same digests for days not stored (computed now, `stored`
 false, `alert` as it WOULD be, not sent) and today so far. Aggregate counts only. Never raises.
+
+THE LOG LINES (2026-12-28; the same flag, PRINTING ONLY: nothing stored, alerted or answered changes). The digest could
+be read only through the admin routes, so a fall in the day's share came with no way to see where it was. `step()` now
+also prints, every line prefixed `[field-digest]` and at most MAX_LINE characters:
+  * when a day is digested, after its one-line share: `lines()` of that digest (total with the no-sample counters and
+    held:no-room, then the share and count by client, trigger, tf, route, store and session, the device-store states
+    that carry switches over GOAL_MS with how many of the day's such switches they cover (0: no page sent `ds` rows,
+    and the line says that held:no-room is then no measurement), and the slowest groups with their sender counts);
+  * once per deploy, the same lines for the newest PRINT_DAYS days still stored (a deploy's log starts empty);
+  * once per clock hour (ET) while the regular session is open and for the hour after its close, one `today so far`
+    line: the share, the count, and the split by device store and by in-session / extended (computed now from
+    perf_beacon's store, read only).
+ONE WEB PROCESS SAYS EACH: web runs several processes, each with this beat, so "once" is decided by the exclusive
+create of a small mark file beside the store (`_claim`; one file per kind, the older one removed). Built only from what a
+digest holds: names from perf_beacon's fixed lists and whole numbers. No ticker, no id, nothing per member exists there
+to print. A failure here is printed and never reaches the digest (`_say_more`).
 """
 from __future__ import annotations
 
@@ -56,6 +72,12 @@ DAYS_BACK = 7
 SLOWEST_N = 20
 ALERT_KEY = "chart_field_digest_under_target"
 NO_ROOM = "held:no-room"
+#: the log lines (module doc): no line longer than this, and the newest stored days said once per deploy
+MAX_LINE = 900
+PRINT_DAYS = 7
+PREFIX = "[field-digest] "
+MARK_SUFFIX = ".said"
+AFTER_CLOSE_MIN = 60
 
 _NB = len(pb.SWITCH_BUCKET_EDGES_MS) + 1
 _GOAL = pb.SWITCH_BUCKET_EDGES_MS.index(pb.GOAL_MS) + 1
@@ -246,8 +268,6 @@ def step(now: Optional[float] = None) -> List[str]:
         with _lock:
             days = stored()
             todo = [d for d in _due_days(now) if d not in days]
-            if not todo:
-                return []
             for d in todo:
                 dg = build_day(d)
                 if dg["alert"] is not None:
@@ -255,15 +275,154 @@ def step(now: Optional[float] = None) -> List[str]:
                     dg["alert"]["at"] = round(now, 1)
                 dg["stored_at"] = round(now, 1)
                 days[d] = dg
-            _write(days)
+            if todo:
+                _write(days)
         for d in todo:
             a = days[d].get("alert")
             print(f"[field-digest] {d}: {days[d]['under_60_pct']}% of {days[d]['switches']} under {pb.GOAL_MS} ms"
                   f"{' UNDER TARGET (alert raised)' if a else ''}")
+        _say_more(days, todo, now)
         return todo
     except Exception as e:  # noqa: BLE001 - a measurement's digest never takes the housekeeping thread down
         print(f"[field-digest] step failed (non-fatal): {type(e).__name__}")
         return []
+
+
+# -- the log lines (module doc "THE LOG LINES"): printing only --------------------------------------------------------
+
+def _part(sh: Dict[str, Any]) -> str:
+    return f"{sh.get('under_60_pct')}% of {sh.get('switches', 0)} ({sh.get('over_60', 0)} over)"
+
+
+def _whole(dg: Dict[str, Any]) -> str:
+    if not dg.get("switches"):
+        return "no switches"
+    return f"{dg['under_60_pct']}% of {dg['switches']} under {dg.get('goal_ms', pb.GOAL_MS)} ms ({dg.get('over_60', 0)} over)"
+
+
+def _dim(dg: Dict[str, Any], key: str) -> str:
+    acc = (dg.get("by") or {}).get(key) or {}
+    return " | ".join(f"{k} {_part(acc[k])}" for k in sorted(acc, key=lambda k: (-acc[k].get("switches", 0), k))) or "none"
+
+
+def _group(g: Dict[str, Any]) -> str:
+    return (f"{g['switches']}x {g['lo_ms']}{'+' if g['hi_ms'] is None else '-' + str(g['hi_ms'])} ms {g['client']} {g['tf']}"
+            f" {g['trigger']} route={g['route']} store={'on' if g['store'] else 'off'} {'rth' if g['rth'] else 'extended'}"
+            f" senders={g.get('senders')}"
+            + (f" ds={','.join(d['ds'] for d in g['ds'][:3])}" if g.get("ds") else "")
+            + (f" hold={','.join(h['rule'] for h in g['hold'])}" if g.get("hold") else ""))
+
+
+def lines(dg: Dict[str, Any]) -> List[str]:
+    """One digest as log lines WITHOUT the prefix, each at most MAX_LINE - len(PREFIX) characters: the total, the share
+    and count by each dimension, the device-store states with switches over GOAL_MS, and the slowest groups. A day
+    with no switch is its total line alone. Pure."""
+    day, room = dg["day"], MAX_LINE - len(PREFIX)
+    c, nr = dg.get("counters") or {}, dg.get("no_room") or {}
+    verdict = "insufficient" if dg.get("insufficient") else "UNDER" if dg.get("under_target") else "met"
+    total = (f"{day} total: {_whole(dg)}; target {dg.get('target_pct', 0):g}%: {verdict}; reports {dg.get('reports', 0)};"
+             f" senders at most {dg.get('senders_at_most', 0)}; {NO_ROOM} {nr.get('switches', 0)} switches"
+             f" ({nr.get('over_60', 0)} over); no sample: " + (", ".join(f"{k} {n}" for k, n in c.items() if n) or "none"))
+    if not dg.get("switches"):
+        return [total[:room]]
+    out = [
+        total,
+        f"{day} by client: {_dim(dg, 'client')}",
+        f"{day} by trigger: {_dim(dg, 'trigger')}",
+        f"{day} by tf: {_dim(dg, 'tf')}",
+        f"{day} by route: {_dim(dg, 'route')}",
+        f"{day} by store: {_dim(dg, 'store')}; by session: {_dim(dg, 'session')}",
+    ]
+    states: Dict[str, List[int]] = {}
+    for r in dg.get("ds_over_60") or []:
+        cur = states.setdefault(r["ds"], [0, 0])
+        cur[0] += r["over_60"]
+        cur[1] += r["switches"]
+    # ...and how many of the day's switches over GOAL_MS they cover: a page that sends no `ds` rows leaves this at 0, and
+    # then "none" and the held:no-room count above would read like a finding (the stored digest keeps at most 40 rows)
+    carried, over = sum(v[0] for v in states.values()), dg.get("over_60", 0)
+    said_states = " | ".join(f"{k} {v[0]} over of {v[1]}" for k, v in sorted(states.items(), key=lambda kv: (-kv[1][0], kv[0])))
+    out.append(f"{day} ds states with switches over {pb.GOAL_MS} ms: " + (
+        f"none (no switch over {pb.GOAL_MS} ms)" if not over else
+        f"{said_states} ({carried} of {over} switches over {pb.GOAL_MS} ms carry a ds)" if carried else
+        f"NONE RECORDED: 0 of {over} switches over {pb.GOAL_MS} ms carry a ds, so {NO_ROOM} above is not a measurement"))
+    head, said, groups = f"{day} slowest: ", [], dg.get("slowest") or []
+    for g in groups:
+        more = f" (+{len(groups) - len(said) - 1} more groups)"
+        if len(head) + len("; ".join(said + [_group(g)])) + len(more) > room:
+            break
+        said.append(_group(g))
+    left = len(groups) - len(said)
+    out.append(head + ("; ".join(said) or "none") + (f" (+{left} more groups)" if left else ""))
+    return [s[:room] for s in out]
+
+
+def today_line(dg: Dict[str, Any], now: float) -> str:
+    """Today so far as ONE line without the prefix: the share and count, by device store and by session."""
+    at = datetime.fromtimestamp(now, pb._ET).strftime("%H:%M")
+    return (f"today so far {dg['day']} {at} ET: {_whole(dg)}; by store: {_dim(dg, 'store')};"
+            f" by session: {_dim(dg, 'session')}")[:MAX_LINE - len(PREFIX)]
+
+
+def _say(rows: List[str]) -> None:
+    for s in rows:
+        print((PREFIX + s)[:MAX_LINE])
+
+
+_claimed: set = set()
+
+
+def _claim(kind: str, tag: str) -> bool:
+    """True for ONE caller per (kind, tag) among the web processes that share DATA_DIR: the exclusive create of the mark
+    file `<store>.<kind>.<tag>.said` decides, and the winner removes the kind's older marks (one small file per kind).
+    A process asks once per (kind, tag). Marks that cannot be written: once per process."""
+    if (kind, tag) in _claimed:
+        return False
+    _claimed.add((kind, tag))
+    folder, base = os.path.dirname(_path()) or ".", f"{STORE_FILE}.{kind}."
+    mine = base + "".join(ch for ch in tag if ch.isalnum() or ch in "-_")[:64] + MARK_SUFFIX
+    try:
+        os.close(os.open(os.path.join(folder, mine), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return False
+    except OSError:
+        return True
+    try:
+        for name in os.listdir(folder):
+            if name.startswith(base) and name.endswith(MARK_SUFFIX) and name != mine:
+                os.remove(os.path.join(folder, name))
+    except OSError:
+        pass
+    return True
+
+
+def _session_hour(now: float) -> Optional[str]:
+    """`<ET day>T<hour>` from the open of a trading day's regular session to AFTER_CLOSE_MIN past its close (13:00 on
+    an early close; the hour after it says the whole session), else None."""
+    from api.services.rth_calendar import RTH_OPEN_MIN, rth_close_min
+    t = datetime.fromtimestamp(now, pb._ET)
+    if not _trading(t.date().isoformat()):
+        return None
+    minute, close = t.hour * 60 + t.minute, rth_close_min(int(t.strftime("%Y%m%d")))
+    return f"{t.date().isoformat()}T{t.hour:02d}" if RTH_OPEN_MIN <= minute < close + AFTER_CLOSE_MIN else None
+
+
+def _say_more(days: Dict[str, dict], todo: List[str], now: float) -> None:
+    """The breakdown lines of `step()` (module doc "THE LOG LINES"). Prints; changes nothing; never raises."""
+    try:
+        for d in todo:
+            _say(lines(days[d]))
+        if _claim("deploy", os.environ.get("RAILWAY_DEPLOYMENT_ID") or "no-deployment-id"):
+            rest = [d for d in sorted(days)[-PRINT_DAYS:] if d not in todo]
+            if rest:
+                _say([f"stored days, said once per deploy: {rest[0]} to {rest[-1]} ({len(rest)} of {len(days)} stored)"])
+            for d in rest:
+                _say(lines(days[d]))
+        hour = _session_hour(now)
+        if hour and _claim("hour", hour):
+            _say([today_line(build_day(hour[:10]), now)])
+    except Exception as e:  # noqa: BLE001 - a log line never costs the digest
+        print(f"[field-digest] breakdown lines failed (non-fatal): {type(e).__name__}")
 
 
 def read(days: int = 14, now: Optional[float] = None) -> Dict[str, Any]:

@@ -1,6 +1,6 @@
 // The rows of an options widget: a header that sorts, and rows that put their stock on the chart. The look and the keys
 // are the Results list's table (../TableRows.jsx, ../../focus/useFocusSelection.js).
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import CompanyLogo from '../../../../components/CompanyLogo'
 import { useFlagged } from '../../../../hooks/useFlagged'
@@ -19,6 +19,13 @@ import own from './Options.module.css'
 const px = n => `calc(${n}px * var(--scr-size, 1))`
 const typing = t => /^(input|textarea|select)$/i.test(t.tagName || '') || t.isContentEditable
 const SAID_MS = 3500
+// What the longest name takes as it is drawn, cut or not. Symbols are as wide as their letters, so it has to be measured.
+const nameRoom = list => {
+  const words = list.ownerDocument.createRange()
+  let most = 0
+  for (const name of list.querySelectorAll('[role="rowheader"]')) { words.selectNodeContents(name); most = Math.max(most, words.getBoundingClientRect?.().width || 0) }
+  return Math.ceil(most) + 12 // the space on both sides of it (.sym)
+}
 
 const Row = memo(function Row({ id, row, columns, on, onPick }) {
   const [name, ...rest] = columns
@@ -26,7 +33,7 @@ const Row = memo(function Row({ id, row, columns, on, onPick }) {
     <div id={id} role="row" aria-selected={on} data-stock={row.underlying} data-key={row.contract || row.underlying} className={`${board.row} ${table.row} ${own.row} ${on ? board.rowSel : ''}`} onClick={() => onPick(row)}>
       <span role="rowheader" className={table.sym}>
         <span className={board.cLogo}><CompanyLogo sym={row.underlying} size={18} round loading="lazy" /></span>
-        <span className={table.ticker}>{row.underlying}</span>{name.after && <span className={own.after}>{name.after(row)}{row.type && <> <em data-type={row.type}>{typeLabel(row.type)}</em></>}</span>}
+        <span className={`${table.ticker} ${own.symbol}`}>{row.underlying}</span>{name.after && <span className={own.after}>{name.after(row)}{row.type && <> <em data-type={row.type}>{typeLabel(row.type)}</em></>}</span>}
       </span>
       {rest.map(c => { const said = c.cell(row); return <span key={c.key} role="gridcell" className={c.wide ? own.wide : `${table.num} ${said === '—' ? table.none : ''}`} data-way={c.way?.(row)}>{said}</span> })}
     </div>
@@ -34,9 +41,10 @@ const Row = memo(function Row({ id, row, columns, on, onPick }) {
 })
 
 /** `columns`: [{ key, label, title, width, sort (false: it does not), cell(row), way(row): 'up'|'down', wide }], the first
- *  one the stock's (`after(row)`: what follows its symbol). `spare`: which go first where the widget is narrow, so no number
- *  is ever cut in half; the member finds them again by making it wider. `chosen`: the key of the row that is on. `onSay(text)`: a line
- *  for the member. */
+ *  one the stock's (`after(row)`: what follows its symbol; it then has the room its longest name takes). `spare`: which go
+ *  first where the widget is narrow, so no number is ever cut in half; the member finds them again by making it wider.
+ *  `least`: what one can do with where that is not enough. `chosen`: the key of the row that is on. `onSay(text)`: a line for
+ *  the member. */
 export default function OptionTable({ label, columns: every, rows, sort, onSort, chosen = null, onChoose, onSay }) {
   const id = useId(), box = useRef(null), said = useRef(0)
   const navigate = useNavigate()
@@ -45,7 +53,15 @@ export default function OptionTable({ label, columns: every, rows, sort, onSort,
   const [slid, setSlid] = useState(false)
   const [measure, size] = useSize()
   const hold = useCallback(node => { box.current = node; measure(node) }, [measure])
-  const columns = useMemo(() => (size ? columnsThatFit(every, size.width / size.text, sort.key) : every), [every, size, sort.key])
+  const [name, setName] = useState(0)
+  const named = !!every[0].after, text = size?.text
+  useLayoutEffect(() => {
+    if (!named || !text) return
+    const read = () => { if (box.current) setName(nameRoom(box.current) / text) }
+    read()
+    box.current.ownerDocument.fonts?.ready?.then(read) // a window of its own may still be loading its type
+  }, [named, text, rows])
+  const columns = useMemo(() => (size ? columnsThatFit(every, size.width / size.text, sort.key, named ? name : 0) : every), [every, size, sort.key, named, name])
   const keyOf = r => r.contract || r.underlying, rowId = key => `${id}-${key}`
   const at = rows.findIndex(r => keyOf(r) === chosen)
   const symbols = useMemo(() => [...new Set(rows.map(r => r.underlying))], [rows])
