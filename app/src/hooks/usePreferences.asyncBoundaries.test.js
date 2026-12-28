@@ -53,8 +53,8 @@ const ALLOWED = {
   // op, and resetPreferencesState clears the records (and the chunk's timer) on a member change
   'loadResender|then|(_importResenderForTests || importResender)().then((m) => { _resender = m.createResender(RESEND_IO); _resenderLoad = nul':
     'module load: keeps the loaded chunk (one per page, not per member) and clears the pending load; touches no member data',
-  'idleWarmResender|setTimeout|setTimeout(() => { if (typeof window.requestIdleCallback === \'function\') window.requestIdleCallback(warmResender, { time':
-    '(review-6563 F1c) the idle load of the resend chunk: starts a module load, touches no member data',
+  'idleWarmResender|setTimeout|setTimeout(() => { if (typeof window === \'undefined\') return if (typeof window.requestIdleCallback === \'function\') windo':
+    '(review-6563 F1c) the idle load of the resend chunk: starts a module load (nothing once the page is gone), touches no member data',
   'retryResenderLoad|setTimeout|setTimeout(retryResenderLoadNow, Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** (_loadFailures - 1)))':
     '(review-6563 F1b) the retried load of the resend chunk: retryResenderLoadNow only calls scheduleResend, which reads the records when it runs; resetPreferencesState clears this timer on a member change',
   'scheduleResend|then|loadResender().then((r) => r.schedule(), () => { retryResenderLoad() })':
