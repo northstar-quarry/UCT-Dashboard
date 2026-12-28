@@ -73,6 +73,7 @@
 // definition the chart is already drawing is never re-installed. A broken edit
 // must not brick a working indicator.
 
+import { START_CODE_LABEL } from './studio/starterScript'
 import { withoutGuardIds } from '../engine/ast/guardIdText'
 import { Component, Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthContext } from '../../../context/AuthContext'
@@ -635,6 +636,9 @@ export default function BuilderSheet({
   /* ⭐⭐ (2026-12-12) `{defId, name}`: the indicator on this chart the opened script was written from (a JavaScript one, answered
      in Pine). While it is on the chart the script can take its place; adding it beside is the second button. */
   replaces = null,
+  // ⭐⭐ (2026-12-28) "Write the code myself": the chart's mount hands this window to the Create Indicator dock,
+  // opened on a starting JavaScript program (`studio/starterScript.js`). No handler (the Screener's mount): no link.
+  onWriteCode = null,
   /* ⭐ WHAT THIS WINDOW IS CALLED, BY WHERE IT OPENS (owner decision 2026-11-17, backlog 49). From a
      chart the member pressed "Create indicator", so the window says so; from the Screener the same
      window builds a scan's formula and keeps "New formula". Only the title and the footer's
@@ -2670,6 +2674,12 @@ export default function BuilderSheet({
                   data-guide="builder.writeMyself" onClick={() => { writeMyself(); setBuildMode('formula') }}>
                   Write the formula myself →
                 </button>
+                {typeof onWriteCode === 'function' ? (
+                  <button type="button" className={styles.writeLink} data-testid="start-code"
+                    data-guide="builder.writeCode" onClick={() => onWriteCode()}>
+                    {START_CODE_LABEL} →
+                  </button>
+                ) : null}
                 {Array.isArray(bars) && bars.length > 0 ? (
                   <button type="button" className={styles.writeLink} data-testid="start-draw"
                     onClick={() => { writeMyself(); setBuildMode('formula'); setDrawOpen(true) }}>

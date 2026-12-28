@@ -135,6 +135,9 @@
 .insight [role="region"] input { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--menu-border, #2c2c30); background: transparent; color: var(--menu-text, #ededed); font: inherit; }
 
 /* ── COMPOSER ── */
+/* (2026-12-28) a note that sits in the column itself, below the conversation: the column has no side padding of its
+   own (the body, the composer and the foot each carry theirs), so without this it runs to the dock's edge */
+.columnNote { padding: 0 18px 6px; }
 .allowance { margin: 0; padding: 0 18px 6px; font-size: 11.5px; color: var(--menu-text-faint, #93939a); }
 .composer { flex: none; display: flex; align-items: flex-end; gap: 8px; margin: 0 14px; padding: 8px 8px 8px 12px; border: 1px solid var(--menu-border, #2c2c30); border-radius: 12px; background: var(--menu-card, #121214); }
 .composer:focus-within { border-color: color-mix(in srgb, var(--menu-accent, #dcbb5e) 55%, transparent); }
