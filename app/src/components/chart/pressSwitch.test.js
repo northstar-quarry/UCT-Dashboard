@@ -3,10 +3,16 @@
 //   S1 the rule: stored '1' on, '0' off, both over the build; no stored value: on only for a build constant of '1'
 //   S2 pressFreshenOn reads its own key, once (a later write is not seen until the page loads again)
 //   S3 the test override forces it, and null reads the key again
+//   S4 each switch reads its OWN key: one turned on turns no other on
 import { describe, it, expect, afterEach } from 'vitest'
-import { resolvePressSwitch, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests } from './pressSwitch'
+import { resolvePressSwitch, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
+  pressLateCatchUpOn, PRESS_LATE_CATCHUP_KEY, __setPressLateCatchUpForTests } from './pressSwitch'
 
-afterEach(() => { try { localStorage.removeItem(PRESS_FRESHEN_KEY) } catch { /* no storage */ } __setPressFreshenForTests(null) })
+const SWITCHES = [
+  ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests],
+  ['lateCatchUp', PRESS_LATE_CATCHUP_KEY, 'uct.press.lateCatchUp', pressLateCatchUpOn, __setPressLateCatchUpForTests],
+]
+afterEach(() => { for (const [, key, , , reset] of SWITCHES) { try { localStorage.removeItem(key) } catch { /* no storage */ } reset(null) } })
 
 describe('the press switches', () => {
   it('S1 off unless asked: the stored value wins over the build, and only a build constant of 1 turns it on', () => {
@@ -44,5 +50,22 @@ describe('the press switches', () => {
     localStorage.setItem(PRESS_FRESHEN_KEY, '1')
     __setPressFreshenForTests(null)
     expect(pressFreshenOn()).toBe(true)
+  })
+
+  it('S4 each switch reads its own key, once a page, and turns no other on', () => {
+    expect(new Set(SWITCHES.map((x) => x[1])).size, 'two switches share a key').toBe(SWITCHES.length)
+    for (const [name, key, literal, on, reset] of SWITCHES) {
+      expect(key, name).toBe(literal)
+      for (const [, k, , , r] of SWITCHES) { localStorage.removeItem(k); r(null) }
+      expect(on(), `${name} is on with no key and no build constant`).toBe(false)
+      localStorage.setItem(key, '1')
+      expect(on(), `${name} was read again inside one page`).toBe(false)
+      for (const [, , , , r] of SWITCHES) r(null)
+      expect(on(), `${name}: its key did not turn it on`).toBe(true)
+      for (const [other, , , otherOn] of SWITCHES) if (other !== name) expect(otherOn(), `${name}'s key turned ${other} on`).toBe(false)
+      localStorage.setItem(key, '0')
+      reset(null)
+      expect(on(), `${name}: 0 did not turn it off`).toBe(false)
+    }
   })
 })

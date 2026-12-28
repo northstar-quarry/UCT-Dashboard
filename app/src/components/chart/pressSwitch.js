@@ -9,6 +9,9 @@
 //   FRESHEN, THEN SWAP   localStorage 'uct.press.freshen'   build VITE_PRESS_FRESHEN
 //     A press to a row whose hidden layer DREW the row and is only behind the store (refused 'stale', its re-render
 //     waiting) runs that re-render in the press and swaps (hooks/handoffGroups decideGroupShow, chart/useDoubleBuffer).
+//   THE SWAP'S CATCH-UP AFTER THE PAINT   localStorage 'uct.press.lateCatchUp'   build VITE_PRESS_LATE_CATCHUP
+//     A swap whose shown layer drew the store's bars, and whose snapshot moved since only in the stamps a server answer
+//     leaves on a key (data/barStore/useBarSnapshot ANSWER_STAMP_FIELDS), catches that layer up after the paint.
 //
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
@@ -40,3 +43,22 @@ export function pressFreshenOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressFreshenForTests(v) { _freshen = v === null || v === undefined ? null : !!v }
+
+export const PRESS_LATE_CATCHUP_KEY = 'uct.press.lateCatchUp'
+
+let _buildLateCatchUp
+try { _buildLateCatchUp = import.meta.env.VITE_PRESS_LATE_CATCHUP } catch { _buildLateCatchUp = undefined }
+
+function _storedLateCatchUp() {
+  try { return globalThis.localStorage?.getItem(PRESS_LATE_CATCHUP_KEY) ?? null } catch { return null }
+}
+
+let _lateCatchUp = null
+/** Does a swap whose shown layer is behind the store only in the answer stamps catch it up after the paint (design A,
+ *  part 2)? */
+export function pressLateCatchUpOn() {
+  if (_lateCatchUp === null) _lateCatchUp = resolvePressSwitch({ stored: _storedLateCatchUp(), buildConst: _buildLateCatchUp })
+  return _lateCatchUp
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressLateCatchUpForTests(v) { _lateCatchUp = v === null || v === undefined ? null : !!v }
