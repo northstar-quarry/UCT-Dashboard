@@ -11397,8 +11397,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -12038,8 +12037,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -12416,8 +12414,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -12800,8 +12797,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -13177,8 +13173,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -13555,8 +13550,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -13933,8 +13927,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -14317,8 +14310,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -14957,8 +14949,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -15334,8 +15325,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -15711,8 +15701,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -16350,8 +16339,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -16734,8 +16722,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -17373,8 +17360,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -18012,8 +17998,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -18651,8 +18636,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -19035,8 +19019,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -19674,8 +19657,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -20058,8 +20040,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -20442,8 +20423,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -20826,8 +20806,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -21204,8 +21183,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -21582,8 +21560,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -21959,8 +21936,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -22337,8 +22313,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -22714,8 +22689,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -23354,8 +23328,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -23993,8 +23966,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -24632,8 +24604,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [
@@ -25270,8 +25241,7 @@
      {
       "ref": "a1",
       "label": "Price alerts (create new alerts here)",
-      "active": 0,
-      "wentOff": 0
+      "unread": "alert.list"
      }
     ],
     "stockData": [

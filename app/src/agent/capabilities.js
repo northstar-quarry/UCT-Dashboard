@@ -507,7 +507,15 @@ export function manifestFor(ctx = {}) {
 // `refresh` is handed those groups: a section that is sent only with its group reads them here.
 // `host` (2026-11-23): the host this turn is planned on, handed to each refresh — a provider whose data source lives ON the host
 // (the indicator-alert hook's writers) re-reads THAT host's book, never whichever host an earlier build happened to note.
+// ⛔ FRESH OR ABSENT (REF-SHIFT-1206 side finding): when the latest re-read started. A section whose data only a refresh
+// can bring up to date (the price / indicator alert books: an alert made from a chart menu, another tab, one going off)
+// publishes its entries only when they were read at or after this instant — a request routed away from that section's
+// group would otherwise show the model an old book as if it were current. 0 = no re-read yet (every section as before).
+let refreshStartedAt = 0
+export const lastRefreshStartedAt = () => refreshStartedAt
+export function _resetRefreshClock() { refreshStartedAt = 0 }
 export async function refreshContext(budgetMs = 1500, { groups = null, host = null } = {}) {
+  refreshStartedAt = Date.now()
   const jobs = [...PROVIDERS.values()].filter(p => typeof p.refresh === 'function')
     .filter(p => !groups || !p.refreshGroup || groups.includes(p.refreshGroup))
     .map(p => Promise.resolve().then(() => p.refresh({ groups, host })).catch(() => {}))
