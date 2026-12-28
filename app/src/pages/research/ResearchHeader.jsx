@@ -63,7 +63,7 @@ function pctClass(v) {
   return v >= 0 ? styles.up : styles.down
 }
 
-export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChange }) {
+export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChange, typedDoors = null }) {
   const navigate = useNavigate()
   // Entry point for Cross-Security Comparison V1 (owner authorization). Reuses
   // the same canonical security search this header already uses for its own
@@ -112,7 +112,7 @@ export default function ResearchHeader({ sym, meta, live, ratings, onSymbolChang
           </div>
         )}
         <div className={styles.hdrSearch}>
-          <SymbolSearch sym={sym} onSymbolChange={onSymbolChange} />
+          <SymbolSearch sym={sym} onSymbolChange={onSymbolChange} {...typedDoors} />
         </div>
       </div>
       <div className={styles.hdrCompare} data-testid="research-compare-entry">

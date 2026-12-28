@@ -43,7 +43,8 @@
 /* overview */
 .ovWrap { display: flex; flex-direction: column; gap: var(--space-md); }
 .chartCard { padding: 8px; }
-.ovChart { height: 300px; }
+.ovChart { height: 300px; position: relative; }
+.ovLayer { flex: 1; min-width: 0; min-height: 0; height: 100%; position: relative; }   /* one of its two charts (ResearchChart.jsx) */
 /* minmax(0, 1fr), NOT 1fr. A grid item defaults to `min-width: auto`, so a
    `1fr` track refuses to shrink below its content's intrinsic minimum. These
    cards are composed into the earnings modal as well as this page, and inside

@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { parseResearchReturnParam, researchReturnTarget, researchReturnLabel } from '../../lib/journal-2-0'
 import useResearchOverview from './hooks/useResearchOverview'
 import useLatestReport from './hooks/useLatestReport'
 import ResearchHeader from './ResearchHeader'
+import { createPickAhead } from '../../components/chart/pickAhead'
+import { researchAhead, TYPED_DOORS } from './researchAhead'
 import useRatings from './hooks/useRatings'
 import OverviewTab from './tabs/OverviewTab'
 import FinancialsTab from './tabs/FinancialsTab'
@@ -196,6 +198,17 @@ export default function ResearchPage() {
 
   const data = useResearchOverview(rawSym)
   const sym = data.sym
+  // ⭐ (2026-12-28) A ticker typed in the header goes to the chart in the key's own task, and to this page's address after the frame that shows it
+  // (components/chart/pickAhead.js). No chart to tell (another tab, a phone, its switch off): the address at once, as before.
+  const [pick] = useState(createPickAhead)
+  useEffect(() => () => pick.arrived(), [pick, sym])   // (this page moved to another ticker, or is gone)
+  const toSymbol = (s) => {
+    if (!s) return
+    const to = s.toUpperCase()
+    const go = () => navigate(`/research/${to}`)
+    if (pick.heard() && to !== sym) pick.pick(to, go)
+    else go()
+  }
   const { data: ratingsData } = useRatings(sym)
   const report = useLatestReport(sym)
   const headerRatings = ratingsData ? { composite: ratingsData.composite, ...(ratingsData.components || {}) } : null
@@ -216,7 +229,8 @@ export default function ResearchPage() {
         meta={data.meta}
         live={data.live}
         ratings={headerRatings}
-        onSymbolChange={(s) => s && navigate(`/research/${s.toUpperCase()}`)}
+        onSymbolChange={toSymbol}
+        typedDoors={researchAhead() ? TYPED_DOORS : null}
       />
       {/* Lane R notices (D-9/D-11/D-12): each dark behind its own flag; renders nothing while all are off. */}
       <ResearchNotices sym={sym} flags={researchNotices} />
@@ -229,7 +243,7 @@ export default function ResearchPage() {
           >{t}</button>
         ))}
       </nav>
-      {active === 'Overview' && <OverviewTab sym={sym} stats={data.stats} analyst={data.analyst} ai={data.ai} row={report.row} reportState={report.state} reportReason={report.reason} retryReport={report.retry} analystMissing={data.analystMissing} error={data.error} mutate={data.mutate} statsState={data.statsState} retryStats={data.retryStats} loading={data.loading} aiLoading={data.aiLoading} />}
+      {active === 'Overview' && <OverviewTab sym={sym} pick={pick} stats={data.stats} analyst={data.analyst} ai={data.ai} row={report.row} reportState={report.state} reportReason={report.reason} retryReport={report.retry} analystMissing={data.analystMissing} error={data.error} mutate={data.mutate} statsState={data.statsState} retryStats={data.retryStats} loading={data.loading} aiLoading={data.aiLoading} />}
       {active === 'News' && <NewsTab sym={sym} />}
       {active === 'Catalysts' && <CatalystsTab sym={sym} />}
       {active === 'Technical' && <TechnicalTab sym={sym} />}
