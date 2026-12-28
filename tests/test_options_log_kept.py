@@ -233,11 +233,14 @@ def test_a_new_session_answers_only_once_it_is_whole(pod, monkeypatch):
     held, day, made = kept.store(), "2026-10-05", svc.RANKINGS["iv_percentile:whole"]
     CLOCK["now"] = dt.datetime(2026, 10, 5, 18, 0, tzinfo=NOW.tzinfo)
     a_day(pod.log, day, volume=900)
-    seen, real = [], svc.lacking
+    seen, asking, real = [], [], svc.lacking
 
     def meanwhile(does):
         def asked(*a, **k):
-            seen.append([ask(url).json()["session"] for url in URLS])
+            if not asking:                                  # a member's own question never comes back here
+                asking.append(True)
+                seen.append([ask(url).json()["session"] for url in URLS])
+                asking.clear()
             return does(*a, **k)
         return asked
     monkeypatch.setattr(svc, "lacking", meanwhile(real))                                    # the new file is open ...
