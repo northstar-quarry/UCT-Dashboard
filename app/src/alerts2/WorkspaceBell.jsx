@@ -2,7 +2,9 @@
 //
 // Inbox = what went off and site notices (GET /api/alerts, the same SWR key the center alert and AlertBell read).
 // Active = every armed price alert (ALL_ALERTS_KEY, the key the Alerts widget and the chart's alert card read).
-// Footer: Test alert (fires a sample center alert), Alert settings, Mark all read.
+// Footer: Create alert, Test alert, Sounds, Mark all read, Clear all.
+// Inbox rows (owner 12-28): hover shows Set again (a price alert: the alert window, filled in) and Delete; Clear all
+// empties the Inbox. Both are kept with the member's alert settings (inboxHidden / inboxClearedAt), on every device.
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
@@ -13,7 +15,8 @@ import { alertPriceText } from '../lib/alertPrice'
 import { setAlertSpotlight } from '../lib/alertSpotlight'
 import { relativeTime } from '../lib/presentation/relativeTime'
 import { stripMarkdown } from '../lib/inlineMarkdown'
-import { popSampleAlert, openAlertSettings, openCreateAlert, POP_EVENT } from './popBus'
+import { popSampleAlert, openAlertSettings, openCreateAlert, popFromFeedRow, POP_EVENT } from './popBus'
+import useAlertSettings from './alertSettings'
 import { followsLine } from '../lib/alertKinds'
 import styles from './WorkspaceBell.module.css'
 
@@ -43,7 +46,9 @@ export default function WorkspaceBell({ className = '' }) {
   const menuRef = useRef(null)
   const { data: feed, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => fetcher(url), { refreshInterval: 60000 })
   const { data: all } = useSWR(open && userId ? ALL_ALERTS_KEY : null, fetcher)
-  const items = Array.isArray(feed) ? feed : []
+  const { settings: alertCenter, save: saveAlertCenter } = useAlertSettings()
+  const hidden = new Set(alertCenter.inboxHidden)
+  const items = (Array.isArray(feed) ? feed : []).filter((a) => !hidden.has(String(a.id)) && stampOf(a) > alertCenter.inboxClearedAt)
   const unread = items.filter((a) => !a.read).length
   // Unchecked = unread and newer than the last time the bell was opened, plus sample alerts popped since (not saved).
   const [seenAt, setSeenAt] = useState(() => readSeen(userId))
@@ -93,6 +98,35 @@ export default function WorkspaceBell({ className = '' }) {
   const markAll = async () => {
     setSamples((s) => s.map((x) => ({ ...x, read: true })))
     await fetch('/api/alerts/read-all', { method: 'POST', credentials: 'same-origin' }).catch(() => {}); mutate() }
+  const [confirmRow, setConfirmRow] = useState(null)      // Delete asks first, like the widget's rows
+  const [confirmClear, setConfirmClear] = useState(false)
+  const deleteRow = (a) => {
+    setConfirmRow(null)
+    if (a.sample) { setSamples((s) => s.filter((x) => x.id !== a.id)); return }
+    if (!a.read) markRead(a.id)
+    saveAlertCenter({ inboxHidden: [...alertCenter.inboxHidden, String(a.id)].slice(-300) })
+  }
+  const clearAll = (now) => {
+    setConfirmClear(false)
+    setSamples([])
+    if (items.length) {
+      if (unread) markAll()
+      saveAlertCenter({ inboxClearedAt: Math.max(now, ...items.map(stampOf)), inboxHidden: [] })
+    }
+  }
+  // Set again: the alert it came from, in the alert window (a triggered alert there sets a new one). A sample, or an
+  // alert no longer listed, opens Create alert on its symbol.
+  const setAgain = async (a) => {
+    setOpen(false)
+    const sym = a.sample ? String(a.title || '').split(' ')[0] : popFromFeedRow(a).sym
+    const id = a.sample ? null : popFromFeedRow(a).alertId
+    let row = null
+    if (id) {
+      try { const list = await fetcher(ALL_ALERTS_KEY); row = (Array.isArray(list) ? list : []).find((x) => String(x.id) === String(id)) || null } catch { row = null }
+    }
+    openCreateAlert(row ? { edit: row } : { sym })
+  }
+  const canSetAgain = (a) => a.sample || a.type === 'price_alert'
   const openRow = (a) => {
     if (a.sample) setSamples((s) => s.map((x) => (x.id === a.id ? { ...x, read: true } : x)))
     else if (!a.read) markRead(a.id)
@@ -158,7 +192,8 @@ export default function WorkspaceBell({ className = '' }) {
             {tab === 'inbox' && (inbox.length === 0
               ? <div className={styles.empty}>Nothing has triggered yet. Press Test alert below to see what one looks like.</div>
               : inbox.map((a) => (
-                <button key={a.id} type="button" className={styles.row} onClick={() => openRow(a)}>
+                <div key={a.id} className={styles.rowWrap} data-testid="bell-inbox-row">
+                <button type="button" className={styles.row} onClick={() => openRow(a)}>
                   <span className={styles.rowIcon}><BellIcon size={13} /></span>
                   <span className={styles.rowBody}>
                     <span className={a.read ? styles.rowTitle : styles.rowTitleUnread}>{stripMarkdown(a.title)}</span>
@@ -169,6 +204,17 @@ export default function WorkspaceBell({ className = '' }) {
                     {!a.read && <span className={styles.dot} aria-label="Unread" />}
                   </span>
                 </button>
+                <span className={styles.rowActs}>
+                  {canSetAgain(a) && (
+                    <button type="button" className={styles.actBtn} onClick={() => setAgain(a)} data-testid="bell-row-again">Set again</button>
+                  )}
+                  {confirmRow === a.id
+                    ? <button type="button" className={styles.actAsk} autoFocus onBlur={() => setConfirmRow(null)} onClick={() => deleteRow(a)} data-testid="bell-row-delete-confirm">Delete?</button>
+                    : <button type="button" className={styles.actIcon} aria-label="Delete this notification" title="Delete" onClick={() => setConfirmRow(a.id)} data-testid="bell-row-delete">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                      </button>}
+                </span>
+                </div>
               )))}
             {tab === 'active' && (armed.length === 0
               ? <div className={styles.empty}>No armed alerts. Right-click a chart and pick Add alert.</div>
@@ -189,6 +235,9 @@ export default function WorkspaceBell({ className = '' }) {
             <button type="button" className={styles.footGhost} onClick={() => { setOpen(false); openAlertSettings('sounds') }}>Sounds</button>
             <span className={styles.grow} />
             {tab === 'inbox' && unread > 0 && <button type="button" className={styles.footGhost} onClick={markAll}>Mark all read</button>}
+            {tab === 'inbox' && inbox.length > 0 && (confirmClear
+              ? <button type="button" className={styles.footAsk} autoFocus onBlur={() => setConfirmClear(false)} onClick={() => clearAll(Date.now())} data-testid="bell-clear-confirm">Clear all?</button>
+              : <button type="button" className={styles.footGhost} onClick={() => setConfirmClear(true)} data-testid="bell-clear">Clear all</button>)}
           </div>
         </div>,
         document.body,

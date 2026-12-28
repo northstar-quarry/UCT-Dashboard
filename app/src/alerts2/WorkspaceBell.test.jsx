@@ -43,3 +43,35 @@ describe('WorkspaceBell inbox', () => {
     expect(screen.getByTestId('workspace-bell-menu').textContent).toMatch(/Sample ·/)
   })
 })
+
+describe('WorkspaceBell inbox actions', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [] })))
+  })
+  it('Delete asks first, then removes the row; Clear all asks first, then empties the Inbox', () => {
+    renderBell()
+    act(() => { popSampleAlert(); popSampleAlert(); popSampleAlert() })
+    fireEvent.click(screen.getByTestId('workspace-bell'))
+    expect(screen.getAllByTestId('bell-inbox-row')).toHaveLength(3)
+    fireEvent.click(screen.getAllByTestId('bell-row-delete')[0])
+    fireEvent.click(screen.getByTestId('bell-row-delete-confirm'))
+    expect(screen.getAllByTestId('bell-inbox-row')).toHaveLength(2)
+    fireEvent.click(screen.getByTestId('bell-clear'))
+    expect(screen.getAllByTestId('bell-inbox-row')).toHaveLength(2)
+    fireEvent.click(screen.getByTestId('bell-clear-confirm'))
+    expect(screen.queryAllByTestId('bell-inbox-row')).toHaveLength(0)
+  })
+  it('Set again on a sample opens Create alert on its symbol', async () => {
+    renderBell()
+    const opened = []
+    const on = (e) => opened.push(e.detail)
+    window.addEventListener('uct:alert-create', on)
+    act(() => { popSampleAlert() })
+    fireEvent.click(screen.getByTestId('workspace-bell'))
+    fireEvent.click(screen.getByTestId('bell-row-again'))
+    await act(async () => {})
+    window.removeEventListener('uct:alert-create', on)
+    expect(opened[0]?.sym).toMatch(/^[A-Z]+$/)
+  })
+})

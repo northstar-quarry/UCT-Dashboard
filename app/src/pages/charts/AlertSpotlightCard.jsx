@@ -32,6 +32,8 @@ import {
 } from '../../lib/alertKinds'
 import AlertOptionSelects from './AlertOptionSelects'
 import styles from './AlertSpotlightCard.module.css'
+import { ALERTS_V2 } from '../../alerts2/flag'
+import { openCreateAlert } from '../../alerts2/popBus'
 
 /** The same key the Alerts widget and /alerts read (SWR shares the request): every alert, fired and % move ones included. */
 export const SPOTLIGHT_ALERTS_KEY = ALL_ALERTS_KEY
@@ -135,6 +137,15 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
     if (!spot.sym && info.sym && typeof setGroupSym === 'function') setGroupSym('A', info.sym)
   }, [spot, row, info, setGroupSym])
 
+  // Alerts v2 (owner 12-28): a notification opens the centered alert window, not this card. The chart is already on the
+  // symbol (the deep link did that, or the line below for a link without one); the spotlight is then done.
+  useEffect(() => {
+    if (!ALERTS_V2 || !spot || !row || !info) return
+    if (!spot.sym && info.sym && typeof setGroupSym === 'function') setGroupSym('A', info.sym)
+    openCreateAlert({ edit: row })
+    setAlertSpotlight(null)
+  }, [spot, row, info, setGroupSym])
+
   // A different alert in the spotlight: its own card, not the last one's message.
   useEffect(() => { setNote(null) }, [spot?.id])
 
@@ -142,6 +153,7 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
   useEffect(() => { if (row) cardRef.current?.focus?.({ preventScroll: true }) }, [row])
 
   if (!spot || typeof document === 'undefined') return null
+  if (ALERTS_V2 && row) return null       // handed to the alert window above
   const close = () => setAlertSpotlight(null)
   const level = Number(price)
   const levelOk = !!info && levelIsOk(info.move ? PCT_MOVE : 'price', price, side)

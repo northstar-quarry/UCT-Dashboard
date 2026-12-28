@@ -30,3 +30,6 @@
 .delete:hover:not(:disabled) { background: color-mix(in srgb, var(--signature-down, #e8665a) 12%, transparent); }
 .delete:disabled { opacity: .5; cursor: default; }
 .deleteAsk { background: color-mix(in srgb, var(--signature-down, #e8665a) 14%, transparent); }
+.editLightFired { background: var(--signature-bright, #f8f7f3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signature-bright, #f8f7f3) 12%, transparent); }
+.editLightExpired { background: var(--signature-down, #e8665a); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signature-down, #e8665a) 16%, transparent); }
+.lineNote { margin: 0; padding: 12px; border-radius: 9px; background: var(--signature-card, #1a1b1f); font-size: 12.5px; line-height: 1.5; color: var(--signature-rest, #c9c6be); }

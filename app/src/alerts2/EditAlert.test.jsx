@@ -8,12 +8,13 @@ vi.mock('./alertSounds', () => ({ playSound: vi.fn(), soundName: () => 'Chime', 
 const editPriceAlert = vi.fn(async () => ({ ok: true, alert: null }))
 const deletePriceAlert = vi.fn(async () => true)
 vi.mock('../hooks/priceAlertEdits', () => ({ editPriceAlert: (...a) => editPriceAlert(...a), deletePriceAlert: (...a) => deletePriceAlert(...a) }))
-vi.mock('../hooks/useWatchlistAlerts', () => ({ createPriceAlert: vi.fn() }))
+const createPriceAlert = vi.fn(async () => ({ ok: true, alert: { id: 'new1' } }))
+vi.mock('../hooks/useWatchlistAlerts', () => ({ createPriceAlert: (...a) => createPriceAlert(...a) }))
 vi.mock('../components/chart/IndicatorAlertPopover', () => ({ default: () => null }))
 import CreateAlertHost from './CreateAlertHost'
 import { openCreateAlert } from './popBus'
 
-const row = { id: 'a9', sym: 'nvda', target_price: 140, direction: 'above', alert_type: 'price', repeat: false, expires_at: null }
+const row = { id: 'a9', sym: 'nvda', target_price: 140, direction: 'above', alert_type: 'price', repeat: false, expires_at: null, is_active: true }
 
 describe('Edit alert window', () => {
   beforeEach(() => { editPriceAlert.mockClear(); deletePriceAlert.mockClear() })
@@ -39,5 +40,29 @@ describe('Edit alert window', () => {
     act(() => openCreateAlert({ edit: row }))
     fireEvent.keyDown(screen.getByTestId('edit-alert'), { key: 'Escape' })
     expect(screen.queryByTestId('edit-alert')).toBeNull()
+  })
+})
+
+describe('Edit alert window, other states', () => {
+  it('a triggered alert sets a new one again; an expired one renews and clears the old row', async () => {
+    deletePriceAlert.mockClear(); createPriceAlert.mockClear()
+    render(<CreateAlertHost />)
+    act(() => openCreateAlert({ edit: { ...row, is_active: false, triggered_at: '2026-12-28T15:00:00Z' } }))
+    expect(screen.getByTestId('edit-alert').textContent).toMatch(/Triggered/)
+    fireEvent.click(screen.getByTestId('edit-alert-save'))
+    await waitFor(() => expect(createPriceAlert).toHaveBeenCalledWith({ sym: 'NVDA', target_price: 140, direction: 'above' }))
+    expect(deletePriceAlert).not.toHaveBeenCalled()
+    deletePriceAlert.mockClear()
+    act(() => openCreateAlert({ edit: { ...row, is_active: true, expires_at: '2026-01-01T00:00:00Z', created_at: '2025-12-31T00:00:00Z' } }))
+    expect(screen.getByTestId('edit-alert-save').textContent).toBe('Renew')
+    fireEvent.click(screen.getByTestId('edit-alert-save'))
+    await waitFor(() => expect(deletePriceAlert).toHaveBeenCalledWith('a9'))
+  })
+  it('a line alert shows a note, no level and no Save', () => {
+    render(<CreateAlertHost />)
+    act(() => openCreateAlert({ edit: { ...row, alert_type: 'trendline', drawing_id: 'd1' } }))
+    expect(screen.getByTestId('edit-alert').textContent).toMatch(/follows a line/)
+    expect(screen.queryByTestId('edit-alert-save')).toBeNull()
+    expect(screen.queryByTestId('edit-alert-level')).toBeNull()
   })
 })

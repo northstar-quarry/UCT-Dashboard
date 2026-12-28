@@ -351,7 +351,7 @@ export default function AlertsWidget({
         onClick={readOnly ? undefined : () => goToSym(a.sym)} title={readOnly ? undefined : `Show ${sym} on the linked chart`}>
         <span className={styles.v2SymCell}>
           <span className={`${styles.v2Dot} ${light}`} title={lightLabel} aria-label={lightLabel} role="img" />
-          <span className={styles.v2Logo}><CompanyLogo sym={sym} size={18} round /></span>
+          <span className={styles.v2Logo}><CompanyLogo sym={sym} size={16} round /></span>
           <span className={styles.v2Sym}>{sym}</span>
         </span>
         <span className={styles.v2Main}>
@@ -403,6 +403,12 @@ export default function AlertsWidget({
           </button>
         ))}
       </span>
+      {/* Narrow widget: one small pick list in place of the tabs, so a tab is never cut off. */}
+      <select className={styles.v2TabPick} aria-label="Show" value={v2Tab} onChange={(e) => setV2Tab(e.target.value)}>
+        <option value="active">Active</option>
+        <option value="fired">Triggered</option>
+        <option value="expired">Expired</option>
+      </select>
       <span className={styles.v2Grow} />
       {SAMPLE_PRICES && <span className={styles.v2Sample} title="Localhost: no live feed, so prices are samples">Sample prices</span>}
       {!readOnly && (

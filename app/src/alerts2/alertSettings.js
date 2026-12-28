@@ -64,6 +64,10 @@ export const DEFAULTS = {
   quietFrom: '22:00',
   quietTo: '07:00',
   quietKeepsPopup: false,
+  // The bell Inbox (owner 12-28): Clear all hides everything up to this time; Delete hides one row. Kept with the
+  // member's settings (server preferences), so a cleared inbox stays cleared on every device.
+  inboxClearedAt: 0,
+  inboxHidden: [],
 }
 
 /** Any stored blob → a complete settings object (unknown fields dropped, missing ones defaulted). */
@@ -76,6 +80,8 @@ export function normalizeSettings(raw) {
   if (!out.templates.some((x) => x.id === out.defaultTemplate)) out.defaultTemplate = out.templates[0].id
   const vol = Number(out.volume)
   out.volume = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : DEFAULTS.volume
+  out.inboxClearedAt = Number(out.inboxClearedAt) || 0
+  out.inboxHidden = Array.isArray(out.inboxHidden) ? out.inboxHidden.filter((x) => typeof x === 'string').slice(-300) : []
   return out
 }
 
