@@ -4,9 +4,10 @@
 // asked again at the Retry-After (+3.08 s, the rig's date-window log), but the jump handed the chart no rows and no hold:
 // updateChart's empty arm cleared the frame at once, and the pane stayed blank ("never shown, no message").
 //   DW1 (red without the date hold) warming, then rows: the frame on screen is held (never empty and unheld), the window is
-//       asked again no sooner than its Retry-After and exactly once, and the rows paint once, whole
+//       asked again and the rows paint once, whole. (2026-12-28, ON PURPOSE: one early re-ask after WARMING_PEEK_MS comes before
+//       the Retry-After, network `_nextDelay`; it was "no sooner than its Retry-After")
 //   DW2 (red without the date hold) warming forever: held, then released at TF_SWITCH_EMPTY_HOLD_MS with the warming error
-//       surfaced (the chart's own warming state); the asks stay at or past the Retry-After, bounded
+//       surfaced (the chart's own warming state); after the one early re-ask every ask is where the Retry-After put it, bounded
 //   DW3 the normal path: a window that answers at once paints at once, one request, no hold left on
 //   DW4 a settled no_data at the date releases the hold at once, with the dated note
 //   DW5 CONTROL: a symbol change is no date jump (the symbol hand-off owns it): no hold here
@@ -152,19 +153,20 @@ async function watch(h, q, n, ms) {
 }
 
 describe('a date jump onto a window the server is warming never blanks the pane', () => {
-  it('DW1 (red without the date hold) warming, then rows: held, asked again at its Retry-After once, painted once and whole', async () => {
+  it('DW1 (red without the date hold) warming, then rows: held, asked again after a second, painted once and whole', async () => {
     const w = world({ win: 'warm1', ra: 3000 })
     const p = params()
     const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
     const q = await goToDate(h, p)
     const seen = await watch(h, q, 160, 25)   // 4 s
     for (const s of seen) expect(s.hold || s.n > 0, `empty and unheld at +${s.at} ms`).toBe(true)
-    // the case is the one it claims: the window answered warming first, and was asked again no sooner than its Retry-After
+    // the case is the one it claims: the window answered warming first, and was asked again once
     expect(w.asked.length, 'warming, then one more ask').toBe(2)
-    expect(w.asked[1] - w.asked[0], 'asked again no sooner than its Retry-After').toBeGreaterThanOrEqual(3000)
+    expect(w.asked[1] - w.asked[0], 'the early re-ask, no sooner').toBeGreaterThanOrEqual(1000)
+    expect(w.asked[1] - w.asked[0], '...and before the Retry-After').toBeLessThan(1200)
     const painted = seen.filter((s) => s.n > 0)
     expect(painted.length, 'the rows landed inside the bound').toBeGreaterThan(0)
-    expect(painted[0].at, 'never before the Retry-After').toBeGreaterThanOrEqual(3000)
+    expect(painted[0].at, 'as soon as the re-ask is answered').toBeLessThan(1400)
     // painted ONCE and WHOLE: every render that drew rows drew the whole window, and the hold was off by then
     for (const s of painted) { expect(s.n).toBe(WINDOW_ROWS); expect(s.hold).toBe(false) }
   })
@@ -182,10 +184,13 @@ describe('a date jump onto a window the server is warming never blanks the pane'
     expect(after.at(-1).hold, 'released at the bound: no infinite hold').toBe(false)
     expect(after.at(-1).warming, 'the warming state is the chart\'s to show (its own give-up clock)').toBe(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-    // asked again all along (the server's fill may still land), never sooner than its Retry-After, and bounded
+    // asked again all along (the server's fill may still land), once early and then never sooner than before, and bounded
     expect(w.asked.length, 'asked again past the bound').toBeGreaterThanOrEqual(4)
-    for (let i = 1; i < w.asked.length; i++) expect(w.asked[i] - w.asked[i - 1], `ask ${i}`).toBeGreaterThanOrEqual(3000)
-    expect(w.asked.length).toBeLessThanOrEqual(Math.ceil((Date.now() - t0) / 3000) + 1)
+    const after0 = w.asked.map((t) => t - w.asked[0])
+    expect(after0[1], 'the early re-ask').toBeLessThan(1200)
+    expect(after0[2], 'the second is where it was').toBeGreaterThanOrEqual(2950)
+    for (let i = 3; i < w.asked.length; i++) expect(w.asked[i] - w.asked[i - 1], `ask ${i}`).toBeGreaterThanOrEqual(3000)
+    expect(w.asked.length).toBeLessThanOrEqual(Math.ceil((Date.now() - t0) / 3000) + 2)
   })
 
   it('DW3 the normal path: a window that answers at once paints at once, one request, no hold left on', async () => {

@@ -737,8 +737,8 @@ export function useBarSnapshotBars({
   // symbol and timeframe on screen, the key it reads moved to another date (`@to=`: Go to date, a year, Latest). ENOV took
   // its name in 2022, so its 5m window at 2018 is one the server answers 503 `warming` (Retry-After 3) until it settles the
   // window empty, 20 s and more later; the jump handed the chart no rows, and updateChart's empty arm cleared the frame at
-  // once. A window still loading or warming keeps the frame on screen under the same bound (its loop asks again, no
-  // sooner than the server's Retry-After: network `_nextDelay`); its rows paint the moment they land, a settled answer (no
+  // once. A window still loading or warming keeps the frame on screen under the same bound (its loop asks again
+  // after a second, then at the server's Retry-After: network `_nextDelay`); its rows paint the moment they land, a settled answer (no
   // data, an answered empty window) releases at once, and past the bound the chart's own loading / warming state shows.
   const _dateFlip = !_fromOtherTf && !_hasOverride && !replayCutoff && !!key && !!_shown && _shown.sym === sym
     && String(_shown.tf) === String(resolvedTf) && sameSeriesOtherDate(_paintedKeyRef.current, key)

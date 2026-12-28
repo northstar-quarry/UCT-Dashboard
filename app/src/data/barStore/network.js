@@ -128,6 +128,10 @@ const lineGuardOn = () => { try { return localStorage.getItem(LINE_GUARD_KEY) ==
 /** Error backoff: first retry, cap. */
 export const ERROR_RETRY_MS = 1500
 export const ERROR_RETRY_MAX_MS = 30_000
+/** (2026-12-28) A dated window the server answers `warming` is asked once more after this, before its Retry-After (`_nextDelay`). */
+export const WARMING_PEEK_MS = 1000
+/** ...only for the ordinary `warming` (Retry-After 3): a longer one is the server asking for room. */
+const WARMING_PEEK_MAX_RETRY_AFTER_MS = 3000
 /** (2026-11-28, the cloud sweep) A tail answered 429 or 503 is asked again, at most this many times in a row, before
  *  the key counts as answered with the error: meanwhile a display holding for the key's answer keeps waiting (inside its
  *  hang guard) instead of committing a lake / device copy without its tail as current. */
@@ -634,6 +638,7 @@ export function createNetwork({
         back: null,               // a scroll-back / history read a chart's own tail took the slot from (see _takeSlot)
         queue: [],                // pending scroll-back jobs
         timer: null, paused: false, lastStart: -Infinity, errors: 0,
+        warmPeek: false,          // a dated window's early re-ask was spent (WARMING_PEEK_MS)
         pollSt: createTailPollState(),
         answered: false,          // a tail request of THIS life settled (see `answered`)
         filling: false,           // its last tail answer was `filling` (a window the server is still fetching)
@@ -2307,7 +2312,7 @@ export function createNetwork({
           // session-switch hold (network.answeredIn); a failed or warming one leaves it to its bound
           _noteAnswered(r)
         }
-        return { error: true, retryAfterMs: e?.retryAfterMs ?? null }
+        return { error: true, retryAfterMs: e?.retryAfterMs ?? null, ...(e?.warming ? { warming: true } : {}) }
       }
       if (ac?.signal.aborted) return { aborted: true }   // a joined request outlived our abort
       // ⭐ (review of #2935, E1) the key was evicted while this was in flight: its answer belongs to that life, never to a
@@ -2635,12 +2640,23 @@ export function createNetwork({
     const p = parseKey(r.key)
     if (res?.noData) return NO_DATA_POLL_MS
     if (res?.error) {
+      const ra = finite(res.retryAfterMs) ? res.retryAfterMs : (Number(res.retryAfterSec) > 0 ? Number(res.retryAfterSec) * 1000 : 0)
+      // ⚡ (2026-12-28, the date sweeps of 12-23..12-28: about 1 date jump in 60 met a 503 `warming`, and many of the re-asks 3 s later
+      // were answered in 60-240 ms, most of them "no bars at this date") A DATE THE SERVER IS FETCHING FOR THE FIRST TIME IS ASKED
+      // ONCE MORE AFTER A SECOND, where a member looks at a chart with nothing to show. One extra ask, and the ones after it keep
+      // the times they had (3 s, 6 s, 12 s from the first). The server answers it from its store or from the fetch already
+      // running, never with a second one. Not where it asks for more room than its ordinary 3 s.
+      if (res.warming && !r.warmPeek && p?.window && r.refs > 0 && !_hiddenOnly(r) && !s.bars.length && ra <= WARMING_PEEK_MAX_RETRY_AFTER_MS) {
+        r.warmPeek = true
+        return WARMING_PEEK_MS
+      }
       r.errors++
       const backoff = Math.min(ERROR_RETRY_MAX_MS, ERROR_RETRY_MS * 2 ** Math.min(r.errors - 1, 8))
-      const ra = finite(res.retryAfterMs) ? res.retryAfterMs : (Number(res.retryAfterSec) > 0 ? Number(res.retryAfterSec) * 1000 : 0)
-      return Math.max(backoff, Math.min(ra, ERROR_RETRY_MAX_MS))
+      const ms = Math.max(backoff, Math.min(ra, ERROR_RETRY_MAX_MS))
+      return r.warmPeek && r.errors === 1 ? Math.max(WARMING_PEEK_MS, ms - WARMING_PEEK_MS) : ms
     }
     r.errors = 0
+    r.warmPeek = false
     // A delta that found a new history needs the full read NOW (bounded: needsFull clears on it). ...and so does an answer
     // dropped because a scroll-back beside it found one first (`stale`: that window's landing moved the entry's life on).
     if ((res?.delta || res?.stale) && s.needsFull) return 0
