@@ -29,6 +29,7 @@ import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
+import { sessionBarsOf } from './chartDerived'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -223,10 +224,12 @@ export function barsCurrentFor(now, drawn, need = 0) {
  *  minute rolled). Older rows joined in front count as barsCurrentFor counts them (only with `need`, the drawn rows
  *  covering the view). A flip on it shows the developing bar a tick old for one frame: the shown layer's catch-up runs
  *  right after the paint (boardVisibility `showsCurrent === 'tail'`), and live ticks paint the developing bar directly. */
-export function barsCurrentButTail(now, drawn, need = 0) {
+//  (2026-12-22) `newer`: how many store rows newer than the drawn newest are allowed (1, or 0: the drawn newest must be the
+//  store's newest, so no bar closed since the chart drew; drawnRowsProof's `session` proof asks 0)
+export function barsCurrentButTail(now, drawn, need = 0, newer = 1) {
   if (!Array.isArray(drawn) || drawn.length < 2 || !Array.isArray(now) || drawn.length > BARS_EQUAL_MAX) return false
   const D = drawn.length
-  for (const k of [0, 1]) {
+  for (let k = 0; k <= newer; k++) {
     const off = now.length - D - k
     if (off < 0) continue
     if (off > 0 && !(need > 0 && D >= need)) continue
@@ -244,6 +247,72 @@ export function barsCurrentButTail(now, drawn, need = 0) {
     if (ok) return true
   }
   return false
+}
+
+/** The timeframes whose regular-hours view is a FILTER of the store's rows (StockChart `isIntraday`: the plain intraday
+ *  ones). A daily, weekly or monthly row is always drawn; a custom timeframe is derived from other rows and keeps the
+ *  whole-array proof. */
+const SESSION_VIEW_TFS = new Set(['1', '5', '15', '30', '60'])
+const _viewMemo = new WeakMap()   // a bars array (one revision, never written again) -> Map(tf -> the rows its view draws)
+/** ⭐ (2026-12-21, the slow-PC rig, production: 43 of 43 arrow presses refused 'stale' had a hidden re-render waiting on
+ *  a store that held MORE rows than the layer drew, 40 of them with the same oldest row: 1,078 5m rows drawn, 1,762 held,
+ *  and the normal switch that followed drew the same 1,078) THE ROWS A CHART DRAWS OF A BARS ARRAY. A regular-hours chart
+ *  (`report.ext` false) of a plain intraday timeframe draws `chartDerived.sessionBarsOf` of the store's rows: the chart's
+ *  own rule, asked here, never restated. Every other chart draws the array itself (returned as is: the caller then
+ *  compares exactly what it always did). Kept per array, so a press that decides several times filters once.
+ *  The pre-market and after-hours rows of a key join its regular-hours rows AFTER the device's copy has painted (the
+ *  server's answer carries both sessions); a chart that hides them draws the same candles before and after. */
+export function drawnRowsOf(bars, report) {
+  if (!Array.isArray(bars) || !report || report.ext) return bars
+  const tf = String(report.tf ?? '')
+  if (!SESSION_VIEW_TFS.has(tf)) return bars
+  let m = _viewMemo.get(bars)
+  if (!m) { m = new Map(); _viewMemo.set(bars, m) }
+  if (m.has(tf)) return m.get(tf)
+  let out = bars
+  try { out = sessionBarsOf(bars, { intradayLike: true, isIntraday: true, showExtended: false, tf }) || bars } catch { out = bars }
+  m.set(tf, out)
+  return out
+}
+
+/** HOW THE ROWS A HIDDEN CHART DREW STAND AGAINST THE STORE'S OF NOW: `cur` true (the same bars: barsCurrentFor), 'tail'
+ *  (the same but the developing one: barsCurrentButTail) or false; `session`: proved on the rows the chart DRAWS
+ *  (drawnRowsOf) where the store's whole array differs only in rows its regular-hours view hides. The one rule the
+ *  press's decision (flipDecision) and the flip's commit (useDoubleBuffer) both ask. Every bar the chart draws is
+ *  compared, t/o/h/l/c/v, exactly as before: a drawn bar that differs is still false. */
+export function drawnRowsProof(now, report, need = 0) {
+  const drawn = report ? report.bars : null
+  if (!drawn) return { cur: false, session: false }
+  if (barsCurrentFor(now, drawn, need)) return { cur: true, session: false }
+  if (barsCurrentButTail(now, drawn, need)) return { cur: 'tail', session: false }
+  const vn = drawnRowsOf(now, report)
+  const vd = drawnRowsOf(drawn, report)
+  // nothing is hidden from either: the whole arrays were the drawn rows, and they differ
+  if ((vn === now && vd === drawn) || !Array.isArray(vn) || !Array.isArray(vd)) return { cur: false, session: false }
+  if (barsCurrentFor(vn, vd, need)) return { cur: true, session: true }
+  // ⛔⛔ (2026-12-22, cloud A/B c-arw run 51137046932: flipped charts drew wrong candles 16 of 2,019 against the base's 5 of
+  // 1,943, volume and close of bars closed 6-22 min before the press) A SESSION TAIL IS THE DEVELOPING BAR ONLY. The tail
+  // rule's second case (one store row newer than the drawn newest) leaves the drawn newest compared by its TIME alone: it
+  // was the forming bar when the layer drew and has CLOSED since, its final values unproved. On the whole array that case
+  // is repaired by the shown layer's catch-up; a session flip's store holds rows the layer's snapshot does not, and its
+  // drawn tail is shown as drawn. Refused here ('stale': the normal switch draws the store's rows of now). The developing
+  // bar of the same bucket is painted from the store's newest in the show's own task (useBarSnapshotBars devFlushTakes
+  // `view`), so the first frame holds the store's tail of now.
+  if (barsCurrentButTail(vn, vd, need, 0)) return { cur: 'tail', session: true }
+  return { cur: false, session: false }
+}
+
+/** ⭐ (2026-12-22) DO TWO BAR ARRAYS DRAW THE SAME CANDLES BUT THE DEVELOPING ONE, ON THE ROWS A CHART OF `view` DRAWS
+ *  ({ tf, ext }: drawnRowsOf)? Every drawn bar compared t/o/h/l/c/v but the newest, which is at the same time in both
+ *  (its prices may have moved). No row newer in either. The developing-bar channel asks it of the base a chart rendered and
+ *  the store's base of now (useBarSnapshotBars devFlushTakes): true, the store's newest developing bar painted onto the
+ *  rendered chart IS the chart of now. */
+export function drawsSameButDeveloping(a, b, view) {
+  if (!Array.isArray(a) || !Array.isArray(b) || !view) return false
+  const va = drawnRowsOf(a, view)
+  const vb = drawnRowsOf(b, view)
+  if (!Array.isArray(va) || !Array.isArray(vb) || !va.length || va.length !== vb.length) return false
+  return barsContentEqual(va, vb) || barsCurrentButTail(vb, va, 0, 0)
 }
 
 /** (PR 2.1) The view check of a TIMEFRAME press: a timeframe switch keeps the outgoing zoom WIDTH in bars and pins the
@@ -421,14 +490,18 @@ export function flipDecision(want, report, barsNow, view) {
   // rebuilt): every bar compared, t/o/h/l/c/v, nothing sampled (barsContentEqual). Any bar that differs is still 'stale'.
   // (barsCurrentFor) ...or the store's newest rows ARE the drawn ones, covering the view (`want.need`), older rows joined since
   // ⚡ (2026-12-04) ...or the same bars but the developing one (barsCurrentButTail): a flip with its catch-up after the paint
+  // ⭐ (2026-12-21) ...or the rows the chart DRAWS are the store's of now (drawnRowsProof `session`): the store's array
+  // gained rows a regular-hours view hides (the pre-market and after-hours rows of the server's answer, joined after the
+  // device's copy painted), and every drawn bar still compares equal
   if (!report.bars) return { flip: false, why: 'stale' }
-  const tail = !barsCurrentFor(now, report.bars, want.need || 0)
-  if (tail && !barsCurrentButTail(now, report.bars, want.need || 0)) return { flip: false, why: 'stale' }
+  const c = drawnRowsProof(now, report, want.need || 0)
+  if (!c.cur) return { flip: false, why: 'stale' }
   let v = 'view-unknown'
   try { v = view ? view() : 'ok' } catch { v = 'view-unknown' }
   if (v !== 'ok') return { flip: false, why: v }
-  if (tail) return { flip: true, why: 'flip', byContent: true, tail: true }
+  if (c.cur === 'tail') return c.session ? { flip: true, why: 'flip', byContent: true, tail: true, session: true } : { flip: true, why: 'flip', byContent: true, tail: true }
   // `byContent`: current by its bars, not by the array (counted per press: doubleBufferStats().contentFlips)
+  if (c.session) return { flip: true, why: 'flip', byContent: true, session: true }
   return now !== report.bars ? { flip: true, why: 'flip', byContent: true } : { flip: true, why: 'flip' }
 }
 
@@ -612,7 +685,7 @@ export function mirrorStillFits(frame, front) {
 }
 
 // ─── what happened (diagnostics: window.__uctDoubleBuffer, the flip proof's peek) ────────────────────────────────
-const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, presses: {}, pendingAtPress: {}, stalePending: {}, contentFlips: 0, last: [], log: [] }
+const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, presses: {}, pendingAtPress: {}, stalePending: {}, contentFlips: 0, sessionFlips: 0, last: [], log: [] }
 /** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
 const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
@@ -622,6 +695,8 @@ export function noteDecision(d, sym, extra = {}) {
   if (d.flip) _stats.flips += 1
   else _stats.switches += 1
   if (d.flip && d.byContent) _stats.contentFlips += 1
+  // (2026-12-21) ...and those proved on the rows the chart draws alone (drawnRowsProof `session`)
+  if (d.flip && d.session) _stats.sessionFlips += 1
   _stats.why[d.why] = (_stats.why[d.why] || 0) + 1
   // (2026-12-02, #3744) per press kind: presses, and those decided while the layer read had a hidden re-render waiting
   const kind = extra.press ?? 'sym'
@@ -704,7 +779,7 @@ try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } cat
 export function noteSplitFinished() { _stats.splitFinished = (_stats.splitFinished || 0) + 1 }
 export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
-  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
+  _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.sessionFlips = 0; _stats.last.length = 0; _stats.log.length = 0
   _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
   __resetTransitionStarveForTests()
 }
