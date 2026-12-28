@@ -1,5 +1,5 @@
 /**
- * A list whose rows open a page with a chart on it (RowsAhead.jsx, rowsAheadEars.jsx, 2026-12-28), in the Journal's two lists. The chart's code is a
+ * A list whose rows open a page with a chart on it (rowsAheadEars.jsx, 2026-12-28), in the Journal's two lists. The chart's code is a
  * stand-in that counts its askers.
  *   Q1 a trade's row a mouse rests on, or presses, asks for its days once the chart's code is here; the row of an option does not, nor one crossed
  *   Q2 a holding's row, the same

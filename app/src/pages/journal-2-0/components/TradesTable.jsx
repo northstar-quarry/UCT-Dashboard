@@ -17,10 +17,8 @@ import { useGridSort } from '../../../lib/presentation/dataGrid'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { usePlanStatuses } from '../hooks/usePlanGrade'
 import useGridRoving from '../lib/useGridRoving'
-import { pickOfTrade, useBoardPick, useBoardPickedId } from '../lib/boardChart'
+import { pickOfTrade, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './TradesTable.module.css'
-import RowsAhead from '../../../components/chart/RowsAhead'
-import { tradesAhead } from '../lib/tradesAhead'
 
 export function buildTradesColumns() {
   return [
@@ -324,7 +322,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
 
   return (
     <div className={styles.tableWrap}>
-      <RowsAhead name="trades" on={tradesAhead()} />
+      {rowsAhead()}
       <table className={styles.table}>
         <thead>
           <tr>

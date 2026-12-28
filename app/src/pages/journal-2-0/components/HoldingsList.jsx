@@ -17,11 +17,9 @@ import { buildEquityRows, sortRows, SORT_OPTIONS } from '../lib/holdingsRows'
 import { money, percent } from '../../../lib/journal-2-0'
 import { thesisChipsEnabled } from '../lib/thesisChips'
 import ThesisChip from './notebook/ThesisChip'
-import { pickOfPosition, useBoardPick, useBoardPickedId } from '../lib/boardChart'
+import { pickOfPosition, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './HoldingsList.module.css'
 import { DESC, ariaSortFor, nextSort } from '../../../lib/presentation/dataGrid'
-import RowsAhead from '../../../components/chart/RowsAhead'
-import { tradesAhead } from '../lib/tradesAhead'
 
 // TERM-065: the direction button asks the DataGrid seed which way the sort turns
 // (the same key flips) and how to say it. The sort-by select, the persisted pref
@@ -147,7 +145,7 @@ export default function HoldingsList({ positions = [], optionStrategies = [], pr
               </button>
             </div>
           </div>
-          <RowsAhead name="trades" on={tradesAhead()} />
+          {rowsAhead()}
           <ul className={styles.rows}>
             {equityRows.map((row) => (
               <EquityRow

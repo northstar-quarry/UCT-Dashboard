@@ -2,7 +2,7 @@
 // `BoardChartContext` holds one small store for the page: a row calls `pick`, the charts and the row that is lit read
 // `picked`. Outside a board, or on a board with no chart that follows, there is nothing to pick for and a row does what
 // it always did.
-import { createContext, useContext, useSyncExternalStore } from 'react'
+import { Suspense, createContext, createElement, lazy, useContext, useSyncExternalStore } from 'react'
 import { activeStop, hasNoRealStop } from '../../../lib/journal-2-0/calculations'
 
 export function createPickStore() {
@@ -23,6 +23,15 @@ export function createPickStore() {
     },
   }
 }
+
+// ⭐ (2026-12-28, the chart-speed sprint) ...and a row that opens a page asks for that page's chart ahead of the click: `{rowsAhead()}`, drawn inside the
+// element that holds the rows, listens there (components/chart/rowsAheadEars.jsx). A row says what it opens: data-opens-chart="AMD".
+// ⛔ OFF UNTIL IT HAS BEEN MEASURED: localStorage uct.listPress.trades = '1' turns it on. ⛔ THESE LINES ARE IN THE JOURNAL'S FIRST LOAD AND STAY THIS
+// SMALL, in a file both lists have already (one of its own cost 0.7 KB): the switch is read here by itself, and components/chart/listPressSwitch.js, which
+// also knows the server's chart speed kill, is asked again by all that this turns on. (ears that cannot be loaded are no ears: never the error screen)
+const Ears = lazy(() => import('../../../components/chart/rowsAheadEars').catch(() => ({ default: () => null })))
+const aheadOn = () => { try { return localStorage.getItem('uct.listPress.trades') === '1' } catch { return false } }
+export const rowsAhead = () => (aheadOn() ? createElement(Suspense, null, createElement(Ears, { name: 'trades' })) : null)
 
 /** `{ store, follows }`: `follows` is whether a chart on the open board takes what is picked. */
 export const BoardChartContext = createContext(null)
