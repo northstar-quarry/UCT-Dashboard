@@ -3,8 +3,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 import YourIndicatorActions, { nameOfDefinition } from './YourIndicatorActions'
 import WINDOW_SRC from './ChartSettingsIndicators.jsx?raw'
+import { WorkspaceContext } from '../../pages/charts/WorkspaceContext'
+import { PIN_ADDED, PIN_ALREADY, PIN_NEW, PIN_CONFIRM, PIN_REFUSED, PIN_LABEL, pinSentence } from '../../pages/charts/widgets/indicatorsWidgetModel'
+import { BOARD_LABEL } from './builder/studio/SaveReceipt'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -170,5 +174,80 @@ describe('the doors on a member’s own indicator', () => {
     const w = code(WINDOW_SRC)
     expect(w).toMatch(/<YourIndicatorActions def=\{d\} doors=\{definitionDoors\}/)
     expect(w).not.toMatch(/data-testid="your-indicator-edit"/)       // one implementation, not two
+  })
+})
+
+
+// ─── "Show on my board" (2026-12-28) ─────────────────────────────────────────────────────────────────────────
+describe('"Show on my board" on a row of Your indicators', () => {
+  const STORED = {
+    id: 'u_0123456789ab', label: 'My indicator', compute: { kind: 'ast', ast: { type: 'series', name: 'close' } },
+    plots: [{ key: 'guide', style: 'hlines' }, { key: 'line', style: 'line' }, { key: 'sig', style: 'markers' }],
+  }
+  const onBoard = (door, ui) => (
+    <WorkspaceContext.Provider value={{ showIndicatorOnBoard: door }}>{ui}</WorkspaceContext.Provider>
+  )
+
+  it('asks the board for the output a column of it shows, and says the board’s own sentence', () => {
+    const door = vi.fn(() => PIN_ADDED)
+    render(onBoard(door, <YourIndicatorActions def={STORED} doors={doors()} />))
+    const press = screen.getByTestId('your-indicator-board')
+    expect(press.textContent).toBe(PIN_LABEL)
+    expect(screen.queryByTestId('your-indicator-board-said')).toBeNull()
+    fireEvent.click(press)
+    // its signal (a markers plot) before its line, never a level guide: `saveInsight.columnOutputOf`
+    expect(door).toHaveBeenCalledTimes(1)
+    expect(door).toHaveBeenCalledWith('ind:u_0123456789ab.sig')
+    const said = screen.getByTestId('your-indicator-board-said')
+    expect(said.textContent).toBe(pinSentence(PIN_ADDED))
+    expect(said.getAttribute('role')).toBe('status')
+  })
+
+  it('says each answer the board can give', () => {
+    for (const how of [PIN_ALREADY, PIN_NEW, PIN_CONFIRM, PIN_REFUSED]) {
+      render(onBoard(() => how, <YourIndicatorActions def={STORED} doors={doors()} />))
+      fireEvent.click(screen.getByTestId('your-indicator-board'))
+      expect(screen.getByTestId('your-indicator-board-said').textContent).toBe(pinSentence(how))
+      cleanup()
+    }
+  })
+
+  it('the press never also presses the row behind it', () => {
+    const rowClick = vi.fn()
+    render(onBoard(() => PIN_ADDED, <div onClick={rowClick}><YourIndicatorActions def={STORED} doors={doors()} /></div>))
+    fireEvent.click(screen.getByTestId('your-indicator-board'))
+    expect(rowClick).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: where no board supplies the door, the row does not offer it', () => {
+    render(<YourIndicatorActions def={STORED} doors={doors()} />)
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    cleanup()
+    render(onBoard(null, <YourIndicatorActions def={STORED} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    expect(screen.getByTestId('your-indicator-share')).toBeTruthy()      // the other doors are still there
+  })
+
+  it('CONTROL: a draft, and an indicator with no output a column can show, are not offered it', () => {
+    const door = vi.fn(() => PIN_ADDED)
+    render(onBoard(door, <YourIndicatorActions def={{ ...STORED, id: 'draft_1' }} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    cleanup()
+    render(onBoard(door, <YourIndicatorActions def={{ ...STORED, plots: [{ key: 'guide', style: 'hlines' }] }} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    expect(door).not.toHaveBeenCalled()
+  })
+
+  it('the Indicators window hands the row a place for the sentence, and the stylesheet defines it', () => {
+    expect(code(WINDOW_SRC)).toMatch(/saidClassName=\{styles\.resSaid\}/)
+    // the stylesheet the window's `styles` reads (`ChartSettingsIndicators.module.css`), where the doors already wrap
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/components/chart/ChartSettingsIndicators.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).toMatch(/\.resSaid\s*\{[^}]*flex:\s*1 1 100%/)
+    expect(css).toMatch(/\.resRowOwn \.resActions\s*\{[^}]*flex-wrap:\s*wrap/)
+  })
+
+  it('the receipt and the row call the door by one name', () => {
+    expect(BOARD_LABEL).toBe(PIN_LABEL)
   })
 })
