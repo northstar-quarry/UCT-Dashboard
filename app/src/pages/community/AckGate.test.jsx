@@ -21,7 +21,7 @@ test('renders nothing when acked', () => {
   expect(container.firstChild).toBeNull()
 })
 
-// ── Not a trap (UX audit 2026-12-27): "Not now" and Escape leave; the tab bar stays above the backdrop. ──
+// ── Not a trap (UX audit 2026-12-27): "Not now" leaves; the tab bar stays above the backdrop. ──
 
 function Where({ name }) { return <div data-testid="where">{name}</div> }
 function GoCommunity() {
@@ -54,10 +54,11 @@ test('"Not now" with no page to go back to (opened straight from a link) goes to
   expect(screen.getByTestId('where').textContent).toBe('today')
 })
 
-test('Escape leaves too', () => {
+test('a stray Escape does not take the member off the page (only a tap on "Not now" leaves)', () => {
   app(['/community'])
   fireEvent.keyDown(window, { key: 'Escape' })
-  expect(screen.getByTestId('where').textContent).toBe('today')
+  expect(screen.getByTestId('where').textContent).toBe('community')
+  expect(screen.getByRole('button', { name: 'Not now' })).toBeTruthy()
 })
 
 test('the agreement is still required: the card is the only way in, and it is labelled', () => {

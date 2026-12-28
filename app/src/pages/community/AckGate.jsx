@@ -1,5 +1,5 @@
 // app/src/pages/community/AckGate.jsx
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { apiCall } from './hooks/useCommunity'
 import styles from './Community.module.css'
@@ -19,9 +19,12 @@ export const NOT_NOW_HOME = '/today'
 
 // ⭐ (UX audit 2026-12-27) NOT A TRAP. Community is a TAB, and this card used to cover the whole app with one button,
 // "I agree": Escape did nothing and the tab bar under the backdrop took no taps, so a member who only wanted to look
-// around could leave only by the OS back gesture. Now "Not now" (and Escape) goes back, and on touch the backdrop
+// around could leave only by the OS back gesture. Now "Not now" goes back, and on touch the backdrop
 // stops at the tab bar (`bottom: var(--m-tabbar-h)`), so every tab still works. Reading and posting still need the
 // agreement (App Store Guideline 1.2): the page stays behind the card until the member agrees.
+// ⛔ Escape does NOT navigate. A stray Escape (a hardware keyboard, the audit harness dismissing its intro) took the
+// member off the page they asked for: tools/mobile_changed_surface.py measured /today when it asked for /community.
+// Leaving is a deliberate tap on "Not now".
 export default function AckGate({ status, onAcked }) {
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
@@ -33,13 +36,6 @@ export default function AckGate({ status, onAcked }) {
     if (location.key && location.key !== 'default') navigate(-1)
     else navigate(NOT_NOW_HOME, { replace: true })
   }
-  useEffect(() => {
-    if (!open) return undefined
-    const onKey = (e) => { if (e.key === 'Escape') notNow() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
   if (!open) return null
   const agree = async () => {
     setBusy(true)
