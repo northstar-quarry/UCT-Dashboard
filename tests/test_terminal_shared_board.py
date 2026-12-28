@@ -70,3 +70,23 @@ def test_a_board_waits_for_review_and_only_the_terminal_is_sent_one(app, client)
 def test_a_board_that_is_refused_is_a_400_with_its_sentence(app, client):
     got = publish(app, client, A, "Broken", board({"code": "gp"}))
     assert (got.status_code, got.json()["detail"]) == (400, tb.S_PANEL)
+
+
+GOOD = {"filters": [{"key": "price", "op": "lte", "max": 50}], "columns": ["ticker", "price"]}
+
+
+def test_a_tables_setup_keeps_only_what_the_shape_names():
+    got = tb.validate(board({"code": "TABLE", "table": {**GOOD, "name": "SECRET", "filters": [{"key": "price", "op": "lte", "max": 50, "x": "SECRET"}]}}))
+    assert got["panels"] == [{"code": "TABLE", "table": GOOD}]
+    assert "table" not in tb.validate(board({"code": "GP", "table": GOOD}))["panels"][0]
+
+
+@pytest.mark.parametrize("bad", [
+    {"filters": [{"key": "tickers", "op": "in", "values": ["NVDA"]}]}, {"filters": [{"key": "list", "op": "in", "value": "abc"}]},
+    {"filters": [{"key": "scan", "op": "in", "value": "abc"}]}, {"filters": [{"key": "price", "op": "drop", "max": 5}]},
+    {"filters": [{"key": "price", "op": "lte", "max": {"a": 1}}]}, {"filters": [{"key": "price", "op": "lte", "max": float("inf")}]},
+    {"filters": [{"key": ["price"], "op": "lte"}]}, {"filters": "x"}, {"columns": []}, {"columns": ["ind:abc"]}, {"columns": [5]},
+])
+def test_a_table_that_names_a_members_stocks_or_cannot_be_read_is_refused(bad):
+    with pytest.raises(tb.TerminalBoardRefused):
+        tb.validate(board({"code": "TABLE", "table": {**GOOD, **bad}}))

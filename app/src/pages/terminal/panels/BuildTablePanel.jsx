@@ -302,7 +302,7 @@ function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove, hand
       </div>
       {handed || aside ? (
         <p className={styles.note} role="status" data-testid="terminal-table-handed">
-          {handed ? 'From UCT Agent. Change anything here, or press Save table to keep it.' : ''}
+          {handed ? 'Opened as a new table. Change anything here, or press Save table to keep it.' : ''}
           {aside ? <> <button type="button" className={styles.linkBtn} data-testid="terminal-table-put-back" onClick={onPutBack}>Go back to the table I was making</button></> : null}
         </p>
       ) : null}
