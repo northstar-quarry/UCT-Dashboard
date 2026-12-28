@@ -51,6 +51,7 @@ import logging
 import os
 import time
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -186,6 +187,18 @@ def plan_series(stored: Dict[int, tuple], vendor: Dict[int, tuple], held=frozens
         counts["fields"] += moved
         out.append((t, tuple(s), (*new, s[4])))
     return out, counts
+
+
+def half_tick_low(stored: float, vendor: float) -> bool:
+    """`stored` is the vendor's price stored one tick low by Python's round of a half tick: the vendor's is one PRICE_DP
+    tick above it, and the half tick between them rounds to `stored` by `round` and to `vendor` half up. PURE. One rule
+    for `bars_half_tick_repair` (bars-api's stored rows) and `pack_reconcile_repairs` (the worker's)."""
+    from api.services.price_grain import PRICE_DP, px_half_up
+    s, v = float(stored), float(vendor)
+    if not (0 < s < v) or abs((v - s) - 10 ** -PRICE_DP) > _EPS:
+        return False
+    h = float(Decimal(repr(s)) + Decimal(1).scaleb(-PRICE_DP) / 2)
+    return round(h, PRICE_DP) == s and px_half_up(h) == v
 
 
 def apply_series(sym: str, tf: str, night: int, rows: List[tuple], table: str = UNDO_TABLE) -> Tuple[int, int]:

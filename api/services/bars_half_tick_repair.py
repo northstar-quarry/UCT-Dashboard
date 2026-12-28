@@ -2,9 +2,10 @@
 
 WHY. bars-api stored every live AM minute through `bars_fetch._px` (Python's round of the binary double): a sub-dollar
 half tick the stream carries (0.26335) went in ONE TICK LOW (0.2633) wherever its double lies just under the half, and
-the 5m / 15m / 30m / 60m made of those minutes inherited it. The vendor's own aggregates (what the worker stores and the
-device packs carry) hold it HALF UP (0.2634). `price_grain` WHY has the measurements; BARS_STREAM_PRICE_HALF_UP stops new
-ones at the stream. This tool repairs the rows already stored, on bars-api's store (the worker's already is the vendor's).
+the 5m / 15m / 30m / 60m made of those minutes inherited it. The vendor's own aggregates hold it HALF UP (0.2634).
+`price_grain` WHY has the measurements; BARS_STREAM_PRICE_HALF_UP stops new ones at the stream. This tool repairs the rows
+already stored, on bars-api's store ONLY: the worker's holds the same low prices for most of them (measured 2026-12-27),
+and `pack_reconcile_repairs` carries the repair there.
 
 WHAT. Per ticker, its stored 1m / 5m / 15m / 30m / 60m rows in [FROM, TO] (ET dates), read AS STORED, against the vendor's
 bars over the same span read PROVEN complete (`bars_night_fill.read_proven`; an error, an empty or a partial answer changes
@@ -60,9 +61,10 @@ import os
 import sys
 import time
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
+
+from api.services.intraday_precision_heal import half_tick_low   # the one rule (pack_reconcile_repairs' too)
 
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
@@ -106,7 +108,6 @@ _RECORDS = (
     ("reseal cleanup", "reseal_cleanup", "BEAT_FILE", True),
 )
 _EPS = 1e-9
-_HALF = Decimal("0.00005")
 _COUNTS = ("tickers", "series", "rows", "fields", "written", "raced", "same", "not_half_tick", "vendor_lacks", "held",
            "unpriced", "inconsistent", "split_pending", "empty", "failed", "calls")
 
@@ -233,17 +234,6 @@ def _busy(now: datetime) -> Optional[str]:
 def _share(old: tuple, new: tuple) -> float:
     """The change's largest share of its price (one tick of a price: the lower, the larger)."""
     return max((abs(float(n) - float(o)) / float(o) for o, n in zip(old[:4], new[:4]) if float(o) > 0), default=0.0)
-
-
-def half_tick_low(stored: float, vendor: float) -> bool:
-    """`stored` is the vendor's price stored one tick low by Python's round of a half tick: the vendor's is one PRICE_DP
-    tick above it, and the half tick between them rounds to `stored` by `round` and to `vendor` half up. PURE."""
-    from api.services.price_grain import PRICE_DP, px_half_up
-    s, v = float(stored), float(vendor)
-    if not (0 < s < v) or abs((v - s) - 10 ** -PRICE_DP) > _EPS:
-        return False
-    h = float(Decimal(repr(s)) + _HALF)
-    return round(h, PRICE_DP) == s and px_half_up(h) == v
 
 
 def _consistent(o: float, h: float, l: float, c: float) -> bool:
