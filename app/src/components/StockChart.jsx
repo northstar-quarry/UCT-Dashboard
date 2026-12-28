@@ -22480,7 +22480,10 @@ function StockChartBody({
   // rows as they arrive, never in idle time (`raiseOlder`). `done`: it ended, whatever it brought.
   const rangeReadRef = useRef(null)
   const rangeNoneRef = useRef(null)   // { key, first }: the store answered that nothing is older than its first row: never asked again
-  useEffect(() => { rangeReadRef.current = null }, [sym, resolvedTf, showExtended])   // (another chart key: that read is nobody's)
+  // (another chart key: that read is nobody's. ⛔ (2026-12-28, review of build 2) AND NEITHER IS THE REST. The pointer left lying on 1Y
+  // while the arrow keys step a watchlist kept that range rested, and each ticker's first rows then prepared it again: up to
+  // three older windows read, joined and drawn for a ticker nobody asked a range of. A rest is of the chart it was made on.)
+  useEffect(() => { rangeReadRef.current = null; cancelRangeRest() }, [sym, resolvedTf, showExtended])  // eslint-disable-line react-hooks/exhaustive-deps -- refs only
   const readRangeRows = (val) => {
     const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
     const was = rangeReadRef.current
