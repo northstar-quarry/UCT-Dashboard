@@ -52,8 +52,11 @@ import { useRenderBox } from './latestCallback'
 import { useReloadHold } from '../../lib/useReloadHold'
 import { ANGLE_SNAP_TOOLS, snapAngle45 } from './angleSnap'
 import { useQuietState } from './useKeyedState'
-/** No point placed yet: one frozen list, so dropping nothing writes nothing. */
+import { pressOn } from './pressSwitches'
+/** No point placed yet: one frozen list, so dropping nothing writes nothing (`uct.press.quietResets`); with the switch off a
+ *  new list each time, as before. */
 const NO_POINTS = Object.freeze([])
+const noPoints = () => (pressOn('quietResets') ? NO_POINTS : [])
 
 // ─── Tool definitions ────────────────────────────────────────────────────────
 const POINT_COUNT = {
@@ -463,7 +466,7 @@ export default function ChartDrawingOverlay({
   // ⚡ (2026-12-28, press design B item 4, `uct.press.quietResets`) every state a change of the chart's symbol or timeframe drops
   // (the layout effect below) is written through a setter that calls React only for a value that differs: the drop wrote an
   // empty list over an empty list, one more commit of this overlay in every press (press-profile 2026-12-28)
-  const [pendingPoints, setPendingPoints] = useQuietState(NO_POINTS)
+  const [pendingPoints, setPendingPoints] = useQuietState(noPoints)
   // First-use coach chip for touch: a multi-point tool places by TAP-TAP, and
   // a finger user's instinct is to drag. Shown until the first successful
   // placement (or its ✕) — a single flag across every multi-point tool. A
@@ -2951,11 +2954,11 @@ export default function ChartDrawingOverlay({
     // the selection: only when the drawings' owner (the symbol) moved
     if (was.selKey !== selKey) setSelectedId?.(null)
     if (was.key === gestureKey && (was.inert || !inert)) return
-    setPendingPoints(NO_POINTS)
+    setPendingPoints(noPoints())
     setMouseCoords(null)
     setTextInput(null)
     setCtxMenu(null)
-    if (adjustingId !== null) setAdjustingId(null)
+    if (adjustingId !== null || !pressOn('quietResets')) setAdjustingId(null)
     setDragHud(null)
     dragRef.current = null
     setIsDragging(false)
@@ -2967,7 +2970,7 @@ export default function ChartDrawingOverlay({
 
   // Reset pending on tool change
   useEffect(() => {
-    setPendingPoints(NO_POINTS)
+    setPendingPoints(noPoints())
     setMouseCoords(null)
     setTextInput(null)
     dragRef.current = null

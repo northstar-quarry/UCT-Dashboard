@@ -19,8 +19,10 @@
 // equal write can never change the outcome, whatever is still pending.
 //
 // ⭐ (2026-12-28, press design B item 4) Brought in from PR #5868 / #6015, behind `uct.press.quietResets` (pressSwitches.js). OFF,
-// each is what it replaced: a plain state, cleared by an effect when its key changes. One answer per page load, so a component's
-// hooks never change between its renders.
+// EACH IS EXACTLY WHAT IT REPLACED (review of #6669, finding 2): `useState` itself, cleared by the effect it always had, written
+// where that effect always stood (`useClearUnkeyed`), so "off" is the chart without this file. One answer per page load, so a
+// component's hooks never change between its renders.
+/* eslint-disable react-hooks/rules-of-hooks -- one answer per page load (above) */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { pressOn } from './pressSwitches'
 
@@ -30,7 +32,9 @@ import { pressOn } from './pressSwitches'
  * @returns {[T, (next: T | ((cur: T) => T)) => void]}  the setter is one function for the component's life
  */
 export function useQuietState(initial) {
-  const quiet = pressOn('quietResets')
+  return pressOn('quietResets') ? useQuiet(initial) : useState(initial)
+}
+function useQuiet(initial) {
   const [value, setValue] = useState(initial)
   // the value last written (the first render: the initial one). ⛔ Never assigned from a later render: a render can
   // show an older value while a write is still pending, and comparing with THAT would drop a write that matters.
@@ -43,7 +47,7 @@ export function useQuietState(initial) {
     writtenRef.current.v = v
     setValue(v)
   }, [])
-  return [value, quiet ? set : setValue]
+  return [value, set]
 }
 
 /**
@@ -51,16 +55,17 @@ export function useQuietState(initial) {
  * @param {string} key      what the value belongs to (the chart's symbol and timeframe)
  * @param {T} [initial]     what a key nothing was written under reads (compared by identity: pass a primitive or a constant)
  * @returns {[T, (next: T | ((cur: T) => T)) => void]}  the setter is one function for the component's life
+ * ⛔ With the switch off the key is not read: each caller also clears it with `useClearUnkeyed`.
  */
 export function useKeyedState(key, initial = null) {
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- one answer per page load (pressSwitches.js)
-  return pressOn('quietResets') ? useKeyed(key, initial) : useCleared(key, initial)
+  return pressOn('quietResets') ? useKeyed(key, initial) : useState(initial)
 }
-/** The switch off: the effect every one of these replaced. */
-function useCleared(key, initial) {
-  const [value, set] = useState(initial)
-  useEffect(() => { set(initial) }, [key])   // eslint-disable-line react-hooks/exhaustive-deps -- cleared when its key changes, only then
-  return [value, set]
+/**
+ * The switch off: the effect that cleared a keyed state when its key changed, written at ITS OWN PLACE among the component's
+ * effects (an effect's place decides what it runs before and after). With the switch on there is no effect.
+ */
+export function useClearUnkeyed(clear, deps) {
+  if (!pressOn('quietResets')) useEffect(clear, deps)   // eslint-disable-line react-hooks/exhaustive-deps -- the caller's deps, as they were
 }
 function useKeyed(key, initial) {
   // THE KEY'S EPOCH: one more each time the key changes. A value belongs to the epoch it was written in, not to the

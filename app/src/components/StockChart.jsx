@@ -2090,7 +2090,7 @@ import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
 import { heldRowsFor, heldSpanOn, heldLatchNext, HELD_LATCH_EMPTY } from './chart/heldSpanPlan'
 import { pressOn } from './chart/pressSwitches'
-import { useKeyedState, useQuietState } from './chart/useKeyedState'
+import { useKeyedState, useQuietState, useClearUnkeyed } from './chart/useKeyedState'
 import { useCalcFrames } from './chart/engine/useCalcFrames'
 import { useFundamentalSources } from './chart/engine/useFundamentalSources'
 import { useMarketCapAuthority } from './chart/engine/useMarketCapAuthority'
@@ -4598,7 +4598,8 @@ function StockChartBody({
   const resolvedTf = _econId ? economicPrimaryTf(tf || prefs.default_chart_tf) : (tf || prefs.default_chart_tf || 'D')
   // ⭐ (PR #5868; press design B item 4, `uct.press.quietResets`) what this chart's per-symbol state is keyed by
   // (`chart/useKeyedState.js`): state a switch must clear reads its initial value in the render that changes this key, with no
-  // effect and no second pass
+  // effect and no second pass. With the switch off it is plain state, cleared by the effect it always had, where that effect
+  // always stood (`useClearUnkeyed`)
   const symTfKey = `${sym}\u0000${resolvedTf}`
   const econPrimary = useEconomicPrimary(_econId ? sym : null, resolvedTf)
   // ⭐ A RATIO (`QQQ/SPY`) is not an instrument either: its candles are its legs' candles combined (`useRatioPrimary`,
@@ -5414,6 +5415,7 @@ function StockChartBody({
   // time; a second click on the same marker clears it, and a symbol change always clears it.
   const [deskCallLevels, setDeskCallLevels] = useKeyedState(sym, null)   // keyed: another symbol reads `null` in its own render
   const deskCallLinesRef = useRef([])
+  useClearUnkeyed(() => { setDeskCallLevels(null) }, [sym])
   useEffect(() => {
     const series = candleSeriesRef.current
     if (!series) return undefined
@@ -5598,6 +5600,7 @@ function StockChartBody({
   // (PatternArchiveStats -> GET /api/wisdom/archive/pattern/{id}?ticker=, `lines`, flag-gated
   // server-side). Display only; a symbol change or closing the panel clears them.
   const [archiveRefLines, setArchiveRefLines] = useKeyedState(sym, null)   // keyed: another symbol reads `null` in its own render
+  useClearUnkeyed(() => { setArchiveRefLines(null) }, [sym])
   const mergedPriceLines = useMemo(
     () => [...(priceLines || []), ...(j2.priceLines || []), ...dpLines, ...gexLines, ...(archiveRefLines || [])],
     [priceLines, j2.priceLines, dpLines, gexLines, archiveRefLines],
@@ -8032,6 +8035,7 @@ function StockChartBody({
   // SAME object (the library hands one param to every subscriber), so a candle
   // click that anchored the check does not also open a news story.
   const rsPickTookRef = useRef(null)
+  useClearUnkeyed(() => { setRsPick(null) }, [sym, resolvedTf])
   const cancelRsPick = useCallback(() => { rsPickRef.current = null; setRsPick(null) }, [])
   const armRsPick = useCallback((instanceId, input) => {
     if (!instanceId || typeof input !== 'string' || !input) return
@@ -8066,6 +8070,7 @@ function StockChartBody({
   const pinePickRef = useRef(null)
   pinePickRef.current = pinePickArmed
   const pinePickDeclinedRef = useRef(new Set())
+  useClearUnkeyed(() => { setPinePick(null) }, [sym, resolvedTf])
   const cancelPinePick = useCallback(() => {
     const was = pinePickRef.current
     if (was) pinePickDeclinedRef.current.add(was.instanceId)
@@ -10066,14 +10071,16 @@ function StockChartBody({
   // THE SESSIONS ARE DECIDED IN THE RENDER THAT BINDS THE ROWS (search `_heldLatchRef`), and this state is not written. The
   // effect below read the rows AFTER the render that bound them, so every press onto a symbol on another session rung wrote
   // `_setHeldSessions` in its own passive phase and rendered this whole body again before the paint (0.7 of these
-  // writes a React-rendered press: press-profile 2026-12-28, 26 presses), and the other symbol's rows were asked at the old rung first. `useSecondarySources`
-  // is called below the rows on both settings: nothing between here and there reads it.
+  // writes a React-rendered press: press-profile 2026-12-28, 26 presses), and the other symbol's rows were asked at the old
+  // rung first. With it on `useSecondarySources` is called below the rows (nothing between here and there reads its answer);
+  // ⛔ with it off it is called HERE, as it always was, so its effect keeps its place before the chart's own subscribe.
   const _heldInRender = pressOn('heldSpan')
   const [_heldLoaded, _setHeldLoaded] = useState({ tf: null, n: 0 })
+  const _heldSpan = heldSpanOn(resolvedTf, _heldLoaded.n, _heldLoaded.tf, barCount)
   // ⭐⭐ (e91, the e88 in-session capture) — AND THE SESSIONS THOSE BARS SPAN (`heldSessionsRef`, counted on the exchange
   // calendar where the rows are bound), kept on a rung (`heldSessionsRung`), so the held daily rows reach the chart's first
   // session: a count of bars / 78 held RDDT's regular-hours 5m chart 7 sessions short and its run was refused
-  const [_heldSessionsLate, _setHeldSessions] = useState(0)
+  const [_heldSessions, _setHeldSessions] = useState(0)
   useEffect(() => {
     if (_heldInRender) return
     const loaded = heldRowsFor(resolvedTf, barCountRef.current, heldNewestTRef.current)
@@ -10082,6 +10089,12 @@ function StockChartBody({
     const rung = heldSessionsRung(heldSessionsRef.current)
     if (loaded > 0 && rung !== _heldSessions) _setHeldSessions(rung)
   })
+  // ⭐⭐ (2026-11-19, e83 live) — and the symbol BINDING the run is handed (`symbolMeta`), so the own-daily question
+  // is asked of the script as the run builds it (Fred RS branches on `syminfo.industry`)
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- one answer per page load (chart/pressSwitch.js), so no chart's hooks change order
+  const _secondaryHere = _heldInRender ? null : useSecondarySources(
+    _storedInstances, _defOf, resolvedTf, _heldSpan, instFetcher, _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta,
+    _heldSessions, !!showExtended)
   // ⭐ C26 — our store's exchange for each other symbol a Pine document reads
   // (`request.security("AMEX:SPY", …)`), so the bind can match the spelling.
   const otherSymbolExchangeOf = useOtherSymbolExchanges(_storedInstances, _defOf, _otherSymbolsRevalidate)
@@ -11739,17 +11752,14 @@ function StockChartBody({
   // rule the effect above applies, one render earlier). The latch is what the last COMMITTED render held (a chart with no
   // rows keeps it), written in the layout phase, so a render React discards leaves no trace.
   const _heldLatchRef = useRef(HELD_LATCH_EMPTY)
-  const _heldNow = heldLatchNext(_heldLatchRef.current, resolvedTf, displayBars?.length || 0, heldNewestTRef.current,
-    heldSessionsRung(heldSessionsRef.current), barCount)
-  useLayoutEffect(() => { _heldLatchRef.current = _heldNow })
-  const _heldRows = _heldInRender ? _heldNow.loaded : _heldLoaded
-  const _heldSpan = heldSpanOn(resolvedTf, _heldRows.n, _heldRows.tf, barCount)
-  const _heldSessions = _heldInRender ? _heldNow.sessions : _heldSessionsLate
-  // ⭐⭐ (2026-11-19, e83 live) — and the symbol BINDING the run is handed (`symbolMeta`), so the own-daily question
-  // is asked of the script as the run builds it (Fred RS branches on `syminfo.industry`)
-  const secondarySources = useSecondarySources(
-    _storedInstances, _defOf, resolvedTf, _heldSpan, instFetcher, _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta,
-    _heldSessions, !!showExtended)
+  const _heldNow = _heldInRender ? heldLatchNext(_heldLatchRef.current, resolvedTf, displayBars?.length || 0, heldNewestTRef.current,
+    heldSessionsRung(heldSessionsRef.current), barCount) : null
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- one answer per page load
+  if (_heldInRender) useLayoutEffect(() => { _heldLatchRef.current = _heldNow })
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- one answer per page load; with the switch off, the call above answers
+  const secondarySources = !_heldInRender ? _secondaryHere : useSecondarySources(
+    _storedInstances, _defOf, resolvedTf, heldSpanOn(resolvedTf, _heldNow.loaded.n, _heldNow.loaded.tf, barCount), instFetcher,
+    _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta, _heldNow.sessions, !!showExtended)
   // ⭐⭐ (2026-11-23, coordinator ruling) THE INDEX-HISTORY DISCLOSURE: an instance whose index series (SPX / NDX) is served
   // with our data vendor's older intraday history JOINED before Yahoo's window, on a chart whose oldest loaded bar reaches
   // that history (`indexHistoryNotice.readsVendorPrefix`), carries one sentence in its pane's disclosure strip. Decided
@@ -21350,8 +21360,8 @@ function StockChartBody({
     return () => { try { chart.unsubscribeCrosshairMove(sub) } catch { /* chart gone */ } clear() }
   }, [chartReady, _nextEarnOn])
 
-  // (The earnings popover closes when the symbol or timeframe changes out from under it: keyed state, see `earningsPopup`
-  // above. No effect.)
+  // Close the earnings popover when the symbol or timeframe changes out from under it.
+  useClearUnkeyed(() => { setEarningsPopup(null) }, [sym, resolvedTf])
 
   // ── IPO badge click → "First trade" tag ──
   // Same pixel hit-test approach as the earnings badge (LWC has no marker-click
@@ -21385,6 +21395,7 @@ function StockChartBody({
     return () => { try { chart.unsubscribeClick(handler) } catch {} }
   }, [cs.markers?.ipo, chartReady, chartGen])
 
+  useClearUnkeyed(() => { setIpoPopup(null) }, [sym, resolvedTf])
 
   // Dismiss the IPO tag on ANY interaction outside it — an outside click, or the
   // start of a chart drag (pointerdown) — and on Escape. Fixed-positioned, so it
@@ -21906,7 +21917,11 @@ function StockChartBody({
     return vis.subscribe(follow)
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- one board for life; the refs and chartId are read when it fires
 
-  // ── Clear drawing selection on symbol/tf change ── (keyed state: `activeTool` / `selectedId` above. No effect.)
+  // ── Clear drawing selection on symbol/tf change ──
+  useClearUnkeyed(() => {
+    setActiveTool(null)
+    setSelectedId(null)
+  }, [sym, resolvedTf])
 
   // ── Writer C (realtimeCandle registry) → chart/legacyLiveWriters.js; inert under BARSTORE (P3-S2) ──
   useLegacyRegistryWriterC({

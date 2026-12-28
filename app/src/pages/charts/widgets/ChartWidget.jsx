@@ -1526,7 +1526,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 <button
                   type="button"
                   className={styles.chartSettingsBtn}
-                  onClick={openAddToChart}
+                  onClick={pressOn('tfOnePass') ? openAddToChart : () => paneRef.current?.openSettings('add')}
                   title="Add to Chart"
                   aria-label="Add to Chart"
                   data-testid="add-to-chart"

@@ -83,11 +83,7 @@ describe('the chart feeds the hook the held span (StockChart.jsx), code, not pro
     const args = call[1].split(',').map((x) => x.trim())
     expect(args[3]).toBe('_heldSpan')
     // ⭐⭐ (2026-11-22) the span starts at the timeframe's full target and only its own rows raise it (`chart/heldSpanPlan.js`)
-    // (2026-12-28, press design B item 1) decided in the render that binds the rows (`heldSpanPlan.heldLatchNext`); with the
-    // switch off, by the effect that did it one render late
-    expect(code).toMatch(/const _heldSpan = heldSpanOn\(resolvedTf, _heldRows\.n, _heldRows\.tf, barCount\)/)
-    expect(code).toMatch(/const _heldRows = _heldInRender \? _heldNow\.loaded : _heldLoaded/)
-    expect(code).toMatch(/const _heldNow = heldLatchNext\(_heldLatchRef\.current, resolvedTf, displayBars\?\.length \|\| 0, heldNewestTRef\.current,/)
+    expect(code).toMatch(/const _heldSpan = heldSpanOn\(resolvedTf, _heldLoaded\.n, _heldLoaded\.tf, barCount\)/)
     expect(code).toMatch(/const loaded = heldRowsFor\(resolvedTf, barCountRef\.current, heldNewestTRef\.current\)/)
     // CONTROL: the matcher sees the real call (a reverted line, `barCount` 4th, would read here); the 9th argument is
     // the chart's symbol binding (`ownDailyFollowsChartSymbol.test.js`, the e83 live capture)
@@ -98,7 +94,26 @@ describe('the chart feeds the hook the held span (StockChart.jsx), code, not pro
     // ⭐⭐ (e91) the 10th is the chart's span of sessions on a rung (`ownDailyDepth.test.js`), counted where the rows are bound
     expect(args[9]).toBe('_heldSessions')
     expect(code).toMatch(/const rung = heldSessionsRung\(heldSessionsRef\.current\)/)
-    expect(code).toMatch(/const _heldSessions = _heldInRender \? _heldNow\.sessions : _heldSessionsLate/)
     expect(code).toMatch(/heldSessionsRef\.current = useMemo\(\(\) => sessionsSpanned\(_spanFirstT, _spanLastT\)/)
+  })
+
+  // (2026-12-28, press design B item 1, `uct.press.heldSpan`; review of #6669, finding 2) TWO CALLS, ONE EVER RUN. Off: the call
+  // above, where it always stood, ahead of the chart's own bars hook. On: the same call below the rows, at the depth
+  // `heldSpanPlan.heldLatchNext` reads from THEM in that render. The same eleven arguments but those two.
+  it('with uct.press.heldSpan on, the one call is made below the rows, at the depth decided in that render; off, above them', () => {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`])\/\/.*$/gm, '$1')
+    const calls = [...code.matchAll(/const (\w+) = (!?_heldInRender) \? (\w+) : useSecondarySources\(\s*([\s\S]*?!!showExtended)\)/g)]
+    expect(calls.map((m) => [m[1], m[2], m[3]])).toEqual([['_secondaryHere', '_heldInRender', 'null'], ['secondarySources', '!_heldInRender', '_secondaryHere']])
+    expect(code.match(/useSecondarySources\(/g), 'no third call').toHaveLength(2)
+    const args = calls.map((m) => m[4].replace(/\s+/g, ' '))
+    expect(args[1].replace('heldSpanOn(resolvedTf, _heldNow.loaded.n, _heldNow.loaded.tf, barCount)', '_heldSpan').replace('_heldNow.sessions', '_heldSessions'))
+      .toBe(args[0])
+    const rows = code.indexOf('useChartBars(')
+    expect(rows, 'the chart binds its own rows').toBeGreaterThan(0)
+    expect(calls[0].index, 'off: before the chart asks for its own rows').toBeLessThan(rows)
+    expect(calls[1].index, 'on: below them').toBeGreaterThan(rows)
+    expect(code).toMatch(/const _heldNow = _heldInRender \? heldLatchNext\(_heldLatchRef\.current, resolvedTf, displayBars\?\.length \|\| 0, heldNewestTRef\.current,/)
+    expect(code).toMatch(/if \(_heldInRender\) return\s+const loaded = heldRowsFor\(/)
   })
 })

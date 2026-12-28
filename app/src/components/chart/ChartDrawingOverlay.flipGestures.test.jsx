@@ -142,14 +142,20 @@ describe('the mounted overlay resets its gestures at a flip', () => {
     down(c, 100, 200)
     expect(add).toHaveBeenCalledTimes(1)
   })
-  it('G7 (red first) a flip with nothing in progress: one commit of the overlay', () => {
-    __setPressSwitchForTests('quietResets', true)
-    const p = props()
-    let commits = 0
-    const at = (k) => <Profiler id="o" onRender={() => { commits += 1 }}><ChartDrawingOverlay {...p} gestureKey={`${k}|D`} selectionKey={k} /></Profiler>
-    const view = render(at('A'))
-    commits = 0
-    view.rerender(at('B'))
-    expect(commits).toBe(1)
+  it('G7 (red first) a flip with nothing in progress: one commit of the overlay; with the switch off two, as before', () => {
+    const flip = (on) => {
+      __setPressSwitchForTests('quietResets', on)
+      const p = props()
+      let commits = 0
+      const at = (k) => <Profiler id="o" onRender={() => { commits += 1 }}><ChartDrawingOverlay {...p} gestureKey={`${k}|D`} selectionKey={k} /></Profiler>
+      const view = render(at('A'))
+      commits = 0
+      view.rerender(at('B'))
+      view.unmount()
+      return commits
+    }
+    expect(flip(true)).toBe(1)
+    // (review of #6669, finding 2: a comparison of the switch must find the commit it takes away)
+    expect(flip(false), 'the switch off is not the overlay as it was').toBe(2)
   })
 })

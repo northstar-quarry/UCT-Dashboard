@@ -3,11 +3,12 @@
 // value already written. Both: a write that changes nothing never renders the host, even when the host has another
 // update pending (where React itself cannot drop it without rendering).
 import { afterEach, beforeEach, describe, it, expect } from 'vitest'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { renderHook, act } from '@testing-library/react'
-import { useKeyedState, useQuietState } from './useKeyedState'
+import { useClearUnkeyed, useKeyedState, useQuietState } from './useKeyedState'
 import { __setPressSwitchForTests } from './pressSwitches'
 import STOCKCHART_SRC from '../StockChart.jsx?raw'
+import OVERLAY_SRC from './ChartDrawingOverlay.jsx?raw'
 import SECONDARY_SRC from './engine/useSecondarySources.js?raw'
 import FUNDAMENTAL_SRC from './engine/useFundamentalSources.js?raw'
 import MARKETCAP_SRC from './engine/useMarketCapAuthority.js?raw'
@@ -176,7 +177,7 @@ describe('the chart body clears per-symbol state without writing it (the code)',
   const code = (raw) => raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`])\/\/.*$/gm, '$1')
   const chart = code(STOCKCHART_SRC)
 
-  it('state a switch must clear is keyed to the symbol (and timeframe), with no clearing effect left', () => {
+  it('state a switch must clear is keyed to the symbol (and timeframe); its clearing effect runs with the switch off alone', () => {
     for (const name of ['earningsPopup', 'ipoPopup', 'activeTool', 'selectedId', 'rsPick', 'pinePick']) {
       const set = 'set' + name[0].toUpperCase() + name.slice(1)
       expect(chart, name).toMatch(new RegExp(`const \\[${name}, ${set}\\] = useKeyedState\\(symTfKey, null\\)`))
@@ -186,7 +187,13 @@ describe('the chart body clears per-symbol state without writing it (the code)',
       expect(chart, name).toMatch(new RegExp(`const \\[${name}, ${set}\\] = useKeyedState\\(sym, null\\)`))
     }
     expect(chart).toMatch(/const symTfKey = `\$\{sym\}\\u0000\$\{resolvedTf\}`/)
-    // the effects they replace: a write after every switch's commit
+    // the effects they replace, each at its own place, with the switch off alone: a write after every switch's commit
+    const clears = [...chart.matchAll(/useClearUnkeyed\(\(\) => \{([^}]*)\}, \[(sym(?:, resolvedTf)?)\]\)/g)]
+      .map((m) => [m[1].match(/set\w+\(null\)/g).join(' '), m[2]])
+    expect(clears).toEqual([
+      ['setDeskCallLevels(null)', 'sym'], ['setArchiveRefLines(null)', 'sym'], ['setRsPick(null)', 'sym, resolvedTf'], ['setPinePick(null)', 'sym, resolvedTf'],
+      ['setEarningsPopup(null)', 'sym, resolvedTf'], ['setIpoPopup(null)', 'sym, resolvedTf'], ['setActiveTool(null) setSelectedId(null)', 'sym, resolvedTf'],
+    ])
     expect(chart).not.toMatch(/useEffect\(\(\) => \{\s*set(EarningsPopup|IpoPopup|ActiveTool|SelectedId|RsPick|PinePick|DeskCallLevels|ArchiveRefLines)\(null\)[\s\S]{0,60}?\}, \[sym(, resolvedTf)?\]\)/)
   })
 
@@ -202,20 +209,51 @@ describe('the chart body clears per-symbol state without writing it (the code)',
   })
 })
 
-// (2026-12-28, press design B item 4) the switch off: each is what it replaced
+// (2026-12-28, press design B item 4; review of #6669, finding 2) THE SWITCH OFF IS THE CHART WITHOUT THIS FILE: `useState` itself, and the
+// clearing effect at the place it always had, so what it runs before and after is what it was
 describe('SWITCH uct.press.quietResets off', () => {
-  it('keyed state is cleared by an effect after the key changes, and an equal write goes to React again', () => {
+  it('keyed state is plain state, cleared by its effect after the key changes, in the order the effects are written', () => {
+    const log = []
+    const seen = []
+    const host = () => renderHook(({ k }) => {
+      const [v, set] = useKeyedState(k, null)
+      seen.push([k, v])
+      useEffect(() => { log.push(`above ${k}`) }, [k])
+      useClearUnkeyed(() => { log.push(`clear ${k}`); set(null) }, [k])
+      useEffect(() => { log.push(`below ${k}`) }, [k])
+      return { v, set }
+    }, { initialProps: { k: 'AAA' } })
     __setPressSwitchForTests('quietResets', false)
-    const { view, seen } = mount()
+    const view = host()
     act(() => { view.result.current.set('ray') })
-    seen.length = 0
-    act(() => { view.rerender({ k: 'BBB|D' }) })
-    expect(seen, 'the old value for one render, then the clear').toEqual([['BBB|D', 'ray'], ['BBB|D', null]])
+    seen.length = 0; log.length = 0
+    act(() => { view.rerender({ k: 'BBB' }) })
+    expect(seen, 'the old value for one render, then the clear').toEqual([['BBB', 'ray'], ['BBB', null]])
+    expect(log).toEqual(['above BBB', 'clear BBB', 'below BBB'])
+    view.unmount()
+    // CONTROL, the switch on: no effect at all, and no render that reads the old value
+    __setPressSwitchForTests('quietResets', true)
+    const on = host()
+    act(() => { on.result.current.set('ray') })
+    seen.length = 0; log.length = 0
+    act(() => { on.rerender({ k: 'BBB' }) })
+    expect(seen).toEqual([['BBB', null]])
+    expect(log).toEqual(['above BBB', 'below BBB'])
+    on.unmount()
+  })
+  it('an equal write goes to React again', () => {
+    __setPressSwitchForTests('quietResets', false)
     let renders = 0
     const q = renderHook(() => { renders++; const [other, setOther] = useState(0); const [v, set] = useQuietState(null); return { other, setOther, v, set } })
     act(() => { q.result.current.setOther((x) => x + 1) })
     const n0 = renders
     act(() => { q.result.current.set((p) => p) })
     expect(renders - n0).toBe(1)
+  })
+  it('the drawing overlay drops what is empty as it did: a new empty list, and the note box written whatever it holds', () => {
+    const src = OVERLAY_SRC.replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(src).toMatch(/const noPoints = \(\) => \(pressOn\('quietResets'\) \? NO_POINTS : \[\]\)/)
+    expect(src.match(/NO_POINTS/g), 'the frozen list is read through the switch alone').toHaveLength(2)
+    expect(src).toMatch(/if \(adjustingId !== null \|\| !pressOn\('quietResets'\)\) setAdjustingId\(null\)/)
   })
 })
