@@ -5,13 +5,16 @@
 // (21,795 to 48,361 rows, 22-100 ms). The REAL StockChart on the bar store and the REAL library members run, 13,260 rows of 5
 // minutes held and drawn, the pointer rested on the button; what the library is handed is counted, and what it then holds is
 // compared with the same chart whose render window is off (it holds every row).
-//   O1 the press hands no series more than a window, frames the first bar in its own task, and hands nothing at the rest;
-//      CONTROL (the switch off) it hands every row
+//   O1 a history proved whole: nothing is handed at the rest, the press hands no series more than a window and frames the first
+//      bar in its own task; CONTROL (the switch off) every row is handed, at the rest
+//   O6 the press the profile measured, a history held but not proved whole: older rows behind the first bar held are read at the
+//      rest, and the press centres that bar. It hands a window, where it handed every row from there to the present; the
+//      window starts to the right of the first row, and every series in it holds the values of the whole chart
 //   O2 VALUES: every series at the first 200 bars (candles and their net-change colours, volume, averages) equals the whole chart's
 //   O3 the way back: a pan from the first bar to the present, step by step, ends on the whole chart's bars and values
 //   O4 the way back by a button: 3M after Origin hands no more than its own window, and shows the whole chart's bars and values
 //   O5 3M and 1Y from the present widen the window as before: the same rows, call for call, with the switch on and off
-// O1 is red on build 2 before this change (13,260 rows a series).
+// O1 and O6 are red on build 2 before this change.
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -84,8 +87,9 @@ async function pressRaw(label) {
   try { screen.getByText(label).click(); for (let i = 0; i < 20; i++) await Promise.resolve() } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = was }
 }
 
-/** A 5m chart with its whole history held and drawn, at the present. `flags`: this browser's switches. */
-async function chart(flags = {}) {
+/** A 5m chart at the present, its rows from `from` on held and drawn; whole when that is all of them and the server says where the series
+ *  starts. `flags`: this browser's switches. */
+async function chart(flags = {}, from = 0) {
   cleanup()
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   localStorage.clear()
@@ -98,7 +102,7 @@ async function chart(flags = {}) {
     if (!/\/api\/bars\/RB\?tf=5(&|$)/.test(u)) return Promise.resolve(json({}))
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
     return Promise.resolve(json({ ticker: 'RB', tf: '5', bars: to ? ALL.filter((b) => b.t < etUnix(to, 960)).slice(-9000) : ALL.slice(-HELD), newest_bar_is_forming: false,
-      series_from: ALL[0].t }))   // (the server says where the series starts: with every row held, the history is proved whole)
+      ...(from ? {} : { series_from: ALL[0].t }) }))   // (the server says where the series starts: with every row held, the history is proved whole)
   }))
   M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default, store: (await import('../data/barStore')).getBarStore() }))
   installRecordingCanvas()
@@ -106,16 +110,17 @@ async function chart(flags = {}) {
   expect(await until(() => S.chart && all().some((x) => x.kind === 'candle' && x.s.data().length) && !!screen.queryByText('Origin'), 20_000), 'the chart is up').toBe(true)
   await wait(300)
   await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
-    payload: { ticker: 'RB', tf: '5', bars: ALL.slice(0, ALL.length - HELD) } }) })
+    payload: { ticker: 'RB', tf: '5', bars: ALL.slice(from, ALL.length - HELD) } }) })
   await wait(700)
-  expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: every row is held').toBe(ALL.length)
+  expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the rows are held').toBe(ALL.length - from)
 }
 /** ...and Origin pressed on it, the pointer rested on the button first. */
-async function origin(flags) {
-  await chart(flags)
+async function origin(flags, from = 0) {
+  await chart(flags, from)
   const rest = S.calls.length
   act(() => { fireEvent.pointerEnter(screen.getByText('Origin'), { pointerType: 'mouse' }) })
-  await wait(700)
+  await wait(from ? 1500 : 700)
+  if (from) expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the rest brought older rows').toBe(ALL.length)
   const atRest = handedSince(rest), mark = S.calls.length
   await pressRaw('Origin')
   return { atRest, press: handedSince(mark), view: raw().getVisibleLogicalRange() }
@@ -127,9 +132,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 describe('Origin moves the render window to the first bar', () => {
   it('O1 the press hands no series more than a window, and frames the first bar in its own task; CONTROL the switch off hands every row', async () => {
     const o = await origin()
+    expect(o.atRest.most, 'the rest handed rows for a press that moves the window').toBe(0)
     expect(o.press.series, 'NON-VACUITY: the press handed rows').toBeGreaterThan(2)
     expect(o.press.most).toBeLessThanOrEqual(WINDOW)
-    expect(o.atRest.most, 'the rest handed rows for a press that moves the window').toBe(0)
     expect(Math.round(o.view.from + o.view.to), 'the first bar at the centre').toBe(0)
     expect(o.view.to).toBeGreaterThan(20)
     const first = candles().data()[0].time
@@ -140,6 +145,27 @@ describe('Origin moves the render window to the first bar', () => {
     const c = await origin({ 'uct.chart.originPlace': '0' })
     expect(Math.max(c.press.most, c.atRest.most), 'CONTROL').toBeGreaterThanOrEqual(ALL.length)
     expect(candles().data()[0].time).toBe(first)
+  }, 120_000)
+
+  it('O6 a history not proved whole: the press centres its bar on a window of rows, their values those of the whole chart', async () => {
+    const FROM = 4000
+    const centre = () => { const v = raw().getVisibleLogicalRange(); return candles().data()[Math.round((v.from + v.to) / 2)]?.time }
+    const o = await origin({}, FROM)
+    const at = centre()
+    expect(o.press.series, 'NON-VACUITY: the press handed rows').toBeGreaterThan(2)
+    expect(o.press.most).toBeLessThanOrEqual(WINDOW)
+    await wait(1200)
+    expect(centre(), 'the view moved after the press').toBe(at)
+    const t0 = candles().data()[0].time, t1 = candles().data().at(-1).time
+    const inWindow = () => all().map((x) => ({ kind: x.kind, rows: x.s.data().filter((r) => r.time >= t0 && r.time <= t1).map((r) => ({ ...r })) })).filter((x) => x.rows.length)
+    const got = inWindow()
+    await origin(OFF, FROM)
+    expect(centre(), 'NON-VACUITY: the same bar in the chart that holds every row').toBe(at)
+    await wait(1200)
+    expect(candles().data()[0].time, 'NON-VACUITY: rows left of the window').toBeLessThan(t0)
+    const want = inWindow()
+    expect(want.filter((x) => x.kind === 'line').length, 'NON-VACUITY: averages').toBeGreaterThan(1)
+    expect(got).toEqual(want)
   }, 120_000)
 
   it('O2 every series at the first 200 bars holds the values of the whole chart', async () => {
