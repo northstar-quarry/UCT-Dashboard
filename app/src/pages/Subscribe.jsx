@@ -74,7 +74,7 @@ export default function Subscribe() {
               2026-12-28). Said here, where the question comes up. /help is open to everyone. */}
           <p style={{ margin: 0, fontSize: 13, color: 'var(--sig-text)', lineHeight: 1.5 }}>
             Have a question, or something is not working?{' '}
-            <Link to="/help" data-subscribe-help="" style={{ color: 'var(--sig-bright)', fontWeight: 600, padding: '8px 0', display: 'inline-block' }}>
+            <Link to="/help" data-subscribe-help="" style={{ color: 'var(--sig-bright)', fontWeight: 600, display: 'inline-block', padding: '12px 10px', margin: '-12px -10px' }}>
               Ask us
             </Link>
           </p>
