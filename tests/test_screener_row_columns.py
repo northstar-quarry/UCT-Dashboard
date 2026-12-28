@@ -158,6 +158,14 @@ def test_month_ends_give_seas_its_whole_series_months():
     shuffled = list(bars)
     random.Random(2).shuffle(shuffled)                     # the general path: an unsorted list
     assert SEAS.compute(RC.month_ends(shuffled))["months"] == SEAS.compute(shuffled)["months"]
+    # a month's last close on another price scale is not its end, on either path (SEAS leaves that day out)
+    bars = _months_series(seed=11)
+    ends = [i for i in range(1, len(bars) - 1) if bars[i]["t"] // 100 != bars[i + 1]["t"] // 100]
+    for i in (ends[20], ends[21] - 2, ends[21], ends[60]):
+        bars[i] = {**bars[i], "c": bars[i]["c"] * 28}
+    assert all(e["t"] not in (bars[ends[20]]["t"], bars[ends[21]]["t"]) for e in RC.month_ends(bars))
+    assert SEAS.compute(RC.month_ends(bars))["months"] == SEAS.compute(bars)["months"]
+    assert SEAS.compute(RC.month_ends(bars[::-1]))["months"] == SEAS.compute(bars)["months"]
     # `months`: exactly the whole list with every other month left out, the newest end kept, on either path
     for series in (bars, iso, _months_series(last=date(2026, 8, 14), seed=9)):
         whole = RC.month_ends(series)
