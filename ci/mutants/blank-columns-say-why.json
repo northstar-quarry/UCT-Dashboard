@@ -1,0 +1,132 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-28) A blank column says why where the engine knows: a timeframe below the table's bars, a daily read on daily bars, a history shorter than the output reads. Tables of any size and scans ask; the nightly re-check does not.",
+  "mutants": [
+    {
+      "id": "BLK-1",
+      "mutant": "a blank column is never named",
+      "file": "api/services/definition_recheck.py",
+      "from": "        if name_blanks and clean and not any(v is not None for v in clean):",
+      "to": "        if False:",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_read_of_a_timeframe_below_the_tables_bars_is_named"
+    },
+    {
+      "id": "BLK-2",
+      "mutant": "the nightly re-check names blanks too",
+      "file": "api/services/definition_recheck.py",
+      "from": "        if name_blanks and clean and not any(v is not None for v in clean):",
+      "to": "        if clean and not any(v is not None for v in clean):",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_the_nightly_re_check_returns_the_blank_column_as_before"
+    },
+    {
+      "id": "BLK-3",
+      "mutant": "every output is asked, with a value or not",
+      "file": "api/services/definition_recheck.py",
+      "from": "        if name_blanks and clean and not any(v is not None for v in clean):",
+      "to": "        if name_blanks and clean:",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_CONTROL_an_output_with_a_value_is_never_asked"
+    },
+    {
+      "id": "BLK-4",
+      "mutant": "tables and scans do not ask",
+      "file": "api/services/indicator_scan.py",
+      "from": "    more[\"name_blanks\"] = True",
+      "to": "    more[\"name_blanks\"] = False",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_read_of_a_timeframe_below_the_tables_bars_is_named"
+    },
+    {
+      "id": "BLK-5",
+      "mutant": "a daily read is named in the alert lane's words",
+      "file": "api/services/definition_recheck.py",
+      "from": "    if code == aus.DAILY_READ_ON_DAYS:",
+      "to": "    if False:",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_daily_read_on_daily_bars_is_named_in_a_tables_words"
+    },
+    {
+      "id": "BLK-6",
+      "mutant": "a short history does not say what UCT holds",
+      "file": "api/services/definition_recheck.py",
+      "from": "    if code == aus.BLANK_SHORT_HISTORY:",
+      "to": "    if False:",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_history_shorter_than_the_output_reads_is_named_with_what_uct_holds"
+    },
+    {
+      "id": "BLK-7",
+      "mutant": "a lower timeframe is not named",
+      "file": "api/services/alert_user_series.py",
+      "from": "            if below:\n                return (BLANK_LOWER_TIMEFRAME,",
+      "to": "            if False:\n                return (BLANK_LOWER_TIMEFRAME,",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_read_of_a_timeframe_below_the_tables_bars_is_named"
+    },
+    {
+      "id": "BLK-8",
+      "mutant": "a lower-timeframe read is named on bars below a day too",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if tf and not _lane.is_below_a_day(tf):\n            below = sorted(",
+      "to": "        if tf:\n            below = sorted(",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_lower_timeframe_is_judged_against_the_bars_it_is_asked_on"
+    },
+    {
+      "id": "BLK-9",
+      "mutant": "a short history is not named",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if short:\n            return (BLANK_SHORT_HISTORY,",
+      "to": "        if False:\n            return (BLANK_SHORT_HISTORY,",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_history_shorter_than_the_output_reads_is_named_with_what_uct_holds"
+    },
+    {
+      "id": "BLK-10",
+      "mutant": "the chart it draws on is named by the longest lower timeframe",
+      "file": "api/services/alert_user_series.py",
+      "from": "\", \".join(\"'%s'\" % c for c in below), below[0]))",
+      "to": "\", \".join(\"'%s'\" % c for c in below), below[-1]))",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_two_lower_timeframes_are_both_named"
+    },
+    {
+      "id": "BLK-11",
+      "mutant": "a daily read on daily bars is not named",
+      "file": "api/services/alert_user_series.py",
+      "from": "        if why_d is not None:\n            return why_d\n",
+      "to": "        if False:\n            return why_d\n",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_daily_read_on_daily_bars_is_named_in_a_tables_words"
+    },
+    {
+      "id": "BLK-12",
+      "mutant": "the lower timeframes are sorted as text ('240' before '60')",
+      "file": "api/services/alert_user_series.py",
+      "from": "                           key=int)",
+      "to": "                           )",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_two_lower_timeframes_are_both_named"
+    },
+    {
+      "id": "BLK-13",
+      "mutant": "a table calls a short history an output it cannot compute",
+      "file": "api/services/indicator_columns.py",
+      "from": "    if dr.short_history(why):\n        return refused(R_NO_VALUE, why)\n    other = _ANOTHER_SYMBOL_RE.search(why)",
+      "to": "    other = _ANOTHER_SYMBOL_RE.search(why)",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_history_shorter_than_the_output_reads_is_named_with_what_uct_holds"
+    },
+    {
+      "id": "BLK-14",
+      "mutant": "a scan calls a short history an output it cannot compute",
+      "file": "api/services/indicator_scan.py",
+      "from": "    if dr.short_history(why):\n        return refused(R_NO_VALUE, why)\n    other = re.search(",
+      "to": "    other = re.search(",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_scan_says_no_value_for_a_short_history_with_the_reason"
+    }
+  ]
+}
