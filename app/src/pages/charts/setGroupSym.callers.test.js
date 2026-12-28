@@ -14,6 +14,11 @@
 //   C5 EVERY PLACE THAT SAYS `byPress`, whatever function it calls: listed here with its kind, and each one sits in a
 //      callback, never in an effect body. This is what covers the indirect writers: `publish` and `setSym` hand a
 //      caller's word on untouched (pinned), so the only way through them to a freshen is a line this test lists
+//   C6 (the review of #6688) NEVER IN A FUNNEL. C5 proves where the word is WRITTEN, not who CALLS the function it is
+//      written in: ChartWidget's ticker funnel said `typed` for every change, and one of its callers is an effect (a
+//      shared link's chart state). The word is said in the press's own handler: an inline handler on the element, or a
+//      named function whose EVERY reference in its file is listed here (and, where the function is handed to a child
+//      as a prop, the child's calls of it). A new caller of such a function fails this test
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -71,6 +76,26 @@ function sitesIn(code, re, withKind = false) {
   return out
 }
 const callsIn = (code) => sitesIn(code, CALL)
+const NAMED = /(?:const|let|var|function)\s+([A-Za-z_$][\w$]*)\s*(?:=|\()/
+/** The function the code at `lines[i]`, column `col`, is written in: 'inline' (a handler written on the element itself:
+ *  `onClick={() => …}`), or the name of the nearest enclosing named function (read off the indentation, as `classify`). */
+function writtenIn(lines, i, col) {
+  const before = lines[i].slice(0, col)
+  if (/\bon[A-Z][A-Za-z]*=\{/.test(before) && before.includes('=>')) return 'inline'
+  let ind = indentOf(lines[i])
+  for (let k = i - 1; k >= 0; k--) {
+    const l = lines[k]
+    if (!l.trim()) continue
+    const d = indentOf(l)
+    if (d >= ind) continue
+    const m = NAMED.exec(l)
+    if (m) return m[1]
+    ind = d
+  }
+  return null
+}
+/** Every line of `code` that names `name` (a whole word, never a property of something else), trimmed. */
+const refsOf = (code, name) => code.split('\n').filter((l) => new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(l)).map((l) => l.trim())
 
 // ── the hosts that are NOT the Charts page: each has a setGroupSym of its own that never asks for the swap (C2), so
 // nothing it writes can freshen. Their calls are counted, so a call added to one is seen.
@@ -98,7 +123,7 @@ const CHARTS_PAGE = Object.freeze({
   'pages/charts/widgets/AiSearchWidget.jsx': ['callback'],
   'pages/charts/widgets/AlertsWidget.jsx': ['callback'],
   'pages/charts/widgets/CalendarWidget.jsx': ['callback'],
-  'pages/charts/widgets/ChartWidget.jsx': ['callback', 'callback'],          // the Agent's state patch (an optional call); the ticker box
+  'pages/charts/widgets/ChartWidget.jsx': ['callback', 'callback', 'callback'],   // the Agent's state patch (an optional call); the ticker funnel (it says nothing, or hands a caller's word on)
   'pages/charts/widgets/FundamentalsWidget.jsx': ['callback'],
   'pages/charts/widgets/HistoryScanResults.jsx': ['callback'],
   'pages/charts/widgets/NewHighsLowsWidget.jsx': ['callback'],
@@ -184,7 +209,7 @@ describe('who writes a group symbol', () => {
   // ── the presses: every source line that says `byPress`, with its kind, in file order
   const PRESS_SITES = Object.freeze({
     'pages/Watchlists.jsx': ['arrow', 'click'],                 // the shared list: the arrow keys' step, a row's click
-    'pages/charts/widgets/ChartWidget.jsx': ['typed'],          // the chart's own ticker box (typed, or picked in it)
+    'components/chart/pane/ChartPane.jsx': ['typed'],           // the chart header's search box: its own selection
     'pages/charts/ChartsWorkspace.jsx': ['button'],             // the remote-focus button
   })
   it('C5 every place that says byPress is listed, names a known kind and sits in a callback; the hand-offs pass it on untouched', () => {
@@ -217,14 +242,72 @@ describe('who writes a group symbol', () => {
     expect(wc.includes('const publish = useCallback((s, opts) => { if (live) live.own(s); setGroupSym(color, s, opts) }, [live, color, setGroupSym])'), 'useListLinkedSym publish').toBe(true)
     expect(read('pages/charts/ChartsSymContext.jsx').includes("setSym: (s, opts) => workspace.setGroupSym('A', s, opts),"), 'useChartsSym setSym').toBe(true)
     expect(read('pages/charts/listSymTracker.js').includes('const setSym = useCallback((s, opts) => { if (!color) return; if (tracker) tracker.own(s); setGroupSym?.(color, s, opts) }, [color, tracker, setGroupSym])'), 'useListSymStore setSym (the result lists)').toBe(true)
-    // ...and the two list widgets hand that publisher to the shared list as its setSym, unwrapped
+    // ...and the watchlist widget hands that publisher to the shared list as its setSym, unwrapped. (The themes widget
+    // hosts the theme tracker, not the shared list: its own two writes are its own business, see PRESS_SITES.)
     expect(read('pages/charts/widgets/WatchlistWidget.jsx').includes('const [listSym, setSym] = useListLinkedSym(color, setGroupSym)')).toBe(true)
-    expect(read('pages/charts/widgets/ThemesWidget.jsx').includes('setSym: publishSym,')).toBe(true)
+    // the chart's two ticker FUNNELS hand a caller's word on and say none of their own (C6)
+    expect(read('components/chart/pane/ChartPane.jsx').includes('else onSymbolChange?.(s, opts)'), 'ChartPane handleSymbolChange').toBe(true)
+    expect(read('pages/charts/widgets/ChartWidget.jsx').includes('else setGroupSym(activeColor, s, opts)'), 'ChartWidget handleSymbolChange').toBe(true)
     // the presses, as written
     const wl = read('pages/Watchlists.jsx')
     expect(wl.includes("setHubSym(nextSym, { byPress: 'arrow' })")).toBe(true)
     expect(wl.includes("rowStateRef.current.setHubSym(sym, { byPress: 'click' })")).toBe(true)
-    expect(read('pages/charts/widgets/ChartWidget.jsx').includes("setGroupSym(activeColor, s, { byPress: 'typed' })")).toBe(true)
+    expect(read('components/chart/pane/ChartPane.jsx').includes("try { handleSymbolChange(s, { byPress: 'typed' }) } finally { hintSwitchTrigger(-1) }")).toBe(true)
     expect(read('pages/charts/ChartsWorkspace.jsx').includes("setGroupSym('A', remoteFocus.sym, { byPress: 'button' })")).toBe(true)
+  })
+
+  // ── C6: where each word is written, and EVERY reference to that function in its file (each entry: a fragment the
+  // reference line must hold, in file order). `then`: further names whose references are pinned the same way (the
+  // function is handed on under another name, or to a child component as a prop).
+  const PRESS_HANDLERS = Object.freeze({
+    'pages/Watchlists.jsx': [
+      { kind: 'arrow', via: 'handleKeyDown', why: 'the window keydown listener of the list, registered by one effect; nothing else calls it',
+        refs: ['const handleKeyDown = useCallback((e) => {', "window.addEventListener('keydown', handleKeyDown)", "window.removeEventListener('keydown', handleKeyDown)", '}, [handleKeyDown])'] },
+      { kind: 'click', via: 'onRowSelect', why: 'handed to the rows as onSelect; a row calls it from activateRow alone: its onClick and its Enter / Space',
+        refs: ['const onRowSelect = useCallback((sym) => {', 'onSelect={onRowSelect}', 'onSelect={onRowSelect}'],
+        then: { activateRow: ['const activateRow = () => (isGroup ? onToggleGroup?.(sym) : onSelect(sym))', 'onClick={activateRow}', 'activateRow()'] },
+        calls: { 'onSelect(': 1 } },
+    ],
+    'components/chart/pane/ChartPane.jsx': [
+      { kind: 'typed', via: 'handleSearchedSymbol', why: 'handed to the header search box alone, which calls it from its one selection (Enter on the typed text, or a result picked)',
+        refs: ['const handleSearchedSymbol = useCallback((s) => {', 'onSymbolChange={onSymbolChange ? handleSearchedSymbol : null}'],
+        child: { file: 'components/chart/SymbolSearch.jsx', calls: { 'onSymbolChange(': 1 }, line: 'if (clean && clean !== sym) { typedSelectedRef.current = true; onSymbolChange(clean) }' } },
+    ],
+    'pages/charts/ChartsWorkspace.jsx': [
+      { kind: 'button', via: 'switchToRemoteFocus', why: 'bound to one button, the remote-focus chip',
+        refs: ['const switchToRemoteFocus = useCallback(() => {', 'data-testid="remote-focus-switch" onClick={switchToRemoteFocus}>'] },
+    ],
+  })
+  it('C6 never in a funnel: each word is written in the press own handler, and every reference to that handler is listed', () => {
+    expect(Object.fromEntries(Object.entries(PRESS_HANDLERS).map(([rel, v]) => [rel, v.map((h) => h.kind)])), 'C5 and C6 list the same sites').toEqual(PRESS_SITES)
+    const WHY = 'A function that says a write is a press has another caller, or lost one. If the new caller is not the member pressing (an effect, a restore, a timer, a sync), the word must move out of the function into each press own handler: that is the funnel fault of #6688'
+    for (const [rel, handlers] of Object.entries(PRESS_HANDLERS)) {
+      const code = read(rel)
+      const lines = code.split('\n')
+      const sites = []
+      lines.forEach((l, i) => { for (const m of l.matchAll(BY_PRESS)) sites.push(writtenIn(lines, i, m.index)) })
+      expect(sites, `${rel}: a word is written in another function than listed`).toEqual(handlers.map((h) => h.via))
+      for (const h of handlers) {
+        const names = h.via === 'inline' ? {} : { [h.via]: h.refs, ...(h.then || {}) }
+        for (const [name, want] of Object.entries(names)) {
+          const got = refsOf(code, name)
+          expect(got.length, `${rel}: ${name} (${h.why}) is referenced ${got.length} times, not ${want.length}:\n${got.join('\n')}\n${WHY}`).toBe(want.length)
+          got.forEach((line, k) => expect(line.includes(want[k]), `${rel}: reference ${k + 1} of ${name} is not the one listed (${want[k]}): ${line}\n${WHY}`).toBe(true))
+        }
+        for (const [call, n] of Object.entries(h.calls || {})) expect(code.split(call).length - 1, `${rel}: ${call} is called ${code.split(call).length - 1} times. ${WHY}`).toBe(n)
+        if (h.child) {
+          const cc = read(h.child.file)
+          for (const [call, n] of Object.entries(h.child.calls)) expect(cc.split(call).length - 1, `${h.child.file}: ${call} is called from another place. ${WHY}`).toBe(n)
+          expect(cc.includes(h.child.line), `${h.child.file}: the one call moved`).toBe(true)
+        }
+      }
+    }
+    // the classifier: an inline handler, a named one, a nested anonymous callback inside a named one
+    const at = (code) => { const ls = code.split('\n'); const out = []; ls.forEach((l, i) => { for (const m of l.matchAll(BY_PRESS)) out.push(writtenIn(ls, i, m.index)) }); return out }
+    expect(at("      <button onClick={() => set(c, t, { byPress: 'click' })}>x</button>")).toEqual(['inline'])
+    expect(at("      <Row onPick={onPick ? () => onPick(e.sym, { byPress: 'click' }) : undefined} />")).toEqual(['inline'])
+    expect(at("  const go = useCallback((s) => {\n    startTransition(() => {\n      set(s, { byPress: 'arrow' })\n    })\n  }, [])")).toEqual(['go'])
+    expect(at("  function pick(s) {\n    if (s) {\n      set(s, { byPress: 'click' })\n    }\n  }")).toEqual(['pick'])
+    expect(refsOf("const a = go\nx.go()\ngo(1)\nconst gone = 2", 'go')).toEqual(['const a = go', 'go(1)'])
   })
 })

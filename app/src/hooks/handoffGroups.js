@@ -255,8 +255,9 @@ export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = fa
  *  sprint's bound on a press handler (a frame). */
 export const FRESHEN_PRESS_BUDGET_MS = 16
 // presses that freshened ONE chart (`one`), more than one (`many`), and presses whose charts were NOT freshened because
-// their estimated total was over the budget or unknown (`manyHeld`: the React switch). On `window.__uctGroupFreshen`.
-const _pressFreshens = { one: 0, many: 0, manyHeld: 0 }
+// their estimated total was over the budget or unknown (`manyHeld`: the React switch; `manyUnknown`: those of them where
+// a member could give no estimate at all). On `window.__uctGroupFreshen`.
+const _pressFreshens = { one: 0, many: 0, manyHeld: 0, manyUnknown: 0 }
 export function groupFreshenStats() { return { ..._pressFreshens } }
 try { if (typeof window !== 'undefined') window.__uctGroupFreshen = _pressFreshens } catch { /* no window */ }
 /** (2026-12-28, design A; see decideGroupShow) Phase 1: every member answers `freshenWould` ('swap' | 'freshen' | no), and
@@ -285,7 +286,7 @@ function _freshenThenSwap(entries, sym, canSwap, press = null) {
       if (!(typeof c === 'number' && c >= 0)) { sum = Infinity; break }
       sum += c
     }
-    if (!(sum <= FRESHEN_PRESS_BUDGET_MS)) { _pressFreshens.manyHeld += 1; return false }
+    if (!(sum <= FRESHEN_PRESS_BUDGET_MS)) { _pressFreshens.manyHeld += 1; if (sum === Infinity) _pressFreshens.manyUnknown += 1; return false }
     _pressFreshens.many += 1
   } else _pressFreshens.one += 1
   for (const m of stale) {
@@ -402,7 +403,7 @@ export function groupReady(group, sym, id, show, tf = null, holds = null) {
 
 /** @internal tests: forget every round and decision (members unregister through their own cleanup). */
 export function __resetHandoffGroupsForTests() {
-  _pressFreshens.one = 0; _pressFreshens.many = 0; _pressFreshens.manyHeld = 0
+  _pressFreshens.one = 0; _pressFreshens.many = 0; _pressFreshens.manyHeld = 0; _pressFreshens.manyUnknown = 0
   for (const r of _rounds.values()) if (r.timer) clearTimeout(r.timer)
   _rounds.clear()
   _seq = 0

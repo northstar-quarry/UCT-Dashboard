@@ -556,6 +556,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // in this task ({ tok, sym }): the press it belongs to says so in its log entry (`fresh`: swapped, or React-rendered after all)
   const wouldRef = useRef(null)
   const freshRef = useRef(null)
+  // (per layer: the row it last reported and what that pass took, ms: `cost`, below)
+  const passMsRef = useRef({})
   // (the mirror, defined below the probe's effect: `mirrorNow` of the render that last committed; read when a freshen runs)
   const mirrorNowRef = useRef(null)
   const freshenedNow = (s) => { const fr = freshRef.current; return !!(fr && fr.tok === _task && fr.sym === s) }
@@ -677,8 +679,24 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         wouldRef.current = t
         return t ? 'freshen' : false
       },
-      // (what one freshen costs on this page: the group adds its members' before it freshens more than one in a press)
-      cost: () => freshenEstimate(),
+      // ⭐ WHAT ONE FRESHEN OF THIS CHART IS ESTIMATED TO COST (the group adds its members' before it freshens more than
+      // one in a press: hooks/handoffGroups FRESHEN_PRESS_BUDGET_MS). The page's own freshens when it has any
+      // (doubleBuffer freshenEstimate: their median). ⭐ (2026-12-28, the review of #6688) BEFORE ANY, the time this
+      // hidden layer's own pass of the row took, from its re-target to its report (the stage clock, `toReport`): a
+      // freshen is that layer's render and pass again on the same rows, and the first pass of a row also waits for its
+      // lane and draws every series from nothing, so it is the larger of the two. A board whose charts always go
+      // stale together never freshens ONE chart, so it never took a sample and its pairs had no estimate at all: every
+      // such press was held, whatever its charts cost. With this a pair is freshened from the start where its two
+      // layers drew their rows within the press budget together, and held where they did not; nothing is freshened
+      // to find out.
+      cost: (s) => {
+        const known = freshenEstimate()
+        if (known != null) return known
+        const b = bufRef.current
+        const h = IDX.find((i) => i !== b.front)
+        const p = h != null ? passMsRef.current[h] : null
+        return p && String(b.syms[h] || '').toUpperCase() === p.sym && String(s || '').toUpperCase() === p.sym ? p.ms : null
+      },
       run: (s, kind = null) => {
         // (the answer `would` just gave, in this task, on these layers; anything else is asked again)
         const w = wouldRef.current
@@ -1009,7 +1027,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (reportNamesRow(r, bufRef.current, i, anchorRef.current)) {
       handles[i].promptUntil = 0
       const st = stageRef.current[i]
-      if (st && i !== bufRef.current.front && String(r.sym || '').toUpperCase() === String(st.rec.sym).toUpperCase()) { st.rec.toReport = Math.round(_now() - st.at); stageRef.current[i] = null }
+      if (st && i !== bufRef.current.front && String(r.sym || '').toUpperCase() === String(st.rec.sym).toUpperCase()) {
+        st.rec.toReport = Math.round(_now() - st.at)
+        // (the freshen's estimate, before any freshen has run on the page: what THIS layer's own pass of the row took)
+        passMsRef.current[i] = { sym: String(r.sym || '').toUpperCase(), ms: st.rec.toReport }
+        stageRef.current[i] = null
+      }
     }
     // the re-target that holds the lane is done once ITS layers report ITS rows (a pass of the row a layer held before is
     // not). (P1) one re-target can move more than one hidden layer: the lane is held until every one of them reported.

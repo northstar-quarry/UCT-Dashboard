@@ -1393,7 +1393,9 @@ test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is r
 })
 
 // ── E1 (the second review of #6671): the press pays the sum ──
-for (const [name, seed] of [['no freshen yet on the page (no estimate)', []], ['freshens that cost 12 ms each (24 for the pair)', [12, 12, 12]]]) {
+// (with no freshen yet on the page the estimate is each layer's own pass of the row: useDoubleBuffer.freshen F19 and
+// handoffGroups.freshen G16; here the page's own freshens decide)
+for (const [name, seed] of [['one freshen of 12 ms on the page (24 for the pair)', [12]], ['freshens that cost 12 ms each (24 for the pair)', [12, 12, 12]]]) {
   test(`W24g a linked pair, both waiting, ${name}: nobody is freshened, the press is the React switch`, async () => {
     await w24({ second: true })
     const layers = (role) => [...document.querySelectorAll(`[data-db-layer="${role}"]`)]

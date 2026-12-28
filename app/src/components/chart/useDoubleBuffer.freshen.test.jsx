@@ -31,7 +31,9 @@
 //   F16 a page over budget on POINTER draws is held too, and is re-probed the same way (never off until reload)
 //   F17 the stop after a lost freshen is counted `freshenHeld.backoff`; a press with nothing waiting asks no decision
 //   F18 (the second review) a freshen is counted under the press KIND the host handed down (`freshenBy`); none: 'sym'
-//   F19 (E1) the cost door: the page's estimate of one freshen (the group adds its members' before it freshens many)
+//   F19 (E1; the review of #6688) the cost door: before any freshen on the page, what the hidden layer's own pass of the
+//       row took (its re-target to its report), so a pair that is always stale together has an estimate from the
+//       start and nothing is freshened to find out; then the median of the page's own freshens
 //       (the budget's own arithmetic: doubleBuffer.freshenBudget.test.js)
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -507,9 +509,25 @@ describe('useDoubleBuffer: freshen, then swap', () => {
   })
 
   // ── E1 (the second review of #6671): the press pays the sum ──
-  it('F19 the cost door: no estimate before the page has freshened; then the median of its recent freshens', () => {
-    start()
-    expect(flipFreshenCost(MEMBER, 'BBB'), 'an estimate with no freshen yet on the page').toBe(null)
+  it('F19 the cost door: before any freshen on the page, what the hidden layer own pass of the row took; then the median of the page freshens', () => {
+    vi.useFakeTimers({ toFake: CLOCK })
+    nf.publishScanNeighbors('AAA', ['BBB'], [])
+    render(<Widget sym="AAA" />)
+    report(0, 'AAA')
+    flushFrames()
+    expect(last.syms, 'NON-VACUITY: the hidden layer was set to the row ahead').toEqual(['AAA', 'BBB'])
+    expect(flipFreshenCost(MEMBER, 'BBB'), 'an estimate for a layer that has not drawn its row yet').toBe(null)
+    // the layer's chart draws the row and reports 23 ms after its re-target
+    act(() => { vi.advanceTimersByTime(23) })
+    report(1, 'BBB')
+    const seed = flipFreshenCost(MEMBER, 'BBB')
+    expect(seed, 'no estimate on a page that never freshened: a pair that is always stale together would never start').not.toBe(null)
+    expect(seed, 'the estimate is not the layer own pass time (re-target to report)').toBeGreaterThanOrEqual(23)
+    expect(seed).toBeLessThan(60)
+    expect(db.freshenEstimate(), 'NON-VACUITY: the page has no freshen of its own').toBe(null)
+    expect(flipFreshenCost(MEMBER, 'CCC'), 'an estimate for a row the layer does not hold').toBe(null)
+    expect(stats().freshened, 'something was freshened to find out').toBe(0)
+    // the page's own freshens, once it has any, are the estimate
     for (const ms of [9, 30, 12]) db.noteFreshen(true, true, 'sym', ms, performance.now())
     expect(flipFreshenCost(MEMBER, 'BBB')).toBe(12)
     expect(db.freshenEstimate()).toBe(12)

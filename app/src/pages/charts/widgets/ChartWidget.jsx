@@ -848,15 +848,19 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
 
   // Every ticker change routes through here; the pane adds the refocus so the
   // user can type the next ticker without re-clicking the chart.
-  const handleSymbolChange = useLatestCallback((s) => {
+  // ⛔ (2026-12-28, the review of #6688) A FUNNEL SAYS NOTHING OF ITS OWN. It stamped every change `typed`, and one of its
+  // callers is an effect (a shared link's chart state: StockChart -> ChartPane -> here). `opts` is the caller's word,
+  // handed on as it is: the pane's search box says `byPress` (ChartPane handleSearchedSymbol); the leverage pick, the
+  // ratio flip, the dock's pick and the Chart IQ panel say nothing and take the React switch.
+  const handleSymbolChange = useLatestCallback((s, opts) => {
     if (!s) return
     // Searching a ticker ABANDONS "Group only" theme view: restore a normal chart of
     // the new ticker by clearing the hide-base flag + the group overlays.
     if (chartCsRef.current?.compareHideBase) {
       persistActiveSettings({ ...chartCsRef.current, compareHideBase: false, comparisonSymbols: [], preset: 'custom' })
     }
-    // (`byPress`: a ticker typed or picked on this chart, by the member: pages/charts/freshenPress.js)
-    setGroupSym(activeColor, s, { byPress: 'typed' })
+    if (opts === undefined) setGroupSym(activeColor, s)
+    else setGroupSym(activeColor, s, opts)
   })
   // ⭐ (2026-11-23, the typed ticker) the settled typed text starts the linked group's device reads (the same ones the
   // Enter's setGroupSym starts: handoffGroups.primeGroup), so Enter can show it in its own task (typedIntentPrime.js)

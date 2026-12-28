@@ -1322,9 +1322,15 @@ function ChartPane({
   // ⭐ (review of #2932) IN A DOUBLE-BUFFERED WIDGET THE CHANGE CAN FLIP THE LAYERS: this pane is then the hidden,
   // INERT old front by the time the frame runs, its focus() a no-op, and the keys would reach nothing until a click.
   // The pane shown now takes the focus instead (chart/useDoubleBuffer.js focusFront, through chart/layerPaint.js).
-  const handleSymbolChange = useCallback((s) => {
+  // ⛔ (2026-12-28, the review of #6688) THIS IS A FUNNEL, AND IT SAYS NOTHING OF ITS OWN: one of its callers is an EFFECT
+  // (StockChart applying a shared link's chart state). `opts` is what the caller says of the change, handed on as it is
+  // (`{ byPress }` from a press's own handler: pages/charts/freshenPress.js); a caller that says nothing changes the
+  // ticker without a freshen.
+  const handleSymbolChange = useCallback((s, opts) => {
     if (!s) return
-    onSymbolChange?.(s)
+    // (a caller that says nothing calls the host as it always did, with the symbol alone)
+    if (opts === undefined) onSymbolChange?.(s)
+    else onSymbolChange?.(s, opts)
     requestAnimationFrame(() => {
       const el = focusableRef.current
       if (focusFront && el?.closest?.(HIDDEN_LAYER_SELECTOR)) focusFront()
@@ -1339,7 +1345,8 @@ function ChartPane({
   const handleSearchedSymbol = useCallback((s) => {
     try { noteOpened(s) } catch { /* the member's history is a ranking aid only */ }
     hintSwitchTrigger(TRIGGER_TYPED)
-    try { handleSymbolChange(s) } finally { hintSwitchTrigger(-1) }
+    // (`byPress`: the search box's own selection, Enter on the typed text or a result picked, is the member's press)
+    try { handleSymbolChange(s, { byPress: 'typed' }) } finally { hintSwitchTrigger(-1) }
   }, [handleSymbolChange])
   // Type-to-search: start fetching the typed D/W/M symbol before Enter (warmTypedSymbol).
   // P3-S1: the chart's own source warms (chart/barStoreSwitch.js). The store's typed warm never

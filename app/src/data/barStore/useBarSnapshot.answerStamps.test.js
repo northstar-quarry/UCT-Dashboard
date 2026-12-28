@@ -19,6 +19,8 @@
 //   A8 (the second review, E4) who imports the store's rules at all: the files outside the store, the names the chart's
 //      hook takes, and that no chart file takes one of the four other rules that read the live proof. A7 also pins the
 //      hook's own `provisional` (it needs a local-only copy) and the three gates as written
+//   A9 (the review of #6688) every import from the bar store by a file under components/, module by module and name by
+//      name; the hook never reaches into the store facade; no chart file imports the status rule
 //   A7 (the review of #6671, finding 1) THE PROOF READ ON THE LIVE ENTRY. The store's prefetch.edgeSettled reads the live
 //      entry's `verifiedThrough` / `verifiedAt` and the chart's hook calls it WHILE RENDERING; for a local copy (status
 //      provisional) it chooses the rows drawn. So the stamps are released only between two snapshots that both hold a
@@ -221,6 +223,34 @@ const STORE_RULE_IMPORTERS = Object.freeze([
   'src/pages/charts/grid/useDeviceAdmission.js',
 ])
 
+// (A9, the review of #6688) EVERY import from the bar store by a file under components/: the module, and each name.
+// A8 pins who imports the store's rules (prefetch) and the hook's names; a file already on that list could take a NEW
+// rule that reads the live proof, or a chart file could import another store module (status.js deriveStatus). A change
+// here is not a fault by itself: it asks "does the new name read verifiedThrough / verifiedAt / sealedSpans on the live
+// entry, and is it called while a chart renders?" If yes, list its call in A7.
+const CHART_STORE_IMPORTS = Object.freeze({
+  'src/components/StockChart.jsx': { 'extendedSession': ['sessionClampApplies'], 'index': ['getBarStore'], 'prefetch': ['deepPending as storeDeepPending', 'historyComplete as storeHistoryComplete', 'holdsWholeSeries as storeHoldsWholeSeries', 'lakeForView as storeLakeForView', 'lakePending as storeLakePending', 'lakeUnavailable as storeLakeUnavailable', 'peekBars as storePeekBars', 'settledRows as storeSettledRows', 'viewKeyFor as storeViewKeyFor'], 'windowLookback': ['setChartLookback', 'trimLookback'] },
+  'src/components/chart/ChartSpokenSummary.jsx': { 'prefetch': ['peekBars'] },
+  'src/components/chart/dateWarm.js': { 'index': ['getBarStore'], 'prefetch': ['viewKeyFor'], 'types': ['isIntradayTf'] },
+  'src/components/chart/doubleBuffer.js': { 'types': ['isIntradayTf'] },
+  'src/components/chart/legacyLiveWriters.js': { 'seriesDomain': ['seriesIsSigned'] },
+  'src/components/chart/paintLog.js': { 'coverRows': ['COVER_ROWS'], 'types': ['normTf'] },
+  'src/components/chart/pane/ChartPane.jsx': { 'extendedSession': ['sessionClampApplies'], 'prefetch': ['deepJoinedFor as storeDeepJoined', 'deepPending as storeDeepPending', 'deviceAhead as storeDeviceAhead', 'devicePaints as storeDevicePaints', 'deviceWarm as storeDeviceWarm', 'heldPaints as storeHeldPaints', 'heldRows as storeHeldRows', 'lakeJoined as storeLakeJoined', 'prepareTypedDaily as storePrepareTypedDaily', 'tailAhead as storeTailAhead', 'warmTypedCandidates as storeWarmTypedCandidates', 'warmTypedSymbol as storeWarmTypedSymbol'] },
+  'src/components/chart/pane/useCellChart.js': { 'extendedSession': ['sessionClampApplies'] },
+  'src/components/chart/proof/LibraryEntryProof.jsx': { 'barsUrl': ['barsUrlOf'] },
+  'src/components/chart/ratioSource.js': { 'index': ['getBarStore'], 'prefetch': ['prepareDailyForDisplay', 'prepareForDisplay'] },
+  'src/components/chart/shadowWhole.js': { 'prefetch': ['deepPending', 'deepUnavailable', 'heldRows', 'lakePending'] },
+  'src/components/chart/soloTyped.js': { 'prefetch': ['deepJoinedFor', 'deepPending', 'heldPaints', 'heldRows', 'lakeJoined', 'prepareTypedDaily', 'warmTypedSymbol'] },
+  'src/components/chart/useBarSnapshotBars.js': { 'adapter': ['legacyBars', 'legacyDevelopingOf', 'newestBarIsFormingOf', 'newestBarUnconfirmedOf'], 'coverRows': ['WINDOW_ROWS_STEP', 'windowDrawnRows', 'windowReadRows'], 'historyFeed': ['windowHeldPastEnd'], 'index': ['getBarStore'], 'network': ['ERROR_RETRY_MAX_MS', 'ERROR_RETRY_MS'], 'prefetch': ['LAKE_JOIN_WAIT_MS', 'devWrittenStale', 'deviceRefusalOf', 'deviceTrailOf', 'deviceVerdict', 'deviceWarm', 'edgeSettled', 'heldRows', 'lakeForView', 'prefetch as storePrefetch', 'tailWarmed', 'viewKeyFor'], 'types': ['PERIOD_SEC', 'STATUS', 'dateLabelToUnix', 'isDateTf', 'keyOf', 'parseKey'], 'useBarSnapshot': ['sameShownFields', 'useBarSnapshot'], 'windowLookback': ['NO_TRIM', 'drawnWithLookback'] },
+  'src/components/chart/useDateWindowWarm.js': { 'prefetch': ['prefetchViewWindow'] },
+  'src/components/chart/useDoubleBuffer.js': { 'adapter': ['legacyBars'], 'index': ['getBarStore'], 'prefetch': ['deviceHold', 'heldRows', 'historyComplete', 'savedHold'], 'types': ['keyOf'] },
+  'src/components/chart/useLegacyChartBars.js': { 'network': ['barsHistoryUrl'], 'seriesDomain': ['seriesIsSigned'] },
+  'src/components/chart/useNeighborFrames.js': { 'adapter': ['legacyBars', 'newestBarIsFormingOf', 'newestBarUnconfirmedOf'], 'index': ['getBarStore'], 'types': ['STATUS'] },
+  'src/components/chart/useRatioPrimary.js': { 'index': ['getBarStore'], 'prefetch': ['prefetchAllTimeframes'] },
+  'src/components/chart/useSoloSwitch.js': { 'prefetch': ['deviceWarm', 'prepareTypedDaily', 'warmTypedCandidates', 'warmTypedSymbol'] },
+  'src/components/chart/viewWindow.js': { 'types': ['dateLabelToUnix', 'isDateTf'] },
+})
+
 describe('every reader of an answer stamp', () => {
   const { found, proofCalls, attrs, hookUsers, files } = scan()
 
@@ -393,5 +423,38 @@ describe('every reader of an answer stamp', () => {
     // ...and heldRowsWhole (the one reader of a snapshot's sealedSpans) is called by the hook alone
     const callers = sources().filter(({ rel, full }) => !rel.startsWith(STORE_DIR) && readFileSync(full, 'utf8').includes('heldRowsWhole(') && count(stripComments(readFileSync(full, 'utf8')), 'heldRowsWhole(') > 0).map(({ rel }) => rel)
     expect(callers, 'heldRowsWhole is called from another file: A7 counts its calls in the hook alone').toEqual(['src/components/chart/useBarSnapshotBars.js'])
+  })
+
+  it('A9 every import from the bar store by a file under components/, module by module and name by name', () => {
+    const IMP = /import\s*(?:([A-Za-z_$][\w$]*)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*['"][^'"]*data\/barStore(?:\/([A-Za-z0-9_.\/-]+))?['"]/g
+    const ANY = /(?:from\s*|import\(\s*)['"][^'"]*data\/barStore[^'"]*['"]/g
+    const found = {}
+    for (const { rel, full } of sources()) {
+      if (!rel.startsWith('src/components/')) continue
+      const text = readFileSync(full, 'utf8')
+      if (!text.includes('data/barStore')) continue
+      const code = stripComments(text)
+      const mods = {}
+      let n = 0
+      for (const m of code.matchAll(IMP)) {
+        n += 1
+        const mod = m[3] || 'index'
+        const names = (m[2] || '').split(',').map((x) => x.trim()).filter(Boolean)
+        if (m[1]) names.unshift(`default as ${m[1]}`)
+        mods[mod] = [...(mods[mod] || []), ...names]
+      }
+      expect((code.match(ANY) || []).length, `${rel} imports from the bar store in a form this test does not read (a namespace import, a dynamic import): the names it takes are not pinned`).toBe(n)
+      if (n) found[rel] = Object.fromEntries(Object.entries(mods).map(([k, v]) => [k, v.sort()]))
+    }
+    const WHY = 'a file under components/ takes another name from the bar store, or drops one. If the new name reads the proof on the live entry (verifiedThrough, verifiedAt) or a snapshot sealedSpans and is called while a chart renders, a released stamp can change what a chart that drew an answered key shows: list the call in A7'
+    expect(Object.keys(found).sort(), WHY).toEqual(Object.keys(CHART_STORE_IMPORTS).sort())
+    for (const rel of Object.keys(CHART_STORE_IMPORTS)) expect(found[rel], `${rel}: ${WHY}`).toEqual(CHART_STORE_IMPORTS[rel])
+    // the hook takes the store's rules by name: the facade object it also imports (`storePrefetch`) is called, never
+    // reached into (`storePrefetch.<rule>(` would be a rule this rail cannot name)
+    const hook = stripComments(readFileSync(path.join(SRC, 'components/chart/useBarSnapshotBars.js'), 'utf8'))
+    expect(count(hook, 'storePrefetch.'), 'the hook reaches into the store facade: which rule, and does it read the live proof?').toBe(0)
+    expect(count(hook, 'storePrefetch'), 'the facade is used somewhere new').toBe(2)
+    // no chart file takes the status rule itself
+    for (const [rel, mods] of Object.entries(found)) expect(Object.keys(mods), `${rel} imports the store status module: deriveStatus reads the proof`).not.toContain('status')
   })
 })
