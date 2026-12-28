@@ -1,7 +1,51 @@
 // The extended-hours device packs' switch, alone (extHours.js has the rest): the page's shell asks it on every page load,
 // so it is all that reaches the first open's bytes.
+//
+// WHO IS ON, asked in this order and read ONCE per page load, like every switch of the device store:
+//   1. THIS BROWSER'S OWN WORD: localStorage `uct.deviceStore.eth` '1' on, '0' off (a tester; the ticker sweep's --eth / --no-eth).
+//   2. THE SERVER'S WORD (2026-12-28): the cookie `uct_eth_packs=<share>` that web writes beside every sign-in answer while
+//      ETH_PACKS_ENABLED is on (api/routers/auth.py `_set_eth_packs_cookie`: the channel of the chart-speed kill,
+//      lib/chartSpeed.js). `100`: every browser. `1` to `99`: that share of browsers, each by its own stable draw
+//      (lib/persistence/rolloutBucket: a number 0 to 99 this browser draws once and keeps in its own localStorage; nothing
+//      of it is sent anywhere, and a browser that is in at 10 is in at 50). Anything else, or no cookie: not on.
+//   3. ETH_PACKS_DEFAULT (false).
+// So the packs go on for every member, or a share of them, and off again, with no deploy. Until this they were a constant in
+// the bundle. A page load reads the cookie its browser holds when it starts, so the server's word holds from the page load
+// AFTER the sign-in answer that carried it, on and off alike, and an open tab keeps its answer until it is reloaded.
+// ⛔ NOT THE LEVER FOR WRONG CANDLES IN OPEN TABS: that is DEVICE_STORE_ENABLED (lib/chartSpeed.js), which stops the whole
+// device store on a page's next beat. With the store off (either kill, a phone, a metered line) nothing here downloads or
+// reads anything, whatever this says: the device client is never started.
+import { rolloutBucket } from '../../lib/persistence/rolloutBucket'
+
 export const ETH_PACKS_KEY = 'uct.deviceStore.eth'
 export const ETH_PACKS_DEFAULT = false
+/** The server's cookie. api/routers/auth.py ETH_PACKS_COOKIE is the other half; tests/test_eth_packs_switch.py reads both
+ *  files and pins them equal. */
+export const ETH_PACKS_COOKIE = 'uct_eth_packs'
+/** This browser's stable draw for a share under 100 (rolloutBucket: 0 to 99, kept in localStorage, never sent). */
+export const ETH_PACKS_BUCKET_KEY = 'uct.deviceStore.ethBucket'
+
+/** The share of browsers this cookie string switches on: 100 every browser, 1 to 99 a share, 0 none (no such cookie, or a
+ *  value that is not a whole number 1 to 100). Pure. */
+export function cookieEthShare(jar) {
+  for (const part of String(jar || '').split(';')) {
+    const eq = part.indexOf('=')
+    if (eq <= 0 || part.slice(0, eq).trim() !== ETH_PACKS_COOKIE) continue
+    const v = part.slice(eq + 1).trim()
+    const n = /^\d{1,3}$/.test(v) ? Number(v) : 0
+    return n >= 1 && n <= 100 ? n : 0
+  }
+  return 0
+}
+
+/** Does the server's cookie switch THIS browser on? No document (a worker) or an unreadable jar: no. Never throws. */
+function _serverOn() {
+  let share = 0
+  try { share = typeof document !== 'undefined' ? cookieEthShare(document.cookie) : 0 } catch { share = 0 }
+  if (share >= 100) return true          // every browser: no draw, nothing stored
+  if (share < 1) return false
+  try { return rolloutBucket(ETH_PACKS_BUCKET_KEY) < share } catch { return false }
+}
 
 let _switch = null           // read once per page load
 
@@ -10,7 +54,7 @@ export function ethSwitchOn() {
   if (_switch == null) {
     let v = null
     try { v = localStorage.getItem(ETH_PACKS_KEY) } catch { v = null }
-    _switch = v === '1' ? true : v === '0' ? false : ETH_PACKS_DEFAULT
+    _switch = v === '1' ? true : v === '0' ? false : _serverOn() || ETH_PACKS_DEFAULT
   }
   return _switch
 }

@@ -3393,6 +3393,17 @@
       ]
     },
     {
+      "key": "uct.deviceStore.ethBucket",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: extended hours rollout share",
+      "files": [
+        "app/src/lib/persistence/rolloutBucket.js"
+      ]
+    },
+    {
       "key": "uct.deviceStore.ethFirst",
       "store": "localStorage",
       "scope": "device-local",
