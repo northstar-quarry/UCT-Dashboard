@@ -14,12 +14,16 @@
 // ⛔ THE DRAFT IS THE DOCK'S (`draft` / `onDraft`), so moving to Chat and back does not lose what was typed.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CopyCode from '../CopyCode'
+import { saveFile, COULD_NOT_SAVE } from '../../../../lib/saveFile'
+import ScriptReference from './ScriptReference'
+import { declareData } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
 import { unknownCallHint } from '../editor/jsErrorHint'
 import { DISCARD_EDITS } from './studioWords'
 import { CODE_WORDS, JS_CHECK_MS, fileNameOf } from './scriptCodeWords'
 import styles from './IndicatorStudio.module.css'
 
+const notesOf = (r) => (r && Array.isArray(r.notes) ? r.notes.filter((n) => typeof n === 'string' && n) : [])
 const cannotRun = (message) => `The chart cannot run this: ${message}`
 /** A refusal as the status line holds it: the sandbox's words, the line, and the call it could not make when that is why. */
 const refused = (text, error) => { const read = readError(error); return { state: 'invalid', text, ...read, hint: unknownCallHint(read, text) } }
@@ -32,18 +36,9 @@ function loadCodeEditor() {
   return import('../editor/CodeEditor').then((m) => m.default).catch(() => TEXTAREA_FALLBACK)
 }
 
-function download(name, text) {
-  try {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = fileNameOf(name)
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
-    return true
-  } catch { return false }
+/** The program as a file, through the app's one download door (`lib/saveFile`: the share sheet in the iOS app). */
+async function download(name, text) {
+  try { await saveFile(new Blob([text], { type: 'text/javascript' }), fileNameOf(name)); return null } catch (e) { return String((e && e.message) || COULD_NOT_SAVE) }
 }
 
 export default function ScriptCodeView({ source, name = '', runs = true, check, apply, busy = false, draft = null, onDraft,
@@ -71,7 +66,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
       let r
       try { r = await check(text) } catch (e) { r = { ok: false, error: String((e && e.message) || e) } }
       if (!alive.current || turn.current !== mine) return
-      setSeen(r && r.ok ? { state: 'valid', text } : refused(text, r && r.error))
+      setSeen(r && r.ok ? { state: 'valid', text, notes: notesOf(r) } : refused(text, r && r.error))
     }, JS_CHECK_MS)
     return () => clearTimeout(id)
   }, [text, edited, check])
@@ -88,10 +83,40 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     let r
     try { r = await apply(text) } catch (e) { r = { ok: false, error: String((e && e.message) || e) } }
     if (!alive.current || turn.current !== mine) return
-    if (r && r.ok) { setSeen({ state: 'applied', text }); onDraft(null) } else setSeen(r && r.notRun ? notRun(text, r.error) : refused(text, r && r.error))
+    if (r && r.ok) { setSeen({ state: 'applied', text, notes: notesOf(r) }); onDraft(null) } else setSeen(r && r.notRun ? notRun(text, r.error) : refused(text, r && r.error))
   }, [edited, busy, applying, apply, text, onDraft])
 
   const type = useCallback((next) => onDraft(next === source ? null : next), [onDraft, source])
+  const [saveProblem, setSaveProblem] = useState(null)
+  // ⭐ the reference's rows go in AT THE CURSOR (over a selection), in whichever box is mounted
+  const editorRef = useRef(null)
+  const areaRef = useRef(null)
+  // ⭐ ...and a UCT data read is also LISTED in the program's `data: [ ]` (a read not listed there is refused at run)
+  const insert = useCallback((piece, row = null) => {
+    const view = editorRef.current && typeof editorRef.current.view === 'function' ? editorRef.current.view() : null
+    if (view) {
+      const sel = view.state.selection.main
+      const listed = row && row.declare ? declareData(view.state.doc.toString(), row.declare) : null
+      // (one transaction; the list is left alone when the cursor stands inside it, where two changes would collide)
+      const also = listed && (listed.at < sel.from || listed.at > sel.to) ? [{ from: listed.at, insert: listed.insert }] : []
+      view.dispatch({ changes: [{ from: sel.from, to: sel.to, insert: piece }, ...also],
+        selection: { anchor: sel.from + piece.length + (also.length && listed.at < sel.from ? listed.insert.length : 0) } })
+      view.focus()
+      return
+    }
+    const area = areaRef.current
+    const from = area && Number.isInteger(area.selectionStart) ? area.selectionStart : text.length
+    const to = area && Number.isInteger(area.selectionEnd) ? area.selectionEnd : from
+    const listed = row && row.declare ? declareData(text, row.declare) : null
+    const also = listed && (listed.at < from || listed.at > to) ? listed : null
+    // the later position first, so the earlier one is still where it was
+    let next = text
+    const edits = [{ at: from, cut: to - from, put: piece }, ...(also ? [{ at: also.at, cut: 0, put: also.insert }] : [])].sort((a, b) => b.at - a.at)
+    for (const e of edits) next = next.slice(0, e.at) + e.put + next.slice(e.at + e.cut)
+    type(next)
+    const caret = from + piece.length + (also && also.at < from ? also.insert.length : 0)
+    if (area) setTimeout(() => { try { area.focus(); area.setSelectionRange(caret, caret) } catch { /* the box left */ } }, 0)
+  }, [text, type])
   const status = !shown ? { state: runs ? 'valid' : 'invalid', text: runs ? CODE_WORDS.same : CODE_WORDS.broken }
     : shown.state === 'invalid' && shown.plain ? { state: 'invalid', text: shown.message }
     : shown.state === 'invalid' ? { state: 'invalid', text: shown.hint ? `${cannotRun(shown.message)}. ${shown.hint}` : cannotRun(shown.message) }
@@ -110,7 +135,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
           disabled={applying || !edited} onClick={() => onDraft(null)}>{DISCARD_EDITS}</button>
         <CopyCode text={text} className={styles.ghost} testId="create-indicator-js-copy" />
         <button type="button" className={styles.ghost} data-testid="create-indicator-js-download"
-          onClick={() => download(name, text)}>Download .js</button>
+          onClick={async () => setSaveProblem(await download(name, text))}>Download .js</button>
       </div>
       <p id="studio-js-code-status" className={styles.codeStatus} data-state={status.state} role="status" aria-live="polite"
         data-testid="create-indicator-js-status">
@@ -119,11 +144,17 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
           <> <button type="button" className={styles.linkBtn} data-testid="create-indicator-js-show-chat" onClick={onShowChat}>Go to Chat</button></>
         )}</span>
       </p>
+      {saveProblem && <p className={styles.replyNote} role="alert" data-testid="create-indicator-js-download-problem">{saveProblem}</p>}
+      {shown && Array.isArray(shown.notes) && shown.notes.length > 0 && (
+        <ul className={styles.codeNotes} data-testid="create-indicator-js-notes" aria-label="It runs, but check these">
+          {shown.notes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      )}
       {Editor ? (
-        <Editor value={text} onChange={type} dialect="js" lineMarks={lineMarks} onApply={applyNow}
+        <Editor ref={editorRef} value={text} onChange={type} dialect="js" lineMarks={lineMarks} onApply={applyNow}
           ariaLabel="The program of this indicator, in JavaScript" testId="create-indicator-js-editor" />
       ) : (
-        <textarea className={`${styles.codeInput} ${styles.jsCodeInput}`} value={text} spellCheck={false} wrap="off"
+        <textarea ref={areaRef} className={`${styles.codeInput} ${styles.jsCodeInput}`} value={text} spellCheck={false} wrap="off"
           rows={Math.min(28, Math.max(12, text.split('\n').length + 1))}
           aria-label="The program of this indicator, in JavaScript" aria-describedby="studio-js-code-status"
           data-testid="create-indicator-js-code"
@@ -131,6 +162,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); applyNow() } }} />
       )}
       <p className={styles.replyNote}>{CODE_WORDS.hint}</p>
+      <ScriptReference onInsert={insert} />
     </div>
   )
 }

@@ -39,6 +39,15 @@ describe('completion in a JavaScript indicator', () => {
     expect(labels(at('bar.trade.|'))).toContain('enter')
     expect(labels(at('bar.trade.ex|'))).toContain('exit')
   })
+  it('inside the quotes of bar.data( the ids of UCT’s data are offered, each with what it is', () => {
+    const r = at("const rs = bar.data('EV-F|")
+    expect(r.from).toBe("const rs = bar.data('".length)
+    const rs = r.options.find((o) => o.label === 'EV-FRR-D0')
+    expect(rs).toBeTruthy()
+    expect(rs.info.length).toBeGreaterThan(5)
+    expect(labels(at('bar.data("|'))).toContain('EV-FSI-D0')
+    expect(at("bar.data('X') + foo|")).toBeNull()
+  })
   it('⛔ nothing is offered anywhere else: plain words, another object’s members, a word ending in bar', () => {
     expect(at('const leng|')).toBeNull()
     expect(at('foo.ta.|')).toBeNull()

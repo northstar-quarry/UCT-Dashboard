@@ -7,6 +7,9 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { useState } from 'react'
 import ScriptCodeView from './ScriptCodeView'
+import { saveFile } from '../../../../lib/saveFile'
+
+vi.mock('../../../../lib/saveFile', async (orig) => ({ ...(await orig()), saveFile: vi.fn(async () => 'download') }))
 import { CODE_WORDS, JS_CHECK_MS, fileNameOf } from './scriptCodeWords'
 
 const SOURCE = "indicator({ name: 'Stop', outputs: { s: { type: 'line' } }, compute(bar) { return { s: 1 } } })"
@@ -33,7 +36,7 @@ const type = (text) => fireEvent.change(box(), { target: { value: text } })
 const settle = async (ms = JS_CHECK_MS) => { await act(async () => { vi.advanceTimersByTime(ms) }); await act(async () => {}) }
 
 beforeEach(() => { vi.useFakeTimers() })
-afterEach(() => { cleanup(); vi.useRealTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers(); saveFile.mockClear() })
 
 describe('before anything is typed', () => {
   it('shows the program, says it is the one on the chart, and has nothing to apply or discard', () => {
@@ -79,6 +82,15 @@ describe('while the member types', () => {
     type(text)
     await settle()
     expect(status().textContent).toBe('The chart cannot run this: TypeError: not a function, line 1. bar.ta.smaa is not something a program can call. Did you mean bar.ta.sma?')
+  })
+  it('a program that runs with a slip in its declaration is valid, and the slip is listed', async () => {
+    mount({ check: vi.fn(async () => ({ ok: true, notes: ['Output “x”: \'sparkle\' is not an output type, so it is drawn as a plain line.'] })) })
+    type(`${SOURCE} // slip`)
+    await settle()
+    expect(status().getAttribute('data-state')).toBe('valid')
+    expect(screen.getByTestId('create-indicator-js-notes').textContent).toContain('is not an output type')
+    type(`${SOURCE} // slip fixed`)
+    expect(screen.queryByTestId('create-indicator-js-notes')).toBeNull()
   })
   it('⛔ an answer about text the member has since changed is dropped', async () => {
     let release
@@ -163,10 +175,25 @@ describe('the program as a file', () => {
     expect(fileNameOf('')).toBe('indicator.js')
     expect(fileNameOf('***')).toBe('indicator.js')
   })
-  it('Copy offers the text as typed, and Download is there', () => {
+  it('Copy offers the text as typed', () => {
     mount()
     expect(screen.getByTestId('create-indicator-js-copy').textContent).toBe('Copy code')
-    expect(screen.getByTestId('create-indicator-js-download').textContent).toBe('Download .js')
+  })
+  it('Download hands the text AS TYPED to the app’s one download door, named for the indicator', async () => {
+    mount()
+    type(`${SOURCE} // mine`)
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-download')) })
+    expect(saveFile).toHaveBeenCalledTimes(1)
+    const [blob, filename] = saveFile.mock.calls[0]
+    expect(filename).toBe('stop-line.js')
+    expect(await blob.text()).toBe(`${SOURCE} // mine`)
+    expect(screen.queryByTestId('create-indicator-js-download-problem')).toBeNull()
+  })
+  it('a download the app refuses is said, in its words', async () => {
+    saveFile.mockRejectedValueOnce(new Error('This file is too large to save in the app.'))
+    mount()
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-download')) })
+    expect(screen.getByTestId('create-indicator-js-download-problem').textContent).toBe('This file is too large to save in the app.')
   })
 })
 

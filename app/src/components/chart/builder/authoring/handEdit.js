@@ -16,7 +16,8 @@
 // ⛔ THE VERDICT IS THE SANDBOX'S: a program that does not run is never applied, and its error is the sandbox's words.
 // ⛔ NOTHING IS SAVED HERE: an applied edit is drawn on the chart and waits for the member's Save, like any answer.
 import { cornerMetaOf, rememberCorner } from './tablePlace'
-import { RUNS_EDITED, checkJs, definitionFromScript } from './jsScriptAnswer'
+import { RUNS_EDITED, checkJs, definitionFromScript, storedInputOf } from './jsScriptAnswer'
+import { OUTPUT_TYPES, SETTING_TYPES } from './scriptTypes'
 import { SCRIPT_LANES, scriptOfEntry } from './workingScript'
 
 /** How many of the chart's newest bars the look-while-typing runs over. Apply runs all of them. */
@@ -50,10 +51,34 @@ export function readError(error) {
   return { message: text, line: at ? Number(at[1]) : null }
 }
 
-/** The look while the member types: `{ok: true}` or `{ok: false, error}`. Never throws. */
+/**
+ * ⭐ WHAT RUNS BUT IS NOT WHAT THE MEMBER WROTE. The sandbox takes two slips without a word: an output whose `type` it does
+ * not know is drawn as a plain line, and a setting the panel cannot hold (an unknown `type`, a choice whose default is
+ * not one of its options, a colour that is not hex) is left out of the panel, so nobody can change it. Read off the
+ * sandbox's own reading of the declaration (`meta`), never the text: each is said in a sentence, by the member's key.
+ * @returns {string[]}
+ */
+export function declarationNotes(meta) {
+  const notes = []
+  for (const [key, o] of Object.entries((meta && meta.outputs) || {})) {
+    if (o && !OUTPUT_TYPES.includes(o.type)) {
+      notes.push(`Output “${key}”: '${String(o.type)}' is not an output type, so it is drawn as a plain line. The types are ${OUTPUT_TYPES.join(', ')}.`)
+    }
+  }
+  for (const [key, s] of Object.entries((meta && meta.inputs) || {})) {
+    if (storedInputOf(key, s)) continue
+    const type = s && typeof s.type === 'string' ? s.type : ''
+    notes.push(SETTING_TYPES.includes(type)
+      ? `Setting “${key}” will not appear in the settings panel: its default is not a value a '${type}' setting can hold.`
+      : `Setting “${key}” will not appear in the settings panel: '${type}' is not a setting type. The types are ${SETTING_TYPES.join(', ')}.`)
+  }
+  return notes
+}
+
+/** The look while the member types: `{ok: true, notes}` or `{ok: false, error}`. Never throws. */
 export async function quickCheckJs(source, chart) {
   const r = await checkJs(source, chart, { maxBars: QUICK_BARS, panes: false })
-  return r.ok ? { ok: true } : { ok: false, error: r.error }
+  return r.ok ? { ok: true, notes: declarationNotes(r.meta) } : { ok: false, error: r.error }
 }
 
 /**
@@ -83,7 +108,7 @@ function nameOf(meta, prior) {
 /**
  * Apply a hand-typed program in place of the working script.
  * `prior`: the working script (`{source, name, replacesBench?}`); `priorDefinition`: the definition it was drawn from.
- * @returns {Promise<{ok: true, changed: boolean, definition?: object, entry?: object} | {ok: false, error: string}>}
+ * @returns {Promise<{ok: true, changed: boolean, notes?: string[], definition?: object, entry?: object} | {ok: false, error: string}>}
  */
 export async function applyHandEdit(source, { chart, prior = null, priorDefinition = null } = {}) {
   if (typeof source !== 'string' || !source.trim()) return { ok: false, error: 'There is no code to apply.' }
@@ -97,7 +122,7 @@ export async function applyHandEdit(source, { chart, prior = null, priorDefiniti
   const corner = priorMeta.tableCorner ? cornerMetaOf(source, { words: '', prior: prior ? prior.source : null }) : {}
   const definition = { ...built, meta: { ...built.meta, ...corner } }
   rememberCorner(source, definition.meta)
-  return { ok: true, changed: true, definition, entry: { role: 'uct', kind: 'script-js', said: HAND_EDIT_SAID, handEdit: true,
+  return { ok: true, changed: true, notes: declarationNotes(check.meta), definition, entry: { role: 'uct', kind: 'script-js', said: HAND_EDIT_SAID, handEdit: true,
     lines: [RUNS_EDITED],
     jsScript: { source, name, runs: true, definition, ...(prior && prior.replacesBench ? { replacesBench: true } : {}) } } }
 }

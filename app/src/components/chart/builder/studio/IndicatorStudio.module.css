@@ -224,6 +224,23 @@
   border: 1px solid var(--menu-border, #2a2a2e); border-radius: 8px; font: 12px/1.5 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); }
 /* (2026-12-27) a JavaScript indicator's program before the editor arrives: code keeps its own lines */
 .jsCodeInput { white-space: pre; overflow: auto; tab-size: 2; min-height: 240px; }
+/* (2026-12-27) what runs but is not what was written: an unknown output type, a setting the panel cannot hold */
+.codeNotes { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #e0b45c; }
+/* (2026-12-27) the reference under a JavaScript indicator's code (`ScriptReference.jsx`) */
+.refSearch { width: 100%; box-sizing: border-box; margin: 8px 0; padding: 7px 10px; background: #0a0a0b; color: var(--menu-text, #ededed);
+  border: 1px solid var(--menu-border, #2a2a2e); border-radius: 8px; font: inherit; font-size: 12.5px; }
+.refSearch:focus { outline: none; border-color: color-mix(in srgb, var(--menu-accent, #dcbb5e) 60%, transparent); }
+.refGroup { margin: 6px 0; font-size: 12.5px; }
+.refGroup > summary { cursor: pointer; font-weight: 600; color: var(--menu-text, #ededed); }
+.refCount { font-weight: 400; color: var(--menu-text-faint, #93939a); }
+.refList { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.refRow { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.refName { max-width: 100%; padding: 3px 6px; border: 1px solid var(--menu-border, #2a2a2e); border-radius: 6px; background: #0a0a0b; color: var(--menu-text, #ededed);
+  font: 12px/1.45 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); text-align: left; cursor: pointer; white-space: pre-wrap; overflow-wrap: anywhere; }
+.refName:hover { border-color: color-mix(in srgb, var(--menu-accent, #dcbb5e) 60%, transparent); }
+.refDetail { font: 11.5px/1.4 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); color: var(--menu-text-faint, #93939a); overflow-wrap: anywhere; }
+.refNote { font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }
+@media (max-width: 1024px) { .refName { min-height: var(--tap-min, 44px); } }
 .codeInput:focus { outline: none; border-color: color-mix(in srgb, var(--menu-accent, #dcbb5e) 60%, transparent); }
 .codeInput[readonly] { color: var(--menu-text-dim, #b4b4ba); }
 .codeStatus { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }

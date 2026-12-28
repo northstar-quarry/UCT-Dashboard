@@ -3,7 +3,7 @@
 // A JavaScript indicator changed by hand, in the REAL sandbox (no stub): what is looked at while typing, what Apply
 // leaves in the conversation, and what a program that does not run is told.
 import { describe, expect, it } from 'vitest'
-import { HAND_EDIT_SAID, QUICK_BARS, applyHandEdit, carrierOf, declaredDataOf, quickCheckJs, readError } from './handEdit'
+import { HAND_EDIT_SAID, QUICK_BARS, applyHandEdit, carrierOf, declarationNotes, declaredDataOf, quickCheckJs, readError } from './handEdit'
 import { RUNS_EDITED, checkJs, definitionFromScript } from './jsScriptAnswer'
 import { currentScriptOf, scriptUndoEntry } from './workingScript'
 
@@ -48,7 +48,7 @@ describe('an error as the member reads it', () => {
 
 describe('the look while typing', () => {
   it('a program that runs is ok; one that does not is told the sandbox’s words, with its line', async () => {
-    expect(await quickCheckJs(program(10), CHART)).toEqual({ ok: true })
+    expect(await quickCheckJs(program(10), CHART)).toEqual({ ok: true, notes: [] })
     const bad = await quickCheckJs(program(10, 'nope()'), CHART)
     expect(bad.ok).toBe(false)
     expect(bad.error).toMatch(/^script:runtime: ReferenceError/)
@@ -61,7 +61,7 @@ describe('the look while typing', () => {
   })
   it(`runs the chart’s newest ${QUICK_BARS} bars, where Apply’s check runs them all`, async () => {
     const counting = `indicator({ name: 'Count', outputs: { n: { type: 'line' } }, compute(bar) { if (bar.count !== ${QUICK_BARS}) throw new Error('saw ' + bar.count); return { n: 1 } } })`
-    expect(await quickCheckJs(counting, CHART)).toEqual({ ok: true })
+    expect(await quickCheckJs(counting, CHART)).toEqual({ ok: true, notes: [] })
     const full = await checkJs(counting, CHART)
     expect(full.ok).toBe(false)
     expect(full.error).toContain('saw 600')
@@ -115,7 +115,7 @@ describe('Apply', () => {
   })
   it('⛔ a program with nothing drawn in a pane it names is refused by Apply as an answer is; the look while typing leaves that to Apply', async () => {
     const twoPanes = `indicator({ name: 'Two', pane: 'own', outputs: { a: { type: 'line' }, b: { type: 'value', pane: 'price' } }, compute(bar) { return { a: 1, b: 2 } } })`
-    expect(await quickCheckJs(twoPanes, CHART)).toEqual({ ok: true })
+    expect(await quickCheckJs(twoPanes, CHART)).toEqual({ ok: true, notes: [] })
     const out = await applyHandEdit(twoPanes, { chart: CHART, prior: PRIOR })
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/^script:pane-empty: the price pane holds no drawn output/)
@@ -128,6 +128,40 @@ describe('Apply', () => {
   it('a script that took the formula’s place still stands in its place', async () => {
     const out = await applyHandEdit(program(50), { chart: CHART, prior: { ...PRIOR, replacesBench: true } })
     expect(out.entry.jsScript.replacesBench).toBe(true)
+  })
+})
+
+describe('what runs but is not what was written', () => {
+  const slips = `indicator({ name: 'Slips',
+    inputs: { n: { type: 'integer', default: 3 }, len: { type: 'int', default: 5 } },
+    outputs: { x: { type: 'histogramm' }, y: { type: 'line' } },
+    compute(bar) { return { x: 1, y: 2 } } })`
+  it('an unknown output type and a setting the panel cannot hold are each said, by the member’s own key', async () => {
+    const r = await quickCheckJs(slips, CHART)
+    expect(r.ok).toBe(true)
+    expect(r.notes).toHaveLength(2)
+    expect(r.notes[0]).toMatch(/^Output “x”: 'histogramm' is not an output type, so it is drawn as a plain line\. The types are line, /)
+    expect(r.notes[1]).toMatch(/^Setting “n” will not appear in the settings panel: 'integer' is not a setting type\. The types are int, /)
+  })
+  it('a setting of a known type whose default the panel cannot hold is said as that', () => {
+    expect(declarationNotes({ outputs: {}, inputs: { tint: { type: 'color', default: 'nope' } } }))
+      .toEqual(["Setting “tint” will not appear in the settings panel: its default is not a value a 'color' setting can hold."])
+  })
+  it('what the sandbox itself refuses (a choice whose default is not an option) is an error, not a note', async () => {
+    const r = await quickCheckJs(slips.replace("len: { type: 'int', default: 5 }", "kind: { type: 'choice', options: ['A', 'B'], default: 'C' }"), CHART)
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/kind/)
+  })
+  it('⛔ the notes are true: the output IS drawn as a line and those settings ARE missing from the definition', async () => {
+    const out = await applyHandEdit(slips, { chart: CHART, prior: PRIOR })
+    expect(out.ok).toBe(true)
+    expect(out.notes).toHaveLength(2)
+    expect(out.definition.plots.find((p) => p.key === 'x').style).toBe('line')
+    expect(out.definition.inputs.map((i) => i.key)).toEqual(['len'])
+  })
+  it('a program with nothing slipped has no notes', async () => {
+    expect((await applyHandEdit(program(50), { chart: CHART, prior: PRIOR })).notes).toEqual([])
+    expect(declarationNotes(null)).toEqual([])
   })
 })
 
