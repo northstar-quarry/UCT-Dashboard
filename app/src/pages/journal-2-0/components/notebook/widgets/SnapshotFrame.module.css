@@ -310,6 +310,13 @@
   font-size: var(--text-base);
   font-weight: 400;
 }
+/* What stands under a name, in its own cell. */
+.under {
+  display: block;
+  color: var(--set-dim);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
 /* Who can see this line, behind it. */
 .only {
   display: inline-flex;

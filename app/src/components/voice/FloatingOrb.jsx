@@ -24,6 +24,8 @@ const COACHMARK_KEY = 'voice.orb.coachmarkSeen'
 const COACHMARK_TOUCH_MS = 8000
 const DRAG_THRESHOLD_PX = 5
 const EDGE_PADDING_PX = 8
+/** The pages anybody with the link can read: journal-2-0/lib/{noteShareLink,notePublishLink,trackRecordLink}.js. */
+const PUBLIC_PAGE = /^\/(share\/n|p|track)\//
 const IDLE_TUCK_MS = 4000
 // App defect N2 (2026-12-20): on a touch screen the full 64 px orb sat over data for its first 4 s on every page (the
 // UCT 20 rating column, Today's Movers %, the Options Flow card amounts). On touch the orb now STARTS tucked and
@@ -320,6 +322,9 @@ export default function FloatingOrb({ context = 'global' }) {
   // Hide entirely when a modal/sheet is open (so the orb never covers its bottom
   // CTA on mobile) — unless we're mid live call.
   if (scrollLocked && !inSession) return actionsOpen ? actionsSheet : null
+  // Nor on a page anybody can read (a shared note, a published page, a track record): it is not part of the app, and a
+  // member who opens one sees what a visitor sees.
+  if (PUBLIC_PAGE.test(pathname) && !inSession) return null
   // Tuck the orb away while scrolling or idle — but never during a live call,
   // a drag, or while the pointer/focus is on it (hover always wins the tuck).
   // Nor while the first-run card is up: a tucked orb is a 14 px sliver, and the card

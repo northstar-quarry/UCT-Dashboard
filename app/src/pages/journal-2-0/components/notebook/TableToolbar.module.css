@@ -5,6 +5,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  width: max-content;
   max-width: calc(100vw - 16px);
   padding: 2px;
   background: var(--set-raised);

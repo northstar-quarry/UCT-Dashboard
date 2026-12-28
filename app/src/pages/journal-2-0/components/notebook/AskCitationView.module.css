@@ -66,6 +66,7 @@
     /* The panel's chip is 44 px wide as well, inside a clear border; a chip in a line of prose has neither
        (the 30 px the geometry above is worked out from). */
     min-width: 0;
+    margin: 0 2px;
     padding: 0 8px;
     border: 0;
     border-radius: var(--radius-sm);

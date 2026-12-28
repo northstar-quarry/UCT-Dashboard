@@ -13,7 +13,8 @@
   display: inline-flex; align-items: center; gap: 4px;
   /* 24 px is WCAG 2.5.8's floor. Rail: a11y/targetFloors.test.js. */
   min-height: 24px;
-  padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-dim); font: 500 var(--text-base) var(--font-sans, inherit); cursor: pointer;
+  /* its words, and not its hover ground, line up with the title when it wraps to a row of its own */
+  margin-left: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-dim); font: 500 var(--text-base) var(--font-sans, inherit); cursor: pointer;
 }
 .toggle:hover { background: var(--set-soft); color: var(--set-bright); }
 .toggle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }

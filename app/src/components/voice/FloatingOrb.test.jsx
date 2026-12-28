@@ -18,6 +18,16 @@ describe('FloatingOrb', () => {
     expect(btn.getAttribute('aria-label')).toMatch(/conversation/i)
   })
 
+  it('is not on a page anybody can read, so a member sees there what a visitor sees', () => {
+    for (const at of ['/share/n/abc', '/p/my-plan', '/p/my-plan/n/7', '/track/abc']) {
+      const { container, unmount } = renderWithProviders(<FloatingOrb />, { route: at })
+      expect(container.querySelector('button'), at).toBeNull()
+      unmount()
+    }
+    const { container } = renderWithProviders(<FloatingOrb />, { route: '/journal/share' })
+    expect(container.querySelector('button')).toBeTruthy()
+  })
+
   it('mounts the orb component', () => {
     const { container } = renderWithProviders(<FloatingOrb />)
     expect(container.querySelector('button')).toBeTruthy()

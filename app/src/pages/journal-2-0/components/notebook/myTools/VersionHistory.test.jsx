@@ -151,7 +151,7 @@ describe('Version history', () => {
     ])
     await askRestore(2)
     await waitFor(() => expect(within(revRow(2)).getByTestId('restore-confirm')).toHaveTextContent(S_CONFLICT))
-    expect(announce).toHaveBeenCalledWith(S_CONFLICT, 'error')
+    expect(announce).toHaveBeenCalledWith(S_CONFLICT, 'quiet')
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(net.calls.some((c) => c.method === 'GET' && c.path === '/w1')).toBe(true))
     // The next restore carries the fresh etag.

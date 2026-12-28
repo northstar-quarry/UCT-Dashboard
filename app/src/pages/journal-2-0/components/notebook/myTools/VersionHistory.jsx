@@ -197,7 +197,7 @@ export default function VersionHistory({ d, onBack, subBackRef, announce, onChan
   const refused = (got, where = {}) => {
     if (got.code === 'unavailable') { onGone?.(actionFailure(got)); return }
     const text = actionFailure(got)
-    say(text, 'error')
+    say(text, 'quiet')   // it stands beside its control: on screen once, still announced
     setError({ ...where, text, conflict: got.code === 'conflict' })
   }
 

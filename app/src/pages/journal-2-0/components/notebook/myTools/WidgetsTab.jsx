@@ -97,7 +97,7 @@ function RenamePanel({ d: initial, onBack, onDone, onGone, onReloaded, say }) {
   const fail = (got) => {
     if (got.code === 'unavailable') { onGone(actionFailure(got)); return }
     const text = actionFailure(got)
-    say(text, 'error')
+    say(text, 'quiet')   // the sentence stands under the field: on screen once, still announced
     setError({ text, conflict: got.code === 'conflict' })
   }
   const save = async (e) => {
@@ -405,8 +405,9 @@ export default function WidgetsTab({ defId = null, seek = 0, editor = null, uid 
     setBusyId(null)
     if (!got.ok) {
       if (got.code === 'unavailable') { gone(actionFailure(got)); return }
-      say(actionFailure(got), 'error')
-      if (view.kind === 'archive') setPanelError(actionFailure(got))
+      const beside = view.kind === 'archive'   // the panel says it beside its button: on screen once
+      say(actionFailure(got), beside ? 'quiet' : 'error')
+      if (beside) setPanelError(actionFailure(got))
       return
     }
     returnTo.current = null

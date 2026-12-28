@@ -63,5 +63,6 @@
 }
 @media (max-width: 640px) {
   .head { gap: 0; }
+  .head .tabs { margin-left: -4px; }
   .head .tab { padding: 0 4px; }
 }

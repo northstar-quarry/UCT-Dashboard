@@ -187,7 +187,7 @@ describe('BuiltWidgetEmbed', () => {
   it('an empty payload shows its sentence, never a zero or a blank chart', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, count: 0, value: { v1: null, n1: 0, s1: '', n: 0 },
       empty: 'No closed trades in this range. Widen the range, or log a trade.' })} />)
-    expect(screen.getByText('No closed trades in this range. Widen the range, or log a trade.')).toBeInTheDocument()
+    expect(document.body).toHaveTextContent('No closed trades in this range. Widen the range, or log a trade.')
     expect(screen.queryByTestId('built-number-view')).toBeNull()
     expect(screen.queryByText('$0.00')).toBeNull()
   })
@@ -203,7 +203,6 @@ describe('BuiltWidgetEmbed', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
     expect(rowNames()).toEqual(['See it now', 'Change', 'Show on shared pages', 'Show as table', 'How this is made', 'Manage this widget'])
     expect(menuRow('Show on shared pages')).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByText('Your closed trades in the Journal.')).toBeInTheDocument()
     await settled()
   })
 
@@ -457,10 +456,20 @@ describe('BuiltWidgetEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('an empty closed-trades widget offers Log a trade', () => {
+  it('an empty closed-trades widget asks for a trade once, and that is the link', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, count: 0, value: { v1: null, n1: 0, s1: '', n: 0 },
       empty: 'No closed trades in this range. Widen the range, or log a trade.' })} />)
-    expect(screen.getByRole('link', { name: 'Log a trade' })).toHaveAttribute('href', '/journal/trades')
+    expect(screen.getByRole('link', { name: 'log a trade' })).toHaveAttribute('href', '/journal/trades')
+    expect(document.body.textContent.match(/log a trade/gi)).toHaveLength(1)
+  })
+
+  it('the foot says only what the name leaves open: one account, never "all" and never where the trades are from', () => {
+    const { unmount } = render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, scopeLabel: 'All my accounts' })} />)
+    expect(screen.queryByText(/All my accounts/)).toBeNull()
+    expect(screen.queryByText(/Your closed trades in the Journal/)).toBeNull()
+    unmount()
+    render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, scopeLabel: 'Main account' })} />)
+    expect(screen.getByText(/Main account/)).toBeInTheDocument()
   })
 
   it('the notice and footnotes render under the body', () => {

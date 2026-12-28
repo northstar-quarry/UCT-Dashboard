@@ -17,11 +17,11 @@
     height: 56px;
     min-width: var(--tap-min);
     min-height: var(--tap-min);
-    border: 1px solid var(--text-bright);
+    border: 1px solid var(--set-outline);
     border-radius: var(--radius-pill);
-    background: var(--text-bright);
-    color: var(--bg);
-    box-shadow: var(--shadow-popover);
+    background: var(--set-raised);
+    color: var(--set-bright);
+    box-shadow: var(--set-shadow);
     cursor: pointer;
   }
 }

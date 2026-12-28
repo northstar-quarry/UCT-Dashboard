@@ -113,7 +113,7 @@ function RenamePanel({ kind, d: initial, onBack, onDone, onGone, onConflict, say
   const fail = (got) => {
     if (got.code === 'missing') { onGone(failText(got)); return }
     const text = failText(got)
-    say(text, 'error')
+    say(text, 'quiet')   // the sentence stands under the field: on screen once, still announced
     setError({ text, conflict: got.code === 'conflict' })
     if (got.code === 'conflict') onConflict?.()
   }
@@ -124,7 +124,7 @@ function RenamePanel({ kind, d: initial, onBack, onDone, onGone, onConflict, say
     const check = !clean ? (kind === 'routine' ? CHECK.routineName : CHECK.trackerName)
       : charCount(clean) > NAME_MAX ? CHECK.nameLong : ''
     if (check) {
-      say(check, 'error')
+      say(check, 'quiet')
       setError({ text: check, conflict: false })
       input.current?.focus()
       return
@@ -387,8 +387,9 @@ export default function ToolsTab({ kind, navigate = null, onCloseAll }) {
     setBusyId(null)
     if (!got.ok) {
       if (got.code === 'missing') { gone(failText(got)); return }
-      say(failText(got), 'error')
-      if (view.kind === 'archive') setPanelError(failText(got))
+      const beside = view.kind === 'archive'   // the panel says it beside its button: on screen once
+      say(failText(got), beside ? 'quiet' : 'error')
+      if (beside) setPanelError(failText(got))
       return
     }
     returnTo.current = null
@@ -410,7 +411,7 @@ export default function ToolsTab({ kind, navigate = null, onCloseAll }) {
     setBusyId(null)
     if (!got.ok) {
       if (got.code === 'missing') { gone(failText(got)); return }
-      say(failText(got), 'error')
+      say(failText(got), 'quiet')
       setPanelError(failText(got))
       return
     }

@@ -175,7 +175,7 @@
   .crowdRow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 4px 16px; }
   .crowdTrack { grid-row: 2; }
   .crowdDate { display: none; }
-  .cotSector thead th:not(:first-child) { width: 40px; }
+  .cotSector thead th:not(:first-child) { width: 44px; }
 }
 @container (max-width: 460px) {
   .root:is([data-visual='week'], [data-visual='cotmap'], [data-visual='crowded'], [data-visual='similar'], [data-visual='indexes'])[data-sized] { min-height: 0; }

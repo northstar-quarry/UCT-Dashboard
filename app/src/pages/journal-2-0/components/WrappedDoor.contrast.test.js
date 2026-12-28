@@ -73,8 +73,8 @@ describe('what can be pressed on the report’s paper', () => {
 
   it('control: a pale ink and a pale ring are seen, and a name the paper forgot is an error', () => {
     const was = { ...wrap }
-    Object.assign(wrap, { '--set-rest': '#aaaaaa', '--ut-gold': '#dcbb5e' })
-    expect(new Set(failing(found, PAPER).map((f) => f.name))).toEqual(new Set(['--set-rest', '--ut-gold']))
+    Object.assign(wrap, { '--set-rest': '#aaaaaa', '--set-ring': '#dcdcdc' })
+    expect(new Set(failing(found, PAPER).map((f) => f.name))).toEqual(new Set(['--set-rest', '--set-ring']))
     delete wrap['--set-rest']
     expect(() => failing(found, PAPER)).toThrow('the paper has no ink for --set-rest')
     Object.assign(wrap, was)

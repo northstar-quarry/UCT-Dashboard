@@ -8,7 +8,7 @@
   --set-line: #e2e2e2; --set-edge: #cfcfcf; --set-outline: #b5b5b5; --field-edge: #767676;
   --set-card: #ffffff; --set-raised: #f6f6f6; --set-well: #ffffff;
   --set-soft: #f1f1f1; --set-soft-hi: #e6e6e6; --set-soft-top: #e6e6e6; --set-soft-top-hi: #dadada;
-  --set-up: #17723a; --set-down: #b3261e; --set-bad: #b3261e; --ut-gold: #7a5f16;
+  --set-up: #17723a; --set-down: #b3261e; --set-bad: #b3261e; --ut-gold: #7a5f16; --set-ring: #5c5c5c;
   box-sizing: border-box; max-width: 900px; min-height: 100%; margin: 0 auto; padding: 16px 48px 48px;
   background: #ffffff; color: var(--text); color-scheme: light;
   font-family: var(--font-sans); font-size: 13px; line-height: 1.5;

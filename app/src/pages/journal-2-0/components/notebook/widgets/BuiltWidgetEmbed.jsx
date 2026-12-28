@@ -6,7 +6,7 @@ import {
   BUILT_KIND, DEFS_URL, FAILED_SENTENCE, getJson, postJson, runBuilt, builtRefreshParams, failureText,
   loadShelf, placedShelfRev,
 } from '../../../lib/builtWidgets'
-import SnapshotFrame, { useSnapshotFrame, accountSourceLine, snapshotStyles as s } from './SnapshotFrame'
+import SnapshotFrame, { useSnapshotFrame, snapshotStyles as s } from './SnapshotFrame'
 import NumberView from './builtViews/NumberView'
 import TableView from './builtViews/TableView'
 import TableAlt from './builtViews/TableAlt'
@@ -56,6 +56,11 @@ export const CHECK_FAILED_SENTENCE = "Couldn't check for updates."
 export const UNAVAILABLE_SENTENCE = 'Not available right now.'
 
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/** How an empty closed-trades widget's sentence ends (the engine's words, as in board/EngineWidget.jsx). */
+const ASKS = 'log a trade.'
+/** The engine's name for "no account chosen" (widget_engine/payload.py S_ALL_ACCOUNTS): what a card reads unless it says otherwise. */
+const ALL_ACCOUNTS = 'All my accounts'
 
 /** The member's subtitle from the frozen plan (display.subtitle), or ''. */
 const subtitleOf = (p) => (isRecord(p.def?.display) && typeof p.def.display.subtitle === 'string'
@@ -207,14 +212,16 @@ export default function BuiltWidgetEmbed({
 
   const view = typeof p.view === 'string' && Object.hasOwn(VIEWS, p.view) ? p.view : 'number'
   const empty = typeof p.empty === 'string' && p.empty && !p.tooLarge ? p.empty : null
+  const asks = !!empty && p.sourceKey === 'closed_trades' && empty.endsWith(ASKS)
   const shared = p.share === true
   // The name often carries the period already ("Net P&L, all time"): what it says is not said again.
   const title = String(frame.title || '')
   const period = typeof p.rangeLabel === 'string' && p.rangeLabel ? title.toLowerCase().lastIndexOf(`, ${p.rangeLabel.toLowerCase()}`) : -1
   const subtitle = shared ? '' : subtitleOf(p)
   const extra = Number(p.truncated) > 0 ? `${p.truncated} more not shown.` : ''
-  // One line at the foot: whose trades, over which period, and where they are from.
-  const sourceLine = [shared ? null : p.scopeLabel, period < 0 ? p.rangeLabel : null, accountSourceLine(p), extra]
+  // One line at the foot, for what the name leaves open: one account and not all of them, a period the name does not say, rows
+  // left out. Where the numbers come from is the member's own choice (How this is made, in the card's menu): not said on every card.
+  const sourceLine = [shared || p.scopeLabel === ALL_ACCOUNTS ? null : p.scopeLabel, period < 0 ? p.rangeLabel : null, extra]
     .filter((x) => typeof x === 'string' && x).join(' · ') || null
   // Show as table is a row on the member's own page; a public page draws the result only (the W8.7 walk fix).
   const canToggle = !empty && view !== 'table' && !shareView
@@ -246,8 +253,10 @@ export default function BuiltWidgetEmbed({
     drawn = 'empty'
     body = (
       <p className={s.empty}>
-        {empty}
-        {p.sourceKey === 'closed_trades' && <>{' '}<a className={s.link} href={LOG_TRADE_HREF}>Log a trade</a></>}
+        {/* "…, or log a trade." is the link's own words: said once, as on a board (board/EngineWidget.jsx) */}
+        {asks ? empty.slice(0, -ASKS.length) : empty}
+        {asks ? <><a className={s.link} href={LOG_TRADE_HREF}>{ASKS.slice(0, -1)}</a>.</>
+          : p.sourceKey === 'closed_trades' && <>{' '}<a className={s.link} href={LOG_TRADE_HREF}>Log a trade</a></>}
       </p>
     )
   } else if (asTable && canToggle) {
@@ -267,7 +276,7 @@ export default function BuiltWidgetEmbed({
 
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="built-widget-embed">
-      <SnapshotFrame {...frame} share={frame.share && !shareView} sourceLine={sourceLine}>
+      <SnapshotFrame {...frame} share={frame.share && !shareView} sourceDetail={null} sourceLine={sourceLine}>
         <div className={styles.wrap} data-jboard="">
           <BuiltRows params={p} editor={editor} getPos={getPos} onApplyLatest={applyLatest}
             table={canToggle ? asTable : null} onTable={setAsTable} mine={frame.editable && !shared && !shareView} />

@@ -538,7 +538,7 @@ describe('ExamplesGallery: Start from an example', () => {
     expect(onClose).toHaveBeenCalled()
     // ...and the real widget in the note shows its spec 5.9 empty sentence, never a zero.
     const placed = render(<BuiltWidgetEmbed attrs={widgetEmbedNode('builtWidget', inserted).attrs} />).container
-    expect(within(placed).getByText(/No closed trades in this range\. Widen the range, or log a trade\./)).toBeInTheDocument()
+    expect(placed).toHaveTextContent('No closed trades in this range. Widen the range, or log a trade.')
     expect(within(placed).queryByText(SAMPLE_RIBBON)).toBeNull()
   })
 

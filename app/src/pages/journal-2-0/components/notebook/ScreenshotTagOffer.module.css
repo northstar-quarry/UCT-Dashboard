@@ -7,6 +7,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  width: max-content;   /* its place is worked out from its width, so the width may not depend on its place */
   max-width: calc(100vw - 16px);
   padding: 4px;
   border: 1px solid var(--set-outline);

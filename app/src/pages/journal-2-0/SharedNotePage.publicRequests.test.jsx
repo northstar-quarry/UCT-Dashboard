@@ -171,6 +171,6 @@ describe('a keyboard user can see where focus is on the public page', () => {
   it('links and the document show a visible ring on keyboard focus', () => {
     expect(rules).toMatch(/\.ProseMirror a:focus-visible\)/)
     expect(rules).toMatch(/\.ProseMirror:focus-visible\)/)
-    expect(rules).toMatch(/outline:\s*2px solid var\(--ut-gold\)/)
+    expect(rules).toMatch(/outline:\s*2px solid var\(--set-ring\)/)
   })
 })

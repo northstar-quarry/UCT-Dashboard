@@ -712,7 +712,8 @@
     margin: 0;
     padding: 0;
     justify-content: center;
-    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--set-dim);
   }
   .wrap[data-note-open] > .noteFoldersBtn .sidebarToggleLabel { display: none; }
   .wrap[data-note-open] .mainNote [data-note-header] { padding-left: calc(2 * var(--tap-min) + 2 * var(--space-sm)); }
@@ -729,9 +730,9 @@
     margin: 0;
     padding: 0;
     background: transparent;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    color: var(--text-bright);
+    border: 0;
+    border-radius: var(--radius-md);
+    color: var(--set-dim);
     font-family: inherit;
     font-size: 14px;
     font-weight: 600;

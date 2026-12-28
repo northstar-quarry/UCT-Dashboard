@@ -193,7 +193,7 @@
   gap: 2px;
 }
 .sourcesTitle {
-  padding: 0 8px;
+  padding: 0;
   font-size: var(--text-base);
   font-weight: 600;
   color: var(--set-dim);
@@ -203,7 +203,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  /* the row's shade reaches past the words, which start where the answer's do */
+  width: calc(100% + 16px);
+  margin: 0 -8px;
   padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-md);
@@ -293,8 +295,10 @@
      run-together chips `[1][2]` each keep their own source (the in-note chip's `::after`
      extension once let `[2]` open source 3; see AskCitationView.module.css, which hands this
      width back for a chip inside a line of prose). */
-  /* The box is the finger's; what is drawn is the small chip inside its clear border. */
-  .citationChip { min-width: var(--tap-min, 44px); padding: 2px 8px; border: 9px solid transparent; border-radius: var(--radius-xl); background-clip: padding-box; text-align: center; }
+  /* The box is the finger's; what is drawn is the small chip inside its clear border. The clear part reaches a little over the
+     words beside it and the lines above and below, so the sentence keeps its spacing; it never covers a chip that is drawn. */
+  .citationChip { min-width: var(--tap-min, 44px); margin: -4px; padding: 0 8px; border: solid transparent; border-width: 11px 9px; border-radius: calc(var(--radius-xl) + var(--radius-sm)); background-clip: padding-box; text-align: center; }
+  .citationChip + .citationChip { margin-left: 4px; }
 }
 
 /* PHONE / TOUCH — geometry belongs to `Sheet` now (see PanelShell). A

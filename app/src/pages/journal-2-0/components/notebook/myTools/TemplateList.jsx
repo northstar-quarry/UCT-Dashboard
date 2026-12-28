@@ -246,7 +246,7 @@ export default function TemplateList({ filter = 'archived', onCloseAll, onChange
     setBusyId(null)
     if (got.ok) { done(got.data); return }
     if (got.code === 'unavailable') { gone(); return }
-    say(got.message, 'error')
+    say(got.message, got.onRow ? 'quiet' : 'error')   // a refusal the row itself shows is on screen once
   }
   const unarchive = (d) => act(d, () => unarchiveTemplate(d.id), () => {
     focusPast('archived', d.id)
@@ -259,7 +259,10 @@ export default function TemplateList({ filter = 'archived', onCloseAll, onChange
   // be sent or read (offline, network) is only said.
   const undelete = (d) => act(d, async () => {
     const got = await restoreTemplate(d.id)
-    if (!got.ok && got.code === 'invalid' && mounted.current) setRefused((r) => ({ ...r, [d.id]: got.message }))
+    if (!got.ok && got.code === 'invalid' && mounted.current) {
+      setRefused((r) => ({ ...r, [d.id]: got.message }))
+      return { ...got, onRow: true }
+    }
     return got
   }, (data) => {
     // m-6: an answer that does not say (no `archivedAt` key: restore_style's early return when another tab restored it

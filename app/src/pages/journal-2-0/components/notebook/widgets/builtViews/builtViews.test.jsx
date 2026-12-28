@@ -1261,6 +1261,22 @@ describe('wave 10 keys in the built views (Task 10.18)', () => {
     expect(r.container.querySelector('[data-testid="built-number-stop"]')).toBeNull()
   })
 
+  it('no trade stands under a quadrant\'s caption: the words take a free corner', () => {
+    const at = (list) => ({ ...W10.scatter_excursion, rows: list.map(([x, y], i) => ({ ...W10.scatter_excursion.rows[0], key: `t${i}`, label: `Trade ${i}`, point: { x, y, r: 'win' }, quadrant: quadrantOf(x, y) })) })
+    const marks = () => [...screen.getByTestId('built-scatter-view').querySelectorAll('[data-hit]')].map((c) => [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))])
+    const caption = (id) => screen.getByTestId('built-scatter-view').querySelector(`[data-quadrant="${id}"]`)
+    // the first corner is taken by the trade that ran furthest for the member: the words move aside
+    render(<ScatterView params={at([[0, 3], [2, 0]])} />)
+    for (const id of ['gave', 'tight']) {
+      const c = caption(id)
+      const wide = textW(c.textContent, 11)
+      const left = Number(c.getAttribute('x')) - (c.getAttribute('text-anchor') === 'end' ? wide : 0)
+      const foot = Number(c.getAttribute('y'))
+      expect(marks().some(([x, y]) => x > left && x < left + wide && y > foot - 11 && y < foot), id).toBe(false)
+    }
+    expect(screen.getByTestId('built-scatter-quadrants').textContent).not.toMatch(/Top left/)
+  })
+
   it('scatter_quadrant_captions_and_guides', () => {
     const p = W10.scatter_excursion
     render(<ScatterView params={p} />)
