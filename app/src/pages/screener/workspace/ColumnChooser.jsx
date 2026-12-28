@@ -8,7 +8,6 @@ import Down from '../focus/Down'
 import useFloatMenu from '../focus/floatMenus'
 import Menu, { MenuItem } from '../focus/Menu'
 import { COLUMN_DEFS } from '../columnDefs'
-import { bareName } from '../focus/bareDef'
 import { MAX_COLUMNS, cleanColumns, columnGroups, moveColumn } from '../focus/tableColumns'
 import focus from '../focus/FocusScreener.module.css'
 import css from './Table.module.css'
@@ -72,7 +71,7 @@ function Panel({ keys, own, meta, failed, onChange, setup, onSetup, table, onClo
       <div className={css.scroll}>
         {!needle && <h3 className={css.group}>Shown</h3>}
         {(!needle || 'setup'.includes(needle)) && <div className={css.pick}><label><Checkbox checked={setup} onChange={() => onSetup(!setup)} /><span className={css.pickName}>Setup, in words</span></label></div>}
-        {!needle && keys.map((k, i) => row(k, named.get(k) || bareName(k), i))}
+        {!needle && keys.map((k, i) => row(k, named.get(k) || k, i))}
         {found.map(g => {
           const left = needle ? g.columns : g.columns.filter(c => !keys.includes(c.key))
           return left.length ? <section key={g.key}><h3 className={css.group}>{g.label}</h3>{left.map(c => row(c.key, c.label))}</section> : null

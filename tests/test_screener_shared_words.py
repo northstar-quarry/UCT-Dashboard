@@ -42,7 +42,7 @@ def test_a_filter_the_site_does_not_show_yet_is_left_out(monkeypatch):
 
 
 @pytest.mark.parametrize("spec", [
-    None, [], "x", {}, {"filters": None, "sort": None}, {"filters": "price", "sort": "price"}, {"filters": {"price": {}}},
+    None, [], "x", {}, {"filters": None, "sort": None}, {"filters": "price", "sort": "price"}, {"filters": {"price": {}}}, {"filters": 7},
     {"filters": [None, 3, "price", {}, {"key": None}, {"key": ["price"]}, {"key": "no_such_filter"}], "sort": {"key": 7}},
 ])
 def test_an_odd_spec_has_no_words_and_no_error(spec):
