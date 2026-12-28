@@ -23051,7 +23051,7 @@ function StockChartBody({
   const _anchorGap = !!_gapBar && !barsOverridePending && (!!barsOverride || (BARSTORE && !isValidating)) && anchorGapProved({
     dateMs: _dateToMs(anchorDate), barMs: _dateToMs(_gapBar.t), tf: resolvedTf, toMs: _dateToMs, listedMs: _listedMs,
     ownRows: barsOverride ? __heavy.filteredBars : null,
-    settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow } : {}) } catch { return null } },
+    settledRows: (t) => { try { return storeSettledRows(sym, t, t === resolvedTf ? { showExtended, viewWindow: _anchorViewWindow, pastWindow: true } : {}) } catch { return null } },
   })
   const _gapBeforeListing = _anchorGap && Number.isFinite(_listedMs) && _listedMs > _dateToMs(anchorDate)
   const _anchorHistoryDone = anchorHistoryDone({

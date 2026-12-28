@@ -1,6 +1,6 @@
 // "No bars at the date" waits for the whole history (review of #2947, M2; LOW 1: the store D/W/M branch had no rail).
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { anchorHistoryDone, anchorInGap, anchorGapProved } from './anchorHistory'
 
@@ -117,6 +117,31 @@ describe('anchorHistoryDone', () => {
     expect(say({ settledRows: held(null, null) }), 'no day and no week held').toBe(false)
     expect(say({ settledRows: (tf) => (tf === 'D' ? DAYS : null) }), 'its window filling, failed or a saved copy').toBe(false)
     expect(say({ settledRows: null, ownRows: MIN }), 'a host that brought its own rows').toBe(false)
+  })
+  // (2026-12-28, review of build 2) the looser reading of a past window (prefetch settledRows `pastWindow`) is the note's alone
+  it('settledRows is called with the looser rule from the note only', () => {
+    const root = resolve(globalThis.process.cwd(), 'src')
+    const strip = (x) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1')
+    const files = readdirSync(root, { recursive: true }).map(String).filter((f) => /\.jsx?$/.test(f) && !/\.test\.jsx?$/.test(f))
+    const using = [], passing = []
+    for (const f of files) {
+      const raw = readFileSync(resolve(root, f), 'utf8')
+      if (!/settledRows|storeSettledRows/.test(raw)) continue
+      const src = strip(raw), name = f.replace(/\\/g, '/')
+      if (name === 'data/barStore/prefetch.js') continue   // (it defines both)
+      if (/\b(?:settledRows|storeSettledRows)\b/.test(src) && name !== 'components/chart/anchorHistory.js') {   // (anchorHistory takes it as an argument)
+        using.push(name)
+        for (const _m of src.matchAll(/\bpastWindow\b/g)) passing.push(name)
+      }
+    }
+    expect(using, 'a new reader of settledRows: which rule does it need?').toEqual(['components/StockChart.jsx'])
+    expect(passing).toEqual(['components/StockChart.jsx'])
+    const sc = strip(readFileSync(resolve(root, 'components/StockChart.jsx'), 'utf8'))
+    expect(sc.match(/storeSettledRows\(/g)).toHaveLength(1)
+    expect(sc).toMatch(/anchorGapProved\(\{[\s\S]{0,400}?settledRows: \(t\) => \{ try \{ return storeSettledRows\(sym, t, t === resolvedTf \? \{ showExtended, viewWindow: _anchorViewWindow, pastWindow: true \} : \{\}\)/)
+    const pf = strip(readFileSync(resolve(root, 'data/barStore/prefetch.js'), 'utf8'))
+    expect(pf.match(/\bpastWindow\b/g), 'its default is off, and one line reads it').toHaveLength(2)
+    expect(pf).toMatch(/pastWindow = false/)
   })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {
     const src = readFileSync(resolve(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')

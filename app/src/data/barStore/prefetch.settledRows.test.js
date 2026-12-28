@@ -37,14 +37,16 @@ describe('settledRows', () => {
   // UPDATING for good, and the chart never said that the symbol did not trade at the date
   it('a window at a past date: its rows, whatever the clock says of its last one; never while something is missing', () => {
     const to = Date.UTC(2015, 8, 11, 12) / 1000
-    const at = (entry, w = { to }, net = {}) => {
+    const at = (entry, w = { to }, net = {}, o = { pastWindow: true }) => {
       const key = keyOf({ sym: 'GAP', tf: '1', window: w })
       const pf = createPrefetch({ store: { peek: (k) => (k === key ? entry : null), network: { filling: () => false, ...net }, deepPending: () => false, deepUnavailable: () => false },
         tickerMeta: () => {}, extended: () => false })
-      return pf.settledRows('GAP', '1', { showExtended: false, viewWindow: w })
+      return pf.settledRows('GAP', '1', { showExtended: false, viewWindow: w, ...o })
     }
     const old = { ...ok, status: STATUS.UPDATING, bars: [{ t: 1186686000 }] }
     expect(at(old), 'the lake, or held rows').toBe(old.bars)
+    expect(at(old, { to }, {}, {}), 'a caller that did not ask for it: judged as everywhere else').toBe(null)
+    expect(at({ ...old, status: STATUS.CURRENT }, { to }, {}, {}), 'CONTROL').toBe(old.bars)
     const today = { to: Math.floor(Date.now() / 1000) }
     expect(at(old, today), 'a window that ends today: the clock decides').toBe(null)
     expect(at({ ...old, status: STATUS.CURRENT }, today), 'CONTROL').toBe(old.bars)
