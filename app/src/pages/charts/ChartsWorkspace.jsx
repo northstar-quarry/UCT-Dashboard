@@ -132,7 +132,7 @@ import { createGroupTfStore } from './groupTfStore'
 import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
-import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
+import { pressGroup } from '../../components/chart/pressGroup'
 import { resolveDensity, mergeDensity, densityAttrs, gapFor, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme } from './density/boardDensity'
 import { WidgetLookContext } from './density/WidgetSettingsSection'
 import WidgetSettingsWindow from './density/WidgetSettingsWindow'
@@ -1578,10 +1578,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const setGroupSym = useCallback((color, sym) => {
     const repeat = groupsLastSetRef.current[color] === sym
     groupsLastSetRef.current[color] = sym
-    // (a press repeating the symbol a swap already shows: its write is on its way)
-    if (repeat && groupsAhead.pending(color) === sym) return
-    // (a press inside the frame of a swap: the swap's write is rendered first, so the charts decide on what they show)
-    groupsAhead.settleBefore(color, sym, flushSync)
     // ⭐⭐ ONE SYNCHRONOUS PASS FROM THE KEYDOWN (2026-11-21): before the symbol is written, the group's charts are
     // asked whether every one of them can show it in this task (hooks/handoffGroups.js). When they all can, the
     // decision goes out with the symbol and the charts take it in the ONE render the symbol arrives in: one
@@ -1590,16 +1586,16 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // (beginGroupSwitch: primeGroup, then decideGroupShow)
     // ⚡⚡ (2026-12-19, THE IMPERATIVE SWAP) ...and when every chart of the group proved a FLIP, each one swapped its layers
     // in this task ('applied'): the frame shows the new symbol with no React render before it, and the write below waits
-    // until after that frame (a frame, then a task). ⛔ The symbol the group SHOWS is what a press is compared with (a
-    // swap's write may still be waiting): a press back to the symbol React still holds is a switch too.
-    const showing = groupsAhead.showing(color)
-    const decided = !repeat && showing !== sym ? beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { swap: true }) : false
-    if (!repeat) {
-      groupsScanningRef.current = groupsScanTimerRef.current != null
-      if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)
-      groupsScanTimerRef.current = setTimeout(() => { groupsScanTimerRef.current = null }, GROUP_SCAN_GAP_MS)
+    // until after that frame (a frame, then a task). The press itself: components/chart/pressGroup.js, the same call for every screen.
+    let wait = GROUP_SAVE_MS
+    const onDecided = () => {
+      if (!repeat) {
+        groupsScanningRef.current = groupsScanTimerRef.current != null
+        if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)
+        groupsScanTimerRef.current = setTimeout(() => { groupsScanTimerRef.current = null }, GROUP_SCAN_GAP_MS)
+      }
+      wait = groupsScanningRef.current ? GROUP_SCAN_SAVE_MS : GROUP_SAVE_MS
     }
-    const wait = groupsScanningRef.current ? GROUP_SCAN_SAVE_MS : GROUP_SAVE_MS
     const write = () => setGroupSymsState(prev => {
       const next = { ...prev, [color]: sym }
       if (groupsSaveTimerRef.current) clearTimeout(groupsSaveTimerRef.current)
@@ -1613,8 +1609,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       }, wait, lastBoardInput)
       return next
     })
-    // LATEST PRESS WINS: a write still waiting for an earlier swap is dropped; a swap's own waits for its frame
-    groupsAhead.commit(color, sym, decided, write)
+    pressGroup(groupsAhead, groupSymsStore, color, sym, write, { repeat, onDecided })
   }, [writeGroups, setGroupSymsState, groupSymsStore, groupsAhead])
   // (unmount) a swap's write still waiting goes out now: the store outlives the board's render
   useEffect(() => () => groupsAhead.flushAll(), [groupsAhead])
