@@ -35,6 +35,7 @@ import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
 import { useLatestCallback } from '../../../components/chart/latestCallback'
 import { useGroupTfSet } from '../groupTfStore'
+import { pressOn } from '../../../components/chart/pressSwitches'
 import { TF_ORDER } from '../../../components/chart/keyboardShortcuts'
 import { viewCacheTf, resolveShowExtended } from '../../../utils/viewSession'
 import { fetchTf } from '../../../components/chart/timeframes'
@@ -208,6 +209,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // handoff below needs it and `sym` is read only a few lines further down.
   // (review of #3669, F6) this chart's OWN group's timeframe set: another group's press never re-renders it
   const groupTfSet = useGroupTfSet(ws, activeColor)
+  // ⚡ (2026-12-28, press design B, switch `uct.press.tfOnePass`) A TIMEFRAME PRESS THAT FLIPS RENDERS NEITHER PANE. Both of a
+  // widget's panes rendered in every timeframe press for two things they do not draw: the date box's handle (made again for
+  // each timeframe, `dateNav`) and the colour's timeframes (read when a ticker is typed). Each is now ONE function or object
+  // for the widget's life that answers with the newest when it is used.
+  const groupTfSetRef = useRef(groupTfSet)
+  groupTfSetRef.current = groupTfSet
+  const [typedTfsNow] = useState(() => () => groupTfSetRef.current)
   // ⭐ (2026-12-02) `opts.tf` (an extra tab: its `tf`) stays the one stored timeframe; a PRESS is this chart's own state
   // until its layout write lands a frame later, so the press re-renders this chart and not the board (usePressedTf.js).
   const { tf, setTf: pressTf } = usePressedTf({ opts, tfKey: isMainTab ? 'main' : (activeExtra?.id ?? null), chartId, onOptsChange, pressChartTf })
@@ -354,6 +362,15 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   }), [tf])   // eslint-disable-line react-hooks/exhaustive-deps -- paneRef is a ref
   const dateNavRef = useRef(dateNav)
   dateNavRef.current = dateNav
+  // (press design B, above; a new arrow each render made both panes' `slots` new on every host without the board's header)
+  const [openAddToChart] = useState(() => () => paneRef.current?.openSettings('add'))
+  // (press design B, above) the date box's handle: the newest one's jumps, under one identity
+  const [dateNavNow] = useState(() => ({
+    goToDate: (ms) => dateNavRef.current.goToDate(ms),
+    goToYear: (y) => dateNavRef.current.goToYear(y),
+    stepBar: (dir) => dateNavRef.current.stepBar(dir),
+    note: () => dateNavRef.current.note(),
+  }))
   const anchorKey = viewDate && !replayLoad ? `${viewDate.date}|${viewDate.width}` : null
   // ⚡ (2026-12-09, GO TO A DATE: 50-64 ms of script inside the date box's Enter) THE HIDDEN LAYER TAKES A NEW DATE AFTER THE
   // PAINT (utils/afterPaint). Both layers were handed the date in the Enter's own commit, so the hidden one (the row ahead)
@@ -1318,7 +1335,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           onSymbolChange={handleSymbolChange}
           onTypedIntent={handleTypedIntent}
           onTypedTail={handleTypedTail}
-          typedIntentTfs={groupTfSet}
+          typedIntentTfs={pressOn('tfOnePass') ? typedTfsNow : groupTfSet}
           onTfChange={setTf}
           onTfIntent={db.on ? db.prepareTf : null}
           allowEconomic
@@ -1462,7 +1479,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // Time Navigator — seated right after the timeframe buttons, before the
             // MARKET CAP / NEXT EARNINGS / UCT RATING info fields.
             tfBarAfterTf: <ChartDateNav paneRef={layerIdx != null ? layerPaneRefs[layerIdx] : paneRef} themeVars={menuVars}
-              nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest} />,
+              nav={pressOn('tfOnePass') ? dateNavNow : dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest} />,
             tfBarRight: (
               <>
                 {isMainChart && (
@@ -1509,7 +1526,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                 <button
                   type="button"
                   className={styles.chartSettingsBtn}
-                  onClick={() => paneRef.current?.openSettings('add')}
+                  onClick={openAddToChart}
                   title="Add to Chart"
                   aria-label="Add to Chart"
                   data-testid="add-to-chart"

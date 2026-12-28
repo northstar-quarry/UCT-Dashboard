@@ -10,14 +10,18 @@
 // speed kill (lib/chartSpeed) turns all of them off. Read once per page load, so two charts of a page never disagree.
 //   'afterPaint'  uct.press.afterPaint   the press's work that draws nothing runs after the frame: a list's warm of the next rows
 //                                        (Watchlists warmAroundSelection), the live-quote registrations (lib/liveQuote)
+//   'tfOnePass'   uct.press.tfOnePass    a timeframe press is one commit, and a flip renders neither pane (ChartWidget's stable
+//                                        date-box handle and typed timeframes, groupTfStore useGroupTfSet)
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 export const PRESS_AFTER_PAINT_KEY = 'uct.press.afterPaint'
+export const PRESS_TF_ONE_PASS_KEY = 'uct.press.tfOnePass'
 
-const BUILD = Object.freeze({ afterPaint: true })
+const BUILD = Object.freeze({ afterPaint: true, tfOnePass: true })
 // (each reads its own key by NAME: the settings census resolves a storage key from the call that names it)
 const READ = {
   afterPaint: () => globalThis.localStorage?.getItem(PRESS_AFTER_PAINT_KEY),
+  tfOnePass: () => globalThis.localStorage?.getItem(PRESS_TF_ONE_PASS_KEY),
 }
 
 let _on = {}

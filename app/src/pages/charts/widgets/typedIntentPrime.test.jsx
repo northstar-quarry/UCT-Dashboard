@@ -290,7 +290,16 @@ describe('ChartWidget wires it', () => {
     walk(expr, (c) => { if (c.type === 'Identifier') names.push(c.name) })
     // (2026-12-02, review of #3669 F6) the chart's OWN group's set, through the store's selector: `groupTfSets` off the
     // workspace value would re-render every chart for any group's timeframe change
-    expect(names).toEqual(['groupTfSet'])
+    // (2026-12-28, press design B item 7) through one function for the widget's life that answers that set now; the set itself
+    // with the switch off
+    expect(names).toEqual(['pressOn', 'typedTfsNow', 'groupTfSet'])
+    let getter = null, refOf = null
+    walk(ast, (n) => {
+      if (n.type === 'VariableDeclarator' && n.id?.elements?.[0]?.name === 'typedTfsNow') { getter = []; walk(n.init, (c) => { if (c.type === 'MemberExpression') getter.push([c.object?.name, c.property?.name]) }) }
+      if (n.type === 'AssignmentExpression' && n.left?.object?.name === 'groupTfSetRef') refOf = n.right?.name
+    })
+    expect(getter, 'the getter answers something else').toEqual([['groupTfSetRef', 'current']])
+    expect(refOf, 'the ref is not the set of this render').toBe('groupTfSet')
     let init = null
     walk(ast, (n) => { if (n.type === 'VariableDeclarator' && n.id?.name === 'groupTfSet') init = n.init })
     expect(init?.callee?.name, 'groupTfSet is not the store selector').toBe('useGroupTfSet')

@@ -234,7 +234,7 @@ const SHIFT_F = chordById('SHIFT_F')
  *                          chart's own typed warm (ChartWidget: the linked group's device reads)
  *   onTypedTail            (sym) => void, optional: told a typed text that IS a ticker, at once
  *                          (ChartWidget: the linked group's switch tails, prefetch.tailAhead)
- *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
+ *   typedIntentTfs         string[] or () => string[], optional: the linked charts' timeframes; the typed warm tells
  *                          the server-columns warmers about them too, once the text is a ticker
  *   onTfChange             (code) => void
  *   onTfIntent             (code) => void   a left mouse press on a timeframe button, before its click (ChartTfBar)
@@ -1346,8 +1346,11 @@ function ChartPane({
   hostTypedIntentRef.current = onTypedIntent
   // (review of #2624, 2d) ...and the linked charts' timeframes: the warm tells the server-columns warmers about each of
   // them too, at the moment it knows the text is a ticker (data/barStore/prefetch _tellTyped)
+  // (2026-12-28, press design B) read when the text is typed, never drawn: a host may hand a function, so a timeframe press
+  // anywhere on the colour renders no pane (ChartWidget `typedTfsNow`)
   const typedTfsRef = useRef(typedIntentTfs)
   typedTfsRef.current = typedIntentTfs
+  const [typedTfs] = useState(() => () => { const v = typedTfsRef.current; return typeof v === 'function' ? v() : v })
   // ⭐ (2026-11-26, typed vs arrow) ...and once that warm has settled (the ticker's bars are in the store, or were already),
   // the typed ticker is named the NEXT symbol of the one this chart shows (neighborFrames.publishTypedNext): the charts on
   // it prepare its frame in idle time, as they prepare a list's next row, and Enter finds it instead of deriving it in the
@@ -1426,7 +1429,7 @@ function ChartPane({
     // (2026-12-17) the linked charts' timeframes go with every text: an undecided top is read there too, into the device's
     // cache only, so the name decided at a later key finds the linked copies held (../typedLocal report)
     typedLocalRef.current.report(list, {
-      center, tf, showExtended: ext, decided, ahead, alsoTfs: typedTfsRef.current, linkedRead,
+      center, tf, showExtended: ext, decided, ahead, alsoTfs: typedTfs(), linkedRead,
       covers: (s) => {
         const need = viewNeed(paintMemberRef.current, tf)
         const rows = storeHeldRows(s, tf, { showExtended: ext, upTo: need }) || 0
@@ -1501,8 +1504,8 @@ function ChartPane({
     // timeframe): the typed warm asks that depth, so the deep history is joining while the member still types
     try { cover = viewNeed(paintMemberRef.current, effectiveTf) } catch { cover = 0 }
     const warm = BARSTORE
-      ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current, cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current, originGate })
-      : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfsRef.current })
+      ? storeWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfs(), cover, viewWindow: _typedViewWindow(paintMemberRef.current, effectiveTf), showExtended: extOnRef.current, originGate })
+      : legacyWarmTypedSymbol(s, effectiveTf, { alsoTfs: typedTfs() })
     if (BARSTORE && overnightOnRef.current) warmOvernight(s, effectiveTf)
     const hostReads = tellHost(s)
     // (after the chart's own warm and the host's device reads: their reads of the keys are the ones the tails wait for)
@@ -1658,7 +1661,8 @@ function ChartPane({
   // to draw the ratio (publishTypedNext), so Enter flips to it exactly as it does for a typed ticker
   const typedRatioRef = useRef(null)   // { sym, ctl }
   const handleTypedLegs = useCallback((legs, whole = null) => {
-    const tfs = new Set([effectiveTf, ...(Array.isArray(typedTfsRef.current) ? typedTfsRef.current : [])])
+    const also = typedTfs()
+    const tfs = new Set([effectiveTf, ...(Array.isArray(also) ? also : [])])
     if (legs.length) for (const t of tfs) prefetchBars(legs, t, { urgent: t === effectiveTf })
     typedRatioRef.current?.ctl.abort()
     typedRatioRef.current = null

@@ -166,6 +166,9 @@ describe('a timeframe press on the board', () => {
     expect(N.reader - before.reader, 'renders of a widget that reads the groups\' timeframes, in the press').toBe(0)
     expect(N.nonReader - before.nonReader, 'renders of a widget that reads no timeframe').toBe(0)
     expect(N.lastOpts.tf, 'the layout was written inside the press').toBe('D')
+    // (2026-12-28, red first; press design B item 7) ...and that chart renders ONCE: its own set of timeframes, moved by its own
+    // registration in the press's effects, is told to it after the paint, never read back by React inside the press
+    expect(N.chart - before.chart, 'renders of the pressed chart inside the press').toBe(1)
   })
 
   test('T2 after the frame the layout holds the timeframe, the save is asked, and the reader shows it', () => {
