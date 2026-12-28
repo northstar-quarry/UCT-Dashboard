@@ -7,7 +7,7 @@
  *   • market-wide Sentiment      → GET /api/flow/top-conviction (pre-aggregated
  *     per-ticker conviction board).
  *   • per-symbol (all views)     → GET /api/flow/ticker/{sym} (uncapped CSV for one
- *     ticker) parsed with optionsFlow/flowCompute.parseCSV, then Tape/Biggest/
+ *     ticker) parsed with optionsFlow/parseCsv.parseCSV, then Tape/Biggest/
  *     Sentiment are all derived client-side from that one ticker's prints.
  *
  * LEADS WITH the live Tape; a segmented control switches the lead view
@@ -30,7 +30,7 @@ import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
-import { parseCSV } from '../../optionsFlow/flowCompute'
+import { parseCSV } from '../../optionsFlow/parseCsv'
 import { fetchFlow, forgetText, parsedOnce, rowsOf, SYMBOL_COLS_QUERY } from './optionsFlowParsed'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import {
