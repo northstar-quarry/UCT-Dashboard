@@ -161,7 +161,7 @@ class NotComputable(Exception):
 def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: str, tf: str,
                     params: Optional[Mapping[str, Any]] = None,
                     outputs: Optional[Sequence[str]] = None, data_reads: bool = False,
-                    other_reads: bool = False) -> tuple:
+                    other_reads: bool = False, name_blanks: bool = False) -> tuple:
     """``({output: column}, {output: why not computed})`` over ``bars`` on the server lane.
     RAISES ``NotComputable`` when no output can be computed.
 
@@ -182,7 +182,12 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
     carried one) and a week or a month from the bars it is handed. An output left with no value on the newest bar
     because the other symbol has no bar there is NAMED (``_absent_read``), not handed back as a blank; a SCRIPT's
     output is named there whatever it answered (its arithmetic on the missing read is a number, not a blank). Off,
-    both are named as before."""
+    both are named as before.
+
+    ``name_blanks`` (2026-12-28, seen on production): an output with no value on ANY bar is named with the engine's
+    own reason where it has one (``_blank_reason``: a timeframe below these bars, a daily read on daily bars, a history
+    shorter than it reads), instead of handed back as a column of blanks a table can only call "no value". Off (the
+    nightly re-check), the blank column is returned as before."""
     from api.services import alert_user_series as aus
     from api.services import user_definitions
     definition = row.get("definition") or {}
@@ -274,11 +279,47 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
             if unsupplied:
                 skipped[key] = unsupplied
                 continue
+        if name_blanks and clean and not any(v is not None for v in clean):
+            blank = _blank_reason(fn, bars, params, tf, sym)
+            if blank:
+                skipped[key] = blank
+                continue
         columns[key] = clean
     if not columns:
         raise NotComputable("; ".join(f"{k}: {v}" for k, v in skipped.items())
                             or "it declares no output the server computes")
     return columns, skipped
+
+
+def _blank_reason(fn: Any, bars: Sequence[Mapping[str, Any]], params: Optional[Mapping[str, Any]], tf: str,
+                  sym: str) -> Optional[str]:
+    """Why an output has no value on any bar, in a TABLE's words, where its value function can say
+    (``alert_user_series``'s ``blank_why``); None where it cannot (a blank stays a plain "no value")."""
+    from api.services import alert_user_series as aus
+    ask = getattr(fn, "blank_why", None)
+    if not callable(ask):
+        return None
+    try:
+        why = ask(list(bars), dict(params or {}), tf, sym)
+    except Exception:  # noqa: BLE001 -- the reason is a courtesy: without it the cell says "no value"
+        return None
+    if not why:
+        return None
+    code, sentence = str(why[0]), str(why[1])
+    if code == aus.DAILY_READ_ON_DAYS:
+        return ("it reads the last finished day the way a chart below a day shows it (`tf` of 'D'), and this is "
+                "computed on bars of a day or longer, where that is not drawn. Read the value itself here (`close` is "
+                "the day's own close)")
+    if code == aus.BLANK_SHORT_HISTORY:
+        return "%s (UCT holds %d closed bars of %s on this timeframe)" % (sentence, len(bars), sym)
+    return sentence
+
+
+def short_history(why: Any) -> bool:
+    """Is this reason a history shorter than the output reads (``_blank_reason``)? That is one symbol with no value
+    yet, which a table and a scan show as "no value" (with this sentence), never as an output they cannot compute."""
+    from api.services import alert_user_series as aus
+    return isinstance(why, str) and aus.BLANK_SHORT_WORDS in why
 
 
 def passing(skipped: Mapping[str, str]) -> bool:
