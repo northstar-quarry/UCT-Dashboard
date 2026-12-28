@@ -42,6 +42,7 @@ import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource, deviceStoreDs } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
 import { deviceSlotFor } from '../data/deviceStore/extHours'
+import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { seriesCacheTf } from '../components/chart/barTime'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from '../lib/serverClock'
@@ -91,7 +92,11 @@ onChartPaint(chartPainted)
 // (the session is the SERVER'S: fresh.inRegularSession names no clock of its own)
 // `ds` (2026-12-08): the device store's state for the finest chart, by the timeframe its rows are read under (a custom
 // timeframe's native base: fetchTf); a cached read (source.deviceStoreDs), field data only
-setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))) })
+// `eth` (2026-12-29): are the extended-hours copies SWITCHED ON for this device? Switched on, not downloading: they are
+// kept only where the store is on and the account's chart shows them. ⛔ THE FUNCTION IS HANDED OVER, NEVER CALLED HERE:
+// the first call of ethSwitchOn() fixes its answer for the page load, and this line runs at module load, before the
+// app's own sign-in answer. The instrument calls it only as a report is built, after a press (switchSpeed._snapshot)
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))), eth: ethSwitchOn })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's

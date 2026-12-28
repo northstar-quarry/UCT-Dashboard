@@ -49,6 +49,12 @@ const SWITCH_MAX_CELL_LEN = 32
 const SWITCH_MAX_COUNTERS = 16
 /** (2026-12-09) the daily hold's rules (lib/switchSpeed SWITCH_HOLD_WHY: 4 triggers x 4 rules x 2) */
 const SWITCH_MAX_HOLDS = 64
+/** (2026-12-29) the two optional splits of the same samples: `ds` rows [tf, ds, n0 .. n10] (lib/switchSpeed SWITCH_DS:
+ *  3 timeframe classes x 21 states) and `scr` rows [screen, n0 .. n10] (SWITCH_SCREEN: 11 screens). */
+const SWITCH_MAX_DS_ROWS = 64
+const SWITCH_MAX_SCR_ROWS = 16
+/** In this order they give way when a switches report would pass MAX_BODY_BYTES: the cells are the report. */
+const SWITCH_OPTIONAL_PARTS = ['ds', 'scr']
 const SWITCH_MAX_INT = 100000
 
 /** The body cap the server holds (api/services/perf_beacon.py MAX_BODY_BYTES): an interactions report is fitted under it. */
@@ -139,10 +145,30 @@ export function buildReport({ pathname, origin, desktop, client, form, nav, fcp,
 
 const wholeNumber = (v, max) => Number.isInteger(v) && v >= 0 && v <= max
 
+/** Rows of whole numbers, rebuilt (never passed through): at most `maxRows` lists of at most SWITCH_MAX_CELL_LEN whole
+ *  numbers in range, or undefined if anything is not. */
+function wholeRows(rows, maxRows) {
+  if (!Array.isArray(rows) || rows.length > maxRows) return undefined
+  const out = []
+  for (const r of rows) {
+    if (!Array.isArray(r) || r.length > SWITCH_MAX_CELL_LEN) return undefined
+    const row = []
+    for (const v of r) {
+      if (!wholeNumber(v, SWITCH_MAX_INT)) return undefined
+      row.push(v)
+    }
+    out.push(row)
+  }
+  return out
+}
+
 /**
  * The `switches` field, REBUILT from what the instrument handed over: `{ v, cells: [[int...]...], counters: [int...] }`
  * with every number a whole one in range, or undefined (nothing is sent) if anything at all is not. Never a
  * pass-through: a string, a float, an extra key or an oversized list cannot reach the report.
+ * ⭐ (2026-12-29) `ds` AND `scr` RIDE TOO, rebuilt the same way, when the instrument hands them over. Until now this
+ * rebuild named neither, so the `ds` rows the instrument has counted since 2026-12-09 never left a page: the server's
+ * device-store states and its held:no-room count were empty for every member, and read like "none".
  */
 export function switchesField(raw) {
   if (!raw || typeof raw !== 'object' || !wholeNumber(raw.v, 99)) return undefined
@@ -163,15 +189,30 @@ export function switchesField(raw) {
     if (!wholeNumber(v, SWITCH_MAX_INT)) return undefined
     counters.push(v)
   }
+  const out = { v: raw.v, cells, counters }
+  // (2026-12-29, optional) the same samples split by device-store state and by screen: whole numbers only, or the
+  // report is not sent; absent when the instrument hands none over
+  for (const [part, maxRows] of [['ds', SWITCH_MAX_DS_ROWS], ['scr', SWITCH_MAX_SCR_ROWS]]) {
+    if (raw[part] === undefined) continue
+    const rows = wholeRows(raw[part], maxRows)
+    if (!rows) return undefined
+    out[part] = rows
+  }
+  // (2026-12-29, optional) `eth`: 1 or 0 for the whole report (the extended-hours copies switched on for this device)
+  if (raw.eth !== undefined) {
+    if (raw.eth !== 0 && raw.eth !== 1) return undefined
+    out.eth = raw.eth
+  }
   // (2026-12-09, optional) `holds`: whole numbers only, or the report is not sent; absent when the instrument has none
-  if (raw.holds === undefined) return { v: raw.v, cells, counters }
+  if (raw.holds === undefined) return out
   if (!Array.isArray(raw.holds) || raw.holds.length > SWITCH_MAX_HOLDS) return undefined
   const holds = []
   for (const v of raw.holds) {
     if (!wholeNumber(v, SWITCH_MAX_INT)) return undefined
     holds.push(v)
   }
-  return { v: raw.v, cells, counters, holds }
+  out.holds = holds
+  return out
 }
 
 /**
@@ -318,9 +359,16 @@ export function startPerfBeacon({ win = window, doc = document, perf = window.pe
     if (!switches) return
     if (isAutomatedBrowser(win)) switches.rig = 1
     const body = { page: pageTemplate(win.location.pathname), client: who, kind: 'switches', switches }
+    // the server refuses a body over MAX_BODY_BYTES whole: an optional split gives way before the cells are lost to it
+    let json = JSON.stringify(body)
+    for (const part of SWITCH_OPTIONAL_PARTS) {
+      if (json.length <= MAX_BODY_BYTES) break
+      delete switches[part]
+      json = JSON.stringify(body)
+    }
     let queued = false
     try {
-      queued = win.navigator.sendBeacon(ENDPOINT, new Blob([JSON.stringify(body)], { type: 'application/json' })) === true
+      queued = win.navigator.sendBeacon(ENDPOINT, new Blob([json], { type: 'application/json' })) === true
     } catch { /* measurement never breaks the page */ }
     if (!queued) return                                  // refused: nothing was sent, so nothing is forgotten
     switchSends += 1

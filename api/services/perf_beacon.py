@@ -53,6 +53,21 @@ nothing measured it outside a test rig. The page now counts it
                 (SWITCH_BUCKET_EDGES_MS: 0-16, 16-25, 25-33, 33-40, 40-50 ... 500+)
   * `counters`  one whole number per SWITCH_COUNTERS: switches that gave no
                 sample, by why
+  * `scr`       OPTIONAL (2026-12-29): the same samples split by the screen the
+                press was made on, `[screen, n0 .. n10]` rows, `screen` an index
+                of SWITCH_SCREEN (a fixed list of eleven names: never a path or
+                a ticker), each screen once. Summed per ET day and client as day
+                counters `scr:<screen>:b<i>` (no new table, no new key on a
+                cell; a rig's as `scrrig:`). A page from before sends none: its
+                samples are the day's `unknown` screen, worked out when read.
+  * `eth`       OPTIONAL (2026-12-29): one number for the whole report, 1 or 0:
+                are the extended-hours copies switched ON for this device (the
+                page's ethSwitchOn(), asked as the report is built)? The report's own
+                samples are summed under it per ET day and client as day
+                counters `eth:<on|off|no-store>:b<i>` (`no-store`: the cells
+                whose device store is off, where no copy is kept either way),
+                and its `ds` rows as `ethds:<on|off>:<ds>:all|over60`. A page
+                from before sends none: `unknown`, worked out when read.
 
 INTEGERS ONLY. No ticker, no list, nothing typed: there is no field a string
 could sit in. An unknown key, a string, a fraction, a count over
@@ -226,11 +241,32 @@ SWITCH_DS = ("unknown", "off:killed", "off:stored-0", "off:stored-other", "off:r
              "off:no-media", "off:media-pointer", "off:media-hover", "off:media-width", "off:media", "no-worker", "no-opfs",
              "no-quota", "starting", "seeding", "gap", "ready", "unserved",
              # (2026-12-12) APPENDED (sent by index): held, but a "no room" stands for it (its next build cannot land)
-             "held:no-room")
+             "held:no-room",
+             # (2026-12-29) APPENDED: held, but it no longer serves (every read answers null until the night's build lands)
+             "held:expired")
 #: A report's `ds` rows are kept as day counters `ds:<tf>:<ds>:b<i>` (members) and `dsrig:<tf>:<ds>:b<i>` (the rig) in
 #: perf_switch_counters (no new table, as `region:` and `ew:`), so they never touch perf_switch_days' cells or key.
 SWITCH_DS_PREFIX = "ds:"
 SWITCH_DS_RIG_PREFIX = "dsrig:"
+#: (2026-12-29) the screen a switch was made on (`scr`, app lib/switchSpeed.js SWITCH_SCREEN, pinned equal by
+#: tests/test_perf_beacon_screen.py; APPEND ONLY: sent by index). `unknown` (index 0) is never sent by a page: it is the
+#: name of the samples no report put on a screen (a page from before the list), worked out by the reader as the day's
+#: histogram less the named screens'. Kept as day counters `scr:<screen>:b<i>` (members) and `scrrig:<screen>:b<i>` (the
+#: rig), as `ds:` is: one more split of the same samples, so no cell, key, bucket or share of perf_switch_days changes.
+SWITCH_SCREEN = ("unknown", "charts", "screener", "themes", "terminal", "popup", "dark-pool", "review", "research",
+                 "breadth", "other")
+SWITCH_SCREEN_PREFIX = "scr:"
+SWITCH_SCREEN_RIG_PREFIX = "scrrig:"
+#: (2026-12-29) "the extended-hours copies are switched on for this device" (`eth`, one number per report: the page's
+#: ethSwitchOn(), app/src/data/deviceStore/ethSwitch.js, asked as the report is built). It says SWITCHED ON, not downloading:
+#: the copies are kept only where the device store is on too and the account's chart shows extended hours. So a report's
+#: samples are summed as `eth:on|off:b<i>` from its cells whose device store is ON (the pages the two can be compared
+#: over) and `eth:no-store:b<i>` from the others; `unknown` is the reader's name for the samples of reports that sent no
+#: `eth` (a page from before). Its `ds` rows are summed beside them as `ethds:<on|off>:<ds>:all|over60`, so the
+#: "no room" words can be read per side. Members only: a rig's report adds to none of them.
+SWITCH_ETH = ("unknown", "on", "off", "no-store")
+SWITCH_ETH_PREFIX = "eth:"
+SWITCH_ETH_DS_PREFIX = "ethds:"
 SWITCH_COUNTERS = ("superseded", "abandoned", "unpressed", "untracked", "unclocked", "overflow", "released")
 #: (2026-12-09) which rule held a `daily-hold` switch (app/src/hooks/useSymbolHandoff.js dailyHoldWhy; lib/switchSpeed.js
 #: holds the same list). A report's OPTIONAL `holds`: one pair [switches, of them under GOAL_MS] per (trigger, rule),
@@ -572,8 +608,9 @@ def _whole(v: Any, cap: int) -> int:
 
 
 #: The keys a switches report and its `switches` field MUST hold. ⭐ (2026-12-09) A key beyond them and the known optional
-#: ones (`rig`, `ds`, `holds`) is IGNORED, never refused: it is a field a newer page sends (the deploy overlap, when a new page
-#: reaches the old server for a few seconds), and refusing the report for it lost that window's member switches whole.
+#: ones (`rig`, `ds`, `holds`, `scr`, `eth`) is IGNORED, never refused: it is a field a newer page sends (the deploy
+#: overlap, when a new page reaches the old server for a few seconds), and refusing the report for it lost that window's
+#: member switches whole.
 #: An ignored key is never read, stored or echoed. Every REQUIRED and every known optional field stays strict: a
 #: malformed one refuses the report whole, and a report of nothing but unknown keys lacks the required ones (invalid).
 _SWITCHES_REQUIRED = frozenset({"v", "cells", "counters"})
@@ -587,6 +624,8 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     # `rig` (2026-12-08, optional: older pages send none, and are members): 1 = an automated browser
     # `ds` (2026-12-08, optional likewise): [[tf, ds, n0 .. n10], ...], the same samples split by SWITCH_DS
     # `holds` (2026-12-09, optional: older pages send none): the daily hold's rules (SWITCH_HOLD_WHY)
+    # `scr` (2026-12-29, optional likewise): [[screen, n0 .. n10], ...], the same samples split by SWITCH_SCREEN
+    # `eth` (2026-12-29, optional likewise): 1 or 0, the extended-hours copies switched on for this device
     if not isinstance(sw, dict) or not _SWITCHES_REQUIRED <= set(sw):
         raise ValueError("switches keys")
     rig = _whole(sw["rig"], 1) if "rig" in sw else 0
@@ -613,7 +652,8 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     if not out and not any(totals):
         raise ValueError("switches empty")
     return {"cells": out, "counters": totals, "rig": bool(rig), "ds": _validate_ds(sw.get("ds"), out),
-            "holds": _hold_names(sw.get("holds"), out)}
+            "holds": _hold_names(sw.get("holds"), out), "scr": _validate_scr(sw.get("scr"), out),
+            "eth": _whole(sw["eth"], 1) if "eth" in sw else None}
 
 
 def _validate_ds(rows: Any, cells: list) -> list:
@@ -644,6 +684,55 @@ def _validate_ds(rows: Any, cells: list) -> list:
 def _ds_names(rows: list, prefix: str) -> list[tuple[str, int]]:
     """The day counters of a report's `ds` rows: `<prefix><tf>:<ds>:b<i>` per non-zero bucket."""
     return [(f"{prefix}{SWITCH_TF[tf]}:{SWITCH_DS[d]}:b{i}", n) for (tf, d), counts in rows for i, n in enumerate(counts) if n]
+
+
+def _validate_scr(rows: Any, cells: list) -> list:
+    """A report's `scr` rows as [(screen, counts)], or ValueError. Absent: []. Each screen once, never empty, at most one
+    row per name of SWITCH_SCREEN, and IN EVERY BUCKET never more samples than the report's cells hold there (they are
+    the same samples, split another way): so the screens can never outweigh the cells, in the whole or under GOAL_MS."""
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or len(rows) > len(SWITCH_SCREEN):
+        raise ValueError("switches scr")
+    out, seen = [], set()
+    for r in rows:
+        if not isinstance(r, list) or len(r) != 1 + _SWITCH_NB:
+            raise ValueError("switch scr row")
+        screen = _whole(r[0], len(SWITCH_SCREEN) - 1)
+        counts = [_whole(v, MAX_SWITCH_COUNT) for v in r[1:]]
+        if screen in seen or not any(counts):
+            raise ValueError("switch scr row twice or empty")
+        seen.add(screen)
+        out.append((screen, counts))
+    for i in range(_SWITCH_NB):
+        if sum(c[i] for _, c in out) > sum(c[i] for _, c in cells):
+            raise ValueError("switches scr total")
+    return out
+
+
+def _scr_names(rows: list, prefix: str) -> list[tuple[str, int]]:
+    """The day counters of a report's `scr` rows: `<prefix><screen>:b<i>` per non-zero bucket."""
+    return [(f"{prefix}{SWITCH_SCREEN[s]}:b{i}", n) for s, counts in rows for i, n in enumerate(counts) if n]
+
+
+def _eth_names(row: dict[str, Any]) -> list[tuple[str, int]]:
+    """The day counters of a report that says `eth` (SWITCH_ETH): its cells' histograms as `eth:<on|off>:b<i>` (device
+    store on) and `eth:no-store:b<i>` (off), and its `ds` rows as `ethds:<on|off>:<ds>:all|over60`. None: no counter."""
+    if row.get("eth") is None:
+        return []
+    side = "on" if row["eth"] else "off"
+    hist = {side: [0] * _SWITCH_NB, "no-store": [0] * _SWITCH_NB}
+    store_i = _SWITCH_KEY.index("dev_store") - 2          # the cell key has no day / client
+    for key, counts in row["cells"]:
+        into = hist[side if key[store_i] else "no-store"]
+        for i, n in enumerate(counts):
+            into[i] += n
+    names = [(f"{SWITCH_ETH_PREFIX}{k}:b{i}", n) for k, h in hist.items() for i, n in enumerate(h) if n]
+    for (_tf, d), counts in row.get("ds") or []:
+        names.append((f"{SWITCH_ETH_DS_PREFIX}{side}:{SWITCH_DS[d]}:all", sum(counts)))
+        if any(counts[_SWITCH_GOAL:]):
+            names.append((f"{SWITCH_ETH_DS_PREFIX}{side}:{SWITCH_DS[d]}:over60", sum(counts[_SWITCH_GOAL:])))
+    return names
 
 
 def _hold_names(holds: Any, cells: list) -> list[tuple[str, int]]:
@@ -1297,6 +1386,7 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                     names.append((f"{SWITCH_RIG_PREFIX}reports", 1))
                     names.extend((f"{SWITCH_RIG_PREFIX}{name}", n) for name, n in zip(SWITCH_COUNTERS, row["counters"]) if n)
                     names.extend(_ds_names(row.get("ds") or [], SWITCH_DS_RIG_PREFIX))
+                    names.extend(_scr_names(row.get("scr") or [], SWITCH_SCREEN_RIG_PREFIX))
                     names.extend((f"{SWITCH_RIG_PREFIX}{name}", n) for name, n in row.get("holds", []))
                     conn.executemany(
                         "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
@@ -1325,7 +1415,9 @@ def _record_switches(row: dict[str, Any], ip: str | None, now: float, region: st
                     "INSERT INTO perf_switch_counters (day, client, name, n) VALUES (?,?,?,?)"
                     " ON CONFLICT(day, client, name) DO UPDATE SET n = n + excluded.n",
                     [(day, client, name, n) for name, n in [*zip(SWITCH_COUNTERS, row["counters"]), *row.get("holds", [])] if n]
-                    + [(day, client, name, n) for name, n in _ds_names(row.get("ds") or [], SWITCH_DS_PREFIX)])
+                    + [(day, client, name, n) for name, n in _ds_names(row.get("ds") or [], SWITCH_DS_PREFIX)]
+                    + [(day, client, name, n) for name, n in _scr_names(row.get("scr") or [], SWITCH_SCREEN_PREFIX)]
+                    + [(day, client, name, n) for name, n in _eth_names(row)])
                 if now - _last_prune > PRUNE_EVERY_S:
                     _prune(conn, now)
                     _last_prune = now
@@ -1445,7 +1537,18 @@ def summary(hours: int = 24, now: float | None = None) -> dict[str, Any]:
 
 
 #: What the read's names mean, and what it does NOT hold. Fixed text: nothing here comes from a report.
+#: What the reads' `screens` rows mean. Fixed text: nothing here comes from a report.
+SCREENS_LEGEND = (
+    "(2026-12-29 onward) members' switches per ET day x client x the screen the press was made on (`screens_rig`: the "
+    "rig's): charts = the /charts board, screener = the /screener boards, themes = a row of the Themes widget, "
+    "terminal, popup = the ticker popup on any page, dark-pool, review = the screener's Review charts, research, "
+    "breadth = the breadth drill, other = any other page. The same samples as the cells, split another way: a screen is "
+    "not crossed with trigger, timeframe class or route. Only what reports NAMED is here: a page from before sends no "
+    "screen, and its switches are the day's histogram less these rows (the daily digest names that rest `unknown`). "
+    "under_60 counts samples UNDER 60 ms, as everywhere in this read.")
+
 SWITCH_LEGEND: dict[str, Any] = {
+    "screens": SCREENS_LEGEND,
     "holds_by_day": "(2026-12-09) the members' daily-hold switches per ET day by trigger and the rule that held them: "
                     "promote (the set not in memory yet), deep-uncounted (rows not countable, the deep history due, the "
                     "device copy not painting), deep-device (the deep history due, no answered rows covering the view, the "
@@ -1501,8 +1604,12 @@ SWITCH_LEGEND: dict[str, Any] = {
           "no-media, media-pointer, media-hover, media-width: a mouse in a window under 1025 CSS px, media), no-worker, "
           "no-opfs, no-quota (the pack not held for want of room), starting (no facts yet), seeding (the pack not held "
           "yet), gap (held, the minute feed has a regular-session hole today), ready, unserved, held:no-room (2026-12-12 "
-          "onward: held, but a 'no room' stands for it, so its next build cannot land), unknown (a page from "
-          "before it). `ds` is members only, `ds_rig` the rig's. No trigger, route, rth or sender count is carried.",
+          "onward: held, but a 'no room' stands for it, so its next build cannot land), held:expired (2026-12-29 onward: "
+          "held, but past the sessions it may answer for, so every read goes to the server until the night's build "
+          "lands: a returning browser's first minutes of a day; before that date such a switch read `ready`), unknown (a "
+          "page from before it). `ds` is members only, `ds_rig` the rig's. No trigger, route, rth or sender count is "
+          "carried. ⚠️ No `ds` row reached this store before the 2026-12-29 build: the page counted them and its beacon "
+          "left them out of the report.",
     "rig": "an automated browser (navigator.webdriver, or localStorage `uct.rum.rig` = '1': the speed rig, the A/B testers) "
            "marks its report `rig: 1` and its switches are in none of these cells, days or sender counts. From the "
            "2026-12-08 deploy (#4331) onward only: switches stored before it include the rig's. Read them in "
@@ -1565,6 +1672,7 @@ def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
         counter_rows = conn.execute(
             "SELECT day, name, SUM(n) FROM perf_switch_counters WHERE day >= ? GROUP BY day, name", (first,)).fetchall()
         ds_rows = _ds_read(conn, first)
+        scr_rows = _scr_read(conn, first)
     finally:
         conn.close()
     cells: list[dict[str, Any]] = []
@@ -1593,7 +1701,7 @@ def switch_summary(days: int = 7, now: float | None = None) -> dict[str, Any]:
     holds = {day: h for day in sorted(counters, reverse=True) if (h := _holds_of(counters[day]))}
     return {"days": days, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS), "under_ms": SWITCH_UNDER_MS, "goal_ms": GOAL_MS,
             "by_day": by_day, "cells": cells, "ds": ds_rows["members"], "ds_rig": ds_rows["rig"], "holds_by_day": holds,
-            "legend": SWITCH_LEGEND}
+            "screens": scr_rows["members"], "screens_rig": scr_rows["rig"], "legend": SWITCH_LEGEND}
 
 
 # -- the field read of the goal (GET /api/admin/perf/field-switches, 2026-12-08) -----------------------------------
@@ -1615,6 +1723,7 @@ FIELD_LEGEND: dict[str, Any] = {
                "browser, is counted as a member.",
     "ds": "members' switches per ET day x client x timeframe class x the device store's state (`ds_rig`: the rig's); "
           "the names: SWITCH_LEGEND['ds'] (GET /api/admin/perf `switches.legend`).",
+    "screens": SCREENS_LEGEND,
     "env": "the interactions report's `content` samples (the same press-to-drawn number), members only (cohort `rig` "
            "excluded), per ET day x type x board tf x one device class at a time. le_60 counts samples AT OR UNDER 60 ms "
            "(an edge is in its own bucket there). type: flip-key = a list key or a hotkey, flip-click = a pointer, "
@@ -1666,6 +1775,59 @@ def _ds_read(conn: sqlite3.Connection, first: str) -> dict[str, list[dict[str, A
             "day": day, "client": client, "tf": tf, "ds": ds,
             "store": None if ds == "unknown" else not ds.startswith("off:"), "n": counts,
             **_shares(counts, _SWITCH_UNDER, _SWITCH_GOAL, "under")})
+    for v in out.values():
+        v.sort(key=lambda x: x["day"], reverse=True)               # newest day first, the rest in key order (stable)
+    return out
+
+
+def named_counts(day_counters: dict[str, int], prefix: str, names: tuple[str, ...]) -> dict[str, list[int]]:
+    """A day's `<prefix><name>:b<i>` counters as {name: one count per bucket}, for the names of one fixed list (the
+    screens, the eth sides); a name outside it or a bucket outside the histogram is not read."""
+    out: dict[str, list[int]] = {}
+    for counter, n in day_counters.items():
+        if not counter.startswith(prefix):
+            continue
+        name, _, b = counter[len(prefix):].rpartition(":")
+        if name not in names or not b.startswith("b") or not b[1:].isdigit() or int(b[1:]) >= _SWITCH_NB:
+            continue
+        out.setdefault(name, [0] * _SWITCH_NB)[int(b[1:])] += int(n)
+    return out
+
+
+def eth_ds_counts(day_counters: dict[str, int]) -> dict[str, dict[str, dict[str, int]]]:
+    """A day's `ethds:<on|off>:<ds>:all|over60` counters as {side: {ds: {"switches", "over_60"}}}; a side, a state or an
+    ending outside the fixed lists is not read."""
+    out: dict[str, dict[str, dict[str, int]]] = {}
+    for counter, n in day_counters.items():
+        if not counter.startswith(SWITCH_ETH_DS_PREFIX):
+            continue
+        side, _, rest = counter[len(SWITCH_ETH_DS_PREFIX):].partition(":")
+        ds, _, what = rest.rpartition(":")
+        if side not in ("on", "off") or ds not in SWITCH_DS or what not in ("all", "over60"):
+            continue
+        cur = out.setdefault(side, {}).setdefault(ds, {"switches": 0, "over_60": 0})
+        cur["switches" if what == "all" else "over_60"] += int(n)
+    return out
+
+
+def _scr_read(conn: sqlite3.Connection, first: str) -> dict[str, list[dict[str, Any]]]:
+    """(2026-12-29) The `scr` day counters as rows per ET day x client x screen, members (`members`) apart from the rig
+    (`rig`), newest day first. Only what reports NAMED: the samples of pages that sent no `scr` are in no row here (the
+    daily digest names them `unknown`: its day's histogram less these)."""
+    rows = conn.execute(
+        "SELECT day, client, name, SUM(n) FROM perf_switch_counters WHERE day >= ? AND (name LIKE ? OR name LIKE ?)"
+        " GROUP BY day, client, name", (first, SWITCH_SCREEN_PREFIX + "%", SWITCH_SCREEN_RIG_PREFIX + "%")).fetchall()
+    per: dict[tuple, dict[str, int]] = {}
+    for day, client, name, n in rows:
+        per.setdefault((name.startswith(SWITCH_SCREEN_RIG_PREFIX), day, client), {})[name] = int(n)
+    out: dict[str, list[dict[str, Any]]] = {"members": [], "rig": []}
+    for (rig, day, client), names in sorted(per.items()):
+        hists = named_counts(names, SWITCH_SCREEN_RIG_PREFIX if rig else SWITCH_SCREEN_PREFIX, SWITCH_SCREEN)
+        for screen in SWITCH_SCREEN:
+            if screen in hists:
+                out["rig" if rig else "members"].append({
+                    "day": day, "client": client, "screen": screen, "n": hists[screen],
+                    **_shares(hists[screen], _SWITCH_UNDER, _SWITCH_GOAL, "under")})
     for v in out.values():
         v.sort(key=lambda x: x["day"], reverse=True)               # newest day first, the rest in key order (stable)
     return out
@@ -1730,6 +1892,7 @@ def field_switch_speed(days: int = 7, now: float | None = None) -> dict[str, Any
             " FROM perf_interaction_days WHERE day >= ? AND measure = ? GROUP BY day, itype, tf, rig, mem, cores, dpr, vw",
             (_RIG_BIT, first, RUM_MEASURES.index("content"))).fetchall()
         ds_rows = _ds_read(conn, first)
+        scr_rows = _scr_read(conn, first)
     finally:
         conn.close()
 
@@ -1775,6 +1938,7 @@ def field_switch_speed(days: int = 7, now: float | None = None) -> dict[str, Any
         "days": days, "goal_ms": GOAL_MS, "under_ms": SWITCH_UNDER_MS, "bucket_edges_ms": list(SWITCH_BUCKET_EDGES_MS),
         "by_day": by_day, "cells": cells, **_region_and_rig(side_rows),
         "ds": ds_rows["members"], "ds_rig": ds_rows["rig"],
+        "screens": scr_rows["members"], "screens_rig": scr_rows["rig"],
         "env": {"dims": [d for d, _, _ in _ENV_DIMS], "rows": env_rows_out,
                 "members_by_day": [{"day": d, **_shares(c, _RUM_UNDER, _RUM_GOAL, "le")}
                                    for d, c in sorted(members_day.items(), reverse=True)],
