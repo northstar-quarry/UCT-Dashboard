@@ -16,20 +16,24 @@
 //                                        that binds the chart's rows, not by an effect one render late (heldSpanPlan heldLatchNext)
 //   'headerInRender' uct.press.headerInRender  a switch's header is rendered with its chart, and taken back before the paint if
 //                                        that commit did not draw the new candles (ChartPane `heldHead`)
+//   'quietResets' uct.press.quietResets   per-symbol state reads its initial value in the render that changes the symbol, and a
+//                                        write of the value already held calls React not at all (useKeyedState)
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 export const PRESS_AFTER_PAINT_KEY = 'uct.press.afterPaint'
 export const PRESS_TF_ONE_PASS_KEY = 'uct.press.tfOnePass'
 export const PRESS_HELD_SPAN_KEY = 'uct.press.heldSpan'
 export const PRESS_HEADER_IN_RENDER_KEY = 'uct.press.headerInRender'
+export const PRESS_QUIET_RESETS_KEY = 'uct.press.quietResets'
 
-const BUILD = Object.freeze({ afterPaint: true, tfOnePass: true, heldSpan: true, headerInRender: true })
+const BUILD = Object.freeze({ afterPaint: true, tfOnePass: true, heldSpan: true, headerInRender: true, quietResets: true })
 // (each reads its own key by NAME: the settings census resolves a storage key from the call that names it)
 const READ = {
   afterPaint: () => globalThis.localStorage?.getItem(PRESS_AFTER_PAINT_KEY),
   tfOnePass: () => globalThis.localStorage?.getItem(PRESS_TF_ONE_PASS_KEY),
   heldSpan: () => globalThis.localStorage?.getItem(PRESS_HELD_SPAN_KEY),
   headerInRender: () => globalThis.localStorage?.getItem(PRESS_HEADER_IN_RENDER_KEY),
+  quietResets: () => globalThis.localStorage?.getItem(PRESS_QUIET_RESETS_KEY),
 }
 
 let _on = {}

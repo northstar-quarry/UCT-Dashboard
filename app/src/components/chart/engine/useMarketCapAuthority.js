@@ -9,7 +9,10 @@
 //
 // ⛔ THE MAP IDENTITY IS STABLE WHEN NOTHING CHANGED (it joins `updateChart`'s
 // dependency array); a snapshot is taken only when an entry actually changed.
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+// (PR #5868; press design B item 4) its setter calls React only for a value that differs from the one written: the clears below
+// ran on every chart switch, and with anything else pending React re-ran the whole chart body to find nothing changed
+import { useQuietState } from '../useKeyedState'
 import { parseSource, sourceInputsOf } from './sourceRef'
 import { marketCapAuthority } from './marketCapAuthorityStore'
 
@@ -37,7 +40,7 @@ export function marketCapSymbols(instances, defOf, chartSymbol) {
 }
 
 export function useMarketCapAuthority(instances, defOf, symbol, revalidate, store = marketCapAuthority) {
-  const [map, setMap] = useState(null)
+  const [map, setMap] = useQuietState(null)
 
   useEffect(() => {
     let alive = true

@@ -9,9 +9,11 @@
 //   G4 the selection is cleared at a SYMBOL flip
 //   G6 (re-review N1) a render that never commits (a suspended transition) does not take the overlay out of the gap
 //   G5 a TIMEFRAME press (same symbol) keeps the selection, but drops a placement in progress
+//   G7 (2026-12-28, red first; press design B item 4) a flip with nothing in progress is ONE commit of the overlay: dropping
+//      what is already empty writes nothing (it was a second commit in every press)
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
-import { createRef, Suspense, startTransition } from 'react'
+import { createRef, Profiler, Suspense, startTransition } from 'react'
 
 const { default: ChartDrawingOverlay } = await import('./ChartDrawingOverlay')
 
@@ -138,5 +140,14 @@ describe('the mounted overlay resets its gestures at a flip', () => {
     view.rerender(tree(false, false))
     down(c, 100, 200)
     expect(add).toHaveBeenCalledTimes(1)
+  })
+  it('G7 (red first) a flip with nothing in progress: one commit of the overlay', () => {
+    const p = props()
+    let commits = 0
+    const at = (k) => <Profiler id="o" onRender={() => { commits += 1 }}><ChartDrawingOverlay {...p} gestureKey={`${k}|D`} selectionKey={k} /></Profiler>
+    const view = render(at('A'))
+    commits = 0
+    view.rerender(at('B'))
+    expect(commits).toBe(1)
   })
 })

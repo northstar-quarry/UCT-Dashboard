@@ -30,7 +30,7 @@ import { light as hapticLight } from '../components/mobile/haptics'
 import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createListSelection, createPlainHub, useListSelection, useRowSelected, ListSelectionContext, SelectionEffect, SelectionView } from './watchlist/listSelection'
+import { createListSelection, createPlainHub, useListSelection, useRowSelected, ListSelectionContext, SelectionEffect, SelectionView, HubFollower } from './watchlist/listSelection'
 import { createPortal, flushSync } from 'react-dom'
 import { rowSpokenLabel } from './watchlist/rowSpokenLabel'
 import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
@@ -5455,7 +5455,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       <SelectionEffect store={selection} run={warmAroundSelection} deps={[visibleSymsFlat, warmTfs]} />
       <SelectionEffect store={selection} run={dwellOnSelection} deps={[flagged, warmTfs]} />
       <SelectionEffect store={selection} run={expandSelectedGroup} deps={[groupMode, memberToGroup, scanGroups, metaData]} />
-      <SelectionEffect store={hub} run={dropRowName} />
+      {hubStore && pressOn('quietResets') ? <HubFollower hub={hub} run={dropRowName} /> : <SelectionEffect store={hub} run={dropRowName} />}
     </div>
     </ListSelectionContext.Provider>
   )

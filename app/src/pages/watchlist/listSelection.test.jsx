@@ -5,10 +5,11 @@
 //       React-state pick did. CONTROL: a useSyncExternalStore reader of the same store renders it BLOCKING (by then)
 //   LS3 the same pick twice renders once
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
-import { startTransition, useSyncExternalStore } from 'react'
+import { Profiler, startTransition, useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { createListSelection, useListSelection } from './listSelection'
+import { createListSelection, HubFollower, SelectionEffect, useListSelection } from './listSelection'
+import { createSymStore } from '../charts/symStore'
 import { createHubSeen, observeHub, NO_PICK, pickAt, selectionOf } from './hubSelection'
 
 let prevAct
@@ -74,5 +75,54 @@ describe('the list selection store', () => {
     await task()
     expect(box.textContent).toBe('X')
     expect(renders - before).toBe(1)
+  })
+})
+
+// ⚡ (2026-12-28, press design B item 4, `uct.press.quietResets`; press-profile 2026-12-28: 20 of 26 React-rendered presses had this
+// one child render again in a second commit)
+describe('HubFollower: work after a change of the hub that draws nothing', () => {
+  const board = (Follower) => {
+    const hub = createSymStore('A')
+    const log = []
+    let commits = 0
+    const run = () => { log.push(`run ${hub.get()}`) }
+    // the charts: their own effect of the same commit follows the new symbol
+    function Charts({ sym }) { useEffect(() => { log.push(`charts ${sym}`) }, [sym]); return <span>{sym}</span> }
+    // the list's host: hands its symbol to the store in the layout phase of the commit that shows it (WatchlistWidget)
+    function Host({ sym }) { useLayoutEffect(() => { hub.set(sym) }, [sym]); return <><Charts sym={sym} /><Follower hub={hub} run={run} /></> }
+    const root = createRoot(document.createElement('div'))
+    roots.push(root)
+    const show = (sym) => flushSync(() => root.render(<Profiler id="b" onRender={() => { commits += 1 }}><Host sym={sym} /></Profiler>))
+    show('A')
+    return { hub, log, show, root, reset: () => { log.length = 0; commits = 0 }, commits: () => commits }
+  }
+
+  it('HF1 (red first) one commit for the change, and it runs after the charts followed the new symbol', async () => {
+    const b = board(HubFollower)
+    await task(); b.reset()
+    b.show('B')
+    await microtasks()
+    expect(b.log).toEqual(['charts B', 'run B'])
+    expect(b.commits()).toBe(1)
+    // CONTROL: the effect it stands for ran in a commit of its own, in the same order
+    const c = board(({ hub, run }) => <SelectionEffect store={hub} run={run} />)
+    await task(); c.reset()
+    c.show('B')
+    await microtasks()
+    expect(c.log).toEqual(['charts B', 'run B'])
+    expect(c.commits()).toBe(2)
+  })
+
+  it('HF2 the same symbol runs nothing; a list that went away runs nothing', async () => {
+    const b = board(HubFollower)
+    await task(); b.reset()
+    b.show('A')
+    b.hub.set('A')
+    await microtasks()
+    expect(b.log).toEqual([])
+    b.hub.set('C')
+    flushSync(() => b.root.unmount())
+    await microtasks()
+    expect(b.log).toEqual([])
   })
 })

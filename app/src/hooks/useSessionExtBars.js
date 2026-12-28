@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+// (PR #5868; press design B item 4) its setter calls React only for a value that differs from the one written: the clears below
+// ran on every chart switch, and with anything else pending React re-ran the whole chart body to find nothing changed
+import { useQuietState } from '../components/chart/useKeyedState'
 import { aggregateExtBars } from '../components/chart/sessionPreview'
 import { idbGet } from '../utils/barsIDB'
 
@@ -38,7 +41,7 @@ export default function useSessionExtBars(sym, session, active, anchorDate) {
   // paint a candle at the wrong price (the "pre-market bar shoots to the bottom
   // then snaps back" glitch when flipping tickers). Gating the return on a matching
   // sym closes that window synchronously, without waiting for the reset effect.
-  const [state, setState] = useState({ sym: null, agg: null, ready: false })
+  const [state, setState] = useQuietState({ sym: null, agg: null, ready: false })
 
   useEffect(() => {
     const live = !!(active && sym && (session === 'pre' || session === 'post'))

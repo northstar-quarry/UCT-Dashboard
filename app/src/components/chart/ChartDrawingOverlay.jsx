@@ -51,6 +51,9 @@ import {
 import { useRenderBox } from './latestCallback'
 import { useReloadHold } from '../../lib/useReloadHold'
 import { ANGLE_SNAP_TOOLS, snapAngle45 } from './angleSnap'
+import { useQuietState } from './useKeyedState'
+/** No point placed yet: one frozen list, so dropping nothing writes nothing. */
+const NO_POINTS = Object.freeze([])
 
 // ─── Tool definitions ────────────────────────────────────────────────────────
 const POINT_COUNT = {
@@ -457,7 +460,10 @@ export default function ChartDrawingOverlay({
   // them instead of stranding the chart in the pointer type it booted with.
   const coarsePointer = useCoarsePointer()
   const canvasRef = useRef(null)
-  const [pendingPoints, setPendingPoints] = useState([])
+  // ⚡ (2026-12-28, press design B item 4, `uct.press.quietResets`) every state a change of the chart's symbol or timeframe drops
+  // (the layout effect below) is written through a setter that calls React only for a value that differs: the drop wrote an
+  // empty list over an empty list, one more commit of this overlay in every press (press-profile 2026-12-28)
+  const [pendingPoints, setPendingPoints] = useQuietState(NO_POINTS)
   // First-use coach chip for touch: a multi-point tool places by TAP-TAP, and
   // a finger user's instinct is to drag. Shown until the first successful
   // placement (or its ✕) — a single flag across every multi-point tool. A
@@ -469,11 +475,11 @@ export default function ChartDrawingOverlay({
     setTapHintSeen(true)
     try { localStorage.setItem(TAP_HINT_LS, '1') } catch { /* private mode */ }
   }, [])
-  const [mouseCoords, setMouseCoords] = useState(null)
-  const [textInput, setTextInput] = useState(null)
+  const [mouseCoords, setMouseCoords] = useQuietState(null)
+  const [textInput, setTextInput] = useQuietState(null)
   // a shape half placed, or a label being typed: the quiet reload (lib/quietReload.js) waits for it
   useReloadHold(pendingPoints.length > 0 || textInput != null, 'a drawing in progress')
-  const [ctxMenu, setCtxMenu] = useState(null) // { x, y, drawingId }
+  const [ctxMenu, setCtxMenu] = useQuietState(null) // { x, y, drawingId }
   const rafRef = useRef(null)
   // Instant frame-snap handling: LWC updates priceToCoordinate ASYNC (on its next
   // paint), so right after a snap the price mapping is stale. To keep price-anchored
@@ -529,18 +535,18 @@ export default function ChartDrawingOverlay({
   // branch fire on touch the way `hoverActive` does for the mouse. Never true for
   // mouse input, so the shipped mouse path is unaffected.
   const touchHitRef = useRef(false)
-  const [isDragging, setIsDragging] = useState(false)
+  const [isDragging, setIsDragging] = useQuietState(false)
   // Live readout while a FINGER drags a drawing: the fingertip covers the very
   // point being placed, so the chart cannot show it. `{ label, price, time,
   // futureBars, handle }` while a touch drag is armed; null otherwise. Mouse
   // drags never set it — the cursor hides nothing.
-  const [dragHud, setDragHud] = useState(null)
-  const [hoverDrawingId, setHoverDrawingId] = useState(null)
+  const [dragHud, setDragHud] = useQuietState(null)
+  const [hoverDrawingId, setHoverDrawingId] = useQuietState(null)
   // Direct-manipulation: true when the mouse is over a drawing while NO tool is
   // armed. Flips the transparent overlay to interactive JUST for that moment so a
   // drawing can be grabbed / moved / reshaped / right-clicked without first
   // arming the cursor tool. Empty space keeps the overlay transparent (chart pans).
-  const [hoverActive, setHoverActive] = useState(false)
+  const [hoverActive, setHoverActive] = useQuietState(false)
   // Live drawings snapshot for the window-level keydown handler (avoids
   // re-subscribing the listener on every drawings change, incl. mid-drag).
   const drawingsRef = useRef(drawings)
@@ -2945,11 +2951,11 @@ export default function ChartDrawingOverlay({
     // the selection: only when the drawings' owner (the symbol) moved
     if (was.selKey !== selKey) setSelectedId?.(null)
     if (was.key === gestureKey && (was.inert || !inert)) return
-    setPendingPoints([])
+    setPendingPoints(NO_POINTS)
     setMouseCoords(null)
     setTextInput(null)
     setCtxMenu(null)
-    setAdjustingId(null)
+    if (adjustingId !== null) setAdjustingId(null)
     setDragHud(null)
     dragRef.current = null
     setIsDragging(false)
@@ -2961,7 +2967,7 @@ export default function ChartDrawingOverlay({
 
   // Reset pending on tool change
   useEffect(() => {
-    setPendingPoints([])
+    setPendingPoints(NO_POINTS)
     setMouseCoords(null)
     setTextInput(null)
     dragRef.current = null

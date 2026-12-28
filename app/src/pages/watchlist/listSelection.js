@@ -151,6 +151,31 @@ export function SelectionEffect({ store, run, deps = [] }) {
   return null
 }
 
+/**
+ * ⚡ (2026-12-28, press design B item 4, `uct.press.quietResets`) `run()` after each change of `hub`'s symbol, with no React state:
+ * for work that draws nothing. The /charts board's list hands its symbol to this store in the LAYOUT phase of the press's own
+ * commit, so a SelectionEffect following it was one more commit inside every press, of one component that renders null.
+ * ⛔ IN A MICROTASK, never inside the store's telling: the layout phase it is told in comes before the charts' own effects of
+ * the same commit, and what `run` clears (the row name a rest or a press gave the charts) must be cleared after they have
+ * followed the new symbol, exactly where the extra commit's passive effect ran.
+ */
+export function HubFollower({ hub, run }) {
+  const runRef = useRef(run)
+  useLayoutEffect(() => { runRef.current = run })
+  useEffect(() => {
+    let alive = true
+    let at = hub.get()
+    const off = hub.subscribe(() => {
+      const now = hub.get()
+      if (now === at) return
+      at = now
+      queueMicrotask(() => { if (alive) runRef.current() })
+    })
+    return () => { alive = false; off() }
+  }, [hub])
+  return null
+}
+
 /** (S3) The selection, for a child that renders it: `children(selection)`, rendered again only when it moves. */
 export function SelectionView({ store, children }) {
   return children(useStoreValue(store))
