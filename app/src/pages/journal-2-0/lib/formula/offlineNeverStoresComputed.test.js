@@ -193,7 +193,8 @@ describe("the list's SWR cache stays in memory", () => {
   // 2026-11-30: the Charts route keep's config (ChartsDeskHost: isVisible only, a useMemo object, #3513) is the fourth, and
   // passes no provider. 2026-12-13: the Terminal price chart's per-layer config (ChartPanel LayerSwr, the same rule as
   // ChartWidget's: isVisible only, a useMemo object, #5209) is the fifth, and passes no provider.
-  const PRODUCTION_MOUNTS = ['App.jsx', 'pages/charts/ChartsDeskHost.jsx', 'pages/charts/ChartsWorkspace.jsx', 'pages/charts/widgets/ChartWidget.jsx', 'pages/terminal/panels/ChartPanel.jsx']
+  // 2026-12-28: that one moved, as it was, to the part every one-chart screen shares (components/chart/useSoloLayers.jsx LayerSwr).
+  const PRODUCTION_MOUNTS = ['App.jsx', 'components/chart/useSoloLayers.jsx', 'pages/charts/ChartsDeskHost.jsx', 'pages/charts/ChartsWorkspace.jsx', 'pages/charts/widgets/ChartWidget.jsx']
 
   it('the production <SWRConfig> mounts are App.jsx (the root), the route keep config, the charts slot config and the two chart layer configs, no other', () => {
     expect(mounting.map((f) => relative(SRC_ROOT, f).replace(/\\/g, '/')).sort()).toEqual(PRODUCTION_MOUNTS)
