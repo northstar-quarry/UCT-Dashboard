@@ -1479,7 +1479,7 @@ function StudioBody({
           <Suspense fallback={<p className={styles.replyNote} role="status">Opening the code…</p>}>
             <ScriptCodeView source={jsCode.source} name={jsCode.name} runs={!!(conv.scriptCarrier && conv.scriptCarrier.runs)}
               check={conv.checkScript} apply={conv.applyScript} busy={busy || saving} draft={jsDraft} onDraft={setJsDraft}
-              onShowChat={() => setView('chat')} />
+              onShowChat={() => setView('chat')} look={conv.lookScript} tf={tf} />
           </Suspense>
         </div>
       ) : inCode ? (

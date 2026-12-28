@@ -5,7 +5,7 @@
 // the comment goes into the assistant's box (`onPropose`), the author sends it, and the change that comes back is
 // applied only when the author presses Apply, through the normal authoring door.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { barWhen, barTimeOf } from '../inspect/InspectBar'
+import { barWhen, barTimeOf } from '../inspect/barTime'
 import { commentsDoor, byWords, proposalText, MAX_COMMENT_CHARS } from './barCommentsDoor'
 import styles from './BarComments.module.css'
 

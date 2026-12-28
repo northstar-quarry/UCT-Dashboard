@@ -46,6 +46,7 @@ const BAR_BASE = Object.freeze([
   ['polyline', '(id, [[x, y], ...], {color, fill, width, closed, curved})', 'id', 'a path through several points'],
   ['remove', '(id)', '', 'delete a drawing by its id'],
   ['alert', '(message)', '', 'an alert on this bar, with your message'],
+  ['log', '(...values)', '', 'a note beside this bar, read in “Look inside a bar”; never drawn'],
 ])
 
 const nameOf = (signature) => String(signature).split('(')[0].trim()
