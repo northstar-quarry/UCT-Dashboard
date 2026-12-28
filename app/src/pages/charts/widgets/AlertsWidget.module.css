@@ -385,7 +385,7 @@
 .v2BarBtn:hover, .v2BarIcon:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }
 
 /* The table — the Watchlist's grid */
-.v2List { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; --v2-grid: 96px minmax(0, 1fr) 64px; }
+.v2List { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; --v2-grid: 108px minmax(0, 1fr) 66px 56px; }
 .v2Head {
   display: grid; grid-template-columns: var(--v2-grid); align-items: stretch;
   min-height: 30px; padding: 0 8px; box-sizing: border-box;
@@ -399,7 +399,7 @@
   font: 500 11px var(--font-sans);
   color: color-mix(in srgb, var(--widget-text, #a9a59b) 78%, transparent);
 }
-.v2Head > .v2HeadAway { justify-content: flex-end; }
+.v2Head > .v2HeadAway, .v2Head > .v2HeadLast { justify-content: flex-end; }
 .v2Row {
   position: relative;
   display: grid; grid-template-columns: var(--v2-grid); align-items: center;
@@ -449,12 +449,13 @@
 
 /* Narrow: the logo, then the Away column, then the Above/Below labels give way */
 @container (max-width: 360px) {
-  .v2List { --v2-grid: 74px minmax(0, 1fr) 52px; }
+  .v2List { --v2-grid: 84px minmax(0, 1fr) 52px; }
+  .v2Last, .v2HeadLast { display: none; }
   .v2Logo { display: none; }
   .v2Sample { display: none; }
 }
 @container (max-width: 280px) {
-  .v2List { --v2-grid: 64px minmax(0, 1fr); }
+  .v2List { --v2-grid: 74px minmax(0, 1fr); }
   .v2Away, .v2AwayNear, .v2HeadAway { display: none; }
   .v2Add { gap: 6px; padding: 0 8px; }
   .v2Ticker { flex-basis: 60px; }
@@ -470,3 +471,27 @@
   color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
 }
 .v2TitleCount { flex-shrink: 0; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--widget-text, var(--text-muted, #a9a59b)); }
+
+/* ── Round 5 (owner 12-28): option A, in the new UCT look — no gold underlines (the selected tab is the Multi Chart
+      bar's soft filled pill), a status light before each ticker (the Peer fill button's green), a Last column, and
+      Create alert in place of the add row. ── */
+.v2TabOn::after { content: none; }
+.v2Tab, .v2TabOn { height: 24px; padding: 0 8px; border-radius: 6px; }
+.v2TabOn { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 11%, transparent); }
+.v2Tab:hover { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 6%, transparent); }
+.v2Dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; }
+.v2DotOn { background: var(--ut-green-bright, #34d17c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ut-green-bright, #34d17c) 16%, transparent); }
+.v2DotFired { background: var(--widget-text-strong, #f8f7f3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 12%, transparent); }
+.v2DotExpired { background: var(--signature-down, #e8665a); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signature-down, #e8665a) 16%, transparent); }
+.v2DotIdle { background: var(--widget-text, #a9a59b); opacity: 0.6; }
+.v2SymCell { gap: 9px; }
+.v2Last { padding: 0 7px; text-align: right; white-space: nowrap; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+.v2Create {
+  flex: 0 0 auto; height: 24px; padding: 0 10px; margin-left: 4px; border: 0; border-radius: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 11%, transparent);
+  color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
+  font: 600 11.5px var(--font-sans); white-space: nowrap;
+}
+.v2Create:hover { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 16%, transparent); }
+@container (max-width: 300px) { .v2BarBtn { display: none; } }

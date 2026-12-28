@@ -13,7 +13,7 @@ import { alertPriceText } from '../lib/alertPrice'
 import { setAlertSpotlight } from '../lib/alertSpotlight'
 import { relativeTime } from '../lib/presentation/relativeTime'
 import { stripMarkdown } from '../lib/inlineMarkdown'
-import { popSampleAlert, openAlertSettings } from './popBus'
+import { popSampleAlert, openAlertSettings, openCreateAlert } from './popBus'
 import styles from './WorkspaceBell.module.css'
 
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : []))
@@ -136,6 +136,7 @@ export default function WorkspaceBell({ className = '' }) {
               )))}
           </div>
           <div className={styles.foot}>
+            <button type="button" className={styles.footBtn} onClick={() => { setOpen(false); openCreateAlert() }} data-testid="bell-create-alert">Create alert</button>
             <button type="button" className={styles.footBtn} onClick={popSampleAlert} data-testid="test-alert">Test alert</button>
             <button type="button" className={styles.footGhost} onClick={() => { setOpen(false); openAlertSettings('sounds') }}>Sounds</button>
             <span className={styles.grow} />

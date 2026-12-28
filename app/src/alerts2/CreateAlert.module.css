@@ -1,0 +1,20 @@
+/* app/src/alerts2/CreateAlert.module.css — the Create alert window: the Alert settings window's shape (AlertSettings.module.css),
+   a little smaller. White primary button; no gold. */
+.dialog { width: min(680px, calc(100vw - 32px)); height: min(600px, calc(100vh - 48px)); }
+.sym { width: 120px; font-weight: 700; text-transform: uppercase; }
+.sym::placeholder { text-transform: none; font-weight: 500; }
+.foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.sentence { flex: 1; min-width: 0; font-size: 12.5px; color: var(--signature-rest, #c9c6be); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.create {
+  height: 30px; padding: 0 14px; border: 0; border-radius: 7px; cursor: pointer;
+  background: var(--signature-bright, #f8f7f3); color: #111214; font: inherit; font-size: 12.5px; font-weight: 700;
+}
+.create:hover:not(:disabled) { background: #fff; }
+.create:disabled { opacity: .4; cursor: default; }
+.ok { font-size: 12px; color: var(--signature-rest, #c9c6be); }
+.bad { font-size: 12px; color: var(--signature-down, #e8665a); }
+.steps { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-size: 13px; line-height: 1.45; color: var(--signature-text, #ededed); }
+/* The chart's indicator alert form, set into the window instead of floating over a chart */
+.indicatorHost :global([data-testid='indicator-alert-dialog']) {
+  position: static; width: auto; max-height: none; box-shadow: none; border: 0; padding: 0; background: transparent;
+}

@@ -47,3 +47,9 @@ export function popFromFeedRow(row) {
     href: d.research_url || (sym ? `/charts?sym=${sym}` : null), note: '', sample: false,
   }
 }
+
+export const CREATE_EVENT = 'uct:alert-create'
+/** Open the Create alert window: { sym?, kind?: 'price'|'pct_move'|'indicator'|'trendline', price? }. */
+export function openCreateAlert(detail = {}) {
+  window.dispatchEvent(new CustomEvent(CREATE_EVENT, { detail }))
+}

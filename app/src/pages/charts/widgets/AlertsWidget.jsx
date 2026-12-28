@@ -51,7 +51,7 @@ import styles from './AlertsWidget.module.css'
 import Input from '../../../components/ui/Input'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 import { ALERTS_V2 } from '../../../alerts2/flag'
-import { popSampleAlert, openAlertSettings, popAlert } from '../../../alerts2/popBus'
+import { popSampleAlert, openAlertSettings, popAlert, openCreateAlert } from '../../../alerts2/popBus'
 import { SAMPLE_PRICES, samplePriceFor } from '../../../alerts2/samplePrices'
 import useAlertSettings from '../../../alerts2/alertSettings'
 import { templateById, templateOf, rememberTemplate } from '../../../alerts2/alertTemplates'
@@ -330,6 +330,10 @@ export default function AlertsWidget({
     const when = state === 'fired' ? (fmtDate(a.triggered_at) ? `Went off ${fmtDate(a.triggered_at)}` : 'Went off')
       : state === 'expired' ? `Expired${expiredOn(a) ? ` ${expiredOn(a)}` : ''}` : tags
     const sym = String(a.sym || '').toUpperCase()
+    const live = isMove ? null : liveFor(a.sym)
+    // The status light (owner 12-28): green = waiting, white = went off, red = expired, grey = can't be checked.
+    const light = state === 'fired' ? styles.v2DotFired : state === 'expired' ? styles.v2DotExpired : a.check_note ? styles.v2DotIdle : styles.v2DotOn
+    const lightLabel = state === 'fired' ? 'Went off' : state === 'expired' ? 'Expired' : a.check_note ? 'Can’t be checked' : 'Waiting'
     const away = !armed ? (state === 'fired' ? 'Went off' : 'Expired')
       : dist == null ? '—' : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)}%`
     // Localhost / testing: make THIS alert go off as a sample (center card + its template's sound; nothing is saved).
@@ -344,6 +348,7 @@ export default function AlertsWidget({
       <div key={a.id} className={styles.v2Row} data-chrome-row="" data-guide="alerts.row"
         onClick={readOnly ? undefined : () => goToSym(a.sym)} title={readOnly ? undefined : `Show ${sym} on the linked chart`}>
         <span className={styles.v2SymCell}>
+          <span className={`${styles.v2Dot} ${light}`} title={lightLabel} aria-label={lightLabel} role="img" />
           <span className={styles.v2Logo}><CompanyLogo sym={sym} size={18} round /></span>
           <span className={styles.v2Sym}>{sym}</span>
         </span>
@@ -352,6 +357,7 @@ export default function AlertsWidget({
           {when && <span className={styles.v2Sub}>{when}</span>}
           {armed && a.check_note && <span className={styles.v2Note} data-testid="alert-check-note">{a.check_note}</span>}
         </span>
+        <span className={styles.v2Last} title={SAMPLE_PRICES && live != null ? 'Sample price' : undefined}>{live == null ? '—' : alertPriceText(a.sym, live, { dollar: false })}</span>
         <span className={dist != null && dist < 1 ? styles.v2AwayNear : styles.v2Away}
           title={armed ? `How far the price is from the level${SAMPLE_PRICES ? ' (sample price)' : ''}` : undefined}>{away}</span>
         {!readOnly && (
@@ -475,22 +481,7 @@ export default function AlertsWidget({
 
       {/* Quick-add — any ticker, a level, above/below. Hidden in a frozen
           embed: it is a REAL POST. */}
-      {!readOnly && ALERTS_V2 && (
-      <div className={styles.v2Add} data-guide="alerts.quickAdd" data-chrome="subrow">
-        <input aria-label="Ticker" className={`${styles.v2Input} ${styles.v2Ticker}`} type="text" placeholder="Ticker"
-          value={ticker} onChange={e => setTicker(e.target.value.toUpperCase())}
-          onKeyDown={e => { if (e.key === 'Enter') addAlert() }} spellCheck={false} autoCapitalize="characters" maxLength={8} />
-        <span className={styles.v2Side} data-guide-dir="">
-          <button type="button" className={dir === 'above' ? styles.v2SideOn : styles.v2SideBtn} onClick={() => setDir('above')}>Above</button>
-          <button type="button" className={dir === 'below' ? styles.v2SideOn : styles.v2SideBtn} onClick={() => setDir('below')}>Below</button>
-        </span>
-        <input aria-label="Price" className={`${styles.v2Input} ${styles.v2Price}`} type="number" inputMode="decimal" step="0.01"
-          placeholder="Price" value={priceStr} onChange={e => setPriceStr(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') addAlert() }} />
-        <button type="button" className={styles.v2SetBtn} data-guide="alerts.set" onClick={addAlert} disabled={!canAdd}
-          title={defaultTpl ? `Uses your default template: ${defaultTpl.name || 'Untitled'}` : undefined}>Set</button>
-      </div>
-      )}
+      {/* Alerts v2 (owner 12-28): no add row; "Create alert" in the tabs row opens the Create alert window. */}
       {!readOnly && !ALERTS_V2 && (
       <div className={styles.quickAdd} data-guide="alerts.quickAdd" data-chrome="subrow">
         <Input aria-label="Ticker"
@@ -554,18 +545,20 @@ export default function AlertsWidget({
                 <button type="button" className={styles.v2BarBtn} onClick={popSampleAlert} title="Show a sample alert" data-testid="widget-test-alert">Test</button>
                 <button type="button" className={styles.v2BarIcon} onClick={() => openAlertSettings('templates')}
                   title="Alert settings" aria-label="Alert settings"><UIcon name="sliders" size={13} gold={false} /></button>
+                <button type="button" className={styles.v2Create} onClick={() => openCreateAlert()} data-testid="widget-create-alert">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Create alert</button>
               </>
             )}
           </div>
           <div className={styles.v2List} role="tabpanel">
             {v2Rows.length > 0 && (
               <div className={styles.v2Head} aria-hidden="true">
-                <span>Symbol</span><span>Alert</span><span className={styles.v2HeadAway}>{v2Tab === 'active' ? 'Away' : 'Status'}</span>
+                <span>Symbol</span><span>Alert</span><span className={styles.v2HeadLast}>Last</span><span className={styles.v2HeadAway}>{v2Tab === 'active' ? 'Away' : 'Status'}</span>
               </div>
             )}
             {v2Rows.length === 0 && (
               <div className={styles.v2Empty}>
-                {v2Tab === 'active' ? <>No alerts waiting.<br />Add one above, or right-click a chart and pick Add alert.</>
+                {v2Tab === 'active' ? <>No alerts waiting.<br />Click Create alert, or right-click a chart and pick Add alert.</>
                   : v2Tab === 'fired' ? 'Nothing has gone off yet.' : 'No expired alerts.'}
               </div>
             )}
