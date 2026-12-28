@@ -62,11 +62,13 @@ describe('privacy census: every member-money figure is masked when privacy mode 
     const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8')
     const rule = /:root\[data-privacy="on"\] \[data-private-tone\]\s*\{([^}]*)\}/.exec(tokens)?.[1] || ''
     expect(rule).toMatch(/background:\s*var\(--bg-surface\)\s*!important/)
-    const heat = files.filter((p) => /style=\{\{\s*background:\s*bg\b/.test(readFileSync(join(SRC, p), 'utf8')))
+    // The colour is an inline fill: `background: bg`, or the whole tile `dayTile()` makes (its fill and the ink on it).
+    const FILL = /style=\{(?:\{\s*background:\s*bg\b|dayTile\(|tile\b)/
+    const heat = files.filter((p) => FILL.test(readFileSync(join(SRC, p), 'utf8')))
     expect(heat.length).toBeGreaterThanOrEqual(3)   // control: DayCell, WeekView, YearView
     const bare = heat.filter((p) => {
       const lines = readFileSync(join(SRC, p), 'utf8').split(/\r?\n/)
-      return lines.some((l, i) => /style=\{\{\s*background:\s*bg\b/.test(l) && !/data-private-tone/.test(lines.slice(i - 1, i + 2).join(' ')))
+      return lines.some((l, i) => FILL.test(l) && !/data-private-tone/.test(lines.slice(i - 1, i + 2).join(' ')))
     })
     expect(bare).toEqual([])
   })

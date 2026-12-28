@@ -1,4 +1,4 @@
-import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent, within, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
@@ -62,7 +62,8 @@ beforeEach(() => {
   fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }))
   global.fetch = fetchMock
 })
-afterEach(() => { vi.clearAllMocks(); document.body.innerHTML = '' })
+// Taken down by React first: a message (Toast) sits on <body>, and emptying the page under it broke the take-down.
+afterEach(() => { cleanup(); vi.clearAllMocks(); document.body.innerHTML = '' })
 
 async function mountEditorInPane(pane, noteId) {
   const NoteEditorPage = (await import('./NoteEditorPage')).default

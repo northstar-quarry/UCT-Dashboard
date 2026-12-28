@@ -155,15 +155,18 @@ describe('the builder stylesheet against its markup', () => {
     expect(focusRingDefects([jsx], '.pick:has(:focus-visible) { outline: 2px solid red; }')).toEqual([])
   })
 
-  it('I-11: a disabled view dims its drawing and name, never its reason, which reaches 4.5:1 in every theme', () => {
+  it('I-11: a disabled view dims its drawing only; its name and its reason reach 4.5:1 in every theme', () => {
     expect(declOf('.thumbOff', 'opacity')).toBeUndefined()
-    expect(ruleOf('.thumbOff svg,\n.thumbOff .thumbLabel')).toBeTruthy()
-    const text = declOf('.thumbReason', 'color').value
-    for (const theme of THEMES) {
-      const bg = colour('var(--bg-elevated)', theme)
-      const surface = opaque(bg, parseColor(resolveVars('var(--bg)', VARS[theme])).rgb)
-      const ratio = contrast(opaque(colour(text, theme), surface), surface)
-      expect(ratio, `${theme}: ${text} on --bg-elevated`).toBeGreaterThanOrEqual(4.5)
+    expect(Number(declOf('.thumbOff svg', 'opacity')?.value)).toBeLessThan(1)
+    expect(declOf('.thumbOff .thumbLabel', 'opacity')).toBeUndefined()
+    for (const sel of ['.thumbReason', '.thumbOff .thumbLabel']) {
+      const text = declOf(sel, 'color').value
+      for (const theme of THEMES) {
+        const bg = colour('var(--bg-elevated)', theme)
+        const surface = opaque(bg, parseColor(resolveVars('var(--bg)', VARS[theme])).rgb)
+        const ratio = contrast(opaque(colour(text, theme), surface), surface)
+        expect(ratio, `${theme}: ${sel} ${text} on --bg-elevated`).toBeGreaterThanOrEqual(4.5)
+      }
     }
   })
 
@@ -208,7 +211,7 @@ describe('the builder stylesheet against its markup', () => {
         for (const d of declarations(r)) if (d.prop === 'color' && /^var\(--/.test(d.value)) inks.add(d.value)
       }
     }
-    expect([...inks]).toEqual(expect.arrayContaining(['var(--success-ink)', 'var(--danger-ink)', 'var(--text-dim)'])) // non-vacuity
+    expect([...inks]).toEqual(expect.arrayContaining(['var(--set-up)', 'var(--set-down)', 'var(--text-dim)'])) // non-vacuity
     const fails = []
     for (const ink of inks) {
       for (const theme of THEMES) {

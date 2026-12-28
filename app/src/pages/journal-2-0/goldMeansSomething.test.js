@@ -56,7 +56,9 @@ describe('gold in the Journal', () => {
   it('a window opened from the Journal gets its soft buttons, and its circles show which one is chosen', () => {
     const layout = sheets.find(s => s.file === 'JournalLayout.module.css').rules
     const soft = layout.find(r => /\[role='dialog'\] \.btn-primary\)$/.test(r.selector))
-    expect(soft?.body).toMatch(/background: color-mix\(in srgb, var\(--text\) 10%/)
+    expect(soft?.body).toMatch(/background: var\(--set-soft-top\)/)
+    const over = layout.find(r => /\[role='dialog'\] \.btn-primary:hover:not\(:disabled\)\)$/.test(r.selector))
+    expect(over?.body).toMatch(/background: var\(--set-soft-top-hi\)/)
     expect(layout.find(r => /type='radio'\]:checked/.test(r.selector))?.body).toMatch(/radial-gradient\(circle, var\(--text-bright\)/)
     expect(readFileSync(resolve(ROOT, 'JournalLayout.jsx'), 'utf8')).toMatch(/setAttribute\('data-journal-page', ''\)/)
   })
