@@ -16,11 +16,14 @@ THE TWO SUPPLIES, EACH A PORT OF THE CHART'S
     series (``otherSymbols.js::dataFreshnessRecordOf`` / ``markDataFreshness``): a bar dated on or after ``lateFrom``
     is WITHHELD (``ast_interpret.sym_alignment_mask``, the port of ``interpret.js::symAlignmentMasks``' late arm), so a
     feed that stopped never fires an alert off its last value.
-  ``@event`` venue, the UCT fields of the financial door (the options log's ATM IV and front straddle, the market
-    tide, FINRA short interest / days to cover / short volume ratio). The chart reads the financial document
+  ``@event`` venue, the UCT fields of the financial door: EVERY field the catalog serves the chart, since 2026-12-27
+    (the options log's ATM IV and front straddle, the market tide, FINRA short interest; and RS Rating, the gamma
+    levels and their daily record, dark pool, analysts, insiders, 13F, each earnings report and the reports before it,
+    open interest, Treasury yields, UCT 20 membership, UCT's exposure ...). The chart reads the financial document
     ``/api/pine/financial/<symbol>`` (``pine_financial.read``) and places one field on its bars
     (``pineFinancial.js::placeFinancial``, through ``otherSymbols.js::financialDecision``); ``place_financial`` below is
-    that function, line for line, for the reads a formula spells (``-D0``: daily period, ``gaps_off``).
+    that function, line for line, for the reads a formula spells (``-D0``: daily period, ``gaps_off``), with the
+    chart's own steps before and after it (``report_lag_field``, ``derive_report_field``, ``derive_days_since``).
 
 HELD EQUAL BY GENERATED FIXTURES: ``tests/fixtures/ast/unit8_server_families_parity.json`` is written by the browser
 engine itself (``app/src/components/chart/engine/serverFamiliesParity.test.js``, ``WRITE_UNIT8_PARITY=1``) and read
@@ -46,10 +49,10 @@ back by ``tests/test_ast_data_supply.py``: one case per family, the chart's colu
     fixture on the #3491 filings by ``tests/test_sweep_reads_everything.py``.
 
 WHAT STAYS REFUSED, BY NAME (``lane_refusal`` / ``sweep_refusal``): every vocabulary read outside the families above and
-``server_financial_fields()`` (earnings, dividends, splits, the USI breadth spellings, and the families other lanes are
-adding); any read on a timeframe other than the daily one (the chart serves weekly for some, a later unit); and in a
-universe sweep a symbol's daily options / short / market-tide document fields (a held copy proves nothing about the
-sessions after it was gathered) and a member's private series (``PRIVATE``). A UCT series and a financial document in
+``server_financial_fields()`` (the event spellings of earnings, dividends and splits, the USI breadth spellings, an
+index, a crypto pair); any read on a timeframe other than the daily one (the chart serves weekly for some, a later
+unit); and in a universe sweep a symbol's daily document fields (a held copy proves nothing about the sessions after
+it was gathered) and a member's private series (``PRIVATE``). A UCT series and a financial document in
 one formula are read, each placed on its own (⚰️ refused as ``data-read:mixed-venues`` until the chart drew them, 2026-12-12).
 """
 from __future__ import annotations
@@ -94,7 +97,14 @@ SERVER_UNIVERSE_FAMILIES = frozenset(("uct_volume_breadth", UNIVERSE_SYMBOL_FAMI
 #: ``FILINGS_STORE`` names the company filing fields: a catalog field with no ``store`` of its own, read from the
 #: point-in-time fundamentals store (``pine_financial.build_fields``).
 FILINGS_STORE = "company_filings"
-SERVER_FINANCIAL_STORES = frozenset(("iv_history", "options_straddle", "market_tide", "short_data", FILINGS_STORE))
+#: ⭐⭐ (2026-12-27) THE ALERT LANE READS EVERY FIELD OF THE FINANCIAL DOOR THE CHART READS: the catalog is the one list
+#: (``server_financial_fields``). ⚰️ This was a hand-kept list of five stores, so every store added to the chart after it
+#: (RS Rating, the gamma levels and their daily record, dark pool, analysts, insiders, 13F, each earnings report, open
+#: interest, Treasury yields ...: 72 of the vocabulary's reads) drew on the chart and was refused in an alert
+#: (``data-read:not-on-server``), and nothing forced the list to follow. The five it named are kept below for ONE reader:
+#: the door's own check of a build reads these through the alert lane and every other from the document itself
+#: (``door_chart_reads``: its own rules for a figure the document says it has none of), exactly as it did before.
+DOOR_CHECK_LANE_STORES = frozenset(("iv_history", "options_straddle", "market_tide", "short_data", FILINGS_STORE))
 #: The chart timeframes this lane supplies a read on.
 SERVER_TIMEFRAMES = ("D",)
 #: Rows asked of a ``bars`` venue builder (the chart's own secondary window is the same order).
@@ -111,10 +121,16 @@ NOT_HELD = "data-read:not-held"
 
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
-_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3])$")
-#: ``pineFinancial.js::LAG_FORM`` / ``LAG_MONTHS``: the lag form's period letter and depth, and the months between periods.
-_LAG_FORM = re.compile(r"^([QT])B([1-8])$|^(Y)B([1-3])$")
+_FIN_TICKER = re.compile(r"^EV-F([A-Z]{2})-([QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$")
+#: ``pineFinancial.js::LAG_FORM`` / ``LAG_MONTHS``: the lag form's period letter and depth, and the months between periods
+#: (a report-by-report lag, ``DB<k>``, has none: it counts reports, ``report_lag_field``).
+_LAG_FORM = re.compile(r"^([QT])B([1-8])$|^(Y)B([1-3])$|^(D)B([1-7])$")
 _LAG_MONTHS = {"Q": 3, "T": 3, "Y": 12}
+#: ``pineFinancial.js::LATEST_ONLY_SERIES`` / ``FINANCIAL_DERIVES``
+LATEST_ONLY_SERIES = "latest_report_day"
+FINANCIAL_DERIVES = ("daysSince", "gap")
+#: ``pineFinancial.js::deriveReportField``'s bound: calendar days a hole is looked for across
+_GAP_DAYS = 15
 #: ``pineFinancial.js::MATCH_DAYS``: fiscal periods end on varying days (52/53-week years).
 MATCH_DAYS = 20
 
@@ -145,29 +161,41 @@ def read_of(ticker: Any) -> Optional[dict]:
 _FIN_FIELDS: Optional[Dict[str, str]] = None
 
 
+def _catalog_fields() -> Dict[str, dict]:
+    from api.services import pine_data_catalog as cat
+    fields = cat.families(None)["financial"].get("fields") or {}
+    return {fid: spec for fid, spec in fields.items() if not fid.startswith("_") and isinstance(spec, dict)}
+
+
 def server_financial_fields() -> Dict[str, str]:
-    """``{field id: store}`` for every financial-door field the server supplies, read from the catalog."""
+    """``{field id: store}`` for every financial-door field the server supplies: EVERY field the catalog serves the
+    chart (``pineDataCatalog.json``, ``financial.fields``), so a field added there is read here with no second list."""
     global _FIN_FIELDS
     if _FIN_FIELDS is None:
-        from api.services import pine_data_catalog as cat
-        fields = cat.families(None)["financial"].get("fields") or {}
         out = {}
-        for fid, spec in fields.items():
-            if fid.startswith("_") or not isinstance(spec, dict):
-                continue
+        for fid, spec in _catalog_fields().items():
             # a field with no store of its own is a company filing figure (``pine_financial.build_fields``)
             store = spec.get("store") or (FILINGS_STORE if not spec.get("formulaOnly") else None)
-            if store in SERVER_FINANCIAL_STORES:
+            if store:
                 out[fid] = store
         _FIN_FIELDS = out
     return _FIN_FIELDS
 
 
+def server_financial_stores() -> frozenset:
+    """Every store behind ``server_financial_fields`` (the catalog's own names, and ``FILINGS_STORE``)."""
+    return frozenset(server_financial_fields().values())
+
+
 def financial_read_of(ticker: Any) -> Optional[dict]:
-    """``{field, period, gaps, store, lag, lagMonths}`` for a financial-door read the server supplies, or None.
-    The ticker shape is ``pineFinancial.js::FINANCIAL_TICKER``'s; ``gaps`` is its ``m[2][1] === '1'``; ``lag`` and
-    ``lagMonths`` its ``LAG_FORM`` (None for a period's own read). A UCT store's field is read on its daily period
-    (``-D0``); a company filing figure on the period the vocabulary names (``FQ``, ``TTM``, ``FY``), lag forms included."""
+    """``{field, period, gaps, store, lag, lagMonths, reportLag, derive, latestOnly}`` for a financial-door read the
+    server supplies, or None. The port of ``pineFinancial.js::financialReadOf`` for the reads a formula spells: the
+    ticker shape is ``FINANCIAL_TICKER``'s; ``gaps`` is its ``m[2][1] === '1'``; ``lag`` and ``lagMonths`` its
+    ``LAG_FORM`` (None for a period's own read). A UCT store's field is read on its daily period (``-D0``, and
+    ``-DB<k>`` for a field read one earnings report at a time: ``reportLag``, as far back as the catalog serves it); a
+    company filing figure on the period the vocabulary names (``FQ``, ``TTM``, ``FY``), lag forms included.
+    ``derive``: the value is computed on the chart's own daily bars (``derive_report_field`` / ``derive_days_since``);
+    ``latestOnly``: the field holds ONE point, and the bars before it are known ``na`` (``place_financial``)."""
     r = read_of(ticker)
     if not r or r.get("family") != "financial":
         return None
@@ -182,10 +210,19 @@ def financial_read_of(ticker: Any) -> Optional[dict]:
     if (form[0] == "D") != (store != FILINGS_STORE):
         return None
     lag_m = _LAG_FORM.match(form)
-    lag = int(lag_m.group(2) or lag_m.group(4)) if lag_m else None
-    lag_months = _LAG_MONTHS[lag_m.group(1) or lag_m.group(3)] if lag_m else None
-    return {"field": field, "period": r.get("period") or "D", "gaps": (not lag_m) and form[1] == "1", "store": store,
-            "lag": lag, "lagMonths": lag_months}
+    lag = int(lag_m.group(2) or lag_m.group(4) or lag_m.group(6)) if lag_m else None
+    lag_months = _LAG_MONTHS.get(lag_m.group(1) or lag_m.group(3)) if lag_m else None
+    spec = _catalog_fields().get(field) or {}
+    report_lag = spec.get("reportLag") if isinstance(spec.get("reportLag"), int) and not isinstance(
+        spec.get("reportLag"), bool) else None
+    # a report-by-report lag only of a field read one report at a time, and only as far back as the catalog serves it
+    if lag is not None and form[0] == "D" and not (report_lag is not None and lag <= report_lag):
+        return None
+    period = r.get("period") or "D"
+    return {"field": field, "period": period, "gaps": (not lag_m) and form[1] == "1", "store": store,
+            "lag": lag, "lagMonths": lag_months, "reportLag": report_lag,
+            "derive": spec.get("derive") if spec.get("derive") in FINANCIAL_DERIVES else None,
+            "latestOnly": (spec.get("periods") or {}).get(period) == LATEST_ONLY_SERIES}
 
 
 def is_server_read(ticker: Any) -> bool:
@@ -221,6 +258,13 @@ def per_symbol_sweep_kind(ticker: Any) -> Optional[str]:
     return "filings" if fin is not None and fin["store"] == FILINGS_STORE else None
 
 
+def door_check_reads_through_lane(ticker: Any) -> bool:
+    """Does the door's own check of a build read this financial read through the alert lane (``DOOR_CHECK_LANE_STORES``)?
+    Every other financial read it answers itself (``door_chart_reads``) or does not run, as before 2026-12-27."""
+    fin = financial_read_of(ticker)
+    return fin is not None and fin["store"] in DOOR_CHECK_LANE_STORES
+
+
 def is_sweepable(ticker: Any) -> bool:
     """Can a universe sweep (a scan, a screen backtest) read this server read? UCT's market-wide series (loaded once per
     sweep), and the per-symbol reads ``per_symbol_sweep_kind`` names (each placed on its symbol's own bars from what UCT
@@ -254,10 +298,10 @@ def lane_refusal(ticker: Any, tf: Any = None, *, sweep: bool = False) -> Optiona
         return (TIMEFRAME, "%s; alerts, scans and backtests read it on a daily chart only (asked on `%s`), so this "
                            "answers nothing there rather than a value placed on bars nobody checked" % (what, tf))
     if sweep and not is_sweepable(t):
-        return (SWEEP, "%s, a symbol's own daily figure from its options or short document; a scan or a screen backtest "
-                       "reads a symbol's company filings and its sector, industry and theme record, but a held copy of "
-                       "a daily document proves nothing about the sessions after it was gathered, so a sweep does not "
-                       "read it yet (an alert on one symbol does)" % what)
+        return (SWEEP, "%s, a symbol's own daily figure from the document UCT keeps for its chart; a scan or a screen "
+                       "backtest reads a symbol's company filings and its sector, industry and theme record, but a held "
+                       "copy of a daily document proves nothing about the sessions after it was gathered, so a sweep "
+                       "does not read it yet (an alert on one symbol does)" % what)
     return None
 
 
@@ -478,6 +522,87 @@ def lag_financial_field(field: Mapping[str, Any], lag: int, months: int = 3) -> 
     return {**field, "points": out}
 
 
+def _number(v: Any) -> bool:
+    """JS ``typeof v === 'number'`` (a bool is not one)."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def report_lag_field(field: Mapping[str, Any], lag: int) -> dict:
+    """⭐⭐ THE PORT OF ``pineFinancial.js::reportLagField``, line for line (``EV-F<code>-DB<k>``): each point of a field
+    read one earnings report at a time carries the value of the report ``lag`` reports before it, counted by REPORT (in
+    publication order, then by report date), never by fiscal period. A report with fewer than ``lag`` before it in UCT's
+    record is a GAP (withheld by name), never a neighbour."""
+    import functools
+    raw = field.get("points") if isinstance(field.get("points"), list) else []
+    pts = [p for p in raw if isinstance(p, Mapping) and isinstance(p.get("knownFrom"), str) and _ISO.match(p["knownFrom"])]
+
+    def order(a, b):
+        # JS: `(a.publicAt - b.publicAt) || (a.periodEnd < b.periodEnd ? -1 : a.periodEnd > b.periodEnd ? 1 : 0)`
+        if _finite(a.get("publicAt")) and _finite(b.get("publicAt")) and a["publicAt"] != b["publicAt"]:
+            return -1 if a["publicAt"] < b["publicAt"] else 1
+        ea, eb = str(a.get("periodEnd")), str(b.get("periodEnd"))
+        return -1 if ea < eb else 1 if ea > eb else 0
+    pts = sorted(pts, key=functools.cmp_to_key(order))
+    out = []
+    for j, p in enumerate(pts):
+        src = pts[j - lag] if j - lag >= 0 else None
+        v = src["v"] if src is not None and _finite(src.get("v")) else None
+        out.append({**p, "v": v, "method": "gap" if v is None else p.get("method"),
+                    "lagPeriodEnd": src.get("periodEnd") if src is not None else None})
+    return {**field, "points": out}
+
+
+def derive_report_field(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], derive: Optional[str],
+                        days: List[str]) -> Mapping[str, Any]:
+    """⭐⭐ THE PORT OF ``pineFinancial.js::deriveReportField`` (``derive: 'gap'``): each report's value is the percent
+    from the last close BEFORE its report date to the first open AFTER it, on the chart's own DAILY bars. A report whose
+    two bars are not both in hand, or whose bars skip a session between them, is a GAP: never a move measured across a
+    missing day. ``days``: ``bar_days(bars)``."""
+    if derive != "gap":
+        return field
+    from datetime import timedelta
+    from api.services.session_calendar import is_trading_day
+    n = len(days)
+    held = set(days)
+    out = []
+    for p in (field.get("points") if isinstance(field.get("points"), list) else []):
+        d = p.get("periodEnd") if isinstance(p, Mapping) and isinstance(p.get("periodEnd"), str) and _ISO.match(
+            p["periodEnd"]) else None
+        v = None
+        if d:
+            b = _first_where(n, lambda j: days[j] > d)
+            a = _first_where(n, lambda j: days[j] >= d) - 1
+            if a >= 0 and b < n and b - a <= 2:
+                # every session strictly between the two bars other than the report date itself must be in hand
+                whole = True
+                x = date.fromisoformat(days[a]) + timedelta(days=1)
+                k = 1
+                while x.isoformat() < days[b] and k < _GAP_DAYS:
+                    iso = x.isoformat()
+                    if iso != d and is_trading_day(x) and iso not in held:
+                        whole = False
+                    x += timedelta(days=1)
+                    k += 1
+                c, o = bars[a].get("c"), bars[b].get("o")
+                if whole and _number(c) and c > 0 and _finite(o):
+                    v = (o / c - 1) * 100
+        out.append({**p, "v": v, "method": "gap" if v is None else p.get("method")})
+    return {**field, "points": out}
+
+
+def derive_days_since(series: "DataSeries", days: List[str], start: int) -> "DataSeries":
+    """⭐⭐ THE PORT OF ``pineFinancial.js::deriveDaysSince`` on a DAILY chart: a placed report series carries its report
+    date's day number (days since 1970-01-01, ``pine_financial_uct.report_points``); each bar reads the calendar days
+    from that date to its own day. ``days[start + k]`` is the day of the series' row ``k``."""
+    import math
+    for k, row in enumerate(series):
+        v = row.get("c")
+        # JS `Math.round` (half up), never Python's half-to-even
+        d = float(math.floor(_day_num(days[start + k]) - v + 0.5)) if _finite(v) else float("nan")
+        row["o"] = row["h"] = row["l"] = row["c"] = d
+    return series
+
+
 def bar_days(bars: Sequence[Mapping[str, Any]]) -> Optional[List[str]]:
     """Each bar's ISO day, or None when one cannot be read. A sweep reads them once per symbol, for all its reads."""
     from api.services.ast_interpret import _iso_day
@@ -491,12 +616,14 @@ def bar_days(bars: Sequence[Mapping[str, Any]]) -> Optional[List[str]]:
 
 
 def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], gaps: bool = False,
-                    days: Optional[List[str]] = None) -> dict:
+                    days: Optional[List[str]] = None, latest_only: bool = False) -> dict:
     """⭐⭐ THE PORT OF ``pineFinancial.js::placeFinancial`` on a DAILY chart (each bar's session opens and closes on its
     own day): ``{series, from, unknown}`` (rows keyed by the chart bars' own ``t``, from the bar after the chart's last
     UNKNOWN bar on), or ``{why}`` when a bar's day cannot be read. A bar is UNKNOWN before the first figure lands, when
     the figure in force is a GAP (``v`` null), or when its session is on or after the figure's ``staleFrom``.
-    ``days``: ``bar_days(bars)``, when the caller already read them (a sweep, once per symbol)."""
+    ``days``: ``bar_days(bars)``, when the caller already read them (a sweep, once per symbol). ``latest_only``
+    (``opts.latestOnly``): the field holds ONE point by definition, so the bars before it are KNOWN ``na`` (a series
+    that starts late), never withheld as unknown."""
     days = bar_days(bars) if days is None else days
     if days is None or len(days) != len(bars):
         return {"why": "a chart bar's date cannot be read"}
@@ -523,6 +650,9 @@ def place_financial(field: Mapping[str, Any], bars: Sequence[Mapping[str, Any]],
         p = pts[cur] if cur >= 0 else None
         known = p is not None and finite[cur]
         why = None
+        if p is None and latest_only:
+            vals[i] = float("nan")
+            continue
         if p is None:
             why = "before"
         elif (stepped and not known) if gaps else (not known):
@@ -585,13 +715,23 @@ def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Opt
         state = field.get("state") if isinstance(field, Mapping) else "unread"
         return (UNAVAILABLE, "UCT holds no `%s` for %s just now (%s), so `sym('%s', close)` answers nothing"
                 % (read["field"], symbol or "this symbol", state, t))
+    # the chart's own order (``otherSymbols.js::financialDecision``): derived on the chart's daily bars, then lagged (by
+    # REPORT for a field read one report at a time, else by fiscal period, point in time), then placed
+    if read.get("derive") == "gap":
+        days = bar_days(bars) if days is None else days
+        if days is None or len(days) != len(bars):
+            return (UNAVAILABLE, "`sym('%s', close)` cannot be placed: a chart bar's date cannot be read" % t)
+        field = derive_report_field(field, bars, "gap", days)
     if read.get("lag"):
-        # ⭐⭐ a lag form reads the figure k periods before the latest one, point in time (``lag_financial_field``)
-        field = lag_financial_field(field, read["lag"], read["lagMonths"])
-    placed = place_financial(field, bars, read["gaps"], days)
+        field = (report_lag_field(field, read["lag"]) if read.get("reportLag")
+                 else lag_financial_field(field, read["lag"], read["lagMonths"] or 3))
+    placed = place_financial(field, bars, read["gaps"], days, latest_only=bool(read.get("latestOnly")))
     if "why" in placed:
         return (UNAVAILABLE, "`sym('%s', close)` cannot be placed: %s" % (t, placed["why"]))
     series = placed["series"]
+    if read.get("derive") == "daysSince":
+        # the days since a report: each bar's own day less the report date carried there
+        derive_days_since(series, bar_days(bars) if days is None else days, placed["from"])
     series.unknown_before_first = True
     series.record = {"ticker": t, "family": "financial", "field": read["field"], "period": read["period"],
                      "knownFrom": field.get("knownFrom"), "unknown": placed["unknown"]}

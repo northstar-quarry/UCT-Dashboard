@@ -144,7 +144,11 @@ def test_THE_CHECK_is_handed_them_on_a_daily_chart_and_the_alert_lane_keeps_its_
     column = dsv.js_supply(JS, "ACME", "D")(BARS["whole"])["data_columns"]["EV-FRD-D0"]
     assert column[-1] == 62 and column[0] is None
     assert dsv.js_supply(JS, "ACME", "60") is None                                                # another chart: as before
-    assert ads.lane_refusal("EV-FRD-D0")[0] == ads.NOT_ON_SERVER                                  # alerts, scans: unchanged
+    # ⭐⭐ (2026-12-27) the alert lane reads it too now (`ast_data_supply.financial_series`); THIS check still answers it
+    # itself, from the document, by its own rules (the column above is `door_chart_reads.column`'s), and a scan refuses it
+    assert ads.lane_refusal("EV-FRD-D0") is None and not ads.door_check_reads_through_lane("EV-FRD-D0")
+    assert der.read_of("EV-FRD-D0") is not None
+    assert ads.lane_refusal("EV-FRD-D0", "D", sweep=True)[0] == ads.SWEEP
 
 
 def test_A_DOCUMENT_STILL_ON_ITS_WAY_skips_the_check_by_name(monkeypatch):
