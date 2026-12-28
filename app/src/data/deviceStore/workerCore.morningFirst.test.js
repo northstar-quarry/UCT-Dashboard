@@ -10,6 +10,7 @@ import * as workerCore from './workerCore'
 import { memoryIO } from './io'
 import { SPLITS_FILE } from './engine'
 import { seedPackOf, synthBars } from './testing/fixtures'
+import { createMinuteRollup } from '../../lib/minuteFrames/rollup'
 
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const BASE = 'https://x.test/seed/'
@@ -153,6 +154,41 @@ async function returning(mod, { eth = null, site: shape = {}, edge: edgeOpts = {
 /** The files of the new build asked so far (the missing delta files left out). */
 const asked = (edge) => edge.files().filter((f) => !f.includes('nope'))
 
+// -- the minute feed, stood in for (the page's `live` report creates it; the leader starts it once a seed serves) ----------
+const DAY = '2026-11-30'
+const DAY0 = Date.UTC(2026, 10, 30) / 1000
+/** The unix minute of hh:mm New York time on Monday 11-30 (EST). */
+const at = (h, m) => Date.UTC(2026, 10, 30, h + 5, m) / 60000
+const hhmm = (t) => new Date((t - 5 * 3600) * 1000).toISOString().slice(11, 16)
+/**
+ * The minute files, stood in for: the REAL rollup (lib/minuteFrames/rollup, with the leader's own `accept`) into the
+ * leader's real overlay. `through(until, syms)`: the newest consumer holds every minute from the 09:30 open through
+ * `until`, one bar a minute per ticker of `syms` (a consumer made later, by a replay, is given the whole day again:
+ * the day file). `tabOpts`: what createWorkerCore takes to use it, with a page that is always quiet.
+ */
+function feedOf() {
+  const made = []
+  const load = () => ({ createMinuteFrameConsumer: (opts) => {
+    const c = { opts, rollup: createMinuteRollup({ sink: opts.sink, ...opts.rollup }), next: null, start() {}, stop() {}, syncNow: async () => {}, status: () => ({ catchUps: [] }) }
+    made.push(c)
+    return c
+  } })
+  const through = (until, syms) => {
+    const c = made.at(-1)
+    if (c.next == null) { c.next = at(9, 30); c.opts.sink.reset?.({ day: DAY }) }
+    for (let m = c.next; m <= until; m++) {
+      for (const s of syms) c.rollup.applyMinute(s, m, 10, 11, 9, 10.5, 100)
+      c.rollup.advanceTo((m + 1) * 60)
+      c.opts.sink.frameDone?.({ day: DAY, minute: m, withAv: false, dailyOk: false })
+    }
+    c.next = Math.max(c.next, until + 1)
+  }
+  const quiet = { t: 0 }
+  return { made, through, tabOpts: { liveOpts: { load }, quietClock: () => (quiet.t += 5000), quietWait: () => new Promise((r) => setTimeout(r, 0)) } }
+}
+/** Today's bars of (sym, tf) as the leader reads them now: their New York times. */
+const todayOf = async (T, sym, tf) => [...(await T.ask({ op: 'read', sym, tf })).t].filter((t) => t >= DAY0).map(hhmm)
+
 export const scenarios = {
   'the order is a pure rank: on screen first, D after the intraday packs unless a daily chart is on screen, W / M and a failed slot last': async (mod) => {
     const all = ['D', '5', '60', '15', '30', '1', 'W', 'M', 'x5', 'x60', 'x15', 'x30', 'x1', 'xD']
@@ -246,6 +282,47 @@ export const scenarios = {
     await finished(back.B)
     expect(seen[0]).toEqual(['eth/h2/5.ffs', '2026-11-30'])
     expect(seen.map((s) => s[1]).every((session) => session === '2026-11-30')).toBe(true)
+  },
+
+  // ⛔ (review of #6720, finding 1) WHICH BARS A MEMBER SEES. The ordered pass starts the minute feed after the FIRST file,
+  // so the rest land while it runs; a ticker that is new in a later file has lost its bars until then.
+  'a ticker NEW in tonight files, read after the first file landed: nothing of today is handed out for it until the day is replayed; the old tickers answer at once': async (mod) => {
+    const feed = feedOf()
+    const { edge, B, clock } = await returning(mod, {
+      // tonight's 15-minute ext pack also holds NEWT, which no pack of the build held from Friday names
+      change: (site) => {
+        const pack = seedPackOf({ SMALL: rowsThrough('15', '2026-11-27', 300, 7), NEWT: rowsThrough('15', '2026-11-27', 300, 9) }, { tf: '15', build: B2, asof: '2026-11-27' })
+        site.packs[`${B2}/ext/15.ffs`] = pack
+        Object.assign(site.docs[MANIFEST].ext['15'], { bytes: pack.length, sha256: sha(pack) })
+      },
+      edge: { holds: [`${B2}/ext/15.ffs`, `${B2}/D.ffs`] },
+      tabOpts: feed.tabOpts,
+    })
+    clock.t = Date.UTC(2026, 10, 30, 15, 30)                          // 10:30 ET: in the session
+    await B.ask({ op: 'live', visible: true, atOpen: true })          // the page's report at its open: the feed waits for a seed
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'], morning: 'order' })
+    await settle()
+    expect(asked(edge)).toEqual(['15', 'ext/15'])                     // the first file landed; the one that brings NEWT has not
+    expect(feed.made, 'the feed runs from the first file on: that is the gain').toHaveLength(1)
+    feed.through(at(10, 30), ['AAA', 'SMALL', 'NEWT'])                // the day so far: no pack names NEWT, its bars are dropped
+    edge.release(`${B2}/ext/15.ffs`)
+    await settle()
+    expect(asked(edge)).toEqual(['15', 'ext/15', '5', '1', 'D'])      // ...now one does; the ingest goes on (D is still landing)
+    feed.through(at(10, 46), ['AAA', 'SMALL', 'NEWT'])
+    clock.t = Date.UTC(2026, 10, 30, 15, 47)
+    const whole = ['09:30', '09:45', '10:00', '10:15', '10:30', '10:45']
+    expect(await todayOf(B, 'AAA', '15')).toEqual(whole)
+    expect(await todayOf(B, 'SMALL', '15')).toEqual(whole)
+    // ⛔ NEWT held bars from 10:30 only, and they were handed out as a day complete through now
+    expect(await todayOf(B, 'NEWT', '15'), 'nothing of today: the seed alone, behind, so the chart reads the server').toEqual([])
+    expect(await B.ask({ op: 'why', sym: 'NEWT', tf: '15' })).toBe('ext:seed-only:late')
+    // the ingest ends: the leader replays the day into every pack now held, and NEWT is whole like the others
+    edge.release(`${B2}/D.ffs`)
+    await through(B)
+    expect(feed.made, 'the replay: a new consumer, the day from its start').toHaveLength(2)
+    feed.through(at(10, 46), ['AAA', 'SMALL', 'NEWT'])
+    expect(await todayOf(B, 'NEWT', '15')).toEqual(whole)
+    expect(await B.ask({ op: 'why', sym: 'NEWT', tf: '15' })).toBe('ext:ok')
   },
 
   // ⛔ THE NAMES (2026-12-28: a lookup by the bare timeframe found nothing, and no copy went ahead). One scenario per

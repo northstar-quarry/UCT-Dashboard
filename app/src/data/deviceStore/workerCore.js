@@ -575,7 +575,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       overlay = createLiveOverlay({ nameOf, eth: ethOn, ethNames: () => engine.ethNames() })
       engine.attachLive(overlay)
       const consumerOpts = { yieldTo: _yieldBehindUrgent, priority: _recent, ...(liveOpts.consumerOpts || {}) }
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, eth: () => ethOn, ethKeeps: (sym) => overlay.ethKeeps(sym), keep: _dayKeep(keepToday), ...liveOpts, consumerOpts })
+      feed = createLiveFeed({ overlay, accept: (sym) => overlay.accept(sym), onFrame: _announce, clock, eth: () => ethOn, ethKeeps: (sym) => overlay.ethKeeps(sym), keep: _dayKeep(keepToday), ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
     // (an extended pack is held, and no page has wanted one: the switch or the account's extended hours went off)
