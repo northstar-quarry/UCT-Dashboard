@@ -61,11 +61,14 @@ export function refineRefusalForText(text) {
  * universe slot; `sort` replaces only the sort. A group stays: a new one is ANDed onto it, so a refinement can only narrow
  * the group, never lose it. One order at a time: a `sort` clears a rank and a `rank` clears the sort. → { spec } | { error }
  */
-export function composeRefine(last, { wire = [], post = [], sort = null, logic = null, rank = null } = {}) {
+// `family(key)` → every key that is the SAME quantity as `key` (screener.js: a field and the latest-session measure that
+// supersedes it — Price and Close (latest session), the one-clock swap). A refinement on any of them replaces every
+// condition on all of them: one quantity, one condition, never two side by side. Default: the key alone.
+export function composeRefine(last, { wire = [], post = [], sort = null, logic = null, rank = null, family = (k) => [k] } = {}) {
   const why = refineRefusal([...wire.flatMap(f => [f.key, f.other]), ...post.map(f => f.key), ...(sort ? [sort.key] : []), ...(rank?.criteria || []).map(c => c.key)])
   if (why) return { error: why }
   const universe = wire.filter(f => UNIVERSE_KEYS.includes(f.key))
-  const mine = new Set([...wire, ...post].map(f => f.key))
+  const mine = new Set([...wire, ...post].flatMap(f => family(f.key)))
   let filters = (last?.filters || []).filter(f => !mine.has(f.key))
   if (universe.length) filters = filters.filter(f => !UNIVERSE_KEYS.includes(f.key))
   filters = [...filters, ...wire]
