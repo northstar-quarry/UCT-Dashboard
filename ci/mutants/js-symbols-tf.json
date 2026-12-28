@@ -96,8 +96,8 @@
    "id": "JR11",
    "mutant": "a script runs while its symbol's bars are still loading",
    "file": "app/src/components/chart/engine/scriptColumns.js",
-   "from": "  if (reads.pending) return {}",
-   "to": "  if (false) return {}",
+   "from": "  if (reads.pending) return { pending: true }",
+   "to": "  if (false) return { pending: true }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneReads.test.js",
    "expectRed": "bars still loading"
   },

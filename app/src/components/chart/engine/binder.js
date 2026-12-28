@@ -2293,6 +2293,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   /** instanceId → `{registry, def, bars, sig, cols}`. */
   let computeMemo = new Map()
+  /** instanceId → what a JavaScript indicator is computed with (`scriptRuns`, below). */
+  const scriptRunCtx = new Map()
   // ⭐ (engine 86) instance -> the picture it last drew (`{registry, def, sig, pic}`), see `hadPicture` below
   let drawnPictures = new Map()
 
@@ -2532,6 +2534,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     stoppedIds.clear()
     clearStrategyRecords()
     computeMemo = new Map()
+    scriptRunCtx.clear()
     drawnPictures = new Map()
     pointMemo = new Map()
     preparedCols = new Map()
@@ -3060,34 +3063,12 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐ (e85) the pane, without what the data moves (the other-symbol, live-tail and forming parts of `sig`): a run
       // half waiting for SPX keeps its picture across SPX's own update
       instancePanes.set(inst.instanceId, `${ctx.sym || ''}\u0001${frame || ctx.tf || ''}\u0001${inputsSignature(withoutVisibleBars(inst.inputs))}`)
-      const memo = computeMemo.get(inst.instanceId)
-      // ⭐ (engine 86) the picture this instance draws: the chart's symbol and the timeframe it computes on, with its
-      // document and signature. `drawnPictures` keeps the last one that LANDED (the memo is dropped while a run is
-      // pending, so it cannot), so a pending run can tell a live chart's next bar (a picture is drawn) from a first
-      // load or a switch (none yet), and only the second says it is computing (`noteRuntimeErrorStop`).
-      const pic = `${ctx.sym || ''}|${frame || ctx.tf || ''}`
-      const drawn = drawnPictures.get(inst.instanceId)
-      const hadPicture = !!(drawn && drawn.registry === registry && drawn.def === def && drawn.sig === sig && drawn.pic === pic)
-      let cols
-      if (memo && memo.registry === registry && memo.def === def && memo.bars === calcBars && memo.sig === sig && memo.moment === momentNow) {
-        cols = memo.cols
-      } else {
-        // ⭐ `{sym, tf}` is the SERVER LANE's only requirement (Phase C Task 13).
-        // A native ignores it entirely; a `compute.kind: 'server'` definition
-        // cannot be fetched without it, and passing nothing would leave the RS
-        // line registered, enabled and permanently blank — a definition that
-        // lies. It rides the ctx rather than a module global on purpose: a
-        // 16-cell Multi-Chart grid has sixteen symbols and one module.
-        // ⭐⭐ NEIGHBOR FRAMES — the same compute over these very bars, done ahead in idle time (`prepare`)
-        if (!frame) nfMisses += 1
-        const keyCtxNow = { sym: ctx.sym, tf: ctx.tf, forming: formingNow, unconfirmed: unconfirmedNow, otherSig, lowerSig }
-        let pre = frame || daily ? null : takePrepared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
-        if (pre) nfHits += 1
-        // ⭐⭐ (2026-11-29) and what another binder (the other layer, a preparer) computed for these bars (`takeShared`)
-        const sharable = nf && !frame && !daily
-        if (!pre && sharable) pre = takeShared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
-        if (!pre && sharable && computeLaneOf(def) === COMPUTE_LANE.NATIVE) _sharedStats.computes += 1
-        const r = pre ? { ok: true, value: pre } : attempt(() => registry.computeFor(def, calcBars, inst.inputs,
+      // ⭐⭐ (2026-12-27) THE CONTEXT THIS INSTANCE IS COMPUTED WITH, AS A THUNK: built for the compute below exactly as it
+      // was (the lines are unmoved in text), and kept for a script so a reader BESIDE the chart (the Code tab's "Look
+      // inside a bar", `scriptRuns`) can run the member's program with the same reads the chart hands it: the other
+      // symbols, the daily bars, the days inside a bar, UCT's data. ⚰️ That look ran on the chart's own bars alone, so
+      // every read was empty there and it could only say so.
+      const instanceCtx = () => (
           // ⭐ MERGED 2026-09-15 AS A UNION: master's `source`/`sources` (the
           // universal-data seam) and this branch's `symbol`/`newestBarIsForming`
           // (the R-K seam) are four independent keys on one ctx. Taking either
@@ -3154,7 +3135,38 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // newer request of the same pane supersedes an older one (`hostLaneAsync.js`).
             hostPane: `${noticeScope}\u0001${inst.instanceId}`,
             // ⚡ (2026-12-04) a hidden layer's chart: every host document to the worker (hostLaneAsync `hostOffMain`)
-            ...(ctx.hostOffMain === true ? { hostOffMain: true } : {}) }))
+            ...(ctx.hostOffMain === true ? { hostOffMain: true } : {}) })
+      if (def.compute && def.compute.kind === 'script') {
+        scriptRunCtx.set(inst.instanceId, { instanceId: inst.instanceId, defId: def.id, source: def.compute.source, registry, bars: calcBars, inputs: inst.inputs, ctx: instanceCtx })
+      }
+      const memo = computeMemo.get(inst.instanceId)
+      // ⭐ (engine 86) the picture this instance draws: the chart's symbol and the timeframe it computes on, with its
+      // document and signature. `drawnPictures` keeps the last one that LANDED (the memo is dropped while a run is
+      // pending, so it cannot), so a pending run can tell a live chart's next bar (a picture is drawn) from a first
+      // load or a switch (none yet), and only the second says it is computing (`noteRuntimeErrorStop`).
+      const pic = `${ctx.sym || ''}|${frame || ctx.tf || ''}`
+      const drawn = drawnPictures.get(inst.instanceId)
+      const hadPicture = !!(drawn && drawn.registry === registry && drawn.def === def && drawn.sig === sig && drawn.pic === pic)
+      let cols
+      if (memo && memo.registry === registry && memo.def === def && memo.bars === calcBars && memo.sig === sig && memo.moment === momentNow) {
+        cols = memo.cols
+      } else {
+        // ⭐ `{sym, tf}` is the SERVER LANE's only requirement (Phase C Task 13).
+        // A native ignores it entirely; a `compute.kind: 'server'` definition
+        // cannot be fetched without it, and passing nothing would leave the RS
+        // line registered, enabled and permanently blank — a definition that
+        // lies. It rides the ctx rather than a module global on purpose: a
+        // 16-cell Multi-Chart grid has sixteen symbols and one module.
+        // ⭐⭐ NEIGHBOR FRAMES — the same compute over these very bars, done ahead in idle time (`prepare`)
+        if (!frame) nfMisses += 1
+        const keyCtxNow = { sym: ctx.sym, tf: ctx.tf, forming: formingNow, unconfirmed: unconfirmedNow, otherSig, lowerSig }
+        let pre = frame || daily ? null : takePrepared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
+        if (pre) nfHits += 1
+        // ⭐⭐ (2026-11-29) and what another binder (the other layer, a preparer) computed for these bars (`takeShared`)
+        const sharable = nf && !frame && !daily
+        if (!pre && sharable) pre = takeShared(registry, def, inst, calcBars, sourceCols, keyCtxNow)
+        if (!pre && sharable && computeLaneOf(def) === COMPUTE_LANE.NATIVE) _sharedStats.computes += 1
+        const r = pre ? { ok: true, value: pre } : attempt(() => registry.computeFor(def, calcBars, inst.inputs, instanceCtx()))
         if (!r.ok || !r.value) { computeMemo.delete(inst.instanceId); noteRuntimeErrorStop(inst.instanceId, null); runCols.set(inst.instanceId, null); continue }
         cols = r.value
         // ⛔ AN EMPTY COLUMN SET IS NOT MEMOIZED. Every native returns at least
@@ -3272,6 +3284,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       }
     }
     for (const id of computeMemo.keys()) if (!computedIds.has(id)) computeMemo.delete(id)
+    for (const id of scriptRunCtx.keys()) if (!computedIds.has(id)) scriptRunCtx.delete(id)
     // ⭐ NEIGHBOR FRAMES (diagnostics): a pass over new bars found them prepared, or did not
     if (nf && nfMisses) {
       const was = preparedCols.has(bars)
@@ -4372,6 +4385,11 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
    */
   function bindings() { return held.slice() }
 
+  /** ⭐⭐ (2026-12-27) Every JavaScript indicator this chart computes right now, as it is computed: `{instanceId, defId,
+   *  source, registry, bars, inputs, ctx}` where `ctx()` builds the context of its last compute (the chart's reads
+   *  included). For a reader beside the chart that runs the same program on the same supplies; it computes nothing. */
+  function scriptRuns() { return [...scriptRunCtx.values()] }
+
   /** ⭐⭐ (2026-12-12) instanceId → the invisible series of an indicator that has drawings in a pane and no series there
    *  (`drawingAnchor.js`): `{series, times, shown, guides, range}`. Kept apart from `bindings()`: it has no value for a legend,
    *  an end label or a live writer to read. */
@@ -4829,5 +4847,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
-  return { sync, visibleBarsMoved, teardown, bindings, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, stackScripts, blankSeries }
+  return { sync, visibleBarsMoved, teardown, bindings, scriptRuns, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, stackScripts, blankSeries }
 }

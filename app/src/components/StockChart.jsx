@@ -1564,6 +1564,13 @@ function drawnBindingsReader(engineRef) {
   return () => engineRef.current?.binder?.bindings?.() || []
 }
 
+// ⭐ 2026-12-27 -- THE READER OF WHAT EACH JAVASCRIPT INDICATOR ON THIS CHART IS COMPUTED WITH (`binder.scriptRuns()`: its
+// bars, its settings and the reads the chart hands it), for the Code tab's "Look inside a bar", which runs the member's
+// program beside the chart. Built out here for the same reason as the reader above: it holds the ref and nothing else.
+function scriptRunsReader(engineRef) {
+  return () => engineRef.current?.binder?.scriptRuns?.() || []
+}
+
 // ⛔⛔ THE DEBUG HANDLE IS BUILT OUT HERE, NOT INSIDE THE CHART (2026-11-20). A closure written inside a
 // render keeps that render's whole V8 context alive: every local any closure captures (`bars`,
 // `filteredBars`, the bar hook's callbacks and through them that render's snapshot, the memoized
@@ -11085,6 +11092,8 @@ function StockChartBody({
     // beside the chart that must compute nothing (`chart/builder/authoring/emptyOnChart.js`). A getter over the
     // ref: this object's identity and its dependency list are what they were. Read-only, `[]` with no binder.
     bindings: drawnBindingsReader(engineRef),
+    // ⭐ 2026-12-27 -- and what its JavaScript indicators are computed with (read-only, `[]` with no binder)
+    scriptRuns: scriptRunsReader(engineRef),
   }), [filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, historyFromListing, listingUnserved, tvRunStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
 
   // ═══ A METADATA ANSWER LANDING BETWEEN RENDERS (metadata islands, 2026-11-20) ═══════════════════════════════
