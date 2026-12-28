@@ -112,6 +112,7 @@ import { isWorkspaceDocArmed, workspaceDocVersion } from '../../lib/workspaceDoc
 import { armBoardSnapshot, boardSnapshotEnabled, refusesWhileProvisional, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
 import { jsonEqual } from '../../lib/jsonMerge3'
 import { addWidgetTab, patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from './widgetTabs'
+import { planBoardPin, BASE_TAB, PIN_ADDED, PIN_NEW, PIN_CONFIRM, PIN_REFUSED, PIN_BAD } from './widgets/indicatorsWidgetModel'
 import { createEmptyNamedLayout } from './dockCreate'
 import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, BODY_PAD as _BODY_PAD } from './rowHeight'
 import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, labelMap, menuGroups, catalogMeta } from '../../widgets/registry'
@@ -1963,6 +1964,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // Stable indirection to handleAddWidget's float path (defined far below, after
   // this memo — a ref avoids the TDZ and keeps workspaceValue identity stable).
   const floatNewWidgetRef = useRef(null)
+  const showIndicatorOnBoardRef = useRef(null)
   const applyThemeAllRef = useRef(null)
   const applyThemeAllWidgetsRef = useRef(null)
   const applyAppearanceAllRef = useRef(null)
@@ -1992,6 +1994,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     [layout, prefs?.charts_default_chart_widget])
   const stableWorkspaceDoors = useMemo(() => ({
     floatNewWidget: (type, at) => floatNewWidgetRef.current?.(type, at),
+    showIndicatorOnBoard: (key) => showIndicatorOnBoardRef.current?.(key) ?? PIN_BAD,
     applyThemeToAllCharts: (theme) => applyThemeAllRef.current?.(theme),
     applyThemeToAllWidgets: (theme) => applyThemeAllWidgetsRef.current?.(theme),
     countOtherCharts: (source) => countOtherCharts(layoutRef.current?.widgets, source),
@@ -2005,7 +2008,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setReplaySpeed,
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState, mainChartKey }),
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, showIndicatorOnBoard: isMobile ? null : stableWorkspaceDoors.showIndicatorOnBoard, matchChart: matchChartState, mainChartKey }),
     [mainChartKey, matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, replay.load, replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
@@ -2596,8 +2599,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     })
   }, [scheduleSave])
 
+  // Returns what became of the ask: 'refused' (the board said why), 'pending' (the placement preview is up, the member
+  // decides) or 'placed'. (2026-12-28: `showIndicatorOnBoard` tells the member which.)
   const handleAddWidget = useCallback((type, seedOpts, { float = false, at = null, instant = false, place: slot = null, unlinkedSymbol = null } = {}) => {
-    if (refuseIfBoardFull()) return
+    if (refuseIfBoardFull()) return 'refused'
     // `place` = an exact slot a caller already planned in EMPTY space (e.g. one cell of
     // planGroupPlacement, so a group of new widgets comes out equal). Honoured only if it
     // is inside the board and overlaps nothing right now; otherwise ignored, and the
@@ -2628,11 +2633,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // No widget can give up room: refused, the board stays as it is (a widget placed on top
     // of it would shove one off the bottom, out of reach). Before the symbol is saved below,
     // so a refused add leaves no N:<id> ticker behind.
-    if (plan && !plan.place) { setBoardRefusal(BOARD_NO_ROOM); return }
+    if (plan && !plan.place) { setBoardRefusal(BOARD_NO_ROOM); return 'refused' }
     if (bornUnlinked) setGroupSym(`N:${newId}`, String(unlinkedSymbol).toUpperCase())
     if (plan && !instant && plan.mutations && plan.mutations.length > 0) {
       setPendingAdd({ type, seedOpts: seedOpts ?? null, newId, place: plan.place, mutations: plan.mutations })
-      return
+      return 'pending'
     }
     // else: fits in empty space → place immediately via the setLayout path below.
     setLayout(prev => {
@@ -2734,10 +2739,23 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       const y = at ? Math.max(56, Math.min(at.y, window.innerHeight - SPAWN_H - 8)) : null
       setFloatSpawns(prev => ({ ...prev, [newId]: { w: SPAWN_W, h: SPAWN_H, x, y } }))
     }
+    return 'placed'
   }, [scheduleSave, groupSymsStore, refuseIfBoardFull, setGroupSym])
   // Expose the float-on-create path to the workspace context (a chart's right-click
   // "Add widget" submenu). Assigned here now that handleAddWidget exists.
   floatNewWidgetRef.current = (type, at) => handleAddWidget(type, undefined, { float: true, at })
+  // (2026-12-28) "Show on my board": one indicator output into a My Indicators widget (`planBoardPin` decides where),
+  // adding the widget when the board has none with room. Answers the outcome, for the caller to say.
+  showIndicatorOnBoardRef.current = (key) => {
+    const plan = planBoardPin(layoutRef.current?.widgets, key)
+    if (plan.how === PIN_ADDED) {
+      wsOptsFor(plan.tabId === BASE_TAB ? plan.id : `${plan.id}~${plan.tabId}`, plan.opts)
+      return PIN_ADDED
+    }
+    if (plan.how !== PIN_NEW) return plan.how
+    const got = handleAddWidget('indicators', plan.seed)
+    return got === 'placed' ? PIN_NEW : (got === 'pending' ? PIN_CONFIRM : PIN_REFUSED)
+  }
 
   // Legacy-door widget seeding: /theme-tracker and /watchlists redirect here
   // with ?ensure=<type> (LegacyRedirect.jsx) because Theme Tracker / Watchlists
