@@ -42,6 +42,11 @@ import { useAgentPageHost } from '../../agent/agentApp'
 import { setIndicatorAgentRoute, resolveAgentChart } from '../../agent/indicatorEntry'
 const loadAgentPanel = () => import('../../agent/AgentPanel')
 const AgentPanel = lazy(loadAgentPanel)
+// (2026-12-28, first-load bytes) Widget settings opens on a press, so its window comes after the board: once the page has settled, or
+// at the press if that is sooner. chartsFirstLoad.lazy.test.js keeps it out of the first load.
+const WidgetSettingsWindow = lazyWithRetry(() => import('./density/WidgetSettingsWindow'))
+const SETTLED_MS = 4000
+const loadWidgetSettings = () => { WidgetSettingsWindow.load().catch(() => {}) }   // (a head start: a failure is the press's to meet)
 // TERM-079 — the board's typed context channels (list-ref, symbol-set, range, …).
 // A SEPARATE, never-changing context beside WorkspaceContext: its value is one store
 // created once per mount, so mounting it cannot re-render anything (H14 / PERF-4).
@@ -133,7 +138,8 @@ import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 import { resolveDensity, mergeDensity, densityAttrs, gapFor, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme } from './density/boardDensity'
 import { WidgetLookContext } from './density/WidgetSettingsSection'
-import WidgetSettingsWindow from './density/WidgetSettingsWindow'
+import lazyWithRetry from '../../utils/lazyWithRetry'
+import useIdleWhen from '../../hooks/useIdleWhen'
 import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
@@ -1074,6 +1080,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }), [density, setDensity, savedLooks, boardTheme, looksWriter])
   // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
   const [wsPage, setWsPage] = useState(null)
+  useIdleWhen(!isMobile && !awayLive, loadWidgetSettings, { afterMs: SETTLED_MS })   // (the phone shell has no such window)
   const [wsSlotEl, setWsSlotEl] = useState(null)
   // The docked panel's own reset, handed over (useDockedPanel) so the window's ONE Reset row can run it.
   const wsPanelResetRef = useRef(null)
@@ -6169,6 +6176,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         </>)}
       </div>
       {wsPage && (
+        <Suspense fallback={null}>
         <WidgetSettingsWindow
           page={wsPage}
           setPage={setWsPage}
@@ -6190,6 +6198,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               onOptsChange={(opts) => handleOptsChange(w.id, opts)} />
           )}
         />
+        </Suspense>
       )}
     </WidgetDockContext.Provider>
     </WidgetLookContext.Provider>
