@@ -1,9 +1,9 @@
 // (2026-12-28) Which names a program may list in `data: [ ]`, and what is said of one that is not one.
 import { describe, it, expect } from 'vitest'
 import { isScriptDataRead, unknownDataReads, nearDataReads, unknownDataSentence, UNKNOWN_DATA_GUARD } from './scriptDataNames.js'
-import { scriptDataReadsOf } from '../otherSymbols.js'
-import { FORMULA_DATA_READS } from '../ast/parse.js'
-import { REGISTRY_CODES } from '../dataRegistry.js'
+import { scriptDataReadsOf } from './otherSymbols.js'
+import { FORMULA_DATA_READS } from './ast/parse.js'
+import { REGISTRY_CODES } from './dataRegistry.js'
 
 describe('isScriptDataRead', () => {
   it('holds for a vocabulary read, in any case, and for the member\'s own series', () => {

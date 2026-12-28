@@ -1,4 +1,4 @@
-// app/src/components/chart/engine/jsLane/scriptDataNames.js
+// app/src/components/chart/engine/scriptDataNames.js
 //
 // ⭐ (2026-12-28) WHICH NAMES A PROGRAM MAY LIST IN `data: [ ]`, AND WHAT TO SAY OF ONE THAT IS NOT ONE.
 //
@@ -12,7 +12,9 @@
 // ONE predicate (`isScriptDataRead`): the chart keeps the names it passes (`scriptDataReadsOf`), and the check
 // (`builder/authoring/jsScriptAnswer.js::checkJs`) refuses the rest by name, with the nearest names the vocabulary does
 // hold. So the assistant's programs and a member's own typing are told the same thing, before anything is drawn.
-import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from '../ast/parse.js'
+// ⛔ NOT under `jsLane/`: that folder and everything it imports are sources of the SERVER script lane
+// (`tools/ci_server_lane_rails.py`), and this reads the formula vocabulary (`ast/parse.js`), which is not one.
+import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
 
 export const UNKNOWN_DATA_GUARD = 'script:data-unknown'
 

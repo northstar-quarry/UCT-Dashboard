@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "2026-12-28: an empty data read says why, and a data name that does not exist is refused by name. The bars route's own reason for an empty series (`history`) reaches the chart's strip, the formula lane's refusal, the builder's words and the Code tab (engine/emptyWhy.js, secondaryBars._read, scriptColumns.missingReadSentence, inspect/jsInspection.readNotesOf, studio/ScriptCodeView); a name in `data: [ ]` the vocabulary does not hold is refused by the check with the nearest names (engine/jsLane/scriptDataNames.js, authoring/jsScriptAnswer.checkJs). Each rule, broken once, must turn its rail red.",
+  "about": "2026-12-28: an empty data read says why, and a data name that does not exist is refused by name. The bars route's own reason for an empty series (`history`) reaches the chart's strip, the formula lane's refusal, the builder's words and the Code tab (engine/emptyWhy.js, secondaryBars._read, scriptColumns.missingReadSentence, inspect/jsInspection.readNotesOf, studio/ScriptCodeView); a name in `data: [ ]` the vocabulary does not hold is refused by the check with the nearest names (engine/scriptDataNames.js, authoring/jsScriptAnswer.checkJs). Each rule, broken once, must turn its rail red.",
   "mutants": [
     {
       "id": "ERW-1",
@@ -68,19 +68,19 @@
     {
       "id": "ERW-8",
       "mutant": "a typed family is answered with another family's names",
-      "file": "app/src/components/chart/engine/jsLane/scriptDataNames.js",
+      "file": "app/src/components/chart/engine/scriptDataNames.js",
       "from": "    if (family && !sameFamily && !begins) continue        // a typed family is never answered with another family's names",
       "to": "",
-      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptDataNames.test.js --maxWorkers=2",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptDataNames.test.js --maxWorkers=2",
       "expectRed": "a typed family is never answered with another family"
     },
     {
       "id": "ERW-9",
       "mutant": "the chart's rule and the check's rule for a data name part ways",
-      "file": "app/src/components/chart/engine/jsLane/scriptDataNames.js",
+      "file": "app/src/components/chart/engine/scriptDataNames.js",
       "from": "  return formulaDataReadOf(t) !== null || OWN_DATA_READ_TICKER.test(t)",
       "to": "  return formulaDataReadOf(t) !== null || OWN_DATA_READ_TICKER.test(t) || t.startsWith('NOPE:')",
-      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptDataNames.test.js --maxWorkers=2",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptDataNames.test.js --maxWorkers=2",
       "expectRed": "is the chart's own rule"
     },
     {

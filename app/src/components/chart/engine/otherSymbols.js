@@ -50,7 +50,7 @@ import { scriptFetchSymbols } from './jsLane/scriptReads.js'
 import { distinctStoreTickers, OTHER_SYMBOL_BUDGET, OTHER_SYMBOL_FAN_OUT } from './crossSymbolCode.js'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 import { emptyWhyOf, emptyReadSentence } from './emptyWhy.js'
-import { isScriptDataRead } from './jsLane/scriptDataNames.js'
+import { isScriptDataRead } from './scriptDataNames.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
   SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE, SERIES_FRESHNESS, DATA_LATE_CODE, isBelowADay } from './ast/interpret'
@@ -1515,7 +1515,7 @@ export function staticPlotRefusalsOf(def) {
 /** ⭐⭐ (2026-12-01) A JAVASCRIPT INDICATOR'S DECLARED UCT DATA READS (`compute.data`, read with `bar.data(id)`), each an
  *  id the save gates accepted (`defSchema.js`, `script_definitions.py`): a read of the formula vocabulary
  *  (`formulaDataReadOf`, another symbol's `EV-FRA-D0@NVDA` included) or one of the member's own series
- *  (`OWN_DATA_READ_TICKER`): ONE predicate, `jsLane/scriptDataNames.js::isScriptDataRead`. Each is supplied as the formula lane's own `sym(<id>, close)` (`scriptColumns.js`), so it is
+ *  (`OWN_DATA_READ_TICKER`): ONE predicate, `scriptDataNames.js::isScriptDataRead`. Each is supplied as the formula lane's own `sym(<id>, close)` (`scriptColumns.js`), so it is
  *  listed, fetched and decided here exactly as a formula's is. `[]` for any other document. */
 export function scriptDataReadsOf(def) {
   const c = def && def.compute
