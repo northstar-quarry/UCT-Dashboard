@@ -629,9 +629,8 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
 #     young and is not); and that first day is the floor a top-up read may reach (`floor_day`): inside MAX_DAYS, not
 #     before the symbol's current run or company (`bars_symbol_since`, `bars_series_start`). A renamed company (its
 #     daily grafted across the rename), a reused symbol, a long-listed name, a daily of unproven depth: no read, no name;
-#   * the read can begin before that day (`proof_from`; where only the MAX_DAYS reach stops it on the day itself the
-#     answer could not look before it: not asked, `capped`). The symbol's current run or company beginning ON the day
-#     is a second source for it: the read then begins there;
+#   * the read can begin at least LOOK_BACK_DAYS (30) before that day (`proof_from`; where the MAX_DAYS reach, the
+#     symbol's run or its company leaves less to look at, the answer could not contradict the day: not asked, `capped`);
 #   * no stored 1m row is older than that day, and no split is listed inside the window (an unreadable list is a split).
 # THE ANSWER PROVES IT only when ALL hold:
 #   * it was READ TO ITS END (`CompleteAnswer`: status OK, no further page, under the cap) and holds no minute before
@@ -671,6 +670,9 @@ _WHOLE_LOG = "ffseed_1m_whole.log"
 PROVED = "proved"
 #: A symbol whose answer was refused is asked again on a later session at most this many times in a row.
 WHOLE_TRIES = 3
+#: The proof read begins at least this many days before the listing day, or is not made (`proof_from`, `capped`): a
+#: look-back of a day or two could not show the minutes of a name that listed long before its stored daily begins.
+LOOK_BACK_DAYS = 30
 #: Why a short symbol is not asked (no vendor read), then why an answer proved nothing: the pass's `refused` counts.
 WHOLE_LOCAL = ("no_daily", "long_listed", "earlier_daily", "unproven_start", "capped", "before_listing", "basis")
 WHOLE_ANSWER = ("incomplete", "seam", "unheld", "hole")
@@ -807,11 +809,11 @@ def proof_from(sym: str, asof: date, d0: date) -> Optional[date]:
     """The day THE PROOF READ of `sym` (listed on `d0`) begins (review of #6718, F1): the floor a top-up read may reach
     WITHOUT the daily (`floor_day` with the daily left out: MAX_DAYS back, never before the symbol's current run or
     company), so the answer shows any minute the vendor holds before the listing day. None when the read could not
-    look before the day: that floor is after it, or it is the day itself only because the MAX_DAYS reach ends there
-    (the run or the company beginning ON the day is a second source for it: the read then begins on it)."""
+    look far enough before the day: that floor is less than LOOK_BACK_DAYS before it (a listing 399 days old would
+    be looked behind for ONE day), whatever bounds it: the reach, the run or the company."""
     reach = asof - timedelta(days=max_days())
     frm = floor_day(sym, asof, lambda _s: reach)
-    if frm is None or frm > d0 or (frm == d0 and reach >= d0):
+    if frm is None or (d0 - frm).days < LOOK_BACK_DAYS:
         return None
     return frm
 
@@ -858,8 +860,8 @@ def prove_listing(sym: str, asof: date, h: Held, d0: date, *, frm: Optional[date
     out = {"why": "", "rows": 0, "rev": None, "first": None}
     first_ts, first_c = int(h[0]), h[1]
     frm = proof_from(sym, asof, d0) if frm is None else frm
-    if frm is None or frm > d0:
-        out["why"] = "capped"                        # the read could not begin before the day: it is never made
+    if frm is None or (d0 - frm).days < LOOK_BACK_DAYS:
+        out["why"] = "capped"                        # the read could not look far enough before the day: never made
         return out
     if take is not None:
         take()

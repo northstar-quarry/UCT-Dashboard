@@ -293,29 +293,40 @@ def test_a_symbol_whose_own_run_began_after_its_first_daily_day_is_never_asked(m
     _refused_without_a_read("capped")
 
 
-def test_a_reach_that_ends_on_the_day_itself_is_never_asked(monkeypatch):
-    """F1: the read must be able to look BEFORE the listing day. Where the MAX_DAYS reach ends on the day, the answer
-    could not show an earlier minute: no read, no name."""
+def test_a_reach_that_leaves_under_30_days_before_the_day_is_never_asked(monkeypatch):
+    """F1 and its edge: the read must look at least LOOK_BACK_DAYS before the listing day. A listing 399 days old, read
+    400 days back, would be looked behind for ONE day: no read, no name."""
     _young()
-    monkeypatch.setenv("FFSEED_1M_DEPTH_MAX_DAYS", str((ASOF - LISTED).days))
-    assert depth.listing_day("THIN", ASOF, start_proven=lambda s: True) == (LISTED, ""), "CONTROL: the day itself passes"
-    assert depth.proof_from("THIN", ASOF, LISTED) is None
+    life = (ASOF - LISTED).days
+    assert depth.LOOK_BACK_DAYS == 30
+    for look, want in ((0, None), (1, None), (29, None), (30, LISTED - timedelta(days=30)), (31, LISTED - timedelta(days=31))):
+        monkeypatch.setenv("FFSEED_1M_DEPTH_MAX_DAYS", str(life + look))
+        assert depth.listing_day("THIN", ASOF, start_proven=lambda s: True) == (LISTED, ""), "CONTROL: the day passes"
+        assert depth.proof_from("THIN", ASOF, LISTED) == want, look
+    monkeypatch.setenv("FFSEED_1M_DEPTH_MAX_DAYS", str(life + 29))
     _refused_without_a_read("capped")
     h = depth.held("THIN", ASOF)
     assert depth.prove_listing("THIN", ASOF, h, LISTED, fetch=_never)["why"] == "capped", "nor by a direct call"
-    monkeypatch.setenv("FFSEED_1M_DEPTH_MAX_DAYS", str((ASOF - LISTED).days + 1))
-    assert depth.proof_from("THIN", ASOF, LISTED) == LISTED - timedelta(days=1)
+    assert depth.prove_listing("THIN", ASOF, h, LISTED, frm=LISTED - timedelta(days=29), fetch=_never)["why"] == "capped"
 
 
-def test_a_run_that_begins_on_the_day_is_a_second_source_and_the_read_begins_there(monkeypatch):
-    """The vendor's ticker events say the symbol's own run began on the stored daily's first day: nothing of this symbol
-    can be older, so the read begins on the day (it may not begin before the run)."""
-    from api.services import bars_symbol_since
+def test_a_run_or_company_that_begins_inside_the_look_back_is_never_asked(monkeypatch):
+    """The read may not begin before the symbol's current run or company. Where either begins under 30 days before the
+    stored daily's first day (or on it), too little is left to look at: no read, no name. 30 days before: asked from there."""
+    from api.services import bars_series_start, bars_symbol_since
     vendor = _young()
-    monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: LISTED.isoformat())
-    assert depth.proof_from("THIN", ASOF, LISTED) == LISTED
+    for days in (0, 10, 29):
+        monkeypatch.setattr(bars_symbol_since, "since_of", lambda s, d=days: (LISTED - timedelta(days=d)).isoformat())
+        assert depth.proof_from("THIN", ASOF, LISTED) is None, days
+    _refused_without_a_read("capped")
+    monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: None)
+    monkeypatch.setattr(bars_series_start, "start_of", lambda s: ((LISTED - timedelta(days=3)).isoformat(), 0))
+    _refused_without_a_read("capped")
+    monkeypatch.setattr(bars_series_start, "start_of", lambda s: None)
+    began = LISTED - timedelta(days=30)
+    monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: began.isoformat())
     asked = []
-    assert _pass(_fetch_from(vendor, asked))["proved"] == 1 and asked == [("THIN", LISTED, ASOF)]
+    assert _pass(_fetch_from(vendor, asked))["proved"] == 1 and asked == [("THIN", began, ASOF)]
 
 
 def test_a_stored_minute_older_than_the_listing_day_is_never_asked():
