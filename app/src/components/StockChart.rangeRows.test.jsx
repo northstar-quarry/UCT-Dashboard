@@ -8,7 +8,8 @@
 //   A2 rows the store holds and the chart has not drawn: drawn AND framed in the press's own task
 //   A3 a history with nothing older: framed once the store says so; the next press asks nothing and frames in its task
 //   B1 the pointer resting on the button reads the rows: the press frames in its own task; B2 a pass over it, or a range whose
-//      rows are drawn, reads nothing; B3 pressed while that read runs: the same read, never a second one
+//      rows are drawn, reads nothing; B3 pressed while that read runs: the same read, never a second one; B4 (review of build 2) the
+//      pointer still resting there when the arrow keys bring another ticker: nothing is read for it
 //   C1 one older window does not cover the range: the next is asked inside the same wait, one frame; C2 none beyond the range
 //   D1 the wait says "Loading older bars" in the press, with no chart render, lasts past 1.2 s while the read runs, and ends
 //      at RANGE_READ_WAIT_MS; D2 the member's own move ends the wait and its line
@@ -99,13 +100,14 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn((url) => {
     const json = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
     const u = String(url)
-    if (!/\/api\/bars\/RB\?tf=5(&|$)/.test(u)) return Promise.resolve(json({}))
+    const T = /\/api\/bars\/(RB|RC)\?tf=5(&|$)/.exec(u)?.[1]
+    if (!T) return Promise.resolve(json({}))
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
-    if (!to) return Promise.resolve(json({ ticker: 'RB', tf: '5', bars: held.slice(-HELD), newest_bar_is_forming: false }))
-    asks.push(to)
+    if (!to) return Promise.resolve(json({ ticker: T, tf: '5', bars: held.slice(-(T === 'RB' ? HELD : HELD - 78)), newest_bar_is_forming: false }))
+    asks.push(T === 'RB' ? to : `${T} ${to}`)
     // the rows up to and including that day, `windowRows` of them (a window meets the rows held at its last day)
     const end = etUnix(to, 960)
-    const body = { ticker: 'RB', tf: '5', bars: held.filter((b) => b.t < end).slice(-windowRows) }
+    const body = { ticker: T, tf: '5', bars: held.filter((b) => b.t < end).slice(-windowRows) }
     return answerAfter == null ? new Promise(() => {}) : new Promise((r) => setTimeout(() => r(json(body)), answerAfter))
   }))
   M = await loadWithBarStore(true, async () => ({
@@ -120,12 +122,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 async function mount() {
   expect(M.__barStore).toBe(true)
   // (no backfill of its own, as a grid cell: every older read here is the press's or the pointer's)
-  render(<M.StockChart sym="RB" tf="5" backgroundWarm={false} forceExtendedHours={false} showRangeSelector />)
+  const el = (sym) => <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} showRangeSelector />
+  const view = render(el('RB'))
   expect(await until(() => shown()?.rows > 0 && !!screen.queryByText('1Y'), 20_000), 'the 5m chart is up, with its range bar').not.toBeNull()
   await wait(400)
   expect(M.store.peek(KEY)?.bars?.length, 'NON-VACUITY: the first rows only').toBe(HELD)
   expect(shown().across, 'NON-VACUITY: an ordinary view').toBeLessThan(700)
   expect(asks, 'NON-VACUITY: nothing older asked yet').toEqual([])
+  return { to: (sym) => act(async () => { view.rerender(el(sym)) }) }
 }
 /** the older rows reach the store the chart draws from, as a window that landed (its bar at the seam included) */
 const land = (rows = ALL) => M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
@@ -221,6 +225,25 @@ describe('B. the pointer resting on a range button brings its rows', () => {
     expect(seen.length).toBe(1)
     // (counted when it is framed: a wide view then has the chart's own scroll-ahead read on, as any pan does)
     expect(seen[0].asks, 'a second read beside the first').toBe(1)
+  }, 90_000)
+})
+
+describe('B4. the rest is of the chart it was made on', () => {
+  it('the pointer rests on 1Y, the arrow keys bring the next ticker: no older window is read for it', async () => {
+    const chart = await mount()
+    act(() => { fireEvent.pointerEnter(button('1Y'), { pointerType: 'mouse' }) })
+    await wait(700)
+    expect(asks.length, 'NON-VACUITY: the rest reads').toBe(1)
+    const n = asks.length
+    await chart.to('RC')
+    expect(await until(() => M.store.peek('RC_5')?.bars?.length > 0 && shown()?.rows > 0, 5000), 'the next ticker is up').not.toBeNull()
+    await wait(1200)
+    expect(asks.slice(n), 'older rows read for a ticker nobody asked a range of').toEqual([])
+    expect(M.store.peek('RC_5').bars.length).toBe(HELD - 78)
+    // CONTROL a rest made on THIS chart reads for it
+    act(() => { fireEvent.pointerLeave(button('1Y')); fireEvent.pointerEnter(button('1Y'), { pointerType: 'mouse' }) })
+    await wait(700)
+    expect(asks.slice(n).some((a) => a.startsWith('RC ')), 'CONTROL').toBe(true)
   }, 90_000)
 })
 
