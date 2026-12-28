@@ -26,11 +26,10 @@ export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor 
     if (!open) return undefined
     const doc = btn.current?.ownerDocument || document // its own window's, for a list in one
     const away = e => { if (!pop.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false) }
-    const esc = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false) } }
     doc.addEventListener('pointerdown', away)
-    doc.addEventListener('keydown', esc, true)
-    return () => { doc.removeEventListener('pointerdown', away); doc.removeEventListener('keydown', esc, true) }
+    return () => doc.removeEventListener('pointerdown', away)
   }, [open])
+  const onKeyDown = e => { if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false) } }
   // The reasons last asked for, filed under the names they were asked about.
   const [reasons, setReasons] = useState({ key: '', map: {} })
   // The newest asker, kept for the effect below (set in an effect, never during render).
@@ -57,7 +56,7 @@ export default function NewTodayLine({ nt, newOnly, onToggleNewOnly, reasonsFor 
   const entered = nt.entered || []
   const exited = nt.exited || []
   return (
-    <span className={styles.ntLine}>
+    <span className={styles.ntLine} onKeyDown={onKeyDown}>
       <button type="button" className={styles.ntBtn} aria-pressed={newOnly} title={nt.new_since_label}
         onClick={onToggleNewOnly}>{entered.length} new</button>
       <span aria-hidden="true">·</span>
