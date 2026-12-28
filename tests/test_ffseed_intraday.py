@@ -1412,13 +1412,14 @@ def test_a_rebuild_forced_long_after_the_sessions_build_diffs_against_the_build_
     assert _applies(r2, b0["tfs"]["D"]["key"], step["delta"]["key"], step["key"]), "a device on the build before: the step"
     assert r2.builds() == sorted([b0["build"], b1["build"], b2["build"]]), "both stay on R2"
     assert json.loads(r2.get("ffseed/latest.json"))["tfs"]["D"]["chain"] == [step]
-    # CONTROL: the same moment, NOT forced (the pre-open pass, a gated retry): the recorded base, no chain, as before
-    b3 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 13, 50), **_d_only())
+    # CONTROL: a rebuild as long after the published build (a day), NOT forced (a pre-open pass, a gated retry): the
+    # recorded base, no chain, as before
+    b3 = ffseed.build_and_publish(asof=FRI, now=_utc(SUN, 13, 45), **_d_only())
     assert b3["tfs"]["D"]["delta"]["base"] == b0["build"] and "chain" not in b3["tfs"]["D"]
     # ...and the night's own flag (`nightly(forced=True)`) says "forced" as the argument does
     ffseed._forced_build.on = True
     try:
-        b4 = ffseed.build_and_publish(asof=FRI, now=_utc(SUN, 13, 50), **_d_only())
+        b4 = ffseed.build_and_publish(asof=FRI, now=_utc(MON, 14, 0), **_d_only())
     finally:
         ffseed._forced_build.on = False
     assert b4["tfs"]["D"]["delta"]["base"] == b3["build"] and b4["tfs"]["D"]["chain"][0]["build"] == b3["build"]
