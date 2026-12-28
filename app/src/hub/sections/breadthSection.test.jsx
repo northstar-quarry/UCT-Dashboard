@@ -204,15 +204,15 @@ describe('tap and double-tap walk the strip and CLAMP', () => {
     expect(activeTabLabel()).toBe('Positioning')
   })
 
-  it('the tab CONTENT follows, not just the highlight', () => {
+  it('the tab CONTENT follows, not just the highlight', async () => {
     // The strip's class is a hint; what the member came for is the panel underneath it.
     openBreadth()
     tap()
     expect(screen.getByTestId('tab-today')).toBeTruthy()
     tap()
-    expect(screen.getByTestId('tab-charts')).toBeTruthy()
+    expect(await screen.findByTestId('tab-charts')).toBeTruthy()  // lazy tab (2026-12-27)
     tap()
-    expect(screen.getByTestId('tab-cot')).toBeTruthy()
+    expect(await screen.findByTestId('tab-cot')).toBeTruthy()  // lazy tab (2026-12-27)
   })
 })
 

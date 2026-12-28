@@ -5,8 +5,14 @@ import useSWR, { useSWRConfig } from 'swr'
 import useIdleWhen from '../hooks/useIdleWhen'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import styles from './Breadth.module.css'
-import PositioningTab from './positioning/PositioningTab'
-import BreadthCharts from './BreadthCharts'
+// ⚡ (2026-12-27, phone speed) the Charts and Positioning tabs load their own code when first shown, so the tab a
+// phone lands on (Today) no longer downloads and compiles ECharts and Chart.js (about 460 KB compressed) before its
+// first content. Both are fetched on the first idle moment after this page's rows are in (`preloadOtherTabs`), so a
+// later tab switch normally finds them ready, as before. Rail: breadth/breadthFirstPaintBundle.test.js.
+const loadPositioningTab = () => import('./positioning/PositioningTab')
+const PositioningTab = lazyDeferrable(loadPositioningTab)
+const loadBreadthCharts = () => import('./BreadthCharts')
+const BreadthCharts = lazyDeferrable(loadBreadthCharts)
 import TickerPopup from '../components/TickerPopup'
 import PullToRefresh from '../components/PullToRefresh'
 import { SkeletonTileContent } from '../components/Skeleton'
@@ -608,6 +614,11 @@ function preloadDrillModal() { loadDrillModal().catch(() => {}) }
 const loadReadingModal = () => import('./breadth/drill/BreadthReadingModal')
 const BreadthReadingModal = lazyDeferrable(loadReadingModal)
 function preloadReadingModal() { loadReadingModal().catch(() => {}) }
+// The Charts and Positioning tabs' code, once the page's own rows are in (see the lazy tabs at the top).
+function preloadOtherTabs() {
+  loadBreadthCharts().catch(() => {})
+  loadPositioningTab().catch(() => {})
+}
 const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v)
 // A count column (ranked as a share of the universe) reads "stocks" in the window.
 const isCountCol = (key) => key === 'universe_count' || SHADE_SPEC.cols[key]?.per === 'universe_count'
@@ -1012,6 +1023,7 @@ export default function Breadth() {
   // Monitor tab is chosen (a phone lands on Today, which has no cells), and be measured the same way before it ships.
   const sheetIn = data !== undefined
   useIdleWhen(sheetIn, preloadDrillModal)
+  useIdleWhen(sheetIn, preloadOtherTabs)
   // (owner 2026-12-10, "load instantly when clicking on them") the Positioning tab's overview is warmed into this
   // device's kept answers while the member is on another tab, so even a first click paints at once (lib/lastGood)
   useEffect(() => {
@@ -1430,7 +1442,9 @@ export default function Breadth() {
         <SurfaceHeader title="Breadth" className={styles.sigHeader}>
           <BreadthTabs active={activeTab} onChange={setActiveTab} isAdmin={isAdmin} />
         </SurfaceHeader>
-        <PositioningTab />
+        <Suspense fallback={<div className={styles.empty}><SkeletonTileContent lines={4} /></div>}>
+          <PositioningTab />
+        </Suspense>
       </div>
     )
   }
@@ -1445,7 +1459,11 @@ export default function Breadth() {
         </SurfaceHeader>
         {/* Held for one commit while a retired Views link is rewritten to `?study=`:
             Charts reads that param once, on mount. */}
-        {legacyLinkLanded && <BreadthCharts live={liveBreadth} headerSlot={todaySlot} />}
+        {legacyLinkLanded && (
+          <Suspense fallback={<div className={styles.empty}><SkeletonTileContent lines={4} /></div>}>
+            <BreadthCharts live={liveBreadth} headerSlot={todaySlot} />
+          </Suspense>
+        )}
       </div>
     )
   }
