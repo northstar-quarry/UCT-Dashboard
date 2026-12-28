@@ -581,3 +581,13 @@
 @container (max-width: 470px) { .v2CreateShort { display: none; } .v2Create { padding: 0 7px; } }
 @container (max-width: 400px) { .v2BarIcon { display: none; } }
 @container (max-width: 340px) { .v2Tab, .v2TabOn { padding: 0 5px; font-size: 11.5px; } }
+/* Owner 12-28 (measured in the browser): the Watchlist's frame header is 28px and its rows are 4px + one line + 4px.
+   Same here, so headers and rows line up side by side. The rows keep data-chrome-row, so the board's row-spacing
+   setting moves both widgets together. */
+.v2Head { min-height: 28px; }
+.v2Row { min-height: 0; padding: 4px 8px; }
+.v2Main { padding-block: 0; }
+.v2What, .v2Sub { line-height: 18px; }
+.v2SymCell { height: 18px; }
+.v2Logo { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; }
+.v2SymCell { height: 18.4px; }  /* the Watchlist symbol cell is 18.4px; rows match to the pixel */
