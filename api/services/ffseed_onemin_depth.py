@@ -614,8 +614,13 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
 # listing day itself (LISTING; there is no REACH kind at 1m: the serve path's own 1m reach is 60 days, while the server
 # can hold older minutes, so "asked 60 days back" proves nothing about what it serves).
 #
-# THE PROOF READ (`prove_listing`, mode 1 only): ONE vendor read a symbol, of [its listing day, the as-of session], the
-# top-up's own read (`fetch_newest`: one page, at most ROUND_ROWS minutes), when ALL hold:
+# THE PROOF READ (`prove_listing`, mode 1 only): ONE vendor read a symbol, the top-up's own read (`fetch_newest`: one
+# page, at most ROUND_ROWS minutes), of [BEFORE its listing day, the as-of session]. ⛔ IT BEGINS BEFORE THE DAY (review
+# of #6718, F1): at the floor a top-up read may reach without the daily (`proof_from`: MAX_DAYS back, the symbol's
+# current run, its company). A read that began ON the day could never show an earlier minute, and the day itself rests
+# on the stored daily's first row: a daily that is only a tail, with a late listing date, would pass every other rule
+# while years of minutes exist. Begun before, one earlier minute in the answer refuses the name (`before_listing`).
+# Asked when ALL hold:
 #   * the stored 1m is short of the pack's depth (`held`), as for the top-up;
 #   * THE LISTING DAY IS A FACT OF THE STORE'S DAILY (`listing_day`): the served daily (the daily serve path's listing
 #     cutoff, `daily_start`) is every stored daily row (fewer than DAILY_READ rows, and the stored first day IS the
@@ -624,6 +629,9 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
 #     young and is not); and that first day is the floor a top-up read may reach (`floor_day`): inside MAX_DAYS, not
 #     before the symbol's current run or company (`bars_symbol_since`, `bars_series_start`). A renamed company (its
 #     daily grafted across the rename), a reused symbol, a long-listed name, a daily of unproven depth: no read, no name;
+#   * the read can begin before that day (`proof_from`; where only the MAX_DAYS reach stops it on the day itself the
+#     answer could not look before it: not asked, `capped`). The symbol's current run or company beginning ON the day
+#     is a second source for it: the read then begins there;
 #   * no stored 1m row is older than that day, and no split is listed inside the window (an unreadable list is a split).
 # THE ANSWER PROVES IT only when ALL hold:
 #   * it was READ TO ITS END (`CompleteAnswer`: status OK, no further page, under the cap) and holds no minute before
@@ -779,7 +787,8 @@ def listing_day(sym: str, asof: date, *, daily: Callable[[str], Optional[date]] 
     `no_daily` (no served daily), `long_listed` (the served read is not every stored daily row), `earlier_daily` (the
     stored daily begins on another day than the served one: an earlier company's days), `unproven_start` (the stored
     daily is not known to reach the series' start: `ffseed.series_start_proven`, the D pack's own proof), `capped` (the
-    day is not the floor a read may reach: older than MAX_DAYS, or before the symbol's current run or company)."""
+    day is not the floor a read may reach: older than MAX_DAYS, or before the symbol's current run or company).
+    ⛔ The day is the STORE's word. The vendor's is asked by the read, which begins before it (`proof_from`, F1)."""
     d0 = (daily or daily_start)(sym)
     if d0 is None:
         return None, "no_daily"
@@ -792,6 +801,19 @@ def listing_day(sym: str, asof: date, *, daily: Callable[[str], Optional[date]] 
     if d0 > asof or floor_day(sym, asof, lambda _s: d0) != d0:
         return None, "capped"
     return d0, ""
+
+
+def proof_from(sym: str, asof: date, d0: date) -> Optional[date]:
+    """The day THE PROOF READ of `sym` (listed on `d0`) begins (review of #6718, F1): the floor a top-up read may reach
+    WITHOUT the daily (`floor_day` with the daily left out: MAX_DAYS back, never before the symbol's current run or
+    company), so the answer shows any minute the vendor holds before the listing day. None when the read could not
+    look before the day: that floor is after it, or it is the day itself only because the MAX_DAYS reach ends there
+    (the run or the company beginning ON the day is a second source for it: the read then begins on it)."""
+    reach = asof - timedelta(days=max_days())
+    frm = floor_day(sym, asof, lambda _s: reach)
+    if frm is None or frm > d0 or (frm == d0 and reach >= d0):
+        return None
+    return frm
 
 
 def whole_names(asof: date, *, proofs: Optional[dict] = None, first_ts: Callable[[str], Optional[int]] = None,
@@ -818,13 +840,14 @@ def whole_names(asof: date, *, proofs: Optional[dict] = None, first_ts: Callable
     return proved
 
 
-def prove_listing(sym: str, asof: date, h: Held, d0: date, *, fetch: Callable = None, store: Callable = None,
-                  take: Callable[[], None] = None, rev: Callable[[str], int] = None,
+def prove_listing(sym: str, asof: date, h: Held, d0: date, *, frm: Optional[date] = None, fetch: Callable = None,
+                  store: Callable = None, take: Callable[[], None] = None, rev: Callable[[str], int] = None,
                   note_span: Callable[[str, str, int, int], None] = None) -> dict:
-    """THE PROOF READ (above) of `sym`, listed on `d0`, holding `h`: {"why": PROVED or what refused it (WHOLE_ANSWER,
-    `before_listing`), "rows": rows stored, "rev": (the series' revision before the first write, after the last) or None,
-    "first": the store's first 1m row once proved}. Raises when the read or a write fails (the symbol is then asked
-    again by a later pass; `depth_rev` on the exception when a write went in first, as `top_up`)."""
+    """THE PROOF READ (above) of `sym`, listed on `d0`, holding `h`, begun on `frm` (`proof_from`: before the listing
+    day; None: asked of it here): {"why": PROVED or what refused it (WHOLE_ANSWER, `before_listing`, `capped`), "rows":
+    rows stored, "rev": (the series' revision before the first write, after the last) or None, "first": the store's
+    first 1m row once proved}. Raises when the read or a write fails (the symbol is then asked again by a later pass;
+    `depth_rev` on the exception when a write went in first, as `top_up`)."""
     from api.services import ffseed_intraday as intraday
     fetch = fetch or fetch_newest
     store = store or onemin._store
@@ -834,10 +857,14 @@ def prove_listing(sym: str, asof: date, h: Held, d0: date, *, fetch: Callable = 
         note_span = bars_fetch.note_provider_span
     out = {"why": "", "rows": 0, "rev": None, "first": None}
     first_ts, first_c = int(h[0]), h[1]
+    frm = proof_from(sym, asof, d0) if frm is None else frm
+    if frm is None or frm > d0:
+        out["why"] = "capped"                        # the read could not begin before the day: it is never made
+        return out
     if take is not None:
         take()
     checked = time.time()
-    got = fetch(sym, d0, asof, ROUND_ROWS)
+    got = fetch(sym, frm, asof, ROUND_ROWS)          # from BEFORE the listing day: a minute there refuses the name (F1)
     if not isinstance(got, intraday.CompleteAnswer) or len(got) >= ROUND_ROWS:
         out["why"] = "incomplete"                    # not read to its end: it says nothing of what else the vendor holds
         return out
@@ -983,6 +1010,9 @@ def whole_sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, how: str
             d0, why = listing_day(sym, asof, daily=daily, start_proven=start_proven)
             if d0 is None:
                 return refuse(why)
+            frm = proof_from(sym, asof, d0)
+            if frm is None:
+                return refuse("capped")                 # the read could not look before the day (F1): not asked
             from api.services import ffseed_intraday as intraday
             if int(h[0]) < intraday.day_bounds(d0)[0]:
                 return refuse("before_listing")         # a stored minute older than the listing day: no claim
@@ -1000,7 +1030,7 @@ def whole_sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, how: str
                 led[s] = [iso, "pending", 0, d0.isoformat(), tries]
                 _note_whole(s, led[s])                  # BEFORE the read: a crash never asks this symbol again tonight
             try:
-                res = prove_listing(sym, asof, h, d0, take=pacer.take, **prove_kw)
+                res = prove_listing(sym, asof, h, d0, frm=frm, take=pacer.take, **prove_kw)
             except Exception as ex:
                 with lock:                              # a failed read: as it was before the ask, asked again later
                     if getattr(ex, "depth_rev", None):

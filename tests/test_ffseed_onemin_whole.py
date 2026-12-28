@@ -20,6 +20,7 @@ LISTED = date(2026, 10, 5)                # Mon: the symbol's first day (35 sess
 FIRST_HELD = date(2026, 11, 16)           # the store's 1m begins here (the pass's first reach)
 QUIET = (date(2026, 11, 2), date(2026, 11, 13))    # no minute at all: a stretch of over seven days
 TARGET = 400                              # the 1m pack's depth here: the listing's whole life (~105 rows) is short of it
+REACH = ASOF - timedelta(days=400)        # where a proof read begins: the top-up's reach without the daily (F1)
 NIGHT = datetime(2026, 11, 21, 1, 0, tzinfo=ET)    # Fri 11-20's night, before the pre-open re-read (01:30)
 NEXT_ASOF = date(2026, 11, 23)            # Mon
 NEXT_NIGHT = datetime(2026, 11, 24, 1, 0, tzinfo=ET)
@@ -128,13 +129,13 @@ def _stored(sym="THIN"):
 
 # ---- the fix: a young listing's short 1m copy is named whole, from a proof ---------------------------------------------
 
-def test_a_young_listing_asked_from_its_listing_day_is_proved_and_its_short_copy_named_whole():
+def test_a_young_listing_asked_from_before_its_listing_day_is_proved_and_its_short_copy_named_whole():
     vendor = _young()
     tr, st, _ = _build()
     assert st["short"] == 1 and "rth_whole" not in tr, "CONTROL: before the proof the short copy carries no name"
     asked = []
     got = _pass(_fetch_from(vendor, asked))
-    assert asked == [("THIN", LISTED, ASOF)], "ONE read, from the listing day to the as-of session"
+    assert asked == [("THIN", REACH, ASOF)] and REACH < LISTED, "ONE read, from BEFORE the listing day to the session"
     assert got["candidates"] == 1 and got["read"] == 1 and got["proved"] == 1 and got["failed"] == 0
     assert got["refused"] == {} and got["complete"] is True
     assert _stored() == [(b["t"], b["c"]) for b in vendor], "the store holds the vendor's every minute since the listing"
@@ -292,6 +293,31 @@ def test_a_symbol_whose_own_run_began_after_its_first_daily_day_is_never_asked(m
     _refused_without_a_read("capped")
 
 
+def test_a_reach_that_ends_on_the_day_itself_is_never_asked(monkeypatch):
+    """F1: the read must be able to look BEFORE the listing day. Where the MAX_DAYS reach ends on the day, the answer
+    could not show an earlier minute: no read, no name."""
+    _young()
+    monkeypatch.setenv("FFSEED_1M_DEPTH_MAX_DAYS", str((ASOF - LISTED).days))
+    assert depth.listing_day("THIN", ASOF, start_proven=lambda s: True) == (LISTED, ""), "CONTROL: the day itself passes"
+    assert depth.proof_from("THIN", ASOF, LISTED) is None
+    _refused_without_a_read("capped")
+    h = depth.held("THIN", ASOF)
+    assert depth.prove_listing("THIN", ASOF, h, LISTED, fetch=_never)["why"] == "capped", "nor by a direct call"
+    monkeypatch.setenv("FFSEED_1M_DEPTH_MAX_DAYS", str((ASOF - LISTED).days + 1))
+    assert depth.proof_from("THIN", ASOF, LISTED) == LISTED - timedelta(days=1)
+
+
+def test_a_run_that_begins_on_the_day_is_a_second_source_and_the_read_begins_there(monkeypatch):
+    """The vendor's ticker events say the symbol's own run began on the stored daily's first day: nothing of this symbol
+    can be older, so the read begins on the day (it may not begin before the run)."""
+    from api.services import bars_symbol_since
+    vendor = _young()
+    monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: LISTED.isoformat())
+    assert depth.proof_from("THIN", ASOF, LISTED) == LISTED
+    asked = []
+    assert _pass(_fetch_from(vendor, asked))["proved"] == 1 and asked == [("THIN", LISTED, ASOF)]
+
+
 def test_a_stored_minute_older_than_the_listing_day_is_never_asked():
     _young()
     bs.put_bars("THIN", "1", [{"t": et(LISTED - timedelta(days=4), 10, 0), "o": 9.0, "h": 9.1, "l": 8.9, "c": 9.0, "v": 10}])
@@ -355,6 +381,22 @@ def test_an_answer_without_the_stores_first_minute_proves_nothing():
     vendor = _young()
     first_held = et(FIRST_HELD, 8, 0)
     _refused_by_the_answer("seam", _fetch_from([b for b in vendor if b["t"] != first_held]), rows_stored=False)
+
+
+def test_a_daily_that_is_only_a_tail_is_caught_by_the_answer_and_never_named():
+    """F1 (review of #6718), the case that was named whole before the fix. The stored daily is a TAIL (the ingest's last
+    weeks of a ticker that listed long ago), under 320 rows, its first day the served first day, and the start "proven"
+    by the one-sided listing-date rule. The vendor holds minutes for months before that day. The read begins BEFORE the
+    day, the answer shows them: no proof, nothing stored, no name."""
+    old_start = LISTED - timedelta(days=90)
+    vendor = _vendor(start=old_start)
+    _young()                                              # the store: a daily from LISTED, 1m from FIRST_HELD
+    assert depth.listing_day("THIN", ASOF, start_proven=lambda s: True) == (LISTED, ""), "CONTROL: every local rule passes"
+    asked = []
+    _refused_by_the_answer("before_listing", _fetch_from(vendor, asked), rows_stored=False)
+    assert asked == [("THIN", REACH, ASOF)] and REACH < old_start
+    assert bars_fetch.proven_spans("THIN", "1") == []
+    assert min(t for t, _c in _stored()) == et(FIRST_HELD, 8, 0), "not one older minute entered the store"
 
 
 def test_an_answer_with_a_minute_before_the_listing_day_proves_nothing():
@@ -455,7 +497,7 @@ def test_a_copy_cut_at_a_later_quiet_stretch_is_not_named_until_the_pass_asks_ag
     asked = []
     night = LATER_NIGHT
     got = _pass(_fetch_from(vendor + new, asked), asof=later, now=night)
-    assert asked == [("THIN", LISTED, later)] and got["proved"] == 1 and got["standing"] == 0
+    assert asked == [("THIN", later - timedelta(days=400), later)] and got["proved"] == 1 and got["standing"] == 0
     tr, _st, _ = _build(asof=later)
     assert tr["rth_whole"] == ["THIN"] and tr["symbols"]["THIN"][2] == len([b for b in vendor + new if ffseed.is_rth_bar(b["t"])])
     assert _pass(_never, asof=later, now=night)["standing"] == 1, "and not asked a second time that session"
