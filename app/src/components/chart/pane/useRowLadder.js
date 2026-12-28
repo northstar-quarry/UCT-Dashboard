@@ -106,8 +106,12 @@ let _testPress = -Infinity
 const _lastPressAt = () => Math.max(lastPress(), _testPress)
 const _ensurePressClock = ensurePressClock
 const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
+const _fitClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 let _owedArmed = false
-const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0 }
+// (2026-12-29, the review of #6671, C7 and C8) `early`: early fits that READ LAYOUT; `earlyKnown`: early runs whose answer
+// was already known for the row (no layout read: they save the show nothing new); `earlyMs` / `earlyMaxMs`: what the
+// early fits cost in all and at most, ms (their time is in no press budget: it is counted here)
+const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0, earlyKnown: 0, earlyMs: 0, earlyMaxMs: 0 }
 // (2026-12-28) on the page for the rig, as `window.__uctHiddenFeed` is: counts only
 try { if (typeof window !== 'undefined') window.__uctOwedFits = _owedStats } catch { /* no window */ }
 // (2026-12-23) the frame-phase safety net (above): the row elements a deferred read is pending on -> their panes' runners
@@ -203,7 +207,7 @@ function _cancelOwed(job) { _owedJobs.delete(job); _owedAimed.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedStats.early = 0; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
+export function __resetOwedFitsForTests() { _owedStats.early = 0; _owedStats.earlyKnown = 0; _owedStats.earlyMs = 0; _owedStats.earlyMaxMs = 0; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -389,11 +393,23 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (!owedRef.current) return
     owedRef.current = false
     if (!live.current.on) return
-    if (early) _owedStats.early += 1
-    else _owedStats.onShow += 1
+    // (the review of #6671, C8) an early run whose answer is already known for this row reads no layout: counted apart
+    const known = early && clipKnownNow()
+    if (!early) _owedStats.onShow += 1
+    else if (known) _owedStats.earlyKnown += 1
+    else _owedStats.early += 1
     owedRunRef.current = true
     inFrameRef.current = true
-    try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false; owedRunRef.current = false }
+    // (C7) ...and what an early fit costs is counted: its read and its steps
+    const t0 = early ? _fitClock() : 0
+    try { act(read(), (fn) => flushSync(fn)) } finally {
+      inFrameRef.current = false; owedRunRef.current = false
+      if (early) {
+        const ms = Math.max(0, _fitClock() - t0)
+        _owedStats.earlyMs = Math.round((_owedStats.earlyMs + ms) * 10) / 10
+        if (ms > _owedStats.earlyMaxMs) _owedStats.earlyMaxMs = Math.round(ms * 10) / 10
+      }
+    }
   }
   const earlyAimed = () => { try { return live.current.earlyNow?.() === true } catch { return false } }
   const owe = () => {

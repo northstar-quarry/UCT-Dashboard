@@ -6,8 +6,9 @@
 //   • `uct.deviceStore`    (data/deviceStore/switch.js)
 //   • `uct.minuteFeed`     (data/barStore/minuteFeedSwitch.js, 2026-11-23: the minute feed into the bar store's
 //                          registry; a page left open reads the cookie fresh before each of its polls and stops)
-//   • `uct.press.*`        (components/chart/pressSwitch.js, 2026-12-28: the chart-speed sprint's press switches,
-//                          over the build's VITE_PRESS_* too)
+//   • `uct.press.*`        (components/chart/pressSwitch.js, 2026-12-28: every press switch of the chart-speed sprint, over the
+//                          build's VITE_PRESS_* too; `uct.press.earlyFit` is ON by default since 2026-12-29: a row-aimed hidden
+//                          pane's header fit read when its chart draws the row)
 // Each asks `chartSpeedKilled()` before it reads its own local value.
 //
 // ⭐ THE BROWSER'S COPY IS A COOKIE THE SERVER WRITES: `uct_chart_speed=0`, set beside every auth payload

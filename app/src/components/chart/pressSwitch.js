@@ -9,12 +9,15 @@
 //   FRESHEN, THEN SWAP   localStorage 'uct.press.freshen'   build VITE_PRESS_FRESHEN
 //     A press to a row whose hidden layer DREW the row and is only behind the store (refused 'stale', its re-render
 //     waiting) runs that re-render in the press and swaps (hooks/handoffGroups decideGroupShow, chart/useDoubleBuffer).
-//   THE SWAP'S CATCH-UP AFTER THE PAINT   localStorage 'uct.press.lateCatchUp'   build VITE_PRESS_LATE_CATCHUP
-//     A swap whose shown layer drew the store's bars, and whose snapshot moved since only in the stamps a server answer
-//     leaves on a key (data/barStore/useBarSnapshot ANSWER_STAMP_FIELDS), catches that layer up after the paint.
 //   THE HEADER'S FIT WHEN THE HIDDEN LAYER DRAWS   localStorage 'uct.press.earlyFit'   build VITE_PRESS_EARLY_FIT
 //     A hidden pane on a layer a list row aimed reads its header's fit in the task its chart drew the row in, so the
 //     click that shows it reads no layout (chart/pane/earlyFit, chart/pane/useRowLadder `earlyNow`).
+//     ⭐ ON FOR EVERYONE since 2026-12-29 (`resolvePressSwitchOn`, below). The referee's runs on #6671: at 3x CPU clicks
+//     within 16 ms 67% and 73% with it against 16% and 12% without; at normal speed no difference in input wait.
+//     '0' in the browser's key turns it off there; VITE_PRESS_EARLY_FIT=0 turns it off for every browser that has not
+//     set the key; and THE SERVER'S KILL turns it off everywhere, over a member's own '1': CHART_SPEED_ENABLED=0
+//     (lib/chartSpeed.js, the cookie `uct_chart_speed=0`), from the next page load, with no deploy.
+//   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // DESIGN B: WHAT A PRESS RENDERS. When a press cannot swap to a prepared hidden layer, React renders the charts inside the
 // click's own handler: three commits (the first lands 12.8 ms after the handler starts, the third at 26.8 ms), and passive effects
@@ -31,17 +34,19 @@
 //       that changes the symbol, and a write of the value already held calls React not at all (useKeyedState)
 //   'tfUnsplit'       uct.press.tfUnsplit       VITE_PRESS_TF_UNSPLIT        the hidden layer a timeframe button names is drawn in
 //       one task and reports in it, as a list row's is, so the click finds it ready (chart/tfUnsplit.js)
-// ⛔ 'heldSpan', 'headerInRender' and 'quietResets' move work PR #5868 moved, and that PR cost arrows: on only once the hidden layers' time from re-target to
-// report and the share of arrows that swap have been measured with them.
-// ⛔ NEVER 'headerInRender' TOGETHER WITH DESIGN A'S `uct.press.earlyFit` UNTIL THE PAIR IS MEASURED (review of #6669, finding 9):
+// ⛔ 'heldSpan', 'headerInRender' and 'quietResets' move work PR #5868 moved, and that PR cost arrows: on only once the hidden layers'
+// time from re-target to report and the share of arrows that swap have been measured with them.
+// ⛔ DO NOT TURN 'headerInRender' ON WHILE THE EARLY FIT IS ON, and it is on for everyone (review of #6669, finding 9; decided 2026-12-28):
 // earlyFit reads the header's layout in a microtask of the commit that owes the read, which it takes to be the header's own commit,
 // after the chart drew the row. With 'headerInRender' that commit is the re-target, so for a row whose bars are not held the forced
-// layout read runs before the chart's pass. HELD IN CODE: with both asked for, the early fit stands down (chart/pane/earlyFit).
+// layout read runs before the chart's pass. HELD IN CODE: with 'headerInRender' on
+// the early fit stands down (chart/pane/earlyFit), so turning it on gives up the early fit's gain.
 // (Off is the chart as it was, not nearly: a call, an effect or a write each switch moves stands where it stood.)
 //
-// ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
-// localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
-// turns it on for every browser that has not set the key. Anything else: off. Read once a page.
+// ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
+// scoreboard say so. Per browser: localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the
+// build. Build time: VITE_... = '1' turns it on for every browser that has not set the key. Anything else: off. Read
+// once a page.
 // ⛔ THE SERVER'S CHART-SPEED KILL TURNS EVERY SWITCH HERE OFF, over a browser's '1' and the build's (`_ask`; lib/chartSpeed, CHART_SPEED_ENABLED=0
 // on web): one setting takes every press change of the sprint from every member at their next page load, with no rebuild.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
@@ -57,7 +62,7 @@ export function resolvePressSwitch({ stored = null, buildConst } = {}) {
   if (stored === '0') return false
   return buildConst === '1' || buildConst === 1 || buildConst === true
 }
-/** The switch as this page load has it: the rule above, unless the server has killed chart speed. Every switch here asks this. */
+/** A switch that is off unless asked for, as this page load has it: the rule above, unless the server has killed chart speed. */
 const _ask = (o) => !chartSpeedKilled() && resolvePressSwitch(o)
 
 let _buildFreshen
@@ -76,25 +81,6 @@ export function pressFreshenOn() {
 /** Tests: force the switch (null re-reads it). */
 export function __setPressFreshenForTests(v) { _freshen = v === null || v === undefined ? null : !!v }
 
-export const PRESS_LATE_CATCHUP_KEY = 'uct.press.lateCatchUp'
-
-let _buildLateCatchUp
-try { _buildLateCatchUp = import.meta.env.VITE_PRESS_LATE_CATCHUP } catch { _buildLateCatchUp = undefined }
-
-function _storedLateCatchUp() {
-  try { return globalThis.localStorage?.getItem(PRESS_LATE_CATCHUP_KEY) ?? null } catch { return null }
-}
-
-let _lateCatchUp = null
-/** Does a swap whose shown layer is behind the store only in the answer stamps catch it up after the paint (design A,
- *  part 2)? */
-export function pressLateCatchUpOn() {
-  if (_lateCatchUp === null) _lateCatchUp = _ask({ stored: _storedLateCatchUp(), buildConst: _buildLateCatchUp })
-  return _lateCatchUp
-}
-/** Tests: force the switch (null re-reads it). */
-export function __setPressLateCatchUpForTests(v) { _lateCatchUp = v === null || v === undefined ? null : !!v }
-
 export const PRESS_EARLY_FIT_KEY = 'uct.press.earlyFit'
 
 let _buildEarlyFit
@@ -104,10 +90,23 @@ function _storedEarlyFit() {
   try { return globalThis.localStorage?.getItem(PRESS_EARLY_FIT_KEY) ?? null } catch { return null }
 }
 
+/** Pure: a press switch that is ON FOR EVERYONE unless turned off. The browser's stored value wins both ways ('0' off,
+ *  '1' on); with none, the build's constant turns it off for every browser that has not set the key ('0'); anything
+ *  else, unset and empty included: on. */
+export function resolvePressSwitchOn({ stored = null, buildConst } = {}) {
+  if (stored === '0') return false
+  if (stored === '1') return true
+  return !(buildConst === '0' || buildConst === 0 || buildConst === false)
+}
+
 let _earlyFit = null
-/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? */
+/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? On unless the
+ *  browser or the build turned it off.
+ *  ⭐ THE SERVER'S KILL WINS, over a member's own '1' and over the build: CHART_SPEED_ENABLED=0 (lib/chartSpeed.js; read
+ *  once a page there, as this is). The shape of data/barStore/minuteFeedSwitch.js. */
 export function pressEarlyFitOn() {
-  if (_earlyFit === null) _earlyFit = _ask({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
+  if (chartSpeedKilled()) return false
+  if (_earlyFit === null) _earlyFit = resolvePressSwitchOn({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
   return _earlyFit
 }
 /** Tests: force the switch (null re-reads it). */

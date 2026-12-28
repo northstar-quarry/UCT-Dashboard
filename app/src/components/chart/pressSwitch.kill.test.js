@@ -9,7 +9,6 @@ import MANIFEST from '../../lib/persistence/persistenceManifest.json'
 
 const SWITCHES = {   // key: [build variable, how the page asks it]
   'uct.press.freshen': ['VITE_PRESS_FRESHEN', (m) => m.pressFreshenOn()],
-  'uct.press.lateCatchUp': ['VITE_PRESS_LATE_CATCHUP', (m) => m.pressLateCatchUpOn()],
   'uct.press.earlyFit': ['VITE_PRESS_EARLY_FIT', (m) => m.pressEarlyFitOn()],
   'uct.press.afterPaint': ['VITE_PRESS_AFTER_PAINT', (m) => m.pressOn('afterPaint')],
   'uct.press.tfOnePass': ['VITE_PRESS_TF_ONE_PASS', (m) => m.pressOn('tfOnePass')],
@@ -49,10 +48,10 @@ describe("the server's chart-speed kill over the press switches", () => {
     localStorage.setItem('uct.press.heldSpan', '1')
     const p = await page()
     kill()
-    expect(p.again(), 'a kill that lands mid-page waits for the next load').toEqual(['uct.press.freshen', 'uct.press.heldSpan'])
+    expect(p.again(), 'a kill that lands mid-page waits for the next load').toEqual(['uct.press.freshen', 'uct.press.earlyFit', 'uct.press.heldSpan'])   // (the early fit is on by default)
     expect((await page()).on).toEqual([])
     lift()
-    expect((await page()).on).toEqual(['uct.press.freshen', 'uct.press.heldSpan'])
+    expect((await page()).on).toEqual(['uct.press.freshen', 'uct.press.earlyFit', 'uct.press.heldSpan'])
   })
   it('K3 no press switch is left out', () => {
     const declared = MANIFEST.entries.map((e) => e.key).filter((k) => k.startsWith('uct.press.'))

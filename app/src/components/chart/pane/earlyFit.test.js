@@ -5,8 +5,9 @@
 //   Y2 the switch off: no (the fit waits for the quiet batch or the show, as before)
 //   Y3 no layer handle, a layer no row aimed, a layer only a decided typed name aims (its own rule): no
 //   Y4 a page whose press draws are over budget: no
-//   Y6 never with design B's `uct.press.headerInRender` on, whichever was asked for first (review of #6669, finding 9)
+//   Y7 never with design B's `uct.press.headerInRender` on, the early fit on by default or by its key (review of #6669, finding 9)
 //   Y5 ChartPane hands the ladder that answer for its own layer (the source as written)
+//   Y6 (2026-12-29) with nothing set the switch is ON: a row-aimed hidden pane fits early in a browser that set no key
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +18,7 @@ vi.mock('../boardVisibility', async (orig) => ({ ...(await orig()), pressRenderO
 const { earlyFitNow } = await import('./earlyFit')
 const { __setPressEarlyFitForTests, __setPressSwitchForTests } = await import('../pressSwitch')
 
-beforeEach(() => { __setPressSwitchForTests('headerInRender', false) })   // (with it on nothing here fits early: Y6)
+beforeEach(() => { __setPressSwitchForTests('headerInRender', false) })   // (with it on nothing here fits early: Y7)
 afterEach(() => { __setPressEarlyFitForTests(null); __setPressSwitchForTests('headerInRender', null); localStorage.clear(); B.over = false })
 
 describe('earlyFitNow', () => {
@@ -52,14 +53,26 @@ describe('earlyFitNow', () => {
     expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'CONTROL').toBe(true)
   })
 
-  it("Y6 never while the header is rendered with its chart (uct.press.headerInRender): the pair is held apart in code", () => {
-    localStorage.setItem('uct.press.earlyFit', '1')   // (both asked for by the browser, as a member or the rig would)
-    localStorage.setItem('uct.press.headerInRender', '1')
-    __setPressEarlyFitForTests(null); __setPressSwitchForTests('headerInRender', null)
-    expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'both on together: the layout read runs before the hidden chart draws').toBe(false)
-    localStorage.setItem('uct.press.headerInRender', '0')
-    __setPressSwitchForTests('headerInRender', null)
-    expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'CONTROL: earlyFit alone').toBe(true)
+  it('Y6 with nothing set the switch is on: a row-aimed pane fits early; the browser key 0 turns it off', () => {
+    try { localStorage.removeItem('uct.press.earlyFit') } catch { /* no storage */ }
+    __setPressEarlyFitForTests(null)
+    expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'a browser that set nothing does not fit early').toBe(true)
+    expect(earlyFitNow({ rowAimUntil: 1500 }, 1500), 'CONTROL: the aim still ends it').toBe(false)
+    localStorage.setItem('uct.press.earlyFit', '0')
+    __setPressEarlyFitForTests(null)
+    try { expect(earlyFitNow({ rowAimUntil: 1500 }, 1000)).toBe(false) } finally { localStorage.removeItem('uct.press.earlyFit') }
+  })
+
+  it("Y7 never while the header is rendered with its chart (uct.press.headerInRender), the early fit on by its default or by its key: the pair is held apart in code", () => {
+    for (const key of [null, '1']) {   // (null: a browser that set nothing for the early fit, which is on for everyone)
+      if (key === null) localStorage.removeItem('uct.press.earlyFit'); else localStorage.setItem('uct.press.earlyFit', key)
+      localStorage.setItem('uct.press.headerInRender', '1')
+      __setPressEarlyFitForTests(null); __setPressSwitchForTests('headerInRender', null)
+      expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), `early fit key ${key}: both together, the layout read runs before the hidden chart draws`).toBe(false)
+      localStorage.setItem('uct.press.headerInRender', '0')
+      __setPressSwitchForTests('headerInRender', null)
+      expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), `CONTROL, early fit key ${key}: alone`).toBe(true)
+    }
   })
 
   it('Y5 ChartPane hands the ladder that answer for its own layer', () => {
