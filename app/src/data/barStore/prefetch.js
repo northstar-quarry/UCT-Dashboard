@@ -2808,12 +2808,18 @@ export function createPrefetch(o = {}) {
    *  took every older piece)? Keyed as heldRows keys it (a custom timeframe: its native base key). */
   /** (2026-12-10) The rows held for (sym, tf), ONLY where their silence means something: the server answered the key on this
    *  page, and nothing says a row may be missing or late (an error, a window still filling, a tail behind, a hole, a deep
-   *  history due or failed, a re-read owed). Null otherwise. What a chart may say "did not trade then" from. */
+   *  history due or failed, a re-read owed). Null otherwise. What a chart may say "did not trade then" from.
+   *  ⛔ (2026-12-28, the date sweep of 2026-12-23: BNR, SMA, JCAP, RUN from the lake, SIXD, HF, CHNL from held rows, each before its final
+   *  listing, all silent) A WINDOW AT A PAST DATE IS NOT JUDGED BY TODAY'S CLOCK. Its status asks whether the newest row is the
+   *  newest there is NOW; only the server's own answer says "verified", so a window from the lake or from held rows read
+   *  UPDATING for good and the note never showed. For a window that ends two days ago or earlier the clock's part of the status
+   *  is not asked; what else makes a copy UPDATING (a closed bar it was painted without, rows the answer lacked) still is. */
   function settledRows(sym, tf, { showExtended, viewWindow = null } = {}) {
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     const s = key ? S().peek(key) : null
     if (!s?.restSeen || s.error || s.needsFull || s.pendingHistoryRev != null || s.localHoleFrom != null || s.liveGapFrom != null) return null
-    if (s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
+    const past = Number.isFinite(viewWindow?.to) && viewWindow.to * 1000 < now() - 2 * 86_400_000
+    if (past ? s.awaitingClosed != null || s.keptFrom != null : s.status !== STATUS.CURRENT && s.status !== STATUS.CONTEXT) return null
     if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
     return s.bars
   }
