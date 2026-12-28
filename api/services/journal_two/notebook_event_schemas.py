@@ -197,7 +197,7 @@ NOTEBOOK_PROP_SCHEMAS: dict[str, dict[str, Any]] = {
                  "myEarningsReactions", "myTiltCheck", "myRevengeClean", "myPlanVsActual", "myRiskLeftToday",
                  "myPropFirm", "myGamePlan", "myAlertsFired", "preEntryChecklist", "priceStamps", "positionSizing",
                  "sizeCalc", "myRules", "prepWire", "prepEarnings", "prepMovers", "prepLevels", "tradeReview",
-                 "moodCheckIn", "routine", "tracker", "custom"),
+                 "moodCheckIn", "routine", "tracker", "custom", "indicators"),
         "via": ("slash", "palette", "phone_plus"),
     },
     "panel_row_used": {

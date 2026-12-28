@@ -1,4 +1,5 @@
-import useSWR from 'swr'
+import { useEffect, useRef } from 'react'
+import useSWR, { mutate } from 'swr'
 
 // G11 - the cells of a table's indicator columns (POST /api/user-definitions/columns) and the columns the picker may
 // add (GET /api/user-definitions/columns/catalog). Values are on the newest CLOSED daily bar, so there is no fast
@@ -75,4 +76,30 @@ export function useIndicatorColumnCatalog(enabled) {
       ? 'A UCT indicator, on the newest closed daily bar.'
       : 'Your saved indicator, on the newest closed daily bar. A cell it cannot compute says why.',
   }))
+}
+
+// ─── ⭐ (2026-12-28) THE CATALOG AND THE CELLS FOLLOW THE MEMBER'S SAVED INDICATORS ───
+// The catalog is read once and kept (no focus revalidation); nothing told it that the member saved a new indicator, a
+// new version of one, or deleted one. A surface that stays open (the board's My Indicators widget) offered a stale
+// list until a reload, and kept the old version's value. A caller that holds the saved list hands its digest here:
+// when it CHANGES, the catalog and every columns answer are read again. The first digest is the starting point, not
+// a change (the mount's own fetch already ran).
+
+/** The digest of a saved list (`useUserDefinitions().rows`): which definitions, at which version. Order-free. */
+export function definitionsSignature(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((r) => r && typeof r.def_id === 'string')
+    .map((r) => `${r.def_id}:${r.version ?? ''}`)
+    .sort()
+    .join(',')
+}
+
+export function useIndicatorColumnsFollow(signature) {
+  const seen = useRef(signature)
+  useEffect(() => {
+    if (seen.current === signature) return
+    seen.current = signature
+    mutate(INDICATOR_CATALOG_URL)
+    mutate((key) => Array.isArray(key) && key[0] === INDICATOR_COLUMNS_URL)
+  }, [signature])
 }
