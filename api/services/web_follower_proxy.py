@@ -85,6 +85,13 @@ FOLLOWER_ROUTES: dict[str, str] = {
                           "/api/breadth-symbols and /api/market-indicators already serve here; no name backfill (a "
                           "vendor read) on a follower; no index on the volume hands off",
     "/api/delisted/{sym}": "the delisted registry loaded from the release JSON, the same file in every process",
+    # ── the options log's lists (2026-12-28: on the leader the first member after a restart waited 32-51 s for them) ──
+    "/api/options-screener/screen": "SQL over the log's newest screen file, kept on the volume by the jobs process "
+                                    "(research/options_log_kept); nothing kept hands off",
+    "/api/options-screener/unusual-volume": "the ranking kept on the volume (options_log_kept), narrowed; none of this "
+                                            "build's making hands off",
+    "/api/options-screener/iv-percentile": "the ranking kept on the volume (options_log_kept), narrowed; none of this "
+                                           "build's making hands off",
     # ── the chart's packs: an R2 GET per request, nothing held in memory ──
     "/api/barspack/manifest": "require_bars_access (DB) + data_sync.get_bytes, one R2 GET per request",
     "/api/barspack/{date}/hot": "require_bars_access (DB) + data_sync.get_bytes, one R2 GET per request",
