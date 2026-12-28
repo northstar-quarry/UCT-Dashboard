@@ -550,4 +550,3 @@
 .v2What { flex: 0 1 auto; }
 .v2Sub { flex: 0 1 auto; opacity: 0.85; }
 .v2Note { flex: 1 0 100%; }
-.v2Logo :is(img, span) { width: 18px; height: 18px; }
