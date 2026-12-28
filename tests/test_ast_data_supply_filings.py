@@ -290,7 +290,8 @@ def test_a_sweep_admits_a_filing_read_and_another_timeframe_refuses_it_by_name()
     # the gaps-on spelling, a refused id, a period the field is not served for: not reads the server supplies
     assert fds.financial_read_of("EV-FED-Q1") is None and fds.financial_read_of("EV-FEQ-YB1") is None
     assert fds.financial_read_of("EV-FED-QB4") == {"field": "EARNINGS_PER_SHARE_DILUTED", "period": "FQ", "gaps": False,
-                                                    "store": fds.FILINGS_STORE, "lag": 4, "lagMonths": 3}
+                                                    "store": fds.FILINGS_STORE, "lag": 4, "lagMonths": 3,
+                                                    "reportLag": None, "derive": None, "latestOnly": False}
     assert fds.financial_read_of("EV-FED-YB2")["lagMonths"] == 12
     assert fds.financial_read_of("EV-FIV-D0")["lag"] is None                  # a UCT store's daily read is unchanged
 

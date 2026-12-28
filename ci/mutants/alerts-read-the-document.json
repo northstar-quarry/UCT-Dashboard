@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-27) alerts read every figure of a symbol's document the chart reads (RS Rating, gamma levels, dark pool, analysts, insiders, each earnings report and the reports before it ...), placed by ports of the chart's own steps. Each mutant was run and went red on 2026-12-27.",
+ "mutants": [
+  {
+   "id": "AD-1",
+   "mutant": "the alert lane reads only the five stores it used to",
+   "file": "api/services/ast_data_supply.py",
+   "from": "            if store:\n                out[fid] = store\n",
+   "to": "            if store in DOOR_CHECK_LANE_STORES:\n                out[fid] = store\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "AD-2",
+   "mutant": "a report back reads the report after the one asked for",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        src = pts[j - lag] if j - lag >= 0 else None\n",
+   "to": "        src = pts[j - lag + 1] if j - lag + 1 >= 0 else None\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_a_report_back_counts_reports_never_fiscal_periods"
+  },
+  {
+   "id": "AD-3",
+   "mutant": "a report back is counted in fiscal periods",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        field = (report_lag_field(field, read[\"lag\"]) if read.get(\"reportLag\")\n",
+   "to": "        field = (report_lag_field(field, read[\"lag\"]) if False\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "AD-4",
+   "mutant": "the move across a report is not computed from the chart's bars",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        field = derive_report_field(field, bars, \"gap\", days)\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "AD-5",
+   "mutant": "a move is measured across a missing session",
+   "file": "api/services/ast_data_supply.py",
+   "from": "                    if iso != d and is_trading_day(x) and iso not in held:\n",
+   "to": "                    if False:\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_the_move_across_a_report_is_read_from_the_charts_own_bars"
+  },
+  {
+   "id": "AD-6",
+   "mutant": "a latest-only read withholds the bars before its one report",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    placed = place_financial(field, bars, read[\"gaps\"], days, latest_only=bool(read.get(\"latestOnly\")))\n",
+   "to": "    placed = place_financial(field, bars, read[\"gaps\"], days)\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_the_days_since_a_report_and_a_latest_only_read"
+  },
+  {
+   "id": "AD-7",
+   "mutant": "the days since a report are left as the report's day number",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if read.get(\"derive\") == \"daysSince\":\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "AD-8",
+   "mutant": "reports are lagged in the order they arrive, not the order they were published",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    pts = sorted(pts, key=functools.cmp_to_key(order))\n",
+   "to": "    pts = list(pts)\n",
+   "rail": "python -m pytest tests/test_ast_data_supply_document_reads.py -q -p no:cacheprovider",
+   "expectRed": "test_a_report_back_counts_reports_never_fiscal_periods"
+  }
+ ]
+}
