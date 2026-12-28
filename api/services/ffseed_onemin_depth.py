@@ -619,10 +619,11 @@ def sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, read_held: Cal
 #   * the stored 1m is short of the pack's depth (`held`), as for the top-up;
 #   * THE LISTING DAY IS A FACT OF THE STORE'S DAILY (`listing_day`): the served daily (the daily serve path's listing
 #     cutoff, `daily_start`) is every stored daily row (fewer than DAILY_READ rows, and the stored first day IS the
-#     served first day: no earlier company's days were cut off), and that first day is the floor a top-up read may
-#     reach (`floor_day`): inside MAX_DAYS, not before the symbol's current run or company (`bars_symbol_since`,
-#     `bars_series_start`). A renamed company (its daily grafted across the rename), a reused symbol, a long-listed
-#     name: no read, no name;
+#     served first day: no earlier company's days were cut off); the stored daily is KNOWN to reach the series' start
+#     (`ffseed.series_start_proven`, the D pack's own proof: a store that only ever took a tail of the daily looks
+#     young and is not); and that first day is the floor a top-up read may reach (`floor_day`): inside MAX_DAYS, not
+#     before the symbol's current run or company (`bars_symbol_since`, `bars_series_start`). A renamed company (its
+#     daily grafted across the rename), a reused symbol, a long-listed name, a daily of unproven depth: no read, no name;
 #   * no stored 1m row is older than that day, and no split is listed inside the window (an unreadable list is a split).
 # THE ANSWER PROVES IT only when ALL hold:
 #   * it was READ TO ITS END (`CompleteAnswer`: status OK, no further page, under the cap) and holds no minute before
@@ -663,7 +664,7 @@ PROVED = "proved"
 #: A symbol whose answer was refused is asked again on a later session at most this many times in a row.
 WHOLE_TRIES = 3
 #: Why a short symbol is not asked (no vendor read), then why an answer proved nothing: the pass's `refused` counts.
-WHOLE_LOCAL = ("no_daily", "long_listed", "earlier_daily", "capped", "before_listing", "basis")
+WHOLE_LOCAL = ("no_daily", "long_listed", "earlier_daily", "unproven_start", "capped", "before_listing", "basis")
 WHOLE_ANSWER = ("incomplete", "seam", "unheld", "hole")
 
 
@@ -772,11 +773,13 @@ def _uncut(sym: str) -> bool:
 
 def listing_day(sym: str, asof: date, *, daily: Callable[[str], Optional[date]] = None,
                 first_daily: Callable[[str], Optional[date]] = None,
-                daily_count: Callable[[str], int] = None) -> Tuple[Optional[date], str]:
+                daily_count: Callable[[str], int] = None,
+                start_proven: Callable[[str], bool] = None) -> Tuple[Optional[date], str]:
     """(the symbol's LISTING day, "") when the store's daily proves one a 1m read may begin on, else (None, why):
     `no_daily` (no served daily), `long_listed` (the served read is not every stored daily row), `earlier_daily` (the
-    stored daily begins on another day than the served one: an earlier company's days), `capped` (the day is not the
-    floor a read may reach: older than MAX_DAYS, or before the symbol's current run or company)."""
+    stored daily begins on another day than the served one: an earlier company's days), `unproven_start` (the stored
+    daily is not known to reach the series' start: `ffseed.series_start_proven`, the D pack's own proof), `capped` (the
+    day is not the floor a read may reach: older than MAX_DAYS, or before the symbol's current run or company)."""
     d0 = (daily or daily_start)(sym)
     if d0 is None:
         return None, "no_daily"
@@ -784,6 +787,8 @@ def listing_day(sym: str, asof: date, *, daily: Callable[[str], Optional[date]] 
         return None, "long_listed"
     if (first_daily or _first_daily)(sym) != d0:
         return None, "earlier_daily"
+    if not (start_proven or ffseed.series_start_proven)(sym):
+        return None, "unproven_start"
     if d0 > asof or floor_day(sym, asof, lambda _s: d0) != d0:
         return None, "capped"
     return d0, ""
@@ -920,7 +925,8 @@ def whole_sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, how: str
                 deadline: Optional[float] = None, now: Optional[datetime] = None,
                 clock: Callable[[], float] = time.monotonic, per_min: Optional[float] = None,
                 daily: Callable[[str], Optional[date]] = None,
-                split_listed: Callable[[str, date, date], bool] = None, **prove_kw) -> dict:
+                split_listed: Callable[[str, date, date], bool] = None,
+                start_proven: Callable[[str], bool] = None, **prove_kw) -> dict:
     """One pass of THE 1m LISTING PROOF over the universe (the device universe first), in mode `how` ("on" / "dry"). Stops
     at its slice (`slice_s`, or `deadline`), before the pre-open re-read's start and the next session's 04:00 ET (`room`),
     and at FFSEED_1M_WHOLE_PER_NIGHT reads for `asof`. Never raises for a symbol. `prove_kw` goes to `prove_listing`
@@ -974,7 +980,7 @@ def whole_sweep(asof: date, symbols: Optional[Iterable[str]] = None, *, how: str
                 with lock:
                     stats["settled"] += 1               # refused this session already, or WHOLE_TRIES times in a row
                 return
-            d0, why = listing_day(sym, asof, daily=daily)
+            d0, why = listing_day(sym, asof, daily=daily, start_proven=start_proven)
             if d0 is None:
                 return refuse(why)
             from api.services import ffseed_intraday as intraday

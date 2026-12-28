@@ -109,6 +109,7 @@ def _young(sym="THIN", vendor=None, **daily_kw):
 
 def _pass(fetch, syms=("THIN",), how="on", asof=ASOF, now=NIGHT, **kw):
     kw.setdefault("split_listed", lambda s, a, b: False)
+    kw.setdefault("start_proven", lambda s: True)             # the daily is known to reach the series' start
     return depth.whole_sweep(asof, list(syms), how=how, fetch=fetch, deadline=60, per_min=0, n_workers=1, now=now, **kw)
 
 
@@ -258,6 +259,16 @@ def test_a_stored_daily_that_begins_before_the_served_one_is_never_asked():
     _refused_without_a_read("earlier_daily", daily=lambda s: LISTED + timedelta(days=7))
 
 
+def test_a_daily_not_known_to_reach_the_series_start_is_never_asked():
+    """A store that only ever took a tail of a long daily looks like a young listing (build 20261219T1041Z named LXP,
+    599 rows from 2024-06, whole; its series starts 1993). The D pack's own proof decides (`ffseed.series_start_proven`),
+    and it is the REAL one here: nothing on this store proves the start."""
+    _young()
+    assert ffseed.series_start_proven("THIN") is False
+    _refused_without_a_read("unproven_start", start_proven=None)
+    assert _pass(_fetch_from(_vendor()), asof=NEXT_ASOF, now=NEXT_NIGHT)["proved"] == 1, "CONTROL: proven, it is asked"
+
+
 def test_no_served_daily_is_never_asked():
     _hold()
     _refused_without_a_read("no_daily")
@@ -295,7 +306,8 @@ def test_the_default_split_rule_reads_a_list_that_cannot_be_read_as_a_split(monk
     def boom(_sym):
         raise RuntimeError("no list")
     monkeypatch.setattr(split_known, "known", boom)
-    got = depth.whole_sweep(ASOF, ["THIN"], how="on", fetch=_never, deadline=60, per_min=0, n_workers=1, now=NIGHT)
+    got = depth.whole_sweep(ASOF, ["THIN"], how="on", fetch=_never, deadline=60, per_min=0, n_workers=1, now=NIGHT,
+                            start_proven=lambda s: True)
     assert got["refused"] == {"basis": 1} and got["read"] == 0
 
 
@@ -562,7 +574,8 @@ def test_a_pass_stops_at_its_deadline():
         t[0] += 40.0
         return t[0]
     got = depth.whole_sweep(ASOF, ["AAA", "BBB"], how="on", fetch=_fetch_from(vendor), deadline=60, per_min=0,
-                            n_workers=1, now=NIGHT, clock=clock, split_listed=lambda s, a, b: False)
+                            n_workers=1, now=NIGHT, clock=clock, split_listed=lambda s, a, b: False,
+                            start_proven=lambda s: True)
     assert got["read"] == 1 and got["not_reached"] == 1 and got["complete"] is False
 
 
