@@ -623,7 +623,7 @@ export function registerTerminalWave7Capabilities() {
       target: 'market', query: true,
       localOnly: true,                  // ⛔ built on breadth and composite figures the licensing register restricts: shown to the member, never to a model
       summary: 'UCT\'s MARKET REGIME read as the SERVER last COMPUTED it: the REGIME, its SIZING BAND, the CLASSIFIER\'s CONFIDENCE and the BREADTH figures BEHIND it. '
-        + 'For "what is the MARKET REGIME", "which REGIME are we in", "UCT REGIME read".',
+        + 'For "what is the MARKET REGIME", "which REGIME are we in", "UCT REGIME read", "is the MARKET HEALTHY": this read, never the web.',
       hints: `${TARGET_HINT} No ARGUMENTS. The date is the time the SERVER COMPUTED the read: never today's ask, and it never RECOMPUTES. What UCT's RULES read, not ADVICE and not a FORECAST. ${HELD_ONLY} `
         + `The EXPOSURE RATING and VIX are not in this answer. ${NO_FIGURES}`,
       args: { type: 'object', properties: {}, required: [], additionalProperties: false },

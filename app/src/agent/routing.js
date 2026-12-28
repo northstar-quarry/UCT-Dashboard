@@ -655,7 +655,7 @@ export const GROUPS = [
   // matches and routing is byte-identical to the base (pinned in agentTerminalDataWave7.test.js).
   // This is the 49th group. The server kept 48 (turn.MAX_GROUPS); the integrator's wave 7 build raised that to 56 on 2026-11-20,
   // when the catalog reached 49. A builder's change to the routing contract, not an owner decision.
-  { id: 'marketReads', title: 'UCT\'s market regime read, setups its chart judge confirmed, a stock\'s events timeline, the UCT 20 list, IV history and rank, share-issuance filings (dilution)',
+  { id: 'marketReads', title: 'UCT\'s market regime read (is the market healthy), confirmed setups, a stock\'s events timeline, the UCT 20 list, IV history, share-issuance filings (dilution)',
     domains: [], actions: ['stock.marketRegime', 'stock.setups', 'stock.eventsTimeline', 'stock.uct20List', 'stock.ivHistory', 'stock.dilutionWatch'], fillLast: true, wordsOnly: true,
     words: [] },
   // Terminal data wave 8 (stock.splitsDividends / stock.ipoCalendar / stock.dividendsCalendar): one stock's past splits and
