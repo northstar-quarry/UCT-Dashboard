@@ -214,11 +214,22 @@ export function answerFromEarnings(env, symbol) {
   }
   if (n && n.report_date) {
     const est = [eps(n.eps_estimate) ? `EPS est. ${eps(n.eps_estimate)}` : null, big(n.rev_estimate) ? `revenue est. ${big(n.rev_estimate)}` : null].filter(Boolean)
-    lines.push(`Next report: scheduled for ${dayOf(n.report_date)}${n.quarter ? ` (${n.quarter})` : ''}${est.length ? ` · ${est.join(', ')}` : ''} — a scheduled event, not a result.`)
+    const guess = nextStatus(n) === 'estimated'
+    lines.push(`Next report: ${guess ? 'expected around' : 'scheduled for'} ${dayOf(n.report_date)}${n.quarter ? ` (${n.quarter})` : ''}${est.length ? ` · ${est.join(', ')}` : ''} — ${guess ? 'an estimate, the company has not confirmed it' : 'a scheduled event, not a result'}.`)
   } else lines.push("Next report date: not available in UCT's earnings data.")
   lines.push(`Reported quarters carry no report date in UCT's earnings data; reported through ${d.reported_through || (q ? q.quarter : 'no quarter')}.${env.stale ? ` Note: these results are ${num(d.quarters_behind) ?? 'two or more'} quarters behind what a typical filer has reported by now.` : ''}`)
   lines.push('Source: UCT earnings data through the UCT data gateway. Estimates are consensus figures; actuals are as reported.')
-  return { text: lines.join('\n'), link: researchLink(sym), chart: { symbol: sym, label: sym } }
+  // The figures are the answer, so they are on the card: under Details alone, the card was its title (live 2026-12-27).
+  const against = (est, pct) => (est ? `vs ${est} estimated${num(pct) != null ? ` (${signedPct(pct)})` : ''}` : 'no comparable estimate')
+  const items = [
+    ...(nextLead ? [{ label: 'Next report', value: dayOf(n.report_date), note: nextStatus(n) === 'estimated' ? 'estimated, not confirmed by the company' : nextStatus(n) }] : []),
+    ...(q && big(q.rev_actual) ? [{ label: `Revenue, ${q.quarter}`, value: big(q.rev_actual), note: against(big(q.rev_estimate), q.rev_surprise_pct) }] : []),
+    ...(q && eps(q.eps_actual) ? [{ label: `EPS, ${q.quarter}`, value: eps(q.eps_actual), note: against(eps(q.eps_estimate), q.eps_surprise_pct) }] : []),
+  ]
+  return {
+    text: lines.join('\n'), link: researchLink(sym), chart: { symbol: sym, label: sym },
+    ...(items.length ? { present: { kind: 'metrics', title: lines[0], short: `${sym} earnings`, items } } : {}),
+  }
 }
 
 export async function answerEarningsServed(symbol) {

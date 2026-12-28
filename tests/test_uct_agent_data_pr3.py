@@ -161,6 +161,24 @@ def test_no_next_report_is_noted(monkeypatch):
     assert out["data"]["next_report"] is None and ern.NOTE_NO_NEXT in out["notes"]
 
 
+def test_with_no_forward_date_the_sites_own_day_is_used_and_called_what_it_is(monkeypatch):
+    """NVDA, live 2026-12-27: the earnings table held no forward date while every page showed 2027-02-24."""
+    from api.services import fundamentals_snapshot_store as snap_store, member_ticker_context
+    monkeypatch.setattr(earnings_record_table, "get_table", lambda s: _table(forward_date=None))
+    monkeypatch.setattr(member_ticker_context, "next_earnings", lambda s, today=None: {"date": "2027-02-24", "timing": None})
+    for held, word in ((None, "estimated"), (({"date": "2027-02-24", "confirmed": True}, 0), "confirmed"),
+                       (({"date": "2027-02-17", "confirmed": True}, 0), "estimated")):
+        monkeypatch.setattr(snap_store, "get", lambda *a, _h=held, **k: _h)
+        out = _read("earnings", {"symbol": "AAPL"})
+        assert out["data"]["next_report"] == {"report_date": "2027-02-24", "quarter": None, "eps_estimate": None, "rev_estimate": None, "kind": word}
+        assert ern.NOTE_EVENT in out["notes"] and env.validate_envelope(out) == []
+
+    def broken(*a, **k):
+        raise RuntimeError("no store")
+    monkeypatch.setattr(member_ticker_context, "next_earnings", broken)
+    assert _read("earnings", {"symbol": "AAPL"})["data"]["next_report"] is None
+
+
 @pytest.mark.parametrize("behind,stale", [(0, False), (1, False), (2, True), (3, True)])
 def test_earnings_staleness_reuses_stale_quarters(monkeypatch, behind, stale):
     monkeypatch.setattr(earnings_record_table, "get_table", lambda s: _table(behind=behind))
