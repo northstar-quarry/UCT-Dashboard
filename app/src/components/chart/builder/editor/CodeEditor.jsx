@@ -44,6 +44,13 @@ import {
 import { lintGutter, setDiagnostics } from '@codemirror/lint'
 import { languageFor, highlightStyle, languageKey } from './languages'
 import { formulaCompletionSource } from './completions'
+import { jsCompletionSource } from './jsCompletions'
+
+/** The completion source a dialect types against: a JavaScript indicator has its own vocabulary (`bar.`, `bar.ta.`),
+ *  every other dialect the formula one. One place, read at mount and at every dialect change. */
+function completionFor(dialect, inputs) {
+  return dialect === 'js' ? jsCompletionSource() : formulaCompletionSource({ inputs })
+}
 import { toDiagnostics, lineMarksToDiagnostics } from './diagnostics'
 import styles from './CodeEditor.module.css'
 
@@ -115,7 +122,7 @@ const CodeEditor = forwardRef(function CodeEditor({
         doc: value,
         extensions: [
           languageComp.of(languageFor(dialect, inputsRef.current)),
-          completionComp.of(autocompletion({ override: [formulaCompletionSource({ inputs: inputsRef.current })] })),
+          completionComp.of(autocompletion({ override: [completionFor(dialect, inputsRef.current)] })),
           syntaxHighlighting(highlightStyle(styles)),
           history(),
           // ⛔ NO `drawSelection()`. It replaces the native caret with a drawn
@@ -230,7 +237,7 @@ const CodeEditor = forwardRef(function CodeEditor({
         effects: [
           languageComp.reconfigure(languageFor(dialect, inputsRef.current)),
           completionComp.reconfigure(
-            autocompletion({ override: [formulaCompletionSource({ inputs: inputsRef.current })] }),
+            autocompletion({ override: [completionFor(dialect, inputsRef.current)] }),
           ),
         ],
       })

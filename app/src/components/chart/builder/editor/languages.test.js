@@ -341,8 +341,61 @@ describe('the foreign dialects', () => {
   })
 
   it('the dialect list is closed and an unknown dialect falls back to the formula tokenizer', () => {
-    expect([...DIALECTS]).toEqual(['formula', 'pine', 'thinkscript', 'pcf'])
+    expect([...DIALECTS]).toEqual(['formula', 'pine', 'thinkscript', 'pcf', 'js'])
     expect(classOf(languageFor('klingon'), 'sma(close, 3)', 'sma')).toBe('fn')
+  })
+})
+
+// (2026-12-27) the program of a JavaScript indicator (`studio/ScriptCodeView.jsx`)
+describe('the js dialect: a UCT JavaScript indicator', () => {
+  const lang = languageFor('js')
+  const src = [
+    '// a stop line',
+    "indicator({ name: 'Stop', outputs: { stop: { type: 'line' } },",
+    '  compute(bar) {',
+    "    const a = bar.ta.atr(14) /* true range */",
+    '    if (a === null) return { stop: null }',
+    '    return { stop: bar.close - 2.5 * a, note: `at ${bar.index}` }',
+    '  } })',
+  ].join('\n')
+
+  it('comments, strings, numbers, keywords and literals each wear their own class', () => {
+    expect(classOf(lang, src, '// a stop line')).toBe('comment')
+    expect(classOf(lang, src, '/* true range */')).toBe('comment')
+    expect(classOf(lang, src, "'Stop'")).toBe('string')
+    expect(classOf(lang, src, '14')).toBe('number')
+    expect(classOf(lang, src, '2.5')).toBe('number')
+    expect(classOf(lang, src, 'const')).toBe('keyword')
+    expect(classOf(lang, src, 'return')).toBe('keyword')
+    expect(classOf(lang, src, 'null')).toBe('literal')
+    expect(classOf(lang, src, '===')).toBe('operator')
+  })
+
+  it('`bar` and `indicator` are the lane’s own words; a call is a function; a member read is not', () => {
+    expect(classOf(lang, src, 'indicator')).toBe('series')
+    expect(classOf(lang, src, 'bar')).toBe('series')
+    expect(classOf(lang, src, 'atr')).toBe('fn')
+    expect(classOf(lang, src, 'compute')).toBe('fn')
+    expect(classOf(lang, src, 'close')).toBe('scalar')
+    expect(classOf(lang, src, 'a')).toBe('name')
+  })
+
+  it('a word that is a keyword elsewhere is a member after a dot, and a comment runs over lines', () => {
+    expect(classOf(lang, 'x.default + 1', 'default')).toBe('scalar')
+    expect(classOf(lang, 'x?.in', 'in')).toBe('scalar')
+    const block = spans(lang, '/* one\ntwo */ let z = 1')
+    expect(block.filter(([, c]) => c === 'comment').map(([t]) => t)).toEqual(['/* one', 'two */'])
+    expect(classOf(lang, '/* one\ntwo */ let z = 1', 'let')).toBe('keyword')
+  })
+
+  it('a template literal is a string to its closing backtick, over lines too', () => {
+    const t = spans(lang, 'const s = `a\nb` + 1')
+    expect(t.filter(([, c]) => c === 'string').map(([x]) => x)).toEqual(['`a', 'b`'])
+    expect(classOf(lang, 'const s = `a\nb` + 1', '1')).toBe('number')
+  })
+
+  it('⛔ CONTROL: the same text under the formula tokenizer does not read `const` as a keyword', () => {
+    expect(classOf(languageFor('formula'), 'const a = 1', 'const')).not.toBe('keyword')
   })
 })
 
