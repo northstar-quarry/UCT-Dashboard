@@ -1767,6 +1767,11 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     if stats.get("quiet"):
         # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
         entry["quiet"] = stats["quiet"]
+    if stats.get("served"):
+        # (2026-12-28, FFSEED_SERVED=1) this pack's records that are the rows bars-api serves (`records`), those of them
+        # that differed from the worker's (`replaced`), of how many (`of`). Set by `ffseed_served.Run.apply` alone; the
+        # one writer reads it (`one_writer.stood_down`): none of the worker's rows is published for such a pack
+        entry["served"] = dict(stats["served"])
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
         entry["whole"] = {"partial": stats["partial"]}
@@ -1983,9 +1988,14 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
           reference: Optional[Callable[[], Optional[dict]]] = None,
           workers: Optional[int] = None,
-          no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None) -> dict:
+          no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None,
+          served: Optional[Callable[[date, str, Dict[str, List[str]]], Optional[object]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
+
+    `served` (2026-12-28, ONE SOURCE: `ffseed_served.begin`, passed by the nightly path alone): `served(asof, build,
+    {timeframe: its main pack's symbols})` -> None (FFSEED_SERVED off: the default, nothing changes) or the run whose
+    `apply` gives each fit main pack the rows the server serves, where every check holds (see `_build_loop`).
 
     A pack that is `unfit` (under its symbol floor; a gated timeframe also under its completeness
     floor) is never published. For D and 1m that raises SeedBuildError, so a broken store never
@@ -2079,11 +2089,21 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     # the audit always rebuilds every symbol a split list of this build names (ffseed_parallel.audit_sample)
     named = set((sp or {}).get("symbols") or {}) | set(wm_list or ())
     pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
+    run = None
+    if served is not None:
+        try:
+            # (FFSEED_SERVED) its reads begin with the build and run beside it; they need only the symbols
+            run = served(asof, bid, {tf: list(specs[tf][0][1]) for tf in tfs if tf in specs and tf not in WM_TFS})
+        except Exception:  # noqa: BLE001 - never a reason for a build not to run: every pack is the worker's own
+            log.exception("[ffseed] the served rows could not begin (the packs are built as before)")
+            run = None
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
-                    on_ext, refuse_wm, basis)
+                    on_ext, refuse_wm, basis, run)
     finally:
         pool.finish()
+        if run is not None:
+            run.close()
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
     # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)
@@ -2099,9 +2119,11 @@ def _note_basis(basis: Optional[Dict[str, set]], tf: str, stats: Optional[dict])
 
 
 def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
-                refuse_wm, basis: Optional[Dict[str, set]] = None) -> None:
+                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None) -> None:
     """`build`'s pack loop, in the serial build's order (see `build`). `basis` (when given) collects the symbols each
-    intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish."""
+    intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish.
+    `served` (an `ffseed_served.Run`, or None): each MAIN pack that is fit to publish passes its `apply` before it is
+    named, uploaded or diffed; the ext and W / M packs never do."""
     for tf in tfs:
         t0 = time.time()
         if tf in WM_TFS:
@@ -2161,8 +2183,12 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             log.warning("[ffseed] tf=%s REFUSED, not published (%s): the other timeframes build on and "
                         "devices keep the build they hold for it", tf, why)
             continue
+        if served is not None:
+            # (2026-12-28, FFSEED_SERVED) the same pack with each symbol's record as the server serves it, where every
+            # check of ffseed_served holds; else, and in dry, these very objects. Never raises.
+            data, stats = served.apply(tf, data, stats)
         entry = manifest_entry(tf, bid, data, stats)
-        v2e, data, entry = _dual(pool, tf, data, stats, entry, bid)
+        v2e, data, entry = _dual(pool, tf, data, stats, entry, bid, served=served)
         manifest["tfs"][tf] = entry
         log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s", tf, stats["symbols"],
                  stats["bars"], len(data), time.time() - t0, stats.get("secs"))
@@ -2205,14 +2231,16 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 _name_v2(manifest, "ext", tf, xv2)
 
 
-def _dual(pool, key: str, data: bytes, stats: dict, entry: dict, bid: str, ext: bool = False):
+def _dual(pool, key: str, data: bytes, stats: dict, entry: dict, bid: str, ext: bool = False, served=None):
     """DUAL-PUBLISH (see V2_DIR): `(v2, data, entry)` for the pack `key` built as `data` (version 2). With FFSEED_V1 on and
     a `t_base` in it: v2 = (data, its entry at the v2 key) and `data` / `entry` the version 1 copy (`PackPool.v1_of`), else
-    v2 None and `data` / `entry` as they came."""
+    v2 None and `data` / `entry` as they came. `served` (FFSEED_SERVED, a main pack): `v1_of` builds each `t_base` symbol
+    again from this worker's store, so it starts from the counts those symbols had before the served rows
+    (`ffseed_served.Run.before_v1`)."""
     tf = key.split("/")[-1]
     if tf not in fmt.DATE_TFS or not dual_v1_enabled():
         return None, data, entry
-    got = pool.v1_of(key, data, stats)
+    got = pool.v1_of(key, data, stats if served is None else served.before_v1(tf, data, stats))
     if got is None:
         return None, data, entry
     d1, s1 = got
@@ -2494,6 +2522,53 @@ def _prune_cache(keep_build: str) -> None:
 
 _DELTA_BASE_FILE = ".ffseed_delta_base.json"
 
+# ⭐ (2026-12-28, review M2 of #6670) A REBUILD FORCED LONG AFTER THE SESSION'S BUILD DIFFS AGAINST THE BUILD DEVICES HOLD.
+# The rule above is right while devices still hold B0: the night's retries, the pre-open pass. A rebuild FORCED half a
+# day or more after the session's build went out (FFSEED_FORCE_ASOF on a closed day: the FFSEED_SERVED switch-on, its
+# undo) finds every device that has been open since ON that build (B1), and a delta from B0 makes each of them
+# download every main pack whole (about 270 MB). So a FORCED rebuild of a session whose published build is older than
+# FORCED_FROM_PUBLISHED_S diffs each timeframe against the PUBLISHED build first (the recorded base second, as the
+# fallback), and names the published entry as the one step of its `chain` when that entry has a delta of its own: a
+# device still on the build before takes that delta, then this one (engine.js `_chainStep`: the evening D's mechanism,
+# one hop), a device on neither the full pack, as before. Both builds stay on R2 (`keep`). Nothing else changes: a
+# rebuild that is not forced, or forced sooner, diffs as above.
+FORCED_FROM_PUBLISHED_S = 12 * 3600.0
+#: is the build this thread is making a FORCED rebuild (`nightly(forced=True)`: FFSEED_FORCE_ASOF)? Set around the
+#: night's work rather than handed down as an argument: `build_and_publish` keeps the one call every night makes.
+_forced_build = threading.local()
+
+
+def build_age_s(build, now: Optional[datetime] = None) -> Optional[float]:
+    """Seconds since the build `build` began (its id is its UTC minute: `build_id`); None when it is not such an id."""
+    try:
+        began = datetime.strptime(str(build), "%Y%m%dT%H%MZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return (now - began).total_seconds()
+
+
+def chain_published(tf: str, entry: dict, published: Optional[dict]) -> Optional[dict]:
+    """(FORCED_FROM_PUBLISHED_S) `entry` (its delta attached) of a forced rebuild: when that delta is from the build
+    `published` names for `tf` and that build's own entry has a delta, add it as the one step of `entry["chain"]`.
+    Returns the step, or None (no chain: a device on the build before takes the full pack). Never raises."""
+    try:
+        prior = ((published or {}).get("tfs") or {}).get(tf)
+        d = entry.get("delta")
+        if entry.get("chain") or not isinstance(prior, dict) or not isinstance(d, dict):
+            return None
+        base = entry_build(published, tf)
+        if d.get("base") != base or not isinstance(prior.get("delta"), dict):
+            return None
+        step = dict({k: v for k, v in prior.items() if k not in ("chain", "splits")}, build=base)
+        entry["chain"] = [step]
+        return step
+    except Exception:  # noqa: BLE001 - a chain is optional
+        log.exception("[ffseed] no chain to the published build for %s", tf)
+        return None
+
 
 def _delta_base_path() -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), _DELTA_BASE_FILE)
@@ -2574,9 +2649,19 @@ def build_and_publish(**kw) -> dict:
         raise SeedBuildError("R2 not configured")
     published = _read_published_manifest()
     kw.setdefault("tfs", publish_tfs())                # the nightly path: W and M beside the six first-frame packs
+    from api.services import ffseed_served
+    kw.setdefault("served", ffseed_served.begin)       # (FFSEED_SERVED, off by default: `begin` then answers None)
     asof = kw.pop("asof", None) or last_closed_session()
     rebuild = published is not None and published.get("asof") == asof.isoformat()
     first_base = _read_delta_base(asof) if rebuild else None
+    # (review M2 of #6670) a FORCED rebuild of a build devices have held for half a day: FORCED_FROM_PUBLISHED_S
+    age = build_age_s(published.get("build"), kw.get("now")) if rebuild else None
+    forced = bool(kw.pop("forced", False)) or bool(getattr(_forced_build, "on", False))
+    from_published = forced and age is not None and age >= FORCED_FROM_PUBLISHED_S
+    if from_published:
+        log.warning("[ffseed] forced rebuild of as-of %s: the published build %s is %.1f h old, so devices hold it: "
+                    "deltas are from it, chained to its own delta for a device still on the build before",
+                    asof, published.get("build"), age / 3600.0)
     if not rebuild:
         if published is not None:
             _write_delta_base(asof, published)        # this session's first build: what devices hold now
@@ -2588,7 +2673,7 @@ def build_and_publish(**kw) -> dict:
         """The manifests to diff `tf` against, in order: the recorded base, then the published build (when
         the recorded one lacks `tf`, or its pack cannot be read or proven: never no delta for that alone)."""
         out: List[dict] = []
-        for m in (first_base, published):
+        for m in ((published, first_base) if from_published else (first_base, published)):
             if m and tf in m["tfs"] and all(m["build"] != o["build"] for o in out):
                 out.append(m)
         return out
@@ -2637,6 +2722,8 @@ def build_and_publish(**kw) -> dict:
         from api.services import ffseed_dfirst
         chain_base = first_base or published
         ffseed_dfirst.chain_onto(tf, entry, v2_view(chain_base) if v2 else chain_base, asof.isoformat())
+        if from_published:
+            chain_published(tf, entry, v2_view(published) if v2 else published)
         _cache_pack(entry["key"].split("/")[1], f"{V2_DIR}-{tf}" if v2 else tf, data)
 
     def on_ext(tf, data, entry):
@@ -3075,12 +3162,14 @@ def building() -> bool:
 def nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None) -> dict:
     from api.services import bars_fetch
     _building.set()
+    _forced_build.on = bool(forced)    # (FORCED_FROM_PUBLISHED_S) read by `build_and_publish`, on this thread alone
     try:
         # (2026-12-18) ONE derive mode for the whole build (`bars_fetch.derive_mode_pinned`): a peer stamp going stale
         # mid-build never splits it between two `tf_roles`
         with bars_fetch.derive_mode_pinned():
             return _nightly(asof, forced=forced, **({"now": now} if now is not None else {}))
     finally:
+        _forced_build.on = False
         _building.clear()
 
 
