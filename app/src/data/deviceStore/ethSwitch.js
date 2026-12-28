@@ -77,9 +77,10 @@ export function _setEthSwitch(on) { _switch = on }
 // compressed). Mounted by the shell for every browser whose switch is on, it carried that engine onto EVERY page, phones
 // included, the moment the switch went on for members (the defect #5818 removed on 2026-12-22, by another door). So the
 // shell mounts it (components/AccountHoursGate.jsx) only once a device client on this page has ASKED for the account's
-// word: extHours.onEthPacksWanted, which the client calls after its first chart paint (client.js `start`), so only where
-// the device store runs and the chart engine is already loaded. A page with no chart, a phone, a browser whose store is
-// off or killed: nothing asks, nothing is fetched, whatever the switch says.
+// word (extHours.onEthPacksWanted, called from client.js `start`) AND a chart has painted here (lib/firstChartPaint:
+// StockChart's own word; never the client's 15 s fallback): so only where the device store runs and the chart code is
+// already loaded. A page with no chart, a phone, a browser whose store is off or killed: nothing is fetched, whatever
+// the switch says.
 let _asked = false           // a device client on this page has asked (never cleared: that client lives as long as the page)
 const _askWatchers = new Set()
 /** A device client on this page waits for the account's word (extHours.onEthPacksWanted). Told once. Never throws. */

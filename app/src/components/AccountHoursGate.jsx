@@ -5,10 +5,11 @@
 // (./chart/pane/ownChartSettings -> chartDefaults -> engine: 789 KB compressed). Layout used to mount it for every browser
 // whose extended-hours switch was on, so with the switch on for members every page of the app, a phone's included, would
 // have fetched and parsed the chart engine. It is mounted here only when BOTH hold:
-//   1. a device client on this page has asked for the account's word (data/deviceStore/ethSwitch.js `accountHoursAsked`:
-//      the client asks after its first chart paint, so the device store runs here and the chart engine is already loaded);
+//   1. a device client on this page has asked for the account's word AND a chart has painted here (data/deviceStore/
+//      ethSwitch.js `accountHoursAsked`, raised by extHours.onEthPacksWanted once lib/firstChartPaint says so): the device
+//      store runs here and the chart code, StockChart's, is already loaded;
 //   2. the switch is on for this browser (`ethSwitchOn`).
-// Nothing asks on a page with no chart, on a phone or tablet, or where the store is off or killed: nothing is fetched there,
+// That never happens on a page with no chart, on a phone or tablet, or where the store is off or killed: nothing is fetched there,
 // and that page's bytes are what they were. Rails: AccountHoursGate.test.jsx.
 import { lazy, useSyncExternalStore } from 'react'
 import { ethSwitchOn, accountHoursAsked, onAccountHoursAsked } from '../data/deviceStore/ethSwitch'

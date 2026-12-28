@@ -3,7 +3,7 @@
 // chart engine (789 KB compressed), and Layout mounted it for every browser whose switch was on: with the switch on for
 // members, every page of the app, phones included, would have fetched the engine. The gate mounts it only where a device
 // client has asked for the account's word (after a chart has painted, where the engine is loaded already).
-//   G1-G4  what is fetched and mounted, with the real switch, the real extHours and the real gate
+//   G1-G5  what is fetched and mounted, with the real switch, the real extHours, the real first-paint mark and the real gate
 //   S1-S4  the source: Layout reaches AccountHours through the gate only, and what the gate adds to the entry imports nothing heavy
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -20,61 +20,92 @@ vi.mock('./AccountHours', () => {
 import AccountHoursGate from './AccountHoursGate'
 import { _setEthSwitch, _resetAccountHoursAsked, accountHoursAsked, ETH_PACKS_KEY } from '../data/deviceStore/ethSwitch'
 import { onEthPacksWanted, _resetExtHours } from '../data/deviceStore/extHours'
+import { markFirstChartPaint, __resetFirstChartPaint } from '../lib/firstChartPaint'
 
 const COOKIES = ['uct_eth_packs', 'uct_chart_speed', 'uct_device_store']
-function browser({ cookie = '', local = null } = {}) {
+/** A new page in a browser: its cookie, its own key, no device client yet, no chart painted yet. */
+function page({ cookie = '', local = null } = {}) {
   for (const c of COOKIES) document.cookie = `${c}=; Max-Age=0; path=/`
   if (cookie) document.cookie = `${cookie}; path=/`
   localStorage.removeItem(ETH_PACKS_KEY)
   if (local != null) localStorage.setItem(ETH_PACKS_KEY, local)
-  _resetExtHours(); _setEthSwitch(null); _resetAccountHoursAsked()
+  _resetExtHours(); _setEthSwitch(null); _resetAccountHoursAsked(); __resetFirstChartPaint()
 }
 const shell = () => render(<Suspense fallback={null}><AccountHoursGate /></Suspense>)
+/** What client.js does in `start`, after the first chart paint or 15 s into a page with none. */
+const clientAsks = () => act(() => { onEthPacksWanted(() => {}) })
+/** What StockChart does when the page's first chart is up. */
+const chartPaints = () => act(() => { markFirstChartPaint() })
 /** Long enough for a lazy chunk that WAS asked for to load and mount. */
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
 
 beforeEach(() => { chunk.mounted = 0 })
-afterEach(() => { browser() })
+afterEach(() => { page() })
 
 describe('what the shell fetches for the extended-hours switch', () => {
-  // ⛔ G1 MUST RUN FIRST: `requested` counts the chunk's one and only load in this file (a module is loaded once).
-  it('G1 the switch on for every browser, and no device client on the page: nothing is asked for, nothing mounts', async () => {
-    browser({ cookie: 'uct_eth_packs=100' })
+  // ⛔ G1-G4 MUST RUN BEFORE G5: `requested` counts the chunk's one and only load in this file (a module is loaded once).
+  it('G1 the switch on for every browser, on a page with no device client (a phone, the store off, no chart): nothing', async () => {
+    page({ cookie: 'uct_eth_packs=100' })
     shell()
+    chartPaints()                              // (a chart alone is not enough either)
     await settle()
     expect(accountHoursAsked()).toBe(false)
     expect([chunk.requested, chunk.mounted]).toEqual([0, 0])
   })
 
-  it('G2 a device client asks, and the switch is off: still nothing', async () => {
-    browser()
+  it('G2 the switch on and a device client asks, on a page where no chart has painted (its 15 s start): nothing', async () => {
+    page({ cookie: 'uct_eth_packs=100' })
     shell()
-    act(() => { onEthPacksWanted(() => {}) })   // (what client.js does after its first chart paint)
+    clientAsks()
+    await settle()
+    expect(accountHoursAsked()).toBe(false)
+    expect([chunk.requested, chunk.mounted]).toEqual([0, 0])
+  })
+
+  it('G3 a chart painted and a device client asks, and the switch is off: nothing', async () => {
+    page()
+    shell()
+    chartPaints()
+    clientAsks()
     await settle()
     expect(accountHoursAsked()).toBe(true)
     expect([chunk.requested, chunk.mounted]).toEqual([0, 0])
   })
 
-  it('G3 a device client asks, the server says every browser, this browser says 0: still nothing', async () => {
-    browser({ cookie: 'uct_eth_packs=100', local: '0' })
+  it('G4 the same with the server saying every browser and this browser saying 0: nothing', async () => {
+    page({ cookie: 'uct_eth_packs=100', local: '0' })
     shell()
-    act(() => { onEthPacksWanted(() => {}) })
+    chartPaints()
+    clientAsks()
     await settle()
     expect([chunk.requested, chunk.mounted]).toEqual([0, 0])
   })
 
-  it('G4 the switch on and a device client asks, before or after the shell is up: the reader is loaded and mounted', async () => {
-    browser({ cookie: 'uct_eth_packs=100' })
+  it('G5 the switch on, a chart painted and a device client asking, in any order: the reader is loaded and mounted', async () => {
+    page({ cookie: 'uct_eth_packs=100' })
     const first = shell()
+    clientAsks()                               // the client first (its 15 s start), the chart later
     await settle()
     expect(chunk.requested).toBe(0)
-    act(() => { onEthPacksWanted(() => {}) })   // the client starts after the shell
+    chartPaints()
     await waitFor(() => expect(chunk.mounted).toBeGreaterThan(0))
     expect(chunk.requested).toBe(1)
     first.unmount()
+
     chunk.mounted = 0
-    browser({ cookie: 'uct_eth_packs=100' })
-    onEthPacksWanted(() => {})                // ...or had already asked when the shell mounts
+    page({ cookie: 'uct_eth_packs=100' })
+    const second = shell()
+    chartPaints()                              // the usual order: the chart, then the client, the shell already up
+    await settle()
+    expect(chunk.mounted).toBe(0)
+    clientAsks()
+    await waitFor(() => expect(chunk.mounted).toBeGreaterThan(0))
+    second.unmount()
+
+    chunk.mounted = 0
+    page({ cookie: 'uct_eth_packs=100' })
+    chartPaints()
+    clientAsks()                               // ...or both before the shell mounts
     shell()
     await waitFor(() => expect(chunk.mounted).toBeGreaterThan(0))
   })
@@ -112,5 +143,8 @@ describe('the source: one door, and a light one', () => {
     // (the day this fails AccountHours has become light, and whether it still needs a gate can be asked again)
     expect(statics(read('components/AccountHours.jsx'))).toContain('./chart/pane/ownChartSettings')
     expect(statics(read('components/chart/pane/ownChartSettings.js'))).toContain('../chartDefaults')
+    // ...and why a painted chart is the right moment: the one caller of markFirstChartPaint already imports that code
+    expect(statics(read('components/StockChart.jsx'))).toContain('./chart/chartDefaults')
+    expect(read('components/StockChart.jsx')).toMatch(/markFirstChartPaint\(\)/)
   })
 })

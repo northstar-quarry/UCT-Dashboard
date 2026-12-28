@@ -8,6 +8,7 @@
 import { ETH_TFS, ethSlot, deviceServesTf } from './tfs'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
 import { ethSwitchOn, _setEthSwitch, noteAccountHoursAsked } from './ethSwitch'
+import { FIRST_CHART_PAINT_EVENT, firstChartPainted } from '../../lib/firstChartPaint'
 
 export { ethSwitchOn, ETH_PACKS_KEY, ETH_PACKS_DEFAULT } from './ethSwitch'
 
@@ -22,9 +23,16 @@ export function setAccountHours(on) {
   if (!was && ethPacksWanted()) for (const cb of [..._listeners]) { try { cb() } catch { /* a listener is a speed-up only */ } }
 }
 /** `cb` when they become wanted (the device client asks for them then). The call itself says a device client runs on this
- *  page and waits for the account's word: only then does the shell load the code that reads it (ethSwitch.js
- *  `noteAccountHoursAsked`, components/AccountHoursGate.jsx). */
-export function onEthPacksWanted(cb) { _listeners.add(cb); noteAccountHoursAsked(); return () => _listeners.delete(cb) }
+ *  page and waits for the account's word: once a chart has painted here too, the shell loads the code that reads it
+ *  (ethSwitch.js `noteAccountHoursAsked`, components/AccountHoursGate.jsx). */
+export function onEthPacksWanted(cb) { _listeners.add(cb); _onceAChartPainted(noteAccountHoursAsked); return () => _listeners.delete(cb) }
+/** `fn` once a chart has painted on this page, now if one has (lib/firstChartPaint: StockChart's own word, so the chart
+ *  code is loaded). ⛔ NO TIMER: the device client's own start also runs 15 s into a page where no chart ever paints
+ *  (afterFirstChartPaint's bound), and there `fn` must never run. */
+function _onceAChartPainted(fn) {
+  if (firstChartPainted()) { fn(); return }
+  try { window.addEventListener(FIRST_CHART_PAINT_EVENT, () => fn(), { once: true }) } catch { /* no window: never */ }
+}
 
 /** Store key -> the session of the chart that last asked for it (true: extended). Bounded, oldest out. */
 const _asker = new Map()
