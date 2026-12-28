@@ -59,6 +59,7 @@ import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
+import { coinPushLive, onCoinPush, PUSH_BACKSTOP_MS, PUSH_MIN_GAP_MS } from '../../lib/coinPush'
 import { joinPartial } from './partialRows'
 import { windowEndOf } from './historyFeed'
 import { windowKeepFrom, keptFellShort } from './windowTrim'
@@ -396,6 +397,8 @@ export function createNetwork({
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
   now = () => Date.now(), isHidden = _defaultHidden, onVisible = _defaultOnVisible,
   dailyPollMs = DAILY_POLL_MS,
+  // (2026-12-28) a coin's price changed: ask now (lib/coinPush; tests pass their own)
+  push = { on: onCoinPush, live: coinPushLive },
   // historyFeed.js: older intraday bars from the history lake at the edge, asked before the
   // server's window on every scroll-back (null: the server only, as before).
   history = null,
@@ -2603,6 +2606,7 @@ export function createNetwork({
   async function _tick(r) {
     if (r.refs <= 0 || keys.get(r.key) !== r) return
     if (isHidden()) { r.paused = true; return }
+    r.tickAt = steady()
     const res = await _tail(r)
     if (r.refs <= 0 || keys.get(r.key) !== r) return
     // (2026-11-30) a timed-out prefetch is no answer: asked again at once (its slot is free now)
@@ -2612,7 +2616,21 @@ export function createNetwork({
     if (Number.isFinite(ms)) _schedule(r, ms)   // a windowed (replay) key is read once
   }
 
+  // ── (2026-12-28) A COIN IS READ THE MOMENT ITS PRICE CHANGES (lib/coinPush). Only a key a shown chart reads at the live
+  // pace: one that is waiting out an error, or that only hidden layers hold, keeps its own delay. ──
+  function _pushed(r) {
+    if (!r.livePaced || r.refs <= 0 || _hiddenOnly(r) || isHidden()) return
+    if (r.timer == null) { r.pushedMeanwhile = true; return }   // an answer is on its way: once more right behind it
+    _schedule(r, PUSH_MIN_GAP_MS - (steady() - (r.tickAt ?? -Infinity)))
+  }
+  const _livePace = (r, sym, live) => {
+    r.livePaced = true
+    if (r.pushedMeanwhile) { r.pushedMeanwhile = false; return Math.max(0, PUSH_MIN_GAP_MS - (steady() - r.tickAt)) }
+    return push.live(sym) ? Math.max(live, PUSH_BACKSTOP_MS) : onBeat(live, now())
+  }
+
   function _nextDelay(r, res) {
+    r.livePaced = false
     const s = registry.getSnapshot(r.key)
     const p = parseKey(r.key)
     if (res?.noData) return NO_DATA_POLL_MS
@@ -2634,7 +2652,7 @@ export function createNetwork({
     if (!isIntradayTf(p.tf) || p.window) {
       if (p.window) return Infinity
       const live = pairCandidate(p.sym) && livePollOf(res?.livePollMs)
-      return live ? onBeat(live, now()) : dailyPollMs      // (2026-12-06) on the shared beat: see `onBeat`
+      return live ? _livePace(r, p.sym, live) : dailyPollMs      // (2026-12-06) on the shared beat: see `onBeat`
     }
     const tailT = s.developing ? s.developing.t : (s.bars.length ? s.bars[s.bars.length - 1].t : null)
     const spent0 = _exhausted(r)
@@ -2651,7 +2669,7 @@ export function createNetwork({
     r.hiddenSlowed = false
     // (2026-12-06) a live pair asks on the shared beat, so its other panes and its header move in the same instant
     const live = pairCandidate(p.sym) && livePollOf(livePollMs)
-    return live && out === live ? onBeat(live, now()) : out
+    return live && out === live ? _livePace(r, p.sym, live) : out
   }
 
   const offVisible = onVisible(() => {
@@ -2804,6 +2822,8 @@ export function createNetwork({
       // ⛔ (R2-1) ...and first, the whole answer kept for it, landed now (`_landWhole`): nothing to read
       if (_windowShort(key, drawn) && !_landWhole(key) && r.refs > 1 && !r.inflight && r.timer == null) _schedule(r, 0)
       if (r.refs === 1) {
+        const coin = parseKey(key).window ? null : pairCandidate(parseKey(key).sym)
+        if (coin) r.offPush = push.on(coin, () => _pushed(r))
         _onHold(key)
         _schedule(r, 0)
         // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`); a hidden-only key owes it
@@ -2853,6 +2873,7 @@ export function createNetwork({
       const r = keys.get(key)
       if (!r) return
       if (--r.refs > 0) return
+      if (r.offPush) { r.offPush(); r.offPush = null }
       if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
       r.owed = null
       if (r.shownDepth) { try { r.shownDepth() } catch { /* gone */ } }

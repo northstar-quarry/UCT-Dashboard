@@ -15,9 +15,11 @@
 // ⛔ `BTC` IS NOT A CANDIDATE. It is a fund's ticker and stays one.
 // ⛔ NOTHING HERE SAYS "LIVE". The price is a quote the server read and holds for a few seconds;
 //    it is shown with the vendor's own time for it, or without a time when it sent none.
+import { useEffect } from 'react'
 import useSWR from 'swr'
 import jsonFetcher from '../utils/jsonFetcher'
 import { livePollOf, onBeat } from '../utils/intradayTailPoll'
+import { onCoinPush, readForPush, pushedPollMs } from './coinPush'
 import { priceDecimalsFor } from './priceDecimals'
 import { isRatioSymbol } from './ratioSymbol'
 import { PAIR_SHAPE, isPairShaped } from './pairShape'
@@ -95,11 +97,15 @@ export function useCryptoQuote(sym, on = true) {
   const r = useSWR(on ? pairQuoteKey(sym) : null, firstOf, {
     // SWR skips ticks while the app is hidden. (2026-12-06) On the shared beat (`onBeat`): the header reads the price in
     // the same instant as the pair's charts, so they never show two prices.
-    refreshInterval: (latest) => onBeat(livePollOf(latest?.live_poll_ms) ?? PAIR_QUOTE_POLL_MS),
+    // (2026-12-28) ...and slower still while the server says when to read (`coinPush`: the effect below)
+    refreshInterval: (latest) => pushedPollMs(sym, latest, onBeat(livePollOf(latest?.live_poll_ms) ?? PAIR_QUOTE_POLL_MS)),
     dedupingInterval: 500,          // SWR drops a tick inside its default 2 s: a price asked every second needs less
     keepPreviousData: true,
     revalidateOnFocus: false,
   })
+  const read = r.mutate
+  const pushed = on ? pairCandidate(sym) : null
+  useEffect(() => (pushed ? onCoinPush(pushed, () => readForPush(`quote ${pushed}`, read)) : undefined), [pushed, read])
   // ⛔ (2026-12-24, found on the /charts header) NEVER ANOTHER COIN'S QUOTE. `keepPreviousData` keeps the last price on screen
   // between two reads of one coin, and across a switch it handed the coin just left: PEPEUSD read BTCUSD's "+1546.49".
   const own = r.data && typeof r.data === 'object' && (!r.data.symbol || r.data.symbol === pairCandidate(sym)) ? r.data : null
