@@ -79,7 +79,7 @@ export function attachDragStartFollow(chart, { win = typeof window !== 'undefine
   let el = null
   try { el = lib.chartElement() } catch { el = null }
   if (!lib || !el || !win) return () => {}
-  let st = null   // { x, y, base, bs, cancel }
+  let st = null   // { x, y, base, bs, cancel, ax, lx } (ax: the anchor x of `base`; lx: the last move's x)
 
   const onDown = (e) => {
     st = null
@@ -94,11 +94,21 @@ export function attachDragStartFollow(chart, { win = typeof window !== 'undefine
       bs = barSpacingOf(ts)
     } catch { return }
     if (!Number.isFinite(base) || !(bs > 0)) return
-    st = { x: e.clientX, y: e.clientY, base, bs, cancel: false }
+    st = { x: e.clientX, y: e.clientY, base, bs, cancel: false, ax: e.clientX, lx: e.clientX }
   }
 
+  // (review of #3178) the bar spacing is read at EVERY move: a wheel zoom during the drag changes it (and the offset with
+  // it). On a change the anchor moves to where the view is now and the pointer was at the last move, so the drag goes on
+  // from the zoomed view at the new spacing, as the library's own drag does, never from the press at the old one.
   const follow = (x) => {
-    try { lib.timeScale().scrollToPosition(st.base - (x - st.x) / st.bs, false) } catch { st = null }
+    try {
+      const ts = lib.timeScale()
+      const bs = barSpacingOf(ts)
+      if (!(bs > 0)) { st = null; return }
+      if (Math.abs(bs - st.bs) > 1e-9 * st.bs) { st.base = ts.scrollPosition(); st.ax = st.lx; st.bs = bs }
+      ts.scrollToPosition(st.base - (x - st.ax) / st.bs, false)
+      st.lx = x
+    } catch { st = null }
   }
 
   const onMove = (e) => {
