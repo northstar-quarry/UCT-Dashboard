@@ -46,7 +46,7 @@ describe('compare as a producer, at Apply', () => {
     const r = await produce({ screen: '7', compare: { screen: '8', keep: 'both' } })
     expect(r.symbols).toEqual(['ZQ0', 'ZQ1', 'ZQ2'])
     expect(r.count).toBe(3)
-    expect(r.summary).toBe('In both “Wide Scan” and “Narrow Scan”: 3 stocks')
+    expect(r.summary).toBe('In both “Wide Scan” and “Narrow Scan”: 3 stocks, in “Wide Scan”’s order: ordered by market cap, largest first (no other order was asked for)')    // B3: + whose order
   })
   it('AUDIT-2 F7: a screen of more than 50 and up to FILL_MAX (here 600, two pages) is compared IN FULL', async () => {
     wideTotal = 600
