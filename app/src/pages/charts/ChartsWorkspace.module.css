@@ -2912,6 +2912,12 @@
 /* One menu colour (owner 11-14): the top-bar Widgets / Layouts / Tools menus and the "+" add-tab
    menu wear the widget settings menu's panel (#111214), text (#ededed) and card shade on hover. */
 .tbMenu, .tbMenu .addMenu { background: #111214; }
+/* It is that dark on the light theme too, so there its rows take the dark values of the theme's colours (2026-12-28): the
+   light ones are made for white paper, and the check mark of the open board stood at 2.3:1 on this panel. */
+:global([data-theme='light']) .tbMenu {
+  --bg: #101012; --bg-elevated: #1d1f23; --bg-hover: #24262b; --border: #2a2c31; --text: #f0efea; --text-bright: #f8f7f3; --text-muted: #cfcac0;
+  --ut-gold: #dcbb5e; --accent: var(--ut-gold); --ut-green-bright: #34d17c; --loss: #df4646; --danger-ink: #e87878;
+}
 .tbMenu .addMenuItem, .tbMenu .wAddChip, .wtabAddMenu.tbMenu .addMenuItem { color: #ededed; }
 .tbMenu .addMenuItem:hover:not(:disabled), .tbMenu .addMenuItem:focus-visible, .tbMenu .wAddChip:hover:not(:disabled), .wtabAddMenu.tbMenu .addMenuItem:hover { background: #1a1b1f; color: #f8f7f3; }
 
