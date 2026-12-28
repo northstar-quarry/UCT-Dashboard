@@ -193,6 +193,38 @@ export const scenarios = {
     expect(told.every((m) => !('inViewEth' in m))).toBe(true)
   },
 
+  // (review of #6720, finding 5) WHAT CAN PAINT: under an extended view a regular 1 / 5 / 15 / 30-minute copy cannot.
+  'an extended view, a browser that keeps no extended copies: a regular intraday read names NOTHING on screen, D and a regular 60 do, and every ask says the view': async (mod) => {
+    let extended = true
+    const h = harness(mod, { morning: () => 'order', extendedView: () => extended, ethPacks: () => false })
+    h.c.start()
+    h.paintThenIdle()
+    for (const tf of ['5', '1', '15', '30']) h.c.getBars('AAA', tf, { urgent: true })   // refused 'ext-hours' when read: not on screen
+    h.c.getBars('AAA', 'D', { urgent: true })                                           // paints in either view
+    h.c.getBars('AAA', '60', { urgent: true })                                          // a regular-hours 60-minute chart's (the extended one asks the device nothing)
+    expect(ops(h.w, 'ingest').map((m) => [m.inView, m.extView])).toEqual([[[], true], [['D'], true], [['60'], true]])
+    extended = false                                                                    // the member turns extended hours off
+    h.c.getBars('AAA', '5', { urgent: true })
+    const last = ops(h.w, 'ingest').at(-1)
+    expect([last.inView, 'extView' in last]).toEqual([['5'], false])
+  },
+
+  'an extended view, a browser that KEEPS the extended copies: a regular read there is a regular-hours chart, named; off: named as ever and no ask says the view': async (mod) => {
+    const keeps = harness(mod, { morning: () => 'order', extendedView: () => true, ethPacks: () => true, ethFirst: () => null })
+    keeps.c.start()
+    keeps.paintThenIdle()
+    keeps.c.getBars('AAA', '15', { urgent: true })
+    keeps.c.getBars('AAA', 'e5', { urgent: true })
+    expect(ops(keeps.w, 'ingest').map((m) => [m.inView, m.inViewEth, m.extView, m.eth])).toEqual([
+      [[], undefined, true, true], [['15'], undefined, true, true], [[], ['5'], true, true]])
+    const off = harness(mod, { morning: () => null, extendedView: () => true, ethPacks: () => false })
+    off.c.start()
+    off.paintThenIdle()
+    off.c.getBars('AAA', '5', { urgent: true })
+    expect(ops(off.w, 'ingest').map((m) => m.inView)).toEqual([[], ['5']])
+    expect(ops(off.w, 'ingest').every((m) => !('extView' in m) && !('inViewEth' in m) && !('morning' in m))).toBe(true)
+  },
+
   'start, but the member picked Off before this page load started the store: no worker, no early ask': async (mod) => {
     const h = harness(mod, { morning: () => 'start', keyNow: () => 'off', onStop: () => {} })
     h.c.start()

@@ -201,6 +201,18 @@ export const scenarios = {
     // it orders and nothing else: the same slots, each once
     expect([...mod.screenOrder(all, on('1', 'M'))].sort()).toEqual([...all].sort())
     expect(mod.screenOrder([], on('5'))).toEqual([])
+    // (review of #6720, 5) WHAT CAN PAINT. An extended view: D and xD ahead of every intraday pack (none can paint there)...
+    const none = new Set()
+    expect(mod.screenOrder(all, on(), none, { ext: true })).toEqual(['D', 'xD', '5', '60', '15', '30', '1', 'x5', 'x60', 'x15', 'x30', 'x1', 'W', 'M'])
+    expect(mod.screenOrder(all, on('W'), none, { ext: true })).toEqual(['D', 'W', 'xD', '5', '60', '15', '30', '1', 'x5', 'x60', 'x15', 'x30', 'x1', 'M'])
+    // ...the extended copy a chart reads first of all, the other extended copies after D and before the regular packs
+    const withE = [...all, 'e5', 'e60', 'e15']
+    expect(mod.screenOrder(withE, on(), none, { eth: on('15'), ext: true })).toEqual(
+      ['e15', 'D', 'xD', 'e5', 'e60', '5', '60', '15', '30', '1', 'x5', 'x60', 'x15', 'x30', 'x1', 'W', 'M'])
+    // a regular view with one chart on an extended copy and one on a regular 5-minute pack: both before everything else
+    expect(mod.screenOrder([...all, 'e15'], on('5'), none, { eth: on('15') }).slice(0, 4)).toEqual(['e15', '5', 'x5', '60'])
+    expect(mod.screenOrder(withE, on('5'), new Set(['e15', '5']), { eth: on('15'), ext: true }).slice(-2)).toEqual(['5', 'e15'])
+    expect([...mod.screenOrder(withE, on('1'), none, { eth: on('5'), ext: true })].sort()).toEqual([...withE].sort())
   },
 
   'the switch OFF (an ask with no morning): the fixed order of the engine, D first, as before': async (mod) => {
@@ -418,6 +430,39 @@ export const scenarios = {
     await off.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], inViewEth: ['5'], eth: true })
     await finished(off.B)
     expect(asked(off.edge)).toEqual(['D', '5', '15', '1', 'ext/5', 'ext/15', 'eth/5'])   // theirs last, in their own pass
+  },
+
+  // (review of #6720, finding 5) WHAT CAN PAINT FOR THIS MEMBER FIRST. Under an extended view a regular intraday copy
+  // cannot paint, yet the 5-minute pack went ahead of D for today's default member.
+  'an extended view on a browser that keeps NO extended copies (the default member): D first, then the rest, and nothing of theirs even if a file is still held': async (mod) => {
+    const plain = await returning(mod)
+    await plain.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [], extView: true, morning: 'order' })
+    await finished(plain.B)
+    expect(asked(plain.edge)).toEqual(['D', '5', '15', '1', 'ext/5', 'ext/15'])
+    const holds = await returning(mod, { eth: ['5'] })                // put out of the extended copies, one still on the disk
+    await holds.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [], extView: true, morning: 'order' })
+    await finished(holds.B)
+    expect(asked(holds.edge)).toEqual(['D', '5', '15', '1', 'ext/5', 'ext/15'])
+  },
+
+  'an extended view on a browser that keeps the extended copies: the copy the chart reads, then D, then the other extended copies, then the regular packs; a y pack stays last': async (mod) => {
+    const { edge, B } = await returning(mod, { eth: ['5', '15'], site: { ethExt: ['5'] } })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [], inViewEth: ['15'], extView: true, morning: 'order', eth: true })
+    await through(B)
+    expect(asked(edge)).toEqual(['eth/15', 'D', 'eth/5', '5', '15', '1', 'ext/5', 'ext/15', 'eth/ext/5'])
+    const now = await B.ask({ op: 'read', sym: 'AAA', tf: 'e15' })
+    expect(now?.build).toBe('h2')
+  },
+
+  'the view is told DURING the ingest (an early ask goes before any chart has mounted): D moves ahead from the next turn': async (mod) => {
+    const { edge, B } = await returning(mod, { edge: { holds: [`${B2}/5.ffs`] } })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [], morning: 'start' })      // no view said yet: the intraday packs first
+    await settle()
+    expect(asked(edge)).toEqual(['5'])
+    expect(await B.ask({ op: 'ingest', manifestUrl: MANIFEST, recheck: true, inView: [], extView: true, morning: 'start' })).toEqual({ status: 'running' })
+    edge.release(`${B2}/5.ffs`)
+    await finished(B)
+    expect(asked(edge)).toEqual(['5', 'D', '15', '1', 'ext/5', 'ext/15'])
   },
 
   // (review of #6720, finding 3) THE ASK DECIDES, NOT WHAT THE DEVICE HOLDS. The worker's own `ethOn` turns true at the

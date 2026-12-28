@@ -21,6 +21,7 @@
 //                                         main file no longer serves
 //                                         inViewEth: the timeframes of which a chart on screen reads the
 //                                         extended-hours copy (with `morning` only)
+//                                         extView: the page's view shows extended hours (with `morning` only)
 //   `skew` on any ask (2026-12-08): the page's server time minus its clock (lib/serverClock.serverSkewMs), when known;
 //                                         the leader keeps the newest and reads the server's time with it (`clock`)
 //   `urgent: true` on a read: the page's URGENT lane (the member's own ask, client.js TWO LANES); only such a read
@@ -143,7 +144,11 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * the ext packs), one at a time, and a nightly delta is no patch: the engine rebuilds and re-reads the whole pack. So a
  * returning browser, whose every held copy is expired (the normal morning state above), rebuilt the 147 MB D first while
  * the 5-minute chart on screen read the server, and the extended-hours copy of that chart came after the whole main
- * pass. With the switch on they go ONE FILE A TURN, picked again each turn (a timeframe named meanwhile moves up):
+ * pass. With the switch on they go ONE FILE A TURN, picked again each turn (a timeframe named meanwhile moves up), in the
+ * order of WHAT CAN PAINT FOR THIS MEMBER FIRST (review of #6720, 5). The page says which view it shows (`extView`): under
+ * an extended view a regular 1 / 5 / 15 / 30-minute copy cannot paint at all (prefetch.deviceRefusalOf 'ext-hours'), so
+ * there D goes ahead of every intraday pack, and the extended copies (on a browser that keeps them) ahead of the regular
+ * ones. In a regular view:
  *   1. the extended-hours copy (`e<tf>`) a chart on screen READS (the asks' `inViewEth`), when the page's ask says this
  *      browser keeps those copies (`eth: true`), one is HELD and it no longer serves: never a first download of them
  *      (ethFirst.js spreads those), and never for a browser that merely still holds a file
@@ -152,6 +157,10 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  *   3. the ext packs of the intraday timeframes on screen
  *   4. the other intraday timeframes, then D, then the other ext packs, xD, and a W / M pack not on screen
  *   5. a file that failed once, asked once more (FIRST_SEED_RETRY_MS) after everything else instead of before it
+ * Under an EXTENDED view: 1 as above; then D, W / M on screen and xD (they paint in either view); then the OTHER
+ * extended-hours copies held and expired (a browser that keeps them); then the regular intraday packs and their ext
+ * packs; a W / M pack not on screen; a failed file last. A browser that keeps no extended copies (today's default
+ * member) so takes D first: nothing intraday can paint for it from the device.
  * ⛔ ONLY THE ORDER. Which files are taken at once is `smallFirst`'s list, unchanged; every one still goes through
  * engine.ingestAll / ingestEth with its room rule, backoff and "no room"; an ext pack still waits for its main pack
  * of the same build; nothing about which copy may ANSWER changes (the split guard is the engine's). The first call of
@@ -162,25 +171,36 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
 /**
- * ⭐ MORNING FIRST (see above): the slots `only` (main: '5', 'D', 'W'; ext: 'x5', 'xD') in the order a member's charts
- * need them, given the timeframes on screen (`onScreen`, a Set of timeframes) and the slots that failed once
- * (`failedOnce`). By rank, then in the order given (the engine's own):
- *   0 an intraday timeframe on screen      1 D, a daily chart on screen       2 W / M on screen (beside that D)
- *   3 the ext pack of 0                    4 another intraday timeframe       5 D, no daily chart on screen
- *   6 the ext pack of 4                    7 xD                               8 a W / M pack not on screen
- *   9 a slot that failed once (asked once more, last)
+ * ⭐ MORNING FIRST (see above): the slots `only` (main: '5', 'D', 'W'; ext: 'x5', 'xD'; an extended-hours copy that may
+ * go ahead: 'e5') in the order of what can PAINT first, given the timeframes on screen (`onScreen`, a Set of timeframes
+ * a regular copy of which a chart reads), the slots that failed once (`failedOnce`) and the asking page's view: `eth`,
+ * the timeframes of which a chart reads the extended-hours copy, and `ext`, the view shows extended hours (a regular
+ * intraday copy cannot paint there). By rank, then in the order given (the engine's own):
+ *        a regular view                                 an extended view
+ *   0    the `e` copy a chart on screen reads           the same
+ *   1    an intraday timeframe on screen                the same (the page names one only where its copy can paint)
+ *   2    D, a daily chart on screen                     D, always: it paints in either view
+ *   3    W / M on screen (beside that D)                the same
+ *   4    the ext pack of 1                              the ext pack of 1, and xD
+ *   5    another intraday timeframe                     another `e` copy (held, expired: workerCore `_ethDue`)
+ *   6    D, no daily chart on screen                    a regular intraday timeframe
+ *   7    the ext pack of 5                              the ext pack of 6
+ *   8    xD                                             -
+ *   9    a W / M pack not on screen                     the same
+ *   99   a slot that failed once (asked once more, last)
  * Pure: it orders, it never adds or drops a slot.
  */
-export function screenOrder(only, onScreen, failedOnce = new Set()) {
+export function screenOrder(only, onScreen, failedOnce = new Set(), { eth = new Set(), ext = false } = {}) {
   const rank = (slot) => {
+    if (failedOnce.has(slot)) return 99
+    if (isEthSlot(slot)) return eth.has(slot.slice(1)) ? 0 : 5
     const x = isExtSlot(slot)
     const tf = tfOfSlot(slot)
     const on = onScreen.has(tf)
-    if (failedOnce.has(slot)) return 9
-    if (PACK_TFS.includes(tf)) return on ? 2 : 8
-    if (tf === FIRST_SEED_D) return x ? 7 : on ? 1 : 5
-    if (!x) return on ? 0 : 4
-    return on ? 3 : 6
+    if (PACK_TFS.includes(tf)) return on ? 3 : 9
+    if (tf === FIRST_SEED_D) return x ? (ext ? 4 : 8) : (on || ext ? 2 : 6)
+    if (!x) return on ? 1 : (ext ? 6 : 5)
+    return on ? 4 : 7
   }
   return only.map((slot, i) => [rank(slot), i, slot]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((r) => r[2])
 }
@@ -377,10 +397,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let morningOn = false      // this ingest's MORNING FIRST switch (the asking page's): the at-once files in screen order
   let ethWant = new Set()    // ...the timeframes of which a chart on screen reads the EXTENDED-HOURS copy (the asks' `inViewEth`)
   let ethSaid = false        // ...and its ask said this browser keeps those copies (`eth: true`): only then may one go ahead
-  /** What a page's ask says of MORNING FIRST, or null (off): `word` ('order' | 'start') and (review of #6720, 3) `eth`,
-   *  the timeframes of which a chart on its screen reads the extended-hours copy. */
+  let extView = false        // ...and its view shows extended hours (`extView`): what can paint there is D and the extended copies
+  /** What a page's ask says of MORNING FIRST, or null (off): `word` ('order' | 'start'), (review of #6720, 3) `eth`, the
+   *  timeframes of which a chart on its screen reads the extended-hours copy, and (5) `ext`: its view shows extended hours. */
   const _morningOf = (req) => (req?.morning === 'order' || req?.morning === 'start'
-    ? { word: req.morning, eth: Array.isArray(req.inViewEth) ? ETH_TFS.filter((tf) => req.inViewEth.includes(tf)) : [] }
+    ? { word: req.morning, eth: Array.isArray(req.inViewEth) ? ETH_TFS.filter((tf) => req.inViewEth.includes(tf)) : [], ext: req.extView === true }
     : null)
   let dSeed = null           // ...and D's first seed downloading now (tfs.FIRST_SEED_D): {ctl, smallDue}
   let lastIngest = null     // the last ingest's per-timeframe outcome (diagnostics: `info`)
@@ -709,7 +730,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     for (const tf of morning?.eth || []) ethSoFar.add(tf)
     if (lastAsk) lastAsk.morning = morning
     if (ingesting) {
-      if (morning) { morningOn = true; for (const tf of morning.eth) ethWant.add(tf) }
+      if (morning) { morningOn = true; for (const tf of morning.eth) ethWant.add(tf); extView = morning.ext }
       if (eth === true) ethSaid = true
       if (named.length) { for (const tf of named) firstWant.add(tf); wake?.(); _yieldD() }
       return { status: 'running' }
@@ -732,6 +753,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     expiredDOn = expiredD !== false
     morningOn = !!morning
     ethWant = new Set(morning?.eth || [])
+    extView = morning?.ext === true
     ethSaid = eth === true
     // this ingest may ask for EXT packs: the asking page's switch, and ⭐ DATA SAVER (SAVE_DATA above)
     let saveData = false
@@ -790,28 +812,31 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const failedOnce = new Set()   // slots that failed once in the ordered pass: asked once more, last
       const ethTried = new Set()     // timeframes whose `e` copy this ingest already took ahead
       let opened = false             // the ordered pass made the main pass's opening call (this manifest's split list)
-      /** The timeframe of which a chart on screen reads the EXTENDED-HOURS copy, whose HELD copy no longer serves, not
-       *  taken yet: or null. ⛔ (review of #6720, 3) BY THE ASK, never by what the device happens to hold: only when a
-       *  page's ask said this browser keeps those copies (`ethSaid`; the worker's own `ethOn` is also true for a browser
-       *  that was put OUT of them and still holds a file) and named that timeframe as read in the extended session. */
-      const _ethAhead = (held) => {
-        if (!ethSaid || saveData || !held.eth) return null
+      /** The EXTENDED-HOURS copies that may go ahead of their own pass this turn (their slots, 'e5'): HELD ones that no
+       *  longer serve, not taken yet. ⛔ (review of #6720, 3) BY THE ASK, never by what the device happens to hold: only
+       *  when a page's ask said this browser keeps those copies (`ethSaid`; the worker's own `ethOn` is also true for a
+       *  browser that was put OUT of them and still holds a file), and then (5) the one a chart on screen reads
+       *  (`ethWant`), or every one under an extended view (`extView`: there they can paint and the regular packs cannot). */
+      const _ethDue = (held) => {
+        if (!ethSaid || saveData || !held.eth) return []
+        const out = []
         for (const tf of ETH_TFS) {
           // (engine.info lists an `e` copy under its SLOT, 'e5': tfs.tfOfSlot strips the ext packs' 'x' only)
-          if (!ethWant.has(tf) || ethTried.has(tf) || !held.eth[ethSlot(tf)]) continue
+          const slot = ethSlot(tf)
+          if (!(ethWant.has(tf) || extView) || ethTried.has(tf) || !held.eth[slot]) continue
           let gone = false
-          try { gone = engine.expired(ethSlot(tf)) === true } catch { gone = false }
-          if (gone) return tf
+          try { gone = engine.expired(slot) === true } catch { gone = false }
+          if (gone) out.push(slot)
         }
-        return null
+        return out
       }
       const seedFirst = async () => {
         for (;;) {
           const held = engine ? engine.info() : null
           if (!held) return
           const only = smallFirst(held)
-          const ahead = morningOn ? _ethAhead(held) : null
-          if (morningOn && (ahead || only.length)) {
+          const ahead = morningOn ? _ethDue(held) : []
+          if (morningOn && (ahead.length || only.length)) {
             // the main pass's opening, once, with no file, before any download: the room re-check, the disk floor and
             // THIS manifest's split list (engine.ingestAll's first lines)
             if (!opened) {
@@ -819,13 +844,14 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
               try { await engine.ingestAll(manifest, { base: manifestUrl, only: [], ext: useExt }) } catch { /* the first file's own call says */ }
               continue
             }
-            if (ahead) {
-              ethTried.add(ahead)
+            const slot = screenOrder([...only, ...ahead], firstWant, failedOnce, { eth: ethWant, ext: extView })[0]
+            if (isEthSlot(slot)) {
+              const tf = slot.slice(1)
+              ethTried.add(tf)
               ethLoading = true
-              try { first.push(...await _ingestEth(manifestUrl, false, ahead)) } catch { /* the extended pass asks again */ } finally { ethLoading = false }
+              try { first.push(...await _ingestEth(manifestUrl, false, tf)) } catch { /* the extended pass asks again */ } finally { ethLoading = false }
               continue
             }
-            const slot = screenOrder(only, firstWant, failedOnce)[0]
             if (failedOnce.has(slot) && firstSeedRetryMs > 0) await wait(firstSeedRetryMs)
             tried.add(slot)
             const got = await engine.ingestAll(manifest, { base: manifestUrl, only: [slot], ext: useExt })
@@ -1067,7 +1093,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** A page message's request to the leader: the ONE builder, for a message of its own and for each read of a batch
    *  (review of #6215: a field a page read gains reaches the batched read too). */
   function _reqOf(msg, op) {
-    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(Array.isArray(msg.inViewEth) ? { inViewEth: msg.inViewEth } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(Array.isArray(msg.inViewEth) ? { inViewEth: msg.inViewEth } : {}), ...(msg.extView === true ? { extView: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
       ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
   }
 

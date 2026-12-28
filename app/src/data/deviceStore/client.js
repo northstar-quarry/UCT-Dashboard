@@ -134,6 +134,7 @@ import { WORKER_SERVED_TFS, FIRST_SEED_TFS, FIRST_SEED_D, FIRST_SEED_NEEDS_D, ET
 import { ethPacksWanted, onEthPacksWanted } from './extHours'
 import { ethFirstWait, noteEthHeld } from './ethFirst'
 import { morningFirst } from './morningFirst'
+import { viewShowExtended } from '../../utils/viewSession'
 import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
@@ -268,6 +269,11 @@ function _manifestUrl() {
   try { return new URL(u, globalThis.location?.href).href } catch { return u }
 }
 
+/** The timeframes whose ONE store key serves both sessions: under an extended view their regular device copy cannot
+ *  paint (prefetch.deviceRefusalOf 'ext-hours'). A regular 60-minute read is a regular-hours chart's: the extended one has
+ *  a key the device does not hold. */
+const NO_PAINT_EXTENDED = Object.freeze(['1', '5', '15', '30'])
+
 export function createDeviceClient({
   makeWorker = () => new Worker(new URL('./deviceStore.worker.js', import.meta.url), { type: 'module' }),
   manifestUrl = _manifestUrl,
@@ -296,7 +302,7 @@ export function createDeviceClient({
   firstSeedNow = _firstSeedNow,
   firstSeedD = _firstSeedD,
   expiredDNow = _expiredDNow,
-  morning = morningFirst,
+  morning = morningFirst, extendedView = viewShowExtended,
   extPacks = _extPacks,
   ethPacks = ethPacksWanted, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
@@ -366,7 +372,10 @@ export function createDeviceClient({
    *  device's first download included. True from the early ask until the ask after the first paint goes. */
   let prePaint = false
   const _prePaintAsk = () => (prePaint ? { ifExpired: true } : {})
-  const _morningAsk = () => (mfOn ? { morning: mfOn, ...(inViewEth.size ? { inViewEth: [...inViewEth] } : {}) } : {})
+  /** ...and (5) WHAT CAN PAINT: does the page's view show extended hours? There a regular 1 / 5 / 15 / 30-minute copy
+   *  cannot paint (prefetch.deviceRefusalOf 'ext-hours'), so the leader takes D first (workerCore.screenOrder). */
+  const _extView = () => { try { return extendedView() === true } catch { return false } }
+  const _morningAsk = () => (mfOn ? { morning: mfOn, ...(_extView() ? { extView: true } : {}), ...(inViewEth.size ? { inViewEth: [...inViewEth] } : {}) } : {})
   const _ethAsk = () => {
     const e = _eth()
     if (!e || ethOpen) return e
@@ -843,7 +852,7 @@ export function createDeviceClient({
   function _noteInView(tf) {
     // ⭐ MORNING FIRST (review of #6720, 3): a chart that reads an extended-hours copy ('e5') has THAT copy on screen,
     // said apart from the regular names (`inViewEth`), so the leader takes it first for such a chart and for no other
-    // (workerCore `_ethAhead`). Off: an `e` read names nothing, as before.
+    // (workerCore `_ethDue`). Off: an `e` read names nothing, as before.
     if (isEthSlot(tf)) {
       const t = tf.slice(1)
       if (!mfOn || inViewEth.has(t)) return
@@ -851,6 +860,10 @@ export function createDeviceClient({
       if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ..._prePaintAsk() })
       return
     }
+    // ⭐ MORNING FIRST (review of #6720, 5): under an extended view, on a browser that keeps no extended copies, a chart's
+    // read of a regular 1 / 5 / 15 / 30-minute copy is one that CANNOT PAINT: its timeframe is not on screen for the order
+    // (with the copies kept, such a read is a regular-hours chart's: it paints, and is named). Off: named as ever.
+    if (mfOn && NO_PAINT_EXTENDED.includes(tf) && !_eth() && _extView()) return
     // (a W / M chart names D first: its pack answers only beside the D copy; D itself, unless this browser's '0' says not)
     if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
     if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
