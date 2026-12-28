@@ -45,7 +45,7 @@ function Headline({ item, onSym, linkedSym, clamped, needles }) {
       style={clamped ? { WebkitLineClamp: 3 } : undefined}>
       {parts.map((p, i) => (p.sym ? (
         <button key={i} type="button" className={`${news.sym}${p.sym === linkedSym ? ' ' + news.symLinked : ''}`}
-          onClick={() => onSym(p.sym)} title={tickerTitle(p.sym, null, false, { named: p.named })}><Hl text={p.text} ranges={ranges} offset={p.offset} /></button>
+          onClick={() => onSym(p.sym, { byPress: 'click' })} title={tickerTitle(p.sym, null, false, { named: p.named })}><Hl text={p.text} ranges={ranges} offset={p.offset} /></button>
       ) : <span key={i}><Hl text={p.text} ranges={ranges} offset={p.offset} /></span>))}
     </span>
   )

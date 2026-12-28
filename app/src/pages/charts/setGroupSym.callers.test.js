@@ -211,7 +211,24 @@ describe('who writes a group symbol', () => {
     'pages/Watchlists.jsx': ['arrow', 'click'],                 // the shared list: the arrow keys' step, a row's click
     'components/chart/pane/ChartPane.jsx': ['typed'],           // the chart header's search box: its own selection
     'pages/charts/ChartsWorkspace.jsx': ['button'],             // the remote-focus button
+    // THE BOARD'S OWN WIDGETS (2026-12-28): each write traced to what calls it. Every one is a member's click or key on
+    // a row; none comes from an effect, a selection restore, a timer or a sync. The word is said on the element.
+    'pages/ThemeTrackerPage.jsx': ['click', 'arrow'],                    // the themes list: a name's click, the arrow keys' step
+    'pages/charts/widgets/NewHighsLowsWidget.jsx': ['click'],            // a row button
+    'pages/charts/widgets/VolumeScanWidget.jsx': ['click'],              // a row button
+    'pages/charts/widgets/ScatterWidget.jsx': ['click'],                 // the plot's own click on a point
+    'pages/charts/widgets/TradeExchangeNewsParts.jsx': ['click'],        // a ticker in a headline
+    'pages/charts/widgets/TradeExchangeNewsSaved.jsx': ['click'],        // a ticker in a saved headline
+    'pages/charts/widgets/AlertsWidget.jsx': ['click', 'click'],         // a row; its pencil
+    'pages/charts/widgets/CalendarWidget.jsx': ['click', 'arrow'],       // a row; the list's up / down keys
+    'pages/charts/widgets/AiSearchWidget.jsx': ['click', 'click', 'click'],   // a ticker button in an answer (three renderers)
+    'pages/charts/widgets/OptionsFlowWidget.jsx': ['click', 'click'],    // a row (two tables)
+    'pages/charts/widgets/FundamentalsWidget.jsx': ['typed'],            // the widget's own search box: its selection
+    'pages/charts/widgets/ProfileWidget.jsx': ['click', 'click'],        // the peer chips (two lists)
   })
+  // STILL SILENT, on purpose: ChartWidget's state patch (the Agent's: no member pressed), the list's `select` API, the
+  // chart's leverage pick, ratio flip, dock pick and Chart IQ pick (they reach the ticker funnel and say nothing), the
+  // phone layout (pages/charts/mobile/MobileChartsApp.jsx: not traced), the deep link and the alert link (effects).
   it('C5 every place that says byPress is listed, names a known kind and sits in a callback; the hand-offs pass it on untouched', () => {
     const found = {}
     for (const { rel, full } of all) {
@@ -277,7 +294,47 @@ describe('who writes a group symbol', () => {
       { kind: 'button', via: 'switchToRemoteFocus', why: 'bound to one button, the remote-focus chip',
         refs: ['const switchToRemoteFocus = useCallback(() => {', 'data-testid="remote-focus-switch" onClick={switchToRemoteFocus}>'] },
     ],
+    'pages/ThemeTrackerPage.jsx': [
+      { kind: 'click', via: 'handleSelect', why: 'handed to the theme groups as onSelectSym, which they call from two onClick handlers (the index row, a holding row)',
+        refs: ['function handleSelect(sym, name, themeTicker) {', 'onSelectSym={handleSelect}'],
+        then: { onSelectSym: ['function ThemeGroup({', 'onClick={() => onSelectSym(indexSym,', 'onClick={() => onSelectSym(h.sym, h.name, theme.ticker)}', 'onSelectSym={handleSelect}'] } },
+      { kind: 'arrow', via: 'handleKeyDown', why: 'the window keydown listener of the list, registered by one effect',
+        refs: ['const handleKeyDown = useCallback((e) => {', "window.addEventListener('keydown', handleKeyDown)", "window.removeEventListener('keydown', handleKeyDown)", '}, [handleKeyDown])'] },
+    ],
+    'pages/charts/widgets/NewHighsLowsWidget.jsx': [{ kind: 'click', via: 'inline', why: 'a row button onClick' }],
+    'pages/charts/widgets/VolumeScanWidget.jsx': [{ kind: 'click', via: 'inline', why: 'a row button onClick' }],
+    'pages/charts/widgets/ScatterWidget.jsx': [
+      { kind: 'click', via: 'onPoint', why: 'the plot library click on a point: bound once, as an event of the plot (an inline object there would rebind it every render)',
+        refs: ['const onPoint = useCallback((p) => {', 'onEvents={{ click: onPoint }} />'] },
+    ],
+    'pages/charts/widgets/TradeExchangeNewsParts.jsx': [{ kind: 'click', via: 'inline', why: 'a ticker onClick in a headline' }],
+    'pages/charts/widgets/TradeExchangeNewsSaved.jsx': [{ kind: 'click', via: 'inline', why: 'a ticker onClick in a saved headline' }],
+    'pages/charts/widgets/AlertsWidget.jsx': [{ kind: 'click', via: 'inline', why: 'a row onClick' }, { kind: 'click', via: 'inline', why: 'the pencil onClick' }],
+    'pages/charts/widgets/CalendarWidget.jsx': [
+      { kind: 'click', via: 'inline', why: 'a row onClick' },
+      { kind: 'arrow', via: 'onListKeyDown', why: 'the list element onKeyDown (handed down as a prop of the same name)',
+        refs: ['const onListKeyDown = useCallback((e) => {', 'onListKeyDown={onListKeyDown}', 'onKeyDown={onListKeyDown}>'] },
+    ],
+    'pages/charts/widgets/AiSearchWidget.jsx': [{ kind: 'click', via: 'inline', why: 'a sparkline ticker onClick' }, { kind: 'click', via: 'inline', why: 'a ticker button onClick' }, { kind: 'click', via: 'inline', why: 'a ticker button onClick' }],
+    'pages/charts/widgets/OptionsFlowWidget.jsx': [{ kind: 'click', via: 'inline', why: 'a row onClick' }, { kind: 'click', via: 'inline', why: 'a row onClick' }],
+    'pages/charts/widgets/FundamentalsWidget.jsx': [{ kind: 'typed', via: 'inline', why: 'the search box onSymbolChange: SymbolSearch calls it from its one selection (pinned with ChartPane, above)' }],
+    'pages/charts/widgets/ProfileWidget.jsx': [{ kind: 'click', via: 'inline', why: 'a peer chip onClick' }, { kind: 'click', via: 'inline', why: 'a peer chip onClick' }],
   })
+  // the widgets' own writers hand the element's word on and say none of their own (each as written)
+  const WIDGET_HAND_OFFS = Object.freeze([
+    ['pages/charts/widgets/NewHighsLowsWidget.jsx', 'if (color && sym) setGroupSym?.(color, sym, opts)'],
+    ['pages/charts/widgets/VolumeScanWidget.jsx', 'if (color && sym) setGroupSym?.(color, sym, opts)'],
+    ['pages/charts/widgets/TradeExchangeNewsWidget.jsx', 'const onSym = useCallback((sym, opts) => setGroupSym?.(color, sym, opts), [color, setGroupSym])'],
+    ['pages/charts/widgets/AlertsWidget.jsx', 'if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase(), opts)'],
+    ['pages/charts/widgets/AlertsWidget.jsx', 'goToSym(a.sym, opts)'],
+    ['pages/charts/widgets/CalendarWidget.jsx', 'const goToSym = useCallback((sym, opts) => { if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase(), opts) }, [setGroupSym, color])'],
+    ['pages/charts/widgets/CalendarWidget.jsx', 'const onRowSelect = useCallback((sym, opts) => { selectSym(sym, false, opts); listRef.current?.focus?.() }, [selectSym])'],
+    ['pages/charts/widgets/CalendarWidget.jsx', 'goToSym(sym, opts)'],
+    ['pages/charts/widgets/AiSearchWidget.jsx', 'if (color && setGroupSym) setGroupSym(color, tk, opts)'],
+    ['pages/charts/widgets/OptionsFlowWidget.jsx', 'if (sym && setGroupSym) setGroupSym(color, sym.toUpperCase(), opts)'],
+    ['pages/charts/widgets/HistoryScanResults.jsx', 'setGroupSym?.(c, s, opts)'],
+    ['pages/charts/widgets/ThemesWidget.jsx', 'setSym: publishSym,'],
+  ])
   it('C6 never in a funnel: each word is written in the press own handler, and every reference to that handler is listed', () => {
     expect(Object.fromEntries(Object.entries(PRESS_HANDLERS).map(([rel, v]) => [rel, v.map((h) => h.kind)])), 'C5 and C6 list the same sites').toEqual(PRESS_SITES)
     const WHY = 'A function that says a write is a press has another caller, or lost one. If the new caller is not the member pressing (an effect, a restore, a timer, a sync), the word must move out of the function into each press own handler: that is the funnel fault of #6688'
@@ -302,6 +359,7 @@ describe('who writes a group symbol', () => {
         }
       }
     }
+    for (const [rel, line] of WIDGET_HAND_OFFS) expect(read(rel).includes(line), `${rel}: the writer no longer hands the word on as written (${line})`).toBe(true)
     // the classifier: an inline handler, a named one, a nested anonymous callback inside a named one
     const at = (code) => { const ls = code.split('\n'); const out = []; ls.forEach((l, i) => { for (const m of l.matchAll(BY_PRESS)) out.push(writtenIn(ls, i, m.index)) }); return out }
     expect(at("      <button onClick={() => set(c, t, { byPress: 'click' })}>x</button>")).toEqual(['inline'])

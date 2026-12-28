@@ -267,7 +267,7 @@ describe('search hits are marked', () => {
     const sym = within(row).getByRole('button', { name: 'NVDA' })
     expect(sym.querySelector('mark')).toBeTruthy()                               // the ticker stays a chart link
     fireEvent.click(sym)
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA', { byPress: 'click' })
     fireEvent.change(screen.getByLabelText('Search headlines'), { target: { value: '' } })
     await waitFor(() => expect(container.querySelector('mark')).toBeNull())
   })

@@ -220,7 +220,8 @@ export default function FundamentalsWidget({
   if (!sym) return (
     <div className={styles.pick}>
       <div className={styles.hint}>Pick a ticker — or match a chart's color to follow it.</div>
-      <SymbolSearch sym={sym} onSymbolChange={(s) => s && setGroupSym(color, s.toUpperCase())} />
+      {/* the search box's own selection (Enter on the typed text, or a result picked): a ticker typed by the member */}
+      <SymbolSearch sym={sym} onSymbolChange={(s) => s && setGroupSym(color, s.toUpperCase(), { byPress: 'typed' })} />
     </div>
   )
 

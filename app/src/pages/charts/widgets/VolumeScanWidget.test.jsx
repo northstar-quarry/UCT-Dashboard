@@ -159,7 +159,7 @@ describe('VolumeScanWidget', () => {
     swr.mockReturnValue({ data: LIVE })
     render(<VolumeScanWidget color="A" opts={{}} onOptsChange={() => {}} />)
     fireEvent.click(screen.getByLabelText(/^SMCI —/))
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'SMCI')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'SMCI', { byPress: 'click' })
   })
 
   it('the live poll URL requests the whole universe and carries the persisted filters', () => {

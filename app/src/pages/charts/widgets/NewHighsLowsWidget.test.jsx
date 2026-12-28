@@ -56,7 +56,7 @@ describe('NewHighsLowsWidget', () => {
     swr.mockReturnValue({ data: LIVE })
     render(<NewHighsLowsWidget color="A" opts={{}} onOptsChange={() => {}} />)
     fireEvent.click(screen.getByTitle(/^RL —/))
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'RL')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'RL', { byPress: 'click' })
   })
 
   it('shows the panels during post-market (not just RTH)', () => {
@@ -123,7 +123,7 @@ describe('NewHighsLowsWidget', () => {
     render(<NewHighsLowsWidget color="A" opts={{ scope: 'industry' }} onOptsChange={() => {}} />)
     fireEvent.click(screen.getByText('Biotechnology'))
     fireEvent.click(screen.getByText('BIIB'))
-    expect(setGroupSym).toHaveBeenCalledWith('A', 'BIIB')
+    expect(setGroupSym).toHaveBeenCalledWith('A', 'BIIB', { byPress: 'click' })
   })
 
   it('shows a market-closed notice only when the window is closed', () => {

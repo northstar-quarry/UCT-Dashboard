@@ -87,7 +87,7 @@ describe('the Alerts widget, every kind', () => {
     expect(screen.getAllByTestId('alert-row-edit')).toHaveLength(2)   // the move and the price alert, not the line
     fireEvent.click(screen.getByRole('button', { name: 'Edit the NVDA alert' }))
     expect(getAlertSpotlight()).toMatchObject({ id: 'm1', sym: 'NVDA' })
-    expect(groupSym).toHaveBeenCalledWith('A', 'NVDA')
+    expect(groupSym).toHaveBeenCalledWith('A', 'NVDA', { byPress: 'click' })   // (the pencil's click says it is a press)
   })
 })
 

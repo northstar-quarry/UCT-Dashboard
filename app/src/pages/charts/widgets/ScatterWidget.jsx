@@ -465,7 +465,8 @@ export default function ScatterWidget({ color, opts, onOptsChange, frozen = null
   }, [])
   const onPoint = useCallback((p) => {
     const sym = p?.value?.[3] || p?.name
-    if (sym && color) setGroupSym?.(color, sym)
+    // the plot's own click on a point, and nothing else calls it (`byPress`: the write IS this press: pages/charts/freshenPress.js)
+    if (sym && color) setGroupSym?.(color, sym, { byPress: 'click' })
   }, [color, setGroupSym])
   const zoom = useCallback((factor) => {
     const inst = chartRef.current?.getEchartsInstance?.()
