@@ -1604,12 +1604,13 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
 
         def _screener_meta():
             # L9 (terminal live audit, 2026-10-05): `/api/screener/meta` measured
-            # 8.3 s on first open. The cost is `distribution.distributions()` --
+            # 8.3 s on first open. The cost is `distribution.compute` --
             # p5..p95 over every range column of the snapshot -- which is cached
             # per snapshot vintage, so the first member after each deploy paid it.
-            # Local SQLite only; no outbound call.
+            # Local SQLite only; no outbound call. `refresh`, not `distributions`: a request
+            # is served the last bands meanwhile, and this chain waits its turn for the measure.
             from api.services.screener import distribution
-            distribution.distributions()
+            distribution.refresh()
 
         def _options_sizzle():
             # FT-075 Sizzle (terminal OSCR/STRS, /api/options-screener/sizzle): one in-memory
@@ -2431,8 +2432,12 @@ def _snapshot_cutoff(now=None) -> float:
     return now.replace(hour=3, minute=0, second=0, microsecond=0).timestamp()
 
 
-def _snapshot_resume_plan(now, behind, in_flight, rate):
-    """``(rows_to_build, None)`` or ``(None, why_not)``. Pure; the job does the I/O."""
+def _snapshot_resume_plan(now, behind, in_flight, rate, never_built=0):
+    """``(rows_to_build, None)`` or ``(None, why_not)``. Pure; the job does the I/O.
+
+    ``never_built``: the universe's symbols with no row (`snapshot_builder.never_built_count`). The builder takes them
+    before any row, so each needs a place beside the rows behind. Without it one stock kept the night before after
+    every interrupted build (12-28: 8,019 behind, 8,019 asked for, VIX first in line, DIVO cut off)."""
     if in_flight:
         return None, "a build is already running"
     if behind is None:
@@ -2448,7 +2453,7 @@ def _snapshot_resume_plan(now, behind, in_flight, rate):
     room = int((end - now).total_seconds() / 60 * rate)
     if room < SNAPSHOT_RESUME_MIN_ROWS:
         return None, "too close to the open to finish a run"
-    return min(behind, room), None
+    return min(behind + never_built, room), None
 
 
 def _resume_gate_stats(stats: dict, through: int) -> dict:
@@ -2483,7 +2488,7 @@ def _run_snapshot_resume() -> None:
         cutoff = _snapshot_cutoff(now)
         behind = snapshot_db.count_rows_built_before(cutoff)
         rows, why = _snapshot_resume_plan(now, behind, snapshot_builder.build_in_flight(),
-                                          _snapshot_resume_rate())
+                                          _snapshot_resume_rate(), snapshot_builder.never_built_count())
         if rows is None:
             if why not in ("every row is current", "outside the resume window"):
                 print(f"[scheduler] screener snapshot resume: not run ({why}; behind={behind})")
@@ -2499,6 +2504,7 @@ def _run_snapshot_resume() -> None:
         left = snapshot_db.count_rows_built_before(cutoff)
         print(f"[scheduler] screener snapshot resume: behind={behind} planned={rows} "
               f"through={through} built={stats.get('built')} skipped={stats.get('skipped')} "
+              f"no_daily_bars={','.join(stats.get('skipped_tickers') or []) or 'none'} "
               f"errors={stats.get('errors')} refused={stats.get('skipped_reason')} left={left}")
         if (not stats.get("skipped_reason") and left is not None
                 and left < SNAPSHOT_RESUME_MIN_ROWS):
@@ -2887,10 +2893,10 @@ def _run_rs_post_pass(source: str) -> None:
     replaces that record and never creates one the nightly refused to take. A pass that
     found the session not stored yet changed no rating, so nothing is recorded again.
 
-    The screener panel's measured bands are dropped and measured again first: they are
-    cached per snapshot fingerprint (row count, newest `built_at`, date), the pass moves
-    none of those, and the bands taken after the 03:00 build saw the nine pass-written
-    columns blank. `distribution.invalidate` exists for a rewrite that keeps the fingerprint.
+    The screener panel's measured bands are measured again first: they are kept per
+    snapshot fingerprint (row count, newest `built_at`, date), the pass moves none of
+    those, and the bands taken after the 03:00 build saw the nine pass-written columns
+    blank. `distribution.remeasure` is for a rewrite that keeps the fingerprint.
     """
     try:
         from api.services.screener import rs_post_pass
@@ -2904,8 +2910,7 @@ def _run_rs_post_pass(source: str) -> None:
         if r.get("rewritten"):
             try:
                 from api.services.screener import distribution
-                distribution.invalidate()
-                distribution.distributions()
+                distribution.remeasure()
             except Exception as e:  # noqa: BLE001 - bands are an aid; never cost the record below
                 print(f"[scheduler] rs post-pass ({source}): bands not refreshed: {e}")
             from api.services.screener import membership
@@ -3315,6 +3320,7 @@ def register_screener_jobs(scheduler):
             else:
                 print(f"[scheduler] screener snapshot build: "
                       f"built={stats.get('built')} skipped={stats.get('skipped')} "
+                      f"no_daily_bars={','.join(stats.get('skipped_tickers') or []) or 'none'} "
                       f"errors={stats.get('errors')} targets={stats.get('targets')} "
                       f"stale_side_files={(stats.get('side_files') or {}).get('stale')}")
                 # L9: a rebuilt snapshot is a new vintage, so the screener panel's

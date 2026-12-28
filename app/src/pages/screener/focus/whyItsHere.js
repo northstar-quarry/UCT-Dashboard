@@ -5,6 +5,7 @@
 import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
 import { plainColumnLabel, structureSentence, patternEngineSentence, relationWords, wholeWords, lowerOperator, compact, compactDigits, requiresFalse, yesNoWords, volumeRule, logicWords } from './plainWords'
 import { sessionCloseLabel } from './dates'
+import { bareDef, bareName } from './bareDef'
 import { countFilters, ownOf, savedOf } from './ownRules'
 
 export const NOT_CHECKABLE_KEYS = new Set([
@@ -57,7 +58,7 @@ export function fmtValue(def, v) {
   const n = big ?? (Math.abs(v) >= 100 ? v.toFixed(2).replace(/\.00$/, '') : String(Math.round(v * 100) / 100))
   if (def?.unit === '$') return `$${n}`
   if (def?.unit === '%') return `${n}%`
-  if (def?.unit === 'x') return `${n}×`
+  if (def?.unit === '×' || def?.unit === 'x') return `${n}×`
   if (def?.key === 'weeks_up') return `${n} week${v === 1 ? '' : 's'}`
   return n
 }
@@ -118,7 +119,7 @@ function proven(key, def, spec, row, defs) {
   if (!mine || isMissing(row?.[mine])) return null
   if (!other) return String(row[mine]).includes(spec.value) ? {} : null
   if (isMissing(row[other]) || !RELATIONS[spec.op](row[mine], row[other])) return null
-  return relationWords(key, def.label, spec).startsWith(def.label) ? { value: `${fmtValue(def, row[mine])} vs ${fmtValue(defs[other], row[other])}` } : {}
+  return relationWords(key, def.label, spec).startsWith(def.label) ? { value: `${fmtValue(def, row[mine])} vs ${fmtValue(defs[other] || bareDef(other), row[other])}` } : {}
 }
 
 // The screen's own criteria: the volume rule the ready-made screens share is ticked with the number that met it; any other
@@ -147,6 +148,11 @@ export function archiveNote(row) {
   return { kind: 'note', label: `${head} · ${n} call${n === 1 ? '' : 's'}` }
 }
 
+// What a rule is called and its unit come with the registry. Until it answers the reasons wait: a rule said by a
+// column's short name first and its full one a moment later reads as two rules. (If it cannot be loaded, bareDef names it.)
+// `naming`: how many lines are kept for them, at most the four the card shows; how many more there are is known already.
+export const namingOf = rules => ({ items: [], more: Math.max(0, rules - 4), filters: rules, tested: 0, naming: Math.min(4, rules) })
+
 // `facts` (RS screens only, rsRows.rowFacts): notes about the row the screen did not test. They
 // follow the filter checks, most distinctive first, inside the strip's maximum. When the checks
 // alone would leave them fewer than FACT_SLOTS places, the last places go to the facts and the
@@ -170,12 +176,12 @@ export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilter
       if (savedOf(spec).length) all.push({ kind: 'note', label: `In My Scan ${own.length ? '' : spec.label || ''}`.trim() })
       continue
     }
-    const raw = defs[key] || { key, label: key, presets: [] }
+    const raw = defs[key] || bareDef(key)
     // Plain words (owner decision 5): the strip names a column as the list and sort menu do.
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
     if (!isCheckable(key, spec)) {
       const met = proven(key, def, spec, row, defs)
-      all.push({ kind: met ? 'check' : 'note', label: noteLabel(key, def, spec, k => defs[k]?.label || k), ...met }); continue
+      all.push({ kind: met ? 'check' : 'note', label: noteLabel(key, def, spec, k => defs[k]?.label || bareName(k)), ...met }); continue
     }
     const label = checkLabel(def, spec)
     const field = LIVE_FIELDS[key]

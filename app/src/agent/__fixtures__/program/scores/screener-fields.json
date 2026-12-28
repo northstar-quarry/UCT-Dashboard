@@ -2193,7 +2193,7 @@
    "key": "weekly_vol_ratio",
    "label": "Weekly Volume vs 10 Weeks",
    "type": "range",
-   "unit": "x",
+   "unit": "\u00d7",
    "category": "weekly_chart",
    "agent_omit": true
   },

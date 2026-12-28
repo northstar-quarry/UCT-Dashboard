@@ -86,7 +86,7 @@ function ChartPane({ row, livePx, liveChg, why, now, onOpenFilters, onFlag, isFl
         <PaneChart sym={row.ticker} priceLines={priceLines} phone={phone} newsMode={newsMode} newsTarget={newsTarget} />
       </div>
       {chrome !== 'bare' && <div className={styles.paneFoot}>
-        <WhyStrip items={why.items} more={why.more} onMore={onOpenFilters} />
+        <WhyStrip items={why.items} more={why.more} naming={why.naming} onMore={onOpenFilters} />
         <span className={styles.spacer} />
         <div className={styles.paneActions}>
           {/* aria-disabled, never `disabled`: the buttons keep focus and their reason. */}

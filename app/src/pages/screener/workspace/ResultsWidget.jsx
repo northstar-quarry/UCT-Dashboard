@@ -342,7 +342,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </button>
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
-      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={pickCols}
+      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} failed={!!x.metaError} open={choosing} setOpen={setChoosing} onChange={pickCols}
         btn={chooseBtn} drawn={!!tableCols} setup={asLine || !!opts.setup} onSetup={setSetup} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={among ? css.beforeCounts : ''} />}
       {among && x.newLine}
@@ -443,7 +443,7 @@ function Overlays({ x, from }) {
   if (!body) return null
   return createPortal(
     <FloatMenusContext.Provider value={false}>
-      <FiltersDrawer open={x.filtersOpen} onClose={() => x.setFiltersOpen(false)} meta={x.meta} filters={s.filters} logic={s.logic}
+      <FiltersDrawer open={x.filtersOpen} onClose={() => x.setFiltersOpen(false)} meta={x.meta} metaError={x.metaError} onRetry={x.retryMeta} filters={s.filters} logic={s.logic}
         onSetFilter={ed.setFilter} onClear={() => { ed.clearFilters(); ed.setLogic(null) }} onSetLogic={ed.setLogic}
         count={capToTopN(x.count, s.baseSpec)} countLoading={x.countLoading} countError={x.countError} lists={x.lists} />
       {x.nameDialog}
