@@ -54,6 +54,20 @@ const fetcher = url =>
 // be made, with a Retry, so "no failures" and "could not ask" no longer look alike.
 // (`credentials: 'same-origin'` is the fetch default, so the session cookie still
 // travels.) A 402 reads as an absent answer.
+// (UX audit 2026-12-27) A delivery failure is news for a week, not forever: the panel pinned "SPY failed on email ·
+// 35d ago" above everything a month later. Fires older than FAILURE_SHOW_DAYS leave the banner (and the bell's dot);
+// the server's delivery-health read is unchanged. A row with no readable time is kept (never hidden by a guess).
+export const FAILURE_SHOW_DAYS = 7
+export function recentFailures(failures, now = Date.now(), days = FAILURE_SHOW_DAYS) {
+  if (!Array.isArray(failures)) return []
+  const floor = now - days * 86400000
+  return failures.filter((f) => {
+    const t = Number(f && f.fired_at)
+    if (!Number.isFinite(t) || t <= 0) return true
+    return (t < 1e12 ? t * 1000 : t) >= floor
+  })
+}
+
 const deliveryFetcher = url =>
   sectionFetcher(url).then(b => (b && typeof b === 'object' && !b.paywalled ? b : null))
 
@@ -157,7 +171,7 @@ export default function AlertBell() {
   // `health.trouble` total and the failing rows; rendering the total beside a
   // list built from the rows would be two answers to one question, and the
   // header would say "2" over one row the first time the limit clipped it.
-  const failures = userId && Array.isArray(delivery?.failures) ? delivery.failures : []
+  const failures = recentFailures(userId && Array.isArray(delivery?.failures) ? delivery.failures : [])
   // A failed delivery check with no earlier answer to stand on. Once an answer has
   // landed, SWR keeps it through a failed refresh and this stays false.
   const deliveryUnknown = Boolean(userId && deliveryError && delivery === undefined)

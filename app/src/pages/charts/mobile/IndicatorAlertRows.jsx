@@ -18,7 +18,7 @@ import { AuthContext } from '../../../context/AuthContext'
 import UIcon from '../../../components/ui/UIcon'
 import haptics from '../../../components/mobile/haptics'
 import { useIndicatorAlerts, toggleIndicatorAlert, deleteIndicatorAlert } from '../../../hooks/useIndicatorAlerts'
-import { headline } from '../../../components/chart/IndicatorAlertManager'
+import useAlertHeadline from '../../../hooks/useAlertHeadline'
 import AlertStateLine from '../../../components/chart/alertState'
 import styles from './MobileCharts.module.css'
 import as from './MobileAlertSheet.module.css'
@@ -32,6 +32,7 @@ export default function IndicatorAlertRows({ sym }) {
 
 function Rows({ sym }) {
   const { alerts } = useIndicatorAlerts()
+  const headline = useAlertHeadline()
   const [busy, setBusy] = useState(null)
   const S = String(sym || '').toUpperCase()
   const rows = alerts.filter((a) => String(a?.sym || '').toUpperCase() === S)

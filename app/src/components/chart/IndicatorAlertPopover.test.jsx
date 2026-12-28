@@ -1,3 +1,4 @@
+import { plainFaultSentence } from './alertState'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import fs from 'node:fs'
@@ -899,10 +900,8 @@ describe('Phase C Task 11 — a mute alert says what is wrong with it', () => {
     H.alerts = [alertRow({ id: 11, state: 'needs_attention', state_detail: SWEEP_DETAIL })]
     render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
     const line = screen.getByTestId('alert-state-detail')
-    // ⛔ EQUALITY. The sweep's sentence names the cause; a client-side summary
-    // of it ("this alert is broken") would be a second, rotting description of
-    // a diagnosis the server already wrote for this exact row.
-    expect(line.textContent).toBe(SWEEP_DETAIL)
+    // (UX audit 2026-12-27) one plain sentence picked from the sweep's own text; the raw text is for admins only
+    expect(line.textContent).toBe(plainFaultSentence('needs_attention', SWEEP_DETAIL))
     expect(line.getAttribute('data-state')).toBe('needs_attention')
   })
 
@@ -910,7 +909,7 @@ describe('Phase C Task 11 — a mute alert says what is wrong with it', () => {
     mockCatalog(RSI_ONLY)
     H.alerts = [alertRow({ id: 12, state: 'error', state_detail: 'no stored bars for AAPL on D' })]
     render(<IndicatorAlertPopover sym="AAPL" onClose={() => {}} />)
-    expect(screen.getByTestId('alert-state-detail').textContent).toBe('no stored bars for AAPL on D')
+    expect(screen.getByTestId('alert-state-detail').textContent).toBe('No price data for this symbol on this timeframe yet.')
   })
 
   it('⛔ CONTROL: a HEALTHY row shows no lifecycle line — even when it carries a detail', () => {

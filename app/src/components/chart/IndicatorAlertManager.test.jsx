@@ -26,6 +26,7 @@
 // shows a `state_detail`" proves nothing unless a HEALTHY row carrying one
 // demonstrably does not.
 
+import { plainFaultSentence } from './alertState'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
@@ -173,7 +174,7 @@ describe('🔴 the manager lists EVERY symbol — the filter is lifted', () => {
 })
 
 describe('🔴 a member DISCOVERS a mute alert here — `state` / `state_detail`', () => {
-  it('⭐ a `needs_attention` row surfaces the sweep\'s own sentence, verbatim', async () => {
+  it('⭐ a `needs_attention` row surfaces a plain sentence picked from the sweep\'s own diagnosis', async () => {
     // 🔴 THIS IS WHY THE SCREEN EXISTS. `sweep_silent_alerts` diagnoses a mute
     // alert every five minutes and writes the cause; the popover renders it for
     // ONE symbol, and this is where a member finds it for the other eleven —
@@ -182,9 +183,10 @@ describe('🔴 a member DISCOVERS a mute alert here — `state` / `state_detail`
     served = [alertRow({ id: 5, sym: 'NVDA', state: 'needs_attention', state_detail: SWEEP_DETAIL })]
     mount()
     const line = await screen.findByTestId('alert-state-detail')
-    // ⛔ EQUALITY. A client-side summary ("this alert is broken") would be a
-    // second, rotting description of a diagnosis the server already wrote.
-    expect(line.textContent).toBe(SWEEP_DETAIL)
+    // (UX audit 2026-12-27) a MEMBER reads one plain sentence picked from the sweep's text (alertState.jsx
+    // plainFaultSentence); the raw diagnosis is shown to admins only (IndicatorAlertsSection.test.jsx covers that).
+    expect(line.textContent).toBe(plainFaultSentence('needs_attention', SWEEP_DETAIL))
+    expect(line.textContent).not.toMatch(/ZoneInfo/)
     expect(line.getAttribute('data-state')).toBe('needs_attention')
     // …on the row for the symbol nothing is charting.
     expect(within(document.querySelector('[data-alert-id="5"]')).getByTestId('alert-state-detail'))

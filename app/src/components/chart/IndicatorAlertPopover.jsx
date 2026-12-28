@@ -35,6 +35,7 @@ import {
 } from '../../hooks/useIndicatorAlerts'
 import { formatET } from '../../utils/timeAgo'
 import AlertStateLine from './alertState'
+import { friendlyIndicatorLabel, isUserAddressLabel } from './alertLabel'
 import { instancesForAddress } from './engine/alertSets'
 import { getDefinition } from './engine/nativeRegistry'
 import {
@@ -870,7 +871,10 @@ export default function IndicatorAlertPopover({
             // module that evaluates it, so the name a user reads and the number
             // that fired come from the same field. The catalog label remains
             // the fallback for a row served before this shipped.
-            const indLbl = a.instance_label || labelForAlert(a)
+            // (UX audit 2026-12-27) a member's own formula is served with its `u_…` address as the label: the catalog's
+            // name for it instead, and never the bare id (alertLabel.js)
+            const indLbl = friendlyIndicatorLabel(
+              (isUserAddressLabel(a.instance_label) ? null : a.instance_label) || labelForAlert(a), null)
             // ⭐ P1 — a yes/no output's alert reads as its policy ("Becomes
             // true"), never as "Crosses above @ 0.5": the decoder is not a level.
             const rowPolicy = takesTriggerPolicy(byAddress.get(a.indicator)?.output_type)

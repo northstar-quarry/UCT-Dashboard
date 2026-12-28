@@ -23,6 +23,7 @@
  * is true, and pins the absence as a DECISION rather than letting it read as a
  * hole nobody noticed.
  */
+import { recentFailures, FAILURE_SHOW_DAYS } from './AlertBell'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -254,5 +255,21 @@ describe('AlertBell — undelivered alerts have a surface', () => {
     // The reason is still where the next reader of NavBar will meet it.
     expect(desktop).toMatch(/AlertBell/)
     expect(desktop).toMatch(/temporarily removed/i)
+  })
+})
+
+// ── (UX audit 2026-12-27) a delivery failure leaves the banner after a week ──
+describe('recentFailures: the "not delivered" banner ages out', () => {
+  const now = Date.UTC(2026, 11, 27, 18)
+  const day = 86400
+  it('keeps a failure from this week (seconds or ms) and drops one 35 days old', () => {
+    const fresh = { id: 1, fired_at: now / 1000 - 2 * day }
+    const freshMs = { id: 2, fired_at: now - 6 * day * 1000 }
+    const old = { id: 3, fired_at: now / 1000 - 35 * day }
+    expect(recentFailures([fresh, freshMs, old], now).map((f) => f.id)).toEqual([1, 2])
+    expect(FAILURE_SHOW_DAYS).toBe(7)
+  })
+  it('a row with no readable time is kept, never hidden by a guess', () => {
+    expect(recentFailures([{ id: 4 }, { id: 5, fired_at: 'x' }], now).map((f) => f.id)).toEqual([4, 5])
   })
 })

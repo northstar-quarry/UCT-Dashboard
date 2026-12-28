@@ -37,7 +37,27 @@ test('indicator alerts are listed on /alerts: headline, off state, the fault sen
   const rsi = screen.getByRole('link', { name: /^NVDA: RSI 14 crosses_above @ 70 · 1D\. Open on the chart/ })
   expect(rsi.getAttribute('href')).toBe('/charts?sym=NVDA')
   expect(screen.getByRole('link', { name: /^AMD: sma crosses_below · 1h, off\./ })).toBeTruthy()
-  expect(screen.getByText(/No stored bars for AMD on 1h\./)).toBeTruthy()
+  // a member reads the plain sentence, not the server's diagnosis (UX audit 2026-12-27)
+  expect(screen.getByText('No price data for this symbol on this timeframe yet.')).toBeTruthy()
+  expect(screen.queryByText(/No stored bars for AMD/)).toBeNull()
+})
+
+test('an admin reads the plain sentence AND the server\'s own diagnosis, verbatim', async () => {
+  ui({ id: 1, role: 'admin' })
+  expect(await screen.findByText('No price data for this symbol on this timeframe yet.')).toBeTruthy()
+  expect(screen.getByTestId('alert-state-raw').textContent).toBe('No stored bars for AMD on 1h.')
+})
+
+test('a raw engine fault and a custom formula\'s id never reach a member (the audit\'s row)', async () => {
+  m.alerts = [{
+    id: 9, sym: 'SPY', indicator: 'u_88083e00787b.value', instance_label: 'u_88083e00787b.value', condition: 'above',
+    threshold: 0, tf: 'D', active: true, created_at: 1766500000, state: 'needs_attention',
+    state_detail: 'runtime:server-engine-mismatch — the runtime service runs another engine (a deploy is in progress), so nothing is computed) [gate:server-run]',
+  }]
+  ui()
+  expect(await screen.findByText('Paused while we update. It starts again on its own.')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/u_88083e00787b|server-engine-mismatch|\[gate:/)
+  expect(screen.getByRole('link', { name: /^SPY: Custom indicator above @ 0 · D\./ })).toBeTruthy()
 })
 
 test('On / Off and Delete are the desktop doors, per alert', async () => {

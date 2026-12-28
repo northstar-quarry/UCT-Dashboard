@@ -39,6 +39,7 @@ import { formatET } from '../../utils/timeAgo'
 import UIcon from '../ui/UIcon'
 import styles from './IndicatorAlertManager.module.css'
 import { stillWatchingWords } from './alertStillWatching'
+import useAlertHeadline from '../../hooks/useAlertHeadline'
 
 /** Alerts grouped by symbol.
  *
@@ -68,16 +69,9 @@ export function groupBySymbol(alerts) {
   }))
 }
 
-/** One row's headline. `instance_label` is computed SERVER-SIDE from the row's
- *  own `params_json` by the module that evaluates it, so "RSI(7)" and the number
- *  that fires come from the same field; the raw address is the fallback for a
- *  row served before that shipped. ⛔ No second parameter table here — that twin
- *  is what `list_for_user` was written to retire. */
-export function headline(a) {
-  const label = a.instance_label || a.indicator
-  const thr = a.threshold !== null && a.threshold !== undefined ? ` @ ${a.threshold}` : ''
-  return `${label} ${a.condition}${thr} · ${a.tf}`
-}
+// `headline` lives in ./alertLabel.js (no React, no hooks: the alert lists and the hook that names a member's own
+// formula share it); re-exported here for its existing importers.
+export { headline } from './alertLabel'
 
 export default function IndicatorAlertManager() {
   // ⛔ NO CHART ID. `useIndicatorAlerts(null)` keys on the bare
@@ -85,6 +79,7 @@ export default function IndicatorAlertManager() {
   // — every alert this member owns, scoped and global alike. Passing one here
   // would narrow the one screen whose entire purpose is not to narrow.
   const { alerts, isLoading } = useIndicatorAlerts()
+  const titleOf = useAlertHeadline()
 
   const groups = useMemo(() => groupBySymbol(alerts), [alerts])
   const attention = useMemo(() => alerts.filter(alertNeedsAttention).length, [alerts])
@@ -133,7 +128,7 @@ export default function IndicatorAlertManager() {
                   data-sym={sym}
                 >
                   <div className={styles.main}>
-                    <div className={styles.headline}>{headline(a)}</div>
+                    <div className={styles.headline}>{titleOf(a)}</div>
                     <div className={styles.sub}>
                       {/* ⭐ WHICH CHART. A scoped alert shows on ONE chart, so
                           this list is the only place it is discoverable at all —

@@ -13,7 +13,7 @@ import { useContext, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AuthContext } from '../context/AuthContext'
 import { useIndicatorAlerts, toggleIndicatorAlert, deleteIndicatorAlert } from '../hooks/useIndicatorAlerts'
-import { headline } from '../components/chart/IndicatorAlertManager'
+import useAlertHeadline from '../hooks/useAlertHeadline'
 import AlertStateLine from '../components/chart/alertState'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import haptics from '../components/mobile/haptics'
@@ -35,6 +35,7 @@ export function indicatorRows(list) {
 
 function Section({ docked = false, shownSym = null, onShow }) {
   const { alerts } = useIndicatorAlerts()
+  const headline = useAlertHeadline()
   const [busy, setBusy] = useState(null)
   const rows = indicatorRows(alerts)
   if (!rows.length) return null
