@@ -24,6 +24,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   prefetchBarsToIDB: () => {},
   newestBarWhy: () => (st.newestWhy === 'none' ? null : st.newestWhy ?? 'no-proof'),   // ('none': no refusal, null)
   heldRows: () => st.rows ?? 0,   // rows unknown here: the cover rule (COVER_ROWS) is useSymbolHandoff.coverRows.test.jsx's
+  extBandCutOf: () => st.extCut ?? 0,   // (2026-12-26) the rows the extended-hours band cut took (reducer `extCut`)
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../components/chart/engine/serverCompute', () => ({
@@ -55,7 +56,7 @@ const switchTo = (tf, to = 'B') => {
 }
 
 beforeEach(() => {
-  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null, rows: 0 })
+  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null, rows: 0, extCut: 0 })
   sw.on = true
   why.mockClear()
   liveTiming.mockReset()
@@ -105,7 +106,7 @@ describe('the switch records whether the device painted it', () => {
   it('(2026-12-10) a hang says what kept its rows off the screen: `hold`', async () => {
     vi.useFakeTimers()
     const hung = async (over) => {
-      Object.assign(st, { displayable: false, device: false, verdict: { paints: false, reason: 'held:rest', held: 'rest' }, prepared: 'authoritative', rows: 1005, newestWhy: undefined, ...over })
+      Object.assign(st, { displayable: false, device: false, verdict: { paints: false, reason: 'held:rest', held: 'rest' }, prepared: 'authoritative', rows: 1005, newestWhy: undefined, extCut: 0, ...over })
       await load()
       switchTo('5')
       await act(async () => { await vi.advanceTimersByTimeAsync(4100) })
@@ -113,6 +114,8 @@ describe('the switch records whether the device painted it', () => {
     }
     expect(await hung({})).toEqual([['hang', 'behind:no-proof']])
     expect(await hung({ rows: 468 })).toEqual([['hang', 'short:468/600']])
+    // (2026-12-26, review of #6538 F6) a short hold on a key the extended-hours band cut shortened names the cut
+    expect(await hung({ rows: 468, extCut: 546 })).toEqual([['hang', 'short:468/600:ext-band=546']])
     // (2026-12-14) a reported short copy of this page's answer is shown at REPORTED_HOLD_MAX_MS, and the record says so
     expect(await hung({ rows: 468, newestWhy: 'none' })).toEqual([['authoritative', 'released:short:468/600']])
     expect(await hung({ prepared: null })).toEqual([['hang', 'unreported']])
