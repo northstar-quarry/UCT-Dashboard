@@ -128,7 +128,7 @@
   align-items: center;
   gap: 7px;
   padding: 7px 14px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   color: var(--text-bright);
@@ -140,7 +140,7 @@
 }
 
 .logTradeBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
 }
 
@@ -368,14 +368,14 @@
 /* A window opened from the Journal hangs on <body>, so it is reached through the mark on <html> (JournalLayout.jsx). */
 .root :global(.btn-primary),
 :global(html[data-journal-page] [role='dialog'] .btn-primary) {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border-color: transparent;
   box-shadow: none;
 }
 .root :global(.btn-primary:hover:not(:disabled)),
 :global(html[data-journal-page] [role='dialog'] .btn-primary:hover:not(:disabled)) {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
 }
 /* The browser's own controls (radios, tick boxes, the lists a select opens) follow the theme: on a computer they were

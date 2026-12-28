@@ -118,7 +118,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.assist:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.assist:hover:not(:disabled) { background: var(--set-soft-hi); }
 @media (max-width: 1024px) {
   .assist { min-height: var(--tap-min); }
 }
@@ -133,7 +133,7 @@
 .suggestBtn {
   align-self: flex-start;
   padding: 5px 10px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   color: var(--text);
   font-family: var(--font-sans);

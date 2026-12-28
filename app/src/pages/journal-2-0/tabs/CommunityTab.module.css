@@ -96,12 +96,12 @@
 }
 
 .sortPillActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 
 .sortPillActive:hover {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .grid {

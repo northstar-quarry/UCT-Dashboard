@@ -1,14 +1,15 @@
 /* The Help menu (Release 2 spec B6; mock-up 01). UCT Signature: a graphite panel, grey group labels in sentence
    case, soft rows of words and no icons (the approved style has none in an action menu). Wider than 1024 it is a popover beside the rail's Help row or under a page's own "?"; at
    1024 and narrower the same rows sit in the house bottom sheet (.sheet, .inSheet). The graphite is fixed (the
-   --signature-* names, like the chart menus and the report panel), so it reads the same on every app theme.
+   --signature-* names, like the chart menus and the report panel), so it reads the same on every app theme; opened from
+   a page whose own menus wear the theme (the Journal), it wears it too (data-menus, styles/signature.css).
    Gold marks one thing: something not yet read (a reply, a published week). Breakpoints: 640 and 1024 only. */
 .menu {
   position: fixed; z-index: var(--z-drawer); box-sizing: border-box;
   width: 248px; max-width: calc(100vw - 16px); padding: 6px;
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   background: var(--signature-panel); border: 1px solid var(--signature-outline); border-radius: 12px;
-  box-shadow: var(--shadow-popover); color-scheme: dark;
+  box-shadow: var(--shadow-popover); color-scheme: var(--pick-scheme, dark);
 }
 .list { display: flex; flex-direction: column; font-family: var(--font-sans); color: var(--signature-text); }
 .list:focus { outline: none; }

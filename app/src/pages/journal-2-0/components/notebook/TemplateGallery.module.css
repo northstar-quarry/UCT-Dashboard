@@ -97,7 +97,7 @@
 .chipActive,
 .chipActive:hover {
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   border-color: transparent;
   font-weight: 700;
   box-shadow: inset 0 -2px 0 var(--ut-gold);
@@ -246,7 +246,7 @@
 .primary {
   color: var(--text-bright);
   border-color: transparent;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
 }
 .danger {
   color: var(--error-ink);

@@ -96,13 +96,13 @@
   background: var(--bg-hover);
 }
 .btnPrimary {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border-color: transparent;
   color: var(--text-bright);
   font-weight: 600;
 }
 .btnPrimary:hover {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--set-soft-hi);
 }
 .btn:focus-visible,
 .btnPrimary:focus-visible,

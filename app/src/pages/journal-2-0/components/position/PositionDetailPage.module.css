@@ -79,7 +79,7 @@
   cursor: pointer;
 }
 
-.actionBtn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.actionBtn:hover { background: var(--set-soft-hi); }
 
 .price {
   font-size: 26px;
@@ -200,7 +200,7 @@
 }
 
 .tfBtnActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 

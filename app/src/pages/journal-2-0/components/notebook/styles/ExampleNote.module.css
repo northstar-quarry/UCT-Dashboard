@@ -10,7 +10,7 @@
 .btn { font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); cursor: pointer; }
 .btn:hover:not(:disabled) { border-color: var(--border-accent); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.primary { border-color: transparent; color: var(--text-bright); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.primary { border-color: transparent; color: var(--text-bright); background: var(--set-soft-hi); }
 
 .hint { margin: 0; font-size: 12px; color: var(--text-muted); }
 .error { margin: 0; color: var(--error-ink); font-size: 13px; }

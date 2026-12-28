@@ -529,6 +529,12 @@
 .ghost { display: flex; align-items: center; justify-content: center; border: 1.5px dashed color-mix(in srgb, var(--text, var(--set-text)) 35%, transparent);
   border-radius: 10px; background: color-mix(in srgb, var(--text, var(--set-text)) 4%, transparent); color: var(--text-muted, var(--set-dim)); font-size: 12px; pointer-events: none; }
 
+/* The place a card will drop into while it is moved or sized: the same quiet outline. The grid library's own mark is
+   plain red (a loss, everywhere else here), and the Charts board hides it, so without this it depended on which page
+   the member came from. */
+.board :global(.react-grid-placeholder) { border: 1.5px dashed color-mix(in srgb, var(--text, var(--set-text)) 35%, transparent); border-radius: 10px;
+  background: color-mix(in srgb, var(--text, var(--set-text)) 4%, transparent) !important; opacity: 1 !important; box-sizing: border-box; }
+
 /* ── A widget open in its own window leaves a note in its place. ── */
 .wPopped { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; }
 .popPage { min-height: 100vh; padding: 8px; display: flex; box-sizing: border-box; }
@@ -653,11 +659,12 @@
    quiet controls, the ranges and the A and L, can be read without the pointer on them. */
 :global([data-theme='light']) .chartHost > :global(.uct-chart-frame):not(:global([data-dn-borders='none']) *) { border-color: var(--set-line) !important; background-clip: padding-box; box-shadow: none; }
 :global([data-theme='light']) .chartHost[data-charts-theme='default'] { --pg-bg-elevated: var(--set-card); }
-.chartHost [data-guide='chart.scale'] { --widget-text: var(--chart-panel-ink-low, var(--signature-dim)); --widget-text-muted: var(--widget-text); }
+.chartHost [data-guide='chart.scale'] { --widget-text: var(--chart-panel-ink-low, var(--chart-quiet, var(--set-dim))); --widget-text-muted: var(--widget-text); }
 /* The built-in reds of the day's change, over the chart and in its title row, are a candle's: 3:1 and 4.3:1 as words on the
-   dark canvas. A red the member chose is theirs. */
+   dark canvas. A red the member chose is theirs. (--chart-down and --chart-quiet: JournalChart.jsx, read on the chart's
+   own canvas, which does not follow the app's theme.) */
 .chartHost [class*='_barChg_'][style*='196, 31, 45'],
-.chartHost [data-day-gain='down'][style*='223, 70, 70'] { color: var(--signature-down) !important; }
+.chartHost [data-day-gain='down'][style*='223, 70, 70'] { color: var(--chart-down, var(--set-down)) !important; }
 .chartHost > * { flex: 1 1 auto; min-height: 0; height: 100%; }
 /* A phone's chart is the Charts phone chart, in a card tall enough to read. */
 .chartHost[data-phone] { height: 440px; }

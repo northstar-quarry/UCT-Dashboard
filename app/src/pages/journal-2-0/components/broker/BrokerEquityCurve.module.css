@@ -55,7 +55,7 @@
 }
 
 .pill:hover { color: var(--text-bright); border-color: var(--border-accent); }
-.pillOn { color: var(--text); border-color: transparent; background: color-mix(in srgb, var(--text) 13%, transparent); }
+.pillOn { color: var(--text); border-color: transparent; background: var(--set-soft-hi); }
 
 .footnote {
   margin: 0;

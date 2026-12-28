@@ -36,7 +36,7 @@
 }
 .card:hover:not(:disabled) {
   border-color: var(--border-accent);
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 .card:disabled {
   opacity: 0.6;
@@ -50,7 +50,7 @@
    with the search box, which is where the keyboard really is -- two rings at once named two places. */
 .card[data-active='true'] {
   border-color: transparent;
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 .cardWhen {
@@ -337,7 +337,7 @@
 .chipActive,
 .chipActive:hover {
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   border-color: transparent;
   font-weight: 700;
   box-shadow: inset 0 -2px 0 var(--ut-gold);
@@ -386,13 +386,13 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   border-radius: 999px;
   cursor: pointer;
 }
 .galleryDoor:hover {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--set-soft-hi);
 }
 .galleryDoor:focus-visible {
   outline: 2px solid var(--ut-gold);

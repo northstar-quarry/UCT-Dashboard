@@ -64,14 +64,14 @@
   --set-rest: var(--text-muted);
   --set-faint: var(--text-muted);   /* #6b7280 read 3.4:1 on a hovered row of the tinted light themes */
   --set-soft: rgba(0, 0, 0, .045);
-  --set-soft-hi: rgba(0, 0, 0, .085);
+  --set-soft-hi: rgba(0, 0, 0, .072);   /* a chosen or pointed-at row: any darker and its quiet line fell under 4.5:1 on the tinted light themes */
   --set-soft-top: rgba(0, 0, 0, .07);
   --set-soft-top-hi: rgba(0, 0, 0, .11);
   --set-ring: rgba(0, 0, 0, .45);
   --set-square-ring: rgba(0, 0, 0, .28);
   --set-square-hover: rgba(0, 0, 0, .55);
   --set-square-on: rgba(0, 0, 0, .3);
-  --set-selected: var(--border);
+  --set-selected: color-mix(in srgb, var(--border) 75%, var(--bg-surface));   /* the line colour itself took gains and gold under 4.5:1 on the sandy themes */
   --set-good: var(--success-ink);
   --set-bad: var(--error-ink);
   --set-warn: var(--warn);          /* the dark amber read 1.5:1 on white */

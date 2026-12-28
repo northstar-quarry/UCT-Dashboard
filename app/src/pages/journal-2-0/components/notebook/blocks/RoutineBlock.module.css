@@ -21,7 +21,7 @@
 }
 .item:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 .item:disabled { cursor: default; opacity: .6; }
-.itemOn { border-color: transparent; background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 2px 0 0 var(--ut-gold); }
+.itemOn { border-color: transparent; background: var(--set-soft-hi); box-shadow: inset 2px 0 0 var(--ut-gold); }
 .readItem { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 13px; color: var(--text); }
 .box {
   display: inline-flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px;
@@ -33,7 +33,7 @@
 .partial { margin: 0; font-size: 13px; color: var(--text-muted); }
 .skip { justify-self: start; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 13px; }
 .skip:focus-visible, .tap:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
-.skipOn { font-weight: 600; border-color: transparent; background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
+.skipOn { font-weight: 600; border-color: transparent; background: var(--set-soft-hi); box-shadow: inset 0 -2px 0 var(--ut-gold); }
 .line { margin: 0; font-size: 13px; color: var(--text); text-decoration: none; }
 .milestone { color: var(--text-bright); font-weight: 600; }
 .feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 0; font-size: 13px; color: var(--text-muted); }
@@ -43,4 +43,4 @@
 /* Task 9.15 M-3: the vs P&L flip's own toggle (never the Skip control's classes, so a Skip restyle cannot reach it). */
 .toggle { justify-self: start; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 13px; }
 .toggle:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
-.toggleOn { font-weight: 600; border-color: transparent; background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
+.toggleOn { font-weight: 600; border-color: transparent; background: var(--set-soft-hi); box-shadow: inset 0 -2px 0 var(--ut-gold); }

@@ -75,7 +75,7 @@
 }
 .markDone {
   border-color: transparent;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
 }
 .action {
   padding: 4px 0;

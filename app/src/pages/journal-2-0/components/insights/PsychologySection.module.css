@@ -400,7 +400,7 @@
   justify-content: center;
   min-height: var(--tap-min, 44px);
   padding: 8px 20px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   color: var(--text-bright);
@@ -412,7 +412,7 @@
 }
 
 .pitchBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
 }
 

@@ -275,12 +275,12 @@
 }
 
 .pillActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 
 .pillActive:hover {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .helper {
@@ -325,7 +325,7 @@
 }
 
 .unitBtnActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 
@@ -551,7 +551,7 @@
 
 .primaryBtn {
   padding: 9px 22px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   border-radius: var(--radius-lg);
   color: var(--text);
@@ -562,7 +562,7 @@
 }
 
 .primaryBtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .primaryBtn:disabled,

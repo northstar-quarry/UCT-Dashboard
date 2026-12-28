@@ -65,16 +65,20 @@ COLLECT = r"""
   // the app's own left menu and the floating Compass cluster are not the Journal's: their colours are another page's work
   const chrome = [...document.querySelectorAll('nav')].filter(n => !n.closest('main')); document.querySelectorAll('[class*="navScrim"],[class*="orbCluster"],[class*="brandLogo"]').forEach(n => chrome.push(n))
   const skip = e => !!e.closest('[data-sweep-skip],script,style,noscript,template') || chrome.some(c => c.contains(e))
+  // A window, a menu, a pinned heading or the shade behind a window lies over the page on purpose: what is under it is neither
+  // read nor judged. Anything else over a word is a fault ("covered").
+  const LAYER = '[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=tooltip],[popover]'
+  const layered = (n, e) => { for (let a = n; a && !a.contains(e); a = a.parentElement) { const p = cs(a).position; if (p === 'fixed' || p === 'sticky' || a.matches(LAYER)) return true } return false }
   // what is painted over a point above `e`: a see-through layer, or a sibling mark of the same drawing, covers nothing
-  const coverOf = (e, x, y) => { for (let n = e; n; n = n.parentElement) if (cs(n).pointerEvents === 'none') return null
+  const coverOf = (e, x, y) => { for (let n = e; n; n = n.parentElement) if (cs(n).pointerEvents === 'none') { const top = document.elementFromPoint(x, y); return top && !top.contains(e) && layered(top, e) ? top : null }
     for (const n of document.elementsFromPoint(x, y)) { if (n === e || e.contains(n) || n.contains(e)) return null
       if (n.ownerSVGElement && n.ownerSVGElement === e.ownerSVGElement) continue
       const s = cs(n); if (+s.opacity < 0.05 || opac(n) < 0.05) continue
-      if (parse(s.backgroundColor)[3] > 0.3 || s.backgroundImage !== 'none' || /^(img|video|canvas|svg|path|circle|rect)$/i.test(n.tagName) || [...n.childNodes].some(c => c.nodeType === 3 && c.data.trim())) return path(n) }
+      if (parse(s.backgroundColor)[3] > 0.3 || s.backgroundImage !== 'none' || /^(img|video|canvas|svg|path|circle|rect)$/i.test(n.tagName) || [...n.childNodes].some(c => c.nodeType === 3 && c.data.trim())) return n }
     return null }
   const add = (e, kind, colour, r0, text) => { const r = seen(e, r0); const w = r.x1 - r.x0, h = r.y1 - r.y0; if (w < 3 || h < 5) return
-    const s = cs(e); const cover = coverOf(e, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)
-    const row = { k: kind, x: r.x0, y: r.y0, w, h, c: parse(colour), o: opac(e), fs: parseFloat(s.fontSize), fw: +s.fontWeight || 400, t: (text || '').trim().slice(0, 48), p: path(e), off: off(e), fade: r.fade, cover, blur: /blur\(/.test(s.filter) }
+    const s = cs(e); const cover = coverOf(e, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2); if (cover && layered(cover, e)) return
+    const row = { k: kind, x: r.x0, y: r.y0, w, h, c: parse(colour), o: opac(e), fs: parseFloat(s.fontSize), fw: +s.fontWeight || 400, t: (text || '').trim().slice(0, 48), p: path(e), off: off(e), fade: r.fade, cover: cover && path(cover), blur: /blur\(/.test(s.filter) }
     if (row.c[3] * row.o < 0.06) return                         // drawn invisible on purpose (an empty tick)
     out.texts.push(row); return row }
   const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const rng = document.createRange()
@@ -89,8 +93,9 @@ COLLECT = r"""
   for (const e of document.querySelectorAll('input,textarea')) { if (skip(e) || !shown(e)) continue; const r = e.getBoundingClientRect(); if (r.width < 8 || r.bottom < 0 || r.top > vh || ['checkbox', 'radio', 'range', 'color', 'file', 'hidden'].includes(e.type)) continue
     const inner = { left: r.left + 8, top: r.top + 3, right: r.right - 4, bottom: r.bottom - 3 }
     if (e.value) add(e, 'value', cs(e).color, inner, e.value); else if (e.placeholder) add(e, 'placeholder', getComputedStyle(e, '::placeholder').color, inner, e.placeholder) }
-  for (const e of document.querySelectorAll('button svg,a svg,[role=button] svg,[role=tab] svg,[role=menuitem] svg')) { if (skip(e) || !shown(e)) continue; const r = e.getBoundingClientRect(); if (r.width < 6 || r.bottom < 0 || r.top > vh) continue
-    const own = e.querySelector('[stroke]:not([stroke=none]),[fill]:not([fill=none])') || e; const s = cs(own); const v = s.stroke !== 'none' && !s.stroke.startsWith('url') ? s.stroke : s.fill !== 'none' && !s.fill.startsWith('url') ? s.fill : null; if (v) add(e, 'icon', v, r, e.closest('button,a,[role]')?.getAttribute('aria-label') || '') }
+  for (const e of document.querySelectorAll('button svg,a svg,[role=button] svg,[role=tab] svg,[role=menuitem] svg')) { if (skip(e) || !shown(e)) continue; const r = e.getBoundingClientRect(); if (r.width < 6 || r.width > 44 || r.bottom < 0 || r.top > vh) continue
+    const ink = n => { const s = cs(n); return [s.stroke, s.fill].find(v => v && v !== 'none' && !v.startsWith('url') && parse(v)[3] > 0.2) }
+    const own = [...e.querySelectorAll('path,line,polyline,polygon,circle,ellipse,rect')].find(ink); if (own) add(e, 'icon', ink(own), r, e.closest('button,a,[role]')?.getAttribute('aria-label')) }
   for (const e of document.body.querySelectorAll('*')) { if (skip(e)) continue; const s = cs(e); if (s.display === 'none' || s.visibility === 'hidden') continue; const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue
     const bg = parse(s.backgroundColor), row = { p: path(e), x: r.left, y: r.top, w: r.width, h: r.height, col: null, bg: null, bd: null, gr: null }
     if (bg[3] > 0.02) row.bg = bg
@@ -98,7 +103,7 @@ COLLECT = r"""
     for (const k of ['Top', 'Right', 'Bottom', 'Left']) if (parseFloat(s[`border${k}Width`]) > 0 && s[`border${k}Style`] !== 'none') { const b = parse(s[`border${k}Color`]); if (b[3] > 0.02) { row.bd = b; break } }
     if ([...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) row.col = parse(s.color)
     if (row.bg || row.bd || row.col || row.gr) out.paint.push(row) }
-  const d = document.scrollingElement; out.wide = Math.max(0, d.scrollWidth - innerWidth)
+  const d = document.scrollingElement || document.documentElement; out.wide = Math.max(0, d.scrollWidth - innerWidth)
   return out
 }
 """
@@ -137,7 +142,7 @@ def over(top, alpha, under):
 
 
 def behind(img, t):
-    """The commonest colour in the word's own box: what is really behind it."""
+    """The commonest colour in the word's own box that is not the word's own ink (a big figure can fill most of its box): what is really behind it."""
     import numpy as np
     x0, y0, x1, y1 = int(t["x"]), int(t["y"]), int(t["x"] + t["w"] + 0.999), int(t["y"] + t["h"] + 0.999)
     px = img[max(0, y0):y1, max(0, x0):x1, :3].reshape(-1, 3)
@@ -146,11 +151,19 @@ def behind(img, t):
     q = (px.astype(np.int32) >> 2)
     key = (q[:, 0] << 12) | (q[:, 1] << 6) | q[:, 2]
     vals, counts = np.unique(key, return_counts=True)
-    return tuple(float(v) for v in px[key == vals[counts.argmax()]].mean(axis=0))
+    top = None
+    for i in counts.argsort()[::-1][:6]:
+        colour = tuple(float(v) for v in px[key == vals[i]].mean(axis=0))
+        top = top or colour
+        if counts[i] < 0.12 * len(px):
+            break
+        if t["c"][3] * t["o"] < 0.95 or max(abs(colour[k] - t["c"][k]) for k in range(3)) > 10:
+            return colour
+    return top
 
 
 def unreadable(t, img):
-    if t["fade"] or t["off"] or t["o"] < 0.05 or t.get("blur"):
+    if t["fade"] or t["off"] or t["o"] < 0.05 or t.get("blur") or t.get("cover"):
         return None
     bg = behind(img, t)
     if bg is None:

@@ -179,13 +179,13 @@
 }
 
 .ctaPrimary {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   color: var(--text-bright);
 }
 
 .ctaPrimary:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
 }
 

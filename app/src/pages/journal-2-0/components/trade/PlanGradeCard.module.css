@@ -86,7 +86,7 @@
 }
 .setupChip { margin-top: 10px; }
 .actionBtn:hover:not(:disabled),
-.setupChip:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.setupChip:hover { background: var(--set-soft-hi); }
 .actionBtn:disabled { opacity: 0.6; cursor: default; }
 
 .linkBtn {

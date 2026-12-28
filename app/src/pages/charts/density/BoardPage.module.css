@@ -22,7 +22,7 @@
 .thumb { flex: 0 0 64px; width: 64px; border-radius: 5px; overflow: hidden; }
 .lookText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .lookName { font-size: 12.5px; font-weight: 600; color: var(--menu-text, #ededed); }
-.lookBlurb { font-size: 11px; color: var(--pick-hint, #8f8b82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lookBlurb { font-size: 11px; color: var(--pick-dim, #8f8b82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .check { flex-shrink: 0; color: var(--menu-text, #ededed); }
 
 .rowBtn {

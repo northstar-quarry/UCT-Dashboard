@@ -168,13 +168,13 @@
 }
 
 .checkBtnPrimary {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   color: var(--text-bright);
 }
 
 .checkBtnPrimary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
 }
 
@@ -216,7 +216,7 @@
   height: 40px;
   margin-bottom: 4px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid var(--border-accent);
 }
 
@@ -262,13 +262,13 @@
 }
 
 .pathBtnPrimary {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   color: var(--text-bright);
 }
 
 .pathBtnPrimary:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
 }
 
@@ -366,7 +366,7 @@
 
 .regimePill {
   padding: 3px 10px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-pill);
   font-size: 12px;

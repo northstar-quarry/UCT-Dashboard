@@ -132,7 +132,7 @@
 .draftBannerBtnPrimary {
   border-color: transparent;
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
 }
 /* I-A: the refused-copy offer's own classes live in RefusedCopyOffer.module.css (its own chunk);
    this one is shared with the editor's door (NoteEditorPage.jsx, RefusedCopyDoor). */
@@ -156,7 +156,7 @@
 .lockBannerError { color: var(--error-ink); }
 .lockBannerBtn {
   margin-left: auto;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   color: var(--text-bright);
   padding: 4px 10px;
@@ -372,7 +372,7 @@
   text-underline-offset: 2px;
 }
 .toolBtnActive {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
 }
 /* G-131 (second finding): a tool that the schema refuses in the current
@@ -1024,7 +1024,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.linkedTradeChip:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.linkedTradeChip:hover { background: var(--set-soft-hi); }
 .linkedTradeChipMuted {
   display: inline-flex;
   align-items: center;

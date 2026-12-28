@@ -57,6 +57,13 @@
 // "Stop Dist" -> "Stop dist", "B/E Sell" -> "B/E sell". Read off the snapshot diff line by line; nothing else differs:
 // the per-click digests moved because they hash the whole table. TradesTable and the empty states are untouched.
 //
+// RE-RECORDED ONCE, BY CAUSE, 2026-12-28 (colours that follow every theme). PositionsTable's six gold row icons take their
+// golds from `--icon-gold*` (components/ui/UIcon.jsx), with the old values behind them, read off the snapshot diff tag by tag:
+//     <stop stop-color="#a8823a">  ->  <stop stop-color="var(--icon-gold-1, #a8823a)">   (and the other four, and the icon's glow)
+// A dark theme draws the same gold as before; a light one a darker gold, because the pale one was under 2:1 on a light page.
+// Nothing else differs: the per-click digests moved because they hash the whole table. TradesTable and both empty states
+// are untouched.
+//
 // What it pins, per grid, from ONE fixture built to hit every branch the
 // comparator has (null, '', ties that reach the tiebreak, text vs numeric, the
 // option row, the unstopped row, the unpriced row):

@@ -32,6 +32,6 @@
   cursor: pointer;
 }
 .noteRow:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
 }

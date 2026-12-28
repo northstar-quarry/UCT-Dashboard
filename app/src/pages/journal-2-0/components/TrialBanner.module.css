@@ -16,7 +16,7 @@
 }
 .banner:hover {
   border-color: var(--border-accent);
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 .mark {
   display: inline-flex;

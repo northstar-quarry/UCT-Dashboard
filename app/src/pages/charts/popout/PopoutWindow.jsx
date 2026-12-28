@@ -221,14 +221,22 @@ function syncStyles(src, dst) {
 
   // Theme lives on <html data-theme> / body classes, and the design tokens hang
   // off :root — without these the popup renders unstyled-light against the app's
-  // dark canvas.
-  dst.documentElement.className = src.documentElement.className
-  for (const attr of Array.from(src.documentElement.attributes)) {
-    if (attr.name.startsWith('data-')) {
-      dst.documentElement.setAttribute(attr.name, attr.value)
+  // dark canvas. A tinted theme (Navy, Cream...) keeps its colors in <html style>,
+  // so that comes along too, and all of it again whenever the theme changes.
+  const root = src.documentElement
+  const wearTheme = () => {
+    const to = dst.documentElement
+    to.className = root.className
+    for (const { name } of Array.from(to.attributes)) {
+      if (name.startsWith('data-') && !root.hasAttribute(name)) to.removeAttribute(name)
     }
+    for (const attr of Array.from(root.attributes)) {
+      if (attr.name.startsWith('data-') || attr.name === 'style') to.setAttribute(attr.name, attr.value)
+    }
+    if (!root.hasAttribute('style')) to.removeAttribute('style')
+    dst.body.className = src.body.className
   }
-  dst.body.className = src.body.className
+  wearTheme()
 
   const base = dst.createElement('style')
   base.textContent = `
@@ -246,7 +254,12 @@ function syncStyles(src, dst) {
     }
   })
   observer.observe(src.head, { childList: true })
-  return () => observer.disconnect()
+  const themeObserver = new MutationObserver(() => {
+    try { wearTheme() } catch { /* the window is closing */ }
+  })
+  themeObserver.observe(root, { attributes: true })
+  themeObserver.observe(src.body, { attributes: true, attributeFilter: ['class'] })
+  return () => { observer.disconnect(); themeObserver.disconnect() }
 }
 
 function readCssText(styleNode) {

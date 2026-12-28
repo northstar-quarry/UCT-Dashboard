@@ -199,13 +199,13 @@
   background: var(--bg-hover);
 }
 .btnPrimary {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border-color: transparent;
   color: var(--text-bright);
   font-weight: 600;
 }
 .btnPrimary:hover:not([aria-disabled='true']) {
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--set-soft-hi);
 }
 .btnDanger {
   border-color: var(--error-ink);
@@ -265,7 +265,7 @@
 }
 .chip[aria-pressed='true'],
 .day[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
   color: var(--text-bright);
   font-weight: 600;

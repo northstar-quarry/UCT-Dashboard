@@ -80,7 +80,8 @@ function px(value, vars) {
 const last = (decls, ...props) => [...decls].reverse().find((d) => props.includes(d.prop)) || null
 
 function isLargeText(decls, vars) {
-  const size = px(last(decls, 'font-size')?.value, vars)
+  let size = null
+  try { size = px(last(decls, 'font-size')?.value, vars) } catch { /* a size worked out on the page: counted as small */ }
   const weight = last(decls, 'font-weight')?.value || ''
   const bold = /bold/.test(weight) || Number(weight) >= 700
   return size != null && (size >= 24 || (size >= 18.66 && bold))

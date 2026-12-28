@@ -84,7 +84,7 @@
   padding: 6px 14px;
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   font-size: 13px;
   font-weight: 600;
@@ -109,7 +109,7 @@
 /* Selected speed: filled, bold and check-marked (BarReplay.jsx), never colour alone. */
 .speedOn {
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   border-color: transparent;
   font-weight: 700;
   box-shadow: inset 0 -2px 0 var(--ut-gold);

@@ -36,7 +36,7 @@
 }
 
 .addBtn {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border: none;
   padding: 6px 12px;
@@ -98,7 +98,7 @@
 }
 
 .emptyBtn {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border: 1px solid transparent;
   padding: 8px 14px;
@@ -109,7 +109,7 @@
 }
 
 .emptyBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .tableWrap {
@@ -315,7 +315,7 @@
 .miniBtn:hover { background: var(--bg-hover); }
 
 .miniBtnGold {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border: none;
 }

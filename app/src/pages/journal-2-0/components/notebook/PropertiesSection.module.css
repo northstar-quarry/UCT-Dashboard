@@ -109,7 +109,7 @@
   cursor: pointer;
 }
 .pickerItem:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 .newPropForm {
   display: flex;
@@ -131,7 +131,7 @@
 }
 .newPropCreate {
   min-height: 32px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border: none;
   border-radius: var(--radius-sm, 4px);

@@ -17,7 +17,7 @@ p.muted { margin: 0 0 12px; }
 
 .primaryBtn {
   border: 0;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
   border-radius: var(--radius-md, 8px);
   padding: 7px 14px;
@@ -26,7 +26,7 @@ p.muted { margin: 0 0 12px; }
   font-weight: 600;
   cursor: pointer;
 }
-.primaryBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.primaryBtn:hover:not(:disabled) { background: var(--set-soft-hi); }
 .primaryBtn:disabled { opacity: 0.6; cursor: default; }
 
 .grid {

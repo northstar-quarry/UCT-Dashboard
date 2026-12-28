@@ -33,7 +33,7 @@
 
 .emptyZone:hover {
   border-color: var(--border-accent);
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .emptyIcon { opacity: 0.9; margin-bottom: 2px; }
@@ -129,7 +129,7 @@
 
 .addTile:hover {
   border-color: var(--border-accent);
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 /* ── Status / error ─────────────────────────────────────────────────── */

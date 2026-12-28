@@ -246,7 +246,7 @@
 
 .save {
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
 }
 

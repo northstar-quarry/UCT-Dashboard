@@ -57,7 +57,7 @@
   border-radius: var(--radius-lg);
   cursor: pointer;
 }
-.customizeBtn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.customizeBtn:hover { background: var(--set-soft-hi); }
 @media (max-width: 1024px) {
   .customizeBtn { min-height: var(--tap-min); }
 }
@@ -74,7 +74,7 @@
   cursor: pointer;
 }
 
-.navBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.navBtn:hover:not(:disabled) { background: var(--set-soft-hi); }
 
 .navBtn:disabled {
   opacity: 0.35;
@@ -112,7 +112,7 @@
 .headActions > button:hover:not(:disabled),
 .headActions > * > button:hover:not(:disabled),
 .headActions .cardActions > button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 /* ── Outcome header ─────────────────────────────────────────────────── */
@@ -323,7 +323,7 @@
   cursor: pointer;
 }
 
-.stopSave { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-bright); }
+.stopSave { background: var(--set-soft-hi); color: var(--text-bright); }
 .stopCancel { background: transparent; color: var(--text-muted); }
 
 /* ── Chart ──────────────────────────────────────────────────────────── */
@@ -354,7 +354,7 @@
 }
 
 .tfBtnActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 

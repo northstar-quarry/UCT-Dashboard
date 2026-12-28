@@ -270,7 +270,7 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
    declarations at equal specificity — the Done button's gold was dead CSS
    (panel finding). */
 .toolBtnActive {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border-color: var(--border-accent);
 }
@@ -335,7 +335,7 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   pointer-events: none;
 }
 

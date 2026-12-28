@@ -309,6 +309,33 @@ describe('PopoutWindow', () => {
       document.head.removeChild(style)
     }
   })
+
+  it('wears the app theme, a tinted one too, and changes with it', async () => {
+    const fake = makeFakeWindow()
+    openSpy = vi.spyOn(window, 'open').mockReturnValue(fake)
+    const html = document.documentElement
+    const to = fake.document.documentElement
+    html.dataset.theme = 'oled'
+    html.dataset.appTheme = 'navy'
+    html.style.setProperty('--bg', '#0b1220')
+
+    try {
+      render(<PopoutWindow><p>x</p></PopoutWindow>)
+      expect(to.dataset.theme).toBe('oled')
+      expect(to.style.getPropertyValue('--bg'), 'a tinted theme keeps its colors in the style attribute').toBe('#0b1220')
+
+      html.dataset.theme = 'light'
+      delete html.dataset.appTheme
+      html.removeAttribute('style')
+      await vi.waitFor(() => expect(to.dataset.theme).toBe('light'))
+      expect(to.dataset.appTheme, 'what the app took off comes off here too').toBeUndefined()
+      expect(to.style.getPropertyValue('--bg')).toBe('')
+    } finally {
+      delete html.dataset.theme
+      delete html.dataset.appTheme
+      html.removeAttribute('style')
+    }
+  })
 })
 
 describe('PopoutWindow names and placement', () => {

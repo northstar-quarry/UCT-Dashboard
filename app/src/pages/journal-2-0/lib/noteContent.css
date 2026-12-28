@@ -570,7 +570,7 @@ mark.uct-hl-blue { background-color: var(--info-border); }
    vertical padding widens the press area to the 44px floor without moving the line. */
 .ProseMirror .tickerChip {
   border-radius: 4px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   cursor: pointer;
 }

@@ -44,7 +44,7 @@
 .bandNow[data-held] { color: var(--text-muted); font-style: italic; }
 .cells { flex: 1; display: grid; }
 .cells i { border-right: 1px solid transparent; background-clip: padding-box; background-color: color-mix(in srgb, var(--text) 9%, transparent); }
-.cells i[data-tier='a'] { background-color: color-mix(in srgb, var(--text) 18%, transparent); }
+.cells i[data-tier='a'] { background-color: var(--set-soft-hi); }
 .cells i[data-tier='g1'] { background-color: color-mix(in srgb, var(--vis-up) 42%, transparent); }
 .cells i[data-tier='g2'] { background-color: color-mix(in srgb, var(--vis-up) 70%, transparent); }
 .cells i[data-tier='g3'] { background-color: var(--vis-up); }

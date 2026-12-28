@@ -100,7 +100,7 @@
   min-height: 34px;
   border-radius: 9px;
   border: 1px solid transparent;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   font-family: inherit;
   font-size: 12px;
@@ -110,7 +110,7 @@
 }
 
 .copyBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
   color: var(--text-bright);
 }

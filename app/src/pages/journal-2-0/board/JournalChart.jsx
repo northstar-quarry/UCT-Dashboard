@@ -97,7 +97,8 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
     <WorkspaceContext.Provider value={value}>
       <ChartHostOverlayContext.Provider value={overlay}>
         {/* data-charts-theme: in a light theme the chart's title rows are the page's, not the dark canvas's (ChartsWorkspace.module.css) */}
-        <div className={s.chartHost} data-charts-theme={chartsTheme} data-testid="journal-chart" data-sym={shown || ''} data-phone={phone ? '' : undefined}>
+        <div className={s.chartHost} data-charts-theme={chartsTheme} data-testid="journal-chart" data-sym={shown || ''} data-phone={phone ? '' : undefined}
+          style={{ '--chart-down': ink.loss, '--chart-quiet': ink.flat }}>
           {phone
             ? <Suspense fallback={null}><MobileChartsApp embedded widgets={[widget]} onOptsChange={(_id, opts) => onOptsChange(opts)} onColorChange={noop} onRemove={noop} onAddWidget={noop} /></Suspense>
             : <WidgetHost widget={widget} onOptsChange={onOptsChange} onReplaceWidget={onReplaceWidget} onColorChange={noop} noTabs uctFrame integratedChartHeader hostChrome={chrome} />}

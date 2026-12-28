@@ -41,7 +41,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid var(--border-accent);
   color: var(--text-bright);
   font-size: 11px;
@@ -51,7 +51,7 @@
   min-height: 28px;
 }
 .valueChip:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 /* One pill per selected option (select: always 1, multi_select: N) --
    label + a small color dot, mirroring Board view's column-header dot
@@ -220,7 +220,7 @@
   cursor: pointer;
 }
 .filterApply {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border: none;
 }

@@ -97,14 +97,14 @@
 }
 .tfPill:hover { border-color: var(--border-accent); }
 .tfPillActive {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   border-color: transparent;
   color: var(--text-bright);
   box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 .insertBtn {
   margin-top: 6px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   color: var(--text-bright);
   border-radius: 7px;
@@ -113,7 +113,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.insertBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.insertBtn:hover:not(:disabled) { background: var(--set-soft-hi); }
 .insertBtn:disabled { opacity: 0.45; cursor: default; }
 .insertedMsg { color: var(--set-up); font-size: 11px; }
 

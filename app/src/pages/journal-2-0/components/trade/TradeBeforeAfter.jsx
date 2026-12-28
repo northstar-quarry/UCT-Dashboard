@@ -97,13 +97,16 @@ function FrozenChart({ symbol, day, markers, priceLines, label }) {
   )
 }
 
-export default function TradeBeforeAfter({ tradeId }) {
-  const on = beforeAfterEnabled()
-  const key = on && tradeId != null ? `/api/j2/notebook-visual-playbook/trades/${encodeURIComponent(tradeId)}/before-after` : null
+// Its own component below, so that with the gate off nothing is read, the member's chart colours included.
+export default function TradeBeforeAfter(props) {
+  return beforeAfterEnabled() ? <BeforeAfter {...props} /> : null
+}
+
+function BeforeAfter({ tradeId }) {
+  const key = tradeId != null ? `/api/j2/notebook-visual-playbook/trades/${encodeURIComponent(tradeId)}/before-after` : null
   const { data, error, mutate } = useSWR(key, getJson, { revalidateOnFocus: false })
   const titleId = useId()
   const canvas = useChartCanvas(), ink = useTradeInk()
-  if (!on) return null
 
   const trade = data?.trade
   const plan = data?.plan

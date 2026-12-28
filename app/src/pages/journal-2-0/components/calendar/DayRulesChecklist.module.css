@@ -127,7 +127,7 @@
 
 .addBtn {
   padding: 8px 14px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   color: var(--text);
   font-family: inherit;
@@ -243,6 +243,6 @@
 :global([data-jboard-part]) .checkbox:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 50%, transparent); outline-offset: 2px; }
 :global([data-jboard-part]) .count { font-family: inherit; font-variant-numeric: tabular-nums; }
 :global([data-jboard-part]) .removeBtn { flex: none; border-color: transparent; background: transparent; }
-:global([data-jboard-part]) .removeBtn:hover { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text-bright); border-color: transparent; }
+:global([data-jboard-part]) .removeBtn:hover { background: var(--set-soft-hi); color: var(--text-bright); border-color: transparent; }
 :global([data-jboard-part]) .addMine { margin: 0; border-color: transparent; background: color-mix(in srgb, var(--text) 6%, transparent); }
-:global([data-jboard-part]) .addMine:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); }
+:global([data-jboard-part]) .addMine:hover:not(:disabled) { background: var(--set-soft-hi); }

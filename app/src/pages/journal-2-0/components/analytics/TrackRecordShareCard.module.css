@@ -39,7 +39,7 @@
   padding: 8px 18px;
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   font-size: 13px;
   font-weight: 600;

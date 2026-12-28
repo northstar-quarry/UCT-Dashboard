@@ -678,17 +678,21 @@
    Rail: `pages/charts/lightChrome.b2.test.js`. */
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-day-gain='up'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-day-gain='up'],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-day-gain='up'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-day-gain='up'] { color: var(--success-ink) !important; }
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-day-gain='down'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-day-gain='down'],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-day-gain='down'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-day-gain='down'] { color: var(--danger-ink) !important; }
 :global([data-ticker-hub-chart]) .chartDayGainExt,
 :global([data-ticker-popup-chart]) .chartDayGainExt,
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop .chartDayGainExt,
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop .chartDayGainExt { background: var(--bg-surface); }
 /* The delisted badge's gold is an inline literal (#c9a84c, 2.3:1 on white): on an app-surface
    header it takes the surface's own gold, with its border and wash derived from it. */
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-delisted],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-delisted],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-delisted],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-delisted] {
   color: var(--ut-gold) !important;
   border-color: color-mix(in srgb, var(--ut-gold) 45%, transparent) !important;
@@ -709,24 +713,31 @@
    Rail: `components/TickerPopup.chartHeaderInk.test.js`. */
 :global([data-ticker-hub-chart]) .chartHeaderTop [data-testid='sym-label'],
 :global([data-ticker-popup-chart]) .chartHeaderTop [data-testid='sym-label'],
+:global([data-theme='light']) .paneHeadScope .chartHeaderTop [data-testid='sym-label'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .chartHeaderTop [data-testid='sym-label'] { color: var(--text-bright) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal,
 :global([data-ticker-popup-chart]) .chartMetaVal,
+:global([data-theme='light']) .paneHeadScope .chartMetaVal,
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal { color: var(--text-bright) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-meta-key='mcap'],
 :global([data-ticker-hub-chart]) .chartMetaVal[data-meta-key='earn'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-meta-key='mcap'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-meta-key='earn'],
+:global([data-theme='light']) .paneHeadScope .chartMetaVal[data-meta-key='mcap'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-meta-key='mcap'],
+:global([data-theme='light']) .paneHeadScope .chartMetaVal[data-meta-key='earn'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-meta-key='earn'] { color: var(--info) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-meta-key='rating'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-meta-key='rating'],
+:global([data-theme='light']) .paneHeadScope .chartMetaVal[data-meta-key='rating'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-meta-key='rating'] { color: var(--accent) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-sign='pos'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-sign='pos'],
+:global([data-theme='light']) .paneHeadScope .chartMetaVal[data-sign='pos'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-sign='pos'] { color: var(--success-ink) !important; }
 :global([data-ticker-hub-chart]) .chartMetaVal[data-sign='neg'],
 :global([data-ticker-popup-chart]) .chartMetaVal[data-sign='neg'],
+:global([data-theme='light']) .paneHeadScope .chartMetaVal[data-sign='neg'],
 :global([data-theme='light']) [data-charts-theme='default'] .widget .chartWidget > .tfBar .chartMetaVal[data-sign='neg'] { color: var(--danger-ink) !important; }
 
 /* The hub's 1D/1W/1M chips measured 32-35 x 40 (390) and x 18 (834) in WebKit: on the touch
@@ -2820,7 +2831,25 @@
   border-radius: 0;
   box-shadow: none;
 }
-:global([data-theme='light']) .widgetIntegrated.paneHeadScope { box-shadow: none; }
+/* (2026-12-28) On the LIGHT app theme it follows the page, as the board chart's header does (B2, above). It sat on the
+   member's own canvas, usually a dark chart, with the page's inks: the timeframes, the clock and the info strip read
+   1.1 to 2.8:1. The canvas vars are inline on this scope (ChartPane ownHeadStyle), so these are `!important`. Its inline
+   chart colours (day change, title, info values) take the app-surface inks in the lists above.
+   Rail: pages/charts/lightChrome.b2.test.js. */
+:global([data-theme='light']) .widgetIntegrated.paneHeadScope {
+  box-shadow: none;
+  --widget-canvas: var(--bg-elevated) !important;
+  --widget-divider: var(--border) !important;
+  --widget-divider-strong: var(--border-accent) !important;
+  --chart-title-ink: var(--text-bright) !important;
+  --widget-text: var(--text-muted) !important;
+  --widget-text-strong: var(--text-bright) !important;
+  --widget-accent: var(--ut-gold) !important;
+  --widget-accent-bg: var(--ut-gold-dim) !important;
+  --widget-row-hover: var(--bg-hover) !important;
+  --widget-popup-bg: var(--bg-elevated) !important;
+  --widget-popup-border: var(--border-accent) !important;
+}
 .widgetIntegrated.paneHeadScope .chartHeaderTop { cursor: auto; }
 
 /* ═══ Top-bar menus — Widgets · Layouts · Tools (owner 11-14) ═══════════════════════════

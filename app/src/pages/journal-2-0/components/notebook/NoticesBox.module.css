@@ -104,7 +104,7 @@ a.title:focus-visible {
 .board .row + .row { border-top-color: color-mix(in srgb, var(--text) 8%, transparent); }
 .board a.title:hover { color: var(--text-heading); }
 .board .dismiss { border-color: transparent; background: color-mix(in srgb, var(--text) 6%, transparent); }
-.board .dismiss:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.board .dismiss:hover { background: var(--set-soft-hi); }
 .board :is(.title, .dismiss):focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 50%, transparent); }
 
 @media (max-width: 1024px) {

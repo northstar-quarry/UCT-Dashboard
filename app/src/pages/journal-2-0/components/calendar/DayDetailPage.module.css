@@ -337,7 +337,7 @@
   cursor: pointer;
 }
 
-.dayCardBtn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.dayCardBtn:hover { background: var(--set-soft-hi); }
 .dayCardBtn:disabled { opacity: 0.5; cursor: default; }
 
 .dayCardErr {

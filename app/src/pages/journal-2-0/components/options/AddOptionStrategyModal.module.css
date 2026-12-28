@@ -178,7 +178,7 @@
   font-size: 9px;
   font-weight: 600;
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid var(--border-accent);
   border-radius: 3px;
   vertical-align: middle;
@@ -267,7 +267,7 @@
 
 .pillActive,
 .pillActive:hover {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 
@@ -322,7 +322,7 @@
 }
 
 .addLegBtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .addLegBtn:disabled {
@@ -511,7 +511,7 @@
 
 .primaryBtn {
   padding: 9px 22px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   border-radius: var(--radius-lg);
   color: var(--text-bright);

@@ -22,7 +22,7 @@
   min-height: 44px;
 }
 .row:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 .rowMain {
   flex: 1;

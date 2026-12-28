@@ -21,7 +21,7 @@
 
 .cardMine {
   border-color: transparent;
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 

@@ -5,7 +5,7 @@
   background: color-mix(in srgb, var(--text) 6%, transparent) !important;
 }
 .quiet button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 11%, transparent) !important;
+  background: var(--set-soft-hi) !important;
 }
 .read { margin-top: 8px; }
 .updated { margin: 0; font-size: 12px; color: var(--text-muted); }

@@ -55,7 +55,8 @@ describe('HoldingsList', () => {
     renderList(<HoldingsList positions={positions} optionStrategies={[]} prices={prices} />)
     let syms = screen.getAllByTestId('holding-sym').map((el) => el.textContent)
     expect(syms).toEqual(['AAPL', 'TSLA'])          // 1100 > 950
-    fireEvent.change(screen.getByLabelText('Sort holdings'), { target: { value: 'symbol' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Sort by/ }))
+    fireEvent.click(screen.getByRole('option', { name: 'Symbol' }))
     fireEvent.click(screen.getByRole('button', { name: /direction/i }))  // desc → asc
     syms = screen.getAllByTestId('holding-sym').map((el) => el.textContent)
     expect(syms).toEqual(['AAPL', 'TSLA'])

@@ -57,7 +57,7 @@
   cursor: pointer;
 }
 .thumbs .act { min-width: 32px; padding: 0 8px; color: var(--text-muted); }
-.act:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text-bright); }
+.act:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--text-bright); }
 .act[aria-pressed='true'] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
 .act[data-main] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
 .act[data-main='danger'] { background: color-mix(in srgb, var(--error-ink) 8%, transparent); color: var(--error-ink); }

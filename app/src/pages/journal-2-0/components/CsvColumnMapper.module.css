@@ -128,7 +128,7 @@
 
 .primaryBtn {
   padding: 8px 18px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   border-radius: var(--radius-lg);
   color: var(--text);

@@ -41,7 +41,7 @@ const FIXED = {
   'lib/accountColors.js': "the member's own color for an account, a dot beside its name",
   'lib/tweetImportHelpers.js': 'the round picture an author without one gets, white initials on it',
   // the value a chart falls back to where there is no page to read (a test, a server render)
-  'lib/chartInk.js': 'fallbacks', 'lib/tradeInk.js': 'fallbacks', 'lib/planColors.js': 'fallbacks', 'board/windows.jsx': 'fallbacks',
+  'lib/chartInk.js': 'fallbacks', 'lib/planColors.js': 'fallbacks', 'board/windows.jsx': 'fallbacks',
   'components/notebook/BarReplay.jsx': 'fallback', 'components/notebook/NoteGraphView.jsx': 'fallbacks',
 }
 const LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b(?![\w-])|\b(?:rgba?|hsla?)\([^()]*\)/gi
@@ -100,8 +100,9 @@ describe('every colour in the Journal is the theme\'s', () => {
   })
 
   // ── reading it ──
-  // Rules that do not sit on the page, and the one line that is only a card lifting under the pointer.
-  const NOT_ON_THE_PAGE = /^(?:components\/ReportPage|components\/WrappedDoor)\.module\.css|^board\/Board\.module\.css \.w(?::hover|\[data-card='bare'\])/
+  // Rules that do not sit on the page, the one line that is only a card lifting under the pointer, and a choice in a
+  // table's row, which is a word until the pointer or the keyboard is on it.
+  const NOT_ON_THE_PAGE = /^(?:components\/ReportPage|components\/WrappedDoor)\.module\.css|^board\/Board\.module\.css \.(?:w(?::hover|\[data-card='bare'\])|part:not\(\[data-market\]\) tbody select:not\(:hover, :focus\)$)/
   it('every word, field and focus mark reads in every theme', () => {
     const themes = signatureThemes()
     expect(Object.keys(themes).length).toBeGreaterThan(50)

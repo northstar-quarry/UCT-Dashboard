@@ -17,7 +17,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   border: none;
   padding: 9px 16px;
@@ -26,7 +26,7 @@
   font-size: 13px;
   font-weight: 600;
 }
-.primaryBtn:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.primaryBtn:hover { background: var(--set-soft-hi); }
 .primaryBtn:disabled { opacity: 0.5; cursor: default; }
 .secondaryBtn {
   display: inline-flex;

@@ -90,7 +90,7 @@
 }
 
 .primaryBtn {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   border-radius: var(--radius-lg);
   padding: 8px 16px;
@@ -144,7 +144,7 @@
 }
 
 .viewBtnActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 

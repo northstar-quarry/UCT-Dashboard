@@ -6,8 +6,9 @@
 // (lib/displayPrefs.js).
 //
 //   4.5:1  every ink on every surface a word rests on: the page, a card, a raised box, a well, a soft fill;
-//   4.4:1  the reading inks on a row that is chosen or under the pointer (the lightest ground there is), and
-//   3.9:1  the faintest ink and the coloured ones there.
+//   4.5:1  the reading inks on a row that is chosen or under the pointer (the strongest ground there is) as well,
+//   4.2:1  the coloured ones there, and
+//   3.9:1  the faintest one, which is why a chosen row's second line is --set-dim, never --set-faint.
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -72,9 +73,10 @@ describe('the Signature names read in every theme', () => {
       expect(low.ratio, JSON.stringify(low)).toBeGreaterThanOrEqual(4.5)
     })
     it(`${pair}: and still reads on a row that is chosen or under the pointer`, () => {
-      const reading = worst(pair, READING, CHOSEN); const coloured = worst(pair, COLOURED, CHOSEN)
-      expect(reading.ratio, JSON.stringify(reading)).toBeGreaterThanOrEqual(4.4)
-      expect(coloured.ratio, JSON.stringify(coloured)).toBeGreaterThanOrEqual(3.8)
+      const reading = worst(pair, READING, CHOSEN); const coloured = worst(pair, COLOURED.filter(i => i !== '--set-faint'), CHOSEN); const faint = worst(pair, ['--set-faint'], CHOSEN)
+      expect(reading.ratio, JSON.stringify(reading)).toBeGreaterThanOrEqual(4.5)
+      expect(coloured.ratio, JSON.stringify(coloured)).toBeGreaterThanOrEqual(4.2)
+      expect(faint.ratio, JSON.stringify(faint)).toBeGreaterThanOrEqual(3.9)
     })
   }
   it('control: the colours the Journal used to fix for a dark card fail in a light theme, and so does the old red', () => {

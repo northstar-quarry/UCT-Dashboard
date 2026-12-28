@@ -129,7 +129,7 @@
 
 .addBtn, .uploadBtn {
   padding: 8px 12px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   color: var(--text);
   font-family: inherit;

@@ -29,7 +29,7 @@
 .trigger:hover {
   color: var(--text-bright);
   border-color: var(--border-accent);
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .trigger:focus-visible {
@@ -130,13 +130,13 @@
 }
 
 .save {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid var(--border-accent);
   color: var(--text-bright);
 }
 
 .save:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
   border-color: var(--border-accent);
 }
 

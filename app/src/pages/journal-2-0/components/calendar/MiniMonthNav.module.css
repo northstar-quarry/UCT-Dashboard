@@ -33,7 +33,7 @@
   padding: 0;
 }
 
-.navBtn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.navBtn:hover { background: var(--set-soft-hi); }
 
 .dowRow {
   display: grid;
@@ -74,14 +74,14 @@
 }
 
 .cellCurrent {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
   font-weight: 600;
   box-shadow: inset 0 -2px 0 var(--ut-gold);
 }
 
 .cellCurrent:hover {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
   box-shadow: inset 0 -2px 0 var(--ut-gold);
 }

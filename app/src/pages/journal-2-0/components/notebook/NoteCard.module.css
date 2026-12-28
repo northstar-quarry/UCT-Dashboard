@@ -94,13 +94,13 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   border-radius: var(--radius-sm, 6px);
   cursor: pointer;
 }
 .restoreBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 /* Wave 5 bulk operations — the checkbox sits BESIDE the card (a checkbox
@@ -209,13 +209,13 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text-bright);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: 1px solid transparent;
   border-radius: var(--radius-sm, 6px);
   cursor: pointer;
 }
 .shelfBtn:hover {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 /* Notebook simplify, Task 3: in a row, Unarchive sits at the row's end rather than under it. */
 .shelfRow {

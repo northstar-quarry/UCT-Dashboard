@@ -65,7 +65,7 @@
 }
 
 .pillActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 
@@ -228,7 +228,7 @@
 }
 
 .toggleOn {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   border-color: transparent;
   color: var(--text);
 }
@@ -372,7 +372,7 @@
 }
 
 .miniPillActive {
-  background: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
 }
 

@@ -27,7 +27,7 @@
 
 .primary {
   padding: 8px 14px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   color: var(--text);
   font-family: inherit;
@@ -145,7 +145,7 @@
 /* The account in use: the Selected tone, not a button that does something. */
 .smallBtn[aria-pressed='true'] {
   border-color: transparent;
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--set-soft-hi);
 }
 
 /* Inside a Journal board widget (UCT Signature): one card of hairline rows, never a box inside a box. */
@@ -172,7 +172,7 @@
   border-color: transparent;
 }
 :global([data-jboard-part]) .smallBtn:hover {
-  background: color-mix(in srgb, var(--text) 11%, transparent);
+  background: var(--set-soft-hi);
 }
 
 .danger:hover {

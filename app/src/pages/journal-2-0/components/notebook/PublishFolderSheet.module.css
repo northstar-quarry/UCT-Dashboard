@@ -47,7 +47,7 @@
 }
 .action:hover { border-color: var(--border-accent); }
 .action:disabled { opacity: 0.55; cursor: default; }
-.primary { border-color: transparent; font-weight: 600; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.primary { border-color: transparent; font-weight: 600; background: var(--set-soft-hi); }
 .action:focus-visible,
 .field:focus-visible {
   outline: 2px solid var(--accent);

@@ -161,6 +161,23 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     expect(read('components/chart/pane/ChartIdentityRow.jsx')).toMatch(/data-delisted=""/)
   })
 
+  it('a chart opened off /charts wears the same light header: its own canvas vars are overruled, its inline colours too', () => {
+    // (2026-12-28) since 2026-12-19 a pane off the board (a trade, a note, a ticker window) draws the board's header in a scope
+    // of its own, with the vars of its canvas inline: a dark chart's header, in the light page's inks (1.1 to 2.8:1).
+    const pane = ruleFor(WS, `${LIGHT} .widgetIntegrated.paneHeadScope`).find((d) => d.has('--widget-canvas'))
+    expect(pane, 'the light pane header block is gone').toBeTruthy()
+    const src = read('components/chart/pane/headerChrome.js')
+    const fn = src.slice(src.indexOf('export function chromeStyleVars'), src.indexOf('/** The chart HEADER\'s ink'))
+    const inline = new Set([...[...fn.matchAll(/'(--widget-[\w-]+)'/g)].map((m) => m[1]), ...Object.keys(SITE_HEADER_INK)])
+    expect(inline.size, 'the inline header vars were found').toBeGreaterThan(9)
+    for (const t of inline) expect(pane.get(t), t).toMatch(/^var\(--(?!pg-)[\w-]+\)\s*!important$/)
+    // each inline chart colour the board's light header overrules, this one does as well, with the same ink
+    const board = rules(WS).filter(([sels]) => sels.some((s) => s.startsWith(`${SCOPE} .chartWidget > `) && /\[data-|\.chartMetaVal|\.chartDayGainExt/.test(s.slice(SCOPE.length))))
+    expect(board.length).toBeGreaterThan(8)
+    for (const [sels] of board) expect(sels.some((s) => s.startsWith(`${LIGHT} .paneHeadScope `)), sels.join(', ')).toBe(true)
+    expect(read('components/chart/pane/ChartPane.jsx')).toMatch(/\$\{styles\.widgetIntegrated\} \$\{styles\.paneHeadScope\}/)
+  })
+
   it('CONTROL: the dark widget ink fails on the light header (the arithmetic can fail)', () => {
     const fails = failures({ 'dark muted': DARK_BLOCK.get('--text-muted'), 'dark gold': DARK_BLOCK.get('--ut-gold') }, ['--bg-elevated'])
     expect(fails.some((f) => /^light dark muted /.test(f)), fails.join('\n')).toBe(true)

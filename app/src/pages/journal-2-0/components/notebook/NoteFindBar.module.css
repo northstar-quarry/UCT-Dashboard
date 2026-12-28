@@ -80,7 +80,7 @@
   text-underline-offset: 3px;
 }
 .caseBtnOn {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   box-shadow: inset 0 -2px 0 var(--ut-gold);
 }

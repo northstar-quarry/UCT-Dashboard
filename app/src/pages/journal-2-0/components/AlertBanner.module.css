@@ -52,7 +52,7 @@
   padding: 6px 14px;
   font-size: 12px;
   font-weight: 600;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text);
   border: none;
   border-radius: var(--radius-md);

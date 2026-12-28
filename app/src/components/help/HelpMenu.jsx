@@ -39,6 +39,7 @@ import { knownIssueLine } from './knownIssue'
 import useWhatsNew from './useWhatsNew'
 import { WHATS_NEW_TITLE, whatsNewRowName } from './whatsNewCopy'
 import styles from './HelpMenu.module.css'
+import { menusOf } from '../chart/menusOf'
 
 // The list of weeks is fetched as code on the first press of its row: the menu's own chunk stays as small as it was.
 const WhatsNewView = lazy(() => import('./WhatsNewView'))
@@ -64,6 +65,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
   const { pathname } = useLocation()
   const known = knownIssueLine(status)
   const inSheet = useIsTouch()                       // 1024 and narrower: the bottom sheet
+  const menus = menusOf(returnTo)                    // 'theme' when a page whose own menus wear the member's theme opened it (the Journal)
   const hasShortcuts = useSyncExternalStore(subscribeHelpHosts, hasShortcutsHost, () => false)
   const listRef = useRef(null)
   const uid = useId()
@@ -278,6 +280,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
       aria-label={inSheet ? undefined : VIEW_TITLE[view]}
       tabIndex={-1}
       data-help-menu=""
+      data-menus={menus}
       data-help-view={view}
       data-report-skip=""
       data-help-anchored={!inSheet && anchored ? '' : undefined}
@@ -303,6 +306,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
       aria-orientation="vertical"
       tabIndex={-1}
       data-help-menu=""
+      data-menus={menus}
       data-report-skip=""
       data-help-anchored={!inSheet && anchored ? '' : undefined}
       className={`${styles.list} ${inSheet ? styles.inSheet : styles.menu}`}
@@ -355,9 +359,9 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
     // title of its own and its body stands still.
     return (
       <Sheet open onClose={closeSheet} variant="bottom-sheet" labelledByTitle returnFocusTo={returnTo}
-        title={inView ? undefined : <h2 className={styles.sheetTitle}>Help</h2>}
+        title={inView ? undefined : <h2 className={styles.sheetTitle} data-menus={menus}>Help</h2>}
         ariaLabel={inView ? VIEW_TITLE[view] : undefined}
-        className={`uct-sig ${styles.sheet}`} bodyClassName={inView ? styles.sheetBodyView : styles.sheetBody}>
+        className={`uct-sig ${menus ? '' : styles.sheet}`} bodyClassName={inView ? styles.sheetBodyView : styles.sheetBody}>
         {list}
       </Sheet>
     )

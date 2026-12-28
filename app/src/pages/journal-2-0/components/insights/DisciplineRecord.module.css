@@ -28,7 +28,7 @@
    muted text of its neighbours was about 1.1:1, so colour alone did not show it. */
 .toggleOn {
   border-color: var(--border-accent);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
   font-weight: 700;
 }

@@ -656,9 +656,12 @@
   border-radius: var(--jb-r-7);
   transition: background var(--duration-fast) ease;
 }
-:global([data-jboard]) .drillable:hover,
-:global([data-jboard]) .drillRow:hover {
+:global([data-jboard]) .drillable:hover {
   background: var(--set-soft);
+}
+/* a table's row is lit by its cells (board/Board.module.css): lit twice, its figures fell under 4.5:1 */
+:global([data-jboard]) .drillRow:hover {
+  background: none;
 }
 :global([data-jboard]) .drillable:focus-visible,
 :global([data-jboard]) .drillRow:focus-visible,

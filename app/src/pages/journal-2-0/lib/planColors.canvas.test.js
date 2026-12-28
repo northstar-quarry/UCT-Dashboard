@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { colorPlanAnnotations, planLineColor, PLAN_ROLE_FALLBACK, MUTED_FALLBACK } from './planColors'
+import { colorPlanAnnotations, DARK_PAIR, onChart, planLineColor, PLAN_ROLE_FALLBACK, MUTED_FALLBACK } from './planColors'
+import { contrastRatio } from '../../../lib/theme'
 import { replayPriceLines } from '../components/notebook/ChartPlanPanel'
 import { levelAnnotations, LEVEL_ROLES } from './tradeCanvas'
 import { planPriceLines as boardLines } from '../components/notebook/BoardCard'
@@ -47,6 +48,26 @@ describe('every colour handed to a chart is a colour a canvas can paint', () => 
     const m = root.match(/--text-muted:\s*(#[0-9a-fA-F]{6})/)
     expect(m).toBeTruthy()
     expect(MUTED_FALLBACK.toLowerCase()).toBe(m[1].toLowerCase())
+  })
+
+  // A dark chart on a light page takes the dark themes' own colours, so these are tokens.css, never a second opinion.
+  it('DARK_PAIR is what tokens.css gives the dark themes, for each pair a member can pick', () => {
+    const tokens = readFileSync(join(globalThis.process.cwd(), 'src', 'styles', 'tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const block = (at) => tokens.slice(at, tokens.indexOf('}', at))
+    const value = (css, name) => css.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1].toLowerCase()
+    const root = block(tokens.search(/^:root\s*\{/m))
+    expect([value(root, '--gain'), value(root, '--loss')]).toEqual(DARK_PAIR['green-red'])
+    const pair = block(tokens.search(/^:root\[data-updown=["']blue-orange["']\]\s*\{/m))
+    expect([value(pair, '--gain'), value(pair, '--loss')]).toEqual(DARK_PAIR['blue-orange'])
+    expect(DARK_PAIR['red-green']).toEqual([...DARK_PAIR['green-red']].reverse())
+  })
+
+  it('a colour for a chart is seen on that chart, whatever page it is on', () => {
+    for (const canvas of ['#17181a', '#000000', '#ffffff', '#f7f1e3', '#0b1f3a']) {
+      for (const token of ['--gain', '--loss', '--ut-gold', '--text-muted']) {
+        expect(contrastRatio(onChart(token, canvas), canvas), `${token} on ${canvas}`).toBeGreaterThanOrEqual(3)
+      }
+    }
   })
 
   it('the chart embed role lines, and the line colour for a role with no plan colour', () => {

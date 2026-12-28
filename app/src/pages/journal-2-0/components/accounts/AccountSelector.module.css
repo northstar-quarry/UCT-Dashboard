@@ -84,7 +84,7 @@
 
 .itemActive {
   border-color: transparent;
-  background: color-mix(in srgb, var(--text) 14%, transparent);
+  background: var(--set-soft-hi);
   box-shadow: inset 2px 0 0 var(--ut-gold);
 }
 
@@ -123,7 +123,7 @@
 .newBtn {
   width: 100%;
   padding: 8px 12px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: var(--set-soft-hi);
   border: none;
   color: var(--text);
   font-family: inherit;

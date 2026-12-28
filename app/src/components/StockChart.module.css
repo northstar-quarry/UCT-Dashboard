@@ -3,7 +3,7 @@
   position: relative;
   width: 100%;
   min-height: 200px;
-  background: #1a1c17;
+  background: var(--widget-canvas, #17181a);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
