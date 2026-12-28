@@ -109,10 +109,19 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
     A forced rebuild publishes a new build, and every open device then downloads the ext packs whole (322 MB: they have
     no delta). So the dry count of the ext packs is one LOCAL build of the published session, by the builder loop on a
     closed day: every pack is built and judged exactly as the nightly path does it, every line is logged, and nothing
-    is uploaded, named or pruned. Once per value of the variable (recorded BEFORE the work).
+    is uploaded, named or pruned (the build's own history asks run as in any build: `ffseed.ask_history`). Once per
+    value of the variable (recorded BEFORE the work). It is its OWN switch: it reads whatever FFSEED_SERVED says.
+    ⛔ THE PASS HOLDS THE BUILDER LOOP'S TURN (review M6b): no build, pre-open pass or held build's release runs
+    beside it. So it is begun only when none of them is due or waiting (`pass_room`: a held rebuild, the
+    extended-hours packs of the published session, the pre-open pass) and its reads END `PASS_MARGIN_S` before the
+    next of them is due (the pre-open pass's start, the next session's 04:00 ET, the next market hours); with less
+    than `PASS_MIN_S` of room it is not begun. The share steps and the 1m top-up, which hold no deadline of their
+    own, wait for it. With the vendor-fetch share above 5% the pace halves once: all of main + ext is then 9 to 10
+    hours, not 4.4 to 5.
   * THE DOOR. FFSEED_SERVED_DOOR=direct reads bars-api's own address (RAILWAY_SERVICE_BARS_API_URL, with the service
     bearer the tier's origin gate knows): the same route and store, no edge, so a slow read can no longer send an edge
-    location's member reads to web for 5 seconds. Default: the public door, as stage 1.
+    location's member reads to web for 5 seconds. Default: the public door, as stage 1. A 401 / 403 there is the
+    bearer refused: a failed try like any other (back-off, the breaker), never "not public" (review M6a).
   * FETCHES. An answer bars-api had to ask the vendor for (FETCH_LAYERS) is counted; more than 5% of them in 200
     answers halves the pace, once (a cold thin name's read is a first visit: it can make bars-api fetch and write).
     Measured 2026-12-28 on 40 ext symbols x 6 timeframes: 23 of 278 answers were such fetches (8%), 68 were the
@@ -134,7 +143,7 @@ import time
 import urllib.parse
 from array import array
 from collections import deque
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from api.services import ffseed_format as fmt
@@ -206,6 +215,9 @@ FETCH_LAYERS = frozenset({"fetch", "miss", "cold-wait", "cold-bg", "sd-partial",
 FETCH_WINDOW = 200                  # answers judged together
 FETCH_SHARE_MAX = 0.05              # more fetches than this in a window: the pace halves, once a build
 PASS_MAX_S = 12 * 3600              # the longest a dry pass reads (FFSEED_SERVED_PASS_MAX_S)
+PASS_MIN_S = 60 * 60                # a pass is not begun with less than this before the builder loop's next step
+#: ...and its reads end this long before that step: a build's own packs take about 25 minutes however few reads land
+PASS_MARGIN_S = 30 * 60
 PASS_ENV = "FFSEED_SERVED_PASS"
 _PASS_FILE = ".ffseed_served_pass"
 _STALE_MARK = re.compile(r'bars;desc="?stale-swr"?')
@@ -444,7 +456,7 @@ class Reader:
         self._workers: List[threading.Thread] = []
         self._front = 0                               # callers whose own reads go ahead of the queued ones (`front`)
         self.n = {"gets": 0, "ok": 0, "reread": 0, "stale": 0, "backoff": 0, "edge_web": 0, "slow": 0, "bursts": 0,
-                  "bare_401": 0, "fetches": 0, "fetch_slowed": 0}
+                  "bare_401": 0, "fetches": 0, "fetch_slowed": 0, "direct_refused": 0}
         #: {timeframe: {the serve layer the answer names (Server-Timing `bars;desc=`): answers}}: `sqlite` / `mem` are
         #: plain store reads; `stale-swr`, `sd-partial`, `fetch`, `cold-*` are answers behind which bars-api asked, or
         #: is asking, the vendor (the side effect a member's first visit has too). Counted, never a reason.
@@ -576,6 +588,12 @@ class Reader:
                 return Answer.no("warming")               # the server holds no rows of it yet (its own fetch runs)
             elif status in (400, 404, 422):
                 return Answer.no("refused")
+            elif status in (401, 403) and self._direct:
+                # (review M6a of #6676) bars-api's own address REFUSED the service bearer: the door is failing, for
+                # every symbol. No edge stamps an answer here, so this is never "a ticker the edge keeps from
+                # bars-api": a failed try (the back-off, the breaker, the third burst ends the reads).
+                with self._cv:
+                    self.n["direct_refused"] += 1
             elif status in (401, 403) and not edge:
                 # no `X-Bars-Edge` stamp: the edge never asked bars-api for this ticker (it sends UCT* and namespaced
                 # symbols to web, which answers only a signed-in member). Once more, then: not public.
@@ -1326,7 +1344,54 @@ def pass_due(now: Optional[datetime] = None) -> Optional[date]:
         return no("not the newest closed session")
     if ffseed._read_marker() < int(want.strftime("%Y%m%d")) or ffseed.should_build(now):
         return no("that session's build is not published yet")
+    room, what = pass_room(want, now)
+    if room < PASS_MIN_S:
+        return no(f"the builder loop's next step is too near: {what}")
     return want
+
+
+def pass_room(asof: date, now: Optional[datetime] = None) -> Tuple[float, str]:
+    """(seconds a pass of `asof` begun now may hold the builder loop's turn, what bounds it): 0.0 while another step of
+    the loop is due or waiting (a held rebuild, the extended-hours packs of the published session, the pre-open pass),
+    else the time to the nearest one that WILL be due: the pre-open pass's start, the next session's 04:00 ET (after it
+    this session can no longer be built), the next market hours. A step this cannot ask about counts as waiting.
+    (The nightly build of the next session comes after that session's 04:00 ET, so it is never the nearest.)"""
+    from api.services import ffseed, ffseed_eth, ffseed_intraday, ffseed_preopen
+    now = now or datetime.now(ffseed.ET)
+    ts = now.timestamp()
+    try:
+        if ffseed.read_held() is not None:
+            return 0.0, "a held rebuild waits for its W / M"
+        if ffseed_preopen.due(now) is not None:
+            return 0.0, "the pre-open pass is due"
+        if ffseed_eth.enabled():
+            main = ffseed._read_published_manifest() or {}
+            held = ffseed_eth._held()
+            iso = asof.isoformat()
+            if str(main.get("asof") or "") == iso and not ffseed_intraday.cannot_run(asof, ts):
+                if not held or str(held.get("asof") or "") < iso:
+                    if ffseed_eth._tries.get(iso, 0) < ffseed_eth.MAX_TRIES:
+                        return 0.0, "the extended-hours packs of the published session are not out yet"
+                elif ffseed_eth.rebuild_due(asof, main, held) is not None:
+                    return 0.0, "the extended-hours packs are to be built again"
+        bounds = [(float(ffseed_intraday.gap_end(asof)) - ts, "the next session's 04:00 ET")]
+        if ffseed_preopen.enabled():
+            st = ffseed_preopen.load_state()
+            done = st.get("asof") == asof.isoformat() and (st.get("done") or ffseed_preopen._tries(st, asof.isoformat())
+                                                           >= ffseed_preopen.MAX_TRIES)
+            if not done:
+                bounds.append((float(ffseed_preopen.start_ts(asof)) - ts, "the pre-open pass's start"))
+        t = now.astimezone(timezone.utc).replace(second=0, microsecond=0)
+        for _ in range(8 * 24 * 12):                       # the next market hours, to 5 minutes, a week ahead
+            t += timedelta(minutes=5)
+            if in_market_hours(t):
+                bounds.append(((t - now).total_seconds(), "the next market hours"))
+                break
+        room, what = min(bounds)
+        return max(0.0, room), f"{what} in {max(0.0, room):.0f} s"
+    except Exception:  # noqa: BLE001 - what cannot be asked counts as waiting: no pass
+        log.exception("[ffseed-served] the room for a pass could not be read (no pass now)")
+        return 0.0, "the builder loop's next step could not be read"
 
 
 def run_pass(asof: date) -> Optional[dict]:
@@ -1336,14 +1401,24 @@ def run_pass(asof: date) -> Optional[dict]:
     recorded as run BEFORE the work. Returns {pack: its report}, or None. Never raises."""
     from api.services import ffseed, ffseed_parallel
     raw = os.environ.get(PASS_ENV, "").strip()
-    if not _spend_pass(raw):
-        log.warning("[ffseed-served] the pass of %s could not be recorded in %s: not run (it would run every turn)",
-                    asof, _pass_path())
-        return None
     try:
         longest = max(60.0, float(os.environ.get("FFSEED_SERVED_PASS_MAX_S", "") or PASS_MAX_S))
     except (TypeError, ValueError):
         longest = float(PASS_MAX_S)
+    # (review M6b) the pass holds the loop's turn: its reads end before the next step of the loop is due. Read BEFORE
+    # the value is spent: a pass that is not begun can be asked again with the same value.
+    room, what = pass_room(asof)
+    if room < PASS_MIN_S:
+        log.warning("[ffseed-served] the pass of %s is not begun: the builder loop's next step is too near (%s)",
+                    asof, what)
+        return None
+    if room - PASS_MARGIN_S < longest:
+        longest = room - PASS_MARGIN_S
+        log.warning("[ffseed-served] the pass of %s reads for at most %.0f s: %s", asof, longest, what)
+    if not _spend_pass(raw):
+        log.warning("[ffseed-served] the pass of %s could not be recorded in %s: not run (it would run every turn)",
+                    asof, _pass_path())
+        return None
     runs: List[Run] = []
 
     def served(a: date, build: str, by_pack: Dict[str, List[str]]) -> Optional[Run]:

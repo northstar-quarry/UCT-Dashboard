@@ -8,10 +8,13 @@ What is pinned here (each proven able to fail):
   E7-E8   too many vendor fetches halve the pace; a deadline ends the reads
   E9-E11  the dry pass that publishes nothing: when it is due, that it uploads nothing, the builder loop's turn
   E12     the version 1 copy of an ext daily pack keeps exact counts
+  E6b     (review M6a) a refused bearer on the direct door is a failed try, never "not public"
+  E13-E14 (review M6b) the pass ends before the builder loop's next step is due, and is not begun while one waits
 """
 import hashlib
 import json
 import logging
+import time
 from datetime import date, datetime, timezone
 
 import pytest
@@ -22,6 +25,7 @@ from tests.test_ffseed_served import (ASOF, DAYS, DEPTH, NIGHT, Door, _bars, _bu
                                       _ok, _reader, _rth, _same_record)
 
 MAIN, EXT = ("AAA", "BBB"), ("XXX", "YYY", "ZZZ")
+_PASS_ROOM = sv.pass_room                                         # (the `due` fixture stands in for it)
 
 
 @pytest.fixture(autouse=True)
@@ -173,6 +177,33 @@ def test_E6_the_direct_door_is_bars_apis_own_address_and_the_bearer_goes_nowhere
         assert r.answer("5", "AAA").ok is ok
 
 
+def test_E6b_a_refused_bearer_on_the_direct_door_is_a_failed_try_never_not_public():
+    """(review M6a) No edge stamps an answer of bars-api's own address, so a 401 there read as "the edge keeps this
+    ticker from bars-api": two GETs and a 5 s pause a record, never a back-off, never the breaker: the pass crawled."""
+    door = Door(latency=0.0)
+    door.script[("AAA", "5")] = [(401, {}, b'{"detail":"origin gate"}')] * 9
+    r = _reader(door, [("5", "AAA")], direct=True)
+    r.wait("5", 1e9)
+    assert r.answer("5", "AAA").why == "http" and len(door.calls) == sv.ATTEMPTS
+    assert r.n["direct_refused"] == sv.ATTEMPTS and r.n["backoff"] == sv.ATTEMPTS and r.n["bare_401"] == 0
+    gaps = [round(b[0] - a[0], 3) for a, b in zip(door.calls, door.calls[1:])]
+    assert gaps == [5.0, 15.0, 45.0], "the back-off of any failed try"
+    # every symbol refused: the breaker ends the reads (the third burst), as for any failing door
+    door = Door(latency=0.0)
+    jobs = [("5", f"S{i:02d}") for i in range(40)]
+    for _tf, s_ in jobs:
+        door.script[(s_, "5")] = [(403, {}, b"")] * 9
+    r = _reader(door, jobs, direct=True)
+    r.wait("5", 1e9)
+    assert r.stopped == "door_failing" and r.n["bursts"] == sv.BREAKER_TRIPS and r.n["bare_401"] == 0
+    # CONTROL: the public door, the same answer: the edge never asked bars-api for this ticker (stage 1's rule)
+    door = Door(latency=0.0)
+    door.script[("AAA", "5")] = [(401, {}, b"")] * 9
+    r = _reader(door, [("5", "AAA")])
+    r.wait("5", 1e9)
+    assert r.answer("5", "AAA").why == "not_public" and len(door.calls) == 2 and r.n["direct_refused"] == 0
+
+
 # ---- load ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fetches, slowed", [(11, 1), (10, 0)])
@@ -216,6 +247,8 @@ def due(monkeypatch, tmp_path):
     monkeypatch.setattr(ffseed, "_read_marker", lambda: 20261120)
     monkeypatch.setattr(ffseed, "should_build", lambda now=None: False)
     monkeypatch.setattr(sv, "_pass_said", "")
+    # (review M6b) the builder loop's next step is far away unless a test says otherwise (E13, E14)
+    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (40 * 3600.0, "the next session's 04:00 ET in 144000 s"))
     return tmp_path
 
 
@@ -335,3 +368,86 @@ def test_E12_the_version_1_copy_of_an_ext_daily_keeps_exact_counts(monkeypatch):
         tr = fmt.read_trailer(data)
         assert entry["bars"] == sum(e[2] for e in tr["symbols"].values()) and entry["sha256"] == hashlib.sha256(data).hexdigest()
     assert len(fmt.read_served(packs["v2/ext/D"], "XXX")) == len(worker) + 1
+
+
+# ---- the pass ends before the builder loop's next step is due (review M6b of #6676) -----------------------------------
+
+@pytest.fixture
+def loop(monkeypatch, due):
+    """The builder loop's other steps, none of them due: Saturday noon ET, the pre-open pass of Friday done."""
+    from api.services import ffseed_eth, ffseed_intraday, ffseed_preopen
+    monkeypatch.setattr(sv, "pass_room", _PASS_ROOM)
+    monkeypatch.setattr(ffseed, "read_held", lambda: None)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: {"asof": "2026-11-20", "build": "B1", "tfs": {}})
+    monkeypatch.setattr(ffseed_preopen, "enabled", lambda: True)
+    monkeypatch.setattr(ffseed_preopen, "due", lambda now=None: None)
+    monkeypatch.setattr(ffseed_preopen, "load_state", lambda: {"asof": "2026-11-20", "done": True})
+    monkeypatch.setattr(ffseed_eth, "enabled", lambda: True)
+    monkeypatch.setattr(ffseed_eth, "_held", lambda: {"asof": "2026-11-20", "build": "E1", "main_build": "B1", "tfs": {"1": {}}})
+    monkeypatch.setattr(ffseed_eth, "rebuild_due", lambda asof, main, held, **kw: None)
+    monkeypatch.setattr(ffseed_intraday, "cannot_run", lambda asof, ts: None)
+    return monkeypatch
+
+
+def test_E13_the_room_of_a_pass_is_the_time_to_the_builder_loops_next_step(loop):
+    from api.services import ffseed_eth, ffseed_intraday, ffseed_preopen
+    fri = date(2026, 11, 20)
+    mon_4am = datetime(2026, 11, 23, 4, 0, tzinfo=ffseed.ET)
+    room, what = sv.pass_room(fri, SAT)
+    assert room == (mon_4am - SAT).total_seconds() == ffseed_intraday.gap_end(fri) - SAT.timestamp()
+    assert what.startswith("the next session's 04:00 ET in ") and sv.pass_due(SAT) == fri
+    # the pre-open pass of the session has not run: the pass must end before it starts (Saturday 01:30 ET)
+    loop.setattr(ffseed_preopen, "load_state", lambda: {})
+    night = datetime(2026, 11, 20, 23, 0, tzinfo=ffseed.ET)                # Friday 23:00 ET, the build out
+    room, what = sv.pass_room(fri, night)
+    assert room == 2.5 * 3600 and what == "the pre-open pass's start in 9000 s" and sv.pass_due(night) == fri
+    late = datetime(2026, 11, 21, 0, 45, tzinfo=ffseed.ET)                 # 45 minutes before it: too near
+    assert sv.pass_room(fri, late)[0] == 45 * 60 and sv.pass_due(late) is None
+    loop.setattr(ffseed_preopen, "load_state", lambda: {"asof": "2026-11-20", "done": False, "tries": ffseed_preopen.MAX_TRIES})
+    assert sv.pass_room(fri, night)[1].startswith("the next session's 04:00 ET"), "out of turns: it will not run"
+    # another step of the loop is due or waiting NOW: no pass
+    for patch, why in (
+            ((ffseed, "read_held", lambda: {"manifest": {}}), "a held rebuild waits for its W / M"),
+            ((ffseed_preopen, "due", lambda now=None: fri), "the pre-open pass is due"),
+            ((ffseed_eth, "_held", lambda: None), "the extended-hours packs of the published session are not out yet"),
+            ((ffseed_eth, "_held", lambda: {"asof": "2026-11-19"}), "the extended-hours packs of the published session are not out yet"),
+            ((ffseed_eth, "rebuild_due", lambda asof, main, held, **kw: ("main", ["5"])), "the extended-hours packs are to be built again"),
+            ((ffseed, "read_held", lambda: 1 / 0), "the builder loop's next step could not be read")):
+        with loop.context() as m:
+            m.setattr(*patch)
+            assert sv.pass_room(fri, SAT) == (0.0, why) and sv.pass_due(SAT) is None, why
+    assert sv.pass_due(SAT) == fri
+    # the extended-hours packs out of tries, or switched off, wait for nothing
+    with loop.context() as m:
+        m.setattr(ffseed_eth, "_held", lambda: None)
+        m.setitem(ffseed_eth._tries, "2026-11-20", ffseed_eth.MAX_TRIES)
+        assert sv.pass_room(fri, SAT)[0] > 0
+        m.setitem(ffseed_eth._tries, "2026-11-20", 0)
+        m.setattr(ffseed_eth, "enabled", lambda: False)
+        assert sv.pass_room(fri, SAT)[0] > 0
+    # the next market hours bound it too (a session whose 04:00 ET is further away than Monday 14:30Z: none here, so
+    # the bound is asked directly)
+    loop.setattr(ffseed_intraday, "gap_end", lambda asof: SAT.timestamp() + 30 * 86400)
+    room, what = sv.pass_room(fri, SAT)
+    assert what.startswith("the next market hours in ") and room == (datetime(2026, 11, 23, 14, 30, tzinfo=timezone.utc) - SAT).total_seconds()
+
+
+def test_E14_a_pass_reads_no_longer_than_its_room_and_is_not_spent_when_it_is_not_begun(monkeypatch, due, caplog):
+    seen = []
+    monkeypatch.setattr(ffseed, "build", lambda **kw: seen.append(kw["served"](date(2026, 11, 20), "B", {"5": ["AAA"]})))
+    monkeypatch.setattr(sv, "_begin", lambda a, build, by_pack, how, **kw: seen.append((how, kw)) or None)
+    t0 = time.time()
+    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (3 * 3600.0, "the pre-open pass's start in 10800 s"))
+    with caplog.at_level(logging.WARNING):
+        sv.run_pass(date(2026, 11, 20))
+    how, kw = seen[0]
+    assert how == "dry" and kw["budget"] == 3 * 3600 - sv.PASS_MARGIN_S == 9000
+    assert t0 + 9000 <= kw["deadline"] <= time.time() + 9000, "the reads end half an hour before that step"
+    assert any("reads for at most 9000 s: the pre-open pass's start" in r.getMessage() for r in caplog.records)
+    assert sv._pass_spent() == "2026-11-20#a"
+    # too little room: not begun, and the value is NOT spent (the same value runs on a later turn)
+    monkeypatch.setenv("FFSEED_SERVED_PASS", "2026-11-20#b")
+    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (sv.PASS_MIN_S - 1.0, "the pre-open pass's start in 3599 s"))
+    n = len(seen)
+    assert sv.run_pass(date(2026, 11, 20)) is None and len(seen) == n and sv._pass_spent() == "2026-11-20#a"
+    assert sv.PASS_MIN_S == 3600 and sv.PASS_MARGIN_S == 1800
