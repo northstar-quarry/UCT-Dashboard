@@ -4199,6 +4199,17 @@
       ]
     },
     {
+      "key": "uct.listPress.terminal",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "UCT Terminal",
+      "kind": "internal",
+      "label": "Terminal lists: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.listPress.themes",
       "store": "localStorage",
       "scope": "device-local",

@@ -32,7 +32,7 @@ export default function PanelSymbol({ sym, className = '', children = null }) {
   const words = watchMarkWords(mark)
   const classes = `${styles.link} ${current ? styles.current : ''} ${className}`
   return (
-    <button type="button" className={words ? `${classes} ${styles.marked}` : classes} onClick={() => run(`$${name}`)}
+    <button type="button" data-loads={name} className={words ? `${classes} ${styles.marked}` : classes} onClick={() => run(`$${name}`)}
       onPointerEnter={() => primeSoloCharts(name)}
       aria-current={current ? 'true' : undefined}
       title={`Load ${name} into the linked panels${words ? `. ${words.title}.` : ''}`}

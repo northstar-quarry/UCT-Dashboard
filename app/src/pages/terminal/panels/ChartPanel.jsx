@@ -26,9 +26,13 @@ import StockChart from '../../../components/StockChart'
 import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
 import { PaintMemberContext } from '../../../components/chart/paintLog'
-import { registerSoloPrime } from '../../../components/chart/soloPrime'
+import { registerSoloPrime, registerSoloRows, soloRowTfs } from '../../../components/chart/soloPrime'
 import { registerTypedChart } from '../../../components/chart/soloTyped'
 import useSoloSwitch from '../../../components/chart/useSoloSwitch'
+import { useRowPress } from '../../../components/chart/useRowPress'
+import { listPressOn } from '../../../components/chart/listPressSwitch'
+import { fetchTf } from '../../../components/chart/timeframes'
+import { prefetchBarOnIntent } from '../../../utils/barsWarm'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import { BoardVisibilityContext, boardHiddenNow } from '../../../components/chart/boardVisibility'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
@@ -44,11 +48,13 @@ import styles from './ChartPanel.module.css'
 /** The Terminal's hidden-layer budget (doubleBuffer.acquireShadow's scope): every Terminal price chart shares it. */
 export const TERMINAL_SHADOW_SCOPE = Object.freeze({ terminal: true })
 // the double buffer's link label for a Terminal chart (doubleBufferEligible asks for one): the hidden layer only ever holds
-// what the command line names (no list publishes rows around a Terminal chart's symbol)
+// what the command line names, or the row of a linked list a mouse rests on or presses (no list publishes the rows around it)
 const TERMINAL_LAYER_GROUP = 'terminal'
 const SLOTS = [0, 1]
 // the settings both layers' charts read (StockChart's own keyed reader): the flip proof compares the ones a layer drew under
 const SETTINGS_KEYS = ['chart_settings']
+// a list's row under the mouse: its bars. (A coin's are asked for by `primeSym`: every hour of them, which no list's warm asks for.)
+const askRow = (sym, tf, o) => { if (!isPairShaped(sym)) prefetchBarOnIntent(sym, tf, o) }
 
 // A hidden layer's SWR readers stay quiet while it is hidden (ChartWidget's LayerSwrConfig, the same rule).
 function LayerSwr({ vis, children }) {
@@ -142,6 +148,13 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
   const nowRef = useRef(null)
   nowRef.current = { sym: shown, tf, ext: typeof extRef.current === 'boolean' ? extRef.current : undefined, member }
   useEffect(() => (db.on ? registerTypedChart({ now: () => nowRef.current }) : undefined), [db.on])
+  // ⭐ (2026-12-28) ...and the row of a linked list a mouse rests on or presses: the hidden layer draws it before the click, by the
+  // watchlist's own path and rules (chart/useRowPress; the lists reach it through chart/soloPrime)
+  const askedRef = useRef(null)
+  askedRef.current = sym ? String(sym).toUpperCase() : null
+  const rows = useRowPress({ center: () => nowRef.current.sym, tfs: () => soloRowTfs(askedRef.current), shown: shown || null, ask: askRow })
+  useEffect(() => (db.on && listPressOn('terminal')
+    ? registerSoloRows({ asked: () => askedRef.current, tf: () => fetchTf(nowRef.current.tf), path: rows }) : undefined), [db.on, rows])
 
   return (
     <div className={styles.chartPanel} data-testid="terminal-chart-panel" data-tf={tf}>

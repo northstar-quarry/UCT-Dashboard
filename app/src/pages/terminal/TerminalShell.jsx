@@ -36,6 +36,8 @@ import FreshnessBadge from '../../components/provenance/FreshnessBadge'
 import Provenance from '../../components/provenance/Provenance'
 import { PanelFreshnessContext, PanelLinkContext, PanelListContext, PanelSkeleton, PanelState, PanelViewContext, SecurityHeadline, TerminalPanelContext } from '../../components/terminal'
 import { PanelShownSymContext } from '../../components/terminal/terminalPanel'
+import useLoadingRows from '../../components/terminal/useLoadingRows'
+import { soloRowClicked } from '../../components/chart/soloPrime'
 import Select from '../../components/ui/Select'
 import UIcon from '../../components/ui/UIcon'
 import { useIsPhone } from '../../hooks/useBreakpoint'
@@ -324,6 +326,8 @@ export function Panel({
   // share/shareRule.js allows. It reads this body element when the member picks an item, so what
   // is shared is what is on screen; the header's own title and freshness report name it.
   const bodyRef = useRef(null)
+  // A ticker of this panel under a resting mouse is drawn ahead by the charts its click would switch
+  const loadingRows = useLoadingRows(linkedSym)
   // The body also carries `data-fit`, the fit tier of the panel's OWN width (panelFit.js: one shared
   // observer for the board). Panel stylesheets key their narrow-panel rules on it, so a table fits a
   // narrow panel on a wide screen and not only a phone.
@@ -493,7 +497,7 @@ export function Panel({
       {/* Wave 3 (#2): ONE headline line per one-stock panel — price, % change, volume vs
           average, next earnings — drawn by the frame so no panel carries its own copy. */}
       {r.state === 'ready' && r.sym && !panel.popout && <SecurityHeadline sym={headSym} onRun={(t) => runHere(t)} />}
-      <div ref={bodyRef} className={`${styles.panelBody} ${flush && !panel.popout ? styles.panelBodyFlush : ''}`}
+      <div ref={bodyRef} className={`${styles.panelBody} ${flush && !panel.popout ? styles.panelBodyFlush : ''}`} {...loadingRows}
         data-inset={flush && !panel.popout ? 'flush' : 'inset'} data-testid={`terminal-body-${index}`}>
         {panel.popout && (
           <PanelState kind="paused" testId={`terminal-popped-${index}`}
@@ -1240,6 +1244,7 @@ export default function TerminalShell() {
    *  opens beside the list instead (DES, or the list's own LIST_OPENS function). Shift+Enter
    *  from the command line is `loadSecurity` above, unchanged. */
   const publishSymbol = useCallback((text, from) => {
+    soloRowClicked()
     const raw = normalizeInput(text)
     const cmd = parseCommand(raw, { aliases: aliasesRef.current })
     if (!isBareTicker(raw, cmd)) return run(text)
