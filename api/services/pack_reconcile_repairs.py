@@ -38,16 +38,18 @@ rule that matches the repair's own rule, against ITS OWN row. Nothing of bars-ap
         bars-api's at 4 decimals or bars-api's rounded to 2 (`d2_fix`), one at least the latter. One vendor read per
         candidate ticker (`daily_basis_rewrite.vendor_bars`, split-only adjusted); a bar goes when the PACK's row is the
         2-decimal copy of the VENDOR's (`d2_fix` against the vendor). A date the corrections ledger names is left
-        (`ledgered`), and so is a ticker whose ledger this process has not loaded.
+        (`ledgered`). A ticker whose read failed or whose corrections ledger this process has not loaded (GIVE_UP runs
+        at most), or that the worker left pending, is owed (`again`) and read before the cursor goes on.
     Each published row carries its vendor read's instant. ONE object a run (`pack-reconcile/repairs/<run>.json.gz`),
-    named in `pack-reconcile/repairs/index.json` (the last INDEX_KEEP objects). `dry` reads and publishes the same (an
-    object marked dry); bars-api writes NOTHING to its store either way.
+    named in `pack-reconcile/repairs/index.json` (the last INDEX_KEEP objects, kept in this service's own state file).
+    `dry` reads and publishes the same (an object marked dry); bars-api writes NOTHING to its store either way.
   * THE WORKER (`run_due`, FIRST in `ffseed.share_steps`: in `spike_share.due`'s window, never while a build runs, and
-    never inside a trading day's 09:25-16:05 ET) applies the objects it has not applied, oldest first, ONE a call. A
+    never inside a trading day's 09:25-16:05 ET) applies the objects it has not applied, oldest first: one a call, then
+    more while the call's rows budget holds the next one whole and APPLY_S has not passed. A
     worker on `1` applies only an object built on `1` (pack_reconcile's review L2). For each key it HOLDS (a key it does
     not hold is never inserted: `not_held`):
       - half_tick: each price the vendor's, or the vendor's stored ONE TICK LOW by Python's round of the half tick
-        (`bars_half_tick_repair.half_tick_low`, the repair's own test); any other price: the row is left whole
+        (`intraday_precision_heal.half_tick_low`, the repair's own test); any other price: the row is left whole
         (`not_this`). Prices only; the volume is never written.
       - d_precision: each price the vendor's at 4 decimals, or the vendor's rounded to 2 (`daily_precision_heal._two`);
         any other: left whole. Prices only. A ledgered date: left.
@@ -56,23 +58,36 @@ rule that matches the repair's own rule, against ITS OWN row. Nothing of bars-ap
         `spike_share.BASIS_TOL` of the vendor's (`basis` otherwise).
       Left too: a row with any price under $0.01 on either side (`subpenny`, bars_regrain's rule; bars-api never sends
       one either), a key an un-reverted split / basis repair wrote or the spike repair replaced (`held`), an impossible
-      result (`inconsistent`), and a key OUR read is as new as the vendor's (`newer_read`: ours = the newest of our
-      ledger read of the session, our seal's check instant when it covers the key, and, when neither is known, the
-      series' last write (`rev`): nothing of ours newer than the vendor's answer is ever overwritten).
+      result (`inconsistent`), and a key OUR read or write can be as new as the vendor's answer (`newer_read`, SKEW_S
+      of the two clocks' difference allowed for: ours =
+      the newest of the series' last write (`rev`), our ledger read of the session, and our seal's check instant when it
+      covers the key: a series written at all since bars-api's vendor read is left whole and sent again, so nothing of
+      ours newer than the vendor's answer is ever overwritten). Every kind of a ticker is judged before any is written.
     THE WRITE: compare-and-set per row (only while it is still exactly what was judged), each row's pre- and post-image
     logged in `repair_bridge_undo` (bars.db) BEFORE its UPDATE, in the same transaction; history_rev moved once per
     changed series (`changed_from` = its oldest changed key: every device holding it re-reads it); the served caches
     dropped. At most PACK_RECONCILE_REPAIRS_APPLY_ROWS (250,000) rows a call. The worker reports each object back
-    (`pack-reconcile/repairs/worker-<mode>.json.gz`: the tickers it settled, and those left `newer_read`), and bars-api
-    sends a ticker again only when the worker did not settle it, its records changed, or no report came within
-    IN_FLIGHT_S.
+    (`pack-reconcile/repairs/worker-<mode>.json.gz`: the tickers it settled, and those `pending`: a key left
+    `newer_read`, raced, past the rows budget, or a D ledger not loaded yet), and bars-api sends a ticker again only when
+    the worker did not settle it, its records changed (a key repaired again counts), or no report came within IN_FLIGHT_S.
 DRY FIRST: `python -m api.services.pack_reconcile_repairs census` on bars-api (READ ONLY, no vendor read) prints the
-backlog per kind and timeframe. Then PACK_RECONCILE_REPAIRS=dry on bars-api and the worker: bars-api's line
-`[pack-reconcile] repairs published` and the worker's `[pack-reconcile] repairs worker dry` (and
-DATA_DIR/pack_reconcile_repairs_worker_dry.json) count per kind and timeframe what `1` would change.
-UNDO (worker): `python -m api.services.pack_reconcile_repairs undo <run>` (or `undo ALL`: every run) puts back every logged row still exactly as
-written (a row written since is `kept`); a run the log does not hold is REFUSED (exit 2, the runs it holds listed);
-refused inside a trading day's 09:25-16:05 ET. `runs` lists them.
+backlog per kind and timeframe (`census --daily` the D bars too, in the quiet window only). Then
+PACK_RECONCILE_REPAIRS=dry on the worker and bars-api. What to read:
+  * bars-api `[pack-reconcile] repairs published {...}`: per kind and timeframe, `published` against `vendor_moved` /
+    `vendor_lacks` / `subpenny` / `ledgered`; `failed`, `ended`.
+  * bars-api `[pack-reconcile] repairs backlog dry {...}` (also `backlog` in DATA_DIR/pack_reconcile_repairs_publish
+    .json): `keys_published` this run, `keys` {total, settled, in_flight, split_pending, left}, `tickers_left`, `daily` (symbols left,
+    bars found, bars left at the share found so far), `runs_left` at these budgets, `runs_fit_tonight`, `runs_a_night`,
+    `nights_left` (tonight counted; 0: nothing left to send).
+  * the worker `[pack-reconcile] repairs worker dry {...}` (also DATA_DIR/pack_reconcile_repairs_worker_dry.json):
+    `counts` of the object and `total` over every object so far, per kind and timeframe: `would_write` is what `1`
+    writes; `same`, `not_held`, `held`, `not_this`, `basis`, `subpenny`, `ledgered` stay as they are; `newer_read` is
+    sent again; `objects_left` wait for the next call. A ticker sent twice counts twice in `total`.
+UNDO (worker): `python -m api.services.pack_reconcile_repairs undo <run>` (or `undo ALL`: every run, the newest first)
+puts back every logged row still exactly as written (a row written since is `kept`); a run the log does not hold is
+REFUSED (exit 2, the runs it holds listed); refused inside a trading day's 09:25-16:05 ET. `runs` lists them. Set
+PACK_RECONCILE_REPAIRS=0 on both services first. bars-api still holds those tickers as settled: to send them again later,
+delete its DATA_DIR/pack_reconcile_repairs.json.
 """
 from __future__ import annotations
 
@@ -85,7 +100,7 @@ import sqlite3
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -119,11 +134,21 @@ DEADLINE_S_DEFAULT = 1800
 D_TICKERS_DEFAULT = 1500
 APPLY_ROWS_DEFAULT = 250_000
 #: a ticker published and never reported by the worker is sent again after this long
-IN_FLIGHT_S = 3 * 86400.0
-#: bars-api's runs are at least this far apart (a run that found nothing waits for the records to change)
-GAP_S = 900.0
-#: (D) a symbol whose vendor read failed this many runs is passed (counted `gave_up`): the cursor never stalls on it
+IN_FLIGHT_S = 86400.0
+#: bars-api's runs are at least this far apart (a run that found nothing waits for the records to change). The vendor's
+#: pace is the arbiter's own rate, never this
+GAP_S = 300.0
+#: (D) a symbol whose vendor read failed this many runs is passed (counted `gave_up`); this many failures in a row end
+#: the run (the vendor is not answering)
 GIVE_UP = 3
+FAILS_IN_A_ROW = 5
+#: the two services' clocks agree to within this: a write or read of ours less than this BEFORE the vendor's answer may
+#: really be after it, and is taken so (`newer_read`)
+SKEW_S = 60.0
+#: the worker starts another object in the same call only within this long of the call's start
+APPLY_S = 600.0
+#: the runs of the last this many seconds are this night's (`backlog`)
+NIGHT_S = 12 * 3600.0
 #: the calendar span one vendor read covers (pack_reconcile's: 45 days of 1m stay under one 50,000-row page)
 CHUNK_DAYS = pr.ARB_CHUNK_DAYS
 BATCH = 2000
@@ -172,9 +197,9 @@ def _consistent(o: float, h: float, l: float, c: float) -> bool:
 
 def ht_fix(have, vendor) -> Tuple[Optional[tuple], str]:
     """(the corrected (o, h, l, c), "fix") when each of `have`'s o / h / l / c is `vendor`'s or `vendor`'s stored one tick
-    low by Python's round of a half tick (`bars_half_tick_repair.half_tick_low`) and one at least the latter; else
+    low by Python's round of a half tick (`intraday_precision_heal.half_tick_low`) and one at least the latter; else
     (None, "same" | "not_this" | "inconsistent"). PURE."""
-    from api.services.bars_half_tick_repair import half_tick_low
+    from api.services.intraday_precision_heal import half_tick_low
     new, moved = [], 0
     for s, v in zip(have[:4], vendor[:4]):
         s, v = float(s), float(v)
@@ -257,7 +282,8 @@ def records(c=None) -> Dict[str, dict]:
         if None not in (o, h, l, cl):
             out.setdefault(str(sym), {}).setdefault(VC, {}).setdefault(str(tf), {})[int(ts)] = (o, h, l, cl, v or 0)
     for sym, e in out.items():
-        e["fp"] = hashlib.sha1(json.dumps({k: {tf: sorted(ks) for tf, ks in sorted(e[k].items())}
+        # the values too: a key repaired again (a later night's check) is a new correction
+        e["fp"] = hashlib.sha1(json.dumps({k: {tf: sorted((t, *p) for t, p in ks.items()) for tf, ks in e[k].items()}
                                            for k in (HT, VC) if k in e}, sort_keys=True).encode()).hexdigest()[:16]
     return out
 
@@ -268,9 +294,75 @@ def _records_stamp(c) -> list:
             for r in (_q(c, f"SELECT COUNT(*), MAX(night) FROM {t} WHERE undone IS NULL") or [[0, None]])]
 
 
-def census(c=None) -> dict:
+def _n_keys(e: dict) -> int:
+    return sum(len(ks) for k in (HT, VC) for ks in (e.get(k) or {}).values())
+
+
+def runs_left(cap: dict, *, tickers: int, keys: int, pace: Optional[int] = None, d_symbols: int = 0,
+              d_tickers: int = 0) -> int:
+    """bars-api's runs still needed at these budgets: the record tickers left (at most `pace`, what a run the budgets
+    ended really read, else the tickers cap) and their keys (the rows cap), then the D symbols left to compare and the
+    vendor reads of the `d_tickers` expected among them. PURE."""
+    def up(n, per):
+        return -(-int(n) // max(1, int(per))) if n > 0 else 0
+    return max(up(tickers, pace or cap["tickers"]), up(keys, cap["rows"])) + max(up(d_symbols, cap["d_tickers"]),
+                                                                                  up(d_tickers, cap["calls"]))
+
+
+def _runs_fit(now: datetime, seconds: float) -> int:
+    """How many more runs of `seconds` fit before the quiet window closes (24 h at most)."""
+    left = 0
+    while left < 86400 and pr._quiet(now + timedelta(seconds=left + 300)):
+        left += 300
+    return int(left // (GAP_S + max(1.0, seconds)))
+
+
+def nights(runs: int, fit: int, a_night: int) -> int:
+    """The nights `runs` more runs need, tonight counted: `fit` still fit tonight, `a_night` in a night like it. PURE."""
+    if runs <= 0:
+        return 0
+    return 1 if runs <= fit else 1 + -(-(runs - fit) // max(1, a_night))
+
+
+def backlog(recs: Dict[str, dict], st: dict, m: str, *, cap: dict, published: int, pace: Optional[int], d_total: int,
+            now: datetime, seconds: float, waiting: frozenset = frozenset()) -> dict:
+    """THE BACKLOG after a run (its state `st` already moved): the record keys settled by the worker, sent and not yet
+    reported (`in_flight`), waiting for their ticker's split (`waiting`: no run sends them), and left; the D symbols left to compare and the bars expected among them (the share found so
+    far; None before the first D run); the runs left at these budgets, the runs of a night like this one, the nights."""
+    done, flight = st["done"][m], st["flight"][m]
+    keys = {"total": 0, "settled": 0, "in_flight": 0, "split_pending": 0, "left": 0}
+    left = 0
+    for s, e in recs.items():
+        n = _n_keys(e)
+        keys["total"] += n
+        where = "settled" if done.get(s) == e["fp"] else "in_flight" if s in flight else \
+            "split_pending" if s in waiting else "left"
+        keys[where] += n
+        left += where == "left"
+    d = (st.get("d") or {}).get(m) or {}
+    seen, again = int(d.get("seen") or 0), len(d.get("again") or ())
+    d_left = 0 if d.get("done") else max(0, int(d_total) - seen)
+    share = d_left / seen if seen else 0.0
+    d_tickers = int(round(int(d.get("cand_tickers") or 0) * share))
+    runs = runs_left(cap, tickers=left, keys=keys["left"], pace=pace, d_symbols=d_left + again,
+                     d_tickers=d_tickers + again)
+    fit = _runs_fit(now, seconds)
+    a_night = max(1, sum(1 for t in st.get("ends") or () if time.time() - float(t) < NIGHT_S) + fit)
+    return {"keys_published": int(published), "keys": keys, "tickers_left": left,
+            "daily": {"symbols": int(d_total), "symbols_left": d_left, "again": again,
+                      "bars_found": int(d.get("cand_bars") or 0),
+                      "bars_left_estimate": int(round(int(d.get("cand_bars") or 0) * share)) if seen else None},
+            "runs_left": runs, "runs_fit_tonight": fit, "runs_a_night": a_night, "nights_left": nights(runs, fit, a_night)}
+
+
+def census(c=None, *, daily: bool = False, get=None, now: Optional[datetime] = None) -> dict:
     """THE BACKLOG, READ ONLY, NO VENDOR READ: the keys each repair wrote and still holds, per timeframe; the tickers;
-    what this store's state says was sent / settled per mode."""
+    what this store's state says was sent / settled per mode. `daily`: the published D packs compared whole with this
+    store's D too (the candidate bars and tickers; refused outside the quiet window: it reads every packed daily bar)."""
+    now = now or datetime.now(_ET)
+    if daily and not pr._quiet(now):
+        return {"refused": "census --daily compares every packed daily bar: only in the quiet window (21:30-04:00 ET, "
+                           "or a day with no session)"}
     recs = records(c)
     out: dict = {"half_tick": {}, "vendor_check": {}, "tickers": len(recs)}
     for e in recs.values():
@@ -282,6 +374,23 @@ def census(c=None) -> dict:
                                        if (recs.get(s) or {}).get("fp") == fp),
                         "in_flight": len((st.get("flight", {}).get(m) or {})),
                         "d": (st.get("d") or {}).get(m)} for m in ("dry", "1")}
+    cand: Dict[str, dict] = {}
+    if daily:
+        if get is None:
+            from api.services import data_sync
+            get = data_sync.get_bytes
+        syms = 0
+        for data in (pr._pack_bytes(get, e) for e in _d_packs(pr._manifests(get)[0])):
+            if data is None:
+                return {"refused": "a D pack could not be read"}
+            from api.services import ffseed_format as fmt
+            names = sorted(fmt.iter_symbols(fmt.read_trailer(data)))
+            syms += len(names)
+            cand.update(d_candidates(data, names, c))
+        out["d_precision"] = {"symbols": syms, "tickers": len(cand), "bars": sum(len(v) for v in cand.values())}
+    out["runs_at_these_budgets"] = runs_left(
+        caps(), tickers=len(recs), keys=sum(_n_keys(e) for e in recs.values()),
+        d_symbols=(out.get("d_precision") or {}).get("symbols", 0), d_tickers=len(cand))
     return out
 
 
@@ -295,7 +404,8 @@ def _save_state(st: dict) -> None:
 
 def _absorb_report(st: dict, m: str, get) -> None:
     """The worker's report of the objects it applied: a ticker it settled is done for this mode (at the records it was
-    sent for); one it left `newer_read`, or one never reported within IN_FLIGHT_S, may be sent again."""
+    sent for); one it left pending, or one never reported within IN_FLIGHT_S, is sent again (a D ticker: the D state's
+    `again`, read before the cursor goes on)."""
     try:
         raw = get(REPORT_KEY.format(mode=m))
         rep = json.loads(gzip.decompress(raw)) if raw else {}
@@ -314,6 +424,16 @@ def _absorb_report(st: dict, m: str, get) -> None:
             flight.pop(sym)
         elif now - float(f.get("at") or 0) > IN_FLIGHT_S:
             flight.pop(sym)
+    dflight = st.setdefault("dflight", {}).setdefault(m, {})
+    d = st.setdefault("d", {}).setdefault(m, {})
+    for sym in list(dflight):
+        f = dflight[sym]
+        got = objs.get(str(f.get("run")))
+        if got is not None and sym in set(got.get("settled") or ()):
+            dflight.pop(sym)
+        elif got is not None or now - float(f.get("at") or 0) > IN_FLIGHT_S:
+            dflight.pop(sym)
+            d["again"] = sorted(set(d.get("again") or ()) | {sym})
 
 
 # ── bars-api: the vendor (fresh reads) ───────────────────────────────────────────────────────────────────────────────
@@ -443,12 +563,12 @@ def d_candidates(data: bytes, syms: List[str], c=None) -> Dict[str, Dict[int, tu
 
 def decide_daily(sym: str, cand: Dict[int, tuple], vendor_daily: Callable, take: Callable, st: dict) -> List[list]:
     """[[YYYYMMDD, o, h, l, c, at]] of the candidate bars whose PACKED row is the 2-decimal copy of the vendor's fresh
-    bar. One vendor read (raises on a failed page). A ledgered date (or an unread ledger) is left."""
+    bar. One vendor read (raises on a failed page, or when this process cannot read the corrections ledger yet: the
+    ticker is owed). A ledgered date is left."""
     from api.services import daily_precision_heal as dph
     led = dph._ledgered(sym)
     if led is None:
-        _count(st, D2, "D", "ledger_unread", len(cand))
-        return []
+        raise LookupError("corrections ledger not loaded")
     take()
     at = time.time()
     vend = vendor_daily(sym, dph.FLOOR, dph._last_day())
@@ -556,11 +676,11 @@ def run(*, get, put, clock: Optional[Callable[[], datetime]] = None, read: Optio
         d_state = st_file.setdefault("d", {}).get(m) or {}
         until = _d_until()
         if d_state.get("until") != until:
-            d_state = {"until": until, "cursor": "", "done": False}
+            d_state = {"until": until, "cursor": "", "done": False, "again": list(d_state.get("again") or ())}
         main, _eth = pr._manifests(get)
         dpacks = _d_packs(main)
         d_moved = None
-        if ended == "done" and not d_state.get("done") and dpacks:
+        if ended == "done" and dpacks and (not d_state.get("done") or d_state.get("again")):
             d_moved, ended = _run_daily(dpacks, d_state, get, vendor_daily, take, stop, cap, counts, tickers, pending,
                                         rows_n)
         st_file["d"][m] = d_state
@@ -574,14 +694,13 @@ def run(*, get, put, clock: Optional[Callable[[], datetime]] = None, read: Optio
             ok = bool(put(key, gzip.compress(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode(), 6, mtime=0),
                           "application/gzip"))
             if ok:
-                try:
-                    raw = get(INDEX_KEY)
-                    idx = json.loads(raw) if raw else {}
-                except Exception:  # noqa: BLE001
-                    idx = {}
-                objs = [o for o in (idx.get("objects") or []) if isinstance(o, dict)]
+                # the index is this state's own list (the leader is its one writer), never the bucket's copy read back:
+                # a failed read there answers like an empty one, and would drop every object not applied yet
+                objs = [o for o in (st_file.get("objects") or []) if isinstance(o, dict)]
                 objs = (objs + [{"run": run_id, "key": key, "digest": digest, "mode": m, "at": body["at"]}])[-INDEX_KEEP:]
                 ok = bool(put(INDEX_KEY, json.dumps({"objects": objs}, sort_keys=True).encode(), "application/json"))
+                if ok:
+                    st_file["objects"] = objs
         if ok:
             now = time.time()
             for sym, fp in sent.items():
@@ -589,20 +708,31 @@ def run(*, get, put, clock: Optional[Callable[[], datetime]] = None, read: Optio
                     flight[sym] = {"fp": fp, "run": run_id, "at": now}
                 else:
                     done[sym] = fp                       # nothing to send: the vendor no longer says otherwise
+            for sym, e in tickers.items():
+                if D2 in e:
+                    st_file["dflight"][m][sym] = {"run": run_id, "at": now}
             if d_moved is not None:
                 d_state.update(d_moved)
         st_file["last"] = {"at": time.time(), "run": run_id, "ended": ended, "published": bool(tickers),
-                           "stamp": _records_stamp(c), "d_done": bool(d_state.get("done")) or not dpacks,
+                           "stamp": _records_stamp(c),
+                           "d_done": (bool(d_state.get("done")) and not d_state.get("again")) or not dpacks,
                            "build": (main or {}).get("build")}
+        st_file["ends"] = [t for t in st_file.get("ends") or () if time.time() - float(t) < NIGHT_S] + [time.time()]
         _save_state(st_file)
+        seconds = round(time.monotonic() - t0, 1)
+        rows_out = sum(len(r) for e in tickers.values() for k in e.values() for r in k.values())
+        left = backlog(recs, st_file, m, cap=cap, published=rows_out,
+                       pace=n_syms if ended in ("calls", "rows", "deadline") and n_syms else None,
+                       d_total=sum(int(e.get("symbols") or 0) for e in dpacks), now=clock(), seconds=seconds,
+                       waiting=frozenset(s for s in todo if split_auto._norm(s) in pending))
         res = {"mode": m, "run": run_id if tickers else None, "ended": ended, "tickers_read": n_syms,
-               "tickers_published": len(tickers), "rows": sum(len(r) for e in tickers.values() for k in e.values()
-                                                             for r in k.values()),
-               "calls": calls[0], "failed": len(failed), "uploaded": ok, "records_left": len(todo),
-               "d": {k: d_state.get(k) for k in ("cursor", "done")}, "counts": counts,
-               "seconds": round(time.monotonic() - t0, 1)}
-        pr._write_json(PUBLISH_FILE, dict(res, failed_tickers=failed[:200]))
+               "tickers_published": len(tickers), "rows": rows_out,
+               "calls": calls[0], "failed": len(failed), "uploaded": ok,
+               "d": {k: d_state.get(k) for k in ("cursor", "done")}, "counts": counts, "seconds": seconds}
+        pr._write_json(PUBLISH_FILE, dict(res, backlog=left, failed_tickers=failed[:200]))
         log.warning("[pack-reconcile] repairs published %s", json.dumps(res, sort_keys=True))
+        log.warning("[pack-reconcile] repairs backlog %s %s", m, json.dumps(left, sort_keys=True))
+        res["backlog"] = left
         return res
     except Exception as e:  # noqa: BLE001 - nothing changes; the next run tries again
         log.warning("[pack-reconcile] repairs run failed: %s", type(e).__name__)
@@ -610,21 +740,25 @@ def run(*, get, put, clock: Optional[Callable[[], datetime]] = None, read: Optio
 
 
 def _run_daily(dpacks, d_state, get, vendor_daily, take, stop, cap, counts, tickers, pending, rows_n):
-    """The D cursor's share of this run: (what the state moves to once published, how the run ended)."""
+    """The D share of this run: the tickers owed again (`again`: left pending by the worker, or a vendor read that
+    failed), then the cursor's. (what the state moves to once published, how the run ended)."""
     from api.services import split_auto
-    datas = [d for d in (pr._pack_bytes(get, e) for e in dpacks) if d is not None]
-    if not datas:
-        return None, "done"
+    datas = [pr._pack_bytes(get, e) for e in dpacks]
+    if None in datas:
+        return None, "pack_unread"                       # never a cursor over one pack alone: it would pass the other's
     from api.services import ffseed_format as fmt
     syms = sorted({s for d in datas for s in fmt.iter_symbols(fmt.read_trailer(d))})
     cur = str(d_state.get("cursor") or "")
-    todo = [s for s in syms if s > cur][:cap["d_tickers"]]
+    owed = set(d_state.get("again") or ()) & set(syms)    # (one no pack holds any more is owed nothing)
+    fresh = [s for s in syms if s > cur and s not in owed]
+    todo = (sorted(owed) + fresh)[:cap["d_tickers"]]
     cand: Dict[str, Dict[int, tuple]] = {}
     for d in datas:                                      # ext symbols are another universe: one pack per symbol
         for s, ks in d_candidates(d, todo).items():
             cand.setdefault(s, {}).update(ks)
     _count(counts, D2, "D", "candidates", sum(len(v) for v in cand.values()))
-    last, ended = cur, "done"
+    last, ended, again, fails = cur, "done", set(owed), dict(d_state.get("fails") or {})
+    seen, cand_n, bars_n, in_a_row = 0, 0, 0, 0
     for sym in todo:
         why = stop()
         if why:
@@ -633,27 +767,41 @@ def _run_daily(dpacks, d_state, get, vendor_daily, take, stop, cap, counts, tick
         if rows_n >= cap["rows"]:
             ended = "rows"
             break
-        if sym in cand and split_auto._norm(sym) not in pending:
+        rows, failed = [], False
+        if sym in cand and split_auto._norm(sym) in pending:
+            _count(counts, D2, "D", "split_pending", len(cand[sym]))    # its split's repair re-reads its dailies whole
+        elif sym in cand:
             try:
                 rows = decide_daily(sym, cand[sym], vendor_daily, take, counts)
+                in_a_row = 0
+                fails.pop(sym, None)
             except _Spent:
                 ended = "calls"
                 break
-            except Exception as e:  # noqa: BLE001 - the cursor stops here: read again next run, GIVE_UP runs at most
+            except Exception as e:  # noqa: BLE001 - read again next run, GIVE_UP runs at most; the cursor goes on
                 log.info("[pack-reconcile] repairs D %s: %s", sym, type(e).__name__)
-                fails = d_state.setdefault("fails", {})
-                fails[sym] = int(fails.get(sym) or 0) + 1
-                if fails[sym] < GIVE_UP:
-                    ended = "failed"
+                in_a_row += 1
+                if in_a_row >= FAILS_IN_A_ROW:
+                    ended = "failed"                         # the vendor is not answering: this run ends here
                     break
-                fails.pop(sym)
-                _count(counts, D2, "D", "gave_up")          # past it: logged, the cursor goes on
-                rows = []
-            if rows:
-                tickers.setdefault(sym, {})[D2] = {"D": rows}
-                rows_n += len(rows)
-        last = sym
-    return {"cursor": last, "done": ended == "done" and not any(s > last for s in syms)}, ended
+                fails[sym] = int(fails.get(sym) or 0) + 1
+                failed = fails[sym] < GIVE_UP
+                if not failed:
+                    fails.pop(sym)
+                    _count(counts, D2, "D", "gave_up")
+        if rows:
+            tickers.setdefault(sym, {})[D2] = {"D": rows}
+            rows_n += len(rows)
+        if sym not in owed:
+            last = sym
+            seen += 1
+            cand_n += sym in cand
+            bars_n += len(cand.get(sym) or ())
+        (again.add if failed else again.discard)(sym)
+    return {"cursor": last, "done": ended == "done" and not any(s > last for s in fresh), "again": sorted(again),
+            "fails": fails, "seen": int(d_state.get("seen") or 0) + seen,
+            "cand_tickers": int(d_state.get("cand_tickers") or 0) + cand_n,
+            "cand_bars": int(d_state.get("cand_bars") or 0) + bars_n}, ended
 
 
 # ── bars-api: the loop ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -668,11 +816,12 @@ def due(now: datetime, get) -> bool:
         return False
     if pr.mode() != "0" and not pr.pair_done(get):
         return False
-    last = _load_state().get("last") or {}
+    st = _load_state()
+    last = st.get("last") or {}
     if time.time() - float(last.get("at") or 0) < GAP_S:
         return False
     if last and last.get("ended") == "done" and not last.get("published") and last.get("d_done") \
-            and not (_load_state().get("flight") or {}).get(mode()):
+            and not any((st.get(k) or {}).get(mode()) for k in ("flight", "dflight")):
         from api.services import bars_sqlite
         if last.get("stamp") == _records_stamp(bars_sqlite._conn()):
             return False                                 # nothing new since a run that found nothing left
@@ -731,11 +880,13 @@ def load(key: str, *, get) -> Optional[dict]:
     return None
 
 
-def _ours(sym: str, tf: str, keys: List[int]) -> Dict[int, Optional[float]]:
-    """{key: the newest instant THIS store read or wrote it, as far as it can say}: our ledger read of the session
-    (intraday), our seal's check instant where the seal covers the key, else the series' last write (`rev`: nothing of
-    ours can be newer than that). READ ONLY."""
+def _ours(sym: str, tf: str, keys: List[int], led: Optional[dict] = None) -> Dict[int, Optional[float]]:
+    """{key: the newest instant THIS store can have read or written it}: the newest of the series' LAST WRITE (`rev`:
+    no row of it was written later), our ledger read of the session (intraday) and our seal's check instant where the
+    seal covers the key (both can be newer than any write: a read that found the row right). None: no write of the
+    series was ever recorded, and no read. `led`: `settle_share.read_ledger()`. READ ONLY."""
     from api.services import bars_sqlite, settle_share
+    led = settle_share.read_ledger() if led is None else led
     meta = bars_sqlite.series_meta(sym, tf) or {}
     seal = meta.get("sealed_checked_at")
     covered = set(bars_sqlite.sealed_drops(sym, tf, keys, -1.0)) if seal is not None and tf != "D" else set()
@@ -743,17 +894,17 @@ def _ours(sym: str, tf: str, keys: List[int]) -> Dict[int, Optional[float]]:
     reads: Dict[int, Optional[float]] = {}
     out = {}
     for t in keys:
-        known = []
+        known = [rev]
         if tf != "D":
             day = settle_share._et_ymd(int(t))
             if day not in reads:
-                reads[day] = settle_share.last_read(sym, tf, day)
+                reads[day] = settle_share.last_read(sym, tf, day, led)
             known.append(reads[day])
             known.append(seal if t in covered else None)
         else:
             known.append(seal)
         known = [x for x in known if x is not None]
-        out[t] = max(known) if known else rev
+        out[t] = max(known) if known else None
     return out
 
 
@@ -773,7 +924,8 @@ def _held(c, sym: str, tf: str, lo: int, hi: int) -> set:
     return out
 
 
-def plan_series(sym: str, tf: str, kind: str, rows: List[list], *, conn=None) -> Tuple[List[tuple], dict]:
+def plan_series(sym: str, tf: str, kind: str, rows: List[list], *, conn=None,
+                reads: Optional[dict] = None) -> Tuple[List[tuple], dict]:
     """([(ts, old (o, h, l, c, v), new (o, h, l, c, v), at)], counts) of one published series over THIS store. READ ONLY."""
     from api.services import bars_sqlite
     c = conn or bars_sqlite._conn()
@@ -786,7 +938,7 @@ def plan_series(sym: str, tf: str, kind: str, rows: List[list], *, conn=None) ->
     ts = [int(r[0]) for r in rows]
     have = pr._stored(c, sym, tf, min(ts), max(ts))
     held = _held(c, sym, tf, min(ts), max(ts))
-    ours = _ours(sym, tf, [t for t in ts if t in have])
+    ours = _ours(sym, tf, [t for t in ts if t in have], reads)
     led = None
     if kind == D2:
         from api.services import daily_precision_heal as dph
@@ -802,7 +954,10 @@ def plan_series(sym: str, tf: str, kind: str, rows: List[list], *, conn=None) ->
         if t in held:
             n("held")
             continue
-        if kind == D2 and (led is None or dph._iso(t) in led):
+        if kind == D2 and led is None:
+            n("ledger_unread")                           # this process cannot tell yet: sent again
+            continue
+        if kind == D2 and dph._iso(t) in led:
             n("ledgered")
             continue
         old = tuple(float(x) for x in h0[1:5]) + (h0[5],)
@@ -819,7 +974,7 @@ def plan_series(sym: str, tf: str, kind: str, rows: List[list], *, conn=None) ->
             n(why)
             continue
         mine = ours.get(t)
-        if mine is not None and mine >= at:
+        if mine is not None and mine >= at - SKEW_S:
             n("newer_read")                              # our own read or write is as new as the vendor's answer
             continue
         out.append((t, (*h0[1:5], h0[5]), new, at))
@@ -887,10 +1042,13 @@ def _invalidate(sym: str, tfs) -> None:
 @_rth.bulk_writes("pack-reconcile-repairs")
 def apply(obj: dict, *, write: bool, max_rows: Optional[int] = None) -> dict:
     """One object over THIS (the worker's) store: listed (dry) or written (`write`). {kind: {tf: counts}}, the tickers
-    settled and those left `newer_read`, and the largest changes."""
+    settled and those `pending` (a key left `newer_read` / `ledger_unread`, raced, or past the rows budget: bars-api
+    reads and sends them again), and a sample of the changes."""
     max_rows = caps()["apply_rows"] if max_rows is None else max_rows
     run_id = str(obj.get("run"))
-    st: dict = {"run": run_id, "write": bool(write), "counts": {}, "written": 0, "raced": 0, "cut": False}
+    st: dict = {"run": run_id, "write": bool(write), "counts": {}, "planned": 0, "written": 0, "raced": 0, "cut": False}
+    from api.services import settle_share
+    reads = settle_share.read_ledger()
     settled, left, top = [], [], []
     left_rows = max_rows
     for sym, e in sorted((obj.get("tickers") or {}).items()):
@@ -901,24 +1059,28 @@ def apply(obj: dict, *, write: bool, max_rows: Optional[int] = None) -> dict:
             continue
         pend = False
         touched = set()
+        plans = []                                       # all judged before any is written: a write moves its series' `rev`
         for kind in KINDS:
             for tf, rows in sorted(((e or {}).get(kind) or {}).items()):
-                plan, counts = plan_series(sym, tf, kind, rows)
+                plan, counts = plan_series(sym, tf, kind, rows, reads=reads)
                 for k, v in counts.items():
                     _count(st["counts"], kind, tf, k, v)
-                pend = pend or bool(counts.get("newer_read"))
-                if not plan:
-                    continue
+                pend = pend or bool(counts.get("newer_read") or counts.get("ledger_unread"))
                 if len(plan) > left_rows:
                     plan, pend, st["cut"] = plan[:left_rows], True, True   # the rest waits: sent again
-                left_rows -= len(plan)
-                top += [{"sym": sym, "tf": tf, "kind": kind, "t": t, "old": list(o), "new": list(nw)}
-                        for t, o, nw, _a in plan[:5]]
-                if write:
-                    w, r = write_series(sym, tf, run_id, kind, plan)
-                    st["written"] += w
-                    st["raced"] += r
-                    touched.add(tf)
+                if plan:
+                    plans.append((kind, tf, plan))
+                    left_rows -= len(plan)
+                    st["planned"] += len(plan)
+        for kind, tf, plan in plans:
+            top += [{"sym": sym, "tf": tf, "kind": kind, "t": t, "old": list(o), "new": list(nw)}
+                    for t, o, nw, _a in plan[:5]]
+            if write:
+                w, r = write_series(sym, tf, run_id, kind, plan)
+                st["written"] += w
+                st["raced"] += r
+                pend = pend or bool(r)                   # written over between the judging and the write: judged again
+                touched.add(tf)
         if touched:
             _invalidate(sym, touched)
         (left if pend else settled).append(sym)
@@ -927,30 +1089,46 @@ def apply(obj: dict, *, write: bool, max_rows: Optional[int] = None) -> dict:
     return st
 
 
-def _publish_report(m: str, run_id: str, st: dict, put) -> bool:
+def _publish_report(m: str, run_id: str, st: dict, put) -> Tuple[bool, dict]:
+    """(uploaded, {kind: {tf: counts}} summed over every object of this mode the report still holds)."""
     rep = pr._read_json(REPORT_FILE.format(mode=m))
     objs = rep.get("objects") or {}
-    objs[run_id] = {"settled": st["settled"], "pending": st["pending"], "at": time.time()}
+    objs[run_id] = {"settled": st["settled"], "pending": st["pending"], "counts": st["counts"], "at": time.time()}
     objs = dict(sorted(objs.items(), key=lambda kv: kv[1].get("at") or 0)[-REPORT_KEEP:])
     pr._write_json(REPORT_FILE.format(mode=m), {"objects": objs})
+    total: dict = {}
+    for o in objs.values():
+        for kind, by in (o.get("counts") or {}).items():
+            for tf, ks in by.items():
+                for k, v in ks.items():
+                    _count(total, kind, tf, k, v)
     try:
-        body = gzip.compress(json.dumps({"objects": objs}, separators=(",", ":")).encode(), 6, mtime=0)
-        return bool(put(REPORT_KEY.format(mode=m), body, "application/gzip"))
+        body = gzip.compress(json.dumps({"objects": {r: {k: o.get(k) for k in ("settled", "pending", "at")}
+                                                     for r, o in objs.items()}}, separators=(",", ":")).encode(), 6, mtime=0)
+        return bool(put(REPORT_KEY.format(mode=m), body, "application/gzip")), total
     except Exception:  # noqa: BLE001
-        return False
+        return False, total
+
+
+def _rows_in(obj: dict) -> int:
+    return sum(len(r) for e in obj["tickers"].values() for by in (e or {}).values() for r in by.values())
 
 
 def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[dict]:
     """The worker, FIRST in `ffseed.share_steps`: in `spike_share.due`'s window and never inside a trading day's
-    09:25-16:05 ET, the oldest published object not applied for this mode, applied (`1`, only an object built on `1`)
-    or listed (`dry`). Off: nothing is read. Never raises."""
+    09:25-16:05 ET, the published objects not applied for this mode, oldest first, each applied (`1`, only an object
+    built on `1`) or listed (`dry`): one, then more while the call's rows budget holds the next one whole and APPLY_S
+    has not passed. Off: nothing is read. The last object's stats. Never raises."""
     try:
         m = mode()
         if m == "0":
             return None
         from api.services import spike_share
-        now = now or datetime.now(_ET)
-        if spike_share.due(now) is None or pr._in_session(now):
+
+        def may() -> bool:
+            t = now or datetime.now(_ET)
+            return spike_share.due(t) is not None and not pr._in_session(t)
+        if not may():
             return None
         if get is None or put is None:
             from api.services import data_sync
@@ -961,16 +1139,23 @@ def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[d
         objs = [o for o in ((idx or {}).get("objects") or []) if isinstance(o, dict) and o.get("key")]
         applied = pr._read_json(APPLIED_FILE)
         mine = set(applied.get(m) or [])
-        for e in objs:
-            if str(e.get("run")) in mine or (m == "1" and e.get("mode") != "1"):
-                continue
+        owed = [e for e in objs if str(e.get("run")) not in mine and (m != "1" or e.get("mode") == "1")]
+        left, t0, st = caps()["apply_rows"], time.monotonic(), None
+        for i, e in enumerate(owed):
+            if st is not None and (time.monotonic() - t0 > APPLY_S or not may()):
+                break
             obj = load(str(e["key"]), get=get)
             if obj is None or obj.get("digest") != e.get("digest"):
                 continue
-            st = apply(obj, write=(m == "1"))
-            applied[m] = (sorted(mine | {str(e["run"])}))[-4 * INDEX_KEEP:]
+            if st is not None and _rows_in(obj) > left:
+                break
+            st = apply(obj, write=(m == "1"), max_rows=left)
+            left -= st["planned"]
+            mine.add(str(e["run"]))
+            applied[m] = sorted(mine & {str(o.get("run")) for o in objs})   # a run the index dropped never comes back
             pr._write_json(APPLIED_FILE, applied)
-            st["reported"] = _publish_report(m, str(e["run"]), st, put)
+            st["reported"], st["total"] = _publish_report(m, str(e["run"]), st, put)
+            st["objects_left"] = len(owed) - i - 1
             pr._write_json(WORKER_FILE.format(mode=m), st)
             log.warning("[pack-reconcile] repairs worker %s %s", m,
                         json.dumps({k: v for k, v in st.items() if k not in ("settled", "pending", "top")} |
@@ -978,8 +1163,7 @@ def run_due(now: Optional[datetime] = None, *, get=None, put=None) -> Optional[d
             for ch in st["top"][:pr.LOG_BARS]:
                 log.warning("[pack-reconcile] repairs worker %s %s %s tf=%s t=%s %s -> %s", m, ch["kind"], ch["sym"],
                             ch["tf"], ch["t"], ch["old"], ch["new"])
-            return st
-        return {"mode": m, "applied": True}
+        return st or {"mode": m, "applied": True}
     except Exception:  # noqa: BLE001 - the next tick tries again
         log.exception("[pack-reconcile] repairs apply failed")
         return None
@@ -1045,13 +1229,14 @@ def main(argv: Optional[List[str]] = None) -> int:  # pragma: no cover - the ope
     import argparse
     p = argparse.ArgumentParser(prog="python -m api.services.pack_reconcile_repairs")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("census")
+    cs = sub.add_parser("census")
+    cs.add_argument("--daily", action="store_true")
     sub.add_parser("runs")
     u = sub.add_parser("undo")
     u.add_argument("run")
     a = p.parse_args(argv)
     if a.cmd == "census":
-        print(json.dumps(census(), sort_keys=True, default=str))
+        print(json.dumps(census(daily=a.daily), sort_keys=True, default=str))
     elif a.cmd == "runs":
         print(json.dumps(runs()))
     else:
