@@ -2,8 +2,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, cleanup, fireEvent } from '@testing-library/react'
 import useToolbarMenuDismiss, { keepsToolbarMenuOpen } from './useToolbarMenuDismiss'
+import { registerShortcuts } from '../command/shortcutRegistry'
 
-afterEach(() => { cleanup() })
+const layer = vi.hoisted(() => ({ open: false }))
+vi.mock('../../lib/topLayer', () => ({ modalLayerOpen: () => layer.open }))
+
+afterEach(() => { cleanup(); layer.open = false })
 
 function Bar({ open, close }) {
   useToolbarMenuDismiss(open, close, 'tbMenu')
@@ -23,6 +27,25 @@ describe('an open toolbar menu', () => {
     const { close } = mount()
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(close).toHaveBeenCalledTimes(1)
+  })
+  it('⛔ a modal layer above the page owns Escape: the menu stands down and the press goes on', () => {
+    const { close } = mount()
+    const below = vi.fn()
+    document.addEventListener('keydown', below)
+    layer.open = true
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    document.removeEventListener('keydown', below)
+    expect(close).not.toHaveBeenCalled()
+    expect(below).toHaveBeenCalledTimes(1)
+  })
+  it('when it closes the menu it claims the press: nothing listening below hears that Escape', () => {
+    const { close } = mount()
+    const below = vi.fn()
+    document.addEventListener('keydown', below)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    document.removeEventListener('keydown', below)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(below).not.toHaveBeenCalled()
   })
   it('⛔ CONTROL: no other key closes it', () => {
     const { close } = mount()
@@ -61,6 +84,9 @@ describe('with no menu open', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' })
     fireEvent.pointerDown(document.body)
     expect(close).not.toHaveBeenCalled()
+    // and its Escape binding is released: a binding still live refuses the next one by name (ShortcutConflictError)
+    const off = registerShortcuts({ 'workspace.toolbarMenuEscape': () => {} })
+    off()
   })
 })
 
