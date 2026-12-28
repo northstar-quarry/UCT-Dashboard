@@ -40,14 +40,15 @@ describe('/breadth: switching tabs never changes the hook count', () => {
   it.each([
     ['inside the AgentProvider (the app)', (ui) => <AgentProvider>{ui}</AgentProvider>],
     ['with no provider (headless / pop-out)', (ui) => ui],
-  ])('%s: Monitor → each early-return tab → Monitor, with no React hook error', (_label, wrap) => {
+  ])('%s: Monitor → each early-return tab → Monitor, with no React hook error', async (_label, wrap) => {
     const errors = []
     vi.spyOn(console, 'error').mockImplementation((...a) => { errors.push(a.map(String).join(' ')) })
     render(<MemoryRouter initialEntries={['/breadth']}>{wrap(<Breadth />)}</MemoryRouter>)
     const shown = { Positioning: 'tab-cot', Charts: 'tab-charts', Analogues: 'tab-analogues', Today: 'tab-today' }
     for (const tab of TABS) {
       expect(() => fireEvent.click(screen.getByRole('button', { name: tab }))).not.toThrow()
-      expect(screen.getByTestId(shown[tab])).toBeTruthy()   // the early-return branch really rendered
+      // the early-return branch really rendered (Charts and Positioning are lazy since 2026-12-27: found, not got)
+      expect(await screen.findByTestId(shown[tab])).toBeTruthy()
       expect(() => fireEvent.click(screen.getByRole('button', { name: 'Monitor' }))).not.toThrow()
     }
     expect(screen.getByRole('button', { name: 'Monitor' })).toBeTruthy()

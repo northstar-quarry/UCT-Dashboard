@@ -38,6 +38,8 @@ import { writeSession, clearSession, holdInDock, releaseDock } from '../authorin
 import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
 import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName'
 import { withWhatChanged, priorProgram } from './whatChanged'
+import { HAND_EDIT_MEMBER_LINE, applyHandEdit, carrierOf, quickCheckJs } from '../authoring/handEdit'
+import { lookInside } from '../inspect/jsInspection'
 import { noteGivenUp, withStillFinishing } from './stoppedTurn'
 import { drawsEarly, earlyDefinition } from './earlyDraw'
 import { stageWords } from './turnStages'
@@ -369,6 +371,33 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out
   }, [busy, saving, gateCtx, take])
 
+  /** ⭐⭐ (2026-12-27) The Code tab of a JAVASCRIPT indicator (`ScriptCodeView.jsx`): look at hand-typed code, or apply it
+   *  in place of the working script. No model call: the chart's sandbox is the whole check (`authoring/handEdit.js`).
+   *  An applied edit stands in the transcript as an answer does, so it is drawn, saved, undone and changed by asking the
+   *  same way; a refused one leaves the conversation as it was. */
+  const checkScript = useCallback((source) => quickCheckJs(source, typeof chartOf === 'function' ? chartOf() : null), [chartOf])
+  /** (2026-12-27) ...and look inside a run of it: every output, `bar.set` series and `bar.log` note, bar by bar
+   *  (`inspect/jsInspection.js`; the Code tab's "Look inside a bar"). No model call, nothing applied. */
+  const lookScript = useCallback((source) => lookInside(source, typeof chartOf === 'function' ? chartOf() : null), [chartOf])
+  const applyingScript = useRef(false)
+  const applyScript = useCallback(async (source) => {
+    if (busy || saving || applyingScript.current) return { ok: false, notRun: true, error: 'Wait for the current step to finish, then apply again.' }
+    const list = transcriptRef.current
+    const script = stateRef.current.working ? null : currentScriptOf(list)
+    if (!script || script.lane !== 'js') return { ok: false, notRun: true, error: 'There is no JavaScript indicator here to change.' }
+    applyingScript.current = true
+    try {
+      const out = await applyHandEdit(source, { chart: typeof chartOf === 'function' ? chartOf() : null, prior: script,
+        priorDefinition: carrierOf(list, script, open && open.def).definition })
+      // (the conversation moved on while it ran: a turn was sent, or the script was undone. The edit is not applied.)
+      if (out.ok && out.changed && transcriptRef.current !== list) return { ok: false, notRun: true, error: 'The conversation changed while this ran. Apply it again.' }
+      if (out.ok && out.changed) { say({ role: 'member', text: HAND_EDIT_MEMBER_LINE, handEdit: true }); say(out.entry) }
+      return out
+    } finally {
+      applyingScript.current = false
+    }
+  }, [busy, saving, chartOf, open, say])
+
   /** ⭐⭐ H12 — KEEP THE WINNER of a side-by-side comparison (`proof/variants.js`): the compared variant's one
    *  number set through the ordinary slot edit, as ONE step (Undo takes it back). Refused unless the draft is still
    *  the revision the variants were made from. The version before stays in this draft's history and, once saved, in
@@ -535,9 +564,11 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     // (2026-12-25) the stage the door says it is in, and the program drawn ahead of its words (`earlyDraw.js`), or null
     turnStage, provisional,
     previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, makeSeparate, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
-    setStyle, setLooks, checkCode, applyCode,
+    setStyle, setLooks, checkCode, applyCode, checkScript, applyScript, lookScript,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),
+    // (2026-12-27) where that script stands: the definition it was drawn from, and whether it ran (`handEdit.carrierOf`)
+    scriptCarrier: state.working ? null : carrierOf(transcript, currentScriptOf(transcript), open && open.def),
     // (2026-12-22) the formula a script took the place of, one Undo away (`authoringState.steppedAside`), else null
     originalAside: steppedAside(state),
     allowanceLeft, settings, setNumber, keepVariant, savedVersions, savedVersionsError, loadVersions, restoreVersion, labelVersion,

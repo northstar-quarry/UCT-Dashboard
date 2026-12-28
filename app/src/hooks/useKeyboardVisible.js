@@ -35,13 +35,28 @@
 // ⚠️ AND THIS HOOK IS NOT HUB-LOCAL. `components/MobileNav.jsx:49` consumes it too, so removing
 // it was never a joystick-hub decision to make alone.
 //
-// ⚠️ TWO DEFECTS OBSERVED WHILE MEASURING AND DELIBERATELY NOT FIXED HERE (Stream E owned this
-// file for a measurement, not a rewrite; both are reported rather than silently changed):
-//   1. `fullHeight` is captured ONCE at mount, so a rotation or any lasting viewport change makes
-//      every later comparison relative to a stale baseline.
+// ⚠️ TWO DEFECTS OBSERVED WHILE MEASURING (Stream E owned this file for a measurement, not a rewrite):
+//   1. FIXED 2026-12-27 (iPad app): `fullHeight` was captured ONCE at mount, so a rotation made every later
+//      comparison relative to a stale baseline. Measured (WebKit, the iPad app's 1024-wide layout viewport):
+//      portrait 1365 -> landscape 768 read as a 597px "keyboard", so MobileNav hid the top bar (Search, the bell)
+//      AND the tab bar for as long as the iPad stayed sideways. Now the baseline is kept PER ORIENTATION (the
+//      device's, never the viewport's aspect, which a soft keyboard can flip) and only ever grows.
 //   2. there is no initial sync — mount with the keyboard already up and this reports false until
 //      the next `resize` event, which may never come.
 import { useState, useEffect } from 'react'
+
+/** 'landscape' | 'portrait' of the DEVICE: screen.orientation, else iOS's legacy window.orientation (+-90 sideways),
+ *  else the screen's own sides. Never the viewport's aspect: a keyboard that shrinks the viewport can make it wide. */
+export function deviceOrientation(win = window) {
+  try {
+    const t = win.screen && win.screen.orientation && win.screen.orientation.type
+    if (typeof t === 'string' && t) return t.startsWith('landscape') ? 'landscape' : 'portrait'
+  } catch { /* not readable here */ }
+  const o = Number(win.orientation)
+  if (win.orientation != null && Number.isFinite(o)) return Math.abs(o) === 90 ? 'landscape' : 'portrait'
+  const sc = win.screen
+  return sc && sc.width > sc.height ? 'landscape' : 'portrait'
+}
 
 export default function useKeyboardVisible() {
   const [visible, setVisible] = useState(false)
@@ -52,11 +67,16 @@ export default function useKeyboardVisible() {
     if (!vv) return
 
     const threshold = 150 // keyboard is at least 150px
-    const fullHeight = window.innerHeight
+    // The full (keyboard-down) height, one per device orientation: first seen as the window's height, raised by any
+    // taller visual viewport (a toolbar that collapsed). A soft keyboard lowers only the visual viewport, so it never
+    // lowers a baseline; a rotation reads its own.
+    const fullHeight = { [deviceOrientation()]: window.innerHeight }
 
     const handleResize = () => {
-      const keyboardOpen = (fullHeight - vv.height) > threshold
-      setVisible(keyboardOpen)
+      const k = deviceOrientation()
+      if (!(k in fullHeight)) fullHeight[k] = window.innerHeight
+      if (vv.height > fullHeight[k]) fullHeight[k] = vv.height
+      setVisible((fullHeight[k] - vv.height) > threshold)
     }
 
     vv.addEventListener('resize', handleResize)

@@ -188,14 +188,21 @@ def test_a_native_script_keeps_its_refusal_which_names_the_read_that_serves_it()
 
 
 @pytest.mark.parametrize("params", [{}, {"vs": "ADV-NYSE"}])
-def test_an_alert_on_it_is_refused_in_plain_words_never_armed_on_nothing(params, monkeypatch):
+def test_an_alert_on_it_is_admitted_and_reads_the_series_the_chart_reads(params, monkeypatch):
+    """⭐⭐ (2026-12-27) the Breadth Library is read by alerts, scans and backtests, from the route's own producer
+    (`ast_data_supply.ROUTE_SERIES_FAMILIES`). ⚰️ Until then an alert on a ported breadth program was refused
+    ("alerts, scans and backtests do not read it yet") while the chart drew it."""
     from api.services import formula_data_reads_uct
     monkeypatch.setattr(formula_data_reads_uct, "unserved_now", lambda t: None)
     d = _document("compare_symbol") if params else {**_document("net_issues"), "inputs": [], "plots": [{"key": "diff", "style": "line"}]}
+    aus._admit_script_definition({}, "u_b", d, BARS, params, tf="D", sym="AAPL")       # no refusal
+    assert ast_data_supply.is_server_read("NYSE:ADV") and ast_data_supply.is_market_series("NYSE:ADV")
+    assert ast_data_supply.sweep_refusal(["NYSE:ADV"]) is None
+    # ...and a universe not verified right now is still refused by name, never read stale (lane D1)
+    monkeypatch.setattr(formula_data_reads_uct, "unserved_now", lambda t: "its universe is not verified right now")
     with pytest.raises(aus.AdmissionRefused) as exc:
         aus._admit_script_definition({}, "u_b", d, BARS, params, tf="D", sym="AAPL")
-    assert "NYSE:ADV" in str(exc.value) and "alerts, scans and backtests do not read it yet" in str(exc.value)
-    assert ast_data_supply.sweep_refusal(["NYSE:ADV"])[0] == ast_data_supply.NOT_ON_SERVER
+    assert "NYSE:ADV" in str(exc.value) and "not verified" in str(exc.value)
 
 
 def test_a_read_the_document_was_not_saved_with_stops_the_run_by_name():

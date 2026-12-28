@@ -7,7 +7,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import { inspectScript, probeTitle, INSPECT_MAX_NAMES } from './barInspection'
-import InspectBar, { barWhen } from './InspectBar'
+import InspectBar from './InspectBar'
+import { barWhen } from './barTime'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 

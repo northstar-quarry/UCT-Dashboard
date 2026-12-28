@@ -4,7 +4,7 @@
  * and green used in the charts that should be used by default in this section."
  *
  * The app theme → its chart-theme twin (the same resolution the Breadth drill and /charts use,
- * drill/drillTheme.js `appLook`), then:
+ * drill/appLook.js `appLook`), then:
  *   --br-up / --br-down      that theme's candle up / down (every gain/loss tone, bar, tag and dot on Today)
  *   --today-line-1 … -4      that theme's first four moving-average colors (the default line colors)
  * Set as inline custom properties on the Today root, so only Today changes; a member's own color picks
@@ -12,7 +12,7 @@
  */
 import { useMemo } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
-import { appLook } from '../drill/drillTheme'
+import { appLook } from '../drill/appLook'
 
 // The default line colors that read these are intradayPanels.js THEME_LINES.
 export const THEME_LINE_COUNT = 4

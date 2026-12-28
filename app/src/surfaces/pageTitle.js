@@ -61,7 +61,7 @@ export function noteDocumentTitle(noteTitle) {
  *  page's own heading (/alerts: "Price alerts"). */
 export const MEMBER_PAGE_TITLES = [
   ['/today', brandedTitle('Today')],
-  ['/alerts', brandedTitle('Price alerts')],
+  ['/alerts', brandedTitle('My alerts')],
   ['/setup-library', brandedTitle('Setup Library')],
   ['/formulas/library', brandedTitle('Formula library')],
   ['/research', brandedTitle('Research')],

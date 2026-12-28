@@ -93,7 +93,7 @@ def test_a_script_document_is_scannable_under_its_own_handle():
 
 @pytest.mark.parametrize("doc, gate", [
     (_doc(plots=[{"key": "a", "style": "line"}, {"key": "b", "style": "line"}]), "tree"),
-    (_doc(data=["ECON:USCORECPINSA"]), "cadence"),            # a UCT read no scan has
+    (_doc(data=["INDEX:NDX"]), "cadence"),                    # a UCT read no scan has (an index)
     (_doc(data=["BREADTH:NH"]), "symbol"),                    # not a UCT read at all: no chart draws it either
     (_doc(symbols=["SPY"]), "symbol"),
     (_doc(timeframes=["D"]), "cadence"),                      # a formula scan refuses `tf(…, 'D')` and '60' the same way
@@ -116,7 +116,9 @@ def test_a_read_uct_serves_nowhere_is_refused_as_that_never_as_a_scan_s_limit():
         return exc.value.detail
     unknown = said("BREADTH:NH")
     assert unknown.startswith("script:data-unknown: BREADTH:NH") and "works on a chart" not in unknown
-    assert "works on a chart" in said("ECON:USCORECPINSA")      # CONTROL: a read the chart does draw says so
+    assert "works on a chart" in said("INDEX:NDX")              # CONTROL: a read the chart does draw says so
+    # ⭐⭐ (2026-12-27) an economic series is read by a scan now, from the route's own producer: no refusal
+    scan_definition.assert_scannable(_doc(data=["ECON:USCORECPINSA"]))
 
 
 def test_an_hlines_guide_is_not_a_second_plot():

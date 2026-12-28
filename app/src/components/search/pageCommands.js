@@ -30,7 +30,7 @@ const MIN_CHARS = 3
 /** label: what the row says after "Go to"; phrases: what a member types for it (lower case). */
 export const PAGE_COMMANDS = Object.freeze([
   { id: 'pg-today', label: 'Today', to: '/today', icon: 'sun', phrases: ['today', 'home'] },
-  { id: 'pg-alerts', label: 'Alerts', to: '/alerts', icon: 'bell', phrases: ['alerts', 'my alerts', 'price alerts', 'notifications'] },
+  { id: 'pg-alerts', label: 'My alerts', to: '/alerts', icon: 'bell', phrases: ['alerts', 'my alerts', 'price alerts', 'notifications'] },
   { id: 'pg-wire', label: 'Morning Wire', to: '/morning-wire', icon: 'wire', phrases: ['morning wire', 'wire', 'premarket'] },
   { id: 'pg-settings', label: 'Settings', to: '/settings', icon: 'gear', phrases: ['settings', 'preferences', 'account settings'] },
   { id: 'pg-charts', label: 'Charts', to: '/charts', icon: 'chart', phrases: ['charts', 'chart workspace'] },

@@ -67,7 +67,7 @@ import { TERMINAL_CALENDAR_PATH, TERMINAL_PATH } from './terminalGate'
 import L0Strip from './L0Strip'
 import FirstRunCard from './FirstRunCard'
 import readPlain from './plainWords'
-import { fromShared } from './sharedBoard'
+import { fromShared, tableLinkOf } from './sharedBoard'
 import lazy from '../../utils/lazyWithRetry'
 import { toolGroups } from './panels/toolsModel'
 import BoardTabsChrome, { BOX_PLACEHOLDER, ToolsList } from './BoardTabsChrome'
@@ -1924,6 +1924,8 @@ export default function TerminalShell() {
   const openShared = useCallback((item) => {
     const got = fromShared(layoutRef.current, item?.layout, auth)
     if (!got) { setNotice({ kind: 'error', text: `${item?.name || 'That board'} could not be opened on this release; your board was not changed.` }); return false }
+    // its table's setup goes to the TABLE panel as an unsaved table: the one the member was making is set aside, not lost
+    if (got.table) handTable(tableLinkOf(got.table))
     return openSnapshot(got.board, {
       name: item.name, actions: [{ label: 'Save to my boards', id: 'save-starter', name: item.name }],
       text: `Opened ${item.name}, shared by ${item.author}.${got.left ? ` ${got.left} ${got.left === 1 ? 'panel is' : 'panels are'} left out: your account cannot open ${got.left === 1 ? 'it' : 'them'}.` : ''} Your saved boards were not changed.`,

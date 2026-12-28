@@ -1,0 +1,99 @@
+// app/src/components/chart/builder/studio/ScriptReference.test.jsx
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { EditorView } from '@codemirror/view'
+import ScriptReference, { REFERENCE_PAGE } from './ScriptReference'
+import ScriptCodeView from './ScriptCodeView'
+import { referenceGroups } from '../editor/jsReference'
+
+afterEach(() => { cleanup() })
+const groupsShown = () => screen.getAllByTestId('create-indicator-js-reference-group')
+const rowsIn = (el) => [...el.querySelectorAll('[data-testid="create-indicator-js-reference-insert"]')]
+
+describe('the reference', () => {
+  it('lists every group, each a page long until asked for all of it', () => {
+    render(<ScriptReference onInsert={() => {}} />)
+    const all = referenceGroups()
+    expect(groupsShown().map((g) => g.getAttribute('data-group'))).toEqual(all.map((g) => g.key))
+    const ta = groupsShown().find((g) => g.getAttribute('data-group') === 'ta')
+    expect(rowsIn(ta)).toHaveLength(REFERENCE_PAGE)
+    fireEvent.click(ta.querySelector('[data-testid="create-indicator-js-reference-more"]'))
+    expect(rowsIn(ta)).toHaveLength(all.find((g) => g.key === 'ta').rows.length)
+  })
+  it('a search shows only what matches, opened, with no page cut', () => {
+    render(<ScriptReference onInsert={() => {}} />)
+    fireEvent.change(screen.getByTestId('create-indicator-js-reference-search'), { target: { value: 'rsi' } })
+    const shown = groupsShown()
+    expect(shown.every((g) => g.open)).toBe(true)
+    const names = shown.flatMap((g) => rowsIn(g).map((b) => b.getAttribute('data-name')))
+    expect(names).toContain('rsi')
+    expect(names).not.toContain('sma')
+  })
+  it('a search with no match says so and points at Chat', () => {
+    render(<ScriptReference onInsert={() => {}} />)
+    fireEvent.change(screen.getByTestId('create-indicator-js-reference-search'), { target: { value: 'zzzzqqqq' } })
+    expect(screen.queryAllByTestId('create-indicator-js-reference-group')).toHaveLength(0)
+    expect(screen.getByTestId('create-indicator-js-reference-none').textContent).toContain('zzzzqqqq')
+  })
+  it('pressing a row hands its text to the caller', () => {
+    const onInsert = vi.fn()
+    render(<ScriptReference onInsert={onInsert} />)
+    fireEvent.change(screen.getByTestId('create-indicator-js-reference-search'), { target: { value: 'bar.ta.sma' } })
+    fireEvent.click(screen.getAllByTestId('create-indicator-js-reference-insert').find((b) => b.getAttribute('data-name') === 'sma'))
+    expect(onInsert).toHaveBeenCalledWith('bar.ta.sma(src, len)', expect.objectContaining({ name: 'sma' }))
+  })
+})
+
+describe('in the Code tab', () => {
+  const SOURCE = 'const a = 1\nconst b = 2'
+  function mount() {
+    const onDraft = vi.fn()
+    render(<ScriptCodeView source={SOURCE} check={async () => ({ ok: true })} apply={async () => ({ ok: true })} onDraft={onDraft}
+      loadEditor={() => Promise.resolve(null)} />)
+    return { onDraft, box: screen.getByTestId('create-indicator-js-code') }
+  }
+  const press = (name) => {
+    fireEvent.change(screen.getByTestId('create-indicator-js-reference-search'), { target: { value: name } })
+    fireEvent.click(screen.getAllByTestId('create-indicator-js-reference-insert').find((b) => b.getAttribute('data-name') === name))
+  }
+  it('a row goes into the program AT THE CURSOR, and the program becomes the draft', () => {
+    const { onDraft, box } = mount()
+    box.setSelectionRange(10, 10)                       // just before the "1"
+    press('close')
+    expect(onDraft).toHaveBeenLastCalledWith('const a = bar.close1\nconst b = 2')
+  })
+  it('a UCT data read is put at the cursor AND listed in the program’s data: [ ]', () => {
+    const onDraft = vi.fn()
+    const src = "indicator({ data: [], compute(bar) { return { v:  } } })"
+    render(<ScriptCodeView source={src} check={async () => ({ ok: true })} apply={async () => ({ ok: true })} onDraft={onDraft}
+      loadEditor={() => Promise.resolve(null)} />)
+    const box = screen.getByTestId('create-indicator-js-code')
+    const at = src.indexOf('v:  ') + 3
+    box.setSelectionRange(at, at)
+    fireEvent.change(screen.getByTestId('create-indicator-js-reference-search'), { target: { value: 'EV-FRR-D0' } })
+    fireEvent.click(screen.getAllByTestId('create-indicator-js-reference-insert').find((b) => b.getAttribute('data-name') === 'EV-FRR-D0'))
+    expect(onDraft).toHaveBeenLastCalledWith("indicator({ data: ['EV-FRR-D0'], compute(bar) { return { v: bar.data('EV-FRR-D0') } } })")
+  })
+  it('and in the real editor too: one change puts it at the cursor and lists it, with the cursor after what was put', async () => {
+    const src = "indicator({ data: ['A.B'], compute(bar) { return { v:  } } })"
+    let draft = null
+    render(<ScriptCodeView source={src} check={async () => ({ ok: true })} apply={async () => ({ ok: true })} onDraft={(d) => { draft = d }}
+      loadEditor={() => import('../editor/CodeEditor').then((m) => m.default)} />)
+    const host = await screen.findByTestId('create-indicator-js-editor')
+    const view = EditorView.findFromDOM(host.querySelector('.cm-editor'))
+    const at = src.indexOf('v:  ') + 3
+    act(() => { view.dispatch({ selection: { anchor: at } }) })
+    fireEvent.change(screen.getByTestId('create-indicator-js-reference-search'), { target: { value: 'EV-FSI-D0' } })
+    act(() => { fireEvent.click(screen.getAllByTestId('create-indicator-js-reference-insert').find((b) => b.getAttribute('data-name') === 'EV-FSI-D0')) })
+    const want = "indicator({ data: ['A.B', 'EV-FSI-D0'], compute(bar) { return { v: bar.data('EV-FSI-D0') } } })"
+    expect(view.state.doc.toString()).toBe(want)
+    expect(draft).toBe(want)
+    expect(view.state.selection.main.head).toBe(want.indexOf("bar.data('EV-FSI-D0')") + "bar.data('EV-FSI-D0')".length)
+  })
+  it('a selection is replaced by it', () => {
+    const { onDraft, box } = mount()
+    box.setSelectionRange(10, 11)                       // the "1"
+    press('close')
+    expect(onDraft).toHaveBeenLastCalledWith('const a = bar.close\nconst b = 2')
+  })
+})

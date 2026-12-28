@@ -196,6 +196,30 @@ function _applyRows(next) {
 export const PAIR_ROWS_URL = '/api/crypto/rows?tickers='
 export const PAIR_ROWS_AFTER_MS = 1500
 const PAIR_ROWS_TIMEOUT_MS = 8000
+
+// ⭐ (2026-12-28, owner: "tick by tick") A LIST'S COINS MOVE EVERY 2 S. The server reads them that often now, and this poll
+// asks for every stock beside them, so it stays at its own pace and the coins alone are asked at their own door. Not while
+// the poll itself is that fast (the stock market open), never two at once, never while hidden.
+export const COIN_ROWS_MS = 2000
+let _coinTimer = null
+let _coinAsking = false
+let _coinLandedAt = -1 // when the coins' own rows last landed: a poll sent before that brings older ones
+const _coinsOf = (tickers) => tickers.filter((s) => s.length > 4 && _PAIR_SHAPE.test(s)).slice(0, _MAX_TICKERS_PER_REQUEST)
+function _scheduleCoins() {
+  if (_coinTimer != null || _coinAsking || !_holdsPair()) return
+  _coinTimer = setTimeout(async () => {
+    _coinTimer = null
+    const pairs = _coinsOf(_union())
+    const shown = !(typeof document !== 'undefined' && document.hidden)
+    if (pairs.length && shown && !_pollFailed && !_unauthorizedFired && !_inflight && _intervalMs() > COIN_ROWS_MS) {
+      _coinAsking = true
+      await _askPairRows(pairs)
+      _coinAsking = false
+    }
+    _scheduleCoins()
+  }, COIN_ROWS_MS)
+}
+
 let _pollFailed = false // the last poll failed: the next one asks for its coins at once
 async function _askPairRows(pairs) {
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -203,12 +227,12 @@ async function _askPairRows(pairs) {
   try {
     const r = await fetch(PAIR_ROWS_URL + pairs.join(','), ac ? { signal: ac.signal } : undefined)
     const body = r.ok ? await r.json() : null
-    if (body && typeof body === 'object' && _refcounts.size > 0) _applyRows(body)
+    if (body && typeof body === 'object' && _refcounts.size > 0) { _coinLandedAt = monoNow(); _applyRows(body) }
   } catch { /* the next poll asks again */ } finally { if (t) clearTimeout(t) }
 }
 /** Watch one poll of `tickers` for its coins. Returns what to call when it settles (`failed`: no answer from web). */
 function _pairRowsBeside(tickers) {
-  const pairs = tickers.filter((s) => s.length > 4 && _PAIR_SHAPE.test(s)).slice(0, _MAX_TICKERS_PER_REQUEST)
+  const pairs = _coinsOf(tickers)
   if (!pairs.length) return () => {}
   let asked = false
   let timer = null
@@ -233,6 +257,7 @@ async function _poll() {
   const tickers = _union()
   if (tickers.length === 0) return
   _inflight = true
+  const polledAt = monoNow()
   // Bound the request. WITHOUT this, a fetch that never settles — OS sleep/wake or a
   // Wi-Fi switch tears down the socket mid-flight, or the backend hangs — leaves the
   // `await` pending forever, so `_inflight` never clears and EVERY app-wide quote
@@ -281,6 +306,7 @@ async function _poll() {
     for (const part of parts) {
       if (part.ok && part.body && typeof part.body === 'object') Object.assign(next, part.body)
     }
+    if (_coinLandedAt > polledAt) for (const s of _coinsOf(Object.keys(next))) delete next[s]
     _applyRows(next)
   } catch {
     // transient (network blip / brief restart / timeout-abort) — keep last prices, retry next tick
@@ -309,6 +335,7 @@ function _startTimer() {
   if (_timer != null) return
   _unauthorizedFired = false // re-arm: a fresh subscriber set / tab refocus deserves its own check
   _schedule()
+  _scheduleCoins()
 }
 
 function _stopTimer() {
@@ -316,6 +343,7 @@ function _stopTimer() {
     clearTimeout(_timer)
     _timer = null
   }
+  if (_coinTimer != null) { clearTimeout(_coinTimer); _coinTimer = null }
 }
 
 // Pause polling while the tab is hidden; resume (and fetch immediately) on return.
@@ -339,6 +367,7 @@ export function registerTickers(list) {
     _refcounts.set(t, (_refcounts.get(t) || 0) + 1)
   }
   if (_refcounts.size > 0) _startTimer()
+  _scheduleCoins() // a coin joining a list already running
   _pushTickers()
   if (grew) _poll() // new ticker(s) — populate fast instead of waiting a full interval
   return function unregister() {
@@ -442,6 +471,8 @@ export function __resetForTest() {
   _stopTimer()
   _inflight = false
   _pollAgain = false
+  _coinAsking = false
+  _coinLandedAt = -1
   _pollFailed = false
   _onUnauthorized = null
   _unauthorizedFired = false

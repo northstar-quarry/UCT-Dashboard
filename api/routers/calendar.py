@@ -4598,6 +4598,31 @@ def _collect_reporters_for_ics(scope: str, user_id: str | None) -> list[tuple[st
 # ── Next-report lookup (header ticker search) ─────────────────────────────────
 
 _NEXT_REPORT_TTL = 6 * 3600
+#: The day's session comes from its calendar week, and a week nobody has opened is built first (33 s live, 2026-12-28,
+#: for "when does TSLA report"). The day itself is already known, so the answer waits this long for the session, says
+#: the day without it, and is asked again a minute later; the build goes on (its own per-week lock) for the next one.
+_NEXT_REPORT_SESSION_WAIT_S = 4.0
+_next_report_pool = _TPE(max_workers=2, thread_name_prefix="next-report-week")
+
+
+def _day_in_time(ds: str) -> tuple[dict | None, bool]:
+    """(the day's calendar entry or None, whether the look finished)."""
+    try:
+        return _next_report_pool.submit(_days_for_date, ds).result(timeout=_NEXT_REPORT_SESSION_WAIT_S), True
+    except _FutTimeout:
+        return None, False
+
+
+def _held_as_confirmed(sym: str, ds: str) -> bool:
+    """The site's own record says the company confirmed this day (services/report_date.py). Read from disk only."""
+    try:
+        from api.services import report_date
+        from api.services.fundamentals_snapshot_store import get as held_get
+        held = held_get(report_date.KIND, sym)
+        said = held[0] if held and isinstance(held[0], dict) else {}
+        return bool(said.get("confirmed")) and str(said.get("date") or "")[:10] == ds
+    except Exception:  # noqa: BLE001 - not known to be confirmed
+        return False
 
 
 @router.get("/api/calendar/next-report")
@@ -4626,8 +4651,11 @@ def get_next_report(sym: str, user: dict = Depends(require_paid)):
 
     timing = None
     date_est = None
+    whole = True
     if d:
-        day = _days_for_date(d)   # one cached range-week build at most
+        day, whole = _day_in_time(d)   # one cached range-week build at most, never waited for past the limit
+        if not whole:
+            date_est = not _held_as_confirmed(sym, d)
         if day:
             for t in ("bmo", "amc", "tbd"):
                 entry = next((e for e in (day.get(t) or [])
@@ -4641,7 +4669,7 @@ def get_next_report(sym: str, user: dict = Depends(require_paid)):
     # A None date is indistinguishable from a transient provider failure —
     # negative-cache it briefly (the 6h TTL pinned "no upcoming report" lies
     # for symbols searched during an FMP blip).
-    cache.set(ck, out, ttl=_NEXT_REPORT_TTL if d else 300)
+    cache.set(ck, out, ttl=(_NEXT_REPORT_TTL if whole else 60) if d else 300)
     return out
 
 

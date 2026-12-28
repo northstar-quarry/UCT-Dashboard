@@ -66,6 +66,7 @@ import * as barsStreamManager from './barsStreamManager'
 import * as chainStreamManager from './chainStreamManager'
 import * as timeSalesStreamManager from './timeSalesStreamManager'
 import * as tradeExchangeNewsStreamManager from './tradeExchangeNewsStreamManager'
+import * as coinPush from './coinPush'
 
 export const DELIVERY = Object.freeze({
   LAST_VALUE_WINS: 'last-value-wins',
@@ -111,6 +112,12 @@ const NEEDS = Object.freeze({
   'trade-exchange-news': Object.freeze({
     delivery: DELIVERY.EVERY_MESSAGE_MATTERS,
     pool: tradeExchangeNewsStreamManager, subscribe: 'subscribe', read: 'getSnapshot', retry: 'retry',
+  }),
+  // (2026-12-28) "this coin's price changed": names only, and the reader then reads the newest price, so a lost message is
+  // covered by the next one (lib/coinPush.js). The chart store and the header's quote hook use the pool itself.
+  'coin-changes': Object.freeze({
+    delivery: DELIVERY.LAST_VALUE_WINS,
+    pool: coinPush, subscribe: 'onCoinPush', read: 'coinPushLive',
   }),
   tape: Object.freeze({
     delivery: DELIVERY.EVERY_MESSAGE_MATTERS,

@@ -233,3 +233,57 @@ export function wallsAdjacent(gexData, a, b) {
   if (!strikes.length) return false
   return !strikes.some((k) => k > lo && k < hi)
 }
+
+/**
+ * The backend calls a level "at" a price when the gap is under this much, as
+ * a percentage. Mirrors `at_wall_threshold_pct = 0.3` in api/gex_service.py.
+ */
+export const AT_FLIP_PCT = 0.3
+
+/**
+ * How far spot sits from the gamma flip: the signed margin, which SIDE it is
+ * on, and whether the gap is too small to assert a regime from.
+ *
+ * ⛔ THE SIDE COMES FROM THE RAW NUMBER, NEVER THE ROUNDED STRING. The
+ * summary computed the margin as `((sp - zg) / zg * 100).toFixed(1)` and then
+ * asked `parseFloat(that) >= 0` for the direction. A spot just UNDER the flip
+ * gives the string "-0.0", and `parseFloat("-0.0")` is NEGATIVE ZERO, which
+ * passes `>= 0`. So on 2026-12-27 SPY's footer read "0% above" on the same
+ * screen whose badge read "Below danger line — drops accelerate". Every
+ * margin inside 0.05% printed its direction backwards, and the two lines
+ * contradicted each other on the same card.
+ *
+ * ⛔ AND A WHOLE-DOLLAR GAP IS A LIE AT THIS RANGE. That screen printed spot
+ * $737 and the flip $738 — a dollar apart to read, at most 37 cents apart in
+ * fact, because both ends go through toFixed(0). `atFlip` exists so the panel
+ * can stop asserting a regime it is guessing at: SPY at 18:05 was 0.16% above
+ * the flip and got "Safety net ON" with a range card, and at 21:06 was 0.02%
+ * below it and got "drops accelerate" with the opposite card. Same ticker,
+ * same +$4.18B of gamma, one line between them.
+ *
+ * ⚰️ atFlip DOES NOT RE-ROUTE ANYTHING, and must not be used to widen
+ * `isPositive`. Widening that test would hand a short-gamma name the range
+ * branch again — the TSLA regression #6612 closed on 2026-12-27, where a
+ * "sell the condor" card printed under "drops accelerate". This says how
+ * CONFIDENT the reading is; it does not say the dealers are long gamma.
+ *
+ * @param {number} spot
+ * @param {number} zeroGamma  the flip / danger line
+ * @returns {?{pct:number, above:boolean, atFlip:boolean, text:string}}
+ */
+export function flipMargin(spot, zeroGamma) {
+  const sp = num(spot)
+  const zg = num(zeroGamma)
+  if (sp == null || zg == null || sp <= 0 || zg <= 0) return null
+  const pct = ((sp - zg) / zg) * 100
+  const magnitude = Math.abs(pct)
+  // Under 0.05% a single decimal reads "0.0%", which claims there is no gap
+  // about the gap that just reversed the whole card. Show what is there.
+  const shown = magnitude < 0.05 ? magnitude.toFixed(2) : magnitude.toFixed(1)
+  return {
+    pct,
+    above: pct >= 0,
+    atFlip: magnitude <= AT_FLIP_PCT,
+    text: shown + '% ' + (pct >= 0 ? 'above' : 'below'),
+  }
+}

@@ -296,7 +296,7 @@ export default function AlertBell() {
       <button
         className={styles.bell}
         onClick={handleBellClick}
-        title={failures.length > 0 ? 'Alerts — one or more could not be delivered' : 'Alerts'}
+        title={failures.length > 0 ? 'Notifications — one or more alerts could not be delivered' : 'Notifications'}
         aria-label="Notifications"
       >
         <span className={styles.bellIcon}><UIcon name="bell" size={18} /></span>
@@ -307,14 +307,15 @@ export default function AlertBell() {
       {open && (
         <div className={styles.dropdown}>
           <div className={styles.header}>
-            <span className={styles.headerTitle}>Alerts</span>
+            <span className={styles.headerTitle}>Notifications</span>
             <span className={styles.headerActions}>
               {unreadCount > 0 && (
                 <button className={styles.markAll} onClick={markAllRead}>Mark all read</button>
               )}
-              {/* X7: every price alert, armed or gone off, at its own URL (pages/AlertsCenter.jsx) */}
+              {/* X7: every price and indicator alert, armed or gone off, at its own URL (pages/AlertsCenter.jsx). This panel
+                  is the NOTIFICATION feed; "My alerts" is what the member set (UX audit 2026-12-27: one word per thing). */}
               <button type="button" className={styles.markAll} onClick={() => { setOpen(false); navigate(ALERTS_PATH) }}>
-                Price alerts
+                My alerts
               </button>
             </span>
           </div>
@@ -357,7 +358,7 @@ export default function AlertBell() {
             <div className={styles.empty}>
               {watchingCount > 0
                 ? `Nothing has fired yet. Watching ${watchingCount} price alert${watchingCount === 1 ? '' : 's'}.`
-                : 'No alerts yet'}
+                : 'No notifications yet'}
             </div>
           )}
 

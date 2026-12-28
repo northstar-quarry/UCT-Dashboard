@@ -1235,10 +1235,14 @@ def _routing_note(unselected: list[dict] | None, nl1: bool = False) -> str:
     if not unselected:
         return ""
     lines = "\n".join(f"- {g['id']}: {g['title']}" for g in unselected)
+    market = f"{MARKET_RULE.format(how='set need_groups to marketReads')}\n" if any(g["id"] == "marketReads" for g in unselected) else ""
     note = ("\nOTHER ACTION GROUPS exist in UCT but their actions are NOT listed above:\n" + lines + "\n"
             "If doing what the member asked needs an action from one of these groups, set need_groups to those group ids, "
             "use disposition clarify with ops [] and reply \"\", and plan nothing else: UCT will ask you again with those "
-            "actions listed. Never invent an action. Otherwise set need_groups to null.\n")
+            "actions listed. Never invent an action. Otherwise set need_groups to null.\n"
+            "A listed action that does not answer the question is not an answer: a price quote does not say who owns or is "
+            "buying a stock, so ask for the group that does. Never tell the member UCT has something you cannot reach from "
+            "here, and never send them to another site for it: if a group above names it, ask for that group.\n" + market)
     if nl1:
         # NL-1 (hybrid selection): the model, not a word list, decides whether a group is needed — and must
         # never plan around one it was not given (NO SUBSTITUTION in NL1_ROUTED_RULES)
@@ -1314,6 +1318,8 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
                 lines.append(f"  {k} ids: " + ", ".join(map(str, vals)))
     if any(a["name"] == "breadth.show" for a in capabilities):
         lines.append(BREADTH_RULE)
+    if any(a["name"] == "stock.marketRegime" for a in capabilities):
+        lines.append(MARKET_RULE.format(how="plan stock.marketRegime"))
     if any(a["name"] == "screener.run" for a in capabilities):
         lines.append(SCREEN_RULE)
     # ⭐ 2026-12-02 (live: study.run offered, but the model never saw a dataset, operator or plan format, so it declined):
@@ -1578,7 +1584,8 @@ def knowledge_first(env, msg: str, cap_names: set, kn_ref, kn_turn: bool, compac
 
 LOCAL_RESULT_NOTE = ("[UCT showed the member this result on their screen. Its figures are shown ONLY to "
                      "the member and are never given to you: do not state, estimate or repeat any value "
-                     "from it. To answer about it again, plan the same lookup.]")
+                     "from it. This note is a record of that turn, never an answer: nothing is on their screen for a new "
+                     "request until you plan its lookup, so to answer about it again, plan the same lookup.]")
 #: A MIXED request — a local-only lookup plus news / current events. The lookup is answered locally;
 #: the news part is NOT researched in that turn (its web answer would sit beside figures the model never
 #: saw, and the model's words on a local plan are never shown). UCT says so — deterministic text, no
@@ -1611,6 +1618,10 @@ BREADTH_RULE = ("MARKET BREADTH (% of US / NYSE / Nasdaq stocks above a moving a
                 "breadth or NYSE / Nasdaq breadth, and never tell the member to scroll a chart. Lowest / highest in a "
                 "period: breadth.show mode series. A named period you cannot turn into dates with certainty (\"the "
                 "2022 bear market\"): ask for its start and end dates (disposition clarify) — never guess them.")
+#: (live 2026-12-27) "is the market healthy right now" was answered from news sites while UCT computes that read itself.
+MARKET_RULE = ("THE MARKET AS A WHOLE (is it healthy, strong, weak or risky; is now a good time to buy or hold stocks): UCT "
+               "computes that read itself, so {how}. Never research it and never answer it from memory. Why the market "
+               "moved, or news about it, is research as usual.")
 #: The MEMBER's words ask a breadth question (mirrors app/src/agent/routing.js `breadth`; words only).
 _BREADTH_Q = re.compile(
     r"\bbreadth\b"
@@ -2020,6 +2031,8 @@ def history_messages(turns: list[dict]) -> list[dict]:
             text = t["text"]
         if not text:
             continue
+        if role == "assistant" and _SAYS_CANNOT.search(str(text)):
+            text = f"{text} {NOT_LOOKED_UP}"
         if msgs and msgs[-1]["role"] == role:
             msgs[-1]["content"] += "\n" + text
         else:
@@ -2499,6 +2512,61 @@ _CLAIM_QUALIFIER = re.compile(r"\b(?:by|via|over|through) (?:sms|text|e-?mail|ph
                               r"\borders?\b|\bbrokers?\b|\bprotected\b", re.I)
 
 
+#: (live 2026-12-28) "how shorted is GME" -> "GME short interest data shown on your screen." with no ops: the model repeated
+#: LOCAL_RESULT_NOTE's words from the history, and nothing had been looked up. Only a whole reply that ends on the claim.
+_SAYS_SHOWN = re.compile(r"\b(?:data|figures?|results?|readings?|numbers?|interest|ratings?|answer|list|table|card|read|levels?|report)\b"
+                         r"[^.!?]{0,40}\b(?:shown|displayed|showing|up|open|visible)\b[^.!?]{0,20}\bon (?:your|the) screen(?: now)?\s*[.!]?\s*$", re.I)
+SAID_SHOWN = ("Your reply says something is on the member's screen, but an answer with no ops shows nothing and nothing was "
+              "looked up. Plan the action that looks it up (or ask for its group with need_groups); if no action can, say so.")
+
+
+def says_shown(env: Any) -> bool:
+    """An `answer` with nothing planned whose whole reply says the data is on the member's screen."""
+    return (isinstance(env, dict) and env.get("disposition") == "answer" and not env.get("ops")
+            and len(str(env.get("reply") or "")) <= 200 and bool(_SAYS_SHOWN.search(str(env.get("reply") or ""))))
+
+
+#: (live 2026-12-28) five answers in a row said UCT could not do what it can: "I can't pull those records from here yet",
+#: "Theme returns are unavailable right now" (twenty minutes after a real failure, the data long back: the model repeated its
+#: own history), "Gold miners' intraday moves aren't available from UCT yet". None had looked anything up. It reads the
+#: MODEL's reply, never the member's words.
+#: A lasting limit ("sharing drawings with other members isn't available from here") is honest and is served at once
+#: (tests/test_uct_agent_w11_repair_b.py): only one said of the moment ("yet", "right now") goes back.
+_SAYS_CANNOT = re.compile(r"(?=[^.!?]*\b(?:yet|right now|at the moment|currently|for now)\b)[^.!?]*?"
+                          r"(?:\b(?:can(?:'|\u2019)?t|cannot|could ?n(?:'|\u2019)t|unable to)\b[^.!?]{0,40}\b(?:pull|read|reach|access|"
+                          r"fetch|retrieve|get|look up|show|find|provide|see)\b"
+                          r"|\bunavailable\b|(?:\bnot|n't|n\u2019t) (?:yet |currently )?available\b)", re.I)
+SAID_CANNOT = ("Your reply says something cannot be read or is not available, but nothing was looked up for this request, and an "
+               "earlier turn does not say what UCT holds now. If a listed action reads it, plan that action, even if it failed "
+               "before; if a group above names it, set need_groups. Only if neither can, answer as you did.")
+#: beside an earlier reply of that kind in the history, so a later turn does not take it for a fact
+NOT_LOOKED_UP = "[That was how it stood then. If it is asked again, look it up again.]"
+
+
+SAID_NOTHING = "Your reply is empty and nothing is planned. Plan the action that does what the member asked, or answer in words."
+
+
+def says_nothing(env: Any) -> bool:
+    """An empty reply with nothing planned, asked or researched (live 2026-12-28: "build a table of stocks under $50 with
+    heavy volume" was told the Agent "returned something unreadable")."""
+    if not isinstance(env, dict) or env.get("ops") or env.get("need_groups") or str(env.get("reply") or "").strip():
+        return False
+    req = env.get("research")
+    return env.get("disposition") in ("answer", *MUTATING) and not (isinstance(req, dict) and str(req.get("query") or "").strip())
+
+
+def says_cannot(env: Any) -> bool:
+    """A reply with nothing planned, asked for or researched that tells the member UCT cannot read or does not have something."""
+    if not isinstance(env, dict) or env.get("disposition") not in ("answer", "unsupported") or env.get("ops") or env.get("need_groups"):
+        return False
+    if env.get("unsupported_category") not in (None, "", "other"):
+        return False                      # trading, an account: a settled limit, told at once
+    req = env.get("research")
+    if isinstance(req, dict) and str(req.get("query") or "").strip():
+        return False
+    return bool(_SAYS_CANNOT.search(str(env.get("reply") or "")))
+
+
 def _family_in_manifest(prefixes: tuple, cap_names: set[str]) -> bool:
     return any((n == p) or (n.startswith(p) if not p.startswith(".") else n.endswith(p)) for n in cap_names for p in prefixes)
 
@@ -2680,7 +2748,7 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
             q = {**q, "text": _honest_question(str(q.get("text")))}
         if _CLAIMS_WITHOUT_ACTION.match(reply):
             reply = ""
-    elif disp == "answer" and not ops and _CLAIMS_WITHOUT_ACTION.match(reply):
+    elif disp == "answer" and not ops and (_CLAIMS_WITHOUT_ACTION.match(reply) or says_shown({"disposition": disp, "reply": reply})):
         # ⛔ NO OPS, YET IT SAYS IT ACTED ("Opening your Momentum watchlist…"): nothing ran, so the
         # member is told exactly that — never the claim. This is also what the conversation stores,
         # so the next turn's history does not believe it either. (Shape only in the log.)
@@ -3379,6 +3447,23 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                     usage["false_claim"] = claim["family"]
                     messages = messages + extra
                     continue
+        cannot = round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn and says_cannot(env)
+        if cannot and forced_research and env.get("disposition") == "unsupported":
+            env = {**env, "disposition": "answer"}     # "what is moving gold miners today": the forced look-up below answers it
+        if (round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn
+                and (says_shown(env) or (says_nothing(env) or cannot) and not forced_research)
+                and (meter is None or meter.calls_left() >= 1)):
+            why = SAID_CANNOT if cannot else SAID_SHOWN if says_shown(env) else SAID_NOTHING
+            extra = [{"role": "assistant", "content": text},
+                     {"role": "user", "content": _block("validation_error", {"errors": [why]})}]
+            if _affords_next(meter, call_kw, extra):
+                repaired = True
+                usage["repaired"] = "server"
+                usage["said_cannot" if cannot else "said_shown" if says_shown(env) else "said_nothing"] = True
+                if streaming and rs is not None and rs.streamed:
+                    on_event({"t": "retract"})
+                messages = messages + extra
+                continue
         # ⛔ 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the member's words name a time bound and
         # the study plan does not carry it (study/bounds.py). ONE repair round with the reason; a plan that still lacks it
         # runs, but the reply says so in UCT's fixed words and the answer states the dates it covers (never silently wider).

@@ -73,6 +73,12 @@ describe('a screen of stocks', () => {
     await ask('stocks under $50 with growing sales and heavy volume', { filters: [F('price', 'lt', 50), F('dollar_volume', 'gte', 5e7), F('sales_growth', 'gt', 0)] })
     expect(scans.at(-1).filters.map(f => f.key)).toEqual(['price', 'dollar_volume', 'sales_growth', 'security_type'])
   })
+  it('a yes / no condition is in the sentence, never a column of zeros', async () => {
+    fields = [...FIELDS, TYPE, { key: 'is_etf', label: 'ETF', type: 'bool' }]
+    const a = await ask('stocks under $50 with heavy volume', { filters: [F('price', 'lt', 50), F('is_etf', 'eq', 0), F('dollar_volume', 'gte', 5e7)] })
+    expect(a.text).toMatch(/ETF: no/)
+    expect(a.table.columns.map(x => x.key)).toEqual(['ticker', 'price', 'dollar_volume', 'chg_pct_1d'])
+  })
   it('reads the words', () => {
     for (const s of ['stocks under $50', 'small companies near highs', 'Show me a stock with high ADR']) expect(stocksOnly(s)).toBe(true)
     for (const s of ['ETFs with heavy volume', 'stocks or ETFs up 5%', 'leveraged stocks funds', 'names above the 50-day', '', null]) expect(stocksOnly(s)).toBe(false)

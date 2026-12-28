@@ -80,8 +80,10 @@ MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
 #: bench accounts' own boards. Design 6 (2026-12-26, all only: it needs --sync): THE TYPED GAP, a ticker the peer typed first is
 #: typed 8 s after the peer's stamp at the soonest (design 5's second typist found the server warm for it: lib.mjs DESIGN 6), and
 #: the /charts stage takes its tickers by its window's length, so two sides that both run a stage take the same tickers. Each design
-#: reads only its own A/A noise (`<device>/core@2`, `<device>/all@6`).
-MIX_DESIGN = {"core": 2, "all": 6}
+#: reads only its own A/A noise (`<device>/core@2`, `<device>/all@7`). Design 7 (2026-12-27, all only): a range press's first paint is
+#: the move of its view, never the store's rows arriving under the old one (page-probe viewThere, lib.mjs viewSteps): the range rows'
+#: times and the all mix's staged counts are not design 6's (core takes no range press: it stays design 2).
+MIX_DESIGN = {"core": 2, "all": 7}
 SIDES = ("base", "cand")
 
 

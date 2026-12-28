@@ -19,6 +19,7 @@ import {
   sanitizePage, DECKS_MAX, DECK_STEPS_MAX, AUTO_ADVANCE,
 } from './gridLayouts'
 import { readScopedField, writeScopedField } from '../presentation/devicePresentation'
+import { readLastMode, writeLastMode } from './lastMode'
 
 // A cell's own chart settings (policy A), carried only when present and valid —
 // an absent key keeps an unforked cell byte-identical to its pre-feature shape.
@@ -46,7 +47,7 @@ function parseRaw(raw) {
  * device. Collapsing them is the bug — persisting the resolved value is exactly
  * how a phone would write its answer into the desktop's field.
  */
-export default function useMultiChartState(deviceClass = 'desktop') {
+export default function useMultiChartState(deviceClass = 'desktop', userId = null) {
   const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: PREF_KEYS })
   const [persisted, setState] = useState(
     () => parseRaw(prefs?.multichart_state) || { mode: 'workspace', ...makeDefaultState() },
@@ -55,9 +56,11 @@ export default function useMultiChartState(deviceClass = 'desktop') {
   const stateRef = useRef(persisted)
   stateRef.current = persisted
 
+  // This window's last switch (above), read once before the first paint; null = never switched here.
+  const [lastMode, setLastMode] = useState(() => readLastMode(deviceClass, userId))
   const state = useMemo(
-    () => ({ ...persisted, mode: readScopedField(persisted, deviceClass, 'mode') }),
-    [persisted, deviceClass],
+    () => ({ ...persisted, mode: lastMode || readScopedField(persisted, deviceClass, 'mode') }),
+    [persisted, deviceClass, lastMode],
   )
 
   // The grid's ONE shared ChartSettingsModal — opened from the Multi Charts
@@ -127,28 +130,39 @@ export default function useMultiChartState(deviceClass = 'desktop') {
     } catch { return { ok: false, reason: 'not-saved' } }
   }, [setPref])
 
+  // A switch made in THIS window: the server copy (shared, for a device that never switched) and this window's own
+  // memory (lastMode.js), together.
+  const rememberMode = useCallback((mode) => { writeLastMode(deviceClass, userId, mode); setLastMode(mode) }, [deviceClass, userId])
+
   const apply = useCallback((updater) => {
     setState(prev => {
       const next = updater(prev)
       // scheduleSave reads stateRef, which this render pass updates — schedule
       // on the next microtask so the ref already holds `next` when it fires.
       queueMicrotask(scheduleSave)
+      // Any change made here that moves the view (Undo's verbatim restore, a template, a restore of the cells) is a
+      // switch too. Only the server's copy (the hydration above, never through apply) leaves this window's view alone.
+      const was = readScopedField(prev, deviceClass, 'mode'), now = readScopedField(next, deviceClass, 'mode')
+      if (now !== was) queueMicrotask(() => rememberMode(now))
       return next
     })
-  }, [scheduleSave])
+  }, [scheduleSave, deviceClass, rememberMode])
 
   const enterGrid = useCallback((layoutId) => {
+    rememberMode('grid')
     apply(prev => {
       const layout = parseLayoutId(layoutId || prev.layout)
       return writeScopedField({ ...prev, layout: layout.id, cells: reconcileCells(prev.cells, layout.cellCount) }, deviceClass, 'mode', 'grid')
     })
-  }, [apply, deviceClass])
+  }, [apply, deviceClass, rememberMode])
 
   const exitGrid = useCallback(() => {
+    rememberMode('workspace')
     apply(prev => writeScopedField(prev, deviceClass, 'mode', 'workspace'))
-  }, [apply, deviceClass])
+  }, [apply, deviceClass, rememberMode])
 
   const applyCustomLayout = useCallback((rows, cols) => {
+    rememberMode('grid')
     apply(prev => {
       const layout = makeLayout(rows, cols)
       return writeScopedField({ ...prev, layout: layout.id, cells: reconcileCells(prev.cells, layout.cellCount) }, deviceClass, 'mode', 'grid')

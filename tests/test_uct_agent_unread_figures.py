@@ -82,3 +82,17 @@ def test_the_stock_is_the_one_the_member_typed():
     assert uf.stock_named("Unlike SPY, NVDA closed at $1.", "is nvda ok") == "NVDA"
     assert uf.stock_named("NVDA closed at $1.", "is nvidia ok") == "NVDA"
     assert uf.stock_named("The RSI and EPS moved.", "hello") is None
+
+
+HELD = ("when does TSLA report\nTSLA next reports on 2027-01-27, after the close. " + "." * 200
+        + "\nNVDA earnings, next report: Feb 24, 2027. NVDA last traded at $141.83." + "." * 200 + "\nis NVDA safe to hold into earnings")
+
+
+def test_another_stocks_figure_is_not_this_ones():
+    """(live 2026-12-28) TSLA's day, asked for ten minutes before, was given as NVDA's."""
+    assert uf.claims("Next report is Jan 27 after close.", HELD, "NVDA") == {"report"}
+    assert uf.claims("Next report is Feb 24 after close. It last closed at $141.83.", HELD, "NVDA") == set()
+    assert uf.claims("Next report is Jan 27 after close.", HELD, "TSLA") == set()
+    out, why = uf.read_instead({"disposition": "answer", "reply": "NVDA beat twice. Next report is Jan 27 after close.", "ops": []},
+                               "is NVDA safe to hold into earnings", HELD, {"stock.earnings", "stock.quote"}, "m1", False)
+    assert why == "report:read" and out["ops"][0]["args"] == {"symbol": "NVDA"}

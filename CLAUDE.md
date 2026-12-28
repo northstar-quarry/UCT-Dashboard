@@ -794,7 +794,7 @@ trades (`imported:true` flag + `coach_prompts.py` rule).
   (2026-12-23, `api/services/crypto_mirror.py`):** the leader alone reads the vendor and refreshes; it writes each live
   read to RAM (`/dev/shm/uct-crypto-live`), a follower reads those lines into the same stores before it answers, and names
   what its viewers want in `want-<pid>.json`. ⛔ Anything new in `crypto_bars` / `crypto_fmp_live` that starts a vendor
-  read, a job or a thread must do nothing on a follower, and any doubt hands the request to the leader. The coins FMP does not
+  read, a job or a thread must do nothing on a follower, and any doubt hands the request to the leader. (2026-12-28: `/api/stream/coins`, `crypto_push.py`, tells a page which coin's price changed; each process tells its own pages, from RAM.) The coins FMP does not
   carry are CoinGecko's (`crypto_gecko`, one leader thread, 2026-12-27): ⛔ no FMP read may name one (`crypto_bars.gecko_id`), and
   bars-api answers none of them. `web_roles.MULTIPROCESS_READY` is the code gate: it is True only
   while all three parts are in the tree (`tests/test_web_roles.py` holds it to that).

@@ -148,7 +148,8 @@
 
 /* ── Ack gate + mod tools + report (Task 13) ───────────────────────────── */
 .ackBackdrop {
-  position: fixed; inset: 0; z-index: var(--z-modal, 1200);
+  /* bottom: the tab bar stays above the card and usable (0 where there is no tab bar: desktop) */
+  position: fixed; inset: 0; bottom: var(--m-tabbar-h, 0px); z-index: var(--z-modal, 1200);
   background: rgba(0, 0, 0, 0.72); display: flex; align-items: center; justify-content: center;
   padding: 20px;
 }
@@ -160,7 +161,13 @@
 .ackText a { color: var(--ut-gold); }
 .ackStandardsTitle { color: var(--ut-gold); font-size: 13px; font-weight: 700; margin: 4px 0 0; }
 /* A phone (and the iOS app) must reach the button: the card scrolls inside the safe area. */
-.ackCard { max-height: calc(100dvh - 40px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
+.ackCard { max-height: calc(100dvh - 40px - env(safe-area-inset-top, 0px) - max(var(--m-tabbar-h, 0px), env(safe-area-inset-bottom, 0px))); overflow-y: auto; }
+.ackActions { display: flex; flex-direction: column; gap: 8px; }
+.ackNotNow {
+  min-height: var(--tap-min, 44px); background: none; border: 1px solid var(--border); border-radius: var(--radius-md);
+  color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.ackNotNow:hover { color: var(--text-heading); border-color: var(--ut-gold-glow); }
 .ackCard .composerSubmit { min-height: var(--tap-min, 44px); }
 .modBtn {
   background: none; border: 1px solid var(--ut-gold-glow); color: var(--ut-gold);

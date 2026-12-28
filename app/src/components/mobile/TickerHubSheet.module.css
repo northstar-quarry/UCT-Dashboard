@@ -42,6 +42,29 @@
 .tfChip.tfOn { color: var(--ut-gold); border-color: var(--ut-gold); background: var(--bg-elevated); }
 
 .chartWrap { height: 240px; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+/* A block whose chunk did not load (HubPartRetry): the line and its button, where the block would be. The chart's keeps
+   the chart's own box (session line + chart + range tabs) so the action row under it does not move. */
+.partRetry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.partRetryChart { min-height: calc(var(--hub-chart-h, 240px) + 64px); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.partRetryBtn {
+  min-height: var(--tap-min);
+  padding: 0 var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
 .chartLoading {
   height: 100%;
   display: flex;

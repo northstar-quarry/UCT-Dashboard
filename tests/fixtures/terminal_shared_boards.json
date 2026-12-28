@@ -122,5 +122,46 @@
     "code": "UNVOL"
    }
   ]
+ },
+ "a-table": {
+  "v": 3,
+  "count": 1,
+  "arr": "1a",
+  "panels": [
+   {
+    "code": "TABLE",
+    "table": {
+     "filters": [
+      {
+       "key": "universe",
+       "op": "eq",
+       "value": "uct"
+      },
+      {
+       "key": "price",
+       "op": "lte",
+       "max": 50
+      },
+      {
+       "key": "sector",
+       "op": "in",
+       "values": [
+        "Technology",
+        "Health Care"
+       ]
+      }
+     ],
+     "sort": {
+      "key": "rs_rank",
+      "dir": "desc"
+     },
+     "columns": [
+      "ticker",
+      "price",
+      "rs_rank"
+     ]
+    }
+   }
+  ]
  }
 }

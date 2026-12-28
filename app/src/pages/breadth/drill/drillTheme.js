@@ -1,11 +1,11 @@
-import {
-  applyThemeToSettings, mapThemeToWidgetSettings, appThemeToChartTheme, appThemeSurface, CHART_THEME_BY_ID,
-  CHART_THEMES,
-} from '../../../components/chart/chartThemes'
+import { applyThemeToSettings, mapThemeToWidgetSettings, CHART_THEMES } from '../../../components/chart/chartThemes'
 import { mergeChartSettings } from '../../../components/chart/chartDefaults'
 import { averageSlotView } from '../../../components/chart/maAdoption'
 import { mergeWatchlistSettings, watchlistDefaultsForTheme } from '../../watchlist/watchlistSettings'
 import { LIST_WIDGET_ID } from './drillBoardPrefs'
+import { appLook } from './appLook'
+
+export { appLook }
 
 // The drill window wears the APP theme (owner, 2026-11-09): on Slate the chart
 // and the list are Slate, on Graphite they are Graphite, and switching the app
@@ -18,19 +18,6 @@ import { LIST_WIDGET_ID } from './drillBoardPrefs'
 // skinned for and a signature of the colours that were written. Other settings
 // (indicators, columns, fonts) are not part of the signature, so editing them
 // never counts as taking over the look.
-
-/** The chart theme that matches `appTheme`, on the app's own surface tone. Same
- *  resolution /charts uses for a widget placed under that app theme. */
-export function appLook(appTheme) {
-  const surf = appThemeSurface(appTheme)
-  // An app theme with no chart twin (Carbon; the base Light theme, whose chart
-  // id has no gallery entry) takes its family's default: Paper or Graphite.
-  const fallback = surf?.family === 'light' ? 'paper' : 'graphite'
-  const id = appThemeToChartTheme(appTheme)
-  const theme = CHART_THEME_BY_ID[id] || CHART_THEME_BY_ID[fallback]
-  if (!theme) return null
-  return surf ? { ...theme, bg: surf.bg, bgGradient: null } : theme
-}
 
 const chartSig = (s) => JSON.stringify([s?.background ?? null, s?.bgMode ?? null, s?.textColor ?? null,
   s?.candles?.upColor ?? null, s?.candles?.downColor ?? null])

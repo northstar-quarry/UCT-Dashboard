@@ -55,6 +55,9 @@ export class ScriptLaneError extends Error {
  *   answers stops the run under its own guard. Absent: every `bar.symbol` / `bar.tf` reads `null` (the builder's check).
  *   `ticker` (2026-12-21): the symbol of the chart this run is for, read by the script as `bar.ticker` (`scriptTicker`);
  *   absent, `bar.ticker` is ''.
+ *   `inspect` (2026-12-27): the author is looking inside this run: the answer also carries `inspect: {logs: {bar: [line]},
+ *   logsDropped, named: {name: (number|null)[]}}` (what `bar.log` wrote, and the `bar.set` series), and a run that stops
+ *   throws with `inspect: {logs, logsDropped, stoppedAt}`. Off (every chart, alert and scan), nothing is kept.
  * @returns {{meta: object, columns: Record<string, Float64Array>, drawings: object[], dropped: Record<string, number>}}
  *   `drawings` (gap #2): the labels, boxes, lines and tables alive after the last bar, `{id, kind, born, at, props, cells?}`
  *   (`prelude.js::__draw`); `dropped` (2026-12-22): by kind, how many are missing because the newest `maxDrawings` of that
@@ -62,7 +65,7 @@ export class ScriptLaneError extends Error {
  * @throws {ScriptLaneError} code: `script:too-long` | `script:too-many-bars` | `script:syntax` | `script:runtime` |
  *   `script:work-limit` (its work, the same on any computer) | `script:deadline` (the clock) | `script:memory` | `script:shape` | `script:reads-undeclared` | a read's own refusal
  */
-export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null, ticker = '' }, limits = null) {
+export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads = null, ticker = '', inspect = false }, limits = null) {
   if (typeof source !== 'string' || source.length > MAX_SOURCE_CHARS) {
     throw new ScriptLaneError('script:too-long', `a script is at most ${MAX_SOURCE_CHARS} characters`)
   }
@@ -177,6 +180,16 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       r.value.dispose()
       return v
     }
+    // (2026-12-27) what `bar.log` kept before a run stopped (`prelude.js` __LOG), read from the still-living sandbox
+    const loggedSoFar = () => {
+      reading = true
+      try {
+        const r = vm.evalCode('typeof __LOG === "object" && __LOG ? JSON.stringify({ logs: __LOG.lines, logsDropped: __LOG.dropped }) : "null"', 'uct-logged.js')
+        if (r.error) { r.error.dispose(); return null }
+        const v = vm.dump(r.value); r.value.dispose()
+        return typeof v === 'string' ? JSON.parse(v) : null
+      } catch { return null } finally { reading = false }
+    }
     step(PRELUDE, 'uct-prelude.js')
     step(source, 'indicator.js')
     const payload = {
@@ -185,10 +198,18 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
       // the chart only, so "the lowest low of the last 3 years" found one of them (XOM weekly).
       bars: list.map((b) => [b.o, b.h, b.l, b.c, b.v, b.ms !== undefined ? b.ms : barTimeMs(b.t)]),
       inputs, data, caps: DRAWING_CAPS,
+      ...(inspect ? { inspect: true } : {}),
       ...(reads && typeof reads.read === 'function' ? { reads: { symbols: reads.symbols || [], timeframes: reads.timeframes || [] } } : {}),
       ...(scriptTicker(ticker) ? { ticker: scriptTicker(ticker) } : {}),
     }
-    const json = step(`__run(${JSON.stringify(payload)})`, 'uct-run.js')
+    let json
+    try {
+      json = step(`__run(${JSON.stringify(payload)})`, 'uct-run.js')
+    } catch (e) {
+      // (2026-12-27) a run being looked at that STOPPED still hands over what it logged, and the bar it stopped on
+      if (inspect && e instanceof ScriptLaneError) e.inspect = { ...(loggedSoFar() || { logs: {}, logsDropped: 0 }), stoppedAt: reachedBar() }
+      throw e
+    }
     // ⛔ a refused read stops the run even when the script caught the error it raised: nothing is drawn around a hole
     if (readRefusal !== null) throw new ScriptLaneError(String(readRefusal.guard), readRefusal.message)
     let parsed
@@ -199,7 +220,8 @@ export function runScript(QuickJS, source, { bars, inputs = {}, data = {}, reads
     }
     // (2026-12-12) `alerts`: the bars the script called bar.alert() on, with their messages (`{bar: [text]}`), the run's
     // own record, which the alert lane reads from the same prelude (`tests/test_alert_chart_parity.py`)
-    return { meta: parsed.meta, columns, drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
+    return { meta: parsed.meta, columns, ...(inspect && parsed.inspect && typeof parsed.inspect === 'object' ? { inspect: parsed.inspect } : {}),
+      drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
       dropped: parsed.dropped && typeof parsed.dropped === 'object' ? parsed.dropped : {},
       alerts: parsed.alerts && typeof parsed.alerts === 'object' ? parsed.alerts : {} }
   } finally {
