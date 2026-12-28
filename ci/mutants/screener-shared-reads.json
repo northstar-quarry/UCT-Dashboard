@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-27: more screener columns as formula reads (screener_series.SHARED_READS), indexed by the metric history job and read from its record. Each rule, broken once, must turn its rail red: one indexer per column, the record a shared read is read from, the still-indexing sentence, a session's first-read time, one bar a day, the stored precision, the job's column list, and the read being accepted.",
+ "mutants": [
+  {
+   "id": "SR-1",
+   "mutant": "the formula index writes a shared read's panel too (two indexers on one panel)",
+   "file": "api/services/screener_series.py",
+   "from": "    cols = [c for c in (columns or READS) if c in READS]\n",
+   "to": "    cols = [c for c in (columns or ALL_READS) if c in ALL_READS]\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "never_by_the_formula_index"
+  },
+  {
+   "id": "SR-2",
+   "mutant": "a shared read is looked for in the formula index's record",
+   "file": "api/services/screener_series.py",
+   "from": "    m = m or (_shared_manifest() if shared else manifest())\n",
+   "to": "    m = m or manifest()\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "out_of_the_metric_panels"
+  },
+  {
+   "id": "SR-3",
+   "mutant": "a column still being indexed says it begins at the archive's first session",
+   "file": "api/services/screener_series.py",
+   "from": "    if got.get(\"indexing\"):\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "the_history_says_so"
+  },
+  {
+   "id": "SR-4",
+   "mutant": "a column added later re-stamps every session of the year",
+   "file": "api/services/metric_history.py",
+   "from": "                rec[\"sessions\"].setdefault(str(s), now)\n",
+   "to": "                rec[\"sessions\"][str(s)] = now\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "keeps_each_sessions_first_time"
+  },
+  {
+   "id": "SR-5",
+   "mutant": "a late session puts two bars on one day",
+   "file": "api/services/screener_series.py",
+   "from": "            while bars and bars[-1][\"t\"] >= day:\n",
+   "to": "            while False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "one_bar_a_day"
+  },
+  {
+   "id": "SR-6",
+   "mutant": "a shared read is said past the digits its panel holds",
+   "file": "api/services/screener_series.py",
+   "from": "                f = float(f\"{f:.7g}\")\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "out_of_the_metric_panels"
+  },
+  {
+   "id": "SR-7",
+   "mutant": "the metric job does not index the shared reads",
+   "file": "api/services/metric_history.py",
+   "from": "    return [*COLUMNS, *(c for c in store.SHARED_READS if c not in COLUMNS)]\n",
+   "to": "    return [*COLUMNS]\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "indexed_by_the_metric_job"
+  },
+  {
+   "id": "SR-8",
+   "mutant": "a shared read is refused as no screener read",
+   "file": "api/services/screener_series.py",
+   "from": "    if col not in ALL_READS:\n",
+   "to": "    if col not in READS:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series_shared.py",
+   "expectRed": "out_of_the_metric_panels"
+  }
+ ]
+}

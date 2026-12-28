@@ -33,7 +33,7 @@ from api.services import screener_series as store
 
 _log = logging.getLogger("metric_history")
 
-MANIFEST_KEY = f"{store.PREFIX}/metric-history-manifest.json"
+MANIFEST_KEY = store.SHARED_MANIFEST_KEY           # (12-27: the formula reads it indexes are read from it there)
 
 #: Columns indexed here. ⛔ Nothing per share and no share count: the archive keeps those as traded, so a split would draw
 #: a cliff that never happened.
@@ -75,6 +75,12 @@ class HistoryRefused(ValueError):
 
 def drawn_columns() -> List[str]:
     return [c for c in store.READS if c not in NOT_DRAWN] + list(COLUMNS)
+
+
+def indexed_columns() -> List[str]:
+    """What this job indexes: the chart's columns above, then the formula reads it indexes for `screener_series`
+    (`SHARED_READS`: one indexer per column, and this record is the one kept per column and year)."""
+    return [*COLUMNS, *(c for c in store.SHARED_READS if c not in COLUMNS)]
 
 
 # ── the index (the worker) ────────────────────────────────────────────────────────────────────────────────────────────
@@ -142,8 +148,8 @@ def _index_year(year: int, columns: List[str], sessions: List[int], keep: bool, 
 
 
 def update(load: Optional[Callable[[int], Any]] = None, sessions: Optional[Iterable[int]] = None,
-           at_map: Optional[Mapping[int, float]] = None, *, upload: bool = True, columns: Iterable[str] = COLUMNS,
-           seconds: Optional[float] = None) -> dict:
+           at_map: Optional[Mapping[int, float]] = None, *, upload: bool = True,
+           columns: Optional[Iterable[str]] = None, seconds: Optional[float] = None) -> dict:
     """Bring every year of every column up to date, newest year first; the record is saved after each year, so a stopped
     pass resumes. `seconds`: start no further year after that long."""
     from api.services.screener import asof_archive
@@ -152,7 +158,7 @@ def update(load: Optional[Callable[[int], Any]] = None, sessions: Optional[Itera
         sessions = asof_archive.available_sessions(force=True)
         at_map = dict(asof_archive._AVAIL.get("at_map") or {})
     at_map = {int(k): float(v or 0.0) for k, v in (at_map or {}).items()}
-    columns = list(columns)
+    columns = list(indexed_columns() if columns is None else columns)
     by_year: Dict[int, List[int]] = {}
     for s in sorted(int(x) for x in sessions):
         by_year.setdefault(s // 10000, []).append(s)
@@ -173,7 +179,13 @@ def update(load: Optional[Callable[[int], Any]] = None, sessions: Optional[Itera
         failed = _index_year(year, held, fresh, True, load, upload, m) if held and fresh else set()
         failed |= _index_year(year, added, by_year[year], False, load, upload, m) if added else set()
         # a session that could not be read is asked for again next time, by every column
-        rec["sessions"].update({str(s): now for s in (by_year[year] if added else fresh)})
+        rec["sessions"].update({str(s): now for s in fresh})
+        if added:
+            # ⛔ a session's time is WHEN ITS FILE WAS FIRST READ HERE (a formula read places the newest sessions by
+            # it, `screener_series.knowable_session`): a column added later reads the same unchanged file, so the time
+            # stands; stamping the whole year "now" would draw last week's values on today's bar
+            for s in by_year[year]:
+                rec["sessions"].setdefault(str(s), now)
         for s in failed:
             rec["sessions"].pop(str(s), None)
         rec["columns"] = [*rec["columns"], *added]
