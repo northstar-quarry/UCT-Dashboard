@@ -89,6 +89,13 @@ LIVE_POLL_WINDOW_S = 5.0
 _asks: Dict[str, float] = {"from": 0.0, "n": 0.0, "rate": 0.0}
 
 
+def busy() -> bool:
+    """Are live answers asked for faster than `LIVE_POLL_BUSY_PER_S` in this process now? (`crypto_push` slows down then.)"""
+    now = _now()
+    with _lock:
+        return _asks["rate"] > LIVE_POLL_BUSY_PER_S and now - _asks["from"] <= 2 * LIVE_POLL_WINDOW_S
+
+
 def live_poll_ms(daily: bool = False) -> int:
     """The cadence to answer a live read with. Called once per live answer: that is what it counts."""
     now = _now()
@@ -854,4 +861,5 @@ def _reset_for_tests() -> None:
         _status.update({"connected": False, "subscribed": [], "reconnects": 0, "last_error": None,
                         "cap_day": None, "updates": 0})
         _pace.update({"coin_s": 0.0, "updates": 0.0})
+        _asks.update({"from": 0.0, "n": 0.0, "rate": 0.0})
     _wake.clear()

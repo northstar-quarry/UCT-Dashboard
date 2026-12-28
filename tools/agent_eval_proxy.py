@@ -69,6 +69,8 @@ def messages_for(item: dict) -> list[dict]:
     blocks = [turn._block("workspace_context", b["context"] or {})]
     if b.get("pending"):
         blocks.append(turn._block("pending_proposal", b["pending"]))
+    from api.services.uct_agent import clock
+    blocks.append(turn._block("clock", clock.line()))
     blocks.append(turn._block("member_request", b["message"]))
     return turn.history_messages(item.get("history") or []) + [{"role": "user", "content": "\n".join(blocks)}]
 

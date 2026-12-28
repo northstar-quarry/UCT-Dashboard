@@ -18,8 +18,15 @@
 //
 // ⛔ WHAT A HEADER STAT CAN BE ("valid"): one number per bar on the chart's own bars. So the offer is limited to
 //   definitions computed in this browser from those bars alone:
-//   · lanes: `native` (the shipped indicators) and `ast` (a member's saved formula). The `server` lane (UCT RS, its
-//     columns are fetched per symbol) and the `runtime` lane (a pasted Pine script run bar by bar) are refused;
+//   · lanes: `native` (the shipped indicators), `ast` (a member's saved formula) and `script` (a member's JavaScript
+//     indicator, 2026-12-27: one that reads this chart's bars only; its number-per-bar outputs: a line, a histogram,
+//     an area, a step, a reading). The `server` lane (UCT RS, its columns are fetched per symbol) and the `runtime`
+//     lane (a pasted Pine script run bar by bar) are refused;
+//   · ⭐ a JavaScript indicator's run can be IN FLIGHT (its sandbox still loading, or the run in the background
+//     worker): that is PENDING ('—', never memoised), and the chart asks again when the run lands
+//     (`useServerColumns`, the same notification that repaints its line). While a NEWER run is in flight the lane
+//     answers its last columns re-aligned on bar time (`scriptColumns.pendingPicture`): that value is shown, and it is
+//     not memoised either, so the landed run replaces it on the same bars;
 //   · a definition that reads another symbol or timeframe (`meta.otherSymbols` / `lowerTf` / `calcBarsRequest`, or a
 //     `sym` / `ltf` / `tf` read in its tree) is refused: the header has no second bar series to hand it;
 //   · every `source` input must be a field of the chart's own bars (Close, HL2, …): another indicator, a symbol, a
@@ -40,9 +47,14 @@ import { instanceLabel, parseSource, barFieldSeries } from './sourceRef'
 import { SOURCE_BAR_FIELDS } from './defSchema'
 import { customStatKey } from '../headerCustomStats'
 import { clockFactsOf } from './clockMemo.js'
+import { isHostLanePending } from './hostLaneAsync.js'
 
 const UNKNOWN_TEXT = '—'
-const COMPUTE_LANES = new Set(['native', 'ast'])
+const COMPUTE_LANES = new Set(['native', 'ast', 'script'])
+//: A JavaScript indicator's plots that are one number per bar (`jsLane/scriptDrawings.js::plotsFromScriptMeta`). A marker
+//: is a yes/no drawn where the value is above 0, candles are four numbers, a guide carries none.
+const SCRIPT_NUMBER_STYLES = new Set(['line', 'histogram', 'area', 'stepline'])
+const listed = (v) => Array.isArray(v) && v.length > 0
 const OHLC_STYLES = new Set(['candlestick', 'bar'])
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -83,6 +95,16 @@ export function customStatDefRefusal(savedDef, registry = shippedRegistry, input
   const kind = (def.compute && def.compute.kind) || 'native'
   if (kind === 'server') return 'This indicator is computed on the server, so it cannot be a header stat.'
   if (!COMPUTE_LANES.has(kind)) return 'This indicator runs as a script, so it cannot be a header stat.'
+  if (kind === 'script') {
+    // what the program reads beside this chart's bars is declared on its document (`jsScriptAnswer.definitionFromScript`):
+    // UCT data, other symbols, higher timeframes, and a symbol the member types into a setting (`scriptRead`)
+    const c = def.compute
+    if (listed(c.data) || listed(c.symbols) || listed(c.timeframes)
+      || (Array.isArray(def.inputs) ? def.inputs : []).some((i) => i && i.scriptRead)) {
+      return 'This indicator reads UCT data, another symbol or another timeframe, which the header cannot supply.'
+    }
+    return null
+  }
   if (registry.CARVED_OUT_INDICATOR_KEYS && registry.CARVED_OUT_INDICATOR_KEYS.has(def.id)) {
     return 'This indicator draws a profile, not one value per bar.'
   }
@@ -110,7 +132,10 @@ export function customStatOutputRefusal(savedDef, key, registry = shippedRegistr
   if (!plot) return 'This indicator has no such output.'
   if (plot.style === 'hlines') return 'This is a guide line, which carries no value per bar.'
   if (plot.hidden === true) return 'This is a helper column the indicator does not show.'
-  if (OHLC_STYLES.has(plot.style)) return 'This output is a candle, not one number.'
+  if (OHLC_STYLES.has(plot.style) || plot.style === 'candles') return 'This output is a candle, not one number.'
+  if (def.compute && def.compute.kind === 'script' && !SCRIPT_NUMBER_STYLES.has(plot.style)) {
+    return plot.style === 'markers' ? 'This output is a marker, not a number on every bar.' : 'This output is not a number on every bar.'
+  }
   if (Number.isInteger(plot.displace) && plot.displace !== 0) {
     return 'This output is drawn shifted in time, so its newest value is not on the newest bar.'
   }
@@ -256,17 +281,27 @@ export function computeCustomStat(entry, bars, ctx = {}, registry = shippedRegis
   }
   const err = (typeof registry.columnErrors === 'function' ? registry.columnErrors(cols) : {})[entry.plotKey]
   if (err) return answer(entry, { ...base, state: CUSTOM_STAT_STATES.REFUSED, text: 'n/a', reason: err.message })
+  // a JavaScript indicator's run still in flight (its sandbox loading, or the run in the background worker): the value
+  // waits, and the chart asks again when it lands
+  const flying = def.compute && def.compute.kind === 'script' && typeof registry.runtimeRunPendingOf === 'function'
+    ? registry.runtimeRunPendingOf(def, cols) : null
+  if (flying) return answer(entry, { ...base, state: CUSTOM_STAT_STATES.PENDING, text: UNKNOWN_TEXT, reason: flying.sentence })
   const col = cols && cols[entry.plotKey]
+  // the lane's last picture while a newer run is in flight: shown, and asked again when that run lands
+  const held = (res) => { if (isHostLanePending(cols)) _held.add(res); return res }
   const value = col && col.length === rows.length ? Number(col[col.length - 1]) : NaN
   if (!Number.isFinite(value)) {
-    return answer(entry, { ...base, state: CUSTOM_STAT_STATES.UNKNOWN, text: UNKNOWN_TEXT,
-      reason: 'The newest bar has no value for this output yet.' })
+    return held(answer(entry, { ...base, state: CUSTOM_STAT_STATES.UNKNOWN, text: UNKNOWN_TEXT,
+      reason: 'The newest bar has no value for this output yet.' }))
   }
   const plot = def.plots.find((p) => p && p.key === entry.plotKey)
   const legend = (plot && plot.legend) || {}
   const text = chipValueText({ value, decimals: legend.decimals, compact: legend.compact === true })
-  return answer(entry, { ...base, state: CUSTOM_STAT_STATES.VALUE, value, text })
+  return held(answer(entry, { ...base, state: CUSTOM_STAT_STATES.VALUE, value, text }))
 }
+
+//: Answers read from a lane's last picture while its newer run is in flight (never memoised: `computeCustomStats`).
+const _held = new WeakSet()
 
 // One memo per bars array: a re-render with the same bars and entries computes nothing. Keyed on the entry's
 // identity-bearing fields, the definition object (a re-installed formula is a new object) and the ctx.
@@ -287,7 +322,10 @@ export function computeCustomStats(entries, bars, ctx = {}, registry = shippedRe
     const hit = byBars && byBars.get(sig)
     if (hit && hit.def === def && hit.registry === registry) { out[hit.res.key] = hit.res; continue }
     const res = computeCustomStat(e, memoBars || [], ctx, registry)
-    if (byBars) byBars.set(sig, { def, registry, res })
+    // ⛔ a run in flight is not an answer: remembered, the header would show '—' for as long as these bars stand
+    const inFlight = _held.has(res)
+      || (res.state === CUSTOM_STAT_STATES.PENDING && !!def && !!def.compute && def.compute.kind === 'script')
+    if (byBars && !inFlight) byBars.set(sig, { def, registry, res })
     out[res.key] = res
   }
   return out

@@ -43,7 +43,7 @@ def _ints(bars):
 @pytest.fixture
 def served(monkeypatch):
     """Hand the route's builders and the financial document whatever a case says, and nothing else."""
-    state = {"bars": {}, "financial": None, "builds": []}
+    state = {"bars": {}, "financial": None, "builds": [], "index": {}, "index_asked": []}
 
     def breadth(t, tf="D", n=0):
         state["builds"].append(("breadth", t, tf))
@@ -59,6 +59,15 @@ def served(monkeypatch):
             return state["bars"].get(t, {"ticker": t, "tf": tf, "bars": []})
         return build
 
+    def held_index_bars(sym, tf="D", bars=600):
+        """The index store as this server holds it: a case's ``INDEX:<symbol>`` rows, or what a test puts in
+        ``state["index"]``, and nothing fetched."""
+        state["index_asked"].append((sym, tf))
+        if sym in state["index"]:
+            return state["index"][sym]
+        return (state["bars"].get("INDEX:" + sym) or {}).get("bars") or None
+
+    monkeypatch.setattr("api.index_bars.held_index_bars", held_index_bars)
     monkeypatch.setattr("api.services.breadth_symbols.build_breadth_bars", breadth)
     monkeypatch.setattr("api.services.breadth_published.build_bars", route("published"))
     monkeypatch.setattr("api.services.market_indicators.series.build_bars", mi)
@@ -225,8 +234,6 @@ def test_a_document_still_gathering_answers_nothing_never_a_number(served, monke
 #: the vocabulary gains is read by alerts, scans and backtests (through the route's own producer) or is named here on
 #: purpose. ⚰️ Nothing forced that choice, and four families (258 reads) drew on the chart while alerts refused them.
 NOT_YET = {
-    "index": "an index's daily bars come from the index store (`index_bars`), which answers with no freshness block: "
-             "an alert could not tell a stopped feed from a quiet day",
     "crypto": "the pair's bars are served only to a caller the crypto switch admits; a server lane has no caller",
 }
 
@@ -238,7 +245,7 @@ def test_every_market_wide_family_is_read_by_the_server_or_named_as_not_yet():
     assert fams - served == set(NOT_YET), "a `bars` family nobody decided about: serve it, or name it in NOT_YET"
     assert set(fds.ROUTE_SERIES_FAMILIES) <= fams                      # (non-vacuity: the names are the vocabulary's)
     # the count a member is told: the reads an alert on a daily chart can make
-    assert sum(1 for t in reads if fds.is_server_read(t)) == 901      # (12-27: + the 46 shared screener reads)
+    assert sum(1 for t in reads if fds.is_server_read(t)) == 905      # (12-27: + the 46 shared screener reads; 12-28: + the four cash indexes)
     assert len(reads) == 917
 
 
@@ -368,3 +375,90 @@ def test_a_screen_backtest_reads_a_uct_series_with_its_freshness_and_refuses_a_p
     assert 0 < r.evaluated_dates <= len(bars) - late
     refused = bt.run_backtest(_sym("EV-FIV-D0"), ["AAA"], bars[0]["t"], bars[-1]["t"], bars_for=lambda s: list(bars))
     assert refused.refused == "data_read" and "EV-FIV-D0" in refused.names
+
+
+# ═══ 5. a cash index (2026-12-28) ═══════════════════════════════════════════════════════════════════════════
+
+def _index_rows(days):
+    import calendar
+    return [{"t": calendar.timegm((int(d[:4]), int(d[5:7]), int(d[8:10]), 0, 0, 0)), "o": 100.0 + i, "h": 101.0 + i,
+             "l": 99.0 + i, "c": 100.5 + i, "v": 0} for i, d in enumerate(days)]
+
+
+@pytest.fixture
+def index_held(served):
+    """``served["index"][<symbol>]``: the daily bars the index store holds (``served``'s ``held_index_bars``)."""
+    return served
+
+
+def test_an_index_read_is_the_held_bars_of_its_own_chart_each_close_on_its_session(index_held):
+    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+    index_held["index"]["SPX"] = _index_rows(days)
+    bars = [{"t": int(d.replace("-", ""))} for d in days]
+    got, refused = fds.supply(["INDEX:SPX"], bars, tf="D", symbol="AAPL")
+    assert not refused
+    series = got["INDEX:SPX"]
+    assert [(b["t"], b["c"]) for b in series] == [(20261201, 100.5), (20261202, 101.5), (20261203, 102.5),
+                                                  (20261204, 103.5)]
+    assert index_held["index_asked"] == [("SPX", "D")]           # the index's own symbol, the held copy, once
+    # dated as a daily feed: the next session is due, the one after it is late
+    assert series.freshness["lastUpdated"] == "2026-12-04" and series.freshness["historyBegins"] == "2026-12-01"
+    assert series.freshness["nextDue"] == "2026-12-07" and series.freshness["lateFrom"] == "2026-12-09"
+    assert fds.is_market_series("INDEX:SPX") and fds.is_sweepable("INDEX:SPX")
+    assert fds.lane_refusal("INDEX:SPX", "D", sweep=True) is None
+
+
+def test_a_session_the_held_index_does_not_reach_is_unknown_never_the_session_before(index_held):
+    """The held copy ends 12-03; the chart has 12-04. That bar answers nothing: it never reads 12-03's close."""
+    days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+    index_held["index"]["NDX"] = _index_rows(days[:3])
+    bars = [{"t": int(d.replace("-", "")), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1} for d in days]
+    got, refused = fds.supply(["INDEX:NDX"], bars, tf="D")
+    assert not refused
+    tree = _sym("INDEX:NDX")
+    column = _plain(ast_interpret.interpret(tree, bars, opts={"tf": "D", "symbols": got}))
+    assert column[:3] == [100.5, 101.5, 102.5]
+    assert column[3] is None                                     # unknown, not 102.5 carried forward
+    mask = ast_interpret.sym_alignment_mask(tree, bars, {"symbols": got})
+    assert mask is not None and mask[3] == 1 and mask[:3] == [0, 0, 0]
+
+
+def test_an_index_this_server_holds_no_bars_for_answers_by_name(index_held):
+    got, refused = fds.supply(["INDEX:RUT"], [{"t": 20261204}], tf="D")
+    assert not got and refused["INDEX:RUT"][0] == fds.UNAVAILABLE
+    assert "Russell 2000" in refused["INDEX:RUT"][1] and "holds no rows" in refused["INDEX:RUT"][1]
+
+
+def test_an_index_is_read_on_a_daily_chart_only_and_a_stock_named_like_one_is_not_this_read(index_held):
+    assert fds.lane_refusal("INDEX:SPX", "60")[0] == fds.TIMEFRAME
+    index_held["index"]["SPX"] = _index_rows(["2026-12-04"])
+    assert fds.bars_payload("SPX") == {}                         # a bare index symbol is not a vocabulary read
+    assert fds.bars_payload("AAPL") == {}
+
+
+def test_an_alert_on_an_index_fires_on_its_newest_held_session_and_is_silent_when_the_copy_ends_early(index_held, monkeypatch):
+    """ASKED: `sym('INDEX:SPX', close)` above 6000 at the newest closed bar (12-04). The held copy reaches 12-04: the
+    alert reads that close and fires. CONTROL: the same copy ending 12-03 (a higher close than the threshold all the
+    same): no value, no fire, and the forming lane never walks back to 12-03's number."""
+    bars = _ints(FIX["chart"])
+    days = [b["t"] for b in FIX["chart"]]
+    fn = aus._make_value_fn("u_00000000u801", "value", _definition(_sym("INDEX:SPX")))
+    assert fn.reads_data == ("INDEX:SPX",) and fn.reads_symbols == ()
+    index_held["index"]["SPX"] = [dict(r, c=6900.0 + i) for i, r in enumerate(_index_rows(days))]
+    value, fired, i = _closed(monkeypatch, fn, bars, "above", 6000)
+    assert (value, fired) == (6900.0 + len(days) - 1, True) and i == len(bars) - 1
+    index_held["index"]["SPX"] = index_held["index"]["SPX"][:-1]
+    fds.clear_cache()
+    value, fired, _ = _closed(monkeypatch, fn, bars, "above", 6000)
+    assert (value, fired) == (None, False)
+    assert aus.call_series(fn, bars, {}, tf="D", sym="AAPL") is None
+
+
+def test_the_doors_own_check_of_a_build_still_reads_an_index_its_own_way(served):
+    """The alert lane answers an index now; the door's check of a build keeps the route it had (the chart's engine
+    over the held series, `door_self_verify.market_columns`), as it does for the families of 2026-12-27."""
+    from api.services import door_self_verify as dsv
+    assert fds.lane_refusal("INDEX:SPX") is None                       # the lane answers it...
+    assert dsv.market_read("INDEX:SPX") and dsv.market_read("INDEX:RUT")   # ...and the check's route is unchanged
+    assert dsv.market_read("ECON:UST10Y2Y")
+    assert not dsv.market_read("SCR:BETA") and not dsv.market_read("EV-FIV-D0")   # CONTROL: the lane's own reads
