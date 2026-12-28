@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildLevelStrip, stripPosition, strikeCoverage, tradeLevels,
          nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent,
-         gammaBehaviour, gammaRole } from './gexLevels'
+         gammaBehaviour, gammaRole, flipMargin, AT_FLIP_PCT } from './gexLevels'
 
 const base = () => ({
   spot: 268.07,
@@ -394,5 +394,74 @@ describe('a derived gamma level says WHICH WAY it acts, not just how big', () =>
     expect(gammaRole(strip.find((l) => l.name === 'Flip Line'))).toBeNull()
     expect(gammaBehaviour(null)).toBeNull()
     expect(gammaBehaviour({ kind: 'gamma', gex: 0 })).toBeNull()
+  })
+})
+
+// The two SPY readings that told opposite stories three hours apart, both
+// taken off the live screen on 2026-12-27. Total GEX was +$4.18B for both.
+const SPY_1805 = { spot: 740.23, zg: 739.03 }  // "Safety net ON", range card
+const SPY_2106 = { spot: 737.60, zg: 737.75 }  // "drops accelerate", size down
+
+describe('the flip margin says WHICH SIDE, and admits when it cannot tell', () => {
+  it('⛔ a spot just BELOW the flip is below it, however small the gap', () => {
+    // The defect: ((737.60-737.75)/737.75*100).toFixed(1) === "-0.0", and
+    // parseFloat("-0.0") >= 0 is TRUE, so the footer printed "0% above".
+    expect(((SPY_2106.spot - SPY_2106.zg) / SPY_2106.zg * 100).toFixed(1)).toBe('-0.0')
+    expect(parseFloat('-0.0') >= 0).toBe(true)
+
+    const m = flipMargin(SPY_2106.spot, SPY_2106.zg)
+    expect(m.above).toBe(false)
+    expect(m.text).toContain('below')
+    expect(m.text).not.toContain('above')
+  })
+
+  it('does not collapse a card-reversing gap to "0.0%"', () => {
+    const m = flipMargin(SPY_2106.spot, SPY_2106.zg)
+    expect(m.text).toBe('0.02% below')
+    // A whole-dollar read of the same two numbers is what misled: $737 vs $738.
+    expect(SPY_2106.spot.toFixed(0)).toBe('738')
+    expect(SPY_2106.zg.toFixed(0)).toBe('738')
+    expect(Math.abs(SPY_2106.spot - SPY_2106.zg)).toBeLessThan(0.2)
+  })
+
+  it('⭐ calls BOTH SPY readings "at the flip", so the story stops swinging', () => {
+    const a = flipMargin(SPY_1805.spot, SPY_1805.zg)
+    const b = flipMargin(SPY_2106.spot, SPY_2106.zg)
+    expect(a.above).toBe(true)
+    expect(b.above).toBe(false)      // genuinely opposite sides
+    expect(a.atFlip).toBe(true)      // and both too close to assert a regime
+    expect(b.atFlip).toBe(true)
+  })
+
+  it('mirrors the backend at-wall band, and ends where it ends', () => {
+    expect(AT_FLIP_PCT).toBe(0.3)    // api/gex_service.py at_wall_threshold_pct
+    expect(flipMargin(100 * (1 + 0.0029), 100).atFlip).toBe(true)
+    expect(flipMargin(100 * (1 - 0.0029), 100).atFlip).toBe(true)
+    expect(flipMargin(100 * (1 + 0.0031), 100).atFlip).toBe(false)
+    expect(flipMargin(100 * (1 - 0.0031), 100).atFlip).toBe(false)
+  })
+
+  it('reads a real distance normally', () => {
+    const m = flipMargin(700, 738)
+    expect(m.atFlip).toBe(false)
+    expect(m.above).toBe(false)
+    expect(m.text).toBe('5.1% below')
+    expect(flipMargin(780, 738).text).toBe('5.7% above')
+  })
+
+  it('spot exactly on the line is above it, not below', () => {
+    const m = flipMargin(738, 738)
+    expect(m.pct).toBe(0)
+    expect(m.above).toBe(true)
+    expect(m.atFlip).toBe(true)
+  })
+
+  it('returns null rather than a wrong side when it has no numbers', () => {
+    expect(flipMargin(null, 738)).toBeNull()
+    expect(flipMargin(740, null)).toBeNull()
+    expect(flipMargin(0, 738)).toBeNull()
+    expect(flipMargin(740, 0)).toBeNull()
+    expect(flipMargin(undefined, undefined)).toBeNull()
+    expect(flipMargin(NaN, 738)).toBeNull()
   })
 })
