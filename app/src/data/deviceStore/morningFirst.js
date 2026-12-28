@@ -12,7 +12,9 @@
 // `=1` (both parts) or `=0` (off, said out loud: the way to take it back at once; an unset variable writes nothing and
 // each browser's copy runs out within a day). Any other value: off.
 //
-// Read ONCE per page load. ⛔ Zero imports: client.js is its only reader, and this must cost that chunk only itself.
+// Read from the jar at EVERY call (review of #6720, 2: a page left open overnight must follow the switch); client.js
+// calls it at each full ingest ask and never at a press. ⛔ Zero imports: client.js is its only reader, and this must
+// cost that chunk only itself.
 
 /** The cookie's name. api/routers/auth.py MORNING_FIRST_COOKIE is the other half; tests/test_morning_first_switch.py
  *  reads both files and pins them equal. */
@@ -29,15 +31,7 @@ export function morningFirstOf(jar) {
   return null
 }
 
-let _read            // this page load's answer (undefined: not read yet)
-
-/** This page load's switch: 'order' | 'start' | null. No document (a worker) or an unreadable jar: off. */
+/** The switch as the jar says it NOW: 'order' | 'start' | null. No document (a worker) or an unreadable jar: off. */
 export function morningFirst() {
-  if (_read === undefined) {
-    try { _read = morningFirstOf(document.cookie) } catch { _read = null }
-  }
-  return _read
+  try { return morningFirstOf(document.cookie) } catch { return null }
 }
-
-/** Tests: forget what this page load read. */
-export function __resetMorningFirstForTests() { _read = undefined }

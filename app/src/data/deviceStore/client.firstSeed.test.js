@@ -143,7 +143,7 @@ describe('the comments that describe the jitter stay true', () => {
     expect(strip(read('./deviceStore.worker.js'))).toMatch(/jitterMs:\s*DOWNLOAD_JITTER_MS/)
     const core = strip(read('./workerCore.js'))
     // (2026-12-29) ...and the ask's `morning` after them (MORNING FIRST): one more argument, the six before it as they were
-    expect(core).toMatch(/_kickIngest\(req\.manifestUrl, req\.recheck === true, req\.inView, req\.ext !== false, req\.eth === true, req\.expiredD !== false, req\.morning\)/)
+    expect(core).toMatch(/_kickIngest\(req\.manifestUrl, req\.recheck === true, req\.inView, req\.ext !== false, req\.eth === true, req\.expiredD !== false, _morningOf\(req\)\)/)
     expect(core).toMatch(/msg\.expiredD === false \? \{ expiredD: false \}/)
     expect(core).toMatch(/inView: msg\.inView/)
   })

@@ -372,12 +372,15 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let smallWake = null      // the expired D's short jitter, woken by a smaller first seed named (_yieldD)
   let expiredDOn = true      // this ingest's EXPIRED_D_NOW switch (the asking page's)
   let morningOn = false      // this ingest's MORNING FIRST switch (the asking page's): the at-once files in screen order
+  /** What a page's ask says of MORNING FIRST: its word ('order' | 'start'), or null (off). */
+  const _morningOf = (req) => (req?.morning === 'order' || req?.morning === 'start' ? req.morning : null)
   let dSeed = null           // ...and D's first seed downloading now (tfs.FIRST_SEED_D): {ctl, smallDue}
   let lastIngest = null     // the last ingest's per-timeframe outcome (diagnostics: `info`)
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
-  let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext}: what a successor look re-asks
+  let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext, eth, morning}: what a successor look re-asks
+  const namedSoFar = new Set() // ...and every timeframe a page ask has named as on screen: what such an ingest orders by (MORNING FIRST)
   let ethAsked = false       // ...and a page has asked (a worker that holds one keeps them before any page does)
   let ethOn = false          // a page asked for the extended-hours packs (extHours.js): today's extended bars are kept
   let ethManifest = false    // ...and their manifest has been asked for since
@@ -511,11 +514,16 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   }
   const _recheckBound = () => (_successorDue() ? Math.min(successorMs, recheckMinMs) : recheckMinMs)
 
+  /** ⭐ MORNING FIRST (review of #6720, 2): an ingest the leader starts ITSELF (the successor look of a page left open
+   *  overnight, the extended packs' own pass) goes in the order of the newest page ask, by every timeframe named so far.
+   *  Off (the newest ask said nothing): no timeframe is passed, exactly as before. */
+  const _namesOfLast = () => (lastAsk?.morning ? [...namedSoFar] : null)
+
   /** (2026-12-09) A visible page's report (its 60 s beat, or becoming visible): while the successor is due, the leader
    *  looks for it (a re-check, so at most once per `successorMs`; one ingest at a time; never for a hidden page). */
   function _lookForSuccessor() {
     if (!lastAsk || ingesting || !_successorDue() || now() - lastManifestAt < _recheckBound()) return
-    _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext, lastAsk.eth).catch(() => {})
+    _kickIngest(lastAsk.manifestUrl, true, _namesOfLast(), lastAsk.ext, lastAsk.eth, true, lastAsk.morning).catch(() => {})
   }
 
   /** A page wants the extended-hours copies: today's extended bars are kept from now on. ⛔ (2026-12-10) NOTHING IS REPLAYED
@@ -684,8 +692,17 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait,
     // and a D first seed downloading yields to a smaller one now due: _yieldD)
     if (ingesting && eth === true && !ethManifest) ethNext = true   // (never dropped until the next re-check, half an hour on)
-    if (ingesting) { if (named.length) { for (const tf of named) firstWant.add(tf); wake?.(); _yieldD() } return { status: 'running' } }
-    if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext, eth }
+    // ⭐ MORNING FIRST (review of #6720, 2): THE NEWEST ASK SAYS THE ORDER. It is kept (`lastAsk`, `namedSoFar`) for the
+    // ingests the leader starts itself, and it turns an ingest in flight ON (never off: the files not yet taken go in
+    // screen order from the next turn; one call of the engine's own order, once begun, is not re-ordered)
+    for (const tf of named) namedSoFar.add(tf)
+    if (lastAsk) lastAsk.morning = morning
+    if (ingesting) {
+      if (morning) morningOn = true
+      if (named.length) { for (const tf of named) firstWant.add(tf); wake?.(); _yieldD() }
+      return { status: 'running' }
+    }
+    if (typeof manifestUrl === 'string' && manifestUrl) lastAsk = { manifestUrl, ext, eth, morning }
     // (the first ask for the extended-hours packs goes whenever the last manifest was read: it did not ask for them)
     const firstEth = eth && !ethManifest
     if (recheck && !firstEth && now() - lastManifestAt < _recheckBound()) return { status: 'fresh' }
@@ -701,7 +718,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     lastManifestAt = now()
     firstWant = new Set(named)
     expiredDOn = expiredD !== false
-    morningOn = morning === 'order' || morning === 'start'
+    morningOn = !!morning
     // this ingest may ask for EXT packs: the asking page's switch, and ⭐ DATA SAVER (SAVE_DATA above)
     let saveData = false
     try { saveData = connection()?.saveData === true } catch { saveData = false }
@@ -894,7 +911,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         ingesting = null
         if (!ethNext) return
         ethNext = false
-        if (!ethManifest && lastAsk) _kickIngest(lastAsk.manifestUrl, true, null, lastAsk.ext, true).catch(() => {})
+        if (!ethManifest && lastAsk) _kickIngest(lastAsk.manifestUrl, true, _namesOfLast(), lastAsk.ext, true, true, lastAsk.morning).catch(() => {})
       })
     return { status: 'started' }
   }
@@ -932,7 +949,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         _noteEth(req)
         // ⭐ MORNING FIRST: a page's EARLY ask (before its first paint) is for a held copy that no longer serves, and for nothing else
         if (req.ifExpired === true && !FILE_TFS.some((tf) => !PACK_TFS.includes(tf) && engine.expired(tf))) return { status: 'serves' }
-        return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false, req.morning)
+        return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false, _morningOf(req))
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
       case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)

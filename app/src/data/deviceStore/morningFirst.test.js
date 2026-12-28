@@ -1,10 +1,11 @@
 // @vitest-environment node
-// THE MORNING-FIRST SWITCH AS THE PAGE READS IT (2026-12-29, morningFirst.js): a cookie the server writes, read once.
+// THE MORNING-FIRST SWITCH AS THE PAGE READS IT (2026-12-29, morningFirst.js): a cookie the server writes, read from the
+// jar at every call (the client calls at each full ingest ask).
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { MORNING_FIRST_COOKIE, morningFirst, morningFirstOf, __resetMorningFirstForTests } from './morningFirst'
+import { MORNING_FIRST_COOKIE, morningFirst, morningFirstOf } from './morningFirst'
 
-afterEach(() => { vi.unstubAllGlobals(); __resetMorningFirstForTests() })
+afterEach(() => { vi.unstubAllGlobals() })
 
 describe('the morning-first switch', () => {
   it('order and 1 turn it on; 0, nothing, and anything else are off', () => {
@@ -18,14 +19,15 @@ describe('the morning-first switch', () => {
     }
   })
 
-  it('is read ONCE per page load, and is off where there is no cookie jar (a worker, a blocked document)', () => {
+  it('says what the jar says NOW (a page left open follows the server), and is off where there is no jar (a worker, a blocked document)', () => {
     expect(morningFirst(), 'no document here').toBeNull()
-    __resetMorningFirstForTests()
-    let reads = 0
-    vi.stubGlobal('document', { get cookie() { reads += 1; return 'uct_morning_first=order' } })
-    expect([morningFirst(), morningFirst(), morningFirst()]).toEqual(['order', 'order', 'order'])
-    expect(reads).toBe(1)
-    __resetMorningFirstForTests()
+    let jar = 'uct_morning_first=order'
+    vi.stubGlobal('document', { get cookie() { return jar } })
+    expect(morningFirst()).toBe('order')
+    jar = 'uct_morning_first=0'                     // the server took it back: the next read says so
+    expect(morningFirst()).toBeNull()
+    jar = 'uct_morning_first=1'
+    expect(morningFirst()).toBe('start')
     vi.stubGlobal('document', { get cookie() { throw new Error('blocked') } })
     expect(morningFirst()).toBeNull()
   })

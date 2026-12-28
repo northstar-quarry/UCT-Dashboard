@@ -284,6 +284,38 @@ export const scenarios = {
     expect(seen.map((s) => s[1]).every((session) => session === '2026-11-30')).toBe(true)
   },
 
+  // (review of #6720, finding 2) A PAGE LEFT OPEN OVERNIGHT: the leader starts the morning's ingest ITSELF, at the page's
+  // visible report, before the page's own ask. It went with no timeframe and no order.
+  ...Object.fromEntries([
+    ['the page asked in screen order when it loaded', { morning: 'order' }, null],
+    ['the page loaded with the switch off, and an ask DURING its ingest said the order', {}, { morning: 'order' }],
+  ].map(([how, atLoad, during]) => [`a page left open since Friday (${how}): on Monday the leader looks for the night's build itself, and takes it in screen order by the timeframes named`, async (mod) => {
+    const feed = feedOf()
+    const clock = { t: FRIDAY }
+    const site = siteOf(B1, '2026-11-26', { session: '2026-11-27' })
+    const edge = edgeOf(site, { holds: [`${B1}/15.ffs`] })
+    const T = tab(mod, new Map(), edge, clock, feed.tabOpts)
+    await T.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'], ...atLoad })
+    await settle(60)
+    if (during) expect(await T.ask({ op: 'ingest', manifestUrl: MANIFEST, recheck: true, inView: ['1'], ...during })).toEqual({ status: 'running' })
+    edge.release(`${B1}/15.ffs`)
+    await through(T)
+    await T.ask({ op: 'live', visible: true, atOpen: true })
+    const friday = asked(edge).length
+    // the weekend passes, the page stays open; Monday's build is out, with a delta from Friday's for every file
+    const next = siteOf(B2, '2026-11-27', { session: '2026-11-30' })
+    const m = next.docs[MANIFEST]
+    for (const tf of Object.keys(m.tfs)) m.tfs[tf].delta = { base: B1, url: `nope-${tf}.delta`, bytes: 10, sha256: '00' }
+    for (const tf of Object.keys(m.ext)) m.ext[tf].delta = { base: B1, url: `nope-x${tf}.delta`, bytes: 10, sha256: '00' }
+    Object.assign(site.docs, next.docs)
+    Object.assign(site.packs, next.packs)
+    clock.t = MONDAY
+    await T.ask({ op: 'live', visible: true })                        // the member looks at the page again: its report, no ask yet
+    await through(T)
+    const order = during ? ['15', '1', 'ext/15', '5', 'D', 'ext/5'] : ['15', 'ext/15', '5', '1', 'D', 'ext/5']
+    expect(asked(edge).slice(friday)).toEqual(order)
+  }])),
+
   // ⛔ (review of #6720, finding 1) WHICH BARS A MEMBER SEES. The ordered pass starts the minute feed after the FIRST file,
   // so the rest land while it runs; a ticker that is new in a later file has lost its bars until then.
   'a ticker NEW in tonight files, read after the first file landed: nothing of today is handed out for it until the day is replayed; the old tickers answer at once': async (mod) => {

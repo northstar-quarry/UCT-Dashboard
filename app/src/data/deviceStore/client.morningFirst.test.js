@@ -1,6 +1,6 @@
 // @vitest-environment node
 // MORNING FIRST ON THE PAGE (2026-12-29; morningFirst.js, client.js start(), workerCore.js header). The switch is a
-// cookie the server writes; the page reads it once and tells the leader with every ingest ask (`morning`). At 'start' it
+// cookie the server writes; the page reads it at each full ingest ask and tells the leader with every ask (`morning`). At 'start' it
 // also asks once when its worker starts, before the first chart paint, marked `ifExpired`: the leader begins an ingest
 // for that ask only when a held copy no longer serves. Off (the state at merge): not one message changes.
 // Each scenario takes the module under test, so one run can also be made on a changed copy.
@@ -71,7 +71,33 @@ export const scenarios = {
     h.paintThenIdle()
     expect(ops(h.w, 'ingest').map(shape)[2]).toEqual({ morning: 'start', ifExpired: undefined, recheck: undefined, inView: ['5'] })
     expect(ops(h.w, 'ingest')).toHaveLength(3)
-    expect(reads, 'the switch is read once per page load').toBe(1)
+    expect(reads, 'read at the start and at each full ask (the early one, the one after the paint): never at a press').toBe(3)
+    for (const tf of ['15', '30', '5', '15']) h.c.getBars('AAA', tf, { urgent: true })
+    expect(reads, 'a press reads no cookie').toBe(3)
+  },
+
+  'a page left open: the switch is read again at its next re-check ask, and a timeframe named between two asks goes by the last read': async (mod) => {
+    let word = null                                                  // the switch is off when the page loads
+    const h = harness(mod, { morning: () => word, recheckMs: 1000 })
+    h.c.start()
+    h.paintThenIdle()
+    word = 'order'                                                   // the server turned it on (the next auth answer's cookie)
+    h.c.getBars('AAA', '5', { urgent: true })                        // a press between two asks: no read of the jar
+    expect(ops(h.w, 'ingest').map(shape)).toEqual([
+      { morning: undefined, ifExpired: undefined, recheck: undefined, inView: [] },
+      { morning: undefined, ifExpired: undefined, recheck: true, inView: ['5'] },
+    ])
+    h.clock.t += 60_000                                              // the re-check is due on the next visible beat
+    for (const fn of h.env.ticks) fn()
+    for (const fn of h.env.idles.splice(0)) fn()
+    expect(ops(h.w, 'ingest').map(shape).at(-1)).toEqual({ morning: 'order', ifExpired: undefined, recheck: true, inView: ['5'] })
+    h.c.getBars('AAA', '15', { urgent: true })
+    expect(ops(h.w, 'ingest').map(shape).at(-1)).toEqual({ morning: 'order', ifExpired: undefined, recheck: true, inView: ['15'] })
+    word = null                                                      // ...and took it back
+    h.clock.t += 60_000
+    for (const fn of h.env.ticks) fn()
+    for (const fn of h.env.idles.splice(0)) fn()
+    expect('morning' in ops(h.w, 'ingest').at(-1)).toBe(false)
   },
 
   'an extended-hours copy read for a chart names its timeframe on screen, with the switch on only': async (mod) => {

@@ -348,14 +348,17 @@ export function createDeviceClient({
     if (edOn == null) { try { edOn = expiredDNow() !== false } catch { edOn = true } }
     return edOn ? {} : { expiredD: false }
   }
-  /** ⭐ (2026-12-29) MORNING FIRST (morningFirst.js, read once): the ingest ask's part, nothing when the switch is off.
-   *  'order': the leader takes the at-once files in screen order (workerCore). 'start': ...and start() asks early. */
-  let mfOn
-  const _morning = () => {
-    if (mfOn === undefined) { try { const m = morning(); mfOn = m === 'order' || m === 'start' ? m : null } catch { mfOn = null } }
+  /** ⭐ (2026-12-29) MORNING FIRST (morningFirst.js): the ingest ask's part, nothing when the switch is off.
+   *  'order': the leader takes the at-once files in screen order (workerCore). 'start': ...and start() asks early.
+   *  ⭐ (review of #6720, 2) READ AGAIN AT EVERY FULL INGEST ASK (start, each re-check), so a page left open overnight
+   *  follows the switch from its next ask; ⛔ never at a press: a timeframe named between two asks goes by the last read. */
+  let mfOn = null
+  const _readMorning = () => {
+    try { const m = morning(); mfOn = m === 'order' || m === 'start' ? m : null } catch { mfOn = null }
     return mfOn
   }
-  const _morningAsk = () => (_morning() ? { morning: _morning() } : {})
+  const _morning = () => mfOn
+  const _morningAsk = () => (mfOn ? { morning: mfOn } : {})
   const _ethAsk = () => {
     const e = _eth()
     if (!e || ethOpen) return e
@@ -804,6 +807,7 @@ export function createDeviceClient({
    *  only when a held copy no longer serves (`ifExpired`). */
   function _askIngest(recheck, early = false) {
     lastIngestAt = now()
+    _readMorning()
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
@@ -910,7 +914,7 @@ export function createDeviceClient({
         // 'serves' and begins nothing otherwise). The gate below waits for the first chart paint and an idle page because
         // "reads keep serving the held generation": that is not so for an expired copy, whose every read is the server's
         // until its successor lands. The member's Off was read fresh a few lines up (the first start of this page load).
-        if (_morning() === 'start') { try { _askIngest(false, true) } catch { /* the ask below goes as ever */ } }
+        if (_readMorning() === 'start') { try { _askIngest(false, true) } catch { /* the ask below goes as ever */ } }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins
