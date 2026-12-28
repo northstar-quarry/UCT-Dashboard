@@ -16,6 +16,10 @@ vi.mock('./mobile/MobileChartsApp', async () => {
   const { useWorkspace } = await import('./WorkspaceContext')
   return { default: function Mobile() { board.ws = useWorkspace(); return <div>MOBILE</div> } }
 })
+// the Multi Chart grid is not under test; the keep-alive LAYER mode (CI's keep-alive layer lane) mounts it beside the
+// board, and its real cells read contexts this file does not supply
+vi.mock('./grid/MultiChartGrid', () => ({ default: () => <div>GRID</div> }))
+vi.mock('./grid/MultiChartMenu', () => ({ default: () => <div>MC MENU</div> }))
 vi.mock('react-grid-layout', () => ({
   Responsive: ({ children }) => <div data-testid="rgl-responsive">{children}</div>,
   WidthProvider: (C) => C,
