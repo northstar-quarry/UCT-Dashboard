@@ -179,6 +179,51 @@ describe('A. a range press is decided on the range asked', () => {
   }, 90_000)
 })
 
+describe('B. the pointer resting on a range button brings its rows', () => {
+  const rest = (label) => act(() => { fireEvent.pointerEnter(button(label), { pointerType: 'mouse' }) })
+  it('B1 the rest reads them; the press frames in its own task', async () => {
+    await mount()
+    rest('1Y')
+    await wait(150)
+    expect(asks.length, 'the rest asked nothing').toBe(1)
+    expect(shown().across, 'the rest moved the view').toBeLessThan(700)
+    expect(line(), 'the rest said something').toBeNull()
+    await wait(700)
+    expect(shown().across, 'the rest moved the view').toBeLessThan(700)
+    const f = await pressRaw('1Y')
+    expect(f.across, 'framed in the press').toBeGreaterThan(FULL)
+    expect(f.blank).toBeLessThan(2)
+    expect(asks.length).toBe(1)
+  }, 90_000)
+  it('B2 a pass over the bar, or a range whose rows are drawn, reads nothing', async () => {
+    await mount()
+    rest('1Y')
+    await wait(30)
+    act(() => { fireEvent.pointerLeave(button('1Y')) })
+    await wait(300)
+    expect(asks).toEqual([])
+    await act(async () => { land() })
+    await wait(500)
+    rest('1Y')
+    await wait(400)
+    expect(asks).toEqual([])
+  }, 90_000)
+  it('B3 pressed while that read runs: the same read, one frame', async () => {
+    answerAfter = 600
+    await mount()
+    rest('1Y')
+    await wait(200)
+    const w = watch()
+    await act(async () => { button('1Y').click() })
+    expect(await until(() => shown().across > FULL, 3000)).not.toBeNull()
+    await wait(300)
+    const seen = w.stop()
+    expect(seen.length).toBe(1)
+    // (counted when it is framed: a wide view then has the chart's own scroll-ahead read on, as any pan does)
+    expect(seen[0].asks, 'a second read beside the first').toBe(1)
+  }, 90_000)
+})
+
 describe('C. a range one older window does not cover', () => {
   it('C1 the next window is asked inside the same wait: one frame, no blank', async () => {
     windowRows = 4000

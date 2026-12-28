@@ -22346,12 +22346,40 @@ function StockChartBody({
     try {
       if (val === 'origin') { prepareOriginRange(); return }
       if (pendingNavRef.current) return
+      rangeRestedRef.current = { val, first: __heavy.committed.filteredBars?.[0]?.t }
+      if (readRangeAhead(val)) return   // (its rows are coming: prepared again once they are drawn, rangeRestedRef)
       const f = rangeFrameFor(val)
       if (!f) return
       chartRef.current.window?.ensureFrom?.(f.from, f.to - f.from)
       prepareFrameConflation(chartRef.current, f.from, f.to)
     } catch { /* a chart mid-teardown: the press extends as before */ }
   }
+  /**
+   * ⚡ (2026-12-28) THE POINTER RESTING ON A RANGE BUTTON BRINGS THE ROWS THAT RANGE ASKS FOR (an intraday bar store chart), as
+   * it does for Origin (prepareOrigin): rows the store holds are drawn now, and older windows it does not hold are read now
+   * (readRangeRows), so the press finds them drawn, or joins the read already on its way. true: rows are coming.
+   */
+  const readRangeAhead = (val) => {
+    if (!BARSTORE || !isIntraday || !rangeOn('ahead') || replayCutoffRef.current || anchorCfgRef.current?.anchorWidth > 0) return false
+    const rows = __heavy.committed.filteredBars
+    const need = rangeAskedFor(val, rows)
+    if (!Number.isFinite(need)) return false
+    const plan = rangeWindowHold({ ..._rangeWindowRows({ need }, rows), from: rows.length - 1 - need, whole: _storeWholeNow(), canAsk: _canAskOlder() })
+    if (!plan) return false
+    const draw = () => setOriginReady((n) => n + 1)   // (a plain update: drawn now, not as the older rows' transition)
+    if (plan.ask) { const read = readRangeRows(val); Promise.resolve().then(() => read.p).then(() => { if (rangeReadRef.current === read) draw() }) } else draw()
+    return true
+  }
+  // the range the pointer is on ({ val, first }: the first row drawn when it was last prepared). Older rows drawn meanwhile drop
+  // what the rest prepared (every series was set again), so it is prepared again after the paint that shows them.
+  const rangeRestedRef = useRef(null)
+  useEffect(() => {
+    const on = rangeRestedRef.current
+    const first = filteredBars?.[0]?.t
+    if (!on || on.first === first) return undefined
+    on.first = first
+    return afterPaint(() => { if (rangeRestedRef.current === on && !pendingNavRef.current) prepareRange(on.val) })
+  }, [filteredBars])  // eslint-disable-line react-hooks/exhaustive-deps -- only the rows drawn change it; the rest is read when it runs
   // ⚡ (2026-12-19) ...AND ORIGIN PREPARES ITS OWN: where the press will frame at once (the history proved whole as drawn, or the
   // deep rows here), the render window takes in the first bar now, so the press only moves the view (the 5Y rule above);
   // else (an intraday bar store chart not proved whole) the reads the press needs begin now (prepareOrigin). Nothing is framed.
@@ -22373,7 +22401,7 @@ function StockChartBody({
     if (BARSTORE && isIntraday) prepareOrigin()
   }
   const rangeRestRef = useRef(0)
-  const cancelRangeRest = () => { if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
+  const cancelRangeRest = () => { rangeRestedRef.current = null; if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
   const armRangeRest = (val) => { cancelRangeRest(); rangeRestRef.current = setTimeout(() => { rangeRestRef.current = 0; prepareRange(val) }, RANGE_REST_MS) }
   // ⚡ (2026-12-04) ...AND A PRESS PREPARES ITS OWN RANGE (a touch, a pen, a mouse that never rested): after the paint of
   // the pointerdown (utils/afterPaint, a task of its own), so the click ~100 ms later only moves the view.
@@ -22419,8 +22447,8 @@ function StockChartBody({
       el.removeEventListener('pointerup', pup)
     }
   }
-  // ⚡ (2026-12-28) THE OLDER ROWS ONE RANGE NEEDS, READ BY ONE ROUTINE: one read per
-  // chart key, a later asker joins it with its own range. It takes the hook's next
+  // ⚡ (2026-12-28) THE OLDER ROWS ONE RANGE NEEDS, READ BY ONE ROUTINE for the press and for the pointer's rest on its button
+  // (as Origin's prepareOrigin): one read per chart key, a later asker joins it with its own range. It takes the hook's next
   // older window (`_olderNow`: the backfill's, never a second beside it), and the one after while the rows the store holds do
   // not reach the ranges asked (`_storeReaches`; RANGE_OLDER_READS at most). A member waits on it, so the store reads it at a waiting chart's rank and joins its
   // rows as they arrive, never in idle time (`raiseOlder`). `done`: it ended, whatever it brought.
