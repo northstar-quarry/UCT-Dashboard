@@ -221,7 +221,7 @@
       "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane"
     },
     "pages/Watchlists.module.css": {
-      "count": 27,
+      "count": 29,
       "inks": [
         "#0a5c22",
         "#7d1620",
@@ -232,7 +232,7 @@
         "--wl-down",
         "--wl-up"
       ],
-      "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane | the text ink is already --danger-ink/--success-ink but the rule dims it (opacity) or sits it on its own tinted --loss/--gain chip | a fixed literal ink (tracked as literal debt by themeColours.rail) under AA on some theme | widget chart-theme inks (--dock-*, --wl-*, --fw-*, ...) are painted at runtime from components/chart/chartThemes.js (owner-blocked lane); the rail can only read the CSS fallback | raised 19 -> 27 on 2026-12-05: the UCT Signature restyle's palette inks (same debt as the files added that day)"
+      "why": "raised 27 -> 29 on 2026-12-28: the add menu's close button (#6621, .addFloat .inlineAddClose) sits only on .addFloat's pinned dark --signature-panel, 7.6:1 in every theme | base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane | the text ink is already --danger-ink/--success-ink but the rule dims it (opacity) or sits it on its own tinted --loss/--gain chip | a fixed literal ink (tracked as literal debt by themeColours.rail) under AA on some theme | widget chart-theme inks (--dock-*, --wl-*, --fw-*, ...) are painted at runtime from components/chart/chartThemes.js (owner-blocked lane); the rail can only read the CSS fallback | raised 19 -> 27 on 2026-12-05: the UCT Signature restyle's palette inks (same debt as the files added that day)"
     },
     "pages/breadth/BreadthDateNav.module.css": {
       "count": 14,
