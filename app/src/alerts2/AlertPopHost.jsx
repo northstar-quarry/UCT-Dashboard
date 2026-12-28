@@ -37,7 +37,7 @@ export default function AlertPopHost() {
   // One decision per alert: does it pop, and what does it play?
   const take = useCallback((a) => {
     const { settings: s, soundOn: on, defaultSound: def } = settingsRef.current
-    const tpl = a.alertId ? templateOf(s, a.alertId) : null
+    const tpl = a.alertId || a.templateId ? templateOf(s, { id: a.alertId, template_id: a.templateId }) : null
     const quiet = !a.sample && inQuietHours(s)
     const pageOk = s.popupWhere === 'everywhere' || (s.popupWhere === 'charts' && String(pathRef.current || '').startsWith('/charts'))
     const pops = a.sample || (!quiet && pageOk && s.popupWhere !== 'off' && (!tpl || tpl.popup !== false))

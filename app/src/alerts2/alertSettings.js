@@ -130,15 +130,16 @@ export function soundFor(settings, { template, direction } = {}, defaultSound = 
 
 /** The member's alert settings, plus writers. */
 export default function useAlertSettings() {
-  const { prefs, setPref } = usePreferences(true, { keys: KEYS })
+  const { prefs, setPref, setPrefMerged } = usePreferences(true, { keys: KEYS })
   const raw = prefs[SETTINGS_KEY]
   const settings = useMemo(() => normalizeSettings(readBlob(raw)), [raw])
   const soundOn = prefs.alert_sound !== 'off'
   const defaultSound = prefs.alert_sound_type || 'chime'
-  const save = useCallback((patch) => {
-    const next = normalizeSettings({ ...settings, ...patch })
-    return setPref(SETTINGS_KEY, JSON.stringify(next))
-  }, [settings, setPref])
+  // ⛔ MERGED, never a blind write of this render's copy: the bell (Clear all, a deleted Inbox row) and the Alert
+  // settings window both save into this one document, and a stale snapshot must not drop the other's field.
+  // The key is written literally so the preferences rail (usePreferences.additionsOnly.test.js) can read it.
+  const save = useCallback((patch) => setPrefMerged('alert_center_settings',
+    (cur) => JSON.stringify(normalizeSettings({ ...(normalizeSettings(readBlob(cur)) || {}), ...patch }))), [setPrefMerged])
   const setSoundOn = useCallback((on) => setPref('alert_sound', on ? 'on' : 'off'), [setPref])
   const setDefaultSound = useCallback((key) => setPref('alert_sound_type', key), [setPref])
   return { settings, save, soundOn, setSoundOn, defaultSound, setDefaultSound }

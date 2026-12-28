@@ -9,7 +9,7 @@ import { popFromFeedRow, popSampleAlert, POP_EVENT } from './popBus'
 
 vi.mock('./alertSounds', () => ({ playSound: vi.fn(), NO_SOUND: 'none' }))
 vi.mock('../hooks/usePreferences', () => ({
-  default: () => ({ prefs: {}, setPref: vi.fn() }),
+  default: () => ({ prefs: {}, setPref: vi.fn(), setPrefMerged: vi.fn() }),
   parsePref: (raw, fb) => (raw == null ? fb : raw),
 }))
 import { playSound } from './alertSounds'

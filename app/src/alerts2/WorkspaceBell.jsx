@@ -15,7 +15,8 @@ import { alertPriceText } from '../lib/alertPrice'
 import { setAlertSpotlight } from '../lib/alertSpotlight'
 import { relativeTime } from '../lib/presentation/relativeTime'
 import { stripMarkdown } from '../lib/inlineMarkdown'
-import { popSampleAlert, openAlertSettings, openCreateAlert, popFromFeedRow, POP_EVENT } from './popBus'
+import { popSampleAlert, openAlertSettings, openCreateAlert, popFromFeedRow, POP_EVENT, OPEN_BELL_EVENT } from './popBus'
+import { ALERTS_TEST_TOOLS } from './flag'
 import useAlertSettings from './alertSettings'
 import { followsLine } from '../lib/alertKinds'
 import styles from './WorkspaceBell.module.css'
@@ -82,6 +83,23 @@ export default function WorkspaceBell({ className = '' }) {
     const at = Math.max(now, ...inbox.map(stampOf))
     writeSeen(userId, at); setSeenAt(at)
   }
+  // openBell(tab) (popBus): the Alerts widget's Triggered tab opens the Inbox here. The first bell on the page claims it.
+  const markRef = useRef(markChecked)
+  useEffect(() => { markRef.current = markChecked })
+  useEffect(() => {
+    const onOpen = (e) => {
+      const d = e.detail || {}
+      if (d.claimed || !btnRef.current) return
+      d.claimed = true
+      const r = btnRef.current.getBoundingClientRect()
+      setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right - 4) })
+      setTab(d.tab === 'active' ? 'active' : 'inbox')
+      markRef.current(Date.now())
+      setOpen(true)
+    }
+    window.addEventListener(OPEN_BELL_EVENT, onOpen)
+    return () => window.removeEventListener(OPEN_BELL_EVENT, onOpen)
+  }, [])
   const armed = (Array.isArray(all) ? all : []).filter((a) => alertState(a) === 'armed')
 
   useEffect(() => {
@@ -190,7 +208,7 @@ export default function WorkspaceBell({ className = '' }) {
           </div>
           <div className={styles.list} role="tabpanel">
             {tab === 'inbox' && (inbox.length === 0
-              ? <div className={styles.empty}>Nothing has triggered yet. Press Test alert below to see what one looks like.</div>
+              ? <div className={styles.empty}>Nothing has triggered yet.{ALERTS_TEST_TOOLS ? ' Press Test alert below to see what one looks like.' : ''}</div>
               : inbox.map((a) => (
                 <div key={a.id} className={styles.rowWrap} data-testid="bell-inbox-row">
                 <button type="button" className={styles.row} onClick={() => openRow(a)}>
@@ -231,7 +249,7 @@ export default function WorkspaceBell({ className = '' }) {
           </div>
           <div className={styles.foot}>
             <button type="button" className={styles.footBtn} onClick={() => { setOpen(false); openCreateAlert() }} data-testid="bell-create-alert">Create alert</button>
-            <button type="button" className={styles.footBtn} onClick={popSampleAlert} data-testid="test-alert">Test alert</button>
+            {ALERTS_TEST_TOOLS && <button type="button" className={styles.footBtn} onClick={popSampleAlert} data-testid="test-alert">Test alert</button>}
             <button type="button" className={styles.footGhost} onClick={() => { setOpen(false); openAlertSettings('sounds') }}>Sounds</button>
             <span className={styles.grow} />
             {tab === 'inbox' && unread > 0 && <button type="button" className={styles.footGhost} onClick={markAll}>Mark all read</button>}

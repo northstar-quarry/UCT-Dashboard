@@ -1,9 +1,10 @@
 // app/src/alerts2/alertTemplates.js — Alerts v2: applying a template, and remembering which one an alert used.
 //
-// The server stores what it understands (level, side, once / every time, expiry: lib/alertKinds `newAlertBody`).
-// A template's SOUND and "show the center alert" are this app's choices, so which template an alert was set with is
-// kept on this device (`uct.alerts2.alertTemplate`, alert id → template id) and read when it goes off.
-// ⚠️ Per device for now, like recorded sounds: a server column is the step before this ships.
+// The server stores what it understands (level, side, once / every time, expiry: lib/alertKinds `newAlertBody`) and,
+// since 2026-12-28, WHICH template the alert was set with (`template_id`), so its sound and "show the center alert"
+// follow the member to every device. The template itself (name, sound, pop) lives in the member's alert settings.
+// This device's old map (`uct.alerts2.alertTemplate`, alert id → template id) is read only for an alert set before
+// the server kept it.
 import { newAlertBody } from '../lib/alertKinds'
 
 const KEY = 'uct.alerts2.alertTemplate'
@@ -21,9 +22,10 @@ export function rememberTemplate(alertId, templateId) {
     localStorage.setItem(KEY, JSON.stringify(m))
   } catch { /* storage full or off: the alert still goes off, with the default sound */ }
 }
-/** The template object an alert was set with, or null. */
-export function templateOf(settings, alertId) {
-  const id = readMap()[alertId]
+/** The template object an alert was set with, or null. `alert` is the row ({ id, template_id }) or just its id. */
+export function templateOf(settings, alert) {
+  const row = alert && typeof alert === 'object' ? alert : { id: alert }
+  const id = row.template_id || (row.id ? readMap()[row.id] : null)
   return (id && settings?.templates?.find((t) => t.id === id)) || null
 }
 export function templateById(settings, id) {
@@ -32,7 +34,7 @@ export function templateById(settings, id) {
 
 /** The POST /api/watchlist-alerts body for a price level with a template's options. */
 export function bodyFor({ sym, price, direction }, template) {
-  return newAlertBody({ sym, kind: 'price', value: price, direction, repeat: template?.fires === 'every', expiry: template?.expires || 'never' })
+  return newAlertBody({ sym, kind: 'price', value: price, direction, repeat: template?.fires === 'every', expiry: template?.expires || 'never', templateId: template?.id || null })
 }
 
 /** One line a member reads for what a template does. */

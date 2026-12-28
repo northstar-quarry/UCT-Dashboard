@@ -7,12 +7,14 @@
 // cleared). A waiting LINE alert follows its drawing: move the line to change it, so only its options are shown.
 // ⛔ ONE WRITER PER VERB: editPriceAlert / deletePriceAlert (hooks/priceAlertEdits.js). Save sends only what changed,
 // so an untouched option is never rewritten (the same rule as the chart's alert card).
+// Round 10 (2026-12-28): a note (shown when it goes off), the template kept on the server (`template_id`), and
+// Pause / Resume for a waiting alert (kept, not checked: setPriceAlertPaused).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useAlertSettings, { soundFor } from './alertSettings'
 import { templateById, templateOf, rememberTemplate, templateSummary } from './alertTemplates'
 import { playSound, soundName } from './alertSounds'
-import { editPriceAlert, deletePriceAlert } from '../hooks/priceAlertEdits'
-import { PCT_MOVE, EXPIRY_CHOICES, REPEAT_CHOICES, levelOk, expiryFor, isMoveAlert, alertState, followsLine, newAlertBody, renewExpiry } from '../lib/alertKinds'
+import { editPriceAlert, deletePriceAlert, setPriceAlertPaused } from '../hooks/priceAlertEdits'
+import { PCT_MOVE, EXPIRY_CHOICES, REPEAT_CHOICES, NOTE_MAX, levelOk, expiryFor, isMoveAlert, alertState, followsLine, newAlertBody, renewExpiry } from '../lib/alertKinds'
 import { createPriceAlert } from '../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../lib/priceAlert'
 import { alertPriceText } from '../lib/alertPrice'
@@ -37,11 +39,14 @@ export default function EditAlertWindow({ alert: a, onClose }) {
   const hadExpiry = armed && !!a.expires_at
   const [dir, setDir] = useState(startSide)
   const [value, setValue] = useState(Number.isFinite(startLevel) ? String(+startLevel.toFixed(startLevel >= 1 || move ? 2 : 4)) : '')
-  const startTplId = (templateOf(settings, a.id) || templateById(settings, settings.defaultTemplate))?.id
+  const startTplId = (templateOf(settings, a) || templateById(settings, settings.defaultTemplate))?.id
   const [tplId, setTplId] = useState(startTplId)
   const tpl = templateById(settings, tplId)
   const [fires, setFires] = useState(startRepeat ? 'every' : 'once')
   const [expires, setExpires] = useState(hadExpiry ? 'keep' : state === 'expired' ? renewExpiry(a).choice : 'never')
+  const startNote = String(a.note || '')
+  const [note, setNote] = useState(startNote)
+  const [paused, setPaused] = useState(!!a.paused)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [confirmDel, setConfirmDel] = useState(false)       // Delete asks first: Delete → Delete? → gone
@@ -62,7 +67,9 @@ export default function EditAlertWindow({ alert: a, onClose }) {
   if ((fires === 'every') !== startRepeat) changes.repeat = fires === 'every'
   if (expires !== 'keep' && !(expires === 'never' && !hadExpiry)) changes.expires_at = expiryFor(expires)
   const tplChanged = !!tpl && tpl.id !== startTplId
-  const changed = !armed || Object.keys(changes).length > 0 || tplChanged
+  if (tplChanged) changes.template_id = tpl.id
+  if (note.replace(/\s+/g, ' ').trim() !== startNote.trim()) changes.note = note.replace(/\s+/g, ' ').trim()
+  const changed = !armed || Object.keys(changes).length > 0
   const sound = soundFor(settings, { template: tpl, direction: dir }, defaultSound)
   const summary = useMemo(() => templateSummary({ ...tpl, fires, expires: expires === 'keep' ? tpl?.expires : expires },
     soundOn ? soundName(sound) : 'sounds off'), [tpl, fires, expires, sound, soundOn])
@@ -74,7 +81,7 @@ export default function EditAlertWindow({ alert: a, onClose }) {
     setBusy(true); setMsg(null)
     if (!armed) {
       // Triggered = a record; expired = done. Either way a NEW alert of the same kind, with the options as set here.
-      const r = await createPriceAlert(newAlertBody({ sym, kind: move ? PCT_MOVE : 'price', value: level, direction: dir, repeat: fires === 'every', expiry: expires }))
+      const r = await createPriceAlert(newAlertBody({ sym, kind: move ? PCT_MOVE : 'price', value: level, direction: dir, repeat: fires === 'every', expiry: expires, note, templateId: tpl?.id || null }))
       const refused = alertRefusal(r)
       if (refused) { setBusy(false); setMsg({ ok: false, text: refused }); return }
       if (state === 'expired') await deletePriceAlert(a.id)
@@ -85,7 +92,8 @@ export default function EditAlertWindow({ alert: a, onClose }) {
     }
     if (Object.keys(changes).length > 0) {
       // The server takes level and side together; send both when either changed.
-      const r = await editPriceAlert(a.id, { target_price: level, direction: dir, repeat: changes.repeat, expires_at: changes.expires_at })
+      const r = await editPriceAlert(a.id, { target_price: level, direction: dir, repeat: changes.repeat, expires_at: changes.expires_at,
+        note: changes.note, template_id: changes.template_id })
       if (!r.ok) { setBusy(false); setMsg({ ok: false, text: r.error }); return }
     }
     if (tpl) rememberTemplate(a.id, tpl.id)
@@ -101,6 +109,14 @@ export default function EditAlertWindow({ alert: a, onClose }) {
     if (done) onClose()
     else setMsg({ ok: false, text: 'Could not delete it. Check your connection and try again.' })
   }
+  const togglePause = async () => {
+    if (busy || !armed) return
+    setBusy(true); setMsg(null)
+    const r = await setPriceAlertPaused(a.id, !paused)
+    setBusy(false)
+    if (r.ok) setPaused(!paused)
+    else setMsg({ ok: false, text: r.error })
+  }
   const onEnter = (e) => { if (e.key === 'Enter') save() }
 
   return (
@@ -109,9 +125,9 @@ export default function EditAlertWindow({ alert: a, onClose }) {
         data-testid="edit-alert" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
         <div className={s.body}>
           <div className={`${s.head} ${c.editHead}`}>
-            <span className={`${c.editLight} ${state === 'fired' ? c.editLightFired : state === 'expired' ? c.editLightExpired : ''}`} aria-hidden="true" />
+            <span className={`${c.editLight} ${state === 'fired' ? c.editLightFired : state === 'expired' ? c.editLightExpired : paused ? c.editLightPaused : ''}`} aria-hidden="true" />
             <h2 className={s.h}>{sym}</h2>
-            <span className={c.editKind}>{move ? '% move today' : line ? 'Trendline alert' : 'Price alert'} · {armed ? 'Waiting' : state === 'fired' ? `Triggered${a.triggered_at ? ` ${fmtDay(a.triggered_at)}` : ''}` : 'Expired'}</span>
+            <span className={c.editKind}>{move ? '% move today' : line ? 'Trendline alert' : 'Price alert'} · {armed ? (paused ? 'Paused' : 'Waiting') : state === 'fired' ? `Triggered${a.triggered_at ? ` ${fmtDay(a.triggered_at)}` : ''}` : 'Expired'}</span>
             <span className={c.grow} />
             <button type="button" className={s.close} onClick={onClose} aria-label="Close">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -133,7 +149,12 @@ export default function EditAlertWindow({ alert: a, onClose }) {
                 <input ref={priceRef} className={s.field} type="number" inputMode="decimal" step={move ? '0.1' : '0.01'} min="0"
                   value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onEnter} aria-invalid={!ok} data-testid="edit-alert-level" />
               </label>
+              <label className={s.line}><span>Note</span>
+                <input className={`${s.field} ${c.note}`} value={note} maxLength={NOTE_MAX} placeholder="Optional, shown when it goes off"
+                  onChange={(e) => setNote(e.target.value)} onKeyDown={onEnter} data-testid="edit-alert-note" />
+              </label>
             </div>
+            {paused && <div className={s.hint}>Paused: kept as it is and not checked until you resume it.</div>}
             <div className={s.card}>
               <label className={s.line}><span>Template</span>
                 <select className={s.select} value={tplId} onChange={(e) => pickTemplate(e.target.value)}>
@@ -167,6 +188,7 @@ export default function EditAlertWindow({ alert: a, onClose }) {
           <div className={c.editFoot}>
             <button type="button" className={confirmDel ? `${c.delete} ${c.deleteAsk}` : c.delete} onClick={remove} onBlur={() => setConfirmDel(false)} disabled={busy}
               data-testid="edit-alert-delete" aria-label={confirmDel ? `Confirm: delete the ${sym} alert` : undefined}>{confirmDel ? "Delete?" : "Delete"}</button>
+            {armed && <button type="button" className={c.pause} onClick={togglePause} disabled={busy} data-testid="edit-alert-pause">{paused ? 'Resume' : 'Pause'}</button>}
             <span className={c.sentence}>{sentence}</span>
             <button type="button" className={s.ghost} onClick={onClose}>Close</button>
             {!line && <button type="button" className={c.create} disabled={!ok || !changed || busy} onClick={save} data-testid="edit-alert-save">{busy ? 'Saving…' : armed ? 'Save' : state === 'fired' ? 'Set again' : 'Renew'}</button>}

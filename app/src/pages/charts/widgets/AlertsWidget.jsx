@@ -17,15 +17,19 @@
  * theme (light → white canvas + dark text, OLED → black canvas + light text).
  */
 import { useDockedSettingsState } from '../density/widgetDock'
-import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
-import useSWR from 'swr'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import useSWR, { mutate as swrMutate } from 'swr'
 import { alertRefusal } from '../../../lib/priceAlert'
 import { alertPriceText } from '../../../lib/alertPrice'
 import { createPriceAlert } from '../../../hooks/useWatchlistAlerts'
 import {
   PCT_MOVE, alertState, expiredOn, followsLine, isMoveAlert, levelOk, moveText, newAlertBody, optionTags, renewBody,
 } from '../../../lib/alertKinds'
-import { deletePriceAlert } from '../../../hooks/priceAlertEdits'
+import { deletePriceAlert, setPriceAlertPaused } from '../../../hooks/priceAlertEdits'
+import {
+  useIndicatorAlerts, useIndicatorAlertCatalog, deleteIndicatorAlert, toggleIndicatorAlert, snoozeIndicatorAlert, alertsKey as indicatorAlertsKey,
+} from '../../../hooks/useIndicatorAlerts'
+import { plotsByAddress, indicatorAlertText } from '../../../lib/indicatorAlertLabels'
 import { setAlertSpotlight } from '../../../lib/alertSpotlight'
 import AlertOptionSelects from '../AlertOptionSelects'
 import { useWorkspace } from '../WorkspaceContext'
@@ -50,8 +54,8 @@ import { ALERTS_URL, levelNow, alertsCaptureSettings, alertPriceOf, buildAlertsC
 import styles from './AlertsWidget.module.css'
 import Input from '../../../components/ui/Input'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
-import { ALERTS_V2 } from '../../../alerts2/flag'
-import { popSampleAlert, openAlertSettings, popAlert, openCreateAlert } from '../../../alerts2/popBus'
+import { ALERTS_V2, ALERTS_TEST_TOOLS } from '../../../alerts2/flag'
+import { popSampleAlert, openAlertSettings, popAlert, openCreateAlert, openBell } from '../../../alerts2/popBus'
 import { SAMPLE_PRICES, samplePriceFor } from '../../../alerts2/samplePrices'
 import useAlertSettings from '../../../alerts2/alertSettings'
 import { templateById, templateOf, rememberTemplate } from '../../../alerts2/alertTemplates'
@@ -316,7 +320,75 @@ export default function AlertsWidget({
     if (live == null || !Number.isFinite(level) || !live) return null
     return Math.abs(level - live) / live * 100
   }
+  // Round 10 (2026-12-28): the member's INDICATOR alerts list here too (Active tab), each with Pause / Resume (the
+  // server's toggle: not checked while off), Snooze 1 hour (still checked, quiet) and Delete. Their edit is the chart's
+  // indicator alert form; the row opens the symbol on the linked chart.
+  const indOn = ALERTS_V2 && !frozenAlerts && !readOnly
+  const { alerts: indAlerts } = useIndicatorAlerts(null, { enabled: indOn })
+  const { catalog: indCatalog } = useIndicatorAlertCatalog({ enabled: indOn && indAlerts.length > 0 })
+  const indByAddress = useMemo(() => plotsByAddress(indCatalog), [indCatalog])
+  const indRows = indOn ? [...indAlerts].sort((x, y) => (y.created_at || 0) - (x.created_at || 0)) : []
+  // Pause / Resume shows at once (the cached row flips), then the server's answer replaces it: a reload already in
+  // the air when the member clicks must not paint the old state back over the click.
+  const toggleInd = async (a) => {
+    const flip = (cur) => (cur && Array.isArray(cur.alerts)
+      ? { ...cur, alerts: cur.alerts.map((x) => (x.id === a.id ? { ...x, active: !a.active } : x)) } : cur)
+    swrMutate(indicatorAlertsKey(null), flip, { revalidate: false })
+    await toggleIndicatorAlert(a.id)
+  }
+  const [pausing, setPausing] = useState(null)
+  const pauseAlert = async (a) => {
+    setPausing(a.id)
+    const r = await setPriceAlertPaused(a.id, !a.paused)
+    setAddRefused(r.ok ? null : r.error)
+    setPausing(null)
+    mutate()
+  }
   const v2Rows = v2Tab === 'fired' ? triggered.slice(0, 30) : v2Tab === 'expired' ? expired.slice(0, 30) : active
+  const activeCount = active.length + indRows.length
+  const renderIndRow = (a) => {
+    const sym = String(a.sym || '').toUpperCase()
+    const on = !!a.active
+    const snoozed = on && a.state === 'snoozed' && Number(a.snooze_until) > 0   // the server's word, not this render's clock
+    const light = !on ? styles.v2DotPaused : a.state === 'needs_attention' || a.state === 'error' ? styles.v2DotIdle : styles.v2DotOn
+    const lightLabel = !on ? 'Paused' : snoozed ? 'Snoozed' : a.state === 'needs_attention' || a.state === 'error' ? 'Needs attention' : 'Waiting'
+    const trig = a.triggered_at ? fmtDate(Number(a.triggered_at) * 1000) : ''
+    const sub = [!on ? 'Paused' : snoozed ? `Snoozed until ${new Date(Number(a.snooze_until) * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Indicator',
+      trig ? `last triggered ${trig}${a.trigger_count > 1 ? ` · ${a.trigger_count}×` : ''}` : ''].filter(Boolean).join(' · ')
+    const key = `ind-${a.id}`
+    return (
+      <div key={key} className={`${styles.v2Row}${!on ? ' ' + styles.v2RowPaused : ''}`} data-chrome-row="" data-testid="alert-row-indicator"
+        onClick={() => goToSym(sym)} title={`Show ${sym} on the linked chart`}>
+        <span className={styles.v2SymCell}>
+          <span className={`${styles.v2Dot} ${light}`} title={lightLabel} aria-label={lightLabel} role="img" />
+          <span className={styles.v2Logo}><CompanyLogo sym={sym} size={16} round /></span>
+          <span className={styles.v2Sym}>{sym}</span>
+        </span>
+        <span className={styles.v2Main}>
+          <span className={styles.v2What}>{indicatorAlertText(a, indByAddress)}</span>
+          <span className={styles.v2Sub}>{sub}</span>
+        </span>
+        <span className={styles.v2Last}>{a.last_value != null && Number.isFinite(+a.last_value) ? String(+(+a.last_value).toFixed(2)) : '—'}</span>
+        <span className={styles.v2Away}>—</span>
+        <span className={styles.v2Acts}>
+          {on && !snoozed && (
+            <button type="button" className={styles.v2ActText} data-testid="alert-row-snooze"
+              onClick={(e) => { e.stopPropagation(); snoozeIndicatorAlert(a.id, 60) }} title="Quiet for an hour, still checked" aria-label={`Snooze the ${sym} alert for an hour`}>Snooze</button>
+          )}
+          <button type="button" className={styles.v2ActText} data-testid="alert-row-pause"
+            onClick={(e) => { e.stopPropagation(); toggleInd(a) }} aria-label={`${on ? 'Pause' : 'Resume'} the ${sym} alert`}>{on ? 'Pause' : 'Resume'}</button>
+          {confirmDel === key ? (
+            <button type="button" className={styles.v2DelConfirm} data-testid="alert-row-delete-confirm" autoFocus
+              onClick={(e) => { e.stopPropagation(); setConfirmDel(null); deleteIndicatorAlert(a.id) }} onBlur={() => setConfirmDel(null)}
+              aria-label={`Confirm: delete the ${sym} alert`}>Delete?</button>
+          ) : (
+            <button type="button" className={styles.v2Act} data-testid="alert-row-delete"
+              onClick={(e) => { e.stopPropagation(); setConfirmDel(key) }} title="Delete alert" aria-label="Delete alert"><UIcon name="x" size={12} strokeWidth={2.4} gold={false} /></button>
+          )}
+        </span>
+      </div>
+    )
+  }
   const renderRowV2 = (a) => {
     const state = stateOf(a)
     const armed = state === 'armed'
@@ -334,20 +406,21 @@ export default function AlertsWidget({
     const sym = String(a.sym || '').toUpperCase()
     const live = isMove ? null : liveFor(a.sym)
     // The status light (owner 12-28): green = waiting, white = triggered, red = expired, grey = can't be checked.
-    const light = state === 'fired' ? styles.v2DotFired : state === 'expired' ? styles.v2DotExpired : a.check_note ? styles.v2DotIdle : styles.v2DotOn
-    const lightLabel = state === 'fired' ? 'Triggered' : state === 'expired' ? 'Expired' : a.check_note ? 'Can’t be checked' : 'Waiting'
+    const paused = armed && !!a.paused
+    const light = state === 'fired' ? styles.v2DotFired : state === 'expired' ? styles.v2DotExpired : paused ? styles.v2DotPaused : a.check_note ? styles.v2DotIdle : styles.v2DotOn
+    const lightLabel = state === 'fired' ? 'Triggered' : state === 'expired' ? 'Expired' : paused ? 'Paused' : a.check_note ? 'Can’t be checked' : 'Waiting'
     const away = !armed ? (state === 'fired' ? 'Triggered' : 'Expired')
       : dist == null ? '—' : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)}%`
     // Localhost / testing: make THIS alert go off as a sample (center card + its template's sound; nothing is saved).
     const testFire = (e) => {
       e.stopPropagation()
-      const tpl = templateOf(alertCenter, a.id)
+      const tpl = templateOf(alertCenter, a)
       popAlert({ id: `sample-${a.id}-${Date.now()}`, sym, what: what.replace(/^Crosses/, 'Crossed'), tone: side === 'above' ? 'up' : 'down',
         kind: isMove ? 'Move alert' : a.alert_type === 'trendline' ? 'Trendline alert' : 'Price alert', direction: side,
-        template: tpl?.name || undefined, sample: true, href: `/charts?sym=${sym}&alert=${a.id}`, alertId: a.id })
+        template: tpl?.name || undefined, sample: true, href: `/charts?sym=${sym}&alert=${a.id}`, alertId: a.id, note: a.note || '' })
     }
     return (
-      <div key={a.id} className={styles.v2Row} data-chrome-row="" data-guide="alerts.row"
+      <div key={a.id} className={`${styles.v2Row}${paused ? ' ' + styles.v2RowPaused : ''}`} data-chrome-row="" data-guide="alerts.row"
         onClick={readOnly ? undefined : () => goToSym(a.sym)} title={readOnly ? undefined : `Show ${sym} on the linked chart`}>
         <span className={styles.v2SymCell}>
           <span className={`${styles.v2Dot} ${light}`} title={lightLabel} aria-label={lightLabel} role="img" />
@@ -356,7 +429,7 @@ export default function AlertsWidget({
         </span>
         <span className={styles.v2Main}>
           <span className={styles.v2What}>{what}</span>
-          {when && <span className={styles.v2Sub}>{when}</span>}
+          {(when || paused || a.note) && <span className={styles.v2Sub}>{[paused ? 'Paused' : '', when, a.note ? `“${a.note}”` : ''].filter(Boolean).join(' · ')}</span>}
           {armed && a.check_note && <span className={styles.v2Note} data-testid="alert-check-note">{a.check_note}</span>}
         </span>
         <span className={styles.v2Last} title={SAMPLE_PRICES && live != null ? 'Sample price' : undefined}>{live == null ? '—' : alertPriceText(a.sym, live, { dollar: false })}</span>
@@ -365,6 +438,10 @@ export default function AlertsWidget({
         {!readOnly && (
           <span className={styles.v2Acts}>
             {armed && (
+              <button type="button" className={styles.v2ActText} data-testid="alert-row-pause" disabled={pausing === a.id}
+                onClick={(e) => { e.stopPropagation(); pauseAlert(a) }} aria-label={`${paused ? 'Resume' : 'Pause'} the ${sym} alert`}>{paused ? 'Resume' : 'Pause'}</button>
+            )}
+            {armed && ALERTS_TEST_TOOLS && (
               <button type="button" className={styles.v2Act} data-testid="alert-row-test" onClick={testFire}
                 title="Make it go off (test)" aria-label={`Test the ${sym} alert`}><UIcon name="bell" size={12} gold={false} /></button>
             )}
@@ -396,7 +473,7 @@ export default function AlertsWidget({
   const v2BarInner = ALERTS_V2 ? (
     <>
       <span className={styles.v2Tabs} role="tablist" aria-label="Alerts">
-        {[['active', 'Active', active.length], ['fired', 'Triggered', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
+        {[['active', 'Active', activeCount], ['fired', 'Triggered', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
           <button key={id} type="button" role="tab" aria-selected={v2Tab === id}
             className={v2Tab === id ? styles.v2TabOn : styles.v2Tab} onClick={() => setV2Tab(id)}>
             {label}{n > 0 && <span className={styles.v2TabN}>{n}</span>}
@@ -413,7 +490,7 @@ export default function AlertsWidget({
       {SAMPLE_PRICES && <span className={styles.v2Sample} title="Localhost: no live feed, so prices are samples">Sample prices</span>}
       {!readOnly && (
         <>
-          <button type="button" className={styles.v2BarBtn} onClick={popSampleAlert} title="Show a sample alert" data-testid="widget-test-alert">Test</button>
+          {ALERTS_TEST_TOOLS && <button type="button" className={styles.v2BarBtn} onClick={popSampleAlert} title="Show a sample alert (localhost)" data-testid="widget-test-alert">Test</button>}
           <button type="button" className={styles.v2BarIcon} onClick={() => openAlertSettings('templates')}
             title="Alert settings" aria-label="Alert settings"><UIcon name="sliders" size={13} gold={false} /></button>
           <button type="button" className={styles.v2Create} onClick={() => openCreateAlert()} data-testid="widget-create-alert" title="Create alert" aria-label="Create alert">
@@ -571,18 +648,27 @@ export default function AlertsWidget({
         <>
           {!uctTitleRow && <div className={styles.v2Bar}>{v2BarInner}</div>}
           <div className={styles.v2List} role="tabpanel">
-            {v2Rows.length > 0 && (
+            {(v2Rows.length > 0 || (v2Tab === 'active' && indRows.length > 0)) && (
               <div className={styles.v2Head} aria-hidden="true">
                 <span>Symbol</span><span>Alert</span><span className={styles.v2HeadLast}>Last</span><span className={styles.v2HeadAway}>{v2Tab === 'active' ? 'Away' : 'Status'}</span>
               </div>
             )}
-            {v2Rows.length === 0 && (
+            {v2Rows.length === 0 && !(v2Tab === 'active' && indRows.length > 0) && (
               <div className={styles.v2Empty}>
                 {v2Tab === 'active' ? <>No alerts waiting.<br />Click Create alert, or right-click a chart and pick Add alert.</>
                   : v2Tab === 'fired' ? 'Nothing has triggered yet.' : 'No expired alerts.'}
               </div>
             )}
             {v2Rows.map(renderRowV2)}
+            {v2Tab === 'active' && indRows.map(renderIndRow)}
+            {v2Tab === 'fired' && !readOnly && (
+              // Owner-facing difference (round 10): Triggered = your alerts that went off, kept as a record you can set
+              // again; the bell's Inbox = every notification, these included.
+              <div className={styles.v2Foot}>
+                <span>Each of these also sent a notification.</span>
+                <button type="button" className={styles.v2FootLink} data-testid="alerts-open-inbox" onClick={() => openBell('inbox')}>Open Inbox</button>
+              </div>
+            )}
           </div>
         </>
       )}

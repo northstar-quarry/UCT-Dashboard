@@ -630,3 +630,26 @@
 @container (max-width: 300px) { .v2TopBar > .v2TabPick { padding: 0 13px 0 5px; font-size: 11px; letter-spacing: -0.15px; background-position: right 4px center; } }
 .v2TopBar > .v2Grow { flex: 1 1 0; min-width: 0; }
 @container (max-width: 300px) { .v2TopBar > .v2TabPick { flex: 0 0 auto; width: 68px; min-width: 68px; } }
+
+/* ── Round 10 (2026-12-28) ── */
+/* Compacted: Symbol (logo) | Alert | Last. The last price stays (it was blank space before); only the narrowest drops it. */
+@container (max-width: 480px) {
+  .v2List { --v2-grid: 104px minmax(0, 1fr) 62px; }
+  .v2Last { display: block; }
+  .v2Head > .v2HeadLast { display: flex; border-right: 0; }
+  .v2Head > span:nth-child(2) { border-right: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 8%, transparent); }
+}
+@container (max-width: 300px) {
+  .v2List { --v2-grid: 92px minmax(0, 1fr); }
+  .v2Last, .v2Head > .v2HeadLast { display: none; }
+  .v2Head > span:nth-child(2) { border-right: 0; }
+}
+/* Paused: a grey light, the row a little quieter. */
+.v2DotPaused { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--widget-text, #a9a59b) 80%, transparent); }
+.v2RowPaused .v2Sym, .v2RowPaused .v2What, .v2RowPaused .v2Last { opacity: 0.62; }
+/* Triggered → the bell's Inbox */
+.v2Foot { display: flex; align-items: center; gap: 8px; padding: 9px 15px 12px; font-size: 11.5px;
+  color: color-mix(in srgb, var(--widget-text, #a9a59b) 85%, transparent); }
+.v2FootLink { border: 0; padding: 0; background: none; cursor: pointer; font: inherit; font-weight: 600;
+  color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+.v2FootLink:hover { text-decoration: underline; text-underline-offset: 2px; }

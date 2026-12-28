@@ -46,6 +46,7 @@ import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE } from './a
 import UIcon from '../ui/UIcon'
 import { tabStays, focusBack } from './dialogKeys'
 import { stillWatchingWords } from './alertStillWatching'
+import { plotsOf } from '../../lib/indicatorAlertLabels'
 
 // Timeframes are NOT an indicator list — they are the bar sizes the evaluator
 // reads from `bars_sqlite`. But they are not a list to write down HERE either.
@@ -80,17 +81,7 @@ const TFS = NATIVE_TFS.map((value) => ({ value, label: tfLabel(value) }))
 // Normalising here (rather than branching at four call sites) also keeps the
 // component working against an entry that carries no `plots` at all: the served
 // shape is backward-compatible on purpose, and so is this.
-const plotsOf = (entry) =>
-  entry?.plots?.length
-    ? entry.plots
-    : entry
-      ? [{
-          value: entry.indicator,
-          label: entry.label,
-          conditions: entry.conditions,
-          default_threshold: entry.default_threshold,
-        }]
-      : []
+// (`plotsOf` lives in lib/indicatorAlertLabels.js since Alerts v2: the Alerts widget names these alerts too.)
 
 /** A level in plain digits: four decimals, more on a coin worth less than a cent (0.000003612, never 0 and never 3.6e-6).
  *  `digits`: how many digits such a small number keeps. */

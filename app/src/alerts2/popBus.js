@@ -39,13 +39,26 @@ export function popFromFeedRow(row) {
   const dir = d.direction === 'above' ? 'above' : d.direction === 'below' ? 'below' : ''
   const strip = (t) => String(t || '').replace(/[*_`#>]/g, '').trim()
   const m = /[?&]alert=([^&#]+)/.exec(String(d.research_url || ''))
+  // The server adds the member's note to the message ("… · from the base") for every channel; the center alert shows
+  // it on its own line, so it is taken off the end of the sentence here.
+  const note = strip(d.note)
+  let what = strip(row.message) || strip(row.title)
+  if (note && what.endsWith(` · ${note}`)) what = what.slice(0, -(note.length + 3))
   return {
     id: `feed-${row.id}`, feedId: row.id, alertId: m ? decodeURIComponent(m[1]) : null,
     sym, kind: row.type === 'price_alert' ? 'Price alert' : 'Alert',
-    what: strip(row.message) || strip(row.title), title: strip(row.title),
+    what, title: strip(row.title), templateId: d.template_id || null,
     tone: dir === 'above' ? 'up' : dir === 'below' ? 'down' : '', direction: dir,
-    href: d.research_url || (sym ? `/charts?sym=${sym}` : null), note: '', sample: false,
+    href: d.research_url || (sym ? `/charts?sym=${sym}` : null), note, sample: false,
   }
+}
+
+export const OPEN_BELL_EVENT = 'uct:alert-bell-open'
+/** Open the workspace bell on a tab ('inbox' | 'active'): the Alerts widget's Triggered tab links to the Inbox. */
+export function openBell(tab = 'inbox') {
+  const detail = { tab, claimed: false }
+  window.dispatchEvent(new CustomEvent(OPEN_BELL_EVENT, { detail }))
+  return detail.claimed
 }
 
 export const CREATE_EVENT = 'uct:alert-create'

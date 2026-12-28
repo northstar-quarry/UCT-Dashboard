@@ -317,7 +317,7 @@ export default function AlertSettingsHost() {
                     <select className={styles.select} value={String(settings.popupHide)} onChange={(e) => save({ popupHide: Number(e.target.value) })}>{POPUP_HIDE.map((o) => <option key={o.value} value={String(o.value)}>{o.label}</option>)}</select>
                   </label>
                 </div>
-                <button type="button" className={styles.btn} onClick={popSampleAlert}>Show a test alert</button>
+                <button type="button" className={styles.btn} onClick={popSampleAlert} data-testid="settings-preview-alert">Preview</button>
               </>
             )}
 
