@@ -8,7 +8,8 @@
 // names (`title`): the whole ones do not fit side by side on a third of the board.
 export const SCREEN_ROWS = 16
 const W = (type, x, y, w, h, more) => ({ type, x, y, w, h, ...(more || {}) })
-const tiles = (...types) => types.map((t, i) => W(t, i * (12 / types.length), 0, 12 / types.length, 3))
+// The figures along the top: [type, a shorter name] where the whole one would break onto a second line on a phone or a tablet.
+const tiles = (...types) => types.map(t => [t].flat()).map(([t, title], i) => W(t, i * (12 / types.length), 0, 12 / types.length, 3, title && { title }))
 
 export const PRESETS = Object.freeze([
   { id: 'today', name: 'Today', starter: true, section: true, session: 'market', blurb: 'What you hold and what it risks, your week and your curve, with your note, your checklist and your last trades beside them.',
@@ -103,19 +104,19 @@ export const PRESETS = Object.freeze([
     ] },
   { id: 'options', name: 'Options trader', blurb: 'Strategy, direction and the names your options money comes from.',
     widgets: [
-      W('options-net', 0, 0, 4, 3), W('options-win-rate', 4, 0, 4, 3), W('options-quality', 8, 0, 4, 3),
+      W('options-net', 0, 0, 4, 3), W('options-win-rate', 4, 0, 4, 3), W('options-quality', 8, 0, 4, 3, { title: 'Options profit factor' }),
       W('options-curve', 0, 3, 8, 7), W('options-direction', 8, 3, 4, 7),
       W('options-strategy-table', 0, 10, 4, 6), W('options-underlying', 4, 10, 4, 6), W('options-monthly', 8, 10, 4, 6),
     ] },
   { id: 'prop', name: 'Prop firm challenge', blurb: 'Stay inside the rules: drawdown, daily results and consistency.',
     widgets: [
-      ...tiles('max-drawdown', 'profitable-days', 'avg-day', 'drawdown-ahead'),
+      ...tiles('max-drawdown', 'profitable-days', 'avg-day', ['drawdown-ahead', 'Drawdown risk']),
       W('equity-curve', 0, 3, 8, 7), W('my-rules', 8, 3, 4, 7),
       W('daily-pnl', 0, 10, 4, 6), W('drawdown-months', 4, 10, 4, 6), W('checklist-today', 8, 10, 4, 6),
     ] },
   { id: 'bleeding', name: 'Stop the bleeding', blurb: 'Find and cut what costs you money.',
     widgets: [
-      ...tiles('max-drawdown', 'best-worst', 'avg-day', 'win-rate-needed'),
+      ...tiles('max-drawdown', ['best-worst', 'Best and worst'], 'avg-day', ['win-rate-needed', 'Win rate needed']),
       W('mistake-cost', 0, 3, 4, 6), W('symbol-losers', 4, 3, 4, 6), W('worst-day-table', 8, 3, 4, 6),
       W('worst-trades', 0, 9, 4, 7), W('stop-use', 4, 9, 4, 3), W('after-result', 4, 12, 4, 4), W('weekday-expectancy', 8, 9, 4, 7),
     ] },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PRESETS, SCREEN_ROWS } from './presets'
 import { TYPES, WIDGETS } from './widgetRegistry'
+import { nameW } from '../components/notebook/widgets/builtViews/svg'
 import { COLS, boardFromPreset, isDocked, overlaps, rowsOf, sanitize, settle } from './boardModel'
 
 describe('the preset boards', () => {
@@ -45,6 +46,15 @@ describe('the preset boards', () => {
       return names.length > 1 && need > host.w * 67 - 52 ? `${p.id}: ${names.join(' | ')}` : null
     }).filter(Boolean))
     expect(tight).toEqual([])
+  })
+  // The four figures along the top stand in twos on a phone: 178px each, of which the edges and the "…" take 74 (measured 2026-12-28,
+  // where "Drawdown to expect" stood on two lines, 122px, and pushed its figure under the others'). nameW counts every letter at its
+  // group's widest: 7% more than a title is.
+  it('gives the small figures along the top names that stay on one line on a phone', () => {
+    const tooWide = name => nameW(name, 12.5) * 0.93 > 178 - 74
+    expect(PRESETS.flatMap(p => p.widgets.filter(w => w.w === 3 && w.h === 3).map(w => w.title || WIDGETS[w.type].name)).filter(tooWide)).toEqual([])
+    const seen = ['Drawdown to expect', 'Best and worst trade', 'Win rate you need']
+    expect(seen.filter(tooWide)).toEqual(seen)             // CONTROL: the three that were seen to break
   })
   it.each(PRESETS.map(p => [p.id, p]))('%s puts each of its tabs in the slot it names', (_id, p) => {
     const board = boardFromPreset(p, 'b-x', TYPES)
