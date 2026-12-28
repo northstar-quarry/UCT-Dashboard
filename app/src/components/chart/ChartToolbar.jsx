@@ -53,6 +53,7 @@ const BuilderSheet = lazy(() => import('./builder/BuilderSheet'))
 // ⭐ P2 Track B — lazy for the same reason: it pulls the authoring engine.
 // ⭐ (2026-12-01, ruling C+B+A) the rebuilt studio. ⚰️ The old panel (`builder/studio/CreateIndicatorPanel.jsx`) was deleted 2026-12-02.
 const CreateIndicatorPanel = lazy(() => import('./builder/studio/IndicatorStudio'))
+import { jsCodeTabEnabled } from './builder/studio/jsCodeTabGate'
 const SaveReceipt = lazy(() => import('./builder/studio/SaveReceipt'))
 import { mintScope, chartScope, createKey, editKey, draftWillRestore } from './builder/authoring/conversationSessions'
 import { seedFrom, sendSeedFrom } from './builder/agentSeams'
@@ -1362,6 +1363,9 @@ function ChartToolbar({
   // ⭐ 2026-11-16 — the member's own plain-words box asked for the seed to be SENT (`sendSeedFrom`).
   // Read only together with a seed, so every door that clears the seed clears this too.
   const [createSendSeed, setCreateSendSeed] = useState(false)
+  // ⭐⭐ (2026-12-28) "Write the code myself": this opening of the dock starts on a JavaScript program (asked once;
+  // the dock hands the flag back as it takes it, so the next opening is an ordinary one)
+  const [createOnCode, setCreateOnCode] = useState(false)
   // a seed lives for ONE opening: every other door clears it as it opens the studio
   // ⭐ PHASE 4 — UNIFIED EDITING. The STORE's row the studio / builder was opened on
   // (null = a new indicator). Held in state (a stable identity: the builder's
@@ -2259,6 +2263,9 @@ function ChartToolbar({
             /* W1a hand-back: the preview draws on this chart */
             sym={currentSym}
             tf={tf}
+            onWriteCode={typeof onStudioPreview === 'function' && jsCodeTabEnabled()
+              ? () => { setBuilderOpen(false); setBuilderEditRow(null); setBuilderDraft(null); setCreateSeed(null); setCreateSendSeed(false); setCreateEditRow(null); setCreateOnCode(true); setCreateOpen(true) }
+              : null}
             initialMode={builderMode}
             initialDescription={builderDescription}
             initialPine={builderPine}
@@ -2289,6 +2296,8 @@ function ChartToolbar({
               onClose={(res) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); if (res && res.receipt) setSaveReceipt(res.receipt) }}
               seed={createSeed}
               sendSeed={!!createSeed && createSendSeed}
+              openOnCode={createOnCode && !createEditRow}
+              onOpenOnCodeTaken={() => setCreateOnCode(false)}
               /* ⭐ a script answer is RUN on this chart before the dock says it runs (`builder/runsHere.js`) */
               engineChart={engineChart}
               onOpenScript={({ pine, editRow: scriptRow = null, replaces = null }) => {

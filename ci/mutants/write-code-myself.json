@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-28: \"Write the code myself\": a JavaScript indicator started by hand (studio/starterScript.js, useIndicatorConversation.startScript, IndicatorStudio beginCode, the Create indicator window's link). Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "WCM-1",
+   "mutant": "the starting program calls an average that does not exist, so the door opens on an error",
+   "file": "app/src/components/chart/builder/studio/starterScript.js",
+   "from": "    return { average: bar.ta.sma('close', bar.input.length) }",
+   "to": "    return { average: bar.ta.smaa('close', bar.input.length) }",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+   "expectRed": "runs in the real sandbox as it stands"
+  },
+  {
+   "id": "WCM-2",
+   "mutant": "a start is applied over an indicator the conversation already holds",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    if (state.working || conv.workingScript) {\n      if (hasCode) setView('code')",
+   "to": "    if (false) {\n      if (hasCode) setView('code')",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+   "expectRed": "a draft kept from before is never written over"
+  },
+  {
+   "id": "WCM-3",
+   "mutant": "the hook starts a program over the working script (its own refusal is gone)",
+   "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+   "from": "    if (stateRef.current.working || currentScriptOf(list)) return { ok: false, notRun: true, error: START_CODE_TAKEN }\n",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/useIndicatorConversation.startScript.test.jsx --maxWorkers=2",
+   "expectRed": "refuses, by name, where the conversation already holds a script"
+  },
+  {
+   "id": "WCM-4",
+   "mutant": "a start does not open the Code tab",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "      if (out && out.ok) setView('code')",
+   "to": "      if (out && out.ok) setView('chat')",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+   "expectRed": "opens the Code tab on the starting program"
+  },
+  {
+   "id": "WCM-5",
+   "mutant": "the opening flag is never handed back, so every later opening of the dock starts on code",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "    onOpenOnCodeTaken?.()                            // asked once",
+   "to": "    void 0                                           // asked once",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+   "expectRed": "starts there by itself, once, and hands the flag back"
+  },
+  {
+   "id": "WCM-6",
+   "mutant": "the opening flag acts on a saved indicator being changed (its code is opened and it is called a kept draft)",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "  const canStartCode = jsCodeTabEnabled() && !editMode",
+   "to": "  const canStartCode = jsCodeTabEnabled()",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+   "expectRed": "a saved indicator being changed is never replaced"
+  },
+  {
+   "id": "WCM-7",
+   "mutant": "the start ignores the build's Code tab switch",
+   "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+   "from": "  const canStartCode = jsCodeTabEnabled() && !editMode",
+   "to": "  const canStartCode = !editMode",
+   "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+   "expectRed": "with the Code tab switched off in the build"
+  },
+  {
+   "id": "WCM-8",
+   "mutant": "the Create indicator window shows the link with nothing to open (the Screener's mount)",
+   "file": "app/src/components/chart/builder/BuilderSheet.jsx",
+   "from": "                {typeof onWriteCode === 'function' ? (",
+   "to": "                {true ? (",
+   "rail": "cd app && npx vitest run src/components/chart/builder/BuilderSheet.startCode.test.jsx --maxWorkers=2",
+   "expectRed": "no handler, no link"
+  }
+ ]
+}

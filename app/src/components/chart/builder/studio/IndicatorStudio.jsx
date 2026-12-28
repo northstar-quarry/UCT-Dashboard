@@ -98,6 +98,8 @@ import StudioSettingsWindow, { looksOf } from './StudioSettingsWindow'
 import { setInstanceVisibility } from '../../engine/instanceControls'
 import CopyCode from '../CopyCode'
 import { jsCodeTabEnabled } from './jsCodeTabGate'
+import { STARTER_SCRIPT, START_CODE_LABEL, START_CODE_KEPT, START_CODE_TAKEN } from './starterScript'
+import { readError } from '../authoring/handEdit'
 import StartRange from './StartRange'
 import { PASTE_SCRIPT_HINT } from './rangeExamples'
 import styles from './IndicatorStudio.module.css'
@@ -329,6 +331,7 @@ function StudioBody({
   dockHost = null, onDocked = null, sessionKey = null, editRow = null, onEditFormula = null,
   seed = null, sendSeed = false, previewChartRef = null, readHistory = undefined, engineChart = null,
   onOpenDraftInEditor = null, startedOver = null, onStartOver = null,
+  openOnCode = false, onOpenOnCodeTaken = null,
 }) {
   const chartRef = useRef(engineChart)
   useEffect(() => { chartRef.current = engineChart }, [engineChart])
@@ -1049,6 +1052,41 @@ function StudioBody({
   useEffect(() => { if (!hasCode) setView('chat') }, [hasCode])
   // what the member typed in that program and has not applied: the dock's, so Chat and back keeps it
   const [jsDraft, setJsDraft] = useState(null)
+  // ⭐⭐ (2026-12-28) "Write the code myself" (`starterScript.js`): the starting program, checked by the sandbox like any
+  // hand edit, opens in the Code tab. No model call. Where the conversation already holds an indicator, it says so.
+  // (a saved indicator being changed is never started over: nothing here runs in edit mode. The start card that holds
+  // the link is itself absent once a conversation has started, or where the indicator cannot be changed here.)
+  const canStartCode = jsCodeTabEnabled() && !editMode
+  const [codeStartNote, setCodeStartNote] = useState(null)
+  const startingCode = useRef(false)
+  const beginCode = useCallback(async () => {
+    if (startingCode.current) return
+    // a draft kept from before already holds an indicator: its own code is what opens, never a new program over it
+    if (state.working || conv.workingScript) {
+      if (hasCode) setView('code')
+      setCodeStartNote(hasCode ? START_CODE_KEPT : START_CODE_TAKEN)
+      return
+    }
+    startingCode.current = true
+    setCodeStartNote(null)
+    try {
+      const out = await conv.startScript(STARTER_SCRIPT)
+      if (out && out.ok) setView('code')
+      else setCodeStartNote(readError(out && out.error).message || 'The starting program could not be opened.')
+    } finally {
+      startingCode.current = false
+    }
+  }, [conv, state.working, hasCode])
+  // the note is about the opening it was said at: the next step in the conversation (an applied edit, a message) ends it
+  useEffect(() => { setCodeStartNote(null) }, [transcript.length])
+  const openOnCodeAsked = useRef(false)
+  useEffect(() => {
+    if (!openOnCode || openOnCodeAsked.current) return
+    openOnCodeAsked.current = true
+    onOpenOnCodeTaken?.()                            // asked once: the next opening of the dock is an ordinary one
+    if (canStartCode) beginCode()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the opening that carried it
+  }, [])
   useEffect(() => { if (!jsCode) setJsDraft(null) }, [jsCode])
   const [codeOpen, setCodeOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -1349,6 +1387,9 @@ function StudioBody({
           <StartRange disabled={busy} onAsk={submit}
             onPaste={() => { setPasteHint(true); inputRef.current?.focus() }}
             onPicture={() => pictureInputRef.current?.click()} />
+          {canStartCode && (
+            <button type="button" className={styles.linkBtn} disabled={busy || saving} data-testid="create-indicator-start-code" onClick={beginCode}>{START_CODE_LABEL} →</button>
+          )}
         </>
       )}
     </div>
@@ -1454,11 +1495,12 @@ function StudioBody({
           {[['chat', 'Chat'], ['code', 'Code']].map(([key, label]) => (
             <button key={key} type="button" role="tab" id={`studio-tab-${key}`} aria-selected={view === key} aria-controls="studio-view-panel"
               tabIndex={view === key ? 0 : -1} data-view-tab={key} data-testid={`create-indicator-tab-${key}`}
-              className={view === key ? `${styles.viewTab} ${styles.viewTabOn}` : styles.viewTab} onClick={() => setView(key)}>{label}</button>
+              className={view === key ? `${styles.viewTab} ${styles.viewTabOn}` : styles.viewTab} onClick={() => { setView(key); setCodeStartNote(null) }}>{label}</button>
           ))}
         </div>
       )}
       {floating && strip}
+      {codeStartNote && <div className={styles.notice} role="status" data-testid="create-indicator-code-start-note">{plainText(codeStartNote)}</div>}
 
       {confirmLeave && (
         <div className={styles.notice} role="alertdialog" aria-label="Unsaved changes" data-testid="create-indicator-confirm-leave">
@@ -1609,15 +1651,15 @@ function StudioBody({
           {conv.allowanceLeft <= 0 ? "Today's UCT Agent allowance is used up. It renews each day." : `About ${Math.max(5, Math.round(conv.allowanceLeft * 100))}% of today's UCT Agent allowance is left.`}
         </p>
       )}
-      {laneClosedNote && <p className={styles.replyNote} role="note" data-testid="create-indicator-script-lane-closed">{SCRIPT_LANE_CLOSED_NOTE}</p>}
+      {laneClosedNote && <p className={`${styles.replyNote} ${styles.columnNote}`} role="note" data-testid="create-indicator-script-lane-closed">{SCRIPT_LANE_CLOSED_NOTE}</p>}
       {canStartNew && (
-        <p className={styles.replyNote} data-testid="create-indicator-start-new-row">
+        <p className={`${styles.replyNote} ${styles.columnNote}`} data-testid="create-indicator-start-new-row">
           <button type="button" className={styles.linkBtn} data-testid="create-indicator-start-new" onClick={conv.startNew}
             title="Your next message starts a new indicator instead of changing this script">Start a new indicator</button>
         </p>
       )}
       {canStartNewOverDraft && (
-        <p className={styles.replyNote} data-testid="create-indicator-start-new-row">
+        <p className={`${styles.replyNote} ${styles.columnNote}`} data-testid="create-indicator-start-new-row">
           <button type="button" className={styles.linkBtn} data-testid="create-indicator-start-new" aria-haspopup="dialog"
             title="Start another indicator. You are asked what to do with this one first" onClick={() => setBenchAsk(ASK_NEW)}>Start a new indicator</button>
         </p>
@@ -1692,7 +1734,7 @@ function StudioBody({
 export default function IndicatorStudio(props) {
   const [round, setRound] = useState({ n: 0, note: null })
   const startOver = useCallback((note) => setRound((r) => ({ n: r.n + 1, note: note || null })), [])
-  const fresh = round.n ? { seed: null, sendSeed: false, editRow: null } : null
+  const fresh = round.n ? { seed: null, sendSeed: false, editRow: null, openOnCode: false } : null
   return <StudioBody key={round.n} {...props} {...fresh} startedOver={round.note} onStartOver={startOver} />
 }
 
