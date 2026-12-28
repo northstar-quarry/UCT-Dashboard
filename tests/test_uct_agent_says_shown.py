@@ -8,6 +8,7 @@ import pytest
 
 from api.services.uct_agent import turn
 from tests.test_uct_agent_breadth import CAPS, CTX, PROFILE_OP, ScriptedModel, env
+from tests.test_uct_agent_breadth_universe_bug import searched  # noqa: F401 - the stand-in web search
 
 CLAIM = "GME short interest data shown on your screen."
 
@@ -65,3 +66,49 @@ def test_a_quote_never_stands_in_and_a_named_group_is_asked_for():
     said = turn.system_prompt(CAPS, [{"id": "stockResearch", "title": "One stock: ratings; newest Congress trades"}])
     assert "a price quote does not say who owns or is buying a stock" in said and "ask for that group" in said
     assert "a price quote does not say" not in turn.system_prompt(CAPS)
+
+
+DEAD = ["Theme returns are unavailable right now. I can screen for the strongest stocks this month instead, would that work?",
+        "Congressional trades are tracked by UCT, but I can't pull those records from here yet.",
+        "Gold miners' intraday moves aren't available from UCT yet."]
+
+
+@pytest.mark.parametrize("reply", DEAD)
+@pytest.mark.parametrize("disposition", ["answer", "unsupported"])
+def test_a_dead_end_with_nothing_looked_up_goes_back_once(reply, disposition):
+    m = ScriptedModel()
+    m.queue = [env(disposition, reply=reply), env("apply", [PROFILE_OP])]
+    out = _run(m)
+    assert [o["action"] for o in out["envelope"]["ops"]] == ["stock.profile"] and out["usage"]["said_cannot"] is True
+
+
+def test_a_dead_end_that_is_true_is_still_told():
+    m = ScriptedModel()
+    m.queue = [env("answer", reply=DEAD[1]), env("answer", reply=DEAD[1])]
+    out = _run(m)
+    assert out["envelope"]["reply"] == DEAD[1] and len(_calls(m)) == 2
+
+
+def test_a_question_about_today_goes_to_the_news_instead(searched):  # noqa: F811 - the fixture
+    m = ScriptedModel()
+    m.queue = [env("unsupported", reply=DEAD[2]), env("answer", reply="Gold rose.")]
+    out = _run(m, "what is moving gold miners today")
+    assert out["usage"].get("research_forced") is True and "said_cannot" not in out["usage"]
+    assert searched == ["what is moving gold miners today"] and out["envelope"]["reply"].startswith("Gold rose.")
+
+
+def test_an_old_dead_end_is_marked_in_the_history_and_nothing_else_is():
+    rows = [{"role": "member", "text": "which groups are strongest"}, {"role": "agent", "text": DEAD[0], "data": None},
+            {"role": "member", "text": "what is a stop"}, {"role": "agent", "text": "A stop is an exit order.", "data": None}]
+    said = [m["content"] for m in turn.history_messages(rows) if m["role"] == "assistant"]
+    assert said == [f"{DEAD[0]} {turn.NOT_LOOKED_UP}", "A stop is an exit order."]
+
+
+def test_an_empty_reply_gets_one_more_try_and_a_second_is_still_refused():
+    m = ScriptedModel()
+    m.queue = [env("answer"), env("apply", [PROFILE_OP])]
+    out = _run(m)
+    assert [o["action"] for o in out["envelope"]["ops"]] == ["stock.profile"] and out["usage"]["said_nothing"] is True
+    m.queue = [env("answer"), env("answer")]
+    with pytest.raises(turn.TurnError, match="unreadable"):
+        _run(m)
