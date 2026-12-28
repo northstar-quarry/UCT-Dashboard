@@ -116,11 +116,16 @@ function axisRoom(plotWidthPx, gapBars) {
  * most it can (the axis full, or every bar held), so two such presses ask one frame and the second moves nothing: the
  * chart then says so (chart/RangeHint). `frame`: the frame asked; `view`: the visible range before it. Under one pixel is
  * no move. A span the axis holds is never this: its button shows its own range (a young listing's blank left included).
+ * ⛔ (review of #6660) EVERY BAR HELD IS NOT THE MOST THERE IS. Right after a ticker click a 5m chart holds ~1,050 rows and
+ * 1Y and 5Y frame the same ones, but a second later the backfill's rows are drawn and the same button widens the view
+ * sevenfold. With the axis not full it is the widest only when nothing older can come: `whole`, the history proved whole AND
+ * drawn (wholeAsDrawn). Not known: no.
  */
-export function rangeAlreadyWidest({ frame, view, lastIdx, plotWidthPx, gapBars = null } = {}) {
+export function rangeAlreadyWidest({ frame, view, lastIdx, plotWidthPx, gapBars = null, whole = false } = {}) {
   if (!frame || !view || !(plotWidthPx > 0) || !(frame.to > frame.from)) return false
-  const most = Math.min(axisRoom(plotWidthPx, gapBars), lastIdx)
-  if (frame.from < -0.5 || lastIdx - frame.from < most - 0.5) return false
+  const room = axisRoom(plotWidthPx, gapBars)
+  if (frame.from < -0.5 || lastIdx - frame.from < Math.min(room, lastIdx) - 0.5) return false
+  if (lastIdx < room - 0.5 && whole !== true) return false   // (the axis not full, and older rows may come)
   const px = plotWidthPx / (frame.to - frame.from)
   return Math.abs(view.from - frame.from) * px < 1 && Math.abs(view.to - frame.to) * px < 1
 }

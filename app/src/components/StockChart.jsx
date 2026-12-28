@@ -22426,6 +22426,7 @@ function StockChartBody({
     // never applied later), a repeat of the same one changes nothing, and history the store has PROVED whole frames at
     // once (chart/rangeNav.js rangePressPlan).
     let _plan = null
+    let _wholeDrawn = false   // the store proved the history whole, and this chart draws all of it (the press's own reading)
     if (!fromPending) {
       const _rows = __heavy.committed.filteredBars || []
       const _first = _rows.length ? _dateToMs(_rows[0].t) : NaN
@@ -22437,6 +22438,7 @@ function StockChartBody({
           _complete = wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _first })
         }
       } catch { _complete = false }
+      _wholeDrawn = _complete
       const _last = _rows.length ? _dateToMs(_rows[_rows.length - 1].t) : NaN
       let _cut = NaN
       if (Number.isFinite(_last) && val !== 'origin') {
@@ -22544,11 +22546,12 @@ function StockChartBody({
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true
-      // (2026-12-28) the chart already shows the most it can: the press moves nothing, and says so (rangeNav.rangeAlreadyWidest)
-      const _widest = rangeAlreadyWidest({ frame: _f, view: ts.getVisibleLogicalRange(), lastIdx,
-        plotWidthPx: plotWidthOf(chartRef.current, containerRef.current), gapBars: memberGapBars })
+      // (2026-12-28) the chart already shows the most it can: the press moves nothing, and says so (rangeNav.rangeAlreadyWidest).
+      // `whole`: every row held on screen is the most there is only when no older row can come
+      const _widest = rangeAlreadyWidest({ frame: _f, view: ts.getVisibleLogicalRange(), lastIdx, gapBars: memberGapBars, whole: _wholeDrawn,
+        plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
       setRangeNow(ts, { from, to })
-      if (_widest) rangeHintRef.current?.show({ range: RANGE_OPTS.find(([, v]) => v === val)?.[0] ?? String(val), tf: resolvedTf })
+      if (_widest) rangeHintRef.current?.show({ range: RANGE_OPTS.find(([, v]) => v === val)?.[0] ?? String(val), tf: resolvedTf, sym })
       appliedRangeRef.current = { val, from, to }
       // PERSIST the chosen range as the active view-lock so EVERY next ticker
       // (searched or scanned) opens on this same window — until the user pans/zooms
@@ -25098,7 +25101,7 @@ function StockChartBody({
               onClick={() => { cancelRangeRest(); cancelRangePress(); applyRange(val) }}
             >{label}</button>
           ))}
-          <RangeHint api={rangeHintRef} tf={resolvedTf} />
+          <RangeHint api={rangeHintRef} tf={resolvedTf} sym={sym} />
         </div>
       )}
       {/* "Scroll to present" — appears at the right edge only when today's / the most
