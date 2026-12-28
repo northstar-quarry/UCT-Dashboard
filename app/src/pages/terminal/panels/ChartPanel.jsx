@@ -20,7 +20,7 @@
 // exactly the bars, session, settings and view the switch would draw (the double buffer's own proofs); any other press is
 // the switch above, unchanged. Not on the touch tier or with the switch killed (doubleBufferEligible), and at most
 // MAX_SHADOWS hidden layers on the Terminal (its own budget): those charts draw once, as before.
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { SWRConfig } from 'swr'
 import StockChart from '../../../components/StockChart'
 import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
@@ -32,9 +32,9 @@ import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { useRowPress } from '../../../components/chart/useRowPress'
 import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { fetchTf } from '../../../components/chart/timeframes'
-import { publishScanNeighbors } from '../../../components/chart/neighborFrames'
 import useIdleWhen from '../../../hooks/useIdleWhen'
 import { prefetchBarOnIntent } from '../../../utils/barsWarm'
+import { shadowsHeld } from '../../../components/chart/doubleBuffer'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import { BoardVisibilityContext, boardHiddenNow } from '../../../components/chart/boardVisibility'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
@@ -45,6 +45,7 @@ import { usePanelShownSym } from '../../../components/terminal/terminalPanel'
 import { isPairShaped, useCryptoPair } from '../../../lib/cryptoPairs'
 import { PairAsOf } from './CurrencyPairPanel'
 import { pairChartTf } from './currencyPairModel'
+import { awaitLayer } from './layerAhead'
 import styles from './ChartPanel.module.css'
 
 /** The Terminal's hidden-layer budget (doubleBuffer.acquireShadow's scope): every Terminal price chart shares it. */
@@ -55,8 +56,6 @@ const TERMINAL_LAYER_GROUP = 'terminal'
 const SLOTS = [0, 1]
 // the settings both layers' charts read (StockChart's own keyed reader): the flip proof compares the ones a layer drew under
 const SETTINGS_KEYS = ['chart_settings']
-// what the hidden layer's chart is first BUILT on (below): a ticker every browser's own copy holds, and never the one shown
-const builtOn = (sym) => (sym === 'SPY' ? 'QQQ' : 'SPY')
 // a list's row under the mouse: its bars. (A coin's are asked for by `primeSym`: every hour of them, which no list's warm asks for.)
 const askRow = (sym, tf, o) => { if (!isPairShaped(sym)) prefetchBarOnIntent(sym, tf, o) }
 
@@ -138,10 +137,15 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
   // so the hidden layer never holds this chart's own security at the member's habitual next timeframe (tfHabit: a whole
   // hidden chart nobody can flip to here). Both layers draw the panel's timeframe; a flip still needs the hidden chart's
   // REPORTED timeframe to be the front's (flipDecision 'tf').
+  const heldBefore = useRef(0)
+  useLayoutEffect(() => { heldBefore.current = shadowsHeld(TERMINAL_SHADOW_SCOPE) }, [])
   const db = useDoubleBuffer({
     eligible, sym: shown, tf: null, settings: prefs?.chart_settings ?? null,
     scope: TERMINAL_SHADOW_SCOPE, member, parentVis: null, panes, layerEls,
   })
+  // did this chart get one of the Terminal's hidden layers? The double buffer takes it at mount, in an effect between these two, and does not say.
+  const [hasLayer, setHasLayer] = useState(false)
+  useLayoutEffect(() => { setHasLayer(shadowsHeld(TERMINAL_SHADOW_SCOPE) > heldBefore.current) }, [])
   useLayerFocusFixup(db.on ? db.front : -1, layerEls, db.focusFront)
   useLayerRest(db.on ? db.front : -1, layerEls)
   const viewChangedRef = useRef(db.viewChanged)
@@ -159,18 +163,25 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
   const rows = useRowPress({ center: () => nowRef.current.sym, tfs: () => soloRowTfs(askedRef.current), shown: shown || null, ask: askRow })
   useEffect(() => (db.on && listPressOn('terminal')
     ? registerSoloRows({ asked: () => askedRef.current, tf: () => fetchTf(nowRef.current.tf), path: rows }) : undefined), [db.on, rows])
-  // ⭐ (review of #6682, finding A3) THE HIDDEN LAYER'S CHART IS BUILT BEFORE ANYBODY NAMES ONE. Built at the first name, it was built under the mouse that
-  // rested on a row or pressed it: about 64 ms on a normal PC and 429 on a slow one, in front of the member's first click. So once the panel is up and
-  // the browser idle it is given a ticker of its own, as a list gives a /charts chart its next row: the double buffer waits for this chart's own first
-  // pass, a painted frame and quiet input before it builds. The first name then only redraws it. The given ticker goes as soon as the layer is there.
+  // ⭐ (review of #6682, findings A3 and R4) THE HIDDEN LAYER'S CHART IS BUILT BEFORE ANYBODY NAMES ONE (layerAhead.js), and never in front of this
+  // chart's own first paint: once this chart has REPORTED drawing the security shown (its bars in, chart/layerPaint.js) and the browser has been
+  // idle after that. The first row named then only redraws it.
   const built = db.on && SLOTS.some((i) => i !== db.front && db.syms[i])
-  const [mayBuild, setMayBuild] = useState(false)
-  useIdleWhen(db.on && !!shown && listPressOn('terminal'), () => setMayBuild(true))
-  useEffect(() => {
-    if (!mayBuild || built || !shown) return undefined
-    publishScanNeighbors(shown, [builtOn(shown)])
-    return () => publishScanNeighbors(shown, [])
-  }, [mayBuild, built, shown])
+  const wants = hasLayer && !!shown && !built && listPressOn('terminal')
+  const [drew, setDrew] = useState(null)   // the security this chart last reported drawing, while its hidden one is still to be built
+  const seesRef = useRef(null)
+  seesRef.current = { front: db.front, reporters: db.reporters, built }
+  const [reporters] = useState(() => SLOTS.map((i) => (r) => {
+    const now = seesRef.current
+    now.reporters[i](r)
+    if (!now.built && i === now.front && r?.bars?.length) setDrew(String(r.sym || '').toUpperCase())
+  }))
+  const drawn = wants && drew === String(shown).toUpperCase()
+  const [idle, setIdle] = useState(false)
+  useIdleWhen(drawn, () => setIdle(true))
+  const [self] = useState(() => ({}))
+  const ready = drawn && idle
+  useEffect(() => (wants ? awaitLayer(shown, self, ready) : undefined), [wants, shown, self, ready])
 
   return (
     <div className={styles.chartPanel} data-testid="terminal-chart-panel" data-tf={tf}>
@@ -185,7 +196,7 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
                   <div key={i} ref={elSinks[i]} {...boardLayerProps(i !== db.front, dbStyles.layer, { keepLayout: true })} data-db-layer={i === db.front ? 'front' : 'shadow'}>
                     <BoardVisibilityContext.Provider value={db.handles[i]}>
                       <LayerSwr vis={db.handles[i]}>
-                        <LayerPaintContext.Provider value={db.reporters[i]}>
+                        <LayerPaintContext.Provider value={reporters[i]}>
                           <LayerChart sym={db.syms[i]} tf={tf} liveUpdates={liveUpdates}
                             nonce={db.renderNonces?.[i] || 0} onDateNavApi={apiSinks[i]} onTimeRangeChange={rangeSinks[i]} />
                         </LayerPaintContext.Provider>

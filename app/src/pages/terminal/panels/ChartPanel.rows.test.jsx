@@ -11,20 +11,24 @@
  *   P5 a coin is next too, and its bars are not asked for the stocks' way
  *   P6 its switch off, or no chart left on the board: nothing
  *   P7 the name goes once the chart is on the ticker
- *   P9 the hidden chart is built in an idle moment, on a ticker nobody named, and the first ticker the mouse rests on only redraws it; not with the
- *      switch off, and never on the ticker shown
+ *   P9 the hidden chart is built on a ticker nobody named, once this chart has reported drawing its bars and the browser has been idle after that, not
+ *      before; the first ticker the mouse rests on only redraws it; not with the switch off, and never on the ticker shown
+ *   P10 two charts on one security: neither is built before both have drawn, then both are; one that leaves is not waited for, and one with no
+ *      hidden layer to spare is not either
  *   P8 a list that draws its own button for a ticker says which one on it, as the shared cell does
  * Mutation proof: the handlers not spread -> P1 to P5 red; the lane not registered -> P1, P2 red; `asked` ignored -> P4 red; one lane's own
  * timeframe for all -> P1 red; clickCame not called -> P2 red; the coin's rule dropped -> P5 red; the switch ignored, the unregister
  * dropped -> P6 red; `shown` not handed on -> P7 red; `data-loads` off one list's button -> P8 red; the chart not built ahead -> P9 red;
- * its ticker left standing -> P9 red; the ticker shown not looked at -> P9 red.
+ * its ticker left standing -> P9 red; the ticker shown not looked at -> P9 red; built without waiting for the report, or on a report with no bars ->
+ * P9 red; a report in the first commit lost -> P9 red; the ticker gone
+ * with the first chart built, given once one has drawn, or a chart with no layer waited for -> P10 red.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const st = vi.hoisted(() => ({ warmed: [], built: 0 }))
+const st = vi.hoisted(() => ({ warmed: [], built: 0, drew: [], atOnce: false }))
 const SETTINGS = vi.hoisted(() => ({ look: 1 }))
 vi.mock('../../../lib/cryptoPairs', async (orig) => ({ ...(await orig()), useCryptoPair: () => null }))
 vi.mock('./marketRead', async (orig) => ({ ...(await orig()), useMarketRead: () => ({ body: null }) }))
@@ -44,17 +48,25 @@ vi.mock('../../../utils/barsWarm', async (orig) => ({ ...(await orig()), prefetc
 vi.mock('../../../components/chart/engine/serverCompute', () => ({ columnsReadyFor: () => true, whenColumnsReady: () => Promise.resolve(true), warmColumnsFor: () => {} }))
 vi.mock('../../../hooks/usePreferences', async (orig) => ({ ...(await orig()), default: () => ({ prefs: { chart_settings: SETTINGS } }) }))
 vi.mock('../../../components/StockChart', async () => {
-  const { useState } = await import('react')
-  return { default: function Chart(p) { useState(() => { st.built += 1 }); return <div data-testid="chart">{p.sym}</div> } }
+  const { useContext, useLayoutEffect, useState } = await import('react')
+  const { LayerPaintContext } = await import('../../../components/chart/layerPaint')
+  // (it reports a pass when a test says so: `drew`, or `atOnce`, in its first commit)
+  return { default: function Chart(p) {
+    const report = useContext(LayerPaintContext)
+    useState(() => { st.built += 1 })
+    useLayoutEffect(() => { if (st.atOnce) report?.({ sym: p.sym, tf: p.tf, bars: [{ t: 1 }] }) }, [])
+    st.drew = st.drew.filter((c) => c.report !== report).concat({ sym: p.sym, tf: p.tf, report })
+    return <div data-testid="chart">{p.sym}</div>
+  } }
 })
 
-import ChartPanel from './ChartPanel'
+import ChartPanel, { TERMINAL_SHADOW_SCOPE } from './ChartPanel'
 import PanelSymbol from '../../../components/terminal/PanelSymbol'
 import useLoadingRows from '../../../components/terminal/useLoadingRows'
 import { PanelLinkContext, PanelListContext } from '../../../components/terminal/terminalPanel'
 import { soloRowClicked } from '../../../components/chart/soloPrime'
 import { __setListPressForTests } from '../../../components/chart/listPressSwitch'
-import { nextShadowSym, __setDoubleBufferForTests } from '../../../components/chart/doubleBuffer'
+import { nextShadowSym, shadowsHeld, __setDoubleBufferForTests } from '../../../components/chart/doubleBuffer'
 import { __resetScanForTests, __setNeighborFramesForTests, typedNextFor } from '../../../components/chart/neighborFrames'
 import { __resetPressBoardForTests, pressBoardStats } from '../../../components/chart/pressBoard'
 import { __resetPressRenderForTests } from '../../../components/chart/boardVisibility'
@@ -76,7 +88,7 @@ const pointer = (type, el, init = {}) => {   // (jsdom's pointer events may carr
 const rest = async (el, init) => { pointer('pointerOver', el, init); await settle(ROW_HOVER_WARM_MS + 60) }
 
 beforeEach(() => {
-  st.warmed.length = 0; localStorage.clear()
+  st.warmed.length = 0; st.drew = []; st.atOnce = false; localStorage.clear()
   __setNeighborFramesForTests(true); __resetScanForTests(); __setDoubleBufferForTests(true); __resetPressBoardForTests(); __resetPressRenderForTests(); __resetPressClockForTests()
   __setListPressForTests('terminal', null)
 })
@@ -163,33 +175,68 @@ describe("a Terminal list's ticker, before its click", () => {
     expect(typedNextFor('NVDA')).toBe(null)
   })
 
-  test('P9 the chart ahead is built before anything is named', async () => {
+  describe('the chart ahead, before anything is named', () => {
     const idle = []
-    window.requestIdleCallback = (fn) => { idle.push(fn); return 1 }
-    window.cancelIdleCallback = () => {}
-    const rests = async () => { await act(async () => { for (const fn of idle.splice(0)) fn() }); await settle(400) }
-    const drawn = () => screen.getAllByTestId('chart').map((c) => c.textContent)
-    try {
-      st.built = 0
+    beforeEach(() => { idle.length = 0; st.built = 0; window.requestIdleCallback = (fn) => idle.push(fn); window.cancelIdleCallback = () => {} })
+    afterEach(() => { delete window.requestIdleCallback; delete window.cancelIdleCallback })
+    const rests = async (ms = 400) => { await act(async () => { for (const fn of idle.splice(0)) fn() }); await settle(ms) }
+    const drew = async (sym, tf = 'D', bars = [{ t: 1 }]) => {
+      const c = st.drew.find((x) => x.sym === sym && x.tf === tf)
+      await act(async () => { c.report({ sym, tf, bars }) })
+    }
+    const drawn = () => screen.getAllByTestId('chart').map((c) => c.textContent).sort()
+
+    test('P9 it is built once this chart has drawn and the browser is idle', async () => {
       await board()
-      await settle(300)
-      expect(drawn(), 'the browser has not been idle').toEqual(['NVDA'])
+      await rests(); await rests()
+      expect(drawn(), 'idle, and this chart has drawn nothing').toEqual(['NVDA'])
+      await drew('NVDA', 'D', [])
       await rests()
-      expect(drawn().sort(), 'two charts, and nobody named the second').toEqual(['NVDA', 'SPY'])
+      expect(drawn(), 'a pass with no bars is no paint').toEqual(['NVDA'])
+      await drew('NVDA')
+      await settle(300)
+      expect(drawn(), 'drawn, and not idle since').toEqual(['NVDA'])
+      await rests()
+      expect(drawn(), 'two charts, and nobody named the second').toEqual(['NVDA', 'SPY'])
       expect([nextShadowSym('NVDA'), st.built], 'its ticker is gone again').toEqual([null, 2])
       await rest(row('a', 'ARM'))
       await settle(200)
-      expect(drawn().sort()).toEqual(['ARM', 'NVDA'])
+      expect(drawn()).toEqual(['ARM', 'NVDA'])
       expect(st.built, 'redrawn, not built').toBe(2)
-      cleanup(); idle.length = 0
+    })
+
+    test('P9 not on the ticker shown, and not with its switch off', async () => {
+      st.atOnce = true // (its bars in memory: drawn in its first commit)
       render(<ChartPanel sym="SPY" tf="D" />)
       await settle(30); await rests()
-      expect(drawn().sort()).toEqual(['QQQ', 'SPY'])
-      cleanup(); idle.length = 0
+      expect(drawn()).toEqual(['QQQ', 'SPY'])
+      cleanup(); st.drew = []; st.atOnce = false
       __setListPressForTests('terminal', false)
-      await board(); await rests()
+      await board(); await drew('NVDA'); await rests()
       expect(drawn()).toEqual(['NVDA'])
-    } finally { delete window.requestIdleCallback; delete window.cancelIdleCallback }
+    })
+
+    test('P10 two charts on one security, and a third with no hidden layer to spare', async () => {
+      await board(<><ChartPanel sym="NVDA" tf="W" /><ChartPanel sym="NVDA" tf="M" /></>)
+      expect([drawn().length, shadowsHeld(TERMINAL_SHADOW_SCOPE)], 'NON-VACUITY: three charts, two layers').toEqual([3, 2])
+      await drew('NVDA', 'D')
+      await rests()
+      expect(drawn(), 'the other has drawn nothing yet').toEqual(['NVDA', 'NVDA', 'NVDA'])
+      await drew('NVDA', 'W')
+      await rests(1200)
+      expect(drawn(), 'both, one after the other').toEqual(['NVDA', 'NVDA', 'NVDA', 'SPY', 'SPY'])
+      expect(nextShadowSym('NVDA'), 'its ticker is gone again').toBe(null)
+    })
+
+    test('P10 a chart that leaves before it has drawn is not waited for', async () => {
+      const both = (two) => <><ChartPanel sym="NVDA" tf="D" />{two ? <ChartPanel sym="NVDA" tf="W" /> : null}</>
+      const { rerender } = render(both(true))
+      await settle(30); await drew('NVDA', 'D'); await rests()
+      expect(drawn()).toEqual(['NVDA', 'NVDA'])
+      rerender(both(false))
+      await settle(400)
+      expect(drawn()).toEqual(['NVDA', 'SPY'])
+    })
   })
 
   test('P8 every list with a button of its own says which ticker it loads', () => {
