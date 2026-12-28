@@ -2511,6 +2511,9 @@ def _merge_ohlcv_from(src_db: str, local_db: Optional[str] = None, *,
 # the base; the worker's fills what the stream missed, and 1m coverage is another list), D / W / M, every earlier day,
 # and `adopt_clustered_store`, which carries this store's OWN rows into a new file with the same merge.
 # The web pod and the worker cover no ticker in their own process, so the switch does nothing there.
+# ⚠️ THE COST: where OUR 5m is the short one, the worker's truer bar waits, and the rest of its series with it. The line
+# counts it: per timeframe `series` held, `larger` (the bar that stopped it holds more shares than our 5m) and
+# `larger_past_rounding` (by more than a share a minute: past what whole shares explain); `top_over` names the ten largest.
 # "0" (default): nothing is read. "dry": counted (`[data_sync] today's own bars (dry)`), nothing taken out. "1".
 OWN_TODAY_TFS = ("15", "30", "60")
 _OWN_TODAY_SQL = """
@@ -2593,9 +2596,19 @@ def _wait_for_own_today(src_db: str, now: Optional[float] = None) -> Optional[di
                     "SELECT t.tf, COUNT(*), SUM(m.ts IS NULL), SUM(t.forming), SUM(NOT t.forming AND t.v < t.ours), "
                     "SUM(NOT t.forming AND t.v > COALESCE(t.ours, 0)) " + waits + "GROUP BY t.tf").fetchall():
                 out["tfs"][tf].update(wait=n, new=new, forming=forming, short=short, over=over)
-            out["top"] = [list(r) for r in conn.execute(
-                "SELECT t.ticker, t.tf, t.ts, t.v, t.ours " + waits +
-                "WHERE m.ts IS NULL AND NOT t.forming ORDER BY t.ours - t.v DESC LIMIT 10").fetchall()]
+            for tf, n, larger, past in conn.execute(      # what stopped each series: its first row that is not ours
+                    "SELECT t.tf, COUNT(*), SUM(NOT t.forming AND t.v > COALESCE(t.ours, 0)), "
+                    "SUM(NOT t.forming AND t.v > COALESCE(t.ours, 0) + ? * CAST(t.tf AS INTEGER)) FROM _wait w "
+                    "JOIN _today t ON t.ticker = w.ticker AND t.tf = w.tf AND t.ts = w.ts GROUP BY t.tf",
+                    (bf.DERIVE_VOL_TOL_PER_MIN,)).fetchall():
+                out["tfs"][tf].update(series=n, larger=larger, larger_past_rounding=past)
+
+            def ten(which: str) -> list:                 # [ticker, tf, its start (ET), the worker's shares, our 5m's]
+                return [[s, tf, _dt.datetime.fromtimestamp(t, _ET).strftime("%H:%M"), v, ours] for s, tf, t, v, ours in
+                        conn.execute("SELECT t.ticker, t.tf, t.ts, t.v, t.ours " + waits + "WHERE NOT t.forming AND "
+                                     + which + ", t.ticker, t.tf, t.ts LIMIT 10").fetchall()]
+            out["top"] = ten("m.ts IS NULL AND t.v < t.ours ORDER BY t.ours - t.v DESC")
+            out["top_over"] = ten("t.v > COALESCE(t.ours, 0) ORDER BY t.v - COALESCE(t.ours, 0) DESC")
             if how == "on":
                 conn.execute("BEGIN")
                 conn.executemany("DELETE FROM main.ohlcv WHERE ticker=? AND tf=? AND ts>=?",

@@ -296,14 +296,38 @@ def test_dry_counts_what_1_would_hold_back_and_changes_neither_store_nor_copy(w,
     got = ds._wait_for_own_today(str(src))
     assert src.read_bytes() == raw
     assert got["covered"] == 1 and got["tfs"] == {
-        "15": {"rows": 3, "wait": 2, "new": 2, "forming": 0, "short": 0, "over": 1},
-        "30": {"rows": 1, "wait": 1, "new": 0, "forming": 0, "short": 1, "over": 0},
-        "60": {"rows": 2, "wait": 2, "new": 2, "forming": 1, "short": 1, "over": 0}}
-    assert got["top"][0] == ["PLUG", "60", HOURS[0][0], _short(HOURS[0])[5], HOURS[0][5]]
+        "15": {"rows": 3, "wait": 2, "new": 2, "forming": 0, "short": 0, "over": 1,
+               "series": 1, "larger": 1, "larger_past_rounding": 0},
+        "30": {"rows": 1, "wait": 1, "new": 0, "forming": 0, "short": 1, "over": 0,
+               "series": 1, "larger": 0, "larger_past_rounding": 0},
+        "60": {"rows": 2, "wait": 2, "new": 2, "forming": 1, "short": 1, "over": 0,
+               "series": 1, "larger": 0, "larger_past_rounding": 0}}
+    assert got["top"] == [["PLUG", "60", "09:30", _short(HOURS[0])[5], HOURS[0][5]]]
+    assert got["top_over"] == [["PLUG", "15", "09:45", more[5], QUARTERS[1][5]]]
     w.merge(ship)
     assert len(w.rows("PLUG", "15")) == 3 and "today's own bars (dry)" in caplog.text
     monkeypatch.delenv(FLAG)
     assert ds.own_today_mode() == "off" and ds._wait_for_own_today(str(src)) is None, "off unless set"
+
+
+@pytest.mark.parametrize("how", ["dry", "1"])
+def test_the_line_shows_where_our_own_5m_is_the_short_one(w, monkeypatch, caplog, how):
+    """The rule's cost, by design: our 5m lost prints, so the worker's truer bar waits, and its series with it."""
+    monkeypatch.setenv(FLAG, how)
+    _cover("GPRO", "NVDA")
+    w.put("PLUG", "5", [r for r in MORNING if r[0] != _t(10, 10)])          # one whole 5m row lost
+    w.put("NVDA", "5", MORNING)
+    over = [(*r[:5], r[5] + 1 + i) for i, r in enumerate(QUARTERS)]         # odd lots: 1 to 10 shares a bar
+    ship = {("PLUG", "15"): QUARTERS, ("NVDA", "15"): over, ("GPRO", "15"): QUARTERS[:1]}     # GPRO: no 5m of ours at all
+    src = w.snapshot("copy.db", ship)
+    got = ds._wait_for_own_today(str(src))
+    fifteen = {k: got["tfs"]["15"][k] for k in ("rows", "wait", "over", "series", "larger", "larger_past_rounding")}
+    assert fifteen == {"rows": 21, "wait": 8 + 10 + 1, "over": 1 + 10 + 1, "series": 3, "larger": 3, "larger_past_rounding": 2}
+    lost = next(r for r in MORNING if r[0] == _t(10, 10))[5]
+    assert got["top_over"][:2] == [["GPRO", "15", "09:30", QUARTERS[0][5], None],
+                                   ["PLUG", "15", "10:00", QUARTERS[2][5], QUARTERS[2][5] - lost]]
+    assert [r[0] for r in got["top_over"][2:]] == ["NVDA"] * 8 and got["top_over"][2][2] == "11:45", "the largest ten"
+    assert "top_over" in caplog.text and f"({'on' if how == '1' else 'dry'})" in caplog.text
 
 
 def test_the_live_store_is_never_written_by_the_step_itself(w):
