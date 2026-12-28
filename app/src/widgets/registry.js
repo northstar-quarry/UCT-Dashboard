@@ -801,6 +801,24 @@ const PANEL_MANIFESTS = {
     reconstructable: (p) => _hasRows(p?.points),   // a live market map is not replayable
   },
 
+  indicators: {
+    // "My Indicators" (2026-12-28): the member's own saved indicators (and UCT's) as a panel of their newest values for
+    // the board's symbol, outside a chart. Its rows are the server's indicator-column cells (the Screener's and the
+    // Watchlist's), so it computes nothing. `keys` is the list of outputs, in the member's order. No Notebook capture
+    // (the values are the member's own and move every close); offered to members, not to UCT Agent's widget.add
+    // (PICKER_ONLY_WIDGETS below: that list is a separate reviewed contract).
+    labels: { header: 'My Indicators', menu: 'My Indicators', tab: 'Indicators' },
+    defaults: { w: 5, h: 9, minW: 3, minH: 4 },
+    menus: _ON_BOARD,
+    paramsSchema: [
+      _key('symbol', 'symbol'),
+      _key('keys', 'json'),
+      _SETTINGS,
+    ],
+    plainText: (p) => `[my indicators${p.symbol ? `: ${p.symbol}` : ''}]`,
+    reconstructable: false,                     // the member's own values on the newest close: not replayable
+  },
+
   tradeExchangeNews: {
     // "News": the Trade Exchange breaking-news feed (one shared, seq-ordered stream
     // for every instance). NOT the per-stock `news` (News & Catalysts) widget, which
@@ -1171,7 +1189,7 @@ export const JOURNAL_MENU_TYPES_ALL = WIDGET_IDS.filter(id => WIDGET_REGISTRY[id
 // the Agent's list pushed widget.add's description past the 1000-character cap and
 // broke the golden manifest. Releasing a widget to members is not releasing it to
 // the Agent -- that is a separate, reviewed Agent change.
-export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary'])
+export const PICKER_ONLY_WIDGETS = Object.freeze(['tradeExchangeNews', 'researchLibrary', 'indicators'])
 // ⚰️ HIDDEN WIDGETS (owner 2026-11-13). Taken out of every MEMBER add menu on /charts
 // (workspace, add-tab, phone sheet, menuGroups). UCT Agent's widget.add/addTab lists are
 // NOT filtered: the Agent is admin-only, and its lists are a separate reviewed contract
@@ -1198,7 +1216,7 @@ export const THEME_FOLLOW_TYPES = WIDGET_IDS.filter(id => WIDGET_REGISTRY[id].th
 // exactly one, so nothing silently falls out of the menu). Category order + the id
 // order within each are the menu order.
 export const WIDGET_CATEGORIES = [
-  { key: 'charts',    label: 'Charts',                 items: ['chart'] },
+  { key: 'charts',    label: 'Charts',                 items: ['chart', 'indicators'] },
   { key: 'lists',     label: 'Watchlists & screening', items: ['watchlist', 'themes', 'scanner', 'scatter'] },
   // "Market Internals" is the home for the real-time, market-wide tools — the growing
   // NH/NL-style family. Renamed from "Breadth & Momentum" as that family expands.
@@ -1234,6 +1252,7 @@ export const WIDGET_CATALOG = {
   nhnlPulse:    { icon: 'bolt',     blurb: 'Real-time high/low momentum pulse.', live: true },
   volumescan:   { icon: 'flame',    blurb: 'Live relative-volume surge leaderboard.', live: true },
   scatter:      { icon: 'markets',  blurb: 'Plot any universe on custom X / Y / size axes.', live: true },
+  indicators:   { icon: 'sparkle',  blurb: 'Your saved indicators’ newest values for any symbol.' },
   notebook:     { icon: 'journal',  blurb: 'Read + jot Journal notes while you chart.' },
 }
 
