@@ -47,20 +47,15 @@ def test_a_restart_reads_the_saved_bands_instead_of_recomputing(tmp_path, monkey
 
 
 def test_a_new_snapshot_recomputes(tmp_path, monkeypatch):
+    monkeypatch.setattr(distribution, "_spawn", lambda fn: fn())
     snap = _db(tmp_path, monkeypatch, _rows(40))
     distribution.distributions()
     distribution._CACHE.clear()
     snap.upsert_rows(_rows(41, built_at=2))   # nightly build: new stamp, new count
-    calls = {"n": 0}
-    real = distribution.compute
-
-    def counting(conn):
-        calls["n"] += 1
-        return real(conn)
-
-    monkeypatch.setattr(distribution, "compute", counting)
+    calls = _counted(monkeypatch)
     distribution.distributions()
-    assert calls["n"] == 1
+    assert calls == [1]
+    assert distribution.distributions()["basis"]["universe"] == 41 and calls == [1]
 
 
 def test_invalidate_drops_the_disk_copy(tmp_path, monkeypatch):
@@ -118,10 +113,12 @@ def test_the_builds_last_step_measures_the_new_rows_and_everyone_has_them_at_onc
 
 
 def test_a_build_that_stopped_is_measured_as_it_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(distribution, "_spawn", lambda fn: fn())
     snap = _db(tmp_path, monkeypatch, _rows(140))
     before = distribution.distributions()
     snap.upsert_rows([{**r, "price": r["price"] * 2} for r in _rows(140, built_at=int(time.time()) - distribution.BUILD_QUIET_S - 5)])
-    assert distribution.distributions() != before
+    distribution.distributions()
+    assert distribution.distributions()["columns"]["price"]["p50"] == before["columns"]["price"]["p50"] * 2
 
 
 def test_with_nothing_measured_before_a_table_being_written_is_measured(tmp_path, monkeypatch):

@@ -31,3 +31,19 @@ below and ran clean.
   code. `railway redeploy` refuses a failed deployment, and the master deploy gate refuses an
   empty commit (its secret scan needs a non-empty range), so a real change is the retry. This
   note is that change.
+
+## 2026-12-28: `/api/screener/meta` again, and a stock left a night old
+
+A restart at 03:25 ET cut the nightly Screener build. Two findings, both older than that night:
+
+* **The names of the filters took up to 29.5 s.** Three minutes after the last row the table no longer counted as being
+  written, no saved copy had its fingerprint, and the next member's request measured it: 0.2 s of work on a quiet process,
+  69 s on one busy with its own start. Lists, answered by the follower processes, took 0.1 to 0.6 s in the same minutes.
+  Now a request is served the last copy and the rows are measured behind it, once, by one process; the values a filter
+  offers are in that copy; and the followers answer this read too (`api/services/screener/distribution.py`).
+* **One stock kept the night before, after every interrupted build.** The pick-up counted the rows behind and asked for that
+  many, while the builder takes the symbols it has never built first. VIX has no daily bars, so it is always one of those
+  and it took the last stock's place (DIVO that night). The plan has a place for both now, and the log names what was
+  skipped (`_snapshot_resume_plan` in `api/main.py`).
+
+The rule both come from: **a request never does the work a job is there for, and a job counts what it will really be handed.**

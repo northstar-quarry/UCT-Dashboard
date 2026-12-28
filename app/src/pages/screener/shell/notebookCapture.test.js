@@ -89,9 +89,9 @@ describe('the pieces', () => {
     expect(screenerPoolLabel({ list: { label: 'My Leaders' } })).toBe('My Leaders')
   })
 
-  it('criteria skip the pool keys after the first entry and fall back to the raw key', () => {
-    expect(screenerCriteria(META, { list: { label: 'L' }, mystery: { op: 'eq', value: 'x' } }))
-      .toEqual(['L', 'mystery: x'])
+  it('criteria skip the pool keys after the first entry, and a key the registry does not list is said in words', () => {
+    expect(screenerCriteria(META, { list: { label: 'L' }, mystery_thing: { op: 'eq', value: 'x' } }))
+      .toEqual(['L', 'Mystery thing: x'])
   })
 
   it('the as-of names the live tier when the seal does', () => {

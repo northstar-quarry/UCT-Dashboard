@@ -211,6 +211,7 @@
 .dWhyText { min-width: 0; color: var(--scr-rest); }
 .dWhySub { display: block; }
 .dWhyValue { color: var(--scr-bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dWhyWait { display: inline-block; height: 0.8em; line-height: 0.8em; border-radius: 4px; background: var(--scr-raised); }
 .dWhyMore { padding-top: 2px; }
 .dActions { display: flex; gap: 8px; padding-top: 3px; }
 /* in a widget of its own they stand beside the name, in view however short the widget is */

@@ -13,6 +13,7 @@ Scoped run only:
 """
 import inspect
 import logging
+import threading
 import time
 
 
@@ -73,6 +74,7 @@ def _run_chain(monkeypatch, *, proxied):
 
     monkeypatch.setattr("api.live_massive_router.warm_recent", _recent)
     monkeypatch.setattr("api.live_massive_router.day_stats", _day)
+    monkeypatch.setattr("api.services.screener.distribution.refresh", lambda: None)
     monkeypatch.setattr("api.services.screener.distribution.distributions", lambda: {})
     monkeypatch.setattr("api.services.screener.filters.meta",
                         lambda user_id=None: calls["meta"].append(user_id) or {})
@@ -94,7 +96,8 @@ def _run_chain(monkeypatch, *, proxied):
         if calls["enrichment"]:
             break
         time.sleep(0.05)
-    time.sleep(0.2)   # the curated step runs after enrichment
+    for t in [t for t in threading.enumerate() if t.name == "dashboard-warmer"]:
+        t.join(30)   # the curated step runs after enrichment
     assert calls["enrichment"], "the chain never reached enrichment"
     return calls
 

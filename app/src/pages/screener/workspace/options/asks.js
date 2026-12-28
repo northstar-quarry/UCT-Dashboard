@@ -3,6 +3,7 @@
 // The numbers are the options log's: one snapshot of every listed contract at each close (api/services/research/
 // options_screener.py). ⛔ Never a live chain, and every widget says which close it is of.
 import { formatNumber } from '../../../../lib/presentation/presentationPrimitives'
+import { ASC, DESC, nextSort } from '../../../../lib/presentation/dataGrid/gridSort'
 import { CONTRACT, CONTRACTS, INTEREST, IV_RANK, VOLUME, isOptionType } from '../widgetTypes'
 import SETS_JSON from './sets.json'
 
@@ -164,7 +165,7 @@ export function sorted(rows, { key, dir }) {
   })
 }
 /** The sort a press on a header makes: high to low first, names A to Z first, and the other way when it is on already. */
-export const sortAfter = (now, key) => (now.key === key ? { key, dir: now.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'underlying' || key === 'dte' ? 'asc' : 'desc' })
+export const sortAfter = (now, key) => nextSort(now, key, k => (k === 'underlying' || k === 'dte' ? ASC : DESC))
 
 /** A widget's kept choices with everything it does not know taken out (a shared board, a plan of UCT Agent's). */
 export function cleanOptions(type, opts) {

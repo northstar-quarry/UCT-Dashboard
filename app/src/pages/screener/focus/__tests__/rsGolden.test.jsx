@@ -314,8 +314,8 @@ describe('every clause the five carry reads as words, never as a stored code', (
     expect(focusChipLabel(defs.security_type, { op: 'not_in', values: ['ETF'] })).toBe('Not an ETF')
     expect(whyItsHere({ filters: { security_type: { op: 'not_in', values: ['ETF'] } }, metaFilters: SERVED.meta.filters, row: { security_type: null } }).items)
       .toEqual([{ kind: 'note', label: 'Not an ETF', value: '—' }])
-    // a code the registry does not offer is printed as it is held, never dropped
-    expect(chipLabel(defs.rs_setup, { op: 'not_in', values: ['extended', 'made_up'] })).toBe('Setup: not Extended, made_up')
+    // a code the registry does not offer is said in words, never dropped
+    expect(chipLabel(defs.rs_setup, { op: 'not_in', values: ['extended', 'made_up'] })).toBe('Setup: not Extended, Made up')
   })
   test('the views the five open are served, each leading with the row\'s own four columns', () => {
     const views = Object.fromEntries(SERVED.meta.views.map(v => [v.key, v.columns]))

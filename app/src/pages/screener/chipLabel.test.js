@@ -32,6 +32,6 @@ test('a list of values is said in the registry\'s words, and only the Type filte
   const candle = { key: 'candle_type', label: 'Candle Type', presets: [{ label: 'Any' }, { label: 'Hammer', op: 'contains', value: ',hammer,' }] }
   const type = { key: 'security_type', label: 'Type', presets: [{ label: 'Any' }, { label: 'Stock', op: 'eq', value: 'Stock' }] }
   expect(chipLabel(sector, { op: 'in', values: ['Technology', 'Energy'] })).toBe('Sector: Technology, Energy')
-  expect(chipLabel(candle, { op: 'in', values: [',hammer,', ',new-one,'] })).toBe('Candle Type: Hammer, ,new-one,')
+  expect(chipLabel(candle, { op: 'in', values: [',hammer,', ',new-one,'] })).toBe('Candle Type: Hammer, New one') // one the registry does not offer: its code in words
   expect(chipLabel(type, { op: 'not_in', values: ['Stock', 'ETF', 'Funds'] })).toBe('Type: not Stocks, ETFs, Funds')
 })
