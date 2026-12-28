@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: the Chat card of the program drawn on the chart says what the chart could not give it (studio/ScriptReadNotes.jsx, the asker shared with the Code tab in studio/useScriptReadNotes.js). Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "CRN-1",
+      "mutant": "the Chat card of the program on the chart never asks what the chart could not give it",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "          {live && typeof js.source === 'string' && <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} />}\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.chatReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "says what the chart could not give it"
+    },
+    {
+      "id": "CRN-2",
+      "mutant": "the Chat card is handed no asker",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "<ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} />",
+      "to": "<ScriptReadNotes source={js.source} readNotes={null} />",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.chatReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "says what the chart could not give it"
+    },
+    {
+      "id": "CRN-3",
+      "mutant": "a note is kept without the program it is about, so the last program's note shows under the next",
+      "file": "app/src/components/chart/builder/studio/useScriptReadNotes.js",
+      "from": "  return on && unread.source === source ? unread.notes : []",
+      "to": "  return on ? unread.notes : []",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "never shown under the next one"
+    },
+    {
+      "id": "CRN-4",
+      "mutant": "a read still on its way is asked once and given up on",
+      "file": "app/src/components/chart/builder/studio/useScriptReadNotes.js",
+      "from": "      if (r && r.pending && tries < READ_NOTES_TRIES) { id = setTimeout(ask, READ_NOTES_MS); return }",
+      "to": "      if (r && r.pending && tries < 1) { id = setTimeout(ask, READ_NOTES_MS); return }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "asked again"
+    },
+    {
+      "id": "CRN-5",
+      "mutant": "a read that never arrives is asked for ever",
+      "file": "app/src/components/chart/builder/studio/useScriptReadNotes.js",
+      "from": "      if (r && r.pending && tries < READ_NOTES_TRIES) { id = setTimeout(ask, READ_NOTES_MS); return }",
+      "to": "      if (r && r.pending) { id = setTimeout(ask, READ_NOTES_MS); return }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "stops being asked"
+    },
+    {
+      "id": "CRN-6",
+      "mutant": "a pending answer's notes are shown as if they were the answer",
+      "file": "app/src/components/chart/builder/studio/useScriptReadNotes.js",
+      "from": "      setUnread({ source, notes: r && !r.pending ? notesOf(r) : [] })",
+      "to": "      setUnread({ source, notes: [] })",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "the reason is shown"
+    },
+    {
+      "id": "CRN-7",
+      "mutant": "the note box draws empty where there is nothing to say",
+      "file": "app/src/components/chart/builder/studio/ScriptReadNotes.jsx",
+      "from": "  if (!notes.length) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "nothing to say draws nothing"
+    }
+  ]
+}
