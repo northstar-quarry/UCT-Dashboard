@@ -20,6 +20,11 @@ const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/
 const upper = (s) => String(s || '').trim().toUpperCase().replace(/^\$/, '')
 const SESSION_WORD = { bmo: 'before the open', amc: 'after the close', tbd: 'time not confirmed' }
 const MAX_PER_SESSION = 12
+/** "Wed, Jan 27, 2027" (the year said: a next report is often in the next one); anything unreadable as it came. */
+const reportDay = (iso) => {
+  const d = new Date(`${iso}T12:00:00Z`)
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+}
 
 function snap(host) {
   const src = host?.calendarPage
@@ -132,9 +137,9 @@ export function registerCalendarCapabilities() {
       if (!TICKER.test(sym)) return 'Which stock should I look up?'
       const r = await request(`/api/calendar/next-report?sym=${encodeURIComponent(sym)}`)
       if (!r) return `I couldn't read the calendar for ${sym} right now.`
-      if (!r.date) return `UCT's calendar has no upcoming report date for ${sym}${r.date_est ? ` (estimated ${r.date_est})` : ''}.`
+      if (!r.date) return `UCT's calendar has no upcoming report date for ${sym}.`
       const when = r.timing && SESSION_WORD[r.timing] ? `, ${SESSION_WORD[r.timing]}` : ''
-      return { text: `${sym} next reports on ${r.date}${when}${r.date_est && r.date_est !== r.date ? ` (estimate ${r.date_est})` : ''}.`, link: { href: `/calendar?week=${encodeURIComponent(mondayOf(r.date))}`, label: 'Jump to that week' } }
+      return { text: `${sym} next reports on ${reportDay(r.date)}${when}.${r.date_est ? ' That day is an estimate: the company has not confirmed it.' : ''}`, link: { href: `/calendar?week=${encodeURIComponent(mondayOf(r.date))}`, label: 'Jump to that week' } }
     },
   })
 

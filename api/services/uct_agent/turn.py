@@ -2031,6 +2031,8 @@ def history_messages(turns: list[dict]) -> list[dict]:
             text = t["text"]
         if not text:
             continue
+        if role == "assistant" and _SAYS_CANNOT.search(str(text)):
+            text = f"{text} {NOT_LOOKED_UP}"
         if msgs and msgs[-1]["role"] == role:
             msgs[-1]["content"] += "\n" + text
         else:
@@ -2522,6 +2524,30 @@ def says_shown(env: Any) -> bool:
     """An `answer` with nothing planned whose whole reply says the data is on the member's screen."""
     return (isinstance(env, dict) and env.get("disposition") == "answer" and not env.get("ops")
             and len(str(env.get("reply") or "")) <= 200 and bool(_SAYS_SHOWN.search(str(env.get("reply") or ""))))
+
+
+#: (live 2026-12-28) five answers in a row said UCT could not do what it can: "I can't pull those records from here yet",
+#: "Theme returns are unavailable right now" (twenty minutes after a real failure, the data long back: the model repeated its
+#: own history), "Gold miners' intraday moves aren't available from UCT yet". None had looked anything up. It reads the
+#: MODEL's reply, never the member's words.
+_SAYS_CANNOT = re.compile(r"\b(?:can(?:'|\u2019)?t|cannot|could ?n(?:'|\u2019)t|unable to)\b[^.!?]{0,40}\b(?:pull|read|reach|access|fetch|"
+                          r"retrieve|get|look up|show|find|provide|see)\b"
+                          r"|\bunavailable\b|(?:\bnot|n't|n\u2019t) (?:yet |currently )?available\b", re.I)
+SAID_CANNOT = ("Your reply says something cannot be read or is not available, but nothing was looked up for this request, and an "
+               "earlier turn does not say what UCT holds now. If a listed action reads it, plan that action, even if it failed "
+               "before; if a group above names it, set need_groups. Only if neither can, answer as you did.")
+#: beside an earlier reply of that kind in the history, so a later turn does not take it for a fact
+NOT_LOOKED_UP = "[That was how it stood then. If it is asked again, look it up again.]"
+
+
+def says_cannot(env: Any) -> bool:
+    """A reply with nothing planned, asked for or researched that tells the member UCT cannot read or does not have something."""
+    if not isinstance(env, dict) or env.get("disposition") not in ("answer", "unsupported") or env.get("ops") or env.get("need_groups"):
+        return False
+    req = env.get("research")
+    if isinstance(req, dict) and str(req.get("query") or "").strip():
+        return False
+    return bool(_SAYS_CANNOT.search(str(env.get("reply") or "")))
 
 
 def _family_in_manifest(prefixes: tuple, cap_names: set[str]) -> bool:
@@ -3404,14 +3430,18 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                     usage["false_claim"] = claim["family"]
                     messages = messages + extra
                     continue
-        if (round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn and says_shown(env)
-                and (meter is None or meter.calls_left() >= 1)):
+        cannot = round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn and says_cannot(env)
+        if cannot and forced_research and env.get("disposition") == "unsupported":
+            env = {**env, "disposition": "answer"}     # "what is moving gold miners today": the forced look-up below answers it
+        if (round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn
+                and (says_shown(env) or (cannot and not forced_research)) and (meter is None or meter.calls_left() >= 1)):
+            why = SAID_CANNOT if cannot else SAID_SHOWN
             extra = [{"role": "assistant", "content": text},
-                     {"role": "user", "content": _block("validation_error", {"errors": [SAID_SHOWN]})}]
+                     {"role": "user", "content": _block("validation_error", {"errors": [why]})}]
             if _affords_next(meter, call_kw, extra):
                 repaired = True
                 usage["repaired"] = "server"
-                usage["said_shown"] = True
+                usage["said_cannot" if cannot else "said_shown"] = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
                 messages = messages + extra

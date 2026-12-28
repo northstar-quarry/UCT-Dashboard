@@ -56,7 +56,7 @@ describe('UCT Agent on /calendar (W2-C1)', () => {
     const { host } = makePage()
     mount(host)
     type('when does NVDA report next?')
-    await screen.findByText(/NVDA next reports on 2026-11-19, after the close/)
+    await screen.findByText(/NVDA next reports on Thu, Nov 19, 2026, after the close/)
     expect(fetched).toContain('/api/calendar/next-report?sym=NVDA')
     expect(turnBodies).toHaveLength(0)
   })
