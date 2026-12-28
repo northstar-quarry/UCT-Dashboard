@@ -18,7 +18,8 @@ import css from './IndicatorVersionHistory.module.css'
 
 let words = null   // builder/authoring/versionSummary, once it is here
 let asking = null
-const loadWords = () => (asking ??= import('./builder/authoring/versionSummary').then((m) => (words = m), (e) => { asking = null; throw e }))
+/** Asks for them; true once they are here, false when they could not be loaded (the card says so, and the next opening asks again). */
+const wordsHere = () => (asking ??= import('./builder/authoring/versionSummary').then((m) => { words = m; return true }, () => { asking = null; return false }))
 const noWords = () => (typeof navigator !== 'undefined' && navigator.onLine === false
   ? 'You are offline, so the saved versions could not be shown. Open this card again once you are back online.'
   : 'The saved versions could not be shown. Close this card and open it again. If they still do not show, a newer version of the site may be out: reload the page when it suits you.')
@@ -37,9 +38,9 @@ export default function IndicatorVersionHistory({ defId, readHistory = fetchDefi
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }))
-    const [r] = await Promise.all([readHistory(defId), loadWords().catch(() => null)])
+    const [r, told] = await Promise.all([readHistory(defId), wordsHere()])
     if (!alive.current) return
-    if (r && r.ok && !words) {
+    if (r && r.ok && !told) {
       setState((s) => ({ ...s, loading: false, error: noWords() }))
     } else if (r && r.ok) {
       setState({ loading: false, rows: words.historyRows(r.versions, { olderVersions: r.olderVersions || 0 }),
