@@ -556,6 +556,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // in this task ({ tok, sym }): the press it belongs to says so in its log entry (`fresh`: swapped, or React-rendered after all)
   const wouldRef = useRef(null)
   const freshRef = useRef(null)
+  // (the mirror, defined below the probe's effect: `mirrorNow` of the render that last committed; read when a freshen runs)
+  const mirrorNowRef = useRef(null)
   const freshenedNow = (s) => { const fr = freshRef.current; return !!(fr && fr.tok === _task && fr.sym === s) }
   const carriedFor = (want_sym, b, okSlot, set, cut, anch) => {
     const m = probedRef.current
@@ -677,6 +679,17 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const t0 = _now()
         let ran = 0
         try { runSyncPass(() => flushSync(() => { ran = flushCurrentNow(handles[t.h]) })) } catch { ran = 0 }
+        // ⭐ (2026-12-28, the review of #6671, finding 2) THE FRESHENED LAYER IS FRAMED HERE, AS ITS REPORT WOULD HAVE FRAMED IT.
+        // Every hidden pass is re-pinned in the next quiet task after its report (`mirrorSoon`); that task skips a layer that
+        // has become the front, and this layer is the front before any task runs. Its pass moves the pin: the answer brings
+        // the bar the copy lacked, the reserve the layer was pinned with goes (`pinReserve`), and the pass states its view
+        // again as the distance from the newest bar it HAD, for the library's next draw. With no lock the proof compares
+        // widths alone, so the swap showed the newest bar a reserve's width left of where a React switch pins it, and
+        // nothing moved it afterwards (measured on the real chart: StockChart.freshenPass.test.jsx R3). The mirror's own
+        // frame (mirrorFrameFor: the front's width at the pin the layer's reserve gives NOW, or the front's lock) is stated
+        // here, after the pass and before the proof, and the library draws it in the swap's frame. ⛔ RESTATED even when
+        // the layer reads at its pin: before the library's draw it always does (the pass's own frame is not applied yet).
+        if (ran > 0) { try { mirrorNowRef.current?.(t.h, true) } catch { /* a mirror is best effort: the proof below still decides */ } }
         const swaps = probe(s)
         freshRef.current = ran > 0 ? { tok: _taskNow(), sym: s } : null
         noteFreshen(ran > 0, swaps, 'sym', _now() - t0)
@@ -865,8 +878,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   }, [eligible, buf, handles, member])   // eslint-disable-line react-hooks/exhaustive-deps -- panes / layerEls / IDX are read when it runs
 
   // ── (F1) the shadow mirrors the front's zoom, in idle time, debounced ──
-  // `only`: one hidden layer (mirrorSoon), else every one
-  const mirrorNow = (only = null) => {
+  // `only`: one hidden layer (mirrorSoon), else every one. `restate` (the press's freshener): the frame is written even
+  // when the layer reads as already there (doubleBuffer mirrorFrameFor `restate`: its pass has stated a frame of its own
+  // that the library has not drawn yet)
+  const mirrorNow = (only = null, restate = false) => {
         const b = bufRef.current
         const p = panes ? panes() : []
         const front = p[b.front]
@@ -887,7 +902,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
             if (b.syms[i] !== b.syms[b.front]) continue
             try { frame = tfMirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: b.tfs[i], fromTf: b.tfs[b.front] }) } catch { frame = null }
           } else {
-            try { frame = mirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: reportsRef.current[b.front]?.tf }) } catch { frame = null }
+            try { frame = mirrorFrameFor(fm, shadow.getDateMeta?.(), { tf: reportsRef.current[b.front]?.tf, restate }) } catch { frame = null }
           }
         // (N4) restoreView also writes the view lock under the pane's key, which both layers share
         // (`uct.charts.viewLock.<chartId>`): the frame carries the FRONT's locks, so the write stores the lock the front
@@ -897,6 +912,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
           if (frame && fits) { try { shadow.viewDo?.('restoreView', frame) } catch { /* a mirror is best effort */ } }
         }
   }
+  mirrorNowRef.current = mirrorNow
   const scheduleMirror = () => {
     const m = mirrorRef.current
     if (m.timer) clearTimeout(m.timer)

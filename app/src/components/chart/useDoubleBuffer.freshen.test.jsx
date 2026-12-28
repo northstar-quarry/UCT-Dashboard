@@ -19,6 +19,10 @@
 //   F11 the log: a swap after a freshen says so (`fresh`, `swap`: freshenSwapped); a press React-rendered after one too
 //       (`fresh`, no `swap`: freshenLost, the count the two-phase ask keeps at 0)
 //   F12 the question changes nothing: after `would` the press is still decided on the layer's own report ('stale')
+//   F13 (the review of #6671, finding 2) `run` FRAMES the freshened layer as its report would have (the mirror: the front's
+//       width at the pin the layer's reserve gives now), once, after the flush and before the proof reads the views. A
+//       layer that READS at its pin is framed too (its pass has stated another frame the library has not drawn yet: on
+//       the real chart, StockChart.freshenPass.test.jsx R2 / R3); one whose pin is not known is left alone
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -333,5 +337,66 @@ describe('useDoubleBuffer: freshen, then swap', () => {
     expect(stats().flips).toBe(0)
     expect(last.front, 'the normal switch of the front').toBe(0)
     expect(stats().log.at(-1).fresh).toBeUndefined()
+  })
+
+  it('F13 run frames the freshened layer as its report would have, after the flush and before the proof', () => {
+    start()
+    goStale()
+    const seq = []
+    // the freshened chart's pass moved it off its pin: the bar it lacked came in, the reserve it was pinned with went
+    // (pinReserve 0) and the library kept its right edge, one bar past the pin its reserve gives now (the front: 160 bars
+    // wide on a 1000 px plot, a 5% margin: 8 bars)
+    FR.onFlush = () => { seq.push('flush'); reportNow(1, 'BBB'); panes[1].m = { ...meta(), pinReserve: 0, frame: { fromRight: 151, toRight: -9, locked: false } } }
+    panes[1].viewDo = (cmd, f) => { seq.push([cmd, f.fromRight, f.toRight]); panes[1].m = { ...panes[1].m, frame: { fromRight: f.fromRight, toRight: f.toRight, locked: false } } }
+    const read = panes[1].getDateMeta
+    panes[1].getDateMeta = () => { seq.push('read'); return read() }
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB')).toBe('freshen')
+      expect(seq.filter((x) => Array.isArray(x)), 'the question framed a layer').toEqual([])
+      seq.length = 0
+      expect(flipFreshen(MEMBER, 'BBB')).toBe(true)
+      expect(flipSwapApply(MEMBER, 'BBB')).toBe(true)
+    })
+    const writes = seq.filter((x) => Array.isArray(x))
+    expect(writes.length, 'the freshened layer was not framed in the press, or not once').toBe(1)
+    expect(writes[0][0]).toBe('restoreView')
+    expect(writes[0][1], 'the frame is not the front width at the pin').toBeCloseTo(152, 6)
+    expect(writes[0][2], 'the frame is not the pin the layer reserve gives now').toBeCloseTo(-8, 6)
+    const at = seq.findIndex((x) => Array.isArray(x))
+    expect(seq.indexOf('flush'), 'NON-VACUITY: the waiting re-render ran').toBeGreaterThan(-1)
+    expect(seq.indexOf('flush'), 'the layer was framed before its re-render ran').toBeLessThan(at)
+    expect(seq.lastIndexOf('read'), 'the proof was asked before the layer was framed').toBeGreaterThan(at)
+    expect(flipSwapStats().applied).toBe(1)
+    expect(stats().freshenRefused).toBe(0)
+  })
+
+  it('F13b a freshened layer that READS at its pin is framed too; one whose pin is not known is left alone', () => {
+    start()
+    goStale()
+    const writes = []
+    // right after its pass the chart reads at the pin (152, -8), and its pass has stated another frame for the library's
+    // next draw (StockChart.freshenPass.test.jsx R3): the pin is stated again
+    FR.onFlush = () => { reportNow(1, 'BBB'); panes[1].m = { ...meta(), pinReserve: 0 } }
+    panes[1].viewDo = (cmd, f) => { writes.push([cmd, f.fromRight, f.toRight]) }
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB')).toBe('freshen')
+      expect(flipFreshen(MEMBER, 'BBB')).toBe(true)
+    })
+    expect(writes.length, 'a layer that read at its pin was not framed: the frame its pass stated is what the library draws').toBe(1)
+    expect(writes[0][0]).toBe('restoreView')
+    expect(writes[0][1]).toBeCloseTo(152, 6)
+    expect(writes[0][2]).toBeCloseTo(-8, 6)
+    // no reserve reported (the pin is not known): nothing is written (F1's chart)
+    writes.length = 0
+    bars.BBB = Object.freeze([bar(1, 9), bar(2, 3), bar(3, 4), bar(4, 5)])
+    rev += 1
+    FR.pending = true
+    FR.onFlush = () => { reportNow(1, 'BBB'); panes[1].m = meta() }
+    __endProofTaskForTests()
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB')).toBe('freshen')
+      expect(flipFreshen(MEMBER, 'BBB')).toBe(true)
+    })
+    expect(writes, 'a frame was written for a chart whose pin is not known').toEqual([])
   })
 })

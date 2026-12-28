@@ -536,16 +536,16 @@ function gapFracOf(plotWidthPx) {
   if (!Number.isFinite(plotWidthPx) || plotWidthPx <= 0) return null
   return 1 - lastCandlePos(plotWidthPx)
 }
-/** The pin's frame for the hidden chart at width `w` ({fromRight, toRight}), or null when it is already there or cannot
- *  be known (see mirrorFrameFor). */
-function pinFrameFor(front, shadow, w) {
+/** The pin's frame for the hidden chart at width `w` ({fromRight, toRight}), or null when it is already there (unless
+ *  `restate`) or cannot be known (see mirrorFrameFor). */
+function pinFrameFor(front, shadow, w, restate = false) {
   const ws = spanOf(shadow.frame)
   const own = Number.isFinite(shadow.pinReserve) ? Math.max(0, shadow.pinReserve) : null
   if (near(w, ws)) {
     const g = gapFracOf(shadow.plotWidthPx)
     if (g == null || own == null) return null
     const pin = -(own + ws * g)
-    if (Math.abs(shadow.frame.toRight - pin) <= 0.5) return null
+    if (!restate && Math.abs(shadow.frame.toRight - pin) <= 0.5) return null
     return { fromRight: pin + ws, toRight: pin }
   }
   const gf = gapFracOf(shadow.plotWidthPx) ?? gapFracOf(front.plotWidthPx)
@@ -565,8 +565,17 @@ function pinFrameFor(front, shadow, w) {
  * bar off that pin: the widget was resized while it was hidden (a new plot width, a new margin), or a D/W/M chart got
  * today's first bar while pinned (its reserve went, the library moved the range). Only with its own plot width and
  * pinReserve: without them the pin is not known.
+ * ⭐ (2026-12-28, the review of #6671, finding 2) `ctx.restate` (the press's freshener, useDoubleBuffer `run`): the frame
+ * is given even when the hidden chart READS as already there. A chart's pass states its own frame for the library's NEXT
+ * draw, counted from the newest bar with the reserve the chart had (StockChart: the view is kept as a distance from the
+ * newest bar); until that draw the chart reads at the pin the library's own bookkeeping gives it. Measured on the real
+ * chart (StockChart.freshenPass.test.jsx): a daily chart freshened with today's bar read 3.845 bars from the edge right
+ * after its pass, the pin, and stood at 4.845 once the library had drawn, where nothing moved it again (the mirror never
+ * frames the front). Stating the pin again, after the pass, is what that draw then applies. Still null when the pin is
+ * not known or nothing may be mirrored.
  */
 export function mirrorFrameFor(front, shadow, ctx = {}) {
+  const restate = ctx.restate === true
   if (viewBlocked(front) || viewBlocked(shadow)) return null
   // (owner, 2026-11-27) never over a date anchor: each chart frames its own symbol at it (the prop both layers get)
   if (front.anchor || shadow.anchor) return null
@@ -577,12 +586,12 @@ export function mirrorFrameFor(front, shadow, ctx = {}) {
   const lf = lockFrameFor(front, ctx.tf)
   if (lf && lf.refuse) return null
   if (lf) {
-    if (locksAlike && near(shadow.frame.fromRight, lf.fromRight) && near(shadow.frame.toRight, lf.toRight)) return null
+    if (!restate && locksAlike && near(shadow.frame.fromRight, lf.fromRight) && near(shadow.frame.toRight, lf.toRight)) return null
     return modeOf(lf)
   }
   const w = spanOf(front.frame)
   if (!(w > 0)) return null
-  const pin = pinFrameFor(front, shadow, w)
+  const pin = pinFrameFor(front, shadow, w, restate)
   if (pin) return modeOf(pin)
   return locksAlike ? null : modeOf(shadow.frame)
 }
