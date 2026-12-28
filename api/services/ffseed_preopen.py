@@ -160,9 +160,20 @@ def at_min() -> int:
     return min(24 * 60 - 1, max(0, ffseed._int_env("FFSEED_PREOPEN_AT_MIN", 90)))
 
 
+def served_s() -> int:
+    """(ONE SOURCE, review H2 of #6670) What the main publish holds for the served rows' step (`ffseed_served`: its
+    wait, its check, its own work on the build's thread): 0 with FFSEED_SERVED off or the main packs' part off."""
+    if not main_enabled():
+        return 0
+    from api.services import ffseed_served
+    return ffseed_served.preopen_reserve_s()
+
+
 def reserve_s() -> int:
-    """What the publishes need before the open: the margin, the main build's, the extended build's (when on)."""
-    return OPEN_MARGIN_S + (MAIN_PUBLISH_S if main_enabled() else 0) + (eth_publish_s() if ffseed_eth.enabled() else 0)
+    """What the publishes need before the open: the margin, the main build's (and the served rows' step, when that is
+    on: `served_s`), the extended build's (when on)."""
+    return (OPEN_MARGIN_S + (MAIN_PUBLISH_S + served_s() if main_enabled() else 0)
+            + (eth_publish_s() if ffseed_eth.enabled() else 0))
 
 
 def start_ts(asof: date) -> int:
@@ -609,11 +620,20 @@ def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
     this turn still has to publish after it (the extended packs). The build names its W / M exceptions in its first
     manifest only where the night has the room for them beside that (`ffseed.wm_first_budget`, from the LAST MEASURED
     W / M step: not part of this pass's reserve); otherwise as before, W / M after both publishes (`wm_now`)."""
-    from api.services import ffseed_parallel
+    from api.services import ffseed_parallel, ffseed_served
+    # (ONE SOURCE, review H2 of #6670) THE SERVED ROWS' STEP GETS A DEADLINE. The seconds it may ADD to this build: what
+    # is left before the next session's open beyond the margin, what this turn still owes (`wm_reserve_s`: the
+    # extended packs) and this publish's own reserve. `reserve_s` held `served_s()` of it; a pass that read quickly, a
+    # weekend, a holiday leave more. The step counts every second it spends on the build's thread against it and
+    # leaves a pack the worker's rather than pass it, so the extended packs never lose their publish to it.
+    more = {}
+    if ffseed_served.mode() != "off":
+        more["served_room_s"] = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0)
+                                    - MAIN_PUBLISH_S)
     ffseed._building.set()             # (the history pre-warm waits for a build: ffseed.building)
     try:
         with ffseed_parallel.nightly_packs():
-            m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s)
+            m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s, **more)
     finally:
         ffseed._building.clear()
     # (2026-12-25) a HELD rebuild (`m["held_build"]`): `m` is the build devices keep and this records its refusals; the
@@ -646,6 +666,19 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     """One turn for `asof`: the reads (unless an earlier turn made them), then each publish a changed row calls for and
     no earlier turn made, the main build first. A turn is counted before its work, in this process and in the file, so
     a crash or a failed write never makes it unbounded."""
+    from api.services import ffseed_served
+    if main_enabled():
+        # (ONE SOURCE, review H2 of #6670) the records the night's packs took from the server are CONFIRMED from now on,
+        # beside this pass's own reads, so the main build this pass may publish keeps them (`ffseed_served.begin` takes
+        # the reads over). Nothing with the switch off or nothing to keep; never raises.
+        ffseed_served.confirm_begin(asof)
+    try:
+        return _run(asof, symbols)
+    finally:
+        ffseed_served.confirm_end()    # (no main build took the reads over: they stop here)
+
+
+def _run(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
     iso, st = asof.isoformat(), load_state()
     n = _tries(st, iso) + 1
     if st.get("asof") != iso:
