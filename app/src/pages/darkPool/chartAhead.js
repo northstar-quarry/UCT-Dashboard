@@ -8,9 +8,10 @@
 //
 //   loadChartCode   once the page has its rows and the browser is idle. A mouse only, and never on a metered or slow line: a phone
 //                   and a member who saves data fetch it when they open a row, as before
-//   askRow          the row a mouse has stayed on, or presses (components/chart/useRowAsk.js has the rules): its days
+//   askRow          the row a mouse has stayed on, or presses (components/chart/useRowAsk.js has the rules): its days. On a metered or slow line it
+//                   starts no download of the code either: only the click that opens a row does
 // The switch: components/chart/listPressSwitch.js 'darkpool'.
-import { loadChartPane } from '../../components/chart/pane/ReadyChartPane'
+import { chartPaneHere, loadChartPane } from '../../components/chart/pane/ReadyChartPane'
 import { prefetchBarOnIntent } from '../../utils/barsWarm'
 import { listPressOn } from '../../components/chart/listPressSwitch'
 import { ROW_PRESS_INTENT } from '../../components/chart/useRowAsk'
@@ -48,6 +49,7 @@ let wanted = null
  * the code is on its way only the newest row counts.
  */
 export function askRow(sym) {
+  if (!chartPaneHere() && !lineToSpare()) return
   wanted = sym
   loadChartPane().then(() => { if (wanted === sym) prefetchBarOnIntent(sym, OPENS_ON.tf, ROW_PRESS_INTENT) }).catch(() => {})
 }

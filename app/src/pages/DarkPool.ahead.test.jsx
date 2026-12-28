@@ -14,11 +14,12 @@
  *   A10 the chart's code cannot be fetched at the click: the row says so, offline or not; the tab and the rows stay, and nothing
  *      reloads. Its button asks again, and so does opening a row
  *   A11 its switch off, the chart is React's own `lazy`, as it was: its stand-in is drawn, and a failure is the error boundary's
- *   A9 with no mouse (a phone), or its switch off, nothing at all is asked for ahead; on a metered line the code waits for a row
+ *   A9 with no mouse (a phone), or its switch off, nothing at all is asked for ahead; on a metered line only the click that opens a row
+ *      starts the download, and once the code is here a row the mouse stays on asks for its days
  * Mutation proof: useIdleWhen's line removed -> A1, A2 red; its `dpData` dropped -> A1 red; React's own `lazy` for the chart (`plain` always) -> A2, A10 red; `plain` never -> A11 red; a failed load handed to the boundary -> A10 red; one
  * sentence for both -> A10 red; `again` that does not ask -> A10 red; `rowPointer`
  * not handed to the page -> A3 to A7 red; the days asked for without waiting for the code -> A3 red; `wanted` ignored -> A5 red; the tag off
- * one list's rows -> A4 red; `opens` ignoring an open row -> A8 red; the mouse, the switch, the line's rule dropped -> A9 red; the key-quiet
+ * one list's rows -> A4 red; `opens` ignoring an open row -> A8 red; the mouse, the switch, the line's rule dropped, or a row's own line rule -> A9 red; the key-quiet
  * rule out of useRowAsk -> A7 red.
  */
 import { Component } from 'react'
@@ -214,7 +215,7 @@ describe('the dark pool asks for its chart ahead of the click', () => {
     expect(st.store).toEqual([])
   })
 
-  test('A9 without a mouse or with its switch off, nothing; on a metered line the code waits for a row', async () => {
+  test('A9 without a mouse or with its switch off, nothing; on a metered line only a click downloads', async () => {
     window.matchMedia = q => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
     await open()
     await rest(rowOf('BRVO'))
@@ -233,7 +234,15 @@ describe('the dark pool asks for its chart ahead of the click', () => {
     await wait(60)
     expect(st.codeAsked).toBe(0)
     await rest(rowOf('BRVO'), { clientY: 90 })
-    expect([st.codeAsked, st.store]).toEqual([1, ['BRVO D 0']])
+    pointer('pointerDown', rowOf('BRVO'))
+    await wait(20)
+    expect([st.codeAsked, st.store], 'a row the mouse stays on, or presses').toEqual([0, []])
+    fireEvent.click(rowOf('BRVO'))
+    expect(await screen.findByTestId('chart-pane')).toBeTruthy()
+    expect(st.codeAsked).toBe(1)
+    await wait(1100) // (the press just made is long over)
+    await rest(rowOf('CHRL'), { clientY: 140 })
+    expect(st.store, 'its code is here: the days alone').toEqual(['CHRL D 0'])
   })
 
   const online = v => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => v })
