@@ -48,7 +48,7 @@ describe('the coins of a list while web restarts', () => {
     expect(getSnapshot().BTCUSD.price).toBe(102)
   })
 
-  it('web is back: nobody else is asked again', async () => {
+  it('web is back: the coins go on at their own pace, never faster', async () => {
     web = () => bad(503)
     registerTickers(['BTCUSD'])
     await vi.advanceTimersByTimeAsync(300)
@@ -56,8 +56,8 @@ describe('the coins of a list while web restarts', () => {
     await vi.advanceTimersByTimeAsync(6000)
     const n = asked.length
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(asked.length).toBe(n)
-    expect(getSnapshot().BTCUSD.price).toBe(7)
+    expect(asked.length - n).toBeGreaterThanOrEqual(7)          // one every COIN_ROWS_MS, less the instants of a poll
+    expect(asked.length - n).toBeLessThanOrEqual(10)
   })
 
   it('a list without a coin, or a refusal by web, asks nobody', async () => {

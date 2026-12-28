@@ -40,6 +40,8 @@ DAY = 86400
 def feed(monkeypatch, clock):
     """The feed armed for a test: FMP "configured", the module's clock the test's, and the worker never started on
     a thread (`spawned` records the name; a test runs `_run(max_ticks=...)` itself)."""
+    # its background read of the hours landed in the NEXT test (a different one failed each run)
+    monkeypatch.setattr(crypto_bars, "_want_hours", lambda pair, now: None)
     fl._reset_for_tests()
     monkeypatch.setattr(fl, "_now", clock)
     monkeypatch.setattr(fl, "_TESTS_MAY_RUN", True)
@@ -145,16 +147,27 @@ def test_one_call_prices_every_viewed_pair_and_names_no_other(monkeypatch, clock
     assert st["polls"] == 1 and st["last_pairs"] == 2 and st["healthy"] is True and st["failures"] == 0
 
 
-def test_list_rows_ride_every_tenth_tick_and_a_charted_pair_is_not_named_twice(monkeypatch, clock, fmp):
+def test_list_rows_ride_every_fourth_tick_and_a_charted_pair_is_not_named_twice(monkeypatch, clock, fmp):
     listed(fmp)
     calls = quotes(monkeypatch, clock, live_rows(clock))
+    monkeypatch.setattr(fl, "VIEW_IDLE_S", 1000)           # the clock moves with each read; nobody leaves here
     fl.watch("BTCUSD")
     fl.watch_list(["ETHUSD", "SOLUSD", "BTCUSD"])
-    fl._run(max_ticks=11)
-    every = ["BTCUSD", "ETHUSD", "SOLUSD"]
-    assert [sorted(c) for c in calls] == [every] + [["BTCUSD"]] * 9 + [every]
-    assert calls_short == [False] + [True] * 9 + [False]      # the full rows with the list, the short ones between
-    assert fl.LIST_EVERY == 10 and fl.FULL_EVERY == 10 and fl.TICK_S == 0.5
+    fl._run(max_ticks=21)
+    every, one = ["BTCUSD", "ETHUSD", "SOLUSD"], ["BTCUSD"]
+    assert [sorted(c) for c in calls] == [every, one, one, one] * 5 + [every]            # every 2 s
+    assert [n + 1 for n, short in enumerate(calls_short) if not short] == [1, 11, 21]     # 11 is the chart's own full read
+    assert (fl.LIST_EVERY, fl.LIST_FULL_EVERY, fl.FULL_EVERY, fl.TICK_S) == (4, 20, 10, 0.5)
+    assert fl.LIST_FULL_EVERY * fl.TICK_S < crypto_bars.QUOTE_TTL_S                        # or each row asks for its own quote
+
+
+def test_a_list_read_every_two_seconds_costs_no_more_than_it_did_every_five(clock):
+    midnight = (int(clock.now) // DAY) * DAY
+    before = 0.5 * fl.DAY_BYTES / DAY                      # bytes a tick the day has room for
+    n = 400                                                # so many that the day's bytes set the pace
+    old_per_tick = fl.CALL_BYTES + n * fl.ROW_BYTES / 10.0
+    assert old_per_tick > before
+    assert fl.TICK_S < fl.interval_s(0, n, midnight) <= 0.5 * old_per_tick / before
 
 
 def test_a_chart_opened_between_two_full_reads_gets_the_full_rows_at_once(monkeypatch, clock, fmp):
@@ -174,8 +187,9 @@ def test_a_list_alone_is_read_only_on_its_own_ticks(monkeypatch, clock, fmp):
     listed(fmp)
     calls = quotes(monkeypatch, clock, live_rows(clock))
     assert fl.watch_list(["ETHUSD"]) is True and fl._spawned == ["crypto-fmp-live"]
-    fl._run(max_ticks=11)
-    assert calls == [["ETHUSD"], ["ETHUSD"]]              # ticks 1 and 11: nothing is asked between
+    fl._run(max_ticks=21)
+    assert calls == [["ETHUSD"]] * 6                      # ticks 1, 5, 9 ...: nothing is asked between
+    assert calls_short == [False, True, True, True, True, False]
 
 
 def test_a_pair_nobody_asks_about_is_dropped_and_the_worker_ends(monkeypatch, clock, fmp):
