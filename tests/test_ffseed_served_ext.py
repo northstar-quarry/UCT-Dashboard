@@ -451,3 +451,29 @@ def test_E14_a_pass_reads_no_longer_than_its_room_and_is_not_spent_when_it_is_no
     n = len(seen)
     assert sv.run_pass(date(2026, 11, 20)) is None and len(seen) == n and sv._pass_spent() == "2026-11-20#a"
     assert sv.PASS_MIN_S == 3600 and sv.PASS_MARGIN_S == 1800
+
+
+# ---- the review fixes of stage 1 hold for an ext pack (its key is `ext/<tf>`, its timeframe `<tf>`) -------------------
+
+def test_E15_an_ext_pack_passes_the_known_wrong_list_and_the_manifest_says_it_was_served(monkeypatch, tmp_path):
+    from api.services import ffseed_known_wrong as kw, one_writer
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    table, door = _world()
+    bar = _rth(_five())[-40]
+    spike = round(bar["h"] + 3.5, 4)
+    door.rows[("XXX", "5")] = [dict(b, h=spike, v=4321) if b["t"] == bar["t"] else dict(b, v=4321) for b in _five()]
+    p = tmp_path / "known-wrong.json"
+    p.write_text(json.dumps({"fix": {}, "out": {}, "bad_print": {"XXX": [[bar["t"] + 60, spike, None]]}}))
+    monkeypatch.setattr(kw, "PATH", str(p))
+    plain = _ext_build(table)
+    f = _served(door)
+    built = _ext_build(table, served=f)
+    rep = f.runs[0].report["ext/5"]
+    assert rep["kept"] == {"known_wrong": 1, "no_rows": 1, "short": 1} and rep["names"]["known_wrong"] == ["XXX"]
+    assert built["packs"]["ext/5"] == plain["packs"]["ext/5"] and "served" not in built["manifest"]["ext"]["5"]
+    # the list aside, the ext pack is served, and the one writer stands down for it as for a main pack
+    monkeypatch.setattr(kw, "PATH", str(tmp_path / "none.json"))
+    built = _ext_build(table, served=_served(door))
+    e = built["manifest"]["ext"]["5"]
+    assert e["served"] == {"records": 1, "replaced": 1, "of": 3} and one_writer.stood_down(e)
+    assert one_writer.stood_down(built["manifest"]["tfs"]["5"])
