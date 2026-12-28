@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: \"Edit code\": a saved JavaScript indicator's hand-edit door (definitionActions.editDoorOf, editDoorWords, scriptDoors.formulaEditorOpensStudio, the toolbar's wiring, the dock opened on its Code tab). Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "ECD-1",
+      "mutant": "a JavaScript indicator has no hand-edit door again (the rule from before the Code tab)",
+      "file": "app/src/components/chart/builder/definitionActions.js",
+      "from": "  return def.compute.kind === 'script' && jsCodeTabEnabled() ? 'code' : null",
+      "to": "  return def.compute.kind === 'script' && jsCodeTabEnabled() && false ? 'code' : null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/ownScriptDoors.test.jsx --maxWorkers=2",
+      "expectRed": "a JavaScript build the member saved: its Code tab"
+    },
+    {
+      "id": "ECD-2",
+      "mutant": "the door is offered where the build has switched the Code tab off (a door to nothing)",
+      "file": "app/src/components/chart/builder/definitionActions.js",
+      "from": "  return def.compute.kind === 'script' && jsCodeTabEnabled() ? 'code' : null",
+      "to": "  return def.compute.kind === 'script' ? 'code' : null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/ownScriptDoors.test.jsx --maxWorkers=2",
+      "expectRed": "with the build’s Code tab off"
+    },
+    {
+      "id": "ECD-3",
+      "mutant": "a JavaScript indicator's door is called by the formula's name",
+      "file": "app/src/components/chart/builder/editDoorWords.js",
+      "from": "  code: Object.freeze({ menu: 'Edit code', window: 'Open in code editor' }),",
+      "to": "  code: Object.freeze({ menu: 'Edit formula', window: 'Open in code editor' }),",
+      "rail": "cd app && npx vitest run src/components/chart/builder/ownScriptDoors.test.jsx --maxWorkers=2",
+      "expectRed": "Edit code its program"
+    },
+    {
+      "id": "ECD-4",
+      "mutant": "the Indicators window calls a JavaScript indicator's door the formula builder",
+      "file": "app/src/components/chart/builder/editDoorWords.js",
+      "from": "  code: Object.freeze({ menu: 'Edit code', window: 'Open in code editor' }),",
+      "to": "  code: Object.freeze({ menu: 'Edit code', window: 'Open in formula builder' }),",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editDoorWords.test.js --maxWorkers=2",
+      "expectRed": "Open in code editor"
+    },
+    {
+      "id": "ECD-5",
+      "mutant": "the door opens only for a member who can ask the Agent (hand editing gated on a door it does not use)",
+      "file": "app/src/components/chart/builder/scriptDoors.js",
+      "from": "hasStudio && (canModify || codeTab))",
+      "to": "hasStudio && canModify)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/scriptDoors.test.js --maxWorkers=2",
+      "expectRed": "for any member where the build has the Code tab"
+    },
+    {
+      "id": "ECD-6",
+      "mutant": "the Code tab opens the dock where there is no dock to open",
+      "file": "app/src/components/chart/builder/scriptDoors.js",
+      "from": "hasStudio && (canModify || codeTab))",
+      "to": "(hasStudio && canModify || codeTab))",
+      "rail": "cd app && npx vitest run src/components/chart/builder/scriptDoors.test.js --maxWorkers=2",
+      "expectRed": "the Code tab opens nothing without a studio"
+    },
+    {
+      "id": "ECD-7",
+      "mutant": "the toolbar never tells the rule the build has the Code tab",
+      "file": "app/src/components/chart/ChartToolbar.jsx",
+      "from": ", codeTab: jsCodeTabEnabled() })) {",
+      "to": " })) {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/scriptDoors.test.js --maxWorkers=2",
+      "expectRed": "the rule is asked with the build’s Code tab"
+    },
+    {
+      "id": "ECD-8",
+      "mutant": "the toolbar opens a JavaScript indicator's door on Chat (the flag is never set)",
+      "file": "app/src/components/chart/ChartToolbar.jsx",
+      "from": "        setCreateOnCode(jsCodeTabEnabled())\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/scriptDoors.test.js --maxWorkers=2",
+      "expectRed": "a JavaScript row opens ON its code"
+    },
+    {
+      "id": "ECD-9",
+      "mutant": "the dock is handed the flag only for a new indicator, as before the door existed",
+      "file": "app/src/components/chart/ChartToolbar.jsx",
+      "from": "openOnCode={createOnCode}",
+      "to": "openOnCode={createOnCode && !createEditRow}",
+      "rail": "cd app && npx vitest run src/components/chart/builder/scriptDoors.test.js --maxWorkers=2",
+      "expectRed": "the dock is handed the flag whatever it opens on"
+    },
+    {
+      "id": "ECD-10",
+      "mutant": "a saved indicator opened by its door stays on Chat",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "    else if (editMode && codeInHand) setView('code')",
+      "to": "    else if (false) setView('code')",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+      "expectRed": "its OWN code opens"
+    },
+    {
+      "id": "ECD-11",
+      "mutant": "the flag is taken at the opening only: a dock already open ignores it and it fires at the next opening",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "  }, [openOnCode])",
+      "to": "  }, [])",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+      "expectRed": "the flag arriving at a dock already open"
+    },
+    {
+      "id": "ECD-12",
+      "mutant": "the strip shows the formula's hints over a JavaScript indicator being changed",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "        ) : !built && scriptName ? (",
+      "to": "        ) : !built && scriptName && false ? (",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
+      "expectRed": "its OWN code opens"
+    },
+    {
+      "id": "ECD-13",
+      "mutant": "the Indicators window names the row from its own two words again",
+      "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+      "from": "<span>{editDoorWords(editDoorOf(def)).window}</span>",
+      "to": "<span>{editDoorOf(def) === 'script' ? 'Open in script editor' : 'Open in formula builder'}</span>",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editDoorWords.test.js --maxWorkers=2",
+      "expectRed": "is drawn for whatever has a door"
+    }
+  ]
+}

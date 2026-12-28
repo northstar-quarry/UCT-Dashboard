@@ -37,6 +37,12 @@ export const READING_TITLES = Object.freeze({ readAs: 'How I read it', defaults:
 
 /** A script answer shown on the chart before anything is added. */
 export const PREVIEW_CHIP = 'a preview: add it from the conversation'
+/** ...and the same for a saved indicator being changed: it is saved from there, never added again. */
+export const PREVIEW_CHIP_EDIT = 'a preview: save it from the conversation'
+/** (2026-12-28) A JavaScript indicator with nothing new drawn yet (a saved one just opened): the strip names it. ⚰️ It
+ *  showed the formula's two hints ("Your rule shows up here in plain words", "tap a gold-dot piece to change it"), and a
+ *  program has neither a rule in chips nor a gold dot. */
+export const SCRIPT_CHIP = 'a JavaScript indicator: its program is in the Code tab'
 export const PREVIEW_NAME = 'Preview'
 
 /** The head of a choice popover: what the chip's words were taken to mean. */
