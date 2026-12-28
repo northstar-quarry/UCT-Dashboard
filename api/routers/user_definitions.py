@@ -1011,8 +1011,9 @@ class _ColumnsBody(BaseModel):
 def indicator_column_catalog(user: dict = Depends(require_paid)):
     """G11: the indicator columns a watchlist or screener table may add (the member's own outputs, UCT's house
     indicators). Declared before `/{def_id}` for the reason `/library` is."""
-    from api.services import indicator_columns
-    return {"columns": indicator_columns.catalog_for(user["id"])}
+    from api.services import indicator_columns, indicator_tables
+    # (2026-12-28) `tables`: the member's JavaScript indicators whose program can draw a table (`indicator_tables`)
+    return {"columns": indicator_columns.catalog_for(user["id"]), "tables": indicator_tables.catalog_for(user["id"])}
 
 
 @router.post("/columns")
@@ -1024,6 +1025,22 @@ def indicator_columns_values(body: _ColumnsBody, user: dict = Depends(require_pa
         raise HTTPException(status_code=422, detail="ask for at least one column: `keys` or `conditions`")
     return {"columns": indicator_columns.columns_for(user["id"], body.keys, body.syms, settings=body.settings,
                                                      conditions=body.conditions)}
+
+
+class _TableBody(BaseModel):
+    """One saved JavaScript indicator's table for one symbol. Both fields are required; an unknown field is a 422."""
+    model_config = ConfigDict(extra="forbid")
+    def_id: str = Field(min_length=1, max_length=64)
+    sym: str = Field(min_length=1, max_length=32)
+
+
+@router.post("/tables")
+def indicator_table_values(body: _TableBody, user: dict = Depends(require_paid)):
+    """(2026-12-28) The tables one of the member's own JavaScript indicators draws for a symbol, on its newest closed
+    daily bar, or the refusal by name. Run by the server's script lane, never a second engine. Declared before
+    `/{def_id}` for the reason `/library` is."""
+    from api.services import indicator_tables
+    return indicator_tables.table_for(user["id"], body.def_id, body.sym)
 
 
 # ─── ⭐⭐ (2026-12-12, plan item 4) A MEMBER'S INDICATOR AS A SCAN CONDITION ────────────────────────────────────
