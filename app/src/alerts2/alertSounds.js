@@ -1,9 +1,12 @@
 // app/src/alerts2/alertSounds.js — Alerts v2: every sound an alert can play, built-in or the member's own.
 //
 // Built-ins are the ten synthesized tones (utils/alertSound.js). A member's own sounds — recorded with the
-// microphone or uploaded — are audio blobs kept in this browser's IndexedDB (`uct-alert-sounds`), keyed
-// `mine:<id>`. ⚠️ They live on this device only for now: a server copy (so a recording follows the member to the
-// desktop app and the phone) is the step before this ships.
+// microphone or uploaded — are audio blobs keyed `mine:<id>`, kept in TWO places (round 10, 2026-12-28):
+//   · the server (`/api/alert-sounds`, api/routers/alert_sounds.py), the member's copy on every device;
+//   · this browser's IndexedDB (`uct-alert-sounds`), so a sound plays at once and offline.
+// A sound saved before the server kept them is moved up the first time the list is read (same id, so every alert and
+// template that names it still does). A sound only the server has (recorded on another device) is listed and played
+// from the server. Every server call is best-effort: the local copy is never held up by it.
 import { ALERT_SOUNDS, playAlertSound, setAlertVolume } from '../utils/alertSound'
 
 export const NO_SOUND = 'none'
@@ -38,26 +41,65 @@ function tx(mode, fn) {
   }))
 }
 
-/** The member's own sounds on this device: [{ id: 'mine:…', name, kind: 'recorded'|'uploaded', blob, created }]. */
+const API = '/api/alert-sounds'
+const audioUrl = (id) => `${API}/${encodeURIComponent(id)}/audio`
+async function serverList() {
+  try {
+    const r = await fetch(API, { credentials: 'same-origin' })
+    return r.ok ? await r.json() : null
+  } catch { return null }
+}
+function serverPut({ id, name, kind, blob }) {
+  const q = new URLSearchParams({ name: String(name || 'My sound'), kind: kind || 'uploaded', id })
+  return fetch(`${API}?${q}`, { method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': blob?.type || 'audio/webm' }, body: blob }).then((r) => r.ok).catch(() => false)
+}
+async function localList() {
+  try { return ((await tx('readonly', (s) => s.getAll())) || []) } catch { return [] }
+}
+let moved = false        // the move-up of sounds saved before the server kept them runs once per page
+
+/** The member's own sounds: [{ id: 'mine:…', name, kind: 'recorded'|'uploaded', blob?, created, remote? }]. A row with
+ *  `remote: true` has no blob here; it plays from the server. */
 export async function listMySounds() {
-  try { return ((await tx('readonly', (s) => s.getAll())) || []).sort((a, b) => a.created - b.created) } catch { return [] }
+  const local = await localList()
+  const server = await serverList()
+  if (!server) return local.sort((a, b) => a.created - b.created)
+  const onServer = new Set(server.map((s) => s.id))
+  if (!moved) {
+    moved = true
+    for (const row of local) if (!onServer.has(row.id) && row.blob) serverPut(row)
+  }
+  const mine = new Set(local.map((r) => r.id))
+  const remote = server.filter((s) => !mine.has(s.id))
+    .map((s) => ({ id: s.id, name: s.name, kind: s.kind, created: Math.round(Number(s.created) * 1000) || 0, remote: true }))
+  // A name changed on another device wins over this device's copy.
+  const names = new Map(server.map((s) => [s.id, s.name]))
+  return [...local.map((r) => (names.has(r.id) ? { ...r, name: names.get(r.id) } : r)), ...remote]
+    .sort((a, b) => a.created - b.created)
 }
 export async function saveMySound({ name, kind, blob }) {
   const id = `mine:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-  await tx('readwrite', (s) => s.put({ id, name: String(name || 'My sound').slice(0, 40), kind, blob, created: Date.now() }))
+  const clean = String(name || 'My sound').slice(0, 40)
+  await tx('readwrite', (s) => s.put({ id, name: clean, kind, blob, created: Date.now() }))
   cache.delete(id)
   notify()
+  serverPut({ id, name: clean, kind, blob })
   return id
 }
 export async function renameMySound(id, name) {
-  const all = await listMySounds()
-  const row = all.find((r) => r.id === id)
-  if (!row) return
-  await tx('readwrite', (s) => s.put({ ...row, name: String(name || row.name).slice(0, 40) }))
+  const clean = String(name || '').slice(0, 40)
+  const row = (await localList()).find((r) => r.id === id)
+  if (row) await tx('readwrite', (s) => s.put({ ...row, name: clean || row.name }))
+  if (clean) {
+    await fetch(`${API}/${encodeURIComponent(id)}`, { method: 'PATCH', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: clean }) }).catch(() => {})
+  }
   notify()
 }
 export async function deleteMySound(id) {
-  await tx('readwrite', (s) => s.delete(id))
+  fetch(`${API}/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' }).catch(() => {})
+  try { await tx('readwrite', (s) => s.delete(id)) } catch { /* no local copy */ }
   const url = cache.get(id); if (url) URL.revokeObjectURL(url)
   cache.delete(id)
   notify()
@@ -78,13 +120,14 @@ export async function playSound(key, volume = 0.8) {
     try {
       let url = cache.get(key)
       if (!url) {
-        const row = (await listMySounds()).find((r) => r.id === key)
-        if (!row) { playAlertSound('chime'); return }
-        url = URL.createObjectURL(row.blob)
-        cache.set(key, url)
+        const row = (await localList()).find((r) => r.id === key)
+        // Not on this device: the server's copy (recorded on another device). The browser caches it (private).
+        url = row?.blob ? URL.createObjectURL(row.blob) : audioUrl(key)
+        if (row?.blob) cache.set(key, url)
       }
       if (playing) { try { playing.pause() } catch { /* gone */ } }
       const a = new Audio(url)
+      a.onerror = () => playAlertSound('chime')        // gone everywhere (deleted on another device): still a sound
       a.volume = Math.max(0, Math.min(1, volume))
       playing = a
       await a.play()
