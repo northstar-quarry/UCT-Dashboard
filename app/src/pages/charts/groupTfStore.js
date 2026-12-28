@@ -14,8 +14,9 @@
 // ⛔ READERS ARE TOLD AFTER THE PAINT. The mirror exists so lists warm the bars key the chart will read; none of that
 // draws the pressed chart, so `get()` answers the new value at once and the subscribers hear of it in the first slot
 // after the frame that shows the chart's new timeframe (utils/afterPaint: at once on a hidden page).
-import { useRef, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
+import { pressOn } from '../../components/chart/pressSwitch'
 
 const START_TFS = Object.freeze({ A: 'D', B: 'D', C: 'D', D: 'D' })
 
@@ -50,13 +51,19 @@ const NO_SUBSCRIPTION = () => () => {}
 export function useGroupTfSet(ws, color) {
   const store = ws?.groupTfStore || null
   const held = useRef(null)
-  const snap = () => {
+  const read = () => {
     const next = (store && color && store.get().sets?.[color]) || null
     const prev = held.current
     if (prev && next && prev.length === next.length && prev.every((t, i) => t === next[i])) return prev
     held.current = next
     return next
   }
-  const mine = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIPTION, snap)
+  // ⚡ (2026-12-28, press design B, switch `uct.press.tfOnePass`) ONE READ FUNCTION PER STORE AND COLOUR. A new one each render
+  // makes React read the store AGAIN in that render's passive effects (its consistency check), where it found the chart's own
+  // write of a timeframe press: the registration of the old timeframe had just ended (groupTfRegistry), so the set read one
+  // timeframe short, and the widget and both its panes rendered a second time inside the press, before the paint, for a
+  // value the store tells its readers of after it (press-profile 2026-12-28: 36 of 50 timeframe presses).
+  const readStable = useCallback(read, [store, color])
+  const mine = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIPTION, pressOn('tfOnePass') ? readStable : read)
   return store ? mine : ((color && ws?.groupTfSets?.[color]) || null)
 }

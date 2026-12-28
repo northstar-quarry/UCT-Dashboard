@@ -19,7 +19,7 @@
 // 126 characters of the first plot's expression; the 34,378-character Pine is not
 // in it and cannot be re-read. If `meta.disclosures` does not survive the trip,
 // nothing downstream can reconstruct it — so the trip is the test.
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -78,6 +78,8 @@ import {
   memberPaneDefinition, memberPaneVariants,
 } from '../builder/memberPane/memberPaneDefinition'
 import { attachedDisclosures, attachedNeedsBarCount } from './AttachedPineDisclosures'
+import { PaintMemberContext } from '../paintLog'
+import { __setPressSwitchForTests } from '../pressSwitch'
 
 const REPO = path.resolve(process.cwd(), '..')
 const V2 = fs.readFileSync(
@@ -112,6 +114,7 @@ const setFlag = (v) => {
 
 afterEach(() => {
   cleanup()
+  __setPressSwitchForTests('headerInRender', null)
   while (installed.length) registry.uninstallUserDefinition(installed.pop())
   setFlag(undefined)
   stockChartSpy.mockClear()
@@ -252,6 +255,19 @@ describe('⭐⭐ the member route — indicatorInstances on ChartPane', () => {
     })
     expect(screen.getByTestId('pine-attached-disclosures').textContent)
       .not.toContain('an unknown number of')
+  })
+
+  it('(press design B item 2) on a linked chart the strip reads the count itself: before the member adds it, and at each new count', async () => {
+    __setPressSwitchForTests('headerInRender', true)
+    const member = {}
+    const on = (stored) => <PaintMemberContext.Provider value={member}><ChartPane sym="SPY" tf="D" stored={stored} onStore={() => {}} onTfChange={() => {}} /></PaintMemberContext.Provider>
+    const { rerender } = render(on(mergeChartSettings({})))
+    act(() => { stockChartSpy.mock.calls.at(-1)[0].onDrawnBarCount(8462) })
+    expect(screen.queryByTestId('pine-attached-disclosures')).toBeNull()
+    rerender(on(settings))
+    await waitFor(() => { expect(screen.getByTestId('pine-attached-disclosures').textContent).toContain('8,462') })
+    act(() => { stockChartSpy.mock.calls.at(-1)[0].onDrawnBarCount(1207) })
+    expect(screen.getByTestId('pine-attached-disclosures').textContent, 'the strip kept the last symbol\'s count').toContain('1,207')
   })
 
   it('⛔ a HIDDEN instance discloses nothing — the series is not on screen', () => {

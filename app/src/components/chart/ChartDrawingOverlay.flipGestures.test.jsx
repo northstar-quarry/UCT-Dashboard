@@ -9,18 +9,21 @@
 //   G4 the selection is cleared at a SYMBOL flip
 //   G6 (re-review N1) a render that never commits (a suspended transition) does not take the overlay out of the gap
 //   G5 a TIMEFRAME press (same symbol) keeps the selection, but drops a placement in progress
+//   G7 (2026-12-28, red first; press design B item 4) a flip with nothing in progress is ONE commit of the overlay: dropping
+//      what is already empty writes nothing (it was a second commit in every press)
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
-import { createRef, Suspense, startTransition } from 'react'
+import { createRef, Profiler, Suspense, startTransition } from 'react'
 
 const { default: ChartDrawingOverlay } = await import('./ChartDrawingOverlay')
+const { __setPressSwitchForTests } = await import('./pressSwitch')
 
 const observers = []
 beforeEach(() => {
   observers.length = 0
   vi.stubGlobal('ResizeObserver', class { constructor(cb) { this.cb = cb; observers.push(this) } observe(el) { this.el = el } disconnect() {} })
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); __setPressSwitchForTests('quietResets', null) })
 
 const bars = [{ t: '2026-01-02', o: 10, h: 12, l: 9, c: 11, v: 100 }, { t: '2026-01-05', o: 11, h: 14, l: 10, c: 13, v: 120 }]
 function props() {
@@ -138,5 +141,21 @@ describe('the mounted overlay resets its gestures at a flip', () => {
     view.rerender(tree(false, false))
     down(c, 100, 200)
     expect(add).toHaveBeenCalledTimes(1)
+  })
+  it('G7 (red first) a flip with nothing in progress: one commit of the overlay; with the switch off two, as before', () => {
+    const flip = (on) => {
+      __setPressSwitchForTests('quietResets', on)
+      const p = props()
+      let commits = 0
+      const at = (k) => <Profiler id="o" onRender={() => { commits += 1 }}><ChartDrawingOverlay {...p} gestureKey={`${k}|D`} selectionKey={k} /></Profiler>
+      const view = render(at('A'))
+      commits = 0
+      view.rerender(at('B'))
+      view.unmount()
+      return commits
+    }
+    expect(flip(true)).toBe(1)
+    // (review of #6669, finding 2: a comparison of the switch must find the commit it takes away)
+    expect(flip(false), 'the switch off is not the overlay as it was').toBe(2)
   })
 })

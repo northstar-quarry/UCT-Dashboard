@@ -50,3 +50,25 @@ export function heldSpanOn(tf, loaded, loadedTf, barCount) {
   const floor = heldFloorFor(tf)
   return heldSpanFor(Math.max(own || 0, Math.ceil(floor * (1 + HELD_FLOOR_HEADROOM))), barCount)
 }
+
+/** What a chart that has bound no rows yet holds: no loaded rows, no sessions. */
+export const HELD_LATCH_EMPTY = Object.freeze({ loaded: Object.freeze({ tf: null, n: 0 }), sessions: 0 })
+
+/**
+ * ⭐ (2026-12-22, one pass per press) THE HELD DEPTH AFTER THIS RENDER'S ROWS, decided IN the render that bound them.
+ * `prev` = what the last committed render held ({ loaded: { tf, n }, sessions }); `rows` / `newestT` = the rows this
+ * render shows; `sessionsRung` = the sessions they span, on its rung (`otherSymbols.heldSessionsRung`).
+ * The rule is the one StockChart applied in an effect, one render late (two state writes after every switch's commit,
+ * a second render of the whole chart body in the press, and the other symbol's rows asked at the old rung first):
+ *   - a chart with no rows of `tf`'s kind keeps both (no rows is not a depth: the 2026-11-20 false dip);
+ *   - its own rows replace the loaded count only when they move the span (`heldSpanOn`'s rung);
+ *   - the sessions follow the rows' rung.
+ * Returns `prev` itself when nothing moves.
+ */
+export function heldLatchNext(prev, tf, rows, newestT, sessionsRung, barCount) {
+  const loaded = heldRowsFor(tf, rows, newestT)
+  if (!(loaded > 0)) return prev
+  const raise = heldSpanOn(tf, loaded, tf, barCount) !== heldSpanOn(tf, prev.loaded.n, prev.loaded.tf, barCount)
+  if (!raise && sessionsRung === prev.sessions) return prev
+  return { loaded: raise ? { tf, n: loaded } : prev.loaded, sessions: sessionsRung }
+}

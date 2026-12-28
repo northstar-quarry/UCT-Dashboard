@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 vi.mock('../../../hooks/useRealtimePrices', () => ({ default: vi.fn() }))
+vi.mock('../../../hooks/useHeaderQuote', async () => { const { default: rt } = await import('../../../hooks/useRealtimePrices'); return { default: (s) => rt([s])?.prices?.[s] || null } })
 vi.mock('../../../hooks/useRealtimeBarPrices', () => ({ default: vi.fn(() => ({})), pickFreshPrice: (a, b) => a?.price ?? b?.price ?? null }))
 vi.mock('../WorkspaceContext', () => ({ useWorkspace: () => ({ chartsTheme: 'dark' }) }))
 import useRealtimePrices from '../../../hooks/useRealtimePrices'

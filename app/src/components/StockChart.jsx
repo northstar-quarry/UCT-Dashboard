@@ -2088,7 +2088,9 @@ import { chromePlan, lookbackTight, lookbackOverPrice, capturedPriceRange, viewL
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
-import { heldRowsFor, heldSpanOn } from './chart/heldSpanPlan'
+import { heldRowsFor, heldSpanOn, heldLatchNext, HELD_LATCH_EMPTY } from './chart/heldSpanPlan'
+import { pressOn } from './chart/pressSwitch'
+import { useKeyedState, useQuietState, useClearUnkeyed } from './chart/useKeyedState'
 import { useCalcFrames } from './chart/engine/useCalcFrames'
 import { useFundamentalSources } from './chart/engine/useFundamentalSources'
 import { useMarketCapAuthority } from './chart/engine/useMarketCapAuthority'
@@ -4594,6 +4596,11 @@ function StockChartBody({
   // Any other symbol: `_econId` is false and every value below is the prop itself.
   const _econId = isEconomicId(sym)
   const resolvedTf = _econId ? economicPrimaryTf(tf || prefs.default_chart_tf) : (tf || prefs.default_chart_tf || 'D')
+  // ⭐ (PR #5868; press design B item 4, `uct.press.quietResets`) what this chart's per-symbol state is keyed by
+  // (`chart/useKeyedState.js`): state a switch must clear reads its initial value in the render that changes this key, with no
+  // effect and no second pass. With the switch off it is plain state, cleared by the effect it always had, where that effect
+  // always stood (`useClearUnkeyed`)
+  const symTfKey = `${sym}\u0000${resolvedTf}`
   const econPrimary = useEconomicPrimary(_econId ? sym : null, resolvedTf)
   // ⭐ A RATIO (`QQQ/SPY`) is not an instrument either: its candles are its legs' candles combined (`useRatioPrimary`,
   // called once the session and the date window are known, below `_storeDevPaintRef`). Same seam, every timeframe, LIVE:
@@ -5151,7 +5158,7 @@ function StockChartBody({
   // charts (Model Book, exact-date-range exhibits) where the overlay isn't wanted.
   const dpSettingEnabled = !!cs.darkPool?.enabled && isPaidUser && !darkPoolBars && !_econId
     && !exactDateRange && !frozen && !modelBookLook
-  const [dpSettingsBars, setDpSettingsBars] = useState(null)
+  const [dpSettingsBars, setDpSettingsBars] = useQuietState(null)   // (a clear of what is already clear calls React not at all)
   useEffect(() => {
     if (!dpSettingEnabled || !sym) { setDpSettingsBars(null); return }
     let cancelled = false
@@ -5406,9 +5413,9 @@ function StockChartBody({
   })
   // The trader-archive call whose levels a desk-marker click drew (archiveCallLevels). One at a
   // time; a second click on the same marker clears it, and a symbol change always clears it.
-  const [deskCallLevels, setDeskCallLevels] = useState(null)
+  const [deskCallLevels, setDeskCallLevels] = useKeyedState(sym, null)   // keyed: another symbol reads `null` in its own render
   const deskCallLinesRef = useRef([])
-  useEffect(() => { setDeskCallLevels(null) }, [sym])
+  useClearUnkeyed(() => { setDeskCallLevels(null) }, [sym])
   useEffect(() => {
     const series = candleSeriesRef.current
     if (!series) return undefined
@@ -5436,7 +5443,10 @@ function StockChartBody({
 
   // { data, x, y } while an earnings popover is open (null = closed).
   // (earningsEvents itself is derived AFTER filteredBars is declared — see below.)
-  const [earningsPopup, setEarningsPopup] = useState(null)
+  // ⭐ (PR #5868) IT BELONGS TO THE SYMBOL AND TIMEFRAME IT WAS OPENED ON (`chart/useKeyedState.js`): another symbol or timeframe
+  // reads `null` in the render that changes it. The effect it replaced wrote state after every switch's commit, one of
+  // seventeen such writes per chart per switch: with anything else pending React re-ran this whole body for them.
+  const [earningsPopup, setEarningsPopup] = useKeyedState(symTfKey, null)
 
   // The INSTANCE whose settings dialog is open (null = closed). One instance id,
   // never a defId: "RSI(7) settings" and "RSI(14) settings" are two different
@@ -5589,8 +5599,8 @@ function StockChartBody({
   // The team's reference lines for the archive setup a clicked pattern detection belongs to
   // (PatternArchiveStats -> GET /api/wisdom/archive/pattern/{id}?ticker=, `lines`, flag-gated
   // server-side). Display only; a symbol change or closing the panel clears them.
-  const [archiveRefLines, setArchiveRefLines] = useState(null)
-  useEffect(() => { setArchiveRefLines(null) }, [sym])
+  const [archiveRefLines, setArchiveRefLines] = useKeyedState(sym, null)   // keyed: another symbol reads `null` in its own render
+  useClearUnkeyed(() => { setArchiveRefLines(null) }, [sym])
   const mergedPriceLines = useMemo(
     () => [...(priceLines || []), ...(j2.priceLines || []), ...dpLines, ...gexLines, ...(archiveRefLines || [])],
     [priceLines, j2.priceLines, dpLines, gexLines, archiveRefLines],
@@ -5844,7 +5854,7 @@ function StockChartBody({
       ...(_firstTradeDatePending ? { firstTradeDatePending: true } : {}),
     } : null
   ), [sym, tickerMeta, _firstTradeDate, _firstTradeDatePending])
-  const [ipoPopup, setIpoPopup] = useState(null)  // { date, x, y } first-trade tag
+  const [ipoPopup, setIpoPopup] = useKeyedState(symTfKey, null)  // { date, x, y } first-trade tag; keyed: closed by a switch in its own render
   const ipoPopupRef = useRef(null)        // the tag element (for outside-click dismiss)
   // Watermark meta (live ticker meta, or Model Book's curated name / sector / industry: `watermarkMetaOf`).
   const watermarkMeta = _mv.watermarkMeta(watermarkName, watermarkSector, watermarkIndustry, tickerMeta)
@@ -6226,7 +6236,8 @@ function StockChartBody({
    *  render output, and deriving them from a ref would leave them a paint behind
    *  every time an indicator is added, removed or hidden — visible as a label
    *  that stays after its pane is gone. */
-  const [paneLegendKeys, setPaneLegendKeys] = useState(NO_PANE_KEYS)
+  // (PR #5868) quiet: the draw pass writes these on every pass, nearly always the keys already held (`prev => prev`)
+  const [paneLegendKeys, setPaneLegendKeys] = useQuietState(NO_PANE_KEYS)
   const indexPaneSeriesRef = useRef(null) // LineSeries for the index-comparison pane (Model Book ^IXIC)
   const indexMaSeriesRef = useRef(null)   // 50-period SMA line drawn on the index pane (matches the price chart's 50 SMA color)
   const indexScaleRef = useRef({ range: null, pin: false })  // fixed price range for the index pane's autoscaleInfoProvider (pins it steady across ticker switches; pin=false in Percent mode)
@@ -7728,7 +7739,9 @@ function StockChartBody({
   // reason it was extracted — a second lane with its own series source and its
   // own inputs — is exactly what Phase C's server lane needs.
 
-  const [activeTool, setActiveTool] = useState(null)
+  // (PR #5868) the armed tool and the selected drawing belong to the symbol and timeframe they were set on: a switch reads `null`
+  // in its own render (`chart/useKeyedState.js`)
+  const [activeTool, setActiveTool] = useKeyedState(symTfKey, null)
   const activeToolRef = useRef(activeTool)
   activeToolRef.current = activeTool
   const [positionTool, setPositionTool] = useState({ entry: '', stop: '', target: '', risk: 200, direction: 'long' })
@@ -7759,7 +7772,7 @@ function StockChartBody({
   // The drawing bar's 45° snap (touch has no Shift key; a keyboard holds Shift). Remembered on this device.
   const [angleSnap, setAngleSnapState] = useState(readAngleSnap)
   const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [])
-  const [selectedId, setSelectedId] = useState(null)
+  const [selectedId, setSelectedId] = useKeyedState(symTfKey, null)
   // the date replay's ← / → read it at key time: a selected drawing owns the arrows (it is nudged instead)
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
@@ -8014,7 +8027,7 @@ function StockChartBody({
   //
   // ⛔ AND IT IS NOT A WRITER OF BARS. It writes one instance input and nothing
   // else; the developing-bar writers (`singleWriterIndex.test.js`) are untouched.
-  const [rsPick, setRsPick] = useState(null)
+  const [rsPick, setRsPick] = useKeyedState(symTfKey, null)   // keyed: a switch reads null in its own render (no clearing effect)
   const rsPickArmed = rsPick && rsPick.sym === sym && rsPick.tf === resolvedTf && resolvedTf === 'D' ? rsPick : null
   const rsPickRef = useRef(null)
   rsPickRef.current = rsPickArmed
@@ -8022,7 +8035,7 @@ function StockChartBody({
   // SAME object (the library hands one param to every subscriber), so a candle
   // click that anchored the check does not also open a news story.
   const rsPickTookRef = useRef(null)
-  useEffect(() => { setRsPick(null) }, [sym, resolvedTf])
+  useClearUnkeyed(() => { setRsPick(null) }, [sym, resolvedTf])
   const cancelRsPick = useCallback(() => { rsPickRef.current = null; setRsPick(null) }, [])
   const armRsPick = useCallback((instanceId, input) => {
     if (!instanceId || typeof input !== 'string' || !input) return
@@ -8052,12 +8065,12 @@ function StockChartBody({
   // after another in source order, until every pick is made. Escape / Cancel keeps the instance
   // waiting and stops the auto-arm for it on this chart; the chip menu's "Set <title> on chart"
   // re-arms it. ⛔ Never armed across a symbol or timeframe change (derived, as `rsPickArmed`).
-  const [pinePick, setPinePick] = useState(null)
+  const [pinePick, setPinePick] = useKeyedState(symTfKey, null)   // keyed, as `rsPick`
   const pinePickArmed = pinePick && pinePick.sym === sym && pinePick.tf === resolvedTf ? pinePick : null
   const pinePickRef = useRef(null)
   pinePickRef.current = pinePickArmed
   const pinePickDeclinedRef = useRef(new Set())
-  useEffect(() => { setPinePick(null) }, [sym, resolvedTf])
+  useClearUnkeyed(() => { setPinePick(null) }, [sym, resolvedTf])
   const cancelPinePick = useCallback(() => {
     const was = pinePickRef.current
     if (was) pinePickDeclinedRef.current.add(was.instanceId)
@@ -10054,6 +10067,14 @@ function StockChartBody({
   // ⭐⭐ (2026-11-22) …and IT STARTS AT THE DEPTH THIS TIMEFRAME'S CHART IS ABOUT TO HOLD (`chart/heldSpanPlan.js`): one
   // page, one run, instead of climbing the ladder behind the chart's own fills (20 requests and a 0.6-1.1 s blank Fred RS
   // legend on every first intraday visit, measured on production). Only THIS timeframe's own rows can raise it.
+  // ⭐ (2026-12-28, press design B item 1, switch `uct.press.heldSpan`; the rule is PR #5868's) WITH THE SWITCH ON THE DEPTH AND
+  // THE SESSIONS ARE DECIDED IN THE RENDER THAT BINDS THE ROWS (search `_heldLatchRef`), and this state is not written. The
+  // effect below read the rows AFTER the render that bound them, so every press onto a symbol on another session rung wrote
+  // `_setHeldSessions` in its own passive phase and rendered this whole body again before the paint (0.7 of these
+  // writes a React-rendered press: press-profile 2026-12-28, 26 presses), and the other symbol's rows were asked at the old
+  // rung first. With it on `useSecondarySources` is called below the rows (nothing between here and there reads its answer);
+  // ⛔ with it off it is called HERE, as it always was, so its effect keeps its place before the chart's own subscribe.
+  const _heldInRender = pressOn('heldSpan')
   const [_heldLoaded, _setHeldLoaded] = useState({ tf: null, n: 0 })
   const _heldSpan = heldSpanOn(resolvedTf, _heldLoaded.n, _heldLoaded.tf, barCount)
   // ⭐⭐ (e91, the e88 in-session capture) — AND THE SESSIONS THOSE BARS SPAN (`heldSessionsRef`, counted on the exchange
@@ -10061,6 +10082,7 @@ function StockChartBody({
   // session: a count of bars / 78 held RDDT's regular-hours 5m chart 7 sessions short and its run was refused
   const [_heldSessions, _setHeldSessions] = useState(0)
   useEffect(() => {
+    if (_heldInRender) return
     const loaded = heldRowsFor(resolvedTf, barCountRef.current, heldNewestTRef.current)
     // (a chart with no rows keeps both: the sessions of no rows are no sessions, the same false dip)
     if (loaded > 0 && heldSpanOn(resolvedTf, loaded, resolvedTf, barCount) !== _heldSpan) _setHeldLoaded({ tf: resolvedTf, n: loaded })
@@ -10069,7 +10091,8 @@ function StockChartBody({
   })
   // ⭐⭐ (2026-11-19, e83 live) — and the symbol BINDING the run is handed (`symbolMeta`), so the own-daily question
   // is asked of the script as the run builds it (Fred RS branches on `syminfo.industry`)
-  const secondarySources = useSecondarySources(
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- one answer per page load (chart/pressSwitch.js), so no chart's hooks change order
+  const _secondaryHere = _heldInRender ? null : useSecondarySources(
     _storedInstances, _defOf, resolvedTf, _heldSpan, instFetcher, _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta,
     _heldSessions, !!showExtended)
   // ⭐ C26 — our store's exchange for each other symbol a Pine document reads
@@ -10248,7 +10271,7 @@ function StockChartBody({
   // after 12 tries, and without this the skeleton then spun forever (audit
   // 2026-10-08, ZZQXV). After WARMING_GIVE_UP_MS of continuous warming, stop the
   // skeleton and say so honestly; a real cold fetch lands in a few seconds.
-  const [warmingGaveUp, setWarmingGaveUp] = useState(false)
+  const [warmingGaveUp, setWarmingGaveUp] = useQuietState(false)   // (cleared on every warming change: nearly always clear already)
   useEffect(() => {
     setWarmingGaveUp(false)
     if (!_warmingRaw) return undefined
@@ -11725,6 +11748,18 @@ function StockChartBody({
   const _spanFirstT = displayBars?.length ? displayBars[0].t : null
   const _spanLastT = displayBars?.length ? displayBars[displayBars.length - 1].t : null
   heldSessionsRef.current = useMemo(() => sessionsSpanned(_spanFirstT, _spanLastT), [_spanFirstT, _spanLastT])
+  // ⭐ (press design B item 1) ...and read HERE, in the render that bound the rows (`chart/heldSpanPlan.js` heldLatchNext: the
+  // rule the effect above applies, one render earlier). The latch is what the last COMMITTED render held (a chart with no
+  // rows keeps it), written in the layout phase, so a render React discards leaves no trace.
+  const _heldLatchRef = useRef(HELD_LATCH_EMPTY)
+  const _heldNow = _heldInRender ? heldLatchNext(_heldLatchRef.current, resolvedTf, displayBars?.length || 0, heldNewestTRef.current,
+    heldSessionsRung(heldSessionsRef.current), barCount) : null
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- one answer per page load
+  if (_heldInRender) useLayoutEffect(() => { _heldLatchRef.current = _heldNow })
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- one answer per page load; with the switch off, the call above answers
+  const secondarySources = !_heldInRender ? _secondaryHere : useSecondarySources(
+    _storedInstances, _defOf, resolvedTf, heldSpanOn(resolvedTf, _heldNow.loaded.n, _heldNow.loaded.tf, barCount), instFetcher,
+    _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta, _heldNow.sessions, !!showExtended)
   // ⭐⭐ (2026-11-23, coordinator ruling) THE INDEX-HISTORY DISCLOSURE: an instance whose index series (SPX / NDX) is served
   // with our data vendor's older intraday history JOINED before Yahoo's window, on a chart whose oldest loaded bar reaches
   // that history (`indexHistoryNotice.readsVendorPrefix`), carries one sentence in its pane's disclosure strip. Decided
@@ -12493,7 +12528,7 @@ function StockChartBody({
   // ⭐ (switch render cuts, 2026-11-20) EMPTY IS ONE FROZEN ARRAY, and "no comparisons" writes it only when the
   // list is not already empty. The effect below runs on every symbol switch, and a fresh `[]` each time is a
   // new state value: it re-ran the whole StockChart render, before the switch could paint, to print nothing.
-  const [comparisonFramed, setComparisonFramed] = useState(NO_FRAMED_COMPARISONS)
+  const [comparisonFramed, setComparisonFramed] = useQuietState(NO_FRAMED_COMPARISONS)   // (cleared on every symbol: nearly always clear already)
   const clearComparisonFramed = () => setComparisonFramed((prev) => (prev.length ? NO_FRAMED_COMPARISONS : prev))
   const framedSrcRef = useRef({ bars: null, comps: [], cmpData: null })
   framedSrcRef.current = { bars: filteredBars, comps: enabledComparisons, cmpData: comparisonsData }
@@ -21326,7 +21361,7 @@ function StockChartBody({
   }, [chartReady, _nextEarnOn])
 
   // Close the earnings popover when the symbol or timeframe changes out from under it.
-  useEffect(() => { setEarningsPopup(null) }, [sym, resolvedTf])
+  useClearUnkeyed(() => { setEarningsPopup(null) }, [sym, resolvedTf])
 
   // ── IPO badge click → "First trade" tag ──
   // Same pixel hit-test approach as the earnings badge (LWC has no marker-click
@@ -21360,7 +21395,7 @@ function StockChartBody({
     return () => { try { chart.unsubscribeClick(handler) } catch {} }
   }, [cs.markers?.ipo, chartReady, chartGen])
 
-  useEffect(() => { setIpoPopup(null) }, [sym, resolvedTf])
+  useClearUnkeyed(() => { setIpoPopup(null) }, [sym, resolvedTf])
 
   // Dismiss the IPO tag on ANY interaction outside it — an outside click, or the
   // start of a chart drag (pointerdown) — and on Escape. Fixed-positioned, so it
@@ -21883,7 +21918,7 @@ function StockChartBody({
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps -- one board for life; the refs and chartId are read when it fires
 
   // ── Clear drawing selection on symbol/tf change ──
-  useEffect(() => {
+  useClearUnkeyed(() => {
     setActiveTool(null)
     setSelectedId(null)
   }, [sym, resolvedTf])

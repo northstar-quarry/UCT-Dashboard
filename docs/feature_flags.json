@@ -4258,6 +4258,56 @@
       "last_changed": "2026-09-13 (row added; the flag itself has never been on)",
       "note": "PLACEMENT, not a feature gate, and NOT the member-pane flag despite the word 'volume' in both names — read by app/src/components/chart/engine/placement.js::volumeNumericPaneEnabled, it decides whether a definition already overlaid on the volume pane gets its OWN pane and right axis instead of the shared left one. Turning it on does nothing for uncharted-volume.pine. The collision cost a full re-read of resolvePlacement to rule out, which is why both flags now say in writing what the other one is not. Same Dockerfile ARG gap, fixed in the same commit."
     },
+    "VITE_PRESS_AFTER_PAINT": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-28 with the read, the chart-speed sprint's press design B)",
+      "last_changed": "never set",
+      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.afterPaint`, which wins ('1' on, '0' off). ON: when a press changes a chart's symbol, the ticker registrations of the chart's and its header's quote readers in the two price stores, and the list's working out of which next rows its warm sends, run after the frame instead of inside the press (press profile 2026-12-28: they draw nothing). The first watch of a reader is still taken at once, and a publish that lands meanwhile still reaches it. Rail: app/src/hooks/quoteWatch.restAfterMove.test.jsx. Read once a page in app/src/components/chart/pressSwitch.js::pressOn. OFF: a press is exactly as before (each call, effect and write the switch moves stands where it stood). Undo: unset the variable (a build constant, so that is a rebuild), or '0' in the browser's key at once. Not to be set before the sprint's count test and the owner's own account have run it."
+    },
+    "VITE_PRESS_TF_ONE_PASS": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-28 with the read, the chart-speed sprint's press design B)",
+      "last_changed": "never set",
+      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.tfOnePass`, which wins ('1' on, '0' off). ON: a timeframe press is one commit, and one that flips to the hidden chart renders neither pane: the date box's handle and the colour's timeframes are handed to the panes as one object and one function for the widget's life, and the widget no longer reads its own timeframe registration back inside the press (press profile 2026-12-28: 36 of 50 timeframe presses did). Read once a page in app/src/components/chart/pressSwitch.js::pressOn. OFF: a press is exactly as before (each call, effect and write the switch moves stands where it stood). Undo: unset the variable (a build constant, so that is a rebuild), or '0' in the browser's key at once. Not to be set before the sprint's count test and the owner's own account have run it."
+    },
+    "VITE_PRESS_HELD_SPAN": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-28 with the read, the chart-speed sprint's press design B)",
+      "last_changed": "never set",
+      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.heldSpan`, which wins ('1' on, '0' off). ON: how deep the other symbols' rows are held (an RS line's SPX rows) is decided in the render that binds the chart's own rows, not by an effect one render late, so a press onto a symbol with a longer or shorter history renders the chart body once, not two or three times, and those rows are asked for once, at the new depth. Read once a page in app/src/components/chart/pressSwitch.js::pressOn. OFF: a press is exactly as before (each call, effect and write the switch moves stands where it stood). Undo: unset the variable (a build constant, so that is a rebuild), or '0' in the browser's key at once. Also to be read first: the hidden charts' time from re-target to report (window.__uctDoubleBuffer.retargetLog toReport) and the share of arrow presses that swap, which PR #5868 lost with the same kind of work. Not to be set before the sprint's count test and the owner's own account have run it."
+    },
+    "VITE_PRESS_HEADER_IN_RENDER": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-28 with the read, the chart-speed sprint's press design B)",
+      "last_changed": "never set",
+      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.headerInRender`, which wins ('1' on, '0' off). ON: a switch's header is rendered in the same commit as its chart, instead of in a second commit of the whole pane; the layout phase of that commit checks it against the symbol the chart drew and puts it back before the browser paints if they differ. COSTS: a switch whose chart cannot draw in the press renders the pane once more, not once less; a hidden chart's header hooks start before that chart reports. NEVER together with VITE_PRESS_EARLY_FIT (uct.press.earlyFit) until the pair is measured: that switch's layout read would then run before the hidden chart's pass. Read once a page in app/src/components/chart/pressSwitch.js::pressOn. OFF: a press is exactly as before (each call, effect and write the switch moves stands where it stood). Undo: unset the variable (a build constant, so that is a rebuild), or '0' in the browser's key at once. Also to be read first: the hidden charts' time from re-target to report (window.__uctDoubleBuffer.retargetLog toReport) and the share of arrow presses that swap, which PR #5868 lost with the same kind of work. Not to be set before the sprint's count test and the owner's own account have run it."
+    },
+    "VITE_PRESS_QUIET_RESETS": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-28 with the read, the chart-speed sprint's press design B)",
+      "last_changed": "never set",
+      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.quietResets`, which wins ('1' on, '0' off). ON: what a switch clears on a chart (the selected drawing, the armed tool, an open popover, a half placed drawing) is read as cleared in the render that changes the symbol, instead of written by effects after it, and a write of the value already held no longer calls React. Read once a page in app/src/components/chart/pressSwitch.js::pressOn. OFF: a press is exactly as before (each call, effect and write the switch moves stands where it stood). Undo: unset the variable (a build constant, so that is a rebuild), or '0' in the browser's key at once. Also to be read first: the hidden charts' time from re-target to report (window.__uctDoubleBuffer.retargetLog toReport) and the share of arrow presses that swap, which PR #5868 lost with the same kind of work. Not to be set before the sprint's count test and the owner's own account have run it."
+    },
     "VITE_SAVED_SCRIPT_UPGRADE": {
       "status": "armed",
       "where": [

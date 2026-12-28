@@ -96,4 +96,24 @@ describe('the chart feeds the hook the held span (StockChart.jsx), code, not pro
     expect(code).toMatch(/const rung = heldSessionsRung\(heldSessionsRef\.current\)/)
     expect(code).toMatch(/heldSessionsRef\.current = useMemo\(\(\) => sessionsSpanned\(_spanFirstT, _spanLastT\)/)
   })
+
+  // (2026-12-28, press design B item 1, `uct.press.heldSpan`; review of #6669, finding 2) TWO CALLS, ONE EVER RUN. Off: the call
+  // above, where it always stood, ahead of the chart's own bars hook. On: the same call below the rows, at the depth
+  // `heldSpanPlan.heldLatchNext` reads from THEM in that render. The same eleven arguments but those two.
+  it('with uct.press.heldSpan on, the one call is made below the rows, at the depth decided in that render; off, above them', () => {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    const code = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`])\/\/.*$/gm, '$1')
+    const calls = [...code.matchAll(/const (\w+) = (!?_heldInRender) \? (\w+) : useSecondarySources\(\s*([\s\S]*?!!showExtended)\)/g)]
+    expect(calls.map((m) => [m[1], m[2], m[3]])).toEqual([['_secondaryHere', '_heldInRender', 'null'], ['secondarySources', '!_heldInRender', '_secondaryHere']])
+    expect(code.match(/useSecondarySources\(/g), 'no third call').toHaveLength(2)
+    const args = calls.map((m) => m[4].replace(/\s+/g, ' '))
+    expect(args[1].replace('heldSpanOn(resolvedTf, _heldNow.loaded.n, _heldNow.loaded.tf, barCount)', '_heldSpan').replace('_heldNow.sessions', '_heldSessions'))
+      .toBe(args[0])
+    const rows = code.indexOf('useChartBars(')
+    expect(rows, 'the chart binds its own rows').toBeGreaterThan(0)
+    expect(calls[0].index, 'off: before the chart asks for its own rows').toBeLessThan(rows)
+    expect(calls[1].index, 'on: below them').toBeGreaterThan(rows)
+    expect(code).toMatch(/const _heldNow = _heldInRender \? heldLatchNext\(_heldLatchRef\.current, resolvedTf, displayBars\?\.length \|\| 0, heldNewestTRef\.current,/)
+    expect(code).toMatch(/if \(_heldInRender\) return\s+const loaded = heldRowsFor\(/)
+  })
 })

@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import useRealtimePrices from '../../../hooks/useRealtimePrices'
+import useHeaderQuote from '../../../hooks/useHeaderQuote'
 import useRealtimeBarPrices, { pickFreshPrice } from '../../../hooks/useRealtimeBarPrices'
 import { useWorkspace } from '../WorkspaceContext'
 import styles from '../ChartsWorkspace.module.css'
@@ -38,9 +38,9 @@ function ChartDayGain({ sym, upOverride = null, downOverride = null, splitPct = 
   // theme's built-in green/red when unset.
   const upColor = upOverride || (chartsTheme === 'sunrise' ? '#0a5c22' : '#1ae51a')
   const downColor = downOverride || (chartsTheme === 'sunrise' ? '#7d1620' : '#ff3b47')
-  const { prices: rtHdr } = useRealtimePrices(sym ? [sym] : [])
+  const quote = useHeaderQuote(sym)   // (rendered again only when THIS symbol's quote moves: hooks/useHeaderQuote.js)
   const barHdr = useRealtimeBarPrices(sym && !isRatioSymbol(sym) ? [sym] : [])   // (a ratio: its quote carries its legs' prints)
-  const q = rtHdr[sym] || {}
+  const q = quote || {}
   const extSession = q.ext_session || null   // 'pre_market' | 'post_market' | null
   const isPre = extSession === 'pre_market'
   const isPost = extSession === 'post_market'

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
 vi.mock('../../../hooks/useRealtimePrices', () => ({ default: vi.fn() }))
+vi.mock('../../../hooks/useHeaderQuote', async () => { const { default: rt } = await import('../../../hooks/useRealtimePrices'); return { default: (s) => rt([s])?.prices?.[s] || null } })
 vi.mock('../../../hooks/useRealtimeBarPrices', () => ({
   default: vi.fn(() => ({})),
   pickFreshPrice: (a, b) => a?.price ?? b?.price ?? null,

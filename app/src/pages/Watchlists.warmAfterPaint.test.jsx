@@ -7,7 +7,10 @@
 //   2. a selection that arrives while the previous warm is still waiting goes out AT ONCE (a held key
 //      leaves no frame between presses), and the one it replaced is dropped, never sent late;
 //   3. a widget that goes away before the frame sends nothing;
-//   4. where no frame is coming (a hidden document), it is sent in the commit, as it always was.
+//   4. where no frame is coming (a hidden document), it is sent in the commit, as it always was;
+//   5. (2026-12-28, press design B, `uct.press.afterPaint`) the commit only NAMES the next rows (the hidden layers wait for
+//      that name): which rows the warm sends is worked out after the frame too, from the press's own row order, and the
+//      sends are the same. With the switch off it is worked out in the commit, as before.
 //
 // Mock set: Watchlists.scanwarm.test.jsx's, plus a recorder on `publishScanNeighbors`, which the effect
 // still calls synchronously: it is how a test knows the effect HAS run when it finds nothing sent.
@@ -32,6 +35,11 @@ vi.mock('../components/chart/neighborFrames', async (importOriginal) => ({
   ...(await importOriginal()),
   publishScanNeighbors: (sym) => { published.push(sym) },
 }))
+const variantAsks = []   // each time the warm works out a timeframe's key family (part of planning the sends)
+vi.mock('../components/chart/groupViewDate', async (importOriginal) => {
+  const m = await importOriginal()
+  return { ...m, warmVariantsFor: (...a) => { variantAsks.push(a[1]); return m.warmVariantsFor(...a) } }
+})
 vi.mock('../lib/chartReadoutStore', () => ({
   subscribeChartReadouts: () => () => {}, getChartReadout: () => null, hasFreshReadouts: () => false,
 }))
@@ -93,8 +101,9 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => NAVIGATE }))
 
 const Watchlists = (await import('./Watchlists')).default
 const { MAX_WAIT_MS } = await import('../utils/afterPaint')
+const { __setPressSwitchForTests } = await import('../components/chart/pressSwitch')
 
-const reset = () => { calls.toIDB = []; calls.mem = []; calls.urgent = []; published.length = 0 }
+const reset = () => { calls.toIDB = []; calls.mem = []; calls.urgent = []; published.length = 0; variantAsks.length = 0 }
 /** What went out for the selection whose next row is `first` (every warm call of a selection leads with it). */
 const sentFor = (first) => ({
   toIDB: calls.toIDB.filter((c) => c.syms[0] === first),
@@ -131,12 +140,13 @@ async function mountedOnCCC() {
 
 beforeEach(() => {
   localStorage.clear()
+  __setPressSwitchForTests('afterPaint', true)   // (tests 1 to 4 hold on both settings; 5 is the switch's own)
   reset()
   hub.sym = null
   setHidden(false)
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })))
 })
-afterEach(() => { vi.unstubAllGlobals(); delete document.hidden })
+afterEach(() => { vi.unstubAllGlobals(); delete document.hidden; __setPressSwitchForTests('afterPaint', null) })
 
 test("a selection's warm is not sent in the commit that shows it: it goes out after the next frame, once, unchanged", async () => {
   await mountedOnCCC()
@@ -206,4 +216,26 @@ test('a hidden document draws no frames: the warm is sent in the commit, as it a
   expect(sentFor('FFF').urgent).toEqual([{ syms: ['FFF', 'GGG'], tf: '5' }])
   expect(sentFor('FFF').toIDB.length).toBe(1)
   expect(sentFor('FFF').mem.length).toBe(1)
+})
+
+test("the commit names the next rows and works out nothing else: the warm is planned after the frame, from the press's row order", async () => {
+  await mountedOnCCC()
+  pick('EEE')
+  expect(published[published.length - 1], 'the hidden layers wait for this name').toBe('EEE')
+  expect(variantAsks, 'the warm was planned inside the press').toEqual([])
+  runFrames()
+  await waitFor(() => expect(sentFor('FFF').urgent).toEqual([{ syms: ['FFF', 'GGG'], tf: '5' }]))
+  expect(variantAsks).toEqual(['5'])
+  expect(sentFor('FFF').toIDB[0].syms).toEqual(['FFF', 'GGG', 'HHH', 'III', 'JJJ', 'AAA', 'DDD', 'CCC'])
+})
+
+test('SWITCH uct.press.afterPaint off: the warm is planned in the commit and sent after the frame, the same warm', async () => {
+  __setPressSwitchForTests('afterPaint', false)
+  await mountedOnCCC()
+  pick('EEE')
+  expect(variantAsks).toEqual(['5'])
+  expect(nothingSentFor('FFF')).toBe(true)
+  runFrames()
+  await waitFor(() => expect(sentFor('FFF').urgent).toEqual([{ syms: ['FFF', 'GGG'], tf: '5' }]))
+  expect(sentFor('FFF').toIDB[0].syms).toEqual(['FFF', 'GGG', 'HHH', 'III', 'JJJ', 'AAA', 'DDD', 'CCC'])
 })
