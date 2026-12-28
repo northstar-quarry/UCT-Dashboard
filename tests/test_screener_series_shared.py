@@ -139,7 +139,7 @@ def test_the_shared_list_is_snapshot_numbers_no_other_read_holds():
                   "rev_growth",
                   # a column whose own name is an everyday word of a request
                   "eps_growth_min_2q", "working_capital", "cash_conversion_cycle", "income_quality",
-                  "turned_profit_last", "days_to_ex_div", "eps_yoy_prior"):
+                  "turned_profit_last", "days_to_ex_div", "eps_yoy_prior", "eps_yoy_low_3", "sales_yoy_low_3"):
         assert never not in ss.SHARED_READS, never
     for col, (_k, words) in ss.SHARED_READS.items():
         assert words == words.strip() and "  " not in words and "—" not in words and len(words) <= 240, col
@@ -159,8 +159,26 @@ def test_a_members_words_reach_the_shared_read_first(phrase, ticker):
     assert got[0] == ticker
 
 
+#: Everyday words of a chart request. A turn is handed every read that shares a word with it, so a definition that says
+#: one is handed to requests that have nothing to do with it (⚰️ "zero" put the acceleration counts in the turn of a
+#: pasted script that drew a zero line, 2026-12-28).
+EVERYDAY = ("zero", "line", "lines", "plot", "cross", "crosses", "crossing", "average", "moving", "signal", "histogram",
+            "color", "colour", "band", "bands", "candle", "candles", "arrow", "label", "background", "above", "below",
+            "over", "under", "count", "row", "up", "down", "high", "low", "close", "open", "volume", "bar", "bars")
+
+
+def test_no_shared_read_is_defined_in_the_everyday_words_of_a_chart_request():
+    import re
+    for column, (_kind, words) in ss.SHARED_READS.items():
+        said = set(re.findall(r"[a-z0-9]+", (column.replace("_", " ") + " " + words).lower()))
+        assert not said & set(EVERYDAY), (column, sorted(said & set(EVERYDAY)))
+
+
 @pytest.mark.parametrize("plain", ["plot the 21 EMA", "on the 5 min chart show VWAP", "MACD histogram 12 26 9",
-                                   "RSI 14 with a 50 line"])
+                                   "RSI 14 with a 50 line", "plot a zero line and color the histogram",
+                                   "plot Diff = diff; plot Sig = sig; plot Zero = 0;", "50 day moving average",
+                                   "volume above its average", "count the bars in a row above the 10 EMA",
+                                   "bollinger bands 20 2"])
 def test_an_ordinary_indicator_request_is_handed_no_shared_read(plain):
     """⛔ The matcher hands a turn every read that shares a word with the request: a shared read's words carry no
     number and no everyday word the vocabulary did not already hold."""

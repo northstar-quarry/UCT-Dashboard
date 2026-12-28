@@ -286,7 +286,10 @@ def test_THE_SWITCH_off_reads_such_a_paste_as_chat_again(monkeypatch, value):
         assert code_paste.foreign_task(text) == "" and code_paste.foreign_line(text) == ""
         assert code_paste.instruction_of(text) == "" and ob.pasted_code(text) is False
         sent = request(text)
-        assert "<uct_import_source>" not in sent and "PORT" not in sent
+        # (2026-12-28) the task's own words (`code_paste`: "PORT it ..."), never the bare letters: a data read's
+        # name may hold them (`SCR:EPS_ACCEL_REPORTS`), and a turn is handed reads by the words it shares with them
+        assert "PORT it" in code_paste.FOREIGN_TASK        # (control: the words hunted are the task's own)
+        assert "<uct_import_source>" not in sent and "PORT it" not in sent
         assert sent.startswith(f"<member_request>{sjs.dc.escape_json(text)}</member_request>")
 
 

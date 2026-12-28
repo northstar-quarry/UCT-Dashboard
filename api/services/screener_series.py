@@ -151,7 +151,7 @@ READS: Dict[str, Tuple[str, str]] = {
 #: asset turnover, growth against the year-ago quarter, the margin changes); a number a formula computes from the
 #: chart's own bars (ADR, ATR, relative volume, historical volatility, the RS line flags, pocket pivots); a column
 #: whose own name is an everyday word of a request, which the turn matcher would hand to unrelated asks (min, profit,
-#: working, cycle, quality, prior, div); per-share figures and share counts
+#: working, cycle, quality, prior, div, low); per-share figures and share counts
 #: (the archive keeps those as traded, so a split would draw a cliff that never happened); the five-year growth rates
 #: (two definitions meet under one name where the rebuilt history joins the nightly one); and columns the archive does
 #: not store (the group rank, IPO age).
@@ -159,10 +159,10 @@ SHARED_READS: Dict[str, Tuple[str, str]] = {
     # float and short interest
     "float_pct": ("num", "the float as a percent of shares outstanding (float percent, free float percent)"),
     "short_float_pct": ("num", "the shares sold short as a percent of the float (short float, short interest "
-                               "percent of float), from FINRA's short interest reports, so it changes only with a "
-                               "new report"),
-    "short_interest_chg_pct": ("num", "the percent change in shares sold short since the previous FINRA short "
-                                      "interest report (short interest change): above zero is more shares short"),
+                               "percent of float), from FINRA's short interest reports, so it changes only with the "
+                               "next report"),
+    "short_interest_chg_pct": ("num", "the percent change in shares sold short from one FINRA short interest report "
+                                      "to the next (short interest change): a positive value is more shares short"),
     # valuation
     "p_ocf": ("num", "the price to operating cash flow ratio (P/OCF, price to cash flow): market value divided by "
                      "trailing twelve month operating cash flow, a ratio and not a percent"),
@@ -175,7 +175,7 @@ SHARED_READS: Dict[str, Tuple[str, str]] = {
     "enterprise_value": ("num", "the enterprise value in dollars (EV): market value plus debt less cash, the data "
                                 "vendor's figure; a dollar figure, never in millions"),
     "dividend_yield": ("num", "the dividend yield in percent: trailing twelve month dividends per share divided by "
-                              "the share price; a stock with no dividend reads zero on recent sessions and has no "
+                              "the share price; a stock with no dividend reads 0 on recent sessions and has no "
                               "value on older rebuilt sessions"),
     "payout_ratio": ("num", "the dividend payout ratio in percent: trailing twelve month dividends divided by "
                             "earnings"),
@@ -202,7 +202,7 @@ SHARED_READS: Dict[str, Tuple[str, str]] = {
     "capex_to_revenue": ("num", "the capital spending as a percent of revenue (capex to revenue), trailing twelve "
                                 "month, the data vendor's figure"),
     "rnd_to_revenue": ("num", "the research and development spending as a percent of revenue (R&D to revenue), "
-                              "trailing twelve month; no value, never zero, for a company that reports none"),
+                              "trailing twelve month; no value, never 0, for a company that reports none"),
     "sbc_to_revenue": ("num", "the stock compensation as a percent of revenue (SBC to revenue), trailing twelve "
                               "month"),
     "lt_debt_to_capital": ("num", "the long-term debt to capital ratio: long-term debt divided by total capital, a "
@@ -211,31 +211,26 @@ SHARED_READS: Dict[str, Tuple[str, str]] = {
     "blended_growth": ("num", "the blended growth rate in percent: the screener's blend of quarterly EPS growth and "
                               "quarterly sales growth, each against the same quarter twelve months earlier, EPS "
                               "weighing more"),
-    "rev_accel_q": ("num", "the count of quarters in a row in which sales growth against the same quarter twelve "
-                           "months earlier was above the quarter before it (sales acceleration); zero when the "
+    "rev_accel_q": ("num", "the number of consecutive quarters in which sales growth against the same quarter "
+                           "twelve months earlier exceeded the quarter before it (sales acceleration); 0 when the "
                            "newest quarter did not accelerate"),
-    "eps_streak_25": ("num", "the count of quarters in a row, from the newest reported quarter, with diluted EPS up "
-                             "a quarter or more against the same quarter twelve months earlier (EPS growth streak)"),
+    "eps_streak_25": ("num", "the number of consecutive quarters, from the newest reported quarter, with diluted "
+                             "EPS growing a quarter or more against the same quarter twelve months earlier (EPS "
+                             "growth streak)"),
     "shares_chg_1y": ("num", "the percent change in shares outstanding against about twelve months earlier, "
-                             "split-adjusted (share count change, dilution, buyback)"),
+                             "split-adjusted (dilution, buyback)"),
     # growth, estimates and surprises, from the earnings record
     "eps_yoy_last": ("num", "the EPS growth in percent of the newest earnings report against the same quarter "
                             "twelve months earlier, on the analyst basis (EPS growth of the newest report); no "
-                            "value when the earlier quarter was under zero"),
-    "eps_yoy_low_3": ("num", "the weakest EPS growth in percent among the newest three earnings reports, each "
-                             "against the same quarter twelve months earlier, on the analyst basis; no value until "
-                             "all three reports hold a growth figure"),
-    "eps_accel_reports": ("num", "the count of earnings reports in a row in which EPS growth against the same "
-                                 "quarter twelve months earlier was above the report before it (EPS acceleration); "
-                                 "zero when the newest report did not accelerate"),
+                            "value when the earlier quarter was a loss"),
+    "eps_accel_reports": ("num", "the number of consecutive earnings reports in which EPS growth against the same "
+                                 "quarter twelve months earlier exceeded the report before it (EPS acceleration); 0 "
+                                 "when the newest report did not accelerate"),
     "sales_yoy_last": ("num", "the sales growth in percent of the newest earnings report against the same quarter "
                               "twelve months earlier (sales growth of the newest report)"),
-    "sales_yoy_low_3": ("num", "the weakest sales growth in percent among the newest three earnings reports, each "
-                               "against the same quarter twelve months earlier; no value until all three reports "
-                               "hold a growth figure"),
-    "sales_accel_reports": ("num", "the count of earnings reports in a row in which sales growth against the same "
-                                   "quarter twelve months earlier was above the report before it (sales "
-                                   "acceleration); zero when the newest report did not accelerate"),
+    "sales_accel_reports": ("num", "the number of consecutive earnings reports in which sales growth against the "
+                                   "same quarter twelve months earlier exceeded the report before it (sales "
+                                   "acceleration); 0 when the newest report did not accelerate"),
     "eps_growth_next_q": ("num", "the EPS growth in percent that the analyst consensus for the next quarter implies "
                                  "against the same quarter twelve months earlier (next quarter EPS growth "
                                  "estimate); an estimate, never a reported figure"),
@@ -246,12 +241,12 @@ SHARED_READS: Dict[str, Tuple[str, str]] = {
                                 "as a percent of the consensus (EPS guidance against the estimate)"),
     "sales_surprise_last": ("num", "the revenue surprise in percent of the newest earnings report: reported revenue "
                                    "against the analyst consensus (sales surprise, revenue beat)"),
-    "sales_beat_streak": ("num", "the sales beat streak: earnings reports in a row in which revenue beat the "
+    "sales_beat_streak": ("num", "the sales beat streak: consecutive earnings reports in which revenue beat the "
                                  "analyst consensus"),
     # relative strength over other windows, and the leaders list
     "rs_rating_1m": ("num", "the one month relative strength rating, 1-99 (the one month price return ranked "
                             "against every rated stock) (RS 1M); not the RS Rating itself (EV-FRR-D0)"),
-    "rs_rating_3m": ("num", "the three month relative strength rating, 1-99 (the price return over one, two and "
+    "rs_rating_3m": ("num", "the three month relative strength rating, 1-99 (the price return across one, two and "
                             "three months ranked against every rated stock) (RS 3M); not the RS Rating itself "
                             "(EV-FRR-D0)"),
     "rs_rating_6m": ("num", "the six month relative strength rating, 1-99 (the three and six month price return "
@@ -263,10 +258,11 @@ SHARED_READS: Dict[str, Tuple[str, str]] = {
     "rs_leaders_member": ("num", "UCT RS Leaders list membership, 1 on a session the stock is on UCT's RS Leaders "
                                  "list, else 0"),
     # after a report, and index membership
-    "post_earn_drift_5d": ("num", "the post earnings drift in percent: the price change over the five sessions "
-                                  "after the newest earnings report's first session; no value until the fifth "
+    "post_earn_drift_5d": ("num", "the post earnings drift in percent: the price change across the five sessions "
+                                  "after the newest earnings report's opening session; no value until the fifth "
                                   "session after it"),
-    "index_dow": ("num", "Dow Jones Industrial Average membership (the Dow, DJIA), 1 a member of the index, else 0"),
+    "index_dow": ("num", "Dow Jones Industrials membership (the Dow, DJIA, the thirty Dow stocks), 1 a member of "
+                         "the index, else 0"),
     "index_r2k": ("num", "Russell 2000 membership (R2K, the small-cap index), 1 a member of the Russell 2000 index, "
                          "else 0"),
 }
