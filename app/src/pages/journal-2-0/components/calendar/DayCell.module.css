@@ -63,7 +63,7 @@
   font-size: 10px;
   color: var(--text);
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border: 1px solid var(--ut-gold-glow);
+  border: 1px solid var(--set-edge);
   border-radius: var(--radius-sm);
   padding: 1px 4px;
   font-weight: 600;
@@ -119,43 +119,43 @@
    its figures read from the left under its number. Today is a framed day with a short gold line under its number (spec
    2b.1), never a gold box; a badge is a quiet chip. ── */
 :global([data-jboard-part]) .cell {
-  border-color: rgba(248, 247, 243, 0.045);
+  border-color: var(--set-line);
   border-radius: 8px;
 }
 :global([data-jboard-part]) .cell:hover {
-  border-color: #383b41;
+  border-color: var(--set-outline);
   transform: none;
 }
 :global([data-jboard-part]) .today {
-  border-color: #4a4d54;
+  border-color: var(--set-outline);
 }
 :global([data-jboard-part]) .day {
-  color: #c9c6be;
+  color: var(--set-rest);
   font-size: 12.5px;
   font-weight: 500;
 }
 :global([data-jboard-part]) .today .day {
-  color: #f8f7f3;
+  color: var(--set-bright);
   font-weight: 700;
 }
 :global([data-jboard-part]) .notesBadge {
   display: inline-flex;
-  color: #a9a59b;
+  color: var(--set-dim);
 }
 :global([data-jboard-part]) .tradeCount {
-  color: #c9c6be;
+  color: var(--set-rest);
   font-size: 11px;
 }
 :global([data-jboard-part]) .body {
   align-items: flex-start;
 }
 :global([data-jboard-part]) .pnlBig {
-  color: #f8f7f3;
+  color: var(--set-bright);
   font-size: 17px;
 }
 :global([data-jboard-part]) .pnlSmall,
 :global([data-jboard-part]) .rSum {
-  color: #c9c6be;
+  color: var(--set-rest);
   font-size: 11.5px;
 }
 @media (max-width: 640px) {
@@ -171,7 +171,7 @@
   .cell[data-narrow] .pnlSmall { flex-wrap: wrap; gap: 0 6px; }
 }
 :global([data-jboard-part]) .expBadge {
-  color: #c9c6be;
-  background: rgba(248, 247, 243, 0.06);
+  color: var(--set-rest);
+  background: var(--set-soft);
   border-color: transparent;
 }

@@ -9,12 +9,13 @@
 import { useState, useEffect, useRef, useContext } from 'react'
 import { VoiceContext } from '../../../context/VoiceContext'
 import UIcon from '../../../components/ui/UIcon'
+import { tint } from '../lib/tint'
 
 const LABEL_STYLES = {
-  GO: { bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.5)', text: '#22c55e' },
-  HOLD: { bg: 'rgba(201,168,76,0.10)', border: 'rgba(201,168,76,0.5)', text: '#c9a84c' },
-  SKIP: { bg: 'rgba(239,68,68,0.08)', border: 'rgba(239,68,68,0.5)', text: '#ef4444' },
-  ERROR: { bg: 'rgba(120,120,120,0.10)', border: 'var(--border)', text: 'var(--text-muted)' },
+  GO: { bg: tint('set-good', 12), border: tint('set-good', 50), text: 'var(--set-good)' },
+  HOLD: { bg: tint('set-warn', 10), border: tint('set-warn', 50), text: 'var(--set-warn)' },
+  SKIP: { bg: tint('set-bad', 8), border: tint('set-bad', 50), text: 'var(--set-bad)' },
+  ERROR: { bg: 'var(--set-soft)', border: 'var(--border)', text: 'var(--text-muted)' },
 }
 
 export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
@@ -96,7 +97,7 @@ export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
 
   if (isLoading) {
     return (
-      <div style={cardStyle('var(--border)', 'rgba(255,255,255,0.02)')}>
+      <div style={cardStyle('var(--border)', 'var(--set-soft)')}>
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
           <UIcon name="compass" size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is thinking…
         </div>
@@ -106,8 +107,8 @@ export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
 
   if (error) {
     return (
-      <div style={cardStyle('rgba(239,68,68,0.5)', 'rgba(239,68,68,0.06)')}>
-        <div style={{ fontSize: 12, color: '#ef4444' }}>Verdict error: {error}</div>
+      <div style={cardStyle(tint('set-bad', 50), tint('set-bad', 6))}>
+        <div style={{ fontSize: 12, color: 'var(--set-bad)' }}>Verdict error: {error}</div>
       </div>
     )
   }
@@ -121,7 +122,7 @@ export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
         <div style={{ fontSize: 10, color: 'var(--text-muted)' }}><UIcon name="compass" size={10} style={{ verticalAlign: '-1px', marginRight: 4 }} />Compass</div>
         <div style={{
           padding: '4px 12px', fontSize: 14, fontWeight: 700,
-          borderRadius: 4, background: styles.text, color: '#000',
+          borderRadius: 4, background: styles.text, color: 'var(--set-on-fill)',
         }}>
           {verdict.label}
         </div>

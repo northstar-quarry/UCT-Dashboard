@@ -146,10 +146,10 @@
    surface, so it reads in every theme (the contrast audit checks text, never the band). */
 .sticky { padding: 14px 12px 10px; border-top: 6px solid var(--sticky-band, var(--ut-gold)); }
 .sticky_gold { --sticky-band: var(--ut-gold); }
-.sticky_blue { --sticky-band: #4f8cff; }
-.sticky_green { --sticky-band: #22c55e; }
-.sticky_red { --sticky-band: #ef4444; }
-.sticky_purple { --sticky-band: #a855f7; }
+.sticky_blue { --sticky-band: var(--set-blue); }
+.sticky_green { --sticky-band: var(--set-up); }
+.sticky_red { --sticky-band: var(--set-down); }
+.sticky_purple { --sticky-band: var(--set-violet); }
 
 .cardText { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; overflow: hidden; }
 .cardEmpty { margin: 0; color: var(--text-muted); font-size: 13px; font-style: italic; }
@@ -185,8 +185,8 @@
 .chartTf { color: var(--text-muted); }
 .badgeLive,
 .badgeFrozen { padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-.badgeLive { background: color-mix(in srgb, #22c55e 22%, transparent); color: var(--text); }
-.badgeFrozen { background: color-mix(in srgb, #4f8cff 22%, transparent); color: var(--text); }
+.badgeLive { background: color-mix(in srgb, var(--set-up) 22%, transparent); color: var(--text); }
+.badgeFrozen { background: color-mix(in srgb, var(--set-blue) 22%, transparent); color: var(--text); }
 .chartLevels { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 .levelChip {
   padding: 1px 6px;
@@ -243,7 +243,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--set-shadow-card);
   cursor: default;
 }
 .selCount { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }

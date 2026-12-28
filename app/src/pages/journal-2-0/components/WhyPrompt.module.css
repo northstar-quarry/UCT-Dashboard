@@ -1,19 +1,19 @@
 /* Wave 13 lane 13E-2 — the "Why did you take it?" prompt on the Entry-context card. */
-.wrap { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border, #2a2a2e); }
+.wrap { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 
 .label {
   display: block;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   margin-bottom: 6px;
 }
 
 .savedText {
   margin: 0 0 6px;
   font-size: 13px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   white-space: pre-wrap;
 }
 
@@ -23,8 +23,8 @@
   flex: 1;
   min-width: 0;
   resize: vertical;
-  background: var(--bg-base, #1a1a1a);
-  color: var(--text, #e8e6e1);
+  background: var(--bg-base);
+  color: var(--text);
   /* --field-edge: an input's border has to be 3:1 against the page (--border is 1.2:1). */
   border: 1px solid var(--field-edge);
   border-radius: var(--radius-md, 8px);
@@ -39,9 +39,9 @@
 
 .saveBtn,
 .cancelBtn {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   border-radius: var(--radius-md, 8px);
   padding: 6px 12px;
   font-size: 13px;
@@ -57,7 +57,7 @@
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent, #dcbb5e);
+  color: var(--accent);
   font: inherit;
   font-size: 12px;
   cursor: pointer;

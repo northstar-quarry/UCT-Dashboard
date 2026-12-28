@@ -1,5 +1,5 @@
 .consent {
-  border: 1px solid var(--color-border, #333);
+  border: 1px solid var(--set-edge);
   border-radius: 10px;
   padding: 12px 14px;
   display: flex;
@@ -51,8 +51,8 @@
 .primaryBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 .ghostBtn {
   background: transparent;
-  border-color: var(--color-border, #333);
-  color: var(--color-text, #e8e8ea);
+  border-color: var(--set-edge);
+  color: var(--color-text);
 }
-.ghostBtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); }
+.ghostBtn:hover:not(:disabled) { background: var(--set-soft); }
 .ghostBtn:disabled { opacity: 0.5; cursor: not-allowed; }

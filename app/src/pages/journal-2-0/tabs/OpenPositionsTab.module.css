@@ -54,11 +54,11 @@
 }
 
 .pos {
-  color: var(--gain);
+  color: var(--set-up);
 }
 
 .neg {
-  color: var(--loss);
+  color: var(--set-down);
 }
 
 .actionGroup {
@@ -135,7 +135,7 @@
 .viewBtnActive {
   border: none;
   background: transparent;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   font-size: var(--text-base);
   font-weight: 500;
   padding: var(--space-xs) var(--space-md);
@@ -167,8 +167,6 @@
   .viewToggle {
     flex-shrink: 0;
   }
-  /* "Default size" is known after the buttons are up: on a board it goes after them, where it moves none of them. */
-  :global([data-jboard-part]) .actionGroup > span { order: 1; }
 }
 
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------
@@ -192,16 +190,16 @@
 /* ── Inside a Journal board widget (UCT Signature, docs/uct-signature-style.md): no gold fills, the chosen
    segment takes the Selected tone, the one primary action is a soft button. The page itself is unchanged. ── */
 :global([data-jboard-part]) .primaryBtn {
-  background: rgba(248, 247, 243, 0.08);
-  color: #f8f7f3;
+  background: var(--set-soft-top);
+  color: var(--set-bright);
   box-shadow: none;
 }
 :global([data-jboard-part]) .primaryBtn:hover:not(:disabled) {
-  background: rgba(248, 247, 243, 0.13);
+  background: var(--set-soft-top-hi);
 }
 :global([data-jboard-part]) .viewBtnActive {
-  background: #2c2e33;
-  color: #f8f7f3;
+  background: var(--set-selected);
+  color: var(--set-bright);
 }
 :global([data-jboard-part]) .stat {
   background: transparent;
@@ -212,10 +210,11 @@
 :global([data-jboard-part]) .statsBar,
 :global([data-jboard-part]) .statGroup { flex-wrap: nowrap; }
 :global([data-jboard-part]) .statValue { font-size: var(--text-lg); }
-/* Between the two the buttons keep to the row by leaving out "Default size", which only restates a setting. */
+/* Just wide enough for one row, the row leaves out "Default size", which only restates a setting. */
 :global([data-jboard-part]) .actionGroup { gap: 4px; }
-:global([data-jboard-part]) .actionGroup :global(.btn) { gap: 0; }
-@container (min-width: 1181px) and (max-width: 1360px) {
+/* The button's own padding hangs over the edge, so its word ends where the figures and the table end. */
+:global([data-jboard-part]) .actionGroup :global(.btn) { gap: 6px; padding: 0 10px; margin-right: -10px; }
+@container (min-width: 801px) and (max-width: 900px) {
   :global([data-jboard-part]) .actionGroup > span { display: none; }
 }
 /* The strip as a widget of its own: its figures share the whole width instead of standing at its left end. */
@@ -234,8 +233,11 @@
   :global([data-part='open-summary']) .statValue { font-size: 13.5px; letter-spacing: -0.02em; }
   :global([data-part='open-summary']) .statSub { font-size: 11px; }
 }
-@container (max-width: 1180px) {
+@container (max-width: 800px) {
   :global([data-jboard-part]) .statsBar { flex-direction: column; align-items: stretch; gap: 10px; }
+  /* A row of its own: "Default size", which comes a moment later, at one end and the button at the other. */
+  :global([data-jboard-part]) .actionGroup { flex-wrap: nowrap; }
+  :global([data-jboard-part]) .pickerWrap { margin-left: auto; }
 }
 @container (max-width: 720px) {
   :global([data-jboard-part]:not([data-part='open-summary'])) .stat { padding-right: 12px; margin-right: 12px; }
@@ -252,7 +254,7 @@
   :global([data-part='open-summary']) .statSub { display: inline; margin-left: 4px; }
 }
 @media (min-width: 1025px) {
-  :global([data-jboard-part]) .actionGroup :global(.btn) { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+  :global([data-jboard-part]) .actionGroup :global(.btn) { min-height: 28px; font-size: 12.5px; }
   :global([data-jboard-part]) .viewBtn,
   :global([data-jboard-part]) .viewBtnActive { padding: 3px 10px; font-size: 12.5px; }
 }

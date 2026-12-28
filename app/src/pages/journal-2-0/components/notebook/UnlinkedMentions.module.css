@@ -48,7 +48,7 @@
   overflow-wrap: anywhere;
 }
 .match {
-  background: rgba(220, 187, 94, 0.22);
+  background: color-mix(in srgb, var(--ut-gold) 22%, transparent);
   color: var(--text-bright);
   border-radius: 2px;
   padding: 0 1px;

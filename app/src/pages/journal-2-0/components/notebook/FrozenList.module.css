@@ -52,7 +52,7 @@
 .extra { color: var(--text-muted); font-size: 11px; }
 .price { min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
 .chg { min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
-.up { color: var(--gain); }
+.up { color: var(--set-up); }
 /* Wearing the board list's look: symbols in its text colour, as on the board, and its own up colour. */
 .dressed .sym { color: var(--text-bright); }
 .dressed .up { color: var(--success-ink); }

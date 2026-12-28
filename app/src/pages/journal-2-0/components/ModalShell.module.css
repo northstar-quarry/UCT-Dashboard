@@ -5,7 +5,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(4, 6, 10, 0.72);
+  background: var(--set-scrim);
   backdrop-filter: blur(6px);
   /* Sits above TickerPopup's overlay (TickerPopup.module.css, 8600 — itself
      raised above the floating video host's 8500, GlobalVideoLayer.module.css)
@@ -32,7 +32,7 @@
   color: var(--text-bright);
   border: 1px solid var(--border);
   border-radius: 14px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--set-shadow);
   display: flex;
   flex-direction: column;
   font-family: var(--font-sans);
@@ -334,7 +334,7 @@
 }
 
 .infoBanner strong { color: var(--text-bright); }
-.infoBanner strong[data-tone='up'] { color: var(--gain); }
+.infoBanner strong[data-tone='up'] { color: var(--set-good); }
 .infoBanner strong[data-tone='down'] { color: var(--danger-ink); }
 
 .footer {
@@ -387,7 +387,7 @@
   background: var(--error);
   border: none;
   border-radius: var(--radius-lg);
-  color: var(--bg);
+  color: var(--on-loss);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -395,7 +395,7 @@
 }
 
 .dangerBtn:hover:not(:disabled) {
-  background: var(--ut-red);
+  filter: brightness(1.08);
 }
 
 .primaryBtn:disabled,

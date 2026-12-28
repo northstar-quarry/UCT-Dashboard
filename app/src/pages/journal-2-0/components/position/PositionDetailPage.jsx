@@ -323,7 +323,7 @@ export default function PositionDetailPage() {
               TF_TABS row); `onSymbolChange` is omitted so the identity row is a
               static label, not a search box — this page IS the symbol.
               `stored={null}` with no `onStore` = the user's own chart everywhere. */}
-          <Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted, #8a8a8a)' }}>Loading chart…</div>}>
+          <Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>Loading chart…</div>}>
             <ChartPane
               sym={sym}
               tf={tf}

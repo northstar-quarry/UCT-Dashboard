@@ -116,8 +116,8 @@ describe('EngineWidget draws its views as a board', () => {
 
 describe('how tall a board draws a line chart', () => {
   it('the frame body less its padding and less what else the widget draws', () => {
-    expect(lineRoom(318, [190], 190)).toBe(296)                    // the chart alone: all of the room (the body's own 10 and 12 px of padding)
-    expect(lineRoom(318, [214, 40, 18], 190)).toBe(296 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
+    expect(lineRoom(318, [190], 190)).toBe(302)                    // the chart alone: all of the room (the body's own 4 and 12 px of padding)
+    expect(lineRoom(318, [214, 40, 18], 190)).toBe(302 - 24 - 40 - 18 - 16)   // a legend in its block, two notes, two gaps
     expect(lineRoom(120, [190, 400], 190)).toBe(0)                 // no room: the chart keeps its standing height
   })
 })

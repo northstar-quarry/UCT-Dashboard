@@ -3,8 +3,8 @@
    shareView path). */
 .page {
   min-height: 100vh;
-  background: var(--bg, #0c0d10);
-  color: var(--text, #e6e2d8);
+  background: var(--bg);
+  color: var(--text);
   padding: 40px 20px 60px;
 }
 .column {
@@ -52,7 +52,7 @@
 .subtitle {
   font-size: 18px;
   font-style: italic;
-  color: var(--text-dim, #9a9a9a);
+  color: var(--text-dim);
   margin-bottom: 18px;
 }
 
@@ -64,9 +64,9 @@
   justify-content: center;
   gap: 8px;
   font-family: var(--font-sans, 'Instrument Sans', sans-serif);
-  color: var(--text-dim, #9a9a9a);
+  color: var(--text-dim);
 }
-.goneTitle { font-size: 18px; font-weight: 400; margin: 0; color: var(--text, #cfcfcf); }
+.goneTitle { font-size: 18px; font-weight: 400; margin: 0; color: var(--text); }
 .goneWhy { font-size: 13px; margin: 0; }
 
 /* Published pages (PublishedPage.jsx): a folder's index, and the way back to it. */
@@ -101,12 +101,12 @@
   justify-content: space-between;
   gap: 4px 16px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--border, #2a2a2a);
+  border-bottom: 1px solid var(--border);
 }
 .indexLink { font-size: 17px; }
 .indexDate {
   font-size: 12px;
-  color: var(--text-dim, #9a9a9a);
+  color: var(--text-dim);
 }
 @media (max-width: 1024px) {
   .indexLink { min-height: var(--tap-min); display: inline-flex; align-items: center; }
@@ -117,9 +117,9 @@
   max-width: 760px;
   margin: 48px auto 0;
   padding-top: 14px;
-  border-top: 1px solid var(--border, #2a2a2a);
+  border-top: 1px solid var(--border);
   font-family: var(--font-sans, 'Instrument Sans', sans-serif);
   font-size: 12px;
-  color: var(--text-dim, #8a8a8a);
+  color: var(--text-dim);
 }
-.brandName { color: var(--ut-gold, #dcbb5e); font-weight: 600; }
+.brandName { color: var(--ut-gold); font-weight: 600; }

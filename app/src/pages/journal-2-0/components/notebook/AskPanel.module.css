@@ -35,7 +35,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--set-shadow-card);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -132,8 +132,8 @@
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--warn);
-  background: rgba(216, 178, 106, 0.08);
-  border: 1px solid rgba(216, 178, 106, 0.22);
+  background: color-mix(in srgb, var(--set-warn) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--set-warn) 22%, transparent);
   border-radius: 6px;
   padding: 6px 8px;
 }
@@ -195,7 +195,7 @@
 }
 .sourceRow:hover {
   border-color: var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: color-mix(in srgb, var(--set-tint) 3%, transparent);
 }
 .sourceNum {
   flex: none;

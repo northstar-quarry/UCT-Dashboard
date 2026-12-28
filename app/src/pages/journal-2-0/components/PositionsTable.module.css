@@ -103,20 +103,20 @@
 
 .badgeLong {
   background: var(--gain-bg);
-  color: var(--gain);
+  color: var(--set-up);
 }
 
 .badgeShort {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--set-down);
 }
 
 .pos {
-  color: var(--gain);
+  color: var(--set-up);
 }
 
 .neg {
-  color: var(--loss);
+  color: var(--set-down);
 }
 
 .dash {
@@ -155,13 +155,13 @@
 }
 
 .actionBtnDanger {
-  color: var(--error);
+  color: var(--error-ink);
   border-color: var(--loss-border);
 }
 
 .actionBtnDanger:hover:not(:disabled) {
   background: var(--loss-bg);
-  color: var(--error);
+  color: var(--error-ink);
 }
 
 .empty {
@@ -209,10 +209,10 @@
 }
 
 .card {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px 14px;
-  background: var(--surface-1, #101013);
+  background: var(--set-well);
   cursor: pointer;
 }
 
@@ -240,7 +240,7 @@
 .cardSym {
   font-weight: 700;
   font-size: 15px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -281,19 +281,19 @@
   font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .cardPnl {
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .cardMeta {
   margin-top: 6px;
   font-size: 12.5px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -309,10 +309,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-2, #17171a);
-  color: var(--text, #e8e6e1);
+  background: var(--set-raised);
+  color: var(--text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -324,8 +324,8 @@
 }
 
 .cardBtnDanger {
-  color: var(--error, #ef4444);
-  border-color: rgba(239, 68, 68, 0.35);
+  color: var(--error-ink);
+  border-color: color-mix(in srgb, var(--set-down) 35%, transparent);
 }
 
 /* ── The table in a Journal board widget: it sits on the card itself (no box in the box), its header stays in view while
@@ -375,8 +375,8 @@
 }
 :global([data-jboard-part]) .actionsCell { gap: 0; }
 :global([data-jboard-part]) .actionBtn { padding: 3px 7px; border-color: transparent; background: transparent; color: var(--text-muted); }
-:global([data-jboard-part]) .actionBtn:hover:not(:disabled) { background: rgba(248, 247, 243, 0.08); color: var(--text-bright); }
-:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--loss-bg); color: var(--error); }
+:global([data-jboard-part]) .actionBtn:hover:not(:disabled) { background: var(--set-soft-top); color: var(--text-bright); }
+:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--loss-bg); color: var(--error-ink); }
 @keyframes ptEdge {
   from, 94% { opacity: 1; }
   to { opacity: 0; }

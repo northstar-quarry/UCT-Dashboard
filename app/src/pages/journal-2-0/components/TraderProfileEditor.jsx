@@ -82,7 +82,7 @@ export default function TraderProfileEditor({
         borderRadius: 8,
         padding: '12px 16px',
         margin: '16px 0',
-        background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
+        background: 'var(--bg-elevated)',
       }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -95,7 +95,7 @@ export default function TraderProfileEditor({
           {!editing && (
             <>
               <button type="button" onClick={startEdit} style={btn()}>Edit</button>
-              {profile && <button type="button" onClick={clear} style={btn(onBoard ? undefined : 'var(--loss, #ef4444)')}>Clear</button>}
+              {profile && <button type="button" onClick={clear} style={btn(onBoard ? undefined : 'var(--set-bad)')}>Clear</button>}
             </>
           )}
           {editing && (

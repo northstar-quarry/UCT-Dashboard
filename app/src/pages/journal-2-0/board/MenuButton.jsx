@@ -1,6 +1,7 @@
 // One button that opens a short list of actions, written out in words. Drawn in the document that holds the button (a
 // widget's own window has its own document), under the button's right edge, kept on screen.
-// `items`: { label, name?, icon, run(button), danger?, off?, line? }; `line` draws a rule above the item.
+// `items`: { label, name?, icon, run(button), danger?, off?, line?, on?, tick? }; `line` draws a rule above the item. `on`
+// (true or false) makes it one of a choice, `tick` something that is on or off by itself: both show a tick when they are.
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
@@ -16,7 +17,7 @@ export default function MenuButton({ label, menuLabel = label, title = 'More', i
     const doc = btn.current?.ownerDocument || document
     const away = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null) }
     doc.addEventListener('pointerdown', away, true)
-    menu.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus()
+    menu.current?.querySelector('[role^="menuitem"]:not([disabled])')?.focus()
     return () => doc.removeEventListener('pointerdown', away, true)
   }, [at, btn])
   if (!items.length) return null
@@ -28,7 +29,7 @@ export default function MenuButton({ label, menuLabel = label, title = 'More', i
     setAt({ top: Math.max(8, Math.min(r.bottom + 4, win.innerHeight - 16 - items.length * row)), right: Math.max(8, win.innerWidth - r.right), body: btn.current.ownerDocument.body })
   }
   const onKey = (e) => {
-    const all = [...menu.current.querySelectorAll('[role="menuitem"]:not([disabled])')]
+    const all = [...menu.current.querySelectorAll('[role^="menuitem"]:not([disabled])')]
     const i = all.indexOf(e.target.ownerDocument.activeElement)
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(true) }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -43,9 +44,9 @@ export default function MenuButton({ label, menuLabel = label, title = 'More', i
       {at && createPortal(
         <div ref={menu} role="menu" aria-label={menuLabel} className={s.wMenu} data-testid={testId} style={{ top: at.top, right: at.right }} onKeyDown={onKey}>
           {items.map(it => (
-            <button key={it.label} type="button" role="menuitem" className={s.wMenuItem} aria-label={it.name} disabled={it.off} data-line={it.line ? '' : undefined} data-danger={it.danger ? '' : undefined}
+            <button key={it.label} type="button" role={it.on !== undefined ? 'menuitemradio' : it.tick !== undefined ? 'menuitemcheckbox' : 'menuitem'} aria-checked={it.on ?? it.tick} className={s.wMenuItem} aria-label={it.name} disabled={it.off} data-line={it.line ? '' : undefined} data-danger={it.danger ? '' : undefined}
               onClick={() => { const el = btn.current; close(false); it.run(el) }}>
-              <UIcon name={it.icon} size={14} gold={false} /><span>{it.label}</span>
+              <span className={s.wMenuIcon}>{(it.on ?? it.tick ?? true) && <UIcon name={it.on || it.tick ? 'check' : it.icon} size={14} gold={false} />}</span><span>{it.label}</span>
             </button>
           ))}
         </div>, at.body)}

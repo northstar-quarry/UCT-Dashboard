@@ -5,7 +5,7 @@
   gap: 4px 12px;
   padding: 6px 2px;
   font-size: 12px;
-  color: var(--color-text-muted, #8a8f98);
+  color: var(--set-dim);
 }
 
 .icon { flex-shrink: 0; opacity: 0.7; }
@@ -17,6 +17,6 @@
   align-items: center;
   gap: 4px;
 }
-.line:hover { color: var(--color-text, #e8e8ea); text-decoration: underline; }
+.line:hover { color: var(--color-text); text-decoration: underline; }
 
 .conflict { color: var(--warn); font-weight: 600; }

@@ -8,7 +8,7 @@
 }
 
 .back {
-  color: var(--text-muted, #a9a59b);
+  color: var(--text-muted);
   text-decoration: none;
   font-size: 13px;
   font-weight: 600;
@@ -16,11 +16,11 @@
 }
 
 .back:hover {
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .missing {
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 /* ── Header ─────────────────────────────────────────────────────────── */
@@ -42,12 +42,12 @@
   font-size: 26px;
   font-weight: 800;
   letter-spacing: 0.4px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .name {
   font-size: 13px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -71,7 +71,7 @@
   align-items: center;
   border: 0;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   font-size: 12px;
   font-weight: 600;
   padding: 7px 12px;
@@ -85,7 +85,7 @@
   font-size: 26px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .change {
@@ -95,7 +95,7 @@
 }
 
 .changeLabel {
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   font-weight: 500;
 }
 
@@ -105,9 +105,9 @@
    same visual language, one symbol instead of a grid. */
 .attentionCard {
   padding: 10px 12px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface-1, #101013);
+  background: var(--set-well);
 }
 
 .attentionCardNotable {
@@ -121,7 +121,7 @@
   gap: 6px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .attentionDot {
@@ -136,8 +136,8 @@
   margin-left: auto;
   font-size: 9px;
   font-weight: 700;
-  color: var(--text-muted, #8a8a8a);
-  border: 1px solid var(--border, #2a2a2e);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 1px 5px;
 }
@@ -153,45 +153,45 @@
 
 .attentionFact {
   font-size: 12.5px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   line-height: 1.45;
 }
 
 .attentionFactDate {
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .attentionFactMeta {
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   opacity: 0.8;
 }
 
 .attentionNoFacts {
   margin-top: 8px;
   font-size: 12.5px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 /* ── Chart ──────────────────────────────────────────────────────────── */
 .chartCard {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   overflow: hidden;
-  background: var(--surface-1, #101013);
+  background: var(--set-well);
 }
 
 .tfBar {
   display: flex;
   gap: 4px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border, #2a2a2e);
+  border-bottom: 1px solid var(--border);
 }
 
 .tfBtn,
 .tfBtnActive {
   border: none;
   background: transparent;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 600;
   padding: 5px 12px;
@@ -210,7 +210,7 @@
 
 /* ── Sections ───────────────────────────────────────────────────────── */
 .section {
-  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+  border-top: 1px solid var(--set-line);
   padding-top: 18px;
 }
 
@@ -218,17 +218,17 @@
   margin: 0 0 12px;
   font-size: 17px;
   font-weight: 700;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .sectionCaption {
   margin: -8px 0 12px;
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
-.pos { color: var(--gain, #22c55e); }
-.neg { color: var(--loss, #ef4444); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 
 /* Your Position grid */
 .posGrid {
@@ -246,14 +246,14 @@
 
 .posLabel {
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .posValue {
   font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 /* About */
@@ -267,8 +267,8 @@
 .chip {
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted, #8a8a8a);
-  border: 1px solid var(--border, #2a2a2e);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   padding: 3px 10px;
 }
@@ -278,7 +278,7 @@
   margin: 0;
   font-size: 13.5px;
   line-height: 1.65;
-  color: var(--text, #d9d7d2);
+  color: var(--text);
 }
 
 .aboutClamped {
@@ -292,7 +292,7 @@
   margin-top: 8px;
   border: none;
   background: transparent;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   text-decoration: underline;
   text-underline-offset: 2px;
   font-size: 12px;
@@ -316,14 +316,14 @@
 
 .statLabel {
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .statValue {
   font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 /* News */
@@ -337,7 +337,7 @@
 
 .newsItem {
   padding: 10px 0;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+  border-bottom: 1px solid var(--set-line);
 }
 
 .newsItem:last-child {
@@ -348,7 +348,7 @@
   display: flex;
   gap: 8px;
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   margin-bottom: 3px;
 }
 
@@ -359,7 +359,7 @@
 .newsHeadline {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   text-decoration: none;
   line-height: 1.45;
 }
@@ -380,12 +380,12 @@
 .ratingBig {
   font-size: 26px;
   font-weight: 800;
-  color: var(--gain, #22c55e);
+  color: var(--set-up);
 }
 
 .ratingOf {
   font-size: 12.5px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .ratingBar {
@@ -393,19 +393,19 @@
   height: 10px;
   border-radius: var(--radius-pill);
   overflow: hidden;
-  background: var(--surface-2, #17171a);
+  background: var(--set-raised);
 }
 
-.ratingBuy { background: var(--gain, #22c55e); }
-.ratingHold { background: #8a8a8a; }
-.ratingSell { background: var(--loss, #ef4444); }
+.ratingBuy { background: var(--gain); }
+.ratingHold { background: var(--set-faint); }
+.ratingSell { background: var(--loss); }
 
 .ratingLegend {
   display: flex;
   gap: 16px;
   margin-top: 8px;
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .dot {
@@ -416,9 +416,9 @@
   margin-right: 4px;
 }
 
-.dotBuy { background: var(--gain, #22c55e); }
-.dotHold { background: #8a8a8a; }
-.dotSell { background: var(--loss, #ef4444); }
+.dotBuy { background: var(--gain); }
+.dotHold { background: var(--set-faint); }
+.dotSell { background: var(--loss); }
 
 .ratingFoot {
   display: flex;
@@ -431,13 +431,13 @@
 .ratingTarget {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .uctChip {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: var(--radius-pill);
   padding: 3px 10px;
@@ -455,15 +455,15 @@
   text-align: left;
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   padding: 6px 10px 6px 0;
-  border-bottom: 1px solid var(--border, #2a2a2e);
+  border-bottom: 1px solid var(--border);
 }
 
 .earnTable td {
   padding: 8px 10px 8px 0;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
-  color: var(--text, #e8e6e1);
+  border-bottom: 1px solid var(--set-line);
+  color: var(--text);
 }
 
 /* History */
@@ -481,7 +481,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+  border-bottom: 1px solid var(--set-line);
   font-variant-numeric: tabular-nums;
 }
 
@@ -497,26 +497,26 @@
 
 .histItemClickable:hover,
 .histItemClickable:focus-visible {
-  background: var(--surface-hover, rgba(255, 255, 255, 0.04));
+  background: var(--set-soft);
   outline: none;
 }
 
 .histTitle {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .histMeta {
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   margin-top: 2px;
 }
 
 .histOpenChip {
   font-size: 11px;
   font-weight: 600;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: var(--radius-pill);
   padding: 2px 8px;

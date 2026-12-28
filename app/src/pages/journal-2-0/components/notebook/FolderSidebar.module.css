@@ -306,8 +306,8 @@
 /* Wave 4 Slice 2: the query-aware match highlight -- the "why this result"
    explanation itself, per the design doc's own framing. */
 .searchResultSnippet mark, .searchResultTitle mark {
-  background: rgba(220, 187, 94, 0.22);
-  color: var(--ut-gold);
+  background: color-mix(in srgb, var(--ut-gold) 22%, transparent);
+  color: var(--text-bright);
   border-radius: 2px;
   padding: 0 1px;
 }

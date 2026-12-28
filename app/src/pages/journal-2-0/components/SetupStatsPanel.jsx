@@ -17,8 +17,8 @@ const fmtMoney = (x) => x == null ? '—' : (
 import styles from './AlertBanner.module.css'
 
 const LETTER_COLOR = {
-  W: 'var(--profit, #22c55e)',
-  L: 'var(--loss, #ef4444)',
+  W: 'var(--set-up)',
+  L: 'var(--set-down)',
   B: 'var(--text-muted)',
 }
 

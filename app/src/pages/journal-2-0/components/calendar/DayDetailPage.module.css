@@ -110,8 +110,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pos { color: var(--gain); }
-.neg { color: var(--loss); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 
 .empty {
   padding: 36px;
@@ -176,7 +176,7 @@
 
 .rowClickable:hover,
 .rowClickable:focus-visible {
-  background: var(--surface-hover, rgba(255, 255, 255, 0.04));
+  background: var(--set-soft);
   outline: none;
 }
 
@@ -333,7 +333,7 @@
   border: 0;
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -342,7 +342,7 @@
 
 .dayCardErr {
   font-size: 12px;
-  color: var(--danger, #ef4444);
+  color: var(--set-bad);
 }
 
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------

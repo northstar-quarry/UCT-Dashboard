@@ -205,7 +205,7 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
           <button
             type="button"
             className={styles.primary}
-            style={{ background: 'var(--loss)', color: '#fff' }}
+            style={{ background: 'var(--error)', color: 'var(--on-loss)' }}
             onClick={doDelete}
             disabled={primaryDisabled}
           >

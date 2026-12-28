@@ -427,11 +427,11 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
           style={{
             position: 'absolute', bottom: 'calc(100% + 8px)', left: hintLeft,
             zIndex: 20, width: 230, maxWidth: `calc(100vw - ${2 * HINT_GUTTER}px)`,
-            background: 'var(--bg-base, #1a1a1a)',
+            background: 'var(--set-raised)',
             border: '1px solid var(--border-accent)',
             borderRadius: 6, padding: '8px 10px',
             fontSize: 11, lineHeight: 1.45, color: 'var(--text-bright)',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
+            boxShadow: 'var(--set-shadow)',
           }}
         >
           <strong><UIcon name="mic" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
@@ -468,9 +468,9 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
         style={{
           // `className`: the host's own button face (the note toolbar), so the mic is one of the row's buttons.
           ...(className ? null : { padding: '6px 10px', fontSize: 14, minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)' }),
-          background: recording ? '#ef4444' : className ? undefined : 'transparent',
-          color: recording ? '#fff' : 'var(--text-bright)',
-          border: `1px solid ${recording ? '#ef4444' : className ? 'transparent' : 'var(--border)'}`,
+          background: recording ? 'var(--error)' : className ? undefined : 'transparent',
+          color: recording ? 'var(--on-loss)' : 'var(--text-bright)',
+          border: `1px solid ${recording ? 'var(--error)' : className ? 'transparent' : 'var(--border)'}`,
           borderRadius: 6,
           cursor: (disabled || uploading) ? 'not-allowed' : 'pointer',
           animation: recording ? 'compass-pulse 1.2s ease-in-out infinite' : 'none',
@@ -484,7 +484,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       </button>
       {showStatus && (
         <span style={{
-          fontSize: 11, color: uploading ? 'var(--text-muted)' : 'var(--loss, #ef4444)',
+          fontSize: 11, color: uploading ? 'var(--text-muted)' : 'var(--set-bad)',
           marginLeft: 6, display: 'inline-flex', alignItems: 'center',
         }}>
           {statusText}
@@ -498,11 +498,11 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
           style={{
             position: 'absolute', top: 'calc(100% + 8px)', left: 0,
             zIndex: 20, width: 260,
-            background: 'var(--bg-base, #1a1a1a)',
-            border: '1px solid var(--loss, #ef4444)',
+            background: 'var(--set-raised)',
+            border: '1px solid var(--set-bad)',
             borderRadius: 6, padding: '8px 10px',
             fontSize: 12, lineHeight: 1.45, color: 'var(--text-bright)',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
+            boxShadow: 'var(--set-shadow)',
           }}
         >
           {failure.sentence}
@@ -521,7 +521,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
           </span>
         </span>
       )}
-      <style>{`@keyframes compass-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); } 50% { box-shadow: 0 0 0 6px rgba(239,68,68,0); } }`}</style>
+      <style>{`@keyframes compass-pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--error) 60%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }`}</style>
     </span>
   )
 })

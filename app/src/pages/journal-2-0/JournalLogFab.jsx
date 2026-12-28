@@ -1,9 +1,8 @@
 /**
  * Journal 2.0 — mobile quick-log FAB (Task B5).
  *
- * A phone-only floating "+ Log" button that opens the same two-choice add flow
- * as the header LogTradeButton (Log open position → AddPositionModal · Log
- * closed trade → AddTradeModal), reusing the existing modals + the same
+ * A phone-only floating "+ Log" button that opens the same choices as the header
+ * LogTradeButton (lib/logChoices.js), reusing the existing modals + the same
  * POST /api/j2/positions | /api/j2/trades write path. On desktop the header
  * "+ Log trade" button serves, so this FAB is CSS-hidden (`display:none`);
  * `@media (max-width:640px)` reveals it — NOT a JS `useIsPhone` branch
@@ -31,6 +30,7 @@ import UIcon from '../../components/ui/UIcon'
 import useJ2Settings from './hooks/useJ2Settings'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import lazyChunk from './lib/lazyChunk'
+import { logChoices } from './lib/logChoices'
 import { invalidateJournal } from './lib/invalidateJournal'
 import Toast from './components/Toast'
 import styles from './JournalLayout.module.css'
@@ -44,6 +44,7 @@ import styles from './JournalLayout.module.css'
 // its own, so a second fetch failure takes the app's ordinary stale-chunk recovery.
 const AddPositionModal = lazyChunk(() => import('./components/AddPositionModal'))
 const AddTradeModal = lazyChunk(() => import('./components/AddTradeModal'))
+const LogExtraDialog = lazyChunk(() => import('./components/LogExtraDialog'))
 
 async function jsonPost(url, payload) {
   const res = await fetch(url, {
@@ -70,13 +71,12 @@ export default function JournalLogFab() {
   const { accountId, account, accounts } = useJ2SelectedAccount()
 
   const [menuOpen, setMenuOpen] = useState(false)
-  const [modal, setModal] = useState(null) // 'position' | 'trade' | null
+  const [modal, setModal] = useState(null) // 'position' | 'trade' | 'strategy' | 'import' | null
   const [toast, setToast] = useState(null)
 
   const acctName = account?.name || accounts?.[0]?.name
 
-  const openPosition = useCallback(() => { setMenuOpen(false); setModal('position') }, [])
-  const openTrade = useCallback(() => { setMenuOpen(false); setModal('trade') }, [])
+  const choices = logChoices(settings, (kind) => { setMenuOpen(false); setModal(kind) })
   const closeModal = useCallback(() => setModal(null), [])
 
   const resolveAccountId = useCallback(
@@ -132,24 +132,12 @@ export default function JournalLogFab() {
             role="menu"
             aria-label="Quick log a trade"
           >
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.menuItem}
-              onClick={openPosition}
-            >
-              <UIcon name="equity" size={14} aria-hidden="true" />
-              Log open position
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.menuItem}
-              onClick={openTrade}
-            >
-              <UIcon name="journal" size={14} aria-hidden="true" />
-              Log closed trade
-            </button>
+            {choices.map(c => (
+              <button key={c.label} type="button" role="menuitem" className={styles.menuItem} onClick={c.run}>
+                <UIcon name={c.icon} size={14} aria-hidden="true" />
+                {c.label}
+              </button>
+            ))}
           </div>
         </>
       )}
@@ -175,6 +163,12 @@ export default function JournalLogFab() {
             accountName={acctName}
             accountId={accountId}
           />
+        </Suspense>
+      )}
+      {(modal === 'strategy' || modal === 'import') && settings && (
+        <Suspense fallback={null}>
+          <LogExtraDialog kind={modal} settings={settings} accountId={resolveAccountId({})} accountName={acctName} onClose={closeModal}
+            say={message => setToast({ message, tone: 'success' })} />
         </Suspense>
       )}
 

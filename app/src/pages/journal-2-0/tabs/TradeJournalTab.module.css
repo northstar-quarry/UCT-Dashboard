@@ -90,6 +90,16 @@
   flex-wrap: wrap;
 }
 .oneRow > .toolbar { margin-left: auto; }
+.oneRow .pager { gap: 6px; }
+.oneRow .pagerInfo { font-family: inherit; }
+.oneRow .pagerBtns { gap: 0; }
+.pageBtn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--set-rest); cursor: pointer; }
+.pageBtn:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
+.pageBtn:disabled { opacity: .35; cursor: default; }
+@media (max-width: 1024px) {
+  .oneRow .pagerBtns { gap: 16px; margin-left: 8px; }
+  .pageBtn::after { content: ''; position: absolute; inset: -8px; }
+}
 
 .toolbar {
   display: flex;
@@ -178,7 +188,7 @@
 .dangerBtn {
   background: transparent;
   border: 1px solid var(--loss-border);
-  color: var(--error);
+  color: var(--error-ink);
   border-radius: var(--radius-lg);
   padding: 8px 14px;
   font-family: var(--font-sans);
@@ -189,7 +199,7 @@
 
 .dangerBtn:hover:not(:disabled) {
   background: var(--loss-bg);
-  color: var(--error);
+  color: var(--error-ink);
   border-color: var(--error);
 }
 
@@ -251,17 +261,19 @@
    segment takes the Selected tone, the one primary action is a soft button. The page itself is unchanged. ── */
 :global([data-jboard-part]) .periodPillActive,
 :global([data-jboard-part]) .activeBadge {
-  background: #2c2e33;
-  color: #f8f7f3;
+  background: var(--set-selected);
+  color: var(--set-bright);
 }
-:global([data-jboard-part]) .toolbarRight :global(.btn) { gap: 0; }
+/* As on the open book: the button's own padding hangs over the edge, so its word ends where the table does. */
+:global([data-jboard-part]) .toolbarRight :global(.btn) { gap: 6px; padding: 0 10px; margin-right: -10px; }
+@media (min-width: 1025px) { :global([data-jboard-part]) .toolbarRight :global(.btn) { min-height: 28px; font-size: 12.5px; } }
 :global([data-jboard-part]) .primaryBtn {
-  background: rgba(248, 247, 243, 0.08);
-  color: #f8f7f3;
+  background: var(--set-soft-top);
+  color: var(--set-bright);
   box-shadow: none;
 }
 :global([data-jboard-part]) .primaryBtn:hover:not(:disabled) {
-  background: rgba(248, 247, 243, 0.13);
+  background: var(--set-soft-top-hi);
 }
 /* On a phone the board's own "Log Trade" is right above this row and opens the same form; a second one took a line. */
 @media (max-width: 640px) {

@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './ChoiceMenu.module.css'
+import { menusOf } from './menusOf'
 
 // `ariaNote` (optional) is appended to the accessible name, e.g. "(coming soon)" on a disabled preview.
 // `btnClassName` (optional) adds a class to the button (a compact seat, e.g. the replay step bar); `heading` (optional)
@@ -30,7 +31,7 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
     const H = Math.min(touch ? 480 : 320, win.innerHeight - 12, options.length * each + 12 + (heading ? 26 : 0))
     const left = Math.max(6, Math.min(r.right - W, win.innerWidth - W - 6))
     const top = r.bottom + 4 + H > win.innerHeight - 6 ? Math.max(6, r.top - 4 - H) : r.bottom + 4
-    setPos({ left: Math.round(left), top: Math.round(top), width: W, target: doc.body })
+    setPos({ left: Math.round(left), top: Math.round(top), width: W, target: doc.body, menus: menusOf(btnRef.current) })
   }, [open, options.length, heading])
 
   useEffect(() => {
@@ -94,6 +95,7 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
           role="listbox"
           aria-label={ariaLabel}
           data-choice-menu=""
+          data-menus={pos.menus}
           // ColorPicker's PORTAL_POPUP_ATTR, spelled out (no import): the list portals to <body>, and a
           // host that closes on an outside mousedown (the chart toolbar's panel under the formula
           // builder) treats a node carrying it as logically inside whatever opened it.

@@ -24,6 +24,8 @@ import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { buildTradeMarkers } from './tradePageModel'
 import styles from './TradeBeforeAfter.module.css'
 import { planRoleColor } from '../../lib/planColors'
+import { useTradeInk } from '../../lib/tradeInk'
+import useChartCanvas from '../../lib/useChartCanvas'
 import { dateWord } from '../../../../lib/journal-2-0'
 
 const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/ChartPane'))
@@ -44,12 +46,12 @@ async function getJson(url) {
 }
 
 /** The plan's levels as price lines (pure; the rail reads it). */
-export function planPriceLines(plan) {
+export function planPriceLines(plan, canvas = null) {
   const out = []
   for (const role of ['entry', 'stop', 'target']) {
     const v = Number(plan?.[role])
     if (Number.isFinite(v) && v > 0) {
-      out.push({ price: v, color: planRoleColor(role), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: PLAN_TITLES[role] })
+      out.push({ price: v, color: planRoleColor(role, canvas), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: PLAN_TITLES[role] })
     }
   }
   return out
@@ -100,14 +102,15 @@ export default function TradeBeforeAfter({ tradeId }) {
   const key = on && tradeId != null ? `/api/j2/notebook-visual-playbook/trades/${encodeURIComponent(tradeId)}/before-after` : null
   const { data, error, mutate } = useSWR(key, getJson, { revalidateOnFocus: false })
   const titleId = useId()
+  const canvas = useChartCanvas(), ink = useTradeInk()
   if (!on) return null
 
   const trade = data?.trade
   const plan = data?.plan
-  const markersAll = trade ? buildTradeMarkers({ ...trade, originalStop: null }, 'D').markers : []
+  const markersAll = trade ? buildTradeMarkers({ ...trade, originalStop: null }, 'D', null, ink).markers : []
   // The entry chart stops at the entry day, so it carries the entry arrow only.
   const beforeMarkers = markersAll.filter((m) => /^(BUY|SHORT)/.test(m.text || ''))
-  const lines = planPriceLines(plan)
+  const lines = planPriceLines(plan, canvas)
 
   return (
     <section className={styles.card} aria-labelledby={titleId} data-testid="trade-before-after">

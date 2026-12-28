@@ -158,12 +158,12 @@
 }
 
 .up {
-  color: var(--ut-green-bright);
+  color: var(--set-up);
   font-weight: 600;
 }
 
 .down {
-  color: var(--ut-red-bright);
+  color: var(--set-down);
   font-weight: 600;
 }
 
@@ -206,7 +206,7 @@
 .saveError {
   margin: 0;
   padding: 0 16px 8px;
-  color: var(--ut-red-bright);
+  color: var(--set-bad);
   font-size: 12px;
 }
 

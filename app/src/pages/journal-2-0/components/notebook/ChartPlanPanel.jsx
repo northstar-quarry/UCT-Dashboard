@@ -48,17 +48,18 @@ import { money } from '../../../../lib/journal-2-0/format'
 import { etDayOf } from '../../lib/calendar'
 import BarReplay, { barTs } from './BarReplay'
 import styles from './ChartPlanPanel.module.css'
-import { planRoleColor } from '../../lib/planColors'
+import { planLineColor, planRoleColor } from '../../lib/planColors'
+import useChartCanvas from '../../lib/useChartCanvas'
+import { useThemeVersion } from '../../../../lib/theme'
 
 const ROLE_LABEL = { entry: 'Entry', stop: 'Stop', target: 'Target' }
 // VIS-5 (issue 20): one plan colour language (lib/planColors.js). It was the retired legacy gold #c9a84c here.
-const ROLE_COLOR = { get entry() { return planRoleColor('entry') }, get stop() { return planRoleColor('stop') }, get target() { return planRoleColor('target') } }
 // Fix round 2 (re-review N5): the replay's price lines, pure and exported so the chart-colour rail
 // (lib/planColors.canvas.test.js) reads them. Each colour is resolved once per build, not per access.
-export function replayPriceLines(plan) {
+export function replayPriceLines(plan, canvas = null) {
   return PRICE_ROLES
     .filter((r) => Number.isFinite(plan?.[r]))
-    .map((r) => ({ price: plan[r], color: planRoleColor(r), title: ROLE_LABEL[r].toLowerCase() }))
+    .map((r) => ({ price: plan[r], color: planRoleColor(r, canvas), title: ROLE_LABEL[r].toLowerCase() }))
 }
 const SIZE_DEBOUNCE_MS = 300
 const NATIVE_TFS = new Set(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
@@ -309,7 +310,9 @@ export default function ChartPlanPanel({
     (all) => windowAfterNote(all, { day: asOfDay, sec: asOf, daily }),
     [asOf, asOfDay, daily],
   )
-  const replayLines = useMemo(() => replayPriceLines(plan), [plan])
+  const theme = useThemeVersion(), canvas = useChartCanvas()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `theme`: the colours are read off the page
+  const replayLines = useMemo(() => replayPriceLines(plan, canvas), [plan, canvas, theme])
   const [replayStart, setReplayStart] = useState(null)
   const firstHit = useCallback((bars, from, test) => {
     for (let i = from; i < bars.length; i++) if (test(bars[i])) return i
@@ -331,10 +334,10 @@ export default function ChartPlanPanel({
   }, [windowBars])
   const markersAt = useCallback((idx, bars) => {
     if (replayStart == null || replayStart < 1) return []
-    const marks = [{ time: bars[replayStart - 1].t, position: 'aboveBar', color: '#c9a84c', shape: 'arrowDown', text: 'note' }]
+    const marks = [{ time: bars[replayStart - 1].t, position: 'aboveBar', color: planLineColor(null, canvas), shape: 'arrowDown', text: 'note' }]
     const { stopAt, targetAt } = hitsFor(bars, replayStart)
-    if (stopAt >= 0 && idx > stopAt) marks.push({ time: bars[stopAt].t, position: 'belowBar', color: ROLE_COLOR.stop, shape: 'circle', text: 'stop' })
-    if (targetAt >= 0 && idx > targetAt) marks.push({ time: bars[targetAt].t, position: 'aboveBar', color: ROLE_COLOR.target, shape: 'circle', text: 'target' })
+    if (stopAt >= 0 && idx > stopAt) marks.push({ time: bars[stopAt].t, position: 'belowBar', color: planRoleColor('stop', canvas), shape: 'circle', text: 'stop' })
+    if (targetAt >= 0 && idx > targetAt) marks.push({ time: bars[targetAt].t, position: 'aboveBar', color: planRoleColor('target', canvas), shape: 'circle', text: 'target' })
     return marks.sort((a, b) => barTs(a.time) - barTs(b.time))
   }, [replayStart, hitsFor])
   const statusAt = useCallback((idx, bars) => {

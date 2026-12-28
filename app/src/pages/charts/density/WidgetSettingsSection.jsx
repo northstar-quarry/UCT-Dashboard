@@ -155,7 +155,8 @@ export function ChartsOnBoardSection({ ms }) {
   )
 }
 
-export default function WidgetSettingsSection({ ms, part = null }) {
+// `skip`: settings that would change nothing on the page it is on, by id.
+export default function WidgetSettingsSection({ ms, part = null, skip = null }) {
   const look = useWidgetLook()
   const [customOpen, setCustomOpen] = useState(null)   // null = follow the board (open on your own mix)
   if (!look) return null
@@ -209,7 +210,7 @@ export default function WidgetSettingsSection({ ms, part = null }) {
         <section key={g.id} className={ms.section}>
           <div className={ms.sectionLabel}>{g.label}</div>
           <div className={ms.card}>
-            {SETTINGS.filter(s => s.group === g.id).map(s => (
+            {SETTINGS.filter(s => s.group === g.id && !skip?.includes(s.id)).map(s => (
               <SettingRow key={s.id} ms={ms} s={s} value={density[s.id]} onChange={(v) => setDensity({ [s.id]: v })} />
             ))}
           </div>

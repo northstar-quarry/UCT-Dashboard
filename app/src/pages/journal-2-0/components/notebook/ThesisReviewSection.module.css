@@ -53,7 +53,7 @@
   border-radius: 999px;
   border: 1px solid var(--border);
 }
-.supports { color: var(--gain); border-color: var(--gain-border); }
+.supports { color: var(--set-up); border-color: var(--gain-border); }
 .opposes { color: var(--danger-ink); border-color: var(--loss-border); }
 
 /* ⛔ UCT's OBSERVATION, visually distinct from both the sources above it and
@@ -88,7 +88,7 @@
 .textarea {
   width: 100%;
   box-sizing: border-box;
-  background: var(--color-surface-2, rgba(255, 255, 255, 0.03));
+  background: var(--set-raised);
   border: 1px solid var(--field-edge);
   border-radius: 6px;
   color: var(--text-bright);
@@ -127,7 +127,7 @@
 }
 
 .dateInput {
-  background: var(--color-surface-2, rgba(255, 255, 255, 0.03));
+  background: var(--set-raised);
   border: 1px solid var(--field-edge);
   border-radius: 6px;
   color: var(--text-bright);

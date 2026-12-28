@@ -194,7 +194,7 @@ export default function BrokerAccountHero({
   if (!isBroker) return null
 
   const marginUsed = brokerCash != null && brokerCash < 0 ? -brokerCash : 0
-  const curveColor = model && !model.up ? 'var(--loss, #e74c3c)' : 'var(--gain, #3cb868)'
+  const curveColor = model && !model.up ? 'var(--set-down)' : 'var(--set-up)'
 
   // Scrub state → what the headline shows.
   const scrubbing = scrub != null && model && series[scrub]
@@ -354,7 +354,7 @@ export default function BrokerAccountHero({
               </defs>
               {/* period-open baseline (dotted) */}
               <line x1="0" y1={model.baselineY} x2="100" y2={model.baselineY}
-                    stroke="var(--text-muted, #8a8a8a)" strokeWidth="1" strokeDasharray="2 3"
+                    stroke="var(--text-muted)" strokeWidth="1" strokeDasharray="2 3"
                     vectorEffect="non-scaling-stroke" opacity="0.4" />
               <path d={model.area} fill="url(#heroFill)" />
               <path

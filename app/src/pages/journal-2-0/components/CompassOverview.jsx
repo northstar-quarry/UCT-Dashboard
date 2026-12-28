@@ -16,12 +16,13 @@
 import UIcon from '../../../components/ui/UIcon'
 import { renderInlineMarkdown } from '../../../lib/inlineMarkdown'
 import { dateWord } from '../../../lib/journal-2-0'
+import { tint } from '../lib/tint'
 
 // A result in dollars: its sign first, its thousands grouped, coloured only when there is one ("+$5,010", "-$748", "$0").
 function Net({ value }) {
   const n = Math.round(value)
   return (
-    <span data-private style={{ marginLeft: 4, color: n > 0 ? 'var(--gain, #22c55e)' : n < 0 ? 'var(--loss, #ef4444)' : undefined }}>
+    <span data-private style={{ marginLeft: 4, color: n > 0 ? 'var(--set-up)' : n < 0 ? 'var(--set-down)' : undefined }}>
       {`${n > 0 ? '+' : n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`}
     </span>
   )
@@ -49,7 +50,7 @@ export default function CompassOverview({ overview, onScrollToProfile, quiet = f
 
   return (
     <section style={{
-      background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
+      background: 'var(--bg-elevated)',
       border: '1px solid var(--border)',
       borderRadius: 8,
       padding: '12px 16px',
@@ -68,7 +69,7 @@ export default function CompassOverview({ overview, onScrollToProfile, quiet = f
               separator dangles when the next one is absent. */}
           {regime && <span>Exposure backdrop: <strong style={{ color: 'var(--text-bright)' }}>{String(regime).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())}</strong></span>}
           {active_interventions_count > 0 && (
-            <span style={{ color: 'var(--loss, #ef4444)' }}>
+            <span style={{ color: 'var(--set-bad)' }}>
               {active_interventions_count} alert{active_interventions_count === 1 ? '' : 's'}
             </span>
           )}
@@ -158,16 +159,16 @@ export default function CompassOverview({ overview, onScrollToProfile, quiet = f
             {recent_trade_reviews.map((r) => (
               <span key={r.id} style={{
                 fontSize: 11, padding: '2px 8px',
-                background: r.result === 'Win' ? 'rgba(34,197,94,0.10)' :
-                           r.result === 'Loss' ? 'rgba(239,68,68,0.10)' :
-                           'rgba(255,255,255,0.04)',
+                background: r.result === 'Win' ? tint('set-up', 10) :
+                           r.result === 'Loss' ? tint('set-down', 10) :
+                           'var(--set-soft)',
                 border: '1px solid var(--border)', borderRadius: 999,
               }}>
                 <strong>{r.symbol || '?'}</strong>
                 {typeof r.r_multiple === 'number' && (
                   <span style={{
                     marginLeft: 4,
-                    color: r.r_multiple >= 0 ? '#22c55e' : '#ef4444',
+                    color: r.r_multiple >= 0 ? 'var(--set-up)' : 'var(--set-down)',
                   }}>
                     {r.r_multiple >= 0 ? '+' : ''}{r.r_multiple.toFixed(1)}R
                   </span>

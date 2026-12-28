@@ -147,7 +147,7 @@
   overflow-wrap: anywhere;
 }
 .up {
-  color: var(--color-success, #4ade80);
+  color: var(--set-good);
 }
 .down {
   color: var(--danger-ink);

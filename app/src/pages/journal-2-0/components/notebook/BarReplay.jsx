@@ -40,6 +40,7 @@ import { resolveShowExtended } from '../../../../utils/viewSession'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import { reportError } from '../../../../lib/errorBeacon'
 import styles from './BarReplay.module.css'
+import { resolveThemeColor } from '../../../../lib/theme'
 
 // The chart engine loads when a replay opens, never with the page that offers one.
 const ReplayChart = lazyLeaf(() => import('./ReplayChart'))
@@ -79,8 +80,7 @@ const reducedMotion = () => typeof window !== 'undefined'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // A canvas cannot paint `var(--accent)`: the token's value, for a line with no colour of its own.
-const accentColor = () => (typeof window !== 'undefined'
-  ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() : '') || '#c9a84c'
+const accentColor = () => resolveThemeColor('--accent', '#dcbb5e')
 
 export default function BarReplay({
   symbol, tf, title, tfNote, windowBars, priceLines = [], markersAt = null, statusAt = null,

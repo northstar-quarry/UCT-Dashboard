@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { outcomeModel, buildTradeMarkers, hasDateOnlyFill, neighborIds } from './tradePageModel'
+import { tradeInk } from '../../lib/tradeInk'
 
 const emptyFilters = () => ({
   dateFrom: '', dateTo: '', symbol: '', sides: new Set(), setups: new Set(),
@@ -108,9 +109,11 @@ describe('buildTradeMarkers', () => {
   it('colors the exit marker by result', () => {
     const exit = (result) => buildTradeMarkers({ ...base, result }, 'D').markers
       .find((mk) => mk.text.startsWith('SELL'))
-    expect(exit('Win').color).toBe('#22c55e')
-    expect(exit('Loss').color).toBe('#ef4444')
-    expect(exit('BE').color).toBe('#eab308')
+    const ink = tradeInk()
+    expect(exit('Win').color).toBe(ink.win)
+    expect(exit('Loss').color).toBe(ink.loss)
+    expect(exit('BE').color).toBe(ink.flat)
+    expect(new Set([ink.win, ink.loss, ink.flat]).size).toBe(3)
   })
 
   it('draws entry + stop price lines; the no-stop case draws only entry', () => {
@@ -128,16 +131,16 @@ describe('buildTradeMarkers', () => {
     expect(buildTradeMarkers(base, null)).toEqual({ markers: [], priceLines: [] })
   })
 
-  it('adds MFE (green) + MAE (red) price lines when a real excursion is passed', () => {
+  it('adds MFE (best) + MAE (worst) price lines when a real excursion is passed', () => {
     const { priceLines } = buildTradeMarkers(
       { ...base, result: 'Win' }, 'D',
       { mfePrice: 65, maePrice: 48, dataQuality: 'intraday_5m' },
     )
     const byTitle = Object.fromEntries(priceLines.map((l) => [l.title, l]))
     expect(byTitle.MFE.price).toBe(65)
-    expect(byTitle.MFE.color).toBe('#22c55e')
+    expect(byTitle.MFE.color).toBe(tradeInk().best)
     expect(byTitle.MAE.price).toBe(48)
-    expect(byTitle.MAE.color).toBe('#ef4444')
+    expect(byTitle.MAE.color).toBe(tradeInk().worst)
     // entry + stop still present
     expect(priceLines.map((l) => l.title).sort()).toEqual(['Entry', 'MAE', 'MFE', 'Stop'])
   })

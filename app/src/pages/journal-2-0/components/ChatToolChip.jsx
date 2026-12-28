@@ -46,7 +46,7 @@ export default function ChatToolChip({ toolCall, toolResult, summary }) {
       {open && (
         <pre style={{
           marginTop: 4, padding: 8, fontSize: 10, lineHeight: 1.4,
-          background: 'rgba(0,0,0,0.4)', border: '1px solid var(--border)',
+          background: 'var(--set-well)', border: '1px solid var(--border)',
           borderRadius: 6, maxWidth: 600, overflow: 'auto',
         }}>
           {JSON.stringify({ args: toolCall.args, result: toolResult?.result }, null, 2)}

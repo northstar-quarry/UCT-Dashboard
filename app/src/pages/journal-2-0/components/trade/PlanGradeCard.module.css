@@ -1,8 +1,8 @@
 /* Wave 13 lane 13A — Plan vs execution card on the closed-trade page. */
 .card {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
+  background: var(--bg-surface);
   padding: 14px 16px;
   margin: 16px 0;
 }
@@ -12,10 +12,10 @@
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
-.muted { color: var(--text-muted, #8a8a8a); font-size: 13px; margin: 0; }
+.muted { color: var(--text-muted); font-size: 13px; margin: 0; }
 .error { color: var(--error-ink); font-size: 13px; margin: 8px 0 0; }
 
 .statusLine {
@@ -25,7 +25,7 @@
   gap: 8px;
   margin: 0 0 8px;
   font-size: 13px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .chip {
@@ -38,10 +38,10 @@
 }
 .chipUnplanned {
   background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
-.source { margin: 0 0 10px; font-size: 13px; color: var(--text, #e8e6e1); }
+.source { margin: 0 0 10px; font-size: 13px; color: var(--text); }
 
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .check {
@@ -50,35 +50,35 @@
   align-items: baseline;
   gap: 10px;
   padding: 6px 0;
-  border-top: 1px solid var(--border, #2a2a2e);
+  border-top: 1px solid var(--border);
   font-size: 13px;
 }
 .check:first-child { border-top: 0; }
-.checkName { color: var(--text-muted, #8a8a8a); font-weight: 600; }
+.checkName { color: var(--text-muted); font-weight: 600; }
 .verdict { font-weight: 600; }
-.checkDetail { color: var(--text-muted, #8a8a8a); font-variant-numeric: tabular-nums; }
-.tone_good { color: var(--gain, #22c55e); }
+.checkDetail { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tone_good { color: var(--set-up); }
 .tone_bad { color: var(--danger-ink); }
-.tone_warn { color: var(--warn, #d4a017); }
-.tone_muted { color: var(--text-muted, #8a8a8a); }
+.tone_warn { color: var(--warn); }
+.tone_muted { color: var(--text-muted); }
 
 .labels { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .label {
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--border, #2a2a2e);
-  color: var(--text-muted, #8a8a8a);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
 }
 
-.frozen { margin: 10px 0 0; font-size: 12px; color: var(--text-muted, #8a8a8a); }
+.frozen { margin: 10px 0 0; font-size: 12px; color: var(--text-muted); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .actionBtn,
 .setupChip {
   border: 0;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   border-radius: var(--radius-md, 8px);
   padding: 6px 12px;
   font-size: 13px;
@@ -93,7 +93,7 @@
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent, #dcbb5e);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
   text-decoration: underline;
@@ -107,16 +107,16 @@
   gap: 2px;
   width: 100%;
   text-align: left;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   border-radius: var(--radius-md, 8px);
   padding: 8px 10px;
   cursor: pointer;
 }
 .candidate:hover:not(:disabled) { border-color: var(--border-accent); }
 .candidateTitle { font-size: 13px; font-weight: 600; }
-.candidateMeta { font-size: 12px; color: var(--text-muted, #8a8a8a); }
+.candidateMeta { font-size: 12px; color: var(--text-muted); }
 
 /* Touch tier (phone AND tablet): every control a finger can hit is at least --tap-min. */
 @media (max-width: 1024px) {

@@ -56,7 +56,11 @@ function SaveLook({ looks, onSave }) {
   )
 }
 
-export default function BoardPage({ ms }) {
+// `menus`: 'theme' where the page it is on wears the member's theme (components/chart/menusOf.js).
+// `skip`: settings (boardDensity.js LOOK_SETTINGS ids) that would change nothing on the page it is on.
+// `words`: { colors, own, ownHint } where "Colors" and "Each widget its own" would say the wrong thing (the Journal, whose
+// widgets wear the app's theme until they are given another).
+export default function BoardPage({ ms, menus, skip, words = null }) {
   const look = useWidgetLook()
   const ws = useWorkspace()
   const [gallery, setGallery] = useState(false)
@@ -75,7 +79,7 @@ export default function BoardPage({ ms }) {
     ...(canMatch ? [{ value: 'chart', label: 'Match my chart' }] : []),
     ...(theme ? [{ value: 'theme', label: `UCT theme: ${theme.name}` }] : []),
     ...(applyAll ? [{ value: 'pick', label: theme ? 'Another UCT theme…' : 'A UCT theme…' }] : []),
-    { value: 'own', label: 'Each widget its own' },
+    { value: 'own', label: words?.own || 'Each widget its own' },
   ]
   const pickColors = (v) => {
     if (v === 'pick') { setGallery(true); return }
@@ -102,8 +106,8 @@ export default function BoardPage({ ms }) {
       <div className={`${ms.card} ${styles.card}`}>
         <div className={`${ms.field} ${styles.row}`} data-testid="board-colors">
           <span className={styles.rowText}>
-            <span className={ms.fieldLabel}>Colors</span>
-            <span className={styles.rowHint}>{COLOR_HINTS[colors]}</span>
+            <span className={ms.fieldLabel}>{words?.colors || 'Colors'}</span>
+            <span className={styles.rowHint}>{(colors === 'own' && words?.ownHint) || COLOR_HINTS[colors]}</span>
           </span>
           <ChoiceMenu guide="widgetSettings.boardTheme" ariaLabel="Colors for every widget" value={colors} options={colorOptions} onChange={pickColors} />
         </div>
@@ -140,11 +144,11 @@ export default function BoardPage({ ms }) {
           <span className={styles.moreSub}>{own ? 'your own mix, setting by setting' : 'build your own, setting by setting'}</span>
           {!own && <UIcon name="chevronDown" size={13} gold={false} className={customOpen ? styles.chevOpen : styles.chev} />}
         </button>
-        {customOpen && <WidgetSettingsSection ms={ms} part="more" />}
+        {customOpen && <WidgetSettingsSection ms={ms} part="more" skip={skip} />}
       </div>
 
       {applyAll && (
-        <ChartThemesModal open={gallery} variant="board" onClose={() => setGallery(false)} onApply={applyTheme} />
+        <ChartThemesModal menus={menus} open={gallery} variant="board" onClose={() => setGallery(false)} onApply={applyTheme} />
       )}
     </div>
   )

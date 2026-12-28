@@ -17,17 +17,17 @@
   min-width: 0;
   max-width: 100%;
   padding: 6px 10px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
-  color: var(--text, #e8e6e1);
+  background: var(--set-well);
+  color: var(--text);
   font-size: 13px;
   cursor: pointer;
 }
 
 .scopeNote {
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .grid {
@@ -41,9 +41,9 @@
 }
 
 .card {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  background: var(--surface-1, #101013);
+  background: var(--set-well);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
@@ -70,7 +70,7 @@
 .iconBtn {
   border: none;
   background: transparent;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   font-size: 13px;
   cursor: pointer;
   padding: 2px 5px;
@@ -94,25 +94,25 @@
 
 .statLabel {
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .statValue {
   font-size: 16px;
   font-weight: 700;
-  color: var(--text-bright, #e8e6e1);
+  color: var(--text-bright);
 }
 
-.neg { color: var(--loss); }
-.card [data-tone='up'] { color: var(--gain); }
-.card [data-tone='down'] { color: var(--loss); }
+.neg { color: var(--set-down); }
+.card [data-tone='up'] { color: var(--set-up); }
+.card [data-tone='down'] { color: var(--set-down); }
 
 .gateNote {
   grid-column: 1 / -1;
   margin: 2px 0 0;
   font-size: 11.5px;
   font-style: italic;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .tables { display: flex; flex-direction: column; gap: 10px; }
@@ -122,7 +122,7 @@
 .miniTitle {
   margin: 0 0 4px;
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .miniTable {
@@ -135,13 +135,13 @@
   text-align: left;
   padding: 3px 8px 3px 0;
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
-  border-bottom: 1px solid var(--border, #2a2a2e);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
 }
 
 .miniTable td {
   padding: 4px 8px 4px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid var(--set-line);
 }
 
 /* Numbers line up on the right, their heads over them. */
@@ -161,7 +161,7 @@
 .kpiName {
   flex: 0 0 auto;
   font-size: 13px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -181,10 +181,10 @@
 .kpiInput {
   flex: 1 1 90px;
   padding: 6px 10px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
-  background: var(--surface-2, #16161a);
-  color: var(--text, #e8e6e1);
+  background: var(--set-raised);
+  color: var(--text);
   font-size: 12.5px;
   min-width: 0;
 }
@@ -193,10 +193,10 @@
 
 .addBtn {
   padding: 6px 14px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
-  color: var(--text, #e8e6e1);
+  background: var(--set-well);
+  color: var(--text);
   font-size: 12.5px;
   cursor: pointer;
 }
@@ -206,20 +206,20 @@
 .vocab {
   margin: 0;
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
-.err { color: var(--error); font-size: 12.5px; }
-.hint { color: var(--text-muted, #8a8a8a); font-size: 13px; margin: 0; }
+.err { color: var(--error-ink); font-size: 12.5px; }
+.hint { color: var(--text-muted); font-size: 13px; margin: 0; }
 
 
 .periodSelect {
   padding: 2px 6px;
   font-size: 11px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
-  background: var(--surface-2, #16161a);
-  color: var(--text-muted, #8a8a8a);
+  background: var(--set-raised);
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -228,7 +228,7 @@
 .kpiPeriod {
   font-size: 11px;
   font-weight: 500;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .card[draggable='true'] { cursor: grab; }
@@ -248,33 +248,33 @@
 :global([data-jboard-part]) .card {
   border-color: transparent;
   border-radius: 9px;
-  background: rgba(248, 247, 243, 0.035);
+  background: color-mix(in srgb, var(--set-tint) 3.5%, transparent);
 }
 :global([data-jboard-part]) .cardTitle {
-  color: #c9c6be;
+  color: var(--set-rest);
 }
 :global([data-jboard-part]) .kpiValue {
-  color: #f8f7f3;
+  color: var(--set-bright);
 }
 :global([data-jboard-part]) .addSelect,
 :global([data-jboard-part]) .kpiInput,
 :global([data-jboard-part]) .periodSelect {
   border-color: transparent;
   border-radius: 7px;
-  background: #0f1012;
+  background: var(--set-well);
 }
 :global([data-jboard-part]) .addBtn {
   border-color: transparent;
   border-radius: 7px;
-  background: rgba(248, 247, 243, 0.06);
+  background: var(--set-soft);
 }
 :global([data-jboard-part]) .addBtn:hover,
 :global([data-jboard-part]) .periodSelect:hover {
   border-color: transparent;
-  color: #f8f7f3;
-  background: rgba(248, 247, 243, 0.11);
+  color: var(--set-bright);
+  background: var(--set-soft-hi);
 }
 :global([data-jboard-part]) .iconBtn:hover {
-  color: #ededed;
-  background: rgba(248, 247, 243, 0.07);
+  color: var(--set-text);
+  background: var(--set-soft);
 }

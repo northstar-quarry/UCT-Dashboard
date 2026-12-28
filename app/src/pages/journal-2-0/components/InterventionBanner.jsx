@@ -8,11 +8,12 @@
 
 import UIcon from '../../../components/ui/UIcon'
 import PrivateDollars from '../../../components/a11y/PrivateDollars'
+import { tint } from '../lib/tint'
 
 const STYLES = {
-  info: { bg: 'rgba(59,130,246,0.10)', border: 'rgba(59,130,246,0.5)', icon: 'sparkle' },
-  warning: { bg: 'rgba(201,168,76,0.12)', border: 'rgba(201,168,76,0.55)', icon: 'warning' },
-  danger: { bg: 'rgba(239,68,68,0.10)', border: 'rgba(239,68,68,0.55)', icon: 'noEntry' },
+  info: { bg: tint('set-blue', 10), border: tint('set-blue', 50), icon: 'sparkle' },
+  warning: { bg: tint('set-warn', 12), border: tint('set-warn', 55), icon: 'warning' },
+  danger: { bg: tint('set-bad', 10), border: tint('set-bad', 55), icon: 'noEntry' },
 }
 
 export default function InterventionBanner({ interventions = [], onDismiss }) {

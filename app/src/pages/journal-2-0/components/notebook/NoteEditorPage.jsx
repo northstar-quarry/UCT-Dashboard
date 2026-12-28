@@ -704,7 +704,7 @@ export function CaptureInboxTray({ editor, onPlaced }) {
     <div data-export-exclude style={{
       display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8,
       margin: '8px 0 4px', padding: '7px 10px', borderRadius: 8,
-      border: '1px solid var(--border, #2a2a2a)', background: 'var(--panel, #101010)',
+      border: '1px solid var(--border)', background: 'var(--set-raised)',
       fontSize: 12,
     }}>
       <span style={{ color: 'var(--text-bright)', fontWeight: 700 }}>
@@ -719,12 +719,12 @@ export function CaptureInboxTray({ editor, onPlaced }) {
               onClick={() => place(cap)}
               title={`Insert at cursor${cap.capturedAt ? ` — captured ${new Date(cap.capturedAt).toLocaleDateString()}` : ''}`}
               style={{
-                background: 'none', border: '1px solid var(--border, #333)', borderRadius: 6,
-                color: 'var(--text, #cfcfcf)', padding: '2px 8px', cursor: 'pointer', font: 'inherit',
+                background: 'none', border: '1px solid var(--border)', borderRadius: 6,
+                color: 'var(--text)', padding: '2px 8px', cursor: 'pointer', font: 'inherit',
               }}
             >
               {cap.searchText || cap.widgetId}
-              {age && <span style={{ color: 'var(--text-dim, #777)', marginLeft: 5, fontSize: 11 }}>· {age}</span>}
+              {age && <span style={{ color: 'var(--text-dim)', marginLeft: 5, fontSize: 11 }}>· {age}</span>}
             </button>
             <button
               type="button"
@@ -732,7 +732,7 @@ export function CaptureInboxTray({ editor, onPlaced }) {
               aria-label={confirmId === cap.id ? 'Confirm discard' : 'Discard capture'}
               style={confirmId === cap.id
                 ? { background: 'none', border: '1px solid var(--border-accent)', borderRadius: 6, color: 'var(--text-bright)', padding: '2px 7px', cursor: 'pointer', font: 'inherit', fontSize: 11 }
-                : { background: 'none', border: 'none', color: 'var(--text-dim, #777)', cursor: 'pointer', font: 'inherit' }}
+                : { background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', font: 'inherit' }}
             >
               {confirmId === cap.id ? 'Discard?' : <UIcon name="x" size={12} gold={false} />}
             </button>

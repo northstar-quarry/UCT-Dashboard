@@ -5,6 +5,8 @@ import useChartSurfaceSettings from '../../../../components/chart/pane/useChartS
 import { embedAutoCaption, etTodayIso } from '../../lib/widgetEmbedCore'
 import { etDayOf } from '../../lib/calendar'
 import { colorPlanAnnotations } from '../../lib/planColors'
+import { canvasOf } from '../../lib/useChartCanvas'
+import { useThemeVersion } from '../../../../lib/theme'
 
 // A ts param (epoch seconds or 'YYYY-MM-DD') → the ET SESSION day the cutoff
 // speaks. ⛔ Never toISOString(): UTC flips to the next calendar day at
@@ -73,7 +75,7 @@ function ChartEmbed({
     openSettings: () => paneRef.current?.openSettings?.(),
     openSymbolSearch: (text) => paneRef.current?.openSymbolSearch?.(text) === true,
   }), [])
-  const { ownChartSource, write } = useChartSurfaceSettings()
+  const { ownChartSource, write, canvasCs } = useChartSurfaceSettings()
   // One identity each: ChartPane is memoized on its props, and the host rebuilds these every render.
   const doors = useRef(null)
   doors.current = { onLookEdited, onSymbolChange, onTfChange }
@@ -105,7 +107,9 @@ function ChartEmbed({
   // VIS-5 (issue 20): a line with a plan role is drawn in its role's colour (entry gold, stop --loss, target
   // --gain), the same language as the board and the plan panel; it was always the drawing's own gold.
   const rawAnnotations = attrs?.annotations
-  const annotations = useMemo(() => colorPlanAnnotations(Array.isArray(rawAnnotations) ? rawAnnotations : []), [rawAnnotations])
+  const theme = useThemeVersion(), canvas = canvasOf(canvasCs)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `theme`: the colours are read off the page
+  const annotations = useMemo(() => colorPlanAnnotations(Array.isArray(rawAnnotations) ? rawAnnotations : [], canvas), [rawAnnotations, canvas, theme])
   // Stable per-embed id so an embed ignores its own broadcasts (the
   // ChartWidget idiom — the bus is deliberately NOT React state).
   const embedIdRef = useRef(null)

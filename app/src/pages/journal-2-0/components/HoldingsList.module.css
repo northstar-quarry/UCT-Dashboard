@@ -15,7 +15,7 @@
   margin: 0;
   font-size: 15px;
   font-weight: 700;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   letter-spacing: 0.2px;
 }
 
@@ -25,36 +25,25 @@
   gap: 6px;
 }
 
-.sortSelect {
-  background: var(--surface-2, #17171a);
-  color: var(--text-muted, #8a8a8a);
-  border: 1px solid var(--border, #2a2a2e);
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-  padding: 4px 10px;
-  cursor: pointer;
-}
+.sortLabel { font-size: 12px; color: var(--text-muted); }
 
+/* The size of the list beside it (ChoiceMenu.module.css), on touch too, where both are pressed as 44. */
 .dirBtn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 1px solid var(--border, #2a2a2e);
-  background: var(--surface-2, #17171a);
-  color: var(--text-bright);
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--set-soft);
+  color: var(--set-dim);
   cursor: pointer;
 }
-
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+.dirBtn:hover { background: var(--set-soft-hi); }
+@media (max-width: 1024px) {
+  .dirBtn::after { content: ''; position: absolute; inset: -8px; }
 }
 
 .rows {
@@ -70,7 +59,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 4px;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+  border-bottom: 1px solid var(--set-line);
 }
 
 li:last-child > .row {
@@ -86,7 +75,7 @@ li:last-child > .row {
 }
 
 .rowLink:hover {
-  background: var(--surface-2, rgba(255, 255, 255, 0.03));
+  background: var(--set-raised);
 }
 
 /* A row that carries a thesis chip (lane FIN-A11Y, I-3): the link is a sibling that
@@ -125,12 +114,12 @@ button.rowCover { border: 0; background: transparent; padding: 0; }
 .sym {
   font-weight: 700;
   font-size: 14px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .shares {
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .spark {
@@ -166,52 +155,41 @@ button.rowCover { border: 0; background: transparent; padding: 0; }
 }
 
 .pillUp {
-  background: var(--gain, #22c55e);
-  color: var(--bg);
+  background: var(--gain);
+  color: var(--on-gain);
 }
 
 .pillDown {
-  background: var(--loss, #ef4444);
-  color: var(--text-bright);
+  background: var(--loss);
+  color: var(--on-loss);
 }
 
 .pillFlat {
-  background: var(--surface-2, #17171a);
-  color: var(--text-muted, #8a8a8a);
-  border: 1px solid var(--border, #2a2a2e);
+  background: var(--set-raised);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
 }
 
 .today {
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .optValue {
   font-size: 13px;
   font-weight: 700;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
-.pos { color: var(--gain, #22c55e); }
-.neg { color: var(--loss, #ef4444); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 
-/* Phone: drop the sparkline so ticker + pill keep breathing room;
-   sort controls grow to tap size. */
+/* Phone: drop the sparkline so ticker + pill keep breathing room. */
 @media (max-width: 640px) {
   .spark { display: none; }
   .row { gap: 10px; }
-
-  .sortSelect {
-    min-height: var(--tap-min, 44px);
-    padding: 4px 14px;
-  }
-
-  .dirBtn {
-    width: var(--tap-min, 44px);
-    height: var(--tap-min, 44px);
-  }
 }
 
 /* Live tick flash — one-shot brightness pulse in the direction of the move. */
@@ -224,12 +202,12 @@ button.rowCover { border: 0; background: transparent; padding: 0; }
 }
 
 @keyframes pillFlashUp {
-  0% { filter: brightness(1.55); box-shadow: 0 0 14px rgba(34, 197, 94, 0.55); }
+  0% { filter: brightness(1.55); box-shadow: 0 0 14px color-mix(in srgb, var(--set-up) 55%, transparent); }
   100% { filter: brightness(1); box-shadow: none; }
 }
 
 @keyframes pillFlashDown {
-  0% { filter: brightness(1.55); box-shadow: 0 0 14px rgba(239, 68, 68, 0.55); }
+  0% { filter: brightness(1.55); box-shadow: 0 0 14px color-mix(in srgb, var(--set-down) 55%, transparent); }
   100% { filter: brightness(1); box-shadow: none; }
 }
 
@@ -256,34 +234,6 @@ button.rowCover { border: 0; background: transparent; padding: 0; }
   }
 }
 
-/* ── Inside a Journal board widget (UCT Signature): the sort is a quiet control like the board's own; gold is only ever
-   what is chosen. ── */
-:global([data-jboard-part]) .sortSelect,
-:global([data-jboard-part]) .dirBtn {
-  border: 0;
-  border-radius: 6px;
-  background: rgba(248, 247, 243, 0.06);
-  color: #ededed;
-}
-:global([data-jboard-part]) .sortSelect option {
-  background: #111214;
-}
-:global([data-jboard-part]) .dirBtn {
-  color: #a9a59b;
-}
-:global([data-jboard-part]) :is(.sortSelect, .dirBtn):hover {
-  background: rgba(248, 247, 243, 0.11);
-}
-
-/* TOUCH TIER (<=1024px) -- generated ------------------------------------------
-   These selectors are declared finger targets by the PHONE block(s)
-   in this file and nowhere else, so the TABLET tier (641-1024) -- which
-   breakpoints.css calls TOUCH -- sat under the 44px `--tap-min` floor.
-   Only the finger-target declarations are repeated here; the phone
-   LAYOUT (padding, font-size, flex, overflow) deliberately does not
-   travel. Rail: app/src/styles/tapFloor.test.js. */
-@media (max-width: 1024px) {
-  .sortSelect {
-    min-height: var(--tap-min, 44px);
-  }
-}
+/* ── Inside a Journal board widget: the card's name is the heading, this is a word over its rows. ── */
+:global([data-jboard-part]) .sectionTitle { font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--set-dim); }
+:global([data-jboard-part]) .wrap { gap: 14px; }

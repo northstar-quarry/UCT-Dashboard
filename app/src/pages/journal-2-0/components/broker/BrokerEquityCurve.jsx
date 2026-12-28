@@ -15,6 +15,8 @@
 import { useMemo, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
+import { withAlpha } from '../../../../lib/theme'
+import { useChartInk } from '../../lib/chartInk'
 import styles from './BrokerEquityCurve.module.css'
 
 const fetcher = (url) =>
@@ -30,15 +32,11 @@ const RANGES = [
   { key: 'ALL', days: 1830 },
 ]
 
-const GOLD = '#c9a84c'
-const GREEN = '#3cb868'
-const RED = '#e74c3c'
-const MUTED = '#8a8a8a'
-
 const usd = (v) => (v == null ? '—' : `$${Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}`)
 
 export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }) {
   const [range, setRange] = useState('3M')
+  const ink = useChartInk()
   const days = RANGES.find((r) => r.key === range)?.days ?? 93
 
   const { data } = useMobileSWR(
@@ -54,7 +52,7 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
     const first = equity.find((v) => v != null)
     const last = [...equity].reverse().find((v) => v != null)
     const up = last != null && first != null && last >= first
-    const lineColor = up ? GREEN : RED
+    const lineColor = up ? ink.up : ink.down
 
     // Live "now" point — dashed, separate series, never merged into history.
     let liveSeries = null
@@ -70,9 +68,9 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
       grid: { left: 8, right: 12, top: 12, bottom: 24, containLabel: true },
       tooltip: {
         trigger: 'axis',
-        backgroundColor: '#101013',
-        borderColor: '#2a2a2e',
-        textStyle: { color: '#e8e6e1', fontSize: 12 },
+        backgroundColor: ink.raised,
+        borderColor: ink.edge,
+        textStyle: { color: ink.bright, fontSize: 12 },
         formatter: (params) => {
           const p = points[params[0]?.dataIndex]
           if (!p) {
@@ -84,13 +82,13 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
       },
       xAxis: {
         type: 'category', data: dates, boundaryGap: false,
-        axisLine: { lineStyle: { color: '#2a2a2e' } },
-        axisLabel: { color: MUTED, fontSize: 10 },
+        axisLine: { lineStyle: { color: ink.edge } },
+        axisLabel: { color: ink.text, fontSize: 10 },
       },
       yAxis: {
         type: 'value', scale: true,
-        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
-        axisLabel: { color: MUTED, fontSize: 10, formatter: (v) => `$${/* privacy: chart axis; the chart is blurred (data-private-chart) */ (v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` },
+        splitLine: { lineStyle: { color: ink.rule } },
+        axisLabel: { color: ink.text, fontSize: 10, formatter: (v) => `$${/* privacy: chart axis; the chart is blurred (data-private-chart) */ (v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` },
       },
       series: [
         {
@@ -101,8 +99,8 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
             color: {
               type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
               colorStops: [
-                { offset: 0, color: up ? 'rgba(60,184,104,0.25)' : 'rgba(231,76,60,0.25)' },
-                { offset: 1, color: 'rgba(0,0,0,0)' },
+                { offset: 0, color: withAlpha(lineColor, 0.25) },
+                { offset: 1, color: withAlpha(lineColor, 0) },
               ],
             },
           },
@@ -110,12 +108,12 @@ export default function BrokerEquityCurve({ liveNetLiq = null, compact = false }
         ...(liveSeries ? [{
           name: 'Live', type: 'line', data: liveSeries, connectNulls: true,
           symbol: 'circle', symbolSize: 7,
-          lineStyle: { color: GOLD, type: 'dashed' },
-          itemStyle: { color: GOLD },
+          lineStyle: { color: ink.gold, type: 'dashed' },
+          itemStyle: { color: ink.gold },
         }] : []),
       ],
     }
-  }, [points, liveNetLiq])
+  }, [points, liveNetLiq, ink])
 
   if (!option) return null
 

@@ -50,7 +50,7 @@
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--set-shadow-card);
 }
 .menuItem {
   font: inherit;

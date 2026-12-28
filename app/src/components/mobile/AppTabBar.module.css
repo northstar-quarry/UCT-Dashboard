@@ -95,3 +95,7 @@
 @media (hover: hover) {
   .tab:not([aria-current='page']):hover { color: var(--m-ink); }
 }
+
+/* A light theme's bar is light, like the bar at the top of the page (MobileNav.module.css). On the graphite plate the tab
+   you are on was that theme's dark gold on near-black (2.9:1). */
+:global([data-theme='light']) .bar { --m-ink: var(--text-bright); --m-ink-2: var(--text-muted); background: var(--bg-surface); }

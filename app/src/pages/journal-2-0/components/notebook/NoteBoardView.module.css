@@ -156,7 +156,7 @@
 /* The drop target has to be visible while a card is in the air. */
 .columnOver {
   border-color: var(--ut-gold);
-  background: rgba(201, 168, 76, 0.07);
+  background: color-mix(in srgb, var(--ut-gold) 7%, transparent);
 }
 
 .columnHead {
@@ -193,13 +193,13 @@
   background: var(--text-muted);
   flex: none;
 }
-.c_green  { background: #4ade80; }
-.c_red    { background: #f87171; }
-.c_amber  { background: #fbbf24; }
-.c_blue   { background: #7aa2c8; }
-.c_gray   { background: #7c848f; }
-.c_purple { background: #a78bfa; }
-.c_teal   { background: #2dd4bf; }
+.c_green  { background: var(--set-good); }
+.c_red    { background: var(--set-bad); }
+.c_amber  { background: var(--set-warn); }
+.c_blue   { background: var(--set-blue); }
+.c_gray   { background: var(--set-faint); }
+.c_purple { background: var(--set-violet); }
+.c_teal   { background: var(--set-teal); }
 
 .cards {
   display: flex;

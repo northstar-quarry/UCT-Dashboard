@@ -64,8 +64,8 @@ export default function NoTradeWindowsEditor({ value = [], onChange }) {
             style={{
               padding: '4px 10px',
               background: 'transparent',
-              border: '1px solid var(--loss, #ef4444)',
-              color: 'var(--loss, #ef4444)',
+              border: '1px solid var(--set-bad)',
+              color: 'var(--set-bad)',
               borderRadius: 6, fontSize: 12, cursor: 'pointer',
             }}
           >

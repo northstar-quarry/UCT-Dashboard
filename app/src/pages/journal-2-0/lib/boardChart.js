@@ -41,15 +41,16 @@ export function useBoardPickedId() {
 }
 
 const price = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null)
-const line = (at, color, title) => (price(at) ? [{ price: at, color, title }] : [])
-export const LINE = Object.freeze({ entry: '#c9c6be', stop: '#e8665a', exit: '#3fbf9a' })
+const line = (at, role, title) => (price(at) ? [{ price: at, role, title }] : [])
+/** The lines with their colours on, for a chart (lib/tradeInk.js). */
+export const inked = (lines, ink) => (lines || []).map(({ role, ...l }) => ({ ...l, color: ink[role] }))
 /** An open position on its chart: where it was bought and where it is stopped out. */
 export function positionLines(p) {
   if (!p) return []
-  return [...line(p.entryPrice, LINE.entry, 'Entry'), ...(hasNoRealStop(p) ? [] : line(activeStop(p), LINE.stop, 'Stop'))]
+  return [...line(p.entryPrice, 'entry', 'Entry'), ...(hasNoRealStop(p) ? [] : line(activeStop(p), 'stop', 'Stop'))]
 }
 /** A closed trade on its chart: in and out. */
-export const tradeLines = t => (t ? [...line(t.entryPrice, LINE.entry, 'In'), ...line(t.exitPrice, LINE.exit, 'Out')] : [])
+export const tradeLines = t => (t ? [...line(t.entryPrice, 'entry', 'In'), ...line(t.exitPrice, 'exit', 'Out')] : [])
 const dayOf = v => (/^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : null)
 export const pickOfPosition = p => ({ sym: p?.isOption ? p.underlying : p?.symbol, id: String(p?.id ?? ''), day: dayOf(p?.entryDate), lines: p?.isOption ? [] : positionLines(p) })
 export const pickOfTrade = t => ({ sym: t?.isOption ? t.underlying || t.symbol : t?.symbol, id: String(t?.id ?? ''), day: dayOf(t?.entryDate), lines: t?.isOption ? [] : tradeLines(t) })

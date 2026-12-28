@@ -9,7 +9,7 @@
   margin: 0;
   font-size: 15px;
   font-weight: 700;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   letter-spacing: 0.2px;
 }
 
@@ -22,7 +22,7 @@
 .perfLabel {
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   letter-spacing: 0.3px;
 }
 
@@ -37,10 +37,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px 14px;
-  background: var(--surface-1, #101013);
+  background: var(--set-well);
 }
 
 .cardLeft {
@@ -50,7 +50,7 @@
 .label {
   font-size: 13.5px;
   font-weight: 700;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -58,12 +58,12 @@
 
 .meta {
   font-size: 12px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   margin-top: 3px;
 }
 
 .dteSoon {
-  color: var(--loss, #ef4444);
+  color: var(--set-down);
   font-weight: 700;
 }
 
@@ -76,18 +76,18 @@
   font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .ret {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   margin-top: 2px;
 }
 
-.pos { color: var(--gain, #22c55e); }
-.neg { color: var(--loss, #ef4444); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 
 @media (max-width: 640px) {
   .grid {

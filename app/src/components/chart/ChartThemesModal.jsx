@@ -107,9 +107,10 @@ function isApplied(settings, theme) {
  * header. `onApply(theme, scope)` applies the theme's visual layer; `scope` is
  * 'one' (this chart) or 'all' (every chart in the layout — only offered when
  * `canApplyAll` is true). Applies and closes so the user immediately sees the
- * reskinned chart behind the (now dismissed) blur.
+ * reskinned chart behind the (now dismissed) blur. `menus`: 'theme' where the page that opens it
+ * wears the member's theme (menusOf.js); left out, the gallery is dark like every chart menu.
  */
-export default function ChartThemesModal({ open, onClose, onApply, canApplyAll = false, currentSettings = null, themeVars = null, variant = 'chart' }) {
+export default function ChartThemesModal({ open, onClose, onApply, canApplyAll = false, currentSettings = null, themeVars = null, variant = 'chart', menus = undefined }) {
   // 'widget' variant: opened from a non-chart widget's ⚙ settings. Same gallery, but
   // the copy reads "this widget" and the chart-only "All charts" scope is gone.
   // 'board' variant (owner 12-09): Widget settings → Board → Colors. Every pick themes every widget
@@ -156,7 +157,7 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
   const pick = (theme) => { onApply?.(theme, effScope); onClose?.() }
 
   return createPortal(
-    <div className={styles.backdrop} data-uct-theme-gallery onMouseDown={onClose} role="dialog" aria-modal="true" aria-label={isWidget ? 'UCT Themes' : 'UCT Chart Themes'}>
+    <div className={styles.backdrop} data-uct-theme-gallery data-menus={menus} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label={isWidget ? 'UCT Themes' : 'UCT Chart Themes'}>
       <div className={styles.panel} style={themeVars || undefined} onMouseDown={(e) => e.stopPropagation()}>
         <div className={styles.header}>
           <div className={styles.titleWrap}>

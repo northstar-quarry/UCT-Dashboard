@@ -92,7 +92,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md, 6px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--set-shadow-card);
   padding: 4px;
   display: flex;
   flex-direction: column;

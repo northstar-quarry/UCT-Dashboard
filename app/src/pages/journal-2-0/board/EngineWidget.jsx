@@ -51,7 +51,7 @@ const SIZED = new Set(['line', 'bar', 'list', 'table', 'scatter'])
 const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
 /** The frame body's own padding (top and bottom), the gap between a widget's blocks, and the least change in the
  *  room worth a re-layout. */
-const BODY_PAD = 22
+const BODY_PAD = 16
 const BLOCK_GAP = 8
 const TALL_STEP = 6
 /** A figure, its name and the line under it need about this much; a shorter frame (a card two rows tall) draws the figure

@@ -15,6 +15,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import { Link, useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { useTradeInk } from '../../lib/tradeInk'
 import ShareToFloor from '../../../../components/community/ShareToFloor'
 import useSWR from 'swr'
 import { SkeletonLine } from '../../../../components/Skeleton'
@@ -348,6 +349,7 @@ function TradeCardActions({ trade }) {
 }
 
 export default function TradeDetailPage() {
+  const ink = useTradeInk()   // its marks on the chart
   const onPhone = useIsPhone()
   const { id } = useParams()
   const navigate = useNavigate()
@@ -564,7 +566,7 @@ export default function TradeDetailPage() {
   // The markers' own reading of "a date and no time" (tradePageModel). A stored stamp always carries a 'T'
   // (midnight UTC), so the old test for a missing 'T' never showed the caption for a saved trade.
   const isDateOnly = hasDateOnlyFill(trade)
-  const chart = buildTradeMarkers(trade, tf, excursion)
+  const chart = buildTradeMarkers(trade, tf, excursion, ink)
   const isBroker = trade.source === 'broker'
 
   // Chart-footer legend hint: keep EFFICIENCY_TITLE while pending (null), swap
@@ -766,7 +768,7 @@ export default function TradeDetailPage() {
               hideJournalOverlay: this page draws ITS trade's markers via the
               markers/priceLines props; the auto j2 overlay (every trade on the
               symbol) would otherwise duplicate this trade + add unrelated ones. */}
-          <Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted, #8a8a8a)' }}>Loading chart…</div>}>
+          <Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>Loading chart…</div>}>
             <ChartPane
               sym={trade.symbol}
               tf={tf}

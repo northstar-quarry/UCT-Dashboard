@@ -16,6 +16,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import ReactECharts from 'echarts-for-react'
+import { withAlpha } from '../../lib/theme'
+import { useChartInk } from './lib/chartInk'
 import styles from './TrackRecordPage.module.css'
 
 const usd = (v) => (v == null ? '—' : `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}`)
@@ -26,6 +28,7 @@ export default function TrackRecordPage() {
   const { token } = useParams()
   const [data, setData] = useState(null)
   const [state, setState] = useState('loading')
+  const ink = useChartInk()
 
   useEffect(() => {
     let dead = false
@@ -54,15 +57,16 @@ export default function TrackRecordPage() {
   const s = data.stats || {}
   const up = (s.totalPnl ?? 0) >= 0
   const curve = data.curve || []
+  const line = up ? ink.up : ink.down
   const chartOption = curve.length >= 2 ? {
     grid: { left: 8, right: 12, top: 10, bottom: 22, containLabel: true },
-    tooltip: { trigger: 'axis', backgroundColor: '#101013', borderColor: '#2a2a2e', textStyle: { color: '#e8e6e1', fontSize: 12 } },
-    xAxis: { type: 'category', data: curve.map((p) => p.date), boundaryGap: false, axisLabel: { color: '#8a8a8a', fontSize: 10 }, axisLine: { lineStyle: { color: '#2a2a2e' } } },
-    yAxis: { type: 'value', scale: true, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }, axisLabel: { color: '#8a8a8a', fontSize: 10 } },
+    tooltip: { trigger: 'axis', backgroundColor: ink.raised, borderColor: ink.edge, textStyle: { color: ink.bright, fontSize: 12 } },
+    xAxis: { type: 'category', data: curve.map((p) => p.date), boundaryGap: false, axisLabel: { color: ink.text, fontSize: 10 }, axisLine: { lineStyle: { color: ink.edge } } },
+    yAxis: { type: 'value', scale: true, splitLine: { lineStyle: { color: ink.rule } }, axisLabel: { color: ink.text, fontSize: 10 } },
     series: [{
       type: 'line', data: curve.map((p) => p.equity), smooth: true, symbol: 'none',
-      lineStyle: { color: up ? '#22c55e' : '#ef4444', width: 2 },
-      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: up ? 'rgba(34,197,94,0.22)' : 'rgba(239,68,68,0.22)' }, { offset: 1, color: 'rgba(0,0,0,0)' }] } },
+      lineStyle: { color: line, width: 2 },
+      areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: withAlpha(line, 0.22) }, { offset: 1, color: withAlpha(line, 0) }] } },
     }],
   } : null
 

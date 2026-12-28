@@ -1,10 +1,11 @@
 /**
  * "+ Log trade" — persistent header action (Task A5).
  *
- * A single prominent header button that opens a small split menu with the two
- * kinds of manual entry J2 supports:
- *   - "Log open position"  → <AddPositionModal>  (POST /api/j2/positions)
- *   - "Log closed trade"   → <AddTradeModal>     (POST /api/j2/trades)
+ * A single prominent header button that opens a small menu with every way in:
+ *   - "Log open position"   → <AddPositionModal>  (POST /api/j2/positions)
+ *   - "Log closed trade"    → <AddTradeModal>     (POST /api/j2/trades)
+ *   - "Log option strategy" and "Import a CSV file" → components/LogExtraDialog.jsx
+ * On a Journal board it is the only one: the cards have no add buttons of their own.
  *
  * Reuses the existing modals + `useJ2SelectedAccount` (the account the new
  * row is attached to) + `useJ2Settings` (sizing/setup/stop defaults) — mirrors
@@ -12,10 +13,8 @@
  * the relevant SWR key so the Trades surface reflects the write immediately,
  * toasts, and navigates to the surface that now shows the row.
  *
- * The menu is a lightweight self-contained popover (backdrop + absolute panel)
- * — deliberately NOT ContextPopover, to keep it inline (no portal / no
- * visibility-hidden measurement / no first-paint-stale useIsTouch coupling) so
- * the two-choice split is deterministic across desktop + phone.
+ * In the older header the menu is a lightweight self-contained popover (backdrop +
+ * absolute panel); in the boards' bar it is the bar's own menu (board/MenuButton.jsx).
  *
  * No emoji — the "+" is a `UIcon` glyph (feedback_no_generic_emoji).
  */
@@ -27,6 +26,8 @@ import UIcon from '../../components/ui/UIcon'
 import useJ2Settings from './hooks/useJ2Settings'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import lazyChunk from './lib/lazyChunk'
+import MenuButton from './board/MenuButton'
+import { logChoices } from './lib/logChoices'
 import { invalidateJournal } from './lib/invalidateJournal'
 import Toast from './components/Toast'
 import styles from './JournalLayout.module.css'
@@ -40,6 +41,7 @@ import styles from './JournalLayout.module.css'
 // its own, so a second fetch failure takes the app's ordinary stale-chunk recovery.
 const AddPositionModal = lazyChunk(() => import('./components/AddPositionModal'))
 const AddTradeModal = lazyChunk(() => import('./components/AddTradeModal'))
+const LogExtraDialog = lazyChunk(() => import('./components/LogExtraDialog'))
 
 async function jsonPost(url, payload) {
   const res = await fetch(url, {
@@ -68,13 +70,13 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
   const { accountId, account, accounts } = useJ2SelectedAccount()
 
   const [menuOpen, setMenuOpen] = useState(false)
-  const [modal, setModal] = useState(null) // 'position' | 'trade' | null
+  const [modal, setModal] = useState(null) // 'position' | 'trade' | 'strategy' | 'import' | null
   const [toast, setToast] = useState(null)
 
   const acctName = account?.name || accounts?.[0]?.name
 
-  const openPosition = useCallback(() => { setMenuOpen(false); setModal('position') }, [])
   const openTrade = useCallback(() => { setMenuOpen(false); setModal('trade') }, [])
+  const choices = logChoices(settings, (kind) => { setMenuOpen(false); setModal(kind) })
   const closeModal = useCallback(() => setModal(null), [])
   useImperativeHandle(openRef, () => openTrade, [openTrade])
 
@@ -118,17 +120,19 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
 
   return (
     <div className={styles.logTradeWrap}>
-      <button
+      {buttonClass ? (
+        <MenuButton label="Log trade" menuLabel="Log a trade" title="Log a trade" testId="log-menu" className={buttonClass} icon="plus" size={14} items={choices}>Log trade</MenuButton>
+      ) : <button
         type="button"
-        className={buttonClass || styles.logTradeBtn}
+        className={styles.logTradeBtn}
         onClick={() => setMenuOpen((x) => !x)}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         title="Log a trade"
       >
-        <UIcon name="plus" size={15} gold={!buttonClass} aria-hidden="true" />
+        <UIcon name="plus" size={15} aria-hidden="true" />
         <span>Log trade</span>
-      </button>
+      </button>}
 
       {menuOpen && (
         <>
@@ -138,24 +142,12 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
             aria-hidden="true"
           />
           <div className={styles.menu} role="menu" aria-label="Log a trade">
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.menuItem}
-              onClick={openPosition}
-            >
-              <UIcon name="equity" size={14} gold={!buttonClass} aria-hidden="true" />
-              Log open position
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={styles.menuItem}
-              onClick={openTrade}
-            >
-              <UIcon name="journal" size={14} gold={!buttonClass} aria-hidden="true" />
-              Log closed trade
-            </button>
+            {choices.map(c => (
+              <button key={c.label} type="button" role="menuitem" className={styles.menuItem} onClick={c.run}>
+                <UIcon name={c.icon} size={14} aria-hidden="true" />
+                {c.label}
+              </button>
+            ))}
           </div>
         </>
       )}
@@ -181,6 +173,12 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
             accountName={acctName}
             accountId={accountId}
           />
+        </Suspense>
+      )}
+      {(modal === 'strategy' || modal === 'import') && settings && (
+        <Suspense fallback={null}>
+          <LogExtraDialog kind={modal} settings={settings} accountId={resolveAccountId({})} accountName={acctName} onClose={closeModal}
+            say={message => setToast({ message, tone: 'success' })} />
         </Suspense>
       )}
 

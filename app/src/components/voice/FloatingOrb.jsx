@@ -163,22 +163,29 @@ export default function FloatingOrb({ context = 'global' }) {
   // scroll tuck alone leaves the orb permanently over content. After IDLE_TUCK_MS
   // without the pointer/focus on the cluster, glide it into the nearest edge
   // leaving a small sliver; hover/tap/focus glides it back out.
+  // The Journal is figures from edge to edge: there the orb starts out of the way, and after use goes back sooner. It lay
+  // over the last column of the corner card for its first four seconds on every board (2026-12-28).
+  const onJournal = pathname.startsWith('/journal')
   const [hovered, setHovered] = useState(false)
-  const [idleTucked, setIdleTucked] = useState(touchWidth)
+  const [idleTucked, setIdleTucked] = useState(() => onJournal || touchWidth())
   const idleTimerRef = useRef(null)
+  const inUseRef = useRef(false)
   // A live session or drag pins the orb out; while the coachmark is up, the button it
   // tells the member to tap stays out where they can see it.
   const inSessionLive = voice.mode === 'c' && voice.status !== 'idle' && voice.status !== 'error'
   const tuckBlocked = hovered || inSessionLive || dragging || coachmarkOn
   useEffect(() => {
     if (tuckBlocked) {
+      inUseRef.current = true
       clearTimeout(idleTimerRef.current)
       setIdleTucked(false)
       return undefined
     }
-    idleTimerRef.current = setTimeout(() => setIdleTucked(true), touchWidth() ? TOUCH_IDLE_TUCK_MS : IDLE_TUCK_MS)
+    // Just used, it waits before it goes; on a page of figures nobody has used it yet, so it never comes out.
+    if (onJournal && !inUseRef.current) { setIdleTucked(true); return undefined }
+    idleTimerRef.current = setTimeout(() => { inUseRef.current = false; setIdleTucked(true) }, onJournal || touchWidth() ? TOUCH_IDLE_TUCK_MS : IDLE_TUCK_MS)
     return () => clearTimeout(idleTimerRef.current)
-  }, [tuckBlocked])
+  }, [tuckBlocked, onJournal])
   // Declared here (above the early returns) — assigned after `tucked` is computed.
   const tuckedRef = useRef(false)
   const tuckTapRef = useRef(false)

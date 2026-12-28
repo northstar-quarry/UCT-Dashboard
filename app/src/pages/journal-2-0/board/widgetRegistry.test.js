@@ -12,7 +12,7 @@ describe('the journal widget list', () => {
       expect(GROUPS).toContain(w.group)
       expect(w.id.length).toBeLessThanOrEqual(MAX_ID)
       expect(TYPES[w.id].w).toBeLessThanOrEqual(COLS)
-      expect(Boolean(w.plan?.source) !== Boolean(w.part), w.id).toBe(true)
+      expect([w.plan?.source, w.part, w.strip].filter(Boolean), w.id).toHaveLength(1)
     }
   })
   it('finds a widget by name, group or a word from its description', () => {

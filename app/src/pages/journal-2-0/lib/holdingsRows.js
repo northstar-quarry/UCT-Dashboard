@@ -50,7 +50,7 @@ export const SORT_OPTIONS = [
   { key: 'symbol', label: 'Symbol' },
   { key: 'price', label: 'Price' },
   { key: 'changePct', label: 'Today %' },
-  { key: 'marketValue', label: 'Equity' },
+  { key: 'marketValue', label: 'Value' },
   { key: 'todayDollar', label: 'Today $' },
   { key: 'totalReturnDollar', label: 'Total return' },
 ]

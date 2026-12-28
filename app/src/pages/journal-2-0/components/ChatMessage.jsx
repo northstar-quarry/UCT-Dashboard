@@ -20,7 +20,7 @@ export default function ChatMessage({ message, toolResults = {}, toolSummaries =
     return (
       <div style={{
         margin: '10px 0', padding: '8px 14px', fontSize: 12, fontStyle: 'italic',
-        background: 'rgba(255,255,255,0.03)', borderLeft: '3px solid var(--border)',
+        background: 'var(--set-soft)', borderLeft: '3px solid var(--border)',
         color: 'var(--text-muted)',
       }}>
         Compass's memory of earlier: {message.content}

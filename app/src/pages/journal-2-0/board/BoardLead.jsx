@@ -1,5 +1,6 @@
-// What comes before a board, only when there is something to say: a trading lock on any board, and on the Today board
-// the first steps of a member with no trades, what could not be read, and the first edge report.
+// What comes before a board, only when there is something to say: a trading lock on any board, once the offer of the
+// simpler set of boards (boardModel.tidied), and on the Today board the first steps of a member with no trades, what could
+// not be read, and the first edge report.
 import { Suspense, useEffect, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import usePreferences from '../../../hooks/usePreferences'
@@ -53,10 +54,18 @@ function TodayLead({ accountId, onLogTrade, onKnown }) {
   )
 }
 
-export default function BoardLead({ accountId, today, onLogTrade, onKnown }) {
+export const NEW_BOARDS = 'Today, Calendar and Performance have a simpler layout. Your own versions stay, after the new ones.'
+export default function BoardLead({ accountId, today, onLogTrade, onKnown, offer = false, onTake, onKeep }) {
   return (
     <>
       <DisciplineLockStrip accountId={accountId} />
+      {offer && (
+        <div className={s.leadLine} data-two="" role="region" aria-label="A simpler set of boards">
+          <span>{NEW_BOARDS}</span>
+          <button type="button" className={s.btn} onClick={onTake}>Use the new ones</button>
+          <button type="button" className={s.quiet} onClick={onKeep}>Keep mine</button>
+        </div>
+      )}
       {today && <TodayLead accountId={accountId} onLogTrade={onLogTrade} onKnown={onKnown} />}
     </>
   )

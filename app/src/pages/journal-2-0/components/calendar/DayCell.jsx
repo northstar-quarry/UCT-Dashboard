@@ -10,7 +10,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import UIcon from '../../../../components/ui/UIcon'
 import { useFeatureFlag } from '../../featureFlags'
 import {
-  cellBackground,
+  dayTile,
   fmtSignedDollar,
   fmtSignedPct,
   fmtSignedR,
@@ -43,7 +43,6 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
     mode === 'dollar' ? summary?.pnlDollar :
     mode === 'r'      ? summary?.rSum :
                         summary?.pnlPercent
-  const bg = cellBackground(value, mode)
 
   // `from` lets the day page send the member back where they were (a board holds this calendar too)
   const onClick = () => navigate(`/journal-2-0/calendar/${cell.date}`, { state: { from: here.pathname + here.search } })
@@ -60,7 +59,7 @@ export default function DayCell({ cell, summary, mode = 'pct', isToday = false, 
     <button
       type="button"
       className={`${styles.cell} ${isToday ? styles.today : ''}`}
-      style={{ background: bg }}
+      style={dayTile(value, mode)}
       data-private-tone
       data-narrow={narrow ? '' : undefined}
       onClick={onClick}

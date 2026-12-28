@@ -12,13 +12,26 @@ vi.mock('../components/LoadFailed', () => ({ default: ({ failures }) => <p>{fail
 vi.mock('../components/onboarding/FirstEdgeReport', () => ({ default: ({ onDismiss }) => <button onClick={onDismiss}>first report</button> }))
 vi.mock('../components/ImportCsvModal', () => ({ default: ({ onConfirmed }) => <button onClick={onConfirmed}>import it</button> }))
 vi.mock('../lib/invalidateJournal', () => ({ invalidateJournal: () => { now.invalidated += 1 } }))
-import BoardLead, { REPORT_READY } from './BoardLead'
+import BoardLead, { NEW_BOARDS, REPORT_READY } from './BoardLead'
 
 const EMPTY = { zeroData: true, isLoading: false, failed: false, failures: [] }
 const draw = (more) => render(<MemoryRouter><BoardLead accountId="a1" today onLogTrade={() => {}} {...more} /></MemoryRouter>)
 afterEach(() => { cleanup(); now.state = {}; now.report = { show: false, dismiss: () => {} }; now.prefs = {}; now.invalidated = 0 })
 
 describe('what comes before a board', () => {
+  it('offers the simpler starter boards once, on any board, with an answer either way', () => {
+    now.state = {}
+    const took = vi.fn(), kept = vi.fn()
+    const a = draw({ today: false })
+    expect(screen.queryByText(NEW_BOARDS)).toBeNull()
+    a.unmount()
+    draw({ today: false, offer: true, onTake: took, onKeep: kept })
+    expect(screen.getByText(NEW_BOARDS)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Use the new ones' }))
+    expect([took.mock.calls.length, kept.mock.calls.length]).toEqual([1, 0])
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
+    expect([took.mock.calls.length, kept.mock.calls.length]).toEqual([1, 1])
+  })
   it('is a lock on any board, and the first steps on Today only', () => {
     now.state = EMPTY
     const a = draw({ today: false })

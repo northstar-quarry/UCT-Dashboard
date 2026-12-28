@@ -1,7 +1,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(4, 6, 10, 0.72);
+  background: var(--set-scrim);
   backdrop-filter: blur(6px);
   z-index: 1100;
   display: flex;
@@ -18,7 +18,7 @@
   color: var(--text-bright);
   border: 1px solid var(--border);
   border-radius: 14px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--set-shadow);
   display: flex;
   flex-direction: column;
   font-family: var(--font-sans);
@@ -188,7 +188,7 @@
 .textarea {
   padding: 9px 12px;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
   color: var(--text-bright);
   font-family: inherit;
@@ -213,7 +213,7 @@
   display: flex;
   align-items: center;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
@@ -359,7 +359,7 @@
 .legInput {
   padding: 5px 6px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-sm);
   color: var(--text-bright);
   font-family: inherit;
@@ -393,7 +393,7 @@
 }
 
 .removeLegBtn:hover:not(:disabled) {
-  color: var(--loss);
+  color: var(--set-bad);
   background: var(--loss-bg);
   border-radius: var(--radius-sm);
 }
@@ -432,7 +432,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--error);
+  color: var(--error-ink);
   font-size: 12px;
 }
 
@@ -482,8 +482,8 @@
   font-weight: 500;
 }
 
-.calcValue.pos { color: var(--gain); }
-.calcValue.neg { color: var(--loss); }
+.calcValue.pos { color: var(--set-up); }
+.calcValue.neg { color: var(--set-down); }
 .calcValue.warn { color: var(--ut-gold); }
 
 .actions {

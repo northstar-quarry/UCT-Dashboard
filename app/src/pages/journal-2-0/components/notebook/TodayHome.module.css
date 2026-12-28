@@ -68,7 +68,7 @@
   --today-plan-h: 220px;
 }
 .card_plan,
-.card_recap { border-color: rgba(220, 187, 94, 0.45); }
+.card_recap { border-color: var(--set-outline); }
 .skeleton.card_plan { min-height: var(--today-plan-h); }
 .unavailable { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 /* The inline first-run ask's slot, below the cards, holding its height while its chunk loads. */

@@ -167,6 +167,8 @@ function cellFor(key, trade, opts) {
       if (!opts?.onUpdateSetup || trade.isOption) return trade.setup || dash
       const known = opts.setups || []
       return (
+        <span className={styles.setupWrap}>
+        <span className={styles.setupFace} data-empty={trade.setup ? undefined : ''} aria-hidden="true">{trade.setup || '+ tag setup'}</span>
         <select
           className={`${styles.setupSelect} ${trade.setup ? '' : styles.setupSelectEmpty}`}
           value={trade.setup || ''}
@@ -182,6 +184,7 @@ function cellFor(key, trade, opts) {
             <option value={trade.setup}>{trade.setup}</option>
           )}
         </select>
+        </span>
       )
     }
     default:
@@ -256,7 +259,7 @@ function TradeCard({ trade, onRowAction, reviewedIds, planStatuses }) {
 
 // `quietPlans` (a journal board): when NONE of the trades shown had a plan, that is one sentence, not a chip on every row.
 export const NO_PLANS = 'None of these trades had a plan written before entry.'
-export default function TradesTable({ trades, visibleColumns, onRowAction, reviewedIds, setups, onUpdateSetup, quietPlans = false }) {
+export default function TradesTable({ trades, visibleColumns, onRowAction, reviewedIds, setups, onUpdateSetup, quietPlans = false, boxRef = null }) {
   const isPhone = useIsPhone()
   // Option rows are strategies, not j2_trades rows: they are never graded in v1.
   const { statuses } = usePlanStatuses(
@@ -321,7 +324,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
   }
 
   return (
-    <div className={styles.tableWrap}>
+    <div className={styles.tableWrap} ref={boxRef}>
       <table className={styles.table}>
         <thead>
           <tr>

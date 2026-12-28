@@ -1,11 +1,16 @@
-// The Journal's windows beside a board: the widget picker, the boards list, the Journal's own settings and a widget's.
+// The Journal's windows beside a board. Everything that can be changed is in ONE of them, Customize (Widgets, Boards,
+// Look); the others are a widget's own settings, the filters, and the widget list opened to add a tab to one slot.
 // Their own chunk (JournalWorkspace.jsx fetches it once the page is up), so opening the Journal never waits for them.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isPlaced } from './boardModel'
-import { GROUPS, RANGES, TYPES as TYPE_SIZES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
+import UIcon from '../../../components/ui/UIcon'
+import { UPDOWN_PALETTES } from '../../../lib/displayPrefs'
+import { FIGURES, figuresOf, figuresPatch } from './results'
+import { GROUPS, RANGES, TYPES as TYPE_SIZES, searchWidgets, widgetDef, widgetIcon, widgetTitle } from './widgetRegistry'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
-import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, PALETTES, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
+import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
 // The Charts board's look system, shared as is: its stylesheet (data-dn-* hooks), its settings page and their contexts.
 import '../../charts/density/boardDensity.css'
 import BoardPage from '../../charts/density/BoardPage'
@@ -15,17 +20,21 @@ import ms from '../../../components/chart/ChartSettingsModal.module.css'
 import { loadCatalog, loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import FilterWindow from './FilterWindow'
-import { Choice, Panel, Tick } from './panelKit'
+import { Choice, Panel, PanelTabs, Tick } from './panelKit'
 import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } from './widgetLook'
 import ColorPicker from '../../../components/chart/ColorPicker'
 import ChartThemesModal from '../../../components/chart/ChartThemesModal'
 import { CHART_THEME_BY_ID } from '../../../components/chart/chartThemes'
 import { LAYOUT_SETTINGS, RESET_COLOURS, colourPatch, coloursOf, layoutOf, layoutPatch, themePatch } from './widgetColours'
 import s from './Board.module.css'
+import { useThemeInk } from '../../../lib/theme'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
 const FOLLOW = 'follow'
 export const FOLLOW_LABEL = 'Follow the board'
+
+// Where a color picker starts when the widget has no color of its own: what it is showing now.
+const PICKER_START = { card: ['--set-card', '#17181b'], text: ['--set-text', '#ededed'], up: ['--set-up', '#3fbf9a'], down: ['--set-down', '#ed766b'] }
 
 const BOARD_FOR = Object.freeze([['any', 'Any time'], ...SESSION_NAMES])
 // One colour of a widget: its swatch (the Charts colour picker), and "Board" to go back to following the board.
@@ -49,6 +58,7 @@ function OwnLook({ widget, api }) {
   const layout = layoutOf(widget.opts)
   const set = patch => api.setWidget(widget.id, { opts: patch })
   const theme = c.theme ? CHART_THEME_BY_ID[c.theme] : null
+  const now = useThemeInk(PICKER_START)
   return (
     <>
       <p className={s.group}>Colors</p>
@@ -58,11 +68,11 @@ function OwnLook({ widget, api }) {
             <span className={s.rowHint}>{theme ? `This widget wears ${theme.name}.` : 'One of the Charts themes, for this widget alone.'}</span></span>
           <button type="button" className={s.quiet} onClick={() => setGallery(true)}>{theme ? 'Change' : 'Pick a theme'}</button>
         </div>
-        <ColourRow name="Card color" hint="This widget's own background." value={c.bg} fallback="#1a1b1f" onChange={v => set({ ...colourPatch('bg', v), ...(v ? {} : { 'c.bg2': undefined }) })} />
+        <ColourRow name="Card color" hint="This widget's own background." value={c.bg} fallback={now.card} onChange={v => set({ ...colourPatch('bg', v), ...(v ? {} : { 'c.bg2': undefined }) })} />
         {c.bg && <ColourRow name="Fade to" hint="The card runs from its color at the top to this one." value={c.bg2} fallback={c.bg} onChange={v => set(colourPatch('bg2', v))} />}
-        <ColourRow name="Text" hint="Its name, figures and labels." value={c.ink} fallback="#ededed" onChange={v => set(colourPatch('ink', v))} />
-        <ColourRow name="Up" hint="Gains: figures, bars and lines above zero." value={c.up} fallback="#3cb371" onChange={v => set(colourPatch('up', v))} />
-        <ColourRow name="Down" hint="Losses. A loss also has a minus or points down, never color alone." value={c.down} fallback="#e5534b" onChange={v => set(colourPatch('down', v))} />
+        <ColourRow name="Text" hint="Its name, figures and labels." value={c.ink} fallback={now.text} onChange={v => set(colourPatch('ink', v))} />
+        <ColourRow name="Up" hint="Gains: figures, bars and lines above zero." value={c.up} fallback={now.up} onChange={v => set(colourPatch('up', v))} />
+        <ColourRow name="Down" hint="Losses. A loss also has a minus or points down, never color alone." value={c.down} fallback={now.down} onChange={v => set(colourPatch('down', v))} />
       </div>
       <p className={s.group}>Layout</p>
       <div className={s.card} data-testid="widget-layout">
@@ -72,47 +82,52 @@ function OwnLook({ widget, api }) {
             onChange={v => set(layoutPatch(st.id, v === FOLLOW_BOARD ? null : v))} />
         ))}
       </div>
-      <ChartThemesModal open={gallery} variant="widget" onClose={() => setGallery(false)} onApply={t => set(themePatch(t))} />
+      <ChartThemesModal menus="theme" open={gallery} variant="widget" onClose={() => setGallery(false)} onApply={t => set(themePatch(t))} />
     </>
   )
 }
 
-// The Journal settings window. Each row writes one key of the boards' settings bag (workspaceSettings.js);
-// the page reads them back through lookOf, so a row and what it changes cannot disagree.
+// Customize, Look. Each row writes one key of the boards' settings bag (workspaceSettings.js); the page reads them back
+// through lookOf, so a row and what it changes cannot disagree.
 // The board's look is the Charts board's own settings page (charts/density/BoardPage: Colors, the ready looks, your saved
 // looks, Customize setting by setting), fed through its two contexts with the Journal's look (journalLook.js).
 // A UCT theme here colours every Journal widget; the page's "Match my chart" needs a chart, so it is not offered.
 const NO_CHART_WORKSPACE = Object.freeze({ applyThemeToAllWidgets: () => {} })
-export function JournalSettings({ settings, api, onClose, opener, journalLook }) {
+// A Journal card has no small icon in its title row, so that setting would change nothing here.
+const NOT_HERE = Object.freeze(['headerIcon'])
+const THEME_WORDS = Object.freeze({ colors: 'Widget theme', own: 'Same as the app', ownHint: 'Every widget wears the app theme, unless you gave it colors of its own.' })
+export const PAIR_NAME = 'Up and down colors'
+function LookTab({ settings, api, journalLook, pair, onPair }) {
   const look = lookOf(settings)
   const set = (key, value) => api.setSetting(...stored(key, value))
   return (
-    <Panel title="Journal settings" onClose={onClose} opener={opener} testId="journal-settings" wide
-      foot={<><button type="button" className={s.quiet} disabled={!isCustom(settings)} onClick={() => LOOK_KEYS.forEach(k => api.setSetting(k, undefined))}>Restore UCT defaults</button><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
-      <p className={s.group}>Style</p>
+    <div className={s.tabBody} data-testid="journal-settings">
+      <p className={s.group}>Colors</p>
+      <div className={s.card}>
+        <Link className={s.row} to="/settings?section=appearance">
+          <span className={s.rowText}><span className={s.rowName}>App theme</span><span className={s.rowHint}>The Journal wears the theme you pick for the whole app.</span></span>
+          <UIcon name="chevronRight" size={14} gold={false} />
+        </Link>
+        <Choice name={PAIR_NAME} hint="Gains and losses, everywhere in the app. A loss also has a minus or points down." value={pair}
+          options={UPDOWN_PALETTES.map(p => [p.id, p.label])} onChange={onPair} />
+      </div>
+      <p className={s.group}>Widgets</p>
       <div className={s.card}>
         <Choice name="Look comes from" hint={look.lookFrom === 'own' ? 'Changes here change the Journal only.' : 'One look for both: a change here changes your Charts board too.'}
           value={look.lookFrom} options={LOOK_FROM_OPTIONS} onChange={v => set('lookFrom', v)} />
-        <Choice name="Up and down colors" hint="Used on charts. A loss also has a minus or points down, never color alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
+        <Tick name="Click a number to open its trades" hint="On every widget. A widget can still turn it off for itself." checked={look.drill} onChange={on => set('drill', on)} />
       </div>
       {journalLook && (
         <div className={s.lookPage} data-testid="journal-look-page">
           <WorkspaceContext.Provider value={NO_CHART_WORKSPACE}>
             <WidgetLookContext.Provider value={journalLook}>
-              <BoardPage ms={ms} />
+              <BoardPage ms={ms} menus="theme" skip={NOT_HERE} words={THEME_WORDS} />
             </WidgetLookContext.Provider>
           </WorkspaceContext.Provider>
         </div>
       )}
-      <p className={s.group}>Boards</p>
-      <div className={s.card}>
-        <Choice name="Open the Journal on" hint="For the time of day, set which board is for which part of the day under Boards." value={look.openOn} options={OPEN_ON} onChange={v => set('openOn', v)} />
-      </div>
-      <p className={s.group}>Widgets</p>
-      <div className={s.card}>
-        <Tick name="Click a number to open its trades" hint="On every widget. A widget can still turn it off for itself." checked={look.drill} onChange={on => set('drill', on)} />
-      </div>
-    </Panel>
+      <button type="button" className={`${s.quiet} ${s.atStart}`} disabled={!isCustom(settings)} onClick={() => LOOK_KEYS.forEach(k => api.setSetting(k, undefined))}>Restore UCT defaults</button>
+    </div>
   )
 }
 
@@ -124,14 +139,13 @@ export const ASK_OWN = 'The numbers are worked out from your own trades.'
 export const ASK_SAMPLE = 'These are example numbers. Yours replace them once you have enough closed trades.'
 export const ASK_FAILED = 'The question could not be answered right now. Try again in a moment.'
 export const ASK_SAVE_FAILED = 'The widget could not be saved. Try again in a moment.'
-function AskBar({ board, api, full, onAdded }) {
-  const [q, setQ] = useState('')
+/** `q`: what the member typed in the search box. A list they can pick from answers most searches; this makes the rest. */
+function AskRow({ q, board, api, full, onAdded, enterRef }) {
   const [busy, setBusy] = useState(false)
   const [answer, setAnswer] = useState(null)        // { plan, name, summary, key }
   const [said, setSaid] = useState('')
-  const ask = async (e) => {
-    e.preventDefault()
-    const question = q.trim()
+  const question = q.trim()
+  const ask = async () => {
     if (!question || busy) return
     setBusy(true); setAnswer(null); setSaid('Working on it')
     const got = await postJson('/ask', { question })
@@ -141,6 +155,10 @@ function AskBar({ board, api, full, onAdded }) {
     setAnswer({ plan: got.data.plan, name: String(got.data.name || 'My widget'), key: newIdempotencyKey(),
       summary: typeof got.data.payload?.summary === 'string' ? got.data.payload.summary : '', sample: got.data.payload?.sample === true })
   }
+  const askRef = useRef(null)
+  useEffect(() => { askRef.current = ask })
+  // Enter in the search box asks, when nothing in the list matched (the box is WidgetsTab's own form).
+  useEffect(() => { enterRef.current = () => askRef.current() }, [enterRef])
   const add = async () => {
     if (!answer || busy) return
     if (full) { setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`); return }
@@ -150,30 +168,30 @@ function AskBar({ board, api, full, onAdded }) {
     if (!got.ok || typeof got.data.id !== 'string') { setSaid(got.message || ASK_SAVE_FAILED); return }
     const title = answer.name.slice(0, 60)
     if (api.addWidget(SAVED_TYPE, { title, opts: { defId: got.data.id } })) {
-      setAnswer(null); setQ(''); setSaid(''); onAdded(`${title} added to ${board.name}.`)
+      setAnswer(null); setSaid(''); onAdded(`${title} added to ${board.name}.`)
     } else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
   return (
     <div data-testid="ask-bar">
-      <p className={s.group}>Ask in your own words</p>
-      <form className={s.ask} onSubmit={ask}>
-        <input className={s.input} type="text" value={q} maxLength={300} placeholder="Win rate by setup this year"
-          aria-label="Ask in your own words" onChange={e => setQ(e.target.value)} />
-        <button type="submit" className={s.btn} disabled={busy || !q.trim()}>Ask</button>
-      </form>
+      <div className={s.card}>
+        {answer
+          ? <div data-testid="ask-answer">
+              <div className={s.row} style={{ cursor: 'default' }}>
+                <span className={s.rowText}><span className={s.rowName}>{answer.name}</span>
+                  <span className={s.rowHint}>{answer.summary || 'A widget made from your question.'} {answer.sample ? ASK_SAMPLE : ASK_OWN}</span></span>
+              </div>
+              <div className={s.askFoot}>
+                <button type="button" className={s.quiet} onClick={() => setAnswer(null)}>Not this</button>
+                <button type="button" className={s.btn} disabled={busy} onClick={add}>Add to this board</button>
+              </div>
+            </div>
+          : <button type="button" className={s.row} disabled={busy} onClick={ask}>
+              <span className={s.rowIcon}><UIcon name="sparkle" size={15} gold={false} /></span>
+              <span className={s.rowText}><span className={s.rowName}>Make it from my words</span>
+                <span className={s.rowHint}>{`"${question}", worked out from your own trades.`}</span></span>
+            </button>}
+      </div>
       <p className={s.said} role="status" aria-live="polite">{said}</p>
-      {answer && (
-        <div className={s.card} data-testid="ask-answer">
-          <div className={s.row} style={{ cursor: 'default' }}>
-            <span className={s.rowText}><span className={s.rowName}>{answer.name}</span>
-              <span className={s.rowHint}>{answer.summary || 'A widget made from your question.'} {answer.sample ? ASK_SAMPLE : ASK_OWN}</span></span>
-          </div>
-          <div className={s.askFoot}>
-            <button type="button" className={s.quiet} onClick={() => setAnswer(null)}>Not this</button>
-            <button type="button" className={s.btn} disabled={busy} onClick={add}>Add to this board</button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -188,7 +206,7 @@ const SECTIONS_SHOWN = [...GROUPS, SAVED_GROUP]
 // A section this short is shown whole.
 const SHORT = 8
 
-export function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, into = null, onGhost = () => {}, onShow = () => {} }) {
+function WidgetsTab({ board, api: boardApi, onBuild, into = null, onGhost = () => {}, onShow = () => {}, onMove = null }) {
   // Whatever way a widget is added from here, the board shows it: a tall one used to land with its top out of sight.
   const api = { ...boardApi, addWidget: (type, extra) => {
     const id = boardApi.addWidget(type, into ? { ...(extra || {}), opts: { ...(extra?.opts || {}), dock: into.id } } : extra)
@@ -204,6 +222,7 @@ export function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, i
   const [said, setSaid] = useState('')
   const [section, setSection] = useState(GROUPS[0])
   const [whole, setWhole] = useState(false)          // the section's less used ones too
+  const askNow = useRef(null)
   const found = searchWidgets(q)
   const full = board.widgets.length >= MAX_WIDGETS
   const onBoard = type => board.widgets.filter(w => w.type === type).length
@@ -228,13 +247,22 @@ export function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, i
     if (api.addWidget(SAVED_TYPE, { title: name, opts: { defId: d.id } })) setSaid(`${name} added to ${board.name}.`)
     else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
+  const none = words.length > 0 && !found.length && !mineFound.length
+  // One line of the list: what it is, what it shows, and whether this board has it already.
+  const line = (key, icon, name, hint, n, press, extra) => (
+    <button key={key} type="button" className={s.row} disabled={full} onClick={press} {...extra}>
+      <span className={s.rowIcon}><UIcon name={icon} size={15} gold={false} /></span>
+      <span className={s.rowText}><span className={s.rowName}>{name}</span><span className={s.rowHint}>{hint}</span></span>
+      {n > 0 ? <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span> : <span className={s.rowPlus}><UIcon name="plus" size={14} gold={false} /></span>}
+    </button>
+  )
   return (
-    <Panel title={into ? `Add a tab to ${widgetTitle(into)}` : 'Add a widget'} onClose={onClose} opener={opener} testId="widget-picker"
-      foot={<><span className={s.rowCount}>{`${board.widgets.length} on this board · ${WIDGET_LIST.length} to choose from`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
-      <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget or a stat" aria-label="Find a widget or a stat"
-        onChange={e => setQ(e.target.value)} />
+    <div className={s.tabBody} data-testid="widget-picker">
+      <form onSubmit={(e) => { e.preventDefault(); if (none) askNow.current?.() }}>
+        <input className={`${s.input} ${s.search}`} type="search" value={q} maxLength={300} placeholder="Find a widget, or describe one" aria-label="Find a widget, or describe one"
+          onChange={e => setQ(e.target.value)} />
+      </form>
       <p className={s.said} role="status" aria-live="polite">{said}</p>
-      {!words.length && <AskBar board={board} api={api} full={full} onAdded={setSaid} />}
       {!words.length && (
         <div className={s.sections} role="tablist" aria-label="Kinds of widget" onKeyDown={(e) => {
           if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -249,38 +277,31 @@ export function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, i
           ))}
         </div>
       )}
-      {!found.length && !mineFound.length && <p className={s.wNote}>No widget matches that.</p>}
+      {none && <p className={s.wNote}>No widget goes by that name.</p>}
       {GROUPS.map((g) => {
         if (!words.length && g !== section) return null
         const every = found.filter(w => w.group === g)
         const rows = words.length || whole || every.length <= SHORT ? every : every.filter(w => COMMON.has(w.id))
         if (!rows.length) return null
         return (
-          <div key={g}>
+          <div key={g} className={s.tabPart}>
             {words.length > 0 && <p className={s.group}>{g}</p>}
             <div className={s.card}>
-              {rows.map((w) => {
-                const n = onBoard(w.id)
-                return (
-                  <button key={w.id} type="button" className={s.row} disabled={full} onClick={() => add(w)} data-widget={w.id} {...ghostOf(TYPE_SIZES[w.id])}>
-                    <span className={s.rowText}><span className={s.rowName}>{w.name}</span><span className={s.rowHint}>{w.blurb}</span></span>
-                    {n > 0 && <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span>}
-                  </button>
-                )
-              })}
+              {rows.map(w => line(w.id, widgetIcon(w), w.name, w.blurb, onBoard(w.id), () => add(w), { 'data-widget': w.id, ...ghostOf(TYPE_SIZES[w.id]) }))}
             </div>
-            {rows.length < every.length && <button type="button" className={`${s.quiet} ${s.allOf}`} onClick={() => setWhole(true)}>{`Show ${every.length - rows.length} more`}</button>}
+            {rows.length < every.length && <button type="button" className={`${s.quiet} ${s.atStart}`} onClick={() => setWhole(true)}>{`Show ${every.length - rows.length} more`}</button>}
           </div>
         )
       })}
       {(words.length ? mineFound.length > 0 : section === SAVED_GROUP) && (
-        <div data-testid="my-widgets">
+        <div className={s.tabPart} data-testid="my-widgets">
           {words.length > 0 && <p className={s.group}>{SAVED_GROUP}</p>}
           {mine === null && <p className={s.wNote} role="status">Loading</p>}
           {mine === false && <p className={s.wNote}>Your own widgets could not be read. Try again in a moment.</p>}
           {!words.length && (
             <div className={s.card}>
               <button type="button" className={s.row} onClick={e => onBuild(e.currentTarget)} data-testid="build-your-own">
+                <span className={s.rowIcon}><UIcon name="wrench" size={15} gold={false} /></span>
                 <span className={s.rowText}><span className={s.rowName}>Build your own</span><span className={s.rowHint}>Pick what to count, how to split it and how it looks. It is added to this board when you save it.</span></span>
               </button>
             </div>
@@ -288,20 +309,21 @@ export function WidgetPicker({ board, api: boardApi, onClose, opener, onBuild, i
           {Array.isArray(mine) && !mine.length && <p className={s.wNote}>You have not built a widget yet.</p>}
           {mineFound.length > 0 && (
             <div className={s.card}>
-              {mineFound.map((d) => {
-                const n = onBoardMine(d.id)
-                return (
-                  <button key={d.id} type="button" className={s.row} disabled={full} onClick={() => addMine(d)} data-my-widget={d.id}>
-                    <span className={s.rowText}><span className={s.rowName}>{d.name || 'My widget'}</span><span className={s.rowHint}>Built by you.</span></span>
-                    {n > 0 && <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span>}
-                  </button>
-                )
-              })}
+              {mineFound.map(d => line(d.id, widgetIcon(widgetDef(SAVED_TYPE)), d.name || 'My widget', 'Built by you.', onBoardMine(d.id), () => addMine(d), { 'data-my-widget': d.id }))}
             </div>
           )}
         </div>
       )}
-    </Panel>
+      {words.length > 0 && <AskRow q={q} board={board} api={api} full={full} onAdded={(t) => { setQ(''); setSaid(t) }} enterRef={askNow} />}
+      {onMove && !words.length && (
+        <div className={s.card}>
+          <button type="button" className={s.row} onClick={onMove}>
+            <span className={s.rowIcon}><UIcon name="expand" size={15} gold={false} /></span>
+            <span className={s.rowText}><span className={s.rowName}>Move and resize widgets</span><span className={s.rowHint}>Drag a widget by its name. Press Done moving when it is right.</span></span>
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -317,7 +339,7 @@ function meaningOf(meanings, m) {
   if (typeof m.key === 'string') return OWN_FIELD
   return meanings?.get(m.label) || meanings?.get(m.label.split(':')[0].trim()) || ''
 }
-function WhatThisShows({ card }) {
+function WhatThisShows({ card, blurb }) {
   const p = card?.payload
   const [meanings, setMeanings] = useState(null)
   useEffect(() => {
@@ -329,7 +351,7 @@ function WhatThisShows({ card }) {
     }, () => {})
     return () => { live = false }
   }, [])
-  if (!p) return null
+  if (!p) return <p className={s.wNote} style={{ padding: '0 4px' }}>{blurb}</p>
   const counted = (Array.isArray(p.measures) ? p.measures : []).filter(m => m && typeof m.label === 'string')
   const facts = [
     ['Range', p.rangeLabel], ['Accounts', p.scopeLabel],
@@ -337,10 +359,10 @@ function WhatThisShows({ card }) {
     ['As of', typeof p.asOf === 'string' ? asOfText(p.asOf) : ''],
   ].filter(([, v]) => typeof v === 'string' && v)
   return (
-    <div data-testid="what-this-shows">
+    <div className={s.tabPart} data-testid="what-this-shows">
       <p className={s.group}>What this shows</p>
       <div className={s.card}>
-        {typeof p.summary === 'string' && p.summary && <p className={s.wNote} style={{ padding: '10px 12px', color: '#ededed' }}>{p.summary}</p>}
+        <p className={s.wNote} style={{ padding: '10px 12px', color: 'var(--set-text)' }}>{(typeof p.summary === 'string' && p.summary) || blurb}</p>
         {counted.map((m, i) => (
           <div key={`${m.key}-${i}`} className={s.field}>
             <span className={s.fieldText}>{m.label}<span className={s.rowHint}>{meaningOf(meanings, m)}</span></span>
@@ -362,7 +384,6 @@ function Placement({ widget, board, api, onPop, popped }) {
   const name = widgetTitle(widget)
   return (
     <>
-      <p className={s.group}>Place</p>
       <div className={s.card} data-testid="widget-place">
         {others.length > 0 && (
           <div className={s.row}>
@@ -384,132 +405,193 @@ function Placement({ widget, board, api, onPop, popped }) {
   )
 }
 
+// Which figures the results strip shows (results.js). The last one ticked cannot be cleared: a strip is never empty.
+function StripFigures({ widget, api }) {
+  const on = new Set(figuresOf(widget).map(f => f.id))
+  return (
+    <>
+      <p className={s.group}>Figures</p>
+      <div className={`${s.card} ${s.ticks}`} data-testid="strip-figures">
+        {FIGURES.map(f => <Tick key={f.id} name={f.label} checked={on.has(f.id)}
+          onChange={(want) => { const patch = figuresPatch(widget, f.id, want); if (patch) api.setWidget(widget.id, { opts: patch }) }} />)}
+      </div>
+    </>
+  )
+}
+/** What a piece of the Journal follows, in one sentence. */
+const followsOf = def => (def.chart ? 'Its colors, indicators and drawings are your Charts board\'s, from the gear on the chart.'
+  : def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.openNow ? 'It shows what is open now, narrowed by the board\'s side, setup and symbol.'
+    : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.')
+
 export function WidgetSettings({ widget, card, api, onClose, opener, board, onShow, onPop, popped = false, phone = false }) {
   const def = widgetDef(widget.type)
   const [title, setTitle] = useState(widget.title || '')
+  const [tab, setTab] = useState('settings')
   const name = widgetTitle(widget)
   const saveTitle = () => api.setWidget(widget.id, { title: title.trim() === def.name ? '' : title })
-  const canTable = def.saved === true || (Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table')
+  const canTable = !def.strip && (def.saved === true || (Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table'))
   // What this widget is drawn as decides which fine settings it has (widgetLook.js): the view the server answered
   // with, or the one its plan names while that is still loading; a piece of the Journal has the frame's only.
   const kind = kindOf({ part: Boolean(def.part), table: widget.opts?.table === true, view: card?.payload?.view || def.plan?.view?.type, look: def.look })
   const fine = lookOfWidget(kind, widget.opts)
   const setLook = (key, value) => api.setWidget(widget.id, { opts: { [key]: storedLook(key, value) } })
+  const groups = def.chart ? [] : groupsFor(kind)
+  const options = ([group, list]) => (
+    <div key={group} className={s.tabPart} data-look-group={group}>
+      {/* The results strip lists its figures under "Figures"; how they are drawn comes after, under its own word. */}
+      <p className={s.group}>{def.strip && group === 'Figures' ? 'Style' : group}</p>
+      <div className={s.card}>
+        {list.map(o => (o.kind === 'tick'
+          ? <Tick key={o.key} name={o.name} hint={o.hint} checked={fine[o.key]} onChange={on => setLook(o.key, on)} />
+          : <Choice key={o.key} name={o.name} hint={o.hint} value={fine[o.key]} options={o.options} onChange={v => setLook(o.key, v)} />))}
+      </div>
+    </div>
+  )
+  const tabs = [['settings', 'Settings'], !def.chart && ['look', 'Look'], board && !phone && ['place', 'Place']].filter(Boolean)
+  const open = tabs.some(t => t[0] === tab) ? tab : 'settings'
   return (
-    <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings" wide
+    <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
+      tabs={tabs.length > 1 ? <PanelTabs label={`${name}: what to change`} tabs={tabs} value={open} onChange={setTab} /> : null}
       foot={<>
-        <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined, ...RESET_LOOK, ...RESET_COLOURS } }) }}>Reset</button>
+        <button type="button" className={s.quiet} onClick={() => { setTitle(''); api.setWidget(widget.id, { title: '', opts: { range: undefined, table: undefined, drill: undefined, figs: undefined, ...RESET_LOOK, ...RESET_COLOURS } }) }}>Reset</button>
         <span>
           <button type="button" className={s.quiet} onClick={() => api.duplicateWidget(widget.id)}>Duplicate</button>
           <button type="button" className={s.quiet} onClick={() => { api.removeWidget(widget.id); onClose() }}>Remove</button>
           <button type="button" className={s.quiet} onClick={onClose}>Done</button>
         </span>
       </>}>
-      <p className={s.wSmall} style={{ padding: '0 4px' }}>{def.blurb}</p>
-      {onShow && <button type="button" className={`${s.quiet} ${s.showOn}`} onClick={() => onShow(widget.id)}>Show on board</button>}
-      <WhatThisShows card={card} />
-      <p className={s.group}>Name</p>
-      <div className={s.card}>
-        <div className={s.field}>
-          <input className={s.input} style={{ width: '100%' }} value={title} maxLength={MAX_TITLE} placeholder={def.name} aria-label="Widget name"
-            onChange={e => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') saveTitle() }} />
-        </div>
-      </div>
-      {!def.ownRange && !def.ownDates && (
-        <>
-          <p className={s.group}>Range</p>
+      {open === 'settings' && (
+        <div className={s.tabBody}>
+          {onShow && <button type="button" className={`${s.quiet} ${s.atStart}`} onClick={() => onShow(widget.id)}>Show on board</button>}
           <div className={s.card}>
             <div className={s.field}>
-              <span className={s.fieldText}>Date range<span className={s.rowHint}>Its own range, or follow the board.</span></span>
-              <ChoiceMenu ariaLabel="Date range" value={widget.opts?.range || FOLLOW}
-                options={[{ value: FOLLOW, label: FOLLOW_LABEL }, ...RANGE_OPTIONS]}
-                onChange={v => api.setWidget(widget.id, { opts: { range: v === FOLLOW ? undefined : v } })} />
+              <span className={s.fieldName}>Name</span>
+              <input className={s.input} style={{ flex: 1, minWidth: 0 }} value={title} maxLength={MAX_TITLE} placeholder={def.name} aria-label="Widget name"
+                onChange={e => setTitle(e.target.value)} onBlur={saveTitle} onKeyDown={(e) => { if (e.key === 'Enter') saveTitle() }} />
             </div>
+            {!def.ownRange && !def.ownDates && (
+              <div className={s.field}>
+                <span className={s.fieldText}>Date range<span className={s.rowHint}>Its own range, or follow the board.</span></span>
+                <ChoiceMenu ariaLabel="Date range" value={widget.opts?.range || FOLLOW}
+                  options={[{ value: FOLLOW, label: FOLLOW_LABEL }, ...RANGE_OPTIONS]}
+                  onChange={v => api.setWidget(widget.id, { opts: { range: v === FOLLOW ? undefined : v } })} />
+              </div>
+            )}
+            {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
+            {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
+            {def.chart && <Tick name="Follow the trade you click" hint="Off keeps the symbol it is on." checked={widget.opts?.pin !== true} onChange={on => api.setWidget(widget.id, { opts: { pin: on ? undefined : true } })} />}
           </div>
-        </>
-      )}
-      {!def.chart && groupsFor(kind).map(([group, options]) => (
-        <div key={group} data-look-group={group}>
-          <p className={s.group}>{group}</p>
-          <div className={s.card}>
-            {options.map(o => (o.kind === 'tick'
-              ? <Tick key={o.key} name={o.name} hint={o.hint} checked={fine[o.key]} onChange={on => setLook(o.key, on)} />
-              : <Choice key={o.key} name={o.name} hint={o.hint} value={fine[o.key]} options={o.options} onChange={v => setLook(o.key, v)} />))}
-          </div>
+          {def.strip && <StripFigures widget={widget} api={api} />}
+          {groups.filter(g => g[0] !== 'Frame').map(options)}
+          {def.part
+            ? <p className={s.wNote} style={{ padding: '0 4px' }}>{def.blurb} {followsOf(def)}</p>
+            : <WhatThisShows card={card} blurb={def.blurb} />}
         </div>
-      ))}
-      {!def.chart && <OwnLook widget={widget} api={api} />}
-      {board && !phone && <Placement widget={widget} board={board} api={api} onPop={onPop} popped={popped} />}
-      <p className={s.group}>Behaviour</p>
-      <div className={s.card}>
-        {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
-        {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
-        {def.chart && <Tick name="Follow the trade you click" hint="Off keeps the symbol it is on." checked={widget.opts?.pin !== true} onChange={on => api.setWidget(widget.id, { opts: { pin: on ? undefined : true } })} />}
-        {def.chart && <p className={s.wNote} style={{ padding: '8px 12px' }}>Its colors, indicators and drawings are your Charts board&apos;s, from the gear on the chart.</p>}
-        {def.part && !def.chart && <p className={s.wNote} style={{ padding: '8px 12px' }}>{def.ownDates ? 'It follows the board\'s filters and turns its own months.' : def.openNow ? 'It shows what is open now, narrowed by the board\'s side, setup and symbol.' : def.follows ? 'It follows the board\'s range and filters.' : def.market ? 'It reads the market, not your trades.' : 'It always shows everything: the board\'s filters do not change it.'}</p>}
-      </div>
+      )}
+      {open === 'look' && <div className={s.tabBody}>{groups.filter(g => g[0] === 'Frame').map(options)}<OwnLook widget={widget} api={api} /></div>}
+      {open === 'place' && <div className={s.tabBody}><Placement widget={widget} board={board} api={api} onPop={onPop} popped={popped} /></div>}
     </Panel>
   )
 }
 
-// `here`: a board is on screen (not a page), so "this board" is the one the member sees.
-export function BoardsPanel({ boards, api, onClose, opener, here = true }) {
+// Customize, Boards. `here`: a board is on screen (not a page), so "this board" is the one the member sees. `adding`: the
+// "+" beside the tabs opened it, so adding one comes first.
+function BoardsTab({ boards, api, onDone, here = true, adding = false }) {
   const board = boards.board
   const [name, setName] = useState(board.name)
   const [fresh, setFresh] = useState('')
   const full = boards.boards.length >= MAX_BOARDS
   const at = boards.boards.findIndex(b => b.id === board.id)
   const offered = PRESETS.filter(p => !boards.boards.some(b => b.preset === p.id))     // one they have is a tab already
-  return (
-    <Panel title="Boards" onClose={onClose} opener={opener} testId="boards-panel"
-      foot={<><span className={s.rowCount}>{`${boards.boards.length} of ${MAX_BOARDS} boards`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
-      {here && <><p className={s.group}>This board</p>
+  const look = lookOf(boards.settings)
+  const save = () => { if (name.trim() && name.trim() !== board.name) api.renameBoard(board.id, name) }
+  const addBlank = () => { if (api.addBoard(fresh)) { setFresh(''); onDone() } }
+  const mine = here && (
+    <div key="mine" className={s.tabPart}>
+      <p className={s.group}>This board</p>
       <div className={s.card}>
         <div className={s.field}>
-          <input className={s.input} style={{ width: '100%' }} value={name} maxLength={MAX_NAME} aria-label="Board name"
-            onChange={e => setName(e.target.value)} onBlur={() => api.renameBoard(board.id, name)} onKeyDown={(e) => { if (e.key === 'Enter') api.renameBoard(board.id, name) }} />
+          <span className={s.fieldName}>Name</span>
+          <input className={s.input} style={{ flex: 1, minWidth: 0 }} value={name} maxLength={MAX_NAME} aria-label="Board name"
+            onChange={e => setName(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
         </div>
-        <Choice name="This board is for" hint="One board for each part of the trading day. The Journal can open on it." value={board.session || 'any'} options={BOARD_FOR}
+        <Choice name="This board is for" hint="The Journal can open on the board for the time of day." value={board.session || 'any'} options={BOARD_FOR}
           onChange={v => api.setBoardSession(board.id, v === 'any' ? null : v)} />
-        <button type="button" className={s.row} disabled={at <= 0} onClick={() => api.moveBoard(board.id, at - 1)}><span className={s.rowName}>Move left</span></button>
-        <button type="button" className={s.row} disabled={at >= boards.boards.length - 1} onClick={() => api.moveBoard(board.id, at + 1)}><span className={s.rowName}>Move right</span></button>
-        <button type="button" className={s.row} disabled={full} onClick={() => api.duplicateBoard(board.id)}><span className={s.rowName}>Duplicate</span></button>
-        {board.preset && <button type="button" className={s.row} disabled={!board.changed} onClick={() => api.resetBoard(board.id)}>
-          <span className={s.rowText}><span className={s.rowName}>Reset to the preset</span><span className={s.rowHint}>Undo brings your version back.</span></span></button>}
-        <button type="button" className={s.row} disabled={boards.boards.length <= 1} onClick={() => { api.deleteBoard(board.id); onClose() }}>
-          <span className={s.rowText}><span className={s.rowName}>Delete this board</span><span className={s.rowHint}>Undo brings it back.</span></span></button>
-      </div></>}
-      <p className={s.group}>New board</p>
-      <div className={s.card}>
-        <div className={s.field}>
-          <input className={s.input} style={{ flex: 1 }} value={fresh} maxLength={MAX_NAME} placeholder="Name a blank board" aria-label="New board name"
-            onChange={e => setFresh(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && api.addBoard(fresh)) { setFresh(''); onClose() } }} />
-          <button type="button" className={s.btn} disabled={full || !fresh.trim()} onClick={() => { if (api.addBoard(fresh)) { setFresh(''); onClose() } }}>Add</button>
+        <div className={s.acts}>
+          <button type="button" className={s.quiet} disabled={at <= 0} onClick={() => api.moveBoard(board.id, at - 1)}>Move left</button>
+          <button type="button" className={s.quiet} disabled={at >= boards.boards.length - 1} onClick={() => api.moveBoard(board.id, at + 1)}>Move right</button>
+          <button type="button" className={s.quiet} disabled={full} onClick={() => api.duplicateBoard(board.id)}>Duplicate</button>
+          {board.preset && board.changed && <button type="button" className={s.quiet} title="Undo brings your version back." onClick={() => api.resetBoard(board.id)}>Reset</button>}
+          <button type="button" className={s.quiet} data-danger="" disabled={boards.boards.length <= 1} title="Undo brings it back." onClick={() => api.deleteBoard(board.id)}>Delete</button>
         </div>
       </div>
-      {offered.length > 0 && <><p className={s.group}>Start from a preset</p>
+    </div>
+  )
+  const more = (
+    <div key="more" className={s.tabPart}>
+      <p className={s.group}>Add a board</p>
       <div className={s.card}>
         {offered.map(p => (
-          <button key={p.id} type="button" className={s.row} disabled={full} data-preset={p.id} onClick={() => { if (api.addPresetBoard(p)) onClose() }}>
+          <button key={p.id} type="button" className={s.row} disabled={full} data-preset={p.id} onClick={() => { if (api.addPresetBoard(p)) onDone() }}>
             <span className={s.rowText}><span className={s.rowName}>{p.name}</span><span className={s.rowHint}>{p.blurb}</span></span>
-            <span className={s.rowCount}>{p.widgets.length === 1 ? '1 widget' : `${p.widgets.length} widgets`}</span>
+            <span className={s.rowPlus}><UIcon name="plus" size={14} gold={false} /></span>
           </button>
         ))}
-      </div></>}
+        <div className={s.field}>
+          <input className={s.input} style={{ flex: 1, minWidth: 0 }} value={fresh} maxLength={MAX_NAME} placeholder="A blank board: name it" aria-label="New board name"
+            onChange={e => setFresh(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addBlank() }} />
+          <button type="button" className={s.btn} disabled={full || !fresh.trim()} onClick={addBlank}>Add</button>
+        </div>
+      </div>
+      {full && <p className={s.wNote}>{`You have ${MAX_BOARDS} boards, the most the Journal holds. Delete one to add another.`}</p>}
+    </div>
+  )
+  return (
+    <div className={s.tabBody} data-testid="boards-panel">
+      {adding ? [more, mine] : [mine, more]}
+      <div className={s.card}>
+        <Choice name="Open the Journal on" value={look.openOn} options={OPEN_ON} onChange={v => api.setSetting(...stored('openOn', v))} />
+      </div>
+    </div>
+  )
+}
+
+const CUSTOMIZE_TABS = Object.freeze([['picker', 'Widgets'], ['boards', 'Boards'], ['settings', 'Look']])
+/** Everything about the boards that can be changed, in one window. Its open tab is the workspace's `open.kind`. */
+function Customize({ open, onTab, onClose, opener, children, here }) {
+  // With no board on screen there is nothing to put a widget on.
+  const tabs = here ? CUSTOMIZE_TABS : CUSTOMIZE_TABS.slice(1)
+  return (
+    <Panel title="Customize" onClose={onClose} opener={opener} testId="customize-window"
+      tabs={<PanelTabs label="What to change" tabs={tabs} value={open.kind} onChange={onTab} />}
+      foot={<><span /><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
+      {children}
     </Panel>
   )
 }
 
 /** The one window that is open (JournalWorkspace.jsx says which). `touch`: a phone or a tablet, where a widget is shown
  *  on the board by asking and never opens in a window of its own. */
-export default function Windows({ open, onClose, boards, board, api, card, widget, look, here, phone, touch, onBuild, onGhost, onShow, onPop, popped }) {
-  const at = { onClose, opener: open.opener, api }
-  if (open.kind === 'settings') return <JournalSettings settings={boards.settings} journalLook={look} {...at} />
-  if (open.kind === 'filters') return <FilterWindow settings={boards.settings} {...at} />
-  if (open.kind === 'boards') return <BoardsPanel key={board.id} boards={boards} here={here} {...at} />
-  if (open.kind === 'picker') {
-    return <WidgetPicker key={open.into || 'board'} board={board} into={open.into ? board.widgets.find(w => w.id === open.into) || null : null}
-      onBuild={onBuild} onGhost={onGhost} onShow={onShow} {...at} />
+export default function Windows({ open, onClose, onTab, boards, board, api, card, widget, look, pair, onPair, here, phone, touch, onBuild, onGhost, onShow, onPop, popped, onMove }) {
+  const at = { onClose, opener: open.opener }
+  if (open.kind === 'filters') return <FilterWindow settings={boards.settings} api={api} {...at} />
+  if (open.kind === 'picker' && open.into) {
+    const into = board.widgets.find(w => w.id === open.into) || null
+    return (
+      <Panel title={into ? `Add a tab to ${widgetTitle(into)}` : 'Add a widget'} testId="customize-window" {...at}
+        foot={<><span /><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
+        <WidgetsTab key={open.into} board={board} api={api} into={into} onBuild={onBuild} onShow={onShow} />
+      </Panel>
+    )
   }
-  return widget ? <WidgetSettings key={widget.id} widget={widget} card={card} board={board} phone={phone} onShow={touch ? onShow : null} onPop={touch ? null : onPop} popped={popped.has(widget.id)} {...at} /> : null
+  if (open.kind === 'widget') {
+    return widget ? <WidgetSettings key={widget.id} widget={widget} card={card} board={board} phone={phone} api={api} onShow={touch ? onShow : null} onPop={touch ? null : onPop} popped={popped.has(widget.id)} {...at} /> : null
+  }
+  return (
+    <Customize open={open} onTab={onTab} here={here} {...at}>
+      {open.kind === 'picker' && <WidgetsTab key="board" board={board} api={api} onBuild={onBuild} onGhost={onGhost} onShow={onShow} onMove={onMove} />}
+      {open.kind === 'boards' && <BoardsTab key={board.id} boards={boards} api={api} here={here} adding={open.id === 'add'} onDone={onClose} />}
+      {open.kind === 'settings' && <LookTab settings={boards.settings} api={api} journalLook={look} pair={pair} onPair={onPair} />}
+    </Customize>
+  )
 }

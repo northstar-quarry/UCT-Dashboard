@@ -172,8 +172,8 @@
   letter-spacing: 0.5px;
 }
 
-.badgeWin { background: var(--gain-bg); color: var(--gain); }
-.badgeLoss { background: var(--loss-bg); color: var(--loss); }
+.badgeWin { background: var(--gain-bg); color: var(--set-good); }
+.badgeLoss { background: var(--loss-bg); color: var(--set-bad); }
 .badgeBe { background: var(--warn-bg); color: var(--warn); }
 
 .errorsDetails {
@@ -185,7 +185,7 @@
 
 .errorsDetails summary {
   font-size: 12px;
-  color: var(--error);
+  color: var(--error-ink);
   cursor: pointer;
   font-weight: 500;
 }

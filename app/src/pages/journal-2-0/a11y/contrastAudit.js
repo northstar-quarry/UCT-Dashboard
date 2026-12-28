@@ -65,7 +65,7 @@ const BLACK = [0, 0, 0]
 const WHITE = [255, 255, 255]
 const oneLine = (sel) => sel.replace(/\s+/g, ' ')
 
-const KEYWORD = /^(inherit|currentcolor|initial|unset|revert|transparent|none)$/i
+const KEYWORD = /^(inherit|currentcolor|initial|unset|revert|transparent|none)(\s*!important)?$/i
 
 function px(value, vars) {
   if (!value) return null
@@ -130,7 +130,7 @@ export function auditFile(rel, allVars = themeVars()) {
   const rows = []
   const push = (r, kind, prop, value, fn) => {
     const row = { file: rel, line: r.line, selector: r.selector.replace(/\s+/g, ' '), kind, prop, value, themes: {} }
-    for (const theme of THEMES) {
+    for (const theme of Object.keys(allVars)) {
       try {
         const out = fn(allVars[theme])
         row.themes[theme] = out

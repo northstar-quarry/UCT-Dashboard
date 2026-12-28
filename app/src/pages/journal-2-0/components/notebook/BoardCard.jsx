@@ -5,6 +5,8 @@ import useOwnChartLook from '../../../../components/chart/pane/useOwnChartLook'
 import { notePath } from '../../../../hooks/useNoteBacklinks'
 import styles from './SetupsBoard.module.css'
 import { planRoleColor } from '../../lib/planColors'
+import useChartCanvas from '../../lib/useChartCanvas'
+import { useThemeVersion } from '../../../../lib/theme'
 import { money, distanceText, STATE_LABEL } from '../../lib/blocks/setupsBoardText'
 
 /**
@@ -29,10 +31,10 @@ const ROLE_LABEL = { entry: 'Entry', stop: 'Stop', target: 'Target' }
 export { distanceText }
 
 /** The member's lines as StockChart price lines. Pure. */
-export function planPriceLines(card) {
+export function planPriceLines(card, canvas = null) {
   return ['entry', 'stop', 'target']
     .filter((role) => typeof card?.[role] === 'number')
-    .map((role) => ({ price: card[role], color: planRoleColor(role), lineWidth: 1, lineStyle: 2, title: ROLE_LABEL[role] }))
+    .map((role) => ({ price: card[role], color: planRoleColor(role, canvas), lineWidth: 1, lineStyle: 2, title: ROLE_LABEL[role] }))
 }
 
 /** Calendar days since the plan's note was created (the server counts them, ET). */
@@ -48,7 +50,9 @@ function priceSourceText(card) {
 }
 
 function BoardCard({ card, mounted, onBarsReady, onFindSimilar }) {
-  const priceLines = useMemo(() => planPriceLines(card), [card])
+  const theme = useThemeVersion(), canvas = useChartCanvas()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `theme`: the colours are read off the page
+  const priceLines = useMemo(() => planPriceLines(card, canvas), [card, canvas, theme])
   // The member's main chart: its settings, indicators and look (owner 2026-12-19).
   const ownLook = useOwnChartLook()
   const days = card.daysInSetup

@@ -54,6 +54,15 @@ export function cellBackground(value, mode = 'pct') {
   return `color-mix(in srgb, var(${value > 0 ? '--gain' : '--loss'}) ${mix}%, transparent)`
 }
 
+const WORDS_ON_TINT = 'color-mix(in srgb, var(--text-bright) 84%, transparent)'
+/** What a day's tile wears: its tint and, on one, small words that read there (a theme's own grey falls to 3.3:1 on the
+ *  strongest). */
+export function dayTile(value, mode) {
+  const background = cellBackground(value, mode)
+  return background === 'transparent' ? { background }
+    : { background, '--text': WORDS_ON_TINT, '--text-muted': WORDS_ON_TINT, '--set-rest': WORDS_ON_TINT, '--set-dim': WORDS_ON_TINT }
+}
+
 /** Saturday or Sunday, for a YYYY-MM-DD day. */
 export function isWeekend(date) {
   const [y, m, d] = String(date).split('-').map(Number)

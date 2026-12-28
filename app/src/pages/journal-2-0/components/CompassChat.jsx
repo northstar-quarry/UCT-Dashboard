@@ -21,6 +21,8 @@ import Textarea from '../../../components/ui/Textarea'
 import { useHasNoHover } from '../../../hooks/useBreakpoint'
 import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
 import { modKeyLabel } from '../lib/platform'
+import { tint } from '../lib/tint'
+import useCardMenu from '../lib/cardMenu'
 
 const SUGGESTED_PROMPTS = [
   'How am I doing this week?',
@@ -28,6 +30,8 @@ const SUGGESTED_PROMPTS = [
   'Compare my Bull Flag and Pullback performance',
   'What is the biggest pattern in my recent losses?',
 ]
+
+const REDO = 'This starts a fresh interview. Your existing profile stays unless you complete the new one. Continue?'
 
 export const CHAT_OFF = 'Compass is turned off for this account. Turn it on in the account settings.'
 
@@ -119,6 +123,16 @@ export default function CompassChat({ accountId, fill = false }) {
     return out
   }, [messages])
 
+  // On a card these are in the card's own menu; elsewhere the chat draws a menu of its own, below.
+  const canRedo = Boolean(status?.onboarded) && !isOnboarding
+  const items = useMemo(() => (!fill ? null : [
+    { label: 'Speak replies aloud', icon: 'volume', tick: ttsEnabled, run: () => setTtsEnabled(v => !v) },
+    { label: 'Send what I dictate right away', icon: 'mic', tick: autoSubmitVoice, run: () => setAutoSubmitVoice(v => !v) },
+    canRedo && { label: 'Do the interview again', icon: 'refresh', run: () => { if (window.confirm(REDO)) redoOnboarding?.() } },
+    { label: 'Clear conversation', icon: 'trash', danger: true, run: () => forgetAll() },
+  ].filter(Boolean)), [fill, ttsEnabled, autoSubmitVoice, canRedo, redoOnboarding, forgetAll])
+  const inCardMenu = useCardMenu(items)
+
   if (status && status.enabled === false) return fill ? <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>{CHAT_OFF}</p> : null
 
   const limitHit = status?.rate_limit_remaining <= 0
@@ -145,18 +159,18 @@ export default function CompassChat({ accountId, fill = false }) {
 
   return (
     <section aria-label={fill ? 'Compass chat' : undefined} style={fill ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : {
-      background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
+      background: 'var(--bg-elevated)',
       border: '1px solid var(--border)', borderRadius: 8,
       margin: '12px 0', padding: '12px 16px',
     }}>
-      <header style={{
+      {!(inCardMenu && !isOnboarding) && <header style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         ...(fill ? { flex: 'none', minHeight: 0 } : { marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)' }),
       }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: fill ? 'var(--text-muted)' : 'var(--text-bright)' }}>
           {fill && !isOnboarding ? null : <><UIcon name="compass" size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />{isOnboarding ? 'Onboarding interview' : 'Talk to Compass'}</>}
         </div>
-        <div style={{ position: 'relative' }}>
+        {!inCardMenu && <div style={{ position: 'relative' }}>
           <button
             type="button" aria-label="Chat options"
             onClick={() => setShowMenu((v) => !v)}
@@ -168,7 +182,7 @@ export default function CompassChat({ accountId, fill = false }) {
           {showMenu && (
             <div style={{
               position: 'absolute', right: 0, top: '100%', zIndex: 5,
-              background: 'var(--bg-base, #1a1a1a)',
+              background: 'var(--set-raised)',
               border: '1px solid var(--border)', borderRadius: 6,
               minWidth: 200, padding: 4,
             }}>
@@ -186,7 +200,7 @@ export default function CompassChat({ accountId, fill = false }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm('This starts a fresh interview. Your existing profile stays unless you complete the new one. Continue?')) {
+                    if (window.confirm(REDO)) {
                       setShowMenu(false)
                       redoOnboarding && redoOnboarding()
                     }
@@ -225,8 +239,8 @@ export default function CompassChat({ accountId, fill = false }) {
               </button>
             </div>
           )}
-        </div>
-      </header>
+        </div>}
+      </header>}
 
       <div ref={scrollerRef} onScroll={onScroll} style={{
         ...(fill ? { flex: '1 1 0' } : { maxHeight: 480 }), overflowY: 'auto', padding: '4px 2px', minHeight: 80,
@@ -319,8 +333,8 @@ export default function CompassChat({ accountId, fill = false }) {
       {error && (
         <div role="alert" style={{
           margin: '6px 0', padding: '6px 10px', fontSize: 11,
-          background: 'rgba(239,68,68,0.08)', color: 'var(--loss, #ef4444)',
-          border: '1px solid rgba(239,68,68,0.4)', borderRadius: 4,
+          background: 'var(--set-bad-soft)', color: 'var(--set-bad)',
+          border: `1px solid ${tint('set-bad', 40)}`, borderRadius: 4,
         }}>{String(error)}</div>
       )}
 
@@ -340,7 +354,7 @@ export default function CompassChat({ accountId, fill = false }) {
           style={{
             width: '100%', boxSizing: 'border-box', padding: '8px 12px',
             fontSize: 13, fontFamily: 'inherit',
-            background: 'var(--bg-base, #1a1a1a)', color: 'var(--text-bright)',
+            background: 'var(--set-well)', color: 'var(--text-bright)',
             border: '1px solid var(--border)', borderRadius: 6, resize: 'vertical',
           }}
         />
@@ -386,7 +400,7 @@ export default function CompassChat({ accountId, fill = false }) {
         </div>
       </div>
       <div style={{
-        fontSize: 10, color: 'var(--color-text-muted, #8a8a8a)', textAlign: 'center',
+        fontSize: 10, color: 'var(--text-muted)', textAlign: 'center',
         padding: '6px 12px 2px', lineHeight: 1.4,
       }}>
         Compass is an educational trading coach — not personalized financial advice. Its

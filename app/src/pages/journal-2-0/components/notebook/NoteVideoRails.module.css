@@ -36,7 +36,7 @@
   transition: background var(--duration-fast) var(--ease-out);
 }
 .chapterRow:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--set-soft);
 }
 .chapterRowActive {
   background: color-mix(in srgb, var(--text) 14%, transparent);
@@ -76,13 +76,13 @@
   color: var(--text-bright);
   padding: 4px 11px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(96, 178, 140, 0.42);
-  background: rgba(96, 178, 140, 0.12);
+  border: 1px solid color-mix(in srgb, var(--set-good) 42%, transparent);
+  background: color-mix(in srgb, var(--set-good) 12%, transparent);
   cursor: pointer;
   text-decoration: none;
   transition: background var(--duration-fast) var(--ease-out);
 }
-.setupChip:hover { background: rgba(96, 178, 140, 0.24); }
+.setupChip:hover { background: color-mix(in srgb, var(--set-good) 24%, transparent); }
 /* Wave 8 (8A, A5): the app's focus gold -- the literal green measured 2.3:1 on light. */
 .setupChip:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 
@@ -91,7 +91,7 @@
   display: block;
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid rgba(220, 187, 94, 0.35);
+  border: 1px solid var(--set-edge);
   line-height: 0;
 }
 .poster {
@@ -230,9 +230,9 @@
 .skelRow,
 .skelLine {
   background: linear-gradient(90deg,
-    rgba(255, 255, 255, 0.04) 25%,
-    rgba(255, 255, 255, 0.09) 37%,
-    rgba(255, 255, 255, 0.04) 63%);
+    color-mix(in srgb, var(--set-tint) 4%, transparent) 25%,
+    var(--set-soft-top) 37%,
+    color-mix(in srgb, var(--set-tint) 4%, transparent) 63%);
   background-size: 400% 100%;
   animation: skelShimmer 1.4s ease infinite;
 }

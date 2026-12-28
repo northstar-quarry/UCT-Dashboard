@@ -751,13 +751,14 @@
 
   /* D-A4 Notebook ink/edge tokens (see the :root block above for the method).
      oled: danger-ink 4.97:1 worst (loss-bg over bg-elevated) · success-ink
-     reuses --gain, 6.08:1 worst, already clears 4.5:1 · field-edge 3.29:1
-     worst vs bg/bg-surface/bg-elevated. */
+     reuses --gain, 6.08:1 worst, already clears 4.5:1 · field-edge 3.9:1
+     worst vs bg/bg-surface/bg-elevated, and 3.1:1 on the raised surface of
+     every tinted dark theme, which rides this block (styles/appThemes.js). */
   /* Lifted 2026-10-06 (terminal a11y audit): the 12 dark catalog themes ride THIS block, and
      #e35e5e read 3.76:1 on Nord's --bg-hover. Same value as :root now. */
   --danger-ink: #e87878;
   --success-ink: var(--gain);
-  --field-edge: #666666;
+  --field-edge: #727272;
   --on-loss: #000000;
   --on-gain: #000000;
 
@@ -827,6 +828,9 @@
   --ut-gold: #7a5c16;
   --ut-gold-dim: #7a5c161a;
   --ut-gold-glow: #7a5c1633;
+  /* The gold icons' sheen (components/ui/UIcon.jsx), 3.8:1 or better on this theme's surfaces, and no glow. */
+  --icon-gold: #7a5c16; --icon-gold-glow: none;
+  --icon-gold-1: #86661c; --icon-gold-2: #7a5c16; --icon-gold-3: #967326; --icon-gold-4: #7d5f18; --icon-gold-5: #6b5012;
   --ut-cream: #4a4130;   /* dark warm neutral — the inverse of the dark theme's light cream */
   --ut-green: #0a5c22;
   --ut-green-bright: #0a5c22;

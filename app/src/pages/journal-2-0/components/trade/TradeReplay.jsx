@@ -17,6 +17,7 @@ import { useCallback, useMemo } from 'react'
 import BarReplay, { barTs } from '../notebook/BarReplay'
 import { money, moneySigned } from '../../../../lib/journal-2-0'
 import { hideIfPrivate } from '../../../../lib/privacyMode'
+import { useTradeInk } from '../../lib/tradeInk'
 
 const PAD_BEFORE = 20        // context bars before entry
 const PAD_AFTER = 10
@@ -66,24 +67,25 @@ export default function TradeReplay({ trade, onClose }) {
     return { bars: w, startIdx: 0 }
   }, [cmpTs, entryTs, exitTs, tf])
 
+  const ink = useTradeInk()
   const markersAt = useCallback((idx, bars) => {
     const entryIdx = indexAt(bars, entryTs)
     const exitIdx = indexAt(bars, exitTs)
     const marks = []
     if (entryIdx >= 0 && idx > entryIdx) {
       marks.push({
-        time: bars[entryIdx].t, position: 'belowBar', color: '#22c55e',
+        time: bars[entryIdx].t, position: 'belowBar', color: ink.buy,
         shape: 'arrowUp', text: `${trade.side === 'Short' ? 'SHORT' : 'BUY'} ${/* privacy: price (chart marker) */ money(trade.entryPrice)}`,
       })
     }
     if (exitIdx >= 0 && idx > exitIdx) {
       marks.push({
-        time: bars[exitIdx].t, position: 'aboveBar', color: '#ef4444',
+        time: bars[exitIdx].t, position: 'aboveBar', color: ink.sell,
         shape: 'arrowDown', text: `EXIT ${/* privacy: price (chart marker) */ money(trade.exitPrice)}`,
       })
     }
     return marks
-  }, [indexAt, entryTs, exitTs, trade.side, trade.entryPrice, trade.exitPrice])
+  }, [indexAt, entryTs, exitTs, trade.side, trade.entryPrice, trade.exitPrice, ink])
 
   // Running P&L off the last revealed close, side-aware; realized past exit.
   const statusAt = useCallback((idx, bars) => {
@@ -110,8 +112,8 @@ export default function TradeReplay({ trade, onClose }) {
   // A trade logged with a date and no time is stored as exactly midnight UTC (positions.py): 7pm in New York, which is no
   // moment it was made at, so it must not count as an after-hours trade.
   const moments = useMemo(() => [entryTs, exitTs].filter((ts) => ts != null && ts % 86400 !== 0), [entryTs, exitTs])
-  const priceLines = [{ price: trade.entryPrice, color: '#c9a84c', title: 'entry' }]
-  if (trade.exitPrice != null) priceLines.push({ price: trade.exitPrice, color: '#8a8a8a', title: 'exit' })
+  const priceLines = [{ price: trade.entryPrice, color: ink.entry, title: 'entry' }]
+  if (trade.exitPrice != null) priceLines.push({ price: trade.exitPrice, color: ink.exit, title: 'exit' })
 
   return (
     <BarReplay

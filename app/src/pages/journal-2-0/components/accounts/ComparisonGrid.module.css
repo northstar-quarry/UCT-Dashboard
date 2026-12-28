@@ -83,8 +83,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.pos { color: var(--gain); }
-.neg { color: var(--loss); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 
 .empty,
 .hint {

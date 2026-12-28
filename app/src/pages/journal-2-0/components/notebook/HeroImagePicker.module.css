@@ -15,12 +15,12 @@
   outline: none;
   border-color: var(--ut-gold);
   color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(220, 187, 94, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ut-gold) 18%, transparent);
 }
 .empty.dragOver {
   border-color: var(--ut-gold);
   border-style: solid;
-  background: rgba(220, 187, 94, 0.08);
+  background: color-mix(in srgb, var(--ut-gold) 8%, transparent);
   color: var(--accent);
 }
 .filled {

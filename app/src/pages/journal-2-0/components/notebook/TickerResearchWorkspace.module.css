@@ -198,7 +198,7 @@
 .tradeChipMuted {
   font-size: 12px;
   color: var(--text-muted);
-  background: rgba(152, 160, 170, 0.1);
+  background: var(--set-soft-top);
   padding: 4px 10px;
   border-radius: 999px;
 }

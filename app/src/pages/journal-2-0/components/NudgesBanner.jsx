@@ -13,6 +13,7 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import UIcon from '../../../components/ui/UIcon'
+import { tint } from '../lib/tint'
 
 const SNOOZE_MS = 60 * 60 * 1000   // 1 hour
 const STORAGE_KEY_PREFIX = 'uct.j2.nudges.dismissed.'
@@ -67,8 +68,8 @@ export default function NudgesBanner({ accountId, state }) {
         key: 'loss',
         icon: 'noEntry',
         message: `${lossStreakCount} down today. Take 15?`,
-        tint: 'rgba(239,68,68,0.10)',
-        border: 'rgba(239,68,68,0.5)',
+        tint: tint('set-bad', 10),
+        border: tint('set-bad', 50),
       })
     }
     if (winStreakCount >= T.win && !isSnoozed('win')) {
@@ -76,8 +77,8 @@ export default function NudgesBanner({ accountId, state }) {
         key: 'win',
         icon: 'star-fill',
         message: `${winStreakCount} in a row. Don't size up out of euphoria.`,
-        tint: 'rgba(34,197,94,0.10)',
-        border: 'rgba(34,197,94,0.5)',
+        tint: tint('set-good', 10),
+        border: tint('set-good', 50),
       })
     }
     if (staleCount > 0 && !isSnoozed('stale')) {
@@ -85,8 +86,8 @@ export default function NudgesBanner({ accountId, state }) {
         key: 'stale',
         icon: 'clock',
         message: `${staleCount} position${staleCount === 1 ? '' : 's'} held ${T.staleDays}+ days with no notes — review these.`,
-        tint: 'rgba(201,168,76,0.10)',
-        border: 'rgba(201,168,76,0.5)',
+        tint: tint('set-warn', 10),
+        border: tint('set-warn', 50),
       })
     }
     return out

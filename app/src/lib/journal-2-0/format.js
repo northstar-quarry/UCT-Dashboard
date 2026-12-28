@@ -60,6 +60,7 @@ export const percent = (n, opts = {}) => {
 export const rMultiple = (n) => {
   if (n == null || !Number.isFinite(n)) return DASH
   const formatted = n.toFixed(1)
+  if (Number(formatted) === 0) return '0.0R'      // never "-0.0R": that small it is neither
   if (n > 0) return `+${formatted}R`
   return `${formatted}R`
 }

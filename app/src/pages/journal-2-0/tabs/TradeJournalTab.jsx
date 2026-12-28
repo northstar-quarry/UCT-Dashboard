@@ -24,7 +24,9 @@ import useJ2ColumnPrefs from '../hooks/useJ2ColumnPrefs'
 import StatsGrid from '../components/StatsGrid'
 import TradesTable, { buildTradesColumns } from '../components/TradesTable'
 import ColumnsPicker from '../components/ColumnsPicker'
-import ScopeBar, { ExportMenu } from '../components/scope/ScopeBar'
+import ScopeBar from '../components/scope/ScopeBar'
+import { triggerExport } from '../lib/exportTrades'
+import MenuButton from '../board/MenuButton'
 import AddTradeModal from '../components/AddTradeModal'
 import OutOfCard from '../components/OutOfCard'
 import DeleteAllModal from '../components/DeleteAllModal'
@@ -35,6 +37,7 @@ import useBrokerWarming from '../hooks/useBrokerWarming'
 import { summaryStats } from '../../../lib/journal-2-0'
 import { DEFAULT_PAGE_SIZE, scopeToSearchParams } from '../../../lib/journal-2-0/scope'
 import { optionClosedToRow } from '../lib/optionCalcs'
+import useFitColumns from '../lib/fitColumns'
 import UIcon from '../../../components/ui/UIcon'
 import LoadFailed from '../components/LoadFailed'
 import styles from './TradeJournalTab.module.css'
@@ -108,6 +111,9 @@ function optionRowMatchesScope(row, scope) {
   }
   return true
 }
+
+// What a card leaves out first when it has no room for every column (lib/fitColumns.js).
+const SPARE_COLUMNS = ['originalStop', 'fees', 'pnlDollar', 'result', 'entryPrice', 'exitPrice', 'shares', 'holdDays', 'entryDate', 'pnlPercent', 'setup']
 
 export default function TradeJournalTab({ settings }) {
   const navigate = useNavigate()
@@ -261,6 +267,8 @@ export default function TradeJournalTab({ settings }) {
   const [addOpen, setAddOpen] = useState(false)
   const [deleteAllOpen, setDeleteAllOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const tableBox = useRef(null)
+  const fit = useFitColumns(tableBox, visibleColumns, SPARE_COLUMNS, onBoard)
   const pickerBtnRef = useRef(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [toast, setToast] = useState(null)
@@ -334,7 +342,7 @@ export default function TradeJournalTab({ settings }) {
       disabled={trades.length === 0}
       title={trades.length === 0 ? 'No trades to delete' : 'Delete all trades'}
     >
-      <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all{onBoard ? ' trades' : ''}
+      <UIcon name="trash" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Delete all
     </button>
   )
 
@@ -382,24 +390,24 @@ export default function TradeJournalTab({ settings }) {
       {showPager && !loadingTrades && (
         <div className={styles.pager} role="navigation" aria-label="Trades pages">
           <span className={styles.pagerInfo}>
-            Showing {pageStart}–{pageEnd} of {total}
+            {onBoard ? '' : 'Showing '}{pageStart}–{pageEnd} of {total}
           </span>
           <div className={styles.pagerBtns}>
             <button
               type="button"
-              className="btn btn-ghost"
+              className={onBoard ? styles.pageBtn : 'btn btn-ghost'}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
               disabled={!canPrev}
             >
-              Prev
+              {onBoard ? <UIcon name="chevronLeft" size={15} gold={false} title="Prev" /> : 'Prev'}
             </button>
             <button
               type="button"
-              className="btn btn-ghost"
+              className={onBoard ? styles.pageBtn : 'btn btn-ghost'}
               onClick={() => setPage((p) => p + 1)}
               disabled={!canNext}
             >
-              Next
+              {onBoard ? <UIcon name="chevronRight" size={15} gold={false} title="Next" /> : 'Next'}
             </button>
           </div>
         </div>
@@ -409,7 +417,16 @@ export default function TradeJournalTab({ settings }) {
         <div className={styles.toolbarLeft} />
         <div className={styles.toolbarRight}>
           <div className={styles.pickerWrap}>
-            <button
+            {/* On a card everything about the list is behind one word, as on the open book beside it. */}
+            {onBoard ? (
+              <MenuButton buttonRef={pickerBtnRef} label="View" menuLabel="The trade log" title="View" testId="trade-log-view" className="btn btn-ghost" icon="sliders" size={14}
+                items={[
+                  { label: 'Choose columns', icon: 'columns', run: () => setPickerOpen(true) },
+                  { label: 'Export as CSV', icon: 'download', run: () => triggerExport('csv', apiParams) },
+                  { label: 'Export as JSON', icon: 'download', run: () => triggerExport('json', apiParams) },
+                  showShares && { label: 'Delete all trades', icon: 'trash', danger: true, line: true, off: trades.length === 0, run: () => setDeleteAllOpen(true) },
+                ].filter(Boolean)}>View</MenuButton>
+            ) : <button
               ref={pickerBtnRef}
               type="button"
               className="btn btn-ghost"
@@ -418,21 +435,22 @@ export default function TradeJournalTab({ settings }) {
               aria-expanded={pickerOpen}
             >
               <UIcon name="columns" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Columns
-            </button>
+            </button>}
             <ColumnsPicker
               open={pickerOpen}
               anchorRef={pickerBtnRef}
               columns={columns}
               hiddenKeys={hiddenKeys}
+              noRoom={fit.out}
               onToggle={toggleColumn}
               onReorder={reorderColumns}
               onReset={resetColumns}
               onClose={() => setPickerOpen(false)}
             />
           </div>
-          {onBoard && <ExportMenu apiParams={apiParams} label="More" icon="more">{showShares && deleteAllButton}</ExportMenu>}
           {showShares && !onBoard && deleteAllButton}
-          {showShares && (
+          {/* On a board "Log trade" in the bar is where anything is added, a CSV file too. */}
+          {showShares && !onBoard && (
             <button
               type="button"
               className="btn btn-ghost"
@@ -441,7 +459,7 @@ export default function TradeJournalTab({ settings }) {
               <UIcon name="plus" size={13} gold={false} style={{ verticalAlign: '-2px', marginRight: 5 }} />Import CSV
             </button>
           )}
-          {showShares && (
+          {showShares && !onBoard && (
             <button
               type="button"
               className={`btn btn-primary ${styles.addTrade}`}
@@ -483,15 +501,17 @@ export default function TradeJournalTab({ settings }) {
             <div style={EMPTY_WRAP} role="status">
               <p style={EMPTY_TITLE}>No trades yet</p>
               <p style={EMPTY_HINT}>
-                Closed trades appear here. Add a trade or import a CSV to get
-                started.
+                {onBoard
+                  ? 'Closed trades appear here. Press Log trade, at the top, to add one or to import a CSV file.'
+                  : 'Closed trades appear here. Add a trade or import a CSV to get started.'}
               </p>
             </div>
           )
         ) : (
           <TradesTable
             trades={allClosed}
-            visibleColumns={visibleColumns}
+            visibleColumns={fit.shown}
+            boxRef={tableBox}
             reviewedIds={reviewedIds}
             quietPlans={onBoard}
             setups={settings?.setups || []}

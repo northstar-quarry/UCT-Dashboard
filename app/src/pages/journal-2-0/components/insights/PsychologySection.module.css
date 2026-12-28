@@ -132,11 +132,11 @@
 }
 
 .emoBarPos {
-  background: var(--gain, #3cb868);
+  background: var(--gain);
 }
 
 .emoBarNeg {
-  background: var(--loss, #e74c3c);
+  background: var(--loss);
 }
 
 /* n < 3 → the bar is still drawn (an estimate, not hidden) but muted. */
@@ -168,11 +168,11 @@
 }
 
 .emoAvgPos {
-  color: var(--gain, #3cb868);
+  color: var(--set-up);
 }
 
 .emoAvgNeg {
-  color: var(--loss, #e74c3c);
+  color: var(--set-down);
 }
 
 .thinTag {
@@ -201,11 +201,11 @@
 }
 
 .costBigNeg {
-  color: var(--loss, #e74c3c);
+  color: var(--set-down);
 }
 
 .costBigPos {
-  color: var(--gain, #3cb868);
+  color: var(--set-up);
 }
 
 .costCaption {
@@ -224,7 +224,7 @@
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
-  background: var(--bg-hover, var(--bg));
+  background: var(--bg-hover);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
@@ -246,11 +246,11 @@
   font-size: 12.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--loss, #e74c3c);
+  color: var(--set-down);
 }
 
 .mistakeTotalPos {
-  color: var(--gain, #3cb868);
+  color: var(--set-up);
 }
 
 .mistakeCount {
@@ -275,7 +275,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  background: var(--bg-hover, var(--bg));
+  background: var(--bg-hover);
   border: 1px solid var(--border);
   border-radius: 10px;
 }
@@ -330,7 +330,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 12px 14px;
-  background: var(--bg-hover, var(--bg));
+  background: var(--bg-hover);
   border: 1px dashed var(--border);
   border-radius: 10px;
   font-size: 12.5px;
@@ -370,7 +370,7 @@
   padding: 34px 24px;
   text-align: center;
   background: var(--bg-surface);
-  border: 1px dashed var(--border-accent, var(--border));
+  border: 1px dashed var(--border-accent);
   border-radius: 14px;
 }
 
@@ -382,7 +382,7 @@
   margin: 2px 0 0;
   font-size: 16px;
   font-weight: 700;
-  color: var(--text-heading, var(--text-bright));
+  color: var(--text-heading);
 }
 
 .pitchText {

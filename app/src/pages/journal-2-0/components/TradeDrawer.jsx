@@ -24,6 +24,7 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { money, moneySigned, percent, rMultiple as fmtR, dateShort, dateWord, withResearchReturnParam } from '../../../lib/journal-2-0'
 import { useIsPaid } from '../../../context/AuthContext'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
+import { tint } from '../lib/tint'
 
 // A trade has no live chart mounted here — frame the capture around the
 // holding period itself (±5 sessions) so "save this trade's chart" shows
@@ -107,8 +108,8 @@ function TradeResearchTrigger({ symbol, tradeId }) {
           role="menu"
           style={{
             position: 'absolute', top: '100%', right: 0, zIndex: 20, minWidth: 190,
-            background: 'var(--bg-surface, #161b22)', border: '1px solid var(--border)',
-            borderRadius: 8, padding: '6px 0', boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
+            background: 'var(--bg-surface)', border: '1px solid var(--border)',
+            borderRadius: 8, padding: '6px 0', boxShadow: 'var(--set-shadow)',
           }}
         >
           <button type="button" style={_menuItemStyle} onClick={goToResearch}>
@@ -122,7 +123,7 @@ function TradeResearchTrigger({ symbol, tradeId }) {
               <UIcon name="columns" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compare {symbol} with...
             </button>
           ) : (
-            <div style={{ padding: '6px 12px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ padding: '6px 12px', borderTop: '1px solid var(--set-line)' }}>
               <CompareSymbolSearch sym={symbol} onSymbolChange={goToCompare} />
             </div>
           )}
@@ -187,7 +188,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
         onClick={onClose}
         style={{
           position: 'fixed', inset: 0, zIndex: 200,
-          background: 'rgba(0,0,0,0.45)',
+          background: 'var(--set-scrim)',
         }}
         aria-hidden="true"
       />
@@ -200,7 +201,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
         style={{
           position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 201,
           width: isPhone ? '100vw' : 440, maxWidth: isPhone ? '100vw' : '92vw',
-          background: 'var(--bg-surface, #161b22)',
+          background: 'var(--bg-surface)',
           borderLeft: isPhone ? 'none' : '1px solid var(--border)',
           display: 'flex', flexDirection: 'column',
           overflowY: 'auto',
@@ -211,7 +212,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           padding: '14px 18px', borderBottom: '1px solid var(--border)',
-          position: 'sticky', top: 0, background: 'var(--bg-surface, #161b22)', zIndex: 1,
+          position: 'sticky', top: 0, background: 'var(--bg-surface)', zIndex: 1,
         }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
             <span style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-bright)' }}>
@@ -219,18 +220,18 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
             </span>
             <span style={{
               fontSize: 11, fontWeight: 600,
-              color: trade.side === 'Long' ? '#22c55e' : '#ef4444',
+              color: trade.side === 'Long' ? 'var(--set-up)' : 'var(--set-down)',
             }}>
               {trade.side?.toUpperCase()}
             </span>
             {trade.result && (
               <span style={{
                 fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4,
-                background: trade.result === 'Win' ? 'rgba(34,197,94,0.15)'
-                  : trade.result === 'Loss' ? 'rgba(239,68,68,0.12)'
-                    : 'rgba(200,200,200,0.1)',
-                color: trade.result === 'Win' ? '#22c55e'
-                  : trade.result === 'Loss' ? '#ef4444'
+                background: trade.result === 'Win' ? tint('set-up', 15)
+                  : trade.result === 'Loss' ? tint('set-down', 12)
+                    : 'var(--set-soft)',
+                color: trade.result === 'Win' ? 'var(--set-up)'
+                  : trade.result === 'Loss' ? 'var(--set-down)'
                     : 'var(--text-muted)',
               }}>
                 {trade.result}
@@ -292,12 +293,12 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
               ['Shares', trade.shares != null ? trade.shares.toLocaleString() : '—'],
               ['Setup', trade.setup || '—'],
               ['P&L $', (
-                <span data-private style={{ color: isWin ? '#22c55e' : isLoss ? '#ef4444' : 'inherit' }}>
+                <span data-private style={{ color: isWin ? 'var(--set-up)' : isLoss ? 'var(--set-down)' : 'inherit' }}>
                   {moneySigned(trade.pnlDollar)}
                 </span>
               )],
               ['Net P&L', (
-                <span data-private style={{ color: isWin ? '#22c55e' : isLoss ? '#ef4444' : 'inherit' }}>
+                <span data-private style={{ color: isWin ? 'var(--set-up)' : isLoss ? 'var(--set-down)' : 'inherit' }}>
                   {moneySigned(net)}
                 </span>
               )],
@@ -350,7 +351,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
           />
 
           {reviewError && (
-            <div style={{ fontSize: 12, color: '#ef4444', margin: '6px 0' }}>
+            <div style={{ fontSize: 12, color: 'var(--set-bad)', margin: '6px 0' }}>
               {reviewError}
             </div>
           )}

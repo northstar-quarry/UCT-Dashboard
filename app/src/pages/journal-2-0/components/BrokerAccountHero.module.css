@@ -3,9 +3,9 @@
   flex-direction: column;
   gap: 14px;
   padding: 18px 20px;
-  border: 1px solid var(--border, #2a2a2a);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  background: var(--surface-1, rgba(255, 255, 255, 0.02));
+  background: var(--set-well);
   margin-bottom: 14px;
 }
 .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -15,19 +15,19 @@
   font-size: 0.62em;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: var(--gain, #3cb868);
+  color: var(--set-up);
   vertical-align: middle;
 }
 .value { font-size: 38px; font-weight: 700; line-height: 1.05; color: var(--text-bright); margin-top: 2px; }
 .changes { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; }
 .change { font-size: 14px; font-weight: 600; }
 .changeLabel { color: var(--text-muted); font-weight: 400; }
-.pos { color: var(--gain, #3cb868); }
-.neg { color: var(--loss, #e74c3c); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 .ranges { display: flex; gap: 4px; }
 .rangeBtn {
   padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: var(--radius-md); cursor: pointer;
-  border: 1px solid var(--border, #333); background: transparent; color: var(--text-muted);
+  border: 1px solid var(--border); background: transparent; color: var(--text-muted);
 }
 .rangeActive { border-color: transparent; color: var(--text); background: color-mix(in srgb, var(--text) 13%, transparent); }
 .chartWrap { position: relative; width: 100%; height: 210px; cursor: crosshair; touch-action: none; }
@@ -42,18 +42,18 @@
 }
 .dot {
   position: absolute; width: 11px; height: 11px; border-radius: 50%;
-  border: 2px solid var(--surface-1, #111); pointer-events: none;
+  border: 2px solid var(--set-well); pointer-events: none;
   transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+  box-shadow: 0 0 0 1px var(--set-outline);
 }
-.dotPos { background: var(--gain, #3cb868); }
-.dotNeg { background: var(--loss, #e74c3c); }
+.dotPos { background: var(--gain); }
+.dotNeg { background: var(--loss); }
 
 .dateAxis {
   display: flex; justify-content: space-between;
   font-size: 11px; color: var(--text-muted); margin-top: -4px;
 }
-.strip { display: flex; flex-wrap: wrap; gap: 22px; padding-top: 12px; border-top: 1px solid var(--border, #2a2a2a); }
+.strip { display: flex; flex-wrap: wrap; gap: 22px; padding-top: 12px; border-top: 1px solid var(--border); }
 .metric { display: flex; flex-direction: column; gap: 2px; }
 .metricLabel { font-size: 11px; color: var(--text-muted); }
 .metricValue { font-size: 15px; font-weight: 600; color: var(--text-bright); }
@@ -92,5 +92,5 @@
   margin-top: 4px;
   font-size: 11.5px;
   letter-spacing: 0.01em;
-  color: var(--color-text-muted, #8b8b8b);
+  color: var(--set-dim);
 }

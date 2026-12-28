@@ -6,7 +6,7 @@
 }
 
 .rootDrag {
-  outline: 2px dashed var(--ut-gold, #dcbb5e);
+  outline: 2px dashed var(--ut-gold);
   outline-offset: 3px;
 }
 
@@ -23,10 +23,10 @@
   gap: 5px;
   width: 100%;
   padding: 26px 16px;
-  border: 1px dashed var(--border, #2e3127);
+  border: 1px dashed var(--border);
   border-radius: 10px;
-  background: var(--bg-surface, #1a1c17);
-  color: var(--text-muted, #706b5e);
+  background: var(--bg-surface);
+  color: var(--text-muted);
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -41,12 +41,12 @@
 .emptyTitle {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-bright, #e0dac8);
+  color: var(--text-bright);
 }
 
 .emptyHint {
   font-size: 11.5px;
-  color: var(--text-muted, #706b5e);
+  color: var(--text-muted);
 }
 
 /* ── Thumbnail grid ─────────────────────────────────────────────────── */
@@ -60,8 +60,8 @@
   position: relative;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  border: 1px solid var(--border, #2e3127);
-  background: var(--bg-surface, #1a1c17);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
 }
 
 .thumbBtn {
@@ -92,7 +92,7 @@
   border: none;
   border-radius: var(--radius-md);
   background: rgba(14, 15, 13, 0.72);
-  color: var(--text-bright, #e0dac8);
+  color: var(--menu-text);
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.15s ease, background 0.15s ease;
@@ -104,14 +104,14 @@
 }
 
 .deleteBtn:hover {
-  background: var(--error, #e74c3c);
+  background: var(--error);
 }
 
 .deleteArmed {
   opacity: 1;
-  background: var(--error, #e74c3c);
-  color: var(--text-bright);
-  outline: 2px solid var(--loss-border, #e74c3c35);
+  background: var(--error);
+  color: var(--on-loss);
+  outline: 2px solid var(--loss-border);
 }
 
 .addTile {
@@ -119,10 +119,10 @@
   align-items: center;
   justify-content: center;
   aspect-ratio: 16 / 9;
-  border: 1px dashed var(--border, #2e3127);
+  border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg-surface, #1a1c17);
-  color: var(--text-muted, #706b5e);
+  background: var(--bg-surface);
+  color: var(--text-muted);
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -135,13 +135,13 @@
 /* ── Status / error ─────────────────────────────────────────────────── */
 .status {
   font-size: 12px;
-  color: var(--text-muted, #706b5e);
+  color: var(--text-muted);
   font-style: italic;
 }
 
 .errorLine {
   font-size: 12.5px;
-  color: var(--error, #e74c3c);
+  color: var(--error-ink);
 }
 
 /* ── Lightbox ───────────────────────────────────────────────────────── */
@@ -162,7 +162,7 @@
   max-height: 88vh;
   object-fit: contain;
   border-radius: var(--radius-lg);
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--set-shadow-card);
 }
 
 .lightboxClose {
@@ -174,10 +174,10 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border: 1px solid var(--border, #2e3127);
+  border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: rgba(26, 28, 23, 0.9);
-  color: var(--text-bright, #e0dac8);
+  color: var(--menu-text);
   cursor: pointer;
 }
 

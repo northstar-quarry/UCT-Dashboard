@@ -12,7 +12,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--set-shadow-card);
   color: var(--text-muted);
 }
 /* Wave 5: find on the first row, replace on the second. */

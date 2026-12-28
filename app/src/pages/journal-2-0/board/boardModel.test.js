@@ -238,9 +238,9 @@ describe('the list of boards', () => {
   })
   it('keeps the workspace settings flat and reports no change as no change', () => {
     let s = m.setSetting(fresh(), 'minSample', 5)
-    expect(s.settings).toEqual({ sections: 1, minSample: 5 })
+    expect(s.settings).toEqual({ ...fresh().settings, minSample: 5 })
     expect(m.setSetting(s, 'minSample', 5)).toBe(s)
-    expect(m.setSetting(s, 'minSample', undefined).settings).toEqual({ sections: 1 })
+    expect(m.setSetting(s, 'minSample', undefined).settings).toEqual(fresh().settings)
     expect(m.setSetting(s, 'deep', { a: 1 })).toBe(s)
   })
 })

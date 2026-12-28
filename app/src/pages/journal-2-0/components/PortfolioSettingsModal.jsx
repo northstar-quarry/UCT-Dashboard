@@ -686,10 +686,10 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '8px 0' }}>
               {[
-                { key: 'green', tint: '#22c55e', placeholder: '1.0' },
-                { key: 'amber', tint: '#fbbf24', placeholder: '0.75' },
-                { key: 'orange', tint: '#fb923c', placeholder: '0.5' },
-                { key: 'red', tint: '#ef4444', placeholder: '0' },
+                { key: 'green', tint: 'var(--set-good)', placeholder: '1.0' },
+                { key: 'amber', tint: 'var(--set-warn)', placeholder: '0.75' },
+                { key: 'orange', tint: 'var(--set-orange)', placeholder: '0.5' },
+                { key: 'red', tint: 'var(--set-bad)', placeholder: '0' },
               ].map(({ key, tint, placeholder }) => (
                 <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 90 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-bright)' }}>

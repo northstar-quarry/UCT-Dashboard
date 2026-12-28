@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom'
 import CompanyLogo from '../../../components/CompanyLogo'
 import Sparkline from '../../../components/Sparkline'
 import UIcon from '../../../components/ui/UIcon'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import useHoldingsSparklines from '../hooks/useHoldingsSparklines'
 import useThesisChips from '../hooks/useThesisChips'
 import OptionsBoard from './OptionsBoard'
@@ -22,12 +23,13 @@ import styles from './HoldingsList.module.css'
 import { DESC, ariaSortFor, nextSort } from '../../../lib/presentation/dataGrid'
 
 // TERM-065: the direction button asks the DataGrid seed which way the sort turns
-// (the same key flips) and how to say it. The sort-by select, the persisted pref
+// (the same key flips) and how to say it. The sort-by list, the persisted pref
 // and the comparator (lib/holdingsRows.sortRows) are unchanged. Parity:
 // lib/presentation/dataGrid/pageGrids2.seedParity.test.js
 export const flipHoldingsSort = (sort) => nextSort(sort, sort.key)
 export const holdingsSortWords = (sort) => ariaSortFor(sort, sort.key)
 
+const SORTS = SORT_OPTIONS.map((o) => ({ value: o.key, label: o.label }))
 const SORT_STORAGE_KEY = 'uct.j2.holdings.sort'
 const DEFAULT_SORT = { key: 'marketValue', dir: 'desc' }
 
@@ -120,17 +122,8 @@ export default function HoldingsList({ positions = [], optionStrategies = [], pr
           <div className={styles.sectionHead}>
             <h3 className={styles.sectionTitle}>Stocks &amp; ETFs</h3>
             <div className={styles.sortCtl}>
-              <label className={styles.srOnly} htmlFor="holdings-sort">Sort holdings</label>
-              <select
-                id="holdings-sort"
-                className={styles.sortSelect}
-                value={sort.key}
-                onChange={(e) => saveSort({ ...sort, key: e.target.value })}
-              >
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.key} value={o.key}>{o.label}</option>
-                ))}
-              </select>
+              <span className={styles.sortLabel}>Sort by</span>
+              <ChoiceMenu ariaLabel="Sort by" value={sort.key} options={SORTS} onChange={(key) => saveSort({ ...sort, key })} />
               <button
                 type="button"
                 className={styles.dirBtn}

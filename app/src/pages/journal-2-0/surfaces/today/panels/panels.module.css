@@ -99,7 +99,7 @@
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--error);
+  color: var(--error-ink);
 }
 
 @media (max-width: 1024px) {
@@ -116,7 +116,7 @@
   min-height: 34px;
   padding: var(--space-xs) var(--space-sm);
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
   color: var(--text-bright);
   font-family: var(--font-sans);
@@ -136,6 +136,6 @@
 .noteLines p[data-done] { color: var(--text-muted); }
 .noteLines p[data-done]::before { background: var(--text-muted); }
 .noteBlank { margin: 0 0 var(--space-sm); color: var(--text-muted); font-size: 13px; }
-:global([data-jboard-part]) .noteButton { padding: 0 var(--space-md); min-height: 28px; border-color: transparent; border-radius: var(--radius-md); background: rgba(248, 247, 243, 0.06); font-size: 12px; font-weight: 500; }
-:global([data-jboard-part]) .noteButton:hover { border-color: transparent; background: rgba(248, 247, 243, 0.11); color: var(--text-bright); }
+:global([data-jboard-part]) .noteButton { padding: 0 var(--space-md); min-height: 28px; border-color: transparent; border-radius: var(--radius-md); background: var(--set-soft); font-size: 12px; font-weight: 500; }
+:global([data-jboard-part]) .noteButton:hover { border-color: transparent; background: var(--set-soft-hi); color: var(--text-bright); }
 @media (max-width: 1024px) { :global([data-jboard-part]) .noteButton { min-height: var(--tap-min, 44px); } }

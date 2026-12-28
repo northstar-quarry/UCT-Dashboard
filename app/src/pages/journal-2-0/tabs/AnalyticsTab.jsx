@@ -12,7 +12,8 @@
 
 import { useMemo, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
-import { CHART_FONT_FAMILY } from '../../../utils/chartFont'
+import { withAlpha } from '../../../lib/theme'
+import { useChartKit } from '../lib/chartInk'
 import useJ2Analytics from '../hooks/useJ2Analytics'
 import useJ2Positions from '../hooks/useJ2Positions'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
@@ -40,47 +41,22 @@ import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import LoadFailed from '../components/LoadFailed'
 import styles from './AnalyticsTab.module.css'
 
-// ── Theme tokens for ECharts ─────────────────────────────────────────────────
+// ── The charts' look: the member's colours (lib/chartInk.js), with money down the value axis ──
 
-const CHART_COLORS = {
-  gain: '#3cb868',
-  loss: '#e74c3c',
-  gold: '#c9a84c',
-  text: '#a8a290',
-  textBright: '#e0dac8',
-  border: '#2e3127',
-  bg: '#1a1c17',
-}
-
-const baseChart = {
-  backgroundColor: 'transparent',
-  textStyle: {
-    fontFamily: CHART_FONT_FAMILY,
-    color: CHART_COLORS.text,
-  },
-  grid: { left: 50, right: 18, top: 20, bottom: 30, containLabel: true },
-  tooltip: {
-    backgroundColor: '#22251e',
-    borderColor: CHART_COLORS.border,
-    textStyle: { color: CHART_COLORS.textBright },
-    confine: true,
-  },
-}
-
-const moneyAxis = {
-  type: 'value',
-  axisLine: { lineStyle: { color: CHART_COLORS.border } },
-  splitLine: { lineStyle: { color: CHART_COLORS.border, type: 'dashed' } },
-  axisLabel: {
-    color: CHART_COLORS.text,
-    formatter: (v) => `$${/* privacy: chart axis; every money chart is blurred (data-private-chart) */ Math.round(v).toLocaleString()}`,
-  },
-}
-
-const categoryAxis = {
-  type: 'category',
-  axisLine: { lineStyle: { color: CHART_COLORS.border } },
-  axisLabel: { color: CHART_COLORS.text },
+function useKit() {
+  const kit = useChartKit()
+  return useMemo(() => ({
+    ink: kit.ink,
+    baseChart: kit.base,
+    categoryAxis: kit.category,
+    moneyAxis: {
+      ...kit.value,
+      axisLabel: {
+        ...kit.value.axisLabel,
+        formatter: (v) => `$${/* privacy: chart axis; every money chart is blurred (data-private-chart) */ Math.round(v).toLocaleString()}`,
+      },
+    },
+  }), [kit])
 }
 
 // ── AnalyticsTab ─────────────────────────────────────────────────────────────
@@ -218,6 +194,8 @@ export default function AnalyticsTab() {
 // ── Edge Scorecard (J2-unique) ───────────────────────────────────────────────
 
 function EdgeScorecard({ edge }) {
+  const kit = useKit()
+  const { ink, baseChart } = kit
   const trendOption = useMemo(() => {
     const t = edge.trend || []
     return {
@@ -231,11 +209,11 @@ function EdgeScorecard({ edge }) {
       yAxis: { type: 'value', show: false, min: 0 },
       series: [{
         type: 'line', data: t.map((d) => d.score), symbol: 'none', smooth: true,
-        lineStyle: { color: CHART_COLORS.gold, width: 2 },
-        areaStyle: { color: 'rgba(201, 168, 76, 0.15)' },
+        lineStyle: { color: ink.gold, width: 2 },
+        areaStyle: { color: withAlpha(ink.gold, 0.15) },
       }],
     }
-  }, [edge])
+  }, [edge, ink, baseChart])
 
   const score = edge.score
   const c = edge.components || {}
@@ -291,6 +269,8 @@ function Component({ label, value }) {
 // ── Section 1: Equity ────────────────────────────────────────────────────────
 
 function EquitySection({ equity }) {
+  const kit = useKit()
+  const { ink, baseChart, moneyAxis, categoryAxis } = kit
   const { kpis, curve } = equity
   const [showDD, setShowDD] = useState(false)
   const [showLive, setShowLive] = useState(false)
@@ -372,7 +352,7 @@ function EquitySection({ equity }) {
       },
       xAxis: { ...categoryAxis, data: dates, boundaryGap: false },
       yAxis: showDD
-        ? [moneyAxis, { ...moneyAxis, name: 'DD', position: 'right', axisLabel: { ...moneyAxis.axisLabel, color: CHART_COLORS.loss } }]
+        ? [moneyAxis, { ...moneyAxis, name: 'DD', position: 'right', axisLabel: { ...moneyAxis.axisLabel, color: ink.down } }]
         : moneyAxis,
       series: [
         {
@@ -382,13 +362,13 @@ function EquitySection({ equity }) {
           smooth: true,
           symbol: 'circle',
           symbolSize: 4,
-          itemStyle: { color: CHART_COLORS.gain },
+          itemStyle: { color: ink.up },
           areaStyle: {
             color: {
               type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
               colorStops: [
-                { offset: 0, color: 'rgba(60, 184, 104, 0.3)' },
-                { offset: 1, color: 'rgba(60, 184, 104, 0)' },
+                { offset: 0, color: withAlpha(ink.up, 0.3) },
+                { offset: 1, color: withAlpha(ink.up, 0) },
               ],
             },
           },
@@ -396,13 +376,13 @@ function EquitySection({ equity }) {
         ...(showDD ? [{
           name: 'Drawdown', type: 'line', data: ddSeries, yAxisIndex: 1,
           symbol: 'none',
-          itemStyle: { color: CHART_COLORS.loss },
+          itemStyle: { color: ink.down },
           areaStyle: {
             color: {
               type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
               colorStops: [
-                { offset: 0, color: 'rgba(231, 76, 60, 0)' },
-                { offset: 1, color: 'rgba(231, 76, 60, 0.3)' },
+                { offset: 0, color: withAlpha(ink.down, 0) },
+                { offset: 1, color: withAlpha(ink.down, 0.3) },
               ],
             },
           },
@@ -414,8 +394,8 @@ function EquitySection({ equity }) {
           connectNulls: true,
           symbol: 'circle',
           symbolSize: 7,
-          lineStyle: { color: CHART_COLORS.gold, type: 'dashed' },
-          itemStyle: { color: CHART_COLORS.gold },
+          lineStyle: { color: ink.gold, type: 'dashed' },
+          itemStyle: { color: ink.gold },
         }] : []),
         ...(spySeries ? [{
           name: 'SPY (same capital)',
@@ -423,12 +403,12 @@ function EquitySection({ equity }) {
           data: spySeries,
           smooth: true,
           symbol: 'none',
-          lineStyle: { color: CHART_COLORS.text, type: 'dashed', width: 1.5 },
-          itemStyle: { color: CHART_COLORS.text },
+          lineStyle: { color: ink.text, type: 'dashed', width: 1.5 },
+          itemStyle: { color: ink.text },
         }] : []),
       ],
     }
-  }, [curve, showDD, showLive, liveUnrealized, showSpy, spyCloses])
+  }, [curve, showDD, showLive, liveUnrealized, showSpy, spyCloses, ink, baseChart, moneyAxis, categoryAxis])
 
   return (
     <div className={styles.section}>
@@ -488,6 +468,8 @@ function EquitySection({ equity }) {
 // ── Section 2: Performance ───────────────────────────────────────────────────
 
 function PerformanceSection({ performance }) {
+  const kit = useKit()
+  const { ink, baseChart, moneyAxis, categoryAxis } = kit
   const [granularity, setGranularity] = useState('byMonth')
 
   const histOption = useMemo(() => {
@@ -507,11 +489,11 @@ function PerformanceSection({ performance }) {
       series: [{
         type: 'bar',
         data: values.map((v) => ({
-          value: v, itemStyle: { color: v >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+          value: v, itemStyle: { color: v >= 0 ? ink.up : ink.down },
         })),
       }],
     }
-  }, [performance, granularity])
+  }, [performance, granularity, ink, baseChart, moneyAxis, categoryAxis])
 
   const hourlyOption = useMemo(() => {
     const data = performance.hourly || []
@@ -524,11 +506,11 @@ function PerformanceSection({ performance }) {
         type: 'bar',
         data: data.map((h) => ({
           value: h.pnl,
-          itemStyle: { color: h.pnl >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+          itemStyle: { color: h.pnl >= 0 ? ink.up : ink.down },
         })),
       }],
     }
-  }, [performance])
+  }, [performance, ink, baseChart, moneyAxis, categoryAxis])
 
   const dowOption = useMemo(() => {
     const data = performance.dayOfWeek || []
@@ -541,11 +523,11 @@ function PerformanceSection({ performance }) {
         type: 'bar',
         data: data.map((d) => ({
           value: d.pnl,
-          itemStyle: { color: d.pnl >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+          itemStyle: { color: d.pnl >= 0 ? ink.up : ink.down },
         })),
       }],
     }
-  }, [performance])
+  }, [performance, ink, baseChart, moneyAxis, categoryAxis])
 
   return (
     <div className={styles.section}>
@@ -585,18 +567,20 @@ function PerformanceSection({ performance }) {
 // ── Section 3: Distribution ──────────────────────────────────────────────────
 
 function DistributionSection({ distribution, rSources }) {
+  const kit = useKit()
+  const { ink, baseChart, moneyAxis, categoryAxis } = kit
   const longShortOption = useMemo(() => {
     const ls = distribution.longVsShort
     return {
       ...baseChart,
       tooltip: { ...baseChart.tooltip, trigger: 'axis' },
-      legend: { textStyle: { color: CHART_COLORS.text }, top: 0 },
+      legend: { textStyle: { color: ink.text }, top: 0 },
       xAxis: { ...categoryAxis, data: ['Total P&L', 'Win rate %', 'Avg P&L', 'Trades'] },
       yAxis: moneyAxis,
       series: [
         {
           name: 'Long', type: 'bar',
-          itemStyle: { color: CHART_COLORS.gain },
+          itemStyle: { color: ink.up },
           data: [
             ls.long.totalPnl,
             (ls.long.winRate ?? 0) * 100,
@@ -606,7 +590,7 @@ function DistributionSection({ distribution, rSources }) {
         },
         {
           name: 'Short', type: 'bar',
-          itemStyle: { color: CHART_COLORS.loss },
+          itemStyle: { color: ink.down },
           data: [
             ls.short.totalPnl,
             (ls.short.winRate ?? 0) * 100,
@@ -616,7 +600,7 @@ function DistributionSection({ distribution, rSources }) {
         },
       ],
     }
-  }, [distribution])
+  }, [distribution, ink, baseChart, moneyAxis, categoryAxis])
 
   const pnlDistOption = useMemo(() => {
     const buckets = distribution.pnlBuckets || []
@@ -629,11 +613,11 @@ function DistributionSection({ distribution, rSources }) {
         type: 'bar',
         data: buckets.map((b, i) => ({
           value: b.count,
-          itemStyle: { color: i < buckets.length / 2 ? CHART_COLORS.loss : CHART_COLORS.gain },
+          itemStyle: { color: i < buckets.length / 2 ? ink.down : ink.up },
         })),
       }],
     }
-  }, [distribution])
+  }, [distribution, ink, baseChart, moneyAxis, categoryAxis])
 
   const rDistOption = useMemo(() => {
     const buckets = distribution.rMultiples || []
@@ -646,11 +630,11 @@ function DistributionSection({ distribution, rSources }) {
         type: 'bar',
         data: buckets.map((b, i) => ({
           value: b.count,
-          itemStyle: { color: i < 3 ? CHART_COLORS.loss : (i === 3 ? CHART_COLORS.text : CHART_COLORS.gain) },
+          itemStyle: { color: i < 3 ? ink.down : (i === 3 ? ink.text : ink.up) },
         })),
       }],
     }
-  }, [distribution])
+  }, [distribution, ink, baseChart, moneyAxis, categoryAxis])
 
   const streaksOption = useMemo(() => {
     const streaks = distribution.winLossStreaks || []
@@ -671,11 +655,11 @@ function DistributionSection({ distribution, rSources }) {
         type: 'bar',
         data: streaks.map((s) => ({
           value: s.length,
-          itemStyle: { color: s.type === 'win' ? CHART_COLORS.gain : CHART_COLORS.loss },
+          itemStyle: { color: s.type === 'win' ? ink.up : ink.down },
         })),
       }],
     }
-  }, [distribution])
+  }, [distribution, ink, baseChart, moneyAxis, categoryAxis])
 
   return (
     <div className={styles.section}>
@@ -715,6 +699,8 @@ function DistributionSection({ distribution, rSources }) {
 // ── Section 4: Attribution ───────────────────────────────────────────────────
 
 function AttributionSection({ attribution }) {
+  const kit = useKit()
+  const { ink, baseChart, moneyAxis, categoryAxis } = kit
   const [setupSort, setSetupSort] = useState('totalPnl')
   const [symbolSort, setSymbolSort] = useState('totalPnl')
   const [rwrWindow, setRwrWindow] = useState('20')
@@ -735,8 +721,8 @@ function AttributionSection({ attribution }) {
     })
   }, [attribution, symbolSort])
 
-  const setupOption = useMemo(() => barChart(setupSorted, 'setup', setupSort), [setupSorted, setupSort])
-  const symbolOption = useMemo(() => barChart(symbolSorted, 'symbol', symbolSort), [symbolSorted, symbolSort])
+  const setupOption = useMemo(() => barChart(setupSorted, 'setup', setupSort, kit), [setupSorted, setupSort, kit])
+  const symbolOption = useMemo(() => barChart(symbolSorted, 'symbol', symbolSort, kit), [symbolSorted, symbolSort, kit])
 
   const rwrOption = useMemo(() => {
     const data = attribution.rollingWinRate?.windows?.[rwrWindow] || []
@@ -747,10 +733,10 @@ function AttributionSection({ attribution }) {
       yAxis: { ...moneyAxis, min: 0, max: 1, axisLabel: { ...moneyAxis.axisLabel, formatter: (v) => `${(v * 100).toFixed(0)}%` } },
       series: [{
         name: 'Win rate', type: 'line', data: data.map((d) => d.winRate),
-        symbol: 'none', smooth: true, itemStyle: { color: CHART_COLORS.gold },
+        symbol: 'none', smooth: true, itemStyle: { color: ink.gold },
       }],
     }
-  }, [attribution, rwrWindow])
+  }, [attribution, rwrWindow, ink, baseChart, moneyAxis, categoryAxis])
 
   return (
     <div className={styles.section}>
@@ -801,7 +787,7 @@ function AttributionSection({ attribution }) {
   )
 }
 
-function barChart(items, labelKey, sortKey) {
+function barChart(items, labelKey, sortKey, { ink, baseChart, moneyAxis, categoryAxis }) {
   const labels = items.map((x) => x[labelKey])
   const sortedKey = sortKey === 'totalPnl' ? 'totalPnl' : (sortKey === 'tradeCount' ? 'tradeCount' : 'winRate')
   const data = items.map((x) => sortedKey === 'winRate' ? (x.winRate ?? 0) * 100 : x[sortedKey])
@@ -829,7 +815,7 @@ function barChart(items, labelKey, sortKey) {
       type: 'bar',
       data: data.slice().reverse().map((v) => ({
         value: v,
-        itemStyle: { color: v >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+        itemStyle: { color: v >= 0 ? ink.up : ink.down },
       })),
     }],
   }
@@ -888,6 +874,8 @@ function Kpi({ label, value, positive, negative, money = false }) {
 // ── Section 5: Options breakdown (Phase 5 Step 6) ─────────────────────────
 
 function OptionsSection({ options }) {
+  const kit = useKit()
+  const { ink, baseChart, moneyAxis, categoryAxis } = kit
   const { byAssetType, byStrategyType, creditVsDebit, dteScatter } = options
   const byAssetOption = useMemo(() => ({
     ...baseChart,
@@ -899,15 +887,15 @@ function OptionsSection({ options }) {
       type: 'bar',
       data: [byAssetType.equity.totalPnl || 0, byAssetType.options.totalPnl || 0].map((v) => ({
         value: v,
-        itemStyle: { color: v >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+        itemStyle: { color: v >= 0 ? ink.up : ink.down },
       })),
       label: {
-        show: true, position: 'top', color: CHART_COLORS.textBright,
+        show: true, position: 'top', color: ink.bright,
         formatter: (p) => /* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(p.value),
       },
       barWidth: '45%',
     }],
-  }), [byAssetType])
+  }), [byAssetType, ink, baseChart, moneyAxis, categoryAxis])
 
   const byStrategyOption = useMemo(() => {
     if (!byStrategyType || byStrategyType.length === 0) return null
@@ -930,21 +918,21 @@ function OptionsSection({ options }) {
         },
       },
       xAxis: moneyAxis,
-      yAxis: { ...categoryAxis, data: labels, axisLabel: { color: CHART_COLORS.text } },
+      yAxis: { ...categoryAxis, data: labels, axisLabel: { color: ink.text } },
       series: [{
         type: 'bar',
         data: values.map((v) => ({
           value: v,
-          itemStyle: { color: v >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+          itemStyle: { color: v >= 0 ? ink.up : ink.down },
         })),
         label: {
-          show: true, position: 'right', color: CHART_COLORS.textBright,
+          show: true, position: 'right', color: ink.bright,
           formatter: (p) => /* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(p.value),
         },
         barWidth: '55%',
       }],
     }
-  }, [byStrategyType])
+  }, [byStrategyType, ink, baseChart, moneyAxis, categoryAxis])
 
   const creditVsDebitOption = useMemo(() => {
     const cr = creditVsDebit.credit
@@ -955,7 +943,7 @@ function OptionsSection({ options }) {
       tooltip: { ...baseChart.tooltip, trigger: 'item' },
       legend: {
         data: ['Credit', 'Debit'],
-        textStyle: { color: CHART_COLORS.text },
+        textStyle: { color: ink.text },
         bottom: 0,
       },
       grid: { ...baseChart.grid, bottom: 45 },
@@ -967,16 +955,16 @@ function OptionsSection({ options }) {
           {
             value: Math.abs(cr.totalPnl),
             name: 'Credit',
-            itemStyle: { color: cr.totalPnl >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+            itemStyle: { color: cr.totalPnl >= 0 ? ink.up : ink.down },
           },
           {
             value: Math.abs(de.totalPnl),
             name: 'Debit',
-            itemStyle: { color: de.totalPnl >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss },
+            itemStyle: { color: de.totalPnl >= 0 ? ink.up : ink.down },
           },
         ],
         label: {
-          color: CHART_COLORS.textBright,
+          color: ink.bright,
           formatter: (p) => {
             const data = p.name === 'Credit' ? cr : de
             return `${p.name}\n${/* privacy: chart label; the chart is blurred (data-private-chart) */ fmtSignedDollar(data.totalPnl)}\n(${data.count})`
@@ -984,7 +972,7 @@ function OptionsSection({ options }) {
         },
       }],
     }
-  }, [creditVsDebit])
+  }, [creditVsDebit, ink, baseChart])
 
   const dteScatterOption = useMemo(() => {
     if (!dteScatter || dteScatter.length === 0) return null
@@ -1006,20 +994,20 @@ function OptionsSection({ options }) {
         name: 'Days held',
         nameLocation: 'middle',
         nameGap: 25,
-        nameTextStyle: { color: CHART_COLORS.text, fontSize: 11 },
-        axisLine: { lineStyle: { color: CHART_COLORS.border } },
-        splitLine: { lineStyle: { color: CHART_COLORS.border, type: 'dashed' } },
-        axisLabel: { color: CHART_COLORS.text },
+        nameTextStyle: { color: ink.text, fontSize: 11 },
+        axisLine: { lineStyle: { color: ink.edge } },
+        splitLine: { lineStyle: { color: ink.rule, type: 'dashed' } },
+        axisLabel: { color: ink.text },
       },
       yAxis: {
         type: 'value',
         name: 'R-Multiple',
         nameLocation: 'middle',
         nameGap: 36,
-        nameTextStyle: { color: CHART_COLORS.text, fontSize: 11 },
-        axisLine: { lineStyle: { color: CHART_COLORS.border } },
-        splitLine: { lineStyle: { color: CHART_COLORS.border, type: 'dashed' } },
-        axisLabel: { color: CHART_COLORS.text, formatter: (v) => `${v}R` },
+        nameTextStyle: { color: ink.text, fontSize: 11 },
+        axisLine: { lineStyle: { color: ink.edge } },
+        splitLine: { lineStyle: { color: ink.rule, type: 'dashed' } },
+        axisLabel: { color: ink.text, formatter: (v) => `${v}R` },
       },
       series: [{
         type: 'scatter',
@@ -1032,13 +1020,13 @@ function OptionsSection({ options }) {
           s.strategyType,
         ]),
         itemStyle: {
-          color: (p) => (p.data[1] >= 0 ? CHART_COLORS.gain : CHART_COLORS.loss),
+          color: (p) => (p.data[1] >= 0 ? ink.up : ink.down),
           opacity: 0.7,
         },
       }],
       grid: { ...baseChart.grid, left: 60, bottom: 50 },
     }
-  }, [dteScatter])
+  }, [dteScatter, ink, baseChart])
 
   return (
     <div className={styles.section}>

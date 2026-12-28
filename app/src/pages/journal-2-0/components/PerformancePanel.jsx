@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import ReactECharts from 'echarts-for-react'
-import { CHART_FONT_FAMILY } from '../../../utils/chartFont'
+import { useChartKit } from '../lib/chartInk'
 import { money, moneySigned, effectiveBrokerCash } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import LoadFailed from './LoadFailed'
@@ -22,9 +22,8 @@ const PERIODS = ['1W', '1M', '3M', 'YTD', '1Y', 'ALL']
 const PREF_KEY = 'j2_perf_metric'
 const TX_PREF_KEY = 'j2_perf_tx_open'
 
-const GOLD = 'var(--ut-gold, #c9a84c)'
-const GREEN = 'var(--color-success, #4ade80)'
-const RED = 'var(--color-danger, #f87171)'
+const GREEN = 'var(--set-up)'
+const RED = 'var(--set-down)'
 
 function fmtPct(v) {
   if (v == null) return '—'
@@ -42,6 +41,7 @@ function Stat({ label, value, tone, isPrivate }) {
 }
 
 export default function PerformancePanel({ accountId, account }) {
+  const { ink, base, category, value } = useChartKit()
   const [metric, setMetric] = useState(() => localStorage.getItem(PREF_KEY) || 'twr')
   const [period, setPeriod] = useState('ALL')
   const [showTx, setShowTx] = useState(() => localStorage.getItem(TX_PREF_KEY) === '1')
@@ -73,29 +73,29 @@ export default function PerformancePanel({ accountId, account }) {
     yAxis: (series.find((p) => p.date === f.date) || {}).value ?? null,
     symbol: 'triangle',
     symbolRotate: f.amount >= 0 ? 0 : 180,
-    itemStyle: { color: f.amount >= 0 ? GREEN : RED },
+    itemStyle: { color: f.amount >= 0 ? ink.up : ink.down },
   }))
   // Fill-derived live cash when the backend serves it; sync-stale otherwise.
   const brokerCash = effectiveBrokerCash(account)
 
   const option = {
+    ...base,
     grid: { left: 56, right: 16, top: 16, bottom: 28 },
-    textStyle: { fontFamily: CHART_FONT_FAMILY },
-    xAxis: { type: 'category', data: series.map((p) => p.date), boundaryGap: false },
-    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v) => /* privacy: chart axis; the chart is blurred (data-private-chart) */ money(v) } },
-    tooltip: { trigger: 'axis', valueFormatter: (v) => /* privacy: chart tooltip; the chart is blurred, pointer-events off */ money(v) },
+    xAxis: { ...category, data: series.map((p) => p.date), boundaryGap: false },
+    yAxis: { ...value, scale: true, axisLabel: { ...value.axisLabel, formatter: (v) => /* privacy: chart axis; the chart is blurred (data-private-chart) */ money(v) } },
+    tooltip: { ...base.tooltip, trigger: 'axis', valueFormatter: (v) => /* privacy: chart tooltip; the chart is blurred, pointer-events off */ money(v) },
     series: [{
       type: 'line', smooth: true, showSymbol: false,
       data: series.map((p) => p.value),
-      lineStyle: { color: GOLD },
-      areaStyle: { opacity: 0.08, color: GOLD },
+      lineStyle: { color: ink.gold },
+      areaStyle: { opacity: 0.08, color: ink.gold },
       markPoint: { data: flowMarks, symbolSize: 13 },
     }],
   }
 
   const btn = (activeIt) => ({
     padding: '4px 10px', fontSize: 12, fontWeight: 600, borderRadius: 6, cursor: 'pointer',
-    border: `1px solid ${activeIt ? 'transparent' : 'var(--border, #333)'}`,
+    border: `1px solid ${activeIt ? 'transparent' : 'var(--border)'}`,
     background: activeIt ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
     boxShadow: activeIt ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
     color: activeIt ? 'var(--text-bright)' : 'var(--text-muted)',
@@ -103,7 +103,7 @@ export default function PerformancePanel({ accountId, account }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 16,
-                  border: '1px solid var(--border, #333)', borderRadius: 10 }}>
+                  border: '1px solid var(--border)', borderRadius: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <strong style={{ fontSize: 14 }}>
           Performance
@@ -145,7 +145,7 @@ export default function PerformancePanel({ accountId, account }) {
 
       {account && (account.brokerBuyingPower != null || brokerCash != null) && (
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap',
-                      paddingTop: 4, borderTop: '1px solid var(--border, #2a2a2a)' }}>
+                      paddingTop: 4, borderTop: '1px solid var(--border)' }}>
           {account.brokerBuyingPower != null && (
             <Stat isPrivate label="Buying power" value={money(account.brokerBuyingPower)} />
           )}
@@ -191,7 +191,7 @@ export default function PerformancePanel({ accountId, account }) {
               <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse', marginTop: 6 }}>
                 <tbody>
                   {data.flows.map((f, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid var(--border, #2a2a2a)' }}>
+                    <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
                       <td style={{ padding: '5px 8px', color: 'var(--text-muted)' }}>{f.date}</td>
                       <td style={{ padding: '5px 8px', textTransform: 'capitalize' }}>{f.type}</td>
                       <td data-private style={{ padding: '5px 8px', textAlign: 'right', color: f.amount >= 0 ? GREEN : RED }}>

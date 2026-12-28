@@ -1,24 +1,24 @@
 /* Wave 13 lane 13A — the discipline record in Insights. */
 .card {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
+  background: var(--bg-surface);
   padding: 14px 16px;
 }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text, #e8e6e1); }
-.muted { color: var(--text-muted, #8a8a8a); font-size: 13px; margin: 8px 0 0; }
-.counts { margin: 10px 0; font-size: 13px; color: var(--text, #e8e6e1); }
-.rate { font-weight: 600; color: var(--text, #e8e6e1); font-variant-numeric: tabular-nums; }
+.title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.muted { color: var(--text-muted); font-size: 13px; margin: 8px 0 0; }
+.counts { margin: 10px 0; font-size: 13px; color: var(--text); }
+.rate { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
 .toggle { display: inline-flex; gap: 4px; }
 .toggleBtn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   border-radius: var(--radius-md, 8px);
   padding: 4px 10px;
   font-size: 12px;
@@ -34,19 +34,19 @@
 }
 
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.table th, .table td { text-align: left; padding: 6px 0; border-top: 1px solid var(--border, #2a2a2e); }
-.table thead th { border-top: 0; color: var(--text-muted, #8a8a8a); font-weight: 600; font-size: 12px; }
-.rowLabel { font-weight: 500; color: var(--text, #e8e6e1); width: 46%; }
+.table th, .table td { text-align: left; padding: 6px 0; border-top: 1px solid var(--border); }
+.table thead th { border-top: 0; color: var(--text-muted); font-weight: 600; font-size: 12px; }
+.rowLabel { font-weight: 500; color: var(--text); width: 46%; }
 
 .reveal { display: inline-block; }
-.summary { cursor: pointer; color: var(--text-muted, #8a8a8a); }
-.revealed { margin-left: 6px; color: var(--text, #e8e6e1); }
+.summary { cursor: pointer; color: var(--text-muted); }
+.revealed { margin-left: 6px; color: var(--text); }
 
 .linkBtn {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent, #dcbb5e);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
   text-decoration: underline;

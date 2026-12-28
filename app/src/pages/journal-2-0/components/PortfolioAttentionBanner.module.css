@@ -134,7 +134,7 @@
   border-radius: 0;
   background: transparent;
 }
-:global([data-jboard-part]) .card:hover { background: rgba(248, 247, 243, 0.04); }
+:global([data-jboard-part]) .card:hover { background: color-mix(in srgb, var(--set-tint) 4%, transparent); }
 :global([data-jboard-part]) .card[data-quiet] { display: none; }
 :global([data-jboard-part]) .notableDot { display: none; }
 :global([data-jboard-part]) .symRow { font-family: inherit; font-size: 13px; }

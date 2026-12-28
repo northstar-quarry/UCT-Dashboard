@@ -41,8 +41,8 @@
   margin: 0;
   max-width: 62ch;
   padding: 12px 14px;
-  background: rgba(52, 209, 124, 0.07);
-  border: 1px solid rgba(52, 209, 124, 0.22);
+  background: color-mix(in srgb, var(--set-up) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--set-up) 22%, transparent);
   border-radius: 10px;
   font-size: 13px;
   line-height: 1.6;
@@ -118,11 +118,11 @@
 }
 
 .barGain {
-  background: #3cb868;
+  background: var(--set-up);
 }
 
 .barLoss {
-  background: #e74c3c;
+  background: var(--set-down);
 }
 
 .histLabel {
@@ -167,7 +167,7 @@
   font-size: 26px;
   font-weight: 700;
   line-height: 1.05;
-  color: var(--loss);
+  color: var(--set-down);
   font-variant-numeric: tabular-nums;
 }
 
@@ -176,7 +176,7 @@
   font-size: 20px;
   font-weight: 700;
   line-height: 1.1;
-  color: #e88f86;
+  color: var(--set-down);
   font-variant-numeric: tabular-nums;
 }
 

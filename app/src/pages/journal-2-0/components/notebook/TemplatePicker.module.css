@@ -71,12 +71,12 @@
   border-style: dashed;
 }
 .pointerCard {
-  border-color: rgba(96, 178, 140, 0.42);
-  background: rgba(96, 178, 140, 0.07);
+  border-color: color-mix(in srgb, var(--set-good) 42%, transparent);
+  background: color-mix(in srgb, var(--set-good) 7%, transparent);
 }
 .pointerCard:hover:not(:disabled) {
-  border-color: rgba(96, 178, 140, 0.8);
-  background: rgba(96, 178, 140, 0.14);
+  border-color: color-mix(in srgb, var(--set-good) 80%, transparent);
+  background: color-mix(in srgb, var(--set-good) 14%, transparent);
 }
 
 /* Wave 6 — "Your templates": each template's Rename/Delete sit BESIDE its

@@ -68,14 +68,14 @@
 }
 .code {
   padding: 0 4px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--set-soft);
   border-radius: 4px;
   font-family: var(--font-mono, monospace);
 }
 .codeBlock {
   margin: 0;
   padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--set-soft);
   border-radius: 8px;
   overflow-x: auto;
   font-family: var(--font-mono, monospace);

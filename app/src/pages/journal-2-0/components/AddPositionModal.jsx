@@ -621,7 +621,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{
                   flex: 1, padding: '6px 10px', borderRadius: 6,
-                  border: '1px solid var(--border, #333)', fontSize: 13,
+                  border: '1px solid var(--border)', fontSize: 13,
                 }}>
                   {thesisSelection.type === 'new'
                     ? <>+ New note: <strong>{thesisSelection.title}</strong></>
@@ -642,7 +642,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                 />
                 {thesisQuery.trim() && (
                   <div style={{
-                    border: '1px solid var(--border, #333)', borderRadius: 6,
+                    border: '1px solid var(--border)', borderRadius: 6,
                     marginTop: 4, maxHeight: 160, overflowY: 'auto',
                   }}>
                     {thesisSearching && (
@@ -655,7 +655,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                         onClick={() => { setThesisSelection({ type: 'existing', id: n.id, title: n.title }); setThesisQuery('') }}
                         style={{
                           display: 'block', width: '100%', textAlign: 'left', background: 'none',
-                          border: 'none', borderBottom: '1px solid var(--border, #2a2a2a)',
+                          border: 'none', borderBottom: '1px solid var(--border)',
                           padding: '6px 10px', fontSize: 13, cursor: 'pointer', color: 'inherit',
                         }}
                       >

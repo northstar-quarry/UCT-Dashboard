@@ -1,7 +1,7 @@
 /* "How do you trade?" (P5). Breakpoints: only 640 and 1024. Every button reaches var(--tap-min) at <=1024
    (styles/tapFloor.test.js: declared at the touch tier, which covers the phone too). */
-.card { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--border-accent, var(--border)); border-radius: 10px; background: var(--bg-surface); color: var(--text); }
-.title { margin: 0; font-size: 15px; color: var(--text-bright, var(--text)); }
+.card { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--border-accent); border-radius: 10px; background: var(--bg-surface); color: var(--text); }
+.title { margin: 0; font-size: 15px; color: var(--text-bright); }
 .line { margin: 0; font-size: 13px; color: var(--text-muted); }
 .packs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pack, .quiet { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }

@@ -14,6 +14,8 @@ import UIcon from '../../../components/ui/UIcon'
 import { useSWRConfig } from 'swr'
 import { useIsDesktop } from '../../../hooks/useBreakpoint'
 import useTabHotkey, { BoardPartContext } from '../lib/tabHotkey'
+import useFitColumns from '../lib/fitColumns'
+import MenuButton from '../board/MenuButton'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Nudges from '../hooks/useJ2Nudges'
@@ -57,6 +59,8 @@ import DefaultSizeMarker from '../../../components/account/DefaultSizeMarker'
 import { hideIfPrivate } from '../../../lib/privacyMode'
 
 const COLUMN_STORAGE_KEY = 'uct.j2.openPositions.columns'
+// What a card leaves out first when it has no room for every column (lib/fitColumns.js).
+const SPARE_COLUMNS = ['beSell', 'heat', 'riskAcct', 'stopDist', 'date', 'accountPct', 'riskDollar', 'side', 'sharesCol', 'stop']
 const VIEW_STORAGE_KEY = 'uct.j2.openPositions.view'
 
 async function jsonFetch(url, method, body) {
@@ -124,6 +128,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
     try { return localStorage.getItem(VIEW_STORAGE_KEY) } catch { return null }
   })
   const view = picked === 'table' || picked === 'list' ? picked : onBoard && isDesktop ? 'table' : 'list'
+  const tableBox = useRef(null)
+  const fit = useFitColumns(tableBox, visibleColumns, SPARE_COLUMNS, Boolean(onBoard) && view === 'table')
   const switchView = (v) => {
     setPicked(v)
     try { localStorage.setItem(VIEW_STORAGE_KEY, v) } catch { /* private mode */ }
@@ -302,6 +308,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
 
         <div className={styles.actionGroup}>
           <DefaultSizeMarker settings={settings} style={{ alignSelf: 'center' }} />
+          {!onBoard && (
           <div className={styles.viewToggle} role="group" aria-label="Positions view">
             <button
               type="button"
@@ -318,9 +325,18 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               Table
             </button>
           </div>
-          {view === 'table' && (
+          )}
+          {(onBoard || view === 'table') && (
           <div className={styles.pickerWrap}>
-            <button
+            {/* On a card, how the book is shown is one word that opens a list; the card's own row is for its figures. */}
+            {onBoard ? (
+              <MenuButton buttonRef={pickerBtnRef} label="View" menuLabel="How the open book is shown" title="View" testId="open-book-view" className="btn btn-ghost" icon="sliders" size={14}
+                items={[
+                  { label: 'Table', on: view === 'table', run: () => switchView('table') },
+                  { label: 'List', on: view === 'list', run: () => switchView('list') },
+                  view === 'table' && { label: 'Choose columns', icon: 'columns', line: true, run: () => setPickerOpen(true) },
+                ].filter(Boolean)}>View</MenuButton>
+            ) : <button
               ref={pickerBtnRef}
               type="button"
               className="btn btn-ghost"
@@ -329,12 +345,13 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               aria-expanded={pickerOpen}
             >
               <UIcon name="columns" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Columns
-            </button>
+            </button>}
             <ColumnsPicker
               open={pickerOpen}
               anchorRef={pickerBtnRef}
               columns={columns}
               hiddenKeys={hiddenKeys}
+              noRoom={view === 'table' ? fit.out : undefined}
               onToggle={toggleColumn}
               onReorder={reorderColumns}
               onReset={resetColumns}
@@ -342,7 +359,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             />
           </div>
           )}
-          {showShares && (
+          {/* On a board "Log trade" in the bar is where anything is added. */}
+          {showShares && !onBoard && (
             <button
               ref={addPositionRef}
               type="button"
@@ -352,7 +370,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
               <UIcon name="plus" size={14} gold={false} style={{ verticalAlign: '-2px', marginRight: 6 }} />Add position
             </button>
           )}
-          {showOptions && (
+          {showOptions && !onBoard && (
             <button
               type="button"
               className="btn btn-ghost"
@@ -383,7 +401,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
             prices={prices}
             preferBrokerMarks={preferBrokerMarks}
             accountSize={accountSize}
-            visibleColumns={visibleColumns}
+            visibleColumns={fit.shown}
+            boxRef={tableBox}
             onEdit={(p) => setEditTarget(p)}
             onClose={(p) => setCloseTarget(p)}
             onDelete={handleDeleteRequest}
@@ -451,7 +470,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
           tone="danger"
           onConfirm={handleDeleteConfirm}
           onClose={() => setDeleteTarget(null)}
-          fallbackFocus={neighbourFallback(wrapRef, 'data-hub-pos', deleteAfterRef.current, addPositionRef)}
+          fallbackFocus={neighbourFallback(wrapRef, 'data-hub-pos', deleteAfterRef.current, onBoard ? pickerBtnRef : addPositionRef)}
         />
       )}
       {editTarget && (

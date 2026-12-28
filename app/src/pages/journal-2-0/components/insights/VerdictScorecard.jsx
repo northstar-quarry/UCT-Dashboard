@@ -31,9 +31,9 @@ const CONF_MIN = 10
 // Closed vocabulary + color, matching the app's GO/HOLD/SKIP verdict semantics.
 // green = Compass cleared it · amber = proceed with caution · red = it said no.
 const VERDICT_META = {
-  GO: { color: '#3cb868', note: 'Compass cleared it' },
-  HOLD: { color: '#e0a83a', note: 'Compass said wait' },
-  SKIP: { color: '#e74c3c', note: 'Compass said no — you took it anyway' },
+  GO: { color: 'var(--set-good)', note: 'Compass cleared it' },
+  HOLD: { color: 'var(--set-warn)', note: 'Compass said wait' },
+  SKIP: { color: 'var(--set-bad)', note: 'Compass said no — you took it anyway' },
 }
 
 // Match the sibling insights sections' formatters so units read consistently.

@@ -6,7 +6,7 @@
 import { useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  cellBackground,
+  dayTile,
   dowLabels,
   fmtSignedDollar,
   fmtSignedPct,
@@ -49,7 +49,7 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
           mode === 'dollar' ? summary?.pnlDollar :
           mode === 'r'      ? summary?.rSum :
                               summary?.pnlPercent
-        const bg = cellBackground(value, mode)
+        const tile = dayTile(value, mode)
         // Account basis: every snapshot day has a real net-liq change, so it is shown even with no closed trades (open
         // positions still mark to market).
         const showPnl = summary?.tradeCount > 0 || (basis === 'account' && Number.isFinite(summary?.pnlDollar))
@@ -57,7 +57,7 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
           <div
             key={date}
             className={`${styles.dayCard} ${date === today ? styles.today : ''}`}
-            style={{ background: bg !== 'transparent' ? bg : undefined }} data-private-tone
+            style={tile.background === 'transparent' ? undefined : tile} data-private-tone
           >
             <button
               type="button"

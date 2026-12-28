@@ -104,7 +104,7 @@
   font-size: 13px;
   color: var(--text);
   background: transparent;
-  border: 1px solid var(--field-edge, var(--border));
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
   padding: 5px 8px;
   width: 10em;
@@ -120,7 +120,7 @@
   margin: 0;
   padding: 4px;
   list-style: none;
-  background: var(--surface, var(--bg));
+  background: var(--set-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }

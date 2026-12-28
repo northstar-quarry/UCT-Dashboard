@@ -15,7 +15,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--set-shadow-card);
   padding: 10px;
   box-sizing: border-box;
 }
@@ -115,7 +115,7 @@
 }
 .insertBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
 .insertBtn:disabled { opacity: 0.45; cursor: default; }
-.insertedMsg { color: var(--gain); font-size: 11px; }
+.insertedMsg { color: var(--set-up); font-size: 11px; }
 
 /* Phone: the fixed right panel would cover the prose column — dock it as a
    bottom sheet instead, same content. */

@@ -4,7 +4,8 @@
 //   section   stands for one of the Journal's pages (sections.js); given once to boards older than it
 //   session   the part of the trading day it is for
 // A preset is one screen (SCREEN_ROWS at most), as a Charts layout is: on a desktop it fills the window with nothing
-// below the fold. Two widgets that take turns share a slot as tabs (`tabOf`: the host's place in the list).
+// below the fold. Two widgets that take turns share a slot as tabs (`tabOf`: the host's place in the list), with short
+// names (`title`): the whole ones do not fit side by side on a third of the board.
 export const SCREEN_ROWS = 16
 const W = (type, x, y, w, h, more) => ({ type, x, y, w, h, ...(more || {}) })
 const tiles = (...types) => types.map((t, i) => W(t, i * (12 / types.length), 0, 12 / types.length, 3))
@@ -13,7 +14,7 @@ export const PRESETS = Object.freeze([
   { id: 'today', name: 'Today', starter: true, section: true, session: 'market', blurb: 'What you hold and what it risks, your week and your curve, with your note, your checklist and your last trades beside them.',
     widgets: [
       W('open-book', 0, 0, 8, 8), W('week-strip', 0, 8, 8, 3), W('equity-curve', 0, 11, 8, 5),
-      W('today-note', 8, 0, 4, 4), W('checklist-today', 8, 4, 4, 4), W('recent-trades', 8, 8, 4, 8),
+      W('today-note', 8, 0, 4, 6), W('checklist-today', 8, 0, 4, 6, { tabOf: 3, title: 'Checklist' }), W('recent-trades', 8, 6, 4, 10),
     ] },
   { id: 'trades', name: 'Trades', starter: true, section: true, blurb: 'Your open book and every closed trade over your own chart. Click one and the chart shows it.',
     widgets: [
@@ -23,28 +24,31 @@ export const PRESETS = Object.freeze([
   { id: 'calendar', name: 'Calendar', starter: true, section: true, blurb: 'The month day by day, with how each weekday goes.',
     widgets: [
       W('month-calendar', 0, 0, 8, 16),
-      W('daily-pnl', 8, 0, 4, 5), W('weekday-net', 8, 5, 4, 5), W('day-result', 8, 10, 4, 6),
+      W('daily-pnl', 8, 0, 4, 8), W('weekday-net', 8, 8, 4, 8), W('day-result', 8, 8, 4, 8, { tabOf: 2 }),
     ] },
   { id: 'notebook', name: 'Notebook', starter: true, section: true, blurb: 'Your whole Notebook, edge to edge. Add a widget and it makes room.',
     widgets: [W('notebook-page', 0, 0, 12, SCREEN_ROWS)] },
+  // (`overview` is its stored id: it was called Overview until 2026-12-28, beside Edge and Risk, which are now for the asking)
+  { id: 'overview', name: 'Performance', starter: true, blurb: 'How you are doing and where it comes from: your results, your curve, and what your setups, days and symbols make.',
+    widgets: [
+      W('results', 0, 0, 12, 3),
+      W('equity-curve', 0, 3, 8, 7), W('setup-net', 8, 3, 4, 7),
+      W('daily-pnl', 0, 10, 4, 6), W('monthly-pnl', 0, 10, 4, 6, { tabOf: 3 }),
+      W('weekday-net', 4, 10, 4, 6, { title: 'By weekday' }), W('hour-net', 4, 10, 4, 6, { tabOf: 5, title: 'By hour' }), W('hold-net', 4, 10, 4, 6, { tabOf: 5, title: 'By hold time' }),
+      W('symbol-table', 8, 10, 4, 6, { title: 'By symbol' }), W('long-short', 8, 10, 4, 6, { tabOf: 8, title: 'By side' }), W('r-distribution', 8, 10, 4, 6, { tabOf: 8 }),
+    ] },
   { id: 'compass', name: 'Compass', starter: true, section: true, blurb: 'Talk to your coach, with the reviews and recaps it wrote beside you.',
     widgets: [
       W('coach-chat', 0, 0, 7, 16),
       W('week-review', 7, 0, 5, 16), W('day-recap', 7, 0, 5, 16, { tabOf: 1 }), W('trader-profile', 7, 0, 5, 16, { tabOf: 1 }),
     ] },
-  { id: 'overview', name: 'Overview', starter: true, blurb: 'How you are doing: results, the equity curve and where the money comes from.',
-    widgets: [
-      ...tiles('net-pnl', 'win-rate', 'profit-factor', 'expectancy'),
-      W('equity-curve', 0, 3, 8, 7), W('setup-net', 8, 3, 4, 7),
-      W('daily-pnl', 0, 10, 4, 6), W('recent-trades', 4, 10, 4, 6), W('symbol-table', 8, 10, 4, 6),
-    ] },
-  { id: 'edge', name: 'Edge', starter: true, blurb: 'Where your edge is: by setup, symbol, side, time of day and hold time.',
+  { id: 'edge', name: 'Edge', blurb: 'Where your edge is: by setup, symbol, side, time of day and hold time.',
     widgets: [
       W('setup-table', 0, 0, 8, 6), W('setup-expectancy', 8, 0, 4, 6),
       W('weekday-net', 0, 6, 4, 4), W('hold-expectancy', 4, 6, 4, 4), W('long-short', 8, 6, 4, 4),
       W('symbol-net', 0, 10, 4, 6), W('hour-net', 4, 10, 4, 6), W('r-distribution', 8, 10, 4, 6),
     ] },
-  { id: 'risk', name: 'Risk', starter: true, blurb: 'What you risk on each trade, how deep the drawdowns ran and what could come next.',
+  { id: 'risk', name: 'Risk', blurb: 'What you risk on each trade, how deep the drawdowns ran and what could come next.',
     widgets: [
       W('open-summary', 0, 0, 12, 2, { opts: { head: false } }),
       W('max-drawdown', 0, 2, 3, 3), W('streaks', 3, 2, 4, 3), W('next-100', 7, 2, 5, 3),

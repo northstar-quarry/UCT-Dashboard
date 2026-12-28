@@ -1,4 +1,4 @@
-/* UnlimitedBadge — gold-outline pill for the "no credits, ever" promise.
+/* UnlimitedBadge — a quiet pill for the "no credits, ever" promise (gold is for what is chosen).
    First step of retiring inline styles on the Compass surfaces (the rest of
    CompassTab / CompassChat stay inline for now — do not refactor them here). */
 
@@ -11,9 +11,9 @@
   letter-spacing: 0.3px;
   line-height: 1.3;
   white-space: nowrap;
-  color: var(--ut-gold, #dcbb5e);
-  background: rgba(220, 187, 94, 0.08);
-  border: 1px solid rgba(220, 187, 94, 0.5);
+  color: var(--set-rest);
+  background: var(--set-soft);
+  border: 1px solid var(--set-edge);
   border-radius: var(--radius-pill);
   padding: 3px 11px;
 }

@@ -36,15 +36,15 @@
   align-items: flex-start;
   gap: 10px;
   padding: 12px 14px;
-  background: rgba(242, 75, 66, 0.1);
-  border: 1px solid rgba(242, 75, 66, 0.4);
+  background: color-mix(in srgb, var(--set-down) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--set-down) 40%, transparent);
   border-radius: 10px;
 }
 
 .headlineGlyph {
   flex: 0 0 auto;
   margin-top: 1px;
-  color: var(--loss);
+  color: var(--set-down);
 }
 
 .headlineText {

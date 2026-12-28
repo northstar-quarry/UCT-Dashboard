@@ -111,7 +111,8 @@
   border-radius: var(--radius-md, 6px);
 }
 .picked {
-  border-color: rgba(220, 187, 94, 0.6);
+  border-color: var(--set-outline);
+  background: var(--set-soft-hi);
 }
 .turnHead {
   display: flex;

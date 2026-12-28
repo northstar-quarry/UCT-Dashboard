@@ -112,6 +112,7 @@ export default function ColumnsPicker({
   onReorder,
   onReset,
   onClose,
+  noRoom,          // keys of ticked columns the card is too narrow for just now (lib/fitColumns.js)
 }) {
   const popoverRef = useRef(null)
   const [dragKey, setDragKey] = useState(null)
@@ -200,6 +201,11 @@ export default function ColumnsPicker({
           Reset
         </button>
       </div>
+      {noRoom?.length > 0 && (
+        <p className={styles.noRoom} data-testid="no-room">
+          {`No room at this width for ${columns.filter(c => noRoom.includes(c.key)).map(c => c.label).join(', ')}. Make the card wider to see ${noRoom.length === 1 ? 'it' : 'them'}.`}
+        </p>
+      )}
       <ul className={styles.list} role="list">
         {columns.map((column, i) => (
           <SortableRow

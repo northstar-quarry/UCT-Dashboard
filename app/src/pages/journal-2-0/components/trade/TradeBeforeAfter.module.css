@@ -1,30 +1,30 @@
 /* Wave 13 lane 13I-2 — before and after on the closed-trade page. */
 .card {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
+  background: var(--bg-surface);
   padding: 14px 16px;
   margin: 16px 0;
 }
-.title { margin: 0 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--text, #e8e6e1); }
-.planLine { margin: 0 0 10px; font-size: 13px; color: var(--text, #e8e6e1); font-variant-numeric: tabular-nums; }
-.muted { color: var(--text-muted, #8a8a8a); font-size: 12px; margin: 0; }
+.title { margin: 0 0 8px; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--text); }
+.planLine { margin: 0 0 10px; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+.muted { color: var(--text-muted); font-size: 12px; margin: 0; }
 .error { color: var(--error-ink); font-size: 13px; margin: 0 0 8px; }
 
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .chart { margin: 0; min-width: 0; }
-.caption { font-size: 12px; color: var(--text-muted, #8a8a8a); margin: 0 0 4px; }
-.chartBox { height: 280px; border: 1px solid var(--border, #2a2a2e); border-radius: var(--radius-sm, 4px); overflow: hidden; }
-.loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-muted, #8a8a8a); font-size: 12px; }
+.caption { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; }
+.chartBox { height: 280px; border: 1px solid var(--border); border-radius: var(--radius-sm, 4px); overflow: hidden; }
+.loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 12px; }
 
 .planChart { margin: 12px 0 0; }
-.planImg { display: block; max-width: 100%; height: auto; border: 1px solid var(--border, #2a2a2e); border-radius: var(--radius-sm, 4px); }
+.planImg { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm, 4px); }
 
 .linkBtn {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent, #dcbb5e);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
   text-decoration: underline;

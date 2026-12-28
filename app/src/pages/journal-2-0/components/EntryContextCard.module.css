@@ -1,8 +1,8 @@
 /* Wave 13 lane 13E-2 — the Entry-context card on the position and trade detail pages. */
 .card {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
+  background: var(--bg-surface);
   padding: 14px 16px;
   margin: 16px 0;
 }
@@ -15,7 +15,7 @@
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 .lateBadge {
@@ -23,17 +23,17 @@
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--warn, #d4a017);
-  color: var(--warn, #d4a017);
+  border: 1px solid var(--warn);
+  color: var(--warn);
 }
 
-.muted { color: var(--text-muted, #8a8a8a); font-size: 13px; margin: 0; }
+.muted { color: var(--text-muted); font-size: 13px; margin: 0; }
 
 .linkBtn {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--accent, #dcbb5e);
+  color: var(--accent);
   font: inherit;
   cursor: pointer;
   text-decoration: underline;
@@ -52,24 +52,24 @@
   gap: 6px;
   font-size: 13px;
   padding: 6px 0;
-  border-top: 1px solid var(--border, #2a2a2e);
+  border-top: 1px solid var(--border);
 }
 .row:nth-child(-n+2) { border-top: 0; }
 
 .label {
   min-width: 140px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   font-weight: 600;
 }
 
-.value { color: var(--text, #e8e6e1); display: inline-flex; align-items: center; gap: 6px; }
-.valueMuted { color: var(--text-muted, #8a8a8a); }
+.value { color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+.valueMuted { color: var(--text-muted); }
 .reason { font-size: 12px; }
 .lateWhen { font-size: 12px; font-weight: 400; color: var(--text-muted); }
 
 .asOf {
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   margin-left: auto;
 }
 
@@ -78,17 +78,17 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--text-muted, #8a8a8a);
+  background: var(--text-muted);
 }
-.dotGreen { background: var(--gain, #22c55e); }
-.dotAmber { background: var(--warn, #d4a017); }
+.dotGreen { background: var(--gain); }
+.dotAmber { background: var(--warn); }
 .dotOrange { background: color-mix(in srgb, var(--warn) 50%, var(--loss)); }
-.dotRed { background: var(--loss, #ef4444); }
+.dotRed { background: var(--loss); }
 
 /* Touch tier (phone AND tablet): every control a finger can hit is at least --tap-min. */
 @media (max-width: 1024px) {
   .grid { grid-template-columns: 1fr; }
-  .row:nth-child(-n+2) { border-top: 1px solid var(--border, #2a2a2e); }
+  .row:nth-child(-n+2) { border-top: 1px solid var(--border); }
   .row:first-child { border-top: 0; }
   .linkBtn { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
   .asOf { margin-left: 0; }

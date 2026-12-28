@@ -24,19 +24,19 @@
   font-weight: 600;
   padding: 7px 12px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border, #333);
+  border: 1px solid var(--set-edge);
   background: transparent;
-  color: var(--color-text, #e8e8ea);
+  color: var(--color-text);
   cursor: pointer;
 }
-.tile:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); }
+.tile:hover:not(:disabled) { background: var(--set-soft); }
 .tile:disabled { opacity: 0.5; cursor: not-allowed; }
 .tile[data-connected="true"] {
-  border-color: rgba(54, 192, 138, 0.4);
-  color: var(--color-success, #36c08a);
+  border-color: color-mix(in srgb, var(--set-good) 40%, transparent);
+  color: var(--set-good);
 }
 .error {
   font-size: 12px;
-  color: var(--color-danger, #f87171);
+  color: var(--set-bad);
   margin: 0;
 }

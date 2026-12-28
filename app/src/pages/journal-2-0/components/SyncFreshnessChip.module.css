@@ -15,8 +15,8 @@
 }
 
 .chipBroken {
-  border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.06);
+  border-color: color-mix(in srgb, var(--set-bad) 50%, transparent);
+  background: color-mix(in srgb, var(--set-bad) 6%, transparent);
 }
 
 .icon {
@@ -33,7 +33,7 @@
 }
 
 .sep {
-  color: var(--border-accent, #444);
+  color: var(--set-dim);
 }
 
 .btn {

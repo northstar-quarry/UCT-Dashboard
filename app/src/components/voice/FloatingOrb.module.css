@@ -188,15 +188,14 @@
 /* At its own corner (never dragged: `tuckDock`) the cluster rests 18 px off the screen edge, so a slide of its own width
    less 14 px left 32 px showing: 20 px of it over the last column of a board's corner card. With a mouse it slides those
    18 px further, and the 14 px sliver stands in the page's own margin. Touch keeps the wider target. */
-@media (min-width: 1025px) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 1025px) {
   .orbCluster.tuckedRight.tuckDock { transform: translateX(calc(100% + 4px)); }
 }
 .orbCluster.dragging { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .orbCluster { transition: opacity 0.001s; }
-  /* No slide — tucked reads as a stationary low-opacity ghost. */
-  .orbCluster.tuckedRight,
-  .orbCluster.tuckedLeft { transform: none; opacity: 0.3; }
+  /* No slide: it is in its place or aside, with nothing in between. It used to stay where it was as a faint ghost, over
+     the figures under it, for everyone whose system asks for less motion. */
+  .orbCluster { transition: none; }
 }
 
 /* Touch shells (≤1024px): dock just above the bottom safe area (the bottom

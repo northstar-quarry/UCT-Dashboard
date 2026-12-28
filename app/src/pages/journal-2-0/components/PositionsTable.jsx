@@ -8,7 +8,7 @@
  * action modals arrive in Phase 4.
  */
 
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useContext, useMemo, useRef } from 'react'
 import {
   activeStop,
   positionPnlDollar,
@@ -34,6 +34,7 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import ThesisChip from './notebook/ThesisChip'
 import useThesisChips from '../hooks/useThesisChips'
 import { thesisChipsEnabled } from '../lib/thesisChips'
+import { BoardPartContext } from '../lib/tabHotkey'
 import { pickOfPosition, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './PositionsTable.module.css'
 
@@ -519,8 +520,10 @@ export default function PositionsTable({
   onDelete,
   onOptionClose,
   onOptionDelete,
+  boxRef = null,       // the table's scrolling box, for the page that fits its columns to it
 }) {
   const isPhone = useIsPhone()
+  const onBoard = useContext(BoardPartContext)
 
   // Wave 13 lane 13G-2: one batch read for every (non-option) symbol on screen. Option
   // rows are excluded -- their "current" is the contract's own mark, not the underlying's
@@ -558,7 +561,7 @@ export default function PositionsTable({
       <div className={styles.empty}>
         <p>No open positions.</p>
         <p className={styles.emptyHint}>
-          Add one with the <strong>+ Add position</strong> button above.
+          {onBoard ? <>Press <strong>Log trade</strong>, at the top, to add one.</> : <>Add one with the <strong>+ Add position</strong> button above.</>}
         </p>
       </div>
     )
@@ -585,7 +588,7 @@ export default function PositionsTable({
   }
 
   return (
-    <div className={styles.tableWrap}>
+    <div className={styles.tableWrap} ref={boxRef}>
       <table className={styles.table}>
         <thead>
           <tr>

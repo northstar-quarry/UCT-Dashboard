@@ -74,11 +74,11 @@
 }
 
 .pos {
-  color: var(--gain, #3cb868);
+  color: var(--set-up);
 }
 
 .neg {
-  color: var(--loss, #e74c3c);
+  color: var(--set-down);
 }
 
 .exitDate {
@@ -106,7 +106,7 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--error, #e74c3c);
+  color: var(--error-ink);
 }
 
 /* ── non-stepping states (loading / empty / error) ───────────────────────── */

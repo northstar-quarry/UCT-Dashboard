@@ -154,7 +154,7 @@ export default function AccountSelector({ onNewAccount }) {
             )}
           </>
         )}
-        <span className={styles.chev} aria-hidden="true">▾</span>
+        <UIcon name="chevronDown" size={12} gold={false} className={styles.chev} />
       </button>
 
       {open && (

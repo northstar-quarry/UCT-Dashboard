@@ -146,13 +146,13 @@
 }
 
 .pipW {
-  background: rgba(52, 209, 124, 0.18);
-  color: var(--gain);
+  background: color-mix(in srgb, var(--set-up) 10%, transparent);
+  color: var(--set-up);
 }
 
 .pipL {
-  background: rgba(242, 75, 66, 0.18);
-  color: var(--loss);
+  background: color-mix(in srgb, var(--set-down) 10%, transparent);
+  color: var(--set-down);
 }
 
 .pipB {
@@ -209,7 +209,7 @@
   display: inline-flex;
   align-items: center;
   margin-bottom: 8px;
-  color: var(--accent, #dcbb5e);
+  color: var(--accent);
   font-size: 13px;
   text-decoration: none;
 }
@@ -220,9 +220,9 @@
 
 /* ── Inside a Journal board widget (UCT Signature): a setup is a slightly lighter tile, not an outlined box, and a way
    to somewhere is plain text that brightens under the pointer, never gold. The page itself is unchanged. ── */
-:global([data-jboard-part]) .card { border-color: transparent; background: rgba(248, 247, 243, 0.035); }
-:global([data-jboard-part]) .card:hover { border-color: transparent; background: rgba(248, 247, 243, 0.06); }
-:global([data-jboard-part]) .viewRow { color: #a9a59b; font-weight: 500; }
-:global([data-jboard-part]) .card:hover .viewRow { color: #f8f7f3; }
-:global([data-jboard-part]) .playbookLink { color: #c9c6be; text-decoration: underline; text-decoration-color: #4a4d54; text-underline-offset: 3px; }
-:global([data-jboard-part]) .playbookLink:hover { color: #f8f7f3; }
+:global([data-jboard-part]) .card { border-color: transparent; background: color-mix(in srgb, var(--set-tint) 3.5%, transparent); }
+:global([data-jboard-part]) .card:hover { border-color: transparent; background: var(--set-soft); }
+:global([data-jboard-part]) .viewRow { color: var(--set-dim); font-weight: 500; }
+:global([data-jboard-part]) .card:hover .viewRow { color: var(--set-bright); }
+:global([data-jboard-part]) .playbookLink { color: var(--set-rest); text-decoration: underline; text-decoration-color: var(--set-outline); text-underline-offset: 3px; }
+:global([data-jboard-part]) .playbookLink:hover { color: var(--set-bright); }

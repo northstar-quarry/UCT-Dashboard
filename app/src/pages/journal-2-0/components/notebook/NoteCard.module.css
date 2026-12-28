@@ -15,7 +15,7 @@
 .card:hover {
   transform: translateY(-2px);
   border-color: var(--border-accent);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--set-shadow-card);
 }
 .body {
   flex: 1;
@@ -62,7 +62,7 @@
    the hold-not-danger reasoning both live there now. */
 .tag {
   color: var(--info);
-  background: rgba(147, 197, 253, 0.08);
+  background: color-mix(in srgb, var(--set-blue) 8%, transparent);
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   font-size: 10px;

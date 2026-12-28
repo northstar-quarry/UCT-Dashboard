@@ -44,8 +44,8 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--ut-gold) 0%, var(--ut-cream) 100%);
-  color: var(--bg);
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
   font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.4px;
@@ -74,7 +74,7 @@
   font-weight: 700;
   color: var(--text);
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border: 1px solid var(--ut-gold-glow);
+  border: 1px solid var(--set-edge);
   border-radius: var(--radius-sm);
 }
 
@@ -197,12 +197,12 @@
 
 .badgeWin {
   background: var(--gain-bg);
-  color: var(--gain);
+  color: var(--set-up);
 }
 
 .badgeLoss {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--set-down);
 }
 
 .badgeBe {
@@ -212,20 +212,20 @@
 
 .sideLong {
   background: var(--gain-bg);
-  color: var(--gain);
+  color: var(--set-up);
 }
 
 .sideShort {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--set-down);
 }
 
 .pos {
-  color: var(--gain);
+  color: var(--set-up);
 }
 
 .neg {
-  color: var(--loss);
+  color: var(--set-down);
 }
 
 .dash {

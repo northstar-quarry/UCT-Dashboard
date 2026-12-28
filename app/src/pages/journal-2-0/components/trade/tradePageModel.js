@@ -19,10 +19,8 @@ import { rMultiple as fmtR } from '../../../../lib/journal-2-0'
 import { applyFilters } from '../../hooks/useJ2Filters'
 import { computeBarTime } from '../../../../components/chart/barTime'
 import { parseFillTime } from '../../../../components/chart/myTradeMarkers'
+import { exitInk, tradeInk } from '../../lib/tradeInk'
 
-const COLOR_GREEN = '#22c55e'
-const COLOR_RED = '#ef4444'
-const COLOR_BE = '#eab308'
 
 const EMPTY_MARKERS = { markers: [], priceLines: [] }
 
@@ -133,24 +131,25 @@ function compareTime(a, b) {
 }
 
 /**
- * Markers (entry + exit arrows) and price lines (entry green, original stop
- * red) for a SINGLE closed trade on the given timeframe. Exit arrow colored by
- * result (Win green / Loss red / BE yellow). The stop line is omitted when no
+ * Markers (entry + exit arrows) and price lines (entry, original stop) for a
+ * SINGLE closed trade on the given timeframe, in lib/tradeInk.js's colours: the
+ * exit arrow is coloured by its result. The stop line is omitted when no
  * real stop was logged (originalStop == entryPrice) so it doesn't overdraw the
  * entry line. Shapes mirror useJ2ChartMarkers.js. A fill with a date and no
  * time gets its arrow on D/W/M only (markerTimeFor).
  *
  * When a real P2 `excursion` is passed, two extra DOTTED horizontal lines are
- * drawn — MFE (best price reached, green) + MAE (worst price reached, red) —
+ * drawn — MFE (best price reached) + MAE (worst price reached) —
  * distinct from the DASHED entry/stop lines. Gracefully skipped for the
  * insufficient tier (null prices) or when no excursion is passed.
  *
  * @param {object} trade
  * @param {string} tf  "1"|"5"|"15"|"30"|"60"|"D"|"W"|"M"
  * @param {object|null} [excursion]  {mfePrice, maePrice, ...} or null
+ * @param {object} [ink]  the colours for the chart it goes on (lib/tradeInk.js useTradeInk)
  * @returns {{ markers: Array, priceLines: Array }}
  */
-export function buildTradeMarkers(trade, tf, excursion = null) {
+export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk()) {
   if (!trade || !tf) return EMPTY_MARKERS
   const isLong = trade.side === 'Long'
   const markers = []
@@ -161,7 +160,7 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
     markers.push({
       time: entryTime,
       position: isLong ? 'belowBar' : 'aboveBar',
-      color: isLong ? COLOR_GREEN : COLOR_RED,
+      color: isLong ? ink.buy : ink.sell,
       shape: isLong ? 'arrowUp' : 'arrowDown',
       text: `${isLong ? 'BUY' : 'SHORT'}${trade.shares != null ? ` ${trade.shares}` : ''}`,
       size: 2,
@@ -170,14 +169,10 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
 
   const exitTime = markerTimeFor(tf, trade.exitDate)
   if (exitTime != null) {
-    const exitColor =
-      trade.result === 'Win' ? COLOR_GREEN
-        : trade.result === 'Loss' ? COLOR_RED
-          : COLOR_BE
     markers.push({
       time: exitTime,
       position: isLong ? 'aboveBar' : 'belowBar',
-      color: exitColor,
+      color: exitInk(trade.result, ink),
       shape: isLong ? 'arrowDown' : 'arrowUp',
       text: `${isLong ? 'SELL' : 'COVER'}${trade.result ? ` ${trade.result}` : ''}`,
       size: 2,
@@ -188,7 +183,7 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
   if (Number.isFinite(entryPrice) && entryPrice > 0) {
     priceLines.push({
       price: entryPrice,
-      color: COLOR_GREEN,
+      color: ink.entry,
       lineWidth: 1,
       lineStyle: 2,               // dashed
       axisLabelVisible: true,
@@ -200,7 +195,7 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
   if (Number.isFinite(stop) && stop > 0 && stop !== entryPrice) {
     priceLines.push({
       price: stop,
-      color: COLOR_RED,
+      color: ink.stop,
       lineWidth: 1,
       lineStyle: 2,
       axisLabelVisible: true,
@@ -208,14 +203,14 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
     })
   }
 
-  // P2 excursion overlay — MFE (best) green + MAE (worst) red, DOTTED so they
+  // P2 excursion overlay — MFE (best) + MAE (worst), DOTTED so they
   // read as distinct from the DASHED entry/stop lines. Only real records carry
   // finite prices (the insufficient tier stores null → skipped).
   const mfe = Number(excursion?.mfePrice)
   if (Number.isFinite(mfe) && mfe > 0) {
     priceLines.push({
       price: mfe,
-      color: COLOR_GREEN,
+      color: ink.best,
       lineWidth: 1,
       lineStyle: 1,               // dotted
       axisLabelVisible: true,
@@ -226,7 +221,7 @@ export function buildTradeMarkers(trade, tf, excursion = null) {
   if (Number.isFinite(mae) && mae > 0) {
     priceLines.push({
       price: mae,
-      color: COLOR_RED,
+      color: ink.worst,
       lineWidth: 1,
       lineStyle: 1,               // dotted
       axisLabelVisible: true,

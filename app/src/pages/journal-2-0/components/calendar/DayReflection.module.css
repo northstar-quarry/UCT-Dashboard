@@ -75,8 +75,8 @@
 }
 
 .muted { color: var(--text-muted); }
-.saved { color: var(--gain); }
-.error { color: var(--error); }
+.saved { color: var(--set-up); }
+.error { color: var(--error-ink); }
 
 .body {
   display: flex;
@@ -92,7 +92,7 @@
   min-height: 140px;
   padding: 12px 14px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
   color: var(--text-bright);
   font-family: var(--font-mono);

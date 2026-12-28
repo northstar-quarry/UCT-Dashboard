@@ -54,7 +54,7 @@ export const VideoTimestamp = Node.create({
       dom.title = 'Jump to this moment'
       dom.textContent = `[${fmtTime(secs)}]`
       dom.style.cssText =
-        'color:var(--ut-gold,#d4af37);background:none;border:none;padding:0 2px;' +
+        'color:var(--ut-gold);background:none;border:none;padding:0 2px;' +
         'font:inherit;font-weight:600;cursor:pointer;'
       // Keep the editor from hijacking selection/focus on press.
       dom.addEventListener('mousedown', (e) => e.preventDefault())

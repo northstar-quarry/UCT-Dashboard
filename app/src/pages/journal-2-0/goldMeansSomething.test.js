@@ -16,7 +16,7 @@ const FILL = /(?:^|[;\s])(?:background(?:-color)?|border(?:-color)?)\s*:\s*([^;]
 
 // The only things that may be FILLED with gold: a found word, a warning or notice, where a dragged thing will land,
 // a resize handle, and the branded cards made for sharing.
-const MAY_FILL = /mark\b|find-match|\.match$|\.(?:nudge|warning|banner|draftBanner|notice|ribbon|sampleRibbon)$|dragOver|dropzoneActive|columnOver|cellOver|resize|divider|swatchDot|brandMark|\.initials$|\.report$|EdgeScoreCard|UnlimitedBadge/
+const MAY_FILL = /mark\b|find-match|\.match$|\.(?:nudge|warning|banner|draftBanner|notice|ribbon|sampleRibbon)$|dragOver|dropzoneActive|columnOver|cellOver|resize|divider|swatchDot|brandMark|\.initials$|\.report$|EdgeScoreCard/
 
 const rulesOf = css => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
   .map(m => ({ selector: m[1].trim().replace(/\s+/g, ' '), body: m[2] }))
@@ -37,7 +37,7 @@ const goldText = r => PLAIN.test(r.selector) && !CHOSEN.test(r.selector) && !/:f
 // only the few things that have no inside of their own to shade keep a frame.
 const MAY_FRAME = /[dD]rag|dropzone|columnOver|[sS]elected|selectWrapOn|cellOver|swatch|^\.today$|tour-active|MathInput|ribbon|Ribbon|sticky|warning|Anchored|:focus/
 const goldFrame = r => !MAY_FRAME.test(r.selector) && !/data-variant/.test(r.selector)
-  && [...r.body.matchAll(/(?:^|[;\s])(?:border(?:-(?:color|left|right|top)(?:-color)?)?|outline|accent-color)\s*:\s*([^;]*)/g)].some(m => /var\(--(?:ut-gold|accent)\)|#dcbb5e|#c9a84c/i.test(m[1]))
+  && [...r.body.matchAll(/(?:^|[;\s])(?:border(?:-(?:color|left|right|top)(?:-color)?)?|outline|accent-color)\s*:\s*([^;]*)/g)].some(m => GOLD.test(m[1]))
 // The same frame drawn as a shadow with no blur ("0 0 0 1px"): today's cell in the Notebook calendar was one.
 const goldRing = r => !MAY_FRAME.test(r.selector) && /box-shadow\s*:[^;]*\b0 0 0 [\d.]+px var\(--(?:ut-gold|accent)\)/.test(r.body)
 

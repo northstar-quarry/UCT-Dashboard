@@ -5,8 +5,8 @@
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
-  background: var(--surface-1, #101013);
-  border: 1px solid var(--border, #2a2a2e);
+  background: var(--set-well);
+  border: 1px solid var(--border);
   border-radius: 10px;
   margin-bottom: 16px;
 }
@@ -22,7 +22,7 @@
 .title {
   font-size: 11px;
   font-weight: 700;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .summary {
@@ -36,7 +36,7 @@
   margin: 0;
   font-size: 12px;
   font-style: italic;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .list {
@@ -53,8 +53,8 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  background: var(--surface-2, #17171a);
-  border: 1px solid var(--border, #2a2a2e);
+  background: var(--set-raised);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 
@@ -63,7 +63,7 @@
 }
 
 .itemChecked .text {
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   text-decoration: line-through;
 }
 
@@ -86,7 +86,7 @@
 
 .text {
   font-size: 13px;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
 
 /* Phone: 44px tap targets on the rows. */

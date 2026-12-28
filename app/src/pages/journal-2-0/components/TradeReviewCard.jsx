@@ -101,10 +101,10 @@ export default function TradeReviewCard({ review, isLoading, onFeedback, onRegen
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" aria-label="helpful"
             onClick={() => onFeedback && onFeedback('helpful')}
-            style={chipStyle(fb === 'helpful', '#22c55e')}><UIcon name="thumbsUp" size={13} /></button>
+            style={chipStyle(fb === 'helpful', 'var(--set-good)')}><UIcon name="thumbsUp" size={13} /></button>
           <button type="button" aria-label="thumbs down"
             onClick={() => onFeedback && onFeedback('unhelpful')}
-            style={chipStyle(fb === 'unhelpful', '#ef4444')}><UIcon name="thumbsDown" size={13} /></button>
+            style={chipStyle(fb === 'unhelpful', 'var(--set-bad)')}><UIcon name="thumbsDown" size={13} /></button>
           <button type="button" onClick={() => onRegenerate && onRegenerate()} style={ghostBtn()}>Regen</button>
           <button type="button" onClick={() => onForget && onForget()} style={ghostBtn()}>Forget</button>
         </div>
@@ -130,7 +130,7 @@ function chipStyle(active, color) {
   return {
     padding: '3px 8px', fontSize: 11,
     background: active ? color : 'transparent',
-    color: active ? '#000' : 'var(--text-bright)',
+    color: active ? 'var(--set-on-fill)' : 'var(--text-bright)',
     border: `1px solid ${active ? color : 'var(--border)'}`,
     borderRadius: 999, cursor: 'pointer',
   }

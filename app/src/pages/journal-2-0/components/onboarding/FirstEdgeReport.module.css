@@ -6,9 +6,9 @@
 .report {
   padding: 26px 24px 22px;
   background:
-    radial-gradient(120% 90% at 50% 0%, rgba(220, 187, 94, 0.09), transparent 60%),
+    radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--ut-gold) 9%, transparent), transparent 60%),
     var(--bg-surface);
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.4));
+  border: 1px solid var(--set-edge);
   border-radius: var(--radius-2xl);
   color: var(--text-bright);
 }
@@ -33,8 +33,8 @@
   height: 44px;
   margin-bottom: 6px;
   border-radius: 50%;
-  background: var(--ut-gold-dim, rgba(220, 187, 94, 0.12));
-  border: 1px solid var(--ut-gold-glow, rgba(220, 187, 94, 0.4));
+  background: var(--ut-gold-dim);
+  border: 1px solid var(--set-edge);
 }
 
 .eyebrow {
@@ -131,8 +131,8 @@
   margin-top: 2px;
 }
 
-.pos { color: var(--gain, #3cb868); }
-.neg { color: var(--loss, #e74c3c); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 
 /* ── closing sentence + honesty line ───────────────────────────────────────── */
 
@@ -191,7 +191,7 @@
 
 .ctaGhost {
   background: transparent;
-  border: 1px solid var(--border-accent, var(--border));
+  border: 1px solid var(--border-accent);
   color: var(--text-muted);
 }
 

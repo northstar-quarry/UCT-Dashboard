@@ -1,6 +1,6 @@
 .page {
   min-height: 100vh;
-  background: #0b0b0d;
+  background: var(--set-well);
   color: var(--text-bright);
   display: flex;
   flex-direction: column;
@@ -15,7 +15,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid rgba(220, 187, 94, 0.35);
+  border-bottom: 1px solid color-mix(in srgb, var(--ut-gold) 35%, transparent);
   padding-bottom: 12px;
 }
 
@@ -42,9 +42,9 @@
 
 .chartCard,
 .tradesCard {
-  border: 1px solid #2a2a2e;
+  border: 1px solid var(--set-edge);
   border-radius: 14px;
-  background: #101013;
+  background: var(--set-well);
   padding: 14px 16px;
 }
 
@@ -60,9 +60,9 @@
 }
 
 .stat {
-  border: 1px solid #2a2a2e;
+  border: 1px solid var(--set-edge);
   border-radius: var(--radius-xl);
-  background: #101013;
+  background: var(--set-well);
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -75,7 +75,7 @@
 }
 
 .statValue { font-size: 19px; font-weight: 700; }
-.mutedNeg { color: var(--loss); }
+.mutedNeg { color: var(--set-down); }
 
 .sectionTitle {
   margin: 0 0 10px;
@@ -92,15 +92,15 @@
   padding: 6px 10px;
   font-size: 11px;
   color: var(--text-muted);
-  border-bottom: 1px solid #2a2a2e;
+  border-bottom: 1px solid var(--set-edge);
 }
 
-.table td { padding: 7px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+.table td { padding: 7px 10px; border-bottom: 1px solid var(--set-line); }
 
 .sym { font-weight: 700; color: var(--text-bright); }
 .right { text-align: right; }
-.pos { color: var(--gain); }
-.neg { color: var(--loss); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 
 .foot {
   margin-top: auto;
@@ -108,7 +108,7 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  border-top: 1px solid rgba(220, 187, 94, 0.35);
+  border-top: 1px solid var(--set-edge);
   padding-top: 18px;
   text-align: center;
 }

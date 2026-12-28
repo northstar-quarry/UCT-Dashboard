@@ -11,7 +11,7 @@
 
 .icon {
   font-size: 18px;
-  color: var(--loss);
+  color: var(--set-down);
   flex-shrink: 0;
 }
 
@@ -24,7 +24,7 @@
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 700;
-  color: var(--loss);
+  color: var(--set-down);
   letter-spacing: 0.2px;
   margin-bottom: 2px;
 }
@@ -46,7 +46,7 @@
 
 .markAllBtn {
   background: var(--loss);
-  color: var(--text-bright);
+  color: var(--on-loss);
   border: none;
   padding: 6px 14px;
   border-radius: var(--radius-md);
@@ -64,7 +64,7 @@
 .dismissBtn {
   background: transparent;
   border: none;
-  color: var(--loss);
+  color: var(--set-down);
   font-size: 18px;
   cursor: pointer;
   padding: 4px 8px;
@@ -72,7 +72,7 @@
 }
 
 .dismissBtn:hover {
-  background: rgba(0, 0, 0, 0.1);
+  background: var(--set-soft-hi);
   color: var(--text-bright);
 }
 

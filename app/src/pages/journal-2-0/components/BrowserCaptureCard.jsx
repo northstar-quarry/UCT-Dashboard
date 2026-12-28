@@ -99,7 +99,7 @@ export default function BrowserCaptureCard() {
              style={{
                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                gap: 12, padding: '10px 0',
-               borderTop: '1px solid var(--color-border, rgba(255,255,255,0.1))',
+               borderTop: '1px solid var(--border)',
              }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600 }}>
@@ -125,7 +125,7 @@ export default function BrowserCaptureCard() {
       ))}
 
       {failed && (
-        <div role="alert" style={{ marginTop: 8, color: 'var(--color-danger, #f87171)' }}>
+        <div role="alert" style={{ marginTop: 8, color: 'var(--set-bad)' }}>
           Could not disconnect. Try again.
         </div>
       )}

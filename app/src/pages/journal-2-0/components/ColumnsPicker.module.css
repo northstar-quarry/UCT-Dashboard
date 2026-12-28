@@ -9,7 +9,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--border-accent);
   border-radius: 10px;
-  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--set-shadow);
   padding: 10px 8px;
 }
 
@@ -177,3 +177,4 @@
     min-height: var(--tap-min, 44px);
   }
 }
+.noRoom { margin: 0; padding: 0 12px 8px; color: var(--text-muted); font-size: 12px; line-height: 1.45; }

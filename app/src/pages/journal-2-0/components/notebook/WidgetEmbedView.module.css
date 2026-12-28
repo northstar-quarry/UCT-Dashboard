@@ -51,7 +51,7 @@
   }
 }
 /* Selection feedback is a subtle neutral now — no gold outline on the chart. */
-.selected { border-color: #3a4048; }
+.selected { border-color: var(--set-outline); }
 
 /* Free-resized embeds: an explicit pixel width from the corner handles wins over
    the full/half breakout system (inline width is supplied by the view). */
@@ -221,7 +221,7 @@
   }
 }
 /* While drawing, keep the frame visibly in-mode and its Done button findable. */
-.annotating { border-color: #3a4048; }
+.annotating { border-color: var(--set-outline); }
 /* Drawing needs canvas, not a postage stamp: while annotating, ANY embed
    (half-width included — the drawing toolbar alone barely fits at ~630px)
    takes the full breakout width; Done restores the stored layout. The
@@ -315,7 +315,7 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
   position: absolute;
   width: 8px;
   height: 8px;
-  border: 2px solid #6b7280;
+  border: 2px solid var(--set-faint);
   border-radius: 2px;
 }
 .hNW::after { top: 3px; left: 3px; border-right: none; border-bottom: none; }
@@ -363,11 +363,11 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
     min-width: var(--tap-min, 44px);
     min-height: var(--tap-min, 44px);
     padding: 0 10px;
-    border: 1px solid var(--border, #2a2f37);
+    border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--bg-elevated, #14171c);
-    color: var(--text-bright, #e8eaed);
-    font: 600 18px/1 var(--font-ui, system-ui, sans-serif);
+    background: var(--bg-elevated);
+    color: var(--text-bright);
+    font: 600 18px/1 var(--font-sans);
     cursor: pointer;
   }
 }
@@ -428,7 +428,7 @@ a.toolBtn { text-decoration: none; line-height: 1.5; }
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--text-bright);
 }
-.phoneLive { color: var(--gain); font-weight: 500; }
+.phoneLive { color: var(--set-up); font-weight: 500; }
 /* The whole chart is the door to full screen: a real link over the canvas, under the header (z 5). */
 .phoneOpen {
   position: absolute;

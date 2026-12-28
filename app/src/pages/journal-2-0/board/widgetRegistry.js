@@ -6,9 +6,11 @@
 import catalogue from './catalogue.json'
 // The Journal's own pieces (trade log, open book, calendar): widgets with a component instead of a plan.
 import { MARKET_GROUP, PARTS, PARTS_GROUP, RETIRED, SAVED } from './parts'
+import { RESULTS, figuresOf, stripKey, stripTypes } from './results'
 export { RETIRED }
 
-const ALL = [...PARTS, ...catalogue.widgets.map(w => Object.freeze(w))]
+const OWN = catalogue.widgets.map(w => Object.freeze(w))
+const ALL = [...PARTS, RESULTS, ...OWN]
 export const GROUPS = Object.freeze([PARTS_GROUP, MARKET_GROUP, ...catalogue.groups])
 // `saved` (a widget the member built) is a real type the board draws, but not a row of the list: the picker
 // lists the member's own widgets by name instead.
@@ -63,13 +65,46 @@ export function cardFor(widget, board) {
   const def = widgetDef(widget?.type)
   const defId = def?.saved && typeof widget.opts?.defId === 'string' && widget.opts.defId ? widget.opts.defId : null
   if (!def || (!def.plan && !defId)) return null
+  const settings = settingsFor(widget, def, board)
+  return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
+}
+function settingsFor(widget, def, board) {
   const own = RANGE_KEYS.includes(widget.opts?.range) ? widget.opts.range : null
   const settings = {}
   if (own) settings.range = { token: own }
   else if (!def.ownRange && RANGE_KEYS.includes(board?.range)) settings.range = { token: board.range }
   if (typeof board?.accountId === 'string' && board.accountId) settings.accountId = board.accountId
   if (board?.scope && Object.keys(board.scope).length) settings.scope = board.scope
-  return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
+  return settings
+}
+/** Every request one widget needs: one, or for the results strip one for each widget it takes a figure from. */
+export function cardsFor(widget, board) {
+  const def = widgetDef(widget?.type)
+  if (!def?.strip) { const one = cardFor(widget, board); return one ? [one] : [] }
+  const settings = settingsFor(widget, def, board)
+  return stripTypes(widget).map(type => ({ key: stripKey(widget, type), def: widgetDef(type).plan, settings }))
+}
+/** What came back for one widget: its card, or for the strip `{ strip: { [type]: card } }`. */
+export function cardOf(cards, widget) {
+  if (!widget) return undefined
+  if (!widgetDef(widget.type)?.strip) return cards?.[widget.id]
+  const strip = Object.fromEntries(stripTypes(widget).map(type => [type, cards?.[stripKey(widget, type)]]))
+  return Object.values(strip).some(Boolean) ? { strip } : undefined
+}
+/** The card a widget's settings explain: its own, or for the strip its answers as one, with the figures it shows. */
+export function explained(card, widget) {
+  if (!card?.strip) return card || null
+  const all = Object.values(card.strip).map(c => c?.payload).filter(Boolean)
+  const shown = new Set(figuresOf(widget).map(f => f.id))
+  const measures = all.flatMap(p => (Array.isArray(p.measures) ? p.measures.filter((m, k) => shown.has(p.def?.measures?.[k]?.key)) : []))
+  return all.length ? { payload: { ...all[0], summary: '', measures } } : null
+}
+/** Why a widget has nothing to show, in the server's words (null while it has something, or is still loading). */
+export function emptyOf(card) {
+  const why = p => (typeof p?.empty === 'string' && p.empty ? p.empty : null)
+  if (!card?.strip) return why(card?.payload)
+  const all = Object.values(card.strip).map(c => why(c?.payload))
+  return all.every(Boolean) ? all[0] : null
 }
 
 // What one row of a split is, for the head of a table's first column.

@@ -1,13 +1,21 @@
 // The open book added up: how many positions, their value, what the stops risk and the open P&L. One strip, drawn
 // above the holdings on the Open positions page and on its own as a board widget (OpenBookSummary).
+import { useContext } from 'react'
 import { money, moneySigned, percent } from '../../../lib/journal-2-0'
+import { BoardPartContext } from '../lib/tabHotkey'
 import useOpenBook from '../hooks/useOpenBook'
 import { hiddenBook } from '../lib/openBook'
 import LoadFailed from './LoadFailed'
 import styles from '../tabs/OpenPositionsTab.module.css'
 
+// On a card the money is in whole dollars, as in the Results strip: a glance does not need the cents, and with them the
+// strip did not fit beside the card's button. The rows under it keep them.
+const whole = (say, v) => (Number.isFinite(v) ? say(Math.round(v)).replace(/\.00$/, '') : say(v))
+
 // `loading`: nothing has been read yet. "0 positions, $0.00" is a statement about the account, never a way to wait.
 export default function OpenBookStats({ aggregates, noPrices, loading = false }) {
+  const onBoard = useContext(BoardPartContext)
+  const cash = v => (onBoard ? whole(money, v) : money(v))
   if (loading) {
     return (
       <div className={styles.statGroup} aria-busy="true">
@@ -20,7 +28,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
     <div className={styles.statGroup}>
       <StatPill label="Positions" value={aggregates.count} />
       {/* No price for any holding is "not known", never $0.00; no price for some is said beside the total. */}
-      <StatPill label="Value" value={noPrices ? '—' : <><span data-private>{money(aggregates.value)}</span>
+      <StatPill label="Value" value={noPrices ? '—' : <><span data-private>{cash(aggregates.value)}</span>
         {aggregates.unpriced > 0 && <span className={styles.statSub}>({aggregates.unpriced} without a price)</span>}</>} />
       <StatPill
         label="Invested"
@@ -30,7 +38,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
         label="Risk"
         value={
           <>
-            <span data-private>{money(aggregates.risk)}</span>
+            <span data-private>{cash(aggregates.risk)}</span>
             <span className={styles.statSub}>
               ({aggregates.riskPercent == null ? '—' : percent(aggregates.riskPercent, { dp: 2 })})
             </span>
@@ -41,7 +49,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
         label="Heat"
         value={noPrices ? '—' :
           <>
-            <span data-private>{money(aggregates.heat)}</span>
+            <span data-private>{cash(aggregates.heat)}</span>
             <span className={styles.statSub}>
               ({aggregates.heatPercent == null ? '—' : percent(aggregates.heatPercent, { dp: 2 })})
             </span>
@@ -61,7 +69,7 @@ export default function OpenBookStats({ aggregates, noPrices, loading = false })
                   : ''
             }
           >
-            {moneySigned(aggregates.unrealized)}
+            {onBoard ? whole(moneySigned, aggregates.unrealized) : moneySigned(aggregates.unrealized)}
           </span>
         }
       />

@@ -3,7 +3,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(4, 6, 10, 0.72);
+  background: var(--set-scrim);
   backdrop-filter: blur(6px);
   /* Matches ModalShell — stacks above TickerPopup's overlay (now 8600; see
      ModalShell.module.css for the full from-popup chain and
@@ -24,7 +24,7 @@
   color: var(--text-bright);
   border: 1px solid var(--border);
   border-radius: 14px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--set-shadow);
   display: flex;
   flex-direction: column;
   font-family: var(--font-sans);
@@ -101,7 +101,7 @@
   display: flex;
   align-items: center;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
@@ -139,7 +139,7 @@
 /* A number on its own is a field like any other; beside a "$" the pair is the field. */
 .numberInput {
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
 }
 .prefixInput .numberInput {
@@ -157,14 +157,14 @@
 
 .textInput {
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
   padding: 9px 12px;
 }
 
 .select {
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
   padding: 9px 30px 9px 10px;
   appearance: none;
@@ -332,7 +332,7 @@
 .beRow .numberInput {
   flex: 1;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
 }
 
@@ -394,7 +394,7 @@
   padding: 0 2px;
 }
 .chipClose:hover {
-  color: var(--loss);
+  color: var(--set-bad);
 }
 
 /* ── Trade setups + per-setup rules (P5-A2) ─────────────────────────── */
@@ -497,7 +497,7 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--error);
+  color: var(--error-ink);
   font-size: 12px;
 }
 
@@ -510,13 +510,13 @@
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
   border-radius: var(--radius-lg);
-  color: var(--error);
+  color: var(--error-ink);
   font-size: 12px;
   line-height: 1.45;
 }
 
 .errorBannerSticky strong {
-  color: var(--error);
+  color: var(--error-ink);
   margin-right: 4px;
 }
 

@@ -98,7 +98,7 @@
 
 .removeBtn:hover {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--set-down);
   border-color: var(--loss);
 }
 
@@ -113,7 +113,7 @@
   min-width: 0;
   padding: 8px 10px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
   color: var(--text-bright);
   font-family: inherit;
@@ -147,7 +147,7 @@
   padding: 6px 10px;
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
-  color: var(--error);
+  color: var(--error-ink);
   font-size: 11px;
   border-radius: var(--radius-md);
 }
@@ -191,15 +191,15 @@
   display: none;
 }
 :global([data-jboard-part]) .addBtn {
-  background: rgba(248, 247, 243, 0.08);
-  color: #f8f7f3;
+  background: var(--set-soft-top);
+  color: var(--set-bright);
   box-shadow: none;
 }
 :global([data-jboard-part]) .addBtn:hover:not(:disabled) {
-  background: rgba(248, 247, 243, 0.13);
+  background: var(--set-soft-top-hi);
 }
 :global([data-jboard-part]) .input:focus {
-  border-color: #383b41;
+  border-color: var(--set-dim);
 }
 
 .addMine {

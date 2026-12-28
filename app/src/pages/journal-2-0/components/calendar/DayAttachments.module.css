@@ -102,7 +102,7 @@
 
 .removeBtn:hover {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--set-down);
   border-color: var(--loss);
 }
 
@@ -115,7 +115,7 @@
 .linkInput, .labelInput {
   padding: 8px 10px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
   color: var(--text-bright);
   font-family: inherit;
@@ -164,7 +164,7 @@
   padding: 6px 10px;
   background: var(--loss-bg);
   border: 1px solid var(--loss-border);
-  color: var(--error);
+  color: var(--error-ink);
   font-size: 11px;
   border-radius: var(--radius-md);
 }

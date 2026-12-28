@@ -107,7 +107,7 @@
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none; }
 }
-.successIcon { color: var(--gain); }
+.successIcon { color: var(--set-up); }
 .errorIcon { color: var(--error-ink); }
 
 /* The touch tier: every control is a finger target, phone AND tablet. */

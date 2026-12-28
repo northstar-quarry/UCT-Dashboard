@@ -81,8 +81,8 @@
   font-weight: 500;
 }
 
-.statValue.pos { color: var(--gain); }
-.statValue.neg { color: var(--loss); }
+.statValue.pos { color: var(--set-up); }
+.statValue.neg { color: var(--set-down); }
 .statValue.warn { color: var(--ut-gold); }
 
 .loading,
@@ -220,18 +220,18 @@
 
 .typeBadge.debit {
   border-color: var(--loss-border);
-  color: var(--loss);
+  color: var(--set-down);
   background: var(--loss-bg);
 }
 
 .typeBadge.credit {
   border-color: var(--gain-border);
-  color: var(--gain);
+  color: var(--set-up);
   background: var(--gain-bg);
 }
 
-.pos { color: var(--gain); }
-.neg { color: var(--loss); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 .warn { color: var(--ut-gold); }
 .muted { color: var(--text-muted); }
 
@@ -245,13 +245,13 @@
 
 .statusOpen {
   background: var(--gain-bg);
-  color: var(--gain);
+  color: var(--set-up);
   border: 1px solid var(--gain-border);
 }
 
 .statusExpired {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--set-down);
   border: 1px solid var(--loss-border);
 }
 
@@ -272,13 +272,13 @@
 
 .resWin {
   background: var(--gain-bg);
-  color: var(--gain);
+  color: var(--set-up);
   border: 1px solid var(--gain-border);
 }
 
 .resLoss {
   background: var(--loss-bg);
-  color: var(--loss);
+  color: var(--set-down);
   border: 1px solid var(--loss-border);
 }
 
@@ -324,7 +324,7 @@
 
 .miniBtnDanger {
   background: transparent;
-  color: var(--error);
+  color: var(--error-ink);
   border: 1px solid var(--loss-border);
 }
 

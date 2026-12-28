@@ -14,26 +14,26 @@
 
 .yearLabel {
   font-size: 13px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .yearSelect {
   margin-left: 6px;
   padding: 5px 10px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
-  color: var(--text, #e8e6e1);
+  background: var(--set-well);
+  color: var(--text);
   font-size: 13px;
 }
 
 .csvBtn {
   padding: 6px 14px;
   font-size: 12.5px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
-  color: var(--text, #e8e6e1);
+  background: var(--set-well);
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -55,21 +55,21 @@
   flex-direction: column;
   gap: 4px;
   padding: 12px 14px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface-1, #101013);
+  background: var(--set-well);
 }
 
 .totalLabel {
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .totalValue { font-size: 20px; font-weight: 700; }
 
 .coverage {
   font-size: 12.5px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
 }
 
 .washBlock { overflow-x: auto; }
@@ -90,28 +90,28 @@
   text-align: left;
   padding: 6px 10px;
   font-size: 11px;
-  color: var(--text-muted, #8a8a8a);
-  border-bottom: 1px solid var(--border, #2a2a2e);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
 }
 
 .washTable td {
   padding: 7px 10px;
-  border-bottom: 1px solid var(--border, #1e1e22);
+  border-bottom: 1px solid var(--border);
 }
 
-.repl { color: var(--text-muted, #8a8a8a); font-size: 12px; }
+.repl { color: var(--text-muted); font-size: 12px; }
 
-.pos { color: var(--gain); }
-.neg { color: var(--loss); }
+.pos { color: var(--set-up); }
+.neg { color: var(--set-down); }
 .warn { color: var(--accent); }
 
 .disclaimer {
   font-size: 12px;
   font-style: italic;
-  color: var(--text-muted, #8a8a8a);
-  border-top: 1px solid var(--border, #2a2a2e);
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
   padding-top: 10px;
 }
 
-.err { color: var(--error); font-size: 13px; }
-.hint { color: var(--text-muted, #8a8a8a); font-size: 13px; }
+.err { color: var(--error-ink); font-size: 13px; }
+.hint { color: var(--text-muted); font-size: 13px; }

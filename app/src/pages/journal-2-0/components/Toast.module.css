@@ -13,7 +13,7 @@
   border: 1px solid var(--border-accent);
   border-left: 3px solid var(--field-edge);
   border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--set-shadow-card);
   color: var(--text-bright);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -21,7 +21,7 @@
 }
 
 .tone_success {
-  border-left-color: var(--gain);
+  border-left-color: var(--set-good);
 }
 
 .tone_error {

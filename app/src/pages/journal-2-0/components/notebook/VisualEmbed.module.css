@@ -3,8 +3,8 @@
 .box { container-type: inline-size; }
 .root {
   height: var(--h);
-  --vis-up: #3fbf9a;
-  --vis-down: #ef5350;
+  --vis-up: var(--set-up);
+  --vis-down: var(--set-down);
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
@@ -129,7 +129,7 @@
 .spark i[data-tone='gain'], .strip i[data-tone='gain'] { background: var(--success-ink); }
 .spark i[data-tone='loss'], .strip i[data-tone='loss'] { background: var(--danger-ink); }
 
-.root[data-visual='map'] { --lo: #dd7f2e; --hi: #3f86ee; --mid: color-mix(in srgb, var(--text) 46%, var(--canvas)); }
+.root[data-visual='map'] { --lo: var(--set-orange); --hi: var(--set-blue); --mid: color-mix(in srgb, var(--text) 46%, var(--canvas)); }
 .dots path { fill: none; stroke-linecap: round; stroke-opacity: 0.6; }
 .dots [data-side='lo'] { stroke: color-mix(in srgb, var(--lo) var(--p), var(--mid)); }
 .dots [data-side='hi'] { stroke: color-mix(in srgb, var(--hi) var(--p), var(--mid)); }

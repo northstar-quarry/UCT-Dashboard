@@ -60,7 +60,7 @@
 .act:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text-bright); }
 .act[aria-pressed='true'] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
 .act[data-main] { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text-heading); }
-.act[data-main='danger'] { background: color-mix(in srgb, var(--error-ink) 14%, transparent); color: var(--error-ink); }
+.act[data-main='danger'] { background: color-mix(in srgb, var(--error-ink) 8%, transparent); color: var(--error-ink); }
 .act:disabled { opacity: 0.4; cursor: default; }
 .act:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 50%, transparent); outline-offset: 2px; }
 

@@ -7,7 +7,7 @@
 .blurb {
   margin: 0;
   font-size: 13px;
-  color: var(--text-muted, #8a8a8a);
+  color: var(--text-muted);
   line-height: 1.5;
 }
 
@@ -20,9 +20,9 @@
   flex: 1;
   min-width: 0;
   padding: 7px 12px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-lg);
-  background: var(--surface-2, #16161a);
+  background: var(--set-raised);
   color: var(--accent);
   font-size: 12.5px;
   font-family: var(--font-mono, monospace);
@@ -48,10 +48,10 @@
 
 .btn {
   padding: 6px 14px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
-  color: var(--text, #e8e6e1);
+  background: var(--set-well);
+  color: var(--text);
   font-size: 12.5px;
   cursor: pointer;
   text-decoration: none;
@@ -64,12 +64,12 @@
 
 .dangerBtn {
   padding: 6px 14px;
-  border: 1px solid rgba(239, 68, 68, 0.5);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 50%, transparent);
   border-radius: var(--radius-lg);
   background: transparent;
-  color: var(--error);
+  color: var(--error-ink);
   font-size: 12.5px;
   cursor: pointer;
 }
 
-.dangerBtn:hover { border-color: #ef4444; color: var(--error); }
+.dangerBtn:hover { border-color: var(--set-bad); color: var(--error-ink); }

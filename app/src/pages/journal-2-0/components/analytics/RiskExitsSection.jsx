@@ -20,7 +20,8 @@
 
 import { useMemo } from 'react'
 import ReactECharts from 'echarts-for-react'
-import { CHART_FONT_FAMILY } from '../../../../utils/chartFont'
+import { withAlpha } from '../../../../lib/theme'
+import { useChartKit } from '../../lib/chartInk'
 import { percent, rMultiple } from '../../../../lib/journal-2-0'
 import RiskBlock from '../insights/RiskBlock'
 import styles from './RiskExitsSection.module.css'
@@ -29,47 +30,10 @@ import styles from './RiskExitsSection.module.css'
 // isn't enough — the aggregates are also suppressed below this many computed.
 const MIN_COMPUTED = 10
 
-// ── ECharts theme tokens (mirrors AnalyticsTab) ──────────────────────────────
-
-const CHART_COLORS = {
-  gain: '#3cb868',
-  loss: '#e74c3c',
-  gold: '#c9a84c',
-  text: '#a8a290',
-  textBright: '#e0dac8',
-  border: '#2e3127',
-  bg: '#1a1c17',
-}
-
-const baseChart = {
-  backgroundColor: 'transparent',
-  textStyle: { fontFamily: CHART_FONT_FAMILY, color: CHART_COLORS.text },
-  grid: { left: 40, right: 18, top: 20, bottom: 30, containLabel: true },
-  tooltip: {
-    backgroundColor: '#22251e',
-    borderColor: CHART_COLORS.border,
-    textStyle: { color: CHART_COLORS.textBright },
-    confine: true,
-  },
-}
-
-const categoryAxis = {
-  type: 'category',
-  axisLine: { lineStyle: { color: CHART_COLORS.border } },
-  axisLabel: { color: CHART_COLORS.text },
-}
-
-const countAxis = {
-  type: 'value',
-  minInterval: 1,
-  axisLine: { lineStyle: { color: CHART_COLORS.border } },
-  splitLine: { lineStyle: { color: CHART_COLORS.border, type: 'dashed' } },
-  axisLabel: { color: CHART_COLORS.text },
-}
-
 // ── RiskExitsSection ─────────────────────────────────────────────────────────
 
 export default function RiskExitsSection({ data, risk }) {
+  const { ink, base: baseChart, category: categoryAxis, value } = useChartKit()
   const coverage = data?.coverage || { eligible: 0, computed: 0, optionsExcluded: 0 }
   const eligible = coverage.eligible ?? 0
   const computed = coverage.computed ?? 0
@@ -83,16 +47,16 @@ export default function RiskExitsSection({ data, risk }) {
       ...baseChart,
       tooltip: { ...baseChart.tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
       xAxis: { ...categoryAxis, data: buckets.map((b) => b.bucket) },
-      yAxis: countAxis,
+      yAxis: { ...value, minInterval: 1 },
       series: [{
         type: 'bar',
         data: buckets.map((b) => b.count),
-        itemStyle: { color: CHART_COLORS.gold },
+        itemStyle: { color: ink.gold },
         barWidth: '55%',
-        label: { show: true, position: 'top', color: CHART_COLORS.textBright },
+        label: { show: true, position: 'top', color: ink.bright },
       }],
     }
-  }, [data?.efficiencyBuckets])
+  }, [data?.efficiencyBuckets, ink, baseChart, categoryAxis, value])
 
   const avpOption = useMemo(() => {
     const pts = data?.actualVsPotential || []
@@ -104,7 +68,7 @@ export default function RiskExitsSection({ data, risk }) {
         trigger: 'axis',
         valueFormatter: (v) => (v == null ? '—' : `${Number(v).toFixed(1)}R`),
       },
-      legend: { data: ['Actual', 'Potential'], textStyle: { color: CHART_COLORS.text }, top: 0 },
+      legend: { data: ['Actual', 'Potential'], textStyle: { color: ink.text }, top: 0 },
       xAxis: {
         ...categoryAxis,
         boundaryGap: false,
@@ -112,15 +76,15 @@ export default function RiskExitsSection({ data, risk }) {
         name: 'Trade #',
         nameLocation: 'middle',
         nameGap: 26,
-        nameTextStyle: { color: CHART_COLORS.text, fontSize: 11 },
+        nameTextStyle: { color: ink.text, fontSize: 11 },
       },
       yAxis: {
         type: 'value',
         name: 'Cumulative R',
-        nameTextStyle: { color: CHART_COLORS.text, fontSize: 11 },
-        axisLine: { lineStyle: { color: CHART_COLORS.border } },
-        splitLine: { lineStyle: { color: CHART_COLORS.border, type: 'dashed' } },
-        axisLabel: { color: CHART_COLORS.text, formatter: (v) => `${v}R` },
+        nameTextStyle: { color: ink.text, fontSize: 11 },
+        axisLine: { lineStyle: { color: ink.edge } },
+        splitLine: { lineStyle: { color: ink.rule, type: 'dashed' } },
+        axisLabel: { color: ink.text, formatter: (v) => `${v}R` },
       },
       series: [
         {
@@ -129,8 +93,8 @@ export default function RiskExitsSection({ data, risk }) {
           data: pts.map((p) => p.potential),
           symbol: 'none',
           smooth: true,
-          lineStyle: { color: CHART_COLORS.gain, type: 'dashed', width: 2 },
-          itemStyle: { color: CHART_COLORS.gain },
+          lineStyle: { color: ink.up, type: 'dashed', width: 2 },
+          itemStyle: { color: ink.up },
         },
         {
           name: 'Actual',
@@ -138,13 +102,13 @@ export default function RiskExitsSection({ data, risk }) {
           data: pts.map((p) => p.actual),
           symbol: 'none',
           smooth: true,
-          lineStyle: { color: CHART_COLORS.gold, width: 2 },
-          itemStyle: { color: CHART_COLORS.gold },
-          areaStyle: { color: 'rgba(201, 168, 76, 0.12)' },
+          lineStyle: { color: ink.gold, width: 2 },
+          itemStyle: { color: ink.gold },
+          areaStyle: { color: withAlpha(ink.gold, 0.12) },
         },
       ],
     }
-  }, [data?.actualVsPotential])
+  }, [data?.actualVsPotential, ink, baseChart, categoryAxis])
 
   const aggregatesReady = Boolean(data?.coverageReady) && computed >= MIN_COMPUTED
 

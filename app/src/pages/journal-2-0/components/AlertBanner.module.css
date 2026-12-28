@@ -16,16 +16,16 @@
 
 .alert {
   padding: 10px 14px;
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid var(--loss, #ef4444);
-  color: var(--loss, #ef4444);
+  background: color-mix(in srgb, var(--set-bad) 8%, transparent);
+  border: 1px solid var(--set-bad);
+  color: var(--set-bad);
 }
 
 .alertSm {
   padding: 8px 12px;
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid var(--loss, #ef4444);
-  color: var(--loss, #ef4444);
+  background: color-mix(in srgb, var(--set-bad) 8%, transparent);
+  border: 1px solid var(--set-bad);
+  color: var(--set-bad);
 }
 
 .info {
@@ -40,8 +40,8 @@
   margin-left: 6px;
   padding: 2px 10px;
   background: transparent;
-  border: 1px solid var(--loss, #ef4444);
-  color: var(--loss, #ef4444);
+  border: 1px solid var(--set-bad);
+  color: var(--set-bad);
   border-radius: var(--radius-md);
   font-size: 12px;
   cursor: pointer;

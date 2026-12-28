@@ -32,10 +32,10 @@ const CONF_MIN = 10
 // O8: the WORD is not here. It is lib/blocks/regimeWords.js's, by own key (amber is read as
 // Yellow); this table owns only the colour and the blurb.
 const REGIME_META = {
-  green: { color: '#3cb868', blurb: 'Risk-on — broad-market tailwind at entry.' },
-  amber: { color: '#e0a83a', blurb: 'Mixed — proceed with size discipline.' },
-  orange: { color: '#e6822e', blurb: 'Defensive — breadth deteriorating.' },
-  red: { color: '#e74c3c', blurb: 'Risk-off — hostile backdrop at entry.' },
+  green: { color: 'var(--set-good)', blurb: 'Risk-on — broad-market tailwind at entry.' },
+  amber: { color: 'var(--set-warn)', blurb: 'Mixed — proceed with size discipline.' },
+  orange: { color: 'var(--set-orange)', blurb: 'Defensive — breadth deteriorating.' },
+  red: { color: 'var(--set-bad)', blurb: 'Risk-off — hostile backdrop at entry.' },
 }
 const metaFor = (id) => (Object.hasOwn(REGIME_META, id) ? REGIME_META[id] : null)
 

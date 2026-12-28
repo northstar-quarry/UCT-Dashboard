@@ -4,21 +4,21 @@
   margin: 0 auto;
   padding: 16px;
   box-sizing: border-box;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
 }
-.back { color: var(--text-muted, #a9a59b); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; }
-.back:hover { color: var(--text, #e8e6e1); }
+.back { color: var(--text-muted); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; }
+.back:hover { color: var(--text); }
 .head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 8px 0 14px; }
 .title { margin: 0; font-size: 20px; font-weight: 600; }
-.sub { margin: 6px 0 0; font-size: 13px; color: var(--text-muted, #8a8a8a); max-width: 70ch; line-height: 1.5; }
-.muted { color: var(--text-muted, #8a8a8a); font-size: 13px; }
+.sub { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); max-width: 70ch; line-height: 1.5; }
+.muted { color: var(--text-muted); font-size: 13px; }
 p.muted { margin: 0 0 12px; }
-.caption { margin: 4px 0 10px; font-size: 13px; color: var(--text-muted, #8a8a8a); }
+.caption { margin: 4px 0 10px; font-size: 13px; color: var(--text-muted); }
 
 .primaryBtn {
   border: 0;
   background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   border-radius: var(--radius-md, 8px);
   padding: 7px 14px;
   font: inherit;
@@ -35,9 +35,9 @@ p.muted { margin: 0 0 12px; }
   gap: 12px;
 }
 .card {
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
+  background: var(--bg-surface);
   padding: 14px 16px;
   min-width: 0;
 }
@@ -52,10 +52,10 @@ p.muted { margin: 0 0 12px; }
   justify-content: space-between;
   gap: 4px 10px;
   padding: 4px 0;
-  border-top: 1px solid var(--border, #2a2a2e);
+  border-top: 1px solid var(--border);
   font-size: 13px;
 }
-.statLabel { color: var(--text-muted, #8a8a8a); }
+.statLabel { color: var(--text-muted); }
 .statValue { text-align: right; font-variant-numeric: tabular-nums; }
 .valueBtn {
   background: none;
@@ -63,40 +63,40 @@ p.muted { margin: 0 0 12px; }
   padding: 0;
   font: inherit;
   font-weight: 600;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
   cursor: pointer;
 }
 .valueBtn:hover { text-decoration-style: solid; }
 /* A signed figure wears the up or down colour; a rate or a ratio does not. */
-.valueBtn[data-tone='up'] { color: var(--gain); }
+.valueBtn[data-tone='up'] { color: var(--set-up); }
 .valueBtn[data-tone='down'] { color: var(--danger-ink); }
-.thin, .range { color: var(--text-muted, #8a8a8a); }
-.n { display: inline-block; min-width: 34px; color: var(--text-muted, #8a8a8a); font-size: 12px; margin-left: 4px; }
+.thin, .range { color: var(--text-muted); }
+.n { display: inline-block; min-width: 34px; color: var(--text-muted); font-size: 12px; margin-left: 4px; }
 .reveal { display: inline-block; }
-.summary { cursor: pointer; color: var(--text-muted, #8a8a8a); }
+.summary { cursor: pointer; color: var(--text-muted); }
 .reveal[open] .valueBtn { margin-left: 6px; }
 
-.drill { margin-top: 10px; border-top: 1px solid var(--border, #2a2a2e); padding-top: 8px; overflow-x: auto; }
+.drill { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; overflow-x: auto; }
 .drillHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .drillTitle { margin: 0; font-size: 13px; font-weight: 600; }
 .table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
-.table th, .table td { text-align: left; padding: 4px 6px 4px 0; border-top: 1px solid var(--border, #2a2a2e); font-variant-numeric: tabular-nums; }
-.table thead th { border-top: 0; color: var(--text-muted, #8a8a8a); font-weight: 600; }
+.table th, .table td { text-align: left; padding: 4px 6px 4px 0; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.table thead th { border-top: 0; color: var(--text-muted); font-weight: 600; }
 
 .notes { margin-top: 10px; }
 .subTitle { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
 .noteList { margin: 0; padding-left: 18px; font-size: 13px; }
 /* Links sit inside muted sentences: colour alone does not tell them apart, so they are underlined at rest
    (review R4, M-10). */
-.link { color: var(--text, #e8e6e1); text-decoration: underline; text-underline-offset: 2px; }
+.link { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .link:hover { text-decoration-thickness: 2px; }
 .linkBtn {
   background: none;
   border: 0;
   padding: 0;
-  color: var(--text, #e8e6e1);
+  color: var(--text);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -109,16 +109,16 @@ p.muted { margin: 0 0 12px; }
 
 .patterns {
   margin-top: 16px;
-  border: 1px solid var(--border, #2a2a2e);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md, 8px);
-  background: var(--bg-surface, #101013);
+  background: var(--bg-surface);
   padding: 14px 16px;
 }
 .sectionTitle { margin: 0; font-size: 15px; font-weight: 600; }
 .findings { list-style: none; margin: 0; padding: 0; }
-.finding { padding: 8px 0; border-top: 1px solid var(--border, #2a2a2e); }
+.finding { padding: 8px 0; border-top: 1px solid var(--border); }
 .findingText { margin: 0 0 4px; font-size: 13px; }
-.leanLoss, .leanWin { color: var(--text-muted, #8a8a8a); }
+.leanLoss, .leanWin { color: var(--text-muted); }
 .citations { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 
 /* Touch (phone AND tablet, <= 1024): every control meets the 44 px floor. */
