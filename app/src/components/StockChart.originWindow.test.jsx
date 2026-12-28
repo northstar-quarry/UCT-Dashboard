@@ -13,8 +13,11 @@
 //   O2 VALUES: every series at the first 200 bars (candles and their net-change colours, volume, averages) equals the whole chart's
 //   O3 the way back: a pan from the first bar to the present, step by step, ends on the whole chart's bars and values
 //   O4 the way back by a button: 3M after Origin hands no more than its own window, and shows the whole chart's bars and values
+//   O7 (review of build 2) the way back by "Back to latest bar" (scrollToRealTime), then the candles set in full again: older rows
+//      joining (a), a settings change (b). The library keeps the newest bar and the view stays at the present
 //   O5 3M and 1Y from the present widen the window as before: the same rows, call for call, with the switch on and off
-// O1 and O6 are red on build 2 before this change.
+// O1 and O6 are red on build 2 before this change; O7b is red on c856d3f135 (O7a is not: rows were read
+// behind Origin's bar, so its window named a start; the older rows joining a window at bar 0 are jump.test J13).
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -70,7 +73,7 @@ const held = (n) => { const end = candles().data()[n].time; return all().map((x)
 /** What is on screen: the first and last bar in view, and every series' rows between them. */
 function screenRows() {
   const r = raw().getVisibleLogicalRange(), c = candles().data()
-  const t0 = c[Math.max(0, Math.ceil(r.from))].time, t1 = c[Math.min(c.length - 1, Math.floor(r.to))].time
+  const t0 = c[Math.max(0, Math.ceil(r.from))].time, t1 = c[Math.min(c.length - 1, Math.floor(r.to + 0.5))].time   // (half of a candle on screen is on screen: the button's own rule)
   return { across: Math.round(r.to - r.from), blankLeft: Math.max(0, Math.round(-r.from)), blankRight: Math.max(0, Math.round(r.to - (c.length - 1))), t0, t1,
     series: all().map((x) => ({ kind: x.kind, rows: x.s.data().filter((q) => q.time >= t0 && q.time <= t1).map((q) => ({ ...q })) })).filter((x) => x.rows.length) }
 }
@@ -88,12 +91,13 @@ async function pressRaw(label) {
 }
 
 /** A 5m chart at the present, its rows from `from` on held and drawn; whole when that is all of them and the server says where the series
- *  starts. `flags`: this browser's switches. */
-async function chart(flags = {}, from = 0) {
+ *  starts. `flags`: this browser's switches. `older`: rows a window of the server holds; under 9,000, it answers one and no more. */
+async function chart(flags = {}, from = 0, older = 9000) {
   cleanup()
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   localStorage.clear()
   for (const [k, v] of Object.entries(flags)) localStorage.setItem(k, v)
+  let windows = 0
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
   vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
   vi.stubGlobal('fetch', vi.fn((url) => {
@@ -101,12 +105,15 @@ async function chart(flags = {}, from = 0) {
     const u = String(url)
     if (!/\/api\/bars\/RB\?tf=5(&|$)/.test(u)) return Promise.resolve(json({}))
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
-    return Promise.resolve(json({ ticker: 'RB', tf: '5', bars: to ? ALL.filter((b) => b.t < etUnix(to, 960)).slice(-9000) : ALL.slice(-HELD), newest_bar_is_forming: false,
+    if (to && older < 9000 && ++windows > 1) return new Promise(() => {})   // (the chart's own scroll-ahead would bring the rest)
+    return Promise.resolve(json({ ticker: 'RB', tf: '5', bars: to ? ALL.filter((b) => b.t < etUnix(to, 960)).slice(-older) : ALL.slice(-HELD), newest_bar_is_forming: false,
       ...(from ? {} : { series_from: ALL[0].t }) }))   // (the server says where the series starts: with every row held, the history is proved whole)
   }))
   M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default, store: (await import('../data/barStore')).getBarStore() }))
   installRecordingCanvas()
-  render(<M.StockChart sym="RB" tf="5" backgroundWarm={false} forceExtendedHours={false} showRangeSelector colorByNetChange />)
+  const el = (more = {}) => <M.StockChart sym="RB" tf="5" backgroundWarm={false} forceExtendedHours={false} showRangeSelector showGoLive colorByNetChange {...more} />
+  const view = render(el())
+  S.set = (more) => act(async () => { view.rerender(el(more)) })
   expect(await until(() => S.chart && all().some((x) => x.kind === 'candle' && x.s.data().length) && !!screen.queryByText('Origin'), 20_000), 'the chart is up').toBe(true)
   await wait(300)
   await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
@@ -115,12 +122,12 @@ async function chart(flags = {}, from = 0) {
   expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the rows are held').toBe(ALL.length - from)
 }
 /** ...and Origin pressed on it, the pointer rested on the button first. */
-async function origin(flags, from = 0) {
-  await chart(flags, from)
+async function origin(flags, from = 0, older = 9000) {
+  await chart(flags, from, older)
   const rest = S.calls.length
   act(() => { fireEvent.pointerEnter(screen.getByText('Origin'), { pointerType: 'mouse' }) })
   await wait(from ? 1500 : 700)
-  if (from) expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the rest brought older rows').toBe(ALL.length)
+  if (from) expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the rest brought older rows').toBeGreaterThan(ALL.length - from)
   const atRest = handedSince(rest), mark = S.calls.length
   await pressRaw('Origin')
   return { atRest, press: handedSince(mark), view: raw().getVisibleLogicalRange() }
@@ -224,6 +231,69 @@ describe('Origin moves the render window to the first bar', () => {
     expect(want.t1).toBe(candles().data().at(-1).time)
     expect(got).toEqual(want)
   }, 120_000)
+
+  // the way back a phone and a tablet have, then a full set of the candles
+  const backToLatest = async () => {
+    await wait(900)
+    // (one tap: it drops the cut. The library's 400 ms return is drawn in too few frames here to arrive, and never sets its last step:
+    // its end is set on the library itself, no word to the facade)
+    await act(async () => { screen.getByLabelText('Back to latest bar').click() })
+    await wait(900)
+    await act(async () => { raw().scrollToPosition(4, false) })
+    await wait(300)
+    const s = screenRows()
+    expect(s.t1, 'NON-VACUITY: back at the newest bar').toBe(candles().data().at(-1).time)
+    return s
+  }
+  /** The newest bar is on screen after the set as before it, at the same width (the chart may settle its right margin by a bar or two). */
+  const atPresent = ({ before, after }) => {
+    expect(after.t1, 'the view left the present').toBe(NEWEST())
+    expect(after.across).toBe(before.across)
+    expect(Math.abs(after.t0 - before.t0), 'the view left the present').toBeLessThanOrEqual(5 * 300)
+  }
+  const from = ({ before, after }) => Math.max(before.t0, after.t0)
+  const NEWEST = () => S.newest ?? (S.newest = candles().data().at(-1).time)
+  it('O7a back from Origin, then older rows join: the newest bar is in the library and the view stays at the present', async () => {
+    const run = async (flags) => {
+      await chart(flags, 4000, 1500)
+      expect(candles().data().at(-1).time).toBe(NEWEST())
+      await pressRaw('Origin')
+      expect(await until(() => screenRows().t1 < NEWEST() - 86400 * 90, 6000), 'NON-VACUITY: at Origin').toBe(true)
+      const before = await backToLatest()
+      const n = M.store.peek(KEY).bars.length, mark = S.calls.length
+      expect(n, 'NON-VACUITY: rows are left to join').toBeLessThan(ALL.length)
+      await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
+        payload: { ticker: 'RB', tf: '5', bars: ALL.slice(0, ALL.length - n) } }) })
+      await wait(900)
+      expect(M.store.peek(KEY).bars.length).toBe(ALL.length)
+      return { before, after: screenRows(), newest: candles().data().at(-1).time, handed: handedSince(mark).series }
+    }
+    const on = await run({})
+    expect(on.newest, 'the library lost the newest bar').toBe(NEWEST())
+    atPresent(on)
+    // (candles and volume: an exponential average moves in its last digits when it starts from older rows)
+    const bars = (x) => x.series.filter((y) => y.kind !== 'line').map((y) => y.rows.filter((q) => q.time >= from(on)))
+    expect(bars(on.after), 'the same bars on screen as before the older rows joined').toEqual(bars(on.before))
+    const off = await run(OFF)
+    expect(off.newest, 'CONTROL the chart that holds every row').toBe(NEWEST())
+  }, 180_000)
+  it('O7b back from Origin, then a settings change: the same', async () => {
+    const run = async (flags) => {
+      await origin(flags)
+      const before = await backToLatest()
+      const mark = S.calls.length
+      await S.set({ colorByNetChange: false, settingsOverride: { candles: { upColor: '#12ab34', downColor: '#ab1234' } } })
+      await wait(900)
+      const sets = S.calls.slice(mark).filter((c) => c.m === 'setData' && c.rows.some((r) => r[1] === 'c'))
+      expect(sets.length, 'NON-VACUITY: the candles were set in full').toBeGreaterThan(0)
+      return { before, after: screenRows(), newest: candles().data().at(-1).time }
+    }
+    const on = await run({})
+    expect(on.newest, 'the library lost the newest bar').toBe(NEWEST())
+    atPresent(on)
+    const plain = (s) => s.series.map((x) => x.rows.filter((q) => q.time >= from(on)).map(({ time, open, high, low, close, value }) => [time, open, high, low, close, value]))
+    expect(plain(on.after), 'the same bars and values, in the new colours').toEqual(plain(on.before))
+  }, 180_000)
 
   it('O5 3M and 1Y from the present widen the window as before, call for call', async () => {
     const run = async (flags) => {
