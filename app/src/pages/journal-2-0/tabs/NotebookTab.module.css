@@ -274,8 +274,8 @@
 }
 /* Go-live wave 1 (D5): a SELECTED row's tint, on the accent token (it follows the theme), and it stays under hover
    and keyboard focus. It was a raw rgba on NoteCard's wrapper, which the hover rule above painted over (a hovered
-   selected row looked unselected). These rules outrank the hover rule (the ticked box in `:has` adds weight), and a
-   hovered or focused selected row is a step stronger, so both states still read. */
+   selected row looked unselected). These rules outrank the hover rule (the ticked box in `:has` adds weight). The fill is
+   the shared one for a chosen row, the strongest that a row's quiet words still read on in every theme. */
 .rows > [data-note-row]:has(input[type="checkbox"]:checked) {
   background: var(--set-soft-hi);
 }

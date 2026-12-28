@@ -278,12 +278,10 @@ describe('the selected row: a token tint that hover does not paint over', () => 
   }
   const beats = (a, b) => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]
 
-  it('the tint is the shared one for a chosen row (no raw colour), and a hovered or focused selected row has its own', () => {
-    const TOKEN = /^(?:var\(--set-soft[\w-]*\)|color-mix\(in srgb, var\(--text\) \d+%, transparent\))$/
-    expect(bg(tabCss, SELECTED)).toBe('var(--set-soft-hi)')
-    expect(bg(tabCss, `${SELECTED}:hover`)).toMatch(TOKEN)
-    expect(bg(tabCss, `${SELECTED}:has(:focus-visible)`)).toMatch(TOKEN)
-    expect(bg(tabCss, `${SELECTED}:hover`)).not.toBe(bg(tabCss, SELECTED))
+  // The shared fill is the strongest that a row's quiet words still read on in every theme (styles/signatureSurfaces.test.js),
+  // so a selected row keeps it under the pointer; a row that is only pointed at wears another.
+  it('the tint is the shared one for a chosen row, hovered or not, and never the one of a row that is only hovered', () => {
+    for (const sel of [SELECTED, `${SELECTED}:hover`, `${SELECTED}:has(:focus-visible)`]) expect(bg(tabCss, sel)).toBe('var(--set-soft-hi)')
     expect(bg(tabCss, `${SELECTED}:hover`)).not.toBe(bg(tabCss, '.rows > [data-note-row]:hover'))
   })
 
