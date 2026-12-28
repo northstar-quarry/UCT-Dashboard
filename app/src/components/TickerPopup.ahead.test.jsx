@@ -16,10 +16,12 @@ const st = vi.hoisted(() => ({ store: [], direct: [] }))
 vi.mock('../utils/prefetchBars', async orig => ({ ...(await orig()), prefetchBar: (s, tf) => { st.direct.push(`hover ${s} ${tf}`) }, prefetchAllTimeframes: s => { st.direct.push(`open ${s}`) }, prefetchBarOnIntent: s => { st.direct.push(`intent ${s}`) } }))
 vi.mock('../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false, watchState: () => 'NOT_WATCHING', getWatch: () => null, createOrReactivate: () => {}, suspend: () => {} }) }))
 
+const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+const mouse = on => Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: q => ({ matches: on && /hover: hover/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) })
 const wait = ms => act(() => new Promise(r => setTimeout(r, ms)))
 let TickerPopup, REST, gate, letIn
 beforeEach(() => {
-  st.store.length = 0; st.direct.length = 0; gate = null; localStorage.clear()
+  st.store.length = 0; st.direct.length = 0; gate = null; localStorage.clear(); mouse(true)
   globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}), text: async () => '{}' }))
   vi.resetModules()
   delete globalThis.__uctStoreWarmers
@@ -28,7 +30,7 @@ beforeEach(() => {
     return { default: ({ sym }) => <div data-testid="chart-pane" data-sym={sym} /> }
   })
 })
-afterEach(() => { cleanup(); delete globalThis.__uctStoreWarmers })
+afterEach(() => { cleanup(); delete globalThis.__uctStoreWarmers; if (mm) Object.defineProperty(window, 'matchMedia', mm); else delete window.matchMedia })
 
 const codeLater = () => { gate = new Promise(r => { letIn = r }) }
 const open = async () => {

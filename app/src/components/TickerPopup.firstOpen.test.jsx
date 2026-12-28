@@ -7,7 +7,7 @@
  *   F2 the first popup after that has its chart in the click's own task, and "Loading chart…" is never in the page
  *   F3 a click before the code is here shows the stand-in, and the chart takes its place when the code lands: not 300 ms after the stand-in
  *   F3 CONTROL its switch off: React's own way, still the stand-in when the code has long landed
- *   F4 without a mouse, on a metered line or with its switch off nothing is asked for ahead; the mouse coming onto a ticker still asks
+ *   F4 without a mouse, on a metered line or with its switch off nothing is asked for ahead; a mouse coming onto a ticker still asks
  *   F5 a popup opened from a menu, with no ticker of its own on screen, takes the chart the same way
  *   F6 code that cannot be fetched is said in the popup, offline or not; the page stays, nothing reloads, and the button asks again
  * Mutation proof: the page's load not waited for, or the wait after it dropped -> F1 red; askPopupChartAhead() out of the popup -> F1, F2 red; `plain` always -> F2, F3, F5, F6 red; `plain` never -> F3 CONTROL red; the mouse's
@@ -119,7 +119,7 @@ describe('the first popup of a page load', () => {
       await wait((await import('./popupAhead')).POPUP_AHEAD_AFTER_MS + 300)
       expect(st.asked, `case ${i}`).toBe(0)
       fireEvent.mouseEnter(ticker())
-      await waitFor(() => expect(st.asked).toBe(1))
+      if (i === 0) { await wait(200); expect(st.asked, 'a finger').toBe(0) } else await waitFor(() => expect(st.asked).toBe(1))
     }
   }, 30_000)
 

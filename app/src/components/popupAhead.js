@@ -50,12 +50,17 @@ export function popupChartReady() {
 }
 const quiet = () => {}
 
+/** ⛔ A MOUSE ONLY. A finger's tap runs the mouse's events too, all at its end (review of #6692, F2): a tap asked for a ticker's days and history beside
+ *  the sheet or the popup it opened, and a finger drawn over a list for those of the rows it touched. What a tap opens asks for its own. */
+function mouseHere() {
+  try { return window.matchMedia('(hover: hover) and (pointer: fine)').matches === true } catch { return false }
+}
 const SLOW_LINE = /^(slow-2g|2g|3g)$/
 function mayAskAhead() {
   try {
     const c = navigator.connection
     if (c && (c.saveData === true || c.type === 'cellular' || SLOW_LINE.test(String(c.effectiveType || '')))) return false
-    return window.matchMedia('(hover: hover) and (pointer: fine)').matches === true
+    return mouseHere()
   } catch { return false }
 }
 /** How long after the page has loaded, or after its first ticker where that is later: its own reads come first. */
@@ -87,6 +92,7 @@ function restOn(sym, code) {
   }, POPUP_REST_MS)
 }
 export function hoverTicker(sym) {
+  if (warmOn() && !mouseHere()) return
   const code = loadChartPane()
   code.catch(quiet)   // (a fetch that fails here says nothing: the popup does, when it opens)
   if (!warmOn()) { direct.prefetchBar(sym, 'D'); return }
@@ -94,6 +100,7 @@ export function hoverTicker(sym) {
 }
 export function hoverRow(sym) {
   if (!warmOn()) { direct.prefetchBarOnIntent(sym, 'D'); return }
+  if (!mouseHere()) return
   row = sym
   restOn(sym, null)
 }

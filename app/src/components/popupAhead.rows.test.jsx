@@ -8,10 +8,12 @@
  *   R4 the popup's switch off: the older module's read, as it was
  *   R5 the row and the REAL ticker in it: coming onto the ticker does not start the row's wait again, and leaving it for the rest of the row does not end it;
  *      leaving the row ends both
+ *   R7 a finger (a tap runs the mouse's events too): nothing, on a row or its ticker
  *   R6 a row whose days went to the older module before the chart's code was here: the ticker in it, rested on, asks the store
  * Mutation proof, in each list: the row's handler off -> R1 red; onPointerLeave off -> R2 red; the row's days asked for as a
  * ticker's are (hoverTicker) -> R3 red; hoverRow without its switch -> R4 red; the ticker's wait
- * started anew -> R5 red; a ticker's leave ending its row's wait -> R5 red; the older module's answer taken for the store's -> R6 red.
+ * started anew -> R5 red; a ticker's leave ending its row's wait -> R5 red; the older module's answer taken for the store's -> R6 red;
+ * the mouse not asked for -> R7 red.
  */
 import { act, cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -22,6 +24,8 @@ vi.mock('./voice/ReadAloudButton', () => ({ default: () => null }))
 vi.mock('../hooks/useTweetFeed', () => ({ default: () => ({ data: [] }) }))
 vi.mock('../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false, watchState: () => 'NOT_WATCHING', getWatch: () => null, createOrReactivate: () => {}, suspend: () => {} }) }))
 
+const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+const mouse = on => Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: q => ({ matches: on && /hover: hover/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) })
 const wait = ms => act(() => new Promise(r => setTimeout(r, ms)))
 const SYMS = ['AMD', 'ARM', 'NVDA']
 const json = body => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => '{}' })
@@ -31,7 +35,7 @@ const LISTS = {
 }
 let REST, code
 beforeEach(() => {
-  st.store.length = 0; st.direct.length = 0; st.code = 0; localStorage.clear()
+  st.store.length = 0; st.direct.length = 0; st.code = 0; localStorage.clear(); mouse(true)
   globalThis.fetch = vi.fn(async u => json(String(u).startsWith('/api/catalysts/today')
     ? { rows: SYMS.map((ticker, i) => ({ ticker, tag: 'Gapper', grade: 'B', price: 100, gap_pct: 5 - i, vol_x: 1, thesis_text: 'gap' })), market_date: '2026-11-13', refreshed_at: Math.floor(Date.now() / 1000) }
     : String(u).startsWith('/api/watchlists') ? [] : {}))
@@ -43,7 +47,7 @@ beforeEach(() => {
     return { default: () => null }
   })
 })
-afterEach(() => { cleanup(); delete globalThis.__uctStoreWarmers })
+afterEach(() => { cleanup(); delete globalThis.__uctStoreWarmers; if (mm) Object.defineProperty(window, 'matchMedia', mm); else delete window.matchMedia })
 
 describe.each(Object.entries(LISTS))('a row of %s under the mouse', (_name, { from, props }) => {
   let at
@@ -111,6 +115,13 @@ describe.each(Object.entries(LISTS))('a row of %s under the mouse', (_name, { fr
     onto('NVDA'); ontoTicker('NVDA'); await wait(20); off('NVDA'); offTicker('NVDA')
     await wait(REST + 40)
     expect(st.store, 'left both').toEqual([])
+  })
+  test('R7 a finger', async () => {
+    mouse(false)
+    await open({ here: false })
+    onto('AMD'); ontoTicker('AMD')
+    await wait(REST + 80)
+    expect([st.code, st.store, st.direct]).toEqual([0, [], []])
   })
   test('R6 a ticker in a row that asked before the chart was here', async () => {
     await open({ here: false })

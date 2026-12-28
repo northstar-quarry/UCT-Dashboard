@@ -45,6 +45,8 @@ vi.mock('../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false, wa
 
 const clock = pinWallClock('2026-11-14T15:00:00Z') // a Saturday: Friday's row is the newest there is
 afterAll(() => clock.restore())
+const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+const mouse = on => Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: q => ({ matches: on && /hover: hover/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) })
 const wait = ms => act(() => new Promise(r => setTimeout(r, ms)))
 const N = 1000, PRICE = { AMD: 90 }
 const days = (price, out = []) => {
@@ -66,7 +68,7 @@ const load = async off => {
   expect(M.__barStore, 'the chart reads the bar store').toBe(true)
 }
 beforeEach(() => {
-  asked = []; answers = false; saved.clear(); lib.charts.length = 0; dev.read.clear(); dev.rows = { AMD: days(PRICE.AMD) }
+  asked = []; answers = false; saved.clear(); mouse(true); lib.charts.length = 0; dev.read.clear(); dev.rows = { AMD: days(PRICE.AMD) }
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
   globalThis.fetch = vi.fn(async u => {
     const url = String(u)
@@ -74,7 +76,7 @@ beforeEach(() => {
     return { ok: true, status: 200, headers: { get: () => null }, clone() { return this }, json: async () => (/\/api\/bars/.test(url) ? { symbol: 'AMD', tf: 'D', bars: days(PRICE.AMD).slice(-600) } : {}), text: async () => '{}' }
   })
 })
-afterEach(async () => { cleanup(); await wait(100); for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k] })
+afterEach(async () => { cleanup(); await wait(100); if (mm) Object.defineProperty(window, 'matchMedia', mm); else delete window.matchMedia; for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k] })
 
 const open = () => {
   const { TickerPopup, renderWithProviders } = M
