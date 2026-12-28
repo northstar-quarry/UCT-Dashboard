@@ -62,7 +62,7 @@ export default function useSyncTrust(accountId) {
       credentials: 'include',
     })
     if (!res.ok) throw new Error(`${res.status}`)
-    const brought = syncCounts(await res.json().catch(() => null))
+    const brought = syncCounts(await res.json().catch(() => ({})))
     await Promise.all([mutateTrust(), mutateLog(), mutateOrphans()])
     return brought
   }, [mutateTrust, mutateLog, mutateOrphans])

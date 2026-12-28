@@ -94,7 +94,7 @@
 .mainNote { padding-top: 0; }
 /* The notes list: its bar starts at the panel header's own height, and 28 px of margin on each side give a row's tick
    box a place to stand, so a note's title starts where the bar's words do. */
-.wrap[data-list-toolbar] .main { padding: 0 28px 40px; }
+.wrap[data-list-toolbar] .main { padding: 0 calc(var(--space-xl) + var(--space-xs)) calc(var(--space-2xl) + var(--space-sm)); }
 /* Wave 6 (lane E, item 7) — split view: two notes side by side, desktop only
    (NotebookTab never opens a side pane at <=1024px). The main editor always
    sits in a .notePane, split or not, so opening the side never moves it to a
@@ -150,7 +150,7 @@
 }
 .sidePaneBar + .paneNotice { margin-top: 48px; }
 /* With the panel hidden, keep clear of the always-on toggle at top-left. */
-.wrap.collapsed .main { padding-left: 52px; }
+.wrap.collapsed .main { padding-left: calc(var(--space-3xl) + var(--space-xs)); }
 /* The list's one bar: its name on the left, its tools on the right, closed by a hairline that runs on from the panel
    header's. It stays in sight while the notes scroll. S11 + VIS-4 (audit 2026-11-05, V2): the tools are the buttons.css
    roles (`btn btn-* btn-sm`); `.toolBtn` only pins their height. The touch tier's 44 px floor comes from buttons.css's
@@ -163,12 +163,12 @@
   gap: 4px;
   align-items: center;
   flex-wrap: wrap;
-  margin: 0 -28px 8px;
-  padding: 8px 28px;
+  margin: 0 calc(-1 * (var(--space-xl) + var(--space-xs))) 8px;
+  padding: 8px calc(var(--space-xl) + var(--space-xs));
   background: var(--bg);
   border-bottom: 1px solid var(--set-line);
 }
-.wrap.collapsed .toolbar { margin-left: -52px; padding-left: 52px; }
+.wrap.collapsed .toolbar { margin-left: calc(-1 * (var(--space-3xl) + var(--space-xs))); padding-left: calc(var(--space-3xl) + var(--space-xs)); }
 /* The name gives way first: the row wraps only when 64 px of it are too many. */
 .listTitle {
   display: inline-flex;
@@ -341,8 +341,8 @@
 .emptyActions:empty { display: none; }
 /* A tablet: the bar's one row fits beside the folders panel, and says how many notes there are once. */
 @media (min-width: 641px) and (max-width: 1024px) {
-  .wrap[data-list-toolbar] .main { padding-inline: 20px; }
-  .toolbar { column-gap: 0; margin-inline: -20px; padding-inline: 20px; }
+  .wrap[data-list-toolbar] .main { padding-inline: calc(var(--space-lg) + var(--space-xs)); }
+  .toolbar { column-gap: 0; margin-inline: calc(-1 * (var(--space-lg) + var(--space-xs))); padding-inline: calc(var(--space-lg) + var(--space-xs)); }
   .pickBar > span { visibility: hidden; }
 }
 
@@ -371,7 +371,7 @@
   }
   .sidebarToggle { min-width: var(--tap-min, 44px); top: 4px; left: 8px; }
   .wrap.collapsed .main { padding-left: 60px; }
-  .wrap.collapsed .toolbar { margin-left: -60px; padding-left: 60px; }
+  .wrap.collapsed .toolbar { margin-left: calc(-1 * (var(--space-3xl) + var(--space-md))); padding-left: calc(var(--space-3xl) + var(--space-md)); }
   .toolbar { padding-block: 4px; }
   .pickBar {
     display: flex;
@@ -439,7 +439,7 @@
   .main { overflow: visible; padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); padding-left: 0; padding-right: 0; }
   /* Tier 2 (390 px production check): 8 px above a list's filter row, not 16 (an open note keeps its 0). */
   .main:not(.mainNote) { padding-top: 8px; }
-  .wrap[data-list-toolbar] .main { padding: 4px 0 calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .wrap[data-list-toolbar] .main { padding: 4px 0 calc(2 * var(--space-3xl) + env(safe-area-inset-bottom, 0px)); }
   /* Phones stack the panel above the notes when it IS shown — the slide/resize
    * affordances stay desktop-only either way. D-7 fix: it is no longer forced
    * open regardless of `collapsed` — List's own landing still shows it (its

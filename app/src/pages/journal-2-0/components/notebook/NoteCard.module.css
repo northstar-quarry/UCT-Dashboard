@@ -150,7 +150,7 @@
   }
   .selectingAny > .card,
   .selectingAny > .row,
-  .selectingAny > .shelfWrap { padding-left: 44px; }
+  .selectingAny > .shelfWrap { padding-left: var(--tap-min); }
   .restoreBtn,
   .shelfBtn { min-height: var(--tap-min); }
 }

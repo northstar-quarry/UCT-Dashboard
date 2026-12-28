@@ -60,6 +60,12 @@
 .taskCheck[data-on] {
   background: var(--set-selected);
 }
+/* A preview is drawn smaller than the note, and its marks with it. */
+.taskCheck svg,
+.toggleTitle > svg {
+  width: 12px;
+  height: 12px;
+}
 /* A toggle, shown open; a callout; a table with its empty cells to fill in. */
 .toggleTitle {
   display: flex;

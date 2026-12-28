@@ -113,7 +113,7 @@ function TopInput({ max, value, onCommit }) {
   useEffect(() => { setText(String(value)) }, [value])
   const valid = (t) => /^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= max
   return (
-    <input type="number" inputMode="numeric" min={1} max={max} className={`${p.input} ${styles.short}`} value={text}
+    <input type="number" aria-label="Show the top" inputMode="numeric" min={1} max={max} className={`${p.input} ${styles.short}`} value={text}
       onChange={(e) => { setText(e.target.value); if (valid(e.target.value)) onCommit(Number(e.target.value)) }}
       onBlur={() => { if (!valid(text)) setText(String(value)) }} />
   )

@@ -332,8 +332,7 @@ a.rowMain {
   background: var(--set-soft);
 }
 /* The one a door asked for. */
-.itemOn,
-.itemOn:hover {
+.itemOn.itemOn {
   background: var(--set-selected);
   box-shadow: inset 2px 0 0 var(--ut-gold);
 }
@@ -718,7 +717,7 @@ button.itemMain:hover:not([aria-disabled='true']) {
     margin: -8px -8px -8px 0;
   }
   .searchInput {
-    padding-right: 44px;
+    padding-right: var(--tap-min);
   }
   .groupHead {
     min-height: 36px;

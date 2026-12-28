@@ -88,7 +88,7 @@ function Block({ node, inline = false }) {
     case 'toggleSummary':
       return (
         <p className={styles.toggleTitle}>
-          <UIcon name="chevronDown" size={12} gold={false} />
+          <UIcon name="chevronDown" size={16} gold={false} />
           <span><Inline nodes={node.content} /></span>
         </p>
       )
@@ -129,7 +129,7 @@ function Block({ node, inline = false }) {
           {(node.content || []).map((li, i) => (
             <li key={i} className={styles.taskItem}>
               <span className={styles.taskCheck} data-on={li?.attrs?.checked ? '' : undefined} aria-hidden="true">
-                {li?.attrs?.checked && <UIcon name="check" size={12} gold={false} />}
+                {li?.attrs?.checked && <UIcon name="check" size={16} gold={false} />}
               </span>
               {(li?.content || []).map((c, j) => <Block key={j} node={c} inline />)}
             </li>

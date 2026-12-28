@@ -245,6 +245,8 @@ export default function Sheet({
         const over = e.target?.closest?.('[role="dialog"],[role="menu"],[role="listbox"]')
         if (over && !over.contains(panelRef.current) && !panelRef.current?.contains(over)) return
         if (e.target?.closest?.('[role="combobox"][aria-expanded="true"],[aria-haspopup="listbox"][aria-expanded="true"]')) return
+        // A menu drawn inside this sheet closes itself: it marks itself, and its button while it is open (NewNoteMenu.jsx).
+        if (e.target?.closest?.('[data-own-escape]')) return
         e.stopPropagation()
         onCloseRef.current?.()
         return

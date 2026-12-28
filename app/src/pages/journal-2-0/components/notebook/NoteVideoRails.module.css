@@ -9,7 +9,7 @@
   color: inherit; font: inherit; line-height: 1.4; text-align: left; cursor: pointer;
 }
 .chapterRow:hover { background: var(--set-soft); }
-.chapterRowActive { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 0 50% / 2px calc(100% - 12px) no-repeat, var(--set-soft); color: var(--set-bright); font-weight: 500; } /* gold: the part that is playing */
+.chapterRowActive { background-color: var(--set-soft); background-image: linear-gradient(var(--ut-gold), var(--ut-gold)); background-position: 0 50%; background-size: 2px calc(100% - 12px); background-repeat: no-repeat; color: var(--set-bright); font-weight: 500; } /* gold: the part that is playing */
 .chapterTime { flex: none; min-width: 40px; color: var(--set-faint); font-size: var(--text-base); font-weight: 400; font-variant-numeric: tabular-nums; }
 .chapterTitle { min-width: 0; }
 
@@ -40,10 +40,11 @@
 .tickersCount { color: var(--set-faint); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
 .tickerScroll { max-height: 168px; margin-top: 4px; overflow-y: auto; }
 .tickerChip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border-radius: var(--radius-md); background: var(--set-soft); }
-.tickerChipActive { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 50% 100% / calc(100% - 12px) 2px no-repeat, var(--set-soft-hi); }
+.tickerChipActive { background: var(--set-selected); }
 .tickerSym,
 .tickerTime { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .tickerSym { color: var(--set-text); font-size: var(--text-base); font-weight: 600; }
+.tickerChipActive .tickerSym { color: var(--set-bright); }
 .tickerTime { color: var(--set-faint); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
 .tickerSym:hover,
 .tickerTime:hover { color: var(--set-bright); text-decoration: underline; text-underline-offset: 3px; }

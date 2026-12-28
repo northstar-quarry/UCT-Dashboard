@@ -16,7 +16,8 @@ const sameResult = (trade, row, ms) => ms.every((m, k) => {
 
 /** The page of the trade behind one row, or null: it could not be read, or more than one trade fits the row. */
 export async function tradeOfRow(params, cell, row) {
-  const got = await drillBuilt(params, cell).catch(() => null)
+  let got = null
+  try { got = await drillBuilt(params, cell) } catch { /* not read: the row opens its panel, which says so */ }
   const trades = got?.ok && Array.isArray(got.data?.rows) ? got.data.rows.filter(r => typeof r?.id === 'string' && r.id) : []
   const mine = trades.length > 1 ? trades.filter(r => sameResult(r, row, measuresOf(params))) : trades
   return mine.length === 1 ? tradeHref(mine[0].id) : null

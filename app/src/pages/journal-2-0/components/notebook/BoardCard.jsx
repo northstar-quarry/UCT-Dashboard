@@ -67,7 +67,7 @@ function BoardCard({ card, mounted, onBarsReady, onFindSimilar }) {
   // The member's main chart: its settings, indicators and look (owner 2026-12-19).
   const ownLook = useOwnChartLook()
   const days = card.daysInSetup
-  const last = lastPrice(card)
+  const last = /* privacy: price */ lastPrice(card)
   return (
     <li className={styles.card} data-board-card={card.symbol} data-state={card.state} data-tour="setups-card">
       <div className={styles.cardHead}>

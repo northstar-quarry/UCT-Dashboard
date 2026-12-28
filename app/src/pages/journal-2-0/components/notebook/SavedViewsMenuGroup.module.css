@@ -65,7 +65,7 @@
   .row:hover .iconBtn,
   .row:focus-within .iconBtn { opacity: 1; }
   .row:hover .apply,
-  .row:focus-within .apply { padding-right: 64px; }
+  .row:focus-within .apply { padding-right: calc(2 * var(--space-2xl)); }
   .row:hover .kind,
   .row:focus-within .kind { display: none; }
 }

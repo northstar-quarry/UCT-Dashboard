@@ -102,7 +102,6 @@
   "pages/cot/PositioningRail.module.css::.narrativeSkeleton span",
   "pages/journal-2-0/components/BrokerImportingBanner.module.css::.spin",
   "pages/journal-2-0/components/VoiceInputButton.module.css::.recording",
-  "pages/journal-2-0/components/notebook/ImportTweetSheet.module.css::.shim",
   "pages/journal-2-0/components/notebook/NoteVideoRails.module.css::.skelRow, .skelLine",
   "pages/journal-2-0/components/notebook/TodayHome.module.css::.skelTitle, .skelLine",
   "pages/journal-2-0/components/notebook/import/ImportWizard.module.css::.spinner",

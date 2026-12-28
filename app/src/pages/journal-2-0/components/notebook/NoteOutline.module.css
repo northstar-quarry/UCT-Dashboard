@@ -31,7 +31,7 @@
   font: inherit; font-size: var(--text-md); line-height: 18px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .item:hover { background: var(--set-soft); color: var(--set-bright); }
-.item[aria-current] { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 0 50% / 2px calc(100% - 12px) no-repeat, var(--set-soft); color: var(--set-bright); font-weight: 500; } /* gold: the part the caret is in */
+.item[aria-current] { background-color: var(--set-soft); background-image: linear-gradient(var(--ut-gold), var(--ut-gold)); background-position: 0 50%; background-size: 2px calc(100% - 12px); background-repeat: no-repeat; color: var(--set-bright); font-weight: 500; } /* gold: the part the caret is in */
 .item:focus-visible,
 .closeBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
 .itemEmpty { color: var(--set-faint); font-style: italic; }

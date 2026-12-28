@@ -236,12 +236,12 @@ export function importTree(docs) {
   return rows
 }
 
-/** A tick that takes or leaves every note it stands for: on, off, or in between. */
-function PickAll({ keys, left, onPick }) {
+/** A tick that takes or leaves every note it stands for (`name`: which those are): on, off, or in between. */
+function PickAll({ name, keys, left, onPick }) {
   const out = left.size ? keys.reduce((n, k) => n + (left.has(k) ? 1 : 0), 0) : 0
   const some = out > 0 && out < keys.length
   return (
-    <input type="checkbox" checked={out === 0} ref={(el) => { if (el) el.indeterminate = some }}
+    <input type="checkbox" aria-label={name} checked={out === 0} ref={(el) => { if (el) el.indeterminate = some }}
       onChange={() => onPick(keys, out > 0)} />
   )
 }
@@ -1117,7 +1117,7 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
 
             <div>
               <label className={`${styles.pick} ${styles.pickAll}`}>
-                <PickAll keys={allKeys} left={excludedNotes} onPick={pickNotes} />
+                <PickAll name="All notes" keys={allKeys} left={excludedNotes} onPick={pickNotes} />
                 <span className={styles.name}>All notes</span>
                 <span className={styles.count} data-testid="import-picked">{visibleDocs.length} of {docs.length}</span>
               </label>
@@ -1135,7 +1135,7 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
                       </label>
                     ) : (
                       <label key={row.key} style={place} className={`${styles.pick} ${styles.pickFolder}`} data-import-folder={row.name}>
-                        <PickAll keys={row.keys} left={excludedNotes} onPick={pickNotes} />
+                        <PickAll name={row.name} keys={row.keys} left={excludedNotes} onPick={pickNotes} />
                         <span className={styles.name}>{row.name}</span>
                         <span className={styles.count} aria-hidden="true">{row.keys.length}</span>
                       </label>

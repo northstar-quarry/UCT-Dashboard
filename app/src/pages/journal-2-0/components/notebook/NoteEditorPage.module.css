@@ -591,7 +591,7 @@
 .noteTranscript input::placeholder { color: var(--set-dim); }
 .noteTranscript input:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .noteTranscript [data-active] { color: var(--set-text); font-weight: 400; }
-.noteTranscript [data-active='true'] { background: linear-gradient(var(--ut-gold), var(--ut-gold)) 0 50% / 2px calc(100% - 12px) no-repeat, var(--set-soft); color: var(--set-bright); } /* gold: the line being said */
+.noteTranscript [data-active='true'] { background-color: var(--set-soft); background-image: linear-gradient(var(--ut-gold), var(--ut-gold)); background-position: 0 50%; background-size: 2px calc(100% - 12px); background-repeat: no-repeat; color: var(--set-bright); } /* gold: the line being said */
 .noteTranscript [data-active] > span { color: inherit; }
 .noteTranscript [data-active] > span:first-child { min-width: 40px; color: var(--set-faint); }
 .noteTranscript mark { background: var(--set-soft-top); color: var(--set-bright); }

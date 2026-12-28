@@ -65,25 +65,15 @@ export function useMenuButton(name = null) {
     return () => document.removeEventListener('pointerdown', away)
   }, [open])
 
-  // Escape in a second view goes back to the first; otherwise it closes the menu. It answers here first, on `window`: a
-  // window around the menu (components/mobile/Sheet) hears it on `document` and would close itself. A field in the menu
-  // (a saved view's new name) has the key before the menu: it reaches `onMenuKey` only when the field let it go.
+  // Escape in a second view goes back to the first; otherwise it closes the menu. A window around the menu
+  // (components/mobile/Sheet) hears the key before it and leaves it to whatever is marked `data-own-escape`. A field in
+  // the menu (a saved view's new name) has the key first: it reaches `onMenuKey` only when the field let it go.
   const escape = (e) => {
     e.preventDefault()
     e.stopPropagation()
     if (sub) setSub(null)
     else { setOpen(false); triggerRef.current?.focus() }
   }
-  useEffect(() => {
-    if (!open) return undefined
-    const onEscape = (e) => {
-      if (e.key !== 'Escape' || e.target.closest?.('input, textarea')) return
-      if (menuRef.current?.contains(e.target) || triggerRef.current?.contains(e.target)) escape(e)
-    }
-    window.addEventListener('keydown', onEscape, true)
-    return () => window.removeEventListener('keydown', onEscape, true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, sub])
 
   // A closed menu always reopens on its first view.
   useEffect(() => { if (!open) { setSub(null); subFrom.current = null } }, [open])
@@ -104,6 +94,7 @@ export function useMenuButton(name = null) {
   // ArrowDown / ArrowUp on the trigger open the menu on its first / last item (the menu button pattern);
   // on an already-open menu they just move focus into it.
   const onTriggerKey = (e) => {
+    if (open && e.key === 'Escape') { escape(e); return }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     const last = e.key === 'ArrowUp'
@@ -155,10 +146,11 @@ export function useMenuButton(name = null) {
       ref: triggerRef,
       'aria-haspopup': 'menu',
       'aria-expanded': open,
+      'data-own-escape': open ? '' : undefined,
       onClick: () => setOpen((o) => !o),
       onKeyDown: onTriggerKey,
     },
-    menuProps: { ref: menuRef, className: styles.menu, role: 'menu', onKeyDown: onMenuKey, onBlur: onMenuBlur },
+    menuProps: { ref: menuRef, className: styles.menu, role: 'menu', 'data-own-escape': '', onKeyDown: onMenuKey, onBlur: onMenuBlur },
   }
 }
 const ROW = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'

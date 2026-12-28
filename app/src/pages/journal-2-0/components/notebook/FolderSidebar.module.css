@@ -135,7 +135,7 @@
 .searchInput {
   width: 100%;
   min-height: 32px;
-  padding: 4px 28px;
+  padding: 4px calc(var(--space-xl) + var(--space-xs));
   background: var(--set-well);
   border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
@@ -232,7 +232,7 @@
   justify-self: start;
   min-height: 24px;
   padding: 0 8px;
-  margin-left: 52px;
+  margin-left: calc(var(--space-3xl) + var(--space-xs));
   background: transparent;
   border: none;
   border-radius: var(--radius-md);
@@ -450,7 +450,7 @@
   text-align: left;
 }
 .addBtn:hover { background: var(--set-soft); color: var(--set-bright); }
-.emptyLine { margin: 0; padding: 4px 8px 4px 28px; color: var(--set-faint); font-size: var(--text-base); line-height: 1.4; }
+.emptyLine { margin: 0; padding: 4px 8px 4px calc(var(--space-xl) + var(--space-xs)); color: var(--set-faint); font-size: var(--text-base); line-height: 1.4; }
 .editInput,
 .tagFilterInput,
 .tagRenameInput {
@@ -511,10 +511,10 @@
    text on the one high-frequency structural load in this panel. */
 .searchResultsSkeleton { display: flex; flex-direction: column; gap: 12px; padding: 8px; }
 .searchResultSkeletonRow { display: flex; flex-direction: column; gap: 4px; }
-.addForm { display: flex; padding: 2px 4px 2px 28px; }
+.addForm { display: flex; padding: 2px 4px 2px calc(var(--space-xl) + var(--space-xs)); }
 
 /* Renaming a tag opens a small block under its row: whom it touches, the new name, and the two buttons. */
-.tagRenamePanel { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 12px 28px; }
+.tagRenamePanel { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 12px calc(var(--space-xl) + var(--space-xs)); }
 .tagRenamePreview { font-size: var(--text-base); color: var(--set-dim); line-height: 1.4; }
 .tagRenameEnd { display: flex; gap: 4px; }
 .tagRenameActionBtn {
@@ -541,7 +541,7 @@
   .hasOptions[data-menu-open] .row { padding-right: 8px; }
   .hasOptions:hover .count,
   .hasOptions:focus-within .count,
-  .hasOptions[data-menu-open] .count { visibility: visible; }
+  .hasOptions[data-menu-open] .count { visibility: inherit; }
 }
 /* The touch tier (<=1024px): every target is a finger's size, and a field's text is 16 px so that iOS does not zoom.
    Rails: app/src/styles/tapFloor.test.js, a11y/targetFloors.test.js. */
@@ -559,7 +559,7 @@
   .hasOptions[data-menu-open] .row { padding-right: 8px; }
   .hasOptions:hover .count,
   .hasOptions:focus-within .count,
-  .hasOptions[data-menu-open] .count { visibility: visible; }
+  .hasOptions[data-menu-open] .count { visibility: inherit; }
   .sbHeader { padding-block: 4px; }
   .sbHeaderBtn,
   .foldAction {
@@ -574,7 +574,7 @@
   .noteRow { min-height: var(--tap-min, 44px); }
   .addBtn { min-height: var(--tap-min, 44px); }
   .foldBtn { min-height: var(--tap-min, 44px); }
-  .searchInput { min-height: var(--tap-min, 44px); padding-right: 88px; font-size: 16px; }
+  .searchInput { min-height: var(--tap-min, 44px); padding-right: calc(2 * var(--tap-min)); font-size: 16px; }
   .searchClear,
   .searchFilterToggle { width: var(--tap-min, 44px); height: var(--tap-min, 44px); min-height: var(--tap-min, 44px); }
   .searchClear { right: var(--tap-min, 44px); }
@@ -594,7 +594,7 @@
   }
   .emptyLine,
   .addForm,
-  .tagRenamePanel { padding-left: 44px; }
+  .tagRenamePanel { padding-left: var(--tap-min); }
   /* the search view's date, sector and theme fields */
   .searchFilterField input,
   .searchFilterField .searchFilterChoice { min-height: var(--tap-min, 44px); }

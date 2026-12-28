@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import Sheet from '../../../../components/mobile/Sheet'
 import { MenuRows, useMenuButton } from './NewNoteMenu'
 import { expectSecondView } from '../../lib/testing/menuSecondView.testkit'
 
@@ -64,22 +65,21 @@ describe('the engine: presses, focus and Escape (list form)', () => {
       expect(document.activeElement, `${name}: and it is still there afterwards`).toBe(caret)
     }
   })
-  // A window (components/mobile/Sheet) hears Escape on `document`, in the capture phase: the menu has to answer first,
-  // or one Escape closed the menu AND the window around it.
+  // A window (components/mobile/Sheet) hears Escape on `document`, in the capture phase, before the menu does: it leaves
+  // the key to a menu that is open in it, or one Escape closed the menu AND the window around it.
   it('Escape in a menu inside a window closes the menu only; the next Escape reaches the window', () => {
     const closeWindow = vi.fn()
-    const onKey = (e) => { if (e.key === 'Escape') closeWindow() }
-    document.addEventListener('keydown', onKey, true)
-    try {
-      render(<ListForm onFromOutline={vi.fn()} />)
-      const caret = screen.getByRole('button', { name: 'More ways to start a note' })
-      fireEvent.click(caret)
-      fireEvent.keyDown(screen.getByRole('menuitem', { name: 'From an outline' }), { key: 'Escape' })
-      expect(screen.queryByRole('menu')).toBeNull()
-      expect(closeWindow).not.toHaveBeenCalled()
-      fireEvent.keyDown(caret, { key: 'Escape' })
-      expect(closeWindow).toHaveBeenCalledTimes(1)
-    } finally { document.removeEventListener('keydown', onKey, true) }
+    render(<Sheet open onClose={closeWindow} title="Folders"><ListForm onFromOutline={vi.fn()} /></Sheet>)
+    const caret = screen.getByRole('button', { name: 'More ways to start a note' })
+    fireEvent.click(caret)
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'From an outline' }), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(caret)
+    fireEvent.keyDown(caret, { key: 'Escape' })            // the keyboard went back to the button: the same
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(closeWindow).not.toHaveBeenCalled()
+    fireEvent.keyDown(caret, { key: 'Escape' })
+    expect(closeWindow).toHaveBeenCalledTimes(1)
   })
   it('a text field in the menu has Escape first; the menu closes only when the field lets it go', () => {
     let keep = true
