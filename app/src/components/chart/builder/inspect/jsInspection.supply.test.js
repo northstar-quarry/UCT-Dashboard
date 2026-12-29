@@ -1,7 +1,7 @@
 // ⭐⭐ (2026-12-27) THE LOOK READS WHAT THE CHART READS. Held to the REAL sandbox and the REAL formula lane: a program
 // that reads UCT data and another symbol is run beside the chart with the supplies the chart's engine says it computes
 // it with (`chart.scriptRuns`), and each value it shows is the chart's own.
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -15,6 +15,7 @@ import { definitionFromScript } from '../authoring/jsScriptAnswer'
 import { STUDIO_PREVIEW_DEF_ID } from '../studio/chartPreview'
 import { notDrawnNote, isNotDrawnNote } from '../studio/scriptCodeWords'
 import '../../engine/jsLane/install.js'
+import { forgetResolvedUses } from '../authoring/usedIndicators.js'
 
 const UNIT8 = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '..', 'tests/fixtures/ast/unit8_server_families_parity.json'), 'utf8'))
 const BARS = UNIT8.chart
@@ -187,5 +188,72 @@ describe('a look fed by the chart', () => {
     const look = await lookInside('indicator({ outputs: { a: {} }, compute(bar) { return { a: nope } } })', chartWith([runOf()]))
     expect(look.ok).toBe(false)
     expect(look.error.message).toContain('nope')
+  })
+})
+
+
+// (2026-12-29) a program that uses a saved indicator: the look hands it the same copy the check resolved
+describe('a look at a program that uses a saved indicator', () => {
+  const TREE = { type: 'call', name: 'sma', args: [{ type: 'series', name: 'close' }, { type: 'num', value: 3 }] }
+  const USING = `indicator({
+  name: 'Uses one', pane: 'own', uses: { avg: 'Slow average' },
+  outputs: { avg: { type: 'line' } },
+  compute(bar) { return { avg: bar.use('avg') } },
+})`
+  const answer = (body) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => body })))
+  const sma3 = (i) => (BARS[i].c + BARS[i - 1].c + BARS[i - 2].c) / 3
+  afterEach(() => { vi.unstubAllGlobals(); forgetResolvedUses() })
+
+  it('⭐ reads the saved indicator\'s own numbers, computed by the chart\'s formula lane', async () => {
+    answer({ uses: [{ alias: 'avg', def_id: 'u_0123456789ab', version: 2, output: 'value', name: 'Slow average', tree_hash: 'sha256:x', tree: TREE }], refused: [] })
+    const look = await lookInside(USING, chartWith([runOf()]))
+    expect(look.ok).toBe(true)
+    expect(look.fed).toBe(true)
+    expect(Number(at(look, 12).avg.text)).toBeCloseTo(sma3(12), 9)
+    expect(Number(at(look, BARS.length - 1).avg.text)).toBeCloseTo(sma3(BARS.length - 1), 9)
+  })
+
+  it('⛔ CONTROL: when the name cannot be used the look reads it empty (the check has said why)', async () => {
+    answer({ uses: [], refused: [{ alias: 'avg', name: 'Slow average', sentence: 'you have no saved indicator named \'Slow average\'' }] })
+    const look = await lookInside(USING, chartWith([runOf()]))
+    expect(look.ok).toBe(true)
+    expect(at(look, 12).avg.text).not.toMatch(/\d/)
+  })
+
+  // (2026-12-29) a saved PROGRAM it uses is run on the page for the look, at the settings its copy holds
+  const BASE = `indicator({ name: 'Scaled close', inputs: { k: { type: 'int', default: 3 } }, outputs: { scaled: {} },
+  compute(bar) { return { scaled: bar.close * bar.input.k } } })`
+  const OVER = `indicator({
+  name: 'Uses a program', pane: 'own', uses: { base: 'Scaled close' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { return { got: bar.use('base') } },
+})`
+  const copy = (over = {}) => ({ alias: 'base', def_id: 'u_0123456789b0', version: 1, output: 'scaled', name: 'Scaled close',
+    tree_hash: 'js1:copy', source: BASE, settings: { k: 4 }, ...over })
+
+  it('⭐ a saved program it uses is run here, on the look\'s bars, and never waited for', async () => {
+    answer({ uses: [copy()], refused: [] })
+    const asked = []
+    // the chart's own answer for a copy it has not run yet is "still running" ({}): the look must not stand on it
+    const registry = { computeFor: (d, b, i, c) => { asked.push(d.id); return String(d.id).startsWith('__script-use:') ? {} : computeFor(d, b, i, c) } }
+    const look = await lookInside(OVER, chartWith([runOf({ registry })]))
+    expect(look.ok).toBe(true)
+    expect(look.fed).toBe(true)
+    expect(look.notes).toEqual([])
+    expect(Number(at(look, 12).got.text)).toBeCloseTo(BARS[12].c * 4, 9)
+    expect(asked.filter((id) => String(id).startsWith('__script-use:'))).toEqual([])
+  })
+
+  it('a used program that stops is said by its name, and reads empty', async () => {
+    answer({ uses: [copy({ source: 'indicator({ outputs: { scaled: {} }, compute(bar) { return { scaled: nope } } })', settings: {} })], refused: [] })
+    const look = await lookInside(OVER, chartWith([runOf()]))
+    expect(look.ok).toBe(true)
+    expect(look.notes.join(' ')).toMatch(/one of its reads, so it reads empty here: This indicator uses Scaled close: .*nope/)
+    expect(at(look, 12).got.text).not.toMatch(/\d/)
+    // and one whose output is gone
+    forgetResolvedUses()
+    answer({ uses: [copy({ output: 'left' })], refused: [] })
+    const gone = await lookInside(OVER, chartWith([runOf()]))
+    expect(gone.notes.join(' ')).toMatch(/This indicator uses Scaled close: it no longer returns an output named left/)
   })
 })

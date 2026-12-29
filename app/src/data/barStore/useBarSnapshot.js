@@ -7,8 +7,7 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getBarStore } from './index'
-import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteShowSyncWhy, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
-import { pressLateCatchUpOn } from '../../components/chart/pressSwitch'
+import { awayNow, boardHiddenNow, forwardWhileCurrent, forwardWhileShown, keptCurrentNow, layerOwnHidden, useLayerBoard, HIDDEN_CATCHUP_STARVE_MS, noteHiddenCatchUp, noteTransitionStarved, transitionsStarve, whenInputQuiet } from '../../components/chart/boardVisibility'
 
 /** (#3753) the snapshot fields a chart renders from besides its bars (useBarSnapshotBars `data` / `error`: the strategy
  *  and indicator context, the header's readouts). The developing bar and the newest bar's forming flag are compared by
@@ -18,74 +17,18 @@ const DEV_FIELDS = ['t', 'o', 'h', 'l', 'c', 'v']
 /** Every snapshot field sameNonBarFields compares (a rail classifies each field the store's snapshot carries against
  *  this list: useBarSnapshot.snapshotFields.test.js). */
 export const SNAPSHOT_FIELDS_COMPARED = Object.freeze([...NON_BAR_FIELDS, 'newestForming', 'developing'])
-// ⚡⚡ (2026-12-28, the press profile, design A, part 2: 19 of 52 click swaps re-rendered the layer they showed INSIDE the
-// press, handler p50 11.4 ms against 3.8, and that render wrote nothing to the page in 18 of them) THE ANSWER STAMPS. A
-// server answer that restates rows the store already holds leaves the bars as they are and moves two stamps:
-// `verifiedThrough` (how far the server vouches for the rows) and `completeThrough` (the end of the newest sealed
-// bucket). A flip that proved the shown layer's BARS the store's of now, and finds the snapshot it drew different ONLY in
-// those, shows a chart that is already the one its catch-up would draw: with chart/pressSwitch `pressLateCatchUpOn` that
-// catch-up runs after the paint (`sameShownFields`, below), as it does when nothing moved at all.
-// ⛔ ONLY THESE TWO, AND WHY (the readers are listed and counted in useBarSnapshot.answerStamps.test.js: a new one fails it):
-//   - what draws from them is the store's own `status` (status.js: verified or not) and `developing` (a bar leaves it when
-//     its bucket is sealed), and both are still compared: a stamp that changes either is no longer "only a stamp";
-//   - the chart itself reads them as `data.verified_through` / `data.complete_through` (useBarSnapshotBars) into its
-//     currentness verdict (StockChart `barCurrentness`), which is written to attributes for tests and harnesses and
-//     drawn nowhere (the status pill is not rendered: owner, 2026-11-11).
-// ⛔ EVERYTHING ELSE STAYS IN THE PRESS, the other "the server has answered" marks included:
-//   - `restSeen` decides whether the chart reads the answer at all (`data`): with it the newest bar's forming flag reaches
-//     every indicator's and strategy's run, the developing bar becomes drawable (viewDevelopingOf), and the local copy's
-//     paint rules stop applying (useBarSnapshotBars `_localOnly`: the extended-hours gap, the daily and weekly authority);
-//   - `deviceRows` moves without the rows only when a device copy JOINS, which the device rules must judge before a paint;
-//   - `tailStatus`, `status`, `error`, the forming flag and the developing bar are what the chart draws from.
-// ⛔⛔ (2026-12-28, the review of #6671, finding 1) ...AND ONLY BETWEEN TWO SNAPSHOTS THAT BOTH HOLD A SERVER ANSWER
-// (`restSeen` on the one the chart drew AND on the store's of now: `_stampsReleased`). The store's prefetch.edgeSettled
-// reads the LIVE entry's proof (`verifiedThrough`, `verifiedAt`) while the chart renders, and for a LOCAL copy (status
-// `provisional`) that proof chooses the rows drawn: the whole copy, or the stale context less its last candle
-// (useBarSnapshotBars `chosen`). A saved copy that joins with a later proof and the same rows moved a stamp and nothing
-// compared, the swap showed the stale context, and the catch-up after the paint drew one candle more: a second picture.
-// `provisional` needs `restSeen` false (status.js deriveStatus, both arms), and so does the local layer's tail rule
-// (`_localOnly`): between two answered snapshots no rule that chooses rows reads a stamp. Every other chart-side read of
-// that proof is a hold of a timeframe or session press (a chart in one shows another frame and proved no flip to defer).
-// The call sites are counted in useBarSnapshot.answerStamps.test.js (A7): a new one fails it.
-export const ANSWER_STAMP_FIELDS = Object.freeze(['verifiedThrough', 'completeThrough'])
-const DRAWN_FIELDS = NON_BAR_FIELDS.filter((k) => !ANSWER_STAMP_FIELDS.includes(k))
-/** The first compared field in which two snapshots differ, among `fields`, the forming flag and the developing bar; null: none. */
-function _firstDiff(a, b, fields) {
-  for (const k of fields) if ((a[k] ?? null) !== (b[k] ?? null)) return k
-  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
-  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)
-    || (fa?.unconfirmed === true) !== (fb?.unconfirmed === true)) return 'newestForming'
-  const da = a.developing ?? null, db = b.developing ?? null
-  if (!da !== !db) return 'developing'
-  if (da && da !== db) for (const k of DEV_FIELDS) if (da[k] !== db[k]) return 'developing'
-  return null
-}
 /** Are two snapshots of one key the same in everything but their bars? */
 export function sameNonBarFields(a, b) {
   if (a === b) return true
   if (!a || !b) return false
-  return _firstDiff(a, b, NON_BAR_FIELDS) === null
-}
-/** ...the same in everything a chart DRAWS from besides its bars: sameNonBarFields less the answer stamps. */
-export function sameDrawnFields(a, b) {
-  if (a === b) return true
-  if (!a || !b) return false
-  return _firstDiff(a, b, DRAWN_FIELDS) === null
-}
-/** Are the answer stamps released between these two snapshots? The switch on, and BOTH hold a server answer (above). */
-const _stampsReleased = (a, b) => pressLateCatchUpOn() && a?.restSeen === true && b?.restSeen === true
-/** THE SHOW'S PROOF (a flip's deferred catch-up, and the developing channel that feeds the chart meanwhile:
- *  useBarSnapshotBars drawsSameBase): does the snapshot a chart drew equal the store's of now in everything it draws from
- *  besides the bars? sameNonBarFields; with the switch on and a server answer in both, the answer stamps may have moved
- *  (sameDrawnFields). */
-export function sameShownFields(a, b) {
-  return _stampsReleased(a, b) ? sameDrawnFields(a, b) : sameNonBarFields(a, b)
-}
-/** (diagnostics) which compared field keeps a show's catch-up in the press (`sameShownFields` false); null: none. */
-export function shownFieldMoved(a, b) {
-  if (a === b) return null
-  if (!a || !b) return 'snapshot'
-  return _firstDiff(a, b, _stampsReleased(a, b) ? DRAWN_FIELDS : NON_BAR_FIELDS)
+  for (const k of NON_BAR_FIELDS) if ((a[k] ?? null) !== (b[k] ?? null)) return false
+  const fa = a.newestForming ?? null, fb = b.newestForming ?? null
+  if ((fa?.t ?? null) !== (fb?.t ?? null) || (fa?.forming ?? null) !== (fb?.forming ?? null)
+    || (fa?.unconfirmed === true) !== (fb?.unconfirmed === true)) return false
+  const da = a.developing ?? null, db = b.developing ?? null
+  if (!da !== !db) return false
+  if (da && da !== db) for (const k of DEV_FIELDS) if (da[k] !== db[k]) return false
+  return true
 }
 
 /**
@@ -223,14 +166,7 @@ export function useBarSnapshot(key, { depth = 0, session = 'rth', priority = 'vi
         watch = () => { clearTimeout(timer); if (quiet) quiet() }
       }, sameAsShown: () => {
         const sh = shownRef.current
-        if (!sh || sh.key !== key) return false
-        const now = s.getBaseSnapshot(key)
-        if (sameNonBarFields(sh.snap, now)) return true
-        // ⚡ (2026-12-28, design A, part 2: ANSWER_STAMP_FIELDS, above) only the answer stamps moved: after the paint (`late`)
-        if (sameShownFields(sh.snap, now)) { noteHiddenCatchUp('late'); return true }
-        // (the rig, beside `showSync`) which field keeps this catch-up in the press
-        noteShowSyncWhy(shownFieldMoved(sh.snap, now))
-        return false
+        return !!sh && sh.key === key && sameNonBarFields(sh.snap, s.getBaseSnapshot(key))
       }, smallFromShown: () => {
         const sh = shownRef.current
         return !!sh && sh.key === key && smallCatchUp(sh.snap, s.getBaseSnapshot(key))

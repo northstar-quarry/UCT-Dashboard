@@ -15,7 +15,7 @@ The values exist in this repo — `research/financials.py` and
 `research/snapshot.py` build them for the research page — but ONE SYMBOL AT A
 TIME, on demand. Filling ~3,700 names that way is ~3,700 provider calls per
 night, and a bulk job that starves a shared provider budget is a measured defect
-here. This module is the bulk pass: **six HTTP requests for the whole market.**
+here. This module is the bulk pass: **eight HTTP requests for the whole market.**
 
 ──────────────────────────────────────────────────────────────────────────────
 WHICH ENDPOINTS, AND WHY — PROBED, NOT ASSUMED
@@ -38,6 +38,10 @@ but it is reported.) This module parses CSV, streamed.
     /stable/ratios-ttm-bulk         69.7MB  3,679  10 of the thirteen
     /stable/key-metrics-ttm-bulk    44.3MB  3,679  roa + roe
     /stable/profile-bulk?part=0..3 114.0MB  3,738  beta + exchange
+    /stable/financial-statement-symbol-list 9.9MB  the currency each company reports in (JSON, 2026-12-29)
+    /stable/batch-forex-quotes      0.1MB          the exchange rates (JSON, 2026-12-29)
+
+The last two are for `listed_share`: the TTM rows are in the company's own currency, and say so nowhere.
 
 `/stable/company-screener` was the cheaper candidate for beta+exchange (JSON,
 ~2MB, three calls) and was REJECTED after measuring: `exchange=NASDAQ` returned
@@ -311,6 +315,8 @@ import os
 import time
 from typing import NamedTuple
 
+from . import listed_share
+
 log = logging.getLogger(__name__)
 
 _BASE = "https://financialmodelingprep.com"
@@ -322,6 +328,12 @@ _TIMEOUT = 300
 #: 429 during probing, so the pass paces itself and retries a 429 once.
 _GAP_SECONDS = 1.5
 _RETRY_429 = 2
+
+# Companies asked for one by one (`_ask_by_name`): 34 of ours on 2026-12-29. A file that calls the whole market stopped
+# must not cost the night's requests.
+_BY_NAME_MAX = 150
+_BY_NAME_S = 240
+_BY_NAME_TIMEOUT = 30
 #: A bound on the profile-bulk walk so a provider that stops returning 400 at
 #: the end cannot spin forever. The REAL end is a 400 — this is a guard rail,
 #: not the part count.
@@ -352,9 +364,9 @@ class _Spec(NamedTuple):
                     `lt_debt_to_capital` is the only user and the only column
                     that needs it.
     `same_sign_as`  a field this value's SIGN must match. Only `pb` uses it:
-                    `priceToBookRatioTTM = price / bookValuePerShareTTM` and a
-                    traded price is positive, so a positive P/B beside a
-                    negative book value is not a disagreement about basis — it
+                    `priceToBookRatioTTM = price / shareholdersEquityPerShareTTM`
+                    and a traded price is positive, so a positive P/B beside a
+                    negative equity is not a disagreement about basis — it
                     is two halves of one division that cannot both be right.
     `requires_positive`
                     fields in the SAME row that must be present and positive
@@ -416,7 +428,10 @@ _DEBT_TO_EQUITY = _Spec("debtToEquityRatioTTM", 1.0,
 #: /stable/ratios-ttm-bulk -> eight of the ten.
 RATIO_SPECS = {
     "dividend_yield": _Spec("dividendYieldTTM", 100.0, ("dividendPerShareTTM",)),
-    "pe_ttm":         _Spec("priceToEarningsRatioTTM", 1.0, ()),
+    # The DILUTED one (2026-12-29): the EPS (TTM) of our charts and of a past day here is diluted, and so is the P/E a
+    # member reads elsewhere. FMP's plain field divides by the basic EPS: Vor Biopharma 0.06 on a basic $299.81, 0.52 on
+    # the diluted $36.78. Present on every row the plain one is on.
+    "pe_ttm":         _Spec("priceToEarningsDilutedRatioTTM", 1.0, ()),
     "ps":             _Spec("priceToSalesRatioTTM", 1.0, ()),
     # ⛔ `same_sign_as` IS NOT A NEGATIVE-BOOK GUARD — read the pb section of
     # "WHAT THE AUDIT ASKED FOR AND DID NOT GET" before assuming it is. It
@@ -425,8 +440,11 @@ RATIO_SPECS = {
     # negative-book rows already publish a negative P/B and are untouched, and
     # LCID — the case the audit named — is invisible to it, because FMP's whole
     # balance sheet for LCID is stale-but-self-consistent and POSITIVE.
+    # ⭐ The field it is divided by is the SHAREHOLDERS' equity (2026-12-29: P/B x that field is the price to the cent on
+    # every row). `bookValuePerShareTTM` counts the outside owners' part in, and comparing signs with it blanked the P/B
+    # of 59 stocks whose own equity is negative and the group's is not (Clorox, DaVita, Vail Resorts).
     "pb":             _Spec("priceToBookRatioTTM", 1.0, (),
-                            same_sign_as="bookValuePerShareTTM"),
+                            same_sign_as="shareholdersEquityPerShareTTM"),
     # 28 rows publish a gross margin above 100% (AUR 7,040 · KTF 519 · TYG 486
     # · PHYS 476 · CEF 278 — measured over the 3,681-name universe 2026-08-23),
     # which requires a negative cost of revenue. ⭐ This does NOT touch PLD, the
@@ -447,9 +465,9 @@ RATIO_SPECS = {
     # 3 zeros (AGCC, MGRT, NPCT), each with `priceToEarningsRatioTTM == 0` and
     # `netIncomePerShareTTM == 0`. PEG = P/E ÷ growth, so a PEG of exactly 0
     # requires a P/E of exactly 0 — the same dead numerator `pe_ttm` refuses.
-    "peg":            _Spec("priceToEarningsGrowthRatioTTM", 1.0, (),
-                            requires_positive=("priceToEarningsRatioTTM",),
-                            quotient_of="priceToEarningsRatioTTM"),
+    "peg":            _Spec("priceToEarningsDilutedGrowthRatioTTM", 1.0, (),
+                            requires_positive=("priceToEarningsDilutedRatioTTM",),
+                            quotient_of="priceToEarningsDilutedRatioTTM"),
     # 238 of 240 zeros are corroborated by two further debt quotients reading
     # zero — a genuinely debt-free balance sheet, not a missing denominator.
     "debt_to_equity": _DEBT_TO_EQUITY,
@@ -509,7 +527,10 @@ RATIO_SPECS = {
     # 4.64e12 (dollars, scale 1); AAPL `ebitMarginTTM` reads 0.3327, i.e. a
     # FRACTION that becomes 33.27% at scale 100; NVDA `ebitdaMarginTTM`
     # 0.7612 -> 76.12%; AAPL revenue-per-share 31.77 and EPS 8.7752 are
-    # already dollars.
+    # already dollars. ⛔ AAPL'S ARE; TOYOTA'S ARE YEN (found 2026-12-29). The
+    # money and per-share columns below are what the field says; `listed_share`
+    # turns them into dollars of the listed share, and the EPS into the reported
+    # diluted one, when `build_row` takes the row over.
     # ⛔ Uncorroborated zeros are refused by `value_for`'s existing rule and
     # that is CORRECT here: AAPL reads `interestCoverageRatioTTM = 0`, which
     # is the provider's undefined (no interest expense to cover), not a
@@ -518,7 +539,7 @@ RATIO_SPECS = {
     "enterprise_value":      _Spec("enterpriseValueTTM", 1.0, ()),
     "revenue_ps":            _Spec("revenuePerShareTTM", 1.0, ()),
     "eps_ttm":               _Spec("netIncomePerShareTTM", 1.0, ()),
-    "book_value_ps":         _Spec("bookValuePerShareTTM", 1.0, ()),
+    "book_value_ps":         _Spec("shareholdersEquityPerShareTTM", 1.0, ()),
     "fcf_ps":                _Spec("freeCashFlowPerShareTTM", 1.0, ()),
     "cash_ps":               _Spec("cashPerShareTTM", 1.0, ()),
     "ebitda_margin":         _Spec("ebitdaMarginTTM", 100.0, ()),
@@ -809,7 +830,8 @@ def _note(failures: dict, source: str, outcome) -> None:
 
 
 def _collect(path: str, params: dict, specs: dict, wanted: set, into: dict,
-             failures: dict, source: str, text_specs: dict | None = None) -> int:
+             failures: dict, source: str, text_specs: dict | None = None,
+             keep: tuple | None = None) -> int:
     """Stream one bulk CSV, keep only `wanted` symbols, merge into `into`.
 
     Returns the number of universe symbols this endpoint contributed a row for.
@@ -821,7 +843,7 @@ def _collect(path: str, params: dict, specs: dict, wanted: set, into: dict,
                 _note(failures, source, f"HTTP {status}")
                 log.warning("[screener] bulk %s HTTP %s: %s", path, status, body)
                 return 0
-            seen = _absorb(rows, specs, wanted, into, text_specs)
+            seen = _absorb(rows, specs, wanted, into, text_specs, keep)
     except Exception as exc:                                   # noqa: BLE001
         # A truncated body mid-stream must not lose the rows already parsed,
         # and must not be mistaken for a complete pull.
@@ -830,10 +852,21 @@ def _collect(path: str, params: dict, specs: dict, wanted: set, into: dict,
     return seen
 
 
+def _kept(name: str, value):
+    """One provider field the way `listed_share` reads it."""
+    if name in ("country", "receipt", "stopped"):
+        text = str(value or "").strip()
+        return text if name == "country" else text.lower() == {"receipt": "true", "stopped": "false"}[name]
+    return _num(value)
+
+
 def _absorb(rows, specs: dict, wanted: set, into: dict,
-            text_specs: dict | None = None) -> int:
+            text_specs: dict | None = None, keep: tuple | None = None) -> int:
     """Merge the `wanted` rows of one provider stream into `into`. **PURE** over
-    its inputs, so the mapping is unit-testable without a socket."""
+    its inputs, so the mapping is unit-testable without a socket.
+
+    `keep` is ``({name: provider field}, {TICKER: {name: value}})``: the fields
+    `listed_share` settles a row with, which are no columns themselves."""
     seen = 0
     for raw in rows:
         sym = (raw.get("symbol") or "").strip().upper()
@@ -846,11 +879,15 @@ def _absorb(rows, specs: dict, wanted: set, into: dict,
                 merged[column] = text
         if merged:
             into.setdefault(sym, {}).update(merged)
+        if keep:
+            fields, held = keep
+            held.setdefault(sym, {}).update(
+                {name: _kept(name, raw.get(field)) for name, field in fields.items()})
         seen += 1
     return seen
 
 
-def _walk_profile_parts(wanted: set, into: dict, failures: dict) -> int:
+def _walk_profile_parts(wanted: set, into: dict, failures: dict, held: dict | None = None) -> int:
     """profile-bulk is paginated; the END OF THE WALK IS DERIVED.
 
     A part past the end answers `400 Query Error: Invalid or missing query
@@ -875,8 +912,8 @@ def _walk_profile_parts(wanted: set, into: dict, failures: dict) -> int:
                         log.warning("[screener] profile-bulk part %s HTTP %s: %s",
                                     part, status, body)
                         return seen
-                    seen += _absorb(rows, PROFILE_SPECS, wanted, into,
-                                    PROFILE_TEXT)
+                    seen += _absorb(rows, PROFILE_SPECS, wanted, into, PROFILE_TEXT,
+                                    None if held is None else (listed_share.PROFILE_FIELDS, held))
             except Exception as exc:                           # noqa: BLE001
                 _note(failures, "fmp_profile_bulk", exc)
                 log.warning("[screener] profile-bulk part %s failed: %s", part, exc)
@@ -887,13 +924,94 @@ def _walk_profile_parts(wanted: set, into: dict, failures: dict) -> int:
     return seen
 
 
+def _asked(read, source: str, failures: dict) -> list:
+    """The body of one of the shared client's reads, or [] with the reason counted. Three tries: the client refuses on
+    the spot while its budget of requests is empty, and the analyst pass may still be spending it."""
+    why = None
+    for wait in (_GAP_SECONDS * 2, _GAP_SECONDS * 8, 0):
+        try:
+            got = read(timeout=_TIMEOUT)
+            if got.value:
+                return got.value
+            why = got.degraded or "empty"
+        except Exception as exc:                               # noqa: BLE001
+            why = exc
+        time.sleep(wait)
+    _note(failures, source, why)
+    log.warning("[screener] %s: no answer (%s); a foreign company's row says by itself what it is written in",
+                source, why if isinstance(why, str) else type(why).__name__)
+    return []
+
+
+def _reporting_currencies(wanted: set, failures: dict) -> dict:
+    """{TICKER: the currency its statements are in, as FMP lists it}."""
+    from api.services import fmp_client
+
+    return {str(one["symbol"]).strip().upper(): str(one["reportingCurrency"]).strip().upper()
+            for one in _asked(fmp_client.get_statement_symbols, "fmp_reporting_currency", failures)
+            if one.get("reportingCurrency") and str(one.get("symbol") or "").strip().upper() in wanted}
+
+
+def _dollar_rates(failures: dict) -> dict:
+    """{CURRENCY: dollars per unit}, from whichever way round FMP quotes the pair."""
+    from api.services import fmp_client
+
+    pairs = {str(q.get("symbol") or ""): _num(q.get("price"))
+             for q in _asked(fmp_client.get_forex_quotes_batch, "fmp_exchange_rates", failures)}
+    pairs = {pair: price for pair, price in pairs.items() if len(pair) == 6 and price and price > 0}
+    return {**{pair[:3]: price for pair, price in pairs.items() if pair.endswith("USD")},
+            **{pair[3:]: 1.0 / price for pair, price in pairs.items() if pair.startswith("USD")}}
+
+
+def _ask_by_name(held: dict, failures: dict) -> None:
+    """The rows of the companies FMP calls "not actively trading", which its bulk files leave out (`listed_share` on whom
+    that is): put under `listed_share.LATE` beside what the profile says, never into a column, until our price vouches.
+
+    Three requests each for some thirty companies, through the shared client. While its budget of requests is empty (the
+    analyst pass may still be spending it) this waits; at most `_BY_NAME_S` in all."""
+    from api.services import fmp_client, provider_errors
+
+    names = sorted(sym for sym, kept in held.items() if kept.get("stopped") and "equity" not in kept
+                   and not (len(sym) == 5 and sym[4] in listed_share.PAPER))            # a note's P/E is no answer
+    until = time.monotonic() + _BY_NAME_S
+    answered = 0
+
+    def one(read, sym: str) -> list:
+        while True:
+            try:
+                return read(sym, timeout=_BY_NAME_TIMEOUT).value or []
+            except provider_errors.ProviderRateLimited:
+                if time.monotonic() > until:
+                    raise
+                time.sleep(_GAP_SECONDS)
+
+    for sym in names[:_BY_NAME_MAX]:
+        columns, fields = {}, {}
+        try:
+            for read, specs, kept in ((fmp_client.get_ratios_ttm, RATIO_SPECS, listed_share.RATIO_FIELDS),
+                                      (fmp_client.get_key_metrics_ttm, KEY_METRIC_SPECS, listed_share.METRIC_FIELDS),
+                                      (fmp_client.get_quote, {}, listed_share.QUOTE_FIELDS)):
+                _absorb(one(read, sym), specs, {sym}, columns, None, (kept, fields))
+        except provider_errors.ProviderRateLimited as exc:
+            _note(failures, "fmp_by_name", exc)
+            break
+        except Exception as exc:                               # noqa: BLE001 - one company's rows never cost the others'
+            _note(failures, "fmp_by_name", exc)
+            continue
+        held[sym][listed_share.LATE] = {**fields.get(sym, {}), listed_share.COLUMNS: columns.get(sym, {})}
+        answered += 1
+    log.info("[screener] fmp companies asked by name: %s of %s answered", answered, len(names))
+
+
 # ── the entry point ──────────────────────────────────────────────────────────
 
 _CACHE: dict = {}
 
 
 def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dict:
-    """``{TICKER: {snapshot_column: value}}`` for every name FMP answered for.
+    """``{TICKER: {snapshot_column: value}}`` for every name FMP answered for, the values as FMP's fields say them:
+    each row carries the fields `listed_share.settle` turns them into dollars of the listed share with, under a key that
+    is no column (`build_row` settles the row where the company's market value is known).
 
     `wanted` bounds the parse to our universe — the ratios file holds 71,370
     rows and we keep ~3,679 of them, so nothing but the kept rows is ever
@@ -905,11 +1023,12 @@ def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dic
     ⛔ Returns `{}` (with the reason counted) rather than raising: one dead
     provider must not cost the night's technicals, candles and patterns.
     """
-    wanted = {str(t).strip().upper() for t in (wanted or []) if t}
-    if not wanted:
+    ours = {str(t).strip().upper() for t in (wanted or []) if t}
+    if not ours:
         return {}
+    wanted = {t.replace(".", "-") for t in ours}      # FMP writes a class with a dash (LEN-B), our list some with a dot
 
-    key = (time.strftime("%Y-%m-%d"), frozenset(wanted))
+    key = (time.strftime("%Y-%m-%d"), frozenset(ours))
     if not force and key in _CACHE:
         return _CACHE[key]
 
@@ -931,13 +1050,20 @@ def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dic
         return {}
 
     out: dict = {}
+    held: dict = {}
     _collect("/stable/ratios-ttm-bulk", {}, RATIO_SPECS, wanted, out,
-             failures, "fmp_ratios_bulk")
+             failures, "fmp_ratios_bulk", keep=(listed_share.RATIO_FIELDS, held))
     time.sleep(_GAP_SECONDS)
     _collect("/stable/key-metrics-ttm-bulk", {}, KEY_METRIC_SPECS, wanted, out,
-             failures, "fmp_key_metrics_bulk")
+             failures, "fmp_key_metrics_bulk", keep=(listed_share.METRIC_FIELDS, held))
     time.sleep(_GAP_SECONDS)
-    _walk_profile_parts(wanted, out, failures)
+    _walk_profile_parts(wanted, out, failures, held)
+    _ask_by_name(held, failures)
+    if out:
+        currencies, rates = _reporting_currencies(wanted, failures), _dollar_rates(failures)
+        for sym, row in out.items():
+            row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates)
+        out = {t: out[t.replace(".", "-")] for t in ours if t.replace(".", "-") in out}
 
     log.info("[screener] fmp bulk fundamentals: %s/%s universe symbols answered",
              len(out), len(wanted))

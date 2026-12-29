@@ -17,7 +17,7 @@ import CopyCode from '../CopyCode'
 import { saveFile, COULD_NOT_SAVE } from '../../../../lib/saveFile'
 import ScriptReference from './ScriptReference'
 import ScriptInspect from './ScriptInspect'
-import { declareData } from '../editor/jsReference'
+import { declareData, declareUse } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
 import { unknownCallHint, nextStepHint } from '../editor/jsErrorHint'
 import { DISCARD_EDITS } from './studioWords'
@@ -43,8 +43,17 @@ async function download(name, text) {
   try { await saveFile(new Blob([text], { type: 'text/javascript' }), fileNameOf(name)); return null } catch (e) { return String((e && e.message) || COULD_NOT_SAVE) }
 }
 
+/** What pressing a reference row also lists in the program's declaration: a UCT data read in `data: [ ]`, a saved
+ *  indicator in `uses` (a read not listed there is refused at run). `{at, insert}`, or null when nothing is to add. */
+function listedBy(row, source) {
+  if (!row) return null
+  if (row.declare) return declareData(source, row.declare)
+  if (row.use) return declareUse(source, row.use)
+  return null
+}
+
 export default function ScriptCodeView({ source, name = '', runs = true, check, apply, busy = false, draft = null, onDraft,
-  onShowChat = null, loadEditor = loadCodeEditor, look = null, readNotes = null, tf = 'D' }) {
+  onShowChat = null, loadEditor = loadCodeEditor, look = null, readNotes = null, tf = 'D', loadSaved = undefined }) {
   const text = typeof draft === 'string' ? draft : source
   const edited = text !== source
   const [Editor, setEditor] = useState(null)
@@ -103,7 +112,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     const view = editorRef.current && typeof editorRef.current.view === 'function' ? editorRef.current.view() : null
     if (view) {
       const sel = view.state.selection.main
-      const listed = row && row.declare ? declareData(view.state.doc.toString(), row.declare) : null
+      const listed = listedBy(row, view.state.doc.toString())
       // (one transaction; the list is left alone when the cursor stands inside it, where two changes would collide)
       const also = listed && (listed.at < sel.from || listed.at > sel.to) ? [{ from: listed.at, insert: listed.insert }] : []
       view.dispatch({ changes: [{ from: sel.from, to: sel.to, insert: piece }, ...also],
@@ -114,7 +123,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     const area = areaRef.current
     const from = area && Number.isInteger(area.selectionStart) ? area.selectionStart : text.length
     const to = area && Number.isInteger(area.selectionEnd) ? area.selectionEnd : from
-    const listed = row && row.declare ? declareData(text, row.declare) : null
+    const listed = listedBy(row, text)
     const also = listed && (listed.at < from || listed.at > to) ? listed : null
     // the later position first, so the earlier one is still where it was
     let next = text
@@ -179,7 +188,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
       )}
       <p className={styles.replyNote}>{CODE_WORDS.hint}</p>
       {typeof look === 'function' && <ScriptInspect text={text} look={look} tf={tf} />}
-      <ScriptReference onInsert={insert} />
+      <ScriptReference onInsert={insert} loadSaved={loadSaved} />
     </div>
   )
 }

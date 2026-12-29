@@ -22,6 +22,7 @@ import { isPreviewInstanceId } from '../studio/chartPreview'
 import { whyEmpty, emptyWords, valueText } from './barInspection'
 import { readError } from '../authoring/handEdit'
 import { notDrawnNote } from '../studio/scriptCodeWords'
+import { resolveUses } from '../authoring/usedIndicators.js'
 
 /** How many log lines one list shows before "Show all". */
 export const LOG_PAGE = 30
@@ -58,21 +59,54 @@ export function chartRunOf(chart, defId = null) {
 
 const WAITING = 'A read this program uses is not loaded on the chart yet. If you just added it, press Apply and it is fetched; until then it reads empty here.'
 
+const USES_DECLARED = /\buses\s*:/
+/**
+ * (2026-12-29) The copies of the saved indicators `source` uses (`usedIndicators.js`: the answer its check was just
+ * given is held, so a look after a check asks the server nothing). None when it uses none, or they cannot be had: the
+ * look then reads them empty, as the check's own error already told the member why. Never throws.
+ */
+async function copiesOf(Q, source, bars, ticker) {
+  if (!USES_DECLARED.test(String(source || ''))) return []
+  try {
+    const meta = runScript(Q, source, { bars: (bars || []).slice(-1), data: {}, ticker }).meta
+    if (!Array.isArray(meta.uses) || !meta.uses.length) return []
+    const got = await resolveUses(meta.uses)
+    return got.ok ? got.uses : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * (2026-12-29) A saved PROGRAM this one uses is run HERE, on the page, for a look: its copy document
+ * (`scriptUses.js::definitionOfUse`) on the look's own bars at the settings it was saved with. The chart runs it in its
+ * worker and answers "still running" first; a look is one answer, and its bars are few. A copy that stops says so by
+ * throwing, which the supply turns into "This indicator uses <name>: ..." (`scriptColumns.js::usesColumns`).
+ */
+const isCopyOfProgram = (d) => !!d && !!d.compute && d.compute.kind === 'script' && String(d.id).startsWith('__script-use:')
+function copyColumns(Q, d, bars, inputs, ticker) {
+  const key = d.plots[0].key
+  const col = runScript(Q, d.compute.source, { bars, inputs: inputs || {}, data: {}, ticker }).columns[key]
+  if (!col) throw new Error(`it no longer returns an output named ${key}`)
+  return { [key]: col }
+}
+
 /** What the chart hands the typed program: `{bars, inputs, data, reads, notes}`, or null when the chart runs nothing
  *  this look can stand on (the look then runs on the chart's own bars, and says so). Never throws. */
-function chartSupply(Q, source, run, maxBars, ticker) {
+function chartSupply(Q, source, run, maxBars, ticker, copies = []) {
   try {
     const bars = run.bars.slice(-maxBars)
     // the declaration, as the sandbox reads it (one bar is enough: it is read before any bar is)
     const meta = runScript(Q, source, { bars: bars.slice(-1), data: {}, ticker }).meta
     const declared = Array.isArray(meta.data) ? meta.data.filter((t) => typeof t === 'string') : []
-    const def = definitionFromScript({ source, data: declared }, meta, { id: run.defId || 'u_look' })
+    const def = definitionFromScript({ source, data: declared }, { ...meta, usesResolved: copies }, { id: run.defId || 'u_look' })
     const mine = new Set(Object.keys(meta.inputs || {}))
     const inputs = Object.fromEntries(Object.entries(run.inputs || {}).filter(([k]) => mine.has(k)))
     const ctx = run.ctx() || {}
     // (a look at the newest bars of a longer chart no longer starts at the symbol's first bar: `scriptColumnsFor`)
     const at = { ...ctx, hostPane: undefined, ...(bars.length < run.bars.length ? { historyFromListing: false } : {}) }
-    const got = scriptSupplyFor(def, bars, inputs, at, (d, b, i, c) => run.registry.computeFor(d, b, i, c))
+    const got = scriptSupplyFor(def, bars, inputs, at, (d, b, i, c) => (isCopyOfProgram(d)
+      ? copyColumns(Q, d, b, i, ticker) : run.registry.computeFor(d, b, i, c)))
     if (got.pending) return { bars, inputs, data: {}, reads: null, notes: [WAITING] }
     if (got.refused) return { bars, inputs, data: {}, reads: null, notes: [`The chart cannot hand this program one of its reads, so it reads empty here: ${got.refused.message}`] }
     const notes = []
@@ -112,7 +146,7 @@ export async function readNotesOf(source, chart, { maxBars = CHECK_BARS, defId =
     }
     const Q = await loadSandbox()
     const ticker = chart && (typeof chart.symbol === 'string' ? chart.symbol : chart.ctx && chart.ctx.sym)
-    const fed = chartSupply(Q, source, run, maxBars, ticker)
+    const fed = chartSupply(Q, source, run, maxBars, ticker, await copiesOf(Q, source, run.bars, ticker))
     if (!fed) return { pending: false, notes: [] }
     const waiting = fed.notes.length === 1 && fed.notes[0] === WAITING
     return { pending: waiting, notes: waiting ? [] : fed.notes }
@@ -132,7 +166,7 @@ export async function lookInside(source, chart, { maxBars = CHECK_BARS, defId = 
     const Q = await loadSandbox()
     const ticker = chart && (typeof chart.symbol === 'string' ? chart.symbol : chart.ctx && chart.ctx.sym)
     const run = chartRunOf(chart, defId)
-    const fed = run ? chartSupply(Q, source, run, maxBars, ticker) : null
+    const fed = run ? chartSupply(Q, source, run, maxBars, ticker, await copiesOf(Q, source, run.bars, ticker)) : null
     if (fed) bars = fed.bars                 // the bars the chart computes it on (another timeframe's, for a framed one)
     const r = runScript(Q, source, fed
       ? { bars, inputs: fed.inputs, data: fed.data, ...(fed.reads ? { reads: fed.reads } : {}), ticker, inspect: true }
