@@ -867,6 +867,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
                 const doc = await _ethDocAhead()
                 if (doc?.m.tfs[tf] && engine) first.push(...await engine.ingestEth({ ...doc.m, tfs: { [tf]: doc.m.tfs[tf] } }, { base: doc.url, ext: false }))
               } catch { /* the extended pass asks again */ } finally { ethLoading = false }
+              // (re-check of #6720, 3) ...and the feed starts after it, as after every other file: in the session a copy
+              // answers only with today's bars, so the copy taken first was refused until D had landed
+              _startFeedWhenQuiet()
               continue
             }
             if (failedOnce.has(slot) && firstSeedRetryMs > 0) await wait(firstSeedRetryMs)

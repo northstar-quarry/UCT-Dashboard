@@ -73,6 +73,7 @@ export const scenarios = {
     o.sink.reset({ day: DAY })
     for (const sym of ['AAA', 'NEWT']) o.sink.upsert(sym, '5', bar(9, 30))
     o.sink.frameDone({ day: DAY, minute: at(9, 34) })
+    expect(o.state().series, 'the bar it could not file is not kept under any name').toBe(1)
     names.add('NEWT')
     o.sink.upsert('NEWT', '5', bar(9, 35))
     o.sink.frameDone({ day: DAY, minute: at(9, 39) })
