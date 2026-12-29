@@ -2,6 +2,7 @@
 //   N1 YTD around New Year on D, W, M and 5m, at six moments: the first bar it shows, or the least a range shows
 //   N2 (what it was) the old arithmetic made the weekly and monthly ranges nought bars long at three of them
 //   N3 the other buttons at those moments: where their own date says, never dead
+//   N5 the same week in a year whose first Friday trades: the week's own date is a trading day of next year, and today decides
 //   N4 a series that ended years ago, a replay, a week that ends on a holiday inside a year
 //   W1, W3, W4 the arithmetic as before (moved here from rangeOptions.window.test.js); 3M on a yearly bar is not dead either
 import { describe, it, expect } from 'vitest'
@@ -48,7 +49,8 @@ describe('YTD around New Year', () => {
     const s = rangeSpan('ytd', rows, { tf, intraday: tf === '5', today })
     const lastIdx = rows.length - 1
     expect(s.lastIdx).toBe(lastIdx)
-    if (want === LEAST) { expect(s.windowBars).toBe(MIN_RANGE_BARS); expect(s.from).toBe(lastIdx - MIN_RANGE_BARS); return }
+    // (the number itself, not the constant: one bar would be a single candle across the whole chart)
+    if (want === LEAST) { expect([s.windowBars, s.from]).toEqual([3, lastIdx - 3]); return }
     const first = Math.ceil(s.from)
     expect(etDay(rows[first].t), 'the first bar shown').toBe(want)
     expect(first - s.from, 'and it is whole').toBe(0.5)
@@ -77,6 +79,16 @@ describe('YTD around New Year', () => {
       if (exact < rows.length - 1) expect(Math.abs(s.windowBars - exact), `${label}: bars`).toBeLessThan(4)
       expect(s.windowBars, label).toBeGreaterThanOrEqual(2.9)
     }
+  })
+
+  it('N5 a year that ends inside a week whose Friday trades: Tue 30 December 2025, the week dated 2 January 2026', () => {
+    const rows = rowsTo('W', '2025-12-30')
+    expect(rows.at(-1).t, 'NON-VACUITY').toBe('2026-01-02')
+    expect(sessionISO('2026-01-02'), 'NON-VACUITY: a trading day').toBeTruthy()
+    const start = (today) => rows[Math.ceil(rangeSpan('ytd', rows, { tf: 'W', today }).from)].t
+    expect(start('2025-12-30')).toBe('2025-01-03')
+    expect(start('2026-01-01'), 'New Year’s Day, before that Friday').toBe('2025-01-03')
+    expect(rangeSpan('ytd', rows, { tf: 'W', today: '2026-01-02' }).windowBars, 'from that Friday on, the new year').toBe(3)
   })
 
   it('N4 an ended series shows its own last year; a replay the replay day’s; a week ending on Good Friday stays in its year', () => {
