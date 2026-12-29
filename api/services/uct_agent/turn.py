@@ -2611,14 +2611,17 @@ def opened_block(opened: Any, cap_names: set[str]) -> str | None:
     if not names:
         return None
     return _block("opened", f"UCT just opened these actions because one of them answers this message: {', '.join(names[:MAX_OPENED])}. "
-                            "Read their descriptions and plan the one that does; its card is the answer. Do not answer in words and do not "
-                            "search the web. Ask back only when a value it needs is missing from the member's words.")
+                            "Read their descriptions and plan the one that does, or the two or three that do; the cards are the answer. Do not "
+                            "answer in words, do not search the web, and do not ask which side of it the member means: read what fits. "
+                            "Only when a value it needs (such as which stock) is in neither the message nor the chat, use unsupported "
+                            "and ask for it in `reply`.")
 
 
 #: what a reroute for UCT's own data may come back as. It is this request's last call, so words or a web look-up are a dead end:
 #: live 2026-12-28 "is the market healthy right now" had the regime read open, asked for the web instead, and was told
-#: "this request has used its AI steps". A thing no action does is still said (`unsupported`).
-READ_DISPOSITIONS = ("apply", "clarify", "unsupported")
+#: "this request has used its AI steps". A thing no action does is still said (`unsupported`), and so is a missing stock: free to
+#: ask back, it asked "What aspect of NVDA's earnings risk matters most to you?" with the reads open (live the same day).
+READ_DISPOSITIONS = ("apply", "unsupported")
 
 
 def opened_to_read(opened: Any, cap_names: set[str]) -> bool:
@@ -3550,6 +3553,14 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             usage["cost_usd"] += pick.cost_usd
             usage["stages"]["pick"] = pick.ms
             log.info("[uct-agent] group pick: %s (%d ms)", usage["group_pick"], pick.ms)
+            said_page = group_pick.page_answer(named) if not env.get("ops") and not asks_groups else None
+            if said_page:                 # its data is on a page this Agent is not given: UCT's words, and no second call
+                if streaming and rs is not None and rs.streamed:
+                    on_event({"t": "retract"})
+                usage["latency_ms"] = int((time.monotonic() - started) * 1000)
+                return {"envelope": {"disposition": "answer", "reply": said_page, "question": None, "ops": [], "unsupported_category": None},
+                        "usage": usage, "title": clean_title(env) if conversation_title else None}
+            named = named and [g for g in named if not g.startswith(group_pick.PAGE)]
             closed_picks = [g for g in named or [] if g in unselected_ids]
             open_picks = [] if closed_picks else named or []
             if closed_picks:
