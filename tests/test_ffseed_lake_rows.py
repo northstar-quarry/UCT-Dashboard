@@ -188,6 +188,14 @@ def test_P4_the_prices_and_volumes_are_the_servers():
     assert len(vols) > 10 and lr._shares(np.array([float(p[0]) for p in vols])).tolist() == [p[1] for p in vols]
 
 
+def test_P4b_a_bar_after_the_last_split_is_raw_and_one_before_it_adjusted():
+    """1.00105 is a decimal half that a float holds from below: the vendor's own price goes up (truthPrice), an adjusted
+    one as Python rounds it (serverPrice): the two bars differ by the last decimal on the page, so here too."""
+    rows = [_bar(_ts(DAYS[0], 10), 2.0021), _bar(_ts(DAYS[1], 10), 1.00105)]
+    got = older(Tree().put("X", "5", rows, splits=[(DAYS[1].isoformat(), 2.0)]), "X", "5")
+    assert [b["o"] for b in got.rows] == [1.001, 1.0011] and [b["v"] for b in got.rows] == [200, 100]
+
+
 def test_P5_the_constants_are_the_pages():
     reducer = (JS / "barStore/reducer.js").read_text(encoding="utf-8")
     for name in ("BASIS_EPS", "BASIS_VOL_TOL", "BASIS_MAX_PAIRS"):
@@ -219,6 +227,10 @@ def test_W1_the_newest_pieces_first_and_no_more_than_needed():
     even = {r["t"] for r in rows[::2]}
     got, pieces = read(30, keep=lambda t: t in even)
     assert got.rows == [r for r in want if r["t"] in even][-30:] and got.to_start is False and 3 <= len(pieces) < 9
+    # the two pieces hold exactly the rows asked for: that is no proof that the lake holds none older
+    n = sum(1 for r in rows if r["t"] >= _ts(date(2026, 10, 1), 0))
+    got, pieces = read(n)
+    assert got.rows == want[-n:] and got.to_start is False and len(pieces) == 2
     assert read(0)[0].rows == [] and older(Tree().put("X", "1", rows), "X", "1", rows[0]["t"], 5) == ([], True, None, [])
 
 
@@ -290,9 +302,9 @@ def test_F2_pieces_that_do_not_follow_each_other_in_time_are_no_series():
 
 
 def test_F3_no_index_or_no_such_series_is_no_answer_not_an_empty_one():
-    tree = Tree({"NONE": None}).put("X", "5", _five(days=[DAYS[0]]))
+    tree = Tree({"NONE": None, "Z": {"symbol": "ZZ", "series": {}}}).put("X", "5", _five(days=[DAYS[0]]))
     assert older(tree, "GONE", "5") is None and older(tree, "NONE", "5") is None and older(tree, "X", "1") is None
-    assert tree.pieces() == []
+    assert tree.pieces() == [] and tree.lake().index("Z") is None                         # another ticker's index
 
 
 def test_F4_a_lake_that_is_down_is_left_alone_and_one_names_fault_is_not_an_outage(caplog):
@@ -350,6 +362,7 @@ def test_J3_and_be_on_the_answers_price_scale():
     assert lr.join_fault(rows, _beside(off(range(44), 2.0))) == "lake_basis"                    # a split
     assert lr.join_fault(rows, _beside(off([0]))) == "lake_basis"                               # the seam itself
     assert lr.join_fault(rows, _beside(off([0], 1.004))) is None                                # inside the page's 0.5%
+    assert lr.join_fault(rows, _beside(off([3, 4], 2.0))) == "lake_basis"            # two rows of one rescale (basisVerdict)
     # one shared close in eleven may be off by more, not two (reducer.js _basisProven's measure)
     odd = [dict(r, c=r["c"] * 1.02) if i % 11 == 5 else r for i, r in enumerate(rows)]
     assert lr.join_fault(rows, _beside(odd)) is None

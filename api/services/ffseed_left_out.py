@@ -206,7 +206,7 @@ def _below(ctx: Ctx, sym: str, j: dict, rows: List[dict], why: str):
     if fault:
         return fault
     joined, held = got.rows + rows, j.get("held_from")
-    whole = got.to_start and len(joined) < ctx.depth and is_number(held) and got.first_t <= held
+    whole = got.to_start and is_number(held) and got.first_t <= held
     if len(joined) < COVER_ROWS and not whole:
         return "cut" if is_number(held) else "held_unknown"
     if ffseed.unapplied_splits(sym, joined):
@@ -585,7 +585,7 @@ class Run:
             at = float(side["at"])
             if not 0 <= now - at <= KEEP_S:
                 return {}, now
-            old: Dict[str, object] = {s: why for s, why in side["refused"].items() if why in _SETTLED}
+            old: Dict[str, object] = dict(side["refused"])
             if side.get("sha256"):
                 with open(self._side_path(key) + ".ffs", "rb") as f:
                     data = f.read()

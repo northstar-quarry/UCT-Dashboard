@@ -475,8 +475,9 @@ def test_L2_the_joined_record_is_whole_only_where_the_server_holds_nothing_older
     assert _below(answer, _days(4), held_from=None)[0] == "held_unknown"
     for held in (_days(9)[0]["t"] - 300, None):
         assert _below(answer, _days(9), held_from=held)[0] == lo.Take(_rows(_days(9)), {"rth_whole": False}, 546)
-    # as deep as the pack: an older row may have been cut off it
-    assert _below(answer, _days(9), depth=702)[0].marks == {"rth_whole": False}
+    # a pack of 702 holds them all; one of 701 cuts the oldest row off, and is never called whole
+    assert _below(answer, _days(9), depth=702)[0].marks == {"rth_whole": True}
+    assert _below(answer, _days(9), depth=701)[0] == lo.Take(_rows(_days(9), 701), {"rth_whole": False}, 545)
 
 
 def test_L3_never_across_a_gap_or_another_price_scale():
@@ -566,14 +567,13 @@ def test_K2_only_the_same_question_and_only_for_a_night(tmp_path):
     assert second(asof=DAYS[-2]) == second(depth=900) == second(how="on") == 0
     assert second(how="dry") == 3                               # (dry asks what `lake` asks)
 
-    def cut(side):
-        blob = (side / "5.ffs").read_bytes()
-        (side / "5.ffs").write_bytes(blob[:-1])
+    def swapped(side):                                          # a good pack, but not the one written down
+        (side / "5.ffs").write_bytes(_pack({"QUIET": _five(3.0, days=DAYS[:3])})[0])
 
     def other(side):
         j = json.loads((side / "5.json").read_text())
         (side / "5.json").write_text(json.dumps(dict(j, key="15")))
-    for spoil in (cut, lambda side: (side / "5.ffs").unlink(), lambda side: (side / "5.json").write_text("{"),
+    for spoil in (swapped, lambda side: (side / "5.ffs").unlink(), lambda side: (side / "5.json").write_text("{"),
                   lambda side: (side / "5.json").unlink(), other,
                   lambda side: (side / "5.json").write_text(json.dumps({"v": 1}))):
         assert second(spoil) == 0
@@ -877,12 +877,14 @@ def test_O2_the_wider_lists_pack_goes_the_same_way():
 
 def test_O3_the_absent_claim_never_names_a_name_a_pack_took():
     table, door, lake = _world()
+    table[("EEE", "5")] = _five()
 
-    def absent(left_out):
-        return _build(table, left_out, syms=("AAA", "BBB", "GONE") + OUT,
-                      absent=lambda asof, syms: ["THIN", "CUTS", "GONE"])["manifest"]["absent"]["symbols"]
-    assert absent(None) == absent(_factory(door, lake, "dry")) == ["CUTS", "GONE", "THIN"]
-    assert absent(_factory(door, lake)) == ["CUTS", "GONE"]
+    def absent(left_out, **kw):
+        return _build(table, left_out, absent=lambda asof, syms: ["THIN", "CUTS", "GONE"], **kw)["manifest"]["absent"]["symbols"]
+    for where in ({"syms": ("AAA", "BBB", "GONE") + OUT},
+                  {"syms": ("AAA", "BBB"), "ext_symbols": ["EEE", "GONE", "THIN", "CUTS"]}):               # the wider list
+        assert absent(None, **where) == absent(_factory(door, lake, "dry"), **where) == ["CUTS", "GONE", "THIN"]
+        assert absent(_factory(door, lake), **where) == ["CUTS", "GONE"]
 
 
 def test_O4_the_queued_reads_of_one_source_wait_for_each_of_these_and_go_on_between_two():
