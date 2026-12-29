@@ -704,21 +704,143 @@ describe('the store', () => {
 })
 
 describe('on a phone', () => {
-  it('the tabs, the box and the two buttons draw; panels keep today\'s phone layout', async () => {
+  // Phone UX audit 2026-12-27 (#7): "Add a block" / "Edit board" and the panel row (CAL, SLGL DES, 1 to 4) stood
+  // between the tabs and the board. They sit behind ONE "Board options" button now; every one is two taps away.
+  const ON_THE_PAGE_BEFORE = ['terminal-add-block', 'terminal-edit-board', 'terminal-phone-switcher', 'terminal-phone-count-1']
+  const hiddenPanels = () => MINE_CODES.map((_, i) => screen.getByTestId(`terminal-panel-${i}`).hidden)
+
+  it('the tabs, the box and ONE "Board options" button draw; no board control stands between the tabs and the board', async () => {
     setViewport(390)
     seedMine()
     const { container } = renderAt()
     expect(screen.getByTestId('terminal-shell').getAttribute('data-phone')).toBe('true')
     expect(screen.getByRole('tablist', { name: 'Open boards' })).toBeTruthy()
     expect(within(screen.getByTestId('terminal-box')).getByTestId('terminal-command')).toBeTruthy()
-    expect(has('terminal-add-block')).toBe(true)
-    expect(has('terminal-phone-switcher')).toBe(true)                        // the engine's one-panel-at-a-time switcher
-    await click('terminal-edit-board')
-    expect(has('terminal-count-2')).toBe(false)                              // as today: no panel count on a phone
+    for (const id of [...ON_THE_PAGE_BEFORE, 'terminal-board-menu']) expect(has(id), id).toBe(false)
+    // the one button says a three-panel board has more behind it (a phone shows one panel at a time)
+    const more = screen.getByTestId('terminal-board-more')
+    expect(more.textContent).toBe('1/3')
+    expect(more.getAttribute('aria-label')).toBe('Board options. Panel 1 of 3 is showing')
+    expect(more.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    expect(hiddenPanels()).toEqual([false, true, true])
+    // with no tablist on the page a panel is a labelled region, not a tab's panel with no tab
+    expect(screen.getByTestId('terminal-panel-0').getAttribute('role')).toBeNull()
+    expect(screen.getByTestId('terminal-panel-0').getAttribute('aria-label')).toMatch(/^Panel 1: /)
     await plus(`terminal-plus-starter-${LEADERS.id}`)
     expect(selected().textContent).toBe('Leaders')
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
     await expectNoAxeViolations(container)
+  })
+
+  it('"Board options" holds every control the page gave up, each two taps away: show a panel, how many, Add a block, Edit board', async () => {
+    setViewport(390)
+    seedMine()
+    renderAt()
+    const more = screen.getByTestId('terminal-board-more')
+    await click('terminal-board-more')
+    expect(more.getAttribute('aria-expanded')).toBe('true')
+    const sheet = screen.getByRole('dialog', { name: 'This board' })
+    for (const id of ON_THE_PAGE_BEFORE) expect(within(sheet).getByTestId(id), id).toBeTruthy()
+    await expectNoAxeViolations(screen.getByTestId('terminal-board-menu'))
+    // 1. show a panel: the board's three, the first marked as showing; picking one shows it and closes the sheet
+    const rows = () => within(screen.getByTestId('terminal-phone-switcher')).getAllByRole('button')
+    expect(rows()).toHaveLength(3)
+    rows().forEach((b, i) => expect(b.textContent).toContain(MINE_CODES[i]))
+    expect(rows().map((b) => b.getAttribute('aria-current'))).toEqual(['true', null, null])
+    await click('terminal-phone-switch-1')
+    expect(hiddenPanels()).toEqual([true, false, true])
+    expect(has('terminal-board-menu')).toBe(false)
+    expect(more.textContent).toBe('2/3')
+    expect(more.getAttribute('aria-label')).toBe('Board options. Panel 2 of 3 is showing')
+    // 2. how many panels: 1 to 4, the board's own pressed; the sheet stays open and its list follows
+    await click('terminal-board-more')
+    expect(screen.getAllByTestId(/^terminal-phone-count-/).map((b) => b.textContent)).toEqual(['1', '2', '3', '4'])
+    expect(screen.getByTestId('terminal-phone-count-3').getAttribute('aria-pressed')).toBe('true')
+    await click('terminal-phone-count-2')
+    expect(has('terminal-board-menu')).toBe(true)
+    expect(rows()).toHaveLength(2)
+    expect(screen.getByTestId('terminal-phone-count-2').getAttribute('aria-pressed')).toBe('true')
+    // 3. Edit board: the edit bar comes up on the page (no desktop panel count on a phone), and the same row ends it
+    await click('terminal-edit-board')
+    expect(has('terminal-board-menu')).toBe(false)
+    expect(has('terminal-edit-bar')).toBe(true)
+    expect(has('terminal-count-2')).toBe(false)
+    expect(more.getAttribute('data-board-editing')).toBe('true')
+    await click('terminal-board-more')
+    expect(screen.getByTestId('terminal-edit-board').textContent).toBe('Done editing')
+    expect(screen.getByTestId('terminal-edit-board').getAttribute('aria-pressed')).toBe('true')
+    await click('terminal-edit-board')
+    expect(has('terminal-edit-bar')).toBe(false)
+    // 4. Add a block: the tools list opens in place of this sheet
+    await click('terminal-board-more')
+    expect(screen.getByTestId('terminal-edit-board').textContent).toBe('Edit board')
+    await click('terminal-add-block')
+    expect(has('terminal-board-menu')).toBe(false)
+    expect(has('terminal-tools')).toBe(true)
+  })
+
+  it('Save board, Version history and Recent are rows of "Board options" too: none moved to a third tap behind Edit board', async () => {
+    // [the row, the sheet it opens is the Boards sheet, that sheet is opened at its version history]
+    for (const [row, boards, atVersions] of [['terminal-more-save', true, false], ['terminal-more-versions', true, true], ['terminal-more-recent', false, false]]) {
+      setViewport(390)
+      seedMine()
+      const view = renderAt()
+      await click('terminal-board-more')
+      await click(row)
+      expect(has('terminal-board-menu'), row).toBe(false)
+      expect(has('terminal-boards-menu'), row).toBe(boards)
+      expect(has('terminal-recents-menu'), row).toBe(!boards)
+      // the Boards sheet offers "Version history" as a button until it is showing
+      if (boards) expect(has('terminal-versions-open'), row).toBe(!atVersions)
+      expect(has('terminal-edit-bar'), row).toBe(false)                      // and Edit board was never switched on
+      view.unmount()
+    }
+  })
+
+  it('a one-panel board: the button is just "Board options", and its sheet has no panel list', async () => {
+    setViewport(390)
+    store.prefs = { terminal_layout: JSON.stringify(countOf(DEFAULT_LAYOUT, 1)) }
+    renderAt()
+    const more = screen.getByTestId('terminal-board-more')
+    expect(more.textContent).toBe('')
+    expect(more.getAttribute('aria-label')).toBe('Board options')
+    await click('terminal-board-more')
+    expect(has('terminal-phone-switcher')).toBe(false)
+    expect(has('terminal-phone-count-1')).toBe(true)
+    expect(has('terminal-add-block')).toBe(true)
+    expect(has('terminal-edit-board')).toBe(true)
+  })
+
+  it('the way back from a closed panel is in "Board options" while there is one, and it re-opens the panel', async () => {
+    setViewport(390)
+    seedMine()
+    renderAt()
+    await click('terminal-board-more')
+    expect(has('terminal-phone-undo-close')).toBe(false)
+    await click('terminal-edit-board')                                      // a panel's close button shows while editing
+    await click('terminal-close-0')
+    expect(has('terminal-phone-undo-close')).toBe(false)                     // not on the page
+    await click('terminal-board-more')
+    const undo = screen.getByTestId('terminal-phone-undo-close')
+    expect(undo.textContent).toBe(`Undo close: open ${MINE_CODES[0]} again`)
+    await click('terminal-phone-undo-close')
+    expect(has('terminal-board-menu')).toBe(false)
+    await click('terminal-board-more')
+    expect(has('terminal-phone-undo-close')).toBe(false)
+  })
+
+  it('a tablet and a computer keep the two buttons on the bar: no "Board options" button, no sheet', async () => {
+    for (const width of [820, 1400]) {
+      setViewport(width)
+      seedMine()
+      const view = renderAt()
+      expect(has('terminal-board-more'), `${width}px`).toBe(false)
+      expect(screen.getByTestId('terminal-add-block').textContent).toBe('Add a block')
+      expect(screen.getByTestId('terminal-edit-board').textContent).toBe('Edit board')
+      expect(has('terminal-phone-switcher')).toBe(false)
+      view.unmount()
+    }
   })
 
   it('the stylesheet: tabs scroll sideways, the box is last above the safe area, 44px targets, nothing wide', () => {
@@ -741,6 +863,12 @@ describe('on a phone', () => {
     expect(phone).not.toMatch(/position:\s*fixed/)
     const touch = block('(max-width: 1024px)')
     expect(touch).toMatch(/\.tab,\s*\.plus,\s*\.iconBtn,\s*\.btn,\s*\.row\s*\{\s*min-height:\s*var\(--tap-min\)/)
+    // 1 to 4 in the Board options sheet (and the edit bar's segments on a tablet) are as wide as a finger too
+    expect(touch).toMatch(/\.seg \.btn\s*\{\s*min-width:\s*var\(--tap-min\)/)
+    // the two-button row is not laid out on a phone any more (it is rows of the sheet), and the one button that
+    // replaced it is the "+" button's own class, so it has the same 44px both ways
+    expect(phone).not.toMatch(/\.actions\b/)
+    expect(css).toMatch(/\.plus,\s*\.iconBtn\s*\{\s*min-width:\s*var\(--tap-min\)/)
     // only the app's two breakpoints, and no fixed width a 340px screen could not hold
     const queries = [...css.matchAll(/@media\s*\(([^)]*)\)/g)].map((m) => m[1])
     expect(queries.filter((q) => /width/.test(q)).every((q) => /^(max-width: (640|1024)px|min-width: 1025px)$/.test(q))).toBe(true)

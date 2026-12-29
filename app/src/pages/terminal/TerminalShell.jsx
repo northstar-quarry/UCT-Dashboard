@@ -383,14 +383,15 @@ export function Panel({
   const readView = useCallback(() => onViewGet?.(panelId), [onViewGet, panelId])
   const viewApi = useMemo(() => ({ view: panel.view || null, setView: onView ? writeView : null, get: onViewGet ? readView : null }),
     [panel.view, onView, writeView, onViewGet, readView])
-  // On a phone the switcher is an ARIA tablist whose tabs `aria-controls` this section, so it
-  // is that tab's tabpanel (a11y audit 2026-10-06); elsewhere it is a labelled region.
+  // On a phone the old shell's switcher is an ARIA tablist whose tabs `aria-controls` this section, so it
+  // is that tab's tabpanel (a11y audit 2026-10-06); elsewhere it is a labelled region. That includes a phone
+  // with the tabs chrome up: its panels are picked in the "Board options" sheet, and there is no tablist.
   return (
     <section
       className={`${styles.panel} ${focused ? styles.panelFocused : ''} ${reorder?.dropTarget ? styles.panelDropTarget : ''} ${reorder?.dragging ? styles.panelDragging : ''}`}
       onMouseDown={onFocus}
       onFocusCapture={onFocus}
-      role={isPhone && !standalone ? 'tabpanel' : undefined}
+      role={isPhone && !standalone && !tabsHeader ? 'tabpanel' : undefined}
       aria-label={`Panel ${index + 1}: ${title || 'empty'}`}
       id={domId}
       data-testid={`terminal-panel-${index}`}
@@ -2022,10 +2023,14 @@ export default function TerminalShell() {
       {tabsOn && (
         // Boards in tabs (TERMINAL_BOARD_TABS_ENABLED): the new chrome in place of the bar below
         // and of the left rail. Same engine: it is handed this shell's own state and handlers.
+        // A phone shows one panel at a time: `panels` is the board's panels and which one shows, picked in the
+        // chrome's "Board options" sheet instead of a row of its own above the board (that row is the old shell's).
         <BoardTabsChrome
           apiRef={tabsRef} addBlockRef={addBlockRef} layout={layout} syms={syms} layoutStatus={layoutStatus} library={library}
           libraryWritable={libraryWritable} save={save} setGroupSym={setGroupSym} saveLibrary={saveLibrary}
           isPhone={isPhone} editing={boardEditing} onEditing={setBoardEditing}
+          panels={isPhone ? visible.map((p, i) => ({ id: p.id, name: BY_CODE[p.code]?.label || p.code, code: panelCommandText(p, syms) || p.code, on: i === focus })) : null}
+          onPanel={setFocus}
           status={<L0Strip layout={layout} isPhone={isPhone} />}
           box={(
             <CommandLine onSubmit={runTyped} inputRef={inputRef} aliases={aliases} stats={stats} boards={library.boards}
@@ -2114,7 +2119,7 @@ export default function TerminalShell() {
         )}
       </div>
       )}
-      {isPhone && (
+      {isPhone && !tabsOn && (
         <div className={styles.phoneBar}>
           <div className={styles.phoneSwitcher} role="tablist" aria-label="Panels" data-testid="terminal-phone-switcher"
             onKeyDown={onSwitcherKey}>
