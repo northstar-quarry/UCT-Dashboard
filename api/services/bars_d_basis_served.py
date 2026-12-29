@@ -36,9 +36,17 @@ THE RULE, per listed ticker. ALL OF IT OR NOTHING OF IT.
                          (`rows`, within COUNT_TOL)
       left-over          more than LONE_MAX sessions outside the stretch are off on all four prices: another stretch
       rebuilt, split_pending, gone (nothing stored there), clean (nothing to do), *-unread (asked again the next night)
+    The vendor can only speak for sessions it holds, and an empty answer is no proof: an ok ticker of which it holds under
+    PROVEN of the stretch's sessions since VENDOR_FROM is named in the line (`unproven`: [held, sessions]), not refused.
+    ⛔ `join` and `changed` cannot see a jump that is in BOTH stores (IEP +72% on 2012-03-13): there the worker's older rows
+    can be the right ones. The list is where that is decided (its _doc names the ten left out for it), never this pass.
 THE WRITE is `bars_d_basis_repair.apply_symbol`: compare-and-set per row, the other repairs' post-images carried, pre /
 post image in `d_basis_undo` in the same transaction, history_rev moved once. "undo" puts back every row that table logs (on
 the worker that is this pass's: `bars_d_basis_repair` has only ever been dry there).
+A ticker over 2,000 rows is written in parts and announced (history_rev) after the last one: when an earlier night was cut
+between two parts, the next one announces the whole stretch, also when nothing is left to write. Rows that changed under the
+write (`raced`) are in the line, and the ticker is asked again. FAILS_IN_A_ROW failed reads end the night's pass (the unread
+tickers are asked last the next night).
 WHEN. The worker, once per ticker, mode and list, in its nightly build before the packs (`ffseed._nightly`), in the quiet
 hours, at most BUDGET_S seconds a night, ahead of `bars_d_basis_repair` (keep that one dry on the worker: it would move the
 half of a listed ticker it can prove). State: DATA_DIR/d_basis_served.json. Adding a ticker = a reviewed change of the list, never at run time.
@@ -74,7 +82,11 @@ LONE_MAX = 5             # days off on all four prices outside the stretch that 
 BUDGET_S = 900.0
 GAP_S = 1.0              # between two reads of the served rows
 READ_TRIES = 3
-ASK_AGAIN = frozenset({"served-unread", "vendor-unread", "split_pending", "failed"})   # not a verdict: asked the next night
+FAILS_IN_A_ROW = 3       # this many tickers unread one after the other: somebody is down, the rest is the next night's
+VENDOR_FROM = 20030910   # the vendor's first day
+PROVEN = 0.9             # an ok ticker the vendor holds a smaller share of (of its sessions since then) is named
+FAILED = frozenset({"served-unread", "vendor-unread", "failed"})
+ASK_AGAIN = FAILED | {"split_pending"}                                                 # not a verdict: asked the next night
 
 
 def mode() -> str:
@@ -158,6 +170,20 @@ def _written_before(sym: str, lo: int, hi: int) -> int:
         return 0
 
 
+def _logged(sym: str) -> int:
+    """The most rows of this ticker's daily any older repair's undo log holds: each row written searches them, under the
+    store's write lock (review of #6775: 10,000 cost 3 s a ticker, 120,000 cost 37 s)."""
+    from api.services import bars_d_basis_repair as db, bars_sqlite as bs
+    most = 0
+    for table, _at in db.HOLDERS:
+        try:
+            most = max(most, int(bs._conn().execute(f"SELECT COUNT(*) FROM {table} WHERE ticker=? AND tf='D'",
+                                                    (sym,)).fetchone()[0]))
+        except sqlite3.OperationalError:
+            pass
+    return most
+
+
 def plan(sym: str, entry: list, *, vendor: Callable, served: Callable) -> Tuple[List[tuple], str, dict]:
     """([(ts, stored, new)], "ok" or why not, facts). READ ONLY but for the two reads."""
     from api.services import bars_corrections, bars_d_basis_repair as db, bars_rebuild, bars_sqlite as bs
@@ -193,7 +219,8 @@ def plan(sym: str, entry: list, *, vendor: Callable, served: Callable) -> Tuple[
     if V is None:
         return [], "vendor-unread", facts
     both = [t for t in inside if t in V]
-    facts.update(vendor=len(both), vendor_off=sum(1 for t in both if _off(B[t][3], V[t][3])))
+    facts.update(vendor=len(both), vendor_off=sum(1 for t in both if _off(B[t][3], V[t][3])),
+                 since=sum(1 for t in inside if t >= VENDOR_FROM), logged=_logged(sym))
     if facts["vendor_off"] > VENDOR_OFF * len(both):
         return [], "served-not-vendor", facts
     # (the rows an interrupted night wrote are on the served scale already: the rest of the stretch is still owed)
@@ -235,7 +262,7 @@ def before_build(asof: date, now: Optional[datetime] = None, clock: Optional[Cal
 def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, vendor: Optional[Callable] = None,
         served: Optional[Callable] = None, sleep: Callable[[float], None] = time.sleep) -> Optional[dict]:
     """The listed tickers this mode and list have no verdict for yet. None: nothing is owed."""
-    from api.services import bars_d_basis_repair as db, bars_regrain, bars_vendor_check as vc
+    from api.services import bars_d_basis_repair as db, bars_regrain, bars_sqlite as bs, bars_vendor_check as vc
     from api.services import intraday_split_heal as ish, split_auto
     how, entries = mode(), listed()
     if how == "off" or not entries:
@@ -245,19 +272,21 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, vendor: O
     key = [how, _digest(entries)]
     st = db._load(STATE_FILE)
     if st.get("key") != key:
-        st = {"key": key, "verdicts": {}, "written": 0}
-    owed = [s for s in sorted(entries) if s not in st["verdicts"]]
+        # `told`: the tickers whose whole write was announced, kept over a change of the list
+        st = {"key": key, "verdicts": {}, "written": 0, "told": st.get("told") or []}
+    unread = set(st.get("unread") or ())
+    owed = sorted((s for s in entries if s not in st["verdicts"]), key=lambda s: (s in unread, s))
     if not owed:
         return None
     if how == "undo":
         st["written"] = db.undo()
-        st["verdicts"] = {s: "undone" for s in entries}
+        st.update(verdicts={s: "undone" for s in entries}, told=[])
         db._save(STATE_FILE, st)
         return _say(how, night, st, {}, {}, "done", 0.0)
     pending = bars_regrain._split_pending()
     tonight: Dict[str, str] = {}
     facts: Dict[str, dict] = {}
-    t0, ended = time.monotonic(), "done"
+    t0, ended, fails = time.monotonic(), "done", 0
     if pending is None:
         owed, ended = [], "the split check's record is unreadable"
     for sym in owed:
@@ -277,15 +306,25 @@ def run(night: int, *, clock: Optional[Callable[[], datetime]] = None, vendor: O
                     wrote, raced, _held = db.apply_symbol(sym, rows)
                     st["written"] += wrote
                     facts[sym].update(written=wrote, raced=raced)
-                    if wrote:
-                        ish._invalidate_served_caches(sym, ["D"])
+                cut = how == "on" and facts[sym].get("before") and sym not in st["told"]
+                if cut:                              # a night cut between two parts told nobody about the first ones
+                    bs.bump_history_once({"hist": {(sym, "D"): int(entries[sym][0])}})
+                if how == "on" and (rows or cut):
+                    st["told"] = sorted({*st["told"], sym})
+                    ish._invalidate_served_caches(sym, ["D"])
         except Exception as e:  # noqa: BLE001 - one ticker never ends the pass
             why = "failed"
             _log.warning("[%s] %s: %s", TAG, sym, type(e).__name__)
         tonight[sym] = why
-        if why not in ASK_AGAIN:
+        if why not in ASK_AGAIN and not (facts.get(sym) or {}).get("raced"):
             st["verdicts"][sym] = why
+        fails = fails + 1 if why in FAILED else 0
+        st["unread"] = sorted((unread | {sym}) if why in FAILED else unread - {sym})
+        unread = set(st["unread"])
         db._save(STATE_FILE, st)
+        if fails >= FAILS_IN_A_ROW:
+            ended = f"{fails} failed reads in a row"
+            break
     return _say(how, night, st, tonight, facts, ended, time.monotonic() - t0)
 
 
@@ -294,11 +333,19 @@ def _say(how: str, night: int, st: dict, tonight: Dict[str, str], facts: Dict[st
     for w in tonight.values():
         by[w] = by.get(w, 0) + 1
     ok = [facts.get(s) or {} for s, w in tonight.items() if w == "ok"]
-    # "vendor": sessions of the ok tickers held against the vendor's own bar, how many differ, ok tickers it holds none of
+    # "vendor": sessions of the ok tickers held against the vendor's own bar, how many differ, ok tickers it holds none of;
+    # "unproven": the ok tickers it holds too little of; "undo_log": the most rows an older repair's log holds of one ticker
+    thin = {}
+    for s in sorted(s for s, w in tonight.items() if w == "ok"):
+        f = facts.get(s) or {}
+        if f.get("vendor", 0) < PROVEN * f.get("since", 0):
+            thin[s] = [f.get("vendor", 0), f["since"]]
     res = {"mode": how, "night": int(night), "ended": ended, "tickers": by, "list": st["key"][1],
            "rows": sum(f.get("rows", 0) for f in ok), "written": st["written"], "ledger": sum(f.get("ledger", 0) for f in ok),
            "vendor": [sum(f.get("vendor", 0) for f in ok), sum(f.get("vendor_off", 0) for f in ok),
                       sum(1 for f in ok if not f.get("vendor"))],
+           "unproven": thin, "raced": sum(f.get("raced", 0) for f in ok),
+           "undo_log": max((f.get("logged", 0) for f in ok), default=0),
            "refused": {s: [w, facts.get(s) or {}] for s, w in sorted(tonight.items()) if w not in ("ok", "clean")},
            "seconds": round(took, 1)}
     _log.warning("[%s]%s %s", TAG, "" if how == "on" else f" ({how})", json.dumps(res, sort_keys=True))

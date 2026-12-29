@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from api.services import bars_corrections, bars_d_basis_repair as db, bars_d_basis_served as ds, bars_rebuild
+from api.services import bars_corrections, bars_fetch as bf, bars_d_basis_repair as db, bars_d_basis_served as ds, bars_rebuild
 from api.services import bars_regrain as rg, bars_sqlite as bs, bars_vendor_check as vc, ffseed, ffseed_served as door
 from tests.test_bars_d_basis_repair import held, put
 from tests.test_history_rev_corrections import store  # noqa: F401 -- fixture
@@ -187,6 +187,79 @@ def test_a_night_cut_in_the_middle_is_finished_the_next_one(env):
     assert run()["written"] == len(STRETCH) - 20 and held("OLDX") == SERVED
 
 
+def test_the_vendors_silence_is_named_an_empty_answer_too(env):
+    """An empty vendor answer agrees with everything: it is no proof, and the line says whose it was."""
+    whole = {t: r[:4] for t, r in SERVED.items()}
+    for vendor, want in (({}, {"OLDX": [0, 30]}), (None, {"OLDX": [20, 30]}), (whole, {})):
+        seed()
+        out = run(vendor=vendor)
+        assert out["tickers"] == {"ok": 1} and out["unproven"] == want
+        env.setenv(ds.ENV, "undo")
+        run()
+        env.setenv(ds.ENV, "1")
+    env.setattr(ds, "VENDOR_FROM", 20260101)             # (a stretch from before the vendor's first day: nothing it could say)
+    assert run(vendor={})["unproven"] == {}
+
+
+@pytest.mark.parametrize("parts", [2, 4])
+def test_a_night_cut_between_two_parts_is_announced_from_its_first_day(env, parts):
+    """2 of 4 parts written, or all of them, and the process gone before the one announcement: a device's copy would keep
+    the old rows of the parts nobody told it about."""
+    was = seed()
+    env.setattr(db, "BATCH", 8)
+    rev = bs.series_meta("OLDX", "D")["history_rev"]
+    with env.context() as m:
+        m.setattr(bs, "bump_history_once", lambda acc: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            db.apply_symbol("OLDX", [(t, was[t], SERVED[t]) for t in STRETCH[:8 * parts]])
+    assert bs.series_meta("OLDX", "D")["history_rev"] == rev                      # (control) nobody was told
+    told, real = [], bs.bump_history_once
+    env.setattr(bs, "bump_history_once", lambda acc: told.append(dict(acc["hist"])) or real(acc))
+    out = run()
+    assert out["tickers"] == ({"ok": 1} if parts == 2 else {"clean": 1}) and held("OLDX") == SERVED
+    assert {("OLDX", "D"): STRETCH[0]} in told and bs.series_meta("OLDX", "D")["history_rev"] != rev
+    told.clear()                                                                  # once: not again for another list
+    env.setattr(ds, "listed", lambda: {"OLDX": ENTRY, "NEWX": ENTRY})
+    assert run()["tickers"] == {"clean": 1, "gone": 1} and told == []
+
+
+def test_a_row_that_changed_under_the_write_is_shown_and_asked_again(env):
+    seed()
+
+    def moved_meanwhile(sym):
+        put("OLDX", [(STRETCH[3], (1.0, 1.0, 1.0, 1.0, 1))])
+        return dict(SERVED)
+    v = {t: r[:4] for t, r in SERVED.items()}
+    out = ds.run(20261230, clock=lambda: datetime(2026, 12, 30, 21, 0), served=moved_meanwhile, sleep=lambda s: None,
+                 vendor=lambda *a: v)
+    assert (out["raced"], out["written"], out["rows"]) == (1, len(STRETCH) - 1, len(STRETCH))
+    assert run()["raced"] == 0 and held("OLDX") == SERVED
+    assert run() is None
+
+
+def test_three_failed_reads_in_a_row_end_the_night_and_go_last_the_next(env):
+    names = ["AAA", "BBB", "CCC", "DDD", "EEE"]
+    env.setattr(ds, "listed", lambda: {s: ENTRY for s in names})
+    for s in names:
+        seed(s)
+    reads = []
+    out = run(served={}, reads=reads)
+    assert reads == names[:3] and out["ended"] == "3 failed reads in a row" and out["tickers"] == {"served-unread": 3}
+    reads.clear()
+    assert run(reads=reads)["tickers"] == {"ok": 5} and reads == ["DDD", "EEE", "AAA", "BBB", "CCC"]
+
+
+def test_the_line_gives_the_longest_undo_log(env):
+    seed()
+    c = bs._conn()
+    with bs._WRITE_LOCK:
+        c.execute(bf._WM_UNDO_DDL)
+        c.executemany("INSERT INTO wm_rewrite_undo VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                      [("OLDX", "D", n, STRETCH[0], 1.0, 2.0, 0.5, 1.5, 7, 1.0, 2.0, 0.5, 1.5, 8) for n in range(3)])
+        c.commit()
+    assert run()["undo_log"] == 3
+
+
 def test_undo_puts_back_every_row(env):
     was = seed()
     run()
@@ -250,6 +323,9 @@ def test_the_reviewed_list():
         assert 19600101 < first <= last < 20261229 and rows >= 1 and c1 > 0 and c2 > 0, sym
     # where the SERVED rows are the doubtful ones (a share change they miss, a reassigned symbol)
     assert not {"BAM", "GYRO", "CZWI", "TCI", "FCBC"} & set(got)
+    # where the WORKER's rows are the right ones, both stores jumping on a later day (review of #6775), and two doubtful
+    assert not {"IEP", "CTBI", "PEBO", "CCBG", "BVFL", "SPVM", "UVSP", "LGL", "CLWT", "BFLR"} & set(got)
+    assert (len(got), sum(e[2] for e in got.values())) == (144, 337_038)
 
 
 def test_a_list_that_cannot_be_read_does_nothing(env, tmp_path):
