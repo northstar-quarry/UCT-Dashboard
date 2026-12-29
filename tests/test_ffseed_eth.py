@@ -419,9 +419,33 @@ def test_a_cut_build_says_so_in_one_line_and_in_its_manifest(monkeypatch, caplog
     m, _ = _build(_fake_read(t), symbols=None, clock=_stops_after(49, 50))
     assert m["counts"]["not_reached"] == 1 and "cut" not in m and _cut_lines(caplog) == [], "2%: not over it"
     m, _ = _build(_fake_read(t), symbols=None, clock=_stops_after(48, 50))
-    assert m["cut"] == {"not_reached": 2, "of": 50}
+    assert m["cut"] == {"not_read": 2, "of": 50}
     (line,) = _cut_lines(caplog)
     assert m["build"] in line and "2 of 50 tickers (4.0%)" in line and line.endswith(": T48, T49"), line
+    assert "(2 not reached in " in line and " 0 failed)" in line and "not read, or read and unproven" in line, line
+
+
+def test_a_read_that_failed_counts_as_not_read(monkeypatch, caplog):
+    """A store that is locked for some tickers leaves them out as the deadline does: loud, and never over a fuller build."""
+    order = [f"T{i:02d}" for i in range(50)]
+    t = _traded(monkeypatch, order)
+
+    def locked(*bad):
+        read = _fake_read(t)
+
+        def one(sym, *a, **kw):
+            if sym in bad:
+                raise OSError("database is locked")
+            return read(sym, *a, **kw)
+        return one
+    m, _ = _build(locked("T07"), symbols=None)
+    assert m["counts"]["error"] == 1 and "cut" not in m and _cut_lines(caplog) == [], "2%: not over it"
+    m, _ = _build(locked("T07", "T30"), symbols=None)
+    assert m["counts"]["error"] == 2 and m["counts"]["not_reached"] == 0 and m["cut"] == {"not_read": 2, "of": 50}
+    m, _ = _build(locked("T07"), symbols=None, clock=_stops_after(49, 50))
+    assert m["cut"] == {"not_read": 2, "of": 50}, "one failed and one not reached: two not read"
+    first, second = _cut_lines(caplog)
+    assert " 2 failed)" in first and first.endswith(": T07, T30") and "(1 not reached in " in second and " 1 failed)" in second
 
 
 def _next_build(monkeypatch, t, minutes, clock=None, section=""):
@@ -464,6 +488,51 @@ def test_a_cut_rebuild_never_replaces_the_sessions_fuller_packs(monkeypatch, r2,
     assert again["tfs"]["5"]["symbols"] == n - 1 and "cut" not in again
 
 
+def test_a_cut_rebuild_a_few_tickers_short_goes_out_with_its_late_prints(monkeypatch, r2):
+    """Two builds cut alike differ by a few of the least traded: only one over CUT_SHARE short of the held one is held back."""
+    store, puts = r2
+    order = [f"T{i:02d}" for i in range(60)]
+    t = _traded(monkeypatch, order)
+    _main(store)
+    main = json.loads(store["ffseed/latest.json"])
+    _next_build(monkeypatch, t, 0, _stops_after(59, 60))
+    first = eth.publish(ASOF, main)
+    assert first["tfs"]["5"]["symbols"] == 59
+    _next_build(monkeypatch, t, 30, _stops_after(57, 60))
+    assert eth.publish(ASOF, main)["build"] == first["build"], "57 of 59: over 2% fewer, held back"
+    _next_build(monkeypatch, t, 60, _stops_after(58, 60))
+    again = eth.publish(ASOF, main)
+    assert again["cut"] == {"not_read": 2, "of": 60} and again["tfs"]["5"]["symbols"] == 58, "NON-VACUITY: cut, and fewer"
+    assert json.loads(store[eth.MANIFEST_KEY])["build"] == again["build"] != first["build"], "58 of 59: it goes out"
+
+
+def test_a_rebuild_held_back_is_not_built_again_by_the_next_turn(monkeypatch, r2):
+    """The pre-open pass: the main packs are out again, these were cut and stay. The manifest that stays follows the main
+    build before, so without a note of it the builder's next turn read everything once more, minutes before the open."""
+    store, puts = r2
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    t, n = _traded(monkeypatch), len(TRADED)
+    _main(store)
+    _next_build(monkeypatch, t, 0)
+    first = eth.run_due(NOW)
+    assert first["tfs"]["5"]["symbols"] == n and eth.run_due(NOW) is None
+
+    def main_again(build):
+        main = {**json.loads(store["ffseed/latest.json"]), "build": build}
+        store["ffseed/latest.json"] = json.dumps(main).encode()
+        return main
+    main, builds = main_again("20261119T0754Z"), []
+    _next_build(monkeypatch, t, 30, _stops_after(n - 1, n))
+    cut = eth.build
+    monkeypatch.setattr(eth, "build", lambda asof, **kw: builds.append(asof) or cut(asof, **kw))
+    assert eth.publish(ASOF, main, ext="carry")["build"] == first["build"] and len(builds) == 1, "held back"
+    assert eth.owed(ASOF) is None and eth.run_due(NOW) is None and len(builds) == 1, "and nothing is built on the next turn"
+
+    main_again("20261119T0830Z")
+    _next_build(monkeypatch, t, 60)
+    assert eth.run_due(NOW)["main_build"] == "20261119T0830Z", "NON-VACUITY: another main build is another reason"
+
+
 def test_a_cut_build_goes_out_when_no_fuller_one_of_its_session_is_held(monkeypatch, r2):
     store, puts = r2
     t, n = _traded(monkeypatch), len(TRADED)
@@ -474,11 +543,11 @@ def test_a_cut_build_goes_out_when_no_fuller_one_of_its_session_is_held(monkeypa
     store[eth.MANIFEST_KEY] = json.dumps({**whole, "asof": "2026-11-17"}).encode()       # the session before's, all of them
     _next_build(monkeypatch, t, 30, _stops_after(2, n))
     first = eth.publish(ASOF, main)
-    assert first["cut"] == {"not_reached": n - 2, "of": n} and json.loads(store[eth.MANIFEST_KEY])["build"] == first["build"], \
+    assert first["cut"] == {"not_read": n - 2, "of": n} and json.loads(store[eth.MANIFEST_KEY])["build"] == first["build"], \
         "a copy of the session before answers one more session only: the cut one goes out"
     _next_build(monkeypatch, t, 60, _stops_after(3, n))
     fuller = eth.publish(ASOF, main)
-    assert fuller["cut"]["not_reached"] == n - 3 and json.loads(store[eth.MANIFEST_KEY])["build"] == fuller["build"], \
+    assert fuller["cut"]["not_read"] == n - 3 and json.loads(store[eth.MANIFEST_KEY])["build"] == fuller["build"], \
         "cut too, and fuller than the one held"
 
 

@@ -53,8 +53,9 @@ KEEP = 2
 MAX_TRIES = 2
 #: Shares a 5m bar may hold above its five minutes: the store keeps each minute's integer part (ffseed_intraday).
 TRUNCATED_SHARES = 5
-#: (2026-12-29) A CUT BUILD: over this share of its list was not read before the deadline. It says so in one log line that
-#: starts with ETH-PACKS-CUT, and its manifest carries `cut` ({"not_reached", "of"}).
+#: (2026-12-29) A CUT BUILD: over this share of its list was not read (the deadline came, or the read failed). It says so in
+#: one log line that starts with ETH-PACKS-CUT, and the main packs' manifest carries `cut` ({"not_read", "of"}). The same
+#: share is what a cut rebuild may hold less than the build devices have before it is held back (`_held_fuller`).
 CUT_SHARE = 0.02
 #: Reads take ~0.3 s a symbol in the worker's own process and a fraction of that in a clean child (ffseed_parallel WHY).
 MAX_CHILDREN = 6
@@ -488,24 +489,27 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     log.info("[ffseed-eth] built %s%s as-of %s in %.0f s: %s %s skipped %s", bid, f" {section}" if section else "",
              asof, time.monotonic() - t0, {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count,
              manifest["skipped"])
-    left = count["not_reached"]
+    left = count["not_reached"] + count["error"]       # (a read that failed leaves its ticker out as the deadline does)
     if left > CUT_SHARE * len(syms):
-        manifest["cut"] = {"not_reached": left, "of": len(syms)}
+        manifest["cut"] = {"not_read": left, "of": len(syms)}
         without = [s for s in syms if not any(s in pbs[tf]._items for tf in ETH_TFS)]
-        log.warning("ETH-PACKS-CUT %s%s as-of %s: %d of %d tickers (%.1f%%) were not read within %.0f s and have no "
-                    "extended-hours copy; the most traded without one: %s", bid, f" {section}" if section else "", asof,
-                    left, len(syms), 100.0 * left / len(syms), lim, ", ".join(without[:8]))
+        log.warning("ETH-PACKS-CUT %s%s as-of %s: %d of %d tickers (%.1f%%) were not read (%d not reached in %.0f s, %d "
+                    "failed); the most traded in no pack of this build (not read, or read and unproven): %s", bid,
+                    f" {section}" if section else "", asof, left, len(syms), 100.0 * left / len(syms),
+                    count["not_reached"], lim, count["error"], ", ".join(without[:8]))
     return manifest, packs
 
 
 def _held_fuller(held: Optional[dict], m: dict) -> bool:
     """A CUT REBUILD NEVER REPLACES A FULLER BUILD OF ITS SESSION (the pre-open publish; BUILT AGAIN, below): True when `m`
-    was cut (`CUT_SHARE`) and the packs devices hold are of the same session and hold more symbols at any timeframe; they
-    stay. The packs of an EARLIER session never do: a device reads a copy on its own session and the next one only, so the
-    session's first build goes out as far as it was read."""
+    was cut (`CUT_SHARE`), the packs devices hold are of the same session, and at any timeframe `m` holds over `CUT_SHARE`
+    fewer symbols than they do; they stay. Within that share it goes out: two builds cut alike differ by a few of the least
+    traded, and the rebuild has the late prints (the closing cross) of all the others. The packs of an EARLIER session never
+    stay: a device reads a copy on its own session and the next one only, so the session's first build goes out as far as it
+    was read."""
     if not m.get("cut") or not held or str(held.get("asof") or "") != m["asof"]:
         return False
-    return any(int((m["tfs"].get(tf) or {}).get("symbols") or 0) < int(e.get("symbols") or 0)
+    return any(int((m["tfs"].get(tf) or {}).get("symbols") or 0) < int(e.get("symbols") or 0) * (1 - CUT_SHARE)
                for tf, e in (held.get("tfs") or {}).items() if isinstance(e, dict))
 
 
@@ -651,7 +655,8 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
     manifest, then drop old builds. Raises when nothing is fit to publish, or when a timeframe in `need` (a rebuild:
     the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. A cut rebuild of a session
-    whose fuller packs are out publishes nothing and returns that manifest (`_held_fuller`). `ext` (THE EXT PACKS, only
+    whose fuller packs are out publishes nothing, is not made again for this main build, and returns the manifest that
+    stays (`_held_fuller`). `ext` (THE EXT PACKS, only
     with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`, when no row of an
     ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO)."""
     t0 = time.monotonic()
@@ -663,6 +668,9 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     if short:
         raise ffseed.SeedBuildError(f"the rebuild holds no {short} pack: the packs devices hold stay")
     if _held_fuller(base, m):
+        # done for this main build: the manifest that stays names the main build before it, so the builder's next turn
+        # (`rebuild_due`) would read everything once more, close to the open, to hold it back again
+        _rebuilt.add(f"{asof.isoformat()}/main/{main.get('build')}")
         log.warning("ETH-PACKS-CUT %s is not published: the fuller packs devices hold (%s) stay", m["build"], base["build"])
         return base
     m["main_build"] = main.get("build")         # the main build these follow (`rebuild_due`)
