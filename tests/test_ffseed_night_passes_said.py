@@ -23,7 +23,7 @@ from api.services import split_auto
 from api.services.rth_calendar import ET
 
 MON = date(2026, 12, 28)
-SWITCHES = [p[0] for p in ffseed._NIGHT_PASSES]
+SWITCHES = [p[0].split()[0] for p in ffseed._NIGHT_PASSES]     # (the label's first word is the switch)
 
 
 @pytest.fixture
