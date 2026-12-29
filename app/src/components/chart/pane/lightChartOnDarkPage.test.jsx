@@ -24,13 +24,20 @@ const block = (css, head) => {
 const ROW = block(WS, ":global(:root:not([data-theme='light'])) .widgetIntegrated.paneHeadScope[data-light-canvas]")
 /** Every light canvas a member can pick in Chart settings: a plain one, and the top of one that runs from colour to colour. */
 const LIGHT = CHART_THEMES.map((t) => [t.id, t.bgGradient?.top || t.bg]).filter(([, bg]) => bg && !isDarkCanvas(bg))
-const rgb = (v) => readColour(v).rgb
+const PAPER = block(TOKENS, ':root')
+const rgb = (v) => readColour(/^var\((--paper-[\w-]+)\)$/.test(v) ? PAPER.get(v.slice(4, -1)) : v).rgb
 const ratio = (ink, ground) => contrast(rgb(ink), rgb(ground))
 
 describe('the title row of a light chart on a dark page', () => {
   it('there are light charts to pick, and the row has inks of its own there', () => {
     expect(LIGHT.length).toBeGreaterThan(8)
     expect(ROW.size).toBeGreaterThan(8)
+    const light = block(TOKENS, '[data-theme="light"]')
+    for (const [name, v] of ROW) {
+      const own = PAPER.get(v.slice(4, -1))   // a name for a light surface, styles/tokens.css
+      expect(own, `${name}: ${v}`).toBeTruthy()
+      if (!/-ink$|^--accent$/.test(name)) expect(own, `${name} in the light theme`).toBe(light.get(name))
+    }
   })
 
   it('every app token the older rules give its words is one of them', () => {
