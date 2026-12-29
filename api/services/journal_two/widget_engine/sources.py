@@ -44,6 +44,7 @@ from api.services.journal_two import trackers as j2_trackers
 from api.services.journal_two import calendar as j2_calendar
 from api.services.journal_two.filters import _DAY, analytics_included_sql
 from api.services.journal_two.notebook_widgets import _num
+from api.services.journal_two.option_names import STRATEGY_LABELS
 from api.services.journal_two.trade_refs import trade_ref_for_row
 from api.services.journal_two.widget_engine import compile as wcompile
 from api.services.journal_two.widget_engine import measures as wmeasures
@@ -1306,16 +1307,6 @@ def _day_refs(conn: sqlite3.Connection, user_id: str, plan: dict, rows: list[dic
 # for the strategy ids this scan returned, in chunks of 500, joined back to the member's own
 # strategies (`_leg_expiry`).
 
-#: The labels `prettyStrategyType` (`lib/optionCalcs.js`) shows for each stored strategy type.
-STRATEGY_LABELS = {
-    "long_call": "Long Call", "long_put": "Long Put", "short_call": "Short Call",
-    "short_put": "Short Put", "vertical_debit_call": "Call Debit Spread",
-    "vertical_credit_call": "Call Credit Spread", "vertical_debit_put": "Put Debit Spread",
-    "vertical_credit_put": "Put Credit Spread", "calendar": "Calendar", "diagonal": "Diagonal",
-    "straddle": "Straddle", "strangle": "Strangle", "iron_condor": "Iron Condor",
-    "iron_butterfly": "Iron Butterfly", "call_butterfly": "Call Butterfly",
-    "put_butterfly": "Put Butterfly", "custom": "Custom",
-}
 DIRECTIONS = ("bullish", "bearish", "neutral")
 OPTION_STATUSES = ("open", "closed", "expired", "assigned", "rolled")
 _DIRECTION_LABELS = {"bullish": "Bullish", "bearish": "Bearish", "neutral": "Neutral"}

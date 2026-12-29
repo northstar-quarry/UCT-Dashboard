@@ -171,8 +171,8 @@ function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCo
   const exportMenu = (
     <MenuButton label="Export these trades" title="Export" icon="download" size={14} className={styles.quiet} testId="export-menu"
       items={[
-        { label: 'Export as CSV', icon: 'download', run: () => triggerExport('csv', apiParams) },
-        { label: 'Export as JSON', icon: 'download', run: () => triggerExport('json', apiParams) },
+        { label: 'Export as CSV', icon: 'download', run: () => triggerExport('csv', apiParams, settings?.tradingMode) },
+        { label: 'Export as JSON', icon: 'download', run: () => triggerExport('json', apiParams, settings?.tradingMode) },
       ]}>
       {isTouch ? null : 'Export'}
     </MenuButton>

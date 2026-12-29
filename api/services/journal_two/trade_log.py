@@ -1,0 +1,55 @@
+"""The trade log as the screen shows it, for the file a member takes with them: share trades and option trades in one list.
+
+The screen puts the two together itself (app/src/pages/journal-2-0/tabs/TradeJournalTab.jsx), from two answers of the server. The
+file used to hold the share trades alone and did not say so: an account with 44 share trades and 6 option trades exported 44 rows
+from a log that showed 50 (found 2026-12-28).
+"""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from api.services.journal_two import options as options_service
+from api.services.journal_two import trades as trades_service
+from api.services.journal_two.calculations import hold_days
+from api.services.journal_two.filters import FilterSpec
+from api.services.journal_two.option_names import option_face
+from api.services.journal_two.timeutil import compute_trading_day_et
+
+Kind = Literal["all", "shares", "options"]
+
+
+def option_row(s: dict) -> dict[str, Any]:
+    """A finished option trade in the shape of a share trade (the screen's `optionClosedToRow`), with its legs. `symbol` is the name
+    the log shows; `underlying` is the stock; `shares` counts contracts and the prices are the premium of one."""
+    face = option_face(s)
+    return {
+        "id": s["id"], "accountId": s.get("accountId"), "isOption": True, "symbol": face["symbol"], "underlying": s.get("underlying"),
+        "side": face["side"], "strategyType": s.get("strategyType"), "result": s.get("result"), "shares": face["contracts"],
+        "entryPrice": face["entryPrice"], "entryDate": s.get("entryDate"), "exitPrice": face["exitPrice"], "exitDate": s.get("closedAt"),
+        "pnlDollar": s.get("pnlDollar"), "pnlDollarNet": s.get("pnlDollar"),      # an option's result is stored after its fees
+        "fees": (s.get("fees") or 0) + (s.get("exitFees") or 0), "pnlPercent": s.get("pnlPercent"), "rMultiple": s.get("rMultiple"),
+        "holdDays": hold_days(s["entryDate"], s["closedAt"]) if s.get("entryDate") and s.get("closedAt") else None, "setup": s.get("setup"), "mistakeTags": [], "emotionTags": [],
+        "notes": s.get("notes"), "source": s.get("source"), "tradeRef": s.get("tradeRef"), "legs": s.get("legs") or [],
+    }
+
+
+def _closed(row: dict) -> tuple[str, str]:
+    return compute_trading_day_et(row.get("exitDate")) or "", str(row.get("exitDate") or "")
+
+
+def log_rows(user_id: str, *, account_id: str | None, spec: FilterSpec, kind: Kind = "all") -> list[dict[str, Any]]:
+    """Every row of the log for a filter, newest entry first. The dates ask for the New York day a trade was closed, for both kinds.
+
+    "Last N trades" are the newest N of both kinds together. A caller that asks for a page (`limit`) gets share trades alone: the
+    pages are the table's."""
+    shares = [] if kind == "options" else trades_service.list_trades_for_user(user_id, account_id=account_id, spec=spec)[0]
+    if kind == "shares" or spec.limit is not None:
+        return shares
+    unranged = spec.model_copy(update={"date_from": None, "date_to": None, "last_n": None})   # the list ranges on the day of entry
+    options = [option_row(s) for s in options_service.list_strategies(user_id, account_id=account_id, spec=unranged) if s["status"] != "open"]
+    if spec.date_from or spec.date_to:
+        options = [r for r in options if (day := _closed(r)[0]) and day >= (spec.date_from or "") and day <= (spec.date_to or "9999")]
+    rows = [*shares, *options]
+    if spec.last_n is not None:
+        rows = sorted(rows, key=_closed, reverse=True)[:spec.last_n]
+    return sorted(rows, key=lambda r: str(r.get("entryDate") or ""), reverse=True)

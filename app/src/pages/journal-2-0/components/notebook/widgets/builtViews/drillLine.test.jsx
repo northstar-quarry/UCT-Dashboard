@@ -16,7 +16,7 @@ describe('one row behind a figure, in the columns every kind shares', () => {
     expect(drillLine('trading_days', { day: '2025-12-24', net: -9, trades: 1 }, ASOF)).toMatchObject({ name: 'Dec 24, 2025', part: '1 trade', net: -9, href: '/journal-2-0/calendar/2025-12-24' })
     expect(drillLine('open_positions', { symbol: 'AMD', side: 'Short', setup: 'VCP', daysOpen: 1, riskDollars: 780, hasStop: true }, ASOF)).toMatchObject({ name: 'AMD', tag: 'Short', part: '1 day', last: '$780.00 at risk', net: null, href: '/journal-2-0/position/AMD' })
     expect(drillLine('open_positions', { symbol: 'AMD', hasStop: false }, ASOF).last).toBe('No stop')
-    expect(drillLine('options_strategies', { strategyId: 'o1', label: 'SPY', label2: 'Call Debit Spread', day: '2026-12-18', net: 4, r: 1 }, ASOF)).toMatchObject({ name: 'SPY', tag: 'Call debit spread', href: '/journal?j2tab=journal&openTrade=o1' })
+    expect(drillLine('options_strategies', { strategyId: 'o1', label: 'SPY', label2: 'Call debit spread', day: '2026-12-18', net: 4, r: 1 }, ASOF)).toMatchObject({ name: 'SPY', tag: 'Call debit spread', href: '/journal?j2tab=journal&openTrade=o1' })
     expect(drillLine('options_strategies', { strategyId: 'o1', label: 'SPY', open: true }, ASOF)).toMatchObject({ why: 'Open', net: null, href: null })
     expect(drillLine('notes', { noteId: 'n1', label: '', day: '2026-12-18' }, ASOF)).toMatchObject({ name: 'Untitled note', last: 'Dec 18', href: '/journal/notebook?note=n1' })
     expect(drillLine('routine_history', { day: '2026-12-18', label: 'Morning', stateLabel: 'Done' }, ASOF)).toMatchObject({ name: 'Dec 18', part: 'Done', why: 'Morning' })

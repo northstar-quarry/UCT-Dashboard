@@ -1,4 +1,5 @@
-// The trades a member is looking at, as a file: the filter bar's Export, and on a board the menu of the trade log's card.
+// The trades a member is looking at, as a file: the filter bar's Export, and on a board the menu of the trade log's card. Share trades
+// and option trades, as the log lists them; an account that trades only one of the two (its `tradingMode`) gets that one.
 
 /**
  * Build the server-authoritative export URL for the ACTIVE scope. `apiParams`
@@ -15,9 +16,10 @@
  * page (the B5 pagination leak). Omitting them leaves `spec.limit` None on the
  * server → unbounded.
  */
-function buildExportUrl(format, apiParams) {
+function buildExportUrl(format, apiParams, tradingMode) {
   const params = new URLSearchParams()
   params.set('format', format)
+  if (tradingMode === 'shares' || tradingMode === 'options') params.set('kind', tradingMode)
   for (const [k, v] of Object.entries(apiParams || {})) {
     if (k === 'limit' || k === 'offset') continue
     if (v == null || v === '') continue
@@ -31,9 +33,9 @@ function buildExportUrl(format, apiParams) {
  * server-authoritative file (the backend's `Content-Disposition: attachment`
  * names it). Same-origin GET → the session cookie rides along.
  */
-export function triggerExport(format, apiParams) {
+export function triggerExport(format, apiParams, tradingMode) {
   const a = document.createElement('a')
-  a.href = buildExportUrl(format, apiParams)
+  a.href = buildExportUrl(format, apiParams, tradingMode)
   a.rel = 'noopener'
   document.body.appendChild(a)
   a.click()

@@ -12,6 +12,7 @@
  * Positive net_entry = net debit (paid). Negative = net credit (received).
  */
 
+import { holdDays } from '../../../lib/journal-2-0/calculations'
 import { todayET } from './calendar'
 
 export function sideSign(side) {
@@ -257,11 +258,9 @@ export function optionFits(strategy, { symbol, exact = false, sides, setups, tag
  */
 export function optionClosedToRow(s) {
   const face = strategyFace(s)
-  let holdDays = null
-  if (s.entryDate && s.closedAt) {
-    const dd = (new Date(s.closedAt) - new Date(s.entryDate)) / 86_400_000
-    if (Number.isFinite(dd)) holdDays = Math.max(0, Math.round(dd))
-  }
+  // As a share trade is counted. ⚰️ Rounded here, a trade logged with only its days (opened at midnight, closed at noon) was held one
+  // day too many, and one opened and closed on the same day "1d".
+  const held = s.entryDate && s.closedAt ? holdDays(s.entryDate, s.closedAt) : null
   return {
     id: s.id,
     accountId: s.accountId,
@@ -282,7 +281,7 @@ export function optionClosedToRow(s) {
     fees: (s.fees || 0) + (s.exitFees || 0),
     pnlPercent: s.pnlPercent,                 // fraction (same as share trades)
     rMultiple: s.rMultiple,
-    holdDays,
+    holdDays: Number.isFinite(held) ? held : null,
     setup: s.setup,
     originalStop: null,
     source: s.source,

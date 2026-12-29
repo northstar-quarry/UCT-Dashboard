@@ -28,7 +28,7 @@ import useFitColumns from '../lib/fitColumns'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import { optionClosedToRow } from '../lib/optionCalcs'
 import { sendJson } from '../lib/sendJson'
-import { FORMER_TRADE_DEFAULTS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, everyMatch, optionInScope } from '../lib/tradeLog'
+import { FORMER_TRADE_DEFAULTS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, closedLast, everyMatch, optionInScope } from '../lib/tradeLog'
 import BrokerImportingBanner from '../components/BrokerImportingBanner'
 import ColumnsPicker from '../components/ColumnsPicker'
 import DeleteAllModal from '../components/DeleteAllModal'
@@ -67,17 +67,17 @@ export default function TradeJournalTab({ settings }) {
   const withOptions = mode !== 'shares'
 
   // A board's range has a name ("90 days", "Last 20 trades"); the server answers with the days it came to. The closed options are added
-  // here, so they are held to the same days: for "last N trades", back to the oldest of the N.
-  const scope = useMemo(() => {
-    if (!onBoard) return ownScope
-    const oldest = days?.lastN ? trades.reduce((a, t) => { const d = String(t.exitDate || '').slice(0, 10); return d && (!a || d < a) ? d : a }, null) : null
-    return { ...ownScope, exact: true, from: days?.from ?? oldest, to: days?.to ?? null }
-  }, [onBoard, ownScope, days, trades])
-  const options = useMemo(() => strategies.map(optionClosedToRow), [strategies])
-  const all = useMemo(
-    () => [...(withShares ? trades : NONE), ...(withOptions ? options.filter((r) => optionInScope(r, scope)) : NONE)],
-    [withShares, withOptions, trades, options, scope],
+  // here, so they are held to the same days; "the last 20" are the newest 20 of both kinds together (trade_log.py, for the file).
+  const scope = useMemo(
+    () => (onBoard ? { ...ownScope, exact: true, from: days?.from ?? null, to: days?.to ?? null } : ownScope),
+    [onBoard, ownScope, days],
   )
+  const options = useMemo(() => strategies.map(optionClosedToRow), [strategies])
+  const lastN = onBoard ? days?.lastN : null
+  const all = useMemo(() => {
+    const both = [...(withShares ? trades : NONE), ...(withOptions ? options.filter((r) => optionInScope(r, scope)) : NONE)]
+    return lastN ? both.sort(closedLast).slice(0, lastN) : both
+  }, [withShares, withOptions, trades, options, scope, lastN])
   // Shares and options are two answers: the figures over the list wait for both.
   const waiting = (withShares && isLoading) || (withOptions && optionsLoading)
   const none = !waiting && !failed && !all.length
@@ -105,7 +105,11 @@ export default function TradeJournalTab({ settings }) {
   }, [found, onBoard, setSearch])
 
   // A trade's own page walks to the one before and after it, among the same trades: it reads the filter from its address.
-  const query = onBoard ? `?${scopeToSearchParams(scope)}` : location.search
+  const query = useMemo(() => {
+    if (!onBoard) return location.search
+    const since = lastN && all.length ? String(all[all.length - 1].exitDate || '').slice(0, 10) || null : null
+    return `?${scopeToSearchParams(since ? { ...scope, from: since } : scope)}`
+  }, [onBoard, location.search, lastN, all, scope])
   const hrefOf = useCallback((t) => `/journal-2-0/trade/${t.id}${query}`, [query])
 
   // ── The columns, and the card's menu ──
@@ -120,10 +124,10 @@ export default function TradeJournalTab({ settings }) {
   useCardMenu(useMemo(() => [
     !isPhone && { label: 'Choose columns', icon: 'columns', run: setColumnsAt },
     // the page's filter bar has these two already
-    onBoard && { label: 'Export as CSV', icon: 'download', off: empty, run: () => triggerExport('csv', params) },
-    onBoard && { label: 'Export as JSON', icon: 'download', off: empty, run: () => triggerExport('json', params) },
+    onBoard && { label: 'Export as CSV', icon: 'download', off: empty, run: () => triggerExport('csv', params, mode) },
+    onBoard && { label: 'Export as JSON', icon: 'download', off: empty, run: () => triggerExport('json', params, mode) },
     withShares && { label: 'Delete all trades', icon: 'trash', danger: true, line: true, off: empty, run: () => setDeleting(true) },
-  ].filter(Boolean), [isPhone, onBoard, withShares, empty, params]))
+  ].filter(Boolean), [isPhone, onBoard, withShares, empty, params, mode]))
 
   // Written on the row at once; a save that fails puts the row back.
   const pickSetup = useCallback(async (trade, setup) => {
@@ -170,7 +174,7 @@ export default function TradeJournalTab({ settings }) {
         <ColumnsPicker opener={columnsAt} columns={columns} hiddenKeys={hiddenKeys} noRoom={fit.out} onToggle={toggleColumn} onReorder={reorderColumns} onReset={resetColumns} onClose={closeColumns} />
       )}
       <OutOfCard>
-        {deleting && <DeleteEverything onConfirm={deleteAll} onClose={() => setDeleting(false)} />}
+        {deleting && <DeleteEverything optionsStay={options.length > 0} onConfirm={deleteAll} onClose={() => setDeleting(false)} />}
         <TradeDrawer trade={opened || named} accountId={accountId} onClose={() => { setOpened(null); setAsked(null) }} />
         <Toast message={toast?.message} tone={toast?.tone} onDismiss={() => setToast(null)} />
       </OutOfCard>

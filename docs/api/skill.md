@@ -470,7 +470,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/chart-plan/benchmarks` | paid | member-workspace | symbol |
 | GET | `/api/j2/community/positions` | member | member-workspace |  |
 | GET | `/api/j2/community/traders` | member | member-workspace |  |
-| GET | `/api/j2/community/trades` | member | member-workspace | limit=500 |
+| GET | `/api/j2/community/trades` | member | member-workspace | limit=500, trader |
 | GET | `/api/j2/data-version` | member | member-workspace |  |
 | GET | `/api/j2/earnings-prep/soon` | paid | member-workspace |  |
 | GET | `/api/j2/entry-context` | paid | member-workspace | symbol (required), entryDay (required) |
@@ -604,7 +604,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/trader-blocks/rules/{rule_id}/versions` | paid | member-workspace | {rule_id} |
 | GET | `/api/j2/trades` | member | member-workspace | account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/trades/attachments/{user_id_param}/{ref_dir}/{filename}` | member | member-workspace | {user_id_param}, {ref_dir}, {filename} |
-| GET | `/api/j2/trades/export` | member | member-workspace | format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
+| GET | `/api/j2/trades/export` | member | member-workspace | format=csv, account_id, kind=all, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset |
 | GET | `/api/j2/trades/{trade_id}` | member | member-workspace | {trade_id} |
 | GET | `/api/j2/trades/{trade_id}/adherence` | member | member-workspace | {trade_id} |
 | GET | `/api/j2/trades/{trade_id}/attachments` | member | member-workspace | {trade_id} |
@@ -679,7 +679,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/oi-snapshot/lookup` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), snap_date |
 | GET | `/api/oi-snapshot/lookup-asof` | paid | options-flow | sym (required), cp (required), strike (required), exp (required), on_or_before (required) |
 | GET | `/api/options-screener/iv-percentile` | paid | options-analytics |  |
-| GET | `/api/options-screener/iv-rank` | paid | options-analytics |  |
+| GET | `/api/options-screener/iv-rank` | paid | options-analytics | min_open_interest=0 |
 | GET | `/api/options-screener/more-strategies` | paid | options-analytics |  |
 | GET | `/api/options-screener/more/{name}` | paid | options-analytics | {name}, underlyings, limit=50 |
 | GET | `/api/options-screener/multi-leg` | paid | options-analytics | underlyings, limit=50 |
@@ -863,7 +863,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/screener/grammar` | paid | screener |  |
 | GET | `/api/screener/history` | paid | screener |  |
 | GET | `/api/screener/history/{column}` | paid | screener | {column}, symbols (required), span=5Y, group |
-| GET | `/api/screener/layout-gallery` | paid | screener | boards=False |
+| GET | `/api/screener/layout-gallery` | paid | screener | boards=False, kind |
 | GET | `/api/screener/meta` | paid | screener |  |
 | GET | `/api/screener/methodology` | paid | screener | column |
 | GET | `/api/screener/row/{ticker}` | paid | screener | {ticker}, columns |

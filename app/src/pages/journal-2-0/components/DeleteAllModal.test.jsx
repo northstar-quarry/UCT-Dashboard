@@ -61,6 +61,9 @@ describe('DeleteAllModal', () => {
     expect(screen.getByText(/all 1,236 closed trades in your Journal, in every account/)).toBeInTheDocument()
     rerender(<DeleteAllModal tradeCount={null} onConfirm={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByText(/deletes every closed trade in your Journal/)).toBeInTheDocument()
+    expect(screen.getByText(/undone\. Open positions stay\.$/)).toBeInTheDocument()
+    rerender(<DeleteAllModal tradeCount={5} optionsStay onConfirm={vi.fn()} onClose={vi.fn()} />)      // the log lists them too, and they are not deleted
+    expect(screen.getByText(/Option trades and open positions stay\.$/)).toBeInTheDocument()
   })
 
   it('Esc closes the modal', () => {

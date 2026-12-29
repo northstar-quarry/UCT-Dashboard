@@ -121,14 +121,16 @@ describe('which trades', () => {
     expect(heads.slice(0, 4)).toEqual(all ? ['Symbol', 'Side', 'Account', 'Entry date'] : ['Symbol', 'Side', 'Entry date', 'Exit date'])
     if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Swing IRA', 'Robinhood', 'Swing IRA'])
   })
-  it('for "last 20 trades" the options go back to the oldest of the twenty', async () => {
-    days = { lastN: 20, from: null, to: null }
-    trades = [share('t1', 'AAPL', { exitDate: '2026-06-10' }), share('t2', 'NVDA', { exitDate: '2026-06-05' })]
+  it('"last 3 trades" are the newest three of shares and options together, and a trade opens among those', async () => {
+    days = { lastN: 3, from: null, to: null }
+    trades = [share('t1', 'AAPL', { exitDate: '2026-06-10' }), share('t2', 'NVDA', { exitDate: '2026-06-05' }), share('t3', 'MSFT', { exitDate: '2026-06-01' })]
     strategies = [option('in', 'TSLA', '2026-06-06'), option('out', 'AMD', '2026-06-04')]
-    log({ view: { range: 'last20' } })
+    log({ view: { range: 'last3' } })
     await loaded()
-    await waitFor(() => expect(names()).toHaveLength(3))
-    expect(names().join()).toContain('TSLA')
+    await waitFor(() => expect(names()).toEqual(['AAPL', expect.stringMatching(/^TSLA /), 'NVDA']))
+    expect(figure('Trades')).toBe('3')
+    await userEvent.setup().click(screen.getByRole('link', { name: 'AAPL' }))
+    expect(new URLSearchParams(at().split('?')[1]).get('sc_from')).toBe('2026-06-05')
   })
   it('a share trade opens on its own page, carrying the filter it was found under', async () => {
     log({ route: '/journal/trades?seg=closed&sc_sym=AA' })
@@ -159,7 +161,7 @@ describe('the menu of its card', () => {
     await loaded()
     expect(words(await menu())).toEqual(['Choose columns', 'Export as CSV', 'Export as JSON', 'Delete all trades'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Export as CSV' }))
-    expect(world.exported).toEqual([['csv', { range: '30d' }]])
+    expect(world.exported).toEqual([['csv', { range: '30d' }, 'both']])      // the file holds what this account's log holds
   })
   it('on a phone there are no columns to choose', async () => {
     world.phone = true

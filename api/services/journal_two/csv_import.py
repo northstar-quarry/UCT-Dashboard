@@ -250,6 +250,9 @@ def parse_pre_matched(headers: list[str], rows: list[list[str]]) -> ParseResult:
         symbol = normalize_symbol(get("symbol"))
         if not symbol:
             errors.append(ParseError(i, "symbol is required"))
+        elif " " in symbol:
+            # an option trade of our own export, "PLTR Feb 19 $78P": saved as shares it would be a stock nobody can look up
+            errors.append(ParseError(i, f"'{get('symbol')}' is an option trade, and this file adds share trades. Add it with Log trade, Log option strategy"))
 
         side_raw = get("side")
         side_norm = _norm_side(side_raw)       # also Buy and Sell, B and S: how the trade was opened

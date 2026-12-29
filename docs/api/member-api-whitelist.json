@@ -2587,7 +2587,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "limit=500",
+      "params": "limit=500, trader",
       "path": "/api/j2/community/trades",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -3659,7 +3659,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "format=csv, account_id, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
+      "params": "format=csv, account_id, kind=all, date_from, date_to, symbol, sides, setups, tags, mistakes, emotions, range, symbol_exact=False, limit, offset",
       "path": "/api/j2/trades/export",
       "rate_limit_family": "member-workspace",
       "tier": "member"
@@ -4259,7 +4259,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "",
+      "params": "min_open_interest=0",
       "path": "/api/options-screener/iv-rank",
       "rate_limit_family": "options-analytics",
       "tier": "paid"
@@ -5731,7 +5731,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "boards=False",
+      "params": "boards=False, kind",
       "path": "/api/screener/layout-gallery",
       "rate_limit_family": "screener",
       "tier": "paid"
@@ -6977,7 +6977,10 @@
       "tier": "member"
     }
   ],
-  "excluded_no_rate_family": [],
+  "excluded_no_rate_family": [
+    "/api/alert-sounds",
+    "/api/alert-sounds/{sound_id}/audio"
+  ],
   "personal_token": [
     {
       "method": "POST",
