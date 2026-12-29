@@ -117,7 +117,7 @@ function remove(did, again) {
 /** Which alerts follow the lines in `ids`? (The list, when no chart has read it yet: one request.) */
 async function lookUp(ids) {
   const list = _list || await fetch('/api/watchlist-alerts').then((r) => { if (!r?.ok) throw new Error('refused'); return r.json() })
-  const theirs = (Array.isArray(list) ? list : []).filter((a) => a?.is_active && a.drawing_id && ownsBoundId(a.drawing_id) && ids.has(parseBoundId(a.drawing_id).drawingId))
+  const theirs = (Array.isArray(list) ? list : []).filter((a) => a?.is_active && a.drawing_id && ids.has(parseBoundId(a.drawing_id).drawingId))
   for (const a of theirs) { _seen.add(a.drawing_id); _boardLines.add(a.drawing_id) }
   if (theirs.length) linesLeft()
 }

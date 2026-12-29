@@ -11,6 +11,8 @@
  *   D11    deleted while a write for it is in the air, the ticker left at once
  *   D12    a refused delete: again after 5 and 30 seconds, not once the line is back
  *   D13    a refused move, the ticker left: again after 5 and 30 seconds, not once it moved elsewhere
+ *   D14    a chart with a list of its own loses a line that is on a board: the alert stays; on none: it goes
+ *   D15    "undo" of a line just drawn, "redo" of a deletion: the alert goes
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
@@ -113,6 +115,10 @@ it('D7 two alerts on two levels of one line: both go', async () => {
   alertOn('GGG', `${did}#0.5`, 105); alertOn('GGG', `${did}#0.618`, 106.18)
   await rest(); await reread()
   expect(h.result.current.alerts).toHaveLength(2)
+  const other = lineWithAlert('GGG', 120)
+  await reread()
+  act(() => { store.removeDrawing('GGG', other) }); await rest(400)
+  expect(deletes(), 'another line deleted: these two stay').toEqual([other])
   sent = []
   act(() => { store.removeDrawing('GGG', did) }); await rest(400)
   expect(deletes().sort()).toEqual([`${did}#0.5`, `${did}#0.618`])
@@ -186,6 +192,27 @@ it('D11 deleted while a move of it is in the air, the ticker left at once: one d
   expect(sent).toHaveLength(1)
   await rest(500)
   expect(sent.map((s) => s.method)).toEqual(['PATCH', 'DELETE']); expect(still()).toEqual([])
+})
+it.each([['on a board', true], ['on none', false]])('D14 a chart with a list of its own loses a line that is %s', async (_, there) => {
+  let did = 'own1'
+  if (there) act(() => { did = store.addDrawing('TTT', flat(119)) })
+  alertOn('TTT', did, 119); list = [...list, { ...list[0], id: ++id, drawing_id: 'other', target_price: 90 }]
+  const own = [{ id: did, ...flat(119) }, { id: 'other', ...flat(90) }]
+  const h = renderHook(({ drawings }) => useBoundDrawingAlerts({ sym: 'TTT', drawings, tf: '5', etOffset: 0, getBars }), { initialProps: { drawings: own } })
+  await rest()
+  expect(h.result.current, 'NON-VACUITY: the alerts are known').toHaveLength(2)
+  h.rerender({ drawings: own.slice(1) }); await rest(400)
+  expect(deletes()).toEqual(there ? [] : [did])
+})
+it('D15 "undo" of a line just drawn, and "redo" of a deletion', async () => {
+  const h = chart('UUU'), a = lineWithAlert('UUU', 120), b = lineWithAlert('UUU', 121)
+  await known(h, a, b)
+  act(() => { store.undo('UUU') }); await rest(400)
+  expect(deletes()).toEqual([b])
+  act(() => { store.removeDrawing('UUU', a); store.undo('UUU') }); await rest(400)
+  expect(deletes(), 'deleted and taken back at once: the alert stays').toEqual([b])
+  act(() => { store.redo('UUU') }); await rest(400)
+  expect(deletes()).toEqual([b, a]); expect(still()).toEqual([])
 })
 /** From here the clock is the test's. */
 const later = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
