@@ -3,7 +3,8 @@
  *   - Closed trades: the running result of the trades this page counts.
  *   - Account balance: the connected account, with its return, deposits and fees (PerformancePanel).
  *   - Account value: what the broker reported at the end of each day.
- * The last two are offered only to a member who has a connected account. The choice is remembered on this computer.
+ * The last two are offered only to a member who has a connected account, and to them also before their first closed trade.
+ * The choice is remembered on this computer.
  */
 import { useMemo, useState } from 'react'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
@@ -36,11 +37,11 @@ export default function EquityChart({ equity, performance, tradeCount }) {
   const { accountId, account, accounts } = useJ2SelectedAccount()
   const [picked, setPicked] = useState(remembered)
   const lines = [
-    'closed',
+    ...(tradeCount > 0 ? ['closed'] : []),
     ...(accountId && account?.balanceSource === 'broker' ? ['balance'] : []),
     ...((accounts || []).some((a) => a.balanceSource === 'broker') ? ['value'] : []),
   ]
-  const line = lines.includes(picked) ? picked : 'closed'
+  const line = lines.includes(picked) ? picked : lines[0]
   const pick = (v) => {
     setPicked(v)
     try { window.localStorage.setItem(LINE_KEY, v) } catch { /* the choice holds until the page is left */ }
@@ -49,6 +50,7 @@ export default function EquityChart({ equity, performance, tradeCount }) {
     ? <ChoiceMenu ariaLabel="Equity line" value={line} options={lines.map((v) => ({ value: v, label: LINES[v] }))} onChange={pick} />
     : null
 
+  if (!line) return null
   if (line === 'balance') return <PerformancePanel accountId={accountId} account={account} menu={menu} />
   if (line === 'value') return <AccountValue menu={menu} />
   return <ClosedTrades equity={equity} performance={performance} tradeCount={tradeCount} menu={menu} />

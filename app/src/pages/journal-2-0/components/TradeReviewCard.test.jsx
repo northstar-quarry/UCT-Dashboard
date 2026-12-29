@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { CardMenuContext } from '../lib/cardMenu'
+import { VoiceContext } from '../../../context/VoiceContext'
 import TradeReviewCard from './TradeReviewCard'
 
 // The running year is left out of a date in words, and the dates here are of 2026.
@@ -35,6 +37,17 @@ describe('TradeReviewCard', () => {
     render(<TradeReviewCard review={{ id: 'r1', body: 'hi' }} isLoading />)
     expect(screen.getByText('hi')).toBeInTheDocument()
     expect(screen.queryByText('Compass is writing the review…')).toBeNull()
+  })
+
+  it('only one that was written just now is read aloud: opening an old trade starts no sound', async () => {
+    const voice = { getPlayGen: () => 1, status: 'idle', mode: null, playWhenCurrent: vi.fn() }
+    globalThis.fetch = vi.fn(async (url) => ({ ok: true, json: async () => ({ proactive_speak: true, enabled: true }), blob: async () => new Blob(['x']), url }))
+    globalThis.URL.createObjectURL = () => 'blob:1'
+    const card = (fresh) => <MemoryRouter><VoiceContext.Provider value={voice}><TradeReviewCard review={{ id: 'r-old', body: 'hi' }} fresh={fresh} /></VoiceContext.Provider></MemoryRouter>
+    const { rerender } = render(card(false))
+    expect(fetch).not.toHaveBeenCalled()
+    rerender(card(true))
+    await waitFor(() => expect(voice.playWhenCurrent).toHaveBeenCalledTimes(1))
   })
 
   it('clicking helpful fires onFeedback("helpful")', async () => {

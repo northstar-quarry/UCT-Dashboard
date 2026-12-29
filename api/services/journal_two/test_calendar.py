@@ -1045,6 +1045,26 @@ def test_get_calendar_account_basis_uses_equity_series(db_conn, monkeypatch):
     assert round(by_date["2026-06-03"]["pnlDollar"], 2) == -300.0
 
 
+def test_account_basis_names_every_day_with_a_closed_trade(db_conn, monkeypatch):
+    """`days` are the days with a balance. The totals count a trade closed on any other day too, so the page can add up a week
+    of its own from `closedDays` and gets what the month says."""
+    import api.services.journal_two.calendar as cal
+    uid = "u-gap"
+    _add_user(db_conn, uid, "gap@example.com")
+    acct_id = _add_broker_account(db_conn, uid)
+    for day, pnl, result in (("2026-06-02", 120.0, "Win"), ("2026-06-04", -50.0, "Loss")):
+        tid = _add_trade(db_conn, uid, exit_date_iso=f"{day}T18:00:00+00:00", pnl=pnl, result=result, trading_day_et=day)
+        db_conn.execute("UPDATE j2_trades SET account_id = ? WHERE id = ?", (acct_id, tid))
+    monkeypatch.setattr(cal, "_load_equity_series", lambda u, a, conn=None: [
+        {"date": "2026-06-01", "equity": 100000.0}, {"date": "2026-06-02", "equity": 100500.0}])      # none on the 4th
+    out = cal.get_calendar(uid, view="month", year=2026, month=6, account_id=acct_id, basis="account", conn=db_conn)
+    assert [d["date"] for d in out["days"]] == ["2026-06-02"]
+    assert [(d["date"], d["tradeCount"], d["winners"], d["losers"]) for d in out["closedDays"]] == [
+        ("2026-06-02", 1, 1, 0), ("2026-06-04", 1, 0, 1)]
+    assert out["totals"]["tradeCount"] == sum(d["tradeCount"] for d in out["closedDays"]) == 2
+    assert "closedDays" not in cal.get_calendar(uid, view="month", year=2026, month=6, account_id=acct_id, conn=db_conn)
+
+
 def test_get_calendar_account_basis_falls_back_when_empty(db_conn, monkeypatch):
     import api.services.journal_two.calendar as cal
     uid = "u-fb"

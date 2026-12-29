@@ -59,10 +59,11 @@ export const activeStop = (p) =>
  *  (ORCL: stop 126.005 vs entry 126.0049). A real one is never within a tenth of a cent. */
 const atEntry = (stop, entry) => Math.abs(stop - entry) <= Math.max(0.001, Math.abs(entry) * 1e-5)
 
-/** Whether the stop a TRADE was opened with is one. The server's rule (api/services/placeholder_stop.py): 0 is stored for a trade
- *  logged without a stop, the entry price for a broker's import. */
+/** Whether the stop a TRADE was opened with is one. The server's rule (api/services/placeholder_stop.py had_no_stop): 0 is stored for a
+ *  trade logged without a stop, the entry price for a broker's import. On a share that costs a cent or two a tenth of a cent is a real
+ *  stop: what counts as "at the entry" is never more than 0.02% of the price. */
 export const isStop = (stop, entry) =>
-  Number.isFinite(stop) && Number.isFinite(entry) && stop > 0 && entry > 0 && !atEntry(stop, entry)
+  Number.isFinite(stop) && Number.isFinite(entry) && stop > 0 && entry > 0 && (!atEntry(stop, entry) || Math.abs(stop - entry) > entry * 2e-4)
 
 /**
  * Broker imports have no stop; the NOT-NULL stop_price column is seeded with

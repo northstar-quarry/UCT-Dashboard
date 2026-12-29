@@ -2,14 +2,15 @@ import { beforeEach, describe, it, expect, vi, afterEach } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import CoachPiece from './CoachPiece'
 import { CardMenuContext } from '../../lib/cardMenu'
+import { forgetOutliving } from '../../hooks/useOutliving'
 
 // The running year is left out of a date in words, and the dates here are of 2026.
-beforeEach(() => { vi.setSystemTime(new Date('2026-12-28T17:00:00Z')) })
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-28T17:00:00Z')); forgetOutliving() })
 afterEach(() => { vi.useRealTimers() })
 
 const NONE = { items: [], drafting: false, failed: null }
 const props = (over = {}) => ({
-  name: 'review', when: 'Week of Dec 14', writtenAt: '2026-12-21T03:30:00Z', text: 'You **waited**.\n\n- Net P&L: +$842', feedback: null,
+  id: 'r1', name: 'review', when: 'Week of Dec 14', writtenAt: '2026-12-21T03:30:00Z', text: 'You **waited**.\n\n- Net P&L: +$842', feedback: null,
   onFeedback: vi.fn(), onRegenerate: vi.fn(), onForget: vi.fn(), about: 'x', drafts: NONE, ...over,
 })
 const menu = () => { fireEvent.click(screen.getByRole('button', { name: /^Options for this / })); return screen.getByRole('menu') }
@@ -64,6 +65,23 @@ describe('CoachPiece', () => {
     expect(within(menu()).getByRole('menuitem', { name: 'Write it again' })).toBeDisabled()
     done()
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  })
+
+  it('it is still being written again when the piece is opened a second time, and only that one', async () => {
+    let fail
+    const onRegenerate = vi.fn(() => new Promise((_, no) => { fail = no }))
+    const { unmount } = render(<CoachPiece {...props({ onRegenerate })} />)
+    choose('Write it again')
+    unmount()
+    const other = render(<CoachPiece {...props({ id: 'r0' })} />)
+    expect(screen.queryByRole('status')).toBeNull()
+    other.unmount()
+    render(<CoachPiece {...props({ onRegenerate })} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Compass is writing the review again…')
+    expect(within(menu()).getByRole('menuitem', { name: 'Write it again' })).toBeDisabled()
+    fail(new Error('500'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The review could not be written again. This one is still yours.')
+    expect(onRegenerate).toHaveBeenCalledTimes(1)
   })
 
   it.each([

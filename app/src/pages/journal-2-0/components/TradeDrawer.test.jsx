@@ -125,18 +125,20 @@ describe('Compass review', () => {
   it('is for paid members, asks for this strategy and shows what came back', async () => {
     open(); expect(screen.queryByText('Compass review')).toBeNull()
   })
+  // once the server has said that there is none yet
+  const ask = async () => { const b = screen.getByRole('button', { name: 'Review this trade' }); await waitFor(() => expect(b).toBeEnabled()); fireEvent.click(b) }
   it('asks once for this strategy', async () => {
     paid.on = true; answer({ id: 'r1', body: 'The spread did its job.' }); open()
-    fireEvent.click(screen.getByRole('button', { name: 'Review this trade' }))
+    await ask()
     expect(await screen.findByText('The spread did its job.')).toBeInTheDocument()
-    const [url, sent] = global.fetch.mock.calls.find(([u]) => String(u).includes('trade-reviews'))
+    const [url, sent] = global.fetch.mock.calls.find(([u, o]) => String(u).includes('trade-reviews') && o?.method === 'POST')
     expect(url).toBe('/api/j2/accounts/a1/coach/trade-reviews/generate')
     expect(JSON.parse(sent.body)).toEqual({ trade_id: 'strat_7' })
   })
   it('an answer that is an error is said, not drawn as an empty review', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     paid.on = true; answer({ error: 'trade strat_7 not found' }); open()
-    fireEvent.click(screen.getByRole('button', { name: 'Review this trade' }))
+    await ask()
     expect(await screen.findByRole('alert')).toHaveTextContent("Compass couldn't review this trade. Try again.")
     expect(screen.getByRole('button', { name: 'Review this trade' })).toBeEnabled()
   })

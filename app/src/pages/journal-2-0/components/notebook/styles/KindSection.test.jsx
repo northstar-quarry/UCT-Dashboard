@@ -88,6 +88,11 @@ describe('New note: pick a kind', () => {
     expect(names(screen.getByRole('group', { name: 'Note types' }))).toEqual(['New Trade plan'])
     expect(screen.queryByRole('group', { name: 'Recent' })).toBeNull()
     expect(onMatches).toHaveBeenLastCalledWith(1)
+    // Enter in the search field presses the first row that is no anchor (TemplatePicker.jsx): the template that was searched for.
+    const aim = () => [...document.querySelectorAll('[data-template-card]')].find((el) => !el.hasAttribute('data-template-anchor'))
+    expect(aim()).toBe(screen.getByRole('button', { name: 'Use My plan' }))
+    rerender(tree({ query: 'trade plan', onMatches }))
+    expect(aim()).toBe(await screen.findByRole('button', { name: 'New Trade plan' }))
   })
 
   it('Choose another template lists that kind’s styles, previews one with my data, and uses it', async () => {

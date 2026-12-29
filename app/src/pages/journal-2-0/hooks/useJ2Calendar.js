@@ -24,17 +24,20 @@ function addressOf(period, { accountId, basis, scopeParams }) {
   return `/api/j2/calendar?${params.toString()}`
 }
 
-/** A week's days out of the months it is in, and their sums. */
+/** A week's days out of the months it is in, and their sums. On the account's balance `days` are the days that have one; a trade closed
+ *  on another day is in `closedDays`, and counts as it does in the month's own totals. */
 function weekOut(months, dates) {
-  const days = months.flatMap((m) => m.days || []).filter((d) => dates.includes(d.date))
-  const sum = (k) => days.reduce((n, d) => n + (Number(d[k]) || 0), 0)
+  const within = (list) => list.filter((d) => dates.includes(d.date))
+  const days = within(months.flatMap((m) => m.days || []))
+  const closed = within(months.flatMap((m) => m.closedDays || m.days || []))
+  const sum = (k, list = closed) => list.reduce((n, d) => n + (Number(d[k]) || 0), 0)
   const [winners, losers] = [sum('winners'), sum('losers')]
   return {
     basis: months[0].basis,
     days,
     notedDays: months.flatMap((m) => m.notedDays || []).filter((d) => dates.includes(d)),
     totals: {
-      netPnlDollar: sum('pnlDollar'), tradeCount: sum('tradeCount'), winners, losers,
+      netPnlDollar: sum('pnlDollar', days), tradeCount: sum('tradeCount'), winners, losers,
       winRate: winners + losers > 0 ? winners / (winners + losers) : null, rSum: sum('rSum'),
     },
   }

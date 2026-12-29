@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import process from 'node:process'
 import BulkActionBar, { folderPathOptions } from './BulkActionBar'
 import { EXPORT_FORMATS } from './export/exportFormats'
+import { mediaBodiesOn } from '../../../../testing/cssMediaAt'
 
 const FOLDERS = [
   { id: 'f2', name: 'Semis', parentId: 'f1' },
@@ -277,6 +279,14 @@ describe('BulkActionBar — touch tier', () => {
 
   it('a max-width:1024px block exists (non-vacuity)', () => {
     expect(touch).not.toBeNull()
+  })
+
+  it('it sticks under the list’s own bar where that one stays, and at the very top on a phone, where it scrolls away', () => {
+    const list = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/tabs/NotebookTab.module.css'), 'utf8').replace(/\r\n/g, '\n')
+    const top = (width) => mediaBodiesOn(css, { width }).match(/\.bar \{ top: (\d+)/g)?.at(-1)
+    const phone = mediaBodiesOn(list, { width: 390 })
+    expect(phone).toMatch(/\.toolbar,\s*\.wrap\.collapsed \.toolbar \{ position: static;/)
+    expect([top(390), top(820)]).toEqual(['.bar { top: 0', '.bar { top: 61'])
   })
 
   it('every control class is floored to var(--tap-min) at the touch tier', () => {

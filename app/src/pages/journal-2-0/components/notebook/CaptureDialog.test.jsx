@@ -17,6 +17,7 @@ vi.mock('../../../../hooks/useBreakpoint', async (importOriginal) => {
 
 const told = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/offline/invalidateNoteViews', () => ({ invalidateNoteViews: told }))
+vi.mock('../../lib/noteBatch', () => ({ checkUnsentWork: async () => ({ unsent: new Set(), unchecked: new Set() }) }))      // no store to read in a test
 
 const DEST = captureDestination({ noteId: 'n1', ticker: 'NVDA', source: 'palette' })
 const PASSAGE = 'Management expects gross margins to normalize.'
@@ -392,15 +393,17 @@ describe('the global destination picker (§5)', () => {
   })
 
   describe('the new note, when nothing went into it', () => {
-    let capture, held
+    let capture, held, note
     const deleted = () => globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([url]) => url)
     const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve() })
     const save = () => fireEvent.click(screen.getByTestId('capture-save'))
     beforeEach(() => {
       held = []
+      note = { id: 'n7', title: 'wsj.com', ticker: 'NVDA', bodyPlain: '', updatedAt: '2026-12-28T15:00:00Z' }
       capture = async () => fail(422, 'full page')
+      const made = { ...note }
       globalThis.fetch.mockImplementation(async (url, o) => (url === '/api/j2/capture' ? capture() : {
-        ok: true, status: 200, json: async () => (o?.method === 'POST' ? { note: { id: 'n7', title: 'wsj.com' } } : { documents: held }),
+        ok: true, status: 200, json: async () => (o?.method === 'POST' ? { note: made } : url.endsWith('/documents') ? { documents: held } : { note }),
       }))
     })
 
@@ -410,7 +413,16 @@ describe('the global destination picker (§5)', () => {
       expect(deleted()).toEqual([])
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); await settle()
       expect(onClose).toHaveBeenCalledTimes(1)
-      expect(deleted()).toEqual(['/api/j2/notes/n7'])
+      await waitFor(() => expect(deleted()).toEqual(['/api/j2/notes/n7']))
+    })
+    it('stays when somebody wrote in it meanwhile, in another window or on a phone', async () => {
+      web(); save()
+      await screen.findByText(/can't be saved in full/)
+      note = { ...note, bodyPlain: 'My own words', updatedAt: '2026-12-28T15:04:00Z' }
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url, o]) => url === '/api/j2/notes/n7' && !o?.method)).toBe(true))
+      await settle()
+      expect(deleted()).toEqual([])
     })
     it('stays when the link did reach it and only the answer was lost', async () => {
       capture = async () => { throw new TypeError('Failed to fetch') }
@@ -432,8 +444,8 @@ describe('the global destination picker (§5)', () => {
       web(); save(); await screen.findByRole('alert')
       capture = async () => ok()
       choose('Save into', 'Earnings Notes'); save()
-      fireEvent.click(await screen.findByRole('button', { name: 'Done' })); await settle()
-      expect(deleted()).toEqual(['/api/j2/notes/n7'])
+      fireEvent.click(await screen.findByRole('button', { name: 'Done' }))
+      await waitFor(() => expect(deleted()).toEqual(['/api/j2/notes/n7']))
     })
     it('goes as well when the window was closed before the answer came', async () => {
       let answer
@@ -441,8 +453,8 @@ describe('the global destination picker (§5)', () => {
       web(); save(); await waitFor(() => expect(answer).toBeTypeOf('function'))
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); await settle()
       expect(deleted()).toEqual([])
-      await act(async () => answer(fail(500, ''))); await settle()
-      expect(deleted()).toEqual(['/api/j2/notes/n7'])
+      await act(async () => answer(fail(500, '')))
+      await waitFor(() => expect(deleted()).toEqual(['/api/j2/notes/n7']))
     })
     it('is not made at all for something that is no link', () => {
       web({ initial: { url: 'wsj.com/a' } }); save()

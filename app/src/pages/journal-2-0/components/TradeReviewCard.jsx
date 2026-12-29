@@ -4,6 +4,7 @@
  *
  * Props:
  *   review: null | { id, body, feedback, created_at }
+ *   fresh: it was written just now; only then is it read aloud, for a member who asked for that
  *   isLoading: bool — a first review is being written, or this one again
  *   onFeedback?(value: 'helpful'|'unhelpful'), onRegenerate?(), onForget?(): may answer a promise
  */
@@ -17,14 +18,14 @@ import p from './analytics/parts.module.css'
 
 const NO_DRAFTS = { items: [], drafting: false, failed: null }
 
-export default function TradeReviewCard({ review, isLoading, onFeedback, onRegenerate, onForget }) {
+export default function TradeReviewCard({ review, fresh = false, isLoading, onFeedback, onRegenerate, onForget }) {
   // P5-J: when a fresh review lands AND proactive_speak is ON, speak it
   // through Compass. Localstorage-gated per review_id so revisits to
   // an already-heard review don't replay.
   const voice = useContext(VoiceContext)
   const spokenForRef = useRef(null)
   useEffect(() => {
-    if (!voice) return
+    if (!voice || !fresh) return
     if (!review?.id || !review?.body) return
     if (spokenForRef.current === review.id) return
     const lsKey = `compass.tradereview_spoken.${review.id}`
@@ -74,7 +75,7 @@ export default function TradeReviewCard({ review, isLoading, onFeedback, onRegen
     }
     run()
     return () => { cancelled = true }
-  }, [review?.id, review?.body, voice])
+  }, [review?.id, review?.body, voice, fresh])
 
   if (!review) {
     if (!isLoading) return null
@@ -84,7 +85,7 @@ export default function TradeReviewCard({ review, isLoading, onFeedback, onRegen
     // A trade's window can be opened from a board's card: the "…" of that card is not this review's.
     <CardMenuContext.Provider value={null}>
       <CoachPiece
-        name="review" writtenAt={review.created_at} text={review.body} about="my review of this trade" drafts={NO_DRAFTS}
+        id={review.id} name="review" writtenAt={review.created_at} text={review.body} about="my review of this trade" drafts={NO_DRAFTS}
         feedback={review.feedback} onFeedback={(v) => onFeedback?.(v)} onRegenerate={() => onRegenerate?.()} onForget={() => onForget?.()}
       />
     </CardMenuContext.Provider>

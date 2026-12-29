@@ -206,7 +206,7 @@ function Strip({ accountId }) {
         sev: 'info',
         icon: 'compass',
         message: day ? `Compass wrote up ${dateWord(day)}.` : 'Compass wrote up your last session.',
-        to: COMPASS,
+        to: `${COMPASS}?part=day`,
         openLabel: 'Read recap',
         onOpen: markThisViewed,
         action: {

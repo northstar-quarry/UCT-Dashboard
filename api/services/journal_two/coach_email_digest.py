@@ -296,7 +296,7 @@ def compose_digest_html(
         f"{_focus_pullout_html(this_weeks_focus)}"
         '<div style="border-top:1px solid #2a2b28;margin:20px 0 12px;"></div>'
         f"{_md_to_html(review_body)}"
-        f"{_button_html(base_url + COMPASS_PATH, 'Open Compass')}"
+        f"{_button_html(base_url + COMPASS_PATH + '?part=week', 'Open Compass')}"
         '<p style="font-size:11px;color:#6b6a60;text-align:center;margin:20px 0 0 0;">'
         "Navigate the market, effectively."
         '</p>'

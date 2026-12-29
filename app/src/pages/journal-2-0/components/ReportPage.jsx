@@ -162,7 +162,8 @@ function Parts({ a, parts, trades, log }) {
   const { kpis, curve } = a.equity
   const { long: bought, short: sold } = a.distribution.longVsShort
   const net = (bought?.totalPnl ?? 0) + (sold?.totalPnl ?? 0)
-  const { score, components: c = {} } = a.edgeScore || {}
+  const score = a.edgeScore?.score
+  const c = a.edgeScore?.components || {}      // null when every trade broke even: there is no win rate to speak of
   const decided = a.risk?.decisiveCount ?? 0
   const uncounted = trades.filter((t) => t.analyticsExcluded).length
 

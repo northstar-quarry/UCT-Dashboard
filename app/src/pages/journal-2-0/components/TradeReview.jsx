@@ -1,4 +1,4 @@
-// Compass's review of one closed trade: the question, then what it said. On a share trade's own page and in the window of an option
+// Compass's review of one closed trade: what it said, or the question. On a share trade's own page and in the window of an option
 // trade. ⛔ Give it a `key` of the trade: a review still being written when the member moves on belongs to the trade it was asked for.
 import { useId } from 'react'
 import UIcon from '../../../components/ui/UIcon'
@@ -11,7 +11,7 @@ export default function TradeReview({ trade, accountId, heading = 'h2', classNam
   const Heading = heading
   const titleId = useId()
   // The account the trade is in: with All accounts chosen there is no single one, and the button did nothing (2026-12-28).
-  const { review, isLoading, generate, regenerate, feedback, forget, error } = useTradeReview(trade.accountId || accountId)
+  const { review, reading, fresh, isLoading, generate, regenerate, feedback, forget, error } = useTradeReview(trade.accountId || accountId, trade.id)
   const asking = !review && !isLoading
   return (
     <section className={`${className} ${asking ? askingClass : ''}`} aria-labelledby={titleId}>
@@ -19,13 +19,13 @@ export default function TradeReview({ trade, accountId, heading = 'h2', classNam
       {asking ? (
         <>
           <p className={p.quiet}>What went right, what went wrong and what to try next.</p>
-          <button type="button" className={p.btn} onClick={() => trade.id && generate(trade.id)} disabled={!trade.id}>
+          <button type="button" className={p.btn} onClick={() => generate()} disabled={!trade.id || reading}>
             <UIcon name="compass" size={13} gold={false} />Review this trade
           </button>
         </>
       ) : (
         <TradeReviewCard
-          review={review} isLoading={isLoading} onFeedback={(v) => review && feedback(review.id, v)}
+          review={review} fresh={fresh} isLoading={isLoading} onFeedback={(v) => review && feedback(review.id, v)}
           onRegenerate={() => review && regenerate(review.id)} onForget={() => review && forget(review.id)}
         />
       )}

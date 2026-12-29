@@ -129,6 +129,27 @@
   .spinner { animation: none; }
 }
 
+/* In a row of the Compass sheet the button stands at the row's end and the reading under the row, across it: floating over the button it
+   was cut off by the sheet's list. */
+.inRow { display: contents; }
+.inRow .popover {
+  position: static;
+  flex: 1 0 100%;
+  order: 1;
+  width: auto;
+  max-height: none;
+  margin-top: 2px;
+  padding: 10px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--m-line, var(--border));
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.inRow :is(.narration, .rec, .errorBody, .busyLabel) { font-size: 14px; }
+.inRow :is(.title, .errorTitle) { font-size: 15px; }
+.inRow :is(.hint, .levels, .confidence) { font-size: 13px; }
+
 /* Touch (wave 14): 28px was the single most repeated sub-44px tap target in
    the app-wide phone audit — the orb cluster rides every route. */
 @media (max-width: 1024px) {

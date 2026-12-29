@@ -2920,11 +2920,11 @@ def _clear_r_without_a_stop(conn: sqlite3.Connection) -> int:
     a stop of $0, and it counted in every average. Idempotent: `calculations.trade_r_multiple` writes none of these any more, so a
     second boot finds nothing. The rule is placeholder_stop.py's, asked row by row."""
     from api.services.journal_two.trade_refs import trade_ref_for_row
-    from api.services.placeholder_stop import is_placeholder_stop
+    from api.services.placeholder_stop import had_no_stop
     refs = [(user, trade_ref_for_row({"id": trade, "external_id": external, "source": source}), trade)
             for trade, user, external, source, stop, entry in conn.execute(
                 "SELECT id, user_id, external_id, source, original_stop, entry_price FROM j2_trades WHERE r_multiple IS NOT NULL")
-            if is_placeholder_stop(stop, entry)]
+            if had_no_stop(stop, entry)]
     conn.executemany("UPDATE j2_trades SET r_multiple = NULL WHERE id = ?", [(trade,) for _, _, trade in refs])
     conn.executemany(
         "UPDATE j2_trade_excursions SET mfe_r = NULL, mae_r = NULL, missed_r = NULL WHERE user_id = ? AND trade_ref = ?",

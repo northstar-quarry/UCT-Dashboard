@@ -538,25 +538,36 @@ export function factItems(query) {
     title: `Price — ${symbol}`,
     cmd: 'price',
     description: 'What it trades at now, with the time',
-    command: async ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).run()
-      const noteId = editor?.storage?.uctJournalWidgets?.noteId
-      if (!noteId) return
-      try {
-        const res = await fetch(`/api/j2/notes/${noteId}/facts`, {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ticker: symbol, factType: 'price' }),
-        })
-        if (!res.ok) return
+    command: insertFact(symbol, 'price', `There is no price for ${symbol} right now, so nothing was added.`),
+  }]
+}
+
+/** One figure with the time it was read (a price, the analysts' consensus): kept by the server, then put into the note. Where there is
+ *  none, or it can't be fetched, nothing goes in, and that is said: the window that asked for it has closed by then. */
+function insertFact(symbol, factType, none) {
+  return async ({ editor, range }) => {
+    editor.chain().focus().deleteRange(range).run()
+    const { noteId, notify } = editor?.storage?.uctJournalWidgets || {}
+    if (!noteId) return
+    let why = `${symbol} could not be looked up just now, so nothing was added.`
+    try {
+      const res = await fetch(`/api/j2/notes/${noteId}/facts`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker: symbol, factType }),
+      })
+      if (editor.isDestroyed) return
+      if (res.ok) {
         const { fact } = await res.json()
         editor.chain().focus().insertContent({ type: 'financialFact', attrs: { factId: fact.id } }).run()
-      } catch {
-        // A failed capture must not corrupt the note (directive §48) --
-        // nothing was inserted; the member sees nothing changed and can retry.
+        return
       }
-    },
-  }]
+      if (res.status === 400) why = none      // the server looked and has no figure (note_facts.py)
+    } catch {
+      if (navigator.onLine === false) why = `You're offline, so ${symbol} was not looked up.`
+    }
+    if (!editor.isDestroyed) notify?.(why, 'error')
+  }
 }
 
 // ── Notebook widgets Task 8: the fetch-and-freeze snapshot items, one per kind whose wave is on (the
@@ -955,29 +966,7 @@ export function consensusFactItems(query) {
     title: `Analyst consensus — ${symbol}`,
     cmd: 'consensus',
     description: 'The analysts’ average price target',
-    command: async ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).run()
-      const noteId = editor?.storage?.uctJournalWidgets?.noteId
-      if (!noteId) return
-      try {
-        const res = await fetch(`/api/j2/notes/${noteId}/facts`, {
-          method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ticker: symbol, factType: 'analyst_price_target_consensus' }),
-        })
-        // Honest missing data: a 400 here is most likely
-        // note_facts.create_fact_observation's "No analyst price target
-        // consensus available" refusal (FMP unconfigured, or no consensus
-        // for this ticker) -- never fabricate a number, just insert nothing,
-        // same as /price's own failed-capture behaviour.
-        if (!res.ok) return
-        const { fact } = await res.json()
-        editor.chain().focus().insertContent({ type: 'financialFact', attrs: { factId: fact.id } }).run()
-      } catch {
-        // A failed capture must not corrupt the note (directive §48) --
-        // nothing was inserted; the member sees nothing changed and can retry.
-      }
-    },
+    command: insertFact(symbol, 'analyst_price_target_consensus', `There is no analyst consensus for ${symbol}, so nothing was added.`),
   }]
 }
 

@@ -58,6 +58,19 @@ describe('useJ2Calendar: a week', () => {
     expect(spy.mock.calls.map((c) => c[0])).toEqual(['/api/j2/calendar?view=month&year=2026&month=12', '/api/j2/calendar?view=month&year=2027&month=1'])
     spy.mockRestore()
   })
+  it('on the account’s balance a trade closed on a day without one still counts, as in the month', async () => {
+    const months = {
+      12: { basis: 'account', days: [line('2026-12-28', { pnlDollar: 250, tradeCount: 1 })],
+        closedDays: [{ date: '2026-12-26', tradeCount: 5, winners: 5, losers: 0, rSum: 9 }, { date: '2026-12-28', tradeCount: 1, winners: 1, losers: 0, rSum: 1 }, { date: '2026-12-30', tradeCount: 2, winners: 0, losers: 2, rSum: -1.5 }] },
+      1: { basis: 'account', days: [], closedDays: [{ date: '2027-01-01', tradeCount: 1, winners: 1, losers: 0, rSum: 2 }] },
+    }
+    const spy = serve((m) => ({ ok: true, json: async () => months[m] }))
+    const { result } = read(2026, 53)
+    await waitFor(() => expect(result.current.totals).not.toBeNull())
+    expect(result.current.days.map((d) => d.date)).toEqual(['2026-12-28'])
+    expect(result.current.totals).toEqual({ netPnlDollar: 250, tradeCount: 4, winners: 2, losers: 2, winRate: 0.5, rSum: 1.5 })
+    spy.mockRestore()
+  })
   it('asks for one month when the week is in one', async () => {
     const spy = serve(good)
     const { result } = read(2026, 52)

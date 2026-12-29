@@ -713,6 +713,7 @@ def get_calendar(
         ):
             series = _load_equity_series(user_id, account_id, conn)
             if series:
+                closed_days = days
                 days, totals = _account_equity_days(
                     series, start.isoformat(), end.isoformat(), days,
                 )
@@ -736,6 +737,13 @@ def get_calendar(
             # pnlPercent rests on the default size when the member set none (accounts.py).
             "accountSizeIsDefault": size_is_default,
         }
+        if effective_basis == "account":
+            # `days` holds the days the account has a balance for. A trade closed on another day counts in the totals, so a
+            # reader who adds up some of the days (a week that lies in two months) needs those days too.
+            payload["closedDays"] = [
+                {k: d.get(k, 0) for k in ("date", "tradeCount", "winners", "losers", "rSum")}
+                for d in closed_days if d.get("tradeCount")
+            ]
         if view == "month":
             payload["month"] = month
         elif view == "week":

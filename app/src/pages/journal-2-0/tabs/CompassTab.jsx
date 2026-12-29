@@ -4,9 +4,11 @@
  * two, the card is under the chat.
  *
  *   - With All accounts chosen it coaches all accounts together, and says which.
+ *   - `?part=week|day|you` in the address opens that part: "Read recap" and the weekly e-mail lead to what they name.
  *   - Today's recap and Sunday's review are read aloud for a member who asked for that in the voice settings.
  */
 import { useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { CardMenuContext } from '../lib/cardMenu'
 import { todayET } from '../lib/calendar'
 import { DayRecap, TraderProfile, WeekReview } from '../board/CoachReads'
@@ -44,6 +46,11 @@ function Now({ accountId, onAsk }) {
   const { suggestions, dismiss: dismissSuggestion } = useProfileSuggestions(accountId)
   const [asking, setAsking] = useState(false)
   const [failed, setFailed] = useState(null)
+  const ask = async () => {
+    setFailed(null)
+    const why = await onAsk(GO_THROUGH)
+    if (why) setFailed(why)
+  }
   const putAside = async (work) => {
     setFailed(null)
     try { await work() } catch { setFailed('It could not be dismissed. Try again.') }
@@ -59,7 +66,7 @@ function Now({ accountId, onAsk }) {
             <h3>Compass would like to add this to what it knows about you</h3>
             <ul className={w.list}>{suggestions.map((s) => s.suggestion && <li key={s.id}>{renderInline(s.suggestion)}</li>)}</ul>
             <div className={w.foot}>
-              <button type="button" className={w.act} onClick={() => onAsk(GO_THROUGH)}>Go through it in the chat</button>
+              <button type="button" className={w.act} onClick={ask}>Go through it in the chat</button>
               <button type="button" className={w.act} onClick={() => setAsking(true)}>Dismiss</button>
             </div>
           </li>
@@ -78,7 +85,12 @@ function Now({ accountId, onAsk }) {
 
 /** One part at a time, by name; what can be done with it stands in the "…" at the end of the names. */
 function Reading({ accountId, onAsk }) {
-  const [part, setPart] = useState('now')
+  const { search, key } = useLocation()
+  const named = new URLSearchParams(search).get('part')
+  const asked = PARTS.some(([id]) => id === named) ? named : null
+  const [part, setPart] = useState(asked || 'now')
+  const [came, setCame] = useState(key)          // each arrival is answered once: after it the member's own choice stands
+  if (came !== key) { setCame(key); if (asked) setPart(asked) }
   const [items, setItems] = useState(null)
   const name = PARTS.find(([id]) => id === part)[1]
   return (

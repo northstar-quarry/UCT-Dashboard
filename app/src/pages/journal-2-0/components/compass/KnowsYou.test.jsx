@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi, afterEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 let hook
 const save = vi.fn()
@@ -8,9 +8,10 @@ vi.mock('../../hooks/useJ2Accounts', () => ({ default: () => ({ accounts: [{ id:
 let turned
 vi.mock('../../hooks/useCompassOff', () => ({ default: () => turned }))
 import KnowsYou from './KnowsYou'
+import { forgetOutliving } from '../../hooks/useOutliving'
 
 // The running year is left out of a date in words, and the dates here are of 2026.
-beforeEach(() => { vi.setSystemTime(new Date('2026-12-28T17:00:00Z')) })
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-28T17:00:00Z')); forgetOutliving() })
 afterEach(() => { vi.useRealTimers() })
 
 const NOTES = '# Trader Profile\n_Last updated: 2026-12-20_\n\n## What works\n- You **wait** for the retest'
@@ -100,6 +101,37 @@ describe('KnowsYou', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('This could not be saved. Your words are still here: try again.')
     expect(box()).toHaveValue('My words')
+  })
+
+  it('what is being typed is still there after another part was looked at, in its own account, and does not take the focus', () => {
+    const first = render(<KnowsYou accountId="a1" />)
+    choose('Change what it says')
+    expect(box()).toHaveFocus()
+    fireEvent.change(box(), { target: { value: 'Half a sen' } })
+    first.unmount()
+    const other = render(<KnowsYou accountId="a3" />)
+    expect(box()).toBeNull()
+    other.unmount()
+    render(<KnowsYou accountId="a1" />)
+    expect(box()).toHaveValue('Half a sen')
+    expect(box()).not.toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(box()).toBeNull()
+  })
+
+  it('a save that ends while another part is open is done when the member comes back; the words can not be changed under it', async () => {
+    let done
+    save.mockReturnValueOnce(new Promise((resolve) => { done = resolve }))
+    const first = render(<KnowsYou accountId="a1" />)
+    choose('Change what it says')
+    fireEvent.change(box(), { target: { value: 'My words' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(box()).toHaveAttribute('readonly')
+    first.unmount()
+    await act(async () => done({}))
+    render(<KnowsYou accountId="a1" />)
+    expect(box()).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('Clear asks first, and says when it did not work', async () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -39,7 +39,8 @@ beforeEach(() => {
   s.heads = { interventions: [], dismiss: vi.fn() }
   s.suggestions = { suggestions: [], dismiss: vi.fn() }
 })
-const open = () => render(<MemoryRouter><CompassTab /></MemoryRouter>)
+const at = (path, more = null) => <MemoryRouter initialEntries={[path]}>{more}<CompassTab /></MemoryRouter>
+const open = (path = '/journal/compass') => render(at(path))
 const panel = () => screen.getByRole('tabpanel')
 
 describe('CompassTab', () => {
@@ -70,6 +71,22 @@ describe('CompassTab', () => {
       expect(panel()).toHaveAccessibleName(name)
       expect(screen.getAllByRole('tab', { selected: true }).map((t) => t.textContent)).toEqual([name])
     }
+  })
+
+  it('opens the part the address names, also when it is already open; what the member picks after that stands', () => {
+    render(at('/journal/compass?part=week', <Link to="?part=day">Read recap</Link>))
+    expect(panel()).toHaveAccessibleName('Week in review')
+    fireEvent.click(screen.getByRole('tab', { name: 'About you' }))
+    expect(panel()).toHaveAccessibleName('About you')
+    fireEvent.click(screen.getByRole('link', { name: 'Read recap' }))
+    expect(panel()).toHaveAccessibleName('Day recap')
+    fireEvent.click(screen.getByRole('tab', { name: 'Now' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Read recap' }))
+    expect(panel()).toHaveAccessibleName('Day recap')
+  })
+  it('an address that names nothing here opens how things stand now', () => {
+    open('/journal/compass?part=nonsense')
+    expect(panel()).toHaveAccessibleName('Now')
   })
 
   it('the arrow keys move between the parts, around the ends', () => {
@@ -131,8 +148,12 @@ describe('CompassTab', () => {
     s.suggestions = { suggestions: [{ id: 's1', suggestion: 'You size **up** after a win.' }, { id: 's2', suggestion: 'You skip Mondays.' }], dismiss: vi.fn().mockResolvedValue() }
     open()
     expect(within(panel()).getByText('up').tagName).toBe('STRONG')
+    s.asked.mockResolvedValueOnce('Compass is still answering. Try again when it has finished.')
     fireEvent.click(screen.getByRole('button', { name: 'Go through it in the chat' }))
-    expect(s.asked).toHaveBeenCalledTimes(1)
+    expect(await within(panel()).findByRole('alert')).toHaveTextContent('Compass is still answering. Try again when it has finished.')
+    fireEvent.click(screen.getByRole('button', { name: 'Go through it in the chat' }))
+    await waitFor(() => expect(within(panel()).queryByRole('alert')).toBeNull())
+    expect(s.asked).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(s.suggestions.dismiss).not.toHaveBeenCalled()
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Dismiss this?' })).getByRole('button', { name: 'Cancel' }))

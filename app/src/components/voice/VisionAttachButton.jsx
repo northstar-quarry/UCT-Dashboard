@@ -19,8 +19,9 @@ import Input from '../ui/Input'
  *  - Result panel shows: pattern, key levels, recommendation, confidence
  *
  * `onInUse(on)`: a picture is being picked, read or shown, so the orb stays where it is.
+ * `inRow`: it stands in a row of the Compass sheet. The reading is then drawn under the row, and stays until the sheet is closed.
  */
-export default function VisionAttachButton({ onInUse }) {
+export default function VisionAttachButton({ onInUse, inRow = false }) {
   const fileRef = useRef(null)
   const wrapRef = useRef(null)
   const [open, setOpen] = useState(false)
@@ -107,7 +108,7 @@ export default function VisionAttachButton({ onInUse }) {
 
   // Click outside / Escape closes
   useEffect(() => {
-    if (!open) return
+    if (!open || inRow) return
     function onClick(e) {
       if (!wrapRef.current?.contains(e.target)) setOpen(false)
     }
@@ -120,7 +121,7 @@ export default function VisionAttachButton({ onInUse }) {
       document.removeEventListener('mousedown', onClick)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open])
+  }, [open, inRow])
 
   const onFile = (e) => {
     setPicking(false)
@@ -140,7 +141,7 @@ export default function VisionAttachButton({ onInUse }) {
   }
 
   return (
-    <div ref={wrapRef} className={styles.wrap}>
+    <div ref={wrapRef} className={`${styles.wrap} ${inRow ? styles.inRow : ''}`}>
       <button
         type="button"
         className={styles.btn}

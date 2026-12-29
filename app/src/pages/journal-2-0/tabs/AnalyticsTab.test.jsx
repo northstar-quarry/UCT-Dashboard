@@ -8,6 +8,7 @@ let mockAccountId = null
 let mockAccount = null
 const mockSetAccount = vi.fn()
 let mockAccounts = []
+let mockAll
 
 vi.mock('../hooks/useJ2SelectedAccount', () => ({
   default: () => ({
@@ -16,11 +17,13 @@ vi.mock('../hooks/useJ2SelectedAccount', () => ({
     accounts: mockAccounts,
     setAccount: mockSetAccount,
     isLoading: false,
+    isAllAccounts: mockAll,
   }),
 }))
 
 // The sections and the filter row have tests of their own; here each is a word.
 vi.mock('../components/insights/InsightsHub', () => ({ default: ({ analytics }) => <div>Sections of {analytics.tradeCount} trades</div> }))
+vi.mock('../components/analytics/EquityChart', () => ({ default: ({ tradeCount }) => <div>Equity after {tradeCount} trades</div> }))
 vi.mock('../components/scope/ScopeBar', () => ({
   default: ({ surface, dateApplies, lead }) => (
     <div data-testid="scope-bar" data-surface={surface} data-dateapplies={String(dateApplies)}>{lead}</div>
@@ -36,6 +39,7 @@ let mockFails = false
 
 beforeEach(() => {
   mockFails = false
+  mockAll = false
   mockAccountId = null
   mockAccount = null
   mockSetAccount.mockClear()
@@ -61,6 +65,37 @@ function renderTab({ route = '/journal' } = {}) {
     </SWRConfig>,
   )
 }
+
+describe('AnalyticsTab before the first closed trade', () => {
+  const NONE = 'Your setups, equity line and habits show here once you have closed trades.'
+  const chart = () => screen.queryByText('Equity after 0 trades')
+  it('a connected account shows what it did all the same; one kept by hand has nothing to show yet', async () => {
+    mockAccountId = 'acc1'
+    mockAccount = { id: 'acc1', balanceSource: 'broker' }
+    const { unmount } = renderTab()
+    expect(await screen.findByText(NONE)).toBeInTheDocument()
+    expect(chart()).toBeInTheDocument()
+    unmount()
+    mockAccount = { id: 'acc1', balanceSource: 'manual' }
+    mockAccounts = [mockAccount, { id: 'acc2', balanceSource: 'broker' }]      // another account's line is not this one's
+    renderTab()
+    expect(await screen.findByText(NONE)).toBeInTheDocument()
+    expect(chart()).toBeNull()
+  })
+  it('All accounts shows it when one of them is connected', async () => {
+    mockAll = true
+    mockAccounts = [{ id: 'acc1', balanceSource: 'manual' }, { id: 'acc2', balanceSource: 'broker' }]
+    renderTab()
+    expect(await screen.findByText('Equity after 0 trades')).toBeInTheDocument()
+  })
+  it('with closed trades the sections have the chart, and it is not drawn twice', async () => {
+    mockAccount = { id: 'acc1', balanceSource: 'broker' }
+    mockData = { tradeCount: 3, strategyCount: 0 }
+    renderTab()
+    expect(await screen.findByText('Sections of 3 trades')).toBeInTheDocument()
+    expect(screen.queryByText(/^Equity after/)).toBeNull()
+  })
+})
 
 describe('AnalyticsTab — ScopeBar replaces the Range pill row', () => {
   it('its choice buttons wear the member’s theme in the frame without boards too', async () => {

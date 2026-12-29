@@ -103,6 +103,13 @@ describe('ReportPage: the paper', () => {
     expect(document.title).toBe('UCT')
   })
 
+  it('a period in which every trade broke even has a report as well: no win rate, and no score', async () => {
+    results = { ...RESULTS, edgeScore: { score: null, components: null, trend: [] }, risk: { decisiveCount: 0 } }
+    await read()
+    expect(part('Summary')).toHaveTextContent('Win rate—')
+    expect(part('Summary').textContent).not.toMatch(/Edge score/)
+  })
+
   it('leads with the result, a win rate with its count, and leaves out a score there is none of', async () => {
     await read()
     const figures = Object.fromEntries([...part('Summary').querySelectorAll('dl > div')].map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent]))

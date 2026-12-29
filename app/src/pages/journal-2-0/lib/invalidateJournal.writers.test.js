@@ -18,7 +18,7 @@ const saves = text => BOOK.test(text) && SENDS.test(text)
 describe('a saved trade is told to the whole Journal', () => {
   const writers = files(ROOT).filter(f => saves(readFileSync(f, 'utf8')))
   it('finds the pages that save', () => {
-    expect(writers.map(f => f.replace(/\\/g, '/').split('/').pop()).sort()).toEqual(expect.arrayContaining(['LogExtraDialog.jsx', 'LogTradeButton.jsx', 'OpenPositionsTab.jsx', 'TodaySurface.jsx', 'TradeDetailPage.jsx', 'TradeJournalTab.jsx', 'usePositionActions.jsx']))
+    expect(writers.map(f => f.replace(/\\/g, '/').split('/').pop()).sort()).toEqual(expect.arrayContaining(['LogExtraDialog.jsx', 'LogTradeButton.jsx', 'OpenPositionsTab.jsx', 'TodaySurface.jsx', 'TradeJournalTab.jsx', 'tradeSaves.js', 'useJ2Adherence.js', 'usePositionActions.jsx']))
     expect(saves("await jsonFetch('/api/j2/trades')")).toBe(false)     // CONTROL: a read is not a save
   })
   it.each(files(ROOT).filter(f => saves(readFileSync(f, 'utf8'))).map(f => [f.slice(ROOT.length + 1), f]))('%s does', (_name, f) => {

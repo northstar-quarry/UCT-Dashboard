@@ -13,7 +13,7 @@ Spec §14.
 from datetime import datetime, timezone
 from typing import Literal, Optional, TypedDict
 
-from api.services.placeholder_stop import is_placeholder_stop
+from api.services.placeholder_stop import had_no_stop
 
 EPSILON = 1e-9
 
@@ -46,7 +46,7 @@ def trade_r_multiple(
 ) -> Optional[float]:
     """Returns None when there was no stop to measure against (placeholder_stop.py): one of 0 was logged without a stop, one at
     the entry price is what a broker's import is stored with. Against a stop of 0 a winning short came out at -0.1R (2026-12-28)."""
-    if is_placeholder_stop(original_stop, entry_price):
+    if had_no_stop(original_stop, entry_price):
         return None
     if side == "Long":
         return safe_divide(exit_price - entry_price, entry_price - original_stop)

@@ -215,6 +215,11 @@ def test_list_reviews_returns_recent_first(db_conn):
     out = tr.list_reviews(user_id="u_r", account_id=acc["id"], conn=db_conn)
     assert len(out["reviews"]) == 2
     assert out["reviews"][0]["trade_id"] == t2
+    # One trade's own, which its page shows when it is opened: whichever account is chosen, never another member's or a forgotten one.
+    only = lambda who, trade: [r["body"] for r in tr.list_reviews(user_id=who, account_id="all", trade_id=trade, conn=db_conn)["reviews"]]
+    assert (only("u_r", t1), only("somebody else", t1), only("u_r", "no such trade")) == (["review one"], [], [])
+    tr.forget_review(out["reviews"][1]["id"], user_id="u_r", conn=db_conn)
+    assert only("u_r", t1) == []
 
 
 def test_set_feedback_updates_row(db_conn):

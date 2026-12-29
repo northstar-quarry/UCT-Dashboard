@@ -1,6 +1,6 @@
 // A trade's own page over the real store and a stand-in server: what the member writes is never lost, never lands on another trade, and
 // Previous / Next walk the list the page was opened from.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -15,7 +15,7 @@ vi.mock('../../../../context/AuthContext', async () => {
 })
 const account = vi.hoisted(() => ({ id: 'a1' }))
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: account.id, account: null, accounts: [], isAllAccounts: account.id == null }) }))
-vi.mock('../../hooks/useJ2Settings', () => ({ default: () => ({ settings: { setups: ['VCP', 'Flag'], mistakeTags: ['late', 'fomo'], emotionTags: ['calm'] } }) }))
+vi.mock('../../hooks/useJ2Settings', () => ({ default: () => ({ settings: { setups: ['VCP', 'Flag'], mistakeTags: ['late', 'fomo', 'chased'], emotionTags: ['calm'] } }) }))
 vi.mock('./TradeScreenshots', () => ({ default: () => null }))
 vi.mock('../notebook/LinkedNotesPanel', () => ({ default: () => null }))
 vi.mock('../EntryContextCard', () => ({ default: () => null }))
@@ -23,21 +23,22 @@ vi.mock('./TradeMoreMenu', () => ({ default: () => null }))
 vi.mock('../ResearchMenu', () => ({ default: () => null }))
 
 import TradeDetailPage from './TradeDetailPage'
-import { forgetTradeSaves } from '../../lib/tradeSaves'
+import { forgetTradeSaves, noteOnItsWay } from '../../lib/tradeSaves'
+import { forgetOutliving } from '../../hooks/useOutliving'
 
 const of = (id, symbol, exitDay, more = {}) => ({
   id, symbol, side: 'Long', shares: 10, entryPrice: 50, exitPrice: 51, originalStop: 48, rMultiple: 0.5, pnlDollar: 10, pnlDollarNet: 10, pnlPercent: 0.02, holdDays: 1,
   result: 'Win', setup: 'VCP', entryDate: `${exitDay}T15:00:00Z`, exitDate: `${exitDay}T18:00:00Z`, notes: '', source: null, mistakeTags: [], emotionTags: [], accountId: 'a7', ...more,
 })
 
-let server, held, refuse, sent
+let server, held, refuse, sent, reviews
 const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body })
 beforeEach(() => {
   forgetTradeSaves(); said.toast.mockClear(); account.id = 'a1'
   server = Object.fromEntries([
     of('t1', 'NVDA', '2026-12-04'), of('t2', 'AMD', '2026-12-03', { notes: 'about AMD' }), of('t3', 'AAPL', '2026-12-02', { setup: 'Flag' }), of('t4', 'NVDA', '2026-11-20', { side: 'Short' }),
   ].map((t) => [t.id, t]))
-  held = null; refuse = false; sent = []
+  held = null; refuse = false; sent = []; reviews = {}; forgetOutliving()
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const path = String(url).split('?')[0]
     const id = /^\/api\/j2\/trades\/([^/]+)$/.exec(path)?.[1]
@@ -51,10 +52,16 @@ beforeEach(() => {
       return answer({ ...server[id] })
     }
     if (id) return answer({ trade: { ...server[id] }, brokerActivities: [] })
-    if (path.endsWith('/trade-reviews/generate')) { sent.push(['review', path, JSON.parse(init.body).trade_id]); await held?.until; return answer({ id: 'r1', body: 'Good exit.' }) }
+    if (path.endsWith('/trade-reviews') && !init.method) return answer({ reviews: reviews[new URLSearchParams(String(url).split('?')[1]).get('trade_id')] || [] })
+    if (path.endsWith('/trade-reviews/generate')) { const of = JSON.parse(init.body).trade_id; sent.push(['review', path, of]); await held?.until; reviews[of] = [{ id: 'r1', body: 'Good exit.' }]; return answer(reviews[of][0]) }
     return answer({})
   })
   vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+// Words still in the box are saved as the page is left, and the answer is written into SWR's cache: let that happen while there is one.
+afterEach(async () => {
+  if (screen.queryByLabelText('Notes')) fireEvent.blur(box())
+  await waitFor(() => expect(Object.keys(server).some(noteOnItsWay)).toBe(false))
 })
 /** Saves are held back until it is called. */
 const hold = () => { let go; held = { until: new Promise((r) => { go = r }) }; return async () => { held = null; await act(async () => { go() }) } }
@@ -133,6 +140,49 @@ describe('the note', () => {
     expect(server.t1.notes).toBe('Words')
     expect(said.toast).not.toHaveBeenCalled()
   })
+  it('put back to what it was while the first save is still on its way: the words taken out do not return', async () => {
+    const release = hold()
+    open(); await heading('NVDA')
+    type('Wrong trade'); fireEvent.blur(box())
+    type('')
+    expect(box()).toHaveValue('')
+    fireEvent.blur(box())
+    await release()
+    await waitFor(() => expect(sent.map((x) => x[1])).toEqual([{ notes: 'Wrong trade' }, { notes: '' }]))
+    await waitFor(() => expect(server.t1.notes).toBe(''))
+    expect(box()).toHaveValue('')
+  })
+  it('cleared while the first save is on its way, and not left yet: its answer does not refill the box', async () => {
+    const release = hold()
+    open(); await heading('NVDA')
+    type('Wrong trade'); fireEvent.blur(box()); type('')
+    await release()
+    await waitFor(() => expect(server.t1.notes).toBe('Wrong trade'))
+    await act(async () => {})
+    expect(box()).toHaveValue('')
+  })
+  it('that could not be saved and was put back to what it was: not brought back the next time', async () => {
+    refuse = true
+    open(); await heading('NVDA')
+    type('Wrong trade'); fireEvent.blur(box())
+    await screen.findByText(/That was not saved/)
+    refuse = false
+    type(''); next(); await heading('AMD'); back(); await heading('NVDA')
+    await waitFor(() => expect(noteOnItsWay('t1')).toBe(false))
+    expect(box()).toHaveValue('')
+    expect(server.t1.notes).toBe('')
+  })
+  it('that failed, and was written on another device since: opening the trade again keeps both, and says so', async () => {
+    refuse = true
+    open(); await heading('NVDA')
+    type('From the desk'); next(); await heading('AMD')
+    await waitFor(() => expect(said.toast).toHaveBeenCalled())
+    refuse = false; server.t1.notes = 'From the phone'
+    back(); await heading('NVDA')
+    await waitFor(() => expect(server.t1.notes).toBe('From the phone\n\nFrom the desk'))
+    await waitFor(() => expect(box()).toHaveValue('From the phone\n\nFrom the desk'))
+    expect(screen.getByText('This note was also changed on another device. It now holds both.')).toBeInTheDocument()
+  })
   it('is saved when the window goes into the background: a phone may close it there', async () => {
     open(); await heading('NVDA')
     type('Before the call')
@@ -168,6 +218,19 @@ describe('moving on while something is still being saved', () => {
     back(); await heading('NVDA')
     await waitFor(() => expect(setupIs('VCP')).toBeInTheDocument())
   })
+  it('a tag stays while it is being saved, whatever is read meanwhile, and the next one is added to it', async () => {
+    open(); await heading('NVDA')
+    let release
+    const patch = globalThis.fetch
+    globalThis.fetch = vi.fn((url, init) => { if (init?.method === 'PATCH' && sent.length === 1) release ||= hold(); return patch(url, init) })
+    fireEvent.click(screen.getByRole('button', { name: 'Late' })); fireEvent.click(screen.getByRole('button', { name: 'FOMO' }))
+    await waitFor(() => expect(sent).toHaveLength(2))                 // the first is saved and the trade is read again; the second is on its way
+    await act(async () => { await new Promise((r) => { setTimeout(r, 20) }) })
+    expect(screen.getByRole('button', { name: 'FOMO' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Chased' }))
+    await release()
+    await waitFor(() => expect(server.t1.mistakeTags).toEqual(['late', 'fomo', 'chased']))
+  })
   it('a review that Compass is still writing does not appear under the next trade', async () => {
     const release = hold()
     open(); await heading('NVDA')
@@ -175,8 +238,23 @@ describe('moving on while something is still being saved', () => {
     expect(screen.queryByRole('button', { name: 'Review this trade' })).toBeNull()
     next(); await heading('AMD')
     expect(screen.getByRole('button', { name: 'Review this trade' })).toBeInTheDocument()
+    back(); await heading('NVDA')
+    expect(screen.queryByRole('button', { name: 'Review this trade' })).toBeNull()      // still being written: not offered a second time
+    next(); await heading('AMD')
     await release()
     expect(screen.queryByText('Good exit.')).toBeNull()
+    back(); await heading('NVDA')
+    expect(await screen.findByText('Good exit.')).toBeInTheDocument()
+    expect(sent.filter(([what]) => what === 'review')).toHaveLength(1)
+  })
+  it('a review that was written before stands there when the trade is opened, without asking for it again', async () => {
+    reviews.t1 = [{ id: 'r9', body: 'You held it well.' }]
+    open(); await heading('NVDA')
+    expect(await screen.findByText('You held it well.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Review this trade' })).toBeNull()
+    next(); await heading('AMD')
+    expect(screen.queryByText('You held it well.')).toBeNull()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Review this trade' })).toBeEnabled())
   })
   it('with All accounts chosen the review is asked for in the account the trade is in', async () => {
     account.id = null

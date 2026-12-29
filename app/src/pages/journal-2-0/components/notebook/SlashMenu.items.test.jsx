@@ -215,6 +215,32 @@ describe('/price (Wave F financial fact capture)', () => {
     expect(box.inserted).toBeNull()
   })
 
+  // The Insert window has closed by the time the answer comes: nothing going in and nothing said looked like a broken button (2026-12-28).
+  it.each([
+    ['the server has no figure', async () => ({ ok: false, status: 400 }), 'There is no price for NVDA right now, so nothing was added.', 'There is no analyst consensus for NVDA, so nothing was added.'],
+    ['the server fails', async () => ({ ok: false, status: 500 }), 'NVDA could not be looked up just now, so nothing was added.'],
+    ['the request is lost', async () => { throw new TypeError('Failed to fetch') }, 'NVDA could not be looked up just now, so nothing was added.'],
+  ])('says why nothing was added when %s', async (_, answer, price, consensus = price) => {
+    for (const [items, words] of [[factItems('price NVDA'), price], [consensusFactItems('consensus NVDA'), consensus]]) {
+      globalThis.fetch.mockImplementation(answer)
+      const box = { inserted: null }
+      const chain = makeChain(box)
+      const notify = vi.fn()
+      await items[0].command({ editor: { chain: () => chain, storage: { uctJournalWidgets: { noteId: 'note-1', notify } } }, range: {} })
+      expect(notify.mock.calls).toEqual([[words, 'error']])
+      expect(box.inserted).toBeNull()
+    }
+  })
+
+  it('says nothing over another note: the answer came after this one was left', async () => {
+    const editor = { storage: { uctJournalWidgets: { noteId: 'note-1', notify: vi.fn() } } }
+    const chain = makeChain({ inserted: null })
+    editor.chain = () => chain
+    globalThis.fetch.mockImplementation(async () => { editor.isDestroyed = true; return { ok: false, status: 500 } })
+    await factItems('price NVDA')[0].command({ editor, range: {} })
+    expect(editor.storage.uctJournalWidgets.notify).not.toHaveBeenCalled()
+  })
+
   it('with no noteId on editor storage, never calls fetch at all', async () => {
     const chain = makeChain({ inserted: null })
     const editor = { chain: () => chain, storage: {} }

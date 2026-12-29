@@ -5541,10 +5541,11 @@ def pre_trade_verdict(
 @router.get("/accounts/{account_id}/coach/trade-reviews")
 def list_trade_reviews(
     account_id: str,
+    trade_id: str | None = None,
     user: dict = Depends(get_current_user),
 ):
     from api.services.journal_two import trade_review as tr
-    return tr.list_reviews(user_id=user["id"], account_id=account_id)
+    return tr.list_reviews(user_id=user["id"], account_id=account_id, trade_id=trade_id)
 
 
 @router.get("/accounts/{account_id}/coach/trade-reviews/{review_id}")

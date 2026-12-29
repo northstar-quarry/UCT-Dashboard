@@ -37,6 +37,7 @@ EQUITY_CASES = [
     ("Long", 100.0, 100.0, 10, 100.0, "2026-03-02", "2026-03-01", BE_OFF),    # stop==entry (R null) + negative hold
     ("Short", 50.0, 45.0, 200, 0.0, "2026-03-02", "2026-03-04", BE_OFF),      # logged without a stop (stored as 0) => R null
     ("Long", 126.0049, 130.0, 10, 126.005, "2026-03-02", "2026-03-04", BE_OFF),   # a broker's placeholder that drifted => R null
+    ("Long", 0.012, 0.015, 100000, 0.0112, "2026-03-02", "2026-03-04", BE_OFF),   # less than a tenth of a cent, and a real stop at this price
 ]
 
 # (strategy_type, legs) — legs use camelCase field names exactly as the JS

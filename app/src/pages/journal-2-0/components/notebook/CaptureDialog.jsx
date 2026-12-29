@@ -43,13 +43,14 @@ const siteOf = (url) => { try { return new URL(url.trim()).hostname.replace(/^ww
 const isWebLink = (url) => /^https?:\/\/[^/\s]/i.test(url.trim())
 
 /** A new note was made for something from the web, and then nothing went into it: it goes to the Trash again. One that has something in
- *  it after all (the answer was lost on the way), or that could not be asked about, stays. */
-async function putAwayEmpty(noteId) {
-  const url = `/api/j2/notes/${encodeURIComponent(noteId)}`
+ *  it after all stays (the answer was lost on the way, or somebody wrote in it meanwhile, in another window or on a phone), and so does
+ *  one that could not be asked about. */
+async function putAwayEmpty(note) {
   try {
-    const held = await fetch(`${url}/documents`, { credentials: 'include' })
+    const held = await fetch(`/api/j2/notes/${encodeURIComponent(note.id)}/documents`, { credentials: 'include' })
     if (!held.ok || (await held.json()).documents.length) return
-    if ((await fetch(url, { method: 'DELETE', credentials: 'include' })).ok) invalidateNoteViews()
+    const { removeIfLeftBlank } = await import('./NotebookPlusLeftBlank')
+    if (await removeIfLeftBlank(note, { named: true }) === 'gone') invalidateNoteViews()
   } catch { /* it stays */ }
 }
 
@@ -86,7 +87,7 @@ export default function CaptureDialog({ open, onClose, destination, initial = {}
   const [saved, setSaved] = useState(null)   // { said, result }
   const made = useRef(null)                  // the new note while nothing is in it: a second try does not make another
   const left = useRef(false)
-  const putAway = () => { const note = made.current; made.current = null; if (note) putAwayEmpty(note.id) }
+  const putAway = () => { const note = made.current; made.current = null; if (note) putAwayEmpty(note) }
   /** What is still being saved when the window is closed puts its note away itself, if it fails. */
   const leave = () => { left.current = true; if (!saving) putAway(); onClose?.() }
 

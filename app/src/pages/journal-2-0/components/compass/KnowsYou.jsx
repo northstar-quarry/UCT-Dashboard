@@ -3,7 +3,7 @@
  * member can change it, clear it, and for All accounts start from what it knows for one of them.
  *
  *   - Nothing can be changed before it was read: writing over notes that did not load would lose them.
- *   - What did not save stays in the box.
+ *   - What did not save stays in the box, and so does what is being typed when the member looks at something else first.
  */
 import { useMemo, useState } from 'react'
 import Waiting from '../../board/Waiting'
@@ -11,6 +11,7 @@ import { dateWord } from '../../../../lib/journal-2-0'
 import useCompassOff from '../../hooks/useCompassOff'
 import useJ2Accounts from '../../hooks/useJ2Accounts'
 import useJ2TraderProfile from '../../hooks/useJ2TraderProfile'
+import useOutliving from '../../hooks/useOutliving'
 import { renderMarkdown } from '../../lib/coachMarkdown'
 import ConfirmModal from '../ConfirmModal'
 import LoadFailed, { SaveFailed } from '../LoadFailed'
@@ -60,42 +61,44 @@ function StartFrom({ accounts, has, save, onClose }) {
   )
 }
 
+// draft: the words being changed, or null
+const IDLE = Object.freeze({ draft: null, saving: false, failed: null })
+
 export default function KnowsYou({ accountId }) {
   const { profile, isLoading, error, refresh, save } = useJ2TraderProfile(accountId)
   const { accounts } = useJ2Accounts()
   const { off, openSettings } = useCompassOff(accountId)
-  const [draft, setDraft] = useState(null)        // the words being changed, or null
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(null)
+  const [{ draft, saving, failed }, setWork] = useOutliving(`profile:${accountId ?? 'all'}`, IDLE)
+  const [pressed, setPressed] = useState(false)   // it was opened here just now: the box takes the focus
   const [open, setOpen] = useState(null)          // 'clear' | 'from'
   const editing = draft !== null
   const read = !isLoading && !error
   const sources = useMemo(() => (accountId === null ? accounts.filter((a) => a.compassEnabled !== false) : []), [accountId, accounts])
 
   const items = useMemo(() => (!read || editing ? [] : [
-    profile && { label: 'Change what it says', icon: 'edit', run: () => { setFailed(null); setDraft(profile) } },
+    profile && { label: 'Change what it says', icon: 'edit', run: () => { setPressed(true); setWork({ ...IDLE, draft: profile }) } },
     sources.length > 0 && { label: 'Start from an account', icon: 'copy', run: () => setOpen('from') },
     profile && { label: 'Clear it', icon: 'trash', danger: true, line: true, run: () => setOpen('clear') },
-  ].filter(Boolean)), [read, editing, profile, sources])
+  ].filter(Boolean)), [read, editing, profile, sources, setWork])
 
   if (isLoading && !profile) return <Waiting kind="list" />
   if (error && !profile) return <LoadFailed what="what Compass knows about you" error={error} onRetry={refresh} />
 
   const put = async (text, sentence) => {
-    setFailed(null)
-    setSaving(true)
-    try { await save(text); return true } catch { setFailed(sentence); return false } finally { setSaving(false) }
+    setWork((was) => ({ ...was, saving: true, failed: null }))
+    try { await save(text); setWork(IDLE) } catch { setWork((was) => ({ ...was, saving: false, failed: sentence })) }
   }
   const { words, updated } = readProfile(profile)
   if (editing) {
     return (
       <div className={c.reads}>
-        <textarea aria-label="What Compass knows about you" className={c.edit} value={draft} autoFocus onChange={(e) => setDraft(e.target.value)} />
+        <textarea aria-label="What Compass knows about you" className={c.edit} value={draft} autoFocus={pressed} readOnly={saving}
+          onChange={(e) => { const words = e.target.value; setWork((was) => ({ ...was, draft: words })) }} />
         {failed && <SaveFailed message={failed} />}
         <div className={c.btns}>
-          <button type="button" className={w.act} disabled={saving} onClick={() => { setDraft(null); setFailed(null) }}>Cancel</button>
+          <button type="button" className={w.act} disabled={saving} onClick={() => setWork(IDLE)}>Cancel</button>
           <button type="button" className={w.act} data-main="" disabled={saving}
-            onClick={async () => { if (await put(draft, 'This could not be saved. Your words are still here: try again.')) setDraft(null) }}>{saving ? 'Saving…' : 'Save'}</button>
+            onClick={() => put(draft, 'This could not be saved. Your words are still here: try again.')}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
     )
@@ -108,7 +111,7 @@ export default function KnowsYou({ accountId }) {
         : (
           <div className={c.none}>
             <p>Compass has no notes on you yet. It starts them with your first weekly review.</p>
-            <button type="button" className={w.act} onClick={() => { setFailed(null); setDraft('') }}>Write them yourself</button>
+            <button type="button" className={w.act} onClick={() => { setPressed(true); setWork({ ...IDLE, draft: '' }) }}>Write them yourself</button>
           </div>
         )}
       <LoadFailed what="what Compass knows about you" error={error} onRetry={refresh} stale />

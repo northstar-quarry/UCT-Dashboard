@@ -18,6 +18,7 @@ import { isEmptyOldCard } from '../lib/compassCardText'
 import { plainWords } from '../lib/coachMarkdown'
 import ChatActionCard from './ChatActionCard'
 import ConfirmModal from './ConfirmModal'
+import { OFF } from '../lib/coachWords'
 import VoiceInputButton from './VoiceInputButton'
 import CoachCall from './compass/CoachCall'
 import CompassOff from './compass/CompassOff'
@@ -38,6 +39,7 @@ const STARTERS = ['How am I doing this week?', 'Why did I lose on my worst recen
 const NEARLY = 20      // answers left today, from which on the number is said
 
 export const CHAT_AWAY = 'The chat with Compass is not available right now.'
+const LIMIT = 'Daily limit reached. You can write again after midnight, New York time.'
 
 const kept = (key) => { try { return localStorage.getItem(key) === 'true' } catch { return false } }
 const keep = (key, on) => { try { localStorage.setItem(key, String(on)) } catch { /* private window: for this visit only */ } }
@@ -54,7 +56,7 @@ function Starters({ onAsk }) {
   )
 }
 
-/** `ref`: `{ ask(words) }`, for a button beside the chat that puts a question to it. */
+/** `ref`: `{ ask(words) }`, for a button beside the chat that puts a question to it. Answers with a sentence when it could not. */
 export default function CompassChat({ accountId, ref = null }) {
   const {
     messages, status, isLoading, isStreaming, streamingTokens, pendingAction, sent,
@@ -148,15 +150,29 @@ export default function CompassChat({ accountId, ref = null }) {
   const left = status?.rate_limit_remaining
   const limitHit = left <= 0
   const composerDisabled = isStreaming || limitHit
+  // What is typed in the box is cleared only when it is itself what is sent: not for a question from a button.
   const onSubmit = async (text) => {
     const t = (text ?? input).trim()
     if (!t || composerDisabled) return
-    setInput('')
+    if (text === undefined) setInput('')
     setUndone(null)
     atEnd.current = true       // their own words, and the answer, are what they want to see
     if (await send(t) === false) setInput((now) => now || t)
   }
-  useImperativeHandle(ref, () => ({ ask: onSubmit }))
+  const box = useRef(null)
+  useImperativeHandle(ref, () => ({ ask: async (words) => {
+    if (off) return turnedOff ? OFF : CHAT_AWAY
+    if (limitHit) return LIMIT
+    if (isStreaming) return 'Compass is still answering. Try again when it has finished.'
+    box.current?.scrollIntoView?.({ block: 'nearest' })      // where the two are under one another the answer would come out of sight
+    await onSubmit(words)
+    return null
+  } }))
+  // Dictated words go behind what is typed already, and stand in the box where they can't be sent right away.
+  const onDictated = (words) => {
+    if (autoSubmitVoice && !composerDisabled) onSubmit(words)
+    else setInput((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))
+  }
   if (turnedOff) return <CompassOff openSettings={openSettings} />
   if (off) return <div className={c.none} data-off=""><p>{CHAT_AWAY}</p></div>
 
@@ -172,7 +188,7 @@ export default function CompassChat({ accountId, ref = null }) {
   const empty = !hasMessages && !isStreaming && !loadError && !call.words.length
   const unread = <LoadFailed compact what="your earlier messages" error={loadError} onRetry={refresh} stale={hasMessages} />
   return (
-    <section aria-label="Compass chat" className={styles.chat}>
+    <section ref={box} aria-label="Compass chat" className={styles.chat}>
       {call.can && <CoachCall ref={setLine} />}
       {!inCardMenu && (
         <header className={styles.head}>
@@ -234,9 +250,9 @@ export default function CompassChat({ accountId, ref = null }) {
           placeholder={limitHit ? '' : composerHint} onChange={(e) => setInput(e.target.value)} onKeyDown={onKeyDown}
         />
         <div className={styles.tools}>
-          <VoiceInputButton disabled={composerDisabled} onTranscript={(text) => { if (autoSubmitVoice) onSubmit(text); else setInput(text) }} />
+          <VoiceInputButton disabled={composerDisabled} onTranscript={onDictated} />
           {limitHit
-            ? <span className={styles.left}>Daily limit reached. You can write again after midnight, New York time.</span>
+            ? <span className={styles.left}>{LIMIT}</span>
             : left <= NEARLY && <span className={styles.left}>{left} left today</span>}
           <button type="button" className={`${w.act} ${styles.send}`} data-main="" onClick={() => onSubmit()} disabled={composerDisabled || !input.trim()}>Send</button>
         </div>

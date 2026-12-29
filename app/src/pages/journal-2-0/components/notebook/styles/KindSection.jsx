@@ -95,11 +95,13 @@ export default function KindSection({ onCreate, busy = false, noNotes = true, qu
             {g.kinds.map((k) => {
               const mine = stylesOfKind(data, k.id)
               // A search that found a template of the type, not the type, shows that template at once.
-              const open = mine.length > 1 && (openKind === k.id || (Boolean(query) && !has(k)))
+              const byTemplate = Boolean(query) && !has(k)
+              const open = mine.length > 1 && (openKind === k.id || byTemplate)
               return (
                 <div key={k.id} data-note-kind={k.id}>
                   <PickerRow icon={iconOf(k)} name={k.name} label={`New ${k.name}`} hint={startsFrom(k, defaultStyleFor(data, k.id))}
                     disabled={off} onClick={() => onCreate({ kindId: k.id })}
+                    data-template-anchor={open && byTemplate ? '' : undefined}   // Enter means the template that was found, not the type's own
                     side={mine.length > 1 ? (
                       <RowSide aria-expanded={open} aria-label={`Choose another template for ${k.name}`}
                         onClick={() => setOpenKind(openKind === k.id ? null : k.id)}>

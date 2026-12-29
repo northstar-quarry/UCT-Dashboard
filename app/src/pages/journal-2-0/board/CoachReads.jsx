@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import { todayET } from '../lib/calendar'
 import useCompassOff from '../hooks/useCompassOff'
+import useOutliving from '../hooks/useOutliving'
 import useJ2CoachReviews from '../hooks/useJ2CoachReviews'
 import useJ2EODRecaps from '../hooks/useJ2EODRecaps'
 import useReviewDrafts from '../hooks/useReviewDrafts'
@@ -38,16 +39,20 @@ function Drafts({ accountId, day = false }) {
   return <><More items={items} label="Notes to draft" />{failed && <SaveFailed message={failed} />}</>
 }
 
-// One list, newest first: the latest is shown and the arrows reach the older ones. `off`: hooks/useCompassOff.js.
-function Reads({ list, isLoading, error, refresh, what, none, draw, onWrite, write, drafts, off }) {
+// One list, newest first: the latest is shown and the arrows reach the older ones. `off`: hooks/useCompassOff.js. `asks`: what is
+// written when it is asked for, by name: the page may show something else while it is, and must not offer it a second time.
+const IDLE = Object.freeze({ busy: false, said: '' })
+function Reads({ asks, list, isLoading, error, refresh, what, none, draw, onWrite, write, drafts, off }) {
   const [at, setAt] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState('')
+  const [{ busy, said }, setWork] = useOutliving(asks, IDLE)
   const i = Math.min(at, Math.max(0, list.length - 1))
   const run = async () => {
-    setBusy(true); setSaid('')
-    try { const out = await onWrite(); if (out?.skipped) setSaid(WORDS.quiet); else setAt(0) } catch (e) { setSaid(whyNot(e, WORDS.failedWrite)) }
-    setBusy(false)
+    setWork({ busy: true, said: '' })
+    try {
+      const out = await onWrite()
+      setAt(0)
+      setWork(out?.skipped ? { busy: false, said: WORDS.quiet } : IDLE)
+    } catch (e) { setWork({ busy: false, said: whyNot(e, WORDS.failedWrite) }) }
   }
   if (!list.length && isLoading) return <Waiting kind="list" />
   const unread = error && <LoadFailed what={what} error={error} onRetry={refresh} stale={list.length > 0} />
@@ -82,7 +87,7 @@ export function WeekReview({ accountId }) {
   const { reviews, isLoading, error, refresh, generate, regenerate, feedback, forget } = useJ2CoachReviews(accountId)
   const week = lastClosedWeek(todayET())
   const have = reviews.some(r => (r.week_start || r.metadata?.week_start) === week)
-  return <Reads list={reviews} isLoading={isLoading} error={error} refresh={refresh} what="your weekly reviews" none={WORDS.weekNone} off={off}
+  return <Reads asks={`week:${accountId ?? 'all'}:${week}`} list={reviews} isLoading={isLoading} error={error} refresh={refresh} what="your weekly reviews" none={WORDS.weekNone} off={off}
     onWrite={have ? null : () => generate(week)} write={WORDS.writeWeek} drafts={<Drafts accountId={accountId} />} draw={r => (
       <CompassReview key={r.id} review={r} accountId={accountId} onFeedback={v => feedback(r.id, v)} onRegenerate={off.off ? null : () => regenerate(r.id)} onForget={() => forget(r.id)} />
     )} />
@@ -93,7 +98,7 @@ export function DayRecap({ accountId }) {
   const { recaps, isLoading, error, refresh, generate, regenerate, feedback, forget } = useJ2EODRecaps(accountId)
   const today = todayET()
   const have = recaps.some(r => (r.day || r.metadata?.day) === today)
-  return <Reads list={recaps} isLoading={isLoading} error={error} refresh={refresh} what="your day recaps" none={WORDS.dayNone} off={off}
+  return <Reads asks={`day:${accountId ?? 'all'}:${today}`} list={recaps} isLoading={isLoading} error={error} refresh={refresh} what="your day recaps" none={WORDS.dayNone} off={off}
     onWrite={have ? null : () => generate()} write={WORDS.writeDay} drafts={<Drafts accountId={accountId} day />} draw={r => (
       <EODRecap key={r.id} recap={r} accountId={accountId} onFeedback={v => feedback(r.id, v)} onRegenerate={off.off ? null : () => regenerate(r.id)} onForget={() => forget(r.id)} />
     )} />

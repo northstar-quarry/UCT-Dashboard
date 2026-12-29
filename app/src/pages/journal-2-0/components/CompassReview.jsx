@@ -21,7 +21,7 @@ export default function CompassReview({ review, onFeedback, onRegenerate, onForg
   if (!review) return null
   return (
     <CoachPiece
-      name="review" when={`Week of ${week ? dateWord(week) : '—'}`} writtenAt={review.created_at} text={withoutTitle(review.body)}
+      id={review.id} name="review" when={`Week of ${week ? dateWord(week) : '—'}`} writtenAt={review.created_at} text={withoutTitle(review.body)}
       feedback={review.feedback} onFeedback={onFeedback} onRegenerate={onRegenerate} onForget={onForget}
       about={`Weekly Review · week of ${week || 'unknown'}`} drafts={{ items, drafting, failed }}
     />

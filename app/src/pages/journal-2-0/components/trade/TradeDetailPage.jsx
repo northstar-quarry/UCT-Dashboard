@@ -15,11 +15,10 @@ import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchP
 import useSWR, { useSWRConfig } from 'swr'
 import { useTradeInk } from '../../lib/tradeInk'
 import { closedLast, tradeInScope } from '../../lib/tradeLog'
-import { saveTrade, saveTradeNote, tradeUrl, unsentNote } from '../../lib/tradeSaves'
+import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
-import { invalidateJournal } from '../../lib/invalidateJournal'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Settings from '../../hooks/useJ2Settings'
 import TradeReview from '../TradeReview'
@@ -118,7 +117,7 @@ export default function TradeDetailPage() {
   const { openSettings } = useOutletContext() || {}
 
   const [tf, setTf] = useState('D')
-  const [note, setNote] = useState({ of: null, from: '', text: '' })      // whose note it is, what is stored, what the box says
+  const [note, setNote] = useState({ of: null, from: '', text: '' })      // whose note it is, what the box held last, what it says now
   const [stopForm, setStopForm] = useState(null)      // { of, text, wrong }: the form that adds a stop, on the trade it was opened on
   const [notSaved, setNotSaved] = useState(null)      // { id, field } of the last change that did not save
   const failed = notSaved?.id === id ? notSaved.field : null
@@ -145,7 +144,7 @@ export default function TradeDetailPage() {
   )
   // ⛔ A save is written back with this one, never with useSWR's own `mutate`: that one writes into the trade on screen by then (lib/tradeSaves.js).
   const { mutate: everywhere } = useSWRConfig()
-  const trade = data?.trade || null
+  const trade = withOpenChanges(id, data?.trade || null)
   const brokerActivities = data?.brokerActivities || []
 
   const { trades } = useJ2Trades()
@@ -172,10 +171,11 @@ export default function TradeDetailPage() {
   }, [id])
 
   // The note in the box follows the trade: another one, and this one when it was changed elsewhere and nothing is being written here.
-  const stored = trade?.notes || ''
-  if (trade && (note.of !== trade.id || note.from !== stored)) {
-    const asItWas = note.of !== trade.id ? unsentNote(trade.id) ?? stored : note.text === note.from ? stored : note.text
-    setNote({ of: trade.id, from: stored, text: asItWas })
+  // ⛔ Words the server does not have yet count as the trade's note. Compared with what is stored, taking them out again before the answer
+  // came was "nothing changed": it was not sent, and the answer put them back.
+  const held = trade ? unsentNote(trade.id) ?? (trade.notes || '') : ''
+  if (trade && (note.of !== trade.id || note.from !== held)) {
+    setNote({ of: trade.id, from: held, text: note.of !== trade.id || note.text === note.from ? held : note.text })
   }
   const addingStop = !!trade && stopForm?.of === trade.id
 
@@ -217,8 +217,7 @@ export default function TradeDetailPage() {
     const field = Object.keys(change)[0]
     setNotSaved(null)
     const saved = await saveTrade(id, change, everywhere)
-    if (saved) invalidateJournal(everywhere)      // it is in the log, and in the numbers of every board
-    else setNotSaved({ id, field })
+    if (!saved) setNotSaved({ id, field })
     return saved
   }, [id, everywhere])
 
@@ -227,14 +226,17 @@ export default function TradeDetailPage() {
   // iPhone keeps the box focused through a tap on a button. A cleanup runs before the effect that moves the ref on, so it still holds the
   // trade being left. What did not get through by then is said in the app's own message, and the trade opens with it the next time.
   const noteRef = useRef(null)
-  useEffect(() => { noteRef.current = trade ? { ...note, symbol: trade.symbol } : null })
-  const sendNote = useCallback((of, text, symbol) => saveTradeNote(of, text, everywhere).then((saved) => {
-    if (noteRef.current?.of !== of) { if (!saved) showAppToast(`Your note on ${symbol} was not saved. Open the trade to try again.`) }
-    else setNotSaved((was) => (saved ? (was?.field === 'notes' ? null : was) : { id: of, field: 'notes' }))
+  useEffect(() => { noteRef.current = trade ? { ...note, symbol: trade.symbol, stored: trade.notes || '' } : null })
+  const sendNote = useCallback((of, text, symbol, stored) => saveTradeNote(of, text, everywhere, stored).then((saved) => {
+    if (noteRef.current?.of !== of) { if (!saved) showAppToast(`Your note on ${symbol} was not saved. Open the trade to try again.`); return }
+    setNotSaved((was) => (saved ? (was?.field === 'notes' ? null : was) : { id: of, field: 'notes' }))
+    if (saved === 'both') setSaid('This note was also changed on another device. It now holds both.')
   }), [everywhere])
   const saveNote = useCallback(() => {
-    const { of, from, text, symbol } = noteRef.current || {}
-    if (of && text !== from) sendNote(of, text, symbol)
+    const { of, from, text, symbol, stored } = noteRef.current || {}
+    if (!of || (text === from && (unsentNote(of) === null || noteOnItsWay(of)))) return      // nothing new, and nothing left to send again
+    setNote((now) => (now.of === of ? { ...now, from: text } : now))
+    sendNote(of, text, symbol, stored)
   }, [sendNote])
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') saveNote() }

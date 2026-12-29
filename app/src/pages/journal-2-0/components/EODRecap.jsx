@@ -20,7 +20,7 @@ export default function EODRecap({ recap, onFeedback, onRegenerate, onForget, ac
   const unsure = recap.validation?.passed === false ? recap.validation.flags?.length || 1 : 0
   return (
     <CoachPiece
-      name="recap" when={day ? dateWord(day) : '—'} writtenAt={recap.created_at} text={recap.body}
+      id={recap.id} name="recap" when={day ? dateWord(day) : '—'} writtenAt={recap.created_at} text={recap.body}
       warning={unsure ? `Unverified claims in this recap: ${unsure}. Check them before you act on them.` : null}
       feedback={recap.feedback} onFeedback={onFeedback} onRegenerate={onRegenerate} onForget={onForget}
       about={`Day recap · ${day || 'unknown'}`} drafts={{ items, drafting, failed }}

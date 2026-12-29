@@ -120,6 +120,7 @@ vi.mock('swr', () => ({
 import TradeDetailPage from './TradeDetailPage'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { LAYOUT_PREF, PANELS, DEFAULT_LAYOUT } from '../../lib/pageLayouts'
+import { forgetTradeSaves } from '../../lib/tradeSaves'
 
 // panel name -> its element in the DOM (null when it is not there)
 const byTestId = (id) => (c) => c.querySelector(`[data-testid="${id}"]`)
@@ -187,6 +188,7 @@ async function lazyArrived(names) {
 }
 
 beforeEach(() => {
+  forgetTradeSaves()
   prefsRef.current = {}
   paidRef.current = true
   tradesRef.current = null

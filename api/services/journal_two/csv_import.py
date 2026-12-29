@@ -668,7 +668,7 @@ _TL_STOP = ("stop_loss", "stop", "stop_price", "initial_stop", "stoploss")
 def _norm_side(raw: str) -> str | None:
     """Long or Short of a finished trade, however the file words it: by its side, by how it was opened ("Sell short") or by how it was
     closed ("Sell to close" ended a long one, "Buy to cover" a short one)."""
-    s = (raw or "").strip().lower()
+    s = re.sub(r"[\W_]+", " ", raw or "").strip().lower()      # "SELL_TO_CLOSE" is "sell to close"
     if not s:
         return None
     if "long" in s or "short" in s:

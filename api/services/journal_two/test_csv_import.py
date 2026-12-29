@@ -219,6 +219,7 @@ NVDA,Long,100,500,{day},520,2026-12-31
         ("Sell", "Short"), ("S", "Short"), ("Sell Short", "Short"), ("short", "Short"),
         ("Sell to close", "Long"), ("STC", "Long"), ("Buy to close", "Short"), ("Buy to cover", "Short"), ("BTC", "Short"), ("Cover", "Short"),
         ("Short (closed)", "Short"), ("Closed long", "Long"), ("Buy to cover short", "Short"),
+        ("SELL_TO_CLOSE", "Long"), ("BUY_TO_COVER", "Short"), ("Sell-to-close", "Long"), ("BUY_TO_OPEN", "Long"), ("sell_short", "Short"),
     ])
     def test_how_a_trade_was_opened_or_closed_is_its_side(self, word, side):
         csv = f"""symbol,side,shares,entry_price,entry_date,exit_price,exit_date

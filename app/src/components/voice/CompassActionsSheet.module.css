@@ -28,6 +28,8 @@ button.row:active { background: var(--bg-hover); }
 .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .name { font-size: 16px; font-weight: 600; }
 .desc { font-size: 13px; color: var(--m-ink-2, var(--text-muted)); }
-.attach { flex: none; }
+.attachRow { flex-wrap: wrap; }
+.attachRow > * { flex-shrink: 0; }
+.attachRow > .text { flex: 1 1 0; }
 .groupLabel { margin: 4px 4px 0; font-size: 13px; font-weight: 600; color: var(--m-ink-2, var(--text-muted)); }
 .note { padding: 14px 16px; font-size: 14px; color: var(--m-ink-2, var(--text-muted)); }

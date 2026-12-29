@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Link } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
@@ -454,19 +454,19 @@ describe('TradeDetailPage — the picture of a trade', () => {
 
 describe('TradeDetailPage — what the member writes', () => {
   // Each saved for this page alone: the log and the boards kept the old setup and the old R until they were next read (2026-12-28).
-  it('a change that is in the numbers is told to the whole Journal; a note is in none of them', async () => {
+  // And a note: the log shows it, and had read its rows while the note was still on its way there.
+  it('a change is told to the whole Journal once it is saved, and so is a note', async () => {
     renderPage()
     fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'a thought' } })
     fireEvent.blur(screen.getByLabelText('Notes'))
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trades/t1', expect.objectContaining({ body: JSON.stringify({ notes: 'a thought' }) })))
-    await act(async () => {})
     // the page's own copy of this trade is written by its address; the whole Journal is told with a rule for which addresses
     const toAll = () => everywhere.mock.calls.filter(([to]) => typeof to === 'function')
-    expect(toAll()).toEqual([])
+    await waitFor(() => expect(toAll()).toHaveLength(1))
     fireEvent.click(screen.getByRole('button', { name: '+ Add stop' }))
     fireEvent.change(screen.getByLabelText('Your stop when you entered'), { target: { value: '47.5' } })
     fireEvent.click(within(screen.getByTestId('trade-outcome-grid')).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(toAll()).toHaveLength(1))
+    await waitFor(() => expect(toAll()).toHaveLength(2))
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trades/t1', expect.objectContaining({ body: JSON.stringify({ originalStop: 47.5 }) }))
     expect(toAll()[0][0]('/api/j2/trades')).toBe(true)
   })

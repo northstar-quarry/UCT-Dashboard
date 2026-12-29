@@ -10,6 +10,7 @@ import { useContext } from 'react'
 import { scopeFilterCount } from '../../../lib/journal-2-0/scope'
 import Waiting from '../board/Waiting'
 import { OptionsFold } from '../components/analytics/AnalyticsSection'
+import EquityChart from '../components/analytics/EquityChart'
 import { plural } from '../components/analytics/partWords'
 import { Nothing } from '../components/analytics/parts'
 import p from '../components/analytics/parts.module.css'
@@ -17,6 +18,7 @@ import InsightsHub from '../components/insights/InsightsHub'
 import LoadFailed from '../components/LoadFailed'
 import ScopeBar from '../components/scope/ScopeBar'
 import useJ2Analytics from '../hooks/useJ2Analytics'
+import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useScope from '../hooks/useScope'
 import { BoardPartContext } from '../lib/tabHotkey'
 import styles from './AnalyticsTab.module.css'
@@ -28,6 +30,8 @@ export default function AnalyticsTab() {
   const trades = data?.tradeCount ?? 0
   const strategies = data?.strategyCount ?? 0
   const filtered = scopeFilterCount(scope) > 0
+  const { account, accounts, isAllAccounts } = useJ2SelectedAccount()
+  const connected = (isAllAccounts ? accounts || [] : [account]).some((a) => a?.balanceSource === 'broker')
 
   return (
     <div className={styles.wrap} data-menus="theme">
@@ -42,6 +46,8 @@ export default function AnalyticsTab() {
       {isLoading && !data && <div className={onBoard ? undefined : styles.card}><Waiting kind="table" /></div>}
 
       {data && trades > 0 && <InsightsHub analytics={data} />}
+      {/* What a connected account did can be read before its first closed trade. */}
+      {data && !trades && connected && <div className={onBoard ? undefined : styles.card}><EquityChart equity={data.equity} performance={data.performance} tradeCount={0} /></div>}
       {/* A member who trades only options: the parts above read closed stock trades. */}
       {data && !trades && strategies > 0 && <div className={onBoard ? undefined : styles.card}><OptionsFold analytics={data} defaultOpen /></div>}
       {data && !trades && !strategies && (

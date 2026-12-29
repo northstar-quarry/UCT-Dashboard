@@ -675,19 +675,21 @@ def test_the_r_that_was_made_up_for_older_trades_is_taken_back_once(db_conn):
     from api.services.journal_two import db, excursions_store
     from api.services.journal_two import trades as svc
     ids = {}
-    for name, stop, source in (("no stop", 0.0, None), ("drifted", 29.5701, "broker"), ("real", 27.9, None)):
+    for name, stop, source in (("no stop", 0.0, None), ("drifted", 29.5701, "broker"), ("real", 27.9, None), ("a cent", 0.0112, None)):
         t = _close(db_conn)
         ids[name] = t["id"]
+        if name == "a cent":      # less than a tenth of a cent under an entry of 1.2 cents: 7% away, a stop like any other
+            db_conn.execute("UPDATE j2_trades SET entry_price = 0.012 WHERE id = ?", (t["id"],))
         db_conn.execute("UPDATE j2_trades SET original_stop = ?, r_multiple = 0.17, source = ?, external_id = ? WHERE id = ?",
                         (stop, source, f"bk:{name}" if source else None, t["id"]))
     db_conn.commit()
-    ref = {"no stop": f"id:{ids['no stop']}", "drifted": "ext:bk:drifted", "real": f"id:{ids['real']}"}
+    ref = {"no stop": f"id:{ids['no stop']}", "drifted": "ext:bk:drifted", "real": f"id:{ids['real']}", "a cent": f"id:{ids['a cent']}"}
     for r in ref.values():
         excursions_store.upsert_excursion("u1", r, {"mfe_r": 0.2, "mae_r": -0.1, "missed_r": 0.05, "mfe_price": 35.0}, conn=db_conn)
     db.ensure_schema(db_conn)      # what every start does
     r_of = {t["id"]: t["rMultiple"] for t in svc.list_trades_for_user("u1", conn=db_conn)}
-    assert {name: r_of[i] for name, i in ids.items()} == {"no stop": None, "drifted": None, "real": 0.17}
+    assert {name: r_of[i] for name, i in ids.items()} == {"no stop": None, "drifted": None, "real": 0.17, "a cent": 0.17}
     seen = {name: excursions_store.get_excursion("u1", r, conn=db_conn) for name, r in ref.items()}
     assert {name: (e["mfeR"], e["maeR"], e["missedR"], e["mfePrice"]) for name, e in seen.items()} == {
-        "no stop": (None, None, None, 35.0), "drifted": (None, None, None, 35.0), "real": (0.2, -0.1, 0.05, 35.0)}
+        "no stop": (None, None, None, 35.0), "drifted": (None, None, None, 35.0), "real": (0.2, -0.1, 0.05, 35.0), "a cent": (0.2, -0.1, 0.05, 35.0)}
     assert db._clear_r_without_a_stop(db_conn) == 0

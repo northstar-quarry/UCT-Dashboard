@@ -242,15 +242,16 @@ def generate_review(
             _conn.close()
 
 
-def list_reviews(*, user_id: str, account_id: str, limit: int = 50, conn=None) -> dict:
+def list_reviews(*, user_id: str, account_id: str, limit: int = 50, trade_id: str | None = None, conn=None) -> dict:
+    """The latest reviews of an account; with `trade_id` the one of that trade, whichever account it was written in."""
     _conn, _close = _get_conn(conn)
     try:
         rows = _conn.execute(
-            """SELECT id, body, summary, metadata, feedback, created_at, trade_id
+            f"""SELECT id, body, summary, metadata, feedback, created_at, trade_id
                FROM j2_trade_reviews
-               WHERE user_id = ? AND account_id = ? AND forgotten = 0
+               WHERE user_id = ? AND {'trade_id' if trade_id else 'account_id'} = ? AND forgotten = 0
                ORDER BY created_at DESC LIMIT ?""",
-            (user_id, account_id, limit),
+            (user_id, trade_id or account_id, limit),
         ).fetchall()
         return {"reviews": [_row_to_dict(r) for r in rows]}
     finally:

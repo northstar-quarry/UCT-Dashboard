@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const week = vi.hoisted(() => ({ value: null, asked: [] }))
@@ -19,10 +19,11 @@ import { BOUND_PARTS } from './PartWidget'
 import { PARTS } from './parts'
 import { lastClosedWeek } from '../lib/coachWeek'
 import { todayET } from '../lib/calendar'
+import { forgetOutliving } from '../hooks/useOutliving'
 
 const hook = (key, list, more = {}) => ({ [key]: list, isLoading: false, error: null, regenerate: vi.fn(() => Promise.resolve()), feedback: vi.fn(), forget: vi.fn(), ...more })
 const draw = el => render(<MemoryRouter>{el}</MemoryRouter>)
-beforeEach(() => { compass.value = { off: false, openSettings: null } })
+beforeEach(() => { forgetOutliving(); compass.value = { off: false, openSettings: null } })
 afterEach(() => { cleanup(); week.asked.length = 0; day.asked.length = 0 })
 
 describe('what Compass wrote, on a board', () => {
@@ -71,6 +72,26 @@ describe('what Compass wrote, on a board', () => {
     expect(screen.getAllByRole('button').map(n => n.textContent)).toEqual(['Try again'])   // not "write": one may be there
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('one that is being written is still being written when the tab is opened again: it is not asked for twice', async () => {
+    let fail
+    const generate = vi.fn(() => new Promise((_, no) => { fail = no }))
+    week.value = hook('reviews', [], { generate })
+    const a = draw(<WeekReview accountId="acc-1" />)
+    fireEvent.click(screen.getByRole('button', { name: WORDS.writeWeek }))
+    a.unmount()                                             // another tab of the card is opened
+    const other = draw(<WeekReview accountId="acc-2" />)
+    expect(screen.getByRole('button', { name: WORDS.writeWeek }).disabled).toBe(false)      // that is another account
+    other.unmount()
+    const b = draw(<WeekReview accountId="acc-1" />)
+    expect(screen.getByRole('button', { name: WORDS.writing }).disabled).toBe(true)
+    b.unmount()
+    await act(async () => { fail(new Error('500')) })
+    draw(<WeekReview accountId="acc-1" />)
+    expect(screen.getByRole('status').textContent).toBe(WORDS.failedWrite)
+    expect(screen.getByRole('button', { name: WORDS.writeWeek }).disabled).toBe(false)
+    expect(generate).toHaveBeenCalledTimes(1)
   })
 
   it('a later read that fails leaves the review on screen, and says so over it', () => {

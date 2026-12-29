@@ -53,6 +53,18 @@ describe('EquityChart: one chart', () => {
     expect(legend()).toEqual([])                                   // one line needs no legend
   })
 
+  it('before the first closed trade a connected account has its own lines and nothing else; without one there is no chart', () => {
+    selected = { accountId: 'b', account: BROKER, accounts: [MANUAL, BROKER] }
+    const before = () => render(<EquityChart equity={null} performance={null} tradeCount={0} />)
+    const { unmount } = before()
+    expect(screen.getByText('Balance of b')).toBeInTheDocument()
+    fireEvent.click(line())
+    expect(screen.getAllByRole('option').map((o) => o.textContent.replace('✓', ''))).toEqual(['Account balance', 'Account value'])
+    unmount()
+    selected = { accountId: 'm', account: MANUAL, accounts: [MANUAL] }
+    expect(before().container.innerHTML).toBe('')
+  })
+
   it('has no choice of a line for a member without a connected account', () => {
     open()
     expect(line()).toBeNull()

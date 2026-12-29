@@ -125,6 +125,7 @@
 }
 /* On a phone the count, "Select all" and × make the first line, the actions the second. */
 @media (max-width: 640px) {
+  .bar { top: 0; }      /* the list's own bar scrolls away here (tabs/NotebookTab.module.css) */
   .close { order: 1; }
   .actions { order: 2; flex-basis: 100%; margin-left: -8px; }
   .tagPanel { order: 3; }
