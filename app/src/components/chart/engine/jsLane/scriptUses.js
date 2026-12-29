@@ -44,10 +44,18 @@ export const columnOfUse = (use) => (isProgramCopy(use) ? String(use.output) : '
 export const READ_KINDS = Object.freeze(['symbols', 'timeframes', 'data'])
 export const MAX_COPY_READS = 64
 const namesOf = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : [])
-/** What a program's copy reads beyond the chart's bars: `{symbols, timeframes, data}`, each a list (empty when none). */
+/**
+ * What a copy reads beyond the chart's bars: `{symbols, timeframes, data}`, each a list (empty when none).
+ * ⭐⭐ (2026-12-29) A FORMULA's copy lists the other symbols its tree reads on the chart's timeframe (`sym('QQQ', close)`,
+ * `definition_uses.tree_symbols`): `reads.symbols` and nothing else. The program that uses it lists them in its own
+ * document (`withCopyReads`), so the chart fetches them, and the formula lane finds their bars where it finds the
+ * program's own (`otherSymbols.js::resolveFormulaSymbols`, the chart's store).
+ */
 export const readsOfUse = (use) => {
-  const r = isProgramCopy(use) && isPlain(use.reads) ? use.reads : {}
-  return { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
+  const r = use && isPlain(use.reads) ? use.reads : {}
+  return isProgramCopy(use)
+    ? { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
+    : { symbols: namesOf(r.symbols), timeframes: [], data: [] }
 }
 /** `own` (one kind of a program's declared reads) with what its copies read of that kind, each name once. */
 export function withCopyReads(own, uses, kind) {
@@ -137,6 +145,12 @@ export function usesShapeError(uses, depth = 1) {
     }
     if (u.uses !== undefined) return `${u.alias} carries a list of used indicators a formula's copy cannot hold`
     if (!isTree(u.tree) || typeof u.tree_hash !== 'string' || !u.tree_hash) return `${u.alias} carries no formula tree`
+    // (2026-12-29) the other symbols its tree reads, and only those (which ones is the server's to check, from the tree)
+    if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).join() === 'symbols' && Array.isArray(u.reads.symbols)
+      && u.reads.symbols.length > 0 && u.reads.symbols.length <= MAX_COPY_READS
+      && u.reads.symbols.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME))) {
+      return `${u.alias} carries no list of symbols a formula's copy can hold`
+    }
   }
   return null
 }
