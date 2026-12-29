@@ -36,7 +36,8 @@ const { flipSwapApply } = await import('./flipReady')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const { samePictureStats, samePictureWhy } = await import('./samePicture')
-const { __setPressSamePictureForTests } = await import('./pressSwitch')
+const { __setPressSamePictureForTests, __setPressSamePictureWideForTests } = await import('./pressSwitch')
+const { noteMemberView } = await import('./paintLog')
 const { isRthBar } = await import('./barTime')
 const { etUnix } = await import('../../data/barStore/__fixtures__/seededSeries')
 
@@ -65,7 +66,7 @@ const set = (rows) => { store.BBB = Object.freeze([...rows]); rev += 1 }
 beforeEach(() => {
   frames.length = 0; last = null; held.rows = 0; bump.fn = null; rev = 1
   store.AAA = WHOLE; store.BBB = DEVICE
-  const byKey = new Map(['AAA', 'BBB'].map((s) => [chartKeyFor({ sym: s, resolvedTf: '5', showExtended: false, replayCutoff: null, hasOverride: false }), s]))
+  const byKey = new Map(['AAA', 'BBB'].flatMap((s) => [false, true].map((ext) => [chartKeyFor({ sym: s, resolvedTf: '5', showExtended: ext, replayCutoff: null, hasOverride: false }), s])))
   __setDoubleBufferBarsSourceForTests((k) => (byKey.has(k) ? store[byKey.get(k)] : null))
   __setDoubleBufferRevForTests(() => rev)
   panes = [0, 1, 2].map(() => { const p = { m: meta(), focus: () => {} }; p.getDateMeta = () => p.m; p.viewDo = () => {}; return p })
@@ -77,15 +78,15 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const e of els) e.remove()
-  nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferRevForTests(null); __setPressSamePictureForTests(null)
+  nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferRevForTests(null); __setPressSamePictureForTests(null); __setPressSamePictureWideForTests(null)
   __endProofTaskForTests()
 })
 
 /** Front AAA drawn; the hidden layer on BBB drew the device's rows and reported (`x`: more of its report). */
-function start(x = {}) {
+function start(x = {}, front = {}) {
   nf.publishScanNeighbors('AAA', ['BBB'], [])
   const h = render(<Widget sym="AAA" />)
-  report(0, 'AAA', store.AAA)
+  report(0, 'AAA', store.AAA, front)
   flushFrames()
   const s = [0, 1, 2].find((i) => i !== last.front && last.syms[i] === 'BBB')
   expect(s, 'NON-VACUITY: a hidden layer holds BBB').not.toBeUndefined()
@@ -219,5 +220,46 @@ describe.each([['React commits the swap', false], ['the direct swap', true]])('t
   it('H12 a drawing starts before the drawn rows: as before', () => { expect(seenAt({ drawingsFrom: () => DRAWN[0].t - 300 })).toBe(true) })
   it('H12 the gold volume bar stands in the older rows: as before', () => {
     expect(seenAt({}, { now: DEVICE.map((b, i) => (i === 20 ? bar(b.t, { v: 9e9 }) : b)) })).toBe(true)
+  })
+})
+
+// ⚡ (2026-12-29) THE EXTENDED VIEW (its own switch): every row is drawn, and the rows compared are the ones across the view the
+// front shows, not a flat 600. The hidden chart lacks one row, 1,000 back.
+describe.each([['React commits the swap', false], ['the direct swap', true]])('the extended view, a row joined far back: %s', (_, direct) => {
+  const EXT = { ext: true, rowsBack: 200, labelRows: () => 12 }
+  const lacks = (back) => Object.freeze(WHOLE.filter((b, i) => i !== WHOLE.length - back))
+  const go = ({ span = 80, x = {}, back = 1000, moving = false } = {}) => {
+    if (span) noteMemberView(MEMBER, span, { tf: '5' })
+    if (direct) els = [0, 1, 2].map(() => document.body.appendChild(document.createElement('div')))
+    const { h, s, seen } = start({}, { ext: true })
+    report(s, 'BBB', lacks(back), { ...EXT, ...x })
+    set(WHOLE)
+    if (moving) __setDoubleBufferRevForTests(() => (rev += 1))   // (the store never stands still: no proof is carried)
+    const swapped = direct ? swap() : (press(h), last.front === s)
+    return { swapped, seen }
+  }
+  it('H13 swapped, its catch-up after the paint', () => {
+    __setPressSamePictureWideForTests(true)
+    expect(go()).toEqual({ swapped: true, seen: ['tail'] })
+  })
+  it('H13 swapped, a row nearer than a flat 600 but past all this view reads', () => {
+    __setPressSamePictureWideForTests(true)
+    expect(go({ back: 400 })).toEqual({ swapped: true, seen: ['tail'] })
+  })
+  it('H13 the store moved since the decision: React\'s swap proves it again, the direct one leaves it to React', () => {
+    __setPressSamePictureWideForTests(true)
+    expect(go({ back: 400, moving: true })).toEqual(direct ? { swapped: false, seen: [] } : { swapped: true, seen: ['tail'] })
+  })
+  it('H13 CONTROL its switch off, though the regular-hours one is on', () => {
+    __setPressSamePictureWideForTests(false)
+    expect(go()).toEqual({ swapped: false, seen: [] })
+  })
+  it('H13 CONTROL the view is wider than the equal rows', () => {
+    __setPressSamePictureWideForTests(true)
+    expect(go({ span: 900 })).toEqual({ swapped: false, seen: [] })
+  })
+  it('H13 CONTROL a chart that does not say how wide its time labels are', () => {
+    __setPressSamePictureWideForTests(true)
+    expect(go({ x: { labelRows: undefined } })).toEqual({ swapped: false, seen: [] })
   })
 })

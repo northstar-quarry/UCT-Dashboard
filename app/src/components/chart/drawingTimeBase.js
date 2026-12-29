@@ -71,6 +71,25 @@ export function drawingsFrom(drawings) {
   return from
 }
 
+/** The same on a D / W / M chart: the oldest date ('YYYY-MM-DD') they stand on, '~' (after every date) when none does, '' (before every
+ *  date: the caller refuses) for one nobody can read. There an intraday point (a number) matches no bar and is not drawn. */
+export function drawingsFromDate(drawings) {
+  let from = '~'
+  const take = (t) => {
+    if (t == null || typeof t === 'number') return
+    const day = String(t).slice(0, 10)
+    const u = /^\d{4}-\d\d-\d\d$/.test(day) ? day : ''
+    if (u < from) from = u
+  }
+  for (const d of Array.isArray(drawings) ? drawings : []) {
+    if (!d || d.hidden || d.type === 'horizontal') continue
+    for (const p of d.points || []) take(p?.time)
+    take(d.rightBoundTime)
+    if (d.calloutAnchorTime != null && !d.points?.length) take(typeof d.calloutAnchorTime === 'number' ? '?' : d.calloutAnchorTime)
+  }
+  return from
+}
+
 /** Stamp a create/update payload whose points carry numeric (intraday) times. */
 export function stampTimeBase(obj) {
   if (!obj || !Array.isArray(obj.points) || obj.tb === 'unix') return obj

@@ -31,7 +31,7 @@ import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState,
 import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender, flushCurrentNow, runSyncPass, pressRenderOverBudget } from './boardVisibility'
 import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
-import { legacyBars } from '../../data/barStore/adapter'
+import { legacyBars, newestBarIsFormingOf } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
 import { customSpecOf, deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { baseBarsFor } from './timeframes'
@@ -42,7 +42,7 @@ import { chartKeyFor } from './useBarSnapshotBars'
 import { shadowWhole, reportWindow } from './shadowWhole'
 export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
-import { recordPaint, viewNeed } from './paintLog'
+import { recordPaint, viewNeed, memberViewSpan } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
 import { pressFreshenOn } from './pressSwitch'
 import { samePictureRefusal } from './samePicture'
@@ -87,6 +87,20 @@ const _storeBars = (key, report) => {
 }
 /** The rows the view of `member`'s chart asks of timeframe `tf` (paintLog viewNeed; 0: a custom one's are not its own rows'). */
 const needRows = (member, tf) => { try { const n = viewNeed(member, tf); return baseBarsFor(String(tf), n) === n ? n : 0 } catch { return 0 } }
+/** ⚡ (2026-12-29) What chart/samePicture asks about an extended view, and about D / W / M: how many bars wide `member`'s view is, and
+ *  does the store call the newest of that chart's bars forming (the server's word for that very bar; before one came, a bar
+ *  still developing). */
+function viewSeen(member, report) {
+  if (!report || !(report.ext || ['D', 'W', 'M'].includes(String(report.tf)))) return null
+  let forming = false
+  try {
+    const key = chartKeyFor({ sym: report.sym, resolvedTf: report.tf, showExtended: !!report.ext, replayCutoff: null, hasOverride: false, viewWindow: null })
+    const store = getBarStore()
+    const snap = key && store.registry.has(key) ? store.getBaseSnapshot(key) : null
+    forming = snap ? newestBarIsFormingOf(snap) ?? !!snap.developing : false
+  } catch { forming = false }
+  return { span: memberViewSpan(member), forming }
+}
 /** ⚡ (2026-12-29) WHAT A SWAP WHOSE BARS ARE PROVED TELLS THE LAYER IT SHOWS (`showsCurrent`). true: a re-render it has waiting runs
  *  after the paint if nothing but the bars can have moved, else in the press. 'picture': the picture is proved too, by the very rule
  *  of the 'stale' presses (chart/samePicture: the chart reads nothing but the rows it draws, and those, its drawings, its
@@ -94,7 +108,7 @@ const needRows = (member, tf) => { try { const n = viewNeed(member, tf); return 
  *  well (useBarSnapshot onlyAnswerMarksMoved). Asked only when a re-render waits; that rule's switch off: true, as before. */
 function shownProof(vis, report, member) {
   if (!hasPendingCurrent(vis)) return true
-  try { return samePictureRefusal(report, barsNowFor(report), needRows(member, report.tf)) === null ? 'picture' : true } catch { return true }
+  try { return samePictureRefusal(report, barsNowFor(report), needRows(member, report.tf), viewSeen(member, report)) === null ? 'picture' : true } catch { return true }
 }
 /** (diagnostics, 2026-12-02: 22 of 101 refusals on the cloud rig were 'stale' with NO hidden re-render waiting, so the
  *  freshener never ran) WHAT DIFFERED when a press was refused 'stale': is the store's base array the one the reported
@@ -449,13 +463,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // `need` (doubleBuffer barsCurrentFor): the rows the view draws, for a hidden chart whose rows are the store's newest; a
     // custom timeframe (its rows a resample of another key's) asks the whole array, as before (0)
     const needOf = (t) => needRows(member, t)
+    const seen = (r) => viewSeen(member, r)
     // ⭐ (2026-12-06, measured: 20-24 of 100 warm presses refused 'session' on a list with a currency pair in it) THE
     // SESSION A SYMBOL PRESS ASKS IS THE ONE THE NEXT SYMBOL'S CHART DRAWS (doubleBuffer symbolSession): a pair's chart
     // shows every hour whatever the member's setting, so its layer and a stock's never agreed on `ext`.
     if (fr && !fr.forced) memberExtRef.current = !!fr.ext
     const symExt = !fr || tfPress ? null : symbolSession(fr, okSlot && holdsAt(s) ? reportsRef.current[s] : null, memberExtRef.current)
-    const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(wantTf) }
-      : { sym: want_sym, tf: fr.tf, ext: symExt, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(fr.tf) }
+    const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(wantTf), seen }
+      : { sym: want_sym, tf: fr.tf, ext: symExt, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(fr.tf), seen }
     const report = okSlot && holdsAt(s) ? reportsRef.current[s] : null
     let detail = null
     const view = () => {
@@ -867,7 +882,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         // ⚡ (2026-12-04) a TAIL flip (doubleBuffer barsCurrentButTail): proved current but the developing bar
         // ⚡ (2026-12-29) ...or a flip that stands on the picture (chart/samePicture), caught up after the paint as a tail's is
         proved = !!now && (barsCurrentFor(now, r.bars, need) ? true
-          : p.d.tail && (barsCurrentButTail(now, r.bars, need) || (p.d.same === true && samePictureRefusal(r, now, need) === null)) ? 'tail' : false)
+          : p.d.tail && (barsCurrentButTail(now, r.bars, need) || (p.d.same === true && samePictureRefusal(r, now, need, viewSeen(member, r)) === null)) ? 'tail' : false)
       } catch { proved = false }
     }
     if (proved === true) proved = shownProof(handles[f], reportsRef.current[f], member)
@@ -974,7 +989,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // ⭐ (review of #3707, F1) ...and the pair a press would compare is proved HERE, off the press: when the store's
       // array of now is already another array than the one this pass drew, the walk (at most BARS_EQUAL_MAX rows, well
       // under a millisecond) runs in this task and the press reads the memo
-      try { const now = r.bars ? barsNowFor(r) : null; if (now && now !== r.bars && !barsContentEqual(now, r.bars)) samePictureRefusal(r, now, needAt(r.tf)) } catch { /* the press walks it */ }
+      try { const now = r.bars ? barsNowFor(r) : null; if (now && now !== r.bars && !barsContentEqual(now, r.bars)) samePictureRefusal(r, now, needAt(r.tf), viewSeen(memberRef.current, r)) } catch { /* the press walks it */ }
     }))
   }
   useEffect(() => () => {
@@ -1006,7 +1021,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
-        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
+        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
         return
       }
       issuedRef.current[i] = null
@@ -1017,7 +1032,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
     // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
-    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
     if (frontWasRef.current?.i === i) frontWasRef.current = null   // (the layer's own report answers from here)
     // (lane C) its first pass of the row is drawn: later updates go back to idle time

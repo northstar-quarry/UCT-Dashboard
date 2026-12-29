@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest'
 import { historyLookbackOf, rowStudyBack, ROW_STUDY_INPUTS } from './historyLookback'
 import { mergeChartSettings } from './chartDefaults'
+import { mergeSettingsOverride } from './instanceShape'
 import { computeFor, getDefinition as defOf } from './engine/nativeRegistry'
 
 const inst = (defId, inputs = {}, x = {}) => ({ instanceId: `t:${defId}`, defId, inputs, ...x })
@@ -80,5 +81,17 @@ describe('what a built-in study reads back', () => {
       for (const [k, v] of deep) { read += 1; expect(Math.abs(v - cut.get(k)), `${id}.${k} over ${back} rows`).toBeLessThan(1e-3) }
     }
     expect(read).toBeGreaterThan(5)
+  })
+
+  it('RS5 a field without a value says nothing: a chart\'s own averages as the merge hands them over', () => {
+    const own = mergeSettingsOverride(mergeChartSettings({}), { overlays: [5, 10, 20, 50].map((period) => ({ enabled: true, type: 'SMA', period })) })
+    expect(Object.values(own.indicatorInstances[0]), 'NON-VACUITY: unset fields spelled out').toContain(undefined)
+    const ask = (cs, studies) => historyLookbackOf({ cs, overlays: [], volumeMa: 0, tf: '60', session: 'extended', studies })
+    expect(ask(own, rowStudyBack), 'the 52-week volume high is the longest').toBe(252)
+    expect(ask({ ...own, volume: { ...own.volume, hvcEnabled: false } }, rowStudyBack)).toBe(50)
+    expect(ask(own, null), 'the other callers read what they read').toBe(null)
+    const with_ = (x) => ask({ ...own, indicatorInstances: [{ ...own.indicatorInstances[0], ...x }] }, rowStudyBack)
+    expect(with_({ calculationTimeframe: 'D' }), 'a field with one still does').toBe(null)
+    expect(with_({ somethingNew: 1 })).toBe(null)
   })
 })

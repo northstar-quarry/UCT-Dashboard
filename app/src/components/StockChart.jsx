@@ -15,7 +15,7 @@ import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
 import { trimLookback, setChartLookback } from '../data/barStore/windowLookback'
 import { historyLookbackOf, rowStudyBack } from './chart/historyLookback'
-import { pressSamePictureOn } from './chart/pressSwitch'
+import { pressSamePictureOn, pressSamePictureWideOn } from './chart/pressSwitch'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
@@ -128,7 +128,7 @@ import { useThemeVersion } from '../lib/theme/useThemeInk'
 // OHLC the price series draws — so it stays, and it is the only thing left here.
 import { toHeikinAshi, heikinAshiNext } from './chart/indicators'
 import useChartDrawings from './chart/useChartDrawings'
-import { drawingsFrom } from './chart/drawingTimeBase'
+import { drawingsFrom, drawingsFromDate } from './chart/drawingTimeBase'
 import ChartDrawingOverlay from './chart/ChartDrawingOverlay'
 import ChartCalloutOverlay from './chart/ChartCalloutOverlay'
 import ChartVLineOverlay from './chart/ChartVLineOverlay'
@@ -190,7 +190,7 @@ import { ENGINE_OWNED, engineDrawsAnything, engineDrawnDefIds } from './chart/en
 // Flip C retired it.
 import {
   paneMode, computePaneLayout, paneStackHeightPx, SEPARATOR_PX, NO_STACK_MAIN_MARGINS,
-  defaultPaneKeys, paneStretchPlan,
+  defaultPaneKeys, paneStretchPlan, paneHeightMismatch,
 } from './chart/engine/paneLayout'
 import { resolvePaneOrder, movePaneTo, PRICE_PANE, VOLUME_PANE } from './chart/engine/paneOrder'
 import { orderPaneRows } from './chart/engine/paneSeriesOrder'
@@ -10216,14 +10216,16 @@ function StockChartBody({
   // its layer report (`rowsBack`), for a press that asks whether a hidden layer handed other rows shows the same picture.
   // ⛔ FAILS CLOSED (null): a study historyLookback cannot bound or that reads more than rows (a script reads the newest
   // bar's forming flag, which only the server's answer brings), a custom stat in the header, anything a host lays over the
-  // chart from other rows, a series that is not a stock's own, the extended-hours view, a replay, a date.
+  // chart from other rows, a series that is not a stock's own, a replay, a date, and in the extended view the 24-hour one or
+  // a symbol that trades round the clock (their day is not 04:00 to 20:00: `sessionRows` would size it wrong).
   const _hostReadsMore = !!(compareSymbol || indexPaneSymbol || annotations || staticAnnotations || callouts || setupMoves || startMarker
     || darkPoolBars || vwapOverride || highlightBarTime || replayCutoff || anchorDate || exactDateRange || barsOverrideProp != null
     || breadthSeries || _econId || _ratioId || _pairId || (Array.isArray(headerCustomStats) && headerCustomStats.length))
   const _rowsBack = useMemo(
-    () => (!layerPaint || !pressSamePictureOn() || !isIntraday || showExtended || _hostReadsMore ? null
-      : historyLookbackOf({ cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, tf: resolvedTf, session: 'rth', studies: rowStudyBack })),
-    [layerPaint, isIntraday, showExtended, _hostReadsMore, csView, resolvedOverlays, volMaPeriodEff, resolvedTf],
+    () => (!layerPaint || !(showExtended || !isIntraday ? pressSamePictureWideOn() : pressSamePictureOn()) || _hostReadsMore
+      || (isIntraday && showExtended && (showOvernight || roundTheClock)) ? null
+      : historyLookbackOf({ cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, tf: resolvedTf, session: showExtended ? 'extended' : 'rth', studies: rowStudyBack })),
+    [layerPaint, isIntraday, showExtended, showOvernight, roundTheClock, _hostReadsMore, csView, resolvedOverlays, volMaPeriodEff, resolvedTf],
   )
   const _rowsBackRef = useRef(null)
   useLayoutEffect(() => { _rowsBackRef.current = _rowsBack }, [_rowsBack])   // (the committed render's, before its pass reports)
@@ -10231,6 +10233,18 @@ function StockChartBody({
   const _drawingsShownRef = useRef(null)
   useLayoutEffect(() => { _drawingsShownRef.current = cs.hideDrawings ? null : drawings }, [cs.hideDrawings, drawings])
   const _drawingsFrom = useCallback(() => drawingsFrom(_drawingsShownRef.current), [])
+  const _drawingsFromDate = useCallback(() => drawingsFromDate(_drawingsShownRef.current), [])
+  // ...and how many bars wide the library makes a time label (its own sum; one more, for the rounding), or null: cannot say,
+  // or its study panes are not at the heights its layout asks for (a chart's first drawing plans them before their separators
+  // exist: the next one moves them by a pixel)
+  const _labelRows = useCallback(() => {
+    try {
+      if (paneLayoutRef.current?.panes?.length && paneHeightMismatch(chartRef.current, paneLayoutRef.current)) return null
+      const ts = chartRef.current.timeScale().options()
+      const n = (((chartRef.current.options().layout.fontSize + 4) * 5) / 8) * (ts.tickMarkMaxCharacterLength || 8) / ts.barSpacing
+      return Number.isFinite(n) && n > 0 ? Math.ceil(n) + 1 : null
+    } catch { return null }
+  }, [])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
@@ -13529,7 +13543,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: _drawingsFrom }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:

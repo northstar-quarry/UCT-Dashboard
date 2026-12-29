@@ -24,6 +24,8 @@
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
+//   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
+//     (chart/samePicture). Under the same kill.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
@@ -128,3 +130,22 @@ export function pressSamePictureOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressSamePictureForTests(v) { _samePicture = v === null || v === undefined ? null : !!v }
+
+export const PRESS_SAME_PICTURE_WIDE_KEY = 'uct.press.samePictureWide'
+
+let _buildSamePictureWide
+try { _buildSamePictureWide = import.meta.env.VITE_PRESS_SAME_PICTURE_WIDE } catch { _buildSamePictureWide = undefined }
+
+function _storedSamePictureWide() {
+  try { return globalThis.localStorage?.getItem(PRESS_SAME_PICTURE_WIDE_KEY) ?? null } catch { return null }
+}
+
+let _samePictureWide = null
+/** The same question of the extended-hours view and of D / W / M (chart/samePicture). Its own switch, under the same kill. */
+export function pressSamePictureWideOn() {
+  if (chartSpeedKilled()) return false
+  if (_samePictureWide === null) _samePictureWide = resolvePressSwitch({ stored: _storedSamePictureWide(), buildConst: _buildSamePictureWide })
+  return _samePictureWide
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressSamePictureWideForTests(v) { _samePictureWide = v === null || v === undefined ? null : !!v }

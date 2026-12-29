@@ -14,7 +14,8 @@ import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE } fr
 import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
   pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
-  pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests } from './pressSwitch'
+  pressSamePictureOn, PRESS_SAME_PICTURE_KEY, __setPressSamePictureForTests,
+  pressSamePictureWideOn, PRESS_SAME_PICTURE_WIDE_KEY, __setPressSamePictureWideForTests } from './pressSwitch'
 
 // (the last: what it answers with no key and no build constant)
 const SWITCHES = [
@@ -22,6 +23,7 @@ const SWITCHES = [
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
   ['samePicture', PRESS_SAME_PICTURE_KEY, 'uct.press.samePicture', pressSamePictureOn, __setPressSamePictureForTests, false],
+  ['samePictureWide', PRESS_SAME_PICTURE_WIDE_KEY, 'uct.press.samePictureWide', pressSamePictureWideOn, __setPressSamePictureWideForTests, false],
 ]
 const cookie = (name, value) => { document.cookie = value === null ? `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/` : `${name}=${value}; path=/` }
 /** a new page load: every latch read again */
@@ -151,16 +153,19 @@ describe('the press switches', () => {
     expect(pressEarlyFitOn(), 'the kill outlived its cookie').toBe(true)
   })
 
-  it('S8 the server\'s kill turns the same-picture swap off over the browser\'s own 1', () => {
-    const page = () => { __resetChartSpeedForTests(); __setPressSamePictureForTests(null) }
-    localStorage.setItem(PRESS_SAME_PICTURE_KEY, '1')
+  it.each([
+    ['the regular-hours view', PRESS_SAME_PICTURE_KEY, pressSamePictureOn, __setPressSamePictureForTests],
+    ['the extended view and D / W / M', PRESS_SAME_PICTURE_WIDE_KEY, pressSamePictureWideOn, __setPressSamePictureWideForTests],
+  ])('S8 the server\'s kill turns the same-picture swap off over the browser\'s own 1: %s', (_, key, on, reset) => {
+    const page = () => { __resetChartSpeedForTests(); reset(null) }
+    localStorage.setItem(key, '1')
     try {
       page()
-      expect(pressSamePictureOn(), 'NON-VACUITY: on without the kill').toBe(true)
+      expect(on(), 'NON-VACUITY: on without the kill').toBe(true)
       document.cookie = `${CHART_SPEED_COOKIE}=0; path=/`
       page()
-      expect(pressSamePictureOn()).toBe(false)
+      expect(on()).toBe(false)
     } finally { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/`; page() }
-    expect(pressSamePictureOn(), 'the kill lifted: the browser\'s own choice again').toBe(true)
+    expect(on(), 'the kill lifted: the browser\'s own choice again').toBe(true)
   })
 })
