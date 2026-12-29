@@ -1,6 +1,8 @@
 """How many of the ready-made lists a stock is on (`api/services/screener/on_lists.py`). Every figure is invented.
 
 The rule the whole module stands on: the number a member reads is the number of lists they can open and find the stock on."""
+import types
+
 import pytest
 
 from api.services.screener import asof_scan, filters, logic, on_lists, query, saved_screens
@@ -71,6 +73,13 @@ def test_every_offered_list_counts_or_says_why_not():
     rs = {s["id"] for s in saved_screens.starters_with_the_rs_screens() if s["id"].startswith("starter_rs_") or s.get("hidden")}
     assert offered - counted - left_out <= rs, "an RS list counts only while it is offered"
     assert all(why.strip() for why in on_lists.NOT_COUNTED.values())
+
+
+def test_a_list_put_away_does_not_count(monkeypatch):
+    """The menu no longer offers it, so "Also on" could not open it."""
+    monkeypatch.setattr(saved_screens, "pattern_presets_enabled", lambda: True)
+    put_away = {s["id"] for s in saved_screens.starters() if s.get("hidden")}
+    assert put_away and not put_away & {s["id"] for s in on_lists.counted()}
 
 
 def test_no_list_that_counts_asks_how_many_lists_a_stock_is_on():
@@ -184,6 +193,8 @@ def test_the_ready_made_list_opens_with_the_stocks_on_most_lists():
 def test_the_number_can_be_shown_and_sorted_by_on_any_list():
     order, got = _scan([], sort={"key": "on_lists", "dir": "desc"}, columns=["price"])
     assert order[:3] == ["THREE", "TWO", "ONE"] and [r["on_lists"] for r in got["rows"]] == [3, 2, 1, 0, 0]
+    order, got = _scan([], sort={"key": "rs_rank", "dir": "desc", "then": {"key": "on_lists", "dir": "desc"}}, columns=["price"])
+    assert order == ["TWO", "FUND", "THREE", "ONE", "NONE"], "the equally strong in the order of their lists"
     order, got = _scan([MINE], columns=["price", "on_lists"])
     assert [(r["ticker"], r["on_lists"]) for r in got["rows"]] == [("THREE", 3), ("TWO", 2)]
     order, got = _scan([MINE], columns=["price"], also=["on_lists"])
@@ -227,6 +238,25 @@ def test_a_screen_without_it_is_the_statement_it_always_was():
 
 # ── one answer, kept while the data has not moved ───────────────────────────
 
+def test_the_lists_are_read_the_same_way_whatever_the_screen_that_asks_adds():
+    """One answer serves every member: the read carries nothing of the screen that happened to ask first."""
+    def read(overlay):
+        on_lists.forget()
+        said = []
+        with sdb.connect() as conn:
+            conn.set_trace_callback(said.append)
+            got = on_lists.now(conn, overlay)
+        return got, [s for s in said if "FILTER (WHERE" in s]
+    with sdb.connect() as conn:
+        plain = query._overlay(conn, None)
+    busy = plain.with_own_pivot("flat-base").with_lists('{"ONE":9}')
+    busy.pm_on, busy.pm_params = True, ["{}"]
+    alone = read(plain)
+    assert len(alone[1]) == 1 and len(alone[0]["on"]) == 3, "one read answers for every list"
+    assert read(busy) == alone
+    assert busy.pm_on and busy.lists and busy.own_pivot, "the screen that asked keeps its own"
+
+
 def test_the_answer_is_worked_out_once_until_the_data_moves(monkeypatch):
     worked, real = [], on_lists._work_out
     monkeypatch.setattr(on_lists, "_work_out", lambda *a: worked.append(1) or real(*a))
@@ -234,6 +264,20 @@ def test_the_answer_is_worked_out_once_until_the_data_moves(monkeypatch):
     assert len(worked) == 1
     sdb.upsert_rows([_row("NEW", **{**CUP, **GROWTH})])
     assert _scan([MINE])[0] == ["NEW", "THREE", "TWO"], "a rebuilt table is a new question"
+    assert len(worked) == 2
+
+
+def test_an_answer_is_never_more_than_a_minute_old(monkeypatch):
+    """Which lists there are and which stocks were bought out can change while the table stands still."""
+    worked, real, clock = [], on_lists._work_out, [1000.0]
+    monkeypatch.setattr(on_lists, "_work_out", lambda *a: worked.append(1) or real(*a))
+    monkeypatch.setattr(on_lists, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    on_lists.answer()
+    clock[0] += 59
+    on_lists.answer()
+    assert len(worked) == 1
+    clock[0] += 2
+    on_lists.answer()
     assert len(worked) == 2
 
 

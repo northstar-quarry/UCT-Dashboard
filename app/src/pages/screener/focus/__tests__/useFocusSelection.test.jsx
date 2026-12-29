@@ -230,6 +230,8 @@ test('a stock to stay on that the next list does not have leaves its first one p
   act(() => result.current.stayOn('GONE'))
   rerender({ rows: [{ ticker: 'X' }, { ticker: 'Y' }], resetKey: 'b' })
   expect(result.current.selected.ticker).toBe('X')
+  rerender({ rows: [{ ticker: 'Y' }, { ticker: 'X' }], resetKey: 'b' })
+  expect(result.current.selected.ticker).toBe('X') // picked like any other: it stays the one when the list is asked again
   rerender({ rows: [{ ticker: 'Z' }, { ticker: 'GONE' }], resetKey: 'c' })
   expect(result.current.selected.ticker).toBe('Z')
 })

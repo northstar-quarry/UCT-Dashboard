@@ -1,6 +1,7 @@
 // Which of the ready-made lists each stock is on, for the "Also on" line of "Why it's here". One request for the page, however
 // many widgets ask: the server works it out from the lists as they are now (api/services/screener/on_lists.py) and answers for
-// every stock at once, so going down a list asks nothing. An answer that did not come says nothing: the line is left out.
+// every stock at once, so going down a list asks nothing. While none has come the line is left out; one that fails later leaves
+// the last one standing.
 import useSWR from 'swr'
 
 export const ON_LISTS_URL = '/api/screener/on-lists'
@@ -14,7 +15,11 @@ const fetcher = async url => {
 }
 
 export default function useOnLists(enabled = true) {
-  const { data } = useSWR(enabled ? ON_LISTS_URL : null, fetcher, { refreshInterval: 60_000, dedupingInterval: 20_000, revalidateOnFocus: false, shouldRetryOnError: false })
+  const { data } = useSWR(enabled ? ON_LISTS_URL : null, fetcher, {
+    refreshInterval: 60_000, dedupingInterval: 20_000, revalidateOnFocus: false,
+    // SWR's minute stops at an answer that failed (the site restarting), for as long as the page is open: asked until one comes.
+    onErrorRetry: (_error, _key, _config, ask, { retryCount }) => { setTimeout(() => ask({ retryCount }), 20_000) },
+  })
   return data || null
 }
 
