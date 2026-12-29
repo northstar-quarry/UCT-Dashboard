@@ -272,6 +272,12 @@ def test_the_vendor_is_asked_three_times_before_a_ticker_counts_as_unread(env):
     assert asked == [s for s in ("AAA", "BBB", "CCC", "DDD") for _ in range(3)] and pauses == [10.0, 30.0] * 4
 
 
+def test_a_vendor_that_answers_is_asked_once_and_without_a_pause(env):
+    """(three asks a ticker would be 40 s each: 144 of them do not fit in the night's 900)"""
+    out, asked, pauses = _asking(env, [True] * 12)
+    assert asked == ["AAA", "BBB", "CCC", "DDD"] and pauses == [] and out["tickers"] == {"ok": 4}
+
+
 def test_a_vendor_that_is_down_ends_the_night_after_three_tickers(env):
     out, asked, _ = _asking(env, [False] * 12)
     assert out["ended"] == "3 failed reads in a row" and out["tickers"] == {"vendor-unread": 3} and len(asked) == 9
