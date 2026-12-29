@@ -225,8 +225,8 @@ describe('the chart opens', () => {
 })
 
 describe('a ticker typed through others', () => {
-  /** a copy of `sym` on the device that ends twenty minutes ago: its tail is asked */
-  const behind = (sym, tf) => idbPutMonotonic(sym, tf, intradayRows(Number(tf), Math.floor(NOW / 1000) - 1200))
+  /** a copy of `sym` on the device that ends `ago` seconds back, with a closed bucket missing since: its tail is asked */
+  const behind = (sym, tf, ago = 1200) => idbPutMonotonic(sym, tf, intradayRows(Number(tf), Math.floor(Date.now() / 1000) - ago))
 
   it('L12 (red first) the likeliest name stays on the stream; the tickers passed through never go on it', async () => {
     const w = boot(), [AA, AAP, AAPL] = [w.nm(), w.nm(), w.nm()]
@@ -269,10 +269,11 @@ describe('a ticker typed through others', () => {
   })
 
   it('L14 (red first) the likeliest name\'s tails are asked, and leave the ticker the text is its slots', async () => {
+    vi.setSystemTime((OPEN + 62 * 60 + 20) * 1000)             // 10:32:20: a copy that ends forty minutes back lacks a closed bucket on 30m too
     const w = boot(), [MS, MSFT, OTHER] = [w.nm(), w.nm(), w.nm()]
     const tfs = ['1', '5', '15', '30']
     expect(tfs.length).toBe(TAIL_AHEAD_MAX)
-    for (const s of [MS, MSFT, OTHER]) for (const tf of tfs) await behind(s, tf)
+    for (const s of [MS, MSFT, OTHER]) for (const tf of tfs) await behind(s, tf, 2400)
     for (const tf of tfs) w.pf.tailAhead(MSFT, tf, guess)
     await w.run(30)
     expect(w.asked().sort()).toEqual(tfs.map((tf) => `${MSFT}:${tf}`).sort())
