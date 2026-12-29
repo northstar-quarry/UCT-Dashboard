@@ -100,8 +100,7 @@ export function resolveReference(text, { host, memory, epoch = null } = {}) {
     const last = memory.lastChange(epoch)
     const subject = memory.subject('indicator', epoch)
     // ⛔ STALE-REFERENT GUARD (memory.pronounLive): …and only while no unrelated member message has come since that change
-    const live = typeof memory.pronounLive !== 'function' || memory.pronounLive()
-    if (live && subject && last && last.ops.every(o => String(o.action).startsWith('indicator.'))) {
+    if (pronounLive(memory) && subject && last && last.ops.every(o => String(o.action).startsWith('indicator.'))) {
       const r = updateOfSubject(host, subject, edit[1])
       if (r?.say) return { kind: 'say', text: r.say }
       if (r?.op) {
@@ -181,6 +180,15 @@ export function retargetCorrection(text, { host, memory, epoch = null, undoStack
   return { undoId: entry.id, ops, label: hits[0].label || null }
 }
 
+/** ⛔ RECENCY (the STALE-REFERENT GUARD, memory.pronounLive): a remembered subject may bind a bare pronoun only while the
+ *  conversation is still about it — the immediately previous member message (or this one) committed a change or pointed back at
+ *  the conversation's objects. Any member message since that did neither (a question, an answer, a read, a refused or no-op
+ *  request) expires it for bare pronouns: the instant path then leaves the target open and the usual question is asked. A subject
+ *  the WORDS bind ("the new one", "the one I just changed") is not a bare pronoun: its memory view reports live (useAgent). A
+ *  stand-in memory without the guard is treated as live (unchanged). Same rule as resolveReference's "make it a 9". */
+// (`pointedBack`: a pronoun this bound points back at the conversation's objects — the thread stays live, as "make it a 9" does)
+const pronounLive = (memory) => typeof memory?.pronounLive !== 'function' || memory.pronounLive(), pointedBack = (memory, out) => { try { memory?.noteEngaged?.() } catch { /* a stand-in memory */ } return out }
+
 /** ⭐ PHASE 3: "switch em to weekly" / "make them hourly" — `them` as the TARGET of chart-backed ops (fastPath.extractTarget
  *  `{plural}`) means the charts the conversation's last turn changed, while they are on this board (several of them →
  *  one change on each, as "all" is). Nothing in the conversation to point at, on a board of several charts → asked,
@@ -194,15 +202,16 @@ export function pluralTarget(fast, { host, memory, epoch = null } = {}) {
   const list = kind.list(host)
   if (list.length < 2) return { ...fast, target: null }
   const refOf = (x) => x.chartRef || x.chart || x.ref
-  const last = memory?.lastTurn?.(epoch)
+  // ⛔ RECENCY: a stale set is no referent — nothing touched, nothing named → the question below
+  const last = pronounLive(memory) ? memory?.lastTurn?.(epoch) : null
   const touched = new Set(last?.charts || [])
   // a board change that NAMED its charts by ticker ("open daily charts for aapl msft nvda" → chartGrid.set / widget.addCharts):
   // them = the charts now showing those tickers
   const named = new Set((last?.ops || []).filter(o => Array.isArray(o.args?.symbols) && ['chartGrid.set', 'widget.addCharts'].includes(o.action))
     .flatMap(o => o.args.symbols.map(s => String(s).toUpperCase())))
   const hits = list.filter(x => touched.has(x.ref) || touched.has(refOf(x)) || named.has(String(x.symbol || '').toUpperCase()))
-  if (hits.length >= 2) return { ...fast, target: { all: true, refs: hits.map(x => x.ref) } }
-  if (hits.length === 1) return { ...fast, target: null, ops: fast.ops.map(o => ({ ...o, target: hits[0].ref })) }
+  if (hits.length >= 2) return pointedBack(memory, { ...fast, target: { all: true, refs: hits.map(x => x.ref) } })
+  if (hits.length === 1) return pointedBack(memory, { ...fast, target: null, ops: fast.ops.map(o => ({ ...o, target: hits[0].ref })) })
   return { kind: 'say', text: `Which charts do you mean by “them”? Say “all charts”, or name them (“the top two”). Nothing has changed.` }
 }
 
@@ -219,7 +228,8 @@ export function subjectTarget(fast, text, { host, memory, epoch = null } = {}) {
   const list = kind ? kind.list(host) : []
   if (list.length < 2) return fast
   try { if (host?.charts?.selected?.()) return fast } catch { /* no selection */ }
-  const s = memory.subject('chart', epoch)
+  // ⛔ RECENCY (above): a subject that has gone stale leaves the target open — the instant path then asks, never writes it
+  const s = pronounLive(memory) ? memory.subject('chart', epoch) : null
   const hit = s && list.find(x => x.ref === s.ref || x.chart === s.ref || x.chartRef === s.ref)
-  return hit ? { ...fast, ops: fast.ops.map(o => ({ ...o, target: hit.ref })) } : fast
+  return hit ? pointedBack(memory, { ...fast, ops: fast.ops.map(o => ({ ...o, target: hit.ref })) }) : fast
 }
