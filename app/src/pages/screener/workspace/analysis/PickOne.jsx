@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import Input from '../../../../components/ui/Input'
 import UIcon from '../../../../components/ui/UIcon'
+import { finds } from '../../focus/finds'
 import useFloatMenu from '../../focus/floatMenus'
 import focus from '../../focus/FocusScreener.module.css'
 import table from '../Table.module.css'
@@ -12,8 +13,8 @@ import css from './Analysis.module.css'
 
 const SIZE = { width: 370, height: 420 } // the longest field name fits
 
-/** `groups`: [{ key, label, items: [{ key, label, hint }] }]. `head`, `foot`: what stands above and under the list, given
- *  `close`. `note`: said in place of the list. */
+/** `groups`: [{ key, label, items: [{ key, label, hint, also }] }], `also` what else a search finds it by. `head`, `foot`: what
+ *  stands above and under the list, given `close`. `note`: said in place of the list. */
 export default function PickOne({ label, value = null, groups, onPick, children, className = focus.linkBtn, title, head = null, foot = null, note = null, find = 'Find' }) {
   const [open, setOpen] = useState(false)
   const btn = useRef(null)
@@ -42,8 +43,8 @@ function Panel({ label, value, groups, onPick, head, foot, note, find, button, c
     return () => doc.removeEventListener('pointerdown', outside)
   }, [button])
   const found = useMemo(() => {
-    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
-    return groups.map(g => ({ ...g, items: g.items.filter(i => words.every(w => `${i.label} ${g.label || ''}`.toLowerCase().includes(w))) })).filter(g => g.items.length)
+    const is = finds(q)
+    return groups.map(g => ({ ...g, items: g.items.filter(i => is(i.label, i.also, g.label)) })).filter(g => g.items.length)
   }, [groups, q])
   const all = found.flatMap(g => g.items)
   const [at, setAt] = useState(null) // the row the arrow keys are on: the chosen one until they move

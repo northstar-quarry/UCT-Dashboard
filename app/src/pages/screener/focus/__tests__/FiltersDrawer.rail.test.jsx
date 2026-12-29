@@ -155,6 +155,12 @@ test('the narrowing box filters the select, keeps the chosen value, and picking 
   expect(base.onSetFilter).toHaveBeenCalledWith('industry', { op: 'eq', value: 'Industry 12' })
 })
 
+test('search finds a filter by the name the page does not show: "ATR" for the average true range', () => {
+  render(<FiltersDrawer {...base} filters={{}} />)
+  fireEvent.change(screen.getByLabelText('Find a filter'), { target: { value: 'ATR' } })
+  expect(screen.getByText('Avg true range')).toBeInTheDocument()
+  expect(screen.queryByText('ATR % of Price')).toBeNull()
+})
 test('search still reaches inside collapsed categories', () => {
   render(<FiltersDrawer {...base} filters={{}} />)
   fireEvent.change(screen.getByLabelText('Find a filter'), { target: { value: 'prior' } })

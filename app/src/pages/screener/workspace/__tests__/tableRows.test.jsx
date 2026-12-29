@@ -179,6 +179,7 @@ describe('choosing columns', () => {
     const find = words => fireEvent.change(within(chooser()).getByRole('textbox', { name: 'Find a column' }), { target: { value: words } })
     find('Change today'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
     find('Chg%'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
+    find('today change'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
     find('no such column'); expect(within(chooser()).queryAllByRole('checkbox')).toHaveLength(0)
   })
   test('when the other columns cannot be loaded it says so, and the shown ones can still be changed', async () => {

@@ -104,7 +104,7 @@ export function columnGroups(meta, chosen = []) {
   const seen = new Set()
   const take = key => { const k = shownAs(key); if (!k || seen.has(k) || hidden.has(k)) return []; seen.add(k); return [k] }
   const names = new Map((meta?.filters || []).map(f => [shownAs(f.key), f.label]))
-  const named = k => ({ key: k, label: plainColumnLabel(k) || names.get(k) || COLUMN_DEFS[k].label, also: [names.get(k), COLUMN_DEFS[k].label].filter(Boolean).join(' ') })
+  const named = k => ({ key: k, label: plainColumnLabel(k) || names.get(k) || COLUMN_DEFS[k].label, also: [names.get(k), COLUMN_DEFS[k].label, k].filter(Boolean).join(' ') })
   const byCat = (meta?.categories || []).map(c => ({ key: c.key, label: c.label,
     columns: (meta.filters || []).filter(f => f.category === c.key).flatMap(f => take(f.key)).map(named) }))
   const rest = ['company', ...(meta?.views || []).flatMap(v => v.columns), ...chosen].flatMap(take).map(named)

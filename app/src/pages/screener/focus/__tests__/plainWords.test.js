@@ -170,9 +170,29 @@ test('a distance from a line and the weekly rules read as a trader says them, an
   const yes = { key: 'above_50sma', label: 'Above SMA50', type: 'bool', presets: [{ label: 'Yes', op: 'eq', value: 1 }] }
   expect(focusChipLabel(yes, { op: 'eq', value: 1 })).toBe('Above 50-day avg')
   expect(focusChipLabel(yes, { op: 'eq', value: 0 })).toBe('Not above 50-day avg')
+  // "Not" stands where it is said, and a name keeps its capital.
+  for (const [label, no] of [['200-day avg rising', '200-day avg not rising'], ['RS line at a 52-week high before price', 'RS line not at a 52-week high before price'],
+    ['RS line above its 21-day avg', 'RS line not above its 21-day avg'], ['Weekly RS high ahead of price', 'Weekly RS high not ahead of price'], ['Hit a 52-week high', 'Did not hit a 52-week high'],
+    ['Russell 2000', 'Not Russell 2000'], ['Weinstein Stage 2', 'Not Weinstein Stage 2'], ['In UCT 20', 'Not in UCT 20'], ['On the UCT RS Leaders list', 'Not on the UCT RS Leaders list'],
+    ['Tight range', 'Not tight range'], ['ETF', 'Not ETF'], ['Above rising 10 and 20-day exp. avgs', 'Not above rising 10 and 20-day exp. avgs']]) {
+    expect(focusChipLabel({ key: 'some_rule', label, type: 'bool' }, { op: 'eq', value: 0 })).toBe(no)
+    expect(focusChipLabel({ key: 'some_rule', label, type: 'bool' }, { op: 'eq', value: 1 })).toBe(label)
+  }
   expect(checkLabel({ key: 'pct_vs_40wk', label: 'vs 40-week line', type: 'range', presets: [] }, { op: 'gt', min: 0 })).toBe('Above the 40-week line')
   const { items } = whyItsHere({ filters: { weekly_vol_ratio: { op: 'gte', min: 1.5 }, weeks_up: { op: 'gte', min: 1 } }, row: { weekly_vol_ratio: 2.01, weeks_up: 2 },
     metaFilters: [{ key: 'weeks_up', label: 'Up Weeks in a Row', type: 'range', presets: [] }, { key: 'weekly_vol_ratio', label: 'Weekly Volume vs 10 Weeks', type: 'range', unit: 'x', presets: [] }] })
   expect(items[0]).toMatchObject({ label: 'Weekly volume 1.5×+ its 10-week average', value: '2.01×' })
   expect(items[1]).toMatchObject({ label: 'Closed up last week', value: '2 weeks' })
+})
+
+test('a moving average is said in words everywhere, never "SMA200" or "E10↑"', async () => {
+  const { COLUMN_DEFS } = await import('../../columnDefs')
+  const { bareName, plainColumnLabel } = await import('../plainWords')
+  const averages = Object.keys(COLUMN_DEFS).filter(k => /[se]ma\d|\dsma|ema_/.test(k))
+  expect(averages.length).toBeGreaterThan(20)
+  expect(averages.filter(k => !plainColumnLabel(k) || /[SE]MA|\b[SE]\d/.test(bareName(k))).map(k => `${k}: ${bareName(k)}`)).toEqual([])
+})
+test('a filter said plainly keeps the server\'s own name for the search', () => {
+  const meta = { filters: [{ key: 'adr_pct', label: 'ADR %' }, { key: 'rs_rank', label: 'RS Rank' }] }
+  expect(plainMeta(meta).filters.map(f => [f.label, f.also])).toEqual([['Avg daily range', 'ADR %'], ['RS Rank', undefined]])
 })
