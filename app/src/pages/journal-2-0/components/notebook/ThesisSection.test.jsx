@@ -24,6 +24,7 @@ vi.mock('../../hooks/useEvidenceCandidates', () => ({
 let linkTargets = {}
 vi.mock('../../lib/noteLinkTargetsBatch', () => ({
   requestNoteLinkTarget: (id) => linkTargets[id],
+  noteLinkTargetUnread: () => false,
   subscribeNoteLinkTargets: () => () => {},
 }))
 

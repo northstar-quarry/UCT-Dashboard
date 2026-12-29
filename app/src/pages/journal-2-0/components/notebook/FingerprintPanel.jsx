@@ -36,8 +36,7 @@
  * Gates: `notebook_ta_fingerprint_enabled` (the panel, the freeze, the autofill) and
  * `notebook_visual_playbook_enabled` (the suggestion and the playbook door). Both latched.
  */
-import { Component, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { UNSAFE_NavigationContext } from 'react-router-dom'
+import { Component, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import UIcon from '../../../../components/ui/UIcon'
@@ -51,6 +50,7 @@ import { createNoteViaApi } from '../../lib/noteCreation'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import { NOTEBOOK_DOORS, onNotebookDoor } from '../../lib/notebookDoors'
 import { TOUR_REVEAL_EVENT } from './onboarding/tourAnchorVisibility'
+import InAppLink from '../InAppLink'
 import { isoDayText } from './captureStamp'
 import styles from './FingerprintPanel.module.css'
 
@@ -228,7 +228,6 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
     window.addEventListener(TOUR_REVEAL_EVENT, onReveal)
     return () => window.removeEventListener(TOUR_REVEAL_EVENT, onReveal)
   }, [])
-  const routerHistory = useContext(UNSAFE_NavigationContext)?.navigator
   const [expanded, setExpanded] = useState(false)
   const [dismissed, setDismissed] = useState([])
   const [planMsg, setPlanMsg] = useState(null)
@@ -462,14 +461,7 @@ export default function FingerprintPanel({ attrs, updateAttributes, editor, shar
           <>
           Created “{planMsg.title}” with the checklist marked from this fingerprint.{' '}
           {planHref && (
-            <a className={styles.link} href={planHref}
-              onClick={(e) => {
-                if (!routerHistory || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-                e.preventDefault()
-                routerHistory.push(planHref)
-              }}>
-              Open the plan
-            </a>
+            <InAppLink className={styles.link} href={planHref}>Open the plan</InAppLink>
           )}
           </>
         )}

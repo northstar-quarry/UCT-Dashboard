@@ -15,6 +15,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { settleNoteWrite } from './lib/offline/settleNoteWrite'
+import { invalidateNoteViews } from './lib/offline/invalidateNoteViews'
+import useGoTo from './components/notebook/useGoTo'
+import { notePath } from '../../hooks/useNoteBacklinks'
 import useSWR, { useSWRConfig } from 'swr'
 import { useAuth } from '../../context/AuthContext'
 import { useFlagged } from '../../hooks/useFlagged'
@@ -62,6 +65,7 @@ export default function GlobalAddPositionProvider() {
   const { settings } = useJ2Settings(authReady)
   const { accountId, accounts } = useJ2SelectedAccount(authReady)
   const { mutate } = useSWRConfig()
+  const goTo = useGoTo()
   const { toggle: toggleFlag, isFlagged } = useFlagged()
   const { getTag, setTag, removeTag } = useTickerTags()
   const { tagColors } = useTagColors(authReady)
@@ -77,19 +81,20 @@ export default function GlobalAddPositionProvider() {
     { refreshInterval: 60000, revalidateOnFocus: false },
   )
 
-  const handleAddToList = useCallback(async (listId, sym) => {
+  const handleAddToList = useCallback(async (listId, sym, name) => {
     try {
-      await fetch(`/api/watchlists/${listId}/items`, {
+      const res = await fetch(`/api/watchlists/${listId}/items`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sym, notes: '' }),
       })
+      if (!res.ok) throw new Error(`${res.status}`)       // a refusal is an answer too: it said "Added" for one
       mutateLists()
-      setToast({ message: `Added ${sym} to watchlist`, tone: 'success' })
+      setToast({ message: `Added ${sym} to ${name}.`, tone: 'success' })
     } catch (e) {
       console.error('Failed to add to watchlist:', e)
-      setToast({ message: "Couldn't add to that list. Nothing was changed — try again.", tone: 'error' })
+      setToast({ message: "Couldn't add it to that list. Nothing was changed. Try again.", tone: 'error' })
     }
   }, [mutateLists])
 
@@ -189,12 +194,13 @@ export default function GlobalAddPositionProvider() {
         }
       }
 
-      window.location.href = `/journal?j2tab=notebook&note=${noteId}`
+      invalidateNoteViews({ tags: true })
+      goTo(notePath(noteId))      // an in-app step: it loaded the whole app again
     } catch (e) {
       console.error('Failed to create note:', e)
-      setToast({ message: "Couldn't create the note. Nothing was saved — try again.", tone: 'error' })
+      setToast({ message: "Couldn't create the note. Nothing was saved. Try again.", tone: 'error' })
     }
-  }, [menu])
+  }, [menu, goTo])
 
   const handleCreate = useCallback(async (payload) => {
     const acctId = payload.accountId || accountId || accounts[0]?.id || null
@@ -261,7 +267,7 @@ export default function GlobalAddPositionProvider() {
       {
         id: 'addlist', label: 'Add to watchlist', kind: 'submenu',
         submenu: Array.isArray(lists) && lists.length
-          ? lists.map((wl) => ({ id: 'wl-' + wl.id, label: wl.name, onSelect: () => handleAddToList(wl.id, sym) }))
+          ? lists.map((wl) => ({ id: 'wl-' + wl.id, label: wl.name, onSelect: () => handleAddToList(wl.id, sym, wl.name) }))
           : [{ id: 'wl-none', label: 'No watchlists yet', disabled: true, onSelect: () => {} }],
       },
     ],

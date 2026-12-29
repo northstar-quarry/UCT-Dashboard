@@ -1,4 +1,5 @@
 import { measuresOf, countText, ADD_STOPS_HREF, SMALL_SAMPLE, anySmall, anyUntoldSmall, boardModel, tableModelOf } from './builtModel'
+import InAppLink from '../../../InAppLink'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 
@@ -11,7 +12,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 /** The hint as a link (spec 5.2). The server's own sentence when it sent one. */
 export function HintLink({ hint }) {
   if (!hint) return null
-  return <a className={`${s.link} ${styles.hint}`} href={ADD_STOPS_HREF}>{hint}</a>
+  return <InAppLink className={`${s.link} ${styles.hint}`} href={ADD_STOPS_HREF}>{hint}</InAppLink>
 }
 
 /** "Small sample" beside a figure: the words, or on a board only a screen reader's (there the figure itself is faded,

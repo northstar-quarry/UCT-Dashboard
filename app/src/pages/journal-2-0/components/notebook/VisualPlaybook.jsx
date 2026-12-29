@@ -28,6 +28,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { dateWord } from '../../../../lib/journal-2-0/format'
+import { notePath } from '../../../../hooks/useNoteBacklinks'
+import InAppLink from '../InAppLink'
 import LoadFailed from '../LoadFailed'
 import PoliteStatus from './PoliteStatus'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
@@ -163,9 +165,7 @@ function Card({ card }) {
             ))
             : <li>Not fingerprinted yet</li>}
         </ul>
-        <a className={styles.noteLink} href={`/journal?j2tab=notebook&note=${encodeURIComponent(card.noteId)}`}>
-          {card.noteTitle || 'Untitled note'}
-        </a>
+        <InAppLink className={styles.noteLink} href={notePath(card.noteId)}>{card.noteTitle || 'Untitled note'}</InAppLink>
       </div>
     </li>
   )

@@ -9,6 +9,7 @@ import { drillBuilt, failureText } from '../../../../lib/builtWidgets'
 import { countNoun, dayLabel, tradeHref } from './builtModel'
 import { drillLines, onlySymbol, optionHref } from './drillLine'
 import DrillLines, { ToChart } from './DrillLines'
+import InAppLink from '../../../InAppLink'
 import LoadFailed from '../../../LoadFailed'
 import { floatPosition } from './drillFloat'
 import UIcon from '../../../../../../components/ui/UIcon'
@@ -102,36 +103,24 @@ const symbolOf = (sourceKey, r) => (
   (sourceKey === 'open_positions' || !['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history'].includes(sourceKey))
   && typeof r.symbol === 'string' && TICKER.test(r.symbol) ? r.symbol : null)
 
-const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
-
 function DrillBody({ params, state, onLink }) {
   usePrivacyOn()      // its rows are written as text (hideIfPrivate), so they are written again when the mode changes
   const sourceKey = params?.sourceKey
-  // The app router's history, when the widget is drawn inside it (null outside any router): a note or a strategy
-  // opens through it on a plain click, as the note editor's own links do; a modified click is the browser's.
-  const routerNav = useContext(UNSAFE_NavigationContext)?.navigator || null
+  // Every row opens inside the app (InAppLink); a note drawn outside a router opens in place.
+  const inApp = !!useContext(UNSAFE_NavigationContext)?.navigator
   if (state.status === 'loading') return <p className={styles.caption} role="status">Loading the rows…</p>
   if (state.status === 'error') return <p className={s.message} role="status">{state.text}</p>
   const d = state.data
   const rows = Array.isArray(d.rows) ? d.rows.filter((r) => r && typeof r === 'object') : []
-  const follow = (e, link) => {
-    if (sourceKey === 'notes' || sourceKey === 'options_strategies') {
-      if (routerNav && plainClick(e)) {
-        e.preventDefault()
-        routerNav.push(link.href)
-      } else if (link.note) openNoteInPlace(e, link.note)
-    }
-    onLink()
-  }
+  const follow = (e, link) => { if (!inApp && link.note) openNoteInPlace(e, link.note); onLink() }
   // Every row one symbol (a table row split by symbol, drilled): one link at the top says where it goes; rows of
   // several symbols each carry their own.
   const syms = [...new Set(rows.map(r => symbolOf(sourceKey, r)).filter(Boolean))]
   const onlySym = syms.length === 1 && rows.every(r => symbolOf(sourceKey, r) === syms[0]) ? syms[0] : null
-  const toChart = sym => (e) => { if (routerNav && plainClick(e)) { e.preventDefault(); routerNav.push(chartHref(sym)) } onLink() }
   return (
     <div className={styles.drillBody}>
       {onlySym && (
-        <a className={`${s.link} ${styles.drillChartTop}`} href={chartHref(onlySym)} onClick={toChart(onlySym)} data-testid="drill-chart-link">{`Open ${onlySym} on Charts`}</a>
+        <InAppLink className={`${s.link} ${styles.drillChartTop}`} href={chartHref(onlySym)} onClick={onLink} data-testid="drill-chart-link">{`Open ${onlySym} on Charts`}</InAppLink>
       )}
       {typeof d.notice === 'string' && d.notice && <p className={styles.caption}>{d.notice}</p>}
       {typeof d.note === 'string' && d.note && <p className={styles.caption} data-testid="built-drill-note">{d.note}</p>}
@@ -146,11 +135,11 @@ function DrillBody({ params, state, onLink }) {
             return (
               <li key={`d${i}`} className={styles.drillRowItem}>
                 {link ? (
-                  <a className={s.link} href={link.href} onClick={(e) => follow(e, link)}>{head}</a>
+                  <InAppLink className={s.link} href={link.href} onClick={(e) => follow(e, link)}>{head}</InAppLink>
                 ) : <span className={styles.drillHead}>{head}</span>}
                 {parts.slice(1).map((t, k) => <span key={`p${k}`} className={styles.drillPart}>{t}</span>)}
                 {!onlySym && symbolOf(sourceKey, r) && (
-                  <a className={`${s.link} ${styles.drillChart}`} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} onClick={toChart(r.symbol)}>Chart</a>
+                  <InAppLink className={`${s.link} ${styles.drillChart}`} href={chartHref(r.symbol)} aria-label={`Open ${r.symbol} on Charts`} onClick={onLink}>Chart</InAppLink>
                 )}
                 {r.flagged === true && <span className={styles.flagged}>Flagged</span>}
               </li>

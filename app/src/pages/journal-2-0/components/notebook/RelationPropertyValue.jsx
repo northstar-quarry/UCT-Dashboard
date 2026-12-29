@@ -43,17 +43,17 @@ export default function RelationPropertyValue({ value, onChange, labelId, curren
 
   return (
     <div className={styles.wrap} role="group" aria-labelledby={labelId}>
-      {targets.map(({ id, target }) => {
+      {targets.map(({ id, target, unread }) => {
         const missing = target === null || target?.status === 'trashed'
-        const label = target === undefined ? '…' : missing ? MISSING_NOTE_LABEL : target.title
+        const label = target === undefined ? (unread ? 'Linked note' : '…') : missing ? MISSING_NOTE_LABEL : target.title
         return (
           <span key={id} className={styles.chip}>
             <button
               type="button"
               className={`${styles.chipOpen} ${missing ? styles.chipMissing : ''}`}
               onClick={(e) => go(id, e)}
-              disabled={missing || target === undefined}
-              title={missing ? 'This note was deleted or moved to the Trash' : `Open ${label}`}
+              disabled={missing}
+              title={missing ? 'This note was deleted or moved to the Trash' : target ? `Open ${label}` : undefined}
             >
               {label}
             </button>

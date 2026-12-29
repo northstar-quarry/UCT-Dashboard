@@ -85,7 +85,7 @@ describe('VisualPlaybookBody', () => {
     expect(c.textContent).toContain('RS rank 95')
     expect(c.textContent).toContain('Base depth 12.0%')
     expect(c.textContent).toContain('Win · +2.00R')
-    expect(c.querySelector('a').getAttribute('href')).toBe(`/journal?j2tab=notebook&note=${sent.noteId}`)
+    expect(c.querySelector('a').getAttribute('href')).toBe(`/journal/notebook?note=${sent.noteId}`)
     expect(c.getAttribute('data-outcome')).toBe('win')
     expect((await screen.findAllByTestId('playbook-card')).length).toBe(3)
     expect(String(global.fetch.mock.calls[0][0])).toBe(BASE)

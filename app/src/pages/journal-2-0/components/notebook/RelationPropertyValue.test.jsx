@@ -33,7 +33,7 @@ beforeEach(() => {
   _resetNoteLinkTargetsBatchForTests()
   switcherCalls = []
   relatedResult = { count: 0, notes: [], isLoading: false, error: null }
-  global.fetch = vi.fn(async (url) => {
+  globalThis.fetch = vi.fn(async (url) => {
     const u = String(url)
     if (u.startsWith('/api/j2/notes/link-targets')) {
       return { ok: true, json: async () => ({ targets: {
@@ -61,6 +61,14 @@ describe('the chips', () => {
     screen.getAllByRole('button', { name: 'Missing note' }).forEach((b) => expect(b).toBeDisabled())
     fireEvent.click(open)
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=live')
+  })
+
+  it('a title that could not be looked up is no missing note: it opens', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 502, json: async () => ({}) }))
+    render(<RelationPropertyValue value={['live']} onChange={vi.fn()} labelId="l" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Linked note' }))
+    expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=live')
+    expect(screen.queryByText('Missing note')).toBeNull()
   })
 
   it('a missing note can still be unlinked, and unlinking the last clears the property', async () => {
@@ -91,8 +99,8 @@ describe('the picker', () => {
 
 describe('wave 10 F6: the picker says why a note found by its TEXT is listed', () => {
   it('a text match carries the cue in its visible text and its name; a title match carries none', async () => {
-    const base = global.fetch
-    global.fetch = vi.fn(async (url) => {
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url) => {
       const u = String(url)
       if (u.startsWith('/api/j2/notes/switcher')) {
         return { ok: true, json: async () => ({ notes: [
@@ -116,8 +124,8 @@ describe('wave 10 F6: the picker says why a note found by its TEXT is listed', (
   })
 
   it('fix round 2 (I-1): only a text match exists -> it is the shown Enter target, named with its reason, and Enter links it', async () => {
-    const base = global.fetch
-    global.fetch = vi.fn(async (url) => {
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url) => {
       const u = String(url)
       if (u.startsWith('/api/j2/notes/switcher')) {
         return { ok: true, json: async () => ({ notes: [{ id: 'dc', title: 'Weekly plan', matched: 'text' }] }) }

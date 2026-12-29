@@ -19,6 +19,7 @@ import ListView from '../components/notebook/widgets/builtViews/ListView'
 import ProgressView from '../components/notebook/widgets/builtViews/ProgressView'
 import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
 import { CoverageNote, Footnotes, HintLink, SmallKey } from '../components/notebook/widgets/builtViews/Counts'
+import InAppLink from '../components/InAppLink'
 import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, FILTERED_OUT, NOTHING_YET, NOT_APPLIED, unappliedScope } from './boardWords'
 import Waiting from './Waiting'
@@ -156,7 +157,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
         : filteredOut
         ? <div className={s.wEmpty}><p className={s.wNote}>{FILTERED_OUT}</p></div>
         : empty
-          ? <div className={s.wEmpty}><p className={s.wNote}>{asks ? nothing.slice(0, -ASKS.length) : empty}{!nothing && few.hint && <>{' '}<HintLink hint={few.hint} /></>}{nothing && p.sourceKey === 'closed_trades' && <>{asks ? '' : ' '}<a className={s.wLink} href={LOG_TRADE_HREF}>{asks ? 'log a trade' : 'Log a trade'}</a>{asks ? '.' : ''}</>}</p></div>
+          ? <div className={s.wEmpty}><p className={s.wNote}>{asks ? nothing.slice(0, -ASKS.length) : empty}{!nothing && few.hint && <>{' '}<HintLink hint={few.hint} /></>}{nothing && p.sourceKey === 'closed_trades' && <>{asks ? '' : ' '}<InAppLink className={s.wLink} href={LOG_TRADE_HREF}>{asks ? 'log a trade' : 'Log a trade'}</InAppLink>{asks ? '.' : ''}</>}</p></div>
           : asTable && view !== 'table'
             ? <TableAlt params={p} onDrill={onDrill} look={fine} rowName={rowName} board />
             : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} rowName={view === 'table' ? rowName : undefined} height={SIZED.has(view) && room ? room : undefined} />}

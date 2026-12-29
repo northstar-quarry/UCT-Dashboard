@@ -15,6 +15,7 @@ import BarView from './builtViews/BarView'
 import LineView from './builtViews/LineView'
 import ScatterView from './builtViews/ScatterView'
 import HeatView from './builtViews/HeatView'
+import InAppLink from '../../InAppLink'
 import ListView from './builtViews/ListView'
 import ProgressView from './builtViews/ProgressView'
 import DrillPanel from './builtViews/DrillPanel'
@@ -255,8 +256,8 @@ export default function BuiltWidgetEmbed({
       <p className={s.empty}>
         {/* "…, or log a trade." is the link's own words: said once, as on a board (board/EngineWidget.jsx) */}
         {asks ? empty.slice(0, -ASKS.length) : empty}
-        {asks ? <><a className={s.link} href={LOG_TRADE_HREF}>{ASKS.slice(0, -1)}</a>.</>
-          : p.sourceKey === 'closed_trades' && <>{' '}<a className={s.link} href={LOG_TRADE_HREF}>Log a trade</a></>}
+        {asks ? <><InAppLink className={s.link} href={LOG_TRADE_HREF}>{ASKS.slice(0, -1)}</InAppLink>.</>
+          : p.sourceKey === 'closed_trades' && <>{' '}<InAppLink className={s.link} href={LOG_TRADE_HREF}>Log a trade</InAppLink></>}
       </p>
     )
   } else if (asTable && canToggle) {

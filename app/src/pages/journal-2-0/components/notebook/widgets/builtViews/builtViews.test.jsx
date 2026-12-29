@@ -1542,6 +1542,14 @@ describe('drilled options strategies and notes (Task 10.17)', () => {
     expect(within(screen.getByTestId('built-drill-rows')).queryAllByRole('link', { name: /on Charts$/ })).toHaveLength(0)
   })
 
+  it('a trade opens inside the app, as an option trade and a note do: it loaded the whole app again', async () => {
+    drillAnswer([{ id: 't-1', symbol: 'NVDA', day: '2026-10-20', net: 5 }, { id: 't-2', symbol: 'AMD', day: '2026-10-22', net: -3 }])
+    const { onClose } = await openDrill('closed_trades', inRouter)
+    fireEvent.click(within(screen.getByTestId('built-drill-rows')).getByRole('link', { name: 'NVDA' }))
+    expect(screen.getByTestId('where').textContent).toBe('/journal-2-0/trade/t-1')
+    expect(onClose).toHaveBeenCalledWith(false)
+  })
+
   it('a drill whose rows are all one symbol (a row of a table split by symbol) leads with one link to Charts', async () => {
     drillAnswer([{ id: 't-1', symbol: 'AMD', day: '2026-10-20', net: 5 }, { id: 't-2', symbol: 'AMD', day: '2026-10-22', net: -3 }])
     const { onClose } = await openDrill('closed_trades', inRouter)

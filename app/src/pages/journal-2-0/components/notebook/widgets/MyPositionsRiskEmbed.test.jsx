@@ -44,7 +44,7 @@ describe('MyPositionsRiskEmbed', () => {
     render(<MyPositionsRiskEmbed attrs={attrsOf()} />)
     const avgo = screen.getByText('AVGO').closest('tr')
     expect(within(avgo).getByText('No stop set')).toBeInTheDocument()
-    const link = within(avgo).getByRole('link', { name: 'Set it in Journal' })
+    const link = within(avgo).getByRole('link', { name: 'Set it in the open book' })
     expect(link).toHaveAttribute('href', '/journal?j2tab=positions')
     expect(avgo.textContent).not.toMatch(/(^|[^\d.])0(\.0+)?%/)
   })

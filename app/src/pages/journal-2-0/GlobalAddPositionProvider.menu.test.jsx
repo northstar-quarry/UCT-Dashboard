@@ -65,3 +65,19 @@ describe('the chart menu\'s words', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Clear tag' })).toBeTruthy()
   })
 })
+
+describe('adding the stock to a watchlist', () => {
+  // The answer was never looked at: a list that was gone, or a server that refused, still said "Added".
+  it.each([
+    [200, 'Added NVDA to Leaders.'],
+    [404, "Couldn't add it to that list. Nothing was changed. Try again."],
+  ])('the server answers %i', async (status, words) => {
+    const asked = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: status === 200, status, json: async () => ({}) })
+    const menu = await openMenu()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add to watchlist' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Leaders' }))
+    expect(await screen.findByText(words)).toBeTruthy()
+    expect(asked).toHaveBeenCalledWith('/api/watchlists/7/items', expect.objectContaining({ method: 'POST' }))
+    asked.mockRestore()
+  })
+})

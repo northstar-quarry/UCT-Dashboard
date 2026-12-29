@@ -1,23 +1,16 @@
 // What is behind a figure on a Journal board: one line for each trade, day, position, strategy or note, in columns, so a
 // list of them reads down as well as across (drillLine.js says what stands in each). The whole line opens what it is.
 // (A widget placed in a note lists the same rows its own way: DrillPanel's `DrillBody`.)
-import { useContext } from 'react'
-import { UNSAFE_NavigationContext } from 'react-router-dom'
 import UIcon from '../../../../../../components/ui/UIcon'
 import { moneySigned } from '../../../../../../lib/journal-2-0/format'
 import { hideIfPrivate } from '../../../../../../lib/privacyMode'
 import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
+import InAppLink from '../../../InAppLink'
 import { chartHref, onlySymbol } from './drillLine'
 import { toneOf } from '../SnapshotFrame'
 import styles from './builtViews.module.css'
 
-const plainClick = (e) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
-
-/** A link the app opens itself on a plain click; a modified click is the browser's. */
-function Go({ href, onGone, children, ...rest }) {
-  const router = useContext(UNSAFE_NavigationContext)?.navigator || null
-  return <a href={href} {...rest} onClick={(e) => { if (router && plainClick(e)) { e.preventDefault(); router.push(href) } onGone() }}>{children}</a>
-}
+const Go = ({ onGone, ...link }) => <InAppLink {...link} onClick={onGone} />
 
 export const ToChart = ({ sym, onGone }) => (
   <Go className={styles.drillIcon} href={chartHref(sym)} aria-label={`Open ${sym} on Charts`} title="Open on Charts" onGone={onGone}><UIcon name="equity" size={16} gold={false} /></Go>

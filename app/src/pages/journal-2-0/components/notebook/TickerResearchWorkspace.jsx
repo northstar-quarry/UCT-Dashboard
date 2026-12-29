@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import UIcon from '../../../../components/ui/UIcon'
 import useTickerResearch from '../../hooks/useTickerResearch'
+import InAppLink from '../InAppLink'
 import LoadFailed, { SaveFailed } from '../LoadFailed'
 import { createNoteViaApi, createNoteFromTemplateViaApi } from '../../lib/noteCreation'
 import { createTradeCanvasNote, tradeCanvasEnabled } from '../../lib/tradeCanvasCreate'
@@ -256,7 +257,7 @@ export default function TickerResearchWorkspace({ symbol, onOpenNote, showBackLi
                 </section>
               )}
               {notes.length > 0 && (
-                <Part title="Notes" end={<a className={s.go} href={notebookTickerHref(symbol)}>View all</a>}>
+                <Part title="Notes" end={<InAppLink className={s.go} href={notebookTickerHref(symbol)}>View all</InAppLink>}>
                   <ul className={s.rows}>{notes.map((n) => <NoteRow key={n.id} note={n} onOpen={openNote} />)}</ul>
                 </Part>
               )}
@@ -309,7 +310,7 @@ export default function TickerResearchWorkspace({ symbol, onOpenNote, showBackLi
                 </Part>
               )}
               {(openPositions > 0 || closedTrades > 0) && (
-                <Part title="Your trades" end={<a className={s.go} href="/journal/trades">Open Trades</a>}>
+                <Part title="Your trades" end={<InAppLink className={s.go} href="/journal/trades">Open Trades</InAppLink>}>
                   <p className={s.empty}>
                     {openPositions > 0 && <span>{openPositions} open position{openPositions > 1 ? 's' : ''}</span>}
                     {openPositions > 0 && closedTrades > 0 && ', '}

@@ -283,8 +283,8 @@ export default function PositionDetailPage() {
 
       {/* A side bought in several goes is several lots, each with its own notes and its own day. The market at entry is
           drawn for the lots it was kept for: one line per lot saying it was not would be most of the page. */}
-      {positionModels.flatMap((m) => rawIdsBySide.get(m.side) || []).map((id) => (
-        <LinkedNotesPanel key={`notes-${id}`} tradeRef={String(id)} tradeRefType="position" />
+      {positionModels.flatMap((m) => rawIdsBySide.get(m.side) || []).map((id, i) => (
+        <LinkedNotesPanel key={`notes-${id}`} tradeRef={String(id)} tradeRefType="position" quiet={i > 0} />
       ))}
       {positionModels.flatMap((m) => rawIdsBySide.get(m.side) || []).map((id) => (
         <EntryContextCard key={`market-${id}`} kind="position" id={id} skipLink onlyKept />
