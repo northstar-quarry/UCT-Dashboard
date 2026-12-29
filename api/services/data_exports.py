@@ -107,14 +107,15 @@ _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
 
 
 def safe_cell(v: Any) -> Any:
-    """A number stays a number. A string a spreadsheet would evaluate is made
+    """A number stays a number, without the digits only a computer's arithmetic puts
+    behind it (27.970000000000002). A string a spreadsheet would evaluate is made
     literal with a leading apostrophe. None is an empty cell, never "None"."""
     if v is None:
         return ""
     if isinstance(v, bool):
         return "TRUE" if v else "FALSE"
     if isinstance(v, (int, float)):
-        return v
+        return float(f"{v:.15g}") if isinstance(v, float) else v
     if isinstance(v, (list, tuple)):
         v = ", ".join(str(x) for x in v)
     s = str(v)

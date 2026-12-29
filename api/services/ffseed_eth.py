@@ -57,8 +57,19 @@ TRUNCATED_SHARES = 5
 MAX_CHILDREN = 6
 #: How long past the deadline a child may take to write what it read.
 CHILD_GRACE_S = 45
-#: No delta is begun later than this into the publish (the whole of it stays under about six minutes).
+#: No delta is begun later than this into the UPLOADS (they and the deltas stay under about six minutes). ⛔ (2026-12-29)
+#: Counted from the uploads' start, not from the publish's: counted from before the reads (200 to 300 s on the worker,
+#: 507 to 1,058 s for the whole build on 12-24 / 12-25) the window was over before the first pack was uploaded, so the
+#: `e` packs had NO delta in practice (the rig's device: 1 file-night of 65) and every device downloaded all five whole
+#: every morning, while the ext packs, whose clock starts after their reads (`ext_section`), did get theirs.
 DELTA_UNTIL_S = 330
+#: ...and none with less than this left of the session's quiet gap: the margin the pre-open pass keeps before the open
+#: (`ffseed_preopen.OPEN_MARGIN_S`, 12 minutes) and a minute for the delta itself. The full packs and the manifest never
+#: wait for a delta they cannot have.
+DELTA_GAP_S = 13 * 60
+#: (ONE SOURCE: `ffseed_served.eth_step`) what a publish still needs after the served rows' step, before the session's
+#: quiet gap ends: its uploads and deltas (under DELTA_UNTIL_S) and the margin the pre-open pass keeps before the open
+SERVED_AFTER_S = 18 * 60
 _tries: Dict[str, int] = {}
 
 
@@ -619,7 +630,6 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. `ext` (THE EXT PACKS, only
     with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`, when no row of an
     ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO)."""
-    t0 = time.monotonic()
     base = _held()
     m, packs = build(asof)
     if not packs:
@@ -630,11 +640,22 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     m["main_build"] = main.get("build")         # the main build these follow (`rebuild_due`)
     if isinstance(main.get("splits"), dict):
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
+    # (ONE SOURCE, 2026-12-29) the packs FFSEED_SERVED_PACKS names carry the server's rows (`_served_step`); off, dry or
+    # on any doubt, these very packs.
+    _served_step(asof, m, packs, ext, main)
+    # THE DELTA CLOCK STARTS HERE, WITH THE UPLOADS (see DELTA_UNTIL_S): after the reads and after that step, so neither
+    # can use the window up; and no delta is begun too near the quiet gap's end (`delta_room`).
+    t0 = time.monotonic()
     for tf, data in packs.items():
         entry = m["tfs"][tf]
         ffseed._upload_pack(entry, data)
-        if base and time.monotonic() - t0 <= DELTA_UNTIL_S:
-            ffseed.attach_delta(tf, data, entry, base, asof.isoformat(), lambda k, b: _put(k, b, ffseed.CONTENT_TYPE))
+        if base and time.monotonic() - t0 <= DELTA_UNTIL_S and delta_room(asof):
+            if ffseed.attach_delta(tf, data, entry, base, asof.isoformat(), lambda k, b: _put(k, b, ffseed.CONTENT_TYPE)):
+                # THE CHAIN (one hop, the main packs' own rule and function): the delta is from the build devices hold
+                # NOW; a device still on the build BEFORE that one (it was not open between the two: the evening
+                # build and the pre-open republish, or last night's two) takes the held build's own delta first, then
+                # this one (engine.js `_chainStep`), instead of the whole pack.
+                ffseed.chain_published(tf, entry, base)
     if ext_enabled():
         packs = None                                # (the main packs are uploaded: their bytes are not needed again)
         x = ext_section(asof, m, base, carry=ext == "carry")
@@ -649,9 +670,43 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     return m
 
 
+def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str, main: Optional[dict] = None) -> float:
+    """(ONE SOURCE) `ffseed_served.eth_step` on the build `m` and its `packs`, both changed in place for a pack that is
+    published with the server's rows, with the room this publish has for it: what is left of the session's quiet gap
+    beyond SERVED_AFTER_S and, when the ext packs are built after it, their own room (`ext_room_s`). Returns the
+    seconds it took. `main`: the published main manifest this build follows (the step's PAIRING). Nothing with
+    FFSEED_SERVED off or no `e` pack named. Never raises."""
+    t = time.monotonic()
+    try:
+        from api.services import ffseed_intraday, ffseed_served
+        if ffseed_served.mode() != "off" and ffseed_served.eth_keys():
+            room = (ffseed_intraday.gap_end(asof) - _wall() - SERVED_AFTER_S
+                    - (ext_room_s() if ext_enabled() and ext == "build" else 0))
+            ffseed_served.eth_step(asof, m, packs, room_s=max(0.0, room), main=main)
+    except Exception:  # noqa: BLE001 - the worker's own packs are published, as before
+        log.exception("[ffseed-eth] the served rows' step failed (the worker's own packs are published, as before)")
+    return time.monotonic() - t
+
+
+def delta_room(asof: date) -> bool:
+    """May a delta still be begun? Not with less than DELTA_GAP_S left of the session's quiet gap (nor after it). A gap
+    that cannot be read answers yes, as before."""
+    try:
+        from api.services import ffseed_intraday
+        return ffseed_intraday.gap_end(asof) - _wall() >= DELTA_GAP_S
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _builds_of(m: dict) -> List[str]:
-    """The builds whose files the manifest `m` names (a carried ext pack is an earlier build's)."""
-    return sorted({str(e.get("build") or m["build"]) for e in (m.get("ext") or {}).values() if isinstance(e, dict)})
+    """The builds whose files the manifest `m` names beside its own: a carried ext pack's (an earlier build's), and a
+    chain step's (its pack and its delta are that build's files)."""
+    out = {str(e.get("build") or m["build"]) for e in (m.get("ext") or {}).values() if isinstance(e, dict)}
+    for e in (m.get("tfs") or {}).values():
+        for step in (e.get("chain") or []) if isinstance(e, dict) else []:
+            if isinstance(step, dict) and step.get("build"):
+                out.add(str(step["build"]))
+    return sorted(out)
 
 
 def prune(current: str, keep: Iterable[str] = ()) -> List[str]:

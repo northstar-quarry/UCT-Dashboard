@@ -2656,7 +2656,13 @@ def build_and_publish(**kw) -> dict:
     published = _read_published_manifest()
     kw.setdefault("tfs", publish_tfs())                # the nightly path: W and M beside the six first-frame packs
     from api.services import ffseed_served
-    kw.setdefault("served", ffseed_served.begin)       # (FFSEED_SERVED, off by default: `begin` then answers None)
+    # (FFSEED_SERVED, off by default: `begin` then answers None) `served_room_s` (review H2 of #6670, the pre-open pass):
+    # the seconds that step may ADD to this build; it is that step's own deadline and nothing else reads it
+    room = kw.pop("served_room_s", None)
+    if room is None:
+        kw.setdefault("served", ffseed_served.begin)
+    else:
+        kw.setdefault("served", lambda a, b, by_tf: ffseed_served.begin(a, b, by_tf, room_s=float(room)))
     asof = kw.pop("asof", None) or last_closed_session()
     rebuild = published is not None and published.get("asof") == asof.isoformat()
     first_base = _read_delta_base(asof) if rebuild else None

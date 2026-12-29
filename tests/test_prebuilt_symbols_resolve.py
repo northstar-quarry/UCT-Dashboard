@@ -85,3 +85,21 @@ def test_refresh_keeps_only_members_that_trade(monkeypatch, tmp_path):
     assert out["ok"], out
     written = json.loads((tmp_path / "overlay.json").read_text(encoding="utf-8"))
     assert sorted(written["index_constituents"]["s&p 100"]) == ["AAPL", "BRK-B", "HON"]
+
+
+def test_the_liquid_list_is_the_days_most_traded_funds_without_the_leveraged_ones(monkeypatch, tmp_path):
+    from api.services import watchlist_prebuilt as wp
+    from api.services import watchlist_prebuilt_refresh as wr
+    day = {"SPY": 90.0, "TQQQ": 80.0, "QQQ": 70.0, "AAPL": 60.0, "NVDL": 50.0, "IWM": 40.0, "GLD": 30.0}
+    funds = {"GLD": "SPDR Gold Shares", "IWM": "iShares Russell 2000 ETF", "NVDL": "GraniteShares 2x Long NVDA Daily ETF",
+             "QQQ": "Invesco QQQ Trust, Series 1", "SPY": "State Street SPDR S&P 500 ETF Trust", "TQQQ": "ProShares UltraPro QQQ"}
+    monkeypatch.setattr(wr, "_key", lambda: "k")
+    monkeypatch.setattr(wr, "_grouped_recent_days", lambda _k, _n: [("2026-12-28", day), ("2026-12-24", {"GLD": 999.0})])
+    monkeypatch.setattr(wr, "_paginate", lambda _u, _k, cap=400: [{"ticker": t, "name": n} for t, n in funds.items()])
+    monkeypatch.setattr(ic, "fetch_index_lists", lambda key=None: {})
+    monkeypatch.setattr(wp, "_OVERLAY_PATH", str(tmp_path / "overlay.json"))
+    monkeypatch.setattr(wp, "_read_overlay", lambda: {})
+    for name, value in (("_MIN_LIQUID", 1), ("_MIN_ALIVE", 1), ("TOP_N", 3)):
+        monkeypatch.setattr(wr, name, value)
+    assert wr.refresh_prebuilt_lists(apply=False)["liquid"] == 3
+    assert json.loads((tmp_path / "overlay.json").read_text(encoding="utf-8"))["liquid_ranking"] == ["SPY", "QQQ", "IWM"]

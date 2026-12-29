@@ -6,8 +6,8 @@
       "id": "UPR-1",
       "mutant": "the copy of a program leaves out the reads its text declares",
       "file": "api/services/definition_uses.py",
-      "from": "                COPY_SOURCE: source, COPY_SETTINGS: settings, **({COPY_READS: reads} if reads else {})}",
-      "to": "                COPY_SOURCE: source, COPY_SETTINGS: settings}",
+      "from": "                COPY_SOURCE: source, COPY_SETTINGS: settings, **({COPY_READS: reads} if reads else {}),",
+      "to": "                COPY_SOURCE: source, COPY_SETTINGS: settings,",
       "rail": "tests/test_script_uses.py",
       "expectRed": "copy_of_a_program_carries_the_reads"
     },
