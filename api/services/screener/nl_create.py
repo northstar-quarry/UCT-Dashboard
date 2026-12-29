@@ -43,7 +43,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from . import filters, grammar, logic, nl_compile, option_widgets, own_rules, ranking, snapshot_db
+from . import filters, grammar, its_group, logic, nl_compile, option_widgets, own_rules, ranking, snapshot_db
 from .nl_compile import CompileError
 
 TOOL_NAME = "emit_plan"
@@ -222,6 +222,9 @@ def vocabulary() -> dict[str, dict[str, str]]:
         values = {str(v): str(wire.get(v, v)) for v in o.get("values") or []}
         if values:
             out[key] = values
+    groups = its_group.names()
+    if groups:
+        out["group_name"] = {g: g for g in groups}
     _vocab_memo = (time.monotonic(), out)
     return out
 
@@ -232,6 +235,9 @@ def tables() -> str:
         if f.get("agent_omit"):
             continue
         lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else "") + nl_compile.about(f["key"]))
+    # how its group moves today, and how many ready-made lists it is on: what the member's own lists of those ask about
+    for f in filters.worked_out().values():
+        lines.append(f"{f['key']} | {f['label']} | {f['type']}" + (f" | {f['unit']}" if f.get("unit") else "") + f" | {f['description']}")
     lines += ["", "COLUMNS THAT ARE NOT RULES (for columns only)"] + [f"{k} | {v}" for k, v in SHOW_ONLY.items()]
     lines += ["", "VALUES OF THE LIST FIELDS"]
     for key, values in vocab.items():
@@ -271,7 +277,7 @@ def write(node: dict) -> str:
     if "not" in node:
         return f"not ({write(node['not'])})"
     key, op = node.get("key"), node.get("op")
-    f = filters.FILTERS.get(key)
+    f = filters.field(key)
     if not f or key in filters.RETIRED:
         raise ValueError(f"no words for {key!r}")
     if op in ("in", "not_in") and node.get("values"):
@@ -376,6 +382,10 @@ def _message(text: str, screen: dict | None, widgets: list[dict], screens: list[
 
 # ── the checks ────────────────────────────────────────────────────────────────────────────────────────
 
+def _fields() -> list[str]:
+    return [*filters.FILTERS, *filters.worked_out()]
+
+
 def _near(word: str, known: list[str]) -> str:
     low = {k.lower(): k for k in known}
     hits = difflib.get_close_matches(word.lower(), list(low), n=4, cutoff=0.5) or [k for k in low if word.lower() in k][:4]
@@ -408,6 +418,8 @@ def settle_values(node: dict, problems: list[str]) -> dict:
 def _column(key: str) -> str | None:
     """The column that shows this field, or None when there is none."""
     key = SHOWN_AS.get(key, key)
+    if key in filters.worked_out():
+        return key
     return key if key in snapshot_db.COLUMNS and (key in SHOW_ONLY or key in SHOWN_AS.values() or key in filters.FILTERS) else None
 
 
@@ -429,9 +441,9 @@ def _measure(m: dict, problems: list[str]) -> dict:
         problems.append(f"'{stat}' is not a stat")
     if stat not in STATS or stat == "count":
         return {"stat": "count", "field": None}
-    f, wants = filters.FILTERS.get(key), "bool" if stat == "share" else "range"
+    f, wants = filters.field(key), "bool" if stat == "share" else "range"
     if not f:
-        problems.append(f"'{key}' is not a field{_near(key, list(filters.FILTERS))}")
+        problems.append(f"'{key}' is not a field{_near(key, _fields())}")
     elif f["type"] != wants:
         problems.append(f"{stat} of {key}: {key} is not a {'yes/no field' if wants == 'bool' else 'number'}")
     return {"stat": stat, "field": key}
@@ -446,7 +458,7 @@ def _set_to(raw: dict, widgets: list[dict], problems: list[str]) -> dict:
         opts, stock, wrong = option_widgets.read(out["widget"], raw.get("options"))
         problems += [f"options: {w}" for w in wrong]
         return {**out, "fields": [], "measures": [], "past_days": 0, "changes": False, "options": opts, "stock": stock}
-    problems += [f"'{k}' is not a field{_near(k, list(filters.FILTERS))}" for k in out["fields"] if k not in filters.FILTERS]
+    problems += [f"'{k}' is not a field{_near(k, _fields())}" for k in out["fields"] if not filters.field(k)]
     out.update(past_days=max(0, int(raw.get("past_days") or 0)), changes=bool(raw.get("changes")))
     return {**out, "measures": [_measure(m, problems) for m in (raw.get("measures") or [])[:MAX_MEASURES]]}
 
@@ -561,7 +573,7 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
             continue                                    # always shown
         col = _column(key)
         if col is None:
-            problems.append(f"'{key}' is not a column{_near(key, [*filters.FILTERS, *SHOW_ONLY])}")
+            problems.append(f"'{key}' is not a column{_near(key, [*_fields(), *SHOW_ONLY])}")
         elif col not in columns:
             columns.append(col)
     rows = raw.get("rows") if raw.get("rows") in ("list", "charts") or (raw.get("rows") == "table" and columns) else None
@@ -632,8 +644,8 @@ def check(raw: dict, *, screen: dict | None, widgets: list[dict], screens: list[
     sort = None
     if text("sort_key"):
         sort = {"key": text("sort_key"), "dir": "asc" if raw.get("sort_dir") == "asc" else "desc"}
-        if sort["key"] not in snapshot_db.COLUMNS:
-            problems.append(f"'{sort['key']}' cannot be sorted by{_near(sort['key'], list(filters.FILTERS))}")
+        if sort["key"] not in snapshot_db.COLUMNS and sort["key"] not in filters.worked_out():
+            problems.append(f"'{sort['key']}' cannot be sorted by{_near(sort['key'], _fields())}")
         elif rank and sort["key"] not in [c["key"] for c in rank["criteria"]]:
             sort["in_rank"] = True                      # "the top 20 by RS, sorted by today's change": the ranking picks them
     elif from_open and (not rank or (screen.get("sort") or {}).get("in_rank")):

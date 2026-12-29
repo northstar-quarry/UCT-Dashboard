@@ -270,6 +270,8 @@ def test_the_prompt_holds_every_field_and_the_data_s_values():
     said = nc._system()[0]["text"]
     for f in filters.field_catalog():
         assert f.get("agent_omit") or f"\n{f['key']} | " in said
+    for f in filters.worked_out().values():                       # their labels alone do not say what they are
+        assert f"\n{f['key']} | {f['label']} | " in said and f["description"] in said
     assert "sector: Technology; Energy" in said
 
 
@@ -277,7 +279,7 @@ def test_every_field_has_a_column_and_the_page_shows_it_the_same_way():
     import re
     from pathlib import Path
     from api.services.screener import filters
-    assert [k for k in filters.FILTERS if nc._column(k) is None and k not in filters.RETIRED] == []
+    assert [k for k in (*filters.FILTERS, *filters.worked_out()) if nc._column(k) is None and k not in filters.RETIRED] == []
     page = (Path(__file__).resolve().parents[1] / "app/src/pages/screener/focus/tableColumns.js").read_text(encoding="utf-8")
     line = re.search(r"const SHOWN_AS = \{(.*)\}", page).group(1)
     assert dict(re.findall(r"(\w+): '(\w+)'", line)) == nc.SHOWN_AS

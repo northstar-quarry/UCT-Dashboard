@@ -301,6 +301,45 @@ def test_the_agent_can_scan_by_it_and_say_why_a_stock_is_on_the_list():
         assert {c["label"]: c["result"] for c in said["conditions"]}["Group Today"] == {"in": "pass", "out": "fail"}[verdict]
 
 
+def _planned(**said):
+    from api.services.screener import nl_create
+    return nl_create.check({"kind": "screen", **said}, screen=None, widgets=[{"type": "groups", "name": "Breakdown", "about": ""}])
+
+
+def test_create_finds_stocks_by_their_group(monkeypatch):
+    """In the words the model answers in: a rule, an order, the columns beside each stock, and what a widget draws."""
+    from api.services.screener import nl_create
+    monkeypatch.setattr(nl_create, "_vocab_memo", None)
+    assert "\ngroup_name: Chips; Hardware; Mixed; Oil; Quantum" in nl_create.tables(), "the groups there are now, by name"
+    plan, wrong = _planned(criteria='vs_group_1d >= 1 and group_name not in ["chips"]', sort_key="group_chg_1d", columns=["group_name", "vs_group_1d", "on_lists"])
+    assert wrong == [] and plan["columns"] == ["group_name", "vs_group_1d", "on_lists"]
+    got = query.run_scan({**plan["spec"], "columns": ["price", *plan["columns"]], "page_size": 500})["rows"]
+    assert [(r["ticker"], r["group_name"]) for r in got] == [("MB", "Mixed"), ("OC", "Oil"), ("HC", "Hardware")]
+    plan, wrong = _planned(criteria="group_place_1d <= 2 or vs_group_1d >= 5")
+    assert wrong == [] and [r["text"] for r in plan["rules"]] == ["Any of the following:"]
+    assert sorted(r["ticker"] for r in query.run_scan({**plan["spec"], "page_size": 500})["rows"]) == ["CA", "CB", "CC", "CD", "HC", "OA", "OB", "OC"]
+    plan, wrong = _planned(kind="widget", widget="groups", fields=["group_name"], measures=[{"stat": "avg", "field": "vs_group_1d"}])
+    assert wrong == [] and plan["fields"] == ["group_name"] and plan["measures"] == [{"stat": "avg", "field": "vs_group_1d"}]
+
+
+def test_create_is_told_what_a_group_is_not_called_and_cannot_do(monkeypatch):
+    from api.services.screener import nl_create
+    monkeypatch.setattr(nl_create, "_vocab_memo", None)
+    monkeypatch.setenv("SCREENER_ALERT_GRAMMAR_ENABLED", "1")
+    assert _planned(criteria='group_name in ["Chip"]')[1] == ["'Chip' is not a value of group_name; the closest are 'Chips'"]
+    for text, why in (("vs_group_1d * 2 > 1", "Against Its Group Today cannot be used in arithmetic"),
+                      ("chg_pct_1d > group_chg_1d", "cannot be compared"), ("group_name > 3", "Its Group does not take a number")):
+        assert any(why in w for w in _planned(criteria=text)[1]), (text, _planned(criteria=text)[1])
+
+
+def test_the_open_list_of_the_strongest_groups_is_told_whole():
+    """So "now only tech" on it keeps its rules, and the member can take one out."""
+    from api.services.screener import nl_create
+    for s in saved_screens.group_starters():
+        said, kept, tree = nl_create._split_open(s["spec"])
+        assert kept == [] and tree is None and s["spec"]["filters"][0]["key"] in said
+
+
 def test_a_past_day_says_it_is_known_for_today_only():
     said = asof_scan.refusals({"filters": [{"key": "group_chg_1d", "op": "gte", "min": 1}]}, {"price"})
     assert [(r["label"], r["reason"]) for r in said] == [("Group Today", "is known for today only")]
