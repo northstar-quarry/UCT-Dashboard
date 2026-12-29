@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS news_items (
   is_primary        INTEGER NOT NULL DEFAULT 1,
   reject_reason     TEXT NOT NULL DEFAULT '',
   raw_ref           TEXT NOT NULL DEFAULT '',
+  clock             TEXT NOT NULL DEFAULT '',
   UNIQUE(provider, provider_id)
 );
 CREATE INDEX IF NOT EXISTS ix_news_pub    ON news_items(published_at DESC, id DESC);
@@ -153,6 +154,17 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+def _add_clock_column(c: sqlite3.Connection) -> None:
+    """`clock` = 'et' on a story whose time was read as the New York time FMP sends (`clock_repair` for the older ones)."""
+    if any(r["name"] == "clock" for r in c.execute("PRAGMA table_info(news_items)")):
+        return
+    try:
+        c.execute("ALTER TABLE news_items ADD COLUMN clock TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError as e:             # another process added it between the two lines
+        if "duplicate column" not in str(e).lower():
+            raise
+
+
 def _ensure_init() -> None:
     global _INIT_DONE
     if _INIT_DONE:
@@ -168,6 +180,7 @@ def _ensure_init() -> None:
                 pass
         with contextlib.closing(_connect()) as c:
             c.executescript(_SCHEMA)
+            _add_clock_column(c)
             try:
                 c.executescript(_FTS_TRIGGERS)
             except sqlite3.OperationalError as e:      # FTS5 not compiled in
@@ -209,7 +222,7 @@ _ITEM_COLS = (
     "published_at", "updated_at", "ingested_at", "category", "sentiment",
     "sentiment_reason", "image_url", "image_is_house", "media_type",
     "embed_url", "form_type", "event_key", "is_primary", "reject_reason",
-    "raw_ref",
+    "raw_ref", "clock",
 )
 
 

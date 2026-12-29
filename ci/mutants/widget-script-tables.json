@@ -1,0 +1,348 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-28) A saved JavaScript indicator's table in the My Indicators widget: the server runs the program on the symbol's closed daily bars with its reads supplied as an alert's are and answers the run's table records (indicator_tables.py); the widget draws them with the chart's own table builder, in the flow. Each rule, broken on purpose.",
+  "mutants": [
+    {
+      "id": "WST-1",
+      "mutant": "a forming bar is in the table",
+      "file": "api/services/indicator_tables.py",
+      "from": "    closed = ic.closed_bars(symbol, _want(row, symbol), now, reader)",
+      "to": "    closed = list(reader(symbol, TF, _want(row, symbol)) or [])",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_a_forming_bar_is_never_in_the_table"
+    },
+    {
+      "id": "WST-2",
+      "mutant": "the program's declared reads are not supplied",
+      "file": "api/services/indicator_tables.py",
+      "from": "        supply = aus._script_reads_supply(at, reads, rows, TF, sym, sym)",
+      "to": "        supply = None",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_a_read_of_another_symbol_is_supplied_as_an_alerts_is"
+    },
+    {
+      "id": "WST-3",
+      "mutant": "a run that drew no table answers an empty table",
+      "file": "api/services/indicator_tables.py",
+      "from": "    if not tables:\n        return {\"state\": STATE_EMPTY",
+      "to": "    if False:\n        return {\"state\": STATE_EMPTY",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_a_program_that_drew_no_table_says_so_and_is_not_refused"
+    },
+    {
+      "id": "WST-4",
+      "mutant": "the member's settings never reach the run",
+      "file": "api/services/indicator_tables.py",
+      "from": "aus.script_inputs_for(definition, params), supply,",
+      "to": "aus.script_inputs_for(definition, None), supply,",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_the_settings_reach_the_run"
+    },
+    {
+      "id": "WST-5",
+      "mutant": "the switch is ignored",
+      "file": "api/services/indicator_tables.py",
+      "from": "    if not ic.enabled():\n        return _refused(ic.R_GATE_OFF",
+      "to": "    if False:\n        return _refused(ic.R_GATE_OFF",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_the_gate_off_refuses_by_name"
+    },
+    {
+      "id": "WST-6",
+      "mutant": "late data is drawn as current",
+      "file": "api/services/indicator_tables.py",
+      "from": "    if late:\n        return _refused(ic.R_DATA_LATE",
+      "to": "    if False:\n        return _refused(ic.R_DATA_LATE",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_late_data_is_refused_like_the_values_beside_it"
+    },
+    {
+      "id": "WST-7",
+      "mutant": "a failing program is a crash, not a named refusal",
+      "file": "api/services/indicator_tables.py",
+      "from": "    except Exception as exc:  # noqa: BLE001 -- a refusal or a failure is named",
+      "to": "    except ZeroDivisionError as exc:  # noqa: BLE001 -- a refusal or a failure is named",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_a_program_that_fails_is_refused_with_the_lanes_sentence_never_a_crash"
+    },
+    {
+      "id": "WST-8",
+      "mutant": "a formula is run as a program",
+      "file": "api/services/indicator_tables.py",
+      "from": "    if dr.lane_kind(definition) != \"script\":\n        raise dr.NotComputable(\"only a JavaScript",
+      "to": "    if False:\n        raise dr.NotComputable(\"only a JavaScript",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_a_formula_is_refused_by_name"
+    },
+    {
+      "id": "WST-9",
+      "mutant": "any number of tables is returned",
+      "file": "api/services/indicator_tables.py",
+      "from": "    return out[:MAX_TABLES]",
+      "to": "    return out",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_at_most_the_bound_of_tables_and_cells"
+    },
+    {
+      "id": "WST-10",
+      "mutant": "any number of cells is returned",
+      "file": "api/services/indicator_tables.py",
+      "from": "for c in (d.get(\"cells\") or [])[:MAX_CELLS]",
+      "to": "for c in (d.get(\"cells\") or [])",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_at_most_the_bound_of_tables_and_cells"
+    },
+    {
+      "id": "WST-11",
+      "mutant": "a new version is answered with the old version's table",
+      "file": "api/services/indicator_tables.py",
+      "from": "    key = (str(user_id), str(def_id), row.get(\"version\"), ",
+      "to": "    key = (str(user_id), str(def_id), None, ",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_the_same_question_is_computed_once"
+    },
+    {
+      "id": "WST-12",
+      "mutant": "a revised older bar is answered with the table computed before it",
+      "file": "api/services/indicator_tables.py",
+      "from": "           isc._bars_key(closed), held)",
+      "to": "           len(closed), held)",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_the_same_question_is_computed_once"
+    },
+    {
+      "id": "WST-13",
+      "mutant": "an answer that read outside its own bars is held for good",
+      "file": "api/services/indicator_tables.py",
+      "from": "    held = int(now // TTL_S) if isc.may_read_data(row.get(\"definition\") or {}) else 0",
+      "to": "    held = 0",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_a_read_outside_its_own_bars_is_asked_again_after_the_hold"
+    },
+    {
+      "id": "WST-14",
+      "mutant": "the cache grows without bound",
+      "file": "api/services/indicator_tables.py",
+      "from": "            while len(_CACHE) > CACHE_MAX:",
+      "to": "            while False:",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_the_cache_is_bounded"
+    },
+    {
+      "id": "WST-15",
+      "mutant": "a comment naming a table makes the indicator a table one",
+      "file": "api/services/indicator_tables.py",
+      "from": "    return bool(_DRAWS.search(_COMMENTS.sub(\" \", source)))",
+      "to": "    return bool(_DRAWS.search(source))",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_only_a_program_whose_code_names_a_table_is_offered"
+    },
+    {
+      "id": "WST-16",
+      "mutant": "every JavaScript indicator is offered as a table",
+      "file": "api/services/indicator_tables.py",
+      "from": "    return bool(_DRAWS.search(_COMMENTS.sub(\" \", source)))",
+      "to": "    return True",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_only_a_program_whose_code_names_a_table_is_offered"
+    },
+    {
+      "id": "WST-17",
+      "mutant": "the catalog lists no table",
+      "file": "api/routers/user_definitions.py",
+      "from": "\"tables\": indicator_tables.catalog_for(user[\"id\"])}",
+      "to": "\"tables\": []}",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_the_route_answers_the_callers_own_table"
+    },
+    {
+      "id": "WST-18",
+      "mutant": "the widget holds any number of tables",
+      "file": "app/src/pages/charts/widgets/indicatorTablesModel.js",
+      "from": "    if (out.length >= MAX_INDICATOR_TABLES) break",
+      "to": "    if (out.length >= 99) break",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTablesModel.test.js --maxWorkers=2",
+      "expectRed": "well-formed ids only"
+    },
+    {
+      "id": "WST-19",
+      "mutant": "adding a table already shown writes the layout",
+      "file": "app/src/pages/charts/widgets/indicatorTablesModel.js",
+      "from": "  if (!isDefId(defId) || tables.includes(defId) || tables.length >= MAX_INDICATOR_TABLES) return opts",
+      "to": "  if (!isDefId(defId) || tables.length >= MAX_INDICATOR_TABLES) return opts",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTablesModel.test.js --maxWorkers=2",
+      "expectRed": "adding keeps everything else"
+    },
+    {
+      "id": "WST-20",
+      "mutant": "a table still on its way reads as no answer",
+      "file": "app/src/pages/charts/widgets/indicatorTablesModel.js",
+      "from": "  if (answer === undefined) return { ...base, state: 'pending', why: TABLE_WORDS.pending }",
+      "to": "  if (answer === null) return { ...base, state: 'pending', why: TABLE_WORDS.pending }",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTablesModel.test.js --maxWorkers=2",
+      "expectRed": "before the first answer"
+    },
+    {
+      "id": "WST-21",
+      "mutant": "a refusal loses its sentence",
+      "file": "app/src/pages/charts/widgets/indicatorTablesModel.js",
+      "from": "why: sentence(answer.why) || sentence(answer.word) || 'Refused.' }",
+      "to": "why: '' }",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTablesModel.test.js --maxWorkers=2",
+      "expectRed": "a refusal is the server"
+    },
+    {
+      "id": "WST-22",
+      "mutant": "an ok answer with no tables is drawn",
+      "file": "app/src/pages/charts/widgets/indicatorTablesModel.js",
+      "from": "  if (answer && answer.state === 'ok' && Array.isArray(answer.tables) && answer.tables.length) {",
+      "to": "  if (answer && answer.state === 'ok') {",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTablesModel.test.js --maxWorkers=2",
+      "expectRed": "an answer that is not one"
+    },
+    {
+      "id": "WST-23",
+      "mutant": "the picker offers a table already shown",
+      "file": "app/src/pages/charts/widgets/indicatorTablesModel.js",
+      "from": "    if (!c || !isDefId(c.def_id) || kept.has(c.def_id) || out.some((o) => o.defId === c.def_id)) continue",
+      "to": "    if (!c || !isDefId(c.def_id) || out.some((o) => o.defId === c.def_id)) continue",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTablesModel.test.js --maxWorkers=2",
+      "expectRed": "the picker offers"
+    },
+    {
+      "id": "WST-24",
+      "mutant": "the table stays pinned to a chart corner",
+      "file": "app/src/pages/charts/widgets/indicatorTableDom.js",
+      "from": "    s.position = 'static'",
+      "to": "    s.position = 'absolute'",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTableDom.test.js --maxWorkers=2",
+      "expectRed": "it sits in the flow"
+    },
+    {
+      "id": "WST-25",
+      "mutant": "the table still lets the pointer through",
+      "file": "app/src/pages/charts/widgets/indicatorTableDom.js",
+      "from": "    s.pointerEvents = 'auto'",
+      "to": "    s.pointerEvents = 'none'",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTableDom.test.js --maxWorkers=2",
+      "expectRed": "it sits in the flow"
+    },
+    {
+      "id": "WST-26",
+      "mutant": "the surface's colours are not used",
+      "file": "app/src/pages/charts/widgets/indicatorTableDom.js",
+      "from": "{ bars: [], tf: 'D', theme, readableText: payload.readableText, tablePanel: true }",
+      "to": "{ bars: [], tf: 'D', theme: null, readableText: payload.readableText, tablePanel: true }",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTableDom.test.js --maxWorkers=2",
+      "expectRed": "text that named no colour"
+    },
+    {
+      "id": "WST-27",
+      "mutant": "only the element's own background is read",
+      "file": "app/src/pages/charts/widgets/indicatorTableDom.js",
+      "from": "  for (let n = el; n && n.nodeType === 1 && !bg; n = n.parentElement) bg",
+      "to": "  for (let n = el; n && n.nodeType === 1 && !bg; n = null) bg",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorTableDom.test.js --maxWorkers=2",
+      "expectRed": "the nearest painted background"
+    },
+    {
+      "id": "WST-28",
+      "mutant": "the widget asks for no table",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "  const tableAnswers = useIndicatorTables(tableIds, sym)",
+      "to": "  const tableAnswers = useIndicatorTables([], sym)",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "asks the server for exactly"
+    },
+    {
+      "id": "WST-29",
+      "mutant": "a widget holding only a table says it is empty",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "      {keys.length === 0 ? tableIds.length > 0 ? null : (",
+      "to": "      {keys.length === 0 ? (",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "asks the server for exactly"
+    },
+    {
+      "id": "WST-30",
+      "mutant": "a refused table is drawn as a table",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "          {t.state === 'ok'\n",
+      "to": "          {t.state !== 'none'\n",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "a table the server refused says WHY"
+    },
+    {
+      "id": "WST-31",
+      "mutant": "the table picker shows with nothing to offer",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "        {canWrite && (tableChoices.length > 0 || tableIds.length > 0) && (",
+      "to": "        {canWrite && (",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "sees no table picker at all"
+    },
+    {
+      "id": "WST-32",
+      "mutant": "the × on a table does nothing",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "                onClick={() => removeTable(t.defId)}",
+      "to": "                onClick={() => {}}",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "removes that table and nothing else"
+    },
+    {
+      "id": "WST-33",
+      "mutant": "the as-of ignores the tables",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "  const asOf = [asOfOf(rows), tablesAsOf(tableViews)].sort().pop()",
+      "to": "  const asOf = asOfOf(rows)",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "asks the server for exactly"
+    },
+    {
+      "id": "WST-34",
+      "mutant": "a full widget still offers tables",
+      "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
+      "from": "            disabled={tablesFull || tableChoices.length === 0}",
+      "to": "            disabled={tableChoices.length === 0}",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "a widget full of tables"
+    },
+    {
+      "id": "WST-35",
+      "mutant": "records that draw nothing leave an empty box",
+      "file": "app/src/pages/charts/widgets/IndicatorTablePanel.jsx",
+      "from": "    if (!made.length) {",
+      "to": "    if (made.length > 99) {",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.tables.test.jsx --maxWorkers=2",
+      "expectRed": "records that draw nothing say so"
+    },
+    {
+      "id": "WST-36",
+      "mutant": "a request is made with no symbol",
+      "file": "app/src/hooks/useIndicatorTables.js",
+      "from": "  return ids.length && sym ? [INDICATOR_TABLES_URL, ids.join(','), String(sym)] : null",
+      "to": "  return ids.length ? [INDICATOR_TABLES_URL, ids.join(','), String(sym)] : null",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorTables.test.js --maxWorkers=2",
+      "expectRed": "nothing is asked with no table or no symbol"
+    },
+    {
+      "id": "WST-37",
+      "mutant": "a plan refusal reads as a server error",
+      "file": "app/src/hooks/useIndicatorTables.js",
+      "from": "  if (r.status === 402) return refusal('indicator tables are part of the paid plan')\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorTables.test.js --maxWorkers=2",
+      "expectRed": "a plan refusal and a server error"
+    },
+    {
+      "id": "WST-38",
+      "mutant": "an unreachable server rejects the whole answer",
+      "file": "app/src/hooks/useIndicatorTables.js",
+      "from": "    return refusal('the server could not be reached')",
+      "to": "    throw new Error('unreachable')",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorTables.test.js --maxWorkers=2",
+      "expectRed": "every asked indicator has an answer"
+    }
+  ]
+}

@@ -5,11 +5,11 @@
 import * as base from '../exportCsv'
 import { toCsv } from '../exportCsv'
 
-export async function exportScreen({ spec, columns, labels = {}, snapshotDate,
+export async function exportScreen({ spec, columns, labels = {}, snapshotDate, fileName,
   fetcher = base.fetchAllRows, downloader = base.downloadCsv } = {}) {
   const all = await fetcher(spec || {})
   const cols = columns?.length ? columns : (all.view_columns || [])
   if (!all.rows.length) throw new Error('the scan returned no rows to export')
-  downloader(`screen_${snapshotDate || 'export'}.csv`, toCsv(all.rows, cols, labels))
+  downloader(`${fileName || `screen_${snapshotDate || 'export'}`}.csv`, toCsv(all.rows, cols, labels))
   return { rows: all.rows.length, truncated: all.rows.length < (all.total ?? all.rows.length) }
 }

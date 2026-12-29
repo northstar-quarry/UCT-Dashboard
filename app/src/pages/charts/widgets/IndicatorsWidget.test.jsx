@@ -12,6 +12,8 @@ vi.mock('../../../hooks/useIndicatorColumns', () => ({
   definitionsSignature: (rows) => rows.map((r) => `${r.def_id}:${r.version}`).join(','),
 }))
 vi.mock('../../../hooks/useUserDefinitions', () => ({ useUserDefinitions: () => ({ rows: io.defs }) }))
+// (2026-12-28) the widget's tables have their own file (`IndicatorsWidget.tables.test.jsx`): none here
+vi.mock('../../../hooks/useIndicatorTables', () => ({ default: () => null, useIndicatorTableCatalog: () => [], useIndicatorTablesFollow: () => {} }))
 vi.mock('../WorkspaceContext', () => ({
   useWorkspace: () => ({ setGroupSym: io.setGroupSym }),
   useLinkedSym: () => io.sym,

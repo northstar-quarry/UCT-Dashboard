@@ -1,12 +1,14 @@
 // app/src/data/deviceStore/ethFirst.js — when a browser may START its FIRST download of the extended-hours packs.
 //
-// About 53 MB, wanted by nearly every desktop member from one deploy on, and the leader's own jitter does not cover it (the
+// Ten files (119 MB + 204 MB as built 2026-12-25; less since the junk floor, api/services/ffseed_eth.py), wanted by nearly every
+// desktop member from the moment the server's switch goes on (ethSwitch.js), and the leader's own jitter does not cover it (the
 // main packs are held already, so nothing of theirs is due: workerCore). So each browser draws ONE moment, 0 to 10 minutes
 // after its first page that wants them has settled, and keeps it ({@link ETH_FIRST_KEY}): a reload goes on waiting for that same
 // moment, which passes whether a page is open or not. From then on the page waits only for the member to pause (client.js).
 // Once a pack of them is held the word 'done' stands there and nothing waits again: nightly updates ride the main ask.
 //
-// ⛔ A browser that switched them on BY HAND (`uct.deviceStore.eth` = '1': the ticker sweep, a tester) never waits.
+// ⛔ A browser that switched them on BY HAND (`uct.deviceStore.eth` = '1': the ticker sweep, a tester) never waits. One the
+// SERVER switched on always does: it has no such key (rail: ethSwitch.test.js).
 // Read by client.js only: nothing here is in first-open bytes.
 import { ETH_PACKS_KEY } from './ethSwitch'
 

@@ -2,11 +2,13 @@
 //
 // The device packs hold the regular session, so an intraday chart showing extended hours waits for the server. The nightly
 // build can also publish packs of the newest rows of BOTH sessions (api/services/ffseed_eth.py), which the store keeps under
-// their own slots (tfs.ETH_TFS). ⛔ DARK: nothing is asked for or read unless this browser's `uct.deviceStore.eth` is '1'
-// (ETH_PACKS_DEFAULT flips it for everyone) AND the ACCOUNT shows extended hours: no other member's device downloads a byte.
+// their own slots (tfs.ETH_TFS). ⛔ DARK: nothing is asked for or read unless this browser's switch is on (ethSwitch.js: its
+// own `uct.deviceStore.eth` '1', or the server's word, ETH_PACKS_ENABLED on web, for every browser or a share of them) AND
+// the ACCOUNT shows extended hours: no other member's device downloads a byte.
 import { ETH_TFS, ethSlot, deviceServesTf } from './tfs'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
-import { ethSwitchOn, _setEthSwitch } from './ethSwitch'
+import { ethSwitchOn, _setEthSwitch, noteAccountHoursAsked } from './ethSwitch'
+import { FIRST_CHART_PAINT_EVENT, firstChartPainted } from '../../lib/firstChartPaint'
 
 export { ethSwitchOn, ETH_PACKS_KEY, ETH_PACKS_DEFAULT } from './ethSwitch'
 
@@ -20,8 +22,17 @@ export function setAccountHours(on) {
   _account = on === true
   if (!was && ethPacksWanted()) for (const cb of [..._listeners]) { try { cb() } catch { /* a listener is a speed-up only */ } }
 }
-/** `cb` when they become wanted (the device client asks for them then). */
-export function onEthPacksWanted(cb) { _listeners.add(cb); return () => _listeners.delete(cb) }
+/** `cb` when they become wanted (the device client asks for them then). The call itself says a device client runs on this
+ *  page and waits for the account's word: once a chart has painted here too, the shell loads the code that reads it
+ *  (ethSwitch.js `noteAccountHoursAsked`, components/AccountHoursGate.jsx). */
+export function onEthPacksWanted(cb) { _listeners.add(cb); _onceAChartPainted(noteAccountHoursAsked); return () => _listeners.delete(cb) }
+/** `fn` once a chart has painted on this page, now if one has (lib/firstChartPaint: StockChart's own word, so the chart
+ *  code is loaded). ⛔ NO TIMER: the device client's own start also runs 15 s into a page where no chart ever paints
+ *  (afterFirstChartPaint's bound), and there `fn` must never run. */
+function _onceAChartPainted(fn) {
+  if (firstChartPainted()) { fn(); return }
+  try { window.addEventListener(FIRST_CHART_PAINT_EVENT, () => fn(), { once: true }) } catch { /* no window: never */ }
+}
 
 /** Store key -> the session of the chart that last asked for it (true: extended). Bounded, oldest out. */
 const _asker = new Map()
@@ -41,7 +52,13 @@ export function noteChartSession(key, extended) {
  * 60m has its own key. While a chart shows the 24-hour view (its night bars are in no pack): regular hours.
  */
 export function deviceTfOf(cacheTf, key = null) {
-  return deviceSlotFor(cacheTf, _asker.get(key) ?? viewShowExtended())
+  return deviceSlotFor(cacheTf, askerExtended(key))
+}
+
+/** Does the chart that asks for store key `key` show extended hours (noteChartSession; none noted: the one on screen's)?
+ *  (2026-12-26) persist's two session rules read it: a saved copy's band (decodeEntry) and the regular-hours join (`deeper`). */
+export function askerExtended(key = null) {
+  return _asker.get(key) ?? viewShowExtended()
 }
 
 /** The device timeframe a read of store cache-tf `cacheTf` asks for, by a chart that shows extended hours or not (`extended`),

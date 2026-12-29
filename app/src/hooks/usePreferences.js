@@ -674,6 +674,7 @@ let _resenderLoad = null
 let _loadRetryTimer = null
 let _loadFailures = 0
 let _warmTimer = null
+let _warmUsers = 0      // (hooks mounted now: the idle load is the page's, not one component's)
 let RESENDER_WARM_MS = 2000
 /** The resend's chunk, loaded once (a failed load is asked again: offline, a deploy window, a build replaced). */
 function loadResender() {
@@ -687,13 +688,22 @@ function loadResender() {
 }
 /** (postPref, and at idle) start the chunk's load; nothing waits for it. */
 function warmResender() { if (!_resender && !_resenderLoad) loadResender().catch(() => {}) }
-/** (the hook's first mount) load the chunk once the page is idle, off the first open's critical path. */
+/** (the hook's first mount) load the chunk once the page is idle, off the first open's critical path. Returns the unmount:
+ *  the last hook to leave takes a load still waiting with it (the next mount arms it again).
+ *  ⛔ (2026-12-28) THE PAGE CAN BE GONE BEFORE ITS TIMER. A test file that ended inside the 2 s left this timer to a worker with no
+ *  `window`: "window is not defined", unhandled, and a shard with every test green was marked red. */
 function idleWarmResender() {
-  if (_warmTimer || _resender || typeof window === 'undefined') return
-  _warmTimer = setTimeout(() => {
+  if (typeof window === 'undefined') return undefined
+  _warmUsers += 1
+  if (!_warmTimer && !_resender) _warmTimer = setTimeout(() => {
+    if (typeof window === 'undefined') return
     if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warmResender, { timeout: 5000 })
     else warmResender()
   }, RESENDER_WARM_MS)
+  return () => {
+    _warmUsers -= 1
+    if (_warmUsers <= 0 && _warmTimer) { clearTimeout(_warmTimer); _warmTimer = null }
+  }
 }
 /** The load failed: ask again on the resend's backoff (one timer). Only while a failed save is recorded: the one check is
  *  scheduleResend's, when the timer fires (rail LF2: the retries stop). */
@@ -1359,7 +1369,7 @@ export default function usePreferences(enabled = true, { keys = null } = {}) {
     revalidateOnFocus: false,
   })
   // (review-6563 F1c) the resend's chunk, fetched once the page is idle while its hashed file still exists
-  useEffect(() => { if (enabled) idleWarmResender() }, [enabled])
+  useEffect(() => (enabled ? idleWarmResender() : undefined), [enabled])
   // ⛔ keyed: never read swr.data / swr.isLoading (a read field is a field SWR re-renders this caller for)
   const { mutate } = swr
   const keyedData = useKeyedPrefsData(asked ? keys : null, enabled)

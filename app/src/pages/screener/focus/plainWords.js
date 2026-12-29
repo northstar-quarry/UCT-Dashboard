@@ -9,6 +9,8 @@ import { COLUMN_DEFS } from '../columnDefs'
 // "ADR" collides with the "ADRs" type filter, so the range is spelled out.
 export const PLAIN_COLUMN_LABELS = {
   ticker: 'Symbol', // as the lists' own heading has it
+  prev_day_open: 'Previous day’s open', prev_day_high: 'Previous day’s high', prev_day_low: 'Previous day’s low', prev_day_close: 'Previous day’s close',
+  last_report_move_pct: 'Size of its last report move',
   vol_ratio: 'Volume vs avg',
   // Live only: today's volume against what the stock usually trades by this minute.
   rvol_live: 'Volume vs usual by now',
@@ -19,11 +21,26 @@ export const PLAIN_COLUMN_LABELS = {
   pct_vs_sma50: 'vs 50-day avg',
   pct_vs_sma200: 'vs 200-day avg',
   pct_vs_ema20: 'vs 20-day exp. avg',
+  pct_vs_ema9: 'vs 9-day exp. avg',
+  pct_vs_ema10: 'vs 10-day exp. avg',
+  // How long it has stood on one side: 12 is twelve sessions above, -3 is three below.
+  run_close_ema20: 'Sessions vs 20-day exp. avg',
+  run_close_sma50: 'Sessions vs 50-day avg',
+  run_close_sma200: 'Sessions vs 200-day avg',
+  run_ema9_ema20: 'Sessions 9-day vs 20-day exp. avg',
+  run_sma20_sma50: 'Sessions 20-day vs 50-day avg',
+  run_sma50_sma200: 'Sessions 50-day vs 200-day avg',
   chg_pct_1d: 'Change today',
   // The live overlay's columns (live_tier.LIVE_COLUMNS), named for the receipt's "Live: ..." line.
   chg_pct_ytd: 'Change YTD',
   chg_from_open_pct: 'Change from open',
   ema20_rising: '20-day exp. avg rising',
+  ema10_rising: '10-day exp. avg rising',
+  sma20_rising: '20-day avg rising',
+  sma50_rising: '50-day avg rising',
+  sma200_rising: '200-day avg rising',
+  ema_stack_intact: 'Above rising 10 and 20-day exp. avgs',
+  ema_touch_count: 'Touches of the 20-day exp. avg (15 days)',
   gap_pct: 'Gap',
   above_50sma: 'Above 50-day avg',
   ma_stack: 'MA stack',
@@ -150,6 +167,12 @@ export const PLAIN_COLUMN_LABELS = {
   pct_vs_40wk: 'vs 40-week line',
   rsi14_weekly: 'Weekly RSI',
   weeks_up: 'Up weeks in a row',
+  on_lists: 'On ready-made lists',
+  group_name: 'Group',
+  group_chg_1d: 'Its group today',
+  group_up_pct: 'Group stocks up today',
+  vs_group_1d: 'Against its group today',
+  group_place_1d: "Its group's place today",
   weekly_tight_pct: 'Last 3 weekly closes, spread',
   weekly_vol_ratio: 'Weekly volume vs the 10 weeks before',
   weekly_close_pos: 'Weekly close in its range',
@@ -173,6 +196,7 @@ export const PLAIN_COLUMN_LABELS = {
   seas_month_avg: 'Average return this month, past years',
   seas_month_up_pct: 'Share of past years up this month',
   seas_month_years: 'Years counted for this month',
+  report_reaction_pct: 'Reaction to its last report',
   post_earn_drift_5d: 'Move in the 5 sessions after the last report',
   factor_mkt: 'Market factor loading',
   factor_size: 'Size factor loading (small caps positive)',
@@ -197,20 +221,25 @@ export const bareName = key => plainColumnLabel(key) || COLUMN_DEFS[key]?.label 
 // lowercase ("Avg daily range over 4%"). Only these words: a name, a ticker or an acronym keeps
 // its capitals.
 const OPERATOR_WORDS = /^(Over|Under|Above|Below|At least|At most|More than|Less than|Between|Within|Up|Down|Near|Rising|Falling|Positive|Negative)\b/
+const midSentence = s => String(s).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
 export const lowerOperator = s => String(s ?? '').replace(/^(.*?:\s*)(.*)$/, (m, head, rest) => head + rest.replace(OPERATOR_WORDS, w => w.toLowerCase()))
 
 // A rule that compares two columns ("this week's range below the 30-day one"), said whole. The shared chip has only the
 // first column's name for it, so it read "Matches Change today".
 const SIDE = { gt_col: 'above', gte_col: 'at or above', lt_col: 'below', lte_col: 'at or below' }
-// A yes/no rule is its name; wanted the other way it is "Not …". Mid-sentence a word drops its capital ("Not above 50-day
-// avg"); an acronym keeps it ("Not HVC").
+// A yes/no rule is its name; wanted the other way it is "Not …", or the "not" stands where it is said: "200-day avg not
+// rising", "RS line not at a 52-week high", "Did not hit a 52-week high". Mid-sentence a word drops its capital ("Not above
+// 50-day avg"); an acronym and a name keep it ("Not HVC", "Not Russell 2000").
 export const requiresFalse = v => v === 0 || v === false || v === '0'
-export const yesNoWords = (label, spec) => (requiresFalse(spec.value) ? `Not ${/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label}` : label)
+const SUBJECT = /^(.*\b(?:RS line|RS high|avg)) (at|above|ahead|rising)\b/
+const NAME = /^(?!(?:In|On) )\S+ (?:[A-Z]|\d+$)/
+const notWords = label => (SUBJECT.test(label) ? label.replace(SUBJECT, '$1 not $2') : label.startsWith('Hit ') ? `Did not hit ${label.slice(4)}`
+  : `Not ${NAME.test(label) ? label : midSentence(label)}`)
+export const yesNoWords = (label, spec) => (requiresFalse(spec.value) ? notWords(label) : label)
 
 // A comparison that means something a trader has a sentence for: today's change is at least the distance past the buy
 // point exactly when the close before today was at or under it.
 const SAID = { 'chg_pct_1d gte_col base_pivot_dist_pct': 'Closed at or under the buy point the day before' }
-const midSentence = s => String(s).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
 /** The sentence for a column-against-column rule, or null for any other. `labelOf`: a column's name when it has no plain one. */
 export function relationWords(key, label, spec, labelOf = bareName) {
   const side = SIDE[spec?.op]
@@ -236,6 +265,7 @@ export const compactDigits = s => String(s).replace(/\d{5,}(?:\.\d+)?/g, m => co
 // report", never "vs 40-week line > 0%". null for a rule these sentences do not fit (the chip label says it).
 const LINES = {
   pct_vs_sma20: '20-day avg', pct_vs_sma50: '50-day avg', pct_vs_sma200: '200-day avg', pct_vs_ema20: '20-day exp. avg',
+  pct_vs_ema8: '8-day exp. avg', pct_vs_ema9: '9-day exp. avg', pct_vs_ema10: '10-day exp. avg', pct_vs_ema21: '21-day exp. avg',
   pct_vs_10wk: '10-week line', pct_vs_30wk: '30-week line', pct_vs_40wk: '40-week line', base_pivot_dist_pct: 'buy point',
 }
 const HIGHS = { dist_20d_high_pct: '20-day high', dist_52w_high_pct: '52-week high' }
@@ -245,6 +275,12 @@ const GROWTH = {
 }
 const RISING = { eps_accel_reports: 'EPS', sales_accel_reports: 'Sales' }
 const THREE_DAYS = { min_volume_3d_prior: 'shares on each of the 3 days before' }
+const MOVES = {
+  chg_pct_1d: [n => `Up ${n}%+ today`, n => `Down ${n}%+ today`],
+  group_chg_1d: [n => `Its group is up ${n}%+ today`, n => `Its group is down ${n}%+ today`],
+  vs_group_1d: [n => `${n}%+ ahead of its group today`, n => `${n}%+ behind its group today`],
+  report_reaction_pct: [n => `Closed up ${n}%+ on its last report`, n => `Closed down ${n}%+ on its last report`],
+}
 export function wholeWords(key, spec) {
   const { op, min, max, values } = spec || {}
   const least = op === 'gt' || op === 'gte'
@@ -263,13 +299,25 @@ export function wholeWords(key, spec) {
   if (key === 'close_cv_pct') return op === 'lte' && max > 0 ? `Closes vary ${max}% or less over 10 days` : null
   if (key === 'market_cap' && least && min > 0) return `Market cap ${op === 'gt' ? 'over ' : ''}$${compact(min) ?? min}${op === 'gt' ? '' : '+'}`
   if (THREE_DAYS[key] && least && min > 0) return `${op === 'gt' ? 'Over ' : ''}${compact(min) ?? min}${op === 'gt' ? '' : '+'} ${THREE_DAYS[key]}`
+  // Today's move, the stock's own and its group's (itsGroup.js).
+  if (key === 'group_name') return op === 'in' && values?.length === 1 ? `Its group is ${values[0]}` : null
+  if (key === 'group_place_1d') return op !== 'lte' || !(max >= 1) ? null : max === 1 ? 'In the group rising most today' : `In one of the ${max} groups rising most today`
+  if (MOVES[key]) {
+    const [up, down] = MOVES[key]
+    if (op === 'gte' && min > 0) return up(min)
+    if (op === 'lte' && max < 0) return down(-max)
+    return key === 'group_chg_1d' && op === 'lt' && max > 0 ? `Its group is up less than ${max}% today` : null
+  }
+  if (key === 'group_up_pct') return op === 'gte' && min > 0 ? `${min}%+ of its group is up today` : op === 'lte' && max > 0 ? `${max}% or less of its group is up today` : null
   if (op !== 'gte' || !Number.isFinite(min)) return null
   if (HIGHS[key]) return min < 0 ? `Within ${-min}% of the ${HIGHS[key]}` : null
   if (key === 'dist_52w_low_pct') return min > 0 ? `${min}%+ above the 52-week low` : null
   if (key === 'dollar_vol_30d') return min > 0 ? `Trades $${compact(min) ?? min}+ a day` : null
   if (key === 'gap_pct') return min > 0 ? `Gapped up ${min}%+` : null
+  if (key === 'last_report_move_pct') return min > 0 ? `Moved ${min}%+ on its last report` : null   // a size: up or down
   if (GROWTH[key]) return min > 0 ? `${GROWTH[key][0]} up ${min}%+ ${GROWTH[key][1]}` : null
   if (RISING[key]) return min > 1 ? `${RISING[key]} growth rising ${min}+ reports in a row` : null
+  if (key === 'on_lists') return min === 1 ? 'On a ready-made list' : min > 1 ? `On ${min} or more ready-made lists` : null
   if (key === 'weeks_up') return min === 1 ? 'Closed up last week' : min > 1 ? `Closed up ${min}+ weeks in a row` : null
   if (key === 'weekly_vol_ratio') return `Weekly volume ${min}×+ its 10-week average`
   if (key === 'weekly_close_pos' && min > 0 && min < 100) return `Closed in the top ${100 - min}% of the week's range`
@@ -304,8 +352,9 @@ export function focusChipLabel(def, spec) {
   return lowerOperator(chipLabel({ ...def, label: plain }, spec))
 }
 
-// The server's meta with each filter's label said plainly, for the Filters drawer's headings.
-// Only labels change; keys, presets and order are the server's. Same object back when nothing moves.
+// The server's meta with each filter's label said plainly, for the Filters drawer's headings. The server's own name stays
+// beside it (`also`), so that a search for it finds the filter. Only labels change; keys, presets and order are the
+// server's. Same object back when nothing moves.
 export function plainMeta(meta) {
   if (!Array.isArray(meta?.filters)) return meta
   let moved = false
@@ -313,7 +362,7 @@ export function plainMeta(meta) {
     const plain = plainColumnLabel(f.key) || plainColumnLabel(f.column)
     if (!plain || plain === f.label) return f
     moved = true
-    return { ...f, label: plain }
+    return { ...f, label: plain, also: f.label }
   })
   return moved ? { ...meta, filters } : meta
 }

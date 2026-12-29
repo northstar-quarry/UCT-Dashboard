@@ -34,6 +34,8 @@ BARS = [dict(b, t=int(b["t"].replace("-", ""))) for b in FIX["chart"][:N]]
 LAST = date(2026, 11, 27)
 NIGHT = datetime(2026, 11, 28, 3, 0, tzinfo=ET).timestamp()
 WANT = CASE["expect"][N - 1]
+#: the close of the last week that had FINISHED on the newest bar (Friday 2026-11-20): what a weekly read answers there
+LAST_WEEK_CLOSE = next(b["c"] for b in BARS if b["t"] == 20261120)
 
 FORMULA = {"schemaVersion": 1, "version": 1, "meta": {"name": "Advance decline", "semantics": 2},
            "compute": {"kind": "ast", "ast": {"type": "sym", "value": DID, "args": [CLOSE]}, "source": f"sym('{DID}', close)"},
@@ -45,7 +47,7 @@ SCRIPT = {"schemaVersion": 1, "version": 1, "meta": {"name": "ADR program"},
           "plots": [{"key": "a", "style": "line"}, {"key": "own", "style": "line"}], "inputs": []}
 OTHER_TF = {**SCRIPT, "compute": {"kind": "script", "data": [DID], "timeframes": ["W"], "source": (
     "indicator({ data: ['%s'], timeframes: ['W'], outputs: { a: {} }, "
-    "compute(bar) { return { a: bar.tf('W').close } } })" % DID)},
+    "compute(bar) { return { a: bar.tf('W', 'close') } } })" % DID)},
     "plots": [{"key": "a", "style": "line"}]}
 
 
@@ -138,13 +140,15 @@ def test_one_symbol_more_and_it_is_named_never_a_value_and_never_the_nightly_che
     assert served["calls"] == 0                         # and no feed was read for a row it refuses
 
 
-def test_a_higher_timeframe_is_still_named_in_a_small_table_and_says_what_a_column_does_compute(served):
+def test_a_higher_timeframe_is_computed_in_a_small_table_too_and_named_in_a_larger_one(served):
+    # (2026-12-28, second change) the last finished week's close, as the chart draws it on that bar
+    pytest.importorskip("quickjs")
     c = _cells([TF_KEY], ["AAPL"])[TF_KEY]["AAPL"]
-    assert c["state"] == ic.STATE_REFUSED and c["reason"] == ic.R_NOT_COMPUTABLE
-    assert "the W timeframe" in c["why"]
-    assert DID not in c["why"]                          # its data read is not what stops it
-    assert c["why"].endswith("a column is computed on its row's own daily bars and UCT data only")
-    assert "last night" not in c["why"]
+    assert c == {"state": ic.STATE_VALUE, "value": pytest.approx(LAST_WEEK_CLOSE), "t": LAST.isoformat()}
+    syms = [f"S{i:02d}" for i in range(ic.DATA_READ_SYMBOLS + 1)]
+    for cell in _cells([TF_KEY], syms)[TF_KEY].values():
+        assert cell["state"] == ic.STATE_REFUSED and "the W timeframe" in cell["why"]
+        assert f"a table of more than {ic.DATA_READ_SYMBOLS} symbols" in cell["why"]
 
 
 # ─── the nightly re-check is unchanged, and the two never share an answer ──────────────────────────────────────
@@ -220,12 +224,13 @@ def test_a_scan_over_a_larger_universe_still_names_it_on_every_symbol_and_reads_
     assert served["calls"] == 0
 
 
-def test_a_small_scan_still_names_a_higher_timeframe_and_no_longer_blames_uct_data(served):
+def test_a_small_scan_judges_a_higher_timeframe_read_too(served):
+    pytest.importorskip("quickjs")
     out = _run(ROWS["u_aaaaaaaaaaa3"], "a", ABOVE, ["AAPL"])
     r = out["results"]["AAPL"]
-    assert r["state"] == isc.REFUSED and r["reason"] == isc.R_NOT_COMPUTABLE
-    assert "the W timeframe" in r["why"]
-    assert "UCT data" not in r["why"] and DID not in r["why"]
+    assert r["state"] == isc.HIT and r["value"] == pytest.approx(LAST_WEEK_CLOSE)
+    under = {"kind": "level", "condition": "above", "threshold": LAST_WEEK_CLOSE + 1}
+    assert _run(ROWS["u_aaaaaaaaaaa3"], "a", under, ["AAPL"])["results"]["AAPL"]["state"] == isc.MISS
 
 
 def _condition(syms, rule=ABOVE):
@@ -247,3 +252,119 @@ def test_a_larger_tables_condition_column_still_names_it(served):
     cells = _condition(syms)["cells"]
     assert len(cells) == len(syms)
     assert all(c["state"] == ic.STATE_REFUSED and DID in c["why"] for c in cells.values())
+
+
+# ─── figures still being gathered (2026-12-28, seen on production) ────────────────────────────────────────────
+#
+# ⚰️ The owner's "UCT RS Rating" column (``sym('EV-FRR-D0', close)``) showed "no value on the newest closed bar" on the
+# first look at a symbol and kept showing it for the 15-minute hold, though the figures landed seconds later: the lane
+# answers nothing while a held copy is being fetched, the reason was dropped, and the blank was cached.
+
+IV = "EV-FIV-D0"
+IV_DOC = {"schemaVersion": 1, "version": 1, "meta": {"name": "ATM IV", "semantics": 2},
+          "compute": {"kind": "ast", "ast": {"type": "sym", "value": IV, "args": [CLOSE]}, "source": f"sym('{IV}', close)"},
+          "placement": {"target": "pane"}, "plots": [{"key": "value", "style": "line", "role": "primary"}], "inputs": []}
+IV_ROWS = {"u_aaaaaaaaaaa5": _row("u_aaaaaaaaaaa5", IV_DOC)}
+IV_KEY = "ind:u_aaaaaaaaaaa5.value"
+
+
+def _iv_cell(now=NIGHT):
+    out = ic.columns_for(USER, [IV_KEY], ["AAPL"], now=now, reader=Reader(), load=lambda _u, d: IV_ROWS.get(d))
+    return out[IV_KEY]["cells"]["AAPL"]
+
+
+@pytest.fixture
+def figures(served, monkeypatch):
+    """``figures["doc"]``: the financial document the server holds for the symbol (None: still being gathered)."""
+    held = {"doc": None, "asked": 0}
+
+    def read(s, now=None):
+        held["asked"] += 1
+        return held["doc"] or {"symbol": s, "state": "pending"}
+    monkeypatch.setattr("api.services.pine_financial.read", read)
+    monkeypatch.setattr("api.services.pine_financial.stage", lambda: "admins")
+    fds.clear_cache()
+    return held
+
+
+def _ready():
+    days = [b["t"] for b in FIX["chart"][:N]]
+    return {"symbol": "AAPL", "state": "ready", "familyState": "ok", "fields": {"UCT_ATM_IV:D": {
+        "state": "ok", "knownFrom": days[0],
+        "points": [{"knownFrom": d, "v": 40.0, "staleFrom": "2026-12-30"} for d in days]}}}
+
+
+def test_figures_still_being_gathered_are_said_so_never_a_plain_no_value(figures):
+    c = _iv_cell()
+    assert c["state"] == ic.STATE_REFUSED and c["reason"] == ic.R_NOT_COMPUTABLE
+    assert fds.is_gathering(c["why"]) and "AAPL" in c["why"]
+    assert "no value on the newest closed bar" not in c["why"]
+
+
+def test_that_answer_is_not_held_the_next_look_shows_the_figure(figures):
+    assert fds.is_gathering(_iv_cell()["why"])
+    figures["doc"] = _ready()                            # the figures land
+    fds.clear_cache()                                    # (the supply's own short hold of the pending document)
+    c = _iv_cell(now=NIGHT + 5)                          # seconds later, far inside the 15-minute hold
+    assert c == {"state": ic.STATE_VALUE, "value": pytest.approx(40.0), "t": LAST.isoformat()}
+
+
+def test_nor_is_it_held_when_another_output_of_the_same_indicator_computed_beside_it(figures):
+    # two outputs asked together: one reads the figures, one only its own bars. The second computes, so the lane
+    # answers (it does not refuse the whole ask), and THAT answer is what must not be held
+    two = {**IV_DOC, "compute": {"kind": "ast", "ast": IV_DOC["compute"]["ast"],
+                                 "trees": {"value": IV_DOC["compute"]["ast"], "own": CLOSE}},
+           "plots": [{"key": "value", "style": "line"}, {"key": "own", "style": "line"}]}
+    rows = {"u_aaaaaaaaaaa7": _row("u_aaaaaaaaaaa7", two)}
+    keys = ["ind:u_aaaaaaaaaaa7.value", "ind:u_aaaaaaaaaaa7.own"]
+
+    def cells(now):
+        out = ic.columns_for(USER, keys, ["AAPL"], now=now, reader=Reader(), load=lambda _u, d: rows.get(d))
+        return [out[k]["cells"]["AAPL"] for k in keys]
+    iv, own = cells(NIGHT)
+    assert fds.is_gathering(iv["why"]) and own["value"] == pytest.approx(BARS[-1]["c"])
+    figures["doc"] = _ready()
+    fds.clear_cache()
+    iv, own = cells(NIGHT + 5)
+    assert iv == {"state": ic.STATE_VALUE, "value": pytest.approx(40.0), "t": LAST.isoformat()}
+
+
+def test_CONTROL_a_figure_in_hand_is_held_for_the_ttl_as_before(figures):
+    figures["doc"] = _ready()
+    assert _iv_cell()["value"] == pytest.approx(40.0)
+    asked = figures["asked"]
+    figures["doc"] = None                                # the store would answer pending now: the held answer stands
+    fds.clear_cache()
+    assert _iv_cell(now=NIGHT + 5)["value"] == pytest.approx(40.0)
+    assert figures["asked"] == asked
+
+
+def test_CONTROL_a_blank_with_every_figure_in_hand_is_still_the_plain_no_value(figures):
+    doc = _ready()
+    doc["fields"]["UCT_ATM_IV:D"]["points"] = doc["fields"]["UCT_ATM_IV:D"]["points"][:3]
+    for p in doc["fields"]["UCT_ATM_IV:D"]["points"]:
+        p["staleFrom"] = "2026-11-06"                    # the last reading went stale long before the newest bar
+    figures["doc"] = doc
+    c = _iv_cell()
+    assert c["state"] == ic.STATE_REFUSED and c["reason"] == ic.R_NO_VALUE
+
+
+def test_a_scripts_number_on_figures_still_being_gathered_is_not_shown_either(figures):
+    # ⚰️ JavaScript: null * 2 is 0. A script computed on a read that is not in hand answers a number, not a blank
+    pytest.importorskip("quickjs")
+    src = ("indicator({ data: ['%s'], outputs: { twice: {} }, compute(bar) { return { twice: bar.data('%s') * 2 } } })"
+           % (IV, IV))
+    doc = {"schemaVersion": 1, "version": 1, "meta": {"name": "IV twice"},
+           "compute": {"kind": "script", "source": src, "data": [IV]}, "plots": [{"key": "twice", "style": "line"}],
+           "inputs": []}
+    rows = {"u_aaaaaaaaaaa6": _row("u_aaaaaaaaaaa6", doc)}
+
+    def cell(now=NIGHT):
+        out = ic.columns_for(USER, ["ind:u_aaaaaaaaaaa6.twice"], ["AAPL"], now=now, reader=Reader(),
+                             load=lambda _u, d: rows.get(d))
+        return out["ind:u_aaaaaaaaaaa6.twice"]["cells"]["AAPL"]
+    c = cell()
+    assert c["state"] == ic.STATE_REFUSED and fds.is_gathering(c["why"])
+    figures["doc"] = _ready()
+    fds.clear_cache()
+    assert cell(now=NIGHT + 5) == {"state": ic.STATE_VALUE, "value": pytest.approx(80.0), "t": LAST.isoformat()}

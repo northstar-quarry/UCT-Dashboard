@@ -112,6 +112,18 @@ def test_the_declared_daily_rails_run_on_the_prs_that_change_the_chart_or_its_ba
         assert t not in V.select(home, census, ["docs/somewhere/notes.md"], model)[0], "nothing it guards: not run"
 
 
+# 2026-12-28: #6711 added a `.catch(() => null)` to one component. The census that counts them went red on master with
+# every PR check green: it was on the list, and this diff selected 315 of 855 readers without it.
+def test_the_diff_that_turned_the_swallow_census_red_selects_it(model, census, all_tests):
+    home = V.print_list(V.ROOT, census, all_tests)
+    diff = ["app/src/components/chart/IndicatorVersionHistory.jsx",
+            "app/src/components/chart/IndicatorVersionHistory.late.test.jsx",
+            "app/src/pages/charts/chartsFirstLoad.lazy.test.js"]
+    chosen, why = V.select(home, census, diff, model)
+    assert "app/src/lib/swallowedFetch.census.test.js" in chosen, why
+    assert len(chosen) < len(home), "NON-VACUITY: the diff selects some of the list, not all of it"
+
+
 def test_every_declared_rail_and_trigger_exists_with_a_reason():
     for t, (paths, why) in V.DECLARED.items():
         assert (ROOT / t).is_file(), t

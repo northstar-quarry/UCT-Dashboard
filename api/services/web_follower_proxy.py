@@ -186,6 +186,9 @@ FOLLOWER_ROUTES: dict[str, str] = {
                           "screener.db (screener/distribution.py) + the member's own lists and scans, SQLite rows read per "
                           "request. Rows newer than the saved copy: the copy is served and the leader is left a note "
                           "(screener/shared_state.py). No copy at all hands off",
+    "/api/screener/on-lists": "the ready-made lists' own scans over screener.db, worked out when the rows or the live sweep "
+                              "moved and kept up to a minute in this process (screener/on_lists.py); the two facts of a scan "
+                              "below, either one missing hands off",
 }
 
 #: ⭐ (2026-12-24) A POST THAT ONLY READS: a screen to run is sent in a body because it does not fit an address. Template

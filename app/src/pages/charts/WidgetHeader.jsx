@@ -53,6 +53,7 @@ export default function WidgetHeader({
 }) {
   const extraGroupsOn = useExtraGroupsEnabled()
   const host = useContext(HostWidgetsContext)   // the page's own widget types, offered as tabs too (hostWidgets.js)
+  const addTypes = host?.tabTypes || WIDGET_TAB_PICKER_TYPES   // what "Add a tab" lists
   // A stored E-H while the flag is off: kept, shown grey, and SAID — never a silent
   // fifth group (colorGroups.effectiveGroup).
   const suspended = isSuspendedGroup(color, extraGroupsOn)
@@ -130,17 +131,21 @@ export default function WidgetHeader({
     const win = doc.defaultView || window
     const place = () => {
       const r = btn.getBoundingClientRect()
-      const W = 210  // the new board-menu width (owner 11-14)
+      const W = 224  // .wtabAddMenu.tbMenu: the longest name beside the scrollbar
       const left = Math.max(6, Math.min(r.right - W, win.innerWidth - W - 6))
+      // Under the button, or over it when it does not fit there and that side has more room; never
+      // taller than its side, so the last type can always be scrolled to.
+      const tall = 33 * addTypes.length + 42, under = win.innerHeight - r.bottom - 10, over = r.top - 10
+      const spot = tall > under && over > under ? { bottom: Math.round(win.innerHeight - r.top + 4), maxHeight: Math.round(over) } : { top: Math.round(r.bottom + 4), maxHeight: Math.round(under) }
       // Capture the portal target here (the button's own document) so the render
       // path never has to read a ref — works in popped-out windows too.
-      setAddPos({ top: Math.round(r.bottom + 4), left: Math.round(left), target: doc.body })
+      setAddPos({ style: { left: Math.round(left), ...spot }, target: doc.body })
     }
     place()
     win.addEventListener('resize', place)
     win.addEventListener('scroll', place, true)
     return () => { win.removeEventListener('resize', place); win.removeEventListener('scroll', place, true) }
-  }, [addOpen])
+  }, [addOpen, addTypes])
 
   // Close on any outside click / Escape.
   useEffect(() => {
@@ -372,10 +377,10 @@ export default function WidgetHeader({
           // Owner 11-14: the board's menu style (the Widgets / Layouts / Tools look) — always
           // dark like every other board menu, so it no longer takes the widget's canvas colour.
           className={`${styles.wtabAddMenu} ${styles.tbMenu}`}
-          style={{ top: addPos.top, left: addPos.left }}
+          style={addPos.style}
         >
           <div className={styles.addMenuGroupLabel}>Add a tab</div>
-          {(host?.tabTypes || WIDGET_TAB_PICKER_TYPES).map(t => (
+          {addTypes.map(t => (
             <button
               key={t}
               type="button"

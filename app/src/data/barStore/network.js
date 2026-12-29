@@ -904,6 +904,8 @@ export function createNetwork({
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
       let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
+        // (review of #6538, F3) a regular-hours chart shows this key too: the extended answer's band cut waits (reducer rule 1)
+        ...(!delta && (r.sessions.get('rth') || 0) > 0 ? { rthShown: true } : {}),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
       // (the rows held stand for the read of `bars` while they are these rows: `windowStands`)
       if (trimmedFrom && _trimFellShort(trimmedFrom, after)) {

@@ -22,7 +22,15 @@
 // own consumer, as the real hook does (useSyncExternalStore), so the counts are what a real tick costs.
 import { Activity, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// One clock for the file, midday in New York and set before any import reads it: a run just after midnight there
+// had the headlines on the day before (the same cure, and what it cost, in TradeExchangeNewsWidget.terminal.test.jsx).
+vi.hoisted(() => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.setSystemTime(new Date('2026-11-24T17:00:00Z'))
+})
+afterAll(() => vi.useRealTimers())
 
 const feed = vi.hoisted(() => {
   const listeners = new Set()

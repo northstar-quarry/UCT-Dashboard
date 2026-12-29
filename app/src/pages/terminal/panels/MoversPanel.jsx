@@ -267,7 +267,7 @@ export default function MoversPanel({ lens: lensProp = null, mine: mineProp = fa
                   <Fragment key={r.sym}>
                   <tr data-testid={`terminal-movers-row-${r.sym}`} className={open === r.sym ? styles.rowOpen : undefined}>
                     <td>
-                      <button type="button" className={styles.rowBtn} onPointerEnter={() => primeSoloCharts(r.sym)} onClick={() => load(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
+                      <button type="button" className={styles.rowBtn} data-loads={r.sym} onPointerEnter={() => primeSoloCharts(r.sym)} onClick={() => load(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
                         title={`Load ${r.sym} into the linked panels`}>
                         <span className={styles.rowNum}>{i + 1}</span>
                         <span className={styles.sym}>{r.sym}</span>

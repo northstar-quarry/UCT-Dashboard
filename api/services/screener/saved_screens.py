@@ -513,6 +513,35 @@ def setup_starters():
         for key, name, group, what in BASE_SETUPS]
 
 
+def several_lists():
+    """What the lists below have in common (2026-12-28): the stocks that several of them hold right now, each for its own reason.
+    Which lists count and how: `on_lists`. Production, session 2026-12-24: 257 stocks on 2 or more, 122 on 3, 56 on 4, 15 on 5."""
+    from . import on_lists  # noqa: PLC0415 - lazy
+    return {"id": on_lists.SCREEN_ID, "name": "On several lists", "group": "Momentum leaders",
+            "description": "Stocks on 4 or more of the ready-made lists right now, the ones on most lists first",
+            "spec": {"filters": [{"key": on_lists.KEY, "op": "gte", "min": 4}], "view": "bases",
+                     "sort": {"key": on_lists.KEY, "dir": "desc", "then": {"key": "rs_rank", "dir": "desc"}}}}
+
+
+def group_starters():
+    """Which groups move together today, and which stocks move without theirs (2026-12-28, `its_group`). Production, the 20 sessions
+    from Nov 27 to Dec 24, 2026: 3 to 74 stocks in the five strongest groups, 21 to 69 on their own."""
+    from . import its_group  # noqa: PLC0415 - lazy
+    # The stocks a group is measured on, so its rows are the ones it speaks of. (No list holds funds: `STOCKS_ONLY`.)
+    floors = [dict(r) for r in its_group.COUNTS if r["key"] != STOCKS_ONLY["key"]]
+    return [
+        {"id": its_group.STRONGEST, "name": "Strongest groups today", "group": "Momentum leaders",
+         "description": "Stocks of the 5 groups rising together most today, the strongest group first, price $5+, $10M+ traded",
+         "empty": {"text": "No group is rising together right now. A group counts when 3 in 4 of its stocks are up."},
+         "spec": {"filters": [{"key": "group_place_1d", "op": "lte", "max": 5}, *floors], "view": "overview",
+                  "sort": {"key": "group_place_1d", "dir": "asc"}}},
+        {"id": its_group.ALONE, "name": "Moving on their own today", "group": "Momentum leaders",
+         "description": "Stocks up 4%+ today while their group is up less than 1%, price $5+, $10M+ traded",
+         "spec": {"filters": [{"key": "chg_pct_1d", "op": "gte", "min": 4}, {"key": "group_chg_1d", "op": "lt", "max": 1}, *[dict(r) for r in floors]],
+                  "view": "overview", "sort": {"key": "vs_group_1d", "dir": "desc"}}},
+    ]
+
+
 def _growth_screen(sid, name, group, description, rules, rs_min):
     s = _setup(sid, name, group, f"{description}, {_SETUP_COPY}", rules, rs_min)
     s["spec"]["view"] = "earnings_growth"
@@ -1131,4 +1160,4 @@ def _starter_defs(rs_screens_on=None):
     # The two buy point screens lead their group: they are the ones to open first.
     first, setups = setup_starters()[:2], setup_starters()[2:]
     growth, *earnings = earnings_starters()
-    return first + [growth] + earnings + weekly_starters() + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()
+    return [several_lists(), *group_starters()] + first + [growth] + earnings + weekly_starters() + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()

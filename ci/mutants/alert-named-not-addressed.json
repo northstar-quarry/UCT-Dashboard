@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) An alert on a member's own indicator is NAMED where it is listed and in its notification (it was shown and delivered as its address, 'u_xxxx.plot'): one function, `indicator_alert_evaluator.label_for_alert`, serves both.",
+  "mutants": [
+    {
+      "id": "ALN-1",
+      "mutant": "a member's indicator is named as a builtin is (by its address)",
+      "file": "api/services/indicator_alert_evaluator.py",
+      "from": "    if aus.is_user_address(raw):\n        label = aus.instance_label_for(",
+      "to": "    if False:\n        label = aus.instance_label_for(",
+      "rail": "tests/test_indicator_alert_notification.py",
+      "expectRed": "a_members_own_indicator_is_named"
+    },
+    {
+      "id": "ALN-2",
+      "mutant": "the name ignores the settings the alert recorded",
+      "file": "api/services/indicator_alert_evaluator.py",
+      "from": "        label = aus.instance_label_for(alert.get(\"user_id\"), str(raw), params)",
+      "to": "        label = aus.instance_label_for(alert.get(\"user_id\"), str(raw), None)",
+      "rail": "tests/test_indicator_alert_notification.py",
+      "expectRed": "a_members_own_indicator_is_named"
+    },
+    {
+      "id": "ALN-3",
+      "mutant": "the notification names the alert with its old copy",
+      "file": "api/services/indicator_alert_evaluator.py",
+      "from": "        label = label_for_alert(alert)      # (2026-12-29) the listing's own function, not a copy of its expression",
+      "to": "        label = instance_label(address, _parse_params(alert))",
+      "rail": "tests/test_indicator_alert_notification.py",
+      "expectRed": "a_members_own_indicator_is_named"
+    },
+    {
+      "id": "ALN-4",
+      "mutant": "the listing names the alert with its old copy",
+      "file": "api/services/indicator_alert_service.py",
+      "from": "        row[\"instance_label\"] = ev.label_for_alert(row)",
+      "to": "        row[\"instance_label\"] = ev.instance_label(ev.resolve_address(row.get(\"indicator\")), ev._parse_params(row))",
+      "rail": "tests/test_indicator_alert_service.py",
+      "expectRed": "a_listed_alert_on_a_members_own_indicator"
+    },
+    {
+      "id": "ALN-5",
+      "mutant": "a program's alert-call target shows the engine's key",
+      "file": "api/services/indicator_alert_evaluator.py",
+      "from": "        return label[:-len(tail)] if label.endswith(tail) else label",
+      "to": "        return label",
+      "rail": "tests/test_indicator_alert_notification.py",
+      "expectRed": "a_programs_alert_call_target"
+    },
+    {
+      "id": "ALN-6",
+      "mutant": "an alert whose indicator is gone has no name",
+      "file": "api/services/indicator_alert_evaluator.py",
+      "from": "        if not label:\n            return str(raw)",
+      "to": "        if not label:\n            return \"\"",
+      "rail": "tests/test_indicator_alert_notification.py",
+      "expectRed": "an_alert_whose_indicator_is_gone"
+    }
+  ]
+}

@@ -67,3 +67,37 @@ describe('IndicatorScanPanel', () => {
     expect((await screen.findByTestId('scan-builder-error')).textContent).toMatch(/paid plan/)
   })
 })
+
+// ⭐ (2026-12-29) opened from a chart's "Run over a list": the builder starts on that indicator
+describe('IndicatorScanPanel opened on an indicator', () => {
+  it('starts with it picked, one condition on its first output and its settings shown, as if picked by hand', async () => {
+    mount({ startDefId: 'u_aaaaaaaaaaaa' })
+    const select = await screen.findByTestId('scan-indicator-select')
+    await waitFor(() => expect(screen.getByTestId('scan-indicator-select').value).toBe('u_aaaaaaaaaaaa'))
+    expect(select).toBeTruthy()
+    expect(screen.getByLabelText('Condition 1 value').value).toBe('')
+    expect(screen.getByLabelText('Length').value).toBe('14')
+    expect(screen.queryByTestId('indicator-scan-start-missing')).toBeNull()
+  })
+
+  it('one the catalog does not hold: said in a line, and the picker is the picker', async () => {
+    mount({ startDefId: 'u_bbbbbbbbbbbb' })
+    expect((await screen.findByTestId('indicator-scan-start-missing')).textContent).toContain('has no output a scan can read')
+    expect(screen.getByTestId('scan-indicator-select').value).toBe('')
+  })
+
+  it('⛔ CONTROL: with none handed over nothing is picked and nothing is said', async () => {
+    mount()
+    expect((await screen.findByTestId('scan-indicator-select')).value).toBe('')
+    expect(screen.queryByTestId('indicator-scan-start-missing')).toBeNull()
+  })
+
+  it('a saved scan opened afterwards takes the builder over', async () => {
+    mount({ startDefId: 'u_aaaaaaaaaaaa' })
+    await waitFor(() => expect(screen.getByTestId('scan-indicator-select').value).toBe('u_aaaaaaaaaaaa'))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Saved scans (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in builder' }))
+    await waitFor(() => expect(screen.getByLabelText('Condition 1 value').value).toBe('70'))
+  })
+})
+

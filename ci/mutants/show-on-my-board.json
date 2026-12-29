@@ -1,0 +1,159 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: \"Show on my board\". The save receipt hands the board one indicator output; indicatorsWidgetModel.planBoardPin decides where it goes; ChartsWorkspace's door showIndicatorOnBoard writes it or adds a My Indicators widget and answers what happened. Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "SOB-1",
+      "mutant": "an output already on the board is added a second time",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "  if (homes.some((h) => keysOf(h.opts).includes(key))) return { how: PIN_ALREADY }",
+      "to": "  if (false) return { how: PIN_ALREADY }",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "already on the board"
+    },
+    {
+      "id": "SOB-2",
+      "mutant": "a full widget is chosen and the output silently goes nowhere",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "  const roomy = homes.find((h) => hasRoom(h.opts))",
+      "to": "  const roomy = homes[0]",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "a full one is passed over"
+    },
+    {
+      "id": "SOB-3",
+      "mutant": "a My Indicators widget living as a tab is not found",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "      if (t && t.type === 'indicators' && typeof t.id === 'string' && t.id) homes.push(",
+      "to": "      if (false) homes.push(",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "TAB of another slot"
+    },
+    {
+      "id": "SOB-4",
+      "mutant": "anything is accepted as a key",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "  if (!isIndicatorColumnKey(key)) return { how: PIN_BAD }\n  const homes = boardHomes(widgets)",
+      "to": "  const homes = boardHomes(widgets)",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "not an indicator column key"
+    },
+    {
+      "id": "SOB-5",
+      "mutant": "any widget counts as a My Indicators widget",
+      "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
+      "from": "    if (w.type === 'indicators') homes.push({ id: w.id, tabId: BASE_TAB, opts: w.opts })",
+      "to": "    if (w.type) homes.push({ id: w.id, tabId: BASE_TAB, opts: w.opts })",
+      "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
+      "expectRed": "no My Indicators widget gets a new one"
+    },
+    {
+      "id": "SOB-6",
+      "mutant": "the door says Added and writes nothing",
+      "file": "app/src/pages/charts/ChartsWorkspace.jsx",
+      "from": "      wsOptsFor(plan.tabId === BASE_TAB ? plan.id : `${plan.id}~${plan.tabId}`, plan.opts)\n",
+      "to": "      void plan.opts\n",
+      "rail": "cd app && npx vitest run src/pages/charts/ChartsWorkspace.showOnBoard.test.jsx --maxWorkers=2",
+      "expectRed": "takes it, and the board is saved"
+    },
+    {
+      "id": "SOB-7",
+      "mutant": "the new widget is added empty",
+      "file": "app/src/pages/charts/ChartsWorkspace.jsx",
+      "from": "    const got = handleAddWidget('indicators', plan.seed)",
+      "to": "    const got = handleAddWidget('indicators', undefined)",
+      "rail": "cd app && npx vitest run src/pages/charts/ChartsWorkspace.showOnBoard.test.jsx --maxWorkers=2",
+      "expectRed": "gets a My Indicators widget holding it"
+    },
+    {
+      "id": "SOB-8",
+      "mutant": "a placement preview is reported as a placed widget",
+      "file": "app/src/pages/charts/ChartsWorkspace.jsx",
+      "from": "      return 'pending'\n",
+      "to": "      return 'placed'\n",
+      "rail": "cd app && npx vitest run src/pages/charts/ChartsWorkspace.showOnBoard.test.jsx --maxWorkers=2",
+      "expectRed": "placement preview first"
+    },
+    {
+      "id": "SOB-9",
+      "mutant": "a board at its bound reports a placed widget",
+      "file": "app/src/pages/charts/ChartsWorkspace.jsx",
+      "from": "    if (refuseIfBoardFull()) return 'refused'",
+      "to": "    if (refuseIfBoardFull()) return 'placed'",
+      "rail": "cd app && npx vitest run src/pages/charts/ChartsWorkspace.showOnBoard.test.jsx --maxWorkers=2",
+      "expectRed": "widget bound refuses"
+    },
+    {
+      "id": "SOB-10",
+      "mutant": "the phone shell is handed the door",
+      "file": "app/src/pages/charts/ChartsWorkspace.jsx",
+      "from": "showIndicatorOnBoard: isMobile ? null : stableWorkspaceDoors.showIndicatorOnBoard,",
+      "to": "showIndicatorOnBoard: stableWorkspaceDoors.showIndicatorOnBoard,",
+      "rail": "cd app && npx vitest run src/pages/charts/ChartsWorkspace.showOnBoard.test.jsx --maxWorkers=2",
+      "expectRed": "phone shell has no such door"
+    },
+    {
+      "id": "SOB-11",
+      "mutant": "the receipt offers the step with no door behind it",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "  const canBoard = !!(insight && insight.column && typeof onShowOnBoard === 'function')",
+      "to": "  const canBoard = !!(insight && insight.column)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.insight.test.jsx --maxWorkers=2",
+      "expectRed": "off a board"
+    },
+    {
+      "id": "SOB-12",
+      "mutant": "the receipt fades under the board's answer",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "onClick={() => { setHeld(true); setBoardSaid(pinSentence(onShowOnBoard(insight.column))) }}",
+      "to": "onClick={() => { setBoardSaid(pinSentence(onShowOnBoard(insight.column))) }}",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.insight.test.jsx --maxWorkers=2",
+      "expectRed": "says what the board answered, and stays"
+    },
+    {
+      "id": "SOB-13",
+      "mutant": "the last receipt's answer shows under a new one",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "setShareOpen(false); setBoardSaid('') }, [receipt])",
+      "to": "setShareOpen(false) }, [receipt])",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.insight.test.jsx --maxWorkers=2",
+      "expectRed": "a new receipt starts clean"
+    },
+    {
+      "id": "SOB-14",
+      "mutant": "an empty answer line is shown",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "      {(canBoard || tableKey) && boardSaid && <p role=\"status\"",
+      "to": "      {(canBoard || tableKey) && <p role=\"status\"",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.insight.test.jsx --maxWorkers=2",
+      "expectRed": "no empty line"
+    },
+    {
+      "id": "SOB-15",
+      "mutant": "the board hears a different output than the saved one",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "setBoardSaid(pinSentence(onShowOnBoard(insight.column)))",
+      "to": "setBoardSaid(pinSentence(onShowOnBoard(insight.defId)))",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.insight.test.jsx --maxWorkers=2",
+      "expectRed": "hands the board the saved output"
+    },
+    {
+      "id": "SOB-16",
+      "mutant": "the receipt on a board is not handed the board's door",
+      "file": "app/src/components/chart/builder/studio/BoardSaveReceipt.jsx",
+      "from": "  return <SaveReceipt {...props} onShowOnBoard={door} />",
+      "to": "  return <SaveReceipt {...props} />",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/BoardSaveReceipt.test.jsx --maxWorkers=2",
+      "expectRed": "the board’s own door"
+    },
+    {
+      "id": "SOB-17",
+      "mutant": "the toolbar mounts the bare receipt again",
+      "file": "app/src/components/chart/ChartToolbar.jsx",
+      "from": "const BoardSaveReceipt = lazy(() => import('./builder/studio/BoardSaveReceipt'))",
+      "to": "const BoardSaveReceipt = lazy(() => import('./builder/studio/SaveReceipt'))",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/BoardSaveReceipt.test.jsx --maxWorkers=2",
+      "expectRed": "the chart toolbar mounts this receipt"
+    }
+  ]
+}
