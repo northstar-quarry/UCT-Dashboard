@@ -325,8 +325,8 @@ def test_build_and_save_never_writes_an_untyped_name_as_a_bucket(tmp_path, monke
     from api.services.screener import screener_universe as su
     monkeypatch.setenv("SCREENER_UNIVERSE_PATH", str(tmp_path / "u.json"))
     monkeypatch.setenv("SCREENER_TYPES_PATH", str(tmp_path / "t.json"))
-    monkeypatch.setattr("api.services.massive.list_reference_tickers",
-                        lambda active=True, market="stocks": [{"ticker": "AAA", "type": "CS"}])
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete",
+                        lambda market="stocks": [{"ticker": "AAA", "type": "CS"}])
     monkeypatch.setattr("api.services.massive.get_grouped_daily_ohlcv",
                         lambda day, adjusted=False: {"AAA": {"v": 1e6}})
     # QQQ is in the curated cap universe — which really does hold ETFs — and

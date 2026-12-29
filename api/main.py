@@ -2486,12 +2486,17 @@ def _run_snapshot_resume() -> None:
     try:
         if os.environ.get("SCREENER_SNAPSHOT_RESUME_ENABLED", "1") != "1":
             return
-        from api.services.screener import snapshot_builder, snapshot_db
+        from api.services.screener import screener_universe, snapshot_builder, snapshot_db
         now = datetime.now(_ET)
         cutoff = _snapshot_cutoff(now)
         behind = snapshot_db.count_rows_built_before(cutoff)
-        rows, why = _snapshot_resume_plan(now, behind, snapshot_builder.build_in_flight(),
-                                          _snapshot_resume_rate(), snapshot_builder.never_built_count())
+
+        def plan():
+            return _snapshot_resume_plan(now, behind, snapshot_builder.build_in_flight(),
+                                         _snapshot_resume_rate(), snapshot_builder.never_built_count())
+        rows, why = plan()
+        if rows is not None and screener_universe.renew().get("renewed"):     # the nightly died before it had the list
+            rows, why = plan()
         if rows is None:
             if why not in ("every row is current", "outside the resume window"):
                 print(f"[scheduler] screener snapshot resume: not run ({why}; behind={behind})")
@@ -3312,6 +3317,10 @@ def register_screener_jobs(scheduler):
 
     def _run():
         try:
+            from api.services.screener import screener_universe
+            listed = screener_universe.renew()                    # what has been listed since yesterday gets its row tonight
+            print(f"[scheduler] screener list: renewed={listed.get('renewed')} final={listed.get('final')} "
+                  f"new={listed.get('new')} gone={listed.get('gone')} reason={listed.get('reason')}")
             stats = snapshot_builder.run_build()
             # The nightly used to discard its own return value, so a build the
             # in-flight guard REFUSED left no trace anywhere — the one outcome

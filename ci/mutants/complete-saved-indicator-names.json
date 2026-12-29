@@ -1,0 +1,132 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) The code editor completes a saved indicator's name inside the quotes of `bar.use('` and of an entry of `uses: [ ]` (`jsCompletions.js`): the names the program already declares (`jsReference.declaredUses`), then every saved indicator a program can use (the server's list, asked once and held: `usedIndicators.heldUsableIndicators`). Choosing one inside `bar.use('` also lists it in `uses` (`jsReference.declareUse`).",
+  "mutants": [
+    {
+      "id": "CSI-1",
+      "mutant": "nothing is offered inside the quotes of bar.use(",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "    const use = USE_NAME.exec(before) || USES_ENTRY.exec(before)",
+      "to": "    const use = USES_ENTRY.exec(before)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "inside bar.use"
+    },
+    {
+      "id": "CSI-2",
+      "mutant": "nothing is offered inside an entry of uses: [ ]",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "    const use = USE_NAME.exec(before) || USES_ENTRY.exec(before)",
+      "to": "    const use = USE_NAME.exec(before)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "inside an entry of uses"
+    },
+    {
+      "id": "CSI-3",
+      "mutant": "a saved indicator a program cannot use is offered",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "filter((r) => !r.disabled && r.name.trim().toLowerCase() !== own)",
+      "to": "filter((r) => r.name.trim().toLowerCase() !== own)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "inside bar.use"
+    },
+    {
+      "id": "CSI-4",
+      "mutant": "choosing a saved indicator does not list it in uses (the line reads empty)",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "...(also ? [{ from: also.at, insert: also.insert }] : [])])",
+      "to": "])",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "choosing one writes its name AND lists it"
+    },
+    {
+      "id": "CSI-5",
+      "mutant": "the names the program already declares are not offered",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "declared: inUse ? declared : [], quote: use[1]",
+      "to": "declared: [], quote: use[1]",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "already reads by are offered first"
+    },
+    {
+      "id": "CSI-6",
+      "mutant": "a name holding the quote is written raw (the text no longer parses)",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "    const text = inQuotes(r.name, quote)",
+      "to": "    const text = r.name",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "holding the quote"
+    },
+    {
+      "id": "CSI-7",
+      "mutant": "an entry of uses offers the ones already listed again",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "          rows: inUse ? rows : rows.filter((r) => !declared.includes(r.name)) })",
+      "to": "          rows })",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "inside an entry of uses"
+    },
+    {
+      "id": "CSI-8",
+      "mutant": "a list that could not be read throws out of the completion",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "      return Promise.resolve().then(() => saved()).catch(() => []).then((list) => {",
+      "to": "      return Promise.resolve().then(() => saved()).then((list) => {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "could not be read"
+    },
+    {
+      "id": "CSI-9",
+      "mutant": "the list is asked for on every keystroke",
+      "file": "app/src/components/chart/builder/authoring/usedIndicators.js",
+      "from": "  if (!_usable || now - _usable.at >= USABLE_HELD_MS) {",
+      "to": "  if (now >= 0) {",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "is asked once and held"
+    },
+    {
+      "id": "CSI-10",
+      "mutant": "a list that could not be read is held as an empty one",
+      "file": "app/src/components/chart/builder/authoring/usedIndicators.js",
+      "from": "      if (!r || !r.ok) { if (_usable === mine) _usable = null; return [] }",
+      "to": "      if (!r || !r.ok) return []",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "could not be read is an empty one"
+    },
+    {
+      "id": "CSI-11",
+      "mutant": "the keys of an entry written as an object are read as names of the program",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": "    if (depth === 1 && c === ',') { key = true; continue }",
+      "to": "    if (c === ',') { key = true; continue }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "never the keys of an entry written as an object"
+    },
+    {
+      "id": "CSI-12",
+      "mutant": "a declared name is listed twice",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": "      if (got) { if (got[0] && !out.includes(got[0])) out.push(got[0]); rest = rest.slice(got[1]) } else rest = rest.slice(1)",
+      "to": "      if (got) { if (got[0]) out.push(got[0]); rest = rest.slice(got[1]) } else rest = rest.slice(1)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "reads the entries of uses"
+    },
+    {
+      "id": "CSI-13",
+      "mutant": "the saved indicator this program is itself is offered",
+      "file": "app/src/components/chart/builder/editor/jsCompletions.js",
+      "from": "filter((r) => !r.disabled && r.name.trim().toLowerCase() !== own)",
+      "to": "filter((r) => !r.disabled)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsCompletions.test.js --maxWorkers=2",
+      "expectRed": "this program is itself is not offered"
+    },
+    {
+      "id": "CSI-14",
+      "mutant": "an output's own name is read as the program's",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": "const OWN_NAME = /\\bindicator\\s*\\(\\s*\\{[^{}]*?\\bname\\s*:\\s*(?=['\"])/",
+      "to": "const OWN_NAME = /\\bindicator\\s*\\(\\s*\\{[^]*?\\bname\\s*:\\s*(?=['\"])/",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "is the name: of its declaration"
+    }
+  ]
+}
