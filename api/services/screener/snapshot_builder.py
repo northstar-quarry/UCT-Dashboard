@@ -755,9 +755,8 @@ def rs_fields(rs_row) -> dict:
     score = rs_row.get("rs_score")
     if score is not None:
         out["rs_return"] = float(score)
-    # Period returns ride in the SAME entry the rank came from — zero extra
-    # cost, and the 3m/6m the member sees are the exact inputs their RS rank
-    # was computed from (consistency by construction, like rs_return above).
+    # Period returns ride in the SAME entry the rank came from. `build_row` takes
+    # them where the row's own bars give none (short, or contradicting themselves).
     returns = rs_row.get("returns") or {}
     r3 = returns.get("3m")
     if r3 is not None:
@@ -1105,6 +1104,13 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
         if _seam_cols:
             _withhold(row, identity_state, "series_contradicts_itself",
                       sorted(_seam_cols))
+        # The changes since 3 and 6 months ago are this row's own bars' (2026-12-29). They were the rating's alone, which
+        # follows some 3,700 companies: 2,109 of 5,129 stocks and 5,328 of 5,333 funds had none, and no filter on them
+        # said so. The rating's stand in where the bars do not reach back, or contradict themselves.
+        rated = rs_fields(rs_row)
+        for c in ("chg_pct_3m", "chg_pct_6m"):
+            if row[c] is None:
+                row[c] = rated.get(c)
         # The weekly chart (2026-12-27), from the same daily bars. A series the scan above refuses gets none of it: its
         # weeks would span the same two price regimes.
         row.update(_step("bars_weekly_chart",
@@ -1641,9 +1647,15 @@ def _read_market_source(label, reader, targets, failures=None) -> dict:
     into — a dead source must be REPORTED, never silent, never fatal — and,
     because each call site is wrapped independently, one bad source can
     never hide the others.
+
+    A share class our list holds with a dot (LEN.B, MKC.V) is asked for with the hyphen
+    most sources write too; what a source says under our own spelling stands.
     """
+    hyphened = {t: t.replace(".", "-") for t in targets if "." in t}
     try:
-        return reader(targets, failures=failures) or {}
+        out = reader([*targets, *hyphened.values()] if hyphened else targets, failures=failures) or {}
+        return {**out, **{t: {**out[other], **{c: v for c, v in (out.get(t) or {}).items() if v is not None}}
+                          for t, other in hyphened.items() if out.get(other)}}
     except Exception as e:                                     # noqa: BLE001
         if failures is not None:
             failures.setdefault(label, {})

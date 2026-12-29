@@ -355,7 +355,8 @@ def test_a9c_every_dollar_level_in_a_row_is_converted():
     them after a split. The candle context's avg_body / avg_range were missed; this names every one."""
     from api.services.screener import asof_backfill as b
     for col in ("price", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "base_pivot_px",
-                "live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "avg_body", "avg_range",
+                "live_base_close_1w", "live_base_close_1m", "live_base_close_3m", "live_base_close_6m",
+                "live_base_close_1y", "avg_body", "avg_range",
                 "live_base_prev_open", "live_base_prev_high", "live_base_prev_low",
                 "eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"):
         assert col in b.PRICE_LEVEL_COLUMNS, col

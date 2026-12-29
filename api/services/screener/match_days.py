@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 #: A day whose copy could not be read is a gap for this long, then asked again.
 AGAIN_S = 600.0
 #: Part of every key: a change to how a day is counted counts them all again.
-VERSION = 2                 # 2 (12-29): foreign companies' money as `asof_money` corrects it
+VERSION = 3                 # 2 (12-29): foreign companies' money as `asof_money` corrects it; 3: every past size
 #: How far back a member may look, in sessions: a month, a quarter, half a year, a year.
 LOOKS = (21, 63, 126, 252)
 #: Names kept for each day and side. The counts are always whole.
