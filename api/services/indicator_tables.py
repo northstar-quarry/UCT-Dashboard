@@ -123,6 +123,10 @@ def compute(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: str,
     refusal = ssl.read_refusal(at)
     if refusal is not None:
         raise dr.NotComputable(str(refusal))
+    # a program that reads a timeframe below a day cannot be run on daily bars: said as a column of it says it
+    low = aus.script_lower_timeframe_why(definition, params, TF)
+    if low:
+        raise dr.NotComputable(low[1])
     try:
         reads = aus._script_read_fns(def_id, at)
         data_fns = aus._script_data_fns(def_id, at)

@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-28) A blank column says why where the engine knows: a timeframe below the table's bars, a daily read on daily bars, a history shorter than the output reads. Tables of any size and scans ask; the nightly re-check does not.",
+  "about": "(2026-12-28) A blank column says why where the engine knows: a timeframe below the table's bars, a daily read on daily bars, a history shorter than the output reads. Tables of any size and scans ask; the nightly re-check does not. (2026-12-29) A JavaScript program that reads a timeframe below a day is named the same way, in a column, a scan and the table widget.",
   "mutants": [
     {
       "id": "BLK-1",
@@ -127,6 +127,69 @@
       "to": "    other = re.search(",
       "rail": "tests/test_indicator_columns_blank_reasons.py",
       "expectRed": "test_a_scan_says_no_value_for_a_short_history_with_the_reason"
+    },
+    {
+      "id": "BLK-15",
+      "mutant": "a program's lower timeframe is never named",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if not below:\n        return None\n    return (BLANK_LOWER_TIMEFRAME,\n            \"it reads %s (%s), and these bars are a day or longer",
+      "to": "    if True:\n        return None\n    return (BLANK_LOWER_TIMEFRAME,\n            \"it reads %s (%s), and these bars are a day or longer",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_program_reading_a_lower_timeframe_is_named_in_a_tables_words"
+    },
+    {
+      "id": "BLK-16",
+      "mutant": "a program's week read is called a lower timeframe",
+      "file": "api/services/alert_user_series.py",
+      "from": "    below = sorted({str(t) for t in ssl.script_reads(script_document_at(definition, params))[1]\n                    if _lane.is_below_a_day(t)}, key=int)",
+      "to": "    below = sorted({str(t) for t in ssl.script_reads(script_document_at(definition, params))[1]\n                    if True}, key=str)",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_CONTROL_a_program_reading_a_higher_timeframe_computes"
+    },
+    {
+      "id": "BLK-17",
+      "mutant": "a program on a chart below a day is named too",
+      "file": "api/services/alert_user_series.py",
+      "from": "    if not tf or _lane.is_below_a_day(tf):\n        return None\n    below = sorted(",
+      "to": "    if not tf:\n        return None\n    below = sorted(",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_programs_lower_timeframe_is_judged_against_the_bars_asked_on"
+    },
+    {
+      "id": "BLK-18",
+      "mutant": "the chart it draws on is the longest timeframe",
+      "file": "api/services/alert_user_series.py",
+      "from": "               \", \".join(\"`bar.tf('%s', ...)`\" % c for c in below), below[0]))",
+      "to": "               \", \".join(\"`bar.tf('%s', ...)`\" % c for c in below), below[-1]))",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_programs_two_lower_timeframes_are_both_named_shortest_first"
+    },
+    {
+      "id": "BLK-19",
+      "mutant": "two timeframes are sorted as text",
+      "file": "api/services/alert_user_series.py",
+      "from": "                    if _lane.is_below_a_day(t)}, key=int)",
+      "to": "                    if _lane.is_below_a_day(t)}, key=str)",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_programs_two_lower_timeframes_are_both_named_shortest_first"
+    },
+    {
+      "id": "BLK-20",
+      "mutant": "the column lane never asks a program",
+      "file": "api/services/definition_recheck.py",
+      "from": "        low = aus.script_lower_timeframe_why(definition, params, tf) if name_blanks and plot_keys else None",
+      "to": "        low = None",
+      "rail": "tests/test_indicator_columns_blank_reasons.py",
+      "expectRed": "test_a_program_reading_a_lower_timeframe_is_named_in_a_tables_words"
+    },
+    {
+      "id": "BLK-21",
+      "mutant": "the table widget never asks a program",
+      "file": "api/services/indicator_tables.py",
+      "from": "    low = aus.script_lower_timeframe_why(definition, params, TF)\n    if low:\n        raise dr.NotComputable(low[1])",
+      "to": "    low = None\n    if low:\n        raise dr.NotComputable(low[1])",
+      "rail": "tests/test_indicator_tables.py",
+      "expectRed": "test_a_program_reading_a_timeframe_below_a_day_is_named_in_a_tables_words"
     }
   ]
 }
