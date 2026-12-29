@@ -357,14 +357,9 @@ describe('N where nobody may speak', () => {
     expect(said(w)).toEqual([false, null])
     // with extended hours: the 60m chart keeps a series of its own, and it alone knows the 11:02 trade
     const o = { ...both, ext: true, trades: quietSince(10, 21, [4, 0]), through: et(FRI, 11, 5), at: et(FRI, 11, 6, 20) }
-    const e = await pressed5({ ...o, before: async (x) => {
-      const quiet = x.trades.QQ
-      x.trades.QQ = [...quiet, [et(FRI, 11, 2), 10.9]]
-      await x.answered('QQ', '60', et(FRI, 11, 4))
-      x.trades.QQ = quiet
-    } })
-    const hour = e.store.peek('QQ_60e')
-    expect(hour.developing?.t ?? hour.bars.at(-1).t, 'NON-VACUITY').toBe(et(FRI, 11, 0))
+    const hour = { t: et(FRI, 11, 0), o: 10.9, h: 10.9, l: 10.9, c: 10.9, v: 1, rev: et(FRI, 11, 4) * 1000 }
+    const e = await pressed5({ ...o, before: (x) => x.answered('QQ', '60', et(FRI, 11, 4), { over: { developing: hour } }) })
+    expect(e.store.peek('QQ_60e').developing?.t, 'NON-VACUITY').toBe(hour.t)
     expect(e.who('QQ', '5')).toBe(null)
     expect((await pressed5(o)).who('QQ', '5'), 'CONTROL: without the 60m chart').toBe('device')
   })
