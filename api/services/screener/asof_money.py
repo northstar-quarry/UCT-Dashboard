@@ -10,8 +10,9 @@ A rebuilt day is corrected here as it is read, by what the Screener knows of the
   * another currency: what sets a filed figure against a price, and what is filed per share, is left blank;
   * a count that is not of the listed share: a receipt's market value is that day's price times today's count, a misfiled one
     is divided by its thousands, and what else needs the count is left blank. ⛔ Only where the value is the price times the
-    filing's count (never the market-cap dataset's: none of its 1,143 on seven days was off), and only a receipt, or a count
-    a hundred times today's: a company may well have bought back three quarters of its shares since (Assured Guaranty).
+    filing's count, or no count was kept beside it (Total at $66 quadrillion, Honda at four times its size); never the
+    market-cap dataset's: none of its 1,143 on seven days was off. And only a receipt, or a count a hundred times today's:
+    a company may well have bought back three quarters of its shares since (Assured Guaranty).
     The chart's price tells a later split from a wrong count.
 A night's own rows (kept since 2026-12-04) had the ratios right and printed home currency per share as dollars. The build
 stores `reporting_currency` since `listed_share` settles that: a session holding the column is right as it is.
@@ -91,7 +92,7 @@ def _recounted(session: int, sess, statics: dict, closes) -> dict:
         return {}
     known = [statics.get(t) or {} for t in sess.tickers]
     with np.errstate(all="ignore"):
-        of_the_filing = np.abs(cap / (price * count) - 1.0) < 0.01
+        of_the_filing = ~(np.abs(cap / (price * count) - 1.0) >= 0.01)      # also where no count was kept
         times = cap / price / np.array([k.get(SHARES) or np.nan for k in known])
     # as traded, so a later reverse split looks the same: the chart's price of that day is on today's shares
     odd = [t for t, k, filed, x in zip(sess.tickers, known, of_the_filing, times)

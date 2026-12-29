@@ -328,6 +328,12 @@ _TIMEOUT = 300
 #: 429 during probing, so the pass paces itself and retries a 429 once.
 _GAP_SECONDS = 1.5
 _RETRY_429 = 2
+
+# Companies asked for one by one (`_ask_by_name`): 34 of ours on 2026-12-29. A file that calls the whole market stopped
+# must not cost the night's requests.
+_BY_NAME_MAX = 150
+_BY_NAME_S = 240
+_BY_NAME_TIMEOUT = 30
 #: A bound on the profile-bulk walk so a provider that stops returning 400 at
 #: the end cannot spin forever. The REAL end is a 400 — this is a guard rail,
 #: not the part count.
@@ -848,9 +854,9 @@ def _collect(path: str, params: dict, specs: dict, wanted: set, into: dict,
 
 def _kept(name: str, value):
     """One provider field the way `listed_share` reads it."""
-    if name in ("country", "receipt"):
-        text = (value or "").strip()
-        return text.lower() == "true" if name == "receipt" else text
+    if name in ("country", "receipt", "stopped"):
+        text = str(value or "").strip()
+        return text if name == "country" else text.lower() == {"receipt": "true", "stopped": "false"}[name]
     return _num(value)
 
 
@@ -957,6 +963,46 @@ def _dollar_rates(failures: dict) -> dict:
             **{pair[3:]: 1.0 / price for pair, price in pairs.items() if pair.startswith("USD")}}
 
 
+def _ask_by_name(held: dict, failures: dict) -> None:
+    """The rows of the companies FMP calls "not actively trading", which its bulk files leave out (`listed_share` on whom
+    that is): put under `listed_share.LATE` beside what the profile says, never into a column, until our price vouches.
+
+    Three requests each for some thirty companies, through the shared client. While its budget of requests is empty (the
+    analyst pass may still be spending it) this waits; at most `_BY_NAME_S` in all."""
+    from api.services import fmp_client, provider_errors
+
+    names = sorted(sym for sym, kept in held.items() if kept.get("stopped") and "equity" not in kept
+                   and not (len(sym) == 5 and sym[4] in listed_share.PAPER))            # a note's P/E is no answer
+    until = time.monotonic() + _BY_NAME_S
+    answered = 0
+
+    def one(read, sym: str) -> list:
+        while True:
+            try:
+                return read(sym, timeout=_BY_NAME_TIMEOUT).value or []
+            except provider_errors.ProviderRateLimited:
+                if time.monotonic() > until:
+                    raise
+                time.sleep(_GAP_SECONDS)
+
+    for sym in names[:_BY_NAME_MAX]:
+        columns, fields = {}, {}
+        try:
+            for read, specs, kept in ((fmp_client.get_ratios_ttm, RATIO_SPECS, listed_share.RATIO_FIELDS),
+                                      (fmp_client.get_key_metrics_ttm, KEY_METRIC_SPECS, listed_share.METRIC_FIELDS),
+                                      (fmp_client.get_quote, {}, listed_share.QUOTE_FIELDS)):
+                _absorb(one(read, sym), specs, {sym}, columns, None, (kept, fields))
+        except provider_errors.ProviderRateLimited as exc:
+            _note(failures, "fmp_by_name", exc)
+            break
+        except Exception as exc:                               # noqa: BLE001 - one company's rows never cost the others'
+            _note(failures, "fmp_by_name", exc)
+            continue
+        held[sym][listed_share.LATE] = {**fields.get(sym, {}), listed_share.COLUMNS: columns.get(sym, {})}
+        answered += 1
+    log.info("[screener] fmp companies asked by name: %s of %s answered", answered, len(names))
+
+
 # ── the entry point ──────────────────────────────────────────────────────────
 
 _CACHE: dict = {}
@@ -977,11 +1023,12 @@ def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dic
     ⛔ Returns `{}` (with the reason counted) rather than raising: one dead
     provider must not cost the night's technicals, candles and patterns.
     """
-    wanted = {str(t).strip().upper() for t in (wanted or []) if t}
-    if not wanted:
+    ours = {str(t).strip().upper() for t in (wanted or []) if t}
+    if not ours:
         return {}
+    wanted = {t.replace(".", "-") for t in ours}      # FMP writes a class with a dash (LEN-B), our list some with a dot
 
-    key = (time.strftime("%Y-%m-%d"), frozenset(wanted))
+    key = (time.strftime("%Y-%m-%d"), frozenset(ours))
     if not force and key in _CACHE:
         return _CACHE[key]
 
@@ -1011,10 +1058,12 @@ def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dic
              failures, "fmp_key_metrics_bulk", keep=(listed_share.METRIC_FIELDS, held))
     time.sleep(_GAP_SECONDS)
     _walk_profile_parts(wanted, out, failures, held)
+    _ask_by_name(held, failures)
     if out:
         currencies, rates = _reporting_currencies(wanted, failures), _dollar_rates(failures)
         for sym, row in out.items():
             row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates)
+        out = {t: out[t.replace(".", "-")] for t in ours if t.replace(".", "-") in out}
 
     log.info("[screener] fmp bulk fundamentals: %s/%s universe symbols answered",
              len(out), len(wanted))
