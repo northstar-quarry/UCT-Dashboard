@@ -10,7 +10,8 @@ are in no `perf_switch_days` row): the share of switches under GOAL_MS (press to
 bars; the store's buckets split AT 60 ms with 60 itself above, the same share the field-switches page shows) in total
 and by client (browser / desktop), trigger, timeframe class, route, device store on / off, in-session / extended and
 (2026-12-29) the SCREEN the press was made on (perf_beacon SWITCH_SCREEN; `unknown` = the switches no report put on a
-screen, a page from before the list: the day's histogram less the named screens) and whether the EXTENDED-HOURS COPIES
+screen, a page from before the list: the day's histogram less the named screens), how the chart shown had been WAITING
+(perf_beacon SWITCH_REST: none / awake / resting, `unknown` likewise) and whether the EXTENDED-HOURS COPIES
 are switched on for the device (perf_beacon SWITCH_ETH: on / off among device-store pages, no-store, unknown likewise;
 `eth_ds`: the device-store states each side's reports recorded, for the "no room" words; `eth_reports`: how many reports
 made up each side; `eth_session`: each side in regular hours and in the extended session);
@@ -49,7 +50,7 @@ also prints, every line prefixed `[field-digest]` and at most MAX_LINE character
   * once per deploy, the same lines for the newest PRINT_DAYS days still stored (a deploy's log starts empty);
   * once per clock hour (ET) while the regular session is open and for the hour after its close, one `today so far`
     line: the share, the count, and the split by device store, by in-session / extended, by eth copies and by
-    screen (computed now from perf_beacon's store, read only).
+    screen (computed now from perf_beacon's store, read only), and a second one: by how the chart shown had been waiting.
 ONE WEB PROCESS SAYS EACH: web runs several processes, each with this beat, so "once" is decided by the exclusive
 create of a small mark file beside the store (`_claim`; one file per kind, the older one removed). Built only from what a
 digest holds: names from perf_beacon's fixed lists and whole numbers. No ticker, no id, nothing per member exists there
@@ -147,7 +148,7 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
             c.close()
     total = [0] * _NB
     dims: Dict[str, Dict[str, List[int]]] = {d: {} for d in ("client", "trigger", "tf", "route", "store", "session",
-                                                             "screen", "eth")}
+                                                             "screen", "rest", "eth")}
     cells, reports, senders = [], 0, 0
     for client, tf, store, trig, route, rth, *rest in rows:
         counts = [int(x) for x in rest[:_NB]]
@@ -165,10 +166,12 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
         _add(dims["store"], "on" if store else "off", counts)
         _add(dims["session"], "rth" if rth else "extended", counts)
     # (2026-12-29) the screens: what reports named, and `unknown` for the rest of the day's switches, bucket by bucket
-    # (a report's screens never hold more than its cells in any bucket: perf_beacon._validate_scr)
-    # ...and the same for the extended-hours copies' switch (a report says it once, for all its samples)
+    # (a report's screens never hold more than its cells in any bucket: perf_beacon._validate_split)
+    # ...the same for how the chart shown had been waiting, and for the extended-hours copies' switch (a report says it
+    # once, for all its samples)
     named_by = {}
-    for dim, prefix, names in (("screen", pb.SWITCH_SCREEN_PREFIX, pb.SWITCH_SCREEN), ("eth", pb.SWITCH_ETH_PREFIX, pb.SWITCH_ETH)):
+    for dim, prefix, names in (("screen", pb.SWITCH_SCREEN_PREFIX, pb.SWITCH_SCREEN), ("rest", pb.SWITCH_REST_PREFIX, pb.SWITCH_REST),
+                               ("eth", pb.SWITCH_ETH_PREFIX, pb.SWITCH_ETH)):
         named = named_by[dim] = pb.named_counts(counters, prefix, names)
         rest = [max(0, total[i] - sum(h[i] for h in named.values())) for i in range(_NB)]
         for name, hist in named.items():
@@ -420,13 +423,23 @@ def lines(dg: Dict[str, Any]) -> List[str]:
         said.append(_group(g))
     left = len(groups) - len(said)
     out.append(head + ("; ".join(said) or "none") + (f" (+{left} more groups)" if left else ""))
+    if "rest" in (dg.get("by") or {}):              # (2026-12-29) a day digested before this split has no such line
+        out.append(f"{day} by waiting chart: {_dim(dg, 'rest')}")
     return [s[:room] for s in out]
+
+
+def _today(dg: Dict[str, Any], now: float) -> str:
+    return f"today so far {dg['day']} {datetime.fromtimestamp(now, pb._ET).strftime('%H:%M')} ET"
+
+
+def today_rest_line(dg: Dict[str, Any], now: float) -> str:
+    """...and by how the chart shown had been waiting, on a line of its own: `today_line` already fills its room."""
+    return f"{_today(dg, now)} by waiting chart: {_dim(dg, 'rest')}"
 
 
 def today_line(dg: Dict[str, Any], now: float) -> str:
     """Today so far as ONE line without the prefix: the share and count, by device store and by session."""
-    at = datetime.fromtimestamp(now, pb._ET).strftime("%H:%M")
-    return (f"today so far {dg['day']} {at} ET: {_whole(dg)}; by store: {_dim(dg, 'store')};"
+    return (f"{_today(dg, now)}: {_whole(dg)}; by store: {_dim(dg, 'store')};"
             f" by session: {_dim(dg, 'session')}; by eth copies: {_eth_dim(dg)};"
             + (f" by eth copies and session: {_eth_sessions(dg)};" if _eth_sessions(dg) else "") +
             f" by screen: {_dim(dg, 'screen')}")[:MAX_LINE - len(PREFIX)]     # (the long one last: a cut costs its tail)
@@ -493,7 +506,8 @@ def _say_more(days: Dict[str, dict], todo: List[str], now: float) -> None:
         # asked for then: the hour is left unclaimed and the next beat says it.
         hour = None if pb._migrating.is_set() else _session_hour(now)
         if hour and _claim("hour", hour):
-            _say([today_line(build_day(hour[:10]), now)])
+            dg = build_day(hour[:10])
+            _say([today_line(dg, now), today_rest_line(dg, now)])
     except Exception as e:  # noqa: BLE001 - a log line never costs the digest
         print(f"[field-digest] breakdown lines failed (non-fatal): {type(e).__name__}")
 
@@ -527,7 +541,10 @@ LEGEND: Dict[str, str] = {
                 "split at 60 with 60 itself above: the field-switches page's share)",
     "by": "the same share by client, trigger, timeframe class, route, device store (on/off), session (rth/extended) and "
           "screen (2026-12-29 onward: the screen the press was made on, GET /api/admin/perf/field-switches `legend.screens`; "
-          "`unknown` = the day's switches no report put on a screen) and eth (the extended-hours copies switched on for "
+          "`unknown` = the day's switches no report put on a screen), rest (2026-12-29 onward: how the chart the press showed "
+          "had been waiting: none = every chart was drawn for the press, awake = one drawn ahead was shown, resting = one shown "
+          "had gone to rest (visibility: hidden), so its whole subtree was restyled in the press's frame; `unknown` "
+          "likewise) and eth (the extended-hours copies switched on for "
           "the device: on / off among device-store pages, no-store, unknown = reports that did not say)",
     "eth_reports": "how many reports made up each side of that switch (on / off / no-store): one busy member can be a whole side",
     "eth_session": "each side's share in regular hours (`rth`) and in the extended session (`extended`): the copies change "

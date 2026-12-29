@@ -68,6 +68,7 @@ import { newGapLock, gapLockStep } from './chart/rightGapLock'
 import {
   candlePartsOf, priceLineOf, gridOptionsFor, rightMarginOf, priceDecimalsOf, priceFormatForDecimals, timeFormatOf,
   topMarginOf, bottomMarginOf, marginHandleColorOf, marginFraction, scaleTimePatch, navStyleOf, navInteractionFor,
+  chartMotionOf, zoomStrengthOf, glideOf, ownsWheelZoom,
   AUTO_PRICE_FORMAT, LINE_STYLE_NUM, sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf,
   priceAlertLinesOf, myTradeMarkersOf,
 } from './chart/chartViewOptions'
@@ -138,6 +139,7 @@ import { useIsPhone } from '../hooks/useBreakpoint'
 import { getExtSessionCached, anchorNoonSec } from '../utils/extSession'
 import useSessionExtBars from '../hooks/useSessionExtBars'
 import { attachDragStartFollow } from './chart/dragStartFollow'
+import { attachSmoothNav, createRangeEase } from './chart/smoothNav'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
@@ -376,6 +378,8 @@ const NO_FRAMED_COMPARISONS = Object.freeze([])
 /** `paneLegendKeys`' empty value. A stable identity, so the state write below
  *  can bail on "still nothing" without allocating a fresh `[]` every layout. */
 const NO_PANE_KEYS = Object.freeze([])
+/** The chart the mouse moved over last, by its `cursorPriceRef`: only that one is asked for "the price at the cursor" (Alt+N). */
+let cursorChart = null
 
 /**
  * The legend chips grouped by the INDICATOR PANE they are drawn in — one entry
@@ -4814,6 +4818,24 @@ function StockChartBody({
   const navStyle = navStyleOf(cs)
   const navStyleRef = useRef(navStyle)
   navStyleRef.current = navStyle
+  // Zoom & scroll feel (owner 2026-12-29, opt-in; chart/smoothNav.js): eased zoom, a coast after a drag, a gliding price
+  // scale, and the zoom strength. `ownWheelRef` = that module zooms the wheel, not the library.
+  const ownWheel = ownsWheelZoom(cs)
+  const ownWheelRef = useRef(ownWheel)
+  ownWheelRef.current = ownWheel
+  const smoothOptsRef = useRef(null)
+  smoothOptsRef.current = {
+    smooth: chartMotionOf(cs) === 'smooth', zoomStrength: zoomStrengthOf(cs), glide: glideOf(cs),
+    anchor: exactDateRange ? 'cursor' : (navStyle === 'arrows' ? 'edge' : 'newest'),
+  }
+  const smoothNavRef = useRef(null)          // the attachSmoothNav handle of the chart in chartRef
+  const smoothSettleRef = useRef(null)       // capture the view a glide ended on (set beside _captureUserLock)
+  const easeKeyRef = useRef('')
+  easeKeyRef.current = `${sym}|${resolvedTf}`
+  const [priceEase] = useState(createRangeEase)
+  const [volumeEase] = useState(createRangeEase)
+  // Another symbol or timeframe is a new picture: whatever was still gliding ends.
+  useLayoutEffect(() => { smoothNavRef.current?.cancel() }, [sym, resolvedTf])
   // Time format: 12-hour (absent, as before) or 24-hour, on the time axis and the crosshair label.
   const _h24 = timeFormatOf(cs) === '24'
   // Time zone: the exchange's (absent, as before) or the member's — display only, intraday labels only.
@@ -5710,6 +5732,23 @@ function StockChartBody({
    *  28px, because the legend never saw it. */
   const wrapperRef = useRef(null)
 
+  // ⚡ (2026-12-29: 22 clicks onto a drawn chart traced at 3x CPU) THE PRICE SCALE'S WIDTH GOES ON THE DRAWING TOOLBARS
+  // THEMSELVES (ChartToolbar `rootRef`), the one reader that took it by inheritance (ChartToolbar.module.css `.toolbar`), as it
+  // does on its other readers (`applyPriceAxisW`), never on the wrapper: there a new width restyled the whole chart (336
+  // elements, 11-13 ms, forced by the pass's next read) in the frame that showed the first click onto each layer, and any
+  // click onto a ticker whose scale is wider or narrower. The same value on the same element: the same pixels. A toolbar that
+  // mounts later takes the last width in its ref, inside the commit, as it inherited it before.
+  // Rail: StockChart.lookbackPlacement.test.jsx.
+  const toolbarAxisWRef = useRef('')
+  const toolbarElsRef = useRef(null)
+  if (toolbarElsRef.current == null) toolbarElsRef.current = new Set()
+  const toolbarRootRef = useCallback((el) => {
+    if (!el) return undefined
+    toolbarElsRef.current.add(el)
+    if (toolbarAxisWRef.current) el.style.setProperty('--price-axis-w', toolbarAxisWRef.current)
+    return () => { toolbarElsRef.current.delete(el) }
+  }, [])
+
   /**
    * Publish where the PRICE pane starts, so Price-owned chrome sits on it.
    *
@@ -5762,7 +5801,8 @@ function StockChartBody({
     try { axisW = Math.round(candleSeriesRef.current?.priceScale?.()?.width?.() || 0) } catch { axisW = 0 }
     if (axisW > 0) {
       const wantW = `${axisW}px`
-      if (host.style.getPropertyValue('--price-axis-w') !== wantW) host.style.setProperty('--price-axis-w', wantW)
+      toolbarAxisWRef.current = wantW
+      for (const el of toolbarElsRef.current) if (el.style.getPropertyValue('--price-axis-w') !== wantW) el.style.setProperty('--price-axis-w', wantW)
     }
   }, [])
   const wmCtrlRef = useRef(null)        // watermark primitive controller
@@ -13743,7 +13783,7 @@ function StockChartBody({
       // Shift: onDown sets measureLockRef while Shift+dragging so the chart stays put.
       // Computed here (re-runs on data polls) so a poll can't unlock mid-measure.
       // (owner 12-03) the member's movement style: 'arrows' (TC2000) = only the margin arrows move the chart.
-      ...navInteractionFor(navStyleRef.current, frozen || measureLockRef.current),
+      ...navInteractionFor(navStyleRef.current, frozen || measureLockRef.current, ownWheelRef.current),
       // Chart Settings → Canvas → Grid → Lines: `grid.visible` is the master, `grid.lines` says which (absent = both).
       grid: gridOptionsFor(cs, themeColors.gridColor),
       // Crosshair lines + tracking axis labels. Visibility comes from the resolved
@@ -13839,6 +13879,12 @@ function StockChartBody({
       chartRef.current = chart
       // (2026-11-28) a mouse pan follows the pointer from its first move, not the library's third (chart/dragStartFollow.js)
       try { dragFollowOffRef.current?.(); dragFollowOffRef.current = attachDragStartFollow(chart) } catch { dragFollowOffRef.current = null }
+      try {
+        smoothNavRef.current?.detach()
+        smoothNavRef.current = attachSmoothNav(chart, {
+          getOptions: () => smoothOptsRef.current, eases: [priceEase, volumeEase], onSettle: () => smoothSettleRef.current?.(),
+        })
+      } catch { smoothNavRef.current = null }
       // The library's layout <table> is not a data table (utils/chartLayoutTable.js).
       markChartLayoutPresentational(chart)
       if (plotWindowRef.current?.rw) { plotWindowRef.current.rw.applied = false; applyRenderWindow(chart, plotWindowRef.current.rw) }
@@ -15022,6 +15068,8 @@ function StockChartBody({
           // (mirrors the main chart's price tag) even in the bold/charts-workspace look.
           lastValueVisible: (volumeLastValue || (!boldCandles && !hidePriceLine)) && !lastBarOffRef.current && !_tvVolOverlay,
           ...(_tvVolOverlay ? { priceLineVisible: false } : {}),
+          // Smooth zoom & scroll: the volume scale glides like the price scale. Idle it is the library's own fit.
+          autoscaleInfoProvider: (orig) => volumeEase.step(orig(), easeKeyRef.current),
         }
         const vs = volBarStyle === 'histogram'
           ? chart.addCustomSeries(new ThinVolumeSeries(), volOpts, _volCreateIndex)
@@ -17358,14 +17406,17 @@ function StockChartBody({
   const candleAutoscaleProvider = useCallback((orig) => {
     const pm = priceManualRef.current ? priceManualRangeRef.current : null
     if (pm && Number.isFinite(pm.minValue) && Number.isFinite(pm.maxValue) && pm.maxValue > pm.minValue) {
+      priceEase.snap()
       return { priceRange: { minValue: pm.minValue, maxValue: pm.maxValue } }
     }
     const r = focusPriceRangeRef.current
     if (r && Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi > r.lo) {
+      priceEase.snap()
       return { priceRange: { minValue: r.lo, maxValue: r.hi } }
     }
-    return includeLevelInAutoscale(orig ? orig() : null, spotLevelRef.current)
-  }, [])
+    //   4. …eased toward while the member moves a Smooth chart (chart/smoothNav.js); otherwise handed back as it is.
+    return priceEase.step(includeLevelInAutoscale(orig ? orig() : null, spotLevelRef.current), easeKeyRef.current)
+  }, [priceEase])
 
   // Install the candle autoscale provider as soon as the chart is ready — on
   // EVERY chart, not just glide-capable (Setup Library) ones.
@@ -18697,6 +18748,7 @@ function StockChartBody({
           if (sameLogical(target, ts.getVisibleLogicalRange())) return
           applyingExternalRangeRef.current = true
           try {
+            smoothNavRef.current?.motion()
             ts.setVisibleLogicalRange(target)
             userViewMovedRef.current = true
             lastAppliedLogicalRef.current = ts.getVisibleLogicalRange() || target
@@ -18715,6 +18767,7 @@ function StockChartBody({
       applyingExternalRangeRef.current = true
       try {
         if (!shouldApplyRange(range, ts.getVisibleRange())) return
+        smoothNavRef.current?.motion()
         ts.setVisibleRange({ from: range.from, to: range.to })
         // A followed view is a held view: the pinned-right net that corrects drift
         // would otherwise pull this chart back on its next commit and broadcast that.
@@ -18976,6 +19029,9 @@ function StockChartBody({
   indicatorsHiddenRef.current = indicatorsHidden
   const [addListOpen, setAddListOpen] = useState(false)
   const [addLists, setAddLists] = useState([])
+  // ⛔⛔ (2026-12-29) THE CURSOR'S PRICE IS ONE TICKER'S: `{ price, sym }`, `sym` = whose candles were on screen under the mouse.
+  // It was a bare number that outlived the ticker: the mouse at rest, an arrow key to the next row, Alt+N, and the new ticker
+  // got an alert at the last one's price. Another ticker's price is no price: "Hover the chart, then press Alt+N".
   const cursorPriceRef = useRef(null)
   const [chartToast, setChartToast] = useState(null)
   const chartToastTimer = useRef(null)
@@ -19005,7 +19061,9 @@ function StockChartBody({
     } catch { showChartToast('Could not add') }
   }, [sym, showChartToast])
   const createAlertAtCursor = useCallback(async () => {
-    const price = cursorPriceRef.current
+    const at = cursorPriceRef.current
+    // ...and only on the chart the mouse was last on (a widget's other layer, another cell, a popup over the board)
+    const price = at && at.sym === sym && cursorChart === cursorPriceRef ? at.price : null
     if (price == null || !Number.isFinite(price) || !sym) { showChartToast('Hover the chart, then press Alt+N'); return }
     const arr = drawBarsRef.current || []
     const last = arr.length ? arr[arr.length - 1]?.c : null
@@ -19030,7 +19088,7 @@ function StockChartBody({
       const series = candleSeriesRef.current
       if (!series) return
       const r = el.getBoundingClientRect()
-      try { cursorPriceRef.current = series.coordinateToPrice(ev.clientY - r.top) } catch { /* disposed */ }
+      try { cursorPriceRef.current = { price: series.coordinateToPrice(ev.clientY - r.top), sym: prevBarsSymRef.current }; cursorChart = cursorPriceRef } catch { /* disposed */ }
     }
     el.addEventListener('mousemove', onMove)
     return () => el.removeEventListener('mousemove', onMove)
@@ -19090,8 +19148,8 @@ function StockChartBody({
     if (!chart || !chartReady) return
     if (measureLockRef.current) return   // don't clobber an in-progress measure lock
     // (owner 12-03) and the member's movement style: 'arrows' (TC2000) turns chart / axis dragging off.
-    try { chart.applyOptions(navInteractionFor(navStyle, frozen)) } catch { /* not ready */ }
-  }, [frozen, chartReady, navStyle])
+    try { chart.applyOptions(navInteractionFor(navStyle, frozen, ownWheel)) } catch { /* not ready */ }
+  }, [frozen, chartReady, navStyle, ownWheel])
 
   // ⭐ Margin arrows style (owner 12-03): the newest candle keeps its PIXEL distance from the price scale through a
   // member's zoom (chart/rightGapLock.js), in place of the old bottom arrow. Armed only by this chart's own wheel /
@@ -19215,7 +19273,7 @@ function StockChartBody({
       measureLockRef.current = false
       clearLine(); setMeasureReadout(null)
       // Restore pan + zoom after the Shift+drag measure.
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19323,7 +19381,7 @@ function StockChartBody({
     const end = (e) => {
       const st = periodSelectStateRef.current
       periodSelectStateRef.current = null
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19431,7 +19489,7 @@ function StockChartBody({
     }
     const onMove = (e) => { const { x, w, h } = getPos(e); drawEdge(Math.max(0, Math.min(w, x)), w, h); setPeriodDragging(true) }
     const end = (e) => {
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19561,7 +19619,7 @@ function StockChartBody({
       if (previewRaf != null) { cancelAnimationFrame(previewRaf); previewRaf = null }
       clearPreview()
       measureLockRef.current = false
-      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen)) } catch { /* noop */ }
+      try { chartRef.current?.applyOptions(navInteractionFor(navStyleRef.current, frozen, ownWheelRef.current)) } catch { /* noop */ }
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
@@ -19569,6 +19627,8 @@ function StockChartBody({
       // Commit only on a real pointer-UP that actually dragged — a pointercancel
       // (browser interrupt) or a stray Ctrl+click that never moved makes no line.
       if (!e || e.type !== 'pointerup') return
+      // the ticker moved under the drag: its first point is the last one's price, so no line
+      if (st.sym !== symRef.current) return
       const p = getPos(e)
       if (Math.abs(p.x - st.startX) < 4 && Math.abs(p.y - st.startY) < 4) return
       const b = ptAt(p.x, p.y); if (!b) return
@@ -19592,7 +19652,7 @@ function StockChartBody({
       // data-poll re-applyOptions so a poll can't unlock mid-draw.
       measureLockRef.current = true
       try { chartRef.current?.applyOptions({ handleScroll: false, handleScale: false }) } catch { /* noop */ }
-      trendDragStateRef.current = { startX: x, startY: y, a }
+      trendDragStateRef.current = { startX: x, startY: y, a, sym: symRef.current }
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', end)
       window.addEventListener('pointercancel', end)
@@ -19763,6 +19823,8 @@ function StockChartBody({
       externalCrosshairAppliedRef.current = false
     }
     const onLeave = () => { pointerOverRef.current = false }
+    // A Smooth glide ends after the gesture that began it (chart/smoothNav.js): capture where it came to rest.
+    smoothSettleRef.current = () => { if (replayViewLockedRef.current) _captureReplayLock(); _captureUserLock() }
     el.addEventListener('pointerdown', onDown, true)
     el.addEventListener('wheel', onWheel, { passive: true, capture: true })
     el.addEventListener('mouseenter', onEnter)
@@ -20393,6 +20455,11 @@ function StockChartBody({
     // change; keying on the element as well re-pins it immediately after a remount.
     let lastBottom = -1, lastTop = -1, lastRb = null, lastVl = null
     let lastAvoidKey = '', avoidNode = null, avoidW = 0, avoidH = 0   // (owner 12-27) the lookback bar's box, told to the badge rows under it
+    // ⚡ (2026-12-29, 22 clicks onto a drawn chart traced at 3x CPU: read in the pass, this box forced a style and a layout,
+    // 6.4 ms, in the very frame that showed 10 of them: once per run of this effect, which runs again for each row a hidden
+    // layer draws) IT COMES FROM THE RESIZE OBSERVER, like the container's and the legend's. The pass reads it itself only for
+    // a bar the observer has not delivered for.
+    const measureLookback = (rb) => { avoidNode = rb || null; avoidW = rb ? rb.offsetLeft + rb.offsetWidth : 0; avoidH = rb ? rb.offsetHeight : 0 }
     // The lookback bar is hidden (CSS: `.rangeBar:not([data-placed])`) until it sits at the anchor it
     // will keep -- see `lookbackPlacementSettled`. `rbSeen*` times each bar NODE, so a remount (a
     // symbol flip) waits again, and the time limit can never leave it hidden.
@@ -20560,7 +20627,7 @@ function StockChartBody({
             // the badge rows its box (in the price pane's px) so a badge it would cover steps up above it. The bar's size
             // is read once per node (it changes only with the text size, which remounts nothing — re-read on resize too).
             {
-              if (rb !== avoidNode || !avoidW) { avoidNode = rb; avoidW = rb.offsetLeft + rb.offsetWidth; avoidH = rb.offsetHeight }
+              if (rb !== avoidNode || !avoidW) measureLookback(rb)
               const over = lookbackOverPrice(measured) && avoidW > 0
               const avoid = over ? { right: avoidW + 4, top: Math.round(H - bottom - avoidH - plan.priceTop) } : null
               const key = avoid ? `${avoid.right}|${avoid.top}` : ''
@@ -20710,7 +20777,7 @@ function StockChartBody({
     try {
       ro = new ResizeObserver((entries) => {
         readBox(); boxLive = true
-        try { measureChrome(studyStackRef.current, legendRef.current) } catch { /* the pass measures it */ }
+        try { measureChrome(studyStackRef.current, legendRef.current); measureLookback(rangeBarRef.current) } catch { /* the pass measures it */ }
         if (loop.runPendingStart()) return
         // the container resized: every frame again. Only the legend or the stack did (a readout's text on a live tick, a
         // crosshair move): one pass, which goes back to every frame if what it measures changed
@@ -20752,6 +20819,15 @@ function StockChartBody({
   useTouchScrub({ enabled: !!touchScrub, chartReady, chartRef, containerRef, seriesRef: candleSeriesRef, activeToolRef,
     onScrubRef: onTouchScrubRef, onDoubleTapRef: onPlotDoubleTapRef, axisWidthOf: touchAxisWidthOf })
 
+  // ⛔ (2026-12-29) THE APP-ROOT MENU THIS CHART OPENED IS ABOUT ONE TICKER (its price, its bar, "Draw line at $187.42"): it closes
+  // when this chart's ticker moves (GlobalAddPositionProvider hears it). A host's own menu is the host's to close (ChartWidget).
+  const rootMenuElRef = useRef(null)   // the element it was opened on, until then
+  useLayoutEffect(() => {
+    const opener = rootMenuElRef.current
+    if (!opener) return
+    rootMenuElRef.current = null
+    window.dispatchEvent(new CustomEvent('uct:chart-contextmenu-close', { detail: { opener } }))
+  }, [sym])
   // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
   const chartMenuDoorRef = useRef(null)
   useEffect(() => {
@@ -20904,6 +20980,7 @@ function StockChartBody({
 
       if (onBarContextMenu) {
         onBarContextMenu({
+          sym,   // the ticker `clickPrice` and `bar` belong to
           bar: closest,
           reportItem,
           clientX,
@@ -20964,10 +21041,12 @@ function StockChartBody({
             } catch { /* noop */ }
           },
           openSettings: () => { try { toolbarRef.current?.openSettings() } catch { /* noop */ } },
-          clearDrawings: () => { try { clearAll?.() } catch { /* noop */ } },
+          // the drawings of the ticker the menu opened on, while it is still the one on screen
+          clearDrawings: () => { if (symRef.current !== sym) return; try { clearAll?.() } catch { /* noop */ } },
           hasDrawings: (drawings?.length || 0) > 0,
         })
       } else {
+        rootMenuElRef.current = el
         window.dispatchEvent(new CustomEvent('uct:chart-contextmenu', {
           detail: {
             sym,
@@ -21792,6 +21871,8 @@ function StockChartBody({
         engineRef.current = null
         try { dragFollowOffRef.current?.() } catch { /* gone */ }
         dragFollowOffRef.current = null
+        try { smoothNavRef.current?.detach() } catch { /* gone */ }
+        smoothNavRef.current = null
         if (chartRef.current) {
           dropOwnDebugHandle()
           chartRef.current.remove()
@@ -25500,6 +25581,7 @@ function StockChartBody({
           )}
           <ChartToolbar
             ref={toolbarRef}
+            rootRef={toolbarRootRef}
             hiddenHost={mobileDrawBar}
             /* ⭐ 4-05 — the first add of a toured definition opens its tour here. */
             onIndicatorFirstAdd={handleIndicatorFirstAdd}
@@ -25684,6 +25766,7 @@ function StockChartBody({
           )}
           {annotationsEditable && (
             <ChartToolbar
+              rootRef={toolbarRootRef}
               favBoundsRef={containerRef}
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
@@ -25784,6 +25867,7 @@ function StockChartBody({
           />
           {indexAnnotationsEditable && (
             <ChartToolbar
+              rootRef={toolbarRootRef}
               favBoundsRef={containerRef}
               chartInstances={engineInstancesRef.current}
               chartId={chartId}

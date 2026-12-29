@@ -40,7 +40,7 @@ CARRIER = "as_filed"
 RATIO_FIELDS = {"pe": "priceToEarningsDilutedRatioTTM", "pb": "priceToBookRatioTTM", "ps": "priceToSalesRatioTTM",
                 "p_fcf": "priceToFreeCashFlowRatioTTM", "equity": "shareholdersEquityPerShareTTM",
                 "book": "bookValuePerShareTTM", "sales": "revenuePerShareTTM", "earned": "netIncomePerShareTTM",
-                "fcf": "freeCashFlowPerShareTTM", "cash": "cashPerShareTTM"}
+                "fcf": "freeCashFlowPerShareTTM", "cash": "cashPerShareTTM", "paid": "dividendPerShareTTM"}
 METRIC_FIELDS = {"cap": "marketCap", "ev": "enterpriseValueTTM"}
 PROFILE_FIELDS = {"price": "price", "listed_cap": "marketCap", "country": "country", "receipt": "isAdr",
                   "stopped": "isActivelyTrading"}
@@ -68,8 +68,12 @@ EXACT = (1 / 1.02, 1.02)    # two prices that are one: the vendor's ratio stays 
 AGREE = (1 / 1.1, 1.1)      # two counts of one thing: a day's move apart, or a quarter's buybacks
 SAME = (0.6, 1.7)           # a receipt trades away from the home share: SK Hynix 1.40, Grifols' second class 0.64
 CLASSES = HALF_TO_DOUBLE = (0.5, 2.0)       # another common class at its own price: Heico A 0.74, Liberty Global B 1.41
+SAME_COUNT = (0.8, 1.25)    # two counts of a company's shares that leave nothing to ask
+TWICE = (1.94, 2.06)        # Columbia Banking 2.02, Amarin 1.99
+HOME_SHARES = 9.0           # a receipt's shares at home: Resolution Minerals 200; a class FMP leaves out makes six at most
 ONE_DAY = (1 / 1.05, 1.05)  # FMP's last price of a day and our close of it (Origin Bancorp's was the first trade)
 LATE_DAYS = 200             # two reports later a trailing year is another one
+ROUNDED = 0.01              # of a year's dividends: what the sum and its payments may differ by
 
 PER_SHARE = ("eps_ttm", "book_value_ps", "revenue_ps", "fcf_ps", "cash_ps")
 OF_EARNINGS = ("pe_ttm", "peg")
@@ -99,14 +103,30 @@ def _off(x: Optional[float]) -> float:
     return abs(math.log(x)) if x and x > 0 else math.inf
 
 
-def carried(sym: str, held: dict, currency: Optional[str], rates: dict) -> dict:
+def carried(sym: str, held: dict, currency: Optional[str], rates: dict, one_time: tuple = ()) -> dict:
     """One stock's fields for `settle`. `held`: {TICKER: the fields above}, `currency`: FMP's word for the statements',
-    `rates`: dollars per unit of each currency."""
+    `rates`: dollars per unit of each currency, `one_time`: the last twelve months' special payouts, oldest first."""
     raw = held.get(sym) or {}
     common = held.get(sym[:4]) if len(sym) == 5 and sym[4] in PAPER else None
     return {**raw, "currency": currency, "rate": 1.0 if currency == "USD" else rates.get(currency),
-            "home_rate": rates.get(HOME.get(raw.get("country"))),
+            "home_rate": rates.get(HOME.get(raw.get("country"))), "one_time": one_time,
             "paper": bool(common and common.get("equity") and common["equity"] == raw.get("equity"))}
+
+
+def regular(raw: dict) -> float:
+    """Which part of the last twelve months' dividends is no one-time payout, 1.0 where none of them was.
+
+    🔴 Costco paid $5.71 and, once, $30: its yield stood at 3.4%, of which a holder is paid 0.5% a year. Vistance led every
+    list of the highest yields with 359%. A payout FMP's sum does not hold yet is not taken off it (Slide Insurance's $1.50
+    beside a sum of $0.14). American companies only: abroad the source calls ordinary dividends special (Petrobras,
+    Ryanair, Autohome)."""
+    paid = left = raw.get("paid")
+    if not paid or raw.get("country") != "US":
+        return 1.0
+    for once in raw.get("one_time") or ():
+        if left - once > -ROUNDED * paid:
+            left -= once
+    return max(left, 0.0) / paid
 
 
 def _row_price(raw: dict) -> Optional[float]:
@@ -171,6 +191,36 @@ def brought_up(late: dict, bars) -> Optional[float]:
         return None
     since = bars[-1]["c"] / late["price"]
     return since if _within(since, HALF_TO_DOUBLE) else None
+
+
+def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits) -> float:
+    """The company's market value, put right where the source's count of its shares is not one.
+
+    The source counts every share class, so it is usually the one to believe where it says more than the "Shares
+    Outstanding" we print beside it (`shares`, of the listed class): Alphabet twice, Smith Douglas Homes six times. FMP
+    leaves the unlisted classes out as often as not, so two against one proves nothing (Boxabl: both others still counted
+    the empty company it merged with). Three things do, over the 4,300 companies above $50M of 2026-12-29:
+      * a split since, which the count has not taken in: Magic Empire went from $11 million to $780 million the night after
+        1 for 100, Australian Oilseeds to $1.8 billion, and so onto every list of large companies that moved. `splits()`:
+        this stock's declared ones that took effect, [(day, new shares for one old)].
+      * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
+      * a receipt's shares at home, at the price of the receipt: Resolution Minerals at $8.6 billion instead of $37 million.
+    """
+    his = _over((raw or {}).get("listed_cap"), (raw or {}).get("price"))
+    n = market_cap / price
+    if not shares or _within(n / shares, SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
+        return market_cap
+    best, factor, since = _off(n / shares), 1.0, None
+    for _, ratio in sorted(splits(), reverse=True):
+        factor *= ratio
+        # above the listed class may be other classes, or shares sold since it was filed; far below it is no count at all
+        if _off(n * factor / shares) < best and n * factor / shares > CLASSES[0]:
+            best, since = _off(n * factor / shares), n * factor
+    if since:
+        return since * price
+    twice = _within(n / shares, TWICE) and _within(_over(his, shares), AGREE) and "-" not in sym    # AKO-A is one of two halves
+    at_home = his and raw.get("receipt") and n > HOME_SHARES * max(shares, his)
+    return shares * price if twice or at_home else market_cap
 
 
 def settle(sym: str, row: dict, market_cap: Optional[float] = None, bars=None) -> dict:
@@ -243,7 +293,7 @@ def settle(sym: str, row: dict, market_cap: Optional[float] = None, bars=None) -
 
     times(OF_CAP, at * more)
     times(("fcf_yield",), 1.0 / (at * more))
-    times(("dividend_yield",), 1.0 / at)
+    times(("dividend_yield",), regular(raw) / at)
     times(("pb",), at * per_receipt)
 
     # The reported EPS may be per either share: per the one the profit is divided by here (TAL), or per the listed one

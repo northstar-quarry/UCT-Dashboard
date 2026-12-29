@@ -39,7 +39,7 @@ export function libraryChart(chart) {
   return raw || chart
 }
 
-function panScrollOn(lib) {
+export function panScrollOn(lib) {
   let hs
   try { hs = lib.options().handleScroll } catch { return false }
   if (hs === false) return false
@@ -48,7 +48,7 @@ function panScrollOn(lib) {
 }
 
 /** The library's bar spacing now, from its own visible range (TimeScale: to - from = width / barSpacing - 1). */
-function barSpacingOf(ts) {
+export function barSpacingOf(ts) {
   const r = ts.getVisibleLogicalRange()
   const w = ts.width()
   if (!r || !(w > 0)) return null
@@ -58,7 +58,7 @@ function barSpacingOf(ts) {
 
 /** Is (clientX, clientY) inside a price PANE of the library chart (left of the right axis, right of the left one,
  *  above the time axis)? */
-function inPane(lib, el, clientX, clientY) {
+export function inPane(lib, el, clientX, clientY) {
   const rect = el.getBoundingClientRect()
   const x = clientX - rect.left
   const y = clientY - rect.top

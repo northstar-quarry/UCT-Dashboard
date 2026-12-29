@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (873)
+## Member session reads (874)
 
 ### Limits
 
@@ -954,6 +954,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/user-definitions/scans` | paid | screener |  |
 | GET | `/api/user-definitions/scans/run/{job_id}` | paid | screener | {job_id} |
 | GET | `/api/user-definitions/script-lane` | paid | screener |  |
+| GET | `/api/user-definitions/uses/usable` | paid | screener |  |
 | GET | `/api/user-definitions/{def_id}` | paid | screener | {def_id}, version, graph=False, source=False |
 | GET | `/api/user-definitions/{def_id}/comments` | paid | screener | {def_id}, bar |
 | GET | `/api/user-definitions/{def_id}/find-more` | paid | screener | {def_id} |
