@@ -13,6 +13,7 @@ afterEach(after)
 const R = at(10, 5, 0), out = {}
 const thin = (n, k = 0) => (sym, t) => /^T/.test(sym) && ((t / 60 + k) % n) !== 0          // (a name with a trade in one minute of n)
 const real = { real: true }
+const VS = (typeof process !== 'undefined' && process.env.ZZ_VS ? process.env.ZZ_VS.split(',') : ['cand', 'candfix', 'prev', 'old'])
 const CASES = {
   // ── (b) a frame that joins although something is missing before it ──
   'B1 1m: the answer lacks the minute that just closed (stored at +1500), no running candle in it': (v) => { Real.lag = 1500; Real.dev = false; return press({ ...v, ...real }, { roll: R, ask: -300, lat: 100, rtt: 150, press: 900, am: 200 }) },
@@ -39,12 +40,12 @@ const CASES = {
   'A6 the close: 16:00, regular hours, rested on 300 ms before it': (v) => press({ ...v, ...real }, { roll: at(16, 0), ask: 300, lat: 80, rtt: 500, press: 900, am: 300, visitedAgo: 80_000 }),
 }
 describe('one press', () => {
-  for (const [n, f] of Object.entries(CASES)) for (const v of ['cand', 'prev', 'old']) {
+  for (const [n, f] of Object.entries(CASES)) for (const v of VS) {
     it(`${v}: ${n}`, async () => {
       const g = await f(V[v])
       out[`${n.split(' ')[0]} ${v}`] = g; save('join', out)
       expect(g.painted, 'the switch painted').toBeTruthy()
-      if (v === 'cand') expect({ wrong: g.painted.wrong, missing: g.painted.missing, wrongFor: g.wrongFor, missingFor: g.missingFor }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], wrongFor: 0, missingFor: 0 })
+      if (v.startsWith('cand')) expect({ wrong: g.painted.wrong, missing: g.painted.missing, wrongFor: g.wrongFor, missingFor: g.missingFor }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], wrongFor: 0, missingFor: 0 })
     })
   }
 })
@@ -57,7 +58,7 @@ const BOARDS = {
   'D3 a hidden chart, opened before the roll; shown 40 s after it': { open: 150, lat: 50, rtt: 300, am: 200, hidden: true, show: 40_000, till: 45_000 },
 }
 describe('a chart that is there already', () => {
-  for (const [n, o] of Object.entries(BOARDS)) for (const v of ['cand', 'prev', 'old']) {
+  for (const [n, o] of Object.entries(BOARDS)) for (const v of VS) {
     it(`${v}: ${n}`, async () => {
       const g = await board(V[v], { roll: R, ...o })
       out[`${n.split(' ')[0]} ${v}`] = g; save('join', out)
@@ -66,12 +67,12 @@ describe('a chart that is there already', () => {
   }
 })
 describe('a row ahead whose stream breaks', () => {
-  for (const [n, o] of Object.entries({ 'E1 across the roll, pressed 5 s after it': {}, 'E2 pressed 1 s after it': { press: 1000 }, 'E3 pressed 25 s after it': { press: 25_000 } })) for (const v of ['cand', 'prev', 'old']) {
+  for (const [n, o] of Object.entries({ 'E1 across the roll, pressed 5 s after it': {}, 'E2 pressed 1 s after it': { press: 1000 }, 'E3 pressed 25 s after it': { press: 25_000 } })) for (const v of VS) {
     it(`${v}: ${n}`, async () => {
       const g = await aheadCut(V[v], { roll: R, ...o })
       out[`${n.split(' ')[0]} ${v}`] = g; save('join', out)
       expect(g.painted, 'the switch painted').toBeTruthy()
-      if (v === 'cand') expect({ wrong: g.painted.wrong, missing: g.painted.missing, bad: g.bad }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], bad: { wrong: 0, missing: 0, lacks: 0, stale: 0 } })
+      if (v.startsWith('cand')) expect({ wrong: g.painted.wrong, missing: g.painted.missing, bad: g.bad }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], bad: { wrong: 0, missing: 0, lacks: 0, stale: 0 } })
     })
   }
 })
