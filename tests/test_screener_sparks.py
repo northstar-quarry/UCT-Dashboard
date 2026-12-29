@@ -43,14 +43,32 @@ def test_a_series_is_the_newest_sessions_oldest_first_with_its_date(store):
     assert sparks.SESSIONS == 63
 
 
-def test_a_whole_page_is_read_in_one_step(store):
+def test_a_whole_page_is_read_in_one_step(store, monkeypatch):
     """A read a symbol, a row at a time, took 1.4 to 3.3 s for a page on the busy server (2026-12-29)."""
     names = [f"T{i}" for i in range(sparks.MAX_TICKERS)]
     for i, t in enumerate(names):
         store.put(t, [(d, 10.0 + i) for d in DAYS[:70]])
+    chart_prices._write().close()
+    kept, read = [], chart_prices._read
+    monkeypatch.setattr(chart_prices, "_read", lambda *a: kept.append(a) or read(*a))
     got = sparks.closes_for(names)
-    assert len(store.asked) == 1 and list(got) == names
+    assert len(store.asked) == len(kept) == 1 and "LIMIT 63)" in store.asked[0] and list(got) == names
     assert all(got[t] == {"c": [10.0 + i] * 63, "asof": DAYS[69]} for i, t in enumerate(names))
+
+
+def test_what_is_kept_is_read_only_where_a_line_can_show_it():
+    """A stock whose whole history differs has five thousand days there."""
+    bar = [9.0, 1.0, 2.0, 0.5, 1.5, 7.0]
+    with contextlib.closing(chart_prices._write()) as c:
+        for t in ("AAA", "BBB", "CCC"):
+            chart_prices._keep(c, t, 20261229, chart_prices.Kept(days=tuple((d, *bar) for d in DAYS[:5])))
+    assert chart_prices.kept_days({"AAA": DAYS[3], "CCC": 0, "ZZZ": 0}) == {"AAA": dict.fromkeys(DAYS[3:5], bar), "CCC": dict.fromkeys(DAYS[:5], bar)}
+    assert chart_prices.kept_days({}) == {}
+
+
+def test_a_close_has_four_decimals(store):
+    store.put("AAA", [(1, 10.123456), (2, 0.00012345)])
+    assert sparks.closes_for(["AAA"])["AAA"]["c"] == [10.1235, 0.0001]
 
 
 def test_unusable_closes_are_dropped_and_a_missing_symbol_is_empty(store):
