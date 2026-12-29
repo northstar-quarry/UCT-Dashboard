@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { factDay, factSource, factStale } from './attentionWords'
+import { factCaveat, factDay, factSource } from './attentionWords'
 
 describe('attention facts in plain words', () => {
   it('names the source and its freshness without the server\'s codes', () => {
@@ -9,8 +9,8 @@ describe('attention facts in plain words', () => {
     expect(factSource({ freshness: 'some_new_state' })).toBe('unknown source · some new state')
   })
   it('has a word for a fact that is old, and none for one that is not', () => {
-    expect(['stale', 'degraded', 'fresh', 'end_of_day', 'unknown', undefined].map(freshness => factStale({ freshness }))).toEqual(['out of date', 'may be out of date', '', '', '', ''])
-    expect(factStale(null)).toBe('')
+    expect(['stale', 'degraded', 'fresh', 'end_of_day', 'unknown', undefined].map(freshness => factCaveat({ freshness }))).toEqual(['out of date', 'may be out of date', '', '', '', ''])
+    expect(factCaveat(null)).toBe('')
   })
   it('shows the fact\'s own day, with the year only when it is another one', () => {
     const now = new Date('2026-12-22T12:00:00Z')

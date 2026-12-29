@@ -1,9 +1,10 @@
-import { render, screen, act, fireEvent } from '@testing-library/react'
+import { render, renderHook, screen, act, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { test, expect, vi, beforeEach } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { HostWidgetsContext } from '../hostWidgets'
+import useToolbarMenuDismiss from '../useToolbarMenuDismiss'
 
 // ─── B9 (2026-11-07) — right-click inside an indicator pane ─────────────────
 //
@@ -134,6 +135,19 @@ test('Escape closes the menu and goes no further; with a window open over it the
   press()
   expect(page, 'closed: the key is the page\'s again').toHaveBeenCalledTimes(2)
   document.removeEventListener('keydown', page)
+})
+
+test('one press closes the menu alone: a menu that was open behind it stays for the next press', () => {
+  const closeBehind = vi.fn()
+  const { unmount } = renderHook(() => useToolbarMenuDismiss(true, closeBehind, 'toolbarMenu'))   // bound first, so it hears the key first
+  render(<Wrap />)
+  open()
+  const press = () => fireEvent.keyDown(document.body, { key: 'Escape' })
+  press()
+  expect([!!document.querySelector('[data-guide="chart.contextMenu"]'), closeBehind.mock.calls.length]).toEqual([false, 0])
+  press()
+  expect(closeBehind).toHaveBeenCalledTimes(1)
+  unmount()
 })
 
 test('in a window of its own the menu stays inside that window, whatever the size of the page behind it', () => {

@@ -856,6 +856,15 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
     'Escape matches both. The toolbar menu is a surface Escape in the window capture phase that stops propagation when '
       + 'it acts; the Widget settings window listens on document in the bubble phase, so one press closes one of them '
       + 'and the next press the other.'),
+  // A chart's right-click menu on a board (2026-12-28) says it is a layer (`data-escape-layer`, lib/topLayer.js), and these ask for
+  // one before they act. The two after them listen on document in the bubble phase, behind the menu's window capture.
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
+    'chartIq.panelEscape', 'chartIq.markCardEscape', 'workspace.toolbarMenuEscape'].map((other) => ack([other, 'chartWidget.menuEscape'], 'layer',
+    'Escape matches both. The other stands down while a layer is open above it, and the right-click menu of a chart is '
+      + 'one, so one press closes the menu only and the next press is the other\'s.')),
+  ...['breadth.lineStyleEscape', 'widgetSettings.windowEscape'].map((other) => ack([other, 'chartWidget.menuEscape'], 'propagation',
+    'Escape matches both. The right-click menu of a chart hears it in the window capture phase and stops propagation when it '
+      + 'acts; the other listens on document in the bubble phase, so one press closes the menu and the next press the other.')),
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),

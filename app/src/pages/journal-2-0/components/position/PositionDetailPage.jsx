@@ -55,7 +55,7 @@ import p from '../pageParts.module.css'
 import styles from './PositionDetailPage.module.css'
 import { sectionFetcher } from '../../../../components/research/sections/sectionFetch'
 import DefaultSizeMarker from '../../../../components/account/DefaultSizeMarker'
-import { factDay, factSource, factStale } from '../../../../lib/attentionWords'
+import { factCaveat, factDay, factSource } from '../../../../lib/attentionWords'
 
 // The SAME chart the /charts workspace renders — identity row, session toggle,
 // market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
@@ -352,7 +352,7 @@ function Attention({ entry, error, onRetry }) {
                 <li key={`${f.kind}-${i}`} className={styles.row}>
                   <span className={p.text}>{f.label}</span>
                   {/* The fact's own date, source and age, never this computer's clock. */}
-                  <span className={styles.meta}>{[f.as_of && (factDay(f.as_of) || f.as_of), f.source && factSource({ source: f.source }), factStale(f)].filter(Boolean).join(' · ')}</span>
+                  <span className={styles.meta}>{[f.as_of && (factDay(f.as_of) || f.as_of), f.source && factSource({ source: f.source }), factCaveat(f)].filter(Boolean).join(' · ')}</span>
                 </li>
               ))}
             </ul>

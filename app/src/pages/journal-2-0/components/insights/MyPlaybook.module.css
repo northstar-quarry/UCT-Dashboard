@@ -4,7 +4,10 @@
 .title { display: inline-flex; align-items: center; gap: 8px; }
 .title h2 { margin: 0; color: var(--set-bright); font-size: 15px; font-weight: 700; }
 .save { margin-left: auto; }
-@media (max-width: 1024px) { .head .back { display: none; } }   /* the site's own bar has the way back */
+@media (max-width: 1024px) {
+  .head { margin-bottom: 10px; }            /* a finger-sized button fills the row's height */
+  .head .back { display: none; }            /* the site's own bar has the way back */
+}
 .status { margin: 0 0 10px; color: var(--set-dim); }
 .status:empty { margin: 0; }
 .card { padding: 12px 18px 16px; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }

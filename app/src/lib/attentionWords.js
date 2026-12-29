@@ -12,7 +12,7 @@ export function factDay(asOf, now = new Date()) {
 }
 
 /** Only what a reader has to allow for: that the fact is old. "Live" and "end of day" are how it should be. */
-export const factStale = fact => (fact?.freshness === 'stale' || fact?.freshness === 'degraded' ? FRESHNESS[fact.freshness] : '')
+export const factCaveat = fact => (fact?.freshness === 'stale' || fact?.freshness === 'degraded' ? FRESHNESS[fact.freshness] : '')
 
 export function factSource(fact) {
   const source = fact?.source ? SOURCES[String(fact.source).toLowerCase()] || fact.source : 'unknown source'
