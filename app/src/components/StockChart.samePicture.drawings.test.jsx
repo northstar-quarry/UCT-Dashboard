@@ -6,7 +6,8 @@
 //   K1 CONTROL a line whose older end is inside the drawn rows: swapped, and it stays
 //   K2 a trend line whose older end is before them: refused ('drawing'); shown all the same, that end moves
 //   K3 an anchored VWAP from before them: refused; shown all the same, it is missing in the first frame
-//   K4 a horizontal line, and a line at daily dates (which no 5-minute bar matches): swapped, and nothing moves
+//   K4 a horizontal line (also one placed by hand on a bar before them), and a line at daily dates (which no 5-minute bar
+//      matches): swapped, and nothing moves
 //   K5 asked at the press: a line made after the report is refused, a hidden one is not, nor any with drawings turned off
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
@@ -217,14 +218,16 @@ describe('a saved drawing at the swap and after its catch-up', () => {
   }, 120_000)
 
   it('K4 a horizontal line and a line at daily dates: swapped, and nothing moves', async () => {
-    const h = await press([line(0, 0, { type: 'horizontal', points: [{ price: 42 }] })])
-    expect(h.decision).toMatchObject(SAME)
-    expect(h.atSwap.length, 'NON-VACUITY: the level is drawn').toBe(2)
-    expect(h.after).toEqual(h.atSwap)
+    for (const at of [{ price: 42 }, { time: older, price: 42 }]) {
+      const h = await press([line(0, 0, { type: 'horizontal', points: [at] })])
+      expect(h.decision, JSON.stringify(at)).toMatchObject(SAME)
+      expect(h.atSwap.length, 'NON-VACUITY: the level is drawn').toBe(2)
+      expect(h.after).toEqual(h.atSwap)
+    }
     const d = await press([line('2026-06-01', '2026-12-01')])
     expect(d.decision).toMatchObject(SAME)
     expect(d.after).toEqual(d.atSwap)
-  }, 120_000)
+  }, 150_000)
 
   it('K5 asked at the press: what is saved and shown then', async () => {
     const M = await load([])

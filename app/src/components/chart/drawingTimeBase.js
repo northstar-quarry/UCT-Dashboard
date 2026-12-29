@@ -50,9 +50,11 @@ export function toRawUnixView(drawings) {
 }
 
 /** The time (unix seconds) of the oldest bar these drawings stand on, on an INTRADAY chart: Infinity when none stands on a bar.
- *  Asked by a press that may hand such a chart other rows (samePicture.js). Left out: a hidden drawing, a horizontal line (a
- *  price with no time), and a point at a D / W / M date, which no intraday bar matches whatever the rows are. A callout not
- *  placed yet stands on its day. -Infinity for a time that is none of these (older than any bar: the caller refuses). */
+ *  Asked by a press that may hand such a chart other rows (samePicture.js). Left out: a hidden drawing, a horizontal line (it
+ *  is drawn from its price alone, edge to edge; ⛔ one placed by hand still carries the time of the bar under the pointer, so
+ *  it is left out by its type, not by a missing time), and a point at a D / W / M date, which no intraday bar matches whatever
+ *  the rows are. A callout not placed yet stands on its day. -Infinity for a time that is none of these (older than any bar:
+ *  the caller refuses). */
 export function drawingsFrom(drawings) {
   let from = Infinity
   const take = (t, d) => {
@@ -61,7 +63,7 @@ export function drawingsFrom(drawings) {
     from = Math.min(from, typeof u === 'number' && Number.isFinite(u) ? u : -Infinity)
   }
   for (const d of Array.isArray(drawings) ? drawings : []) {
-    if (!d || d.hidden) continue
+    if (!d || d.hidden || d.type === 'horizontal') continue
     for (const p of d.points || []) take(p?.time, d)
     take(d.rightBoundTime, d)
     if (d.calloutAnchorTime != null && !d.points?.length) take(typeof d.calloutAnchorTime === 'string' ? Date.parse(`${d.calloutAnchorTime.slice(0, 10)}T00:00:00Z`) / 1000 : d.calloutAnchorTime, d)
