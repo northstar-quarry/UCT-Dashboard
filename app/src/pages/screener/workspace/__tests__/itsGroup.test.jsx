@@ -72,6 +72,7 @@ describe('on the card', () => {
     card = await pickStock('FRO')
     expect(its(card)).toHaveTextContent(/^Its group Shipping\s*\+1\.5% · 20 of 22 up today$/)
     expect(within(its(card)).getByText('+1.5%').className).toMatch(/up/)
+    expect(within(its(card)).getByText('+1.5%').parentElement.textContent, 'the number and its words wrap as one').toBe('+1.5% · 20 of 22 up today')
     expect(its(await pickStock('AAPL')), 'a stock without a group').toBeNull()
   })
   test('a theme that is the group is said once, one that is not beside it', async () => {

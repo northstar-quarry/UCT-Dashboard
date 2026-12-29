@@ -109,6 +109,70 @@ describe('above the first stock', () => {
     await first()
     expect(scanBodies().some(b => b.columns?.includes('uct_composite'))).toBe(true)
   })
+  test('a ranked list can be sorted: the same stocks in another order, and back to its own', async () => {
+    const RANK = { criteria: [{ key: 'uct_composite', weight: 1 }], top_n: 50 }
+    onScreen({ id: 'starter_ranked', name: 'Best fifty', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: RANK } })
+    const best = net.scan()
+    net.scan = b => (b.sort?.in_rank ? [...best].reverse() : best)
+    open()
+    await first()
+    const sort = () => screen.getByRole('button', { name: /^Sort: / }), asked = () => scanBodies().filter(b => b.rank).at(-1)
+    const top = () => screen.getAllByTestId(/^focus-row-/)[0].dataset.testid.replace('focus-row-', '')
+    const own = sort().textContent
+    fireEvent.click(within(screen.getByRole('group', { name: 'Columns of the list' })).getByRole('button', { name: /^Sort by Price/ }))
+    await waitFor(() => expect(asked()).toMatchObject({ rank: RANK, sort: { key: 'price', in_rank: true } }))
+    await waitFor(() => expect(sort()).toHaveAccessibleName(/^Sort: Price/i))
+    await waitFor(() => expect(top()).toBe(best.at(-1).ticker))
+    expect(screen.getByRole('button', { name: /^Best fifty/ })).not.toHaveTextContent('edited')
+    fireEvent.click(sort())
+    const menu = within(screen.getByRole('menu', { name: /^Sort: / })), items = menu.getAllByRole('menuitem').map(i => i.textContent)
+    expect(items.filter(t => t.startsWith(own.replace(/^Sort /, '')))).toHaveLength(1) // its own order is offered, once
+    expect(items.at(-1)).toMatch(/^Reverse order/)
+    fireEvent.click(menu.getAllByRole('menuitem')[0])
+    await waitFor(() => expect(sort().textContent).toBe(own))
+    await waitFor(() => expect(top()).toBe(best[0].ticker))
+    fireEvent.click(sort())
+    expect(within(screen.getByRole('menu', { name: /^Sort: / })).queryByRole('menuitem', { name: /^Reverse order/ })).toBeNull()
+  })
+  test('the order a list came with stands first in its Sort menu, so a press on a heading has a way back', async () => {
+    const OWN = { key: 'on_lists', dir: 'desc', then: { key: 'rs_rank', dir: 'desc' } } // no column of this list
+    onScreen({ id: 'starter_several', name: 'Several', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], sort: OWN } })
+    const best = net.scan(), top = () => screen.getAllByTestId(/^focus-row-/)[0].dataset.testid.replace('focus-row-', '')
+    net.scan = b => (b.sort?.then ? best : [...best].reverse()) // the order it came with has a second key
+    open()
+    await first()
+    const sort = () => screen.getByRole('button', { name: /^Sort: / }), entries = () => within(screen.getByRole('menu', { name: /^Sort: / })).getAllByRole('menuitem')
+    const own = sort().textContent
+    const price = () => within(screen.getByRole('group', { name: 'Columns of the list' })).getByRole('button', { name: /Price/ })
+    fireEvent.click(price())
+    await waitFor(() => expect(sort()).toHaveAccessibleName(/^Sort: Price/i))
+    await waitFor(() => expect(top()).toBe(best.at(-1).ticker))
+    fireEvent.click(sort())
+    const said = entries().map(i => i.textContent.replace(/[↓↑]/, '').trim())
+    expect(own).toContain(said[0])
+    expect(said.filter(t => t === said[0])).toHaveLength(1)
+    expect(entries()[0].textContent).not.toMatch(/[↓↑]/) // not the order in use
+    fireEvent.click(entries()[0])
+    await waitFor(() => expect(sort().textContent).toBe(own))
+    await waitFor(() => expect(top()).toBe(best[0].ticker))
+    fireEvent.click(sort())
+    expect(entries()[0].textContent).toMatch(/↓$/) // the order in use again
+  })
+  test('the live price re-sorts a ranked list only in an order it goes by', async () => {
+    const RANK = { criteria: [{ key: 'uct_composite', weight: 1 }], top_n: 50 }, BY_CHANGE = { key: 'chg_pct_1d', dir: 'desc' }
+    const stored = net.prefs, starters = net.starters
+    for (const [sort, offered] of [[BY_CHANGE, false], [{ ...BY_CHANGE, in_rank: true }, true]]) { // the first: left over from the list before
+      net.prefs = stored; net.starters = starters
+      onScreen({ id: 'starter_ranked', name: 'Best fifty', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: RANK, sort } })
+      const { unmount } = open()
+      await first()
+      fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+      expect(await screen.findByRole('menuitem', { name: /^Export/ })).toBeInTheDocument()
+      expect(!!screen.queryByRole('menuitem', { name: /^Re-sort by live price/ }), JSON.stringify(sort)).toBe(offered)
+      unmount()
+      __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear()
+    }
+  })
   test('a plain list with a long name says it under the stocks, never among the controls', async () => {
     const PLAIN = { id: 'starter_long', name: 'A rather long name for a ready-made screen', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] } }
     onScreen(PLAIN)

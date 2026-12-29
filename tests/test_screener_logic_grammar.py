@@ -194,7 +194,7 @@ def test_explanation_is_one_sentence_per_criterion():
 def test_describe_lists_every_field():
     from api.services.screener import filters
     d = grammar.describe()
-    assert {f["key"] for f in d["fields"]} == set(filters.FILTERS)
+    assert {f["key"] for f in d["fields"]} == set(filters.FILTERS) | set(filters.worked_out())
     assert "%" in d["number_suffixes"]
 
 

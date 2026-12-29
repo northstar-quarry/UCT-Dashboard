@@ -162,7 +162,9 @@ p.checking { display: block; }
 .alsoOn { --facts-gap: 1.35em; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; color: var(--scr-dim); }
 .alsoOnHead { margin-right: 0.35em; }
 .alsoOn + .alsoOn { margin-top: 3px; }
-.groupChg { margin-left: 0.5em; font-size: inherit !important; font-variant-numeric: tabular-nums; }
+.groupGap { word-spacing: 0.25em; } /* a space of the text: gone where the line breaks */
+.groupMove { display: inline-block; }
+.groupChg { font-size: inherit !important; font-variant-numeric: tabular-nums; }
 .alsoOn button { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--scr-rest); font: inherit; text-align: left; text-decoration: underline 1px color-mix(in srgb, currentColor 30%, transparent); text-underline-offset: 0.25em; cursor: pointer; }
 .alsoOn button:hover { color: var(--scr-bright); text-decoration-color: currentColor; }
 .alsoOn button:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
