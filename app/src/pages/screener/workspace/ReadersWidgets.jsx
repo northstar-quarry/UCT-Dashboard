@@ -96,7 +96,7 @@ function Why({ color }) {
     )
   }
   return (
-    <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
+    <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme === group?.name ? null : v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
       also={(group || lists.length > 0) && <>
         {group && <ItsGroup group={group} open={v.screenId === itsItem.id ? null : openGroup} />}
         {lists.length > 0 && <AlsoOn label={listsLabel} lists={lists} open={openList} />}

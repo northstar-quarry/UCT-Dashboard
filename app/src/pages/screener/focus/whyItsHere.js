@@ -204,6 +204,8 @@ export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilter
       all.push({ kind: 'note', label, value: '—' }); continue
     }
     const value = fmtValue(def, row[key])
+    // The one word a rule asks for stands in its sentence and is not said again beside it ("Sector Technology").
+    if (typeof row[key] === 'string' && !(spec.values?.length > 1) && label.endsWith(` ${value}`)) { all.push({ kind: 'check', label }); continue }
     // No live price: the value is the snapshot's, and says which close it is.
     all.push({ kind: 'check', label, value: field && asOfClose ? `${value} at ${asOfClose}` : value })
   }

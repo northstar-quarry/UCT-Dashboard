@@ -237,6 +237,12 @@ test('a range with a negative end is joined by a word, never by a third dash', (
   expect(say(-5, 0)).toBe('Up to 5% below the buy point')
 })
 
+test('the one word a rule asks for is not said again beside it; of several, which one it is', () => {
+  const one = spec => whyItsHere({ filters: { sector: spec }, metaFilters: meta, row }).items[0]
+  for (const spec of [{ op: 'in', values: ['Technology'] }, { op: 'eq', value: 'Technology' }]) expect(one(spec)).toEqual({ kind: 'check', label: 'Sector Technology' })
+  for (const values of [['Energy', 'Technology'], ['Technology', 'Energy']]) expect(one({ op: 'in', values }).value).toBe('Technology')
+  expect(one({ op: 'not_in', values: ['Energy'] }).value).toBe('Technology')
+})
 // ── its group today (2026-12-28) ──
 test('a rule about its group is said in a sentence, with the row\'s own number', () => {
   const metaFilters = [['group_place_1d', null], ['group_chg_1d', '%'], ['vs_group_1d', '%']].map(([key, unit]) => ({ key, label: key, type: 'range', unit, presets: [] }))

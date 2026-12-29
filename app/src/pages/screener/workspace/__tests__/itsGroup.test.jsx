@@ -73,6 +73,17 @@ describe('on the card', () => {
     expect(within(its(card)).getByText('+1.5%').className).toMatch(/up/)
     expect(its(await pickStock('AAPL')), 'a stock without a group').toBeNull()
   })
+  test('a theme that is the group is said once, one that is not beside it', async () => {
+    net.themes = { QBTS: 'Quantum Computing', FRO: 'Tankers' }
+    open()
+    let card = await pickStock('QBTS')
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).startsWith('/api/watchlists/themes-batch'))).toBe(true))
+    await act(() => new Promise(r => setTimeout(r, 50)))
+    expect(within(card).getAllByText('Quantum Computing')).toHaveLength(1)
+    card = await pickStock('FRO')
+    expect(await within(card).findByText('Tankers')).toBeInTheDocument()
+    expect(within(card).getByText('Shipping')).toBeInTheDocument()
+  })
   test('the list reads it with its own rows, and only where a card shows it', async () => {
     open()
     await pickStock('QBTS')
