@@ -168,7 +168,7 @@ from . import (snapshot_db, candles, bar_character, bases, technicals, enrich, s
               analyst_pass, insider_capture, pattern_join, darkpool_agg, opt_flow,
               archive_join, rs_columns, rs_setup, short_columns, fund_trends,
               volume_volatility, beats_insiders_funds, store_columns, row_columns, weekly_chart,
-              listed_share)
+              listed_share, chart_prices)
 
 log = logging.getLogger(__name__)
 
@@ -1029,7 +1029,8 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
                                 row["ticker"], type(e).__name__, e)
         row.update(_step("bars_ath_fields",
                          lambda: technicals.ath_fields(
-                             bars_full, ipo_date=row.get("ipo_date"))))
+                             bars_full, ipo_date=row.get("ipo_date"),
+                             chart_high=chart_prices.high(row["ticker"], bars_full))))
         row.update(_step("bars_single_candle",
                          lambda: candles.single_candle(bars)))
         row.update(_step("bars_multi_candle",
@@ -1321,7 +1322,10 @@ def _read_daily_bars(ticker):
     the bank at $139). Read whole, every bar-derived column of that row spans two
     securities: the 200-day line, the 52-week range, the one-year change, the RS line's
     highs. ``listing_break.current_listing`` is the chart's own cut, applied to what the
-    store hands the build (the rating's window uses the same rule)."""
+    store hands the build (the rating's window uses the same rule).
+
+    Days the store is known to hold otherwise than the chart read as the chart has them (``chart_prices.on_chart``):
+    a spin-off left Corteva at -88% for the year, and one bar of the morning moved FedEx's averages for weeks."""
     from api.services import bars_sqlite, listing_break
     rows = bars_sqlite.get_bars(ticker, "D", DEEP_BARS) or []
     out = []
@@ -1331,7 +1335,7 @@ def _read_daily_bars(ticker):
                         "c": r[4], "v": r[5]})
         except Exception:
             continue
-    return _without_lone_wicks(ticker, listing_break.current_listing(out))
+    return _without_lone_wicks(ticker, listing_break.current_listing(chart_prices.on_chart(ticker, out)))
 
 
 #: The benchmark symbols the bar-derived RS columns read, ONCE per build each

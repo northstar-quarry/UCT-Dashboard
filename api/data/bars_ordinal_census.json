@@ -875,7 +875,7 @@
       ],
       "evidence": {
         "pattern": "int-subscript",
-        "index": 4
+        "index": 0
       }
     },
     "api/services/settle_share.py": {
