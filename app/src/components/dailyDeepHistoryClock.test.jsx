@@ -304,13 +304,14 @@ function assertDeep(label, res, { extended = false } = {}) {
     + `(first ${wrongDoor[0] && wrongDoor[0].time})`).toBe(0)
   expect(held.at(-1).time, `${label}: right edge`).toBe(fx.frontier)
 
-  // THE WINDOW — the library gets exactly rows of what is held (never a gap, never another copy), fewer than all of them: at
-  // load the NEWEST ones, at least RENDER_WINDOW_MIN_BARS. ⭐ (2026-12-28, CHANGED ON PURPOSE) after Origin the OLDEST ones: the
-  // press moves the window to the first bar (rangeSwitches `place`); it used to widen it to every row, inside the click.
-  expect(rendered.length, `${label}: the library got every row (no render window)`).toBeLessThan(held.length)
-  if (extended) expect(rendered[0].time, `${label}: the library after Origin starts at the first bar`).toBe(held[0].time)
-  else expect(rendered.length).toBeGreaterThanOrEqual(RENDER_WINDOW_MIN_BARS)
-  const offset = extended ? 0 : held.length - rendered.length
+  // THE WINDOW — the library gets exactly the NEWEST rows of what is held (never a gap, never another copy): at load a
+  // window (fewer rows than held, at least RENDER_WINDOW_MIN_BARS); once a view reached the first bar, every row.
+  if (extended) expect(rendered.length, `${label}: the library after Origin`).toBe(held.length)
+  else {
+    expect(rendered.length, `${label}: the library got every row (no render window)`).toBeLessThan(held.length)
+    expect(rendered.length).toBeGreaterThanOrEqual(RENDER_WINDOW_MIN_BARS)
+  }
+  const offset = held.length - rendered.length
   const bad = rendered.findIndex((p, i) => {
     const q = held[offset + i]
     return !q || p.time !== q.time || p.open !== q.open || p.close !== q.close
@@ -346,7 +347,6 @@ describe('DAILY deep history — every session window', () => {
         // centerFirstBar puts logical bar 0 in the middle of the frame.
         expect(res.origin.frame.from).toBeLessThan(0)
         expect(res.origin.frame.to).toBeGreaterThan(0)
-        expect(res.rendered.length, 'the window holds every bar the frame shows').toBeGreaterThanOrEqual(Math.min(res.held.length, Math.ceil(res.origin.frame.to)))
       }, 30000)
     })
   }

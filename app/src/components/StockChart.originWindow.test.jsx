@@ -16,6 +16,9 @@
 //   O7 (review of build 2) the way back by "Back to latest bar" (scrollToRealTime), then the candles set in full again: older rows
 //      joining (a), a settings change (b). The library keeps the newest bar and the view stays at the present
 //   O5 3M and 1Y from the present widen the window as before: the same rows, call for call, with the switch on and off
+//   O8 (2026-12-29) AS IT SHIPS, the browser saying nothing: the placement is OFF, and older rows that join behind Origin's bar after
+//      the press change nothing on screen. With the placement on they did (the slow pair's SMH, XLK, ARKK, TSLA): that is why it is off
+// O1 to O7 are about the placement, so they ask for it (PLACED).
 // O1 and O6 are red on build 2 before this change; O7b is red on c856d3f135 (O7a is not: rows were read
 // behind Origin's bar, so its window named a start; the older rows joining a window at bar 0 are jump.test J13).
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -92,7 +95,9 @@ async function pressRaw(label) {
 
 /** A 5m chart at the present, its rows from `from` on held and drawn; whole when that is all of them and the server says where the series
  *  starts. `flags`: this browser's switches. `older`: rows a window of the server holds; under 9,000, it answers one and no more. */
+const PLACED = { 'uct.chart.originPlace': '1' }
 async function chart(flags = {}, from = 0, older = 9000) {
+  flags = flags === SHIPS ? {} : { ...PLACED, ...flags }
   cleanup()
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   localStorage.clear()
@@ -121,6 +126,8 @@ async function chart(flags = {}, from = 0, older = 9000) {
   await wait(700)
   expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the rows are held').toBe(ALL.length - from)
 }
+/** The browser says nothing at all: what a member has. */
+const SHIPS = Object.freeze({})
 /** ...and Origin pressed on it, the pointer rested on the button first. */
 async function origin(flags, from = 0, older = 9000) {
   await chart(flags, from, older)
@@ -293,6 +300,40 @@ describe('Origin moves the render window to the first bar', () => {
     atPresent(on)
     const plain = (s) => s.series.map((x) => x.rows.filter((q) => q.time >= from(on)).map(({ time, open, high, low, close, value }) => [time, open, high, low, close, value]))
     expect(plain(on.after), 'the same bars and values, in the new colours').toEqual(plain(on.before))
+  }, 180_000)
+
+  it('O8 as it ships: older rows that join behind Origin after the press change nothing on screen', async () => {
+    const run = async (flags) => {
+      await chart(flags, 7000, 3000)
+      await pressRaw('3M')   // (the pair's own order: a wide view, then Origin)
+      await wait(600)
+      await pressRaw('Origin')
+      expect(await until(() => screenRows().t1 < NEWEST() - 86400 * 14, 6000), 'NON-VACUITY: at Origin').toBe(true)
+      await wait(900)
+      const n = M.store.peek(KEY).bars.length
+      expect(n, 'NON-VACUITY: rows are left to join').toBeLessThan(ALL.length)
+      // what the member sees, read between tasks as a frame would be: the dates at both edges of the view
+      const seen = []
+      const look = () => { const s = screenRows(); const k = `${s.t0} ${s.t1} ${s.blankLeft}`; if (seen.at(-1) !== k) seen.push(k) }
+      look()
+      const every = setInterval(look, 0)
+      const wide = screenRows().across, library = candles().data().length
+      await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
+        payload: { ticker: 'RB', tf: '5', bars: ALL.slice(0, ALL.length - n) } }) })
+      await wait(1500)
+      clearInterval(every)
+      look()
+      expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the older rows joined').toBe(ALL.length)
+      return { seen, wide, library, held: n }
+    }
+    const ships = await run(SHIPS)
+    expect(ships.wide, 'NON-VACUITY: a wide view').toBeGreaterThan(3000)
+    expect(ships.seen, 'a second view after Origin').toHaveLength(1)
+    expect(ships.library, 'the window was moved, not widened').toBe(ships.held)
+    // ⛔ why it is off. The day the window holds still, this turns red: then the placement can be on again, and this line goes.
+    const placed = await run(PLACED)
+    expect(placed.library, 'CONTROL: the placement hands a part of the rows').toBeLessThan(placed.held)
+    expect(placed.seen.length, 'CONTROL: the fault that keeps the placement off').toBeGreaterThan(1)
   }, 180_000)
 
   it('O5 3M and 1Y from the present widen the window as before, call for call', async () => {
