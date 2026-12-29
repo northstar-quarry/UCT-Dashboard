@@ -6,7 +6,8 @@ import { NO_STRUCTURE_TEXT, setupLine } from '../setupLine'
 import { earningsText } from '../dates'
 import { paneFacts } from '../paneFacts'
 import UIcon from '../../../../components/ui/UIcon'
-import Facts from '../Facts'
+import Facts, { Dot } from '../Facts'
+import { nameParts } from '../companyName'
 import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 
@@ -45,6 +46,7 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
   const waiting = why?.naming || 0 // their names are on their way: the same lines, empty (whyItsHere.namingOf)
   const earn = earningsText(row.next_earnings_date, now)
   const industry = row.industry || row.sector
+  const [name, ending] = nameParts(row.company)
   const actions = (
     <div className={s.dActions}>
       <button type="button" className={`${isFlagged ? focus.btnOn : focus.btn} ${busy ? focus.btnBusy : ''}`} aria-pressed={!!isFlagged}
@@ -61,7 +63,9 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
         <div className={framed ? s.dBody : `${s.dBody} ${s.dClose}`}>
           <div className={framed ? s.dHead : `${s.dHead} ${s.dBeside}`}>
             <span className={s.dTicker}>{row.ticker}</span>
-            <span className={s.dSub}><Facts text={[row.company, industry].filter(Boolean).join(' · ')} /></span>
+            <span className={s.dSub} title={[row.company, industry].filter(Boolean).join(' · ') || undefined}>
+              {name && <span>{name}</span>}{ending && <span>{ending}</span>}{industry && <span>{name && <Dot />}{industry}</span>}
+            </span>
             {!framed && actions}
           </div>
           <div className={s.dTags}>
