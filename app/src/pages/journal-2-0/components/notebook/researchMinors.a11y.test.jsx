@@ -6,7 +6,7 @@
 //   M-13  Visual playbook: the sheet layout was read from a hook at mount, not at the click.
 //   M-16  Visual playbook and transcript filters did not say how many results they left.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'

@@ -31,7 +31,7 @@ EXCLUSION = re.compile(
 # Apply the predicate and add the file here.
 AGGREGATE_SITES = [
     "api/services/journal_two/analytics.py",          # THE central fetch (10 sections)
-    "api/services/journal_two/accounts.py",           # account metrics + goal progress
+    "api/services/journal_two/account_results.py",    # what an account made: its figures, goals and loss limit
     "api/services/journal_two/calendar.py",           # day-cell aggregate
     "api/services/journal_two/coach_data_assembler.py",  # every coaching number
     "api/services/journal_two/community.py",          # public leaderboard

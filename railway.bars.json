@@ -351,6 +351,7 @@
       "api/services/pine_financial_more.py",
       "api/services/pine_financial_uct.py",
       "api/services/pine_seed_store.py",
+      "api/services/placeholder_stop.py",
       "api/services/polygon_options.py",
       "api/services/price_grain.py",
       "api/services/proven_span_store.py",

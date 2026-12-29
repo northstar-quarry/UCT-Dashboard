@@ -16,7 +16,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, fireEvent, waitFor } from '@testing-library/react'
 import { parseRules, declarations, stripComments } from '../../a11y/cssAudit'
 
 import NoteBoardView from './NoteBoardView'
