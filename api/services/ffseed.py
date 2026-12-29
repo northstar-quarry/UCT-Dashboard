@@ -1532,6 +1532,19 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         series_from = bars_fetch.series_from
     if tf not in fmt.DATE_TFS:
         stats["series_from"] = 0
+    # RTH_WHOLE AT 1m (2026-12-28, FFSEED_1M_WHOLE = 0 | dry | 1; ffseed_onemin_depth, THE 1m LISTING PROOF). 1m is not
+    # gated, so the 1m pack named no copy whole. Armed (1), a 1m copy packed SHORT of the depth from every stored row,
+    # uncut and unclipped, is named when its symbol's LISTING proof stands for the store as it is now (`whole_names`).
+    # dry counts the names it would write (`rth_whole_dry`) and writes none. Off (the default): nothing is read, the
+    # stats hold no new key and the pack is byte for byte what it was. The default proof goes with the default read
+    # and gate, as `series_whole` does.
+    whole_1m, whole_1m_on = None, False
+    if tf == "1" and series_whole is None and complete is None and read is store_read:
+        from api.services import ffseed_onemin_depth
+        _how_1m = ffseed_onemin_depth.whole_mode()
+        if _how_1m != "off":
+            whole_1m, whole_1m_on = ffseed_onemin_depth.whole_names(asof), _how_1m == "on"
+            stats["rth_whole" if whole_1m_on else "rth_whole_dry"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     # (2026-12-09) WHERE THE TIME GOES, per step (`stats["secs"]`, logged with the pack): the store reads with the serve
@@ -1699,6 +1712,16 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 if named:
                     pb.mark_rth_whole(sym)
                     stats["rth_whole"] += 1
+            if whole_1m is not None and every_row and not clipped:
+                try:
+                    named = bool(whole_1m(sym))
+                except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                    named = False
+                if named and whole_1m_on:
+                    pb.mark_rth_whole(sym)
+                    stats["rth_whole"] += 1
+                elif named:
+                    stats["rth_whole_dry"] += 1          # dry: counted, never written
             if series_from is not None and tf not in fmt.DATE_TFS and every_row and not clipped:
                 try:
                     first = series_from(sym, tf, n)
@@ -1716,6 +1739,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
     set_totals(stats, len(pb))
+    if whole_1m is not None:                         # (one line a 1m pack built; the parent's audit sample logs its own few)
+        log.info("[ffseed-1m-whole] build %s tf=1: %d symbols, %d short, %s", build, stats["symbols"], stats["short"],
+                 f"{stats['rth_whole']} named whole" if whole_1m_on
+                 else f"{stats['rth_whole_dry']} would be named whole (dry: none written)")
     _f0 = time.perf_counter()
     data = pb.finish()
     stats["secs"] = {"read": round(t_read, 1), "encode": round(t_enc, 1), "finish": round(time.perf_counter() - _f0, 1)}
