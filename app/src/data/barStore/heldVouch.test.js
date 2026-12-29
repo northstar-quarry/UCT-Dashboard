@@ -44,22 +44,23 @@ function createHub() {
  * One page. `trades`: sym -> its trades. `packs`: this browser holds the extended-hours packs. `mode`: the switch (null: off).
  * Time only runs forward (`go`), so the wall clock and the ages move together.
  */
-function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start = et(iso, 4, 0) - 3600, hub = createHub(), store = 'on' }) {
+function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start = et(iso, 4, 0) - 3600, hub = createHub(), store = 'on', push = false }) {
   vi.setSystemTime(start * 1000)
   _resetExtHours({ on: packs, account: packs })
   setViewShowExtended(ext)
   const dev = { through: 0, none: new Set() }
   const device = { tails: vi.fn(async (syms, slot) => syms.map((s) => (dev.none.has(s) || !trades[s] ? null : wordOf(trades[s], slot, dev.through)))) }
-  const server = { opts: {}, hold: false }
+  const server = { opts: {}, late: null }
   const request = vi.fn(async (url) => {
-    if (server.hold) return new Promise(() => {})
+    if (server.late) await server.late
     const p = parseKey(server.key)
     if (!String(url).startsWith('/api/bars/')) throw new Error('not in this rail')
     return answerOf(p.sym, trades[p.sym], p.cacheTf, Math.floor(Date.now() / 1000), server.opts)
   })
   const vis = { on: true }
+  const stream = fakeStream()
   const s = createBarStore({
-    request, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), history: null,
+    request, stream, pushEnabled: () => push, candle: fakeCandle(), prices: fakePrices(), history: null,
     io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
@@ -69,7 +70,7 @@ function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start 
     heldVouch: (deps) => (mode ? (rule = createHeldVouch({ ...deps, mode, makeChannel: hub.makeChannel })) : null),
   })
   const w = {
-    store: s, pf, device, dev, server, vis, hub, request, ext, trades,
+    store: s, pf, device, dev, server, stream, vis, hub, request, ext, trades,
     status: () => rule.status(),
     key: (sym, tf) => keyOf({ sym, tf, session: ext ? 'eth' : 'rth' }),
     async go(to) { await vi.advanceTimersByTimeAsync(Math.max(0, to * 1000 - Date.now())) },
@@ -448,6 +449,39 @@ describe('L a live candle says nothing of the closed ones: only the device\'s ow
       w.trades.QQ = [...quiet, ...(lacks ? [[et(FRI, 10, 41), 10.9]] : []), [et(FRI, 10, 45, 20), 10.95]]
       await w.minute(et(FRI, 10, 51))
       expect(w.who('QQ', '5'), lacks ? 'the 10:40 candle is missing' : 'CONTROL: nothing is missing').toBe(lacks ? null : 'device')
+    }
+  })
+  // (#6811: the store may hold a frame that opens a later candle back until the key's own answer has landed)
+  it.each([['the chart opened on a vouched copy', [10, 46, 20], null], ['the word that comes while the tail is late', [10, 46, 5], [10, 46]]])('L4 %s: the tail is asked at once, the stream\'s frame is on the chart once it lands, and the word releases nothing before', async (_, opened, word) => {
+    for (const ext of [false, true]) {
+      const early = []
+      for (const mode of [null, '1']) {
+        const w = world({ mode, ext, push: true, trades: { QQ: quietSince(10, 21, ext ? [4, 0] : [9, 30]) } })
+        const key = w.key('QQ', '5'), at = et(FRI, ...opened)
+        await w.answered('QQ', '5', et(FRI, 10, 33))
+        await w.minute(et(FRI, 10, word ? 45 : 46))
+        await w.go(at)
+        expect(w.shows('QQ', '5'), 'NON-VACUITY: the press').toBe(!word && !!mode)
+        let lands
+        w.server.late = new Promise((r) => { lands = r })
+        const asked = w.request.mock.calls.length
+        w.store.subscribe(key, () => {}, { session: ext ? 'eth' : 'rth' })
+        await vi.advanceTimersByTimeAsync(50)
+        expect(w.request.mock.calls.length, 'the chart asks for its tail').toBeGreaterThan(asked)
+        const t = et(FRI, 10, 45)
+        w.stream.emit('QQ', '5', { sym: 'QQ', tf: '5', t_s: t, rev: Date.now(), bar: { t: t * 1000, o: 10.95, h: 10.95, l: 10.95, c: 10.95, v: 100, final: false } })
+        await vi.advanceTimersByTimeAsync(50)
+        const held = w.store.peek(key)
+        early.push(held.developing?.t ?? null)
+        if (word) await w.minute(et(FRI, ...word))
+        expect(w.store.peek(key), 'the word and its wake write nothing').toBe(held)
+        expect(w.store.network.answered(key), 'nor do they count as the answer').toBe(false)
+        w.server.late = null
+        lands()
+        await vi.advanceTimersByTimeAsync(100)
+        expect([w.store.network.answered(key), w.store.peek(key).developing?.t], 'the tail landed: the live candle is there').toEqual([true, t])
+      }
+      expect(early[1], 'before the tail the store did what it does with the switch off').toBe(early[0])
     }
   })
 })
