@@ -46,9 +46,11 @@ export function boardLayerProps(hidden, shownClassName, { keepLayout = false } =
  * layer (the clip class, `aria-hidden`), `showEl` exactly what `boardLayerProps(false, shown, ...)` renders (neither), and
  * `data-db-layer` (ChartWidget) follows. React's own render of the swapped state then writes the same values (rail:
  * boardLayer.swapDom.test.jsx), so its catch-up changes nothing on screen. The rest's attribute needs the clip class to apply
- * (boardLayer.module.css), so a shown layer is visible whatever it says.
+ * (boardLayer.module.css), so a shown layer is visible whatever it says. Returns whether `showEl` was at rest (its whole
+ * subtree is restyled in this press's frame: lib/switchSpeed SWITCH_REST counts such presses).
  */
 export function swapLayerDom(hideEl, showEl) {
+  const rested = showEl.hasAttribute(LAYER_REST_ATTR)
   hideEl.classList.add(styles.slotLayerHidden)
   hideEl.setAttribute('aria-hidden', 'true')
   hideEl.setAttribute('data-db-layer', 'shadow')
@@ -57,6 +59,7 @@ export function swapLayerDom(hideEl, showEl) {
   showEl.setAttribute('data-db-layer', 'front')
   // (useLayerRest's commit takes the rest off the layer shown; the catch-up's commit rests the hidden one as after any flip)
   showEl.removeAttribute(LAYER_REST_ATTR)
+  return rested
 }
 
 export const BOARD_LAYER_CLASS = styles.boardSlotLayer
