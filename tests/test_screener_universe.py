@@ -6,6 +6,8 @@ import pytest
 
 from api.services.screener import screener_universe as su
 
+_RENEW = su.renew                   # (conftest stands in for it in every test)
+
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
@@ -52,7 +54,7 @@ def test_build_writes_one_spelling_when_both_sources_name_a_class_share(tmp_path
     """The reference list says BRK.B (and LEN.B), the curated universe says BRK-B: the
     file gets BRK-B once and keeps LEN.B, which has no hyphen twin."""
     out = tmp_path / "data" / "screener_universe.json"
-    monkeypatch.setattr("api.services.massive.list_reference_tickers", _fake_ref([
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", _fake_ref([
         {"ticker": "BRK.B", "type": "CS"}, {"ticker": "LEN.B", "type": "CS"},
         {"ticker": "NVDA", "type": "CS"}]))
     monkeypatch.setattr("api.services.massive.get_grouped_daily_ohlcv",
@@ -79,12 +81,15 @@ def test_buyout_excludes_ships_seeded_and_nonempty():
 
 
 def _fake_ref(rows):
-    return lambda active=True, market="stocks": rows
+    def listing(market, active=True, **kw):
+        assert (market, active) == ("stocks", True)
+        return rows
+    return listing
 
 
 def test_build_keeps_stock_adr_and_ETF_drops_preferred_and_warrant(tmp_path, monkeypatch):
     monkeypatch.setenv("SCREENER_UNIVERSE_PATH", str(tmp_path / "out.json"))
-    monkeypatch.setattr("api.services.massive.list_reference_tickers", _fake_ref([
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", _fake_ref([
         {"ticker": "AAA", "type": "CS"},        # common → keep, type Stock
         {"ticker": "BBB", "type": "ADRC"},      # ADR → keep, type ADR
         {"ticker": "CCC", "type": "ETF"},       # ETF → NOW KEPT (Global Universe), type ETF
@@ -111,7 +116,7 @@ def test_build_keeps_curated_core_names_the_reference_ENUMERATION_MISSED(tmp_pat
     # are absent from it), so a cap_universe common stock the reference omits must
     # still be kept — the reference alone is NOT the universe.
     monkeypatch.setenv("SCREENER_UNIVERSE_PATH", str(tmp_path / "out.json"))
-    monkeypatch.setattr("api.services.massive.list_reference_tickers", _fake_ref([
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", _fake_ref([
         {"ticker": "NEWADR", "type": "ADRC"},   # in ref → keep (traded)
     ]))
     monkeypatch.setattr("api.services.massive.get_grouped_daily_ohlcv",
@@ -128,7 +133,7 @@ def test_build_keeps_curated_core_names_the_reference_ENUMERATION_MISSED(tmp_pat
 
 def test_build_INCLUDES_etfs_typed_ETF_even_from_the_curated_etf_list(tmp_path, monkeypatch):
     monkeypatch.setenv("SCREENER_UNIVERSE_PATH", str(tmp_path / "out.json"))
-    monkeypatch.setattr("api.services.massive.list_reference_tickers", _fake_ref([
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", _fake_ref([
         {"ticker": "REALCS", "type": "CS"},
         {"ticker": "ARKK", "type": "ETF"},      # reference ETF → kept, type ETF
     ]))
@@ -147,7 +152,7 @@ def test_build_INCLUDES_etfs_typed_ETF_even_from_the_curated_etf_list(tmp_path, 
 
 def test_build_drops_dead_shells_but_keeps_curated_core(tmp_path, monkeypatch):
     monkeypatch.setenv("SCREENER_UNIVERSE_PATH", str(tmp_path / "out.json"))
-    monkeypatch.setattr("api.services.massive.list_reference_tickers", _fake_ref([
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", _fake_ref([
         {"ticker": "LIVE", "type": "CS"},      # trades → keep
         {"ticker": "DEAD", "type": "CS"},      # never trades → drop
         {"ticker": "CORE", "type": "CS"},      # never trades BUT in cap universe → keep
@@ -163,7 +168,7 @@ def test_build_drops_dead_shells_but_keeps_curated_core(tmp_path, monkeypatch):
 
 def test_build_subtracts_buyouts(tmp_path, monkeypatch):
     monkeypatch.setenv("SCREENER_UNIVERSE_PATH", str(tmp_path / "out.json"))
-    monkeypatch.setattr("api.services.massive.list_reference_tickers", _fake_ref([
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", _fake_ref([
         {"ticker": "KEEP", "type": "CS"},
         {"ticker": "BOUGHT", "type": "CS"},
     ]))
@@ -180,7 +185,7 @@ def test_build_subtracts_buyouts(tmp_path, monkeypatch):
 def test_build_writes_nothing_when_reference_is_empty(tmp_path, monkeypatch):
     dest = tmp_path / "out.json"
     monkeypatch.setenv("SCREENER_UNIVERSE_PATH", str(dest))
-    monkeypatch.setattr("api.services.massive.list_reference_tickers", _fake_ref([]))
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", _fake_ref([]))
     monkeypatch.setattr("api.services.cap_universe.symbols", lambda: frozenset({"SPY"}))
 
     out = su.build_and_save(sessions=1)
@@ -188,3 +193,65 @@ def test_build_writes_nothing_when_reference_is_empty(tmp_path, monkeypatch):
     assert not dest.exists()                     # a provider miss must not blank the file
     # loader still answers from the cap-universe fallback
     assert su.symbols() == ["SPY"]
+
+
+def _market(monkeypatch, ref, traded, held=None, held_types=None):
+    """The vendor's answers, and the list and types in hand."""
+    for path, what in ((su.writable_path(), held), (su.writable_types_path(), held_types)):
+        if what is not None:
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(what, fh)
+    asked = []
+    monkeypatch.setattr("api.services.massive.list_reference_tickers_complete", lambda market: asked.append(market) or ref)
+    monkeypatch.setattr("api.services.massive.get_grouped_daily_ohlcv", lambda day, adjusted=False: {t: {"v": 1e6} for t in traded})
+    monkeypatch.setattr("api.services.cap_universe.symbols", lambda: frozenset())
+    monkeypatch.setattr(su, "buyout_excludes", lambda: frozenset({"BOUGHT"}))
+    return asked
+
+
+CS = [{"ticker": t, "type": "CS"} for t in ("AAPL", "ANT", "BOUGHT", "HALTED")]
+
+
+def test_a_name_in_hand_stays_while_it_trades_and_keeps_its_type(monkeypatch):
+    """EchoStar is a "PFD" in the reference, and in no KEEP type. It went on trading, and must stay a stock."""
+    _market(monkeypatch, CS + [{"ticker": "SATS", "type": "PFD"}], ["AAPL", "ANT", "SATS", "ODD"],
+            held=["AAPL", "BOUGHT", "GONE", "SATS"], held_types={"AAPL": "ADR", "BOUGHT": "Stock", "GONE": "ETF", "SATS": "Stock"})
+    out = su.build_and_save(sessions=1)
+    assert su.symbols() == ["AAPL", "ANT", "SATS"]             # ODD trades, but nobody ever listed it; HALTED did not trade
+    assert (out["new"], out["gone"], out["untyped"], out["by_type"]) == (1, 2, 0, {"Stock": 3})
+    # what the reference types it types; who left keeps the type it had, for the row it has and for its chart
+    assert su.types() == {"AAPL": "Stock", "ANT": "Stock", "SATS": "Stock", "BOUGHT": "Stock", "GONE": "ETF"}
+
+
+def test_a_list_that_was_not_read_whole_is_no_list(monkeypatch):
+    asked = _market(monkeypatch, None, ["AAPL"], held=["AAPL", "MSFT"])
+    assert su.build_and_save(sessions=1)["ok"] is False and asked == ["stocks"]
+    assert su.symbols() == ["AAPL", "MSFT"]
+
+
+def test_the_list_is_renewed_once_a_night(monkeypatch):
+    import os
+    import time
+    asked = _market(monkeypatch, CS, ["AAPL", "ANT"], held=["AAPL"])
+    assert _RENEW() == {"ok": True, "renewed": False} and asked == [] and su.symbols() == ["AAPL"]     # written just now
+    for hours, renewed in ((11.9, False), (12.1, True)):
+        then = time.time() - hours * 3600
+        os.utime(su.writable_path(), (then, then))
+        assert _RENEW()["renewed"] is renewed and len(asked) == renewed, hours
+    assert su.symbols() == ["AAPL", "ANT"]
+    assert _RENEW()["renewed"] is False and len(asked) == 1                                            # the build, after the chart's prices
+    os.remove(su.writable_path())
+    assert _RENEW()["renewed"] is True and su.symbols() == ["AAPL", "ANT"]                             # none on the volume yet
+
+
+@pytest.mark.parametrize("why", ["no answer", "an error"])
+def test_a_night_without_the_vendor_keeps_the_list_in_hand(monkeypatch, caplog, why):
+    import os
+    _market(monkeypatch, None, [], held=["AAPL", "MSFT"])
+    os.utime(su.writable_path(), (0, 0))
+    if why == "an error":
+        monkeypatch.setattr(su, "build_and_save", lambda: 1 / 0)
+    got = _RENEW()
+    assert got["renewed"] is got["ok"] is False and su.symbols() == ["AAPL", "MSFT"]
+    assert got["reason"] == ("reference_empty" if why == "no answer" else "ZeroDivisionError: division by zero")
+    assert "the list in hand stays" in caplog.text

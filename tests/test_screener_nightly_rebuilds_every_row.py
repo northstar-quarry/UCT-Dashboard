@@ -296,3 +296,16 @@ def test_a_receipts_table_from_before_the_rs_column_gains_it_and_keeps_its_rows(
     assert db.last_build_run()["bars_rs"] == {"rows": 2, "ms": 4.0}
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) n FROM screener_build_runs").fetchone()["n"] == 2
+
+
+def test_the_nightly_job_takes_tonights_list_first(monkeypatch):
+    """Anthropic, the most traded stock of 2026-12-28, had no row: nothing had renewed the list since the autumn."""
+    from api.services.screener import screener_universe, snapshot_builder
+    order = []
+    stats = {"targets": 50, "built": 50, "skipped": 0, "errors": 0, "populated": {}}
+    monkeypatch.setattr(screener_universe, "renew", lambda: order.append("list") or {"renewed": True, "final": 50, "new": 1})
+    assert _run_nightly(monkeypatch, stats) == []
+    monkeypatch.setattr(snapshot_builder, "run_build", lambda *a, **k: order.append("build") or stats)
+    order.clear()
+    _nightly_job(monkeypatch)()
+    assert order == ["list", "build"]
