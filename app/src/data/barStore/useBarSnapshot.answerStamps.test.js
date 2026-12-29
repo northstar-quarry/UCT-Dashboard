@@ -37,14 +37,14 @@ afterEach(() => { __setPressLateCatchUpForTests(null) })
 
 const snap = (o = {}) => Object.freeze({
   key: 'AAA|5', sym: 'AAA', tf: '5', tailStatus: 'verified', verifiedThrough: 100, completeThrough: 90, error: null, status: 'current',
-  restSeen: true, deviceRows: true, deviceExt: false, noDataReason: null, grid: 'g', cacheKey: 'k', extGapFrom: null,
+  restSeen: true, deviceRows: true, deviceExt: false, deviceDayOk: null, noDataReason: null, grid: 'g', cacheKey: 'k', extGapFrom: null,
   newestForming: Object.freeze({ t: 95, forming: false }), developing: Object.freeze({ t: 95, o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }),
   bars: [], ...o,
 })
 /** one value per compared field that differs from `snap()`'s */
 const OTHER = {
   sym: 'BBB', tf: '15', tailStatus: 'provisional', verifiedThrough: 101, completeThrough: 91, error: 'warming', status: 'updating',
-  restSeen: false, deviceRows: false, deviceExt: true, noDataReason: 'x', grid: 'h', cacheKey: 'j', extGapFrom: 5,
+  restSeen: false, deviceRows: false, deviceExt: true, deviceDayOk: '2026-12-09', noDataReason: 'x', grid: 'h', cacheKey: 'j', extGapFrom: 5,
   newestForming: Object.freeze({ t: 95, forming: true }), developing: Object.freeze({ t: 95, o: 1, h: 2, l: 0.5, c: 1.6, v: 10 }),
 }
 
