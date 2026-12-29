@@ -242,6 +242,35 @@ def test_every_leg_refused_leaves_the_row_alone(monkeypatch):
     assert ap.fetch_one("AMD") is None
 
 
+def test_the_run_leaves_room_for_the_members_pages(monkeypatch, tmp_path):
+    """It took every request there was for ten minutes of 2026-12-29, and the insider and statement reads were refused."""
+    monkeypatch.setenv("SCREENER_ANALYST_DB_PATH", str(tmp_path / "a.db"))
+    clock, free, asked = [_FROZEN_TODAY.replace(hour=2)], [30.0], []
+    monkeypatch.setattr(ap, "_now_et", lambda: clock[0])
+    monkeypatch.setattr(ap._fmp, "tokens_available", lambda: free[0])
+    monkeypatch.setattr(ap._fmp, "budget", lambda: {"ceiling": 500.0})
+    monkeypatch.setattr(ap, "actives", lambda failures=None: {"AAA", "BBB"})
+    monkeypatch.setattr(ap, "_cap_universe", lambda: {"AAA", "BBB"})
+
+    def nap(seconds):
+        clock[0] += datetime.timedelta(seconds=seconds)
+        if refills:
+            free[0] += 10 * seconds
+
+    def fetch(ticker):
+        asked.append((ticker, free[0])); free[0] = 30.0
+        return {"consensus": "Buy"}
+    monkeypatch.setattr(ap.time, "sleep", nap)
+    monkeypatch.setattr(ap, "fetch_one", fetch)
+    refills = True
+    assert ap.run_pass(now=clock[0])["fetched"] == 2
+    assert [t for t, _ in asked] == ["AAA", "BBB"] and all(left >= 100.0 for _, left in asked)
+    # nothing comes free: it stops at its deadline and does not hold for ever
+    refills, free[0] = False, 30.0
+    out = ap.run_pass(now=clock[0])
+    assert (out["fetched"], out["budget_stop"]) == (0, 2) and clock[0] >= ap._deadline_et(_FROZEN_TODAY)
+
+
 def test_the_history_keeps_what_was_seen_and_not_what_was_kept(monkeypatch, tmp_path):
     monkeypatch.setenv("SCREENER_ANALYST_DB_PATH", str(tmp_path / "a.db"))
     ap.init_db()

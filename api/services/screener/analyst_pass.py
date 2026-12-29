@@ -685,6 +685,16 @@ def _tail_slice(tail_sorted: list, day_index: int) -> list:
     return tail_sorted[day_index % 7::7]
 
 
+#: Share of the provider's budget of requests a minute left for members' pages: the run holds while less is free, as the
+#: other background readers do. ⚰️ 2026-12-29: it drained the budget from 02:08 on, and the pages were refused with it.
+HEADROOM = 0.2
+
+
+def _wait_for_room(deadline: datetime.datetime) -> None:
+    while _fmp.tokens_available() < HEADROOM * _fmp.budget()["ceiling"] and _now_et() < deadline:
+        time.sleep(1.0)
+
+
 def run_pass(now: datetime.datetime | None = None) -> dict:
     """Fetch analyst data for today's targets = actives ∪ this night's tail
     slice, stalest-first, stopping at a fixed 04:45 ET wall-clock deadline.
@@ -729,6 +739,7 @@ def run_pass(now: datetime.datetime | None = None) -> dict:
         # to `_now_et()` later in the same iteration, which would silently
         # let the clock advance again between "we decided to fetch this
         # ticker" and "we recorded when."
+        _wait_for_room(deadline)
         current = _now_et()
         if current >= deadline:
             budget_stop += len(ordered) - i

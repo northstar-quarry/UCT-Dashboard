@@ -472,7 +472,7 @@ export const COLUMN_DEFS = {
   last_report_move_pct: { label: 'Last Move', fmt: v => v == null ? '—' : `±${Math.abs(v).toFixed(1)}%`,
     desc: 'The size of the largest move we recorded on the day of its last earnings report, extended hours included. It is the size only: Reaction says whether the stock rose or fell. Blank when it stayed under 2% or too little traded.' },
   implied_move_pct: { label: 'Impl Move', fmt: pctPlain(1),
-    desc: 'How big a move, up or down, the options market priced in for the coming earnings report. Only for stocks that report within 14 days.' },
+    desc: 'How big a move, up or down, the options market priced in for its earnings report, taken on the evening before. It shows on the day of the report only, and there is none for a report right after a weekend or a holiday.' },
   earnings_setup_grade: { label: 'ER Grade', fmt: v => v || '—',
     desc: 'A grade from A+ to F for the coming report, from up to four things: how often it beat estimates lately, how analysts changed them over 30 days, its relative strength, and how dear its options are against its usual move. It grades the event, not the stock, and is not a forecast.' },
   analyst_consensus: { label: 'Consensus', fmt: v => v || '—',
@@ -484,7 +484,7 @@ export const COLUMN_DEFS = {
   upgrades_30d: { label: 'Upgr 30d', fmt: num(0) },
   downgrades_30d: { label: 'Dngr 30d', fmt: num(0) },
   eps_next_y_growth: { label: 'EPS Next Y', fmt: pctPlain(0),
-    desc: 'How much analysts expect earnings per share to grow in the next fiscal year. A forecast, not a result.' },
+    desc: 'How much analysts expect earnings per share to grow in the next fiscal year. A forecast, not a result. Blank when they expect a loss, or no profit, this year.' },
   // ⭐ 2026-10-18 screener column audit: every ranking column below was
   // measured against the prod snapshot and its definition written here —
   // what it ranks, against whom, and (where true) that it ranks a DIFFERENT
