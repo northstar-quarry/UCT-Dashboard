@@ -146,8 +146,9 @@ function OneLogo({ sym, size = 38, round = false, tile = false, name = null, alt
 
   return (
     <span className={`${styles.wrap}${rc}${tc}`} style={{ width: px, height: px }} aria-label={`${s || '?'} logo`} data-company-logo="">
-      {/* Monogram base — ALWAYS present; the real logo fades over it when it loads. */}
-      <span className={styles.base} style={{ background: bgFor(s), fontSize: size * 0.4, opacity: loaded ? 0 : 1 }}>
+      {/* Monogram base — ALWAYS present; the real logo fades over it when it loads, and once covered it is not painted
+          (.baseCovered: at opacity 0 alone it cost the page two compositor layers a list row). */}
+      <span className={loaded ? `${styles.base} ${styles.baseCovered}` : styles.base} style={{ background: bgFor(s), fontSize: size * 0.4, opacity: loaded ? 0 : 1 }}>
         {s.slice(0, 1) || '?'}
       </span>
       {s && (

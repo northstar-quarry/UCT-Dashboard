@@ -409,7 +409,8 @@ def build(m: dict, dailies: Callable[[], List[bytes]], tails: dict, splits: froz
     (`journal_path`; see the header, A STEP A RESTART CUTS RESUMES): the tickers it holds are replayed, the rest computed
     and appended. `replayed`: a list {"n": tickers replayed, "prior_s": the earlier attempts' time, "spans": theirs}
     is appended to."""
-    pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf)) for tf in ffseed.WM_TFS}
+    pbs = {tf: fmt.PackBuilder(tf, asof=m["asof"], build=m["build"], depth=ffseed.depth_for(tf),
+                               to_grain=ffseed.round_to_grain()) for tf in ffseed.WM_TFS}
     bound = {tf: _label(tf, tails[tf][1]["asof"]) for tf in pbs}
     span_from = fmt._day_seconds((date.fromisoformat(m["asof"]) - timedelta(days=ffseed.WM_SPLIT_SPAN_DAYS)).isoformat())
     stats = {tf: {"tickers": 0, "bars": 0, "why": {}, "named": {}, "main": {"of": 0, "have": 0, "without": {}}}
@@ -462,7 +463,10 @@ def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bou
                         if rows:
                             if end is not None:
                                 pb.mark_ended(sym, end)
-                            st["bars"] += pb.add_served(sym, rows)["bars"]
+                            # (2026-12-29, FFSEED_ROUND_TO_GRAIN) bars-api's own rows are at the grain already (wm_served);
+                            # this worker's older ones may be past it: no answer a chart compares reaches them
+                            since = fmt.iso_of_day_seconds(ttr["symbols"][sym][3] + fmt.t_base_of(ttr, sym))
+                            st["bars"] += pb.add_served(sym, rows, compared_from=since)["bars"]
                             pb.mark_series_from(sym, ttr["series_from"][sym])
                     except Exception as e:  # noqa: BLE001 - one ticker never ends the packs; it is left out
                         why = f"error-{type(e).__name__}"      # (never in `made`: a step begun again tries it again)
@@ -477,7 +481,7 @@ def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bou
                     _without(st, sym, f"{why}:{said}" if said else why)
             if jr is not None and made:
                 jr.put(dsha, sym, made)
-    return {tf: (pb.finish(), {**stats[tf], "symbols": len(pb)}) for tf, pb in pbs.items()}
+    return {tf: (pb.finish(), {**stats[tf], "symbols": len(pb), "grained": dict(pb.grained)}) for tf, pb in pbs.items()}
 
 
 def _left_out(get, asof: str) -> dict:
@@ -554,6 +558,10 @@ def _packs(m: dict, dailies: Callable[[], List[bytes]], dailies_v2: Optional[Cal
             log.warning("[ffseed-wm] tf=%s %s %d of %d tickers, %d bars, %d bytes %s left out: %s", tf, ver,
                         st["symbols"], st["tickers"], st["bars"], len(data), json.dumps(st["why"], sort_keys=True),
                         json.dumps(st["named"], sort_keys=True))
+            if st.get("grained"):
+                log.warning("[ffseed-wm] tf=%s %s %d of them hold prices past the store's grain, packed at the grain, largest "
+                            "change %.7f: %s", tf, ver, len(st["grained"]), max(m for _n, m in st["grained"].values()),
+                            ", ".join(f"{s} {st['grained'][s][0]}" for s in sorted(st["grained"])[:40]))
             try:   # (the copy a current reader takes is held to the floor: version 2, the only one with FFSEED_V1 off)
                 main_coverage(m, tf, ver, st, judged=ver == "v2")
             except Exception:  # noqa: BLE001 - the count never costs the packs

@@ -10,6 +10,8 @@
 //                          registry; a page left open reads the cookie fresh before each of its polls and stops)
 //   • `uct.press.earlyFit` (components/chart/pressSwitch.js, ON by default since 2026-12-29: a row-aimed hidden pane's
 //                          header fit read when its chart draws the row)
+//   • `uct.press.samePicture` (components/chart/pressSwitch.js, 2026-12-29: a hidden chart whose drawn bars are the
+//                          store's swaps, whatever undrawn rows differ; off by default)
 // Each asks `chartSpeedKilled()` before it reads its own local value.
 //
 // ⭐ THE BROWSER'S COPY IS A COOKIE THE SERVER WRITES: `uct_chart_speed=0`, set beside every auth payload
