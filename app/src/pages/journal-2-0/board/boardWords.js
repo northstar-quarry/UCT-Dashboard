@@ -8,7 +8,7 @@ export const OPENED_THERE = 'That opened in the main window.'
 export const THE_FIGURES = "this board's figures"
 // The first empty widget on a board says why; the others need only say this.
 export const NOTHING_YET = 'Nothing to show'
-export const FILTERED_OUT = 'No closed trades in this range match this board’s filters.'
+export const FILTERED_OUT = 'No closed share trades in this range match this board’s filters.'
 // A board filter the widget's data has no field for (a day has no side) is said, never silently skipped.
 export const NOT_APPLIED = names => `Not filtered by ${names.join(' or ')}: this widget's data has none.`
 const SCOPE_WORDS = { symbol: 'symbol', sides: 'side', setups: 'setup', mistakes: 'mistake', emotions: 'feeling' }
