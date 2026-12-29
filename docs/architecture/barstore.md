@@ -152,7 +152,7 @@ absence rule, the rev gate, the stream-live tick gate or the foreign check each 
 |---|---|
 | `persist.js` | the ONLY cache reader/writer of the store: hydrate (mem, then IDB → `mem-hit` / `idb-hit` with the read's `gen`), writes through the existing `memPutMonotonic` / `idbPutMonotonic` (barsMerge one write rule, `_entryReadable`), pack import facade |
 | `network.js` | per-key loop, ≤1 request in flight per key, AbortController, `gen` on every action, delta vs full, cadence, scroll-back, `barsUrl` (the store's one /api/bars URL builder) |
-| `liveFeed.js` | push frames → `push-bar` / `push-final`; tick fallback (one source, only while push is not delivering); D/W/M fold of the 1m stream |
+| `liveFeed.js` | push frames → `push-bar` / `push-final`; tick fallback (one source, only while push is not delivering); D/W/M fold of the 1m stream; a chart's pair the stream does not carry yet asks for a small connection of its own at once (`soon`, `want`; the bound and the reason: `lib/streamRebuildDelay.js` QUICK_*, the switch: `liveSoonSwitch.js`) |
 | `index.js` / `useBarSnapshot.js` | public API (subscribe / getSnapshot / peek / ensure / prefetch / invalidate / scrollBack / applyLive) and the React binding |
 
 ### Persist
