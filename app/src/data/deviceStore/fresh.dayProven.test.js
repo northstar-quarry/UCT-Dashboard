@@ -23,9 +23,12 @@ describe('a named copy', () => {
     expect([et('2026-12-25', 12), et('2026-12-28', 9, 30)].map((t) => deviceDayProven(eve, t))).toEqual([true, false])
   })
   it("asked for the moment of its own session's close (what a rule for the session after may ask): yes", () => {
-    expect([et(WED, 16), et(WED, 15, 59)].map((t) => deviceDayProven(copy, t))).toEqual([true, false])
+    // The frontier is that day from its own 09:30 on, so the word would hold from there too; no copy can carry it so early (its
+    // stamp must reach the end of that day, and the pack comes out in the evening). Before 09:30 the frontier is the day before.
+    expect([et(WED, 16), et(WED, 16) - 1000, et(WED, 9, 30), et(WED, 9, 29)].map((t) => deviceDayProven(copy, t))).toEqual([true, true, true, false])
+    expect(deviceDayProven({ ...copy, through: et(WED, 16) / 1000 }, et(WED, 16)), 'a stamp of that afternoon').toBe(false)
     const half = { tailISO: '2026-12-22', through: dayEnd('2026-12-24'), dayOk: '2026-12-24' }       // a half day: 13:00
-    expect([et('2026-12-24', 13), et('2026-12-24', 12, 59)].map((t) => deviceDayProven(half, t))).toEqual([true, false])
+    expect([et('2026-12-24', 13), et('2026-12-24', 13) - 1000, et('2026-12-24', 9, 29)].map((t) => deviceDayProven(half, t))).toEqual([true, true, false])
   })
   it('the word of another session, or none: no', () => {
     expect(deviceDayProven({ ...copy, dayOk: TUE, through: dayEnd(TUE), tailISO: '2026-12-07' }, et(THU, 7))).toBe(false)
