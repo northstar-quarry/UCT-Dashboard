@@ -543,9 +543,9 @@ def test_G8_a_main_build_queues_the_reads_its_close_parks_them_and_the_extended_
     door.fetch = lambda path: real_fetch(path) if "session=eth" in path else (
         200, {"x-bars-edge": "tier"}, json.dumps({"bars": [], "no_data": True}).encode())
     run, made = _main_begins(monkeypatch, on, table, door)
-    assert run.tfs == ("5",) and run.read_tfs == ("eth/60", "eth/30", "eth/15", "eth/5", "eth/1", "5")
+    assert run.tfs == ("5",) and run.read_tfs == ("5", "eth/60", "eth/30", "eth/15", "eth/5", "eth/1"), "a trading night"
     assert run.reader.total == 3 + 15 and run._eth_owed and run._todo == ["5"]
-    run.reader.wait("5", 1e9)                                               # (the `e` packs' reads, then the main pack's)
+    run.reader.wait("eth/5", 1e9)                                           # (the main pack's reads, then four `e` packs')
     assert run.reader.answer("5", "AAA") is not None and run.reader.answer("eth/5", "AAA").ok
     run._budget_left, run.report["5"] = 0.0, {"result": "the main build's own line"}      # the main build spent its budget
     run.close()                                                             # the main build is over
@@ -931,15 +931,43 @@ def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(mon
         assert "eth" not in state["published"], "no main republish this turn: nothing for the `e` packs to follow"
 
 
-def test_G12_the_daily_is_read_first_then_the_e_packs_then_the_main_intraday_packs_by_a_variable(monkeypatch):
+def test_G12_the_order_is_the_nights_the_main_packs_before_the_e_packs_unless_the_night_is_closed(monkeypatch):
+    from api.services import ffseed_intraday
     by = {"ext/5": [], "eth/1": [], "5": [], "eth/5": [], "60": [], "eth/60": [], "D": [], "ext/D": [], "30": []}
-    assert sv.ORDER == ("D", "eth", "main", "ext") and sv.order() == sv.ORDER
-    assert sv.read_order(by) == ("D", "eth/60", "eth/5", "eth/1", "60", "30", "5", "ext/D", "ext/5")
-    assert sv.ETH_READ_ORDER == ("60", "30", "15", "5", "1")
-    monkeypatch.setenv("FFSEED_SERVED_ORDER", "main, ETH")                    # the order as it was before the `e` packs
-    assert sv.order() == ("main", "eth", "D", "ext")
-    assert sv.read_order(by) == ("60", "D", "30", "5", "eth/60", "eth/5", "eth/1", "ext/D", "ext/5")
+    gap = float(ffseed_intraday.gap_end(ASOF))
+    assert sv.ORDER == ("D", "eth", "main", "ext") and sv.ORDER_TRADING == ("D", "main", "eth", "ext")
+    assert sv.CLOSED_NIGHT_S == 12 * 3600 and sv.ETH_READ_ORDER == ("60", "30", "15", "5", "1")
+    # a trading night (this file's clock: seven and a half hours before the next extended open): the main packs first
+    assert not sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER_TRADING == sv.order()
+    assert sv.read_order(by, ASOF) == ("D", "60", "30", "5", "eth/60", "eth/5", "eth/1", "ext/D", "ext/5") == sv.read_order(by)
+    door = Door()
+    run = sv.Run(ASOF, "B", {"5": ["AAA"], "D": ["AAA"]}, how="dry", later={"eth/5": ["AAA"]}, threads=0, fetch=door.fetch,
+                 now=door.now, mono=door.mono, sleep=door.sleep, order=lambda a, syms: list(syms))
+    assert run.read_tfs == ("D", "5", "eth/5")
+    run.end()
+    # a closed night (twelve hours or more to the next extended open: a weekend, a holiday): the `e` packs first
+    monkeypatch.setattr(sv, "_wall", lambda: gap - 12 * 3600)
+    assert sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER and sv.order() == sv.ORDER_TRADING, "no night named: not closed"
+    assert sv.read_order(by, ASOF) == ("D", "eth/60", "eth/5", "eth/1", "60", "30", "5", "ext/D", "ext/5")
+    run = sv.Run(ASOF, "B", {"5": ["AAA"], "D": ["AAA"]}, how="dry", later={"eth/5": ["AAA"]}, threads=0, fetch=door.fetch,
+                 now=door.now, mono=door.mono, sleep=door.sleep, order=lambda a, syms: list(syms))
+    assert run.read_tfs == ("D", "eth/5", "5"), "a run reads in the order of ITS night"
+    run.end()
+    monkeypatch.setattr(sv, "_wall", lambda: gap - 12 * 3600 + 1)
+    assert not sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER_TRADING
+    # the variable, when set, is the order of every night
+    monkeypatch.setenv("FFSEED_SERVED_ORDER", "D, ETH, main")
+    assert sv.order(ASOF) == ("D", "eth", "main", "ext") == sv.order()
+    monkeypatch.setenv("FFSEED_SERVED_ORDER", "ext")
+    assert sv.order(ASOF) == ("ext", "D", "main", "eth"), "what the variable does not name follows in the night's own order"
+    monkeypatch.setenv("FFSEED_SERVED_ORDER", "main")
+    monkeypatch.setattr(sv, "_wall", lambda: gap - 12 * 3600)
+    assert sv.order(ASOF) == ("main", "D", "eth", "ext") and sv.read_order(by, ASOF)[:4] == ("60", "D", "30", "5")
     monkeypatch.setenv("FFSEED_SERVED_ORDER", "eth/5,d,60,bogus,eth/7,ext/d")
-    assert sv.order() == ("eth/5", "D", "60", "ext/D", "eth", "main", "ext")
-    assert sv.read_order(by) == ("eth/5", "D", "60", "ext/D", "eth/60", "eth/1", "30", "5", "ext/5")
+    assert sv.order(ASOF) == ("eth/5", "D", "60", "ext/D", "eth", "main", "ext")
+    assert sv.read_order(by, ASOF) == ("eth/5", "D", "60", "ext/D", "eth/60", "eth/1", "30", "5", "ext/5")
+    # a night that cannot be told is not closed
+    monkeypatch.delenv("FFSEED_SERVED_ORDER")
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: 1 / 0)
+    assert not sv.closed_night(ASOF) and sv.order(ASOF) == sv.ORDER_TRADING
     assert sv.Run._depth_of("eth/5") == 960 and sv.Run._depth_of("eth/60") == 600
