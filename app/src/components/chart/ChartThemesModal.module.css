@@ -15,6 +15,10 @@
   animation: fadeIn 130ms ease;
 }
 
+/* It takes the focus as the gallery opens; it is the scrim, not a control: no ring. */
+.backdrop:focus,
+.backdrop:focus-visible { outline: none; }
+
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .panel {

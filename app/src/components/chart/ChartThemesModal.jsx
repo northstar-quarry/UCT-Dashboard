@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../ui/UIcon'
 import { CHART_THEMES, THEME_FAMILIES } from './chartThemes'
 import { menusOfPage } from './menusOf'
+import useFocusTrap from '../mobile/useFocusTrap'
 import styles from './ChartThemesModal.module.css'
 
 // A fixed, idealized OHLC series (an uptrend with pullbacks so BOTH candle colors
@@ -132,15 +133,26 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
   }
   const famLabel = (id) => (THEME_FAMILIES.find(f => f.id === id) || {}).label || id
 
+  // Escape closes the gallery and nothing else. It is heard here BEFORE the window the gallery was opened from hears it: that window
+  // (Chart settings, a widget's settings) listens for Escape too, and used to close with it.
   useEffect(() => {
     if (!open) return
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.() } }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, onClose])
 
-  // Reset transient UI each open — but the apply scope persists (see above).
-  useEffect(() => { if (open) { setFamily('all'); setQuery('') } }, [open])
+  // It lies over the page: the focus comes in, Tab stays in, and closing it gives the focus back.
+  const layer = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const back = document.activeElement
+    layer.current?.focus({ preventScroll: true })
+    return () => { if (back?.isConnected) back.focus?.({ preventScroll: true }) }
+  }, [open])
+  useFocusTrap(open, layer)
+
+  // The family and the search start afresh each time (ChartThemesDoor draws it anew); the apply scope persists (see above).
   // A scope is only honored when the surface actually supports it — clamp at read
   // time so a stale scope can never fall through to the wrong target.
   const effScope = isBoard ? 'allwidgets'
@@ -159,7 +171,7 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
   const pick = (theme) => { onApply?.(theme, effScope); onClose?.() }
 
   return createPortal(
-    <div className={styles.backdrop} data-uct-theme-gallery data-menus={menus} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label={isWidget ? 'UCT Themes' : 'UCT Chart Themes'}>
+    <div ref={layer} tabIndex={-1} className={styles.backdrop} data-uct-theme-gallery data-menus={menus} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label={isWidget ? 'UCT Themes' : 'UCT Chart Themes'}>
       <div className={styles.panel} style={(!menus && themeVars) || undefined} onMouseDown={(e) => e.stopPropagation()}>
         <div className={styles.header}>
           <div className={styles.titleWrap}>

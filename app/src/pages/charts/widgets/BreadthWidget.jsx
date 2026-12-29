@@ -44,7 +44,8 @@ import {
 import styles from './BreadthWidget.module.css'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
-const TickListMenu = lazy(() => import('./TickListMenu'))   // it comes with the first press
+const TickListMenu = lazy(() => import('./TickListMenu'))   // in no page's first load; fetched ahead of the press that opens it
+const fetchList = () => { TickListMenu.load().catch(() => {}) }
 
 const fetcher = (url) => fetch(url).then(r => r.json())
 
@@ -426,6 +427,7 @@ export default function BreadthWidget({
     ...(view === 'heatmap' ? [{ label: 'Choose readings', icon: 'columns', line: true, run: el => setChoosing(el) }] : []),
   ]), [card, view, trend, setView])
   useCardMenu(cardItems)
+  useEffect(() => { if (card) fetchList() }, [card])
 
   return (
     <div ref={rootRef} className={`${styles.root}${card ? ' ' + styles.onCard : ''}`} style={bwStyle}>
@@ -496,6 +498,7 @@ export default function BreadthWidget({
         <button
           type="button"
           className={`${styles.iconBtn}${choosing ? ' ' + styles.iconBtnActive : ''}`} aria-haspopup="menu" aria-expanded={Boolean(choosing)}
+          onPointerEnter={fetchList} onFocus={fetchList}
           onClick={(e) => { const el = e.currentTarget; setChoosing(o => (o ? null : el)) }} title="Add / remove readings" aria-label="Add or remove readings"
         ><UIcon name="plus" size={14} /></button>
         )}

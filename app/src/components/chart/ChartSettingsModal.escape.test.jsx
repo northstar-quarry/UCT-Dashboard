@@ -8,7 +8,7 @@
 // window listener ignored that and closed Chart Settings too, so a member backing out of
 // naming a template lost the whole panel. A handled Escape is now left alone.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react'
 
 vi.mock('../../hooks/useUserDefinitions', () => ({
   useUserDefinitions: () => ({ rows: [], isLoading: false, error: null, refresh: () => {} }),
@@ -36,6 +36,28 @@ describe('Escape inside a template name field', () => {
     fireEvent.keyDown(input, { key: 'Escape' })
     expect(screen.queryByLabelText('Template name')).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  // Both windows listen on `window`, and the settings came first: Escape in the gallery used to close the two of them.
+  it('in the gallery of color themes closes the gallery, and gives the focus back', async () => {
+    const onClose = vi.fn()
+    render(<ChartSettingsModal open settings={mergeChartSettings(null)} onChange={vi.fn()} onClose={onClose} />)
+    const door = screen.getByRole('button', { name: 'Color themes' })
+    act(() => door.focus())
+    fireEvent.click(door)
+    const gallery = await screen.findByRole('dialog', { name: 'UCT Chart Themes' })
+    expect(gallery.contains(document.activeElement)).toBe(true)
+    // Tab stays in it: from the last control on to the first.
+    const all = [...gallery.querySelectorAll('button:not([disabled]), input')]
+    act(() => all.at(-1).focus())
+    fireEvent.keyDown(document.activeElement, { key: 'Tab' })
+    expect(document.activeElement).toBe(all[0])
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'UCT Chart Themes' })).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(door)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('CONTROL — an unhandled Escape still closes it', () => {

@@ -18,7 +18,7 @@
  */
 import BasicLookSettings from '../density/BasicLookSettings'
 import { basicLookStyle } from '../density/basicLookStyle'
-import { Suspense, useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { fetchSnapshot } from './widgetSnapshotFetcher'
 import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
@@ -33,7 +33,8 @@ import { INDEXES_URL, indexesUpdated, buildIndexesCapture } from './captures/ind
 import lazy from '../../../utils/lazyWithRetry'
 import styles from './IndexesWidget.module.css'
 
-const TickListMenu = lazy(() => import('./TickListMenu'))   // it comes with the first press
+const TickListMenu = lazy(() => import('./TickListMenu'))   // in no page's first load; fetched ahead of the press that opens it
+const fetchList = () => { TickListMenu.load().catch(() => {}) }
 
 // ⭐ The fetcher stamps the moment the payload LANDED. `/api/snapshot` carries
 // no timestamp of its own and the footer must always show a time, so the stamp
@@ -84,6 +85,7 @@ export default function IndexesWidget({
   }, [opts, onOptsChange, hidden])
   const cardItems = useMemo(() => (card ? [{ label: 'Choose indexes', icon: 'columns', run: el => setChoosing(el) }] : null), [card])
   useCardMenu(cardItems)
+  useEffect(() => { if (card) fetchList() }, [card])
 
   // The rows on screen. Frozen mode renders the captured array verbatim; live
   // mode derives them from the snapshot. ONE array feeds the render AND the
