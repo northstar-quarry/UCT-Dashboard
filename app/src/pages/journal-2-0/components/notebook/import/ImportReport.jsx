@@ -20,11 +20,11 @@ function whyNote(reason) {
 // there are, so a 3,000-picture failure never renders 3,000 rows and never hides the count.
 const REPORT_LIST_CAP = 50
 
-function ReportList({ items, keyOf, renderItem }) {
+function ReportList({ items, keyOf, renderItem, links = false }) {
   const shown = items.slice(0, REPORT_LIST_CAP)
   const more = items.length - shown.length
   return (
-    <ul className={styles.lines}>
+    <ul className={links ? `${styles.lines} ${styles.withLinks}` : styles.lines}>
       {shown.map((item, i) => <li key={keyOf(item, i)}>{renderItem(item)}</li>)}
       {more > 0 && <li>and {more} more</li>}
     </ul>
@@ -168,7 +168,7 @@ export default function ImportReport({ result, kind, docs, folders, arrived, att
 
       {result.notices?.length > 0 && (
         <Part title="Couldn't be copied">
-          <ReportList items={result.notices} keyOf={(n, i) => `${n.importKey}-${i}`} renderItem={(n) => (
+          <ReportList links items={result.notices} keyOf={(n, i) => `${n.importKey}-${i}`} renderItem={(n) => (
             <>
               <b>{n.note}</b>: {importNoticeText({ reason: n.reason, name: n.name, attempts: MEDIA_RETRY_MAX_ATTEMPTS })}
               {n.sourceUrl && <> <a className={p.link} href={n.sourceUrl} target="_blank" rel="noopener noreferrer">{OPEN_ORIGINAL}</a></>}

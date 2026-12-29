@@ -169,6 +169,10 @@
   .pick {
     min-height: var(--tap-min);
   }
+  /* A link at the end of each line: a finger apart. */
+  .withLinks li {
+    min-height: var(--tap-min);
+  }
   .notesList {
     max-height: max(240px, 100dvh - 400px);
   }

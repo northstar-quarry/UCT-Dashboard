@@ -82,9 +82,11 @@
 @media (max-width: 1024px) {
   .page { padding-inline: 0; }   /* the page around it has its margin */
   :is(.value, .few > summary, .reveal > summary)::after { content: ''; position: absolute; inset: -14px -6px; }   /* one line high, pressed as 44 */
-  .citations .link { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
-  .notes .link { position: relative; }
-  .notes .link::after { content: ''; position: absolute; inset: -14px -6px; }   /* in a sentence: the line stays as it is */
+  /* Several links in a run wrap onto lines of their own: those keep a finger apart. */
+  .citations .link, .notes:not(.sentence) .link { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
+  /* One link in a sentence: the line stays as high as its words, the finger's room lies over it. */
+  .sentence .link { position: relative; }
+  .sentence .link::after { content: ''; position: absolute; inset: -14px -6px; }
 }
 @media (max-width: 640px) {
   .page { padding-block: 8px 20px; }

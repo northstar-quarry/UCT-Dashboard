@@ -272,7 +272,7 @@ export default function MyPlaybook({ onSaveSnapshot = defaultSaveSnapshot }) {
                 {!setups.length && <Nothing data-testid="playbook-empty">Tag a closed trade with a setup and it appears here.</Nothing>}
                 {setups.length > 0 && !anyNotes && <Notes>Notes you link to a trade show under its setup.</Notes>}
                 {untagged > 0 && (
-                  <p className={styles.notes} data-testid="playbook-untagged">
+                  <p className={`${styles.notes} ${styles.sentence}`} data-testid="playbook-untagged">
                     {untagged} closed trade{untagged === 1 ? ' has' : 's have'} no setup and {untagged === 1 ? 'is' : 'are'} not here. <Link className={styles.link} to="/journal/trades?seg=closed">Give them a setup</Link>
                   </p>
                 )}
