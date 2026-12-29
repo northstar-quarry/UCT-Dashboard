@@ -764,11 +764,11 @@ grain" above), `ended:ended-unsettled`, `no-completed` ...). From outside:
 `python tools/ffseed_wm_parity.py --packs --symbols KO,XOM` prints the same count and compares the device's answer
 (this build's D pack record with the pack's bars laid over, through the shipped `resample.js`) with what a chart holds.
 
-(2026-12-30, `FFSEED_WM_LEFT_OUT`, off until armed) A name bars-api's export published no rows of may still have a record: the
-export states the rows `/api/bars` answers of it apart (`wm-served/<tf>.left-out.ffs`), and the W / M step proves them like the
+(2026-12-30, `FFSEED_WM_LEFT_OUT`, off until armed) A name bars-api's export left out for a session without a trade in the period
+in progress may still have a record: the export states the rows `/api/bars` answers of it apart (`wm-served/<tf>.left-out.ffs`), and the W / M step proves them like the
 others (`api/services/ffseed_wm_left_out.py`). Nothing in the format changes and a device cannot tell such a record from the
-others: its `series_from` is the `history_rev` bars-api stated with those rows, `ended` where its series ended before the as-of
-session. The candle of the period in progress is never in it: the device draws it from its daily.
+others: its `series_from` is the `history_rev` bars-api stated with those rows. The candle of the period in progress is never in
+it: the device draws it from its daily.
 
 **The daily delta** is one merged row per symbol per night (the new session's bar, plus any bar the serve path
 changed: a corrections-ledger edit, a healed split); a symbol named in the base manifest's `splits` is a whole

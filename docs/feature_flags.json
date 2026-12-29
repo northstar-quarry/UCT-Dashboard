@@ -4849,6 +4849,22 @@
       "owner_decision": "2026-11-16: built dark as plan item 7. The 2026-11-13 design chose fail-fast; holding a read was put to the owner on 2026-11-15 as a reversal of that call. Arm on web-front only after a measured web restart on production.",
       "note": "Seconds a GET or HEAD with no body may wait for web after its CONNECTION to web failed (nothing was sent), retried every 0.4 to 0.9 s, capped at 90. Never held: any write, /api/stream/*, /api/live-prices, /api/live/*, /api/bars*, /api/health. At most FRONT_HOLD_MAX requests are held at once; the rest fail fast. A held answer carries X-UCT-Front-Held (ms) and is web's fresh answer, late, not a stored copy. Way back: unset it on web-front (a web-front release has no gap). Rails: tests/test_front_app.py (holding section), 7 of 7 mutations caught."
     },
+    "FFSEED_WM_LEFT_OUT": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_wm_left_out.py::mode, read at each W / M step of a build (ffseed_wm_exceptions._packs -> load) on the worker",
+      "kind": "mode",
+      "status": "dark",
+      "since": "2026-12-30",
+      "default": "unset = 0 (off: the second pack is not read, the W / M packs are byte for byte what they were)",
+      "values": [
+        "0",
+        "dry",
+        "1"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after its independent review and a dry night: THE WEEKS AND MONTHS OF THE NAMES bars-api'S EXPORT LEAVES OUT (api/services/ffseed_wm_left_out.py). 979 of the 12,955 names the search lists had no weekly device copy on 2026-12-29 and 1,284 no monthly one, most of them thin names: a session without a trade in the running week or month is a hole in the daily, so bars-api's evening export could not vouch for the period in progress and left the name out whole; each of their weekly and monthly presses waits for the network. The export (api/services/wm_served.py, always, no switch) now writes the rows /api/bars answers of such a name to a second pack, wm-served/<tf>.left-out.ffs: its own store read only, no write, no request to anybody; the seconds it took and the bytes stand under `apart` in its [wm-served] line. dry / 1: the W / M step tries each name bars-api published no rows of on them, with the packs' own proof against the D pack of the build (daily + the shipped bars IS the server's answer for every completed period), and more: the server's candle of the period in progress must be the daily's own and is never shipped, one price scale, no recent split. dry names what would be added and why the rest would not, on [ffseed-wm-left-out] lines. Way back: 0, from the next build on; a device's W / M copy holds only beside the D copy of its own build."
+    },
     "FFSEED_ETH_EXT": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed_eth.py::ext_enabled, read per extended-hours publish (the worker's builder loop)",
@@ -4929,22 +4945,6 @@
       "where": [],
       "owner": "chart speed",
       "note": "DARK until one night's count is read (review of #6386, H1): the drain of the build's history asks (api/services/ffseed.py EVERY ASK IS A WARM THAT STARTED). A D copy packed PARTIAL for want of a proven start asks the history route's deep warm (bars_fetch.history_warm_kick); only a warm that STARTED counts, and with this set to N seconds a name refused for want of a slot (2 slots, no wait) is queued. The builder loop's turn (drain_due, after its build, publish, W / M and share steps) starts ONE background drain only once the published manifest carries its W / M; it asks one name at a time (never more than one of the 2 deep-fill slots), pauses while a build or any other vendor pass runs (drain_paused: the build, the 1m pass, the 1m and extended post-market catch-ups, the 1m depth top-up; review of #6386, R2-2), and stops when the queue is empty or N s have passed (names left are asked again by the next build). Names no warm can prove are never asked (warm_can_prove: a floor-pinned stored daily, or a SPAC common: first stored row 8-183 days after the cached listing AND a units / warrants sibling (X.U, XU, X.WS, XWS) in the store that listed with it; the lag alone is asked, review of #6386, R2-1). COST armed: up to one deep daily read (Massive + the yfinance graft, up to 12,500 rows written) per queued name, main and ext packs (0754Z/0823Z logs: ~70 main + ~480-650 ext unproven, before the skip). BEFORE ARMING: read one night's '[ffseed] tf=D: ... no warm can prove (not asked), the deep warm started ..., ... wait for a slot (0 queued for the drain)' lines. ARM: railway variables --service worker --set FFSEED_ASK_HISTORY_DRAIN_S=10800 and a worker redeploy; read '[ffseed] history asks drained' and the history_proof count the next morning. ROLLBACK: unset (or 0): the next turn starts no drain; a running one ends at its deadline or the next worker deploy. Rails: tests/test_ffseed_start_from_served.py (A2-A5), tests/test_ffseed_drain_followups.py (R2-1, R2-2)."
-    },
-    "FFSEED_WM_LEFT_OUT": {
-      "repo": "uct-dashboard",
-      "read_at": "api/services/ffseed_wm_left_out.py::mode, read at each W / M step of a build (ffseed_wm_exceptions._packs -> load) on the worker",
-      "kind": "mode",
-      "status": "dark",
-      "since": "2026-12-30",
-      "default": "unset = 0 (off: the second pack is not read, the W / M packs are byte for byte what they were)",
-      "values": [
-        "0",
-        "dry",
-        "1"
-      ],
-      "where": [],
-      "owner": "chart speed",
-      "note": "DARK until armed after its independent review and a dry night: THE WEEKS AND MONTHS OF THE NAMES bars-api'S EXPORT LEAVES OUT (api/services/ffseed_wm_left_out.py). 979 of the 12,955 names the search lists had no weekly device copy on 2026-12-29 and 1,284 no monthly one, most of them thin names: a session without a trade in the running week or month is a hole in the daily, so bars-api's evening export could not vouch for the period in progress and left the name out whole; each of their weekly and monthly presses waits for the network. The export (api/services/wm_served.py, always, no switch) now writes the rows /api/bars answers of such a name to a second pack, wm-served/<tf>.left-out.ffs: its own store read only, no write, no request to anybody; the seconds it took and the bytes stand under `apart` in its [wm-served] line. dry / 1: the W / M step tries each name bars-api published no rows of on them, with the packs' own proof against the D pack of the build (daily + the shipped bars IS the server's answer for every completed period), and more: the server's candle of the period in progress must be the daily's own and is never shipped, one price scale, no recent split. dry names what would be added and why the rest would not, on [ffseed-wm-left-out] lines. Way back: 0, from the next build on; a device's W / M copy holds only beside the D copy of its own build."
     },
     "FFSEED_1M_DEPTH": {
       "repo": "uct-dashboard",

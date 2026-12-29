@@ -2,11 +2,11 @@
 armed).
 
 WHY. A W / M pack (ffseed_wm_exceptions) holds a ticker only where bars-api's export (wm_served) states its rows. In build
-20261229T0754Z 979 of the 12,955 names the search lists had no weekly copy and 1,284 no monthly one, most of them thin names:
-a session without a trade in the running week or month is a hole in the daily, so the export could not vouch for the period in
-progress and left the name out whole. Every W / M press on them waits for the server, though its answer is what the page draws.
-The export now publishes the rows `/api/bars` answers of such a name in a second pack (wm_served.APART_KEY). Nobody is asked
-for anything: no read, no vendor.
+20261229T0754Z it had stated nothing of 356 tickers with a whole daily copy for W and of 728 for M, mostly thin names: a session
+without a trade in the running week or month is a hole in the daily, so the export could not vouch for the period in progress
+and left the name out whole. Every W / M press on them waits for the server, though its answer is what the page draws. The
+export now publishes the rows `/api/bars` answers of such a name in a second pack (wm_served.APART_KEY). Nobody is asked for
+anything: no read, no vendor.
 
 THE PROOF is the packs' own, `ffseed_wm_exceptions.exceptions` against the D pack of the very build: daily + the bars shipped
 IS the server's answer for every completed period, and the server lacks no period the daily has. Periods before the answer's
@@ -19,7 +19,7 @@ first come from this worker's store, as in the packs: it answers a chart's older
   * ONE PRICE SCALE (`scale`): no STEP_ROWS periods in a row close more than STEP_TOL apart from the daily's. The server's
     rows may be on another scale (165 tickers, BARS_WM_BASIS_REPAIR); such a name has no copy until they are mended, and gets
     one the night after.
-  * a daily that ends on the session, or on the very day the export says the series ended;
+  * a daily that ends on the session (bars-api states no series here that ended before it);
   * no split in the vendor's recent list, which the packs' own rule allows on a second comparison.
 The record carries the server's `history_rev`, as every W / M record does: the first answer of another history replaces the
 device's copy (barStore reducer `histRose`), and the next evening's export states the new rows.
@@ -34,7 +34,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from api.services import ffseed_format as fmt
@@ -112,24 +111,23 @@ def _running(held: Optional[tuple], daily: dict, tf: str, running: int) -> Optio
     return "running"
 
 
-def proven(sym: str, tf: str, daily: dict, tail: dict, asof: str, *, ended: Optional[int] = None,
-           floor: Optional[str] = None) -> Tuple[Optional[List[dict]], str]:
+def proven(sym: str, tf: str, daily: dict, tail: dict, asof: str, floor: Optional[str] = None
+           ) -> Tuple[Optional[List[dict]], str]:
     """(the bars to ship, "ok") or (None, why not): the server's columns `tail` against the D pack's columns `daily` (THE
-    PROOF, the module doc). `ended`: the export's mark (unix s of the series' last session)."""
+    PROOF, the module doc)."""
     from api.services import ffseed_wm_exceptions as wx
     last, day, running = int(daily["t"][-1]), fmt._day_seconds(asof), wx._label(tf, asof)
     have, own = wx._rows(tail), wx.derive(daily, tf)
-    if ended is None:
-        if last != day:
-            return None, "daily-behind" if last < day else "daily-ahead"
-        if max(have) > running:
-            return None, "ahead"
-        why = _running(have.get(running), daily, tf, running)
-        if why:
-            return None, why
-    if stepped(have, own, running if ended is None else max(own) + 1):
+    if last != day:
+        return None, "daily-behind" if last < day else "daily-ahead"
+    if max(have) > running:
+        return None, "ahead"
+    why = _running(have.get(running), daily, tf, running)
+    if why:
+        return None, why
+    if stepped(have, own, running):
         return None, "scale"
-    return wx.exceptions(sym, tf, daily, tail, running, older=_older, ended=ended, floor=floor)
+    return wx.exceptions(sym, tf, daily, tail, running, older=_older, floor=floor)
 
 
 class LeftOut:
@@ -159,24 +157,23 @@ class LeftOut:
             self._main.add((tf, sym))
 
     def take(self, tf: str, sym: str, daily: dict, *, split: bool = False, floor: Optional[str] = None,
-             main: bool = False) -> Optional[Tuple[List[dict], Optional[int], int, str]]:
-        """What the pack may ship of `sym`: (its bars, the last session of a series that ended or None, the server's
-        `history_rev`, the server's first period); None where it is not proven, and always in dry (`said` has the word on
-        each). Raises where the bars cannot be packed."""
+             main: bool = False) -> Optional[Tuple[List[dict], int, str]]:
+        """What the pack may ship of `sym`: (its bars, the server's `history_rev`, the server's first period); None where it is
+        not proven, and always in dry (`said` has the word on each). Raises where the bars cannot be packed."""
         from api.services import ffseed_wm_exceptions as wx
         data, tr = self._packs[tf]
-        rev, ended = (tr.get("series_from") or {}).get(sym), (tr.get("ended") or {}).get(sym)
+        rev = (tr.get("series_from") or {}).get(sym)
         if split or rev is None:
             return self.note(tf, sym, "split" if split else "no-rev", main)
         tail = fmt.decode_symbol_fast(data, tr, sym)
-        rows, why = proven(sym, tf, daily, tail, self.asof, ended=ended, floor=floor)
+        rows, why = proven(sym, tf, daily, tail, self.asof, floor)
         since = fmt.iso_of_day_seconds(tr["symbols"][sym][fmt.ENTRY_FIELDS.index("first")] + fmt.t_base_of(tr, sym))
         if rows is not None:
             self._made[tf].add_served(sym, rows, compared_from=since)
             now_in = wx._label(tf, self.asof)
-            self._volume[tf] += ended is None and wx._rows(tail)[now_in] != wx.derive(daily, tf)[now_in]
+            self._volume[tf] += wx._rows(tail)[now_in] != wx.derive(daily, tf)[now_in]
         self.note(tf, sym, why, main)
-        return None if rows is None or self.dry else (rows, ended, rev, since)
+        return None if rows is None or self.dry else (rows, rev, since)
 
     def close(self, build: str) -> None:
         """The packs are built: one line a timeframe with the counts, then every name. Never raises."""

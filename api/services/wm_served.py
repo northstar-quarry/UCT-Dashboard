@@ -28,17 +28,17 @@ where it told none, `error-<Type>` for a row the pack cannot hold; a series that
 build names it beside each main ticker it leaves out (ffseed_wm_exceptions `main`). Best effort: a failed write is
 logged and the packs are published all the same.
 
-⭐ (2026-12-30) THE ROWS OF A TICKER LEFT OUT ALL THE SAME (`APART_KEY`, `wm-served/<tf>.left-out.ffs`: a second pack a
-timeframe). In build 20261229T0754Z 979 listed names had no device W and 1,284 no M, most of them because of the period IN
-PROGRESS alone: a session without a trade in it is a hole in the daily (`overlay-daily-hole`), so the overlay refuses it.
-Their completed weeks and months are not in doubt, and /api/bars answers them. So for the reasons in `ANSWERED` the rows the
-serve path answers are published apart (`answered`: its own steps, without their writes; the period in progress as stored).
-Nothing is claimed of them here: the seed build proves each against its own daily, behind a switch of its own
-(ffseed_wm_left_out, FFSEED_WM_LEFT_OUT, off), and nobody else reads this pack. Best effort too: whatever goes wrong with it
-is counted (`apart` in the log line, with the seconds it took) and costs the two packs above nothing.
+⭐ (2026-12-30) THE ROWS OF A TICKER LEFT OUT FOR A HOLE IN ITS DAILY (`APART_KEY`, `wm-served/<tf>.left-out.ffs`: a second pack a
+timeframe). In build 20261229T0754Z this export had stated nothing of 356 tickers with a whole daily for W and of 728 for M; of
+the 42 on the main list 37 for the period IN PROGRESS alone: a session without a trade in it is a hole in the daily
+(`overlay-daily-hole`), so the overlay refuses it. Their completed periods are not in doubt, and /api/bars answers them. So the
+rows the serve path answers are published apart (`answered`: its own steps, without their writes; the period in progress as
+stored). Nothing is claimed of them here: the seed build proves each against its own daily, behind a switch of its own
+(ffseed_wm_left_out, FFSEED_WM_LEFT_OUT, off), and nobody else reads this pack. Every other reason stays without rows: a stored
+candle past the daily's cannot be its candle, and a series that ended before a correction was written is answered as stored
+first and corrected after. Best effort too: whatever goes wrong with it is counted (`apart` in the log line, with the seconds
+it took) and costs the two packs above nothing.
 
-READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
-20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
 """
 from __future__ import annotations
 
@@ -52,11 +52,8 @@ from typing import Callable, Iterable, List, Optional, Tuple
 _log = logging.getLogger(__name__)
 KEY = "wm-served/{tf}.ffs"
 LEFT_KEY = "wm-served/left-out.json"   # why each ticker of the roster is in no pack (see the header)
-APART_KEY = "wm-served/{tf}.left-out.ffs"   # the rows /api/bars answers of those left out for a reason of `ANSWERED`
-#: Reasons that leave the completed periods as good as they were: the period in progress is in doubt (the overlay's rules but
-#: another price basis or an error), or a correction is still to be written by the first read (`answered` holds it).
-ANSWERED = frozenset({"overlay-daily-hole", "overlay-no-period", "overlay-tail-period", "overlay-ahead-range",
-                      "overlay-ahead-volume", "ended-unsettled"})
+APART_KEY = "wm-served/{tf}.left-out.ffs"  # the rows /api/bars answers of those left out as `ANSWERED` (see the header)
+ANSWERED = "overlay-daily-hole"
 APART_NAMED = 40                       # the log line names so many a reason
 DEEPEST = {"W": 4000, "M": 1200}      # as deep as a view asks (`bars=`): a longer series is read at both depths (`answered`)
 READY_MIN = 20 * 60 + 45          # ET: the live daily poll's window has closed, and the split pass begun at 20:00 is over
@@ -198,9 +195,8 @@ def _told(before: dict, after: dict) -> Optional[str]:
     return next((k for k in new if k.startswith("overlay-")), new[0] if new else None)
 
 
-def _add_apart(pb, sym: str, tf: str, end: Optional[int], apart: dict) -> None:
+def _add_apart(pb, sym: str, tf: str, apart: dict) -> None:
     """Add the rows /api/bars answers of a ticker in no pack to the second pack `pb` (APART_KEY). Never raises."""
-    from api.services import ffseed_format as fmt
     t0 = time.monotonic()
     apart["tried"] += 1
     try:
@@ -208,8 +204,6 @@ def _add_apart(pb, sym: str, tf: str, end: Optional[int], apart: dict) -> None:
         if rows:
             pb.add_served(sym, rows)
             pb.mark_series_from(sym, said)
-            if end is not None:
-                pb.mark_ended(sym, fmt._day_seconds(f"{str(end)[:4]}-{str(end)[4:6]}-{str(end)[6:]}"))
     except Exception as e:  # noqa: BLE001 - it is left out here too
         rows, said = None, f"error-{type(e).__name__}"
     if not rows:
@@ -269,8 +263,8 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
                 else:
                     why = _told(told, stats["why"]) or "no-rows"
                     left[tf][str(sym).upper()] = ("ended:" if end is not None else "") + why
-                    if why in ANSWERED:
-                        _add_apart(more[tf], sym, tf, end, apart)
+                    if why == ANSWERED:
+                        _add_apart(more[tf], sym, tf, apart)
             except Exception as e:  # noqa: BLE001 - one ticker never ends the night; it is left out
                 stats["failed"] += 1
                 left[tf][str(sym).upper()] = ("ended:" if end is not None else "") + f"error-{type(e).__name__}"

@@ -2,14 +2,14 @@
 /api/bars answers of them in a second pack (api/services/wm_served.py), the worker proves them against its D pack
 (api/services/ffseed_wm_left_out.py).
 
-  X1 the rows of the second pack are /api/bars' own answer (`_get_bars_inner` itself, field by field), whatever the reason
+  X1 the rows of the second pack are /api/bars' own answer (`_get_bars_inner` itself, field by field)
   X2 they are read: nothing is written, no job begins, no provider is asked
-  X3 only for a reason that leaves the completed periods alone
+  X3 only for a hole in the daily
   X4 whatever goes wrong with them, the two packs and the reasons are the same bytes
   X5 they are out before the packs a reader waits for
   X6 a series longer than the page's first read: the same rows at the deepest a view asks, or it is left out and named
   P1 the candle of the period in progress: the daily's own, or the name stays out, counted by what the server has instead
-  P2 another price scale   P3 a period the server lacks   P4 a series that ended, a daily of another day
+  P2 another price scale   P3 a period the server lacks   P4 a daily of another day
   P5 older periods are the worker's own
   B1 only "1" changes a pack; dry says what it would add, name by name
   B2 through the export and the build, a device draws what /api/bars answers
@@ -61,8 +61,11 @@ def _second(r2, tf):  # noqa: F811
     return data, fmt.read_trailer(data)
 
 
+STATED = {"HOLE", "FROZEN"}
+
+
 def _all_the_reasons():
-    """A name for each reason whose rows are stated: {name: the reason}."""
+    """Names the export leaves out, {name: its reason}; the rows of `STATED` are stated apart."""
     _thin("HOLE")
     # ... and with a completed week and month frozen as their first days, which the answer corrects from the daily
     _thin("FROZEN", spoil=lambda tf, i, p: p["t"] in ("2026-11-13", "2026-10-01") and p.update(
@@ -74,7 +77,7 @@ def _all_the_reasons():
             last = _resample(tf, daily)[-1]
             _put(sym, tf, {**last, "t": after} if k is None else {**last, **{x: last[x] + n for x, n in k.items()}})
     return {"HOLE": "overlay-daily-hole", "FROZEN": "overlay-daily-hole", "UNSET": "ended:ended-unsettled",
-            "RANGE": "overlay-ahead-range", "SHARES": "overlay-ahead-volume", "LATER": "overlay-tail-period"}
+            "RANGE": "overlay-ahead-range", "SHARES": "overlay-ahead-volume", "LATER": "overlay-daily-empty"}
 
 
 # ---- bars-api's side
@@ -85,21 +88,20 @@ def test_X1_the_rows_are_the_answer_of_api_bars_itself(r2, page, monkeypatch, so
     _seed("AAA", spoil=_old)
     st = _export(["AAA", *why])
     assert {k: v for k, v in json.loads(r2[wm_served.LEFT_KEY]).items() if k != "asof"} == {tf: why for tf in TFS}
-    rev = {(s, tf): wm_served.history_rev(s, tf, []) for s in why for tf in TFS}
+    rev = {(s, tf): wm_served.history_rev(s, tf, []) for s in STATED for tf in TFS}
     for tf in TFS:
         data, tr = _second(r2, tf)
-        assert set(tr["symbols"]) == set(why) and tr["asof"] == WED.isoformat() and tr["tf"] == tf
-        assert tr["ended"] == {"UNSET": fmt._day_seconds(NOV04.isoformat())}
-        assert tr["series_from"] == {s: rev[s, tf] for s in why}
-        assert st["apart"][tf] == {"symbols": len(why), "bytes": len(data)}
+        assert set(tr["symbols"]) == STATED and tr["asof"] == WED.isoformat() and tr["tf"] == tf and "ended" not in tr
+        assert tr["series_from"] == {s: rev[s, tf] for s in STATED}
+        assert st["apart"][tf] == {"symbols": 2, "bytes": len(data)}
         corrected = set()
-        for s in why:
+        for s in STATED:
             stored = _rows(bf._fmt_sqlite_bars(bf.read_newest(s, tf, 600), tf, s))
             told = _rows(fmt.read_served(data, s))
             corrected |= {s} if told != stored else set()
             assert told == _rows(page(s, tf)), (s, tf)
-        assert corrected >= {"FROZEN", "UNSET"} and (len(corrected) > 2) == (source == "d"), "NON-VACUITY"
-    assert st["apart"]["tried"] == 2 * len(why) and st["apart"]["why"] == {} and st["apart"]["secs"] >= 0
+        assert corrected == ({"FROZEN"} if source == "stored" else STATED), "NON-VACUITY"
+    assert st["apart"]["tried"] == 4 and st["apart"]["why"] == {} and st["apart"]["secs"] >= 0
 
 
 def test_X2_nothing_is_written_and_nobody_asked(r2, store, monkeypatch):  # noqa: F811
@@ -109,11 +111,11 @@ def test_X2_nothing_is_written_and_nobody_asked(r2, store, monkeypatch):  # noqa
         monkeypatch.setattr(bf, name, lambda *a, _n=name, **k: pytest.fail(_n))
     before = list(bs._conn().iterdump())
     monkeypatch.setattr(ffseed, "WM_TAIL_READ", 10)          # (both depths are read)
-    assert _export(list(why))["apart"]["W"]["symbols"] == len(why)
+    assert _export(list(why))["apart"]["W"]["symbols"] == 2
     assert list(bs._conn().iterdump()) == before and store == [], "no write, no background job"
 
 
-def test_X3_only_where_the_completed_periods_are_not_in_doubt(r2, monkeypatch):  # noqa: F811
+def test_X3_only_for_a_hole_in_the_daily(r2, monkeypatch):  # noqa: F811
     _thin("HOLE")
     said = {*(f"overlay-{x}" for x in ffseed.OVERLAY_REASONS), "ended-unsettled", "basis-unknown", "stale-tail", "daily-behind",
             "moved", "pre-1970", "no-completed", None}
@@ -126,8 +128,7 @@ def test_X3_only_where_the_completed_periods_are_not_in_doubt(r2, monkeypatch): 
         st = _export(["HOLE"])
         assert ("HOLE" in _second(r2, "W")[1]["symbols"]) == (st["apart"]["tried"] == 2)
         taken |= {why} if st["apart"]["tried"] else set()
-    assert taken == {"overlay-daily-hole", "overlay-no-period", "overlay-tail-period", "overlay-ahead-range",
-                     "overlay-ahead-volume", "ended-unsettled"}
+    assert taken == {"overlay-daily-hole"}
     monkeypatch.undo()
     # no rows, a row before 1970, a history that moved while it was read
     assert wm_served.answered("NOBODY", "W") == (None, "no-rows") and wm_served.answered("HOLE", "W")[0]
@@ -249,12 +250,6 @@ def test_P2_another_price_scale(r2):  # noqa: F811
         got, why = _proven("SAN", "W", scaled(*at))
         assert why == "ok" and [b["t"] for b in got] == [rows[i]["t"] for i in at or (-2,)]
     assert _proven("SAN", "W", scaled(10, 11, 12, k=1.01))[1] == "ok", "a dividend's worth: the server's candles"
-    # a series that ended: its last period counts too
-    daily = _seed("ENDW", _daily(130, NOV04))
-    rows, end = _resample("W", daily), fmt._day_seconds(NOV04.isoformat())
-    n = len(rows)
-    assert _proven("ENDW", "W", scaled(n - 3, n - 2, n - 1), ended=end) == (None, "scale")
-    assert _proven("ENDW", "W", scaled(n - 2, n - 1), ended=end)[1] == "ok"
 
 
 def test_P3_a_period_the_server_lacks(r2):  # noqa: F811
@@ -268,23 +263,16 @@ def test_P3_a_period_the_server_lacks(r2):  # noqa: F811
     assert _proven("MUSA", "M", rows[:-2]) == (None, "running-absent"), "a table months behind"
 
 
-def test_P4_a_series_that_ended_and_a_daily_of_another_day(r2):  # noqa: F811
+def test_P4_a_daily_of_another_day(r2):  # noqa: F811
     for last, sym in ((NOV04, "ENDW"), (MON, "ENDS")):
         daily = _seed(sym, _daily(130, last))
-        end = fmt._day_seconds(last.isoformat())
         for tf in TFS:
-            rows = _resample(tf, daily)
-            rows[-1] = {**rows[-1], "h": rows[-1]["h"] + 1}
-            got, why = _proven(sym, tf, rows, ended=end)
-            assert why == "ok" and [b["t"] for b in got] == [rows[-1]["t"]], "through the period of its last session"
-            assert _proven(sym, tf, rows) == (None, "daily-behind"), "without the export's mark"
-            assert _proven(sym, tf, rows, ended=end - 86400) == (None, "ended-moved")
-        weeks = _resample("W", daily)
-        later = {**weeks[-1], "t": wx._iso(ffseed.wm_key_of("W", int((last + timedelta(days=7)).strftime("%Y%m%d"))))}
-        assert _proven(sym, "W", weeks + [later], ended=end) == (None, "ended-ahead")
-    d = _pack(["ENDS"])
-    cols = fmt.decode_symbol_fast(d, fmt.read_trailer(d), "ENDS")
-    assert lw.proven("ENDS", "W", cols, _cols("ENDS", "W", _resample("W", _daily(130, MON))), "2026-11-13") == (None, "daily-ahead")
+            assert _proven(sym, tf, _resample(tf, daily)) == (None, "daily-behind"), (sym, tf)
+            d = _pack([sym])
+            cols = fmt.decode_symbol_fast(d, fmt.read_trailer(d), sym)
+            before = (last - timedelta(days=3)).isoformat()
+            assert lw.proven(sym, tf, cols, _cols(sym, tf, _resample(tf, daily)), before) == (None, "daily-ahead")
+            assert lw.proven(sym, tf, cols, _cols(sym, tf, _resample(tf, daily)), last.isoformat())[1] == "ok", "CONTROL"
 
 
 def test_P5_older_periods_are_the_workers_own(r2):  # noqa: F811
@@ -308,26 +296,25 @@ def _lines(caplog):
     return [r.getMessage() for r in caplog.records if "[ffseed-wm-left-out]" in r.getMessage()]
 
 
+def _held_back(sym, how):
+    """A thin name whose stored candle of the period in progress is `how`: "own" (its daily's, the volume too), "other" (a
+    higher high than its daily's) or "behind" (its daily's, through the session before)."""
+    daily = _thin(sym)
+    for tf in TFS:
+        rows = _resample(tf, daily[:-1] if how == "behind" else daily)
+        _put(sym, tf, {**rows[-1], "h": rows[-1]["h"] + 9} if how == "other" else rows[-1])
+
+
 def test_B1_only_1_changes_a_pack_and_dry_names_what_it_would_add(r2, monkeypatch, caplog):  # noqa: F811
     _seed("AAA", spoil=_old)
-    for s in ("HOLE", "ALSO"):
-        _thin(s)
+    _thin("HOLE")                                             # (its stored rows hold the volume of the day its daily lacks)
+    for sym, how in (("ALSO", "own"), ("OTHER", "other"), ("BEHIND", "behind")):
+        _held_back(sym, how)
     daily = _seed("RANGE")
     for tf in TFS:
         last = _resample(tf, daily)[-1]
         _put("RANGE", tf, {**last, "h": last["h"] + 9})
-    last = _resample("W", _daily())[-1]
-    _put("ALSO", "W", {**last, "v": last["v"] + 9})
-    _seed("BASIS")
-    real = ffseed.wm_store_read
-
-    def read(sym, tf, *a, why=None, **k):
-        if sym != "BASIS":
-            return real(sym, tf, *a, why=why, **k)
-        why["overlay-basis"] = why.get("overlay-basis", 0) + 1
-        return [], 0, False
-    monkeypatch.setattr(ffseed, "wm_store_read", read)
-    names = ["AAA", "ALSO", "BASIS", "HOLE", "RANGE"]
+    names = ["AAA", "ALSO", "BEHIND", "HOLE", "OTHER", "RANGE"]
     old = _run(r2, names)
     assert all(set(old[tf][1]["symbols"]) == {"AAA"} for tf in TFS), "CONTROL"
     for word in ("0", "", "dry", "on", "true", "2"):
@@ -340,13 +327,14 @@ def test_B1_only_1_changes_a_pack_and_dry_names_what_it_would_add(r2, monkeypatc
         if word != "dry":
             assert said == [], word
             continue
-        assert len(said) == 8 and said[0].startswith(f"[ffseed-wm-left-out] dry build={BUILD} tf=W: bars-api states 3; "
-                                                     "2 would be added (")
+        assert len(said) == 10 and said[0].startswith(f"[ffseed-wm-left-out] dry build={BUILD} tf=W: bars-api states 4; "
+                                                      "2 would be added (")
         assert said[0].endswith(' bytes), 2 of them main, 1 with another volume in the period in progress; not: '
-                                '{"running": 1, "unstated-overlay-basis": 1}')
-        assert said[1:4] == ["[ffseed-wm-left-out] tf=W ok 1-2 of 2: ALSO HOLE",
-                             "[ffseed-wm-left-out] tf=W running 1-1 of 1: RANGE",
-                             "[ffseed-wm-left-out] tf=W unstated-overlay-basis 1-1 of 1: BASIS"]
+                                '{"running": 1, "running-behind": 1, "unstated-overlay-ahead-range": 1}')
+        assert said[1:5] == ["[ffseed-wm-left-out] tf=W ok 1-2 of 2: ALSO HOLE",
+                             "[ffseed-wm-left-out] tf=W running 1-1 of 1: OTHER",
+                             "[ffseed-wm-left-out] tf=W running-behind 1-1 of 1: BEHIND",
+                             "[ffseed-wm-left-out] tf=W unstated-overlay-ahead-range 1-1 of 1: RANGE"]
     monkeypatch.setenv(ENV, "1")
     monkeypatch.setattr(lw, "LINE", 1)
     caplog.clear()
@@ -354,9 +342,9 @@ def test_B1_only_1_changes_a_pack_and_dry_names_what_it_would_add(r2, monkeypatc
         got = _run(r2, names)
     assert all(set(got[tf][1]["symbols"]) == {"AAA", "ALSO", "HOLE"} for tf in TFS)
     said = _lines(caplog)
-    assert "tf=M: bars-api states 3; 2 added (" in said[5] and said[6:8] == [
+    assert "tf=M: bars-api states 4; 2 added (" in said[6] and said[7:9] == [
         "[ffseed-wm-left-out] tf=M ok 1-1 of 2: ALSO", "[ffseed-wm-left-out] tf=M ok 2-2 of 2: HOLE"]
-    assert "3 of 5 main tickers have a device copy" in caplog.text
+    assert "3 of 6 main tickers have a device copy" in caplog.text
 
 
 def test_B2_a_device_draws_what_api_bars_answers(r2, page, monkeypatch):  # noqa: F811
@@ -367,19 +355,17 @@ def test_B2_a_device_draws_what_api_bars_answers(r2, page, monkeypatch):  # noqa
     packs = _run(r2, ["AAA", *why])
     for tf in TFS:
         data, tr = packs[tf]
-        assert set(tr["symbols"]) == {"AAA", "HOLE", "FROZEN", "UNSET"}
-        assert tr["ended"] == {"UNSET": fmt._day_seconds(NOV04.isoformat())}
+        assert set(tr["symbols"]) == {"AAA", *STATED} and "ended" not in tr
         assert fmt.read_served(data, "AAA") == fmt.read_served(old[tf][0], "AAA")
-        for s in ("HOLE", "FROZEN", "UNSET"):
+        for s in STATED:
             assert tr["series_from"][s] == wm_served.history_rev(s, tf, [])
             server, device = _rows(page(s, tf)), _device(s, tf, packs)
             built = _rows(_resample(tf, fmt.read_served(_pack([s]), s)))
             assert s == "FROZEN" or server != built, ("NON-VACUITY", s, tf)
             now_in = max(server)
             assert device.keys() == server.keys()
-            assert {t for t in server if device[t] != server[t]} <= (set() if s == "UNSET" else {now_in}), (s, tf)
-            assert device[now_in][:4] == server[now_in][:4]
-            assert s == "UNSET" or now_in not in _rows(fmt.read_served(data, s))
+            assert {t: (device[t], server[t]) for t in server if t != now_in and device[t] != server[t]} == {}, (s, tf)
+            assert device[now_in][:4] == server[now_in][:4] and now_in not in _rows(fmt.read_served(data, s))
 
 
 @pytest.mark.parametrize("gone", ["absent", "of 2026-11-17", "error"])

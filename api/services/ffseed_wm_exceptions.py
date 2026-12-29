@@ -487,9 +487,7 @@ def _build(m, dailies, tails, splits, older, floor, left, deadline, jr, pbs, bou
                         got = apart.take(tf, sym, daily, split=to_polygon_symbol(sym).upper() in splits, floor=floor,
                                          main=main)
                         if got is not None:
-                            rows, end, rev, since = got
-                            if end is not None:
-                                pb.mark_ended(sym, end)
+                            rows, rev, since = got
                             st["bars"] += pb.add_served(sym, rows, compared_from=since)["bars"]
                             pb.mark_series_from(sym, rev)
                             why = "ok"
