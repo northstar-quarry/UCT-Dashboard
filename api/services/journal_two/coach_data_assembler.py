@@ -836,9 +836,10 @@ def _detect_recent_arcs(rolling_window_trades: list[dict], *, today_date) -> lis
         arcs.append((5, f"the last {len(last_15)} trades lost ${-made:,.0f} together"))
 
     # ── Detector E: regime-mismatch streak ──
-    hostile_regimes = [t for t in rolling_window_trades[-10:] if t.get("regime") in ("ORANGE", "RED")]
+    last_10 = rolling_window_trades[-10:]
+    hostile_regimes = [t for t in last_10 if t.get("regime") in ("ORANGE", "RED")]
     if len(hostile_regimes) >= 3:
-        arcs.append((4, f"{len(hostile_regimes)} of the last 10 trades were taken while the market regime was orange or red"))
+        arcs.append((4, f"{len(hostile_regimes)} of the last {len(last_10)} trades were taken while the market regime was orange or red"))
 
     # (Detector F: consecutive discipline-cap breaches — deferred; needs accountSize injection.)
 

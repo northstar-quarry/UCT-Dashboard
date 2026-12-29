@@ -362,6 +362,14 @@ def test_arc_days_since_last_winner(db_conn):
     assert any("no closing winner" in a.lower() or "no winner" in a.lower() for a in arcs), arcs
 
 
+def test_an_arc_counts_the_trades_there_are():
+    """"3 of the last 10 trades" was said to a member who has five."""
+    from api.services.journal_two import coach_data_assembler as assembler
+    trades = [{"result": "Win", "regime": r} for r in ("GREEN", "ORANGE", "GREEN", "RED", "ORANGE")]
+    assert assembler._detect_recent_arcs(trades, today_date=None) == [
+        "3 of the last 5 trades were taken while the market regime was orange or red"]
+
+
 def test_arc_cap_at_3(db_conn):
     """When more than 3 arcs could be reported, only the top 3 surface."""
     from api.services.journal_two import coach_data_assembler as assembler
