@@ -49,7 +49,7 @@ MEMBER_COLUMNS = frozenset({
     "user_id", "member_id", "owner_id", "owner_user_id", "author_id", "created_by", "subscriber_id", "viewer_id",
     "follower_id", "referred_user_id", "referrer_user_id", "owner", "by_user", "snaptrade_user_id", "sender_id",
     "mentioned_user_id", "added_by_user_id", "completed_by", "updated_by", "reviewed_by", "handled_by",
-    "hidden_by", "resolved_by", "decided_by", "verified_by",
+    "hidden_by", "resolved_by", "decided_by", "verified_by", "asked_by",
     # community.db's two-sided tables
     "actor_id", "target_user_id", "blocker_id", "blocked_id", "reporter_id",
 })
