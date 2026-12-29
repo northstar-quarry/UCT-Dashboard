@@ -248,7 +248,7 @@ function CreateAlertWindow({ start, onClose }) {
                   </label>
                 </div>
                 {cleanSym
-                  ? <IndicatorAlertPopover key={cleanSym} sym={cleanSym} onClose={onClose} embedded />
+                  ? <IndicatorAlertPopover key={cleanSym} sym={cleanSym} onClose={onClose} embedded embeddedFoot={<button type="button" className={s.ghost} onClick={onClose}>Close</button>} />
                   : <div className={s.hint}>Type a symbol to pick an indicator.</div>}
               </>
             )}

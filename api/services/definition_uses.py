@@ -179,15 +179,40 @@ def script_uses_of(definition: Any) -> list:
 
 #: (2026-12-29) what a pin of a program carries beside its address: a formula's tree, or a PROGRAM's source text
 # with the settings it is saved with (``settings``, what its own run is handed at its defaults)
-COPY_TREE, COPY_SOURCE, COPY_SETTINGS = "tree", "source", "settings"
-_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS)
+# and the other symbols, timeframes and UCT data it declares (``reads``, only when it declares any)
+COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS = "tree", "source", "settings", "reads"
+#: (2026-12-29) and the pinned copies that program was itself saved with (``uses``, only when it uses any): the copy
+#: computes the saved indicator, so it carries what that one computes from, as it stood when it was saved
+COPY_USES = "uses"
+#: ⭐⭐ (2026-12-29) and, on a FORMULA's copy, the comparison rule its source is computed under (``semantics``: 1 or 2,
+#: `ast_interpret.semantics_for`): a comparison with a bar that has no value is unknown under 2 and false under 1.
+#: The copy is computed as its source is, on the chart and here alike. ⚰️ Before it, the server computed every copy
+#: under 2 and the chart under 1: on a bar where a used ``close > sma(close, 50)`` had no average yet the chart handed
+#: the program 0 and an alert handed it nothing. A copy stored before this carries none and is computed under 2 by
+#: both (what the server always did, and what a formula saved from the builder is).
+COPY_SEMANTICS = "semantics"
+_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS)
+
+
+def semantics_of_copy(use: Mapping[str, Any]) -> int:
+    """The comparison rule one FORMULA copy is computed under: what it carries (1 or 2), else 2."""
+    from api.services import ast_interpret
+    held = use.get(COPY_SEMANTICS) if isinstance(use, Mapping) else None
+    return (ast_interpret.LEGACY_SEMANTICS if held == ast_interpret.LEGACY_SEMANTICS and not isinstance(held, bool)
+            else ast_interpret.SEMANTICS_UNKNOWN_PROPAGATES)
+#: how deep saved indicators are used: a program's own copies are layer 1, the copies inside one of them layer 2, ...
+MAX_USE_DEPTH = 3
+#: the lists of a program document that say what it reads beyond the chart's bars (`script_server_lane.script_reads`)
+READ_KINDS = ("symbols", "timeframes", "data")
+MAX_COPY_READS = 64
 MAX_COPY_SETTINGS = 64
 MAX_SETTING_TEXT = 400
 #: the stored plot styles of a program's output that is a number on each bar (`scriptDrawings.js::plotsFromScriptMeta`:
 #: line and value, histogram, area, step). A dotted line is stored as ``markers`` WITHOUT a ``marker`` glyph.
 _NUMBER_STYLES = ("line", "histogram", "area", "stepline")
-PROGRAM_NEEDS_OWN_BARS = ("a program uses a saved indicator that is computed from the chart's own bars. Read that in the "
-                          "program itself (its symbols, timeframes or data list) and do the rest of the maths there")
+PROGRAM_NEEDS_OWN_BARS = ("a program uses a saved formula that is computed from the chart's own bars and other symbols "
+                          "on the chart's timeframe. Read that in the program itself (its timeframes or data list) and do "
+                          "the rest of the maths there")
 
 
 def number_outputs(definition: Mapping[str, Any]) -> List[str]:
@@ -203,13 +228,28 @@ def number_outputs(definition: Mapping[str, Any]) -> List[str]:
     return keys
 
 
-def program_copy_hash(source: str, output: str, settings: Mapping[str, Any]) -> str:
+def copies_depth(uses: Any) -> int:
+    """How many layers of pinned copies a ``uses`` list holds: 0 for none, 1 for copies that use nothing themselves."""
+    held = [u for u in uses if isinstance(u, Mapping)] if isinstance(uses, list) else []
+    return 1 + max(copies_depth(u.get(COPY_USES)) for u in held) if held else 0
+
+
+def program_copy_hash(source: str, output: str, settings: Mapping[str, Any],
+                      reads: Optional[Mapping[str, Any]] = None, uses: Optional[list] = None) -> str:
     """What a copy of a PROGRAM computes: its source, its settings AND the output read from it (two outputs of one
-    source are two different columns, so two different hashes)."""
+    source are two different columns, so two different hashes), the reads it declares when it declares any, and the
+    copies it was saved with when it uses any (each by the name it is read by, its output and its own hash). A copy
+    without reads or copies hashes as it did before they were carried."""
     import hashlib
     import json
     from api.services import script_definitions
-    said = json.dumps([output, source, dict(settings or {})], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    parts: list = [output, source, dict(settings or {})]
+    if reads:
+        parts.append({k: list(v) for k, v in dict(reads).items()})
+    if uses:
+        parts.append({COPY_USES: [[str(u.get("alias")), str(u.get("output")), str(u.get("tree_hash"))]
+                                  for u in uses if isinstance(u, Mapping)]})
+    said = json.dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return script_definitions.HASH_PREFIX + hashlib.sha256(said.encode("utf-8")).hexdigest()
 
 
@@ -226,33 +266,83 @@ def _settings_ok(settings: Any) -> bool:
     return True
 
 
+def reads_of(compute: Any) -> dict:
+    """What a program document declares it reads beyond the chart's bars: ``{symbols, timeframes, data}``, each as the
+    document lists it, only the kinds it has."""
+    out: dict = {}
+    for kind in READ_KINDS:
+        held = compute.get(kind) if isinstance(compute, Mapping) else None
+        names = [v for v in held if isinstance(v, str) and v.strip()] if isinstance(held, list) else []
+        if names:
+            out[kind] = names
+    return out
+
+
+def _reads_ok(reads: Any) -> bool:
+    if not isinstance(reads, Mapping) or not reads or any(k not in READ_KINDS for k in reads):
+        return False
+    return all(isinstance(v, list) and 0 < len(v) <= MAX_COPY_READS
+               and all(isinstance(n, str) and n.strip() and len(n) <= MAX_ALIAS for n in v) for v in reads.values())
+
+
+def _held(names: Any) -> set:
+    return {n.strip().upper() for n in names if isinstance(n, str)} if isinstance(names, list) else set()
+
+
+def reads_not_listed(compute: Mapping[str, Any], reads: Mapping[str, Any]) -> List[str]:
+    """The reads of one copy that the program's OWN lists do not hold. The chart and the server fetch what a program's
+    document lists (`scriptReads.js::scriptReadsOf`, `script_server_lane.script_reads`), so a copy's reads are listed
+    there too, or its run is handed nothing for them."""
+    return [n for kind in READ_KINDS for n in (reads.get(kind) or [])
+            if isinstance(n, str) and n.strip().upper() not in _held(compute.get(kind))]
+
+
 def program_source(row: Mapping[str, Any], output: Optional[str]) -> tuple:
-    """``(output, source, settings)`` of a saved PROGRAM another program may use. RAISES ``UseRefused``, in a sentence.
+    """``(output, source, settings, reads, uses)`` of a saved PROGRAM another program may use. RAISES ``UseRefused``,
+    in a sentence.
+
+    ``uses``: the pinned copies it was itself saved with (its own ``compute.uses``, as stored), so the copy computes
+    what the saved indicator computes; at most ``MAX_USE_DEPTH`` layers of copies in the program that takes it.
+
+    ``reads``: the other symbols, timeframes and UCT data it declares (`reads_of`), carried with the copy and listed
+    in the document of the program that uses it, so they are fetched and supplied as its own are.
 
     ``settings``: what the program's own run is handed at the settings it is saved with
     (`alert_user_series.script_inputs_for`, the one reader), so the copy computes the saved indicator, as a formula's
     copy binds its settings at their defaults.
 
-    v1: the program stands on the chart's own bars (the chart fetches a program's other reads from the declaration of
-    the program it draws, which a copy is not part of) and uses no saved indicator itself."""
+    ⭐ (2026-12-29) A SYMBOL OR TIMEFRAME SETTING IS A READ TOO, AT THE CHOICE THE PROGRAM IS SAVED WITH: the reads are
+    those of the document as its own run makes it at its saved settings (`alert_user_series.script_document_at`, the
+    one rule), and ``settings`` hands the run that same choice. A copy has no settings panel, so it is the saved
+    indicator, as saved; a new choice saved there reaches the program that uses it through its update."""
     definition = row.get("definition") or {}
     name = _name_of(row)
     compute = definition.get("compute") or {}
     source = compute.get("source")
     if not isinstance(source, str) or not source.strip():
         raise UseRefused(f"{name} holds no program text")
-    reads = [f"{what} ({', '.join(str(v) for v in held)})"
-             for what, held in (("other symbols", compute.get("symbols")), ("other timeframes", compute.get("timeframes")),
-                                ("UCT data", compute.get("data"))) if isinstance(held, list) and held]
-    if any(isinstance(i, Mapping) and i.get("scriptRead") for i in definition.get("inputs") or []):
-        reads.append("a symbol or timeframe setting")
-    if reads:
-        raise UseRefused(f"{name} reads {' and '.join(reads)}; {PROGRAM_NEEDS_OWN_BARS}")
-    nested = [str(u.get("name") or u.get("alias")) for u in script_uses_of(definition)]
-    if nested or compute.get(SCRIPT_USES_KEY):
-        raise UseRefused(f"{name} itself uses saved indicators ({', '.join(nested) or 'its uses list'}); use those in "
-                         "this program directly")
     from api.services import alert_user_series as aus
+    at = aus.script_document_at(definition, None)
+    reads = reads_of(at.get("compute") or {})
+    if reads:
+        if not _reads_ok(reads):
+            raise UseRefused(f"{name} declares more reads than a copy can hold (at most {MAX_COPY_READS} of a kind)")
+        # a declaration no lane can supply at all (a spelling the store cannot hold, too many symbols, an unknown
+        # data id) is said now, in the lane's own sentence, never copied to stop every run of the program using it
+        from api.services import script_server_lane as ssl
+        why = ssl.read_refusal(at)
+        if why is not None:
+            raise UseRefused(f"{name} cannot be read here: {why.sentence}")
+    held = compute.get(SCRIPT_USES_KEY)
+    nested = script_uses_of(definition)
+    if held is not None and (not isinstance(held, list) or len(nested) != len(held)):
+        raise UseRefused(f"{name} holds a list of used indicators a copy cannot take; save {name} again")
+    deep = copies_depth(nested)
+    if deep + 1 > MAX_USE_DEPTH:
+        inner = ", ".join(str(u.get("name") or u.get("alias")) for u in nested)
+        raise UseRefused(f"{name} already uses saved indicators {deep} layers deep ({inner}), and a program reads "
+                         f"saved indicators at most {MAX_USE_DEPTH} layers deep; use {inner} in this program directly")
+    uses = copy.deepcopy(nested)
     settings = aus.script_inputs_for(definition, None)
     if not _settings_ok(settings):
         raise UseRefused(f"{name} has a setting a copy cannot hold (more than {MAX_COPY_SETTINGS} settings, or a text "
@@ -262,12 +352,12 @@ def program_source(row: Mapping[str, Any], output: Optional[str]) -> tuple:
         if not numbers:
             raise UseRefused(f"{name} has no output that is a number on each bar (a line, step, area, histogram or "
                              "value), so there is nothing in it for another program to read")
-        return numbers[0], source, settings
+        return numbers[0], source, settings, reads, uses
     if output not in numbers:
         every = [str(p.get("key")) for p in definition.get("plots") or [] if isinstance(p, Mapping) and p.get("key")]
         said = "is not a number on each bar" if output in every else "is not one of its outputs"
         raise UseRefused(f"{name}'s {output!r} {said} (its number outputs: {', '.join(numbers) or 'none'})")
-    return output, source, settings
+    return output, source, settings, reads, uses
 
 
 def copy_for_script(row: Mapping[str, Any], output: Optional[str]) -> dict:
@@ -277,10 +367,11 @@ def copy_for_script(row: Mapping[str, Any], output: Optional[str]) -> dict:
     from api.services import definition_recheck as dr
     kind = dr.lane_kind(row.get("definition") or {})
     if kind == "script":
-        out_key, source, settings = program_source(row, output)
+        out_key, source, settings, reads, uses = program_source(row, output)
         return {"def_id": str(row.get("def_id")), "version": int(row.get("version")), "output": out_key,
-                "tree_hash": program_copy_hash(source, out_key, settings), "name": _name_of(row),
-                COPY_SOURCE: source, COPY_SETTINGS: settings}
+                "tree_hash": program_copy_hash(source, out_key, settings, reads, uses), "name": _name_of(row),
+                COPY_SOURCE: source, COPY_SETTINGS: settings, **({COPY_READS: reads} if reads else {}),
+                **({COPY_USES: uses} if uses else {})}
     if kind != "ast":
         raise UseRefused(f"{_name_of(row)} is a pasted Pine script; a program can use a formula indicator or a "
                          "JavaScript indicator")
@@ -289,7 +380,12 @@ def copy_for_script(row: Mapping[str, Any], output: Optional[str]) -> dict:
     beyond = beyond_bars(tree)
     if beyond:
         raise UseRefused(f"{_name_of(row)} reads {beyond}; {PROGRAM_NEEDS_OWN_BARS}")
-    return {**pin_of(row, out_key, tree), COPY_TREE: tree}
+    # ⭐⭐ (2026-12-29) the other symbols it reads are carried with the copy and listed in the program that uses it
+    # (`check_script_uses`), so the chart and the server fetch them as they fetch the program's own
+    symbols = tree_symbols(tree)
+    from api.services import ast_interpret
+    return {**pin_of(row, out_key, tree), COPY_TREE: tree, **({COPY_READS: {"symbols": symbols}} if symbols else {}),
+            COPY_SEMANTICS: ast_interpret.semantics_for(row.get("definition") or {})}
 
 
 def _primary_output(row: Mapping[str, Any]) -> Optional[str]:
@@ -323,17 +419,28 @@ _BEYOND_WORDS = {"sym": "another symbol or a UCT data series", "tf": "a higher t
                  "ltf": "a lower timeframe", "tf_merge": "a higher timeframe"}
 
 
-def beyond_bars(tree: Any) -> Optional[str]:
-    """⭐⭐ (2026-12-29) What a tree reads BEYOND THE CHART'S OWN BARS, in the member's words, or None.
+def _symbol_beyond(ticker: str) -> Optional[str]:
+    """Why a copy cannot carry a read of ``ticker`` (as a formula's ``sym`` names it), in the member's words, or None
+    when it is a symbol the bar store may hold (`data_registry.check_symbol`, the answer a program's own ``symbols``
+    list is given). A UCT data series is said as one: a program reads that itself, with ``bar.data``."""
+    from api.services import data_registry, definition_conversation as dc
+    if data_registry.data_source(ticker) is not None or dc.script_data_read_known(ticker):
+        return f"{ticker}, a UCT data series"
+    verdict = data_registry.check_symbol(ticker)
+    if verdict.code:
+        return f"{ticker}, which cannot be read as another symbol ({str(verdict.sentence).rstrip('. ')})"
+    return None
 
-    A program computes a used indicator on the bars its chart draws, as one more of its reads. The chart fetches a
-    program's other symbols and timeframes from the program's OWN declaration (``symbols`` / ``timeframes`` / ``data``,
-    `scriptReads.js`), which a copied tree is not part of, so a copy that reads beyond the bars would be computed on
-    the server and wait on the chart for bars nobody fetched. Such a source is refused when the program is checked, by
-    what it reads. Own bars: the price fields and the bar's own calendar (`closedTable.json` ``series`` / ``clock``),
-    numbers, operators, functions and offsets. Iterative: a persisted tree is never walked by recursion."""
+
+def _walk_reads(tree: Any) -> tuple:
+    """``(why, symbols)`` of one tree, in ONE walk: what it reads that a copy cannot carry (the first found, in the
+    member's words, else None), and the other symbols it reads on the chart's timeframe (upper-cased, each once,
+    sorted: the formula lane upper-cases a ``sym`` before it looks its bars up). Iterative: a persisted tree is never
+    walked by recursion."""
     from api.services import ast_lint
     own = set(ast_lint.TABLE.get("series") or {}) | set(ast_lint.TABLE.get("clock") or {})
+    why: Optional[str] = None
+    symbols: set = set()
     stack = [tree]
     while stack:
         node = stack.pop()
@@ -343,14 +450,47 @@ def beyond_bars(tree: Any) -> Optional[str]:
         if not isinstance(node, Mapping):
             continue
         kind = node.get("type")
-        if kind not in _OWN_BAR_NODES:
-            if kind == "sym" and isinstance(node.get("value"), str):
-                return f"{node['value']}, {_BEYOND_WORDS['sym']}"
-            return _BEYOND_WORDS.get(str(kind), "something beyond the chart's own bars")
-        if kind == "series" and node.get("name") not in own:
-            return f"{node.get('name')}, which is not one of the chart's own bar fields"
+        if kind == "sym" and isinstance(node.get("value"), str) and node["value"].strip():
+            ticker = node["value"].strip().upper()
+            bad = _symbol_beyond(ticker)
+            if bad is None:
+                symbols.add(ticker)
+            why = why or bad
+        elif kind not in _OWN_BAR_NODES:
+            why = why or _BEYOND_WORDS.get(str(kind), "something beyond the chart's own bars")
+            continue
+        elif kind == "series" and node.get("name") not in own:
+            why = why or f"{node.get('name')}, which is not one of the chart's own bar fields"
         stack.extend(v for v in node.values() if isinstance(v, (list, Mapping)))
-    return None
+    if why is None:
+        from api.services import data_registry
+        most = int(data_registry.cross_context()["maxOtherSymbols"])
+        if len({data_registry.store_key(t) for t in symbols}) > most:
+            why = f"{len(symbols)} other symbols ({', '.join(sorted(symbols))}), and one indicator may read at most {most}"
+    return why, sorted(symbols)
+
+
+def beyond_bars(tree: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-29) What a tree reads that A COPY CANNOT CARRY, in the member's words, or None.
+
+    A program computes a used indicator on the bars its chart draws, as one more of its reads. The chart and the
+    server fetch what the program's OWN document lists (``symbols`` / ``timeframes`` / ``data``, `scriptReads.js`).
+
+    ⭐⭐ (2026-12-29) ANOTHER SYMBOL ON THE CHART'S TIMEFRAME IS CARRIED (``sym('QQQ', close)``): the copy lists it
+    (`tree_symbols`, ``reads.symbols``), the program that uses it lists it in its own ``symbols``
+    (`check_script_uses` holds it to that), and the formula lane finds its bars where it finds a program's own.
+    Still refused, by what it reads: a UCT data series (a program reads that itself, with ``bar.data``), another
+    timeframe (``tf`` / ``tf_live`` / ``tf_merge`` / ``ltf``: the copy is computed on the chart's timeframe), a field
+    that is not one of the chart's own bar fields, a spelling the bar store cannot hold, and more other symbols than
+    one indicator may read. Own bars: the price fields and the bar's own calendar (`closedTable.json` ``series`` /
+    ``clock``), numbers, operators, functions and offsets."""
+    return _walk_reads(tree)[0]
+
+
+def tree_symbols(tree: Any) -> List[str]:
+    """The other symbols a formula's copy reads on the chart's timeframe (``sym`` nodes, upper-cased, each once,
+    sorted): what the copy carries as ``reads.symbols`` and the program that uses it lists in its own ``symbols``."""
+    return [t for t in _walk_reads(tree)[1]]
 
 
 def resolve_for_script(user_id: Any, asked: Any, *, rows: Optional[List[Mapping[str, Any]]] = None) -> dict:
@@ -464,25 +604,45 @@ def check_script_uses(definition: Mapping[str, Any]) -> None:
 
     The copy is what the program computes, so its SHAPE and its HASH are checked here whoever sent it: a canonical
     tree (``assert_canonical``, the check every stored formula passes) whose hash is the pin's."""
-    from api.services import user_definitions as svc
     compute = definition.get("compute") if isinstance(definition, Mapping) else None
     uses = compute.get(SCRIPT_USES_KEY) if isinstance(compute, Mapping) else None
     if uses is None:
         return
-    if not isinstance(uses, list) or len(uses) > MAX_USES:
-        raise ValueError(f"compute.uses: a list of at most {MAX_USES} saved indicators this program uses")
+    # (2026-12-29) an indicator's own saved version is not something it uses: the copy would be the version BEFORE
+    # the one being saved, a stale twin of itself that grows a layer with every save
+    own = definition.get("id")
+    for u in uses if isinstance(uses, list) else []:
+        if isinstance(u, Mapping) and isinstance(own, str) and own and u.get("def_id") == own:
+            raise ValueError(f"compute.uses: {u.get('alias')!r} is this indicator itself; an indicator cannot use its "
+                             "own saved version. Take that name out of uses, or save the part you want to reuse as "
+                             "its own indicator")
+    _check_copies(uses, compute, 1, "")
+
+
+def _check_copies(uses: Any, holder: Mapping[str, Any], depth: int, inside: str) -> None:
+    """One list of pinned copies: the program's own (``depth`` 1, ``holder`` its ``compute``) or the ones inside the
+    copy named ``inside`` (``holder`` that copy's ``reads``). Each is checked whole, the copies it carries included."""
+    from api.services import user_definitions as svc
+    if not isinstance(uses, list) or len(uses) > MAX_USES or (depth > 1 and not uses):
+        raise ValueError(f"compute.uses: {inside}a list of at most {MAX_USES} saved indicators this program uses")
+    if depth > MAX_USE_DEPTH:
+        raise ValueError(f"compute.uses: {inside}saved indicators are used at most {MAX_USE_DEPTH} layers deep")
     seen: set = set()
     for u in uses:
         if not isinstance(u, Mapping):
-            raise ValueError("compute.uses: each entry is one pinned saved indicator")
+            raise ValueError(f"compute.uses: {inside}each entry is one pinned saved indicator")
         alias = u.get("alias")
         if not isinstance(alias, str) or not alias.strip() or len(alias) > MAX_ALIAS or alias in seen:
-            raise ValueError(f"compute.uses: each entry has its own name (at most {MAX_ALIAS} characters)")
+            raise ValueError(f"compute.uses: {inside}each entry has its own name (at most {MAX_ALIAS} characters)")
         seen.add(alias)
+        alias = f"{inside}{alias}"
         if (not isinstance(u.get("def_id"), str) or not isinstance(u.get("output"), str)
                 or isinstance(u.get("version"), bool) or not isinstance(u.get("version"), int)):
             raise ValueError(f"compute.uses: {alias!r} does not say which saved indicator, version and output it copies")
         tree = u.get(COPY_TREE)
+        if COPY_SEMANTICS in u and (COPY_SOURCE in u or isinstance(u[COPY_SEMANTICS], bool) or u[COPY_SEMANTICS] not in (1, 2)):
+            raise ValueError(f"compute.uses: {alias!r} carries a comparison rule a copy cannot hold (a formula's copy "
+                             "says 1 or 2); check the program again so its saved indicators are copied afresh")
         if COPY_SOURCE in u:
             # a PROGRAM's copy: its text, within a program's own size, hashed with the output read from it
             from api.services import script_definitions
@@ -492,10 +652,24 @@ def check_script_uses(definition: Mapping[str, Any]) -> None:
                 raise ValueError(f"compute.uses: {alias!r} carries no program text a copy can hold")
             if not _settings_ok(u.get(COPY_SETTINGS)):
                 raise ValueError(f"compute.uses: {alias!r} carries no settings a copy can hold")
-            if program_copy_hash(text, u["output"], u[COPY_SETTINGS]) != u.get("tree_hash"):
+            reads = u.get(COPY_READS)
+            if reads is not None and not _reads_ok(reads):
+                raise ValueError(f"compute.uses: {alias!r} carries no list of reads a copy can hold")
+            unlisted = reads_not_listed(holder, reads) if reads else []
+            if unlisted:
+                raise ValueError(f"compute.uses: {alias!r} reads {', '.join(unlisted[:5])}, which this program's own "
+                                 "symbols, timeframes or data lists do not hold; check the program again so what it "
+                                 "uses is listed")
+            nested = u.get(COPY_USES)
+            if nested is not None:
+                # the copies it was saved with: checked as its own list is, their reads held by ITS reads
+                _check_copies(nested, reads or {}, depth + 1, f"{alias} > ")
+            if program_copy_hash(text, u["output"], u[COPY_SETTINGS], reads, nested) != u.get("tree_hash"):
                 raise ValueError(f"compute.uses: {alias!r}'s program is not the one its pin names; check the program "
                                  "again so its saved indicators are copied afresh")
             continue
+        if COPY_USES in u:
+            raise ValueError(f"compute.uses: {alias!r} carries a list of used indicators a formula's copy cannot hold")
         if not isinstance(tree, Mapping):
             raise ValueError(f"compute.uses: {alias!r} carries no formula tree")
         try:
@@ -505,6 +679,18 @@ def check_script_uses(definition: Mapping[str, Any]) -> None:
         if held != u.get("tree_hash"):
             raise ValueError(f"compute.uses: {alias!r}'s tree is not the one its pin names; check the program again "
                              "so its saved indicators are copied afresh")
+        # ⭐⭐ (2026-12-29) the other symbols its tree reads are the copy's ``reads``, exactly (derived, never trusted),
+        # and they are held by the lists of the document that holds the copy, or nothing fetches them
+        want = tree_symbols(tree)
+        if u.get(COPY_READS) != ({"symbols": want} if want else None):
+            raise ValueError(f"compute.uses: {alias!r} does not list the other symbols its formula reads "
+                             f"({', '.join(want) or 'none'}); check the program again so its saved indicators are "
+                             "copied afresh")
+        unlisted = reads_not_listed(holder, {"symbols": want})
+        if unlisted:
+            raise ValueError(f"compute.uses: {alias!r} reads {', '.join(unlisted[:5])}, which this program's own "
+                             "symbols, timeframes or data lists do not hold; check the program again so what it "
+                             "uses is listed")
 
 
 def uses_of(definition: Mapping[str, Any]) -> list:
@@ -608,7 +794,13 @@ def update(user_id: Any, def_id: str, source_def_id: Optional[str] = None, *,
                 fresh.append(use)
                 continue
             src = load(user_id, str(use["def_id"]))
-            fresh.append({"alias": use["alias"], **copy_for_script(src, str(use["output"]))})
+            taken = copy_for_script(src, str(use["output"]))
+            fresh.append({"alias": use["alias"], **taken})
+            # what the new copy reads is listed in this program's own lists (added, never taken away: a read the
+            # old copy alone needed is fetched for nothing until the program is next checked in its editor)
+            for kind, names in (taken.get(COPY_READS) or {}).items():
+                have = list(compute.get(kind) or [])
+                compute[kind] = have + [n for n in names if n.strip().upper() not in _held(have)]
         compute[SCRIPT_USES_KEY] = fresh
         doc["compute"] = compute
         save(user_id, def_id, doc, expected_version=row.get("version"))

@@ -322,8 +322,10 @@ def _calendar_after(session: int, n: int) -> list:
 def _closes(tickers: list, sessions: list) -> dict:
     """{(TICKER, session): close} for these tickers on these sessions — ONE step, all on the store's ONE split
     basis (today's), so a return between two of them is right across a split. (The archive's own levels are
-    as traded each day, so they are never divided across sessions.)"""
+    as traded each day, so they are never divided across sessions.) Where the store is known to hold another price
+    than the chart, the chart's (`chart_prices`)."""
     from api.services import bars_sqlite
+    from . import chart_prices
     if not tickers or not sessions:
         return {}
     raw = _one_step(bars_sqlite._conn(),
@@ -334,6 +336,7 @@ def _closes(tickers: list, sessions: list) -> dict:
     for t, ts, c in (json.loads(raw) if raw else []):
         if c:
             out[(str(t).upper(), int(ts))] = float(c)
+    chart_prices.over(out, sessions)
     return out
 
 
@@ -426,17 +429,19 @@ def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upt
     (another session, today's classification)."""
     from . import asof_archive, asof_columns, asof_money
     need = set(spec_columns(spec))
+    money = asof_money.of(sess) if need & asof_money.MONEY else sess
+    held = {c: money if c in asof_money.MONEY & money.columns else sess for c in need & sess.columns}
     rows = {}
     for t in sess.tickers:
         r = {}
         st = statics.get(t) or {}
         for c in need:
-            if c in sess.columns:
-                r[c] = sess.value(c, t)          # NaN → None
+            if c in held:
+                r[c] = held[c].value(c, t)       # NaN → None
             elif c in st:
                 r[c] = st[c]
         rows[t] = r
-    asof_money.settle(need, session, sess, statics, rows, closes)
+    asof_money.settle(need, money.session, money, statics, rows, closes)
     derived = need & set(asof_columns.QUERY_DERIVED)
     if derived:
         avail_set = set(avail)
@@ -526,7 +531,7 @@ def run(spec: dict, requested) -> dict:
     need = set(spec_columns(spec))
     if need & {"optionable", "shortable"}:
         receipt["notes"].append(OPTIONS_NOTE)
-    receipt["notes"].extend(asof_money.notes(need, sess))
+    receipt["notes"].extend(asof_money.notes(need, asof_money.of(sess) if need & asof_money.MONEY else sess))
     rows = _rows_for(spec, session, sess, statics, avail, _calendar_upto, _closes)
     tickers = evaluate(spec, rows)
     shown = tickers[:MAX_RESULT_ROWS]

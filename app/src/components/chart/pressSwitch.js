@@ -21,6 +21,9 @@
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
 //     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
+//   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
+//     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
+//     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
@@ -105,3 +108,23 @@ export function pressWholeCopyOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }
+
+export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
+
+let _buildSamePicture
+try { _buildSamePicture = import.meta.env.VITE_PRESS_SAME_PICTURE } catch { _buildSamePicture = undefined }
+
+function _storedSamePicture() {
+  try { return globalThis.localStorage?.getItem(PRESS_SAME_PICTURE_KEY) ?? null } catch { return null }
+}
+
+let _samePicture = null
+/** Is a hidden layer current when every bar its regular-hours view DRAWS is the store's (chart/samePicture)? Never under
+ *  the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1' and the build's. */
+export function pressSamePictureOn() {
+  if (chartSpeedKilled()) return false
+  if (_samePicture === null) _samePicture = resolvePressSwitch({ stored: _storedSamePicture(), buildConst: _buildSamePicture })
+  return _samePicture
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressSamePictureForTests(v) { _samePicture = v === null || v === undefined ? null : !!v }

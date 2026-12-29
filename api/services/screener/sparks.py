@@ -1,9 +1,12 @@
 """Short daily-close series for the Focus list's per-row price line.
 
 One request answers up to ``MAX_TICKERS`` symbols from the local bars store (no
-provider call), so a page of 60 rows costs one round trip, not 60. The series is
+provider call), so a page of 60 rows costs one round trip, not 60, and one step
+of the store (``_bars``), not one a row. The series is
 the newest ``SESSIONS`` daily bars as stored, oldest first, with the date of the
-newest one, so a row can say what its line runs through.
+newest one, so a row can say what its line runs through. A day the store is known to
+hold at another price than the chart is drawn at the chart's (``chart_prices``): the
+weeks after a company split up were a cliff that never happened.
 
 Cached per ticker for ``TTL_S``: daily bars change once a night (and the forming
 bar a little during the session), and the list re-asks for the same names as a
@@ -11,32 +14,72 @@ member pages and re-sorts.
 """
 from __future__ import annotations
 
+import json
+import logging
 import math
 import time
+
+log = logging.getLogger(__name__)
 
 #: ~3 months of sessions.
 SESSIONS = 63
 #: The largest batch one request may ask for (one page of the Focus list).
 MAX_TICKERS = 60
 TTL_S = 600
-#: The cache is cleared rather than grown past this many symbols.
+#: The caches are cleared rather than grown past this many symbols.
 CACHE_MAX = 6000
 
 _CACHE: dict = {}
+#: {TICKER: (what it stands on, {day: its close as the store's read door serves it, None where that drops the bar}, the newest bar)}
+_DOOR: dict = {}
+
+_NEWEST = ("SELECT json_group_array(json_array(t.value, json((SELECT json_group_array(json_array(ts, o, h, l, c, v)) FROM "
+           "(SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker = t.value AND tf = 'D' ORDER BY ts DESC LIMIT ?))))) "
+           "FROM json_each(?) AS t")
 
 
-def _series(ticker: str) -> dict:
+def _bars(tickers: list) -> dict:
+    """``{TICKER: its newest SESSIONS daily bars}``, oldest first, each {t, c}, as ``bars_sqlite.get_bars`` answers them
+    (through the store's read door, ``_as_served``), for the whole page in ONE step.
+
+    ⛔ Never a read a symbol: sqlite3 hands every row over on its own, and on the busy server each waits for its turn. A
+    page is 60 x 63 rows: 1.4 to 3.3 s (2026-12-29), so a list a member opened stood there without its lines."""
     from api.services import bars_sqlite
-    rows = bars_sqlite.get_bars(ticker, "D", SESSIONS) or []
+    from .asof_scan import _one_step
+    raw = _one_step(bars_sqlite._conn(), _NEWEST, (SESSIONS, json.dumps(tickers)))
+    return {t: _as_served(t, sorted(map(tuple, rows))) for t, rows in json.loads(raw)}
+
+
+def _as_served(ticker: str, rows: list) -> list:
+    """``rows`` ((day, o, h, l, c, v) as stored, oldest first) as ``bars_corrections.apply_rows`` answers them, each {t, c}.
+
+    ⛔ Not through that door on every ask. Its ledger unpacks ALL corrections of a stock, up to 10,000, for the few weeks a
+    line shows, and keeps a few dozen stocks unpacked: each page of the most traded ones began anew, 0.6 to 1.3 s where a
+    page of small ones took 0.2 (2026-12-29). What the door changed is remembered while the ledger's version, the stock's
+    stretches on an old split's scale and every stored bar but the newest are the same; the newest moves all session, and
+    counts only where the door changed it."""
+    if not rows:
+        return []
+    from api.services import bars_corrections as ledger
+    on, hit = (ledger.status()["version"], ledger.split_scales().get(ticker), hash(tuple(rows[:-1]))), _DOOR.get(ticker)
+    if not hit or hit[0] != on or (rows[-1] != hit[2] and rows[-1][0] in hit[1]):
+        served = {r[0]: r[4] for r in ledger.apply_rows(ticker, "D", rows)}
+        hit = _DOOR[ticker] = on, {r[0]: served.get(r[0]) for r in rows if served.get(r[0]) != r[4]}, rows[-1]
+    closes = [(r[0], hit[1].get(r[0], r[4])) for r in rows]
+    return [{"t": day, "c": c} for day, c in closes if c is not None]
+
+
+def _line(ticker: str, bars: list, kept: dict) -> dict:
+    from . import chart_prices
     closes, asof = [], None
-    for r in rows:
+    for bar in chart_prices.on_chart(ticker, bars, kept)[-SESSIONS:]:
         try:
-            c = float(r[4])
-        except (TypeError, ValueError, IndexError):
+            c = float(bar["c"])
+        except (TypeError, ValueError, KeyError):
             continue
         if math.isfinite(c) and c > 0:
             closes.append(round(c, 4))
-            asof = r[0]
+            asof = bar["t"]
     return {"c": closes, "asof": asof}
 
 
@@ -44,23 +87,31 @@ def closes_for(tickers) -> dict:
     """``{TICKER: {"c": [closes oldest-first], "asof": YYYYMMDD | None}}``.
 
     A symbol with no stored bars answers an empty series, never an error; one
-    unreadable symbol never fails the batch.
+    unreadable symbol never fails the batch. A store that cannot be read answers
+    empty series that are not kept: the next ask reads again.
     """
+    from . import chart_prices
     now = time.time()
     if len(_CACHE) > CACHE_MAX:
         _CACHE.clear()
-    out = {}
-    for t in tickers:
-        hit = _CACHE.get(t)
-        if hit and now - hit[0] < TTL_S:
-            out[t] = hit[1]
-            continue
+        _DOOR.clear()
+    out = {t: hit[1] for t in tickers if (hit := _CACHE.get(t)) and now - hit[0] < TTL_S}
+    new = [t for t in tickers if t not in out]
+    if not new:
+        return out
+    try:
+        bars = _bars(new)
+        # what is kept of a stock with fewer bars than a line has may lie before them all; of the others, only what can show
+        kept = chart_prices.kept_days({t: b[0]["t"] if len(b) >= SESSIONS else 0 for t, b in bars.items()})
+    except Exception as e:                                  # noqa: BLE001
+        log.warning("[sparks] %s price lines were not read: %s: %s", len(new), type(e).__name__, e)
+        return {**out, **{t: {"c": [], "asof": None} for t in new}}
+    for t in new:
         try:
-            val = _series(t)
+            out[t] = _line(t, bars.get(t) or [], kept.get(t) or {})
         except Exception:                                   # noqa: BLE001
-            val = {"c": [], "asof": None}
-        _CACHE[t] = (now, val)
-        out[t] = val
+            out[t] = {"c": [], "asof": None}
+        _CACHE[t] = (now, out[t])
     return out
 
 

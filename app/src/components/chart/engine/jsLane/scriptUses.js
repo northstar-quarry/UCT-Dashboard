@@ -11,8 +11,14 @@
 // the run under `use:<alias>` beside its data reads. The server's twin is `alert_user_series._script_data_fns`.
 // ⭐⭐ (2026-12-29) A SAVED PROGRAM IS USED THE SAME WAY. Its copy carries the program's text and the settings it was saved
 // with instead of a tree (`{..., source, settings}`), and is one more JavaScript document (`definitionOfUse`) the script
-// lane runs on the chart's bars; the output read from it (`output`) is the column handed to the run. v1: a program that
-// stands on the chart's own bars and uses no saved indicator itself (the server's `definition_uses.program_source`).
+// lane runs on the chart's bars; the output read from it (`output`) is the column handed to the run.
+// ⭐⭐ (2026-12-29) AND IT MAY ITSELF USE SAVED INDICATORS. Its copy carries the copies IT was saved with (`uses`, the
+// same shape, at most `MAX_USE_DEPTH` layers in all), its document holds them as its own `compute.uses`
+// (`definitionOfUse`), and so they are computed and handed to its run exactly as a program's own are, one layer down.
+// ⭐⭐ (2026-12-29) AND IT MAY READ OTHER SYMBOLS, TIMEFRAMES AND UCT DATA. The copy carries the lists its text declares
+// (`reads: {symbols, timeframes, data}`), its document declares them (`definitionOfUse`), and the program that uses it
+// LISTS THEM IN ITS OWN DOCUMENT (`withCopyReads`, `jsScriptAnswer.definitionFromScript`): what a chart fetches, and
+// what a server lane loads, is decided from the document it draws, so nothing else has to learn of a copy.
 // ⛔ NOTHING HERE LOOKS A SAVED INDICATOR UP. What a program computes is the copy in its own document, so an edit to the
 // source cannot reach it, and a shared or published program carries what it reads with it.
 
@@ -23,6 +29,8 @@ export const MAX_USE_NAME = 64
 export const USE_DATA_PREFIX = 'use:'
 export const keyOfUse = (alias) => `${USE_DATA_PREFIX}${alias}`
 
+/** How deep saved indicators are used (`definition_uses.MAX_USE_DEPTH`): a program's own copies are layer 1. */
+export const MAX_USE_DEPTH = 3
 /** The longest program text a copy holds (`script_definitions.MAX_SOURCE_CHARS`). */
 export const MAX_COPY_SOURCE = 60000
 
@@ -32,16 +40,50 @@ const isPlain = (o) => !!o && typeof o === 'object' && !Array.isArray(o)
 export const isProgramCopy = (use) => !!use && typeof use.source === 'string' && !!use.source.trim() && use.tree === undefined
 /** The column of a copy's own run that the program is handed: a formula's one plot, a program's named output. */
 export const columnOfUse = (use) => (isProgramCopy(use) ? String(use.output) : 'v')
+/** The kinds of read a program document lists (`definition_uses.READ_KINDS`) and the most of one kind a copy holds. */
+export const READ_KINDS = Object.freeze(['symbols', 'timeframes', 'data'])
+export const MAX_COPY_READS = 64
+const namesOf = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : [])
+/**
+ * What a copy reads beyond the chart's bars: `{symbols, timeframes, data}`, each a list (empty when none).
+ * ⭐⭐ (2026-12-29) A FORMULA's copy lists the other symbols its tree reads on the chart's timeframe (`sym('QQQ', close)`,
+ * `definition_uses.tree_symbols`): `reads.symbols` and nothing else. The program that uses it lists them in its own
+ * document (`withCopyReads`), so the chart fetches them, and the formula lane finds their bars where it finds the
+ * program's own (`otherSymbols.js::resolveFormulaSymbols`, the chart's store).
+ */
+export const readsOfUse = (use) => {
+  const r = use && isPlain(use.reads) ? use.reads : {}
+  return isProgramCopy(use)
+    ? { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
+    : { symbols: namesOf(r.symbols), timeframes: [], data: [] }
+}
+/** The comparison rule one FORMULA copy is computed under: what it carries (1 or 2), else 2 (`definition_uses.semantics_of_copy`). */
+export const semanticsOfUse = (use) => (use && use.semantics === 1 ? 1 : 2)
+/** `own` (one kind of a program's declared reads) with what its copies read of that kind, each name once. */
+export function withCopyReads(own, uses, kind) {
+  const out = namesOf(own)
+  const have = new Set(out.map((n) => n.trim().toUpperCase()))
+  for (const use of Array.isArray(uses) ? uses : []) {
+    for (const n of readsOfUse(use)[kind] || []) {
+      const k = n.trim().toUpperCase()
+      if (!have.has(k)) { have.add(k); out.push(n) }
+    }
+  }
+  return out
+}
 /** The settings a program's copy runs at (the ones it was saved with); none for a formula, whose tree holds its own. */
 export const settingsOfUse = (use) => (isProgramCopy(use) && isPlain(use.settings) ? use.settings : {})
 
+const copiesIn = (uses) => (Array.isArray(uses) ? uses.filter((u) => u && typeof u === 'object' && typeof u.alias === 'string' && u.alias
+  && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES) : [])
 /** A script document's pinned copies, each with its tree; `[]` for any other document. */
 export function scriptUsesOf(def) {
   const c = def && def.compute
-  if (!c || c.kind !== 'script' || !Array.isArray(c.uses)) return []
-  return c.uses.filter((u) => u && typeof u === 'object' && typeof u.alias === 'string' && u.alias
-    && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES)
+  if (!c || c.kind !== 'script') return []
+  return copiesIn(c.uses)
 }
+/** The copies a program's copy was itself saved with (the layer below it); `[]` for a formula's copy. */
+export const usesOfUse = (use) => (isProgramCopy(use) ? copiesIn(use.uses) : [])
 
 /** What the member calls one used indicator: its saved name, else the name the program reads it by. */
 export const nameOfUse = (use) => (use && typeof use.name === 'string' && use.name.trim() ? use.name.trim() : String((use && use.alias) || ''))
@@ -51,25 +93,36 @@ export const nameOfUse = (use) => (use && typeof use.name === 'string' && use.na
 export function definitionOfUse(def, use) {
   const label = nameOfUse(use)
   if (isProgramCopy(use)) {
+    const reads = readsOfUse(use)
+    const inner = usesOfUse(use)
     // ⛔ the output read is part of WHICH document this is: a run is remembered by its document, text and settings
     // (`scriptColumns.js`, `memo`), and holds only the columns its document names. ⚰️ Without it, a copy reading
     // `half` found the run remembered for `scaled`, which holds no `half`, and waited on it for good.
     return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}:${columnOfUse(use)}`, version: 1,
-      compute: { kind: 'script', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, source: use.source, data: [] },
+      compute: { kind: 'script', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, source: use.source, data: reads.data,
+        ...(reads.symbols.length ? { symbols: reads.symbols } : {}), ...(reads.timeframes.length ? { timeframes: reads.timeframes } : {}),
+        // the copies it was saved with are ITS document's own: computed and handed to its run as this one's are
+        ...(inner.length ? { uses: inner } : {}) },
       meta: { name: label }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
       plots: [{ key: columnOfUse(use), label, style: 'line', role: 'primary' }] }
   }
+  // ⭐⭐ (2026-12-29) UNDER THE COMPARISON RULE ITS SOURCE IS COMPUTED UNDER (`use.semantics`, 1 or 2;
+  // `definition_uses.COPY_SEMANTICS`): a comparison with a bar that has no value is unknown under 2, false under 1.
+  // ⚰️ This document carried no rule, so the chart computed every copy under 1 while the server computed it under 2:
+  // where a used `close > sma(close, 50)` had no average yet, the chart handed the program 0 and an alert handed it
+  // nothing. A copy stored before this carries none and is computed under 2 by both.
   return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}`, version: 1,
     compute: { kind: 'ast', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, ast: use.tree },
-    meta: { name: label }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
+    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label, style: 'line', role: 'primary' }] }
 }
 
 /** Why `compute.uses` is not well formed, in one sentence, or null (`definition_uses.check_script_uses`'s shape half:
  *  the hash is the server's to check). */
-export function usesShapeError(uses) {
+export function usesShapeError(uses, depth = 1) {
   if (uses === undefined) return null
-  if (!Array.isArray(uses) || uses.length > MAX_USES) return `a list of at most ${MAX_USES} saved indicators this program uses`
+  if (!Array.isArray(uses) || uses.length > MAX_USES || (depth > 1 && !uses.length)) return `a list of at most ${MAX_USES} saved indicators this program uses`
+  if (depth > MAX_USE_DEPTH) return `saved indicators are used at most ${MAX_USE_DEPTH} layers deep`
   const seen = new Set()
   for (const u of uses) {
     if (!u || typeof u !== 'object' || Array.isArray(u)) return 'each entry is one pinned saved indicator'
@@ -80,14 +133,34 @@ export function usesShapeError(uses) {
     if (typeof u.def_id !== 'string' || typeof u.output !== 'string' || !Number.isInteger(u.version)) {
       return `${u.alias} does not say which saved indicator, version and output it copies`
     }
+    if (u.semantics !== undefined && (u.source !== undefined || (u.semantics !== 1 && u.semantics !== 2))) {
+      return `${u.alias} carries a comparison rule a copy cannot hold`
+    }
     if (u.source !== undefined) {
       if (!isProgramCopy(u) || u.source.length > MAX_COPY_SOURCE || typeof u.tree_hash !== 'string' || !u.tree_hash) {
         return `${u.alias} carries no program text a copy can hold`
       }
       if (!isPlain(u.settings)) return `${u.alias} carries no settings a copy can hold`
+      if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).length
+        && Object.entries(u.reads).every(([k, v]) => READ_KINDS.includes(k) && Array.isArray(v) && v.length > 0
+          && v.length <= MAX_COPY_READS && v.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME)))) {
+        return `${u.alias} carries no list of reads a copy can hold`
+      }
+      if (u.uses !== undefined) {
+        // the copies it was saved with: the same shape, one layer down
+        const inner = usesShapeError(u.uses, depth + 1)
+        if (inner) return `${u.alias} > ${inner}`
+      }
       continue
     }
+    if (u.uses !== undefined) return `${u.alias} carries a list of used indicators a formula's copy cannot hold`
     if (!isTree(u.tree) || typeof u.tree_hash !== 'string' || !u.tree_hash) return `${u.alias} carries no formula tree`
+    // (2026-12-29) the other symbols its tree reads, and only those (which ones is the server's to check, from the tree)
+    if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).join() === 'symbols' && Array.isArray(u.reads.symbols)
+      && u.reads.symbols.length > 0 && u.reads.symbols.length <= MAX_COPY_READS
+      && u.reads.symbols.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME))) {
+      return `${u.alias} carries no list of symbols a formula's copy can hold`
+    }
   }
   return null
 }

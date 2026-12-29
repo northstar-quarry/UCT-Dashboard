@@ -115,6 +115,7 @@ export function createBarStore(o = {}) {
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
+    ...(network.subscribeAnswered ? { onAnswered: (key, cb) => network.subscribeAnswered(key, cb) } : {}), setTimer, clearTimer,
   })
 
   let statusTimer = null
@@ -164,8 +165,9 @@ export function createBarStore(o = {}) {
       })
       a.stops.push(persist.attach(key))
       // the live feed streams in the session its subscribers need (`_fitLive`: extended when any of them shows the
-      // extended hours, whose stream carries the regular session too); re-fitted when one subscribes, retunes or leaves
-      a.live = { off: live.attach(key, { session }), session }
+      // extended hours, whose stream carries the regular session too); re-fitted when one subscribes, retunes or leaves.
+      // `answerDue`: `network.start` below asks the key now, and its later candles wait for that answer (liveFeed `_answerFirst`)
+      a.live = { off: live.attach(key, { session, answerDue: true }), session }
       a.stops.push(() => { try { a.live?.off?.() } catch { /* ignore */ } a.live = null })
       // P3-S2b: a live gap (reducer.liveGapStart) asks the server NOW — once per gap; the answer
       // clears it. (The network keeps ≤ 1 request per key; a kick joins one in flight.)
@@ -186,6 +188,9 @@ export function createBarStore(o = {}) {
     a.n++
     _countSession(a, cur, +1)
     _fitLive(key, a)
+    // (2026-12-29) a chart on screen asks for its live candle now, whatever the hidden charts are doing (liveFeed `want`)
+    const wantLive = () => { if (!hid) live.want?.(key, a.live?.session) }
+    wantLive()
     let done = false
     const stop = () => {
       if (done) return
@@ -225,6 +230,7 @@ export function createBarStore(o = {}) {
       if (!!next === hid) return
       hid = !!next
       try { net?.setHidden?.(hid) } catch { /* ignore */ }
+      wantLive()
     }
     stop.retune = ({ session: next = cur } = {}) => {
       if (done || next === cur) return
@@ -249,7 +255,9 @@ export function createBarStore(o = {}) {
     const want = a.sessions.has('eth') ? 'eth' : 'rth'
     if (a.live.session === want) return
     try { a.live.off?.() } catch { /* ignore */ }
-    a.live = { off: live.attach(key, { session: want }), session: want }
+    const due = network.answered?.(key) === false   // (its first answer is still on its way: liveFeed `_answerFirst`)
+    a.live = { off: live.attach(key, { session: want, ...(due ? { answerDue: true } : {}) }), session: want }
+    if (due && a.shown > 0) live.want?.(key, want)
   }
 
   const api = {
