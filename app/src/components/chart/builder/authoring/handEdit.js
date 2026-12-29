@@ -40,7 +40,9 @@ export function declaredDataOf(source) {
   return out
 }
 
-const GUARD = /^script:[a-z-]+:\s*/
+// (2026-12-29) any guard's code, not only the script lane's own: a read the chart refuses came through as
+// "other-symbol:fan-out: This indicator reads 13 other symbols ...", code first, in the Code tab's status
+const GUARD = /^[a-z][a-z-]*:[a-z][a-z-]*:\s*/
 const AT_LINE = /,\s*line\s+(\d+)\s*$/
 
 /** A check's error as the member reads it: `{message, line}`. The guard's code is dropped, and the line the sandbox

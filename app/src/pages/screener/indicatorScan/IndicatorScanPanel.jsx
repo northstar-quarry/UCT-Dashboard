@@ -12,7 +12,7 @@ import Sheet from '../../../components/mobile/Sheet'
 import { useUserDefinitions } from '../../../hooks/useUserDefinitions'
 import { INDICATOR_CATALOG_URL } from '../../../hooks/useIndicatorColumns'
 import IndicatorScanBuilder from './IndicatorScanBuilder'
-import { indicatorsFrom } from './builderModel'
+import { indicatorsFrom, startInitial } from './builderModel'
 import SavedIndicatorScans from './SavedIndicatorScans'
 import { listScans, deleteScan, refusalOf, SCANS_URL } from './indicatorScanApi'
 import styles from './IndicatorScan.module.css'
@@ -45,8 +45,11 @@ async function savedFetcher() {
  * @param {{value: string, label: string}[]} [props.lists]
  * @param {Function} [props.onAddColumn]
  * @param {object} [props.returnFocusTo]
+ * @param {string|null} [props.startDefId]  (2026-12-29) the indicator a chart handed over ("Run over a list"): the
+ *   builder opens on it, one condition on its first output, as if the member had picked it. One the catalog does not
+ *   hold (no output a scan can read) is said in a line, and the picker is the picker.
  */
-export default function IndicatorScanPanel({ open, onClose, resultSymbols, lists, onAddColumn, returnFocusTo }) {
+export default function IndicatorScanPanel({ open, onClose, resultSymbols, lists, onAddColumn, returnFocusTo, startDefId = null }) {
   const [tab, setTab] = useState('build')
   const [opened, setOpened] = useState(null)
   const [builderKey, setBuilderKey] = useState(0)
@@ -55,6 +58,9 @@ export default function IndicatorScanPanel({ open, onClose, resultSymbols, lists
   const { rows, error: defsError } = useUserDefinitions()
   const indicators = useMemo(() => indicatorsFrom(catalog, rows), [catalog, rows])
   const status = catError ? 'error' : (catLoading || !catalog ? 'loading' : 'ready')
+  // the handed-over indicator as the builder's starting point, once the catalog can answer for it
+  const start = useMemo(() => startInitial(startDefId, status === 'ready' ? indicators : null), [startDefId, status, indicators])
+  const startMissing = !!startDefId && status === 'ready' && !start
 
   const { data: savedScans, error: savedError, mutate: reloadSaved } = useSWR(open ? SCANS_URL : null, savedFetcher,
     { revalidateOnFocus: false })
@@ -95,9 +101,15 @@ export default function IndicatorScanPanel({ open, onClose, resultSymbols, lists
             {defsError && status === 'ready' && (
               <p className={styles.muted} role="note">Your indicators&apos; settings could not be read, so scans run at their defaults.</p>
             )}
-            <IndicatorScanBuilder key={builderKey} indicators={indicators} status={status}
+            {startMissing && !opened && (
+              <p className={styles.muted} role="note" data-testid="indicator-scan-start-missing">
+                The indicator you came from has no output a scan can read (a scan reads a number or a signal on each bar).
+                Choose another one here.
+              </p>
+            )}
+            <IndicatorScanBuilder key={`${builderKey}:${start && !opened ? start.def_id : ''}`} indicators={indicators} status={status}
               error={catError ? catError.message : null} onRetry={() => retryCatalog()}
-              resultSymbols={resultSymbols} lists={lists} onAddColumn={onAddColumn} initial={opened}
+              resultSymbols={resultSymbols} lists={lists} onAddColumn={onAddColumn} initial={opened || start}
               onSaved={() => loadSaved()} onShowSaved={() => setTab('saved')} />
           </>
         ) : (

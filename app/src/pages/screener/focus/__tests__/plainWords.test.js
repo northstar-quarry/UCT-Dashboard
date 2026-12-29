@@ -194,6 +194,10 @@ test('a moving average is said in words everywhere, never "SMA200" or "E10↑"',
   expect(averages.length).toBeGreaterThan(20)
   expect(averages.filter(k => !plainColumnLabel(k) || /[SE]MA|\b[SE]\d/.test(bareName(k))).map(k => `${k}: ${bareName(k)}`)).toEqual([])
 })
+test('the size of a report move and the reaction to it are two things by name', async () => {
+  const { plainColumnLabel } = await import('../plainWords')
+  expect(['last_report_move_pct', 'report_reaction_pct'].map(plainColumnLabel)).toEqual(['Size of its last report move', 'Reaction to its last report'])
+})
 test('a filter said plainly keeps the server\'s own name for the search', () => {
   const meta = { filters: [{ key: 'adr_pct', label: 'ADR %' }, { key: 'rs_rank', label: 'RS Rank' }] }
   expect(plainMeta(meta).filters.map(f => [f.label, f.also])).toEqual([['Avg daily range', 'ADR %'], ['RS Rank', undefined]])

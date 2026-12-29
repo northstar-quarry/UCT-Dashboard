@@ -268,7 +268,8 @@ def test_the_run_leaves_room_for_the_members_pages(monkeypatch, tmp_path):
     # nothing comes free: it stops at its deadline and does not hold for ever
     refills, free[0] = False, 30.0
     out = ap.run_pass(now=clock[0])
-    assert (out["fetched"], out["budget_stop"]) == (0, 2) and clock[0] >= ap._deadline_et(_FROZEN_TODAY)
+    late = clock[0] - ap._deadline_et(_FROZEN_TODAY)
+    assert (out["fetched"], out["budget_stop"]) == (0, 2) and datetime.timedelta(0) <= late < datetime.timedelta(minutes=1)
 
 
 def test_the_history_keeps_what_was_seen_and_not_what_was_kept(monkeypatch, tmp_path):

@@ -13,8 +13,9 @@ Data honesty (MD-1 §3):
   BUILT, which is not the data's time, so it is never used as `as_of`.
 * `stale` is true when that session is more than one NYSE session behind the last closed one, or when
   the matched rows span more than one bars session (the service's own `mixed` signal on that column) and more
-  than 1 in 20 of them are off it. Fewer are counted in the note, and the list is not called stale for them: a
-  handful of the ~11,000 rows always trail, so nearly every wide screen read "this data is stale" on a current one.
+  than 1 in 4 of them are off it. Fewer are counted in the note, and the list is not called stale for them: a
+  handful of the ~11,000 rows always trail, and a heavy-volume list gathers the stocks that have just been bought out
+  (45 of 224 on 2026-12-28), so a current one read "this data is stale".
   Rows the screener itself EXCLUDED for stopped bars (its stale gate) are counted in
   `coverage.dropped` and named in a note — never silent.
 * When the screener's live overlay served values on the returned page, the note says which columns
@@ -138,7 +139,7 @@ def _refused(kind: str, params: Any, reason: str) -> dict:
                              source=SOURCE, notes=[reason])
 
 
-FEW_OFF_SESSION = 0.05      # at most this share of the matched rows off the session: named, and the list is not stale
+FEW_OFF_SESSION = 0.25      # at most this share of the matched rows off the session: named, and the list is not stale
 
 
 def _off_session(prov: dict) -> Optional[tuple[int, int]]:
