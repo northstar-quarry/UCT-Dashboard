@@ -243,7 +243,7 @@ class _Overlay:
         base = base + _pm_from_sql() if self.pm_on else base
         if self.lists is not None:
             base += f' LEFT JOIN (SELECT key AS ol_ticker, value AS ol_n FROM json_each(?)) ol ON ol.ol_ticker = {_ROWS}.ticker'
-        return base if self.groups is None else base + its_group.join_sql(self._column('theme'), self._column('industry'))
+        return base if self.groups is None else base + its_group.join_sql(self._column)
 
     def extra_select(self) -> list:
         """The per-row provenance the disclosure reads: `live_row` (the 0/1 the

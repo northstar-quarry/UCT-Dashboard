@@ -1,13 +1,14 @@
 """Its group today: how the stocks in the same business as a stock are moving (2026-12-28).
 
 "Why is it moving?" has two kinds of answers, and a member can check which one it is: its whole group moves, or it moves on its
-own. Over the 20 sessions from Nov 27 to Dec 24, 2026, 6,049 stocks moved 4% or more in a day, and 4,432 of them went with
+own. Over the 20 sessions from Nov 27 to Dec 24, 2026, 6,049 stocks moved 4% or more in a day, and 4,430 of them went with
 their group: its typical stock moved 1% or more the same way.
 
-THE GROUP is the stock's UCT theme, or its industry when it has no theme or one with fewer than `MIN` stocks. The theme first
-because it is the closer word: Quantum Computing, not Computer Hardware. Every stock is in ONE group: one told by its theme is
-not counted in its industry as well, and a theme and an industry of the same name (Semiconductors) are one group. So the stocks
-a group's number speaks of are exactly the ones that show it, and exactly the ones on the list that opens from it.
+THE GROUP is the stock's UCT theme, or its industry when it has no theme, one with fewer than `MIN` stocks or one that names no
+business (`NO_BUSINESS`). The theme first because it is the closer word: Quantum Computing, not Computer Hardware. Every stock is in ONE group: one told by its theme is
+not counted in its industry as well, and a theme and an industry of the same name (Semiconductors), or of two names for one
+business (`SAME`), are one group. So the stocks a group's number speaks of are exactly the ones that show it, and exactly the
+ones on the list that opens from it. A fund has no group: its industry is that of the company that runs it.
 
 THE NUMBER is the middle one of its stocks' changes today, each the change its row shows (`chg_pct_1d` as served); and how many
 of them are up. It is measured on the stocks of `COUNTS`; one outside them is told how its group moves and does not move it.
@@ -31,6 +32,14 @@ STRONGEST, ALONE = "starter_strongest_groups", "starter_on_their_own"
 #: The stocks a group is measured on: the floors of the ready-made lists, and no funds.
 COUNTS = ({"key": "price", "op": "gte", "min": 5}, {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
           {"key": "security_type", "op": "not_in", "values": ["ETF"]})
+#: {an industry: the UCT theme that is the same business}. The stocks with that theme and the rest of the industry are one group.
+SAME = {
+    "Advertising Agencies": "Advertising", "Banks - Regional": "Regional Banks", "Biotechnology": "Biotech",
+    "Information Technology Services": "IT Services", "Medical Devices": "Med Devices",
+    "Oil & Gas Equipment & Services": "Oil Services", "Telecom Services": "Telecom",
+}
+#: Themes whose stocks share a date and not a business.
+NO_BUSINESS = frozenset({"Recent IPOs & Spinoffs"})
 #: Fewer than this many stocks are no group.
 MIN = 3
 #: A group rises together when its typical stock is up and so is at least this share of its stocks, in percent.
@@ -73,17 +82,19 @@ COLUMNS = frozenset(_OF_GROUP) | {"vs_group_1d"}
 
 def _work_out(conn, overlay) -> dict:
     from . import query
-    plan = query.build_scan_sql({"filters": [dict(r) for r in COUNTS], "columns": ["ticker"], "page": 1, "page_size": 1}, overlay, conn=conn)
+    plan = query.build_scan_sql({"filters": [dict(r) for r in COUNTS], "columns": ["ticker"], "sort": {"key": "ticker"}, "page": 1, "page_size": 1},
+                                overlay, conn=conn)
     counts = plan["where"].strip().removeprefix("WHERE ") or "1"
     cells = ", ".join(overlay.col_expr(c) for c in ("ticker", "theme", "industry", "chg_pct_1d"))
     # One row holds them all: sqlite3 gives the GIL up at every row.
-    rows = json.loads(conn.execute(f"SELECT json_group_array(json_array({cells}, ({counts}) IS TRUE)) FROM {overlay.from_sql()}",
-                                   [*plan["describe_params"][len(overlay.join_params):], *overlay.join_params]).fetchone()[0])
+    rows = json.loads(conn.execute(
+        f"SELECT json_group_array(json_array({cells}, ({counts}) IS TRUE)) FROM {overlay.from_sql()} WHERE {_no_fund(overlay.col_expr('security_type'))}",
+        [*plan["describe_params"][len(overlay.join_params):], *overlay.join_params]).fetchone()[0])
     stocks_of = Counter(theme for _t, theme, _i, chg, is_counted in rows if is_counted and chg is not None)
-    themes = {name for name, n in stocks_of.items() if name and n >= MIN}
-    rows = [(t, theme if theme in themes else industry, chg, is_counted) for t, theme, industry, chg, is_counted in rows]
+    themes = {name for name, n in stocks_of.items() if name and n >= MIN and name not in NO_BUSINESS}
+    named = [(t, theme if theme in themes else SAME.get(industry, industry), chg, is_counted) for t, theme, industry, chg, is_counted in rows]
     moves: dict = {}
-    for _t, name, chg, is_counted in rows:
+    for _t, name, chg, is_counted in named:
         if name and is_counted and chg is not None:
             moves.setdefault(name, []).append(chg)
     groups = {}
@@ -95,8 +106,9 @@ def _work_out(conn, overlay) -> dict:
     rising = [g for g in groups.values() if g["group_chg_1d"] > 0 and g["group_up"] * 100 >= TOGETHER * g["group_n"]]
     for place, g in enumerate(sorted(rising, key=lambda g: (-g["group_chg_1d"], g["group_name"])), 1):
         g["group_place_1d"] = place
-    of = {t: (name, chg) for t, name, chg, _c in rows if name in groups}
-    return {"groups": groups, "themes": themes, "of": {t: name for t, (name, _chg) in of.items()},
+    of = {t: (name, chg) for t, name, chg, _c in named if name in groups}
+    industries = {i: SAME.get(i, i) for _t, _theme, i, _chg, _c in rows if SAME.get(i, i) in groups}
+    return {"groups": groups, "themes": {name: name for name in themes}, "industries": industries, "of": {t: name for t, (name, _chg) in of.items()},
             "vs": {t: round(chg - groups[name]["group_chg_1d"], 2) for t, (name, chg) in of.items() if chg is not None}}
 
 
@@ -104,8 +116,8 @@ _kept = Kept(lambda *a: _work_out(*a))
 
 
 def now(conn, overlay) -> dict:
-    """``{"groups": {name: the columns of `_OF_GROUP`}, "themes": the names that are a theme's, "of": {ticker: the name of its
-    group}, "vs": {ticker: its change less the group's}}`` for the data as it is now."""
+    """``{"groups": {name: the columns of `_OF_GROUP`}, "themes" and "industries": {a row's own: the name of its group}, "of":
+    {ticker: the name of its group}, "vs": {ticker: its change less the group's}}`` for the data as it is now."""
     return _kept.now(conn, overlay)
 
 
@@ -128,21 +140,25 @@ def passing(conn, overlay, rule) -> tuple[bool, list[str]]:
 # ── on a row ──────────────────────────────────────────────────────────────────
 
 def joined(conn, overlay) -> list[str]:
-    """The two parameters of :func:`join_sql`: the groups that are a theme's, and all of them."""
+    """The two parameters of :func:`join_sql`: the group of each theme that is one, and the group of each industry."""
     got = now(conn, overlay)
-    return [json.dumps([[g[c] for c in _OF_GROUP] for name, g in got["groups"].items() if name in names], separators=(",", ":"))
-            for names in (got["themes"], got["groups"])]
+    return [json.dumps([[own, *(got["groups"][name][c] for c in _OF_GROUP)] for own, name in got[by].items()], separators=(",", ":"))
+            for by in ("themes", "industries")]
+
+
+def _no_fund(security_type: str) -> str:
+    return f"{security_type} IS NOT 'ETF'"
 
 
 def _table(alias) -> str:
-    cells = ", ".join(f"json_extract(value, '$[{i}]') AS {alias}_{c}" for i, c in enumerate(_OF_GROUP))
+    cells = ", ".join(f"json_extract(value, '$[{i}]') AS {alias}_{c}" for i, c in enumerate(("own", *_OF_GROUP)))
     return f"(SELECT {cells} FROM json_each(?)) {alias}"
 
 
-def join_sql(theme: str, industry: str) -> str:
-    """The group of each row: its theme's, else its industry's. `theme` and `industry` are the row's own, as the statement spells them."""
-    return (f" LEFT JOIN {_table('gt')} ON gt.gt_group_name = {theme}"
-            f" LEFT JOIN {_table('gi')} ON gi.gi_group_name = {industry} AND gt.gt_group_name IS NULL")
+def join_sql(expr) -> str:
+    """The group of each row: its theme's, else its industry's. `expr`: how the statement spells a column of the row."""
+    return (f" LEFT JOIN {_table('gt')} ON gt.gt_own = {expr('theme')} AND {_no_fund(expr('security_type'))}"
+            f" LEFT JOIN {_table('gi')} ON gi.gi_own = {expr('industry')} AND gt.gt_own IS NULL AND {_no_fund(expr('security_type'))}")
 
 
 def col_sql(col: str, chg: str) -> str:

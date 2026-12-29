@@ -1,7 +1,10 @@
 """How a stock's group moves today (`api/services/screener/its_group.py`). Every figure is invented.
 
 The rule the module stands on: what a member reads about a group is what they find when they open that group's list."""
+import json
+import pathlib
 import random
+import re
 from statistics import median
 
 import pytest
@@ -10,6 +13,7 @@ from api.services.screener import analysis, asof_scan, filters, its_group, on_li
 from api.services.screener import snapshot_db as sdb
 
 DAY = "2026-12-24"
+REPO = pathlib.Path(__file__).resolve().parents[1]
 OPS = (("gte", "min"), ("gt", "min"), ("lte", "max"), ("lt", "max"), ("eq", "value"))
 
 
@@ -99,6 +103,41 @@ def test_a_theme_and_an_industry_of_the_same_name_are_one_group():
     assert sorted(_opened("Chips")) == ["CA", "CB", "CC", "CD", "S1", "S2"]
 
 
+def test_an_industry_that_is_a_theme_by_another_name_is_that_group():
+    assert set(its_group.SAME) & set(its_group.SAME.values()) == set()
+    sdb.upsert_rows([_row("B1", 1.0, "Biotech", "Biotechnology"), _row("B2", 2.0, "Biotech", "Biotechnology"), _row("B3", 3.0, "Biotech", "Drugs"),
+                     _row("B4", 9.0, None, "Biotechnology"), _row("B5", 8.0, None, "Biotechnology"),
+                     *(_row(f"D{i}", 2.0, None, "Medical Devices") for i in range(3))])
+    r = _rows()
+    assert {(r[f"B{i}"]["group_name"], r[f"B{i}"]["group_n"], r[f"B{i}"]["group_chg_1d"]) for i in range(1, 6)} == {("Biotech", 5, 3.0)}
+    assert sorted(_opened("Biotech")) == ["B1", "B2", "B3", "B4", "B5"]
+    assert r["D0"]["group_name"] == "Med Devices", "said by one name, also when no stock has the theme"
+
+
+def test_the_themes_it_names_are_themes():
+    """A theme that is renamed would otherwise split its group in two, or bring back one that is no business."""
+    themes = {t["name"] for t in json.loads((REPO / "themes_taxonomy.json").read_text(encoding="utf-8"))["themes"]}
+    assert set(its_group.SAME.values()) | its_group.NO_BUSINESS <= themes
+
+
+def test_stocks_that_share_only_their_listing_date_are_told_by_their_industry():
+    sdb.upsert_rows([_row("N1", 7.0, "Recent IPOs & Spinoffs", "Hardware"), *(_row(f"N{i}", 7.0, "Recent IPOs & Spinoffs", f"Other {i}") for i in (2, 3, 4))])
+    r = _rows()
+    assert (r["N1"]["group_name"], r["N1"]["group_n"], r["HA"]["group_n"]) == ("Hardware", 4, 4) and "N1" in _opened("Hardware")
+    assert [r[f"N{i}"]["group_name"] for i in (2, 3, 4)] == [None] * 3 and not _opened("Recent IPOs & Spinoffs")
+
+
+def test_a_fund_has_no_group():
+    """Its industry is Asset Management, its company's business and not what it holds."""
+    sdb.upsert_rows([*(_row(f"M{i}", 1.0, None, "Asset Management") for i in range(3)), _row("SPY", 1.0, None, "Asset Management", security_type="ETF"),
+                     _row("QTUM", 1.0, "Quantum", "Asset Management", security_type="ETF")])
+    r = _rows()
+    assert r["M0"]["group_name"] == "Asset Management"
+    for t in ("SPY", "QTUM"):
+        assert {r[t][c] for c in COLS} == {None}, t
+    assert not {"SPY", "QTUM"} & set(_scan([{"key": "group_up_pct", "op": "gte", "min": 0}]))
+
+
 def test_a_theme_too_small_does_not_borrow_a_group_that_has_its_name():
     """Its two stocks are told by their industry, on the row as in the rule."""
     sdb.upsert_rows([*(_row(f"P{i}", 7.0, None, "Pair") for i in range(3)), _row("E1", 1.0, None, "Energy"), _row("E2", 2.0, None, "Energy")])
@@ -107,13 +146,13 @@ def test_a_theme_too_small_does_not_borrow_a_group_that_has_its_name():
     assert sorted(_opened("Pair")) == ["P0", "P1", "P2"] and "PAIR2" in _opened("Energy")
 
 
-def test_stocks_that_hardly_trade_and_funds_are_told_their_group_but_do_not_make_it():
+def test_stocks_that_hardly_trade_are_told_their_group_but_do_not_make_it():
     before = _rows()["QA"]
     sdb.upsert_rows([_row("THIN", 30.0, "Quantum", "Hardware", dollar_vol_30d=9_900_000), _row("PENNY", 30.0, "Quantum", "Hardware", price=4.99),
                      _row("FUND", 30.0, "Quantum", "Hardware", security_type="ETF"), _row("QUIET", None, "Quantum", "Hardware")])
     r = _rows()
     assert {c: r["QA"][c] for c in COLS} == {c: before[c] for c in COLS}
-    for t in ("THIN", "PENNY", "FUND"):
+    for t in ("THIN", "PENNY"):
         assert (r[t]["group_name"], r[t]["group_n"], r[t]["vs_group_1d"]) == ("Quantum", 5, 35.1), t
     assert (r["QUIET"]["group_chg_1d"], r["QUIET"]["vs_group_1d"]) == (-5.1, None), "no change of its own, so nothing against the group's"
 
@@ -255,11 +294,8 @@ def test_the_rules_are_offered_with_words_and_every_choice_works():
 
 def _js(name):
     """One constant of the page's `itsGroup.js`, as Python."""
-    import json
-    import os
-    import re
-    path = os.path.join(os.path.dirname(__file__), "..", "app", "src", "pages", "screener", "focus", "itsGroup.js")
-    text = re.search(rf"const {name} = (.*)", open(path, encoding="utf-8").read()).group(1)
+    page = (REPO / "app/src/pages/screener/focus/itsGroup.js").read_text(encoding="utf-8")
+    text = re.search(rf"const {name} = (.*)", page).group(1)
     return json.loads(re.sub(r"(\w+):", r'"\1":', text.replace("'", '"')))
 
 
