@@ -1392,6 +1392,7 @@ def _refusal_of(row: dict, def_id: str) -> tuple[Optional[str], str]:
         definition = aus._gate_lane(row)
         aus._gate_repaint(row, definition)
         aus._gate_budget(definition, def_id)
+        aus._gate_script_reads(definition, def_id)      # (2026-12-29) the picker's fifth gate, in the picker's order
     except aus.AdmissionRefused as exc:
         return exc.gate, str(exc)
     except Exception as exc:  # noqa: BLE001 - a TableRefusal out of `check_budget`

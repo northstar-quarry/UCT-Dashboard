@@ -2018,27 +2018,56 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     symbols, timeframes = ssl.script_reads(definition)
     out: dict = {}
     for key, sym, tf, field in ssl.read_plan(symbols, timeframes):
-        if tf in _lane.INTRADAY_HTF_CODES:
-            # ⭐⭐ (2026-12-01) a higher INTRADAY timeframe: this lane's evaluator refuses the read by name wherever the
-            # alert's timeframe is stated (it does not resample intraday bars), so the script is refused here by that
-            # same refusal, never armed on a read that answers nothing
-            try:
-                _lane.interpret(ssl.read_tree(sym, tf, field), [{"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],
-                                opts={"tf": "1"})
-            except _lane.TableRefusal as exc:
-                # (2026-12-29) IN THE MEMBER'S WORDS. The alert form prints this sentence whole, before a level is typed
-                # (`IndicatorAlertPopover`, `alert-ask-refused`); it read "reads |60|open (interpret:timeframe): a
-                # higher-timeframe read names a timeframe this engine cannot serve from the bars it was given ...". It
-                # names the timeframe and the call the member wrote; the engine's guard stays in it, as its code.
-                # The timeframe, not the read's key: a program that reads another symbol at this timeframe is refused
-                # on the same count (its plan carries the chart symbol's own read of it too).
-                raise AdmissionRefused(
-                    "withheld",
-                    f"{def_id!r} reads the {tf}-minute timeframe (`bar.tf('{tf}', ...)`), and an alert cannot build "
-                    f"{tf}-minute bars: the chart draws that read, alerts and scans do not ({exc.guard}). An alert on "
-                    "it would arm and never fire. It still draws on a chart that can supply it.") from exc
+        _refuse_intraday_read(def_id, sym, tf, field)
         out[key] = _script_read_fn(def_id, key, sym, tf, field)
     return out
+
+
+def _refuse_intraday_read(def_id: str, sym: str, tf: str, field: str) -> None:
+    """⭐⭐ (2026-12-01) ONE DECLARED READ OF A HIGHER INTRADAY TIMEFRAME, REFUSED BY THE EVALUATOR'S OWN REFUSAL. This
+    lane refuses the read by name wherever the alert's timeframe is stated (it does not resample intraday bars), so the
+    script is refused by that same refusal, never armed on a read that answers nothing. Nothing for any other read.
+    Asked by `_script_read_fns` (building a plot's value) and by `_gate_script_reads` (the picker), so the two cannot
+    disagree about which program is refused or in what words."""
+    from api.services import script_server_lane as ssl
+    from api.services import ast_interpret as _lane
+    if tf not in _lane.INTRADAY_HTF_CODES:
+        return
+    try:
+        _lane.interpret(ssl.read_tree(sym, tf, field), [{"t": 0, "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}],
+                        opts={"tf": "1"})
+    except _lane.TableRefusal as exc:
+        # (2026-12-29) IN THE MEMBER'S WORDS. The alert form prints this sentence whole, before a level is typed
+        # (`IndicatorAlertPopover`, `alert-ask-refused`); it read "reads |60|open (interpret:timeframe): a
+        # higher-timeframe read names a timeframe this engine cannot serve from the bars it was given ...". It
+        # names the timeframe and the call the member wrote; the engine's guard stays in it, as its code.
+        # The timeframe, not the read's key: a program that reads another symbol at this timeframe is refused
+        # on the same count (its plan carries the chart symbol's own read of it too).
+        raise AdmissionRefused(
+            "withheld",
+            f"{def_id!r} reads the {tf}-minute timeframe (`bar.tf('{tf}', ...)`), and an alert cannot build "
+            f"{tf}-minute bars: the chart draws that read, alerts and scans do not ({exc.guard}). An alert on "
+            "it would arm and never fire. It still draws on a chart that can supply it.") from exc
+
+
+def _gate_script_reads(definition: Mapping[str, Any], def_id: str) -> None:
+    """⭐ (2026-12-29) THE PICKER'S FIFTH GATE: a JavaScript program whose declared reads this lane can never supply
+    is not offered. `user_catalog` ran four gates (lane, calc bars, repaint, budget) and offered every plot that
+    passed; building a plot's value (`_make_script_value_fn` -> `_script_read_fns`) refuses a program that reads a
+    higher intraday timeframe, so the picker offered an indicator whose every alert the create path then refused: an
+    empty level box, then a refusal after the press. It asks `_refuse_intraday_read`, the very check the build makes,
+    in the build's order and under the build's own condition (`read_refusal` is None), so an offered program is one
+    the build admits on this count and a refused one is listed with the build's own sentence
+    (`indicator_alert_service._refusal_of`). Nothing for a formula or a Pine document.
+    ⛔ Only this count. A read the build refuses for another reason (`_script_read_fn`: a symbol the store cannot
+    serve) is still found at the ask and said there, before a level is typed."""
+    from api.services import script_definitions as _sd
+    from api.services import script_server_lane as ssl
+    if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:
+        return
+    symbols, timeframes = ssl.script_reads(definition)
+    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):
+        _refuse_intraday_read(def_id, sym, tf, field)
 
 
 def _script_read_fn(def_id: str, key: str, sym: str, tf: str, field: str, back: int = 0, inside: bool = False) -> Any:
@@ -3787,6 +3816,7 @@ def user_catalog(user_id: Any) -> list[dict]:
             _gate_calc_bars(definition, def_id)
             _gate_repaint(row, definition)
             _gate_budget(definition, def_id)
+            _gate_script_reads(definition, def_id)      # (2026-12-29) a program no alert could ever watch
         except AdmissionRefused:
             continue
         except Exception:  # noqa: BLE001 — a refusal, OR a crash; see below
