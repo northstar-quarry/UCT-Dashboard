@@ -84,24 +84,25 @@ export class Stream {
 
 /**
  * What bars-api answers around a roll (bars_live_store.proven_through_s, bar_contract.compute, bars_fetch.intraday_tail_status), for a name its
- * live tier covers: a minute's row is stored `Real.lag` ms after it closed (a 5m row grows by it: short of its last minute until then); the
+ * live tier covers: a minute's row is stored `Real.lag` ms after it closed, the market's first ones `Real.market` ms after it (a 5m row grows by it: short of its last minute until then); the
  * proof reaches min(the market's newest stored minute, max(the end of the name's own newest row, now - 30 s)); a tail one bucket short
  * without that proof is `unverified`; the running candle comes from the live stream where that process has it (`Real.dev`).
  */
-export const Real = { lag: 900, dev: true, lagOf: null, quiet: null, from: OPEN }
+export const Real = { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN }
 export function realBody(q, ms = Date.now()) {
   const tf = Number(q.tf), sec = ms / 1000, grid = {}
   const lag = (Real.lagOf ? Real.lagOf(q.sym) : Real.lag) / 1000
   const cur = bucketStartUnix(Math.floor(sec), String(q.tf), grid)
-  const market = Math.floor((sec - lag) / 60) * 60                       // the end of the newest minute stored
+  const mine = Math.floor((sec - lag) / 60) * 60                         // the end of the newest minute stored for this name
+  const market = Math.floor((sec - Math.min(lag, Real.market / 1000)) / 60) * 60   // ...and for the market: the first of the burst (bars_live_ingest FLUSH_SETTLE_S)
   const rows = []
   for (const b of intradayRows(tf, Math.floor(sec), { since: q.since, from: Real.from })) {
     if (Real.quiet?.(q.sym, b.t)) continue
     const end = bucketEndUnix(b.t, String(q.tf), grid)
-    if (end <= market) rows.push({ t: b.t, ...CLOSED })
-    else if (tf >= 5 && b.t < market) rows.push({ t: b.t, ...CLOSED, h: 10.6, c: 10.3, v: Math.round(100 * (market - b.t) / (end - b.t)) })
+    if (end <= mine) rows.push({ t: b.t, ...CLOSED })
+    else if (tf >= 5 && b.t < mine) rows.push({ t: b.t, ...CLOSED, h: 10.6, c: 10.3, v: Math.round(100 * (mine - b.t) / (end - b.t)) })
   }
-  const all = intradayRows(tf, Math.floor(sec), { from: Real.from }).filter((b) => !Real.quiet?.(q.sym, b.t) && (tf >= 5 ? b.t < market : bucketEndUnix(b.t, String(q.tf), grid) <= market))
+  const all = intradayRows(tf, Math.floor(sec), { from: Real.from }).filter((b) => !Real.quiet?.(q.sym, b.t) && (tf >= 5 ? b.t < mine : bucketEndUnix(b.t, String(q.tf), grid) <= mine))
   const tail = all.length ? all.at(-1).t : null
   const own = tail == null ? null : tail + tf * 60
   const vt = Math.min(market, own == null ? sec - 30 : Math.max(own, Math.floor(sec - 30)))

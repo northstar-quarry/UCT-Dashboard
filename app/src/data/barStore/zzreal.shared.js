@@ -8,7 +8,7 @@ import { pools } from './zzv'
 export function before(db) {
   db._clear(); vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test'); localStorage.removeItem('uct.liveSoon'); __resetLiveSoonForTests()
-  Object.assign(Stream, { lagOf: null, lag: 100, all: [], rtt: 100, first: 'newest', am: 1200, most: 0 }); Object.assign(Real, { lag: 900, dev: true, lagOf: null, quiet: null, from: OPEN }); globalThis.EventSource = Stream
+  Object.assign(Stream, { lagOf: null, lag: 100, all: [], rtt: 100, first: 'newest', am: 1200, most: 0 }); Object.assign(Real, { lag: 900, market: 300, dev: true, lagOf: null, quiet: null, from: OPEN }); globalThis.EventSource = Stream
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
   for (const p of pools) p._resetForTests()
 }
@@ -33,12 +33,12 @@ export async function runReal(V, W, db, N, { ahead = false, seed: s0 = 4711, ask
     for (let j = 0; j < nSweep; j++) { s += ten(u(150, 700)); sweep.unshift(s) }
     const o = { tf, roll, ask: -askAt, sweep, press: askAt + ten(u(80, 1500)), rtt: rnd() < 0.1 ? ten(u(400, 1200)) : ten(u(80, 400)), lat: rnd() < 0.1 ? ten(u(300, 900)) : ten(u(40, 150)), visitedAgo: pick([20_000, 80_000, 300_000]), lane: pick(['hover', 'typed']), watch: 5000 }
     Object.assign(Stream, { lagOf: null, all: [], most: 0, am: ten(u(100, 1500)), first: rnd() < 0.8 ? 'newest' : 'all' })
-    Object.assign(Real, { lag: Stream.am + ten(u(100, 900)), dev: rnd() < 0.5 })
+    Real.market = ten(u(350, 600)); Object.assign(Real, { lag: Math.max(Real.market, Stream.am + ten(u(150, 500))), dev: rnd() < 0.5 })
     for (const p of pools) p._resetForTests()
     db._clear()
     const g = ahead ? await arrow({ ...V, real: true }, o) : await press({ ...V, real: true }, o)
     sum.n++
-    if (!g.painted) { sum.notPainted++; sum.bad.push({ i, ...o, am: Stream.am, store: Real.lag, dev: Real.dev, ...g }); continue }
+    if (!g.painted) { sum.notPainted++; sum.bad.push({ i, ...o, am: Stream.am, store: Real.lag, market: Real.market, dev: Real.dev, ...g }); continue }
     let any = false
     for (const k of ['wrong', 'missing', 'lacks', 'stale']) {
       const at0 = Array.isArray(g.painted[k]) ? g.painted[k].length > 0 : !!g.painted[k]
@@ -48,7 +48,7 @@ export async function runReal(V, W, db, N, { ahead = false, seed: s0 = 4711, ask
     }
     if (g.painted.after === 0) sum.atOnce++
     sum.wait.push(g.painted.after)
-    if (any) sum.bad.push({ i, tf, ask: askAt, press: o.press, sweep, rtt: o.rtt, lat: o.lat, visited: o.visitedAgo, lane: o.lane, am: Stream.am, store: Real.lag, dev: Real.dev, streamAt: g.streamAt, atPress: g.atPress, painted: g.painted, wrongFor: g.wrongFor, missingFor: g.missingFor, lacksFor: g.lacksFor, staleFor: g.staleFor })
+    if (any) sum.bad.push({ i, tf, ask: askAt, press: o.press, sweep, rtt: o.rtt, lat: o.lat, visited: o.visitedAgo, lane: o.lane, am: Stream.am, store: Real.lag, market: Real.market, dev: Real.dev, streamAt: g.streamAt, atPress: g.atPress, painted: g.painted, wrongFor: g.wrongFor, missingFor: g.missingFor, lacksFor: g.lacksFor, staleFor: g.staleFor })
   }
   sum.wait.sort((a, b) => a - b); const w = sum.wait; sum.wait = { p50: w[Math.floor(w.length / 2)], p90: w[Math.floor(w.length * 0.9)], max: w.at(-1), mean: Math.round(w.reduce((a, b) => a + b, 0) / w.length) }
   save(`real${ahead ? '.ahead' : ''}.${W}`, sum)
