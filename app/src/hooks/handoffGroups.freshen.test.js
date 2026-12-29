@@ -117,8 +117,11 @@ describe('decideGroupShow: freshen, then swap', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
     expect(js.match(/const setGroupSym = useCallback\(\(color, sym, opts\) => \{\s*const fromEffect = opts\?\.fromEffect === true\n/g), 'setGroupSym lost its fromEffect option (read off whatever a caller passes, null included)').toHaveLength(1)
     // (the review of #6671, finding 6) ...and only a write the member pressed for: pages/charts/freshenPress.js
-    expect(js.match(/beginGroupSwitch\(groupSymsStore, chartGroupKey\(color\), sym, \{ swap: true, freshen: freshenForWrite\(\{ fromEffect, lastInput: lastBoardInput\(\), now: Date\.now\(\) \}\) \}\)/g), 'the press does not hand the freshen on').toHaveLength(1)
-    expect(js.match(/beginGroupSwitch\(/g), 'CONTROL: the one press').toHaveLength(1)
+    // (the press itself is components/chart/pressGroup.js: it swaps, and hands on what the board says of the write)
+    expect(js.match(/pressGroup\(groupsAhead, groupSymsStore, color, sym, write, \{ repeat, onDecided, freshen: freshenForWrite\(\{ fromEffect, lastInput: lastBoardInput\(\), now: Date\.now\(\) \}\) \}\)/g), 'the press does not hand the freshen on').toHaveLength(1)
+    expect([js.match(/\bpressGroup\(/g)?.length, js.match(/beginGroupSwitch\(/g)], 'CONTROL: the one press').toEqual([1, null])
+    const press = fs.readFileSync(path.resolve(import.meta.dirname, '../components/chart/pressGroup.js'), 'utf8')
+    expect(press.match(/beginGroupSwitch\(scope, chartGroupKey\(color\), sym, \{ swap: true, \.\.\.how \}\)/g), 'pressGroup does not hand the freshen on').toHaveLength(1)
     // the deep link is applied from an effect: React refuses a synchronous render there, so its write freshens nothing
     expect(js.match(/setGroupSym\('A', link\.symbol, \{ fromEffect: true \}\)/g), 'the deep link (an effect) asks for the freshen').toHaveLength(1)
     expect(js.match(/fromEffect: true/g), 'CONTROL: no other write says it is made from an effect').toHaveLength(1)

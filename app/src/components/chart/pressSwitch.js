@@ -17,6 +17,10 @@
 //     '0' in the browser's key turns it off there; VITE_PRESS_EARLY_FIT=0 turns it off for every browser that has not
 //     set the key; and THE SERVER'S KILL turns it off everywhere, over a member's own '1': CHART_SPEED_ENABLED=0
 //     (lib/chartSpeed.js, the cookie `uct_chart_speed=0`), from the next page load, with no deploy.
+//   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
+//     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
+//     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
+//     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
@@ -83,3 +87,21 @@ export function pressEarlyFitOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressEarlyFitForTests(v) { _earlyFit = v === null || v === undefined ? null : !!v }
+
+export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
+
+let _buildWholeCopy
+try { _buildWholeCopy = import.meta.env.VITE_PRESS_WHOLE_COPY } catch { _buildWholeCopy = undefined }
+
+function _storedWholeCopy() {
+  try { return globalThis.localStorage?.getItem(PRESS_WHOLE_COPY_KEY) ?? null } catch { return null }
+}
+
+let _wholeCopy = null
+/** Is a held D / W / M switch shown when the device's whole copy lands, not at the hold's timer? */
+export function pressWholeCopyOn() {
+  if (_wholeCopy === null) _wholeCopy = resolvePressSwitch({ stored: _storedWholeCopy(), buildConst: _buildWholeCopy })
+  return _wholeCopy
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }

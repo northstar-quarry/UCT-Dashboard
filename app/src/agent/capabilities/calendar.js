@@ -170,7 +170,7 @@ export function registerCalendarCapabilities() {
     surfaces: ['calendar', 'charts'],
     target: 'calendar', query: true,
     summary: 'List the earnings reports on ONE day (tickers by session: before the open / after the close), or a whole week. Use it for "what reports on Thursday?", "who reports today?", "what\'s on this week?", "who reports next week?".',
-    hints: 'target = the ref of the calendar entry; date = YYYY-MM-DD for one day; "next week", "this week" or "week of YYYY-MM-DD" for a whole week; null = the week on the page. Tickers only — no estimates.',
+    hints: 'target = the ref of the calendar entry; date = YYYY-MM-DD for one day; for a whole week the words "this week" or "next week" exactly as said (UCT works out the dates, never you), or "week of YYYY-MM-DD" when the member names a date; null = the week on the page. Tickers only — no estimates.',
     args: { type: 'object', properties: { date: { type: ['string', 'null'] } }, required: ['date'], additionalProperties: false },
     fastWhole: true,
     fast: ({ lower, host }) => {

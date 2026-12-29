@@ -4335,7 +4335,8 @@ export default function ChartSettingsIndicators({
             // ⭐ R1 (2026-11-17) — the doors are `YourIndicatorActions` (its own tested file), which adds
             // "Run over a list": the Screener's existing run flow, opened on this indicator.
             return <YourIndicatorActions def={d} doors={definitionDoors}
-              className={styles.resActions} actionClassName={styles.resAction}>{manage}</YourIndicatorActions>
+              className={styles.resActions} actionClassName={styles.resAction}
+              saidClassName={styles.resSaid}>{manage}</YourIndicatorActions>
           })()}
           {/* ⚠️⚠️ EXCEPT FOR A SECURITY, WHERE THE "DESCRIPTION" IS THE INSTRUMENT'S
               NAME. `securityResults` builds a ticker row as `name: QQQ`,

@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from api.services import bars_fetch, bars_live_store as bls, bars_sqlite as bs
+from api.services import bars_fetch, bars_live_store as bls, bars_sqlite as bs, rth_write_budget as rth
 from tests.test_bars_derive_from_base import ENV, X, as_row, assert_the_rule, late_print, made_of_5m, raw_set, sq  # noqa: F401
 from tests.test_bars_night_fill import D0, D1, env, five, stored, ts  # noqa: F401 -- fixture
 
@@ -173,27 +173,55 @@ def test_a_write_of_one_slice_is_one_put_bars_as_before(sq, monkeypatch):
 
 # ---- a live push first -----------------------------------------------------------------------------------------------
 
+class _Polls:
+    """`rth_write_budget`'s clock here: a wait between two looks at the push moves it, nothing else does. All else is the
+    real `time`."""
+
+    def __init__(self):
+        self.now = 1_000.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 def test_a_derive_write_gives_way_to_a_live_push_in_flight(queued, monkeypatch):
+    """The order of events, never how long this machine took: the push is over only at the rule's 31st look, and the
+    rule's first write comes after it. (It measured the wait: a derive thread that began 240 ms late on a slow runner
+    had waited 161 ms, not the 300 the test wanted. #6634, 2026-12-28.)"""
     late_print()
     monkeypatch.setenv(ENV, "1")
-    released = threading.Event()
-    at = {}
-    monkeypatch.setattr(bls, "push_in_flight", lambda: not released.is_set())
+    monkeypatch.setattr(rth, "time", _Polls())
+    looks, wrote_at = [], []                             # what the rule's thread saw; how many looks before each write
+
+    def on_the_rules_thread():
+        return threading.current_thread().name.startswith("bars-derive-")
+
+    def in_flight():
+        if not on_the_rules_thread():
+            return False
+        looks.append(len(looks) < 30)
+        return looks[-1]
+    monkeypatch.setattr(bls, "push_in_flight", in_flight)
     real_put = bs.put_bars
 
     def put(sym, tf, rows, *a, **k):
-        if threading.current_thread().name.startswith("bars-derive-"):
-            at.setdefault("first", time.monotonic())
+        if on_the_rules_thread():
+            wrote_at.append(len(looks))
         return real_put(sym, tf, rows, *a, **k)
     monkeypatch.setattr(bs, "put_bars", put)
+    was = bars_fetch.derive_queue_state()["yielded_ms"]
     bs.put_bars("AZO", "5", [{**five(D1)[19], "v": 5555}])
-    time.sleep(0.4)
-    assert "first" not in at, "the rule wrote while a push was being applied"
-    released.set()
-    t_release = time.monotonic()
-    assert bars_fetch.derive_drain(10)
-    assert at["first"] >= t_release
-    assert bars_fetch.derive_queue_state()["yielded_ms"] >= 300
+    assert bars_fetch.derive_drain(60)
+    assert wrote_at, "the rule wrote (not vacuous)"
+    assert wrote_at[0] > 30 and looks[:31] == [True] * 30 + [False], "the rule wrote while a push was being applied"
+    waited = bars_fetch.derive_queue_state()["yielded_ms"] - was
+    assert waited == pytest.approx(29 * rth.PUSH_YIELD_POLL_S * 1000), "one poll after each look but the first, which only asks"
     assert_the_rule()
 
 

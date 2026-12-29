@@ -115,3 +115,22 @@ describe('⛔ the WORKSPACE-owned surface must NOT consume it', () => {
     expect(block[2].includes('--price-pane-top')).toBe(false)
   })
 })
+
+// The chart's ⋯ button (touch, or a PC where nothing hovers) stood on the row's last two buttons. On a tablet it covered all of
+// the show/hide arrow, so the row could not be put away.
+describe('where the chart draws its ⋯ button, the drawing toolbar ends before it', () => {
+  const found = (re, css, what) => { const m = re.exec(css); expect(m, what).not.toBeNull(); return m.slice(1).map((v) => v.trim()) }
+  const doorOn = () => found(/@media ([^{]+)\{\s*\.door \{ display: inline-flex; \}/, read('../../mobile/MoreDoor.module.css'), 'where the ⋯ button is drawn')[0]
+  const row = () => found(/@media ([^{]+)\{\s*\.toolbar \{ right: calc\(var\(--price-axis-w, 80px\) \+ (\d+)px\); \}/, SHEETS.toolbar, 'the row where the ⋯ button is drawn')
+
+  it('by the whole width of the button', () => {
+    const [doorRight] = found(/\.chartMoreDoor \{[^}]*\bright: calc\(var\(--price-axis-w, \d+px\) \+ (\d+)px\)/, SHEETS.stock, 'the ⋯ button beside the price scale')
+    const [tap] = found(/--tap-min:\s*(\d+)px/, read('../../../styles/tokens.css'), 'the size of the ⋯ button')
+    expect(Number(row()[1])).toBeGreaterThanOrEqual(Number(doorRight) + Number(tap))
+  })
+
+  it('on the same screens, but for a phone, whose row has a place of its own', () => {
+    const wide = '(min-width: 641px) and '
+    expect(row()[0].split(',').map((q) => q.trim())).toEqual(doorOn().split(',').map((q) => wide + q.trim()))
+  })
+})
