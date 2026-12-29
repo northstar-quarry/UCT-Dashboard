@@ -108,6 +108,13 @@ def test_X1_the_rows_are_the_answer_of_api_bars_itself(r2, page, monkeypatch, so
             assert told == _rows(page(s, tf)), (s, tf)
         assert corrected == {"HOLE": 0, "FROZEN": 2 if source == "d" else 1}, "NON-VACUITY"
     assert st["apart"]["tried"] == 4 and st["apart"]["why"] == {} and st["apart"]["secs"] >= 0
+    # the steps are the serve path's own, the overlay's too: a daily without a hole, and stored tails a few shares behind it
+    daily = _seed("WHOLE")
+    for tf in TFS:
+        stored = {**_resample(tf, daily)[-1]}
+        _put("WHOLE", tf, {**stored, "v": stored["v"] - 9})
+        told = _rows(wm_served._answer("WHOLE", tf, 600))
+        assert told == _rows(page("WHOLE", tf)) and told[stored["t"]] == _rows([stored])[stored["t"]], tf
 
 
 @pytest.mark.parametrize("source", ["stored", "d"])
