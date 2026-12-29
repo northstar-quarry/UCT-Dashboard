@@ -112,6 +112,9 @@ def test_C5_days_weeks_months_and_coins():
     assert n("D:rth", (2026, 11, 27), 2026, 11, 30, 9, 29) == 0
     assert n("W:rth", (2026, 11, 27), 2026, 11, 30, 9, 30) == 1
     assert n("W:rth", (2026, 11, 27), 2026, 11, 29, 12, 0) == 0
+    # (two weeks: the candle of November 19 holds the weeks of the 16th and the 23rd, the next one those of the 30th and the 7th)
+    assert [n("2W:rth", (2026, 11, 19), *now, 12, 0) for now in [(2026, 11, 20), (2026, 11, 27), (2026, 11, 30), (2026, 12, 7),
+                                                                 (2026, 12, 11), (2026, 12, 14)]] == [0, 0, 1, 1, 1, 2]
     assert n("M:rth", (2026, 11, 1), 2026, 12, 1, 9, 30) == 1
     assert n("M:rth", (2026, 12, 1), 2027, 1, 1, 12, 0) == 0             # (New Year's Day has no candle)
     assert n("3M:rth", (2026, 10, 1), 2026, 12, 31, 12, 0) == 0 and n("3M:rth", (2026, 10, 1), 2027, 1, 4, 9, 30) == 1
