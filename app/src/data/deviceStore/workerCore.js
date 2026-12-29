@@ -646,7 +646,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
    *  room (the engine's own marker, `ingestBlocked`, or the last ingest's 'no-room'; P5: HELD ones too, whose next build
    *  cannot land: client.dsOf 'held:no-room'), and whether the minute feed has a
    *  regular-session hole today (live.js `gapRth`: the overlay then serves no intraday copy). Small on purpose: the page
-   *  asks at most once a minute, and every byte of the answer is copied between threads. Field data only. */
+   *  asks at most once a minute, and every byte of the answer is copied between threads. Field data only.
+   *  ⭐ (2026-12-29) `expired`: the held ones that no longer SERVE (engine.expired: past their as-of session and the one
+   *  their split list vouches for, so every read of them answers null until the night's build lands). That is the
+   *  usual morning of a returning browser, and `held` alone called it ready (client.dsOf 'held:expired'). */
   function _dsFacts() {
     const tfs = engine.info().tfs
     const held = Object.keys(tfs)
@@ -658,7 +661,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     }
     let gap = false
     try { gap = overlay?.state?.().gapRth === true } catch { gap = false }
-    return { supported: true, held, noRoom, gap }
+    const expired = []
+    for (const tf of held) {
+      try { if (engine.expired(tf)) expired.push(tf) } catch { /* not counted */ }
+    }
+    return { supported: true, held, noRoom, gap, expired }
   }
 
   function _withBuild(cols, tf) {
