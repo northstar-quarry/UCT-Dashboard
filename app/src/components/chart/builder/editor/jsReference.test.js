@@ -170,6 +170,15 @@ describe('your saved indicators', () => {
     expect(g.rows[0].detail).toBe('version 3')
     expect(g.rows[2].note).toBe(LIST[2].why)
     expect(g.about).toContain('uses: [ ]')
+    expect(g.rows[0].note).toBe('Its main output on each bar, as the indicator is when you press Apply.')
+  })
+  it('one with several outputs says which a bare name reads, and how another is asked', () => {
+    const [row] = savedGroup([{ def_id: 'u_p', name: "Bob's bands", version: 2, usable: true, why: null, output: 'mid', outputs: ['mid', 'upper', 'lower'] }]).rows
+    expect(row.note).toBe("Its mid output on each bar, as the indicator is when you press Apply. Another output (upper, lower) is read by name: "
+      + "uses: { mine: { indicator: 'Bob\\'s bands', output: 'upper' } }, then bar.use('mine').")
+    // CONTROL: one output, or a list that names only the one read, says nothing more
+    const [one] = savedGroup([{ def_id: 'u_q', name: 'One', version: 1, usable: true, why: null, output: 'value', outputs: ['value'] }]).rows
+    expect(one.note).toBe('Its main output on each bar, as the indicator is when you press Apply.')
   })
   it('with none usable the group says so, and a search finds one by its name', () => {
     expect(savedGroup([LIST[2]]).about).toContain('You have none it can use yet')
