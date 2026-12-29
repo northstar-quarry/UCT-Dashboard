@@ -1647,9 +1647,15 @@ def _read_market_source(label, reader, targets, failures=None) -> dict:
     into — a dead source must be REPORTED, never silent, never fatal — and,
     because each call site is wrapped independently, one bad source can
     never hide the others.
+
+    A share class our list holds with a dot (LEN.B, MKC.V) is asked for with the hyphen
+    most sources write too; what a source says under our own spelling stands.
     """
+    hyphened = {t: t.replace(".", "-") for t in targets if "." in t}
     try:
-        return reader(targets, failures=failures) or {}
+        out = reader([*targets, *hyphened.values()] if hyphened else targets, failures=failures) or {}
+        return {**out, **{t: {**out[other], **{c: v for c, v in (out.get(t) or {}).items() if v is not None}}
+                          for t, other in hyphened.items() if out.get(other)}}
     except Exception as e:                                     # noqa: BLE001
         if failures is not None:
             failures.setdefault(label, {})

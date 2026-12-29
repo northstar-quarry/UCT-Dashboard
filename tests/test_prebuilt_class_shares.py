@@ -57,3 +57,22 @@ def test_a_scan_for_the_index_finds_them(lists):
     json.dump({"delisted": ["BRK-B", "BF-B", "GONE"]}, open(wp._OVERLAY_PATH, "w", encoding="utf-8"))
     flags = read_index_flags(["BRK-B", "BF.B", "aapl", "GONE", "BF"])          # (some of our rows write the class with a dot)
     assert {t: f["index_sp500"] for t, f in flags.items()} == {"BRK-B": True, "BF.B": True, "AAPL": True, "GONE": False, "BF": False}
+
+
+def test_a_share_class_gets_its_figures_under_either_spelling():
+    """Lennar B, McCormick's voting shares and six more stand with a dot in our list, and had no short interest, no ownership
+    and no report date."""
+    from api.services.screener.snapshot_builder import _read_market_source as read
+    asked, held = [], {"LEN-B": {"short_ratio": 4.0, "beta": 1.4}, "LEN.B": {"short_ratio": None, "beta": 1.5, "inst_pct": 30.0},
+                       "MKC-V": {"beta": 0.7}, "AAPL": {"beta": 1.1}, "GEF.B": {"beta": 0.9}}
+
+    def reader(targets, failures=None):
+        asked.append(targets)
+        return {t: held[t] for t in targets if t in held}
+    ours = ["AAPL", "LEN.B", "MKC.V", "GEF.B", "BRK-B"]
+    got = read("x", reader, ours)
+    assert {t: got.get(t) for t in ours} == {"AAPL": {"beta": 1.1}, "LEN.B": {"short_ratio": 4.0, "beta": 1.5, "inst_pct": 30.0},
+                                            "MKC.V": {"beta": 0.7}, "GEF.B": {"beta": 0.9}, "BRK-B": None}
+    assert asked == [[*ours, "LEN-B", "MKC-V", "GEF-B"]] and held["LEN.B"]["short_ratio"] is None      # a source's own copy is not written to
+    plain = ["AAPL", "BRK-B"]
+    assert read("x", reader, plain) == {"AAPL": {"beta": 1.1}} and asked[-1] is plain
