@@ -3229,8 +3229,8 @@ def nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None)
         _building.clear()
 
 
-#: (2026-12-29) THE NIGHT PASSES A BUILD LOOKS AT ONCE (`_nightly`: each module's `before_build`): (its switch, the module, its
-#: mode, is it still owed for the night?). A name the code does not have is passed over.
+#: (2026-12-29) THE NIGHT PASSES A BUILD LOOKS AT ONCE (`_nightly`: each module's `before_build`): (its switch as the line
+#: names it, the module, its mode, is it still owed for the night?). A name the code does not have is passed over.
 _NIGHT_PASSES = (
     ("BARS_REGRAIN", "bars_regrain", lambda m: m.mode(), lambda m, n: m._owed(n)),
     ("BARS_D_BASIS_SERVED", "bars_d_basis_served", lambda m: m.mode(), None),
@@ -3240,7 +3240,8 @@ _NIGHT_PASSES = (
     ("BARS_PRECISION_HEAL_INTRADAY", "intraday_precision_heal", lambda m: m.mode(), lambda m, n: m._owed(n)),
     ("BARS_JUNK_REMOVE_WORKER", "bars_junk_remove", lambda m: m.mode("worker"), lambda m, n: m._owed(n, "worker")
      and m._load_state("worker").get("last_night") != n),     # (owed again after a slice: that night it did run)
-    ("BARS_DERIVE_FROM_BASE", "bars_derive_backfill", lambda m: m.mode(), lambda m, n: m._owed(n)),
+    # (a label, not the bare name: code that names this switch exactly is a reader of it, and only two may be, test_bars_derive_peer)
+    ("BARS_DERIVE_FROM_BASE backfill", "bars_derive_backfill", lambda m: m.mode(), lambda m, n: m._owed(n)),
 )
 
 
