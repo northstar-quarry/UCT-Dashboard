@@ -106,11 +106,15 @@ describe('planner v2: honest completion and continuity', () => {
     expect(out2).toContain('Weekly too.')
     expect(out2).not.toMatch(/Not done:/)
     expect(recs.filter(r => r.outcomeData?.kind === 'not-done')).toHaveLength(1)
-    // as v1: a turn that planned NOTHING (an answer) gets no fixed line, whatever its words — its reply speaks for itself
+    // a2x-08 (12-09, rule changed by the coordinator; was "an answer-only turn gets no fixed line"): a turn that planned
+    // NOTHING is v1's 'answer' — its prose is kept, and the part its words ask for that no action can do still gets the fixed
+    // line after it, recorded (strict parity with v1; agentTradeRefusal.test.jsx holds the parity table)
     const out3 = await say('could you email me the cadence notes for that panel')
     await settled()
     expect(out3).toContain('Cadence notes stay in UCT.')
-    expect(out3).not.toMatch(EMAIL)
+    expect(out3).toMatch(EMAIL)
+    expect(out3.search(EMAIL)).toBeGreaterThan(out3.indexOf('Cadence notes stay in UCT.'))
+    expect(recs.filter(r => r.outcomeData?.kind === 'not-done')).toHaveLength(2)
   }, 30000)
 
   it('VERIFIED COMPLETION: a step reported done whose change the board does not show gets a Not-done line before the turn ends', async () => {

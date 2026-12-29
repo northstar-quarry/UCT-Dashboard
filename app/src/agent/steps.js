@@ -250,6 +250,17 @@ export function resumedTurn(p, deps) {
     ...(Array.isArray(p?.stepLog) ? { stepLog: p.stepLog, before: p.before ?? null } : {}) }
 }
 
+/** a2x-08 (12-09, real-model comparison: "buy 100 shares of X" on planner v2 — an answer in words, no outcome, a false "done"):
+ *  v1's fixed "Not done: …" lines (notDone.js over the member's words, minus the parts the turn's actions cover; never model
+ *  prose) for a FINISHED v2 turn, answer-only turns included — `actions` are the server's own step report (envelope.steps).
+ *  STRICT PARITY with v1 (coordinator 12-09): a v2 answer-only turn is v1's 'answer' — its prose is kept and the line follows
+ *  it (v1 replaces the prose only when the MODEL declares `unsupported`, a disposition v2 does not have). Words with no such
+ *  part give no line, so a plain answer is untouched. */
+export function notDoneOfTurn(turn) {
+  if (!turn || typeof turn.text !== 'string' || !turn.text.trim()) return []
+  return notDoneLines(turn.text, { actions: turn.actions || [] })
+}
+
 /** review #782 (1): the outcome of EACH op of a plan group. The executor may commit only part of a plan — a deferred op
  *  it drops before running ("I'll do the rest, but not this part"), or a part it splits off — so the group's final
  *  outcome is NOT every member's. A done outcome is credited op by op from the actions the commit records named
@@ -614,10 +625,13 @@ export function createStepRunner() {
     // HONEST COMPLETION (V2-FUNDAMENTALS-1208 gap 6): what did not happen is said last, in UCT's own fixed words — the
     // server's Not-done line per refused / failed / timed-out step (refusals the member never saw included), then v1's
     // notDoneLines for the parts of the member's words no action covers (email, SMS, trading, printing, exporting)
+    // (a2x-08, 12-09: an answer-only turn too, as v1's 'answer' — prose kept, the line after it, recorded. A question back
+    // with no step is not a finished request: no line, as v1's model clarify. notDoneLines name only email / SMS / trading /
+    // printing / exporting words, so a plain answer gets none)
+    const steps = Array.isArray(env.steps) ? env.steps : []
     const notDone = [...(Array.isArray(env.not_done) ? env.not_done.filter(t => typeof t === 'string' && t) : []),
-      // (as v1: only for a turn that planned something — an answer-only turn's reply speaks for itself)
       ...(early?.missed || []).map(m => `Not done: ${m.title} — the board doesn't show it.`),
-      ...((env.steps || []).length ? notDoneLines(turn?.text || '', { actions: env.steps.map(s => s?.action) }) : [])]
+      ...(env.disposition === 'clarify' && !steps.length ? [] : notDoneOfTurn({ text: turn?.text || '', actions: steps.map(x => x?.action) }))]
     for (const t of notDone) push({ role: 'refusal', text: t })
     if (notDone.length) deps.record?.({ member: null, outcome: notDone.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice: !!turn?.voice } })
   }
