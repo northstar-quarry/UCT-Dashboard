@@ -3338,6 +3338,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     """One pass of the builder loop: a forced rebuild when one is due, else the nightly build when due,
     else a bounded retry of the newest session's refused gated timeframes. Returns the published
     manifest, or None when nothing was built."""
+    global _go_on
     from api.services import data_sync
     now = now or datetime.now(ET)
     if not data_sync.credentials_ok():
@@ -3366,7 +3367,9 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
                         "date (%s); %s", forced, sorted(m["refused"]), _forced_path(), then)
         return m
     if should_build(now):
-        return nightly(last_closed_session(now, after_min=BUILD_AFTER_MIN), now=now)
+        m = nightly(last_closed_session(now, after_min=BUILD_AFTER_MIN), now=now)
+        _go_on = True                  # (`_wait_s`) the packs are out: the post-market 1m pass is next, without a wait
+        return m
     retry = gated_retry_due(now)
     if retry is not None:
         return retry_gated(retry, now)
@@ -3385,9 +3388,17 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     from api.services import ffseed_onemin as onemin
     due = onemin.pass_due(now)
     if due is not None:
+        room = _night_room(due, now)   # (2026-12-29) the night's pass gives way to the pre-open re-read at its hour
+        if room is not None and room < NIGHT_PASS_MIN_S:
+            log.info("[ffseed] the night's 1m pass of %s gives way to the pre-open re-read or the open (its room: %d s)",
+                     due, room)
+            _go_on = True              # (`_wait_s`) next as soon as there is room for it again
+            return None
+        kw = {"deadline": room} if room is not None and room < onemin.deadline_s() else {}
         try:
             with _vendor_pass():
-                onemin.run_pass(due, now=now)
+                st = onemin.run_pass(due, now=now, **kw)
+            _go_on = bool(st and st.get("eth") and st.get("not_reached"))     # (`_wait_s`) cut: it goes on, no wait
         except Exception:  # noqa: BLE001
             log.exception("[ffseed] 1m pass failed (the build's own pass retries it)")
         return None
@@ -3904,6 +3915,87 @@ def _wall() -> float:
     return time.time()
 
 
+# ---- THE PRE-OPEN RE-READ STARTS AT ITS HOUR (2026-12-29) ----------------------------------------------------------------
+# WHY (the worker's log, five weekday mornings). The pre-open re-read (ffseed_preopen: the closing cross and every other
+# late print, into the packs devices hold through the session) may begin at 01:30 ET (06:30Z). It began at 07:19Z (12-18),
+# 07:21Z (12-22), 06:38Z (12-23), 06:38Z (12-24) and 06:52Z (12-29): each time behind the night's post-market 1m pass, a
+# step of `tick` that reads up to 45 minutes a turn and ran across that hour, twice even begun after it. Its reads stop at a
+# fixed time before the open (`ffseed_preopen.reserve_s`), so a late start is paid in symbols: 1,700 of 13,509 on 12-18 and
+# 1,354 of 13,561 on 12-22, less than half of the ~3,640 main symbols: the others' packs kept the session as the vendor
+# told it at ~20:16 ET, all day. The 1m pass writes post-market minutes. No main pack holds them. The extended packs' own
+# symbols (~3,600 on the worker) it reads first; the 1m pack of the wider list holds ~4,600 more, which it does not read
+# first: they lose nothing by its giving way, since those packs are built before it and a rebuild holds no less. So:
+#   * the night's 1m pass stops at the re-read's hour (`_night_room`, its deadline) and is not begun shortly before it;
+#   * the loop's wait ends at that hour (`_wait_s`), instead of up to 30 minutes after it;
+#   * and so that the 1m pass still reads its symbols, it no longer waits 30 minutes for its turns: it begins when the
+#     night's build is done and goes on when its own deadline cut it, before the re-read's hour, and after the re-read
+#     while there is time for it before the next session's 04:00 ET (MORNING_PASS_MIN_S: over a weekend, hardly ever on a
+#     weekday). What is left then is read from 16:20 ET, as before (`ffseed_onemin.plan`).
+# On unless FFSEED_PREOPEN_FIRST=0 (`preopen_first`): the loop's turns as they were, with the worker's restart alone.
+
+#: a night's 1m pass is not begun with less room than this (its snapshot, the universe and its plan take 1 to 3 minutes)
+NIGHT_PASS_MIN_S = 5 * 60
+#: ...and with no re-read ahead of it, not with less than this before the next session's 04:00 ET (review A of #6784).
+#: What follows the pass in its turn is a rebuild of the extended packs, whenever the re-read had no time to publish them
+#: (`ffseed_eth.run_due`), and that one has no check of the time left: of 12-29's length (29 min), begun at 08:56Z, it
+#: would end at 09:25Z, over rows the next session is writing
+MORNING_PASS_MIN_S = 45 * 60
+#: a wait that is no wait: the next turn, a second later
+TURN_NOW_S = 1.0
+#: does the night's 1m pass go on without a wait? Set by the turn that published the night's build, by the one whose 1m
+#: pass its deadline cut and by the one it gave way in; never by a pass that failed. The wait that reads it clears it
+_go_on = False
+
+
+def preopen_first() -> bool:
+    """THE PRE-OPEN RE-READ STARTS AT ITS HOUR, unless FFSEED_PREOPEN_FIRST=0 (read at every turn): then the night's 1m
+    pass neither gives way nor goes on at once, and every wait is the loop's own, as before 2026-12-29."""
+    return os.environ.get("FFSEED_PREOPEN_FIRST", "1").strip() != "0"
+
+
+def _night_room(asof: date, now: datetime) -> Optional[float]:
+    """The seconds the night's post-market 1m pass of `asof` may take from `now`: until the pre-open re-read's hour (0 when
+    that re-read is due) and never past the next session's 04:00 ET; with no re-read ahead, 0 when less than
+    MORNING_PASS_MIN_S is left until then. None for any other 1m pass (the regular session's, from 16:20 ET) and with the
+    switch off (`preopen_first`): no bound but its own. Never raises (unknown: the 04:00 bound alone)."""
+    from api.services import ffseed_onemin as onemin
+    if not preopen_first() or not onemin.eth_phase(asof, now):
+        return None
+    room = float(onemin.session_start_ts(next_session(asof))) - now.timestamp()
+    try:
+        from api.services import ffseed_preopen
+        ahead = ffseed_preopen.starts_in(now)
+        if ahead is None:
+            return room if room >= MORNING_PASS_MIN_S else 0.0
+        return min(room, ahead)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the pre-open re-read's hour could not be read (the 1m pass runs as before)")
+        return room
+
+
+def _wait_s(seconds: float) -> float:
+    """The loop's wait after this turn: `seconds`, or less (THE PRE-OPEN RE-READ STARTS AT ITS HOUR, above): none while
+    the night's 1m pass goes on (`_go_on`) and has room; else to the pre-open re-read's hour when that comes first, and
+    none when it came while this turn was working. The switch off (`preopen_first`): `seconds`. Never raises."""
+    global _go_on
+    go_on, _go_on = _go_on, False
+    if not preopen_first():
+        return float(seconds)
+    try:
+        from api.services import ffseed_onemin as onemin, ffseed_preopen
+        now = datetime.fromtimestamp(_wall(), ET)
+        if go_on and gated_retry_due(now) is None:     # (a refused timeframe's retry is next instead: it keeps its wait)
+            asof = onemin.pass_due(now)
+            room = None if asof is None else _night_room(asof, now)
+            if room is not None and room >= NIGHT_PASS_MIN_S:
+                return min(float(seconds), TURN_NOW_S)
+        ahead = ffseed_preopen.starts_in(now, first=True)
+        return float(seconds) if ahead is None else min(float(seconds), ahead + TURN_NOW_S)
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the loop's wait could not be judged (the usual one)")
+        return float(seconds)
+
+
 def _rest(seconds: float, *, sleep: Optional[Callable[[float], None]] = None) -> None:
     """The loop's wait between turns, and (2026-12-24) THE 1m DEPTH TOP-UP'S SLOT (`ffseed_onemin_depth.rest_turn`).
 
@@ -3921,8 +4013,12 @@ def _rest(seconds: float, *, sleep: Optional[Callable[[float], None]] = None) ->
     still hold: due, the pre-open start, 04:00 ET, PER_NIGHT, FFSEED_1M_DEPTH_SLICE_S), leaving `MARGIN_S` of it clear,
     and the loop then sleeps only the REST of the wait: the next turn starts when it would have with no sweep at all,
     so no build, publish, pre-open re-read or W / M step can start later because of it. Nothing due: one plain sleep
-    of `seconds`, as before. Never raises."""
+    of `seconds`, as before. Never raises.
+
+    (2026-12-29) The wait is `_wait_s(seconds)`: shorter where the pre-open re-read's hour or the night's 1m pass comes
+    first."""
     sleep = sleep or time.sleep
+    seconds = _wait_s(seconds)
     end = _wall() + float(seconds)
     ran = None
     try:
