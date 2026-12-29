@@ -441,7 +441,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/accounts/{account_id}/coach/overview` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/profile` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/profile-suggestions` | member | member-workspace | {account_id} |
-| GET | `/api/j2/accounts/{account_id}/coach/trade-reviews` | member | member-workspace | {account_id} |
+| GET | `/api/j2/accounts/{account_id}/coach/trade-reviews` | member | member-workspace | {account_id}, trade_id |
 | GET | `/api/j2/accounts/{account_id}/coach/trade-reviews/{review_id}` | member | member-workspace | {account_id}, {review_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/weekly-reviews` | member | member-workspace | {account_id} |
 | GET | `/api/j2/accounts/{account_id}/coach/weekly-reviews/{review_id}` | member | member-workspace | {account_id}, {review_id} |
