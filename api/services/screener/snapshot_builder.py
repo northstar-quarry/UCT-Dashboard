@@ -160,6 +160,7 @@ column that came out 0/N by NAME. See ``tests/test_scalar_population_rail.py``.
 """
 import datetime
 import functools
+import json
 import logging
 import os
 import threading
@@ -497,6 +498,22 @@ def _stopped_cutoff(conn, table, ref, general):
     return cutoff if n else None
 
 
+def _left_the_exchange(conn, table, general, reference) -> list:
+    """The rows without a bar of the newest session, `reference`, whose name no exchange lists any more
+    (`screener_universe.left`), of those the `general` limit keeps. Such a row has no "today". On 2026-12-29 the day's
+    biggest losers of the whole market began with BOLD, -83.8%: its last day, eight days before.
+
+    ⛔ BOTH, never one: a name the listing misses trades on and stays, and a listed one that skips a day stays."""
+    try:
+        from api.services.screener import screener_universe
+        got = conn.execute(f'SELECT json_group_array("ticker") FROM {table} WHERE CAST("bars_asof" AS INTEGER) >= ? '
+                           'AND CAST("bars_asof" AS INTEGER) < ?', (general, reference)).fetchone()[0]
+        return sorted(screener_universe.left(json.loads(got)))
+    except Exception as e:  # noqa: BLE001 -- the two limits above still hold
+        log.warning("[screener] who left the exchange is not known: %s: %s", type(e).__name__, e)
+        return []
+
+
 def stale_row_gate(conn, table="screener_rows", *, strict=False):
     """The stale-ROW exclusion for this database, or ``None`` when no row is
     behind (or the table cannot say). The ONE implementation behind
@@ -513,6 +530,7 @@ def stale_row_gate(conn, table="screener_rows", *, strict=False):
 
     A LIQUID row (``LIQUID_DOLLAR_VOL``) has a shorter limit of its own, ``STOPPED_SESSIONS``: IRDM's last
     bar was 2026-12-16, and on 12-24 two screens still listed it as a stock on 13.8 times its usual volume.
+    A row whose company LEFT THE EXCHANGE has none (`_left_the_exchange`): it goes with its last day.
     """
     if conn is None:
         return None
@@ -532,7 +550,8 @@ def stale_row_gate(conn, table="screener_rows", *, strict=False):
     if cutoff is None or mn is None:
         return None
     stopped = _stopped_cutoff(conn, table, ref, cutoff)
-    if int(mn) >= cutoff and stopped is None:
+    left = _left_the_exchange(conn, table, cutoff, reference)
+    if int(mn) >= cutoff and stopped is None and not left:
         return None
     # ⛔ THE NIGHTLY ROW'S OWN DATE, never an overlaid value: the question is
     # whether THIS ROW's bars stopped, and the live tier never serves a row
@@ -542,6 +561,9 @@ def stale_row_gate(conn, table="screener_rows", *, strict=False):
     if stopped is not None:
         kept = f'({kept} AND ({asof} >= ? OR COALESCE({table}."dollar_vol_30d", 0) < ?))'
         params += [stopped, LIQUID_DOLLAR_VOL]
+    if left:
+        kept = f'({kept} AND {table}."ticker" NOT IN (SELECT value FROM json_each(?)))'
+        params.append(json.dumps(left))
     return {"sql": f'({table}."bars_asof" IS NULL OR {kept})',
             "params": params, "cutoff": cutoff, "reference": reference,
             "max_sessions": stale_price_sessions(), "stopped_cutoff": stopped}

@@ -228,6 +228,8 @@ import { __setPressFreshenForTests } from '../../../components/chart/pressSwitch
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
 import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests } from '../../../components/chart/boardLayer'
+import { onChartPaint } from '../../../components/chart/paintLog'
+import { chartPainted } from '../../../lib/switchSpeed'
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 
@@ -462,6 +464,28 @@ test('W1a the real widget puts its hidden layer to rest once the member has stop
   await settle(LAYER_REST_MS + 2600)
   expect(layer('front').hasAttribute(LAYER_REST_ATTR)).toBe(false)
   for (const el of document.querySelectorAll('[data-db-layer="shadow"]')) expect(el.hasAttribute(LAYER_REST_ATTR)).toBe(true)
+})
+
+// (2026-12-29) the members' speed line counts presses that showed a chart at rest (lib/switchSpeed SWITCH_REST): both flips,
+// the imperative swap (W23) and the React one, say it, and say it before the commit takes the mark off
+test.each([[true, true], [true, false], [false, true], [false, false]])('W25 a flip says whether the layer it showed was at rest (the board swap %s, at rest %s)', async (swap, rested) => {
+  __resetLayerRestForTests()
+  noteBoardInput(Date.now())          // (a layer that mounts in a quiet spell is at rest from its first commit)
+  render(<Wrap />)
+  await settle()
+  if (rested) act(() => { window.dispatchEvent(new Event('blur')) })   // the window loses the focus: every hidden layer rests at once
+  const sh = layer('shadow')
+  expect([symIn(sh), sh.hasAttribute(LAYER_REST_ATTR)], 'NON-VACUITY').toEqual(['BBB', rested])
+  if (swap) holdFrames()
+  const heard = []
+  onChartPaint((member, sym, bars, mode, tf, r) => { if (mode === 'flip') heard.push([sym, r]) })
+  try {
+    if (swap) act(() => { expect(pressBoard('BBB')).toBe('applied') })
+    else await act(async () => { setGroup('BBB') })
+  } finally { onChartPaint(chartPainted) }
+  expect(layer('front'), 'NON-VACUITY: flipped').toBe(sh)
+  expect(heard).toEqual([['BBB', rested]])
+  expect(sh.hasAttribute(LAYER_REST_ATTR)).toBe(false)
 })
 
 const classesOf = (el) => new Set(String(el.className).split(/\s+/).filter(Boolean))

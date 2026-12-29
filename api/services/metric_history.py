@@ -20,6 +20,7 @@ every filing against that day's price, also one in another currency (TSMC at 0.9
 share than the one listed (Diageo at $243 billion). What that rule asks of a stock's filings no panel holds: it is worked out
 on one day of each half-year, from that day's whole file, and holds between them (`_through`; Danaher at $26 billion until
 October 2023, at $175 billion the month after).
+⛔ A LOST NIGHT IS NO REBUILT DAY: what no price gives comes from the night that answers for it (`asof_archive.night_for`).
 """
 from __future__ import annotations
 
@@ -43,13 +44,17 @@ MANIFEST_KEY = store.SHARED_MANIFEST_KEY           # (12-27: the formula reads i
 
 #: Columns indexed here. ⛔ Nothing per share and no share count: the archive keeps those as traded, so a split would draw
 #: a cliff that never happened.
-COLUMNS = (
+#: `BY_PRICE`: worked out from prices and volume alone, so a rebuilt day has them exactly.
+BY_PRICE = (
     # strength and trend
-    "rs_rank", "mansfield", "clenow_score", "chg_pct_1m", "chg_pct_3m", "chg_pct_6m", "chg_pct_1y",
+    "mansfield", "clenow_score", "chg_pct_1m", "chg_pct_3m", "chg_pct_6m", "chg_pct_1y",
     "dist_52w_high_pct", "dist_52w_low_pct", "pct_vs_ema21", "pct_vs_sma50", "pct_vs_sma200", "atr_ext_sma50", "rsi14",
     # volatility and volume
     "atr_pct", "adr_pct", "hv_20", "hv_60", "vol_ratio", "vol_updown_ratio", "dollar_vol_30d",
     "up_capture_1y", "down_capture_1y",
+)
+COLUMNS = (
+    "rs_rank", *BY_PRICE,
     # valuation
     "market_cap", "pe_ttm", "ps", "pb", "p_fcf", "fcf_yield", "dividend_yield", "ev_ebitda", "ev_sales",
     # growth and quality
@@ -313,18 +318,27 @@ def _weekly(days: List[int]) -> List[int]:
 
 def _read(column: str, since: int) -> tuple:
     """(the sessions held from that year on, `line(ticker)`: its value on each of them, NaN where the archive has none)."""
+    from api.services.screener import asof_archive
     held = _panels_of(column)["panels"]
     wanted = sorted(y for y in held if y >= since // 10000)
     with ThreadPoolExecutor(max_workers=6) as pool:
         panels = list(pool.map(lambda y: store._panel(column, y, held[y]), wanted))
     if any(p is None for p in panels):
         raise RuntimeError(f"a {column} panel could not be read")      # a missing year is a failure, never a gap
+    days = [s for p in panels for s in p.sessions]
+    at, kept = {s: i for i, s in enumerate(days)}, asof_archive.kept_sessions()
+    lost = [(i, at[near]) for i, s in enumerate(days) for near in (asof_archive.night_for(s, kept),) if near in at]
+    exact = column in BY_PRICE or column == "accdis" or column.startswith("factor_")
 
     def line(ticker: str) -> np.ndarray:
         parts = [(p.row(ticker), len(p.sessions)) for p in panels]
-        return np.concatenate([np.full(n, np.nan, dtype=np.float32) if r is None else r for r, n in parts]) \
+        out = np.concatenate([np.full(n, np.nan, dtype=np.float32) if r is None else r for r, n in parts]) \
             if parts else np.array([], dtype=np.float32)
-    return [s for p in panels for s in p.sessions], line
+        for i, near in lost:
+            if np.isfinite(out[near]) and not (exact and np.isfinite(out[i])):
+                out[i] = out[near]
+        return out
+    return days, line
 
 
 def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: int = 0, counts: bool = True) -> List[str]:
@@ -335,7 +349,7 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
     if column not in asof_money.MONEY:
         return []
     known, kept = asof_scan._today_statics(lines), asof_archive.kept_sessions()
-    rebuilt = np.array([d not in kept for d in days], dtype=bool)
+    rebuilt = np.array([d < min(kept, default=math.inf) for d in days], dtype=bool)
     abroad = [t for t in lines if column in asof_money.FILED and asof_money.CURRENCY in known.get(t, {})]
     for t in abroad:
         lines[t][rebuilt] = np.nan

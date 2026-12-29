@@ -148,13 +148,28 @@ def over(closes: dict, sessions) -> None:
         log.warning("[chart-prices] the kept closes were not applied: %s: %s", type(e).__name__, e)
 
 
-def on_chart(ticker: str, bars: list) -> list:
+def kept_days(since: dict) -> dict:
+    """{TICKER: {day: [held, open, high, low, close, volume]}} for `on_chart`: what is kept of each of these stocks
+    ({TICKER: a session}) from that session on, all in one step. Never raises: stocks without it keep their stored bars."""
+    try:
+        got = _read("SELECT json_group_array(json_array(d.ticker, d.day, d.held, d.o, d.h, d.l, d.c, d.v)) FROM json_each(?) "
+                    "AS j CROSS JOIN days AS d ON d.ticker = j.key AND d.day >= j.value", json.dumps(since))
+    except Exception as e:  # noqa: BLE001 - the store's bars, as before
+        log.warning("[chart-prices] %s keep their stored bars: %s: %s", ", ".join(list(since)[:5]), type(e).__name__, e)
+        return {}
+    out = {}
+    for ticker, day, *bar in json.loads(got or "[]"):
+        out.setdefault(ticker, {})[day] = bar
+    return out
+
+
+def on_chart(ticker: str, bars: list, days: Optional[dict] = None) -> list:
     """These stored daily bars ({t, o, h, l, c, v}, t as YYYYMMDD) with the chart's bar on every day found to differ and on
     those of the last year the store lacks, and none from before the day the chart begins on with another company. The bars as
-    they are where nothing is kept. Never raises."""
+    they are where nothing is kept (`days`: what is, where the caller has read it: `kept_days`). Never raises."""
     try:
-        got = _read("SELECT json_group_array(json_array(day, held, o, h, l, c, v)) FROM days WHERE ticker=?", str(ticker).upper())
-        days = {d[0]: d[1:] for d in json.loads(got or "[]")}
+        if days is None:
+            days = kept_days({str(ticker).upper(): 0}).get(str(ticker).upper())
         if not days:
             return bars
         first = max((day for day, (held, *_) in days.items() if held == BEGINS), default=0)

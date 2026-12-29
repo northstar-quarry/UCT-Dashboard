@@ -383,6 +383,7 @@ def r2(monkeypatch):
     monkeypatch.setattr(data_sync, "_client", lambda: None)
     monkeypatch.setattr(eth, "_tries", {})
     monkeypatch.setattr(eth, "_rebuilt", set(), raising=False)
+    monkeypatch.setattr(eth, "_wall", lambda: NOW.timestamp())   # (a delta is begun only inside the quiet gap: `delta_room`)
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAA"])
     from api.services import ffseed_intraday
     monkeypatch.setattr(ffseed_intraday, "known_complete", lambda asof: YES)
