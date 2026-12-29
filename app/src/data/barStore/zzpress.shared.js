@@ -1,0 +1,150 @@
+// REVIEW SCRATCH (never merged). The harness of liveFeed.answerFirst.test.js with the stream the edge really is for a pair it already
+// mirrors (api/services/remote_broadcaster.py subscribe): on connect the NEWEST bucket only, no finals; and each minute's own
+// aggregate (the vendor's AM) as a second final `am` ms after the roll, to the connections open then.
+import { vi, expect } from 'vitest'
+import { fakeCandle, fakePrices } from './testing/fakeFeeds'
+import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
+import { bucketStartUnix } from '../../components/chart/barTime'
+import { bucketEndUnix } from '../../components/chart/liveBuckets'
+import { inExtendedSession } from './extendedSession'
+
+export const at = (h, m, s = 0) => (OPEN + ((h * 60 + m) - (9 * 60 + 30)) * 60 + s) * 1000
+export const hhmm = (t) => { const m = Math.round((t - OPEN) / 60 + 570); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` }
+export const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
+const secs = () => Date.now() / 1000
+export const CLOSED = { o: 10, h: 11, l: 9, c: 10.5, v: 100 }
+export const forming = () => ({ o: 10, h: 10.2, l: 9.9, c: 10.1 + (Math.floor(Date.now() / 100) % 50) / 1000, v: 40 })
+export class Stream {
+  static all = []
+  static rtt = 100
+  static first = 'newest'
+  static am = 700
+  static open = () => Stream.all.filter((e) => !e.closed)
+  static most = 0
+  constructor(url) {
+    this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false; this.at = Date.now()
+    Stream.all.push(this)
+    Stream.most = Math.max(Stream.most, Stream.open().length)
+    setTimeout(() => { if (!this.closed) { this.up = Date.now(); this.onopen?.(); this._start() } }, Stream.rtt)
+  }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
+  close() { this.closed = true }
+  _emit(data) { (this.listeners.bar || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
+  _start() {
+    const p = new URL(this.url, 'http://x').searchParams
+    const session = p.get('session') === 'eth' ? 'eth' : 'rth'
+    const grid = { session }
+    const pairs = [p.get('bars'), p.get('ahead')].filter(Boolean).join(',').split(',').map((k) => k.split(':'))
+    const sent = new Map(), am = new Map()
+    const send = (sym, tf, t, bar, final) => this._emit({ sym, tf, rev: Math.round(Date.now()), final, t_s: t, ...(tf === '60' ? { session } : {}), bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
+    const step = (first) => {
+      if (this.closed) return
+      for (const [sym, tf] of pairs) {
+        const k = sym + tf
+        const cur = bucketStartUnix(Math.floor(secs()), tf, grid)
+        const prev = bucketStartUnix(cur - 1, tf, grid)
+        if (first && Stream.first === 'newest') { sent.set(k, cur); if (Date.now() >= cur * 1000 + Stream.am) am.set(k, prev) }
+        const from = first && Stream.first !== 'newest' ? secs() - 15 * 60 : sent.get(k)
+        const done = []
+        for (let t = cur; done.length < 20;) {
+          t = bucketStartUnix(t - 1, tf, grid)
+          if (first && Stream.first !== 'newest' ? bucketEndUnix(t, tf, grid) < from : t < from) break
+          if (inExtendedSession(t)) done.unshift(t)
+        }
+        for (const t of done) send(sym, tf, t, CLOSED, true)
+        // (a member on the stream at the vendor's own minute bar gets the closed bucket once more)
+        if (Date.now() >= cur * 1000 + Stream.am && am.get(k) !== prev) { am.set(k, prev); if (inExtendedSession(prev)) send(sym, tf, prev, CLOSED, true) }
+        if (inExtendedSession(cur)) send(sym, tf, cur, forming(), false)
+        sent.set(k, cur)
+      }
+      setTimeout(() => step(false), 100)
+    }
+    step(true)
+  }
+}
+
+let nth = 0
+export const name = () => { const n = nth++; return 'T' + [n / 676, n / 26, n].map((x) => String.fromCharCode(65 + Math.floor(x) % 26)).join('') }
+
+export function boot({ pool, createBarStore, createPrefetch, extended = false, modeFor } = {}) {
+  const server = installFakeBarsServer({ modeFor: modeFor ?? (() => 'ok') })
+  const held = globalThis.fetch
+  globalThis.fetch = (...a) => held(...a).then((r) => {
+    const json = r.json
+    const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
+    const grid = (b) => (b.tf === '60' && b.contract && !/[?&]session=eth/.test(String(a[0])) ? { grid: 'rth-tv', cache_key: `b1:${b.ticker}:60:rth-tv` } : {})
+    const out = { ...r, json: async () => { const b = await json(); return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: b.bars.map((x) => part(x, b.tf)), developing: part(b.developing, b.tf) } : b }, clone: () => out }
+    return out
+  })
+  const store = createBarStore({ stream: pool, pushEnabled: () => true, candle: fakeCandle(), prices: fakePrices(), history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
+  const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => extended, visible: () => true, random: () => 0, deepNeighbors: () => false })
+  // each request is answered `lat` ms after it was made, with the server's rows as they are then
+  const seen = new Map()
+  const answer = async (lat) => { for (const c of server.open()) { if (!seen.has(c)) seen.set(c, Date.now()); if (Date.now() - seen.get(c) >= lat) c.respond() } await server.flush() }
+  const run = async (ms, lat, look) => { for (let t = 0; t < ms; t += 10) { await answer(lat); look?.(); await tick(10) } await answer(lat) }
+  const session = extended ? 'eth' : 'rth'
+  return { server, store, pf, run, session, key: (sym, tf) => pf.keyFor(sym, tf) }
+}
+
+/** The closed candles of the copy that are missing, or that differ from the server's; `lacks`: those after its newest one. */
+export function faults(w, key, tf) {
+  const s = w.store.peek(key)
+  const grid = { session: w.session }
+  const rows = s?.bars || [], dev = s?.developing, now = secs()
+  const have = new Map(rows.map((b) => [b.t, b]))
+  const newest = Math.max(rows.length ? rows.at(-1).t : -Infinity, dev ? dev.t : -Infinity)
+  const missing = [], wrong = [], lacks = []
+  if (!rows.length) return { missing, wrong, lacks, rows: 0 }
+  for (let t = rows[0].t; bucketEndUnix(t, tf, grid) <= now; t = bucketEndUnix(t, tf, grid)) {
+    if (!inExtendedSession(t)) continue
+    if (t > newest) { lacks.push(hhmm(t)); continue }
+    if (dev && dev.t === t) continue
+    const b = have.get(t)
+    if (!b) missing.push(hhmm(t))
+    else if (b.c !== CLOSED.c || b.h !== CLOSED.h || b.l !== CLOSED.l || b.v !== CLOSED.v) wrong.push(`${hhmm(t)} c${b.c} v${b.v} ${b.src}`)
+  }
+  return { missing, wrong, lacks, rows: rows.length }
+}
+
+/**
+ * One press. `roll`: ms of a 1m (or tf) roll R. The copy was read before; the lane tells the name at R - ask; the server answers `lat` ms
+ * later; the stream takes `rtt` to connect; `sweep`: names the pointer rested on before (ms before the ask, oldest first); the press comes
+ * at R + press: the switch's own prepare, then the chart. Resolves what the switch painted first and how long it stood wrong.
+ */
+export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100, sweep = [], press: pressAt = 1300, visitedAgo = 80_000, extended = false, lane = 'hover', watch = 4000 }) {
+  const sym = name(), other = name()
+  vi.setSystemTime(roll - visitedAgo)
+  Stream.rtt = rtt
+  const w = boot({ ...V, extended })
+  const key = w.key(sym, tf)
+  w.store.subscribe(w.key(other, tf), () => {}, { session: w.session }); await w.run(600, 20)
+  w.pf.prefetchBars([sym], tf, { urgent: true }); await w.run(300, 20)
+  expect(w.store.peek(key)?.restSeen, 'NON-VACUITY: the server answered it before').toBe(true)
+  const first = roll - ask - Math.max(0, ...sweep)
+  vi.setSystemTime(first - 2600); await w.run(2600, 20)
+  let left = Math.max(0, ...sweep)
+  for (const s of sweep) { await w.run(left - s, lat); left = s; w.pf.tailAhead(name(), tf, { lane, priority: 'urgent' }) }
+  await w.run(left, lat)
+  const log = []
+  const t0 = Date.now()
+  w.pf.tailAhead(sym, tf, { lane, priority: 'urgent' })
+  await w.run(roll + pressAt - Date.now(), lat)
+  const atPress = { ...faults(w, key, tf), displayable: !!w.pf.peekDisplayable(sym, tf), dev: w.store.peek(key)?.developing ? hhmm(w.store.peek(key).developing.t) + ' ' + w.store.peek(key).developing.src : null }
+  // the switch: its own prepare decides when it paints; then the chart is on the key
+  const p0 = Date.now()
+  let painted = null
+  w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
+  let off = null, wrongFor = 0, missingFor = 0, lacksFor = 0
+  await w.run(watch, lat, () => {
+    if (!painted) return
+    off ??= w.store.subscribe(key, () => {}, { session: w.session })
+    const f = faults(w, key, tf)
+    if (f.wrong.length) wrongFor += 10
+    if (f.missing.length) missingFor += 10
+    if (f.lacks.length) lacksFor += 10
+  })
+  const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
+  const streamAt = mine[0]?.up != null ? mine[0].up - roll : null
+  off?.(); w.store.dispose?.()
+  return { atPress, painted, wrongFor, missingFor, lacksFor, askedAt: t0 - roll, streamAt, log }
+}
