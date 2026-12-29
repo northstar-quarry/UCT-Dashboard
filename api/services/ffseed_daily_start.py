@@ -44,7 +44,8 @@ THE WRITE. INSERT OR IGNORE through the store's own door (`bars_sqlite.put_bars`
 a pass cut short leaves no hole. `history_rev` stays: a day before the first stored one changes nothing anybody holds, so no
 chart is read again (`bars_sqlite._history_keys`); where the added days fill a gap inside the stored series it moves, once.
 No stored row is changed or removed. The added days are logged first (`daily_start_log`, in the store itself), and "undo"
-removes a row only while it still is the logged one. The first night adds about 650,000 rows: 40 MB, and 13 MB of log.
+removes a row only while it still is the logged one. A write that was begun and never proven (a kill) is asked again the
+next night, and until then the copy is PARTIAL. The first night adds about 650,000 rows: 40 MB, and 13 MB of log.
 W and M need nothing here: their stored rows are deepened from the daily when they are read
 (`bars_sanitize._deepen_from_daily`), so the W / M packs of the same build hold the added years
 (`ffseed_wm_exceptions.older_rows`).
@@ -86,9 +87,10 @@ SEAM_BAD = 1
 GRAIN = 0.00005001               # half of the store's 4th decimal: two prices the store holds as one
 SLICE = 2000                     # rows a write transaction
 FOUND = ("same", "joined")       # what needs no second look while neither start moves
-#: one row a write: `days` = zlib of [[ts, o, h, l, c, v], ...] as the store holds them (20 bytes a day; as rows, 65)
+#: one row a write: `days` = zlib of [[ts, o, h, l, c, v], ...] as the store holds them (20 bytes a day; as rows, 65);
+#: `done`: every one of them was there and proven
 _DDL = ("CREATE TABLE IF NOT EXISTS daily_start_log (ticker TEXT NOT NULL, at_ms INTEGER NOT NULL, days BLOB NOT NULL, "
-        "undone REAL, PRIMARY KEY (ticker, at_ms))")
+        "done REAL, undone REAL, PRIMARY KEY (ticker, at_ms))")
 
 
 def _path() -> str:
@@ -192,23 +194,37 @@ def _forget(sym: str) -> None:
         bars_sanitize._BUILT_CACHE.invalidate(f"{sym}:{tf}")
 
 
-def _write(sym: str, add: Dict[int, tuple]) -> int:
-    """Log the days, then add them. The log row's `at_ms`."""
+def _log_row(sql: str, args: tuple) -> None:
     from api.services import bars_sqlite as bs
-    at_ms = int(time.time() * 1000)
-    rows = [dict(zip("ohlcv", add[d][1:]), t=_iso(d)) for d in sorted(add)]
-    days = zlib.compress(json.dumps([[d, *bs.stored_image(b)] for d, b in zip(sorted(add), rows)]).encode())
     with bs._WRITE_LOCK:
         c = bs._conn()
         try:
             c.execute(_DDL)
-            c.execute("INSERT INTO daily_start_log VALUES (?, ?, ?, NULL)", (sym, at_ms, days))
+            c.execute(sql, args)
             c.commit()
             bs._committed(c)
         except BaseException:                            # an open transaction would hold the store's write lock
             c.rollback()
             bs._rolled_back(c)
             raise
+
+
+def _unfinished() -> set:
+    """The tickers a write was begun for and never proven (a kill, an error): their copy is not the whole series."""
+    from api.services import bars_sqlite as bs
+    try:
+        return {r[0] for r in bs._conn().execute("SELECT ticker FROM daily_start_log WHERE done IS NULL AND undone IS NULL")}
+    except sqlite3.OperationalError:                     # no table: it never wrote
+        return set()
+
+
+def _write(sym: str, add: Dict[int, tuple]) -> int:
+    """Log the days, then add them. The log row's `at_ms`."""
+    from api.services import bars_sqlite as bs
+    at_ms = int(time.time() * 1000)
+    rows = [dict(zip("ohlcv", add[d][1:]), t=_iso(d)) for d in sorted(add)]
+    days = zlib.compress(json.dumps([[d, *bs.stored_image(b)] for d, b in zip(sorted(add), rows)]).encode())
+    _log_row("INSERT INTO daily_start_log VALUES (?, ?, ?, NULL, NULL)", (sym, at_ms, days))
     acc: dict = {}
     try:
         for end in range(len(rows), 0, -SLICE):
@@ -245,6 +261,7 @@ def _join(sym: str, server: Dict[int, tuple], first: int, add: Dict[int, tuple])
     """Add the days, then ask the store itself for the proof: "joined", or "raced" and they are out again."""
     at_ms = _write(sym, add)
     if _apart(sym, _stored(sym), server, first) is None:
+        _log_row("UPDATE daily_start_log SET done=? WHERE ticker=? AND done IS NULL", (time.time(), sym))
         return "joined"
     undo(sym, at_ms)
     return "raced"
@@ -282,7 +299,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
         _log.warning("[%s] bars-api has not stated its dailies' first days: nothing compared, every mark stays", TAG)
         return {"mode": how, "asof": asof.isoformat(), "ended": "no statement"}
     served = served or door.served_days
-    held, names, ask = _load().get("names") or {}, {}, []
+    held, names, ask, begun = _load().get("names") or {}, {}, [], _unfinished()
     symbols = ffseed.main_first(ffseed.fill_universe()) if symbols is None else list(symbols)
     for n, s in enumerate(symbols):
         own, theirs, r = bs.get_first_ts(s, "D"), first.get(s), held.get(s) or {}
@@ -291,7 +308,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
             names[s] = {**r, "whole": late.mark(s)}
         elif r.get("whole") is False:
             names[s] = r                                 # (until an answer says otherwise)
-        if not known and None not in (own, theirs) and (theirs < own or short(s)):
+        if not known and None not in (own, theirs) and (theirs < own or s in begun or short(s)):
             ask.append((r.get("why") not in (None, *FOUND), theirs >= own, n, s))     # a name refused before: last
     by, rows, fails, ended = {}, 0, 0, "done"
     for _again, _short, _n, s in sorted(ask):
@@ -308,6 +325,8 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
         except Exception as e:  # noqa: BLE001 - one name never ends the pass
             why = "failed"
             _log.warning("[%s] %s: %s: %s", TAG, s, type(e).__name__, e)
+            if s in _unfinished():
+                names[s] = {"at": None, "first": _iso(first[s]), "why": why, "whole": False}
         by.setdefault(why, []).append(s)
         if server and why != "failed":
             # whole: our copy starts where bars-api's answer does. Not whole: the copy is short, and that answer (or another

@@ -146,8 +146,8 @@ def older_rows(sym: str, tf: str, first: int) -> Optional[List[dict]]:
     that is what /api/bars-history answers."""
     from api.services import bars_sqlite
     iso = fmt.iso_of_day_seconds(first)
-    ts, day = bars_sqlite.get_first_ts(sym, tf), bars_sqlite.get_first_ts(sym, "D")
-    if ts is None or min(int(ts), int(day or ts)) >= int(iso.replace("-", "")):
+    ts, at = bars_sqlite.get_first_ts(sym, tf), int(iso.replace("-", ""))
+    if ts is None or min(int(ts), int((int(ts) >= at and bars_sqlite.get_first_ts(sym, "D")) or ts)) >= at:
         return []
     rows, _n = ffseed.store_read(sym, tf, 60000)
     return [b for b in rows if b["t"] <= iso]

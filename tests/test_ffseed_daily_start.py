@@ -24,6 +24,7 @@ All data synthetic.
 """
 import inspect
 import json
+import os
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -272,8 +273,8 @@ def test_U1_no_answer_and_no_statement_change_nothing(api, monkeypatch):
     for asof in (date(2026, 11, 7), date(2026, 11, 19)):     # eleven days old; of a session to come
         api.asof = asof
         assert _night(api)["ended"] == "no statement" and api.asked == [] and _marks() == {"B": True, "D": True}
-    assert ds.run(WED, "on", symbols=["A"], get=lambda k: None)["ended"] == "no statement"
-    assert ds.run(WED, "on", symbols=["A"], get=lambda k: b"<html>")["ended"] == "no statement"
+    for said in (None, b"<html>"):
+        assert ds.run(WED, "on", symbols=["A"], get=lambda k: said, clock=lambda: NIGHT)["ended"] == "no statement"
 
 
 def test_U2_the_time_budget_ends_the_pass(api, monkeypatch):
@@ -296,8 +297,9 @@ def test_C1_a_write_cut_between_two_slices_leaves_no_hole(api, monkeypatch):
     api["QQQ"] = _daily(DAYS)
     monkeypatch.setattr(ds, "SLICE", 60)
     _cut_the_third(monkeypatch)
-    assert _night(api)["found"] == {"failed": 1} and _marks() == {}
+    assert _night(api)["found"] == {"failed": 1} and _marks() == {"QQQ": False}
     assert _rows("QQQ") == _daily(DAYS[80:]), "the newest of the missing days, without a hole"
+    assert _pack("QQQ")[0] == {"QQQ": (False, DAYS[80])}, "820 rows, and not the whole series"
     assert _night(api)["found"] == {"joined": 1} and _rows("QQQ") == _daily(DAYS)
     assert ds.undo() == {"removed": 200, "kept": 0, "tickers": 1} and _rows("QQQ") == _daily(DAYS[200:])
 
@@ -327,6 +329,8 @@ def test_C2_days_that_fill_a_gap_inside_the_stored_series_are_announced_once(api
     rev = bs.series_meta("QQQ", "D")["history_rev"]
     _cut_the_third(monkeypatch)
     assert _night(api)["found"] == {"failed": 1} and _rows("QQQ") == _daily(DAYS[:3] + DAYS[280:])
+    os.remove(ds._path())                                # (a kill: the pass wrote no state; the log knows)
+    assert not ds.short("QQQ") and bs.get_first_ts("QQQ", "D") == DAYS[0], "NON-VACUITY: neither start says it is short"
     held = bs.series_meta("QQQ", "D")["history_rev"]
     assert held > rev and moved == [1], "what a cut write added is announced too"
     assert _night(api)["found"] == {"joined": 1} and _rows("QQQ") == _daily(DAYS)
