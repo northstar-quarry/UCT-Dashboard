@@ -49,6 +49,7 @@ import { mutate as swrMutate } from 'swr'
 import { SUPPORT_UNREAD_KEY } from '../hooks/useSupportUnread'
 import styles from './Support.module.css'
 import { canSellOnWeb } from '../lib/billingMode'
+import { platformCopy } from '../lib/appPlatformCopy'
 import { SUPPORT_MESSAGE_MAX, SUPPORT_SUBJECT_MAX, refusalLine } from '../lib/supportLimits'
 import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
 import { REPORT_KINDS, SEND_FAILED, reportLabel } from '../components/help/reportCopy'
@@ -354,6 +355,24 @@ function PublishSentence() {
   if (!publishingOn()) return null
   return (
     <> <strong>Publish to the web</strong> turns the note into a public page.</>
+  )
+}
+
+/** How a phone sends a page into the Notebook, in the words of where this is read (App Store 2.3.10: inside an app
+ *  an answer never names another platform; these answers are also offered in the Help panel on every page). The
+ *  website and the desktop app keep the sentence they always had. Inside the iPhone, iPad or Android app the way in
+ *  is that app's own entry in the Share menu, "UCT Notebook". Read at render, like the sentences above. */
+function PhoneCaptureSentence() {
+  if (platformCopy().inApp) {
+    return (
+      <> On this device, open <strong>Share</strong> on a page or a post in any app and
+        choose <strong>UCT Notebook</strong>; whatever you share lands in the Notebook.</>
+    )
+  }
+  return (
+    <> On an Android
+      phone, add the site to your home screen; it then appears in your phone's <strong>Share</strong>{' '}
+      menu, and whatever you share lands in the Notebook.</>
   )
 }
 
@@ -709,9 +728,7 @@ export const FAQS = [
     q: 'How do I save pages from the web or my phone into the Notebook?',
     keywords: 'capture clip clipper web browser save page article selection share sheet phone android',
     a: <>On a computer, connect browser capture in <Link to="/settings?section=connections">Settings →
-      Connections</Link>, then save a page or a selection straight into your Notebook. On an Android
-      phone, add the site to your home screen; it then appears in your phone's <strong>Share</strong>{' '}
-      menu, and whatever you share lands in the Notebook.</>,
+      Connections</Link>, then save a page or a selection straight into your Notebook.<PhoneCaptureSentence /></>,
   },
   {
     id: 'notebook-documents-scanned-text',
