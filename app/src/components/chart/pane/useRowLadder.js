@@ -84,6 +84,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { lastPress, ensurePressClock, __resetPressClockForTests } from '../../../lib/pressClock'
+import { pressReadsFirstOn } from '../pressSwitch'
 
 /** How long the header content must stay the same before the row re-fits from its full width. */
 export const REFIT_REST_MS = 1500
@@ -114,7 +115,7 @@ let _owedArmed = false
 // held one task (their time is in no press budget: it is counted here, and EARLY_FIT_SLICE_MS bounds it);
 // `earlyCut`: fits stopped at the end of their slice, to go on in a later task; `earlyRefit`: shows that found the row
 // changed since its early fit and fitted it again (the show's own read and steps)
-const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0, earlyKnown: 0, earlyMs: 0, earlyMaxMs: 0, earlyCut: 0, earlyRefit: 0 }
+const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0, earlyKnown: 0, earlyMs: 0, earlyMaxMs: 0, earlyCut: 0, earlyRefit: 0, earlyAhead: 0 }
 // (2026-12-28) on the page for the rig, as `window.__uctHiddenFeed` is: counts only
 try { if (typeof window !== 'undefined') window.__uctOwedFits = _owedStats } catch { /* no window */ }
 // (2026-12-23) the frame-phase safety net (above): the row elements a deferred read is pending on -> their panes' runners
@@ -229,14 +230,40 @@ let _sliceEnds = null           // while a slice runs: the clock at which it is 
 const _earlyLater = new Set()   // early fits that go on in a later task (cut at the end of a slice, or not started in it)
 let _earlyArmed = false
 const _sliceSpent = () => _sliceEnds != null && _fitClock() >= _sliceEnds
-function _runSlice(fns) {
+// ⭐⭐ (2026-12-29, `uct.press.readsFirst`; the review of #6710: the long part of an early fit is ONE pass, the first time anything
+// asks for the page's layout after the hidden charts are drawn, 30-46 ms at normal speed; three charts at 3x: 30 of 58 clicks
+// still had two fits left to pay for) EVERY PANE'S READ FIRST, THEN THE STEPS. The first pane's read makes that pass and spends the
+// slice, so the panes after it had not started; but the page is clean from then on, and their reads cost next to nothing. So a
+// slice reads them all; a pane whose row fits is done there, however late it is; a pane that clips steps while the slice lasts
+// (the first of them always), and one that has not stepped goes on in a later task, ahead of those that were cut.
+// The batch above has the same shape and reason. `earlyAhead`: fits a slice settled after it was spent, on a read alone.
+function _runSliceReadsFirst(jobs) {
+  const got = jobs.map((j) => { try { return j.read() } catch { return undefined } })
+  const waits = []
+  let stepped = false
+  jobs.forEach((j, i) => {
+    if (got[i] === undefined) return
+    const free = j.settles(got[i])
+    if (!free && stepped && _sliceSpent()) { j.putOff(); waits.push(j); return }
+    if (!free) stepped = true
+    else if (i > 0 && _sliceSpent()) _owedStats.earlyAhead += 1
+    try { j.act(got[i]) } catch { /* a pane mid-unmount */ }
+  })
+  if (!waits.length) return
+  const cut = [..._earlyLater]
+  _earlyLater.clear()
+  for (const j of [...waits, ...cut]) _earlyLater.add(j)
+  _armEarly()
+}
+function _runSlice(jobs) {
   const t0 = _fitClock()
   _sliceEnds = t0 + EARLY_FIT_SLICE_MS
   try {
-    for (let i = 0; i < fns.length; i++) {
+    if (jobs.length > 1 && pressReadsFirstOn()) _runSliceReadsFirst(jobs)
+    else for (let i = 0; i < jobs.length; i++) {
       // (the first always runs: a slice does something)
-      if (i > 0 && _sliceSpent()) { for (const f of fns.slice(i)) _earlyLater.add(f); _armEarly(); break }
-      try { fns[i]() } catch { /* a pane mid-unmount */ }
+      if (i > 0 && _sliceSpent()) { for (const j of jobs.slice(i)) _earlyLater.add(j); _armEarly(); break }
+      try { const got = jobs[i].read(); if (got !== undefined) jobs[i].act(got) } catch { /* a pane mid-unmount */ }
     }
   } finally {
     _sliceEnds = null
@@ -254,14 +281,15 @@ function _armEarly() {
     let pending = false
     try { pending = !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { /* none */ }
     if (pending) { _armEarly(); return }
-    const fns = [..._earlyLater]
+    const jobs = [..._earlyLater]
     _earlyLater.clear()
-    _runSlice(fns)
+    _runSlice(jobs)
   }
   if (typeof requestAnimationFrame !== 'function') { setTimeout(go, 0); return }
   requestAnimationFrame(() => setTimeout(go, 0))
 }
-/** A pane's early fit (`fn`: it stands down by itself if the pane is no longer hidden, owed and aimed). */
+/** A pane's early fit ({ read, settles, act, putOff }, below: its read stands down, undefined, if the pane is no longer hidden,
+ *  owed and aimed). */
 function _queueEarly(fn) {
   // a slice is running: this pane's fit was cut at its end, or it owes from inside one. It goes on in a later task
   if (_sliceEnds != null) { _earlyLater.add(fn); _armEarly(); return }
@@ -275,7 +303,7 @@ function _cancelOwed(job) { _owedJobs.delete(job); _owedAimed.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedStats.early = 0; _owedStats.earlyKnown = 0; _owedStats.earlyMs = 0; _owedStats.earlyMaxMs = 0; _owedStats.earlyCut = 0; _owedStats.earlyRefit = 0; _earlyNow.length = 0; _earlyFlush = false; _sliceEnds = null; _earlyLater.clear(); _earlyArmed = false; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
+export function __resetOwedFitsForTests() { _owedStats.early = 0; _owedStats.earlyKnown = 0; _owedStats.earlyMs = 0; _owedStats.earlyMaxMs = 0; _owedStats.earlyCut = 0; _owedStats.earlyRefit = 0; _owedStats.earlyAhead = 0; _earlyNow.length = 0; _earlyFlush = false; _sliceEnds = null; _earlyLater.clear(); _earlyArmed = false; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -466,45 +494,52 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // work, so the chart's draw for them landed a frame later. An arrow's layer is named a flip ahead and its fit has
   // already run in idle time, so arrows never took this path (arrow p50 -16 came from the commit reads below). Same lesson
   // as #5399: a click's show must not move work into its frame.
-  const runOwed = (early = false) => {
+  // (`got`: an early fit's read, taken by its slice; the show's is taken here)
+  const runOwed = (early = false, got = undefined) => {
     cancelIdle()
     if (!owedRef.current) return
     owedRef.current = false
     if (!live.current.on) return
-    // (the review of #6671, C8) an early run whose answer is already known for this row reads no layout: counted apart
-    // (a fit that goes on after a cut was counted when it began)
-    const known = early && clipKnownNow()
-    if (!early) _owedStats.onShow += 1
-    else if (earlyResumeRef.current) { /* the same fit, its next slice */ }
-    else if (known) _owedStats.earlyKnown += 1
-    else _owedStats.early += 1
+    if (!early) _owedStats.onShow += 1   // (an early fit is counted at its read, below)
     owedRunRef.current = true
     inFrameRef.current = true
     earlyRunRef.current = early
     earlyCutRef.current = false
     // (C7) ...and what an early fit costs is counted: its read and its steps
     const t0 = early ? _fitClock() : 0
-    try { act(read(), (fn) => flushSync(fn)) } finally {
+    try { act(early ? got : read(), (fn) => flushSync(fn)) } finally {
       inFrameRef.current = false; owedRunRef.current = false
       earlyRunRef.current = false
       // cut at the end of its slice: the same fit goes on. Else it is done: taken early (the show checks it), or by the show
       earlyResumeRef.current = early && earlyCutRef.current
       earlyFitRef.current = early && !earlyCutRef.current
-      if (early) {
-        const ms = Math.max(0, _fitClock() - t0)
-        _owedStats.earlyMs = Math.round((_owedStats.earlyMs + ms) * 10) / 10
-      }
+      if (early) noteEarlyMs(t0)
     }
   }
+  const noteEarlyMs = (t0) => { _owedStats.earlyMs = Math.round((_owedStats.earlyMs + Math.max(0, _fitClock() - t0)) * 10) / 10 }
   const earlyAimed = () => { try { return live.current.earlyNow?.() === true } catch { return false } }
   // this pane's turn in a slice: it stands down if the pane is gone, shown, no longer owed or no longer aimed
   if (!earlyFnRef.current) {
-    earlyFnRef.current = () => {
-      earlyQueuedRef.current = false
-      if (goneRef.current || !owedRef.current || owedRunRef.current || !live.current.on) return
-      let hid = false
-      try { hid = !!live.current.hiddenNow?.() } catch { hid = false }
-      if (hid && earlyAimed()) runOwed(true)
+    earlyFnRef.current = {
+      read: () => {
+        earlyQueuedRef.current = false
+        if (goneRef.current || !owedRef.current || owedRunRef.current || !live.current.on) return undefined
+        let hid = false
+        try { hid = !!live.current.hiddenNow?.() } catch { hid = false }
+        if (!hid || !earlyAimed()) return undefined
+        // (the review of #6671, C8) an early run whose answer is already known for this row reads no layout: counted apart
+        // (a fit that goes on after a cut, or a slice it was put off by, was counted when it began)
+        if (earlyResumeRef.current) { /* the same fit, its next slice */ }
+        else if (clipKnownNow()) _owedStats.earlyKnown += 1
+        else _owedStats.early += 1
+        const t0 = _fitClock()
+        try { return read() } finally { noteEarlyMs(t0) }
+      },
+      // the row fits and no search is open: the fit ends there, with no step (`act`)
+      settles: (clipped) => !clipped && descentRef.current === null && searchRef.current === null,
+      act: (clipped) => runOwed(true, clipped),
+      // read, and its step left for a later task: still owed (a show that comes first takes it), the same fit
+      putOff: () => { earlyResumeRef.current = true; earlyQueuedRef.current = true },
     }
   }
   const owe = () => {

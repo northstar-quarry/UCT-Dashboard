@@ -4,6 +4,7 @@
 //   S6 pressEarlyFitOn: on with no key and no build constant; '0' off; '1' on; the freshen keeps its own rule (off)
 //   S7 THE SERVER'S KILL (CHART_SPEED_ENABLED=0: the cookie uct_chart_speed=0) turns the early fit off over the
 //      member's own '1' and over a forced on; the device store's own kill is not this switch's; lifted, it is on again
+//   S8 the same kill turns the reads-first slice off, over the member's own '1' and over a forced on
 //   S1 the rule: stored '1' on, '0' off, both over the build; no stored value: on only for a build constant of '1'
 //   S2 pressFreshenOn reads its own key, once (a later write is not seen until the page loads again)
 //   S3 the test override forces it, and null reads the key again
@@ -12,13 +13,15 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { __resetChartSpeedForTests, CHART_SPEED_COOKIE, DEVICE_STORE_COOKIE } from '../../lib/chartSpeed'
 import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
-  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests } from './pressSwitch'
+  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
+  pressReadsFirstOn, PRESS_READS_FIRST_KEY, __setPressReadsFirstForTests } from './pressSwitch'
 
 // (the last: what it answers with no key and no build constant)
 const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests, false],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests, true],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests, false],
+  ['readsFirst', PRESS_READS_FIRST_KEY, 'uct.press.readsFirst', pressReadsFirstOn, __setPressReadsFirstForTests, false],
 ]
 const cookie = (name, value) => { document.cookie = value === null ? `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/` : `${name}=${value}; path=/` }
 /** a new page load: every latch read again */
@@ -146,5 +149,19 @@ describe('the press switches', () => {
     cookie(CHART_SPEED_COOKIE, null)
     reload()
     expect(pressEarlyFitOn(), 'the kill outlived its cookie').toBe(true)
+  })
+
+  it('S8 the server kill turns the reads-first slice off over the member own 1; lifted, it is on again', () => {
+    localStorage.setItem(PRESS_READS_FIRST_KEY, '1')
+    reload()
+    expect(pressReadsFirstOn(), 'NON-VACUITY: on before the kill').toBe(true)
+    cookie(CHART_SPEED_COOKIE, '0')
+    reload()
+    expect(pressReadsFirstOn(), 'a local 1 beat the server kill').toBe(false)
+    __setPressReadsFirstForTests(true)
+    expect(pressReadsFirstOn(), 'a forced on beat the server kill').toBe(false)
+    cookie(CHART_SPEED_COOKIE, null)
+    reload()
+    expect(pressReadsFirstOn(), 'the kill outlived its cookie').toBe(true)
   })
 })

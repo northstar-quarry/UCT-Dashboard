@@ -17,6 +17,10 @@
 //     '0' in the browser's key turns it off there; VITE_PRESS_EARLY_FIT=0 turns it off for every browser that has not
 //     set the key; and THE SERVER'S KILL turns it off everywhere, over a member's own '1': CHART_SPEED_ENABLED=0
 //     (lib/chartSpeed.js, the cookie `uct_chart_speed=0`), from the next page load, with no deploy.
+//   A SLICE OF EARLY FITS READS EVERY PANE FIRST   localStorage 'uct.press.readsFirst'   build VITE_PRESS_READS_FIRST
+//     The first read after the hidden charts draw makes the page's whole layout pass and spends the slice; with this the
+//     other panes' reads are taken in the same slice, on the clean page (chart/pane/useRowLadder `_runSliceReadsFirst`).
+//     Nothing without the early fit above. The server's kill turns it off too.
 //   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
@@ -105,3 +109,23 @@ export function pressWholeCopyOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }
+
+export const PRESS_READS_FIRST_KEY = 'uct.press.readsFirst'
+
+let _buildReadsFirst
+try { _buildReadsFirst = import.meta.env.VITE_PRESS_READS_FIRST } catch { _buildReadsFirst = undefined }
+
+function _storedReadsFirst() {
+  try { return globalThis.localStorage?.getItem(PRESS_READS_FIRST_KEY) ?? null } catch { return null }
+}
+
+let _readsFirst = null
+/** Does a slice of early header fits read every pane before any steps (chart/pane/useRowLadder)? Never under the server's
+ *  kill (lib/chartSpeed chartSpeedKilled); nothing without the early fit (`pressEarlyFitOn`), whose slices these are. */
+export function pressReadsFirstOn() {
+  if (chartSpeedKilled()) return false
+  if (_readsFirst === null) _readsFirst = resolvePressSwitch({ stored: _storedReadsFirst(), buildConst: _buildReadsFirst })
+  return _readsFirst
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressReadsFirstForTests(v) { _readsFirst = v === null || v === undefined ? null : !!v }
