@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 
 _FILENAME = "screener_universe.json"
 _TYPES_FILENAME = "screener_types.json"
+_LISTED_FILENAME = "screener_listed.json"
 
 # US common stock + ADR classes, per `api/ticker_types.py`.
 ADR_TYPES = frozenset({"ADRC", "ADRP", "ADRR", "ADRW"})
@@ -251,8 +252,9 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
     hand leave while it trades, whatever the reference says of it, and it keeps its type (2026-12-29: EchoStar is a
     "PFD" there, and would have been in no scan of stocks the next morning).
 
-    Writes TWO files: the flat universe list, and a `{ticker: type}` map
-    (Stock/ADR/ETF) the snapshot builder stamps onto each row's `security_type`.
+    Writes THREE files: the flat universe list, a `{ticker: type}` map
+    (Stock/ADR/ETF) the snapshot builder stamps onto each row's `security_type`,
+    and every name the exchanges list today, whatever its kind (`left`).
     Best-effort: on a reference-API failure it writes nothing and reports
     `final == 0`, so the loader keeps the previous file (or the cap-universe
     fallback) rather than blanking the screener.
@@ -319,7 +321,7 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
     dest = write_path or writable_path()
     tdest = writable_types_path()
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
-    for path, payload in ((dest, final), (tdest, type_map)):
+    for path, payload in ((dest, final), (tdest, type_map), (_listed_path(dest), sorted(ref_type))):
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh)
@@ -345,6 +347,27 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
     }
     log.info("[screener-universe] rebuilt: %s", summary)
     return summary
+
+
+def _listed_path(universe_path: str) -> str:
+    return os.path.join(os.path.dirname(universe_path), _LISTED_FILENAME)
+
+
+#: Who was listed longer ago than this says nothing about today.
+LISTED_FOR_S = 4 * 86400
+
+
+def left(names) -> list[str]:
+    """Which of these names no exchange lists any more, in either spelling of a class share. [] without a listing of these
+    days: of whom nothing is known, nobody has left. (The universe itself cannot say: it keeps every curated name.)"""
+    path = _listed_path(writable_path())
+    try:
+        if time.time() - os.path.getmtime(path) > LISTED_FOR_S:
+            return []
+    except OSError:
+        return []
+    listed = {t.replace(".", "-") for t in _read_list(path)}
+    return [t for t in names if listed and str(t).upper().replace(".", "-") not in listed]
 
 
 #: The list is written anew when the one on the volume is older than this: once a night, also after a restart in the build.

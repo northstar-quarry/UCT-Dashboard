@@ -1405,6 +1405,32 @@ def test_the_live_shape_refuses_where_the_nightly_build_refuses():
     assert bad is None or bad["candle_label"] == "Black Candle"
 
 
+@pytest.mark.parametrize("last, place, shown", [(131.0, 1.0, True), (131.02, 1.0, True), (137.5, 1.0, True), (137.6, 0.31, False),
+                                               (95.0, 0.0, True), (94.98, 0.0, True), (90.3, 0.0, True), (90.2, 0.31, False)])
+def test_a_stock_at_its_high_or_low_this_second_has_todays_candle(last, place, shown):
+    """The last trade is newer than the bar it belongs to. CME stood at 98% of its day's range and read 6%, yesterday's."""
+    row = _nightly_row(candle_type="black-candle", candle_label="Black Candle", close_position=0.31, avg_body=1.2, avg_range=2.5)
+    out = live_tier.derive_row(row, _quote(last=last, day_open=105.0, day_high=131.0, day_low=95.0), YMD, 1.0)
+    assert (out["close_position"], out["candle_label"].endswith("(forming)")) == (place, shown)
+
+
+@pytest.mark.parametrize("last, high, flags", [(125.1, 124.9, (1, 0)), (124.9, 124.9, (0, 0)), (200.2, 199.9, (1, 1)), (199.9, 199.9, (1, 0))])
+def test_a_price_over_the_old_high_is_a_new_high_at_once(last, high, flags):
+    """Levels of the row: 125 for the year, 200 of all time. "0.1% above its high" beside "no new high" cannot both be true."""
+    out = live_tier.derive_row(_nightly_row(new_52w_high=0, new_ath=0), _quote(last=last, day_open=110.0, day_high=high, day_low=110.0), YMD, 1.0)
+    assert (out["new_52w_high"], out["new_ath"]) == flags
+    assert (out["dist_52w_high_pct"] >= 0, out["dist_ath_pct"] >= 0) == tuple(bool(f) for f in flags)
+
+
+def test_zeros_before_the_first_trade_are_no_bar():
+    """The provider writes 0 for a day that has not printed: a gap of -100% otherwise."""
+    row = _nightly_row(gap_pct=0.5, chg_from_open_pct=0.25, new_52w_high=0, candle_type="black-candle", close_position=0.31)
+    out = live_tier.derive_row(row, _quote(last=110.0, day_open=0.0, day_high=0.0, day_low=0.0), YMD, 1.0)
+    assert out["price"] == 110.0
+    assert {c: out[c] for c in ("gap_pct", "chg_from_open_pct", "new_52w_high", "candle_type", "close_position")} == {
+        "gap_pct": 0.5, "chg_from_open_pct": 0.25, "new_52w_high": 0, "candle_type": "black-candle", "close_position": 0.31}
+
+
 def test_the_relations_are_NOT_live():
     """⛔ Engulfing, harami, the star family and the recency lookback all read
     NEIGHBOURING bars this tier does not hold. Publishing them live would mean

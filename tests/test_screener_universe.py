@@ -223,6 +223,15 @@ def test_a_name_in_hand_stays_while_it_trades_and_keeps_its_type(monkeypatch):
     assert su.types() == {"AAPL": "Stock", "ANT": "Stock", "SATS": "Stock", "BOUGHT": "Stock", "GONE": "ETF"}
 
 
+def test_who_is_listed_is_kept_beside_the_list(monkeypatch):
+    """The universe keeps curated names for good and drops who did not trade: it does not say who left."""
+    _market(monkeypatch, CS + [{"ticker": "SATS", "type": "PFD"}, {"ticker": "BRK.B", "type": "CS"}], ["AAPL", "ANT"])
+    monkeypatch.setattr("api.services.cap_universe.symbols", lambda: frozenset({"BOLD"}))
+    assert su.left(["BOLD", "AAPL"]) == []                                # no listing yet
+    assert su.build_and_save(sessions=1)["ok"] and "BOLD" in su.symbols()
+    assert su.left(["BOLD", "AAPL", "HALTED", "BOUGHT", "SATS", "BRK-B", "BRK.B", "aapl", "GEF.B"]) == ["BOLD", "GEF.B"]
+
+
 def test_a_list_that_was_not_read_whole_is_no_list(monkeypatch):
     asked = _market(monkeypatch, None, ["AAPL"], held=["AAPL", "MSFT"])
     assert su.build_and_save(sessions=1)["ok"] is False and asked == ["stocks"]
