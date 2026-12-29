@@ -11,8 +11,10 @@
 // the run under `use:<alias>` beside its data reads. The server's twin is `alert_user_series._script_data_fns`.
 // ⭐⭐ (2026-12-29) A SAVED PROGRAM IS USED THE SAME WAY. Its copy carries the program's text and the settings it was saved
 // with instead of a tree (`{..., source, settings}`), and is one more JavaScript document (`definitionOfUse`) the script
-// lane runs on the chart's bars; the output read from it (`output`) is the column handed to the run. It uses no saved
-// indicator itself (the server's `definition_uses.program_source`).
+// lane runs on the chart's bars; the output read from it (`output`) is the column handed to the run.
+// ⭐⭐ (2026-12-29) AND IT MAY ITSELF USE SAVED INDICATORS. Its copy carries the copies IT was saved with (`uses`, the
+// same shape, at most `MAX_USE_DEPTH` layers in all), its document holds them as its own `compute.uses`
+// (`definitionOfUse`), and so they are computed and handed to its run exactly as a program's own are, one layer down.
 // ⭐⭐ (2026-12-29) AND IT MAY READ OTHER SYMBOLS, TIMEFRAMES AND UCT DATA. The copy carries the lists its text declares
 // (`reads: {symbols, timeframes, data}`), its document declares them (`definitionOfUse`), and the program that uses it
 // LISTS THEM IN ITS OWN DOCUMENT (`withCopyReads`, `jsScriptAnswer.definitionFromScript`): what a chart fetches, and
@@ -27,6 +29,8 @@ export const MAX_USE_NAME = 64
 export const USE_DATA_PREFIX = 'use:'
 export const keyOfUse = (alias) => `${USE_DATA_PREFIX}${alias}`
 
+/** How deep saved indicators are used (`definition_uses.MAX_USE_DEPTH`): a program's own copies are layer 1. */
+export const MAX_USE_DEPTH = 3
 /** The longest program text a copy holds (`script_definitions.MAX_SOURCE_CHARS`). */
 export const MAX_COPY_SOURCE = 60000
 
@@ -60,13 +64,16 @@ export function withCopyReads(own, uses, kind) {
 /** The settings a program's copy runs at (the ones it was saved with); none for a formula, whose tree holds its own. */
 export const settingsOfUse = (use) => (isProgramCopy(use) && isPlain(use.settings) ? use.settings : {})
 
+const copiesIn = (uses) => (Array.isArray(uses) ? uses.filter((u) => u && typeof u === 'object' && typeof u.alias === 'string' && u.alias
+  && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES) : [])
 /** A script document's pinned copies, each with its tree; `[]` for any other document. */
 export function scriptUsesOf(def) {
   const c = def && def.compute
-  if (!c || c.kind !== 'script' || !Array.isArray(c.uses)) return []
-  return c.uses.filter((u) => u && typeof u === 'object' && typeof u.alias === 'string' && u.alias
-    && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES)
+  if (!c || c.kind !== 'script') return []
+  return copiesIn(c.uses)
 }
+/** The copies a program's copy was itself saved with (the layer below it); `[]` for a formula's copy. */
+export const usesOfUse = (use) => (isProgramCopy(use) ? copiesIn(use.uses) : [])
 
 /** What the member calls one used indicator: its saved name, else the name the program reads it by. */
 export const nameOfUse = (use) => (use && typeof use.name === 'string' && use.name.trim() ? use.name.trim() : String((use && use.alias) || ''))
@@ -77,12 +84,15 @@ export function definitionOfUse(def, use) {
   const label = nameOfUse(use)
   if (isProgramCopy(use)) {
     const reads = readsOfUse(use)
+    const inner = usesOfUse(use)
     // ⛔ the output read is part of WHICH document this is: a run is remembered by its document, text and settings
     // (`scriptColumns.js`, `memo`), and holds only the columns its document names. ⚰️ Without it, a copy reading
     // `half` found the run remembered for `scaled`, which holds no `half`, and waited on it for good.
     return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}:${columnOfUse(use)}`, version: 1,
       compute: { kind: 'script', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, source: use.source, data: reads.data,
-        ...(reads.symbols.length ? { symbols: reads.symbols } : {}), ...(reads.timeframes.length ? { timeframes: reads.timeframes } : {}) },
+        ...(reads.symbols.length ? { symbols: reads.symbols } : {}), ...(reads.timeframes.length ? { timeframes: reads.timeframes } : {}),
+        // the copies it was saved with are ITS document's own: computed and handed to its run as this one's are
+        ...(inner.length ? { uses: inner } : {}) },
       meta: { name: label }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
       plots: [{ key: columnOfUse(use), label, style: 'line', role: 'primary' }] }
   }
@@ -94,9 +104,10 @@ export function definitionOfUse(def, use) {
 
 /** Why `compute.uses` is not well formed, in one sentence, or null (`definition_uses.check_script_uses`'s shape half:
  *  the hash is the server's to check). */
-export function usesShapeError(uses) {
+export function usesShapeError(uses, depth = 1) {
   if (uses === undefined) return null
-  if (!Array.isArray(uses) || uses.length > MAX_USES) return `a list of at most ${MAX_USES} saved indicators this program uses`
+  if (!Array.isArray(uses) || uses.length > MAX_USES || (depth > 1 && !uses.length)) return `a list of at most ${MAX_USES} saved indicators this program uses`
+  if (depth > MAX_USE_DEPTH) return `saved indicators are used at most ${MAX_USE_DEPTH} layers deep`
   const seen = new Set()
   for (const u of uses) {
     if (!u || typeof u !== 'object' || Array.isArray(u)) return 'each entry is one pinned saved indicator'
@@ -117,8 +128,14 @@ export function usesShapeError(uses) {
           && v.length <= MAX_COPY_READS && v.every((n) => typeof n === 'string' && n.trim() && n.length <= MAX_USE_NAME)))) {
         return `${u.alias} carries no list of reads a copy can hold`
       }
+      if (u.uses !== undefined) {
+        // the copies it was saved with: the same shape, one layer down
+        const inner = usesShapeError(u.uses, depth + 1)
+        if (inner) return `${u.alias} > ${inner}`
+      }
       continue
     }
+    if (u.uses !== undefined) return `${u.alias} carries a list of used indicators a formula's copy cannot hold`
     if (!isTree(u.tree) || typeof u.tree_hash !== 'string' || !u.tree_hash) return `${u.alias} carries no formula tree`
   }
   return null

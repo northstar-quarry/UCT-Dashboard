@@ -32,7 +32,7 @@ def _series(ticker: str) -> dict:
     from . import chart_prices
     rows = bars_sqlite.get_bars(ticker, "D", SESSIONS) or []
     closes, asof = [], None
-    for bar in chart_prices.on_chart(ticker, [dict(zip("tohlcv", r)) for r in rows]):
+    for bar in chart_prices.on_chart(ticker, [dict(zip("tohlcv", r)) for r in rows])[-SESSIONS:]:
         try:
             c = float(bar["c"])
         except (TypeError, ValueError, KeyError):
