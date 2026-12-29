@@ -132,12 +132,13 @@ function Goals({ account, progress, children }) {
           if (form?.key === d.key) return <li key={d.key} className={s.editing}>{field}{said}</li>
           const target = Number(goals[d.key])
           const pnl = periods ? periods[d.key]?.pnl ?? 0 : null
-          const dp = target >= 1000 || Math.abs(pnl) >= 1000 || (Number.isInteger(target) && Number.isInteger(pnl ?? 0)) ? 0 : 2
+          const dp = Number.isInteger(target) ? 0 : 2      // whole dollars, as the goals are; cents only beside a goal that has them
+          const made = pnl == null || dp ? pnl : Math.sign(pnl) * Math.round(Math.abs(pnl))
           const done = pnl == null ? 0 : pnl / target
           return (
             <GoalRow
               key={d.key} name={d.now} done={done}
-              amount={<>{pnl == null ? '—' : <b data-private className={pnl > 0 ? r.pos : pnl < 0 ? r.neg : ''}>{fmtSignedDollar(pnl, dp)}</b>} of <span data-private>{fmtSignedDollar(target, dp).slice(1)}</span></>}
+              amount={<>{pnl == null ? '—' : <b data-private className={made > 0 ? r.pos : made < 0 ? r.neg : ''}>{fmtSignedDollar(made, dp)}</b>} of <span data-private>{fmtSignedDollar(target, dp).slice(1)}</span></>}
               end={pnl == null ? '' : done >= 1 ? 'Reached' : `${Math.max(0, Math.floor(done * 100))}%`}
             >
               <button type="button" className={s.edit} data-edit={d.key} aria-label={`Edit the goal for ${d.now.toLowerCase()}`} title="Edit this goal"

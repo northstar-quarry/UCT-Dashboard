@@ -264,6 +264,18 @@ describe('when there is nothing to list', () => {
   })
 })
 
+it('nothing is added up before shares and options have both answered', async () => {
+  let arrive
+  answer.options = () => new Promise((done) => { arrive = () => done(ok({ strategies: [option('o1', 'TSLA', '2026-06-03')] })) })
+  log()
+  await waitFor(() => expect(reads('/api/j2/trades')).toHaveLength(1))
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+  expect(screen.queryByRole('table', { name: 'Trades' })).toBeNull()
+  await act(async () => { arrive() })
+  await loaded()
+  expect(figure('Trades')).toBe('3')
+})
+
 describe('when a read fails', () => {
   it('never read: words and Try again with the filters still there, no code and no "no trades"; Try again brings them', async () => {
     answer.trades = () => no(429)

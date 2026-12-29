@@ -60,6 +60,8 @@
 }
 
 @media (max-width: 1024px) {
+  /* a row is as tall as its buttons here: without this the first name stood lower in its card than the next card's heading */
+  .rows { margin-top: -10px; }
   .main, .choose { min-height: var(--tap-min); }
   .more { width: var(--tap-min); height: var(--tap-min); margin-right: -14px; }
   .rename { height: var(--tap-min); }

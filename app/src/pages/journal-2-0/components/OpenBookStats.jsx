@@ -72,10 +72,10 @@ function Move({ of: { dollar, pct }, word }) {
 export function OpenBookSummary({ settings }) {
   const book = useOpenBook(settings)
   const { headline } = useAccountHeadline(book)
-  const { aggregates, noPrices, positions, defaultSize, isLoading, error, failed, refreshPositions } = book
+  const { aggregates, noPrices, positions, defaultSize, waiting, error, failed, refreshPositions } = book
   // Only a book that was never read: one failed refresh (every 15 seconds) must not take the figures off the board.
   if (failed) return <LoadFailed compact what="your open positions" error={error} onRetry={refreshPositions} />
-  if (isLoading) return <p role="status">Loading your open positions…</p>
+  if (waiting) return <p role="status">Loading your open positions…</p>
   if (!aggregates.count && !headline) return <p>{hiddenBook(book) || 'No open positions.'}</p>
   return <OpenBookStats aggregates={aggregates} noPrices={noPrices} stops={countStops(positions)} headline={headline} defaultSize={defaultSize} />
 }

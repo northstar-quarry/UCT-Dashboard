@@ -64,7 +64,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   const board = useBoardScope()
   const {
     held, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, noPrices, aggregates, accountSize, defaultSize,
-    isLoading, optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
+    waiting, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   } = book
   const { account, headline, live, optionMarketValue } = useAccountHeadline(book)
   const { accountId } = useJ2SelectedAccount()
@@ -135,7 +135,6 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
   )
   if (failed) return loadFailed
 
-  const waiting = (isLoading || optionsLoading) && all.length === 0
   const hidden = hiddenBook(book)
   // The broker's line goes over the positions only when it has something to say that matters; it is the same line either way (`key`).
   const brokers = (trust?.accounts || NONE).filter((a) => !a.warming || isCut(a))

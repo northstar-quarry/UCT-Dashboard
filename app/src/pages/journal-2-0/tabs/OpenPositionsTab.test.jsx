@@ -172,6 +172,14 @@ describe('when a read fails', () => {
     expect(screen.getByText('Loading positions…')).toHaveClass('sr-only')
     expect(document.body.textContent).not.toMatch(/no open positions/i)
   })
+  it.each([['the options', 'options'], ['the shares', 'read']])('%s are still on their way: no count of the other half alone', (_, late) => {
+    if (late === 'read') world.positions = []
+    world.options = { strategies: late === 'options' ? NO_OPTIONS : [CALL] }
+    world[late] = { ...world[late], isLoading: true }
+    book()
+    expect(screen.getByText('Positions').parentElement).not.toHaveTextContent(/[0-9]/)
+    expect(table()).toBeNull()
+  })
   it('a refresh that failed keeps the positions and says it did not refresh', async () => {
     world.read = { error: e500 }
     book()

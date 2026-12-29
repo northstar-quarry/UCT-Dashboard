@@ -69,8 +69,9 @@ export default function useOpenBook(settings) {
   }, [positions, optionRows, priceMap, accountSize])
 
   // `held` / `heldOptions`: the whole book whatever the bar says. The account's value is cash plus ALL of it.
+  // `waiting`: shares and options are two answers, and a count of the first one alone ("2 positions", then "4") is wrong.
   return {
     held, heldOptions: written, inBook: ofShares.length + ofOptions.length, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize, defaultSize,
-    isLoading, optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
+    waiting: isLoading || optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   }
 }

@@ -39,6 +39,13 @@ describe('GoalProgress', () => {
     expect(screen.getByRole('button', { name: 'Add a goal' })).toBeInTheDocument()
   })
 
+  it('is in whole dollars in every row, and in cents only beside a goal that has them', () => {
+    const of = (goals, made) => { const { unmount } = show(goals, { progress: { periods: { daily: { pnl: made }, weekly: { pnl: made } } } }); const is = rows(); unmount(); return is }
+    expect(of({ daily: 500, weekly: 1500 }, 114.8)).toEqual(['Today+$115 of $50022%', 'This week+$115 of $1,5007%'])
+    expect(of({ daily: 12.5 }, 114.8)).toEqual(['Today+$114.80 of $12.50Reached'])
+    expect(of({ daily: 500 }, -0.4)).toEqual(['Today$0 of $5000%'])
+  })
+
   it('claims no result while it is read, and says so when it could not be read', async () => {
     readOk = false
     show({ daily: 500 })

@@ -77,7 +77,8 @@ export default function TradeJournalTab({ settings }) {
     () => [...(withShares ? trades : NONE), ...(withOptions ? options.filter((r) => optionInScope(r, scope)) : NONE)],
     [withShares, withOptions, trades, options, scope],
   )
-  const waiting = (isLoading || optionsLoading) && !all.length
+  // Shares and options are two answers: the figures over the list wait for both.
+  const waiting = (withShares && isLoading) || (withOptions && optionsLoading)
   const none = !waiting && !failed && !all.length
 
   // ── A closed option strategy opens in a window: from its row, or from an address that names it (a note's linked trade).
