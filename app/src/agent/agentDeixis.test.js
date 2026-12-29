@@ -91,6 +91,27 @@ describe('screenDeicticOps (model plans)', () => {
   })
 })
 
+// RC-F (#4056) pointerOfNoChange's own edges, through screenDeicticOps with the parser injected: the LAYOUT reading ("it" is the
+// grid's object; each chart op must be NAMED, else "Which chart do you mean?") is taken only when the words have a pointer clause
+// and the parser reads no change in it. Here the plan's chart op is on the CLICKED chart (L), so master's reading passes it (null)
+// and the layout reading would ask.
+describe('RC-F: the layout reading of a pointer — its edges', () => {
+  const grid = { action: 'chartGrid.set', target: 'board', args: { symbols: ['NVDA', 'AMD'], timeframe: '60' } }
+  const onL = { action: 'chart.setTimeframe', target: 'L', args: { timeframe: '60' } }
+  const noChange = () => ({ kind: 'none' })
+  const throws = () => { throw new Error('parser failed') }
+  const screenWith = (text, parse) => screenDeicticOps({ host: makeHost({ selected: 'L' }).host, ops: [grid, onL], text, getTargetKind, getCapability, parse })
+  it('control: the parser reads no change in the pointer clause ("make it pop") → the layout reading: the unnamed clicked chart is asked', () => {
+    expect(screenWith('make it pop', noChange)?.ask?.text).toBe('Which chart do you mean?')
+  })
+  it('a parser that THROWS on the pointer clause keeps master\'s reading (the click answers "it"), never the layout reading', () => {
+    expect(screenWith('make it pop', throws)).toBeNull()
+  })
+  it('a sentence with NO pointer clause ("the selected chart", no this / that / here / it) never takes the layout reading', () => {
+    expect(screenWith('put the selected chart in a grid, hourly', noChange)).toBeNull()
+  })
+})
+
 // OWNER DECISION 2026-10-12: a BARE chart command uses the valid clicked chart; otherwise ask.
 describe('bare chart commands (no "this") on a multi-chart board', () => {
   it('use the clicked chart while it is valid; no click → null (the caller asks)', () => {
