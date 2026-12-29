@@ -536,7 +536,6 @@ export default function AgentPanel({ host, gridMode, onClose, request = null, su
           <span className={styles.micSlot}>
             <VoiceInputButton
               disabled={agent.busy}
-              holdOnFailure
               onTranscript={(t) => {
                 const said = String(t || '').trim()
                 if (said) agent.send(said, { voice: true })

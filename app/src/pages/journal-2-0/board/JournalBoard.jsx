@@ -19,6 +19,7 @@ import ResultsStrip from './ResultsStrip'
 import { lookOf } from './widgetLook'
 import { frameLook } from './widgetColours'
 import PartWidget from './PartWidget'
+import Guard from '../components/Guard'
 import MenuButton from './MenuButton'
 import useKeptRoom from './keptRoom'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
@@ -149,6 +150,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
       <CardColours.Provider value={ownLook.style || null}>
       <CardMenuContext.Provider value={onSettings ? setPartItems : null}>
       <div className={s.wBody} data-chrome="body">
+        <Guard name={title} resetKey={def?.part ? partFilters : card}>
         {popped
           ? <div className={s.wPopped} data-testid="popped"><p className={s.wNote}>{POPPED_NOTE}</p><button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Bring it back</button></div>
           : w.opts?.pop === true && onPop && !phone
@@ -162,6 +164,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
           : def
           ? <EngineWidget card={card} hush={hush} asked={def.ownRange && !view.scope ? null : view.scope} asTable={w.opts?.table === true} drillable={!edit && drill && w.opts?.drill !== false} look={def.look} keep={def.keep || null} rowName={rowNameOf(def)} symbols={def.plan?.split?.by === 'symbol' || def.plan?.view?.type === 'list'} title={title} opts={w.opts} waits={def.look ? 'chart' : def.plan?.view?.type || 'number'} />
           : <p className={s.wNote}>{UNKNOWN_SENTENCE}</p>}
+        </Guard>
       </div>
       </CardMenuContext.Provider>
       </CardColours.Provider>

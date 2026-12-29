@@ -5,7 +5,6 @@
 .savedText { margin: 0 0 8px; color: var(--set-text); font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
 .area { min-height: 62px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-/* The microphone and its tip are items of this row: the tip takes a line of its own over the buttons and covers nothing. */
 .voice { display: contents; }
 .error { margin-top: 8px; }
 /* "Saved." Always in the tree (see WhyPrompt.jsx); it takes no room while it is empty. */

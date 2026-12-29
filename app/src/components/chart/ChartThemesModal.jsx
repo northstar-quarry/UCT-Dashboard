@@ -211,9 +211,10 @@ export default function ChartThemesModal({ open, onClose, onApply, canApplyAll =
 
         <div className={styles.footer}>
           {/* One place for each scope (owner 12-09): a widget's gallery themes that widget; every widget is themed
-              from Widget settings → Board (the 'board' variant); a chart's gallery themes this chart or all charts. */}
-          {isBoard ? <span className={styles.footLabel}>Applies to every widget on this board. Charts keep their own.</span>
-            : isWidget ? <span className={styles.footLabel}>Applies to this widget. For every widget: Widget settings → Board.</span>
+              from Widget settings → Board (the 'board' variant; in the Journal, Customize, Look); a chart's gallery themes
+              this chart or all charts. */}
+          {isBoard ? <span className={styles.footLabel}>{menus === 'theme' ? 'Applies to every widget in the Journal.' : 'Applies to every widget on this board.'} Charts keep their own.</span>
+            : isWidget ? <span className={styles.footLabel}>Applies to this widget. For every widget: {menus === 'theme' ? 'Customize, Look' : 'Widget settings → Board'}.</span>
             : (<>
           <span className={styles.footLabel}>Apply to</span>
           <div className={styles.scopeSeg} data-guide="chartThemes.scope">

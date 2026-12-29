@@ -39,6 +39,14 @@ describe('InterventionBanner', () => {
     expect(onDismiss).toHaveBeenCalledWith('i1')
   })
 
+  it('a refusal is said, and the line stays', async () => {
+    const user = userEvent.setup()
+    render(<InterventionBanner interventions={[{ id: 'i1', severity: 'warning', message: 'Slow down.' }]} onDismiss={vi.fn().mockRejectedValue(new Error('500'))} />)
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('It could not be dismissed. Try again.')
+    expect(screen.getByText('Slow down.')).toBeInTheDocument()
+  })
+
   it('has no Dismiss where it would do nothing, and an unknown severity is a warning', () => {
     render(<InterventionBanner interventions={[{ id: 'i1', severity: 'red', message: 'Hi.' }]} />)
     expect(screen.queryByRole('button')).toBeNull()

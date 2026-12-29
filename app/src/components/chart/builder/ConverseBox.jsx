@@ -953,7 +953,7 @@ export default function ConverseBox({
             </span>
           )}
           {pictureNote && <span style={S.muted} role="status" data-testid="converse-picture-note">{pictureNote}</span>}
-          <VoiceInputButton onTranscript={heard} disabled={busy || disabled} holdOnFailure />
+          <VoiceInputButton onTranscript={heard} disabled={busy || disabled} />
         </div>
         {picture && (
           <span style={S.muted} data-testid="converse-picture-says">

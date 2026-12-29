@@ -26,8 +26,8 @@ function installMediaRecorderMock() {
     }
   }
   MockMediaRecorder.isTypeSupported = () => true
-  global.MediaRecorder = MockMediaRecorder
-  global.navigator.mediaDevices = {
+  globalThis.MediaRecorder = MockMediaRecorder
+  globalThis.navigator.mediaDevices = {
     getUserMedia: vi.fn().mockResolvedValue({
       getTracks: () => [{ stop: vi.fn() }],
     }),
@@ -48,7 +48,7 @@ function installSpeechRecognitionMock() {
     start() { this._started = true }
     stop() { this._started = false; if (this.onend) this.onend() }
   }
-  global.SpeechRecognition = MockSR
+  globalThis.SpeechRecognition = MockSR
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────────
@@ -60,21 +60,21 @@ describe('VoiceInputButton', () => {
   let originalFetch
 
   beforeEach(() => {
-    originalSR = global.SpeechRecognition
-    originalMR = global.MediaRecorder
-    originalNav = global.navigator.mediaDevices
-    originalFetch = global.fetch
+    originalSR = globalThis.SpeechRecognition
+    originalMR = globalThis.MediaRecorder
+    originalNav = globalThis.navigator.mediaDevices
+    originalFetch = globalThis.fetch
   })
 
   afterEach(() => {
-    global.SpeechRecognition = originalSR
-    global.MediaRecorder = originalMR
+    globalThis.SpeechRecognition = originalSR
+    globalThis.MediaRecorder = originalMR
     if (originalNav === undefined) {
-      delete global.navigator.mediaDevices
+      delete globalThis.navigator.mediaDevices
     } else {
-      global.navigator.mediaDevices = originalNav
+      globalThis.navigator.mediaDevices = originalNav
     }
-    global.fetch = originalFetch
+    globalThis.fetch = originalFetch
     vi.restoreAllMocks()
   })
 
@@ -93,8 +93,8 @@ describe('VoiceInputButton', () => {
   })
 
   it('renders disabled state when neither API supported', () => {
-    global.SpeechRecognition = undefined
-    global.MediaRecorder = undefined
+    globalThis.SpeechRecognition = undefined
+    globalThis.MediaRecorder = undefined
     render(<VoiceInputButton onTranscript={() => {}} />)
     const btn = screen.getByRole('button', { name: /voice not supported/i })
     expect(btn).toBeDisabled()
@@ -102,7 +102,7 @@ describe('VoiceInputButton', () => {
 
   it('clicking starts recording (Web Speech path)', async () => {
     installSpeechRecognitionMock()
-    global.MediaRecorder = undefined
+    globalThis.MediaRecorder = undefined
     const user = userEvent.setup()
     render(<VoiceInputButton onTranscript={() => {}} />)
     const btn = screen.getByRole('button', { name: /voice/i })
@@ -114,7 +114,7 @@ describe('VoiceInputButton', () => {
 
   it('clicking starts MediaRecorder when available (Whisper path)', async () => {
     installMediaRecorderMock()
-    global.fetch = vi.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ text: '' }),
     })
@@ -122,12 +122,12 @@ describe('VoiceInputButton', () => {
     render(<VoiceInputButton onTranscript={() => {}} />)
     const btn = screen.getByRole('button', { name: /voice/i })
     await user.click(btn)
-    expect(global.navigator.mediaDevices.getUserMedia).toHaveBeenCalled()
+    expect(globalThis.navigator.mediaDevices.getUserMedia).toHaveBeenCalled()
   })
 
   it('stops recording and POSTs audio to /api/voice/transcribe, calls onTranscript with text', async () => {
     const recorders = installMediaRecorderMock()
-    global.fetch = vi.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ text: 'add NVDA long at 142', seconds_billed: 3 }),
     })
@@ -142,7 +142,7 @@ describe('VoiceInputButton', () => {
     await waitFor(() =>
       expect(onTranscript).toHaveBeenCalledWith('add NVDA long at 142'),
     )
-    expect(global.fetch).toHaveBeenCalledWith(
+    expect(globalThis.fetch).toHaveBeenCalledWith(
       '/api/voice/transcribe',
       expect.objectContaining({ method: 'POST', credentials: 'include' }),
     )
@@ -151,7 +151,7 @@ describe('VoiceInputButton', () => {
   it('sends cleanup=true in the form data by default', async () => {
     const recorders = installMediaRecorderMock()
     let sentForm = null
-    global.fetch = vi.fn().mockImplementation((url, opts) => {
+    globalThis.fetch = vi.fn().mockImplementation((url, opts) => {
       sentForm = opts.body
       return Promise.resolve({ ok: true, json: async () => ({ text: 'hi' }) })
     })
@@ -161,14 +161,14 @@ describe('VoiceInputButton', () => {
     await user.click(btn)
     await waitFor(() => expect(recorders.length).toBeGreaterThan(0))
     await user.click(btn)
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled())
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
     expect(sentForm.get('cleanup')).toBe('true')
   })
 
   it('omits cleanup when cleanup prop is false', async () => {
     const recorders = installMediaRecorderMock()
     let sentForm = null
-    global.fetch = vi.fn().mockImplementation((url, opts) => {
+    globalThis.fetch = vi.fn().mockImplementation((url, opts) => {
       sentForm = opts.body
       return Promise.resolve({ ok: true, json: async () => ({ text: 'hi' }) })
     })
@@ -178,7 +178,7 @@ describe('VoiceInputButton', () => {
     await user.click(btn)
     await waitFor(() => expect(recorders.length).toBeGreaterThan(0))
     await user.click(btn)
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled())
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
     expect(sentForm.get('cleanup')).toBe('false')
   })
 
@@ -190,10 +190,9 @@ describe('VoiceInputButton', () => {
     expect(container.textContent.replace(/@keyframes[^]*$/, '')).toBe('')
   })
 
-  it('falls back to Web Speech when /api/voice/transcribe returns 500', async () => {
+  it('says so when nothing was heard, instead of falling silent', async () => {
     const recorders = installMediaRecorderMock()
-    installSpeechRecognitionMock()
-    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 })
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ text: '  ' }) })
     const onTranscript = vi.fn()
     const user = userEvent.setup()
     render(<VoiceInputButton onTranscript={onTranscript} />)
@@ -201,9 +200,24 @@ describe('VoiceInputButton', () => {
     await user.click(btn)
     await waitFor(() => expect(recorders.length).toBeGreaterThan(0))
     await user.click(btn)
-    // After fetch fails, the button should still be functional. We assert no
-    // crash + onTranscript not called with stale/garbage text from failed path.
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled())
-    expect(onTranscript).not.toHaveBeenCalledWith(expect.stringContaining('FAKE_AUDIO'))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/No words were heard\. Nothing was added\./)
+    expect(onTranscript).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it.each([['not-allowed', /Couldn't use the microphone/], ['no-speech', /No words were heard/], ['network', /couldn't turn that into text/], ['aborted', null]])(
+    'the browser\'s own speech says why it stopped: %s', async (error, sentence) => {
+      installSpeechRecognitionMock()
+      globalThis.MediaRecorder = undefined
+      const made = []
+      const Speech = globalThis.SpeechRecognition
+      globalThis.SpeechRecognition = class extends Speech { constructor() { super(); made.push(this) } }
+      const user = userEvent.setup()
+      render(<VoiceInputButton onTranscript={vi.fn()} />)
+      await user.click(screen.getByRole('button', { name: 'Start voice input' }))
+      act(() => { made[0].onerror({ error }) })
+      if (sentence) expect(screen.getByRole('alert').textContent).toMatch(sentence)
+      else expect(screen.queryByRole('alert'), 'the member stopped it').toBeNull()
+    })
 })

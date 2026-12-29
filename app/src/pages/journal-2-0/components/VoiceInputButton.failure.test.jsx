@@ -1,18 +1,13 @@
 /**
- * Wave 7 lane H, fix round 1 — review I-4: a failed transcription in the
- * EDITOR keeps the member's recording and says why.
+ * What a member said is never dropped without a word (wave 7 review I-4 for the Notebook editor; every microphone since
+ * 2026-12-28: the open-position form, the Compass chat, "Why did you take it?", the day's notes, the chart's builder).
  *
- * ⚰️ THE DEFECT. On any non-OK `/api/voice/transcribe` (realistically the 429
- * of the monthly Whisper cap) the recorded audio was thrown away and a NEW Web
- * Speech session started with no sentence; where Web Speech does not exist
- * (Firefox) it was a pure no-op after the member spoke.
+ * ⚰️ THE DEFECT. On any non-OK `/api/voice/transcribe` (realistically the 429 of the monthly cap) the recorded audio was
+ * thrown away and a NEW browser speech session started with no sentence; where that does not exist (Firefox) nothing
+ * happened at all after the member spoke.
  *
- * THE CONTRACT (`holdOnFailure`, opt-in, the Notebook editor's mic): the
- * sentence RENDERS (asserted as text on the page, never as state), naming the
- * cause; the recording is KEPT (Try again re-sends the same audio); the
- * browser's own speech is a VISIBLE choice, never an automatic switch.
- * Callers without the prop keep today's behaviour (VoiceInputButton.test.jsx
- * "falls back to Web Speech when /api/voice/transcribe returns 500").
+ * THE CONTRACT: the sentence RENDERS (asserted as text on the page, never as state), naming the cause; the recording is
+ * KEPT (Try again re-sends the same audio); the browser's own speech is a VISIBLE choice, never an automatic switch.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -31,8 +26,8 @@ function installMediaRecorderMock({ micDenied = false } = {}) {
       this.onstop?.()
     }
   }
-  global.MediaRecorder = MockMediaRecorder
-  global.navigator.mediaDevices = {
+  globalThis.MediaRecorder = MockMediaRecorder
+  globalThis.navigator.mediaDevices = {
     getUserMedia: micDenied
       ? vi.fn().mockRejectedValue(new Error('NotAllowedError'))
       : vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }),
@@ -45,13 +40,13 @@ function installSpeechRecognitionMock() {
     start() { srStarts.push(this) }
     stop() { this.onend?.() }
   }
-  global.SpeechRecognition = MockSR
+  globalThis.SpeechRecognition = MockSR
 }
 
 const sentAudio = []
 function answer(...responses) {
   let i = 0
-  global.fetch = vi.fn(async (url, opts) => {
+  globalThis.fetch = vi.fn(async (url, opts) => {
     const file = opts?.body?.get?.('audio')
     sentAudio.push(file ? await file.text() : null)
     const r = responses[Math.min(i, responses.length - 1)]
@@ -68,15 +63,15 @@ async function speakAndStop(user) {
   await user.click(await screen.findByRole('button', { name: 'Stop voice input' }))
 }
 
-describe('holdOnFailure — the editor mic never drops the member\'s words silently', () => {
+describe('a failed dictation never drops the member\'s words silently', () => {
   let saved
   beforeEach(() => {
-    saved = [global.SpeechRecognition, global.MediaRecorder, global.navigator.mediaDevices, global.fetch]
+    saved = [globalThis.SpeechRecognition, globalThis.MediaRecorder, globalThis.navigator.mediaDevices, globalThis.fetch]
     srStarts.length = 0
     sentAudio.length = 0
   })
   afterEach(() => {
-    ;[global.SpeechRecognition, global.MediaRecorder, global.navigator.mediaDevices, global.fetch] = saved
+    ;[globalThis.SpeechRecognition, globalThis.MediaRecorder, globalThis.navigator.mediaDevices, globalThis.fetch] = saved
     vi.restoreAllMocks()
   })
 
@@ -85,7 +80,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     installSpeechRecognitionMock()
     answer(refused(429, 'monthly dictation cap reached'))
     const user = userEvent.setup()
-    render(<VoiceInputButton onTranscript={vi.fn()} holdOnFailure />)
+    render(<VoiceInputButton onTranscript={vi.fn()} />)
     await speakAndStop(user)
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toMatch(/used this month's dictation/)
@@ -100,7 +95,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     answer(refused(503, 'OPENAI_API_KEY is not set'), heard('bought the dip'))
     const onTranscript = vi.fn()
     const user = userEvent.setup()
-    render(<VoiceInputButton onTranscript={onTranscript} holdOnFailure />)
+    render(<VoiceInputButton onTranscript={onTranscript} />)
     await speakAndStop(user)
     expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn't transcribe that/)
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -119,7 +114,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     installSpeechRecognitionMock()
     answer(response)
     const user = userEvent.setup()
-    render(<VoiceInputButton onTranscript={vi.fn()} holdOnFailure />)
+    render(<VoiceInputButton onTranscript={vi.fn()} />)
     await speakAndStop(user)
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toMatch(sentence)
@@ -131,7 +126,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     installSpeechRecognitionMock()
     answer(refused(429, 'monthly dictation cap reached'))
     const user = userEvent.setup()
-    render(<VoiceInputButton onTranscript={vi.fn()} holdOnFailure />)
+    render(<VoiceInputButton onTranscript={vi.fn()} />)
     await speakAndStop(user)
     await screen.findByRole('alert')
     expect(srStarts).toHaveLength(0)
@@ -141,10 +136,10 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
 
   it('where there is NO browser speech (Firefox) the member still gets the sentence and Try again', async () => {
     installMediaRecorderMock()
-    global.SpeechRecognition = undefined
+    globalThis.SpeechRecognition = undefined
     answer(refused(429, 'monthly dictation cap reached'))
     const user = userEvent.setup()
-    render(<VoiceInputButton onTranscript={vi.fn()} holdOnFailure />)
+    render(<VoiceInputButton onTranscript={vi.fn()} />)
     await speakAndStop(user)
     expect((await screen.findByRole('alert')).textContent).toMatch(/Your recording is kept/)
     expect(screen.queryByRole('button', { name: 'Use browser speech' })).toBeNull()
@@ -156,7 +151,7 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     installSpeechRecognitionMock()
     answer(refused(500, 'boom'))
     const user = userEvent.setup()
-    render(<VoiceInputButton onTranscript={vi.fn()} holdOnFailure />)
+    render(<VoiceInputButton onTranscript={vi.fn()} />)
     await speakAndStop(user)
     await screen.findByRole('alert')
     await user.click(screen.getByRole('button', { name: 'Discard recording' }))
@@ -166,9 +161,9 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
 
   it('a blocked microphone says so instead of doing nothing', async () => {
     installMediaRecorderMock({ micDenied: true })
-    global.SpeechRecognition = undefined
+    globalThis.SpeechRecognition = undefined
     const user = userEvent.setup()
-    render(<VoiceInputButton onTranscript={vi.fn()} holdOnFailure />)
+    render(<VoiceInputButton onTranscript={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: 'Start voice input' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn't use the microphone/)
   })

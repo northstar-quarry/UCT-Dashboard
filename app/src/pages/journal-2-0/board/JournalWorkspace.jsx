@@ -32,6 +32,8 @@ import useKeptRoom, { keepRoom, roomOf } from './keptRoom'
 import { EXAMPLE_HINT } from './boardWords'
 import { loadBoard } from './loadWorkspace'
 import { DoorBody, DoorBoundary, lazyDoor } from '../../../components/lazyDoor'
+import { WindowGuard } from '../components/Guard'
+import Toast from '../components/Toast'
 import s from './Board.module.css'
 
 const BoardLead = lazyChunk(() => import('./BoardLead'))
@@ -39,6 +41,7 @@ const BoardLead = lazyChunk(() => import('./BoardLead'))
 // asks for them beside this file when the address is a board's).
 const boardDoor = lazyDoor(loadBoard)
 const windows = lazyDoor(() => import('./windows'))
+const BLOCKED = 'Your browser blocked the window. Allow pop-ups for this site, then open it again.'
 /** Both in hand, so the page draws them at once (a test, or a page that knows it will need them). */
 export const loadAllOfIt = () => Promise.all([boardDoor.preload(), windows.preload()])
 // Whatever the page did not need at first is fetched once it is quiet, so the first press opens it at once.
@@ -135,12 +138,23 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
     setPopped((p) => { const n = new Set(p); n.delete(id); return n })
     setDeclined(d => new Set(d).add(id))
   }
+  const asked = useRef(new Map())        // the windows a member asked for by hand: id -> was it one of its own already
   const pop = (id) => {
+    asked.current.set(id, boards.board.widgets.find(w => w.id === id)?.opts?.pop === true)
     setPopped(p => new Set(p).add(id))
     setDeclined((d) => { const n = new Set(d); n.delete(id); return n })
     api.setWidget(id, { opts: { pop: true } })
   }
   const unpop = (id) => { drop(id); api.setWidget(id, { opts: { pop: undefined } }) }
+  // The browser refused the window. A member who asked for it is told, and the widget is what it was before the press.
+  const [said, setSaid] = useState('')
+  const refused = (id) => {
+    const was = asked.current.get(id)
+    asked.current.delete(id)
+    if (was === false) unpop(id)
+    else drop(id)
+    if (was !== undefined) setSaid(BLOCKED)
+  }
   const showOnBoard = (id) => {
     setFocusId(id)
     requestAnimationFrame(() => {
@@ -257,13 +271,14 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
               <Suspense fallback={<div className={s.boardHold} role="status" aria-label="Loading your board" />}><DoorBody door={boardDoor} board={board} cards={data.cards} view={view} edit={edit} movable={movable} api={api} phone={phone} fit={phone ? false : tablet ? 'tall' : true}
                 failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
                 onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))}
-                ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={drop}
+                ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={refused}
                 focusId={focusId || openWidget?.id}
                 pageLook={{ attrs: jl.attrs, colours: jl.colours, pair: jl.pair }} /></Suspense>
             </BoardChartContext.Provider></JournalSettingsContext.Provider>
           </div>
         ) : <div className={s.pageHost} data-menus="theme" data-testid="journal-page" data-tone={alone || inNotebook ? undefined : ''}>{showsPage || section === 'notebook' ? page : null}</div>}
-        {open && (open.kind !== 'widget' || (openWidget && widgetDef(openWidget.type))) && (
+        <Toast message={said} tone="error" onDismiss={() => setSaid('')} />
+        <WindowGuard open={open} onClose={close}>{open && (open.kind !== 'widget' || (openWidget && widgetDef(openWidget.type))) && (
           <DoorBoundary key={customizing ? 'customize' : open.kind} door={windows} fallback={retry => <WindowFailed onRetry={retry} onClose={close} opener={open.opener} />}>
             <Suspense fallback={null}>
               <DoorBody door={windows} open={open} onClose={close} onTab={kind => setOpen(o => (o ? { kind, opener: o.opener } : o))} boards={boards} board={board} api={api}
@@ -273,7 +288,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
                 onAddTab={openWidget ? () => setOpen({ kind: 'picker', into: openWidget.opts?.dock || openWidget.id, opener: open.opener }) : null} onFloat={floatOpen} onArrows={movable ? moveOpen : null} />
             </Suspense>
           </DoorBoundary>
-        )}
+        )}</WindowGuard>
       </div>
     </div>
   )

@@ -29,6 +29,7 @@ import { todayET } from './lib/calendar'
 import { chartGroups } from './lib/chartMenuGroups'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
 import AddPositionModal from './components/AddPositionModal'
+import { WindowGuard } from './components/Guard'
 import ChartContextMenu from '../../components/chart/ChartContextMenu'
 import Toast from './components/Toast'
 import { openQuickAlert } from '../../alerts2/popBus'
@@ -279,8 +280,10 @@ export default function GlobalAddPositionProvider() {
     ...viewSections,
   ]
 
+  // It stands at the app's root, outside every page's guard: without its own, a fault in the form or the menu blanked the whole app.
   return (
     <>
+      <WindowGuard open={menu || prefill} onClose={() => { setMenu(null); setPrefill(null) }}>
       <ChartContextMenu
         open={!!menu}
         x={menu?.clientX || 0}
@@ -300,6 +303,7 @@ export default function GlobalAddPositionProvider() {
           accountName={accounts.find((a) => a.id === accountId)?.name || accounts[0]?.name}
         />
       )}
+      </WindowGuard>
 
       <Toast
         message={toast?.message}

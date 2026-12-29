@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { INKS, LAYOUT_SETTINGS, RESET_COLOURS, colourPatch, colourVars, coloursOf, frameLook, inkFor, layoutOf, layoutPatch, themeColours, themePatch } from './widgetColours'
+import { INKS, LAYOUT_SETTINGS, RESET_COLOURS, layoutSettingsFor, colourPatch, colourVars, coloursOf, frameLook, inkFor, layoutOf, layoutPatch, themeColours, themePatch } from './widgetColours'
 import { pairFor } from './journalLook'
 import { cleanBag } from './boardModel'
 import { CHART_THEMES } from '../../../components/chart/chartThemes'
@@ -118,6 +118,11 @@ describe("a widget's own colours and layout", () => {
     // a Charts-only part (search boxes, footers, logos) is never offered or stamped on a Journal widget
     expect(layoutOf({ 'dn.search': 'hidden', 'dn.footer': 'hidden', 'dn.logos': 'hidden' })).toEqual({})
     expect(LAYOUT_SETTINGS.map(x => x.id)).toEqual(['header', 'rows', 'text', 'numbers', 'dividers', 'stripes'])
+  })
+  it('only a widget with rows is offered what changes rows', () => {
+    const ids = (of) => layoutSettingsFor(of).map(x => x.id)
+    for (const of of [{ kind: 'table' }, { kind: 'list' }, { kind: 'part', part: 'open-book' }, { kind: 'part', part: 'trade-log' }]) expect(ids(of)).toHaveLength(6)
+    for (const of of [{ kind: 'number' }, { kind: 'line' }, { kind: 'heat' }, { kind: 'bar' }, { kind: 'part', part: 'month-calendar' }]) expect(ids(of)).toEqual(['header', 'text', 'numbers'])
   })
   it('every key survives the board model\'s cleaning of a widget\'s opts, and Reset names them all', () => {
     const opts = { ...themePatch(CHART_THEMES[0]), 'c.ink': '#ffffff', 'dn.header': 'compact', 'dn.text': 'large' }

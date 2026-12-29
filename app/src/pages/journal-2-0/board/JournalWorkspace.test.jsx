@@ -825,13 +825,14 @@ describe('the Journal workspace', () => {
     const win = settingsOf('Net P&L', 'Look')
     fireEvent.click(within(win).getByRole('button', { name: 'Card color: follow the board' }))
     const layout = within(win).getByTestId('widget-layout')
-    fireEvent.click(within(layout).getByRole('button', { name: /^Row height/ }))
-    fireEvent.click(await screen.findByRole('option', { name: 'Dense' }))
+    expect(within(layout).queryByRole('button', { name: /^Row height/ }), 'a figure has no rows').toBeNull()
+    fireEvent.click(within(layout).getByRole('button', { name: /^Text size/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Large' }))
     await act(async () => { await new Promise(r => setTimeout(r, 600)) })
     const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets[0].opts
-    expect(saved).toEqual({ 'c.up': '#00aaff', 'dn.header': 'compact', 'dn.rows': 'dense' })
+    expect(saved).toEqual({ 'c.up': '#00aaff', 'dn.header': 'compact', 'dn.text': 'large' })
     expect(frame.style.getPropertyValue('--jb-card')).toBe('')
-    expect(frame.dataset.dnRows).toBe('dense')
+    expect(frame.dataset.dnText).toBe('large')
     fireEvent.click(within(win).getByRole('button', { name: 'Reset' }))
     await act(async () => { await new Promise(r => setTimeout(r, 600)) })
     expect(JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).boards[0].widgets[0].opts).toBeUndefined()
@@ -1037,6 +1038,25 @@ describe('the Journal workspace', () => {
         expect(screen.queryByTestId('popout-window')).toBeNull()
         expect(screen.getByTestId('was-popped')).toBeTruthy()
       } finally { desk.app = false; desk.blocked = false }
+    })
+
+    it('a window the browser blocks is said, and the widget is what it was before the press', async () => {
+      seed([{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }, { id: 'w-2', type: 'win-rate', x: 3, y: 0, w: 3, h: 3, opts: { pop: true } }])
+      desk.blocked = true
+      try {
+        draw()
+        place('Net P&L', /^Open in its own window/)
+        expect(screen.queryByTestId('popout-window')).toBeNull()
+        expect(screen.getByText(/Your browser blocked the window\. Allow pop-ups for this site/)).toBeTruthy()
+        // never open, so nothing on the board says it was: only the other one still makes its offer
+        expect(screen.getAllByTestId('was-popped')).toHaveLength(1)
+        await settle()
+        expect(saved()[0].opts).toBeUndefined()
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Open it again' }))
+        expect(screen.getByText(/Your browser blocked the window/)).toBeTruthy()
+        expect(screen.getAllByTestId('was-popped'), 'the offer stays').toHaveLength(1)
+      } finally { desk.blocked = false }
     })
 
     it('scrolls the board to the ghost when it lands out of sight, after a short rest on the row', async () => {

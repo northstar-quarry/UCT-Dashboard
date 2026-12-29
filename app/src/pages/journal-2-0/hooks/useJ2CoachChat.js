@@ -1,8 +1,8 @@
 /**
  * Compass Chat hook.
  *
- * Returns: { messages, status, isLoading, send, confirm, cancel, forget,
- *            forgetAll, isStreaming, streamingTokens, pendingAction,
+ * Returns: { messages, status, isLoading, send, confirm, cancel, forgetAll,
+ *            isStreaming, streamingTokens, pendingAction,
  *            sent, error, refresh }.
  *
  * `sent`: the member's own words while they are on their way; the server's list has them once the answer is complete.
@@ -155,16 +155,7 @@ export default function useJ2CoachChat(accountId) {
     )
   }, [scope, consumeStream])
 
-  const forget = useCallback(async (message_id) => {
-    await fetch(`/api/j2/accounts/${scope}/coach/chat/forget`, {
-      method: 'POST', credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message_id }),
-    })
-    await refreshMessages()
-  }, [scope, refreshMessages])
-
-  // Both answer whether it was done.
+  // Answers whether it was done.
   const forgetAll = useCallback(async () => {
     try {
       const r = await fetch(`/api/j2/accounts/${scope}/coach/chat/forget`, {
@@ -226,7 +217,6 @@ export default function useJ2CoachChat(accountId) {
     send,
     confirm,
     cancel,
-    forget,
     forgetAll,
     startOnboarding,
     skipOnboarding,

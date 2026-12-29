@@ -191,7 +191,7 @@ export default function WhyPrompt({ symbol, entryDay, why, whyMaxChars, onSaved 
         ) : null}
         {voiceOn && (
           <span className={styles.voice} data-testid="why-prompt-voice">
-            <VoiceInputButton hintInFlow onTranscript={(t) => setText((cur) => (cur ? `${cur} ${t}` : t))} />
+            <VoiceInputButton onTranscript={(t) => setText((cur) => (cur ? `${cur} ${t}` : t))} />
           </span>
         )}
       </div>

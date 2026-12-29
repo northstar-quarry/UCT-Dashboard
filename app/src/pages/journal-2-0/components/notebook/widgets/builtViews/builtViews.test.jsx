@@ -347,6 +347,18 @@ describe('built widget views', () => {
     expect(svg.querySelector('[data-heat-value="pos"] text').textContent).toBe('+25')
   })
 
+  // The member picks the pair (green and red, blue and orange, red and green), so the caption may not name one of them.
+  it('heat: the legend draws the two fills of the cells and names no colour', () => {
+    render(<HeatView params={P(SEVEN.heat)} width={600} />)
+    const legend = screen.getByTestId('built-heat-legend')
+    expect([...legend.querySelectorAll('li')].map((li) => li.textContent.trim())).toEqual(['A gain', 'A loss', 'Deeper is larger'])
+    const fill = (value) => screen.getByTestId('built-heat-view').querySelector(`[data-heat-value="${value}"] rect`).getAttribute('class')
+    const [gain, loss] = [...legend.querySelectorAll('svg rect:first-child')].map((r) => r.getAttribute('class'))
+    expect(fill('pos')).toBe(gain)
+    expect(fill('neg')).toBe(loss)
+    expect(document.body.textContent).not.toMatch(/\b(green|red|blue|orange)\b/i)
+  })
+
   it('heat: a year scrolls at the 14 px floor rather than shrinking text below 10 px', () => {
     render(<HeatView params={P({ view: 'heat', measures: MONEY, value: { v1: 1, n1: 1, n: 1 }, cells: yearCells() })} width={340} />)
     const svg = screen.getByTestId('built-heat-view')

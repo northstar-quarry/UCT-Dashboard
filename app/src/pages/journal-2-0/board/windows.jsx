@@ -26,7 +26,7 @@ import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } fro
 import ColorPicker from '../../../components/chart/ColorPicker'
 import ChartThemesModal from '../../../components/chart/ChartThemesModal'
 import { CHART_THEME_BY_ID } from '../../../components/chart/chartThemes'
-import { LAYOUT_SETTINGS, RESET_COLOURS, colourPatch, coloursOf, layoutOf, layoutPatch, themePatch } from './widgetColours'
+import { layoutSettingsFor, RESET_COLOURS, colourPatch, coloursOf, layoutOf, layoutPatch, themePatch } from './widgetColours'
 import s from './Board.module.css'
 import { useThemeInk } from '../../../lib/theme'
 
@@ -53,7 +53,7 @@ function ColourRow({ name, hint, value, fallback, onChange }) {
 const FOLLOW_BOARD = '__board'
 // A widget's own colours and layout (widgetColours.js), the Charts widget settings page's Colors and Layout: a UCT
 // theme for this widget alone, its card, text and up and down colours, and every board look setting it may override.
-function OwnLook({ widget, api }) {
+function OwnLook({ widget, api, kind }) {
   const [gallery, setGallery] = useState(false)
   const c = coloursOf(widget.opts)
   const layout = layoutOf(widget.opts)
@@ -77,7 +77,7 @@ function OwnLook({ widget, api }) {
       </div>
       <p className={s.group}>Layout</p>
       <div className={s.card} data-testid="widget-layout">
-        {LAYOUT_SETTINGS.map(st => (
+        {layoutSettingsFor({ kind, part: widgetDef(widget.type)?.part }).map(st => (
           <Choice key={st.id} name={st.label} hint={st.hint} value={layout[st.id] || FOLLOW_BOARD}
             options={[[FOLLOW_BOARD, 'Follow the board'], ...st.options]}
             onChange={v => set(layoutPatch(st.id, v === FOLLOW_BOARD ? null : v))} />
@@ -522,7 +522,7 @@ export function WidgetSettings({ widget, card, api, onClose, opener, board, onPo
             : <WhatThisShows card={card} blurb={def.blurb} />}
         </div>
       )}
-      {open === 'look' && <div className={s.tabBody}>{groups.filter(g => g[0] === 'Frame').map(options)}<OwnLook widget={widget} api={api} /></div>}
+      {open === 'look' && <div className={s.tabBody}>{groups.filter(g => g[0] === 'Frame').map(options)}<OwnLook widget={widget} api={api} kind={kind} /></div>}
       {open === 'place' && <div className={s.tabBody}><Placement widget={widget} board={board} api={api} onPop={onPop} popped={popped} onAddTab={onAddTab} onFloat={onFloat} onArrows={onArrows} /></div>}
     </Panel>
   )

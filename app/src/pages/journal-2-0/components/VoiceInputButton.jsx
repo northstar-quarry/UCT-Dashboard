@@ -2,9 +2,7 @@
  * VoiceInputButton — push-to-talk dictation for any text field.
  *
  * Primary path: MediaRecorder → POST /api/voice/transcribe (OpenAI Whisper).
- * Fallback path: window.SpeechRecognition (browser-native, free, lower
- * accuracy on tickers/jargon). Falls back automatically when MediaRecorder
- * is unavailable OR the backend transcribe call fails.
+ * Where a browser cannot record: window.SpeechRecognition (browser-native, free, lower accuracy on tickers/jargon).
  *
  * Props:
  *   onTranscript(text: string): void   — called when a transcript is ready
@@ -13,21 +11,11 @@
  *                                        (filler removal, ticker fixes,
  *                                        punctuation). Default true. Only
  *                                        applies to the Whisper path.
- *   holdOnFailure?: bool               — wave 7 fix round 1 (review I-4),
- *                                        OPT-IN, default false. When the
- *                                        transcription fails, KEEP the member's
- *                                        recording, say WHY in a sentence
- *                                        (monthly cap, plan, network...), and
- *                                        offer Try again / Discard -- plus the
- *                                        browser's own speech as a VISIBLE
- *                                        choice, never an automatic switch.
- *                                        ⚰️ The default path throws the audio
- *                                        away and silently starts Web Speech
- *                                        (a pure no-op where there is none,
- *                                        e.g. Firefox): the member's words are
- *                                        gone without a trace. The Notebook
- *                                        editor opts in; the four other callers
- *                                        keep today's behaviour until they do.
+ *
+ * What the member said is never dropped without a word. When it cannot be turned into text, the recording is KEPT, a
+ * sentence says why (monthly cap, plan, network, a blocked microphone, nothing heard), and Try again / Discard stand
+ * under it, with the browser's own speech as a choice they make. ⚰️ Four of the five fields used to throw the audio
+ * away and quietly start the browser's speech instead: nothing at all in Firefox.
  *
  * Ref (optional — wave 7 lane H1, ADDITIVE): `{ start(), available }`.
  *   start()   — begin listening exactly as a click on the mic would. Returns
@@ -41,6 +29,7 @@
  */
 import { forwardRef, useState, useRef, useEffect, useCallback, useImperativeHandle } from 'react'
 import { useIsPaid } from '../../../context/AuthContext'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './VoiceInputButton.module.css'
 
@@ -56,7 +45,7 @@ function hasMediaRecorder() {
     && !!root.navigator?.mediaDevices?.getUserMedia
 }
 
-// ── holdOnFailure: what went wrong, in the member's words ───────────────────
+// ── What went wrong, in the member's words ───────────────────────────────────
 // Every sentence says WHY and that nothing was added (the kept recording is the
 // member's to retry or discard). `/api/voice/transcribe` answers 429 for the
 // monthly dictation cap AND for its 60-a-minute rate limit, 402 when the plan
@@ -71,7 +60,11 @@ export const FAILURE_SENTENCES = {
   network: { sentence: `Couldn't reach the server. ${KEPT}` },
   server: { sentence: `Couldn't transcribe that. ${KEPT}` },
   microphone: { sentence: "Couldn't use the microphone. Allow it for this site in your browser, then try again." },
+  silent: { sentence: 'No words were heard. Nothing was added.' },
+  speech: { sentence: "The browser couldn't turn that into text. Nothing was added." },
 }
+// What the browser's own speech answers when it stops early. `aborted` is the member's own Stop.
+const SPEECH_FAILURES = { 'not-allowed': 'microphone', 'service-not-allowed': 'microphone', 'audio-capture': 'microphone', 'no-speech': 'silent' }
 
 export function transcribeFailureSentence(status, detail) {
   const said = String(detail || '').toLowerCase()
@@ -82,7 +75,7 @@ export function transcribeFailureSentence(status, detail) {
 }
 
 const VoiceInputButton = forwardRef(function VoiceInputButton(
-  { onTranscript, disabled = false, className, cleanup = true, holdOnFailure = false }, ref,
+  { onTranscript, disabled = false, className, cleanup = true }, ref,
 ) {
   const isPaid = useIsPaid()
   const SR = getSpeechRecognitionCtor()
@@ -92,7 +85,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
 
   const [recording, setRecording] = useState(false)
   const [uploading, setUploading] = useState(false)
-  // holdOnFailure: the sentence on screen, and the recording it is about.
+  // The sentence on screen, and the recording it is about.
   const [failure, setFailure] = useState(null)
   const heldBlobRef = useRef(null)
   const clearHeld = useCallback(() => {
@@ -143,14 +136,19 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       }
       if (finalText) transcriptRef.current += finalText
     }
-    r.onerror = () => stopRecording()
+    let told = false                // an error has said why already; the end comes after it
+    r.onerror = (event) => {
+      told = true
+      stopRecording()
+      if (event?.error !== 'aborted') setFailure(FAILURE_SENTENCES[SPEECH_FAILURES[event?.error] || 'speech'])
+    }
     r.onend = () => {
       setRecording(false)
       const text = transcriptRef.current.trim()
-      if (text && onTranscript) {
-        onTranscript(text)
+      if (text) {
+        onTranscript?.(text)
         clearHeld()               // the member's words landed; the kept recording is spent
-      }
+      } else if (!told) setFailure(FAILURE_SENTENCES.silent)
     }
     recognitionRef.current = r
     setRecording(true)
@@ -169,31 +167,23 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
         body: form,
       })
       if (!resp.ok) {
-        if (holdOnFailure) {
-          const body = await resp.json().catch(() => ({}))
-          heldBlobRef.current = blob
-          setFailure(transcribeFailureSentence(resp.status, body?.detail))
-          return
-        }
-        // Fallback: try Web Speech if we have it
-        if (webSpeechAvailable) startWebSpeech()
+        const body = await resp.json().catch(() => ({}))
+        heldBlobRef.current = blob
+        setFailure(transcribeFailureSentence(resp.status, body?.detail))
         return
       }
       const data = await resp.json()
       const text = (data?.text || '').trim()
-      if (holdOnFailure) clearHeld()
-      if (text && onTranscript) onTranscript(text)
+      clearHeld()
+      if (text) onTranscript?.(text)
+      else setFailure(FAILURE_SENTENCES.silent)
     } catch {
-      if (holdOnFailure) {
-        heldBlobRef.current = blob
-        setFailure(FAILURE_SENTENCES.network)
-        return
-      }
-      if (webSpeechAvailable) startWebSpeech()
+      heldBlobRef.current = blob
+      setFailure(FAILURE_SENTENCES.network)
     } finally {
       setUploading(false)
     }
-  }, [onTranscript, webSpeechAvailable, startWebSpeech, cleanup, holdOnFailure, clearHeld])
+  }, [onTranscript, cleanup, clearHeld])
 
   const startWhisper = useCallback(async () => {
     audioChunksRef.current = []
@@ -201,8 +191,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
-      if (holdOnFailure) { setFailure(FAILURE_SENTENCES.microphone); return }
-      if (webSpeechAvailable) startWebSpeech()
+      setFailure(FAILURE_SENTENCES.microphone)
       return
     }
     streamRef.current = stream
@@ -210,7 +199,8 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
     try {
       rec = new window.MediaRecorder(stream)
     } catch {
-      if (webSpeechAvailable) startWebSpeech()
+      stopRecording()                                       // the microphone's light goes out
+      if (!webSpeechAvailable || !startWebSpeech()) setFailure(FAILURE_SENTENCES.speech)
       return
     }
     rec.ondataavailable = (e) => {
@@ -225,12 +215,13 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       }
       setRecording(false)
       if (blob.size > 0) uploadAudioToWhisper(blob)
+      else setFailure(FAILURE_SENTENCES.silent)
     }
     rec.onerror = () => stopRecording()
     mediaRecorderRef.current = rec
     setRecording(true)
-    try { rec.start() } catch { setRecording(false) }
-  }, [webSpeechAvailable, startWebSpeech, stopRecording, uploadAudioToWhisper, holdOnFailure])
+    try { rec.start() } catch { stopRecording(); setFailure(FAILURE_SENTENCES.speech) }
+  }, [webSpeechAvailable, startWebSpeech, stopRecording, uploadAudioToWhisper])
 
   const startRecording = useCallback(() => {
     if (!supported || disabled) return
@@ -259,6 +250,13 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
     },
   }), [available, disabled, recording, uploading, startRecording])
 
+  // The sentence is wider than the microphone it hangs from: it stays inside the window or panel around it, and opens
+  // upward where the microphone stands at the foot of one (the Compass chat).
+  const showFailure = Boolean(failure) && !recording && !uploading
+  const micRef = useRef(null)
+  const saidRef = useRef(null)
+  useKeepOnScreen(saidRef, showFailure, micRef, { inside: true })
+
   // Voice dictation hits the paid Whisper transcription endpoint — hidden
   // entirely for free users (placed after all hooks to respect rules-of-hooks).
   if (!isPaid) return null
@@ -280,10 +278,9 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
   const showStatus = recording || uploading
   const statusText = uploading ? 'Transcribing…' : 'Listening…'
   const retryHeld = () => { if (heldBlobRef.current) uploadAudioToWhisper(heldBlobRef.current) }
-  const showFailure = Boolean(failure) && !recording && !uploading
 
   return (
-    <span className={styles.box}>
+    <span ref={micRef} className={styles.box}>
       <button
         type="button"
         aria-label={recording ? 'Stop voice input' : 'Start voice input'}
@@ -305,6 +302,7 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
       )}
       {showFailure && (
         <span
+          ref={saidRef}
           role="alert"
           data-testid="dictation-failure"
           className={styles.failed}

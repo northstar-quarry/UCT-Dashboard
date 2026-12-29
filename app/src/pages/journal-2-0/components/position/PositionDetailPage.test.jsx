@@ -340,6 +340,7 @@ describe('PositionDetailPage — Attention (Attention Signal Propagation V1)', (
           notable: true,
           facts: [
             { kind: 'price_move', label: 'Moving +5.2% today', as_of: '2026-09-05', source: 'live price', freshness: 'fresh' },
+            { kind: 'rating', label: 'Raised to buy', as_of: '2026-09-04', source: 'fmp', freshness: 'stale' },
           ],
           context: { composite_rating: 92, rs_rank: 88 },
         },
@@ -349,11 +350,10 @@ describe('PositionDetailPage — Attention (Attention Signal Propagation V1)', (
     const card = screen.getByTestId('position-attention')
     expect(card).toHaveTextContent('Moving +5.2% today')
     expect(card).toHaveTextContent('Sep 5')
-    // S8 / Attention Freshness Propagation V1 — source/freshness are fetched
-    // by the hook already; this surface previously discarded them before
-    // render even though Watchlists.jsx's identical popover already showed them.
+    // Where it comes from, and its age only when a reader has to allow for it: "fresh" is how it should be.
     expect(card).toHaveTextContent('live price')
-    expect(card).toHaveTextContent('fresh')
+    expect(card).not.toHaveTextContent('fresh')
+    expect(card).toHaveTextContent('Sep 4 · analyst ratings · out of date')
   })
 
   it('draws nothing for a held symbol with nothing to say, never a card that says so and never a made-up fact', () => {

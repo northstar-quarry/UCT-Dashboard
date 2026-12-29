@@ -85,6 +85,7 @@
 
 .hexInput {
   flex: 1;
+  min-width: 0;   /* a field's own least width pushed OK out of the panel */
   height: 24px;
   background: var(--menu-input-bg);
   border: 1px solid var(--menu-border);
@@ -96,7 +97,8 @@
   outline: none;
 }
 .hexInput:focus {
-  border-color: var(--menu-accent);
+  outline: 2px solid var(--pick-ring, rgba(255, 255, 255, 0.35));
+  outline-offset: -1px;
 }
 
 .hexOk {

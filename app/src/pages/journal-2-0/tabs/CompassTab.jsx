@@ -53,7 +53,7 @@ function Now({ accountId, onAsk }) {
     <>
       <LoadFailed compact what="how things stand" error={error} onRetry={refresh} stale={!!overview} />
       <CompassOverview overview={overview}>
-        {interventions.length > 0 && <li><InterventionBanner interventions={interventions} onDismiss={(id) => putAside(() => dismissHeadsUp(id))} /></li>}
+        {interventions.length > 0 && <li><InterventionBanner interventions={interventions} onDismiss={dismissHeadsUp} /></li>}
         {suggestions.length > 0 && (
           <li>
             <h3>Compass would like to add this to what it knows about you</h3>

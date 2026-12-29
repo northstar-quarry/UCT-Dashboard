@@ -5445,11 +5445,10 @@ export default function NoteEditorPage({
               <UIcon name="camera" {...TOOLBAR_ICON} />
             </button>
             {/* Wave 7 lane H1: dictation into THIS editor (the slash menu's "Dictate" starts the same mic). Paid members
-                only: the mic renders nothing for anyone else, and is not even loaded. `holdOnFailure` (review I-4): a
-                failed transcription keeps the recording and says why. */}
+                only: the mic renders nothing for anyone else, and is not even loaded. */}
             {isPaid === true && (
               <Suspense fallback={null}>
-                <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} holdOnFailure />
+                <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} />
               </Suspense>
             )}
           </span>

@@ -63,6 +63,7 @@ import LogTradeButton from './LogTradeButton'
 import JournalMobileNav from './JournalMobileNav'
 import TrialBanner from './components/TrialBanner'
 import LoadFailed from './components/LoadFailed'
+import Guard, { WindowGuard } from './components/Guard'
 import styles from './JournalLayout.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useJournalAgentHost } from '../../agent/hosts/usePageAgentHosts'
@@ -329,7 +330,8 @@ function JournalShell() {
   }
 
   const dialogs = (
-    <>
+    <WindowGuard open={`${showSettings} ${showNewAccount} ${showReport} ${shortcuts}`}
+      onClose={() => { setShowSettings(false); setShowNewAccount(false); setShowReport(false); setShortcuts(null) }}>
       {showSettings && settings && (
         <Suspense fallback={null}>
           <PortfolioSettingsModal
@@ -356,7 +358,7 @@ function JournalShell() {
       )}
 
       <ShortcutCheatSheet open={!!shortcuts} first={shortcuts} onClose={() => setShortcuts(null)} page={pageSection(pathname)} />
-    </>
+    </WindowGuard>
   )
 
   if (onBoards) {
@@ -371,7 +373,7 @@ function JournalShell() {
             {pathname.startsWith('/journal/') || pathname === '/journal' ? <RouteFocusTarget /> : null}
             <Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}>
               <JournalWorkspace settings={settings} menu={boardsMenu} moreRef={helpBtnRef}
-                page={<Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Fragment key={pathname}><Outlet context={outlet} /></Fragment></Suspense>} />
+                page={<Guard name="this page" resetKey={location.key}><Suspense fallback={<div className={styles.surfaceFallback}>Loading…</div>}><Fragment key={pathname}><Outlet context={outlet} /></Fragment></Suspense></Guard>} />
             </Suspense>
           </div>
         </TileCardSkin.Provider></J2PriceProvider>

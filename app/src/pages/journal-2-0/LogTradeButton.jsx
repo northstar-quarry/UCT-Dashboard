@@ -17,11 +17,11 @@ import { logChoices } from './lib/logChoices'
 import { invalidateJournal } from './lib/invalidateJournal'
 import { sendJson } from './lib/sendJson'
 import Toast from './components/Toast'
+import { WindowGuard } from './components/Guard'
 import styles from './JournalLayout.module.css'
 
 // The forms load when one is first opened, not with the Journal (and so the Notebook): ~36 kB off `bytes.notebook_first_open`.
-// `lazyChunk`, not `lazyLeaf`: none of them has a boundary of its own, so a second fetch failure takes the app's ordinary
-// stale-chunk recovery.
+// `lazyChunk`, not `lazyLeaf`: a second fetch failure takes the app's ordinary stale-chunk recovery (one reload).
 const AddPositionModal = lazyChunk(() => import('./components/AddPositionModal'))
 const AddTradeModal = lazyChunk(() => import('./components/AddTradeModal'))
 const LogExtraDialog = lazyChunk(() => import('./components/LogExtraDialog'))
@@ -59,7 +59,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
     <div className={styles.logTradeWrap}>
       <MenuButton label="Log trade" menuLabel="Log a trade" title="Log a trade" testId="log-menu" className={buttonClass || styles.logTradeBtn} icon="plus" size={14} items={logChoices(mode, setForm)}>Log trade</MenuButton>
 
-      {form && settings && (
+      <WindowGuard open={form} onClose={close}>{form && settings && (
         <Suspense fallback={null}>
           {form === 'position' ? (
             <AddPositionModal settings={settings} preEntryChecklist accountName={accountName} onClose={close}
@@ -71,7 +71,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
             <LogExtraDialog kind={form} settings={settings} accountId={accountFor({})} accountName={accountName} onClose={close} say={said} />
           )}
         </Suspense>
-      )}
+      )}</WindowGuard>
       <Toast message={toast?.message} tone={toast?.tone} onDismiss={() => setToast(null)} />
     </div>
   )

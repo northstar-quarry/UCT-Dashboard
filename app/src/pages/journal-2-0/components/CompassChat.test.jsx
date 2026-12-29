@@ -33,7 +33,6 @@ function _hookReturn(overrides = {}) {
     send: vi.fn(),
     confirm: vi.fn(),
     cancel: vi.fn(),
-    forget: vi.fn(),
     forgetAll: vi.fn(),
     startOnboarding: vi.fn(),
     skipOnboarding: vi.fn(),

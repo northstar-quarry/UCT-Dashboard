@@ -3295,7 +3295,7 @@ with sync_playwright() as p:
         tpg.keyboard.press("Escape")
 
         # A denied microphone: nothing is granted to this context, so getUserMedia rejects
-        # and the editor's mic (holdOnFailure) must SAY so (holdOnFailure.test.jsx, "a blocked
+        # and the editor's mic must SAY so (VoiceInputButton.failure.test.jsx, "a blocked
         # microphone says so instead of doing nothing").
         alert_text, perm_state = None, None
         if mic_present:

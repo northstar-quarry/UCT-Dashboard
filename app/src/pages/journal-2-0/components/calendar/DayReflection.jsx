@@ -157,7 +157,6 @@ function Section({ sectionKey, label, placeholder, initialValue, startOpen, onSa
                 <>
                   <VoiceInputButton
                     className={styles.tool}
-                    holdOnFailure
                     onTranscript={(spoken) => change(textRef.current ? `${textRef.current} ${spoken}` : spoken)}
                   />
                   <CompassAssistButton

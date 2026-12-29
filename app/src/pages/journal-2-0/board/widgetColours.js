@@ -17,6 +17,13 @@ export const COLOUR_KEYS = Object.freeze(['c.bg', 'c.bg2', 'c.ink', 'c.up', 'c.d
 export const JOURNAL_LAYOUT = Object.freeze(['header', 'rows', 'text', 'numbers', 'dividers', 'stripes'])
 export const LAYOUT_SETTINGS = WIDGET_OVERRIDE_SETTINGS.filter(s => JOURNAL_LAYOUT.includes(s.id))
 export const LAYOUT_KEYS = Object.freeze(LAYOUT_SETTINGS.map(s => `dn.${s.id}`))
+// Row height, the lines between rows and shaded rows change something only where a widget has rows. A figure, a chart or a
+// calendar is not offered them.
+const OF_ROWS = ['rows', 'dividers', 'stripes']
+const ROW_PARTS = ['open-book', 'trade-log', 'market-context']
+/** What one widget may change, by what it is drawn as (widgetLook.js kindOf) or the piece of the Journal it holds. */
+export const layoutSettingsFor = ({ kind = 'number', part = null } = {}) => (kind === 'table' || kind === 'list' || ROW_PARTS.includes(part)
+  ? LAYOUT_SETTINGS : LAYOUT_SETTINGS.filter(s => !OF_ROWS.includes(s.id)))
 /** The patch that puts every colour and layout setting back (Reset). */
 export const RESET_COLOURS = Object.freeze(Object.fromEntries([...COLOUR_KEYS, ...LAYOUT_KEYS].map(k => [k, undefined])))
 
