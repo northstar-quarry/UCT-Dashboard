@@ -706,17 +706,19 @@ def test_G9b_the_room_is_what_the_quiet_gap_leaves_and_the_delta_clock_does_not_
     assert eth._served_step(ASOF, {}, {}, "carry") == 30.0, "the seconds the step took"
 
 
-@pytest.mark.parametrize("took, deltas", [(0.0, True), (-(eth.DELTA_UNTIL_S + 600.0), False)])
-def test_G9c_the_delta_window_is_moved_by_what_the_step_took(monkeypatch, r2, took, deltas):
+def test_G9c_the_delta_window_begins_after_the_step_however_long_it_took(monkeypatch, r2):
+    from types import SimpleNamespace
     store, puts = r2
     monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     _main(store)
     eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))               # the build devices hold: the delta base
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(eth, "time", SimpleNamespace(monotonic=lambda: clock["t"]))
     asked = []
     monkeypatch.setattr(ffseed, "attach_delta", lambda tf, *a, **k: asked.append(tf))
-    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext: took)
-    eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))
-    assert bool(asked) is deltas
+    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext: clock.__setitem__("t", clock["t"] + 5000.0))
+    m = eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))
+    assert asked == list(m["tfs"]) and len(asked) == 5, "every pack is offered its delta: the step's 5,000 s are not the window's"
 
 
 def test_G9d_a_step_that_fails_publishes_the_workers_packs(on, monkeypatch, r2):
