@@ -189,8 +189,12 @@ def test_a_store_told_so_takes_the_deltas_alone(pod, monkeypatch, caplog, web):
     with caplog.at_level(logging.INFO, logger=ds.logger.name):
         assert ds.sync_with_deltas(base_waits=web) == DELTA
         ds.sync_with_deltas(base_waits=web)
-    assert pod.s3.keys() == [f"deltas/{DELTA}.tar.gz"] and _local_rows(pod.home) == [FROM_DELTA, OLD]
-    assert len([r for r in caplog.records if "is not folded here" in r.getMessage()]) == 1
+        assert pod.s3.keys() == [f"deltas/{DELTA}.tar.gz"] and _local_rows(pod.home) == [FROM_DELTA, OLD]
+        monkeypatch.setattr(ds, "get_latest_snapshot_ts", lambda: "1798616800")          # the next night's
+        ds.sync_with_deltas(base_waits=web)
+    said = [r.getMessage() for r in caplog.records if "is not folded here" in r.getMessage()]
+    assert len(said) == 2 and BASE in said[0] and "1798616800" in said[1], "one line a base"
+    assert not [k for k in pod.s3.keys() if k.startswith("snapshots/")]
 
 
 @pytest.mark.parametrize("raw,alone", [("0", True), (" 0 ", True), (None, False), ("", False), ("1", False), ("no", False)])
@@ -218,3 +222,25 @@ def test_a_new_store_still_installs_the_base(pod, monkeypatch):
     os.remove(pod.home / "bars.db")
     ds.sync_with_deltas()
     assert pod.s3.keys()[0] == f"snapshots/{BASE}.tar.gz" and FROM_BASE in _local_rows(pod.home)
+
+
+# ── what this store wrote itself ────────────────────────────────────────────
+
+@pytest.mark.parametrize("door", ["the base", "a delta"])
+def test_a_repaired_gap_is_out_of_reach_of_both(pod, door):
+    """The gap sweep (`bars_gap_sweep`) fills old stretches of THIS store from the vendor. The worker's copy may hold other
+    rows there, or more: for minute bars neither door looks further back than 5 days before our newest row, and there a row
+    of ours gives way only to one with more volume."""
+    day, newest = 86400, int(DELTA) // 900 * 900
+
+    def bar(days, c, v, later=0):
+        return "THIN", "15", newest - days * day + later, c, c, c, c, v
+    same = [bar(0, 10.0, 100), bar(1, 10.0, 100), bar(30, 10.0, 100)]
+    _seed_db(str(pod.home / "bars.db"), [*same, bar(20, 10.1, 5), bar(5, 10.1, 5), bar(5, 10.1, 5, 900), bar(3, 10.1, 999)])
+    theirs = str(pod.home.parent / "src" / "thin.db")
+    _seed_db(theirs, [*same, bar(20, 10.15, 999), bar(19, 10.15, 999), bar(5, 10.15, 999), bar(5, 10.15, 999, 900),
+                      bar(3, 10.15, 5), bar(2, 10.15, 7)])
+    pod.s3.objs = {f"snapshots/{BASE}.tar.gz": _tar_gz_of(theirs, "bars.db"), f"deltas/{DELTA}.tar.gz": _tar_gz_of(theirs, "delta.db")}
+    assert (ds.merge_snapshot(BASE) if door == "the base" else ds.apply_delta(DELTA)) is True
+    got = {(newest - ts) / day: c for ticker, _tf, ts, c in _local_rows(pod.home) if ticker == "THIN"}
+    assert got == {30: 10.0, 20: 10.1, 5: 10.1, 5 - 900 / day: 10.15, 3: 10.1, 2: 10.15, 1: 10.0, 0: 10.0}
