@@ -487,8 +487,18 @@ describe('L a live candle says nothing of the closed ones: only the device\'s ow
       await w.go(et(FRI, 10, 50, 1))
       const s = live(w, '5', et(FRI, 10, 45), 10.95, 'push-final')
       expect([s.bars.at(-1).t, s.developing, s.liveGapFrom], 'NON-VACUITY: closed, and no gap the store knows of').toEqual([et(FRI, 10, 45), null, null])
-      w.trades.QQ = [...quiet, ...(lacks ? [[et(FRI, 10, 41), 10.9]] : []), [et(FRI, 10, 45, 20), 10.95]]
+      w.trades.QQ = [...quiet, [et(FRI, 10, 45, 20), 10.95]]
       await w.minute(et(FRI, 10, 51))
+      expect(w.who('QQ', '5'), 'no answer since that candle ended: it may stand as the stream left it').toBe(null)
+      // the chart opens and leaves again: its own tail is answered at 10:55:10
+      await w.go(et(FRI, 10, 55, 10))
+      const off = w.store.subscribe(w.key('QQ', '5'), () => {}, { session: 'rth' })
+      await vi.advanceTimersByTimeAsync(100)
+      off()
+      expect(w.store.network.lastAnsweredAt(w.key('QQ', '5')), 'NON-VACUITY: it was answered again').toBeGreaterThan(et(FRI, 10, 55) * 1000)
+      if (lacks) w.trades.QQ.splice(quiet.length, 0, [et(FRI, 10, 41), 10.9])   // (the server had not stored this trade: a late row)
+      await w.minute(et(FRI, 10, 56))
+      expect(w.store.peek(w.key('QQ', '5')).bars.at(-1).t, 'NON-VACUITY: the same newest candle').toBe(et(FRI, 10, 45))
       expect(w.who('QQ', '5'), lacks ? 'the 10:40 candle is missing' : 'CONTROL: nothing is missing').toBe(lacks ? null : 'device')
     }
   })
