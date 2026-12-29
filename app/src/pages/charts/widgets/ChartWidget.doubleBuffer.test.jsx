@@ -53,6 +53,11 @@
 //      hidden layer drew it and is only behind the store renders that hidden chart once in the press, no widget and no
 //      pane, and swaps; with the switch off, without the swap, from an effect, with nothing waiting or the view apart:
 //      today's press; a linked pair freshens all or none (the list is at the tests)
+//   W25 (2026-12-29, the dates lane, behind chart/pressSwitch `uct.press.typedDate`) A TYPED DATE (rails at the hook:
+//      useDoubleBuffer.typedDate): typed, the hidden layer's chart is given the front's ticker at the very date and width Enter sets,
+//      and the front's chart and pane render nothing; Enter shows that layer, no chart and no pane rendered in the press, its Latest
+//      button there; after the paint the row ahead is prepared at the date. Escape gives the hidden layer back. An intraday chart
+//      prepares nothing. Off: W15's Enter, as it was
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
 import { Profiler, useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -224,7 +229,7 @@ import { createAheadWrites, createGroupSymsStore } from '../groupSymsStore'
 import * as nf from '../../../components/chart/neighborFrames'
 import * as dbm from '../../../components/chart/doubleBuffer'
 import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests, __setDoubleBufferRevForTests, __resetFreshenForTests } from '../../../components/chart/useDoubleBuffer'
-import { __setPressFreshenForTests } from '../../../components/chart/pressSwitch'
+import { __setPressFreshenForTests, __setPressTypedDateForTests } from '../../../components/chart/pressSwitch'
 import { chartKeyFor } from '../../../components/chart/useBarSnapshotBars'
 import { BoardVisibilityContext, createBoardVisibility, __resetKeptCatchUpForTests, noteBoardInput, HIDDEN_QUIET_MS } from '../../../components/chart/boardVisibility'
 import { HIDDEN_LAYER_SELECTOR, LAYER_REST_ATTR, LAYER_REST_MS, layerRestStats, __resetLayerRestForTests } from '../../../components/chart/boardLayer'
@@ -1386,4 +1391,87 @@ test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is r
   const s = dbm.doubleBufferStats()
   expect([s.freshened, s.freshenSwapped, s.freshenLost]).toEqual([2, 2, 0])
   expect(s.flips).toBe(2)
+})
+
+// ── W25 a typed date ──
+const typeDate = (text) => { const f = dateField(); act(() => { f.focus() }); fireEvent.change(f, { target: { value: text } }) }
+// (`chrome`: the /charts header, as W22: outside it the pane's Add to Chart button is a new function at every widget render)
+async function w25(tf = 'D') {
+  scanList()
+  const rows = []
+  for (let ms = Date.UTC(2003, 0, 6); ms < NOW; ms += 86_400_000) { const wd = new Date(ms).getUTCDay(); if (wd && wd !== 6) rows.push(Object.freeze({ t: new Date(ms).toISOString().slice(0, 10), c: 1 })) }
+  for (const s of SYMS) renders.storeBars[s] = Object.freeze(rows.slice())
+  render(<Wrap initial="S0" tf={tf} chrome />)
+  await settle()
+  await settle(3000)
+}
+const dated = (sym) => (renders.props[sym] || []).filter((p) => p.anchorWidth > 0)
+test('W25 typed, the date is drawn on the hidden layer and the front renders nothing; Enter shows it and renders no chart and no pane', async () => {
+  __setPressTypedDateForTests(true)
+  try {
+    await w25()
+    expect(symIn(layer('shadow')), 'NON-VACUITY: the row ahead').toBe('S1')
+    const was = layer('front'), hid = layer('shadow')
+    const front0 = (renders.props.S0 || []).length
+    typeDate('01032006')
+    await settle(200)
+    const made = (renders.props.S0 || []).slice(front0)
+    expect(made.length, 'NON-VACUITY: a chart of S0 was drawn').toBeGreaterThan(0)
+    expect(made.map((p) => `${p.anchorDate}|${p.anchorWidth}`), 'every render of S0 was the hidden one, at the date Enter sets').toEqual(made.map(() => '2006-01-03|165'))
+    expect(made.at(-1).hideAnchorMarker).toBe(true)
+    expect(symIn(layer('shadow'))).toBe('S0')
+    expect(layer('front'), 'nothing is shown before Enter').toBe(was)
+    expect(within(was).queryByRole('button', { name: 'Back to the latest bar' }), 'the front is at the present').toBe(null)
+    expect(dbm.doubleBufferStats().log.filter((e) => e.press === 'date')).toHaveLength(0)
+    // Enter
+    const charts = (renders.props.S0 || []).length
+    paneMemo.calls.length = 0; paneMemo.on = true
+    fireEvent.keyDown(dateField(), { key: 'Enter' })
+    paneMemo.on = false
+    expect(layer('front'), 'the layer that drew the date').toBe(hid)
+    expect((renders.props.S0 || []).length - charts, `the press rendered a chart (${changedProps('S0')})`).toBe(0)
+    expect(paneMemo.calls.length, 'NON-VACUITY: the press asked both panes').toBeGreaterThan(1)
+    expect(paneMemo.calls.filter((c) => !c.r).map((c) => `${c.sym}: ${c.changed.join(',')}`), 'the press rendered a pane').toEqual([])
+    expect(dbm.doubleBufferStats().log.at(-1)).toMatchObject({ press: 'date', why: 'flip' })
+    expect(within(hid).getByRole('button', { name: 'Back to the latest bar' })).toBeTruthy()
+    // after the paint: the row ahead, at the date
+    await settle(3000)
+    expect(symIn(layer('shadow'))).toBe('S1')
+    expect(`${lastProps('S1').anchorDate}|${lastProps('S1').anchorWidth}`).toBe('2006-01-03|165')
+    act(() => { setGroup('S1') })
+    await settle(400)
+    expect(dbm.doubleBufferStats().last.at(-1), JSON.stringify(dbm.doubleBufferStats().why)).toBe('S1:flip')
+    // Latest: the present, on today's path
+    fireEvent.click(within(layer('front')).getByRole('button', { name: 'Back to the latest bar' }))
+    await settle(3000)
+    expect(lastProps('S1').anchorDate ?? null).toBe(null)
+  } finally { __setPressTypedDateForTests(null) }
+})
+test('W25b Escape gives the hidden layer back to the row ahead; an intraday chart prepares nothing', async () => {
+  __setPressTypedDateForTests(true)
+  try {
+    await w25()
+    typeDate('01032006')
+    await settle(200)
+    expect(symIn(layer('shadow'))).toBe('S0')
+    fireEvent.keyDown(dateField(), { key: 'Escape' })
+    await settle(3000)
+    expect(symIn(layer('shadow'))).toBe('S1')
+    expect(lastProps('S1').anchorDate ?? null).toBe(null)
+    expect(dbm.doubleBufferStats().log.filter((e) => e.press === 'date')).toHaveLength(0)
+  } finally { __setPressTypedDateForTests(null) }
+})
+test('W25c the switch off: nothing is drawn ahead, and Enter renders the front at the date', async () => {
+  __setPressTypedDateForTests(false)
+  try {
+    await w25()
+    typeDate('01032006')
+    await settle(200)
+    expect(dated('S0')).toHaveLength(0)
+    const was = layer('front')
+    fireEvent.keyDown(dateField(), { key: 'Enter' })
+    expect(layer('front')).toBe(was)
+    expect(lastProps('S0').anchorDate).toBe('2006-01-03')
+    expect(dbm.doubleBufferStats().log.filter((e) => e.press === 'date')).toHaveLength(0)
+  } finally { __setPressTypedDateForTests(null) }
 })

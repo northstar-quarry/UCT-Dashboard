@@ -150,9 +150,9 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     // the commit (source, comments stripped, with a control): a report that does not name the new row goes, and the
     // window is stamped again
     const js = fs.readFileSync(path.resolve(import.meta.dirname, 'useDoubleBuffer.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-    expect(js.match(/if \(rep && !reportNamesRow\(rep, buf, i, anchorRef\.current, symMoved\)\) \{ reportsRef\.current\[i\] = null; timesRef\.current\.report\[i\] = null \}/g)).toHaveLength(1)
+    expect(js.match(/if \(rep && !reportNamesRow\(rep, buf, i, layerAnchorOf\(buf, i, anchorRef\.current\), symMoved\)\) \{ reportsRef\.current\[i\] = null; timesRef\.current\.report\[i\] = null \}/g)).toHaveLength(1)
     expect(js.match(/if \(!reportsRef\.current\[i\]\) handles\[i\]\.promptUntil = _now\(\) \+ RETARGET_PROMPT_MS/g)).toHaveLength(1)
-    expect(js.match(/if \(i !== bufRef\.current\.front && reportOfLeftRow\(r, leftRowRef\.current\[i\], bufRef\.current, i, anchorRef\.current\)\) return/g)).toHaveLength(1)
+    expect(js.match(/if \(i !== bufRef\.current\.front && reportOfLeftRow\(r, leftRowRef\.current\[i\], bufRef\.current, i, layerAnchorOf\(bufRef\.current, i, anchorRef\.current\)\)\) return/g)).toHaveLength(1)
     expect(js.match(/export function reportOfLeftRow\(/g), 'CONTROL').toHaveLength(1)
   })
 

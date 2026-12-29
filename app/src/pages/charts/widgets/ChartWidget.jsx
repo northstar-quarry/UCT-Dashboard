@@ -59,7 +59,8 @@ import { useDateWindowWarm } from '../../../components/chart/useDateWindowWarm'
 import { createDateWarm, DATE_AHEAD_SPAN_AT } from '../../../components/chart/dateWarm'
 import { restWarm } from './dateRest'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
-import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
+import { useDoubleBuffer, doubleBufferEligible, anchorOfKey, anchorBaseOf } from '../../../components/chart/useDoubleBuffer'
+import { pressTypedDateOn } from '../../../components/chart/pressSwitch'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
 import { LayerFrontFocusContext, LayerPaintContext } from '../../../components/chart/layerPaint'
@@ -107,6 +108,9 @@ const ADD_WIDGET_TYPES = WORKSPACE_PICKER_TYPES
 const ADD_WIDGET_LABELS = labelMap('menu')
 /** (owner, 2026-11-27) a pan or zoom of the front chart at a date moves the date once it has rested this long. */
 const MEMBER_VIEW_REST_MS = 150
+// (2026-12-29) the charts a typed date is drawn ahead on (useDoubleBuffer `prepareDate`): their bars at any date are the page's already.
+// An intraday chart reads the window at the date first: not yet.
+const DATE_DRAWN_TFS = new Set(['D', 'W', 'M'])
 // the double buffer's layer slots: the front and one hidden layer
 const DB_SLOTS = [0, 1]
 
@@ -344,10 +348,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   }, [switchMember, viewDate, tf, replayLoad])
   // the newest bar the front chart showed while NOT anchored: the present (dateBoxNav; review of #2947, H1)
   const presentRef = useRef(null)
+  const dbRef = useRef(null)   // (the double buffer, made further down: read when a date is gone to or typed)
   const dateNav = useMemo(() => createDateBoxNav({
     meta: () => paneRef.current?.getDateMeta?.() || null,
     stepPane: (dir) => paneRef.current?.stepBar?.(dir),
-    setDate: setViewDate,
+    // (the typed date: a drawing of it that has not begun is dropped here, before the date moves; useDoubleBuffer `enterDate`)
+    setDate: (v) => { dbRef.current?.enterDate?.(v ? `${v.date}|${v.width}` : null); setViewDate(v) },
     getDate: () => viewDateRef.current,
     tf,
     presentRef,
@@ -385,6 +391,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const tfs = [c.tf, ...Array.from(c.tfs || [])]
     // (`depth`: the rows the view Go gives draws, its width and the lookback: chart/dateWarm)
     const width = Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms)?.width : null
+    // ⚡⚡ (2026-12-29, chart/pressSwitch `pressTypedDateOn`; D / W / M charts) ...and DRAWN on the hidden layer, at the very date and width
+    // Enter sets (`anchorFor`), for Enter to swap to; a text that is no whole date ends it
+    if (pressTypedDateOn()) {
+      const at = Number.isFinite(ms) && DATE_DRAWN_TFS.has(String(c.tf)) ? dateNavRef.current?.anchorFor?.(ms) : null
+      dbRef.current?.prepareDate?.(at?.width > 0 ? `${at.date}|${at.width}` : null)
+    }
     // (`drawn`, 2026-12-26: the drawn rows of that view, all the read-ahead lands: network `_trimWindow`; raised by the
     // page's charts' studies' lookback, review of #6571 F1: windowLookback)
     dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf,
@@ -1188,6 +1200,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     panes: () => layerInstRef.current, layerEls: () => layerElRef.current,
     swapOk: () => swapOkRef.current(),
   })
+  dbRef.current = db
   // each layer's pane instance; `paneRef` (the agent's, the symbol menu's door) is the FRONT one, and each layer's own
   // Time Navigator is bound to ITS pane (review of #2922, F7b)
   const [layerPaneRefs] = useState(() => DB_SLOTS.map(() => ({ current: null })))
@@ -1276,16 +1289,17 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const viewKeyRef = useRef(null)
   if (anchorKey && viewDate?.fromView) viewKeyRef.current = anchorKey
   // `hidden`: a double-buffer layer behind the front (its date follows the widget's after the paint, `layerDate` above)
-  const layerAnchorProps = (hidden = false) => {
-    const vd = hidden ? layerDate : viewDate
-    const key = vd && !replayLoad ? `${vd.date}|${vd.width}` : null
+  // `own`: (2026-12-29) the layer's own date (db.anchs: the date being typed, or the one an old front is held at), or null
+  const layerAnchorProps = (hidden = false, own = null) => {
+    const vd = own != null ? anchorOfKey(anchorBaseOf(own)) : hidden ? layerDate : viewDate
+    const key = own != null ? anchorBaseOf(own) : vd && !replayLoad ? `${vd.date}|${vd.width}` : null
     const a = key ? vd : null
     return {
       anchorDate: a ? a.date : null,
       anchorWidth: a ? a.width : null,
       hideAnchorMarker: a ? true : undefined,
       onAnchorRelease: a ? clearViewDate : undefined,
-      anchorFromView: anchorFromViewFor(null, key, vd, viewKeyRef.current),
+      anchorFromView: anchorFromViewFor(own != null ? key : null, key, vd, viewKeyRef.current),
     }
   }
   // ⭐ (owner 12-08) the replay step bar's doors (StockChart renders the bar while replay is on, and the toolbar's Replay
@@ -1310,6 +1324,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   useEffect(() => () => {
     if (replayPlayIdRef.current != null && replayPlayIdRef.current === widgetIdRef.current) setReplayPlayId?.(null)
   }, [setReplayPlayId])
+  const ownDateOf = (i) => (i != null && i !== db.front ? db.anchs?.[i] ?? null : null)
+  const typedDateOn = pressTypedDateOn()
   const renderPane = (paneSym, paneRefArg, paneSubscribeCrosshair, layerIdx = null, ai = layerIdx ?? 0, acts = layerActions[ai]) => (
         <ChartPane
           ref={paneRefArg}
@@ -1393,7 +1409,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             replayControls: !replayOn || layerIdx == null || layerIdx === db.front ? replayControls : null,
             onOpenReplay: openReplay || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
-            ...layerAnchorProps(layerIdx != null && layerIdx !== db.front),
+            ...layerAnchorProps(layerIdx != null && layerIdx !== db.front, ownDateOf(layerIdx)),
             // FULLY freeze live in replay: replay is static historical data, so kill the SSE
             // subscription + the per-tick live-price re-render (was left on, which churned the
             // chart every ~100ms — candles flickering off/on + a laggy crosshair). Same as Model
@@ -1462,7 +1478,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // Time Navigator — seated right after the timeframe buttons, before the
             // MARKET CAP / NEXT EARNINGS / UCT RATING info fields.
             tfBarAfterTf: <ChartDateNav paneRef={layerIdx != null ? layerPaneRefs[layerIdx] : paneRef} themeVars={menuVars}
-              nav={dateNav} anchored={!!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest} />,
+              nav={dateNav} anchored={ownDateOf(layerIdx) != null ? !!anchorBaseOf(ownDateOf(layerIdx)) : !!anchorKey} onLatest={clearViewDate} onDraft={onDateDraft} onRest={onDateRest}
+              atDate={!typedDateOn ? null : ownDateOf(layerIdx) != null ? anchorBaseOf(ownDateOf(layerIdx)) : layerIdx != null && layerIdx !== db.front ? (layerDate && !replayLoad ? `${layerDate.date}|${layerDate.width}` : null) : anchorKey} />,
             tfBarRight: (
               <>
                 {isMainChart && (

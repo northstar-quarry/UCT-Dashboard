@@ -22654,6 +22654,9 @@ function StockChartBody({
       // rows its frame is counted in (a frame reaching past them is a short paint), and the replay view lock the next
       // symbol switch frames from (a pan or zoom in change-date mode; null outside replay or with none)
       rows: bars.length,
+      // (2026-12-29, the typed date) does the member's last-price line stand on this chart (Chart Settings > Price style)? Go to a date
+      // hides it (the render window is cut around the date), a chart SET to the date keeps it: chart/doubleBuffer dateViewParity
+      priceLine: (() => { try { return candleSeriesRef.current?.options?.()?.priceLineVisible === true } catch { return false } })(),
       // (re-review of #3348) a switch still settling (its guard re-pins the frame on the next commit); a mirror write ends it
       settling: !!pendingTfReframeRef.current,
       // (owner, 2026-11-27) the date box's anchor and the frame it gives THESE rows (the double buffer's proof); whether

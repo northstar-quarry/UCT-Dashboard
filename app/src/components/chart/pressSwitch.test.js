@@ -4,17 +4,21 @@
 //   S2 pressFreshenOn reads its own key, once (a later write is not seen until the page loads again)
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
+//   S5 (2026-12-29) the typed date is off under the server's chart speed kill, over the browser's '1'
 import { describe, it, expect, afterEach } from 'vitest'
 import { resolvePressSwitch, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressLateCatchUpOn, PRESS_LATE_CATCHUP_KEY, __setPressLateCatchUpForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
-  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests } from './pressSwitch'
+  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
+  pressTypedDateOn, PRESS_TYPED_DATE_KEY, __setPressTypedDateForTests } from './pressSwitch'
+import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../../lib/chartSpeed'
 
 const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests],
   ['lateCatchUp', PRESS_LATE_CATCHUP_KEY, 'uct.press.lateCatchUp', pressLateCatchUpOn, __setPressLateCatchUpForTests],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests],
+  ['typedDate', PRESS_TYPED_DATE_KEY, 'uct.press.typedDate', pressTypedDateOn, __setPressTypedDateForTests],
 ]
 afterEach(() => { for (const [, key, , , reset] of SWITCHES) { try { localStorage.removeItem(key) } catch { /* no storage */ } reset(null) } })
 
@@ -54,6 +58,20 @@ describe('the press switches', () => {
     localStorage.setItem(PRESS_FRESHEN_KEY, '1')
     __setPressFreshenForTests(null)
     expect(pressFreshenOn()).toBe(true)
+  })
+
+  it('S5 the typed date is off under the chart speed kill, whatever the browser asks', () => {
+    localStorage.setItem(PRESS_TYPED_DATE_KEY, '1')
+    __setPressTypedDateForTests(null)
+    expect(pressTypedDateOn(), 'NON-VACUITY: on without the kill').toBe(true)
+    try {
+      document.cookie = `${CHART_SPEED_COOKIE}=0; path=/`
+      __resetChartSpeedForTests(); __setPressTypedDateForTests(null)
+      expect(pressTypedDateOn()).toBe(false)
+    } finally {
+      document.cookie = `${CHART_SPEED_COOKIE}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+      __resetChartSpeedForTests()
+    }
   })
 
   it('S4 each switch reads its own key, once a page, and turns no other on', () => {

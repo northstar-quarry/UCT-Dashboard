@@ -190,7 +190,7 @@ export function CalendarPopover({ anchor, seedMs, minMs, maxMs, years, loadingYe
 // ⭐ (2026-12-02) `onRest(ms)`: a calendar day or year the member RESTED on in the popover (CalendarPopover above), so a
 // host can warm that date before the click. The popover's own date field speaks through `onDraft`, like the header
 // field; a popover closed without a pick ends the draft (`onDraft('', null)`), as Escape does in the header field.
-export default function ChartDateNav({ paneRef, themeVars = null, nav = null, anchored = false, onLatest = null, onDraft = null, onRest = null }) {
+export default function ChartDateNav({ paneRef, themeVars = null, nav = null, anchored = false, onLatest = null, onDraft = null, onRest = null, atDate = null }) {
   const jump = () => nav || paneRef?.current
   const [meta, setMeta] = useState(null)
   const [open, setOpen] = useState(false)
@@ -199,6 +199,7 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
   const [editing, setEditing] = useState(false)
   const wentRef = useRef(false)   // (review of #3722, F3) Enter went to the draft's date: its blur leaves the warm running
   const sigRef = useRef('')
+  const readRef = useRef(null)
   const navRef = useRef(nav)
   navRef.current = nav
   const caretRef = useRef(null)
@@ -207,7 +208,7 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
   // Cheap (one object read) and only re-renders when something actually changed.
   useEffect(() => {
     let alive = true, timer = 0
-    const tick = () => {
+    const read = () => {
       if (!alive) return
       // lite: the five fields this field shows, not the Agent's full read-back (4×/s for the page's life)
       const m = paneRef?.current?.getDateMeta?.({ lite: true }) || null
@@ -218,11 +219,19 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
         // not only the ones a jump reads: a halted name's last bar never reads as "the present" for a typed date
         try { navRef.current?.note?.() } catch { /* the host's */ }
       }
-      timer = setTimeout(tick, 250)
     }
+    const tick = () => { if (!alive) return; read(); timer = setTimeout(tick, 250) }
+    readRef.current = read
     tick()
     return () => { alive = false; clearTimeout(timer) }
   }, [paneRef])
+  // ⚡ (2026-12-29, the typed date) the chart was set to another date (`atDate`: `date|width`): the field shows it once the chart
+  // has drawn there (its range is applied in its next frame), not at the poll's next turn: a layer Enter shows has its own box
+  useEffect(() => {
+    if (!atDate || typeof requestAnimationFrame !== 'function') return undefined
+    let r = requestAnimationFrame(() => { r = requestAnimationFrame(() => { r = 0; readRef.current?.() }) })
+    return () => { if (r) cancelAnimationFrame(r) }
+  }, [atDate])
 
   const shown = editing ? draft : fmtDate(meta?.rightMs)
 
