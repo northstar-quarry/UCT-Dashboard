@@ -404,3 +404,81 @@ describe('"Meet Compass" on touch dismisses itself', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
   })
 })
+
+// Phone UX audit #6 (2026-12-29): the card was drawn again on the next page whenever the page changed with no press
+// (the swipe back from the screen edge, a link that redirects, a page a notification opens). On touch it does not
+// follow the member: once DRAWN on a page, leaving that page dismisses it for good.
+// (`fireEvent.click` sends a click only, no pointerdown, so the "first press anywhere" rule above is not what acts.)
+describe('"Meet Compass" on touch does not follow the member to the next page', () => {
+  const realMM = window.matchMedia
+  const touch = (on) => {
+    window.matchMedia = (q) => ({ matches: on && /max-width:\s*1024px/.test(q) && !/min-width/.test(q), media: q,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+  }
+  afterEach(() => { window.matchMedia = realMM })
+  const [LOCKED, FIRST, SECOND] = ['/charts', '/uct-20', '/settings']
+
+  it('touch: drawn on one page, gone on the next, and the one-time key is written', () => {
+    for (const page of [FIRST, SECOND]) expect(MEASURED_LOCKED, `${page} is an ordinary page`).not.toContain(page)
+    touch(true)
+    act(() => { registerFirstRunSlot(slot) })
+    renderWithProviders(<><FloatingOrb /><GoTo to={SECOND} /><GoTo to={FIRST} /></>, { route: FIRST })
+    expect(card(), `drawn on ${FIRST}`).not.toBeNull()
+    expect(localStorage.getItem(KEY), 'drawing it does not dismiss it').toBeNull()
+    fireEvent.click(screen.getByText(`go ${SECOND}`))
+    expect(card(), `gone on ${SECOND}`).toBeNull()
+    expect(localStorage.getItem(KEY)).toBe('1')
+    // and it never comes back, on the first page either
+    fireEvent.click(screen.getByText(`go ${FIRST}`))
+    expect(card()).toBeNull()
+  })
+
+  it('touch: it leaves for a page where it would have waited, too (it has been seen)', () => {
+    touch(true)
+    act(() => { registerFirstRunSlot(slot) })
+    renderWithProviders(<><FloatingOrb /><GoTo to={LOCKED} /><GoTo to={FIRST} /></>, { route: FIRST })
+    expect(card()).not.toBeNull()
+    fireEvent.click(screen.getByText(`go ${LOCKED}`))
+    expect(card()).toBeNull()
+    expect(localStorage.getItem(KEY)).toBe('1')
+    fireEvent.click(screen.getByText(`go ${FIRST}`))
+    expect(card(), 'not owed any more').toBeNull()
+  })
+
+  it('touch: a page where it only WAITED is not "drawn": it shows on the next ordinary page, then leaves with that one', () => {
+    expect(MEASURED_LOCKED, `${LOCKED} is a page where the card waits`).toContain(LOCKED)
+    touch(true)
+    act(() => { registerFirstRunSlot(slot) })
+    renderWithProviders(<><FloatingOrb /><GoTo to={FIRST} /><GoTo to={SECOND} /></>, { route: LOCKED })
+    expect(card(), `waits on ${LOCKED}`).toBeNull()
+    fireEvent.click(screen.getByText(`go ${FIRST}`))
+    expect(card(), `leaving a page it was never drawn on does not dismiss it: it arrives on ${FIRST}`).not.toBeNull()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    fireEvent.click(screen.getByText(`go ${SECOND}`))
+    expect(card()).toBeNull()
+    expect(localStorage.getItem(KEY)).toBe('1')
+  })
+
+  it('touch: hidden behind an open sheet it is not "drawn" either: the next page still shows it once', async () => {
+    touch(true)
+    document.body.style.overflow = 'hidden'                       // a sheet is open: the orb and the card render nothing
+    act(() => { registerFirstRunSlot(slot) })
+    renderWithProviders(<><FloatingOrb /><GoTo to={SECOND} /></>, { route: FIRST })
+    await act(async () => {})
+    expect(card(), 'not drawn behind the sheet').toBeNull()
+    fireEvent.click(screen.getByText(`go ${SECOND}`))
+    expect(localStorage.getItem(KEY), 'a page change with nothing drawn dismisses nothing').toBeNull()
+    await act(async () => { document.body.style.overflow = '' })  // the sheet closes
+    expect(card(), `it shows on ${SECOND}`).not.toBeNull()
+  })
+
+  it('CONTROL, desktop: a new page does not dismiss it (it waits for "Got it", as before)', () => {
+    touch(false)
+    act(() => { registerFirstRunSlot(slot) })
+    renderWithProviders(<><FloatingOrb /><GoTo to={SECOND} /></>, { route: FIRST })
+    expect(card()).not.toBeNull()
+    fireEvent.click(screen.getByText(`go ${SECOND}`))
+    expect(card(), `still up on ${SECOND}`).not.toBeNull()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+})
