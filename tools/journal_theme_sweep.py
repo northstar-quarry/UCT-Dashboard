@@ -37,6 +37,10 @@ from collections import Counter, defaultdict
 
 LOCAL = re.compile(r"^http://(127\.0\.0\.1|localhost|\[::1\]):\d+$")
 MAIN_LOOKS = ["oled", "dark", "light", "uct:navy", "uct:cream", "uct:forest", "uct:ember", "uct:sunlight"]
+# `|chart=white`: the member's own chart is a light one (Chart settings), whatever the app wears. Its title row, its loading block and
+# every panel over it then stand on white in a dark app: that is where words went missing on 2026-12-29.
+WHITE_CHART = {"background": "#ffffff", "bgMode": "solid", "textColor": "#1f2328", "grid": {"color": "rgba(0,0,0,0.08)", "visible": True},
+               "header": {"colors": {"title": "#000000", "legend": "#000000", "dayChangeUp": "#17a917", "dayChangeDown": "#db000b"}}, "settingsVersion": 2}
 
 # ── what the page is asked ──────────────────────────────────────────────────────────────────────────────────────────
 COLLECT = r"""
@@ -200,7 +204,7 @@ def stuck(dark, light):
 
 # ── the browser ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def look_of(name, themes):
-    """'uct:navy|blue-orange|board=ember|pal=blue' -> what to put on <html>, and which preferences need a new load."""
+    """'uct:navy|blue-orange|board=ember|chart=white|pal=blue' -> what to put on <html>, and which preferences need a new load."""
     first, *rest = name.split("|")
     look = {"name": name, "base": first, "id": None, "tokens": {}, "updown": None, "board": None, "prefs": {}}
     if first.startswith("uct:"):
@@ -212,6 +216,8 @@ def look_of(name, themes):
             look["updown"] = k
         elif k == "board":
             look["board"] = v
+        elif k == "chart":
+            look["prefs"]["chart_settings"] = json.dumps(WHITE_CHART) if v == "white" else pathlib.Path(v).read_text(encoding="utf8")
         else:
             look["prefs"][k] = v
     look["theme"] = first

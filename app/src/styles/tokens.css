@@ -233,6 +233,9 @@
   /* up and down on these dark menus: the member's pair (the data-updown blocks below), in its dark-theme inks in every theme */
   --menu-up: #2faf68;
   --menu-down: #e87878;
+  /* and on a light ground that is not the page's (the title row of a light chart in a dark theme): in its light-theme inks */
+  --paper-up: #1a703f;
+  --paper-down: #b12f2f;
 
   /* UCT Signature (docs/uct-signature-style.md section 2): the graphite panel and its text
      levels. DARK-ONLY by the spec (section 6: the light theme is not designed yet), so no theme
@@ -1198,6 +1201,8 @@ body {
   --danger-ink: #ff9d45;
   --menu-up: #5aadff;
   --menu-down: #ff9d45;
+  --paper-up: #1a56b0;
+  --paper-down: #9a4c00;
   --on-gain: #000000;
   --on-loss: #000000;
 }
@@ -1227,6 +1232,8 @@ body {
   --danger-ink: #2faf68;
   --menu-up: #e87878;
   --menu-down: #2faf68;
+  --paper-up: #b12f2f;
+  --paper-down: #1a703f;
   --on-gain: #000000;
   --on-loss: #000000;
 }

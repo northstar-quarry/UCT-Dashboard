@@ -7,6 +7,9 @@
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
+/* Under a title row (ChartPane OwnHeadScope: every pane off the /charts board) the frame meets it square: its round corners showed
+   the page behind it, a dark speck at each end of the row's line under a light chart. */
+:global([data-chart-head-scope]) ~ * > .wrapper { border-top-left-radius: 0; border-top-right-radius: 0; }
 
 .chart {
   width: 100%;
