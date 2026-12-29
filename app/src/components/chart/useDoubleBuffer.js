@@ -85,6 +85,17 @@ const _storeBars = (key, report) => {
   }
   return all
 }
+/** The rows the view of `member`'s chart asks of timeframe `tf` (paintLog viewNeed; 0: a custom one's are not its own rows'). */
+const needRows = (member, tf) => { try { const n = viewNeed(member, tf); return baseBarsFor(String(tf), n) === n ? n : 0 } catch { return 0 } }
+/** ⚡ (2026-12-29) WHAT A SWAP WHOSE BARS ARE PROVED TELLS THE LAYER IT SHOWS (`showsCurrent`). true: a re-render it has waiting runs
+ *  after the paint if nothing but the bars can have moved, else in the press. 'picture': the picture is proved too, by the very rule
+ *  of the 'stale' presses (chart/samePicture: the chart reads nothing but the rows it draws, and those, its drawings, its
+ *  studies' reach and the gold volume bar stand as they are): the marks a server's answer left on the snapshot may have moved as
+ *  well (useBarSnapshot onlyAnswerMarksMoved). Asked only when a re-render waits; that rule's switch off: true, as before. */
+function shownProof(vis, report, member) {
+  if (!hasPendingCurrent(vis)) return true
+  try { return samePictureRefusal(report, barsNowFor(report), needRows(member, report.tf)) === null ? 'picture' : true } catch { return true }
+}
 /** (diagnostics, 2026-12-02: 22 of 101 refusals on the cloud rig were 'stale' with NO hidden re-render waiting, so the
  *  freshener never ran) WHAT DIFFERED when a press was refused 'stale': is the store's base array the one the reported
  *  bars were made from (`base`: 'same' = the base did not move, so a DERIVED array was made again; 'moved' = a new base
@@ -437,7 +448,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const s = hid[0]
     // `need` (doubleBuffer barsCurrentFor): the rows the view draws, for a hidden chart whose rows are the store's newest; a
     // custom timeframe (its rows a resample of another key's) asks the whole array, as before (0)
-    const needOf = (t) => { try { const n = viewNeed(member, t); return baseBarsFor(String(t), n) === n ? n : 0 } catch { return 0 } }
+    const needOf = (t) => needRows(member, t)
     // ⭐ (2026-12-06, measured: 20-24 of 100 warm presses refused 'session' on a list with a currency pair in it) THE
     // SESSION A SYMBOL PRESS ASKS IS THE ONE THE NEXT SYMBOL'S CHART DRAWS (doubleBuffer symbolSession): a pair's chart
     // shows every hour whatever the member's setting, so its layer and a stock's never agreed on `ext`.
@@ -720,7 +731,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         try { const a = els[f].ownerDocument.activeElement; carry = !!(a && els[f].contains(a)) } catch { carry = false }
         const rested = swapLayerDom(els[f], els[h])
         handles[f].flip('hidden')
-        const shows = m.out.d.short ? false : (m.out.d.tail ? 'tail' : true)
+        const shows = m.out.d.short ? false : (m.out.d.tail ? 'tail' : shownProof(handles[h], report, member))
         if (shows) handles[h].showsCurrent = shows
         try { handles[h].flip('visible') } finally { handles[h].showsCurrent = false }
         // what React will render next: the layers as shown, every symbol React may still be handed for this widget until its
@@ -852,14 +863,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const r = reportsRef.current[f]
         const now = r && r.bars ? barsNowFor(r) : null
         // (barsCurrentFor: the same rule as the decision, the newest rows covering the view included)
-        let need = 0
-        try { const n = viewNeed(member, r.tf); need = baseBarsFor(String(r.tf), n) === n ? n : 0 } catch { need = 0 }
+        const need = needRows(member, r?.tf)
         // ⚡ (2026-12-04) a TAIL flip (doubleBuffer barsCurrentButTail): proved current but the developing bar
         // ⚡ (2026-12-29) ...or a flip that stands on the picture (chart/samePicture), caught up after the paint as a tail's is
         proved = !!now && (barsCurrentFor(now, r.bars, need) ? true
           : p.d.tail && (barsCurrentButTail(now, r.bars, need) || (p.d.same === true && samePictureRefusal(r, now, need) === null)) ? 'tail' : false)
       } catch { proved = false }
     }
+    if (proved === true) proved = shownProof(handles[f], reportsRef.current[f], member)
     if (proved) handles[f].showsCurrent = proved
     try { handles[f].flip('visible') } finally { handles[f].showsCurrent = false }
     if (!p) return
@@ -946,7 +957,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // press can arrive first. One layer, one `restoreView`; the front's own zooms and pans keep the debounced path, which
   // also runs after this one (a frame it finds in place is written again, as before).
   // (the rows a press of timeframe `tf` will ask of the shown layer, as the decision counts them)
-  const needAt = (tf) => { try { const n = viewNeed(memberRef.current, tf); return baseBarsFor(String(tf), n) === n ? n : 0 } catch { return 0 } }
+  const needAt = (tf) => needRows(memberRef.current, tf)
   const mirrorSoon = (i) => {
     const m = mirrorRef.current
     if (!m.soon) m.soon = new Map()

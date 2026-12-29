@@ -9,6 +9,14 @@
 //   H7 the pair a press would compare is walked in the quiet task after the layer's report, not in the press
 //   H8 the rule said yes and the cover rule then refused: counted 'after', and the press is the normal switch
 //   H9 the layer's drawings are asked about at the press: one made after its report, starting before its rows, is refused
+// ⚡ (2026-12-29) ...AND A SWAP THE WHOLE-ARRAY RULES ALLOWED ASKS THE SAME RULE WHEN A RE-RENDER WAITS (`shownProof`). The older
+// rows joined in front of the drawn ones; the layer is shown marked 'picture', so the marks a server's answer left on its
+// snapshot wait for the paint too (data/barStore/useBarSnapshot.answerMarks.test.jsx). Each through React's commit and
+// through the direct swap (flipReady):
+//   H10 marked 'picture'
+//   H11 CONTROL nothing waits, or the switch off: `true`, as before, and nothing walked
+//   H12 the rule says no (what the chart reads is not known; a drawing starts before the drawn rows; the gold volume bar stands
+//       in the older rows): `true`, as before
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -23,6 +31,8 @@ vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), he
 
 const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, __setDoubleBufferRevForTests, __endProofTaskForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor } = await import('./useBarSnapshotBars')
+const { addPendingCurrent } = await import('./boardVisibility')
+const { flipSwapApply } = await import('./flipReady')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const { samePictureStats, samePictureWhy } = await import('./samePicture')
@@ -38,12 +48,12 @@ const DEVICE = Object.freeze(WHOLE.filter((b) => isRthBar(b.t)).map((b) => Objec
 const settings = { look: 1 }
 const store = {}
 let rev = 1
-let panes, last = null
+let panes, last = null, els = []
 const meta = () => ({ frame: { fromRight: 152, toRight: -8, locked: false }, activeRange: null, priceAuto: true, replay: { on: false }, plotWidthPx: 1000, rows: 780 })
 const SCOPE = {}, MEMBER = {}
 const Layer = React.memo(function Layer() { return null })
 function Widget(props) {
-  const v = useDoubleBuffer({ eligible: true, tf: '5', settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => [], ...props })
+  const v = useDoubleBuffer({ eligible: true, tf: '5', settings, cutoff: null, scope: SCOPE, member: MEMBER, parentVis: null, panes: () => panes, layerEls: () => els, ...props })
   if (bump.fn && v.syms[v.front] === 'BBB') { const f = bump.fn; bump.fn = null; f() }   // (after the render's decision, before its commit)
   React.useLayoutEffect(() => { last = v })
   return <>{v.syms.map((s, i) => <Layer key={i} i={i} sym={s} />)}</>
@@ -63,8 +73,10 @@ beforeEach(() => {
   __setPressSamePictureForTests(true)
   db.__resetDoubleBufferStatsForTests()
   __endProofTaskForTests()
+  els = []
 })
 afterEach(() => {
+  for (const e of els) e.remove()
   nf.__setNeighborFramesForTests(null); __setDoubleBufferBarsSourceForTests(null); __setDoubleBufferRevForTests(null); __setPressSamePictureForTests(null)
   __endProofTaskForTests()
 })
@@ -83,6 +95,8 @@ function start(x = {}) {
   hd.flip = (to) => { if (to === 'visible') seen.push(hd.showsCurrent); return orig(to) }
   return { h, s, seen }
 }
+/** The press through the direct swap: no React render. */
+const swap = () => { let done = false; act(() => { __endProofTaskForTests(); done = flipSwapApply(MEMBER, 'BBB') }); return done }
 const press = (h) => act(() => { __endProofTaskForTests(); h.rerender(<Widget sym="BBB" />) })
 
 describe('useDoubleBuffer: the same picture from other rows', () => {
@@ -173,4 +187,37 @@ describe('useDoubleBuffer: the same picture from other rows', () => {
       expect(samePictureWhy()).toEqual(why)
       expect(last.front === s).toBe(by === 0)
     })
+})
+
+describe.each([['React commits the swap', false], ['the direct swap', true]])('the older rows joined, a re-render waits: %s', (_, direct) => {
+  const DRAWN = Object.freeze(DEVICE.slice(40))
+  const seenAt = (x = {}, { waits = true, now = DEVICE } = {}) => {
+    if (direct) els = [0, 1, 2].map(() => document.body.appendChild(document.createElement('div')))
+    const { h, s, seen } = start()
+    report(s, 'BBB', DRAWN, x)
+    set(now)
+    const off = waits ? addPendingCurrent(last.handles[s], () => {}) : () => {}
+    if (direct) expect(swap(), 'NON-VACUITY: the direct swap ran').toBe(true)
+    else press(h)
+    off()
+    expect(db.doubleBufferStats().why, 'NON-VACUITY: the press swaps by the whole-array rules').toEqual({ flip: 1 })
+    expect(samePictureStats(), 'not a press this rule let through').toMatchObject({ let: 0, refused: 0 })
+    expect(seen.length).toBe(1)
+    return seen[0]
+  }
+  it('H10 it is told that the picture stands', () => { expect(seenAt()).toBe('picture') })
+  it('H11 CONTROL nothing waits, or the switch off: as before', () => {
+    expect(seenAt({}, { waits: false })).toBe(true)
+    expect(samePictureStats().walks).toBe(0)
+  })
+  it('H11 CONTROL the switch off', () => {
+    __setPressSamePictureForTests(false)
+    expect(seenAt()).toBe(true)
+    expect(samePictureStats().walks).toBe(0)
+  })
+  it('H12 what it reads is not known: as before', () => { expect(seenAt({ rowsBack: null })).toBe(true) })
+  it('H12 a drawing starts before the drawn rows: as before', () => { expect(seenAt({ drawingsFrom: () => DRAWN[0].t - 300 })).toBe(true) })
+  it('H12 the gold volume bar stands in the older rows: as before', () => {
+    expect(seenAt({}, { now: DEVICE.map((b, i) => (i === 20 ? bar(b.t, { v: 9e9 }) : b)) })).toBe(true)
+  })
 })
