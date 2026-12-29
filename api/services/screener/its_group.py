@@ -42,7 +42,7 @@ SAME = {
 NO_BUSINESS = frozenset({"Recent IPOs & Spinoffs"})
 #: Fewer than this many stocks are no group.
 MIN = 3
-#: A group rises together when its typical stock is up and so is at least this share of its stocks, in percent.
+#: A group rises together when at least this share of its stocks is up, in percent. (Its typical stock then is as well.)
 TOGETHER = 75
 
 
@@ -71,8 +71,8 @@ FIELDS = {f["key"]: f for f in (
            f"Its change today less that of its group's typical stock. {_WHOSE}"),
     _field("group_place_1d", "Group's Place Today", None,
            [{"label": f"Top {n}", "op": "lte", "max": n} for n in (3, 5, 10)],
-           f"Its group's place among the groups that rise together today, the strongest first. A group counts when its typical stock is "
-           f"up and so are {TOGETHER}% of its stocks. {_WHOSE}"),
+           f"Its group's place among the groups that rise together today, the strongest first. A group counts when {TOGETHER}% or more of "
+           f"its stocks are up. {_WHOSE}"),
 )}
 
 #: Every column a row can show, in the order one group is handed to the database: the group's own, then the stock's against it.
@@ -103,7 +103,7 @@ def _work_out(conn, overlay) -> dict:
             up = sum(c > 0 for c in of_it)
             groups[name] = {"group_name": name, "group_n": len(of_it), "group_up": up, "group_down": sum(c < 0 for c in of_it),
                             "group_chg_1d": round(median(of_it), 2), "group_up_pct": round(100 * up / len(of_it), 1), "group_place_1d": None}
-    rising = [g for g in groups.values() if g["group_chg_1d"] > 0 and g["group_up"] * 100 >= TOGETHER * g["group_n"]]
+    rising = [g for g in groups.values() if g["group_up"] * 100 >= TOGETHER * g["group_n"]]
     for place, g in enumerate(sorted(rising, key=lambda g: (-g["group_chg_1d"], g["group_name"])), 1):
         g["group_place_1d"] = place
     of = {t: (name, chg) for t, name, chg, _c in named if name in groups}

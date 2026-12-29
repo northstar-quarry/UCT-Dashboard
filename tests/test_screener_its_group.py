@@ -170,6 +170,25 @@ def test_places_go_to_the_groups_that_rise_together_the_strongest_first():
     assert (r["CA"]["group_up_pct"], r["MA"]["group_up_pct"]) == (75.0, 66.7), "three in four is enough, two in three is not"
 
 
+def test_two_groups_that_move_the_same_have_a_place_each_whatever_order_the_rows_come_in():
+    """A place shared by two would mix their stocks in the list that stands in this order."""
+    for names in (("Alpha", "Zeta"), ("Zeta", "Alpha")):
+        sdb.upsert_rows([_row(f"{t}{i}", 20.0, name, None) for t, name in zip("XY", names) for i in range(3)])
+        r = _rows()
+        assert {r[t]["group_name"]: r[t]["group_place_1d"] for t in ("X0", "Y0", "OA")} == {"Alpha": 1, "Zeta": 2, "Oil": 3}
+
+
+def test_a_stock_of_a_falling_theme_has_no_place_though_its_industry_rises():
+    sdb.upsert_rows([_row(f"K{i}", 3.0, None, "Hardware") for i in range(5)])
+    r = _rows()
+    assert (r["HA"]["group_place_1d"], r["QA"]["group_place_1d"], r["QA"]["group_name"]) == (2, None, "Quantum")
+
+
+def test_a_stock_that_has_not_moved_is_neither_up_nor_down():
+    sdb.upsert_rows([_row("OD", 0.0, "Oil", "Energy")])
+    assert {c: _rows()["OA"][c] for c in ("group_n", "group_up", "group_down")} == {"group_n": 4, "group_up": 3, "group_down": 0}
+
+
 # ── every place that asks ─────────────────────────────────────────────────────
 
 def _random_rows(n=240):

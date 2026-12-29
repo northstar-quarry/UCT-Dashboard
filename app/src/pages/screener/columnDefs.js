@@ -831,7 +831,7 @@ export const COLUMN_DEFS = {
   vs_group_1d: { label: 'Vs Group', fmt: pct, heat: heatPos,
     desc: 'Its change today less that of its group\'s typical stock: +4% means it is 4 points ahead of its group.' },
   group_place_1d: { label: 'Group Place', fmt: num(0),
-    desc: 'The place of its group among the groups rising together today, 1 = strongest. A group counts when its typical stock is up and so are 3 in 4 of its stocks. Blank when its group is not one of them.' },
+    desc: 'The place of its group among the groups rising together today, 1 = strongest. A group counts when 3 in 4 of its stocks are up. Blank when its group is not one of them.' },
   turned_profit_last: { label: 'Turned Profit', fmt: bool,
     desc: 'Whether the newest report is a profit where the same quarter a year before was a loss. Blank when there is no year-ago quarter to compare.' },
   insider_buys_30d: { label: 'Ins Buys 30D', fmt: num(0),
