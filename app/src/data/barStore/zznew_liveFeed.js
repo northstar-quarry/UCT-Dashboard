@@ -37,6 +37,7 @@ import { isRthBar, computeBarTime } from '../../components/chart/barTime'
 import { ACTION, parseKey, isDateTf, isIntradayTf, DEV_SRC, dateLabelToUnix } from './types'
 import { bucketOf, bucketEnd, liveGapStart, tickAdmission } from './reducer'
 import { liveSoonOn } from './liveSoonSwitch'
+import { TAIL_LAG_WINDOW_MS, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
 
 /** Client↔exchange clock margin for the fold's volume anchor (one minute). */
 export const FOLD_SKEW_MARGIN_S = 60
@@ -244,7 +245,8 @@ export function createLiveFeed({
   onReconnect = null, onReanchor = null, onAnswered = null, now = () => Date.now(), stampNow = now, pushEnabled = realtimeBarsEnabled,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
 } = {}) {
-  // key → { refs, off: Function[], fold?, take?, and what may wait (`_answerFirst`): strict, due, free, joined, later, timer }
+  // key → { refs, charts (those of a chart: the others are early asks'), off: Function[], fold?, take?, and what may wait
+  //   (`_answerFirst`): strict, due, free, joined, later, timer }
   const attached = new Map()
   // ⭐ A ROW AHEAD OF THE MEMBER (2026-11-25): its PUSH frames only, as an `ahead` pair (lib/barsStreamManager), so its copy
   // is as current as the chart on screen when the member reaches it (prefetch.createNeighborHold `live`). No tick fallback:
@@ -325,7 +327,9 @@ export function createLiveFeed({
    * one)? 'older', 'same', 'next' (nothing is missing before it), 'later' (something may be), 'first' (there is no copy).
    * Nothing is missing when the copy's newest candle is complete and no bucket lies in between but one the server vouched for
    * (reducer liveGapStart). Complete: a closed row; a forming one written at or after its bucket's end (prefetch
-   * `_devHoldsFrontier`). ⛔ Not a row a later live candle closed as it stood.
+   * `_devHoldsFrontier`). ⛔ Not a row a later live candle closed as it stood. ⛔ And the server's proof is read as the paint reads
+   * it (prefetch `_bucketsBehind`): never of a tail marked `unverified`, only TAIL_LAG_WINDOW_MS short of its end, and the bucket
+   * it then ends inside may still be missing.
    */
   function _place(key, t) {
     const s = registry.peek(key)
@@ -337,8 +341,10 @@ export function createLiveFeed({
     if (t <= held.t) return t < held.t ? 'older' : 'same'
     const whole = dev ? finite(dev.rev) && dev.rev >= bucketEnd(dev.t, s) * 1000
       : last.fin === true || (!d && last.src !== 'push' && last.src !== 'tick')
+    if (!whole) return 'later'
+    const vt = s.tailStatus !== TAIL_STATUS_UNPROVEN && finite(s.verifiedThrough) ? bucketOf(s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000, s) : null
     // (a copy of 1m - 30m has the rows, and the proof, of both sessions)
-    return whole && liveGapStart(s, held.t, t, Number(s.tf) < 60 ? 'eth' : undefined) == null ? 'next' : 'later'
+    return liveGapStart({ ...s, verifiedThrough: vt }, held.t, t, Number(s.tf) < 60 ? 'eth' : undefined) == null ? 'next' : 'later'
   }
 
   /** The live-price feed's cumulative day volume for `sym` (or null). */
@@ -384,7 +390,7 @@ export function createLiveFeed({
   function _attach(key, session, answerDue, early = false) {
     const p = parseKey(key)
     const off = []
-    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), opened: null,
+    const a = { refs: 0, charts: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), opened: null,
       strict: false, due: false, free: true, joined: false, later: null, timer: null, take: null }   // (`_answerFirst`)
     if (!p || p.window) return a   // a replay slice has no live edge
     if ((answerDue || early) && typeof onAnswered === 'function' && liveSoonOn()) _answerFirst(key, session, a, early)   // (off: exactly as before)
@@ -411,13 +417,13 @@ export function createLiveFeed({
     }
     // Must a candle that stands so to the copy (`_place`) wait? (`_answerFirst`)
     const waits = (at) => (a.strict ? at !== 'older' && at !== 'same'
-      : at === 'first' ? a.opened != null              // (not opened yet: a candle alone is not a chart)
+      : at === 'first' ? !a.charts                     // (nobody but an early ask holds it: a candle alone is not a chart)
         : at === 'later' && !a.joined && (a.due || !a.free))
     const day = isDateTf(p.tf)
     a.take = (f) => {
-      const at = day ? (a.strict ? 'later' : 'same') : a.strict || !a.joined || a.opened ? _place(key, f.t) : 'same'
+      const at = day ? (a.strict ? 'later' : 'same') : a.strict || !a.joined || !a.charts ? _place(key, f.t) : 'same'
       if (waits(at)) { _keep(a.later ??= [], f); return }
-      if (at !== 'older') a.joined = true
+      if ((at === 'same' || at === 'next') && !a.later) a.joined = true   // (while others wait, something is still missing)
       f.land()
       if (a.later && !a.strict) _release(a)            // (a final can be what the others waited for)
     }
@@ -499,22 +505,22 @@ export function createLiveFeed({
     const p = parseKey(key)
     const off = []
     const since = stampNow()
-    // `joined`: as a chart's (`_answerFirst`). `left`: a frame of it was left out since, so the copy is behind its stream
-    const b = { refs: 0, off, joined: false, left: false }
+    // `joined`: as a chart's (`_answerFirst`). `left`: the newest candle left out since (unix s): the copy is behind its stream
+    const b = { refs: 0, off, joined: false, left: null }
     if (p && !p.window && isIntradayTf(p.tf) && pushEnabled()) {
       off.push(stream.subscribe(p.sym, streamTf(p), {
         session: streamSession(p, session),
         ahead: true,
         onBar: (data) => {
           const a = attached.get(key)
-          if (a) { b.joined = a.joined; b.left = false; return }   // (the chart's own subscription lands it)
+          if (a) { b.joined = a.joined; b.left = a.later?.at(-1).t ?? null; return }   // (the chart's own subscription lands it)
           // ⛔ (2026-12-29) a candle that does not follow the copy is left out: it shut a half-formed one as it stood. The
           // row's answer, or the stream's final of the candle in between, brings the copy up; the next frame then follows
           if (!b.joined && liveSoonOn()) {
-            const at = _place(key, finite(data?.t_s) ? data.t_s : Math.floor(tMs(data?.bar?.t) / 1000))
-            b.left = at === 'later' || at === 'first'
-            if (b.left) return
-            b.joined = at !== 'older'
+            const t = finite(data?.t_s) ? data.t_s : Math.floor(tMs(data?.bar?.t) / 1000)
+            const at = _place(key, t)
+            if (at === 'later' || at === 'first') { b.left = t; return }
+            if (at !== 'older' && !(t < b.left)) { b.joined = true; b.left = null }
           }
           _dispatchFrame(key, data, since)
         },
@@ -545,16 +551,19 @@ export function createLiveFeed({
         }
       }
       let a = attached.get(key)
-      if (!a) { a = _attach(key, session, answerDue, early); attached.set(key, a) } else if (a.opened && !early) {
-        // (its own answer is on its way now. Its copy has left the store meanwhile: it starts as any other chart)
+      if (!a) { a = _attach(key, session, answerDue, early); attached.set(key, a) } else if (!early && !a.charts) {
+        // (an early ask alone held it. The chart's own answer is on its way now; and if its copy has left the store meanwhile
+        // it starts as any other chart)
         if (answerDue && !a.free) { a.due = true; a.strict = !registry.peek(key)?.bars?.length }
-        a.opened()
+        a.opened?.()
       }
       a.refs++
+      if (!early) a.charts++
       let done = false
       return () => {
         if (done) return
         done = true
+        if (!early && --a.charts === 0) a.free = false         // (an early ask may hold it on: not on screen any more)
         if (--a.refs > 0) return
         for (const f of a.off) { try { f?.() } catch { /* ignore */ } }
         attached.delete(key)
@@ -587,7 +596,8 @@ export function createLiveFeed({
       const p = parseKey(key)
       if (!p || p.window || !isIntradayTf(p.tf) || !stream?.getStatus || !pushEnabled()) return null
       // (frames of it wait, or were left out: whatever the stream delivers, it has not kept this copy current: `_answerFirst`)
-      if (attached.get(key)?.later || pushOnly.get(key)?.left) return null
+      const a = attached.get(key)
+      if ((a ? a.later : pushOnly.get(key)?.left) != null) return null
       try {
         const st = stream.getStatus(p.sym, streamTf(p), streamSession(p, session))
         if (!(st?.delivering && finite(st.liveSince))) return null

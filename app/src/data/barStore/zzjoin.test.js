@@ -13,7 +13,7 @@ afterEach(after)
 const R = at(10, 5, 0), out = {}
 const thin = (n, k = 0) => (sym, t) => /^T/.test(sym) && ((t / 60 + k) % n) !== 0          // (a name with a trade in one minute of n)
 const real = { real: true }
-const VS = (typeof process !== 'undefined' && process.env.ZZ_VS ? process.env.ZZ_VS.split(',') : ['cand', 'candfix', 'prev', 'old'])
+const VS = (typeof process !== 'undefined' && process.env.ZZ_VS ? process.env.ZZ_VS.split(',') : ['cand', 'prev', 'old'])
 const CASES = {
   // ── (b) a frame that joins although something is missing before it ──
   'B1 1m: the answer lacks the minute that just closed (stored at +1500), no running candle in it': (v) => { Real.lag = 1500; Real.dev = false; return press({ ...v, ...real }, { roll: R, ask: -300, lat: 100, rtt: 150, press: 900, am: 200 }) },
