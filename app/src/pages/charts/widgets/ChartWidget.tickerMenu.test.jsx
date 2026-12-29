@@ -8,7 +8,7 @@
 //   W5  "Send to Journal (choose where)…" keeps the captured ticker's name with its capture
 // Broken copies (a copy with that one line changed): cm1 no close (W2 W3 W4) · cm2 the alert is for the widget's ticker (W4)
 //   · cm3 any change closes it (W4) · cm4 the chooser names the ticker on screen (W5)
-import { render, screen, act, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, act, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -71,6 +71,8 @@ function Board() {
   )
 }
 const onScreen = () => screen.getByTestId('chart-sym').textContent
+// a press within 220 ms of the one before waits 120 ms (hooks/useSymbolSettle)
+const shown = (sym) => waitFor(() => expect(onScreen()).toBe(sym))
 const menuNow = () => document.body.querySelector('[data-guide="chart.contextMenu"]')
 const row = (id) => menuNow()?.querySelector(`[data-menu-id="${id}"]`)
 const rightClick = (extra = {}) => act(() => {
@@ -118,8 +120,9 @@ describe('the menu closes with the ticker it was opened on', () => {
     render(<Board />)
     rightClick()
     await BY['an arrow key']('NVDA')
+    await shown('NVDA')
     await BY['an arrow key']('SPY', 'ArrowUp')
-    expect(onScreen()).toBe('SPY')
+    await shown('SPY')
     expect(menuNow()).toBeNull()
   })
 
@@ -138,7 +141,10 @@ describe('the menu closes with the ticker it was opened on', () => {
     // caught up, then on to another ticker: closed
     rightClick({ sym: 'AMD', clickPrice: 151.1, currentPrice: 150 })
     await BY['a click on a row']('AMD')
+    await shown('AMD')
+    expect(menuNow(), 'still the menu of the ticker on screen').toBeTruthy()
     await BY['a click on a row']('NVDA')
+    await shown('NVDA')
     expect(menuNow()).toBeNull()
   })
 

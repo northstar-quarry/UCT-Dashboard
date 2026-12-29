@@ -125,7 +125,8 @@ const mouse = (y, i = 0) => act(() => { fireEvent.mouseMove(plot(i), { clientX: 
 const altN = () => act(async () => { fireEvent.keyDown(document.body, { altKey: true, code: 'KeyN', key: 'n' }) })
 const hint = () => screen.queryAllByText('Hover the chart, then press Alt+N').length
 const rightClick = () => act(async () => { fireEvent.contextMenu(plot(), { clientX: 300, clientY: 200 }) })
-const lines = (sym) => drawingsStore.getSnapshot(sym).drawings
+// (peekDrawings: a ticker no chart shows is read from what is stored; the live snapshot is dropped with its last chart)
+const lines = (sym) => drawingsStore.peekDrawings(sym)
 const line = (price) => ({ type: 'horizontal', points: [{ price }], color: '#c9a84c', lineWidth: 1 })
 
 describe('Alt+N, the price at the cursor', () => {
