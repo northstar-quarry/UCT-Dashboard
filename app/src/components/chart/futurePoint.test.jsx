@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /* A POINT PAST THE LAST CANDLE IS COUNTED FROM THE CANDLE STORED WITH IT (2026-12-29), never from the newest one.
  *   S1-S7  its place among the candles of a chart (drawingTimeBase.futureSlot)
- *   P1-P2  the place of an end older than every row loaded (drawingTimeBase.placeOf)
+ *   P1-P3  the place of an end older than every row loaded (drawingTimeBase.placeOf)
  *   M1-M5  who writes it: a sideways move stores the bars and their timeframe, a move onto a candle takes both off, a move
  *          up or down leaves the point alone
  *   A1-A7  its alert's time (drawingAlertAnchors): the same whatever candles came since
@@ -98,6 +98,13 @@ describe('a time older than every row loaded', () => {
     expect(place(FIVES[7].t, FIVES, '5')).toBe(7)
     expect(place(FIVES[0].t, FIVES, '5')).toBe(0)
     expect(place('2026-11-02', FIVES, '5')).toBeNull()
+  })
+  it('P3 a measure begun before the loaded rows says the number of bars it has when they join', () => {
+    const span = [{ time: FIVES[20].t, price: 100 }, { time: FIVES[130].t, price: 110 }]
+    for (const cut of [0, 100]) {
+      const bars = FIVES.slice(cut)
+      expect(measurementFor(span, [{}, {}], { bars, indexOf: (t) => place(t, bars, '5'), tf: '5', barSeconds: 300 }).bars).toBe(110)
+    }
   })
 })
 
