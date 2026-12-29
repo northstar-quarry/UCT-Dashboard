@@ -114,8 +114,8 @@
       "id": "UPU-13",
       "mutant": "what the member is told of a pin carries the copies inside it",
       "file": "api/services/definition_uses.py",
-      "from": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES)",
-      "to": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS)",
+      "from": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS)",
+      "to": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_SEMANTICS)",
       "rail": "tests/test_script_uses.py",
       "expectRed": "layered_program_is_told_and_updated"
     },

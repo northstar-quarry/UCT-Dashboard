@@ -17,7 +17,7 @@ import * as shipped from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, scriptSupplyFor, forgetScriptSandboxForTests } from './scriptColumns'
 import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import { definitionFromScript, checkJs } from '../builder/authoring/jsScriptAnswer'
-import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, MAX_USES, MAX_USE_NAME, MAX_COPY_SOURCE,
+import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, semanticsOfUse, MAX_USES, MAX_USE_NAME, MAX_COPY_SOURCE,
   isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS, usesOfUse, MAX_USE_DEPTH } from './jsLane/scriptUses.js'
 import { symTickersOf } from './otherSymbols.js'
 import { HOST_PENDING_KEY } from './hostLaneAsync.js'
@@ -631,5 +631,52 @@ describe('U13 a used FORMULA may read other symbols on the chart\'s timeframe', 
     expect(none.data).toBeUndefined()
     expect(none.refused.message).toMatch(/^This indicator uses Versus SPY: /)
     expect(none.refused.message).toMatch(/SPY/)
+  })
+})
+
+describe('U14 a formula\'s copy is computed under the comparison rule its source is computed under', () => {
+  const ABOVE = { type: 'op', name: '>', args: [{ type: 'series', name: 'close' }, SMA3] }
+  const COPY = { ...PIN, tree: ABOVE, tree_hash: 'sha256:above' }
+  const ASKS = `indicator({
+  name: 'Asks', pane: 'own', uses: { avg: 'Slow average' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { const a = bar.use('avg'); return { got: a === null ? -1 : a } },
+})`
+  const column = (use) => scriptSupplyFor(defOf(ASKS, [use]), BARS, {}, CTX, shipped.computeFor).data['use:avg']
+
+  it('its document says the rule the copy carries, and 2 when the copy carries none', () => {
+    expect(definitionOfUse({ id: 'u_x' }, { ...COPY, semantics: 2 }).meta.semantics).toBe(2)
+    expect(definitionOfUse({ id: 'u_x' }, COPY).meta.semantics).toBe(2)                    // a copy stored before the copy said
+    expect('semantics' in definitionOfUse({ id: 'u_x' }, { ...COPY, semantics: 1 }).meta).toBe(false)
+    expect(semanticsOfUse({ semantics: 1 })).toBe(1)
+    expect(semanticsOfUse({ semantics: true })).toBe(2)
+    expect(semanticsOfUse(null)).toBe(2)
+  })
+
+  it('⭐ a bar with no value compares as the source does: unknown under 2 (null for the program), false under 1 (0)', () => {
+    // bars 0 and 1 have no three-bar average yet
+    const two = column({ ...COPY, semantics: 2 })
+    const one = column({ ...COPY, semantics: 1 })
+    expect(two.slice(0, 2)).toEqual([null, null])
+    expect(one.slice(0, 2)).toEqual([0, 0])
+    expect(column(COPY)).toEqual(two)                                              // as the server always computed it
+    expect(two.slice(2)).toEqual(one.slice(2))                                     // CONTROL: where there is a value they agree
+    expect(new Set(two.slice(2)).size).toBe(2)
+    // and the program reads exactly that
+    const got = (use) => shipped.computeFor(defOf(ASKS, [use]), BARS, {}, CTX).got
+    expect(Array.from(got({ ...COPY, semantics: 2 }).slice(0, 2))).toEqual([-1, -1])
+    expect(Array.from(got({ ...COPY, semantics: 1 }).slice(0, 2))).toEqual([0, 0])
+  })
+
+  it('the schema takes rule 1 or 2 on a formula\'s copy, and none on a program\'s', () => {
+    expect(usesShapeError([{ ...COPY, semantics: 1 }])).toBe(null)
+    expect(usesShapeError([{ ...COPY, semantics: 2 }])).toBe(null)
+    for (const bad of [3, true, '2', null, 0]) {
+      expect(usesShapeError([{ ...COPY, semantics: bad }]), String(bad)).toMatch(/avg carries a comparison rule a copy cannot hold/)
+    }
+    const program = { alias: 'base', def_id: 'u_0123456789b0', version: 1, output: 'scaled', name: 'Scaled close', tree_hash: 'js1:x',
+      source: "indicator({ outputs: { scaled: {} }, compute(bar) { return { scaled: bar.close } } })", settings: {} }
+    expect(usesShapeError([program])).toBe(null)
+    expect(usesShapeError([{ ...program, semantics: 2 }])).toMatch(/base carries a comparison rule a copy cannot hold/)
   })
 })

@@ -2130,7 +2130,8 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
             except AdmissionRefused as exc:
                 raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
             continue
-        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": 2},
+        # (2026-12-29) under the comparison rule its source is computed under (`definition_uses.COPY_SEMANTICS`)
+        synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": definition_uses.semantics_of_copy(use)},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
         try:

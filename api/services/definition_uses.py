@@ -184,7 +184,22 @@ COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS = "tree", "source", "settings"
 #: (2026-12-29) and the pinned copies that program was itself saved with (``uses``, only when it uses any): the copy
 #: computes the saved indicator, so it carries what that one computes from, as it stood when it was saved
 COPY_USES = "uses"
-_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES)
+#: ⭐⭐ (2026-12-29) and, on a FORMULA's copy, the comparison rule its source is computed under (``semantics``: 1 or 2,
+#: `ast_interpret.semantics_for`): a comparison with a bar that has no value is unknown under 2 and false under 1.
+#: The copy is computed as its source is, on the chart and here alike. ⚰️ Before it, the server computed every copy
+#: under 2 and the chart under 1: on a bar where a used ``close > sma(close, 50)`` had no average yet the chart handed
+#: the program 0 and an alert handed it nothing. A copy stored before this carries none and is computed under 2 by
+#: both (what the server always did, and what a formula saved from the builder is).
+COPY_SEMANTICS = "semantics"
+_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES, COPY_SEMANTICS)
+
+
+def semantics_of_copy(use: Mapping[str, Any]) -> int:
+    """The comparison rule one FORMULA copy is computed under: what it carries (1 or 2), else 2."""
+    from api.services import ast_interpret
+    held = use.get(COPY_SEMANTICS) if isinstance(use, Mapping) else None
+    return (ast_interpret.LEGACY_SEMANTICS if held == ast_interpret.LEGACY_SEMANTICS and not isinstance(held, bool)
+            else ast_interpret.SEMANTICS_UNKNOWN_PROPAGATES)
 #: how deep saved indicators are used: a program's own copies are layer 1, the copies inside one of them layer 2, ...
 MAX_USE_DEPTH = 3
 #: the lists of a program document that say what it reads beyond the chart's bars (`script_server_lane.script_reads`)
@@ -368,7 +383,9 @@ def copy_for_script(row: Mapping[str, Any], output: Optional[str]) -> dict:
     # ⭐⭐ (2026-12-29) the other symbols it reads are carried with the copy and listed in the program that uses it
     # (`check_script_uses`), so the chart and the server fetch them as they fetch the program's own
     symbols = tree_symbols(tree)
-    return {**pin_of(row, out_key, tree), COPY_TREE: tree, **({COPY_READS: {"symbols": symbols}} if symbols else {})}
+    from api.services import ast_interpret
+    return {**pin_of(row, out_key, tree), COPY_TREE: tree, **({COPY_READS: {"symbols": symbols}} if symbols else {}),
+            COPY_SEMANTICS: ast_interpret.semantics_for(row.get("definition") or {})}
 
 
 def _primary_output(row: Mapping[str, Any]) -> Optional[str]:
@@ -623,6 +640,9 @@ def _check_copies(uses: Any, holder: Mapping[str, Any], depth: int, inside: str)
                 or isinstance(u.get("version"), bool) or not isinstance(u.get("version"), int)):
             raise ValueError(f"compute.uses: {alias!r} does not say which saved indicator, version and output it copies")
         tree = u.get(COPY_TREE)
+        if COPY_SEMANTICS in u and (COPY_SOURCE in u or isinstance(u[COPY_SEMANTICS], bool) or u[COPY_SEMANTICS] not in (1, 2)):
+            raise ValueError(f"compute.uses: {alias!r} carries a comparison rule a copy cannot hold (a formula's copy "
+                             "says 1 or 2); check the program again so its saved indicators are copied afresh")
         if COPY_SOURCE in u:
             # a PROGRAM's copy: its text, within a program's own size, hashed with the output read from it
             from api.services import script_definitions

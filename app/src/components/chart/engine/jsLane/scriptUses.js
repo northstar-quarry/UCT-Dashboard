@@ -57,6 +57,8 @@ export const readsOfUse = (use) => {
     ? { symbols: namesOf(r.symbols), timeframes: namesOf(r.timeframes), data: namesOf(r.data) }
     : { symbols: namesOf(r.symbols), timeframes: [], data: [] }
 }
+/** The comparison rule one FORMULA copy is computed under: what it carries (1 or 2), else 2 (`definition_uses.semantics_of_copy`). */
+export const semanticsOfUse = (use) => (use && use.semantics === 1 ? 1 : 2)
 /** `own` (one kind of a program's declared reads) with what its copies read of that kind, each name once. */
 export function withCopyReads(own, uses, kind) {
   const out = namesOf(own)
@@ -104,9 +106,14 @@ export function definitionOfUse(def, use) {
       meta: { name: label }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
       plots: [{ key: columnOfUse(use), label, style: 'line', role: 'primary' }] }
   }
+  // ⭐⭐ (2026-12-29) UNDER THE COMPARISON RULE ITS SOURCE IS COMPUTED UNDER (`use.semantics`, 1 or 2;
+  // `definition_uses.COPY_SEMANTICS`): a comparison with a bar that has no value is unknown under 2, false under 1.
+  // ⚰️ This document carried no rule, so the chart computed every copy under 1 while the server computed it under 2:
+  // where a used `close > sma(close, 50)` had no average yet, the chart handed the program 0 and an alert handed it
+  // nothing. A copy stored before this carries none and is computed under 2 by both.
   return { schemaVersion: 1, id: `__script-use:${def && def.id}:${use.alias}`, version: 1,
     compute: { kind: 'ast', fn: `script-use:${use.alias}:${use.tree_hash || ''}`, rev: 1, ast: use.tree },
-    meta: { name: label }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
+    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}) }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label, style: 'line', role: 'primary' }] }
 }
 
@@ -125,6 +132,9 @@ export function usesShapeError(uses, depth = 1) {
     seen.add(u.alias)
     if (typeof u.def_id !== 'string' || typeof u.output !== 'string' || !Number.isInteger(u.version)) {
       return `${u.alias} does not say which saved indicator, version and output it copies`
+    }
+    if (u.semantics !== undefined && (u.source !== undefined || (u.semantics !== 1 && u.semantics !== 2))) {
+      return `${u.alias} carries a comparison rule a copy cannot hold`
     }
     if (u.source !== undefined) {
       if (!isProgramCopy(u) || u.source.length > MAX_COPY_SOURCE || typeof u.tree_hash !== 'string' || !u.tree_hash) {
