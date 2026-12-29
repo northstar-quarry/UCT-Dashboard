@@ -133,17 +133,20 @@ def test_P1_the_pages_own_first_read_then_the_whole_stored_daily():
     assert [c[3] for c in door.calls] == ["/api/bars/BRK.B?tf=D&bars=600",
                                           f"/api/bars/BRK.B?tf=D&bars=60000&warm=1&to={ISO}"]
     assert door.calls[0][3] == sv.url_for("BRK.B", "D") and names == {"BRK.B"} and _rows(new, "BRK.B") == _daily(900)
+    assert d.paths(lo.Ctx(ASOF, "D", 60000), "^A/B") == [sv.url_for("^A/B", "D"),
+                                                         f"/api/bars/%5EA%2FB?tf=D&bars=60000&warm=1&to={ISO}"]
 
 
 @pytest.mark.parametrize("mark", [None, _mark(_back(1)), _mark(at=datetime(2026, 11, 18, 22, 0, tzinfo=timezone.utc))],
                          ids=["none", "of-another-day", "written-too-early"])
-def test_P2_nothing_is_read_before_bars_apis_final_mark_of_the_session(mark):
-    R2[bars_live_store.FINAL_MARK_KEY] = mark
+def test_P2_nothing_is_read_before_bars_apis_final_mark_of_the_session(mark, monkeypatch):
+    R2[bars_live_store.FINAL_MARK_KEY], asked = mark, []
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: asked.append(key) or R2.get(key))
     door = Server({"ACVA": _daily(900)})
     data, stats = _pack({"AAA": _daily(30)})
     run = _run(door, ["ACVA", "AES"])
     assert run.fill("D", data, stats) == (data, stats, frozenset()) and door.calls == []
-    assert run.report["D"]["refused"] == {"not_final": 2}
+    assert run.report["D"]["refused"] == {"not_final": 2} and asked.count(bars_live_store.FINAL_MARK_KEY) == 1
 
 
 # ---- T: the record -----------------------------------------------------------------------------------------
@@ -193,8 +196,9 @@ def test_T4_a_record_that_is_not_what_an_answer_says_is_no_copy_and_a_filling_on
         some = [dict(p) for p in payloads]
         some[i]["filling"] = True
         assert d.daily(ctx, "X", some) == lo.Later("filling")
-    # an answer whose rows all lie after the as-of day vouches for nothing
-    assert d.daily(ctx, "X", [{"bars": [dict(_daily(1)[0], t="2027-01-04")]}, payloads[1]]) == lo.Later("two_answers")
+    # an answer whose rows all lie after the as-of day vouches for nothing, nor do two
+    after = {"bars": [dict(_daily(1)[0], t="2027-01-04")]}
+    assert d.daily(ctx, "X", [after, payloads[1]]) == d.daily(ctx, "X", [after, after]) == lo.Later("two_answers")
     clean = sv._clean                                                          # (a fault of our own cut)
     monkeypatch.setattr(sv, "_clean", lambda rows, tf: [dict(b, v=1) for b in clean(rows, tf)])
     assert d.daily(ctx, "X", payloads) == "record_fault"
@@ -216,6 +220,9 @@ def test_W1_whole_only_where_nothing_older_can_be_had(monkeypatch):
     # an answer as deep as the pack may have been cut
     assert [d.daily(lo.Ctx(ASOF, "D", 700), "X", _two(600, n)).marks["partial"] for n in (900, 700, 699)] == [
         True, True, False]
+    newest, deep = _two(600, 699)                                              # (counted as answered: a row of it is not taken)
+    deep["bars"].append(dict(_daily(1)[0], t="2027-01-04"))
+    assert d.daily(lo.Ctx(ASOF, "D", 700), "X", [newest, deep]).marks["partial"] is True
 
 
 # ---- B: a record the server has moved on from --------------------------------------------------------------------
@@ -280,11 +287,12 @@ def test_B3_without_the_servers_word_nothing_is_asked(text):
     if text is not None:
         with open(path, "w", encoding="ascii") as f:
             f.write(text)
-    door = Server(server)
+    door = Server({**server, "NEWS": _daily(50)})
     data, stats = _pack(old)
-    run = _run(door, old)
-    assert run.fill("D", data, stats) == (data, stats, frozenset()) and door.calls == []
-    assert "renewed" not in run.report["D"]
+    run = _run(door, [*old, "NEWS"])
+    new, _st, names = run.fill("D", data, stats)                               # ...of a name the pack holds; NEWS is added
+    assert names == {"NEWS"} and door.names() == ["NEWS"] and "renewed" not in run.report["D"]
+    assert all(_same_record(new, data, s) for s in old)
 
 
 def test_B4_dry_counts_added_and_renewed_apart_and_changes_nothing():
@@ -306,6 +314,8 @@ def test_B5_the_final_check_lets_only_the_renewed_names_differ():
     assert lo.added_fault(data, new, judged, whole, ["ARKB", "MGPI"]).startswith("the names")  # one was not made again
     assert lo.added_fault(data, new, judged, {"ARKB": {"partial": True}}, ["ARKB"]).startswith("the partial marks")
     assert lo.added_fault(data, data, judged, whole, ["ARKB"]).startswith("ARKB: the record in the final bytes")
+    for rows in ({**old, "NEWS": _daily(5)}, {s: r for s, r in old.items() if s != "MUTE"}):       # one too many, one lost
+        assert lo.added_fault(data, _pack({**rows, "ARKB": server["ARKB"]})[0], judged, whole, ["ARKB"]).startswith("the names")
     other = _pack({**old, "ARKB": server["ARKB"], "BUSY": _daily(199)})[0]
     assert lo.added_fault(data, other, judged, whole, ["ARKB"]).startswith("BUSY: a record the pack held changed")
 
@@ -318,6 +328,14 @@ def test_B6_the_file_is_the_one_ffseed_day_ok_writes(tmp_path):
     ffseed_day_ok._answers(ISO)["rows"]["AAA"] = [1.0, ffseed_day_ok._row(row), "sqlite"]
     ffseed_day_ok._save()
     assert d._answered() == {"AAA": [row["t"], *(row[k] for k in "ohlcv")]}
+
+
+def test_B7_any_one_value_of_the_last_day_that_differs_is_enough():
+    rows = {"X": _daily(50, end=_back(2))}
+    data, last, ctx = _pack(rows)[0], rows["X"][-1], lo.Ctx(ASOF, "D", 60000)
+    for k in ("", *"ohlcv"):
+        _answers({"X": {**last, k: last.get(k, 0) + (1 if k == "v" else 0.01)}})
+        assert d.behind(ctx, data, fmt.read_trailer(data)) == ({"X"} if k else set()), k
 
 
 # ---- K: a rebuild of the same session ------------------------------------------------------------------------------
