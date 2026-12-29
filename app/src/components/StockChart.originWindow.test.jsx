@@ -303,36 +303,44 @@ describe('Origin moves the render window to the first bar', () => {
   }, 180_000)
 
   it('O8 as it ships: older rows that join behind Origin after the press change nothing on screen', async () => {
+    const FROM = 4000
+    // every row the chart itself holds for its candles, whatever part of them the library has: { oldest, count }
+    const rows = () => window.__uctChartDebug?.main?.history?.() ?? {}
+    const centre = () => { const v = raw().getVisibleLogicalRange(); return candles().data()[Math.round((v.from + v.to) / 2)]?.time }
+    // ⛔ each step waits for the thing itself; a fixed wait below only gives a second view time to show. (The server here answers ONE older
+    // window. A wide view, after 3M, takes it before the press; Origin then waits, rightly, for one that never comes.)
     const run = async (flags) => {
-      await chart(flags, 7000, 3000)
-      await pressRaw('3M')   // (the pair's own order: a wide view, then Origin)
-      await wait(600)
+      await chart(flags, FROM, 1500)
+      expect(await until(() => rows().count === ALL.length - FROM, 10_000), 'the held rows are drawn').toBe(true)
+      const first = rows().oldest, newest = candles().data().at(-1).time
       await pressRaw('Origin')
-      expect(await until(() => screenRows().t1 < NEWEST() - 86400 * 14, 6000), 'NON-VACUITY: at Origin').toBe(true)
-      await wait(900)
-      const n = M.store.peek(KEY).bars.length
+      expect(await until(() => centre() === first, 14_000), 'NON-VACUITY: Origin: the first bar held at the press is at the centre').toBe(true)
+      const n = rows().count
+      expect(n, 'NON-VACUITY: the older window it asked for is behind it').toBeGreaterThan(ALL.length - FROM)
       expect(n, 'NON-VACUITY: rows are left to join').toBeLessThan(ALL.length)
+      await wait(900)
       // the dates at both edges of the view, read between tasks
       const seen = []
       const look = () => { const s = screenRows(); const k = `${s.t0} ${s.t1} ${s.blankLeft}`; if (seen.at(-1) !== k) seen.push(k) }
       look()
       const every = setInterval(look, 0)
-      const wide = screenRows().across, library = candles().data().length
+      const holdsNewest = candles().data().at(-1).time === newest
       await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
         payload: { ticker: 'RB', tf: '5', bars: ALL.slice(0, ALL.length - n) } }) })
-      await wait(1500)
+      const joined = await until(() => rows().count === ALL.length, 10_000)
+      await wait(900)
       clearInterval(every)
       look()
-      expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the older rows joined').toBe(ALL.length)
-      return { seen, wide, library, held: n }
+      expect(joined, 'NON-VACUITY: the chart holds the older rows').toBe(true)
+      return { seen, holdsNewest, centred: centre() === first }
     }
     const ships = await run(SHIPS)
-    expect(ships.wide, 'NON-VACUITY: a wide view').toBeGreaterThan(3000)
     expect(ships.seen, 'a second view after Origin').toHaveLength(1)
-    expect(ships.library, 'the window was moved, not widened').toBe(ships.held)
+    expect(ships.centred, 'the bar at the centre').toBe(true)
+    expect(ships.holdsNewest, 'the window was moved, not widened').toBe(true)
     // (what the placement does to this reading depends on which timer runs first, so it is not asserted here)
     const placed = await run(PLACED)
-    expect(placed.library, 'CONTROL: the placement hands a part of the rows').toBeLessThan(placed.held)
+    expect(placed.holdsNewest, 'CONTROL: the placement cuts the window on the right').toBe(false)
   }, 180_000)
 
   it('O5 3M and 1Y from the present widen the window as before, call for call', async () => {
