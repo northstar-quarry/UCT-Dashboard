@@ -574,15 +574,37 @@ def due(now: datetime, job: str = "basis") -> Optional[int]:
     return night if _owed(job, night) else None
 
 
+def skip_reason(now: datetime) -> Optional[str]:
+    """Why a nightly pass must not run at `now` (`bars_vendor_check._must_stop`, in words), or None: it may."""
+    from api.services import bars_live_store as bls, bars_night_fill as fill, bars_vendor_check as vc
+    if not vc._must_stop(now):
+        return None
+    d = now.astimezone(_ET)
+    if 4 * 60 <= d.hour * 60 + d.minute < 20 * 60 or not fill._quiet_hours(now):
+        return f"{d:%H:%M:%S} ET is outside the quiet hours"
+    if bls._settle_due(now):
+        return "the day's settle is due and not done in this process"
+    busy = bls._reheal_busy()
+    return f"{busy} is running" if busy else "the night fill or the split check is busy"
+
+
 def before_build(asof: date, now: Optional[datetime] = None, clock: Optional[Callable[[], datetime]] = None) -> dict:
-    """The worker: both jobs' share of the night before its packs are built (`ffseed._nightly`). Never raises."""
+    """The worker: both jobs' share of the night before its packs are built (`ffseed._nightly`). Never raises. A job that
+    is armed and does not run says why, once a build (2026-12-29: on a normal night the build began 14 s before the quiet
+    hours, every pass was skipped, and no line said so)."""
     out = {}
     for job in JOBS:
         try:
-            from api.services import bars_vendor_check as vc
-            t = now or datetime.now(_ET)
+            if mode(job) == "off":
+                continue
             night = int(asof.strftime("%Y%m%d"))
-            if mode(job) == "off" or vc._must_stop(t) or not _owed(job, night):
+            why = skip_reason(now or datetime.now(_ET))
+            if why is None and job == "basis" and second_source() is None:
+                why = "the reviewed list cannot be read"
+            if why is None and not _owed(job, night):
+                why = "nothing is owed (the pass is done, or this night's share is)"
+            if why:
+                _log.warning("[%s] (%s) not run before the build of %s: %s", TAGS[job], mode(job), night, why)
                 continue
             out[job] = run(night, job=job, tier="worker", clock=clock)
         except Exception as e:  # noqa: BLE001 - the packs are built whatever happened here

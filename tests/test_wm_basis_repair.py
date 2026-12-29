@@ -6,13 +6,16 @@ wm_rewrite (its undo must still find what it wrote)."""
 import inspect
 import json
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from api.services import bars_fetch as bf, bars_regrain as rg, bars_sqlite as bs, bars_vendor_check as vc
-from api.services import ffseed, wm_basis_repair as wb
+from api.services import bars_live_store as bls, ffseed, wm_basis_repair as wb
 from tests.test_history_rev_corrections import store  # noqa: F401 -- fixture
 
+ET = ZoneInfo("America/New_York")
+MUST_STOP = vc._must_stop          # the real gate (the fixture opens it for every other test)
 HOLIDAYS = {date(2025, 4, 18), date(2025, 5, 26)}
 DAYS = [d for d in (date(2025, 4, 1) + timedelta(n) for n in range(64)) if d.weekday() < 5 and d not in HOLIDAYS]
 DAY = (10.0, 11.0, 9.0, 10.5, 100)
@@ -529,6 +532,36 @@ def test_dry_held_writes_nothing(wbs, monkeypatch):
 
 
 # ---- where it runs --------------------------------------------------------------------------------------------------
+
+def _build(caplog, now):
+    caplog.clear()
+    out = wb.before_build(date(2026, 12, 28), now=now, clock=lambda: now)
+    return out, [r.getMessage() for r in caplog.records if "not run before the build" in r.getMessage()]
+
+
+def test_an_armed_job_that_does_not_run_says_why(wbs, monkeypatch, caplog):
+    """12-28: the build began at 20:29:46 ET, 14 s before the quiet hours; every pass was skipped and no line said so."""
+    monkeypatch.setattr(vc, "_must_stop", MUST_STOP)
+    monkeypatch.setattr(bls, "SETTLE_AFTER_CLOSE_MIN", 30)
+    monkeypatch.setattr(bls, "SETTLE_ENABLED", True)
+    monkeypatch.setattr(bls, "enabled", lambda: False)
+    early, late = datetime(2026, 12, 28, 20, 29, 46, tzinfo=ET), datetime(2026, 12, 28, 20, 30, 1, tzinfo=ET)
+    out, said = _build(caplog, early)
+    assert out == {} and said == [f"[{t}] (dry) not run before the build of 20261228: 20:29:46 ET is outside the quiet hours"
+                                  for t in ("wm-basis", "regrain-held")]
+    monkeypatch.setattr(bls, "enabled", lambda: True)              # (a process that takes itself for the settling one)
+    assert [s.split(": ", 1)[1] for s in _build(caplog, late)[1]] == ["the day's settle is due and not done in this process"] * 2
+    monkeypatch.setattr(bls, "enabled", lambda: False)
+    out, said = _build(caplog, late)
+    assert set(out) == {"basis", "held"} and said == []
+    out, said = _build(caplog, late)                               # the same night again
+    assert out == {} and len(said) == 2 and all("nothing is owed" in s for s in said)
+    monkeypatch.setattr(wb, "second_source", lambda: None)
+    assert "the reviewed list cannot be read" in _build(caplog, late)[1][0]
+    monkeypatch.setenv("BARS_WM_BASIS_REPAIR", "0")
+    monkeypatch.setenv("BARS_REGRAIN_HELD", "0")
+    assert _build(caplog, early) == ({}, [])
+
 
 def test_the_worker_runs_both_jobs_before_its_packs():
     src = inspect.getsource(ffseed._nightly)
