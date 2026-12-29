@@ -62,6 +62,9 @@ let TF2 = arg('tf2', '')
 const BOARD = arg('board', '')
 const USER_DEF = arg('user-def', '')
 const DROP_USER = arg('drop-user', '') === '1'
+// (2026-12-29) --ext-hours=1 (or 0): the board's charts show the extended hours, as every member's do until they are switched off
+// (or the regular session only). A 60m chart in extended hours takes a live connection of its own.
+const EXT_HOURS = arg('ext-hours', '')
 let deleteCreatedDefs = null
 const TAB_B = arg('tab-b', '')
 // (2026-11-28, review of #3052) --kept-tab=1 with an arrows pattern and --tab-b: the two tab layouts are made as for
@@ -946,6 +949,7 @@ try {
       if (DROP_USER && o.settings && Array.isArray(o.settings.indicatorInstances)) {
         o.settings.indicatorInstances = o.settings.indicatorInstances.filter((i) => !String(i.defId || '').startsWith('u_'))
       }
+      if (EXT_HOURS) o.settings = { ...o.settings, extendedHoursShading: EXT_HOURS === '1' }
       return o
     }
     layout.widgets = [

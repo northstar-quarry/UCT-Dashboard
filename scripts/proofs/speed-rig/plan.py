@@ -120,7 +120,8 @@ def passes() -> list[dict]:
 
 def live_passes() -> list[dict]:
     """(2026-12-29) HOW SOON IS THE CURRENT CANDLE THERE after a switch, on the intraday boards, with the live bar stream logged
-    (rig.mjs --stream-log, read by live_after_switch.mjs): typed Enters, the same on a computer three times slower, arrow walks
+    (rig.mjs --stream-log, read by live_after_switch.mjs): typed Enters, the same with the charts in extended hours (a member's
+    default; the boards' own charts are regular) and on a computer three times slower, arrow walks
     at a row a second, two a second and five a second (a scan: what the stream pool's bound allows), and a four-chart board left
     alone for a minute. Each pass twice: as members have it, and `-off` with the change's own switch off, so one sweep holds
     both sides. In market hours only; liquid names through the workflow's `tickers`. OPT-IN: only when the select names "LIVE"."""
@@ -134,6 +135,7 @@ def live_passes() -> list[dict]:
     typed = ["--pattern=typed", "--dwell=2500", *FC]
     add("typed", "m5h1", typed, 3, 12, "typed")
     add("typed", "m1", typed, 3, 12, "typed")
+    add("typed-ext", "m5h1", [*typed, "--ext-hours=1"], 3, 12, "typed")
     add("typed-slow", "m5h1", [*typed, "--cpu-throttle=3"], 3, 12, "typed")
     for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
         add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")

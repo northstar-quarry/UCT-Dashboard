@@ -15,6 +15,7 @@
 //   B5  (red first) a tick of a later candle waits too; one of the copy's own candle does not
 //   B6  (red first) a daily bar folds the minutes into the answer's bar, never into the older copy's
 //   B7  (red first) a second chart that changes the key's session before the answer changes nothing; after it, no wait
+//   B8  (red first) a candle only the price ticks opened is not one the copy has: a live frame of it waits
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -353,5 +354,26 @@ describe('B what waits, and until when', () => {
     x.send(CUR + 60, { ...forming(), c: 10.19 })
     expect(x.last()).toEqual({ t: CUR + 60, c: 10.19 })
     x.store.dispose?.()
+  })
+
+  it('B8 (red first) a candle only the price ticks opened is not one the copy has from the server: its live frame waits', async () => {
+    const w = await copy()
+    w.stream.st.delivering = false
+    const off = w.store.subscribe(w.key, () => {})
+    await tick(10); await w.answer()                           // whole, at 10:04
+    vi.setSystemTime(at(10, 5, 1)); await tick(0)
+    w.prices.set(w.sym, 10.3, { trade_ts: Date.now() })        // the stream is quiet: a tick closes 10:04 as it stood, and opens 10:05
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.3 })
+    expect(w.store.peek(w.key).bars.at(-1).t).toBe(CUR)
+    expect(w.store.peek(w.key).bars.at(-1).v).not.toBe(CLOSED.v)
+    off(); await tick(0)
+    w.stream.st.delivering = true
+    w.store.subscribe(w.key, () => {})
+    w.send(CUR + 60, { ...forming(), c: 10.31 })
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.3 })
+    await tick(10); await w.answer()
+    expect(faults(w, w.key, '1')).toMatchObject({ missing: [], wrong: [], lacks: [] })
+    expect(w.last().t).toBe(CUR + 60)
+    w.store.dispose?.()
   })
 })

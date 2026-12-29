@@ -16,7 +16,8 @@
 //       Q7b but once in QUICK_WINDOW_MS: each regroup takes the page's other charts off the stream for a connect
 //   Q8  a browser on HTTP/1 never gets a second connection
 //   Q9  while a connection is failing nothing is asked faster than before; Q9b nor when a server never answers; Q9c a quick
-//       connection whose first try fails does not hold its chart for the backoff: the quiet asks again, as ever
+//       connection whose first try fails does not hold its chart for the backoff: the quiet asks again, as ever; Q9d a kept
+//       one waits its backoff out like the page's own
 //   Q10 rows ahead, plain subscribers and a pair already carried change nothing
 //   Q11 a row ahead that never delivered is asked again when its chart is on screen; one that delivers is not
 //   Q12 a 60m extended-hours pair gets its own session's connection
@@ -306,6 +307,18 @@ describe("a chart's own pair, at once", () => {
     tick(bars.REBUILD_DEBOUNCE_MS)
     expect(carrying('TSLA:5').length).toBe(2)
     expect(live()).toEqual([carrying('TSLA:5')[1]])
+  })
+
+  it('Q9d once the regroup kept it, it is the page\'s connection like any other: its backoff is waited out', () => {
+    const { off } = settled()
+    off(); chart('TSLA', '5', { shown: true })
+    tick(REBUILD_GATHER_MS)
+    const own = carrying('TSLA:5')[0]
+    own._open(); tick(1000)
+    expect(live()).toEqual([own])
+    own._error()                                               // hours later the server goes away
+    bars.subscribe('TSLA', '5', {}); tick(bars.REBUILD_DEBOUNCE_MS * 2)
+    expect(carrying('TSLA:5').length).toBe(1)
   })
 
   it('Q10 control: rows ahead, plain subscribers and a pair already carried change nothing', () => {
