@@ -168,7 +168,7 @@ from . import (snapshot_db, candles, bar_character, bases, technicals, enrich, s
               analyst_pass, insider_capture, pattern_join, darkpool_agg, opt_flow,
               archive_join, rs_columns, rs_setup, short_columns, fund_trends,
               volume_volatility, beats_insiders_funds, store_columns, row_columns, weekly_chart,
-              listed_share)
+              listed_share, chart_prices)
 
 log = logging.getLogger(__name__)
 
@@ -995,7 +995,8 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
                                 row["ticker"], type(e).__name__, e)
         row.update(_step("bars_ath_fields",
                          lambda: technicals.ath_fields(
-                             bars_full, ipo_date=row.get("ipo_date"))))
+                             bars_full, ipo_date=row.get("ipo_date"),
+                             chart_high=chart_prices.high(row["ticker"], bars_full))))
         row.update(_step("bars_single_candle",
                          lambda: candles.single_candle(bars)))
         row.update(_step("bars_multi_candle",

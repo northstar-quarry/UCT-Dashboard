@@ -322,8 +322,10 @@ def _calendar_after(session: int, n: int) -> list:
 def _closes(tickers: list, sessions: list) -> dict:
     """{(TICKER, session): close} for these tickers on these sessions — ONE step, all on the store's ONE split
     basis (today's), so a return between two of them is right across a split. (The archive's own levels are
-    as traded each day, so they are never divided across sessions.)"""
+    as traded each day, so they are never divided across sessions.) Where the store is known to hold another price
+    than the chart, the chart's (`chart_prices`)."""
     from api.services import bars_sqlite
+    from . import chart_prices
     if not tickers or not sessions:
         return {}
     raw = _one_step(bars_sqlite._conn(),
@@ -334,6 +336,7 @@ def _closes(tickers: list, sessions: list) -> dict:
     for t, ts, c in (json.loads(raw) if raw else []):
         if c:
             out[(str(t).upper(), int(ts))] = float(c)
+    chart_prices.over(out, tickers, sessions)
     return out
 
 

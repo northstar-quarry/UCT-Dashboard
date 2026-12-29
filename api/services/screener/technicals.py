@@ -378,7 +378,7 @@ def _window_full(bars, column, ipo_date=None, *, listing_exempt=False) -> bool:
     return bool(listing_exempt and holds_whole_life(bars, ipo_date))
 
 
-def ath_fields(all_bars: list[dict], ipo_date=None) -> dict:
+def ath_fields(all_bars: list[dict], ipo_date=None, chart_high=None) -> dict:
     """Distance to the all-time high of the STORED history (bars.db holds
     since-inception dailies for the cap universe; a recent IPO's 'all-time'
     is its whole life — that is the honest reading, same as any provider).
@@ -388,6 +388,11 @@ def ath_fields(all_bars: list[dict], ipo_date=None) -> dict:
     (see the block above ``holds_whole_life``). Requiring the WHOLE life for an
     old name is not possible here — ``DEEP_BARS`` caps the read at ~20 years —
     so a year of history is the floor, not the definition.
+
+    ``chart_high``: the highest price of the ticker's whole chart, these bars
+    included (``chart_prices.high``), where it is known. It reaches back past
+    ``DEEP_BARS``, and it is right where the store holds old prices on another
+    scale (InterContinental Hotels: 91% under a high it never had).
     """
     out = {"dist_ath_pct": None, "new_ath": False}
     bars = usable_bars(all_bars)
@@ -396,7 +401,7 @@ def ath_fields(all_bars: list[dict], ipo_date=None) -> dict:
     if not _window_full(bars, "dist_52w_high_pct", ipo_date, listing_exempt=True):
         out["new_ath"] = None
         return out
-    hi = max(b["h"] for b in bars)
+    hi = chart_high or max(b["h"] for b in bars)
     out["dist_ath_pct"] = _pct(bars[-1]["c"], hi)
     out["new_ath"] = bars[-1]["h"] >= hi
     return out

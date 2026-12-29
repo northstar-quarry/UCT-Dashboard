@@ -7768,6 +7768,16 @@ async def lifespan(app: FastAPI):
             _options_log_kept.start()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] options log keeper start failed (non-fatal): {e}")
+    # Where this pod's stored daily prices are not the chart's, for the Screener's past days and its all-time high
+    # (chart_prices): the jobs process asks the chart's server at night; the leader only without one, or after a hand-back.
+    try:
+        from api.services import jobs_split as _js_scp
+        from api.services.screener import chart_prices as _chart_prices
+        _js_scp.on_handback(_chart_prices.JOB, _chart_prices.start)
+        if _js_scp.leader_runs(_chart_prices.JOB):
+            _chart_prices.start()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] chart prices start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":

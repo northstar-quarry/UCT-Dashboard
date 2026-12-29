@@ -169,6 +169,11 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "the options log's newest screen files and its rankings, looked at every 10 min: files in "
         "<DATA_DIR>/options_log_kept/ named by kept.json (atomic), which every web process reads when it is replaced; "
         "with nothing kept the leader mirrors the log itself, as it did"),
+    # 2026-12-29: a NEW task, born here.
+    "screener_chart_prices": (
+        "api.services.screener.chart_prices:start",
+        "the nightly look at where this pod's stored daily prices are not the chart's: it asks bars-api, reads bars.db and "
+        "writes only <DATA_DIR>/screener_chart_prices.npz (atomic), which every web process reads when it is replaced"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -177,7 +182,8 @@ MOVABLE: dict[str, tuple[str, str]] = {
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
                                       "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest",
-                                      "split_read_scale", "darkpool_flatfile", "options_log_kept")
+                                      "split_read_scale", "darkpool_flatfile", "options_log_kept",
+                                      "screener_chart_prices")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False
