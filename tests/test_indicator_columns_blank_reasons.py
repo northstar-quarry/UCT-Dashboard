@@ -242,3 +242,68 @@ def test_a_scan_says_no_value_for_a_short_history_with_the_reason():
 def test_CONTROL_a_scan_on_a_blank_with_no_reason_says_no_value():
     r = _run(5, ["AAPL"])["results"]["AAPL"]
     assert r["state"] == isc.REFUSED and r["reason"] == isc.R_NO_VALUE
+
+# ─── (2026-12-29) a JavaScript program that reads a timeframe below the table's bars ──────────────────────────────
+def _program(tfs, expr, inputs=""):
+    src = ("indicator({ timeframes: [%s], %soutputs: { v: {}, own: {} }, compute(bar) { return { v: %s, own: bar.close } } })"
+           % (", ".join("'%s'" % t for t in tfs), inputs, expr))
+    return {"schemaVersion": 1, "version": 1, "meta": {"name": "Program"},
+            "compute": {"kind": "script", "source": src, "timeframes": list(tfs)},
+            "plots": [{"key": "v", "style": "line"}, {"key": "own", "style": "line"}], "inputs": []}
+
+
+PROGRAMS = {
+    "u_ddddddddddd1": _row("u_ddddddddddd1", _program(["60"], "bar.tf('60', 'close')")),
+    "u_ddddddddddd2": _row("u_ddddddddddd2", _program(["240", "60"], "bar.tf('240', 'close') - bar.tf('60', 'close')")),
+    "u_ddddddddddd3": _row("u_ddddddddddd3", _program(["W"], "bar.tf('W', 'close')")),
+}
+
+
+def _program_cells(def_id, syms=("AAPL",)):
+    keys = [f"ind:{def_id}.v", f"ind:{def_id}.own"]
+    out = ic.columns_for(USER, keys, list(syms), now=NIGHT, reader=_reader, load=lambda _u, d: PROGRAMS.get(d))
+    return [out[k]["cells"][syms[0]] for k in keys]
+
+
+def test_a_program_reading_a_lower_timeframe_is_named_in_a_tables_words():
+    for c in _program_cells("u_ddddddddddd1"):
+        assert c["state"] == ic.STATE_REFUSED and c["reason"] == ic.R_NOT_COMPUTABLE
+        assert c["why"].startswith("it reads the 60-minute timeframe (`bar.tf('60', ...)`)")
+        assert "shorter bars cannot be made out of longer ones" in c["why"]
+        assert c["why"].endswith("It draws on a chart below 60 minutes")
+        # never the alert lane's words, and never the indicator's internal id
+        assert "alert" not in c["why"].lower() and "u_ddddddddddd1" not in c["why"] and "interpret:" not in c["why"]
+
+
+def test_a_programs_two_lower_timeframes_are_both_named_shortest_first():
+    why = _program_cells("u_ddddddddddd2")[0]["why"]
+    assert "the 60-minute timeframe and the 240-minute timeframe" in why
+    assert "`bar.tf('60', ...)`, `bar.tf('240', ...)`" in why and why.endswith("below 60 minutes")
+
+
+def test_CONTROL_a_program_reading_a_higher_timeframe_computes():
+    v, own = _program_cells("u_ddddddddddd3")
+    assert v["state"] == ic.STATE_VALUE and own["state"] == ic.STATE_VALUE
+
+
+def test_a_scan_names_a_programs_lower_timeframe_too():
+    job = isc.run(PROGRAMS["u_ddddddddddd1"], "v", ABOVE, ["AAPL"], now=NIGHT, reader=_reader, pause=lambda _s: None)
+    r = job["results"]["AAPL"]
+    assert r["state"] == isc.REFUSED and r["reason"] == isc.R_NOT_COMPUTABLE
+    assert "the 60-minute timeframe" in r["why"] and "alert" not in r["why"].lower()
+
+
+def test_the_nightly_re_check_keeps_its_own_words_for_a_program():
+    with pytest.raises(dr.NotComputable) as said:
+        dr.compute_columns(PROGRAMS["u_ddddddddddd1"], list(OWN), "AAPL", "D")
+    assert "cannot pin to last night's window" in said.value.sentence
+
+
+def test_a_programs_lower_timeframe_is_judged_against_the_bars_asked_on():
+    doc = PROGRAMS["u_ddddddddddd1"]["definition"]
+    assert aus.script_lower_timeframe_why(doc, None, "D")[0] == aus.BLANK_LOWER_TIMEFRAME
+    assert aus.script_lower_timeframe_why(doc, None, "W")[0] == aus.BLANK_LOWER_TIMEFRAME
+    for below in ("5", "60"):
+        assert aus.script_lower_timeframe_why(doc, None, below) is None           # a chart below a day: the lane's own answer
+    assert aus.script_lower_timeframe_why(doc, None, None) is None
+    assert aus.script_lower_timeframe_why(PROGRAMS["u_ddddddddddd3"]["definition"], None, "D") is None

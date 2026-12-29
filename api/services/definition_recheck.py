@@ -217,6 +217,13 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
                 skipped[k] = ("it reads " + ", ".join(named) + ", whose "
                               "values this check cannot pin to last night's window")
             plot_keys = []
+        # (2026-12-29) a program that reads a timeframe below these bars is named in a table's words, before its value
+        # functions are built (building them refuses the whole program in an alert's words)
+        low = aus.script_lower_timeframe_why(definition, params, tf) if name_blanks and plot_keys else None
+        if low:
+            for k in plot_keys:
+                skipped[k] = low[1]
+            plot_keys = []
         try:
             fns = [(k, aus._make_script_value_fn(def_id, k, definition)) for k in plot_keys]
         except aus.AdmissionRefused as exc:       # a data family the server does not supply: named, never a 500
