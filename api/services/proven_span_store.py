@@ -93,6 +93,62 @@ def record(ticker: str, tf: str, lo: int, hi: int) -> None:
         return
 
 
+def forget(ticker: str, tf: str, lo: int, hi: int, keep=()):
+    """Take [lo, hi] back OUT of the stored spans of (ticker, tf) (2026-12-28, the undo of a proof: `bars_hole_fill.undo`).
+    A stored span reaching past [lo, hi] keeps the part on each side. Then each span of `keep` ([(lo, hi), ...]: the
+    spans that stood before the one being taken back) is put back, so a proof that was there before is there after,
+    but only one that STILL STANDS now (inside a standing span): a span void since is never revived. Spans whose rows
+    were lost are dropped, as `record` drops them. Returns the `keep` spans put back (the caller records them again
+    once it has removed the rows it added, so their row count is the store's without those rows), or None when nothing
+    was rewritten (the switch off, a failed write: the span stands and the caller says so). A memory copy
+    (`bars_fetch._proven_cache`) is the caller's to drop. Never raises."""
+    if not enabled():
+        return None
+    try:
+        lo, hi = int(lo), int(hi)
+        if hi < lo:
+            return None
+        from api.services import bars_sqlite as _bs
+        tk, tfu = str(ticker).upper(), str(tf)
+        back: list = []
+        with _bs._WRITE_LOCK:
+            c = _bs._conn()
+            if c.in_transaction:
+                c.commit()
+                _bs._committed(c)
+            c.execute(DDL)
+            # the stored spans that still stand (rows lost inside one since void it, as everywhere here)
+            stand = [(a, b) for a, b, n in _stored(c, tk, tfu) if _held(c, tk, tfu, a, b) >= n]
+            left: list = []
+            for a, b in stand:
+                if b < lo or a > hi:
+                    left.append((a, b))
+                    continue
+                if a < lo:
+                    left.append((a, lo - 1))
+                if b > hi:
+                    left.append((hi + 1, b))
+            for ka, kb in (keep or ()):
+                ka, kb = int(ka), int(kb)
+                if kb > ka and any(a <= ka and kb <= b for a, b in stand):
+                    back.append((ka, kb))
+            merged: list = []
+            for a, b in sorted(left + back):
+                if merged and a <= merged[-1][1] + 1:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+                else:
+                    merged.append((a, b))
+            c.execute(f"DELETE FROM {TABLE} WHERE ticker=? AND tf=?", (tk, tfu))
+            for a, b in merged[-MAX_PER_KEY:]:
+                c.execute(f"INSERT INTO {TABLE} (ticker, tf, lo, hi, n) VALUES (?, ?, ?, ?, ?)",
+                          (tk, tfu, a, b, _held(c, tk, tfu, a, b)))
+            c.commit()
+            _bs._committed(c)
+        return back
+    except Exception:  # noqa: BLE001 - the span stands: the caller reports what it could not take back
+        return None
+
+
 def spans(ticker: str, tf: str) -> list:
     """[(lo, hi), ...] of the stored spans of (ticker, tf) that still stand (their rows are all still stored), ascending;
     [] when the switch is off, nothing is stored, or the read fails."""

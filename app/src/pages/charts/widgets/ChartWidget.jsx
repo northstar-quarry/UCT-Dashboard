@@ -1195,7 +1195,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // the slot's layers carry no `inert` (boardLayer.js): focus in the layer a flip hid moves to the one shown
   const [layerElsNow] = useState(() => () => layerElRef.current)
   useLayerFocusFixup(db.on ? db.front : -1, layerElsNow, db.focusFront)
-  // ...and a hidden layer is only CLIPPED in a flip; it takes `visibility: hidden` (out of find-in-page) once the member rests
+  // ...and a hidden layer is only CLIPPED; it takes `visibility: hidden` for the find key, select-all and Tab alone
   useLayerRest(db.on ? db.front : -1, layerElsNow)
   // each layer's time range: the front's moves the shadow's zoom (useDoubleBuffer, F1)
   // (owner, 2026-11-27) ...and, while a date is set, the member's own move of the FRONT chart moves the date (dateNav

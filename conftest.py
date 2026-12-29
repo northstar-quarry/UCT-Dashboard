@@ -1568,6 +1568,9 @@ if not _INERT_IN_PRODUCTION:
     # And the persisted `to=` window verdicts (api/services/to_window_verdict_store.py): opt-IN per test
     # (tests/test_bars_to_window_settle_once.py).
     os.environ.setdefault("BARS_TO_WINDOW_VERDICT_PERSIST", "0")
+    # And the cut-gap fill (api/services/bars_hole_fill.py): its daemon thread reads the vendor and writes the store.
+    # Opt-IN per test (tests/test_bars_hole_fill.py).
+    os.environ.setdefault("BARS_HOLE_FILL", "0")
 
 
 # ─── boot work that outlives the tests: OFF, or not made to wait, under pytest ──
