@@ -98,6 +98,15 @@ def test_M2_a_named_value_sets_a_readable_site_wide_one_day_cookie(auth, monkeyp
     assert both[:3] == _the_three(auth, speed="0", eth="100") and both[3] == c and len(both) == 4
 
 
+def test_M2_secure_follows_the_sites_own_cookie_rule(auth, monkeypatch):
+    """`Secure` wherever the site's cookies are (COOKIE_SECURE: on Railway), as the kills' cookies; never forced off."""
+    monkeypatch.setenv(ENV, "1")
+    for secure in (True, False):
+        monkeypatch.setattr(auth, "COOKIE_SECURE", secure)
+        [c] = _morning(_answer(auth))
+        assert ("secure" in [part.strip().lower() for part in c.split(";")]) is secure
+
+
 @pytest.mark.parametrize("value", ["", "true", "on", "yes", "start", "2", "order,1", "purge"])
 def test_M2_anything_else_writes_nothing(auth, monkeypatch, value):
     monkeypatch.setenv(ENV, value)
