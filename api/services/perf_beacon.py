@@ -66,8 +66,13 @@ nothing measured it outside a test rig. The page now counts it
                 samples are summed under it per ET day and client as day
                 counters `eth:<on|off|no-store>:b<i>` (`no-store`: the cells
                 whose device store is off, where no copy is kept either way),
-                and its `ds` rows as `ethds:<on|off>:<ds>:all|over60`. A page
-                from before sends none: `unknown`, worked out when read.
+                of those the extended session's as `ethx:<side>:b<i>`, one
+                `eth:<side>:reports` a report, and its `ds` rows as
+                `ethds:<on|off>:<ds>:all|over60`. A page from before sends
+                none: `unknown`, worked out when read.
+  * `dsx`       OPTIONAL (2026-12-29): `ds` rows of the states added after
+                SWITCH_DS_BASE, sent apart so a server from before them
+                ignores the key and keeps the report. Counted as `ds` rows.
 
 INTEGERS ONLY. No ticker, no list, nothing typed: there is no field a string
 could sit in. An unknown key, a string, a fraction, a count over
@@ -267,6 +272,18 @@ SWITCH_SCREEN_RIG_PREFIX = "scrrig:"
 SWITCH_ETH = ("unknown", "on", "off", "no-store")
 SWITCH_ETH_PREFIX = "eth:"
 SWITCH_ETH_DS_PREFIX = "ethds:"
+#: (review of #6721) for the comparison of the two sides: `eth:<side>:reports`, how many reports made up a side that day
+#: (one busy member can be a whole side), and `ethx:<side>:b<i>`, the side's samples of the EXTENDED session alone (the
+#: copies change nothing in regular hours; the rest of a side is its regular session).
+SWITCH_ETH_EXT_PREFIX = "ethx:"
+#: (2026-12-29, review of #6721) THE STATES A SERVER FROM BEFORE 2026-12-29 KNOWS: SWITCH_DS[:SWITCH_DS_BASE]. A `ds` row
+#: of a state outside a server's list refuses the WHOLE report, and the page has forgotten those counts by then: in the
+#: minutes of a deploy, and after a rollback of web, every report holding a new state was lost. A server ignores a key it
+#: does not know, so a page sends the rows of the later states under their own key, `dsx` (app/src/lib/perfBeacon.js
+#: SWITCH_DS_BASE, pinned equal): an older server drops those rows and keeps the report. Read here beside `ds`, and a
+#: `dsx` state THIS server does not know either (a page newer than it) is filed as `unknown`, never refused.
+SWITCH_DS_BASE = 20
+SWITCH_MAX_DSX_ROWS = 64
 SWITCH_COUNTERS = ("superseded", "abandoned", "unpressed", "untracked", "unclocked", "overflow", "released")
 #: (2026-12-09) which rule held a `daily-hold` switch (app/src/hooks/useSymbolHandoff.js dailyHoldWhy; lib/switchSpeed.js
 #: holds the same list). A report's OPTIONAL `holds`: one pair [switches, of them under GOAL_MS] per (trigger, rule),
@@ -608,7 +625,7 @@ def _whole(v: Any, cap: int) -> int:
 
 
 #: The keys a switches report and its `switches` field MUST hold. ⭐ (2026-12-09) A key beyond them and the known optional
-#: ones (`rig`, `ds`, `holds`, `scr`, `eth`) is IGNORED, never refused: it is a field a newer page sends (the deploy
+#: ones (`rig`, `ds`, `dsx`, `holds`, `scr`, `eth`) is IGNORED, never refused: it is a field a newer page sends (the deploy
 #: overlap, when a new page reaches the old server for a few seconds), and refusing the report for it lost that window's
 #: member switches whole.
 #: An ignored key is never read, stored or echoed. Every REQUIRED and every known optional field stays strict: a
@@ -651,34 +668,42 @@ def validate_switches(sw: Any) -> dict[str, Any]:
     totals = [_whole(v, MAX_SWITCH_COUNT) for v in counters]
     if not out and not any(totals):
         raise ValueError("switches empty")
-    return {"cells": out, "counters": totals, "rig": bool(rig), "ds": _validate_ds(sw.get("ds"), out),
+    return {"cells": out, "counters": totals, "rig": bool(rig), "ds": _validate_ds(sw.get("ds"), out, sw.get("dsx")),
             "holds": _hold_names(sw.get("holds"), out), "scr": _validate_scr(sw.get("scr"), out),
             "eth": _whole(sw["eth"], 1) if "eth" in sw else None}
 
 
-def _validate_ds(rows: Any, cells: list) -> list:
-    """A report's `ds` rows as [((tf, ds), counts)], or ValueError. Absent: []. Each (tf, ds) once, never empty, and per
-    timeframe class never more samples than the report's cells hold (they are the same samples, split another way)."""
-    if rows is None:
+def _validate_ds(rows: Any, cells: list, more: Any = None) -> list:
+    """A report's `ds` rows, and its `dsx` rows (`more`: the states added after SWITCH_DS_BASE, sent apart), as
+    [((tf, ds), counts)], or ValueError. Absent: []. Each (tf, ds) once, never empty, and per timeframe class never more
+    samples than the report's cells hold, the two together (they are the same samples, split another way). A `ds` row
+    names a state of this server's list or the report is refused, as ever; a `dsx` row may name one this server does not
+    know yet, and its samples are then filed as `unknown` (merged with any other `unknown` row of that timeframe)."""
+    if rows is None and more is None:
         return []
-    if not isinstance(rows, list) or len(rows) > len(SWITCH_TF) * len(SWITCH_DS):
+    if rows is not None and (not isinstance(rows, list) or len(rows) > len(SWITCH_TF) * len(SWITCH_DS)):
         raise ValueError("switches ds")
-    out, seen = [], set()
+    if more is not None and (not isinstance(more, list) or len(more) > SWITCH_MAX_DSX_ROWS):
+        raise ValueError("switches dsx")
+    got: dict[tuple[int, int], list[int]] = {}
+    seen = set()
     per_tf = [0] * len(SWITCH_TF)
-    for r in rows:
-        if not isinstance(r, list) or len(r) != 2 + _SWITCH_NB:
-            raise ValueError("switch ds row")
-        key = (_whole(r[0], len(SWITCH_TF) - 1), _whole(r[1], len(SWITCH_DS) - 1))
-        counts = [_whole(v, MAX_SWITCH_COUNT) for v in r[2:]]
-        if key in seen or not any(counts):
-            raise ValueError("switch ds row twice or empty")
-        seen.add(key)
-        per_tf[key[0]] += sum(counts)
-        out.append((key, counts))
+    for lenient, part in ((False, rows or []), (True, more or [])):
+        for r in part:
+            if not isinstance(r, list) or len(r) != 2 + _SWITCH_NB:
+                raise ValueError("switch ds row")
+            said = (_whole(r[0], len(SWITCH_TF) - 1), _whole(r[1], 255 if lenient else len(SWITCH_DS) - 1))
+            counts = [_whole(v, MAX_SWITCH_COUNT) for v in r[2:]]
+            if said in seen or not any(counts):
+                raise ValueError("switch ds row twice or empty")
+            seen.add(said)
+            per_tf[said[0]] += sum(counts)
+            key = said if said[1] < len(SWITCH_DS) else (said[0], 0)          # a state not known here: `unknown`
+            got[key] = [a + b for a, b in zip(got[key], counts)] if key in got else counts
     for tf in range(len(SWITCH_TF)):
         if per_tf[tf] > sum(sum(c) for k, c in cells if k[0] == tf):
             raise ValueError("switches ds total")
-    return out
+    return list(got.items())
 
 
 def _ds_names(rows: list, prefix: str) -> list[tuple[str, int]]:
@@ -717,17 +742,25 @@ def _scr_names(rows: list, prefix: str) -> list[tuple[str, int]]:
 
 def _eth_names(row: dict[str, Any]) -> list[tuple[str, int]]:
     """The day counters of a report that says `eth` (SWITCH_ETH): its cells' histograms as `eth:<on|off>:b<i>` (device
-    store on) and `eth:no-store:b<i>` (off), and its `ds` rows as `ethds:<on|off>:<ds>:all|over60`. None: no counter."""
+    store on) and `eth:no-store:b<i>` (off), of those the extended session's as `ethx:<side>:b<i>`, one
+    `eth:<side>:reports` for each side the report has a sample on, and its `ds` rows as `ethds:<on|off>:<ds>:all|over60`.
+    None: no counter."""
     if row.get("eth") is None:
         return []
     side = "on" if row["eth"] else "off"
     hist = {side: [0] * _SWITCH_NB, "no-store": [0] * _SWITCH_NB}
+    ext = {side: [0] * _SWITCH_NB, "no-store": [0] * _SWITCH_NB}
     store_i = _SWITCH_KEY.index("dev_store") - 2          # the cell key has no day / client
+    rth_i = _SWITCH_KEY.index("rth") - 2
     for key, counts in row["cells"]:
-        into = hist[side if key[store_i] else "no-store"]
+        k = side if key[store_i] else "no-store"
         for i, n in enumerate(counts):
-            into[i] += n
+            hist[k][i] += n
+            if not key[rth_i]:
+                ext[k][i] += n
     names = [(f"{SWITCH_ETH_PREFIX}{k}:b{i}", n) for k, h in hist.items() for i, n in enumerate(h) if n]
+    names += [(f"{SWITCH_ETH_EXT_PREFIX}{k}:b{i}", n) for k, h in ext.items() for i, n in enumerate(h) if n]
+    names += [(f"{SWITCH_ETH_PREFIX}{k}:reports", 1) for k, h in hist.items() if any(h)]
     for (_tf, d), counts in row.get("ds") or []:
         names.append((f"{SWITCH_ETH_DS_PREFIX}{side}:{SWITCH_DS[d]}:all", sum(counts)))
         if any(counts[_SWITCH_GOAL:]):
@@ -1791,6 +1824,16 @@ def named_counts(day_counters: dict[str, int], prefix: str, names: tuple[str, ..
         if name not in names or not b.startswith("b") or not b[1:].isdigit() or int(b[1:]) >= _SWITCH_NB:
             continue
         out.setdefault(name, [0] * _SWITCH_NB)[int(b[1:])] += int(n)
+    return out
+
+
+def eth_report_counts(day_counters: dict[str, int]) -> dict[str, int]:
+    """A day's `eth:<side>:reports` counters as {side: reports}: how many reports made up each side."""
+    out: dict[str, int] = {}
+    for side in SWITCH_ETH:
+        n = int(day_counters.get(f"{SWITCH_ETH_PREFIX}{side}:reports", 0) or 0)
+        if n:
+            out[side] = n
     return out
 
 

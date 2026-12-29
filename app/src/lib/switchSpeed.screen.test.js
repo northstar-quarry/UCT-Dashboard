@@ -203,6 +203,34 @@ export const scenarios = {
     expect(Object.keys(raw).sort()).toEqual(['cells', 'counters', 'ds', 'holds', 'scr', 'v'])
   }),
 
+  // (review of #6721) A `ds` row of a state a server does not know refuses the WHOLE report, and the page has forgotten
+  // the counts by then: in the minutes of a deploy and after a rollback of web, every report with the new state was lost
+  'a device-store state added after the base list rides under dsx and never in ds: a server from before it ignores the key and keeps the report': scene(async (m, pb, k) => {
+    // the base list: the 20 states a server from before 2026-12-29 knows, in its order; 'held:expired' is the first after it
+    expect(m.SWITCH_DS.slice(0, 20)).toEqual(['unknown', 'off:killed', 'off:stored-0', 'off:stored-other', 'off:rollout', 'off:metered',
+      'off:no-media', 'off:media-pointer', 'off:media-hover', 'off:media-width', 'off:media', 'no-worker', 'no-opfs', 'no-quota',
+      'starting', 'seeding', 'gap', 'ready', 'unserved', 'held:no-room'])
+    expect(m.SWITCH_DS.slice(20)).toEqual(['held:expired'])
+    m.setSwitchEnv({ store: true, ds: (tf) => (tf === 'D' ? 'held:expired' : 'ready') })
+    for (const [tf, sym] of [['D', 'AAA'], ['5', 'BBB']]) {            // a daily chart on an expired copy, an intraday one that serves
+      const x = k.member(tf)
+      const t0 = k.clickOn(document.body, () => m.switchObserver.press({}, G, sym, k.group(x)))
+      m.chartPainted(x.key, sym, 300, 'full')
+      await k.frame(t0 + 21)
+    }
+    const raw = m.takeSwitchCounts()
+    expect(raw.ds.map((r) => r[1]).sort()).toEqual([17, 20])           // the instrument: one list, both states
+    const field = pb.switchesField(raw)
+    expect(field.ds).toEqual(raw.ds.filter((r) => r[1] === 17))
+    expect(field.dsx).toEqual(raw.ds.filter((r) => r[1] === 20))
+    // ⛔ nothing in `ds` an older server would refuse
+    expect(field.ds.every((r) => r[1] < 20)).toBe(true)
+    // only a later state: no `ds` key at all; only base states: no `dsx` key
+    const onlyLater = pb.switchesField({ ...raw, ds: raw.ds.filter((r) => r[1] === 20) })
+    expect(['ds' in onlyLater, onlyLater.dsx]).toEqual([false, raw.ds.filter((r) => r[1] === 20)])
+    expect('dsx' in pb.switchesField({ ...raw, ds: raw.ds.filter((r) => r[1] === 17) })).toBe(false)
+  }),
+
   'a part that is not whole numbers in range, or too long, sends nothing at all; a report with neither sends neither': scene(async (m, pb, k) => {
     const raw = await k.full()
     for (const part of ['ds', 'scr']) {
@@ -221,10 +249,11 @@ export const scenarios = {
 
   'a report over the body cap of the server lets its optional splits go, ds then scr; the cells always ride': scene(async (m, pb) => {
     // the most a page can hold: 64 cells, 60 device-store rows and 11 screens, every count six digits long
-    const big = (ds, scr, counts = 11) => ({
+    const big = (ds, scr, counts = 11, later = 0) => ({
       v: 1, counters: [0, 0, 0, 0, 0, 0, 0],
       cells: Array.from({ length: 64 }, (_, i) => [i % 3, 1, i % 6, i % 6, 1, ...Array(counts).fill(100000)]),
-      ...(ds ? { ds: Array.from({ length: ds }, (_, i) => [i % 3, i % 20, ...Array(11).fill(100000)]) } : {}),
+      ...(ds || later ? { ds: [...Array.from({ length: ds }, (_, i) => [i % 3, i % 20, ...Array(11).fill(100000)]),
+        ...Array.from({ length: later }, (_, i) => [i % 3, 20, ...Array(11).fill(100000)])] } : {}),
       ...(scr ? { scr: Array.from({ length: scr }, (_, i) => [i, ...Array(11).fill(100000)]) } : {}),
     })
     /** What a hidden page sends for an instrument holding `counts`: the switches report's text. */
@@ -254,6 +283,15 @@ export const scenarios = {
     expect(Object.keys(noDs.switches).sort()).toEqual(['cells', 'counters', 'scr', 'v'])
     expect(noDs.switches.scr).toHaveLength(11)
     expect(noDs.bytes).toBeLessThanOrEqual(pb.MAX_BODY_BYTES)
+    // ...and the rows of the later states (`dsx`) stay when `ds` alone was too much: they give way second, the screens third
+    const laterKept = await sentBy(big(57, 11, 11, 3))
+    expect(Object.keys(laterKept.switches).sort()).toEqual(['cells', 'counters', 'dsx', 'scr', 'v'])
+    expect(laterKept.switches.dsx).toHaveLength(3)
+    // ...and they give way too when the cells with them are still over (16 counts a cell, three later rows, no screen)
+    expect(JSON.stringify(pb.switchesField(big(0, 0, 16, 3))).length + 60, 'NON-VACUITY: with them it would be refused').toBeGreaterThan(pb.MAX_BODY_BYTES)
+    const laterGone = await sentBy(big(0, 0, 16, 3))
+    expect(Object.keys(laterGone.switches).sort()).toEqual(['cells', 'counters', 'v'])
+    expect(laterGone.bytes).toBeLessThanOrEqual(pb.MAX_BODY_BYTES)
     // wider cells than the instrument makes (the transport's own bound is looser): still over with the screens, so they go too
     const cellsOnly = await sentBy(big(0, 11, 15))
     expect(Object.keys(cellsOnly.switches).sort()).toEqual(['cells', 'counters', 'v'])

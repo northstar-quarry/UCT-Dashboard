@@ -53,8 +53,14 @@ const SWITCH_MAX_HOLDS = 64
  *  3 timeframe classes x 21 states) and `scr` rows [screen, n0 .. n10] (SWITCH_SCREEN: 11 screens). */
 const SWITCH_MAX_DS_ROWS = 64
 const SWITCH_MAX_SCR_ROWS = 16
+/** ⛔ (review of #6721) THE STATES A SERVER FROM BEFORE 2026-12-29 KNOWS: the first SWITCH_DS_BASE names of
+ *  lib/switchSpeed SWITCH_DS (api/services/perf_beacon.py SWITCH_DS_BASE holds the same number, pinned equal). A `ds` row
+ *  of a state outside a server's list refuses the WHOLE report, and by then this page has forgotten those counts: in the
+ *  minutes of a deploy, and after a rollback of web, every report holding a new state was lost. A server ignores a key it
+ *  does not know, so the rows of every later state ride under their own key, `dsx`. A literal, not an import. */
+const SWITCH_DS_BASE = 20
 /** In this order they give way when a switches report would pass MAX_BODY_BYTES: the cells are the report. */
-const SWITCH_OPTIONAL_PARTS = ['ds', 'scr']
+const SWITCH_OPTIONAL_PARTS = ['ds', 'dsx', 'scr']
 const SWITCH_MAX_INT = 100000
 
 /** The body cap the server holds (api/services/perf_beacon.py MAX_BODY_BYTES): an interactions report is fitted under it. */
@@ -166,7 +172,8 @@ function wholeRows(rows, maxRows) {
  * The `switches` field, REBUILT from what the instrument handed over: `{ v, cells: [[int...]...], counters: [int...] }`
  * with every number a whole one in range, or undefined (nothing is sent) if anything at all is not. Never a
  * pass-through: a string, a float, an extra key or an oversized list cannot reach the report.
- * ⭐ (2026-12-29) `ds` AND `scr` RIDE TOO, rebuilt the same way, when the instrument hands them over. Until now this
+ * ⭐ (2026-12-29) `ds` AND `scr` RIDE TOO, rebuilt the same way, when the instrument hands them over (`ds` as two keys,
+ * `ds` and `dsx`: SWITCH_DS_BASE). Until now this
  * rebuild named neither, so the `ds` rows the instrument has counted since 2026-12-09 never left a page: the server's
  * device-store states and its held:no-room count were empty for every member, and read like "none".
  */
@@ -196,7 +203,12 @@ export function switchesField(raw) {
     if (raw[part] === undefined) continue
     const rows = wholeRows(raw[part], maxRows)
     if (!rows) return undefined
-    out[part] = rows
+    if (part !== 'ds') { out[part] = rows; continue }
+    // a state added after SWITCH_DS_BASE (the row's second number) goes under `dsx`: see there
+    const known = rows.filter((r) => r[1] < SWITCH_DS_BASE)
+    const later = rows.filter((r) => !(r[1] < SWITCH_DS_BASE))
+    if (known.length) out.ds = known
+    if (later.length) out.dsx = later
   }
   // (2026-12-29, optional) `eth`: 1 or 0 for the whole report (the extended-hours copies switched on for this device)
   if (raw.eth !== undefined) {

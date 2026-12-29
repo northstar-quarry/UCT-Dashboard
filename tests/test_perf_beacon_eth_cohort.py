@@ -8,9 +8,12 @@ counters, so the share under 60 ms can be read for the devices in the share agai
   E3  the digest: on / off / no-store, the rest `unknown`, summing to the day; the lines say it, with the "no room"
       words each side recorded
   E4  the cells, their buckets and the 60 ms share are what they are without it
+  E5  (review of #6721) for the comparison of the two sides: how many REPORTS made up each side, and each side's samples
+      of the extended session apart from its regular hours; the lines print both
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import datetime, timezone
 
@@ -89,7 +92,9 @@ def test_E2_samples_go_under_their_side_by_the_cells_device_store_and_ds_rows_be
     assert pb.record(_report(0, ds=ds_off, client="desktop"), ip="203.0.113.10", country_header="US", now=_T) == OK
     assert pb.record(_report(1, ds=ds_on, rig=True), ip="203.0.113.11", country_header="US", now=_T) == OK
     assert _names(store, "eth:") == {
-        "eth:on:b0": 3, "eth:on:b10": 1, "eth:off:b0": 3, "eth:off:b10": 1, "eth:no-store:b0": 4}
+        "eth:on:b0": 3, "eth:on:b10": 1, "eth:off:b0": 3, "eth:off:b10": 1, "eth:no-store:b0": 4,
+        "eth:on:reports": 1, "eth:off:reports": 1, "eth:no-store:reports": 2}
+    assert _names(store, "ethx:") == {}, "every sample here is of regular hours"
     assert _names(store, "ethds:") == {
         "ethds:on:held:no-room:all": 2, "ethds:on:held:no-room:over60": 1, "ethds:on:ready:all": 2,
         "ethds:off:no-quota:all": 1, "ethds:off:no-quota:over60": 1}
@@ -117,15 +122,17 @@ def test_E3_the_digest_names_each_side_and_the_rest_unknown_and_the_lines_say_it
         "on": {"held:no-room": {"switches": 2, "over_60": 1}, "ready": {"switches": 2, "over_60": 0}},
         "off": {"no-quota": {"switches": 1, "over_60": 1}}}
     said = fd.lines(dg)
-    assert said[6] == ("2026-12-09 by eth copies: unknown 83.3% of 6 (1 over) | no-store 100.0% of 4 (0 over)"
-                       " | off 75.0% of 4 (1 over) | on 75.0% of 4 (1 over);"
-                       " no room: on held:no-room 2 (1 over) | off no-quota 1 (1 over)")
-    assert ("; by eth copies: unknown 83.3% of 6 (1 over) | no-store 100.0% of 4 (0 over) | off 75.0% of 4 (1 over)"
-            " | on 75.0% of 4 (1 over); by screen: ") in fd.today_line(dg, _T)
-    # neither side recorded a "no room" word: the line ends at the shares; a day digested before the bit has no such line
-    assert fd.lines({**dg, "eth_ds": {"on": {"ready": {"switches": 2, "over_60": 0}}}})[6].endswith("| on 75.0% of 4 (1 over)")
+    shares = ("unknown 83.3% of 6 (1 over) | no-store 100.0% of 4 (0 over) in 2 reports"
+              " | off 75.0% of 4 (1 over) in 1 report | on 75.0% of 4 (1 over) in 1 report")
+    sessions = "on rth 75.0% of 4 (1 over) | off rth 75.0% of 4 (1 over)"
+    assert said[6] == f"2026-12-09 by eth copies: {shares}; no room: on held:no-room 2 (1 over) | off no-quota 1 (1 over)"
+    assert said[7] == f"2026-12-09 by eth copies and session: {sessions}"
+    assert f"; by eth copies: {shares}; by eth copies and session: {sessions}; by screen: " in fd.today_line(dg, _T)
+    # neither side recorded a "no room" word: the line ends at the shares; a day digested before the bit has no such lines
+    quiet = {**dg, "eth_ds": {"on": {"ready": {"switches": 2, "over_60": 0}}}}
+    assert fd.lines(quiet)[6].endswith("| on 75.0% of 4 (1 over) in 1 report")
     before = {**dg, "by": {k: v for k, v in dg["by"].items() if k != "eth"}}
-    assert not any(" by eth copies: " in s for s in fd.lines(before)) and len(fd.lines(before)) == len(said) - 1
+    assert not any(" by eth copies" in s for s in fd.lines(before)) and len(fd.lines(before)) == len(said) - 2
 
 
 def test_E4_the_cells_and_the_60_ms_share_are_what_they_are_without_it(store):
@@ -142,3 +149,35 @@ def test_E4_the_cells_and_the_60_ms_share_are_what_they_are_without_it(store):
     assert rows["browser"] == rows["desktop"] == [(0, *_counts(2), 1), (1, *_counts(3, 1), 1)]
     by_client = pb.field_switch_speed(1, now=_T)["by_day"][0]["by_client"]
     assert by_client["browser"] == by_client["desktop"]
+
+
+#: a device-store page's cell of the EXTENDED session (1 fast, 2 slow)
+EXT_CELL = [0, 1, 0, 2, 0, *_counts(1, 2)]
+
+
+def test_E5_reports_per_side_and_each_side_by_session(store):
+    for ip, eth, cells in (("203.0.113.9", 1, [ON_CELL, EXT_CELL]), ("203.0.113.10", 1, [EXT_CELL]),
+                           ("203.0.113.11", 0, [ON_CELL]), ("203.0.113.12", 0, [OFF_CELL])):
+        assert pb.record(_report(eth, cells=cells), ip=ip, country_header="US", now=_T) == OK
+    assert pb.record(_report(1, cells=[EXT_CELL], rig=True), ip="203.0.113.13", country_header="US", now=_T) == OK
+    assert {k: v for k, v in _names(store, "eth:").items() if k.endswith(":reports")} == {
+        "eth:on:reports": 2, "eth:off:reports": 1, "eth:no-store:reports": 1}, "a rig's report is on no side"
+    assert _names(store, "ethx:") == {"ethx:on:b0": 2, "ethx:on:b10": 4}
+    dg = fd.build_day(_DAY)
+    assert dg["eth_reports"] == {"on": 2, "off": 1, "no-store": 1}
+    on = dg["eth_session"]["on"]
+    assert on["rth"] == {"switches": 4, "under_60": 3, "over_60": 1, "under_60_pct": 75.0}
+    assert on["extended"] == {"switches": 6, "under_60": 2, "over_60": 4, "under_60_pct": 33.3}
+    assert on["rth"]["switches"] + on["extended"]["switches"] == dg["by"]["eth"]["on"]["switches"] == 10
+    assert dg["eth_session"]["off"]["extended"]["switches"] == 0
+    said = fd.lines(dg)
+    assert said[6] == ("2026-12-09 by eth copies: on 50.0% of 10 (5 over) in 2 reports | off 75.0% of 4 (1 over) in 1 report"
+                       " | no-store 100.0% of 2 (0 over) in 1 report")
+    assert said[7] == ("2026-12-09 by eth copies and session: on rth 75.0% of 4 (1 over) | on extended 33.3% of 6 (4 over)"
+                       " | off rth 75.0% of 4 (1 over)")
+    assert pb.eth_report_counts({"eth:on:reports": 3, "eth:purple:reports": 9, "scr:on:reports": 9}) == {"on": 3}
+    # the two lines hold fixed names and numbers only (tests/test_chart_field_digest.py D13 reads a day with no side)
+    words = set("by eth copies and session in report reports of over rth extended".split())
+    for token in re.split(r"[\s|;,=()%+]+", " ".join(said[6:8])):
+        bare = token.rstrip(":")
+        assert not bare or bare in pb.SWITCH_ETH or bare in words or re.fullmatch(r"[\d.:-]+", bare), f"not a fixed name: {token!r}"
