@@ -21,7 +21,7 @@ import { declareData } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
 import { unknownCallHint } from '../editor/jsErrorHint'
 import { DISCARD_EDITS } from './studioWords'
-import { CODE_WORDS, JS_CHECK_MS, fileNameOf } from './scriptCodeWords'
+import { CODE_WORDS, JS_CHECK_MS, fileNameOf, isNotDrawnNote } from './scriptCodeWords'
 import { useScriptReadNotes } from './useScriptReadNotes'
 import styles from './IndicatorStudio.module.css'
 
@@ -124,9 +124,13 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     const caret = from + piece.length + (also && also.at < from ? also.insert.length : 0)
     if (area) setTimeout(() => { try { area.focus(); area.setSelectionRange(caret, caret) } catch { /* the box left */ } }, 0)
   }, [text, type])
-  const status = !shown ? { state: runs ? 'valid' : 'invalid', text: runs ? CODE_WORDS.same : CODE_WORDS.broken }
+  // (2026-12-29) the chart ran this very program and drew nothing (its reason is the note below): never "drawn"
+  const notDrawn = unreadNotes.some(isNotDrawnNote)
+  const status = !shown ? (runs && notDrawn ? { state: 'invalid', text: CODE_WORDS.sameNotDrawn }
+    : { state: runs ? 'valid' : 'invalid', text: runs ? CODE_WORDS.same : CODE_WORDS.broken })
     : shown.state === 'invalid' && shown.plain ? { state: 'invalid', text: shown.message }
     : shown.state === 'invalid' ? { state: 'invalid', text: shown.hint ? `${cannotRun(shown.message)}. ${shown.hint}` : cannotRun(shown.message) }
+      : shown.state === 'applied' && notDrawn ? { state: 'invalid', text: CODE_WORDS.appliedNotDrawn }
       : shown.state === 'valid' || shown.state === 'applied' ? { state: 'valid', text: CODE_WORDS[shown.state] }
         : { state: 'checking', text: CODE_WORDS[shown.state] }
   // the line the run stopped on, marked in the editor while the text is still the text it was said of

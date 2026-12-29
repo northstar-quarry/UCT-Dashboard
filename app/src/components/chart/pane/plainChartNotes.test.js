@@ -9,7 +9,7 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { PLAIN_NOTES, plainNoteOf, TIER } from './plainChartNotes'
 import { CHART_CLOCK_WITHHELD, LISTING_LATER_NOTES, LISTING_UNVERIFIED_NOTE, TF_LIVE_FORMING_CODE, TF_LIVE_FORMING_SENTENCE,
-  dataFreshnessSentence, dataLateSentence, otherSymbolBeforeHeldSentence } from '../engine/ast/interpret'
+  dataFreshnessSentence, dataLateSentence, otherSymbolBeforeHeldSentence, REFUSALS, intradayHtfRefusal } from '../engine/ast/interpret'
 import { requirementNote, foldNotesForOutput, alertNoteForOutput, FOLD_NOTES } from '../engine/ast/parse'
 import { objectLossNote, withRenderDrops, notShownSentence, NOT_SHOWN, partlyNotComputableSentence, stoppedRunSentence,
   runHalfRefusedSentence, runtimeUnknownSentence } from '../engine/ast/objectLoss'
@@ -43,8 +43,10 @@ const idOf = (n) => (plainNoteOf(n) || {}).id
 const loss = (o) => objectLossNote({ verdict: 'partial', dropped: 5, attempted: 12, removes: [], readerNames: [], ...o })
 const stop = (guard, message = 'why') => runtimeRunStopOf({ compute: { kind: 'runtime', outputs: { a: 0 } } },
   withColumnErrors({}, { a: { guard, message } })).sentence
-const jsStop = (guard) => scriptRunStopOf({ compute: { kind: 'script', outputs: { a: 0 } }, plots: [{ key: 'a' }] },
-  withColumnErrors({}, { a: { guard, message: 'line 3' } }))
+const jsStop = (guard, message = 'line 3') => scriptRunStopOf({ compute: { kind: 'script', outputs: { a: 0 } }, plots: [{ key: 'a' }] },
+  withColumnErrors({}, { a: { guard, message } }))
+// (2026-12-29) a program's timeframe stop, from the engine's OWN clause (`intradayHtfRefusal`, the one decision)
+const jsTfStop = (code, base) => jsStop('interpret:timeframe', `${REFUSALS['interpret:timeframe']} ${intradayHtfRefusal(code, base)}.`).sentence
 const doc = (source) => memberPaneDefinition({ source, id: 'u_plain' }).definition.meta.disclosures
 
 /** [the table's id, the note as its producer writes it] */
@@ -118,6 +120,8 @@ const STOPS = [
   ['stop:js-slow', jsStop('script:deadline').sentence], ['stop:js-work', jsStop('script:work-limit').sentence],
   ['stop:js-memory', jsStop('script:memory').sentence], ['stop:js-mistake', jsStop('script:syntax').sentence],
   ['stop:js-error', jsStop('script:runtime').sentence], ['stop:js-start', jsStop('script:sandbox-unavailable').sentence],
+  ['stop:js-shorter-timeframe', jsTfStop('60', 'D')], ['stop:js-shorter-timeframe', jsTfStop('240', 'W')],
+  ['stop:js-shorter-timeframe', jsTfStop('30', '60')], ['stop:js-uneven-timeframe', jsTfStop('60', '45')],
 ]
 
 const every = [
