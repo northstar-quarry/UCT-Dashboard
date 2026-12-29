@@ -324,6 +324,8 @@ function GridChartCell({
   const [ctxMenu, setCtxMenu] = useState(null)
   const [ctxToast, setCtxToast] = useState(null)
   const closeCtx = useCallback(() => setCtxMenu(null), [])
+  // the menu holds one ticker's price: it closes with that ticker (ChartWidget's rule, 2026-12-29), also when the cell is emptied
+  if (ctxMenu && ctxMenu.sym !== sym) closeCtx()
   useEffect(() => {
     if (!ctxToast) return undefined
     const t = setTimeout(() => setCtxToast(null), ctxToast.length > 60 ? REFUSAL_MS : 1800)
@@ -334,6 +336,7 @@ function GridChartCell({
     const x = Math.min(p.clientX, window.innerWidth - 236)
     const y = Math.min(p.clientY, window.innerHeight - 186)
     setCtxMenu({
+      sym: shownRef.current,
       x: Math.max(6, x), y: Math.max(6, y),
       price: p.clickPrice, currentPrice: p.currentPrice, resetView: p.resetView,
       reportItem: p.reportItem || null,

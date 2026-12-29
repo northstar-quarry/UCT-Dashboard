@@ -2102,7 +2102,9 @@ function ChartToolbar({
             <UIcon name="bell" size={14} gold={false} strokeWidth={1.95} />
           </button>
           {alertPopoverOpen && currentSym && (
+            // one form per ticker (CreateAlertHost's rule): it fills in the level of the ticker it opened on, and kept it for the next
             <IndicatorAlertPopover
+              key={currentSym}
               sym={currentSym}
               onClose={() => setAlertPopoverOpen(false)}
               chartInstances={chartInstances}
