@@ -16,11 +16,13 @@ What it keeps true, forever, without anyone running a command:
 
 Status: <DATA_DIR>/screener_history_supervisor.json. Log of the child: <DATA_DIR>/screener_history_backfill.log.
 Kill switch: SCREENER_HISTORY_BACKFILL_ENABLED=0 on the worker (default on).
+Slower, or paused for some hours, without a deploy: <DATA_DIR>/screener_history_pace.txt (`pace`).
 Knobs: SCREENER_HISTORY_BACKFILL_WORKERS (`_workers`), SCREENER_HISTORY_BACKFILL_SINCE (2006-01-03),
 SCREENER_HISTORY_MEM_STOP (0.88 of the pod limit), SCREENER_HISTORY_TICK_S (21600 = 6 h idle re-check).
 """
 from __future__ import annotations
 
+import calendar
 import json
 import logging
 import os
@@ -58,6 +60,31 @@ def _status_path() -> str:
 
 def _log_path() -> str:
     return os.path.join(_data_dir(), "screener_history_backfill.log")
+
+
+def pace_path() -> str:
+    return os.path.join(_data_dir(), "screener_history_pace.txt")
+
+
+def pace(most: int, now: float | None = None) -> int:
+    """How many processes may work now, at most `most`: what the file at `pace_path()` says. No file: `most`.
+
+    A line is a number, or a UTC time and the number from then on (`2026-12-30T10:00Z 26`); the last line whose time has come
+    counts. 0 is a pause: the processes end and give their memory back (`asof_backfill._Paced`), and nothing is started. The
+    file outlives a deploy, so the hours another job needs for itself are written down once and hold.
+    ⛔ A line that cannot be read is a pause: whoever wrote it wanted less, not everything."""
+    now, out = time.time() if now is None else now, most
+    try:
+        with open(pace_path(), encoding="utf-8") as f:
+            for *since, n in filter(None, map(str.split, f)):
+                n, at = int(n), calendar.timegm(time.strptime(" ".join(since), "%Y-%m-%dT%H:%MZ")) if since else 0
+                if at <= now:
+                    out = max(0, min(most, n))
+    except FileNotFoundError:
+        return most
+    except (OSError, ValueError):
+        return 0
+    return out
 
 
 def read_status() -> dict:
@@ -363,6 +390,9 @@ def tick() -> float:
     if other_backfill_running():
         _save_status(state="waiting: another backfill is running")
         return 300.0
+    if not pace(1):
+        _save_status(state=f"paused by {pace_path()}")
+        return 60.0
     frac = memory_fraction()
     if frac is None and not read_status().get("mem_unknown_logged"):
         log.warning("[history-supervisor] pod memory limit unreadable: the memory guard is OFF on this pod")

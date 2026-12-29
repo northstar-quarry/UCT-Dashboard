@@ -30,11 +30,13 @@ import logging
 import multiprocessing
 import os
 import pickle
+import queue
 import shutil
 import tempfile
+import threading
 import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 
@@ -560,6 +562,81 @@ def _run_folder() -> str:
     return tempfile.mkdtemp(prefix=f"screener_history_{os.getpid()}_")
 
 
+#: How often a waiting piece looks at the pace again, and how often a pause is logged (a silent log reads as a hung run).
+PACE_LOOK_S, PAUSE_SAID_S = 5.0, 900.0
+
+
+class _Paced:
+    """The processes of a run: as many as `asof_supervisor.pace` allows at the moment. When that changes, the pieces in progress
+    end, the processes go and their memory with them, and the new number starts. At 0 nothing runs until it rises, and no work
+    is lost. (12-29: the worker makes the charts' copies at night, in the same 32 GB.)"""
+
+    def __init__(self, most: int):
+        self.most, self.size, self.pool, self.busy, self.said, self.over = most, 0, None, 0, 0.0, False
+        self.turn, self.line = threading.Condition(), queue.SimpleQueue()
+        self.hand = threading.Thread(target=self._hand_out, name="asof-backfill-pace", daemon=True)
+        self.hand.start()
+
+    def submit(self, fn, *args) -> Future:
+        piece = Future()
+        self.line.put((piece, fn, args))
+        return piece
+
+    def _hand_out(self) -> None:
+        while (item := self.line.get()) is not None:
+            piece, fn, args = item
+            try:
+                with self.turn:
+                    while not self.over and not self._room():
+                        self.turn.wait(PACE_LOOK_S)
+                    if self.over:
+                        return
+                    work = self.pool.submit(fn, *args)
+                    self.busy += 1
+            except Exception as e:                                     # noqa: BLE001 - a broken pool is the caller's to hear of
+                piece.set_exception(e)
+                continue
+            work.add_done_callback(lambda done, piece=piece: self._ended(done, piece))
+
+    def _room(self) -> bool:
+        from . import asof_supervisor
+        now = asof_supervisor.pace(self.most)
+        if now != self.size and not self.busy:
+            self._let_go()
+            if now:
+                self.pool = ProcessPoolExecutor(max_workers=now, mp_context=multiprocessing.get_context("spawn"))
+            log.info("[asof-backfill] %d processes (at most %d; %s)", now, self.most, asof_supervisor.pace_path())
+            self.size, self.said = now, time.monotonic()
+        if not self.size and time.monotonic() - self.said > PAUSE_SAID_S:
+            log.info("[asof-backfill] still paused by %s", asof_supervisor.pace_path())
+            self.said = time.monotonic()
+        return now == self.size and self.busy < now
+
+    def _ended(self, work: Future, piece: Future) -> None:
+        with self.turn:
+            self.busy -= 1
+            self.turn.notify_all()
+        if work.cancelled():
+            piece.cancel()
+        elif work.exception() is not None:
+            piece.set_exception(work.exception())
+        else:
+            piece.set_result(work.result())
+
+    def _let_go(self) -> None:
+        pool, self.pool = self.pool, None
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
+
+    def close(self) -> None:
+        with self.turn:
+            self.over = True
+            self.turn.notify_all()
+        self.line.put(None)
+        self.hand.join()
+        self._let_go()
+
+
 def run(since: int, until: int | None, *, workers: int, block: int, max_sessions: int | None,
         force: bool, dry_run: bool, upload: bool, rank_from_ibd: bool, lag_sessions: int = 0,
         keep_local: bool = True) -> dict:
@@ -611,7 +688,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
              len(todo), todo[0], todo[-1], len(universe), len(rs_targets), workers)
     folder = _run_folder()
     parts = _chunks(universe, NAMES_AT_ONCE)
-    pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
+    pool = _Paced(workers)
 
     def held_prices(s: int):
         """{TICKER: price} of the rows the day has already, of a build that knew what this one does; None: build all of it."""
@@ -667,7 +744,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
 
     try:
         _fmp_prefetch([t for t in universe if not statics[t]["is_etf"]])      # a fund files no statements
-        got = sum(pool.map(_w_statements, parts, [folder] * len(parts), range(len(parts))))
+        got = sum(f.result() for f in [pool.submit(_w_statements, ch, folder, n) for n, ch in enumerate(parts)])
         log.info("[asof-backfill] fundamentals read for %d of %d tickers", got, len(universe))
         # company market cap history (MCAP_V1, owner 12-03); off with SCREENER_HISTORY_MCAP_V1=0
         mcap_path = asof_mcap.snapshot(universe) if os.environ.get("SCREENER_HISTORY_MCAP_V1", "1") == "1" else None
@@ -700,7 +777,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
                     except asof_archive.StoreUnavailable as e:
                         log.warning("[asof-backfill] index write deferred: %s", e)
     finally:
-        pool.shutdown(wait=True, cancel_futures=True)
+        pool.close()
         shutil.rmtree(folder, ignore_errors=True)
     receipt["minutes"] = round((time.time() - t_start) / 60, 1)
     return receipt

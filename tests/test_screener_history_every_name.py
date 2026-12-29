@@ -6,8 +6,11 @@ the names it lacks are built, and what is ranked across the day is ranked again.
 import datetime
 import json
 import math
+import multiprocessing
+import os
 import sqlite3
 import threading
+import time
 from concurrent.futures import Future
 
 import pytest
@@ -171,6 +174,22 @@ def test_a_day_gets_every_name_and_keeps_what_it_had(market, monkeypatch):
     assert rows["NEWC"]["price"] == pytest.approx(market.series["NEWC"][DAYS.index(S2)]["c"], rel=1e-5)
     # what the old rows lacked is on all of them
     assert all("pct_vs_10wk" in rows[t] for t in ALL)
+
+
+def test_a_place_among_fewer_names_does_not_stay(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.change(S1, lambda rows: rows["OLDA"].update(rating_eps=99.0, rs_rating_ibd=1.0, rs_rating_pos=1.0, rs_rating_pos_n=2.0))
+    market.run()
+    row = B.rows_of(market.day(S1))["OLDA"]
+    assert "rating_eps" not in row                                           # it has no earnings: 99 came from the old day alone
+    assert row["rs_rating_ibd"] > 1.0 and row.get("rs_rating_pos_n") != 2.0
+
+
+def test_the_ratings_rank_the_curated_names_and_the_larger_companies_alone(market, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(AC, "rated", lambda rows, curated: seen.update(curated=curated) or set(rows))
+    market.run()
+    assert seen["curated"] == set(OLD)
 
 
 def test_a_kept_day_says_what_a_day_built_from_nothing_says(market, monkeypatch):
@@ -519,3 +538,168 @@ def test_a_rebuilt_day_has_the_report_still_to_come(market):
     market.run()
     rows = B.rows_of(market.day(S3))
     assert rows["OLDA"]["next_earnings_date"] == "2025-06-02" and "next_earnings_date" not in rows["NEWC"]
+
+
+# ── slower, or paused, without a deploy ──────────────────────────
+
+@pytest.fixture
+def pace_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    return tmp_path / "screener_history_pace.txt"
+
+
+def _utc(text):
+    return datetime.datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+def test_the_pace_is_what_the_file_says(pace_file):
+    assert sup.pace(26) == 26                                              # no file: full speed
+    for text, n in (("", 26), ("6\n", 6), ("0", 0), ("99", 26), ("-1", 0), ("6\n\n9\n", 9)):
+        pace_file.write_text(text)
+        assert sup.pace(26) == n, text
+    pace_file.write_text("2026-12-30T00:50Z 0\n2026-12-30T04:45Z 26\n2026-12-30T06:20Z 0\n2026-12-30T10:00Z 10\n")
+    for at, n in (("2026-12-30 00:49", 26), ("2026-12-30 00:50", 0), ("2026-12-30 04:44", 0), ("2026-12-30 04:45", 26),
+                  ("2026-12-30 06:20", 0), ("2026-12-30 09:59", 0), ("2026-12-30 10:00", 10), ("2027-01-05 00:00", 10)):
+        assert sup.pace(26, _utc(at)) == n, at
+
+
+def test_a_line_that_cannot_be_read_is_a_pause(pace_file):
+    for text in ("pause", "2026-12-30 10:00 26", "tomorrow 26", "2026-12-30T10:00Z", "2099-01-01T00:00Z many", "26\n2099-01-01T00:00 5"):
+        pace_file.write_text(text)
+        assert sup.pace(26) == 0, text
+
+
+def test_the_supervisor_starts_nothing_while_paused(pace_file, monkeypatch):
+    monkeypatch.setattr(sup, "other_backfill_running", lambda own_pid=None: False)
+    for name in ("_repair_and_coverage", "refresh_earnings", "run_child"):
+        monkeypatch.setattr(sup, name, lambda *a, name=name, **k: pytest.fail(f"{name} during a pause"))
+    pace_file.write_text("0")
+    assert 0 < sup.tick() <= 300 and sup.read_status()["state"].startswith("paused")
+    pace_file.unlink()
+    with pytest.raises(pytest.fail.Exception):
+        sup.tick()
+
+
+class _Pool:
+    """A process pool that finishes a piece when told to."""
+    all = []
+
+    def __init__(self, max_workers, **k):
+        self.size, self.pieces, self.closed = max_workers, [], False
+        _Pool.all.append(self)
+
+    def submit(self, fn, *a):
+        assert not self.closed
+        self.pieces.append((Future(), fn, a))
+        return self.pieces[-1][0]
+
+    def finish(self, n=1):
+        for f, fn, a in [p for p in self.pieces if not p[0].done()][:n]:
+            try:
+                f.set_result(fn(*a))
+            except Exception as e:                                     # noqa: BLE001
+                f.set_exception(e)
+
+    def open(self):
+        return sum(not f.done() for f, _, _ in self.pieces)
+
+    def shutdown(self, **k):
+        assert not self.open(), "closed with pieces in progress"
+        self.closed = True
+
+
+def _until(what):
+    end = time.monotonic() + 10
+    while not what():
+        assert time.monotonic() < end, "waited in vain"
+        time.sleep(0.005)
+
+
+@pytest.fixture
+def paced(monkeypatch):
+    allowed = {"n": 3}
+    _Pool.all = []
+    monkeypatch.setattr(B, "ProcessPoolExecutor", _Pool)
+    monkeypatch.setattr(B, "PACE_LOOK_S", 0.01)
+    monkeypatch.setattr(sup, "pace", lambda most: min(most, allowed["n"]))
+    pool = B._Paced(26)
+    yield pool, allowed, _Pool.all
+    allowed["n"] = 26
+    for p in _Pool.all:
+        p.finish(99)
+    pool.close()
+
+
+def test_no_more_pieces_at_once_than_the_pace_allows(paced):
+    pool, _, opened = paced
+    out = [pool.submit(lambda x: x * 2, i) for i in range(8)]
+    _until(lambda: opened and opened[0].open() == 3)
+    time.sleep(0.05)
+    assert len(opened) == 1 and opened[0].size == 3 and opened[0].open() == 3
+    for done in range(1, 9):
+        _until(lambda: opened[0].open() > 0)
+        opened[0].finish()
+        assert opened[0].open() <= 3
+    assert [f.result(10) for f in out] == [i * 2 for i in range(8)]       # each piece its own answer
+
+
+def test_a_pause_ends_the_processes_and_loses_nothing(paced):
+    pool, allowed, opened = paced
+    out = [pool.submit(lambda x: x, i) for i in range(6)]
+    _until(lambda: opened and opened[0].open() == 3)
+    allowed["n"] = 0
+    time.sleep(0.05)
+    assert not opened[0].closed                                            # pieces in progress end first
+    opened[0].finish(3)
+    _until(lambda: opened[0].closed)
+    time.sleep(0.05)
+    assert len(opened) == 1 and not any(f.done() for f in out[3:])        # nothing runs, and no process is there
+    allowed["n"] = 2
+    _until(lambda: len(opened) == 2 and opened[1].open() == 2)
+    assert opened[1].size == 2
+    opened[1].finish(2)
+    _until(lambda: opened[1].open() == 1)
+    opened[1].finish(1)
+    assert [f.result(10) for f in out] == list(range(6))
+
+
+def test_a_piece_that_fails_says_so_to_the_one_who_asked(paced):
+    pool, _, opened = paced
+    bad = pool.submit(lambda: 1 / 0)
+    _until(lambda: opened and opened[0].open() == 1)
+    opened[0].finish()
+    with pytest.raises(ZeroDivisionError):
+        bad.result(10)
+    opened[0].submit = lambda fn, *a: (_ for _ in ()).throw(RuntimeError("the pool is broken"))
+    with pytest.raises(RuntimeError, match="broken"):
+        pool.submit(int).result(10)
+
+
+def test_a_long_pause_is_logged_so_it_is_not_taken_for_a_hang(paced, monkeypatch, caplog):
+    pool, allowed, _ = paced
+    allowed["n"] = 0
+    monkeypatch.setattr(B, "PAUSE_SAID_S", 0.05)
+    assert B.PAUSE_SAID_S < sup._hang_s()
+    with caplog.at_level("INFO", logger=B.log.name):
+        pool.submit(int)
+        _until(lambda: sum("still paused" in r.getMessage() for r in caplog.records) >= 2)
+
+
+def test_real_processes_go_with_a_pause_and_come_back(monkeypatch):
+    allowed = {"n": 2}
+    monkeypatch.setattr(sup, "pace", lambda most: min(most, allowed["n"]))
+    monkeypatch.setattr(B, "PACE_LOOK_S", 0.05)
+    before = {p.pid for p in multiprocessing.active_children()}
+    pool = B._Paced(4)
+    try:
+        first = {f.result(60) for f in [pool.submit(os.getpid) for _ in range(6)]}
+        assert 1 <= len(first) <= 2 and os.getpid() not in first
+        allowed["n"] = 0
+        waiting = pool.submit(os.getpid)
+        _until(lambda: not {p.pid for p in multiprocessing.active_children()} - before)
+        assert not waiting.done()
+        allowed["n"] = 1
+        assert waiting.result(60) not in first
+    finally:
+        pool.close()
+    assert not {p.pid for p in multiprocessing.active_children()} - before

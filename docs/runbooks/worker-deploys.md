@@ -107,3 +107,12 @@ While no dates exist yet it waits for them (up to three failed tries, then build
 while the chart has its price; the names a day lacks are built, and what is ranked across the day is ranked again. About
 14 million rows in 5,267 days, newest days first, with 26 processes on the 32-core pod (`_workers`; each at low priority,
 one thread, 150 to 500 MB). A block's rows wait in `/tmp/screener_history_<pid>_*`, gone with the block or the pod.
+
+**Slower or paused, without a deploy: `/data/screener_history_pace.txt`.** A line is the number of processes, or a UTC time
+and the number from then on; the last line whose time has come counts, and no file means full speed. It is read all the time:
+the pieces in progress end (up to three minutes), the processes go and their memory with them, and the new number starts.
+0 is a pause: nothing is lost, the run goes on when the number rises, and the supervisor starts nothing meanwhile. The file
+outlives a deploy, so write the hours another job needs for itself and the end of them in one go:
+
+    2026-12-30T00:50Z 0
+    2026-12-30T10:00Z 26
