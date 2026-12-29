@@ -15,6 +15,9 @@ is read again for that column only. The newest year goes first, so a new column 
 picture and wrong for a signal: a formula or a test must read `screener_series`, which places it a session later.
 ⛔ A session with no value stays a gap. A column an old session does not hold begins later, and the answer says when.
 ⛔ THE GROUP IS TODAY'S: the median of the companies in that industry or sector now, not of those in it at the time.
+⛔ A REBUILT DAY'S MONEY IS SETTLED AS IT IS READ, by the past-day scan's own rule (`screener/asof_money.py`): the archive set
+every filing against that day's price, also one in another currency (TSMC at 0.98 times earnings) or one that counts another
+share than the one listed (Diageo at $243 billion).
 """
 from __future__ import annotations
 
@@ -302,13 +305,68 @@ def _weekly(days: List[int]) -> List[int]:
     return [i for i, w in enumerate(weeks) if i + 1 == len(weeks) or weeks[i + 1] != w]
 
 
+def _read(column: str, since: int) -> tuple:
+    """(the sessions held from that year on, `line(ticker)`: its value on each of them, NaN where the archive has none)."""
+    held = _panels_of(column)["panels"]
+    wanted = sorted(y for y in held if y >= since // 10000)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        panels = list(pool.map(lambda y: store._panel(column, y, held[y]), wanted))
+    if any(p is None for p in panels):
+        raise RuntimeError(f"a {column} panel could not be read")      # a missing year is a failure, never a gap
+
+    def line(ticker: str) -> np.ndarray:
+        parts = [(p.row(ticker), len(p.sessions)) for p in panels]
+        return np.concatenate([np.full(n, np.nan, dtype=np.float32) if r is None else r for r, n in parts]) \
+            if parts else np.array([], dtype=np.float32)
+    return [s for p in panels for s in p.sessions], line
+
+
+def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: int = 0, counts: bool = True) -> List[str]:
+    """Correct a money column's lines ({ticker: its value on each day}) in place, as a past-day scan corrects its rows; what
+    there is to say of it comes back. `counts`: also look at the count of shares behind each value (a median needs no such
+    care: a few companies a day are off)."""
+    from api.services.screener import asof_archive, asof_money, asof_scan
+    if column not in asof_money.MONEY:
+        return []
+    known, kept = asof_scan._today_statics(lines), asof_archive.kept_sessions()
+    rebuilt = np.array([d not in kept for d in days], dtype=bool)
+    abroad = [t for t in lines if column in asof_money.FILED and asof_money.CURRENCY in known.get(t, {})]
+    for t in abroad:
+        lines[t][rebuilt] = np.nan
+    if not counts:
+        return []
+    others = [t for t in lines if t not in abroad and asof_money.SHARES in known.get(t, {})
+              and (column in asof_money.OF_THE_COUNT | {"market_cap"} or asof_money.RECEIPT in known[t])]
+    sized = lines if column == "market_cap" or not others else _on(days, others, *_read("market_cap", since))
+    closes, recounted = asof_scan._closes(others, days), False
+    for t in others:
+        for i in np.flatnonzero(rebuilt & np.isfinite(sized[t])):
+            value = asof_money.recounted(float(sized[t][i]), closes.get((t, days[i])), known[t])
+            if value is not None:
+                lines[t][i], recounted = (value, True) if column == "market_cap" else (np.nan, recounted)
+    said = [asof_money.COUNT_NOTE] if recounted else []
+    named = [t for t in abroad if np.isfinite(lines[t]).any()]
+    if named:
+        who = ", ".join(named[:-1]) + " and " * (len(named) > 1) + named[-1]
+        first = date.fromisoformat(store._iso(min(kept)))
+        said.append(f"{who} report{'s' * (len(named) == 1)} in another currency, so this metric is only held "
+                    f"since {first:%b} {first.day}, {first.year}.")
+    return said
+
+
+def _on(days: List[int], tickers: List[str], held: List[int], line: Callable[[str], np.ndarray]) -> Dict[str, np.ndarray]:
+    """Another column's lines of those stocks, on these days."""
+    at = {s: i for i, s in enumerate(held)}
+    return {t: np.array([of[at[d]] if d in at else np.nan for d in days]) for t in tickers for of in (line(t),)}
+
+
 def _clean(values: np.ndarray, coded: bool) -> list:
     return [None if not np.isfinite(v) else (int(v) if coded else float(f"{v:.6g}")) for v in values]
 
 
 def history(column: str, symbols: Iterable[str], span: str = "5Y", group: Optional[str] = None,
             today: Optional[date] = None) -> dict:
-    """`{column, dates, series: [{symbol, values}], group, begins, weekly}`: one value per date, None where the archive
+    """`{column, dates, series: [{symbol, values}], group, begins, weekly, notes}`: one value per date, None where the archive
     holds none. The group is the first symbol's."""
     if column not in drawn_columns():
         raise HistoryRefused("That metric has no history to chart.")
@@ -330,43 +388,37 @@ def history(column: str, symbols: Iterable[str], span: str = "5Y", group: Option
     years = SPANS[span]
     since = 0 if years is None else int((date.fromordinal(today.toordinal() - round(years * 365.25))).strftime("%Y%m%d"))
     meta = _panels_of(column)
-    wanted = sorted(y for y in meta["panels"] if y >= since // 10000)
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        panels = [p for p in pool.map(lambda y: store._panel(column, y, meta["panels"][y]), wanted)]
-    if wanted and any(p is None for p in panels):
-        raise RuntimeError(f"a {column} panel could not be read")      # a missing year is a failure, never a gap
-    days = [s for p in panels for s in p.sessions]
+    days, line = _read(column, since)
     keep = [i for i, s in enumerate(days) if s >= since]
     weekly = years is None or years > DAILY_YEARS
     if weekly:
         last = set(_weekly(days))
         keep = [i for i in keep if i in last]
 
-    def line(ticker: str) -> np.ndarray:
-        parts = []
-        for p in panels:
-            r = p.row(ticker)
-            parts.append(r if r is not None else np.full(len(p.sessions), np.nan, dtype=np.float32))
-        return np.concatenate(parts)[keep] if parts else np.array([], dtype=np.float32)
+    shown = [days[i] for i in keep]
 
     def named(symbol: str) -> np.ndarray:
-        got = line(symbol)                       # a share class is held with a dash or a dot, by source
+        got = line(symbol)[keep]                 # a share class is held with a dash or a dot, by source
         for a, b in (("-", "."), (".", "-")):
             if not np.isfinite(got).any() and a in symbol:
-                got = line(symbol.replace(a, b))
+                got = line(symbol.replace(a, b))[keep]
         return got
 
     coded = column in store.READS and store.READS[column][0] != "num"
-    out = {"column": column, "span": span, "weekly": weekly, "dates": [store._iso(days[i]) for i in keep],
+    lines = {s: named(s) for s in syms}
+    notes = _settle(column, shown, lines, since)
+    out = {"column": column, "span": span, "weekly": weekly, "dates": [store._iso(d) for d in shown],
            "begins": store._iso(meta["begins"]) if meta["begins"] else None,
-           "series": [{"symbol": s, "values": _clean(named(s), coded)} for s in syms], "group": None}
+           "series": [{"symbol": s, "values": _clean(lines[s], coded)} for s in syms], "group": None, "notes": notes}
     if group and keep:
         key = (column, group, syms[0], span, today, tuple(sorted(meta["panels"].items())))
         with _LOCK:
             hit = _GROUP_CACHE.get(key)
         if hit is None:
             name, members = _group_members(syms[0], group)
-            rows = [r for r in (line(t) for t in members) if np.isfinite(r).any()]
+            theirs = {t: line(t)[keep] for t in members}
+            _settle(column, shown, theirs, counts=False)
+            rows = [r for r in theirs.values() if np.isfinite(r).any()]
             if name and len(rows) >= GROUP_MIN:
                 grid = np.vstack(rows)
                 n = np.isfinite(grid).sum(axis=0)

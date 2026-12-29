@@ -293,16 +293,20 @@ def _one_step(conn, sql, params=()):
     return r[0] if r else None
 
 
-def _today_statics() -> dict:
-    """{TICKER: {static column: value}} from today's screener rows, in one step."""
-    from . import snapshot_db
+def _today_statics(tickers=None) -> dict:
+    """{TICKER: {static column: value}} from today's screener rows (all, or just `tickers`), in one step, with
+    `asof_money`'s facts beside them."""
+    from . import asof_money, snapshot_db
     with sqlite3.connect(f"file:{snapshot_db.get_db_path()}?mode=ro", uri=True, timeout=30) as c:
         have = {r[1] for r in c.execute("PRAGMA table_info(screener_rows)")}
-        cols = [k for k in STATIC_COLUMNS if k in have]
-        raw = _one_step(c, f"SELECT json_group_object(ticker, json_array({', '.join(cols)})) FROM screener_rows")
+        cols = [k for k in dict.fromkeys((*STATIC_COLUMNS, *asof_money.READS)) if k in have]
+        raw = _one_step(c, f"SELECT json_group_object(ticker, json_array({', '.join(cols)})) FROM screener_rows"
+                        + ("" if tickers is None else " WHERE ticker IN (SELECT value FROM json_each(?))"),
+                        () if tickers is None else (json.dumps(list(tickers)),))
     out = {}
     for t, vals in (json.loads(raw) if raw else {}).items():
-        out[str(t).upper()] = {k: v for k, v in zip(cols, vals) if v is not None}
+        row = {k: v for k, v in zip(cols, vals) if v is not None}
+        out[str(t).upper()] = {**{k: v for k, v in row.items() if k in STATIC_COLUMNS}, **asof_money.facts(row)}
     return out
 
 
@@ -416,10 +420,11 @@ def history_columns(sess) -> set:
     return set(sess.columns) | set(STATIC_COLUMNS) | asof_columns.derivable(sess.columns)
 
 
-def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upto) -> dict:
-    """{ticker: {column: value}} for the columns the scan reads on one archived session: the session's own, today's
-    statics, and what `asof_columns.derive` works out from them (another session, today's classification)."""
-    from . import asof_archive, asof_columns
+def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upto, closes=None) -> dict:
+    """{ticker: {column: value}} for the columns the scan reads on one archived session: the session's own (the money of
+    foreign companies as `asof_money` corrects it), today's statics, and what `asof_columns.derive` works out from them
+    (another session, today's classification)."""
+    from . import asof_archive, asof_columns, asof_money
     need = set(spec_columns(spec))
     rows = {}
     for t in sess.tickers:
@@ -431,6 +436,7 @@ def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upt
             elif c in st:
                 r[c] = st[c]
         rows[t] = r
+    asof_money.settle(need, session, sess, statics, rows, closes)
     derived = need & set(asof_columns.QUERY_DERIVED)
     if derived:
         avail_set = set(avail)
@@ -441,8 +447,11 @@ def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upt
 
 
 def static_columns(spec: dict) -> list:
-    """The static (today's classification) columns a scan reads: all a past day needs from today's rows."""
-    return [c for c in spec_columns(spec) if c in STATIC_COLUMNS]
+    """All a past day needs from today's rows: the static (today's classification) columns a scan reads, and for one that
+    reads money `asof_money`'s facts."""
+    from . import asof_money
+    cols = spec_columns(spec)
+    return [*(c for c in cols if c in STATIC_COLUMNS), *(asof_money.FACTS if asof_money.MONEY & set(cols) else ())]
 
 
 def statics_for(spec: dict) -> dict:
@@ -454,11 +463,12 @@ def statics_for(spec: dict) -> dict:
             if any(k in cols for k in st)}
 
 
-def passing_on(spec: dict, session: int, statics: dict, avail: list) -> "list | None":
+def passing_on(spec: dict, session: int, statics: dict, avail: list, closes=None) -> "list | None":
     """(owner 2026-12-09: a Monitor column counting "the stocks that fit a scan I made, each day") the tickers passing
     the scan on one archived session, or None when that session is not archived or the scan reads a criterion that
     day does not hold. The same rows and WHERE as a past-day scan (`run`); no forward returns. `avail` = the
-    archived sessions, ascending (also the calendar here: no bars store needed, so the breadth runner can call it)."""
+    archived sessions, ascending (also the calendar here: no bars store needed, so the breadth runner can call it).
+    `closes`: `_closes` where there is a bars store, for `asof_money`."""
     from . import asof_archive
     import bisect
     if session not in set(avail):
@@ -470,12 +480,12 @@ def passing_on(spec: dict, session: int, statics: dict, avail: list) -> "list | 
     def calendar_upto(s: int, n: int) -> list:
         i = bisect.bisect_right(avail, s)
         return list(avail[max(0, i - n - 1):i])
-    return evaluate(spec, _rows_for(spec, session, sess, statics, avail, calendar_upto))
+    return evaluate(spec, _rows_for(spec, session, sess, statics, avail, calendar_upto, closes))
 
 
 def run(spec: dict, requested) -> dict:
     """The whole answer for one scan on one past day."""
-    from . import asof_archive, filters as scr_filters
+    from . import asof_archive, asof_money
     req = ymd_int(requested)
     if req < EARLIEST_YMD:
         raise ValueError(f"Pick a date on or after {ymd_text(EARLIEST_YMD)}.")
@@ -516,7 +526,8 @@ def run(spec: dict, requested) -> dict:
     need = set(spec_columns(spec))
     if need & {"optionable", "shortable"}:
         receipt["notes"].append(OPTIONS_NOTE)
-    rows = _rows_for(spec, session, sess, statics, avail, _calendar_upto)
+    receipt["notes"].extend(asof_money.notes(need, sess))
+    rows = _rows_for(spec, session, sess, statics, avail, _calendar_upto, _closes)
     tickers = evaluate(spec, rows)
     shown = tickers[:MAX_RESULT_ROWS]
     # what came next, measured from the ENTRY (T+1's close, `entry_session`), never the screened day's close: the
@@ -540,12 +551,7 @@ def run(spec: dict, requested) -> dict:
                "entry_session": ymd_text(entry),
                "entry_move_pct": round((base / screened - 1) * 100, 2) if (base and screened) else None}
         for c in need | {"price", "chg_pct_1d"}:
-            if c in sess.columns:
-                v = sess.value(c, t)
-            elif c in (rows.get(t) or {}):
-                v = rows[t][c]
-            else:
-                v = (statics.get(t) or {}).get(c)
+            v = rows[t].get(c) if c in need else sess.value(c, t)       # what the filter read, corrections and all
             if v is not None:
                 if ratio and isinstance(v, (int, float)) and c in PRICE_LEVEL_COLUMNS:
                     v = v * ratio
