@@ -26,6 +26,9 @@
 // `STATE_ERROR`, and that they still spell these exact strings is asserted
 // against the service's own source in `IndicatorAlertPopover.test.jsx`.
 
+import { useContext } from 'react'
+import { AuthContext } from '../../context/AuthContext'
+
 /** The states the service treats as "this alert is not doing its job". */
 export const ATTENTION_STATES = new Set(['needs_attention', 'error'])
 
@@ -34,32 +37,70 @@ export function alertNeedsAttention(alert) {
   return ATTENTION_STATES.has(alert && alert.state)
 }
 
+// ─── WHAT A MEMBER READS (UX audit 2026-12-27, finding 2) ───────────────────
+//
+// ⚰️ The line was `state_detail` VERBATIM, for everyone. The sweep writes that sentence for whoever debugs the
+// service, and a member read, in red under their alert: "runtime:server-engine-mismatch … (a deploy is in progress),
+// so nothing is computed) [gate:server-run]".
+//
+// ⛔ STILL NOT A PARAPHRASE. A sentence the sweep wrote in plain words ("No stored bars for AMD on 1h.") is shown as
+// it is: the server's diagnosis stays the one description of it. Only a sentence carrying ENGINE TEXT (below) is kept
+// from a member, who reads one of two fixed sentences instead; neither names a cause the server did not name. An
+// ADMIN reads the same line AND the server's own text under it, whole, so nothing the sweep diagnosed is lost.
+
+/** Marks of text only an engineer can use. ONE of them keeps the whole sentence from a member. */
+const ENGINE_MARKS = [
+  /\[gate:/,                                // a door's own attribution: `[gate:server-run]`
+  /\b[a-z][a-z-]*:[a-z][a-z0-9.-]*/,        // a guard or gate code: `runtime:server-engine-mismatch`
+  /\b[a-z0-9]+_[a-z0-9_]+\b/i,             // an identifier: `u_88083e00787b`, `rs_rating_history`, `New_York`
+  /\b[A-Z][A-Za-z]*(?:Error|Exception)\b/, // an exception's class name
+  /^Withheld:/,                             // a gate withholding the plot, said in the gate's own words
+]
+/** Longer than this is an operator's account of the fault, not a line under a row. */
+export const PLAIN_DETAIL_MAX = 140
+/** The server said the alert resumes without the member doing anything: a server-lane guard (`runtime:…`) or a
+ *  withheld plot (`alert_user_series.withheld_alert_detail`: "… This alert resumes when the value is computable."). */
+const RESUMES_RE = /^Withheld:|\bruntime:[a-z]|\bresumes when\b/
+
+export const FAULT_PAUSED = 'Paused for now: our servers cannot work this indicator out. It starts again as soon as they can.'
+export const FAULT_NOT_FIRING = 'This alert is not firing right now.'
+
+/** True when the sweep's sentence is not one a member can read. Pure. */
+export function isEngineText(detail) {
+  const text = typeof detail === 'string' ? detail.trim() : ''
+  return text.length > PLAIN_DETAIL_MAX || ENGINE_MARKS.some((re) => re.test(text))
+}
+
+/** The one line a member reads for a fault row: the sweep's own sentence when it is in plain words, else one of the
+ *  two fixed sentences. A fault with no recorded sentence is still told (`_set_state` can write one): silence there
+ *  is the failure this line exists to close. Pure. */
+export function memberFaultLine(detail) {
+  const text = typeof detail === 'string' ? detail.trim() : ''
+  if (!text) return FAULT_NOT_FIRING
+  if (!isEngineText(text)) return text
+  return RESUMES_RE.test(text) ? FAULT_PAUSED : FAULT_NOT_FIRING
+}
+
 /**
- * The row's lifecycle line — the server's own diagnosis, VERBATIM.
- *
- * ⛔ NEVER A PARAPHRASE. `state_detail` is written by the sweep after it re-runs
- * the compute and names the cause; a client-side summary ("this alert is
- * broken") would be a second, rotting description of a diagnosis the server
- * already wrote for this exact row.
- *
- * ⚠️ THE FALLBACK NAMES THE STATE RATHER THAN GUESSING A CAUSE. `_set_state` can
- * move a row to a fault state without a sentence, and a fault with no recorded
- * detail is still a fault the member must be told about — silence there is the
- * failure being closed.
- *
- * Renders `null` for a healthy row, so a caller can mount it unconditionally.
+ * The row's lifecycle line. Renders `null` for a healthy row, so a caller can mount it unconditionally.
  *
  * @param {{alert: object, className?: string}} props
  */
 export default function AlertStateLine({ alert, className }) {
+  const isAdmin = useContext(AuthContext)?.user?.role === 'admin'
   if (!alertNeedsAttention(alert)) return null
+  const raw = typeof alert.state_detail === 'string' ? alert.state_detail.trim() : ''
+  const line = memberFaultLine(raw)
+  // what the server recorded, for the admin: its sentence when the member's line is not that sentence, else nothing more
+  const more = isAdmin ? (raw && raw !== line ? raw : !raw ? `state: ${alert.state}` : '') : ''
   return (
     <span
       className={className}
       data-testid="alert-state-detail"
       data-state={alert.state}
     >
-      {alert.state_detail || `This alert is not firing (${alert.state}).`}
+      {line}
+      {more && <span data-testid="alert-state-raw" style={{ display: 'block', opacity: 0.75 }}>{more}</span>}
     </span>
   )
 }
