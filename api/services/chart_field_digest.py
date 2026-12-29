@@ -14,7 +14,8 @@ screen, a page from before the list: the day's histogram less the named screens)
 (perf_beacon SWITCH_REST: none / awake / resting, `unknown` likewise) and whether the EXTENDED-HOURS COPIES
 are switched on for the device (perf_beacon SWITCH_ETH: on / off among device-store pages, no-store, unknown likewise;
 `eth_ds`: the device-store states each side's reports recorded, for the "no room" words; `eth_reports`: how many reports
-made up each side; `eth_session`: each side in regular hours and in the extended session);
+made up each side; `eth_session`: each side in regular hours and in the extended session; `eth_from`: of each side, the
+charts that show extended hours by what they were drawn from, perf_beacon SWITCH_ETHP);
 the SLOWEST_N slowest switches; the switches counted under the device store's `held:no-room` state (#5113); and the day's
 no-sample counters.
   * THE SLOWEST. Nothing per switch is stored (perf_beacon keeps merged histograms only), so the slowest switches are
@@ -214,6 +215,12 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
     for side, hist in sorted(named_by["eth"].items()):
         ext = eth_ext.get(side) or [0] * _NB
         eth_session[side] = {"rth": _share([max(0, a - b) for a, b in zip(hist, ext)]), "extended": _share(ext)}
+    # (2026-12-29) ...and of each side the charts that show extended hours, by what they were drawn from: the share of the
+    # presses an extended-hours copy answered, beside the same charts on the devices without the copies
+    eth_from: Dict[str, dict] = {}
+    for name, hist in pb.named_counts(counters, pb.SWITCH_ETHP_PREFIX, pb.SWITCH_ETHP_KEYS).items():
+        side, frm, ses = name.split(":")
+        eth_from.setdefault(side, {}).setdefault(ses, {})[frm] = _share(hist)
     ds_at: Dict[tuple, Dict[str, int]] = {}
     for r in ds_rows:
         for i, n in enumerate(r["n"]):
@@ -257,7 +264,7 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
         "by": {d: {k: _share(v) for k, v in sorted(acc.items())} for d, acc in dims.items()},
         "slowest": slowest, "ds_over_60": [x for x in ds_over if x["over_60"]][:40],
         "eth_ds": pb.eth_ds_counts(counters),
-        "eth_reports": pb.eth_report_counts(counters), "eth_session": eth_session,
+        "eth_reports": pb.eth_report_counts(counters), "eth_session": eth_session, "eth_from": eth_from,
         "no_room": {"switches": sum(x["switches"] for x in no_room), "over_60": sum(x["over_60"] for x in no_room),
                     "by_client_tf": no_room, "devices": None},
         "counters": {k: counters.get(k, 0) for k in pb.SWITCH_COUNTERS},
@@ -386,6 +393,20 @@ def _eth_sessions(dg: Dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
+def _eth_from(dg: Dict[str, Any]) -> str:
+    """The charts that show extended hours, each side by session and by what they were drawn from ('' when none reported):
+    `copy` an extended-hours copy answered alone, `joined` one with a server answer on it by then, `none` no such copy."""
+    got = dg.get("eth_from") or {}
+    parts = []
+    for side in ("on", "off"):
+        for key, name in (("ext", "extended"), ("rth", "rth")):
+            by = (got.get(side) or {}).get(key) or {}
+            said = [f"{frm} {_part(by[frm])}" for frm in reversed(pb.SWITCH_ETHP) if (by.get(frm) or {}).get("switches")]
+            if said:
+                parts.append(f"{side} {name}: {', '.join(said)}")
+    return " | ".join(parts)
+
+
 def _no_room_words(dg: Dict[str, Any]) -> str:
     """The "no room" states each side of the extended-hours copies' switch recorded, or '' when neither recorded any."""
     said = []
@@ -432,6 +453,8 @@ def lines(dg: Dict[str, Any]) -> List[str]:
         out.insert(6, f"{day} by eth copies: {_eth_dim(dg)}{_no_room_words(dg)}")
         if _eth_sessions(dg):                       # ...and, once a side has reported, each side by session
             out.insert(7, f"{day} by eth copies and session: {_eth_sessions(dg)}")
+            if _eth_from(dg):                       # ...and what its extended charts were drawn from
+                out.insert(8, f"{day} extended charts drawn from: {_eth_from(dg)}")
     states: Dict[str, List[int]] = {}
     for r in dg.get("ds_over_60") or []:
         cur = states.setdefault(r["ds"], [0, 0])

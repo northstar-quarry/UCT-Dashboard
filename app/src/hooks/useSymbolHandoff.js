@@ -35,7 +35,7 @@ import * as legacyPrefetch from '../utils/prefetchBars'
 import * as storePrefetch from '../data/barStore/prefetch'
 import { BARSTORE } from '../components/chart/barStoreSwitch'
 import { COVER_ROWS } from '../data/barStore/coverRows'
-import { viewCacheTf, viewShowExtended } from '../utils/viewSession'
+import { viewCacheTf, viewShowExtended, viewShowOvernight } from '../utils/viewSession'
 import { isCurrentEnoughForPaint } from '../utils/marketSession'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from '../components/chart/timeframes'
 import { columnsReadyFor, whenColumnsReady, warmColumnsFor } from '../components/chart/engine/serverCompute'
@@ -97,7 +97,8 @@ onChartPaint(chartPainted)
 // kept only where the store is on and the account's chart shows them. ⛔ THE FUNCTION IS HANDED OVER, NEVER CALLED HERE:
 // the first call of ethSwitchOn() fixes its answer for the page load, and this line runs at module load, before the
 // app's own sign-in answer. The instrument calls it only as a report is built, after a press (switchSpeed._snapshot)
-setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))), eth: ethSwitchOn })
+// `ethp` (2026-12-29): what an extended chart was drawn from (extCopyOf), asked in its own paint pass; field data only
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))), eth: ethSwitchOn, ethp: DEVICE ? extCopyOf : null })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
@@ -154,6 +155,17 @@ export function peekDisplayable(sym, tf, { showExtended, viewWindow = null } = {
   if (BARSTORE) return storePrefetch.peekDisplayable(sym, tf, { showExtended, viewWindow })   // the store's status: context | current
   // The key the chart in this view reads ('60e' = 60m on the extended clock grid).
   return seriesDisplayable(memPeek(sym, viewCacheTf(tf)), tf)
+}
+
+/** paint identity -> its chart's view ref (`showExtended`): what extCopyOf reads, no other */
+const _viewOf = new WeakMap()
+/** (2026-12-29, field data only: lib/switchSpeed `ethp`) The chart painting under `member` drew `sym` at `tf`: what the
+ *  device's extended-hours copy had to do with it (prefetch extCopyIn), or null where no such copy can answer: a
+ *  regular-hours chart, the 24-hour view (its night bars are in no pack), a window at a date, D/W/M. */
+export function extCopyOf(member, sym, tf) {
+  const { showExtended, viewWindow } = sessOf(_viewOf.get(member)?.current.showExtended, member, tf)
+  if (viewWindow || viewShowOvernight() || !(showExtended ?? viewShowExtended())) return null
+  return storePrefetch.extCopyIn(sym, tf)
 }
 
 /** The pane's session option for (showExtended): a boolean, or a ref read now (see the hook's param).
@@ -655,7 +667,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
   if (!primeRef.current) primeRef.current = latestOnly((sym) => primeDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, viewRef.current.member, viewRef.current.tf)))
   // the decision's answer for this chart, by symbol (diagnostics: the record's `gate`)
   const gateRef = useRef(null)
-  useLayoutEffect(() => { viewRef.current = { tf, showExtended, member } })
+  useLayoutEffect(() => {
+    viewRef.current = { tf, showExtended, member }
+    if (DEVICE && member && typeof member === 'object') _viewOf.set(member, viewRef)
+  })
   useLayoutEffect(() => {
     if (!scoped) return undefined
     return whileBoardShown(layerBoard, () => registerMember(scope, group, memberIdRef.current, {
