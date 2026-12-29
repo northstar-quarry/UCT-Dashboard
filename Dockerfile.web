@@ -141,11 +141,11 @@ ARG VITE_PRESS_EARLY_FIT
 # (2026-12-28, the dates lane) unset = OFF; "1" = a held daily, weekly or monthly switch is shown when the device's whole
 # copy lands, not at the hold's 400 ms timer (the same file)
 ARG VITE_PRESS_WHOLE_COPY
-# (2026-12-29) unset = OFF; "1" = a hidden chart whose rows differ from the store's only in rows its regular-hours view
-# never draws swaps (app/src/components/chart/samePicture.js; docs/feature_flags.json)
+# (2026-12-30) ON IN CODE, so unset = ON; "0" = off for every browser that has not set its own key: a hidden chart whose
+# rows differ from the store's only in rows its regular-hours view never draws swaps (app/src/components/chart/samePicture.js; docs/feature_flags.json)
 ARG VITE_PRESS_SAME_PICTURE
-# (2026-12-29) unset = OFF; "1" = the same question for the extended view and for D / W / M, where every row is drawn (the
-# same file's wide rule; docs/feature_flags.json)
+# (2026-12-30) ON IN CODE, "0" = off, as above: the same question for the extended view and for D / W / M, where every
+# row is drawn (the same file's wide rule; docs/feature_flags.json)
 ARG VITE_PRESS_SAME_PICTURE_WIDE
 # (2026-12-29) unset = OFF; "1" = the long frame a hover's own hidden charts make does not hold the server's answer back past
 # the click, on a board of up to three charts (app/src/components/chart/pressBoard.js; docs/feature_flags.json)
