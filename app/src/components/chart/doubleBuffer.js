@@ -404,6 +404,9 @@ export function flipDecision(want, report, barsNow, view) {
   // refuses on 'tf' below). Not in change-date mode: an intraday replay reads a window per timeframe, its switch has its
   // own warm (prefetchReplayTimeframes), and a hidden chart is never proved against it here.
   if (want.press === 'tf' && want.cutoff) return { flip: false, why: 'tf-replay' }
+  // (2026-12-29) THE DATE-PRESS FORM (`want.press === 'date'`): the front's symbol, timeframe and session at the date the
+  // member typed (`want.anchor`: `date|width`). Never under a replay cutoff, never to the present (no anchor).
+  if (want.press === 'date' && (want.cutoff || !want.anchor)) return { flip: false, why: 'date-replay' }
   // (owner, 2026-11-27; it was F6's refusal of any replay) change-date mode: the hidden chart drew under the front's
   // cutoff, or it shows other bars than the switch would (StockChart cuts every bar after it; intraday reads its window)
   if ((want.cutoff || null) !== (report.cutoff || null)) return { flip: false, why: 'cutoff' }
@@ -530,6 +533,27 @@ export function viewParity(front, shadow, ctx = {}) {
   } else if (!near(spanOf(front.frame), spanOf(shadow.frame))) return 'view-zoom'
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
+}
+/**
+ * (2026-12-29; first written 2026-12-02) A DATE press: is the hidden chart the view Go gives? `want` = { date, width }, the
+ * anchor the widget now holds (dateBoxNav anchorFor, the function Go itself sets from). The FRONT is not at that date yet, so
+ * nothing of its frame is compared: an anchored chart frames ITS OWN rows at the date, before any lock or pin, and reads
+ * back the frame that gives (`anchorFrame`). Alike when the hidden chart holds that very anchor, sits at that frame, found the
+ * date in its rows (not `anchorEarliest`), and its rows reach the frame's left edge: viewParity's anchored branch, with the
+ * anchor Go set in place of the front's.
+ * ⛔ Never with the member's last-price line on (`priceLine`): Go's own chart hides it at a past date, the hidden one shows it
+ * wherever the newest close falls inside the view's prices. One line more is another picture (StockChart.typedDate P5).
+ */
+export function dateViewParity(front, shadow, want) {
+  const b = viewBlocked(front) || viewBlocked(shadow)
+  if (b) return b
+  if (front.priceLine || shadow.priceLine) return 'view-price-line'
+  if (!want || !want.date || !(want.width > 0)) return 'view-anchor'
+  if (!sameAnchor(want, shadow.anchor)) return 'view-anchor'
+  const af = shadow.anchorFrame
+  if (!af || shadow.anchorEarliest) return 'view-short'
+  if (!near(shadow.frame.fromRight, af.fromRight) || !near(shadow.frame.toRight, af.toRight)) return 'view-frame'
+  return shortOf(shadow) ? 'view-short' : 'ok'
 }
 /** The right-margin fraction of a plot `plotWidthPx` wide (chart/rightMargin.js lastCandlePos), or null. */
 function gapFracOf(plotWidthPx) {
@@ -792,7 +816,18 @@ export function retargetCommitsPlain() { return transitionsStarve() }
 try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
 /** (2026-12-06) a press applied the rest of a hidden pass's split in its own task (StockChart finishSplit). */
 export function noteSplitFinished() { _stats.splitFinished = (_stats.splitFinished || 0) + 1 }
+/** (2026-12-29, the typed date) What became of the dates typed on this page (`typedDate`): `drawn` on the hidden layer (`ms`: what
+ *  the last ones took), `dropped` (Enter or another key came before the drawing began), `held` by reason (never drawn: over the
+ *  page's budget, a view too wide, rows not in hand, no hidden chart). A swap, or its refusal, is a `press: 'date'` entry of
+ *  `log`; its `sinceReport` is how long before Enter the drawing was done. */
+export function noteTypedDate(what, x = null) {
+  const s = (_stats.typedDate ||= { drawn: 0, dropped: 0, held: {}, ms: [] })
+  if (what === 'held') s.held[x] = (s.held[x] || 0) + 1
+  else s[what] += 1
+  if (what === 'drawn' && Number.isFinite(x)) { s.ms.push(Math.round(x)); if (s.ms.length > 32) s.ms.shift() }
+}
 export function __resetDoubleBufferStatsForTests() {
+  delete _stats.typedDate
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
   _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
