@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "(2026-12-28) \"Show its table on my board\": a saved JavaScript indicator's table goes to the board through the board's one door, under the table's own key (planBoardPin -> planBoardTable), from the row of Your indicators the server lists as table-drawing. Each rule, broken on purpose.",
+  "about": "(2026-12-28) \"Show its table on my board\": a saved JavaScript indicator's table goes to the board through the board's one door, under the table's own key (planBoardPin -> planBoardTable), from the row of Your indicators and from the save receipt, where the server lists the indicator as table-drawing. Each rule, broken on purpose.",
   "mutants": [
     {
       "id": "TTB-1",
@@ -100,6 +100,51 @@
       "to": "          onClick={() => setBoardSaid(pinSentence(toBoard(tableKey)))}>{PIN_TABLE_LABEL}</button>",
       "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
       "expectRed": "the row behind it is not pressed"
+    },
+    {
+      "id": "TTB-12",
+      "mutant": "every receipt on a board offers a table door",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "  const tableKey = insight && typeof onShowOnBoard === 'function' && tableDefs.some((t) => t && t.def_id === insight.defId)",
+      "to": "  const tableKey = insight && typeof onShowOnBoard === 'function' && tableDefs.length >= 0",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.table.test.jsx --maxWorkers=2",
+      "expectRed": "does not list has no table door"
+    },
+    {
+      "id": "TTB-13",
+      "mutant": "the receipt's table door sends the output's key",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "setBoardSaid(pinSentence(onShowOnBoard(tableKey))) }}>{PIN_TABLE_LABEL}</button>",
+      "to": "setBoardSaid(pinSentence(onShowOnBoard(insight.column))) }}>{PIN_TABLE_LABEL}</button>",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.table.test.jsx --maxWorkers=2",
+      "expectRed": "sends the table"
+    },
+    {
+      "id": "TTB-14",
+      "mutant": "a table-only indicator's answer is never said",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "      {(canBoard || tableKey) && boardSaid && <p role=\"status\"",
+      "to": "      {canBoard && boardSaid && <p role=\"status\"",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.table.test.jsx --maxWorkers=2",
+      "expectRed": "plots nothing and only draws a table"
+    },
+    {
+      "id": "TTB-15",
+      "mutant": "the receipt asks for the table list with no board",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "  const tableDefs = useIndicatorTableCatalog(!!receipt && typeof onShowOnBoard === 'function', { fresh: true })",
+      "to": "  const tableDefs = useIndicatorTableCatalog(!!receipt, { fresh: true })",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.table.test.jsx --maxWorkers=2",
+      "expectRed": "with no board door the list is not asked"
+    },
+    {
+      "id": "TTB-16",
+      "mutant": "the receipt asks for the table list with no receipt",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "  const tableDefs = useIndicatorTableCatalog(!!receipt && typeof onShowOnBoard === 'function', { fresh: true })",
+      "to": "  const tableDefs = useIndicatorTableCatalog(typeof onShowOnBoard === 'function', { fresh: true })",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.table.test.jsx --maxWorkers=2",
+      "expectRed": "with no receipt nothing is asked"
     }
   ]
 }

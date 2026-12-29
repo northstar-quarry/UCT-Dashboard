@@ -123,8 +123,8 @@
       "id": "SOB-14",
       "mutant": "an empty answer line is shown",
       "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
-      "from": "      {canBoard && boardSaid && <p role=\"status\"",
-      "to": "      {canBoard && <p role=\"status\"",
+      "from": "      {(canBoard || tableKey) && boardSaid && <p role=\"status\"",
+      "to": "      {(canBoard || tableKey) && <p role=\"status\"",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/SaveReceipt.insight.test.jsx --maxWorkers=2",
       "expectRed": "no empty line"
     },
