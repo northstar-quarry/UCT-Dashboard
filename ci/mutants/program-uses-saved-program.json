@@ -99,7 +99,7 @@
       "from": "            now_hash = (copy_for_script(src, str(pin.get(\"output\")))[\"tree_hash\"] if of_program",
       "to": "            now_hash = (copy_for_script(src, str(pin.get(\"output\")))[\"tree_hash\"] if False",
       "rail": "tests/test_script_uses.py",
-      "expectRed": "programs_pin_is_told_and_updated"
+      "expectRed": "pin_of_a_saved_program_is_told_and_updated"
     },
     {
       "id": "PUP-12",

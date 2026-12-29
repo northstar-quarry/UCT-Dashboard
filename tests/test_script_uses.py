@@ -488,7 +488,7 @@ def test_the_stores_check_of_a_programs_copy_is_its_text_its_settings_and_their_
     assert du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 3, "on": True}) != du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 3})
 
 
-def test_a_programs_pin_is_told_and_updated_as_a_formulas_is(store):
+def test_a_pin_of_a_saved_program_is_told_and_updated_as_a_formulas_is(store):
     ud.save(USER, BASE, base_program())
     (use,) = pins([{"alias": "base", "name": "Scaled close"}])["uses"]
     ud.save(USER, PROG, program([use], source=OVER))
