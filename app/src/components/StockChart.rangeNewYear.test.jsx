@@ -85,6 +85,8 @@ vi.mock('lightweight-charts', async (importOriginal) => {
       ts.barSpacing = Math.max(ts.opts.minBarSpacing > 0 ? ts.opts.minBarSpacing : 0.5, ts.W / (to - from + 1))
       ts.rightOffset = to - ts.base
     },
+    // (absent, as in the library without the build's edit: the proxy below answers any name it does not hold with an empty function)
+    setVisibleLogicalRangeNow: undefined,
     getVisibleLogicalRange: () => range(),
     getVisibleRange: () => null, setVisibleRange: () => {}, fitContent: () => {},
     scrollToPosition: (p) => { ts.rightOffset = p }, scrollPosition: () => ts.rightOffset,
