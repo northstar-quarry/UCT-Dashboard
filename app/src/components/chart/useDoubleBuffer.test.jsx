@@ -641,7 +641,7 @@ describe('useDoubleBuffer', () => {
   })
 
   // ⭐ (2026-12-29, the chart-speed sprint) H23: THE DOOR TAKES THE PROOFS THE NORMAL SWITCH PAINTS A SHORT SET ON (shadowWhole
-  // shadowProvedWhole). A young stock's whole copy, and an answer that states its first row, make the deep join unnecessary,
+  // wholeWithoutJoin). A young stock's whole copy, and an answer that states its first row, make the deep join unnecessary,
   // so `historyComplete` stayed false for all of them: 40 of 86 monthly and 22 of 89 weekly presses of one run refused.
   // `held.complete` is false in every case here: the old proof alone refuses each of them.
   const monthly = (i) => ({ t: 1_000_000 + i * 60, o: 10 + i, h: 12 + i, l: 9 + i, c: 11 + i, v: 1000 + i })

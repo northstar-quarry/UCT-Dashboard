@@ -39,14 +39,14 @@ import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor } from './useBarSnapshotBars'
 // (2026-12-21) the flip's "nothing more is coming" rule and the window a report read live in ./shadowWhole, which the
 // pane's typed device lane (pane/ChartPane `covers`) asks too: ONE rule for the lane that names and the flip that shows
-import { shadowWhole, shadowProvedWhole, intradayWhole, reportWindow } from './shadowWhole'
+import { shadowWhole, wholeWithoutJoin, intradayWhole, reportWindow } from './shadowWhole'
 export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
 import { pressFreshenOn } from './pressSwitch'
 import { swapLayerDom } from './boardLayer'
-import { heldRows, deviceHold, savedHold } from '../../data/barStore/prefetch'
+import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
@@ -462,8 +462,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
-    // the first bar) and draws exactly what the hidden chart shows. Only when (1) its history is PROVED whole (./shadowWhole
-    // shadowProvedWhole: the proofs the normal switch paints a short set on; never a partial, failed or pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press (nor a timeframe press, once #3033 brings them back).
+    // the first bar) and draws exactly what the hidden chart shows. Only when (1) its history is PROVED whole (the
+    // store's historyComplete: a sealed deep join or a lake load that took every older piece; or, 2026-12-29, the normal
+    // switch's proofs that no join is needed, ./shadowWhole wholeWithoutJoin; never a partial, failed or pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press (nor a timeframe press, once #3033 brings them back).
     // (2) needs no second check: viewParity answers its FIRST difference and 'view-short' is its LAST check on the
     // unanchored path (blocked views, locks, the lock's frame or the zoom are all decided before it), so a 'view-short'
     // there means every other part matched (doubleBuffer.test.js pins that order).
@@ -471,7 +472,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // chart short of its frame at another timeframe is not what the switch would draw (useDoubleBuffer.tfFlip T5e)
     if (!d.flip && d.why === 'view-short' && report && !tfPress && !anch && !cut && BARSTORE) {
       try {
-        if (shadowProvedWhole(report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep

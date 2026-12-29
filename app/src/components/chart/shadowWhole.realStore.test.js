@@ -1,5 +1,5 @@
 // ⭐ (2026-12-29, the chart-speed sprint) THE SWAP'S PROOF THAT A YOUNG STOCK'S CHART IS ITS WHOLE CHART, OVER THE REAL STORE
-// (shadowWhole shadowProvedWhole). The door asked `historyComplete` alone, and the real store never sets that for the two
+// (shadowWhole wholeWithoutJoin). The door asked `historyComplete` alone, and the real store never sets that for the two
 // usual cases, because neither needs the deep join it stands for: a device copy that is the whole series, and a server answer
 // that states the series' first row. Here the real registry, reducer, persist, network and prefetch run over a fake request
 // and a fake device; useDoubleBuffer.test.jsx H23 pins what the door does with the answer.
@@ -8,7 +8,7 @@
 //   S3 CONTROL the same answer without the statement, or naming an older row: not proved while the history is due
 //   S4 CONTROL the deep history failed / answered partial: not due any more, and not proved
 //   S5 CONTROL a saved copy deeper than one cover page: nothing is "due", its history is still out: not proved
-//   S6 the deep join itself (historyComplete), as before
+//   S6 the deep join itself: historyComplete, as before, and nothing here contradicts it
 //   S7 a young intraday name whose answer states its first row: proved; a saved copy whose lake load failed: not, although
 //      `shadowWhole` says nothing more is coming
 //   S8 the 35 rows drawn, then 60 older ones join before the press: the swap's bars check refuses the drawing
@@ -29,7 +29,7 @@ vi.mock('../../data/barStore/prefetch', async (orig) => ({
   ...Object.fromEntries(['heldRows', 'lakePending', 'deepPending', 'deepUnavailable', 'historyComplete', 'deviceWhole', 'holdsWholeSeries']
     .map((k) => [k, (...a) => W.pf[k](...a)])),
 }))
-const { shadowProvedWhole, shadowWhole } = await import('./shadowWhole')
+const { wholeWithoutJoin, shadowWhole } = await import('./shadowWhole')
 
 const NOW = Date.UTC(2026, 10, 21, 17, 0)                 // Sat 2026-11-21 12:00 ET: nothing forms
 const unix = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000
@@ -95,8 +95,8 @@ describe("a short chart that is the symbol's whole chart, proved as the normal s
       expect(w.report().bars.length, 'NON-VACUITY: the copy landed').toBe(COUNT[tf])
       expect(W.pf.deviceWhole('YNG', tf)).toBe(true)
       expect(W.pf.historyComplete('YNG', tf), 'the old proof alone').toBe(false)
-      expect(shadowProvedWhole(w.report())).toBe(true)
-      expect(shadowProvedWhole({ ...w.report(), anchor: '2026-01-02|120' }), 'never at a date').toBe(false)
+      expect(wholeWithoutJoin(w.report())).toBe(true)
+      expect(wholeWithoutJoin({ ...w.report(), anchor: '2026-01-02|120' }), 'never at a date').toBe(false)
     })
     it(`S2 ${tf}: a server answer that states the first row it holds, the deep history still out`, async () => {
       const rows = periods(tf, COUNT[tf])
@@ -104,7 +104,7 @@ describe("a short chart that is the symbol's whole chart, proved as the normal s
       const off = await ask(w, tf)
       expect(w.report().bars.length, 'NON-VACUITY: the answer landed').toBeGreaterThanOrEqual(COUNT[tf] - 1)
       expect(W.pf.historyComplete('YNG', tf), 'the old proof alone').toBe(false)
-      expect(shadowProvedWhole(w.report())).toBe(true)
+      expect(wholeWithoutJoin(w.report())).toBe(true)
       off()
     })
     it(`S3 CONTROL ${tf}: no statement, or one that names an older row: not proved while the history is due`, async () => {
@@ -114,7 +114,7 @@ describe("a short chart that is the symbol's whole chart, proved as the normal s
         const off = await ask(w, tf)
         expect(w.report().bars.length).toBeGreaterThan(0)
         expect(W.pf.deepPending('YNG', tf), 'NON-VACUITY: due').toBe(true)
-        expect(shadowProvedWhole(w.report()), `${state}`).toBe(false)
+        expect(wholeWithoutJoin(w.report()), `${state}`).toBe(false)
         off()
       }
     })
@@ -126,7 +126,7 @@ describe("a short chart that is the symbol's whole chart, proved as the normal s
     const off = await ask(w, 'M')
     expect(W.pf.deepPending('YNG', 'M'), 'NON-VACUITY: nothing is due now').toBe(false)
     expect(W.pf.deepUnavailable('YNG', 'M')).toBe(true)
-    expect(shadowProvedWhole(w.report())).toBe(false)
+    expect(wholeWithoutJoin(w.report())).toBe(false)
     off()
   })
 
@@ -141,16 +141,16 @@ describe("a short chart that is the symbol's whole chart, proved as the normal s
     expect(w.report().bars.length, 'NON-VACUITY: the saved copy landed').toBeGreaterThan(dateCoverMaxFor('D'))
     expect(W.pf.deepPending('YNG', 'D')).toBe(false)
     expect(shadowWhole(w.report()), "NON-VACUITY: the switch's own exemption speaks for it").toBe(true)
-    expect(shadowProvedWhole(w.report())).toBe(false)
+    expect(wholeWithoutJoin(w.report())).toBe(false)
     off()
   })
 
-  it('S6 the sealed deep join proves it, as before', async () => {
+  it('S6 the sealed deep join: both agree', async () => {
     const rows = periods('M', 35)
     const w = page({ rows, history: () => ({ ticker: 'YNG', tf: 'M', sealed: true, last_sealed: '2026-10-01', bars: rows.slice(0, -1).map(bar) }) })
     const off = await ask(w, 'M')
     expect(W.pf.historyComplete('YNG', 'M')).toBe(true)
-    expect(shadowProvedWhole(w.report())).toBe(true)
+    expect(wholeWithoutJoin(w.report())).toBe(true)
     off()
   })
 
@@ -198,7 +198,7 @@ describe('intraday: the proof is the series\' first row, never "nothing more is 
       await run(100)
       expect(w.report().bars.length, 'NON-VACUITY: the answer landed').toBe(40)
       expect(shadowWhole(w.report()), 'NON-VACUITY: nothing more is due').toBe(true)
-      expect(shadowProvedWhole(w.report())).toBe(stated)
+      expect(wholeWithoutJoin(w.report())).toBe(stated)
       off()
     })
   }
