@@ -28,6 +28,8 @@ from api.services import ffseed, ffseed_format as fmt, ffseed_served as sv
 from tests.test_ffseed import _ALL, _eth_day, _fake_read, _trading_days
 
 REPO = Path(__file__).resolve().parents[1]
+_DAILY_FINAL = sv.daily_final                                     # (the real one: the autouse fixture stands in for it)
+_RECORD_ROWS = sv._record_rows                                    # (the real one: a test that slows it wraps this)
 ASOF = date(2026, 11, 18)
 NIGHT = datetime(2026, 11, 19, 4, 0, tzinfo=timezone.utc)        # 23:00 ET: closed, outside the overlap window
 DAYS = [d for d in _trading_days(date(2026, 11, 2), 13) if d <= ASOF]
@@ -35,8 +37,10 @@ DEPTH = 200                                                       # 5m bars a sy
 
 
 @pytest.fixture(autouse=True)
-def _offline(monkeypatch):
-    """No test here reaches a vendor, R2 or the door; the switch and its knobs start unset."""
+def _offline(monkeypatch, tmp_path):
+    """No test here reaches a vendor, R2 or the door; the switch and its knobs start unset; the worker's volume (where
+    a published pack leaves its sidecar) is this test's own folder."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     def _no_vendor(session_iso):
         raise RuntimeError("offline in tests")
     monkeypatch.setattr(ffseed, "_massive_split_rows", _no_vendor)
@@ -47,8 +51,10 @@ def _offline(monkeypatch):
     def _no_door(path):
         raise AssertionError(f"a test reached the real door: {path}")
     monkeypatch.setattr(sv, "_http_get", _no_door)
+    # bars-api's daily of the session has been final since long before any read here (its own tests: F)
+    monkeypatch.setattr(sv, "daily_final", lambda asof: (None, 0.0))
     for k in ("FFSEED_SERVED", "FFSEED_SERVED_TFS", "FFSEED_SERVED_BUDGET_S", "FFSEED_SERVED_PACE", "FFSEED_SERVED_BASE",
-              "FFSEED_DEPTH_D"):
+              "FFSEED_SERVED_PREOPEN_S", "FFSEED_DEPTH_D"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("FFSEED_DEPTH_5", str(DEPTH))
 
@@ -113,11 +119,11 @@ def _factory(door, how="on", **kw):
     return served
 
 
-def _five(mult=1.0, days=DAYS, vol=None, skip=()):
-    """A 5m series as the store serves it (04:00-20:00 ET), prices scaled by `mult`."""
+def _five(mult=1.0, days=DAYS, vol=None, skip=(), step=5):
+    """A 5m series (`step`: another timeframe's) as the store serves it (04:00-20:00 ET), prices scaled by `mult`."""
     out = []
     for d in days:
-        for b in _eth_day(d, 5):
+        for b in _eth_day(d, step):
             if b["t"] in skip:
                 continue
             out.append({"t": b["t"], "o": round(b["o"] * mult, 4), "h": round(b["h"] * mult, 4),
@@ -129,13 +135,19 @@ def _rth(rows, n=DEPTH):
     return ffseed.select_window(rows, "5", n, int(ASOF.strftime("%Y%m%d")))
 
 
-def _world(names=("AAA", "BBB", "CCC")):
+def _world(names=("AAA", "BBB", "CCC"), shared=False):
     """The worker's 5m rows of `names`, and a door that answers the same rows with another volume (so every record
-    differs from the worker's and is taken unless a test says otherwise)."""
-    table = {(s, "5"): _five() for s in names}
+    differs from the worker's and is taken unless a test says otherwise).
+    `shared` (a many-symbol test): every symbol's series is ONE list of rows, the worker's and the door's. 60 symbols
+    of their own rows are 150 MB of dicts a world, and the pytest process's high-water mark is what the pack children
+    of tests/test_ffseed_parallel.py report as their own (ru_maxrss is carried across fork / exec): run after these
+    tests in one process, that file's 512 MB bound read 775 MB (2026-12-28). A test that shares must not change a row
+    in place; replacing a symbol's whole series is fine."""
+    mine, theirs = _five(), _five(vol=4321)
+    table = {(s, "5"): mine if shared else _five() for s in names}
     door = Door()
     for s in names:
-        door.rows[(s, "5")] = _five(vol=4321)
+        door.rows[(s, "5")] = theirs if shared else _five(vol=4321)
     return table, door
 
 
@@ -824,7 +836,7 @@ def test_R13_a_stale_marked_answer_is_never_taken_it_is_read_again_until_one_is_
     r = _reader(Door(latency=0.0), [("5", "AAA")])
     _status, headers, body = _ok(_bars(), stale=True)
     r.stop("closed")
-    r._finish(("5", "AAA", 0), r._parse(body, headers, "5"))
+    r._finish(("5", "AAA", 0, sv.FULL), r._parse(body, headers, "5"))
     assert r.answer("5", "AAA").why == "stale" and r._later == []
 
 
@@ -852,10 +864,11 @@ def test_R15_the_packs_are_read_where_the_most_bars_differ_first_whatever_order_
     by_tf = {tf: [f"B{tf}", f"A{tf}"] for tf in ("1", "5", "15", "30", "60", "D")}       # the build's order
     run = sv.Run(ASOF, "B", by_tf, how="dry", order=lambda a, s: sorted(s),
                  fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, threads=0)
-    assert run.reader.eta("60") == 2 / 5 and run.reader.eta("D") == (2 + 2 * 2) / 5      # a daily read is two GETs
+    # (the daily first: FFSEED_SERVED_ORDER's default, `sv.ORDER`; then the intraday packs where the most bars differ)
+    assert run.reader.eta("D") == 2 * 2 / 5 and run.reader.eta("60") == (2 * 2 + 2) / 5  # a daily read is two GETs
     assert run.reader.eta("1") == (5 * 2 + 2 * 2) / 5 and run.reader.eta("W") == 0.0
     run.reader.wait("1", 1e9)
-    assert [(c[2], c[1]) for c in door.calls] == [(tf, s) for tf in ("60", "D", "30", "15", "5", "1")
+    assert [(c[2], c[1]) for c in door.calls] == [(tf, s) for tf in ("D", "60", "30", "15", "5", "1")
                                                   for s in (f"A{tf}", f"B{tf}")]
     assert run.reader.eta("1") == 0.0
 
@@ -952,7 +965,7 @@ def test_C3_every_replaced_record_is_decoded_from_the_final_bytes(monkeypatch):
     """A pack that is not what was judged (a fault between the judge and the bytes) is caught for EVERY replaced record,
     with no read: here 1 of 60, which a sample of 40 would have missed one time in three."""
     names = [f"S{i:02d}" for i in range(60)]
-    table, door = _world(names)
+    table, door = _world(names, shared=True)
     plain = _build(table)
     real = fmt.splice
 
@@ -979,7 +992,7 @@ def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(
     assert sv.CHECK_SAMPLE == 299 and 0.99 ** 299 <= 0.05 < 0.99 ** 298
     monkeypatch.setattr(sv, "CHECK_SAMPLE", 40)
     names = [f"S{i:02d}" for i in range(60)]
-    table, door = _world(names)
+    table, door = _world(names, shared=True)
     f = _factory(door, "dry")
     _build(table, served=f)
 
@@ -994,7 +1007,7 @@ def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(
     sample = again(door)
     assert len(sample) == len(set(sample)) == 40 and f.runs[0].report["5"]["check"]["same"] == 40
     assert f.runs[0].report["5"]["check"]["of"] == 60
-    table2, door2 = _world(names)
+    table2, door2 = _world(names, shared=True)
     _build(table2, served=_factory(door2, "dry"))
     assert again(door2) == sample                                                # the same build: the same symbols
     run = sv.Run(ASOF, "ANOTHER", {"5": names}, how="dry", fetch=door.fetch, now=door.now, mono=door.mono,
@@ -1006,7 +1019,7 @@ def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(
     assert len(door.calls) - n0 == 100 and set(other[-40:]) != set(sample)       # another build: another sample
     # every replaced record when there are fewer than the sample
     monkeypatch.setattr(sv, "CHECK_SAMPLE", 299)
-    table3, door3 = _world(names)
+    table3, door3 = _world(names, shared=True)
     f = _factory(door3, "dry")
     _build(table3, served=f)
     assert f.runs[0].report["5"]["check"]["sample"] == 60 and sorted(again(door3)) == names
@@ -1381,3 +1394,682 @@ def test_M5_the_replaced_bars_that_differ_from_the_workers_row_are_counted_by_se
     assert rep["differs_from_worker"] == {"asof_session": 78 + 5, "older": (DEPTH - 78) + 1}
     done = [r.getMessage() for r in caplog.records if "[ffseed-served] on build=" in r.getMessage() and " done: " in r.getMessage()]
     assert done and json.loads(done[-1].split(" done: ", 1)[1])["differs_from_worker_older"] == (DEPTH - 78) + 1
+
+
+# ---- H: THE KEEP (review H2 of #6670): a rebuild of a published session keeps what it can prove unchanged ---------
+
+LATER = NIGHT + timedelta(hours=5)                                # 09:00Z: closed, outside the overlap window
+
+
+@pytest.fixture
+def cache(tmp_path, monkeypatch):
+    """The worker's volume: the build cache folder, where a published pack and its sidecar live."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    return tmp_path
+
+
+def _published(monkeypatch, built):
+    """`built` (made here) as THE BUILD DEVICES HOLD: its main packs in the worker's cache folder (`ffseed._cache_pack`,
+    as `build_and_publish` leaves them) and its manifest the published one."""
+    m = built["manifest"]
+    for tf, data in built["packs"].items():
+        if "/" not in tf:
+            ffseed._cache_pack(m["build"], tf, data)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: m)
+    return m
+
+
+def _keeping(door, how="on", **kw):
+    """`ffseed.build`'s `served` as `sv.begin` makes it (the keep of the published build loaded), on `door`."""
+    runs = []
+
+    def served(asof, build, by_tf):
+        keep, cost = sv.load_keep(asof, by_tf)
+        run = sv.Run(asof, build, by_tf, how=how, keep=keep, cost=cost, order=lambda a, syms: list(syms),
+                     splits=lambda s, rows: [], fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep,
+                     threads=0, **kw)
+        runs.append(run)
+        run.start()
+        return run
+    served.runs = runs
+    return served
+
+
+def _rebuild(table, served=None, tfs=("5",), syms=None):
+    syms = syms or sorted({s for s, _tf in table})
+    return ffseed.build(tfs=list(tfs), symbols=syms, asof=ASOF, read=_fake_read(table), now=LATER, min_symbols=1,
+                        complete=_ALL, served=served)
+
+
+def _night(monkeypatch, names=("AAA", "BBB", "CCC")):
+    """A night's `on` build, published. Returns (the worker's table, the door's rows, the build)."""
+    table, door = _world(names)
+    built = _build(table, served=_factory(door, "on"))
+    _published(monkeypatch, built)
+    return table, dict(door.rows), built
+
+
+def _door(rows, at=LATER, **more):
+    door = Door(at=at, **more)
+    door.rows = dict(rows)
+    return door
+
+
+def _confirm_only(door, sym=None):
+    return [c for c in door.asked(sym) if f"bars={sv.CONFIRM_BARS['5']}" in c[3] and "rth_rows" not in c[3]]
+
+
+def test_H1_a_published_pack_leaves_its_sidecar_and_a_dry_one_none(cache):
+    table, door = _world()
+    door.rows[("BBB", "5")] = _five()                           # equal: the server's rows too
+    door.rev[("AAA", "5")] = 41
+    built = _build(table, served=_factory(door, "on"))
+    path = Path(sv.side_path(built["manifest"]["build"], "5"))
+    assert path.parent == cache / "ffseed_cache" / built["manifest"]["build"] and path.name == "5.served.json"
+    side = json.loads(path.read_text())
+    assert (side["v"], side["build"], side["asof"], side["tf"]) == (1, built["manifest"]["build"], ASOF.isoformat(), "5")
+    assert side["records"] == {"AAA": [41, None], "BBB": [7, None], "CCC": [7, None]} and side["step_s"] >= 0
+    # dry publishes nothing of the server's: nothing to keep from
+    table, door = _world()
+    dry = ffseed.build(tfs=["5"], symbols=["AAA", "BBB", "CCC"], asof=ASOF, read=_fake_read(table), now=LATER,
+                       min_symbols=1, complete=_ALL, served=_factory(door, "dry"))
+    assert not Path(sv.side_path(dry["manifest"]["build"], "5")).exists()
+
+
+def test_H2_a_rebuild_keeps_the_records_its_confirmations_prove_unchanged(cache, monkeypatch):
+    """The pre-open pass's case: the WORKER's rows changed since the night (a late print it read again), the server's
+    did not. Each record is confirmed by ONE short read and is the night's record again, byte for byte."""
+    table, rows, first = _night(monkeypatch)
+    table[("AAA", "5")] = _five(vol=555)                        # the worker re-read AAA: other volumes
+    door = _door(rows)
+    f = _keeping(door)
+    second = _rebuild(table, f)
+    assert second["manifest"]["build"] != first["manifest"]["build"]
+    for sym in ("AAA", "BBB", "CCC"):
+        assert fmt.read_served(second["packs"]["5"], sym) == _rth(rows[(sym, "5")])
+        assert _same_record(second["packs"]["5"], first["packs"]["5"], sym), "the night's record, byte for byte"
+    assert len(door.calls) == 3 and len(_confirm_only(door)) == 3, "one short read a record: no full read, no check read"
+    rep = f.runs[0].report["5"]
+    assert rep["keep"] == {"from": first["manifest"]["build"], "listed": 3, "carried": 3, "moved": 0, "moved_why": {},
+                           "reread": 0, "unconfirmed": 0, "back_to_worker": 0}
+    assert (rep["replaced"], rep["result"], rep["check"]["sample"], rep["decoded"]) == (3, "published", 0, 3)
+    assert second["manifest"]["tfs"]["5"]["served"] == {"records": 3, "replaced": 3, "of": 3}
+    # the rebuilt pack leaves its own sidecar, with the same revisions: the next rebuild keeps from it
+    side = json.loads(Path(sv.side_path(second["manifest"]["build"], "5")).read_text())
+    assert side["records"] == {"AAA": [7, None], "BBB": [7, None], "CCC": [7, None]}
+    # CONTROL: without the keep the same rebuild reads every record in full, and checks its sample
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: None)
+    door = _door(rows)
+    f = _keeping(door)
+    _rebuild(table, f)
+    assert len(door.calls) == 6 and _confirm_only(door) == [] and "keep" not in f.runs[0].report["5"]
+
+
+@pytest.mark.parametrize("case, why", [("rev", "rev"), ("epoch", "rev"), ("tail", "tail"), ("gained", "tail"),
+                                       ("reach", "reach"), ("no_rev", "rev")])
+def test_H3_a_record_that_moved_is_read_in_full_at_once(cache, monkeypatch, case, why):
+    table, rows, first = _night(monkeypatch)
+    old = rows[("AAA", "5")]
+    last = _rth(old)[-1]["t"]
+    new = [dict(b, v=999) if b["t"] == last else b for b in old]             # the newest regular bar, another volume
+    door = _door(rows)
+    if case == "rev":                                           # held history was rewritten: the revision moved
+        door.rev[("AAA", "5")] = 8
+        door.rows[("AAA", "5")] = new
+    elif case == "epoch":
+        door.script[("AAA", "5")] = [_ok(old, rev=7, history_epoch=3)]
+    elif case == "no_rev":
+        door.script[("AAA", "5")] = [_ok(old, rev=None)]
+    elif case == "tail":                                        # a row no revision covers changed: the same rev
+        door.rows[("AAA", "5")] = new
+    elif case == "gained":                                      # ...or the store gained one the record lacks
+        table[("AAA", "5")] = _five(skip={last - 300})
+        rows[("AAA", "5")] = [b for b in old if b["t"] != last - 300]
+        first = _build(table, served=_factory(_door(rows, at=NIGHT), "on"))
+        _published(monkeypatch, first)
+        door = _door({**rows, ("AAA", "5"): old})
+        new = old
+    else:                                                       # the answer does not reach back 8 hours
+        door.script[("AAA", "5")] = [_ok([b for b in old if b["t"] > last - 3600])]
+    f = _keeping(door)
+    second = _rebuild(table, f)
+    rep = f.runs[0].report["5"]
+    assert rep["keep"]["moved_why"] == {why: 1} and rep["keep"]["moved"] == 1 and rep["keep"]["reread"] == 1
+    assert rep["keep"]["carried"] == 2 and rep["keep"]["unconfirmed"] == 0
+    a = door.asked("AAA")
+    assert len(_confirm_only(door, "AAA")) == 1 and "rth_rows=1000" in a[1][3], "the short read, then the full one"
+    want = new if case in ("rev", "tail", "gained") else old
+    assert fmt.read_served(second["packs"]["5"], "AAA") == _rth(want), "the rows the server serves NOW"
+    # the record read in full is checked as any taken record; the kept ones are not read again
+    assert rep["check"]["sample"] == 1 and rep["check"]["same"] == 1 and len(a) == 3
+    assert len(door.asked("BBB")) == len(door.asked("CCC")) == 1
+
+
+def test_H3b_a_kept_bar_the_server_no_longer_serves_is_not_kept_nor_lost(cache, monkeypatch):
+    """The confirmation sees the bar gone (`tail`); the full read then lacks a bar the worker holds, so the judge keeps
+    the worker's record (`lacks_bar`): no bar ever leaves a pack here, keep or no keep."""
+    table, rows, first = _night(monkeypatch)
+    old = rows[("AAA", "5")]
+    last = _rth(old)[-1]["t"]
+    door = _door(rows)
+    door.rows[("AAA", "5")] = [b for b in old if b["t"] != last - 300]
+    plain = _rebuild(table)["packs"]["5"]
+    f = _keeping(door)
+    second = _rebuild(table, f)
+    rep = f.runs[0].report["5"]
+    assert rep["keep"]["moved_why"] == {"tail": 1} and rep["keep"]["reread"] == 1 and rep["keep"]["carried"] == 2
+    assert rep["kept"] == {"lacks_bar": 1} and _same_record(second["packs"]["5"], plain, "AAA")
+
+
+def test_H4_a_row_older_than_the_window_is_the_revisions_to_vouch_for(cache, monkeypatch):
+    """The store's rule: a write to a row at or below `tail - 8 h` moves `history_rev`. So a kept record is compared
+    row by row only above `newest bar - 8 h`; below it the unchanged revision is the proof."""
+    assert sv.KEEP_WINDOW_S == 8 * 3600
+    from api.services import bars_sqlite
+    assert sv.KEEP_WINDOW_S >= bars_sqlite.CLIENT_MUTABLE_WINDOW_S >= bars_sqlite.MUTABLE_WINDOW_S
+    table, rows, first = _night(monkeypatch)
+    old = rows[("AAA", "5")]
+    day_before = _rth(old)[-79]["t"]                             # the session before: older than the window
+    door = _door(rows)
+    door.rows[("AAA", "5")] = [dict(b, v=999) if b["t"] == day_before else b for b in old]
+    f = _keeping(door)
+    _rebuild(table, f)
+    assert f.runs[0].report["5"]["keep"]["carried"] == 3 and f.runs[0].report["5"]["keep"]["moved"] == 0
+
+
+def test_H5_a_record_not_confirmed_by_its_packs_turn_keeps_the_workers(cache, monkeypatch):
+    table, rows, first = _night(monkeypatch)
+    table[("AAA", "5")] = _five(vol=555)
+    plain = _rebuild(table)["packs"]["5"]
+    door = _door(rows, latency=1.0)
+    f = _keeping(door, budget=1.5)                               # time for the first two confirmations only
+    data = _rebuild(table, f)["packs"]["5"]
+    rep = f.runs[0].report["5"]
+    assert rep["keep"]["carried"] == 2 and rep["keep"]["unconfirmed"] == 1 and rep["kept"] == {"unread": 1}
+    assert _same_record(data, first["packs"]["5"], "AAA") and _same_record(data, first["packs"]["5"], "BBB")
+    assert _same_record(data, plain, "CCC"), "the worker's own record, as before the keep"
+    # a confirmation whose read failed is no confirmation
+    door = _door(rows)
+    door.script[("BBB", "5")] = [(503, {}, b"")] * 9
+    f = _keeping(door)
+    data = _rebuild(table, f)["packs"]["5"]
+    assert f.runs[0].report["5"]["keep"]["unconfirmed"] == 1 and f.runs[0].report["5"]["kept"] == {"http": 1}
+    assert _same_record(data, plain, "BBB")
+
+
+@pytest.mark.parametrize("broken", ["no_sidecar", "other_build", "other_pack", "other_session", "not_served", "garbage"])
+def test_H6_without_the_published_packs_own_sidecar_and_bytes_nothing_is_kept(cache, monkeypatch, broken, caplog):
+    table, rows, first = _night(monkeypatch)
+    m = first["manifest"]
+    side = Path(sv.side_path(m["build"], "5"))
+    pack = Path(ffseed._cache_path(m["build"], "5"))
+    if broken == "no_sidecar":
+        side.unlink()
+    elif broken == "other_build":
+        side.write_text(json.dumps(dict(json.loads(side.read_text()), build="20200101T0000Z")))
+    elif broken == "other_pack":                                 # the worker's copy is not the pack devices hold
+        pack.write_bytes(_build(table)["packs"]["5"])
+    elif broken == "other_session":
+        monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: dict(m, asof="2026-11-17"))
+    elif broken == "not_served":
+        monkeypatch.setattr(ffseed, "_read_published_manifest",
+                            lambda: dict(m, tfs={"5": {k: v for k, v in m["tfs"]["5"].items() if k != "served"}}))
+    else:
+        side.write_text("{not json")
+    door = _door(rows)
+    f = _keeping(door)
+    with caplog.at_level(logging.WARNING):
+        second = _rebuild(table, f)
+    assert f.runs[0].keep == {} and "keep" not in f.runs[0].report["5"]
+    assert _confirm_only(door) == [] and len(door.calls) == 6, "every record read in full and checked, as before"
+    assert fmt.read_served(second["packs"]["5"], "AAA") == _rth(rows[("AAA", "5")])
+    said = any("no keep for tf=5" in r.getMessage() for r in caplog.records)
+    assert said is (broken in ("no_sidecar", "other_build", "other_pack", "garbage")), "a keep that fails says so"
+
+
+def test_H7_the_daily_is_never_kept(cache, monkeypatch):
+    """No revision covers the served daily rows: the daily is read in full in every build."""
+    table = {("AAA", "D"): _daily(), ("BBB", "D"): _daily()}
+    door = Door()
+    for s in ("AAA", "BBB"):
+        door.rows[(s, "D")] = _daily(vol=2222)[-600:]
+    first = _build(table, served=_factory(door, "on"), tfs=("D",))
+    m = _published(monkeypatch, first)
+    side = json.loads(Path(sv.side_path(m["build"], "D")).read_text())
+    assert side["records"] == {} and "step_s" in side
+    keep, cost = sv.load_keep(ASOF, ["D"])
+    assert keep == {} and cost == {"D": side["step_s"]}, "its cost is kept, its records never"
+    # ...whatever a sidecar lists: one that names daily records (another version's, a damaged one) keeps none either
+    Path(sv.side_path(m["build"], "D")).write_text(json.dumps(dict(side, records={"AAA": [7, None], "BBB": [7, None]})))
+    assert sv.load_keep(ASOF, ["D"]) == ({}, {"D": side["step_s"]})
+    door2 = _door(door.rows)
+    f = _keeping(door2)
+    _rebuild(table, f, tfs=("D",))
+    assert all("bars=600" in c[3] for c in door2.calls) and "keep" not in f.runs[0].report["D"]
+
+
+def test_H8_unchanged_one_reason_each():
+    kept = _rth(_five(vol=7))
+    raw = _five(vol=7)
+    last = kept[-1]["t"]
+
+    def ans(rows, rev=7, epoch=None):
+        return sv.Answer(True, rev=rev, epoch=epoch, tf="5", raw=rows)
+    assert sv.unchanged("5", kept, ans(raw), [7, None]) is None
+    assert sv.unchanged("5", kept, ans(raw, epoch=2), [7, 2]) is None
+    assert sv.unchanged("5", kept, ans(raw, rev=8), [7, None]) == "rev"
+    assert sv.unchanged("5", kept, ans(raw, epoch=3), [7, 2]) == "rev"
+    assert sv.unchanged("5", kept, ans(raw, rev=None), [None, None]) == "rev", "no revision stated proves nothing"
+    assert sv.unchanged("5", kept, ans([b for b in raw if b["t"] > last - sv.KEEP_WINDOW_S]), [7, None]) == "reach"
+    assert sv.unchanged("5", kept, ans([b for b in raw if b["t"] >= last - sv.KEEP_WINDOW_S]), [7, None]) is None
+    assert sv.unchanged("5", kept, ans([]), [7, None]) == "reach" and sv.unchanged("5", [], ans(raw), [7, None]) == "tail"
+    for k in "ohlcv":
+        assert sv.unchanged("5", kept, ans([dict(b, **{k: b[k] + 1}) if b["t"] == last else b for b in raw]), [7, None]) == "tail"
+    assert sv.unchanged("5", kept, ans([b for b in raw if b["t"] != last]), [7, None]) == "tail"
+    assert sv.unchanged("5", [b for b in kept if b["t"] != last - 300], ans(raw), [7, None]) == "tail"
+    # outside the window nothing is compared (the revision's to vouch for), nor an extended-hours bar inside it
+    old = kept[10]["t"]
+    assert sv.unchanged("5", kept, ans([dict(b, v=1) if b["t"] == old else b for b in raw]), [7, None]) is None
+    pre = [b["t"] for b in raw if last - sv.KEEP_WINDOW_S < b["t"] < last and not ffseed.is_rth_bar(b["t"])]
+    assert pre and sv.unchanged("5", kept, ans([dict(b, v=1) if b["t"] in pre else b for b in raw]), [7, None]) is None
+    # the confirmation's read: the newest rows as stored, far enough back at every timeframe
+    assert sv.url_for("A B", "5", 256) == "/api/bars/A%20B?tf=5&bars=256" and sv.CONFIRM_BARS["5"] == 256
+    per_hour = {"1": 60, "5": 12, "15": 4, "30": 2, "60": 1}
+    assert all(sv.CONFIRM_BARS[tf] >= per_hour[tf] * 17.5 for tf in per_hour), "8 h, the post-market, the pre-market"
+    assert "D" not in sv.CONFIRM_BARS
+
+
+def test_H9_a_deadline_passed_in_the_step_spends_no_more_than_its_room(cache, monkeypatch):
+    names = ("AAA", "BBB", "CCC")
+    table, door = _world(names)
+    plain = _build(table)["packs"]["5"]
+    # a pack whose own step does not fit what is left stays the worker's, whole, and no read is waited for
+    check = 3 / sv.PACE * sv.STEP_MARGIN                         # (review K1) the check of its three records: 0.9 s
+    f = _factory(door, "on", room=10.0)
+    assert _build(table, served=f)["packs"]["5"] == plain and door.calls == []
+    assert f.runs[0].report["5"] == {"result": "not taken: 10 s of the caller's room are left and this pack's step "
+                                               "needs about 46 s"}
+    # with room for the step and its check, the wait is what is left beyond them: here 1 s, one read of three
+    table, door = _world(names)
+    door.latency = 1.0
+    f = _factory(door, "on", room=sv.STEP_S_OTHER + check + 1.0)
+    _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["waited_s"] <= 2.0 and rep["kept"] == {"unread": 2} and f.runs[0]._spent >= rep["waited_s"]
+    # the night's own measure of the step (the sidecar's `step_s`) replaces the default
+    table, door = _world(names)
+    f = _factory(door, "on", room=10.0, cost={"5": 2.0})
+    assert f(ASOF, "B", {"5": list(names)})._cost("5") == 2.0 * sv.STEP_MARGIN + 5.0 + check == 8.9
+    assert _build(table, served=_factory(door, "on", room=10.0, cost={"5": 2.0}))["packs"]["5"] != plain
+    # no room passed: the budget alone, as before
+    assert _factory(door, "on")(ASOF, "B", {"5": list(names)})._room is None
+
+
+def test_H9b_a_step_that_runs_past_its_room_mid_pack_leaves_the_pack_the_workers(cache, monkeypatch):
+    names = [f"S{i:03d}" for i in range(130)]
+    table, door = _world(names, shared=True)
+    door.latency = 0.0
+    plain = _build(table)["packs"]["5"]
+    real = sv._record_rows
+
+    def slow(data, tr, sym):                                     # the step's own work: a second a record
+        door.sleep(1.0)
+        return real(data, tr, sym)
+    monkeypatch.setattr(sv, "_record_rows", slow)
+    f = _factory(door, "on", room=100.0, cost={"5": 0.0})
+    built = _build(table, served=f)
+    assert built["packs"]["5"] == plain
+    assert f.runs[0].report["5"]["result"].startswith("not taken: its step ran past the ")
+    assert 100.0 < f.runs[0]._spent < 170.0, "it stops at its next look (every 128 records), not at the end of the pack"
+    # ...and every later pack of the build is then left whole
+    assert f.runs[0].apply("5", plain, {"bars": 0, "short": 0})[0] is plain
+
+
+def test_H9c_the_check_too_ends_inside_the_room(monkeypatch):
+    """The step's own work used most of the room: the sample's second read no longer fits, and (with nothing kept) a
+    check that could not be made refuses the pack, as it always did."""
+    table, door = _world(("AAA", "BBB"))
+    door.latency = 1.0
+    plain = _build(table)["packs"]["5"]
+    real = sv._record_rows
+
+    def slow(data, tr, sym):                                     # the step's own work: ten seconds a record
+        door.sleep(10.0)
+        return real(data, tr, sym)
+    monkeypatch.setattr(sv, "_record_rows", slow)
+    f = _factory(door, "on", room=sv.STEP_S_OTHER + 2.5)
+    assert _build(table, served=f)["packs"]["5"] == plain
+    rep = f.runs[0].report["5"]
+    assert rep["result"].startswith("REFUSED: the check could not be made: 1 of 2") and rep["check"]["unread"] == 1
+
+
+def _two_packs(monkeypatch, room, n=20):
+    """A rebuild with a room that takes the 5m pack and then the daily (review K1 of #6716): `n` symbols, every daily
+    read landed before the build hands a pack over, each pack's own work as long as the room holds back for it (the 5m
+    41.5 s, the daily its whole 180 s). Returns the run."""
+    names = [f"S{i:02d}" for i in range(n)]
+    table, door = _world(names, shared=True)
+    day, served_day = _daily(), _daily(vol=2222)[-600:]
+    for s in names:
+        table[(s, "D")] = day
+        door.rows[(s, "D")] = served_day
+    real, calls = _RECORD_ROWS, {"5": 0, "D": 0}
+    work = {"5": 41.5 / n, "D": sv.STEP_S["D"] / n}
+
+    def slow(data, tr, sym):                                     # the judge's own read of each record, and no other
+        calls[tr["tf"]] += 1
+        if calls[tr["tf"]] <= n:
+            door.sleep(work[tr["tf"]])
+        return real(data, tr, sym)
+    monkeypatch.setattr(sv, "_record_rows", slow)
+    f = _factory(door, "on", room=room)
+
+    def served(asof, build, by_tf):
+        run = f(asof, build, by_tf)
+        run.reader.wait("D", 1e9)                                # the daily's reads all landed, before any pack's turn
+        assert run.reader.left("D") == 0 and run.reader.left("5") == n
+        return run
+    _build(table, served=served, tfs=("5", "D"))
+    return f.runs[0]
+
+
+def test_K1_the_room_holds_back_a_later_packs_check_too_so_the_daily_is_not_refused_for_an_earlier_packs_wait(monkeypatch):
+    """Review K1 of #6716. The room held back each later pack's STEP alone: the 5m pack waited its allowed 5 seconds,
+    did its own work, and left the daily exactly its 180 s; the daily's own work used them, its 20-read check had half
+    a second, and a daily whose every read had landed was REFUSED. With the check held back too, the 5m pack may not
+    wait here (its records stay the worker's, and its line says so) and the daily is published with the server's rows."""
+    check = 20 / sv.PACE * sv.STEP_MARGIN                        # 6 s a pack of 20 records
+    run = _two_packs(monkeypatch, room=sv.STEP_S_OTHER + sv.STEP_S["D"] + 5.0)
+    five, daily = run.report["5"], run.report["D"]
+    assert daily["result"] == "published" and daily["replaced"] == 20 and daily["check"]["same"] == 20, daily["result"]
+    assert five["kept"] == {"unread": 20} and "not_waited" in five and five["result"] == "published (no record differs)"
+    assert run._cost("D") == sv.STEP_S["D"] + check and run._cost("5") == sv.STEP_S_OTHER + check
+    # with room for both packs' checks beyond their steps, the 5m pack waits again, and both carry the server's rows
+    run = _two_packs(monkeypatch, room=sv.STEP_S_OTHER + sv.STEP_S["D"] + 2 * check + 8.0)
+    five, daily = run.report["5"], run.report["D"]
+    assert five["result"] == daily["result"] == "published" and five["replaced"] == daily["replaced"] == 20
+    assert "not_waited" not in five and 3.5 < five["waited_s"] < 5.0
+
+
+def test_K1b_what_is_held_back_for_a_packs_check(cache, monkeypatch):
+    table, rows, first = _night(monkeypatch)                     # AAA, BBB, CCC: published with the server's rows
+    f = _keeping(_door(rows), room=1000.0)
+    run = f(ASOF, "B2", {"5": ["AAA", "BBB", "CCC", "NEW", "NEWER"], "D": [f"S{i:03d}" for i in range(400)]})
+    assert run.reader.pace() == sv.PACE and set(run.keep) == {"5"}
+    # a kept pack: the records the keep does not list (they are read in full, so they may be sampled)...
+    assert run._check_s("5") == 2 / sv.PACE * sv.STEP_MARGIN
+    # ...and the ones whose confirmation found them moved, as far as the confirmations have got
+    assert run.reader.moved_n("5") == 0
+    run.reader.moved["5"] = {"rev": 1, "tail": 2}
+    assert run.reader.moved_n("5") == 3 and run._check_s("5") == 5 / sv.PACE * sv.STEP_MARGIN
+    # a pack with no keep (the daily, always): a full sample, and never more than the sample
+    assert run._check_s("D") == sv.CHECK_SAMPLE / sv.PACE * sv.STEP_MARGIN
+    assert run._check_s("60") == 0.0, "a pack this build does not take"
+    assert run._cost("D") == sv.STEP_S["D"] + run._check_s("D")
+    run.close()
+    # between 06:30Z and 08:30Z the same sample takes longer: the pace of the moment, not a constant
+    slow = _keeping(_door(rows, at=datetime(2026, 11, 19, 7, 0, tzinfo=timezone.utc)), room=1000.0)(
+        ASOF, "B3", {"D": [f"S{i:03d}" for i in range(400)]})
+    assert slow.reader.pace() == sv.PACE_OVERLAP and slow._check_s("D") == sv.CHECK_SAMPLE / sv.PACE_OVERLAP * sv.STEP_MARGIN
+    slow.close()
+    # the build that takes early reads over counts its own packs' symbols
+    run = _keeping(_door(rows))(ASOF, "B4", {"5": ["AAA"]})
+    assert run._check_s("D") == 0.0
+    run.adopt("B5", {"D": ["AAA", "BBB"]}, 100.0)
+    assert run._check_s("D") == 2 / sv.PACE * sv.STEP_MARGIN
+    run.close()
+
+
+def test_H10_when_the_sample_cannot_be_read_the_records_read_in_full_go_back_and_the_kept_stay(cache, monkeypatch):
+    table, rows, first = _night(monkeypatch)
+    door = _door(rows)
+    door.rev[("AAA", "5")] = 8                                   # AAA moved: read in full
+    door.rows[("AAA", "5")] = _five(vol=999)
+    plain = _rebuild(table)["packs"]["5"]
+    monkeypatch.setattr(sv, "CHECK_MAX_S", -1.0)                 # no time for one check read
+    f = _keeping(door)
+    second = _rebuild(table, f)
+    rep = f.runs[0].report["5"]
+    assert rep["result"] == "published" and rep["kept"] == {"unchecked": 1} and rep["names"]["unchecked"] == ["AAA"]
+    assert rep["check"]["dropped"] == 1 and rep["replaced"] == 2 and rep["decoded"] == 2
+    assert _same_record(second["packs"]["5"], plain, "AAA"), "the worker's own record"
+    for sym in ("BBB", "CCC"):
+        assert _same_record(second["packs"]["5"], first["packs"]["5"], sym)
+    assert second["manifest"]["tfs"]["5"]["served"] == {"records": 2, "replaced": 2, "of": 3}
+    assert "AAA" not in json.loads(Path(sv.side_path(second["manifest"]["build"], "5")).read_text())["records"]
+    # a DIFFERENCE with an unmoved revision still refuses the whole pack, kept records and all
+    monkeypatch.setattr(sv, "CHECK_MAX_S", 300.0)
+    door = _door(rows)
+    door.rev[("AAA", "5")] = 8
+    door.script[("AAA", "5")] = [_ok(rows[("AAA", "5")], rev=8), _ok(_five(vol=999), rev=8), _ok(_five(vol=1), rev=8)]
+    f = _keeping(door)
+    assert _rebuild(table, f)["packs"]["5"] == plain and f.runs[0].report["5"]["result"].startswith("REFUSED")
+
+
+def test_H11_the_pre_open_pass_begins_the_confirmations_and_its_build_takes_them_over(cache, monkeypatch):
+    table, rows, first = _night(monkeypatch)
+    door = _door(rows)
+    real_run = sv.Run
+    monkeypatch.setattr(sv, "Run", lambda *a, **k: real_run(*a, **{
+        **k, "order": lambda _a, syms: list(syms), "splits": lambda s, r: [], "fetch": door.fetch, "now": door.now,
+        "mono": door.mono, "sleep": door.sleep, "threads": 0}))
+    assert sv.confirm_begin(ASOF) is None and sv._early is None, "off: nothing begins"
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    monkeypatch.setenv("FFSEED_SERVED_TFS", "5")
+    early = sv.confirm_begin(ASOF)
+    assert early is sv._early and early.build == "(before its build)" and set(early.keep) == {"5"}
+    early.reader.wait("5", 1e9)                                  # the pass's own reads take their time meanwhile
+    assert len(_confirm_only(door)) == 3
+    run = sv.begin(ASOF, "B2", {"5": ["AAA", "BBB", "CCC", "NEW"]}, room_s=600.0)
+    assert run is early and sv._early is None and run.build == "B2" and run._room == 600.0
+    assert run.reader.knows("5", "NEW") and run.reader.total == 4, "a symbol new to this build is queued, in full"
+    table[("NEW", "5")] = _five()
+    data, _st = run.apply("5", _rebuild(table)["packs"]["5"], {"bars": 0, "short": 0, "symbols": 4})
+    rep = run.report["5"]
+    assert rep["keep"]["carried"] == 3 and rep["kept"] == {"no_rows": 1} and rep["result"] == "published"
+    assert len(door.calls) == 4, "no confirmation was made twice"
+    run.close()
+    # reads no build took over stop when the pass ends; another session's, or the switch off, are not taken over
+    early = sv.confirm_begin(ASOF)
+    sv.confirm_end()
+    assert sv._early is None and early.reader.stopped == "closed"
+    early = sv.confirm_begin(ASOF)
+    other = sv.begin(ASOF - timedelta(days=1), "B3", {"5": ["AAA"]})
+    assert other is not early and early.reader.stopped == "closed" and other.keep == {}
+    other.close()
+    early = sv.confirm_begin(ASOF)
+    monkeypatch.setenv("FFSEED_SERVED", "0")
+    assert sv.begin(ASOF, "B4", {"5": ["AAA"]}) is None and early.reader.stopped == "closed" and sv._early is None
+    # nothing to keep: nothing begins before the build
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    monkeypatch.setattr(ffseed, "_read_published_manifest", lambda: None)
+    assert sv.confirm_begin(ASOF) is None
+
+
+def test_H11b_a_symbol_the_nights_pack_did_not_hold_is_read_with_its_own_pack_not_behind_every_other(cache, monkeypatch, caplog):
+    """The build that takes the pass's reads over names the UNIVERSE's symbols, and a few of them are in no record of the
+    night's pack (23 of the 5m's 3,639 in the build of 2026-12-25). Queued behind every other read, they held the 5m's
+    hand-over for all the room the build was given: `eta` counted them first (8 seconds) and 28,000 reads were ahead of
+    them. The queue stays in the order the packs were first asked in; a pack not asked before goes behind them all."""
+    table, rows, first = _night(monkeypatch)
+    names = ["AAA", "BBB", "CCC"]
+    door = _door(rows)
+    for s in names:
+        door.rows[(s, "D")] = _daily(vol=2222)[-600:]
+    real_run = sv.Run
+    monkeypatch.setattr(sv, "Run", lambda *a, **k: real_run(*a, **{
+        **k, "order": lambda _a, syms: list(syms), "splits": lambda s, r: [], "fetch": door.fetch, "now": door.now,
+        "mono": door.mono, "sleep": door.sleep, "threads": 0}))
+    monkeypatch.setenv("FFSEED_SERVED", "1")
+    monkeypatch.setenv("FFSEED_SERVED_TFS", "5,15,D")
+    early = sv.confirm_begin(ASOF)
+    assert early.reader.keys() == ["5", "D"]                     # (the 15m of the night was not served: nothing to confirm)
+    early.reader.wait("5", 1e9)                                  # the 5m's confirmations are in, the daily's reads are not made
+    run = sv.begin(ASOF, "B2", {"5": [*names, "NEW"], "15": list(names), "D": ["NEW", *names]}, room_s=600.0)
+    assert run is early
+    assert [job[:2] for job in run.reader._jobs] == [("5", "NEW"), ("D", "AAA"), ("D", "BBB"), ("D", "CCC"), ("D", "NEW"),
+                                                     ("15", "AAA"), ("15", "BBB"), ("15", "CCC")]
+    assert run.reader.keys() == ["5", "D", "15"] and run.reader.eta("5") == 1 / run.reader.pace()
+    table[("NEW", "5")] = _five()
+    pack, made = _rebuild(table)["packs"]["5"], len(door.calls)
+    run.apply("5", pack, {"bars": 0, "short": 0, "symbols": 4})
+    rep = run.report["5"]
+    assert [c[1:3] for c in door.calls[made:]] == [("NEW", "5")], "the 5m's hand-over waits for its own read alone"
+    assert rep["keep"]["carried"] == 3 and rep["kept"] == {"no_rows": 1} and rep["result"] == "published" and rep["waited_s"] < 0.5
+    assert (run.reader.left("5"), run.reader.left("D"), run.reader.left("15")) == (0, 4, 3)
+    caplog.clear()                                               # (the night's build wrote such a line too)
+    with caplog.at_level(logging.WARNING):
+        run.end()
+    line = next(r.getMessage() for r in caplog.records if " reads: " in r.getMessage())
+    assert json.loads(line.split(" reads: ", 1)[1])["order"] == ["5", "D", "15"], "the order the queue was read in"
+    # the packs of ONE list of reads stay as listed, whatever order names them in, and a dropped pack asked again has its place back
+    r = sv.Reader([("5", "AAA"), ("D", "AAA"), ("eth/5", "AAA")], lambda rows, tf: rows, fetch=door.fetch, now=door.now,
+                  mono=door.mono, sleep=door.sleep, threads=0)
+    r.drop(["D"])
+    assert r.add([("D", "AAA"), ("30", "AAA"), ("5", "BBB")]) == 3
+    assert [job[:2] for job in r._jobs] == [("5", "AAA"), ("5", "BBB"), ("D", "AAA"), ("eth/5", "AAA"), ("30", "AAA")]
+
+
+def test_H12_the_pre_open_pass_holds_time_for_the_step_and_hands_it_a_deadline(cache, monkeypatch):
+    from api.services import ffseed_eth, ffseed_intraday, ffseed_preopen as pre
+    monkeypatch.setattr(ffseed_eth, "enabled", lambda: True)
+    monkeypatch.setattr(pre, "ext_enabled", lambda: False)
+    monkeypatch.delenv("FFSEED_PREOPEN_MAIN", raising=False)
+    base = pre.OPEN_MARGIN_S + pre.MAIN_PUBLISH_S + pre.ETH_PUBLISH_S
+    assert pre.served_s() == 0 and pre.reserve_s() == base, "the switch off: the pass is what it was"
+    for value in ("1", "dry"):
+        monkeypatch.setenv("FFSEED_SERVED", value)
+        assert pre.served_s() == sv.PREOPEN_S == 600 and pre.reserve_s() == base + 600
+    monkeypatch.setenv("FFSEED_SERVED_PREOPEN_S", "240")
+    assert pre.reserve_s() == base + 240
+    monkeypatch.setenv("FFSEED_PREOPEN_MAIN", "0")
+    assert pre.served_s() == 0, "no main publish: nothing to hold"
+    monkeypatch.delenv("FFSEED_PREOPEN_MAIN")
+    # the main publish hands the step what is left beyond its own reserve, the margin and what the turn still owes
+    seen = []
+    monkeypatch.setattr(ffseed, "build_and_publish", lambda **kw: seen.append(kw) or {"build": "B", "tfs": {}})
+    monkeypatch.setattr(ffseed, "note_refused", lambda *a, **k: None)
+    monkeypatch.setattr(ffseed_intraday, "gap_end", lambda asof: 1_000_000.0)
+    import types
+    clock = [1_000_000.0 - pre.OPEN_MARGIN_S - pre.MAIN_PUBLISH_S - 480 - 240]
+    monkeypatch.setattr(pre, "time", types.SimpleNamespace(time=lambda: clock[0]))
+    pre._publish_main(ASOF, 480)
+    assert seen[-1] == {"asof": ASOF, "wm_reserve_s": 480, "served_room_s": 240.0}
+    clock[0] = 1_000_000.0 - 60                                  # late: no room at all, never a negative one
+    pre._publish_main(ASOF, 480)
+    assert seen[-1]["served_room_s"] == 0.0
+    monkeypatch.setenv("FFSEED_SERVED", "0")
+    pre._publish_main(ASOF, 480)
+    assert seen[-1] == {"asof": ASOF, "wm_reserve_s": 480}, "off: the call every pass made"
+
+
+def test_H13_the_publish_path_hands_the_room_to_the_step_and_to_nothing_else(monkeypatch):
+    from api.services import data_sync
+    got = []
+    monkeypatch.setattr(sv, "begin", lambda asof, build, by_tf, room_s=None: got.append(room_s))
+    monkeypatch.setattr(data_sync, "credentials_ok", lambda: True)
+    monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, ct: True)
+    monkeypatch.setattr(ffseed, "prune", lambda *a: [])
+    table, _door_ = _world()
+    kw = dict(tfs=["5"], symbols=["AAA", "BBB", "CCC"], asof=ASOF, read=_fake_read(table), min_symbols=1,
+              complete=_ALL, now=NIGHT, wm_first=False)
+    ffseed.build_and_publish(served_room_s=240, **kw)
+    ffseed.build_and_publish(**kw)
+    assert got == [240.0, None]
+
+
+def test_H14_the_pass_begins_the_confirmations_before_its_reads_and_ends_them_whatever_happens(monkeypatch):
+    from api.services import ffseed_preopen as pre
+    order = []
+    monkeypatch.setattr(sv, "confirm_begin", lambda asof: order.append(("begin", asof)))
+    monkeypatch.setattr(sv, "confirm_end", lambda: order.append(("end",)))
+    monkeypatch.setattr(pre, "_run", lambda asof, symbols=None: order.append(("pass", asof)) or {"asof": asof.isoformat()})
+    assert pre.run(ASOF) == {"asof": ASOF.isoformat()} and order == [("begin", ASOF), ("pass", ASOF), ("end",)]
+    order.clear()
+
+    def boom(asof, symbols=None):
+        raise RuntimeError("the pass failed")
+    monkeypatch.setattr(pre, "_run", boom)
+    with pytest.raises(RuntimeError):
+        pre.run(ASOF)
+    assert order == [("begin", ASOF), ("end",)]
+    order.clear()
+    monkeypatch.setenv("FFSEED_PREOPEN_MAIN", "0")              # no main publish can follow: nothing to begin
+    monkeypatch.setattr(pre, "_run", lambda asof, symbols=None: {})
+    pre.run(ASOF)
+    assert order == [("end",)]
+
+
+# ---- F (review M3 of #6670): the daily is taken only once bars-api's daily of the session is final ------------------
+
+def test_F1_a_daily_that_bars_api_has_not_made_final_keeps_the_workers(monkeypatch):
+    """On a trading night the server's daily holds the 20:00 volume until its final pass has run. Taken before that,
+    the newest daily candle repaints the next morning."""
+    table = {("AAA", "D"): _daily(), ("BBB", "D"): _daily()}
+    door = Door(latency=1.0)
+    for sym in ("AAA", "BBB"):
+        door.rows[(sym, "D")] = _daily(vol=2222)[-600:]
+    plain = _build(table, tfs=("D",))["packs"]["D"]
+    monkeypatch.setattr(sv, "daily_final", lambda asof: ("bars-api has published no final mark", 0.0))
+    f = _factory(door, "on")
+    assert _build(table, served=f, tfs=("D",))["packs"]["D"] == plain
+    rep = f.runs[0].report["D"]
+    assert rep["kept"] == {"not_final": 2} and rep["not_final"] == "bars-api has published no final mark"
+    # an answer read BEFORE the final pass ran holds the row that pass then replaced: kept; one read after it: taken
+    door = Door(latency=1.0)
+    for sym in ("AAA", "BBB"):
+        door.rows[(sym, "D")] = _daily(vol=2222)[-600:]
+    monkeypatch.setattr(sv, "daily_final", lambda asof: (None, NIGHT.timestamp() + 1.5))
+    f = _factory(door, "on")
+    data = _build(table, served=f, tfs=("D",))["packs"]["D"]
+    rep = f.runs[0].report["D"]
+    assert rep["kept"] == {"not_final": 1} and rep["names"]["not_final"] == ["AAA"] and rep["replaced"] == 1
+    assert _same_record(data, plain, "AAA") and "not_final" not in rep
+    assert fmt.read_served(data, "BBB")[-600:] == door.rows[("BBB", "D")]
+    # the intraday packs never ask
+    monkeypatch.setattr(sv, "daily_final", lambda asof: 1 / 0)
+    table, door = _world()
+    assert _build(table, served=_factory(door, "on"))["packs"]["5"] != _build(table)["packs"]["5"]
+
+
+def test_F2_the_mark_is_bars_apis_own_judged_as_the_evening_d_judges_it(monkeypatch):
+    from api.services import bars_live_store, data_sync, ffseed_dfirst
+    monkeypatch.setattr(sv, "daily_final", _DAILY_FINAL)         # (the autouse fixture stands in for it)
+    at = ffseed_dfirst._ts_et(ASOF, ffseed_dfirst.POLL_END_MIN) + 600.0
+    mark = bars_live_store.final_mark(int(ASOF.strftime("%Y%m%d")), at, 5, 3, 12000)
+    asked = []
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: asked.append(key) or mark)
+    assert sv.daily_final(ASOF) == (None, at) and asked == [bars_live_store.FINAL_MARK_KEY]
+    why, when = sv.daily_final(ASOF - timedelta(days=1))
+    assert why == f"bars-api's final mark is of {ASOF.isoformat()!r}, not {(ASOF - timedelta(days=1)).isoformat()}" and when == 0.0
+    early = bars_live_store.final_mark(int(ASOF.strftime("%Y%m%d")), at - 3600.0, 5, 3, 12000)
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: early)
+    assert sv.daily_final(ASOF)[0] == "bars-api's final mark was written before its daily poll window closed"
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: None)
+    assert sv.daily_final(ASOF) == ("bars-api has published no final mark", 0.0)
+
+    def boom(key):
+        raise OSError("R2 is away")
+    monkeypatch.setattr(data_sync, "get_bytes", boom)
+    assert sv.daily_final(ASOF) == ("bars-api's final mark could not be read (OSError)", 0.0), "unreadable: not final"
+
+
+# ---- B (review M7 of #6670): the budget counts the check and the step's own work, not the waits alone -------------
+
+def test_B1_the_check_of_one_pack_comes_out_of_the_budget_the_next_pack_waits_with(caplog):
+    names = ("AAA", "BBB", "CCC")
+    table = {(sym, tf): rows for sym in names for tf, rows in (("15", _five(step=15)), ("5", _five()))}
+    door = Door(latency=1.0)
+    for sym in names:
+        door.rows[(sym, "15")], door.rows[(sym, "5")] = _five(vol=4321, step=15), _five(vol=4321)
+    f = _factory(door, "on", budget=8.0)
+    with caplog.at_level(logging.WARNING):
+        _build(table, served=f, tfs=("15", "5"))                 # the build takes the 15m pack first, then the 5m
+    run = f.runs[0]
+    first, second = run.report["15"], run.report["5"]
+    # 15m: 3 s of reads, then 3 s of its check: 6 of the 8 are spent before the 5m pack's turn
+    assert first["waited_s"] == 3.0 and first["check"]["same"] == 3 and first["replaced"] == 3
+    assert second["waited_s"] == 2.0 and second["kept"] == {"unread": 1} and second["replaced"] == 2
+    assert run._budget_left == 0.0 and run._waited == 5.0
+    done = json.loads(next(r.getMessage() for r in caplog.records if " done: " in r.getMessage()).split(" done: ", 1)[1])
+    assert done["waited_s"] == 5.0 and done["spent_s"] == 8.0 and done["budget_s"] == 8.0

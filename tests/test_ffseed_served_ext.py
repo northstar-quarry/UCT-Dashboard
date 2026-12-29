@@ -10,6 +10,7 @@ What is pinned here (each proven able to fail):
   E12     the version 1 copy of an ext daily pack keeps exact counts
   E6b     (review M6a) a refused bearer on the direct door is a failed try, never "not public"
   E13-E14 (review M6b) the pass ends before the builder loop's next step is due, and is not begun while one waits
+  E13b    a weekday without a session: the pass waits for the end of the market hours instead of being cut by them
 """
 import hashlib
 import json
@@ -21,8 +22,8 @@ import pytest
 
 from api.services import ffseed, ffseed_format as fmt, ffseed_served as sv
 from tests.test_ffseed import _ALL, _fake_read
-from tests.test_ffseed_served import (ASOF, DAYS, DEPTH, NIGHT, Door, _bars, _build, _daily, _five, _offline,  # noqa: F401
-                                      _ok, _reader, _rth, _same_record)
+from tests.test_ffseed_served import (ASOF, DAYS, DEPTH, LATER, NIGHT, Door, _bars, _build, _daily, _five,  # noqa: F401
+                                      _offline, _ok, _published, _reader, _rth, _same_record)
 
 MAIN, EXT = ("AAA", "BBB"), ("XXX", "YYY", "ZZZ")
 _PASS_ROOM = sv.pass_room                                         # (the `due` fixture stands in for it)
@@ -120,11 +121,13 @@ def test_E4_an_ext_pack_the_list_does_not_name_is_the_workers_own_and_says_so(mo
     said = [r.getMessage() for r in caplog.records if "tf=ext/5" in r.getMessage()]
     assert len(said) == 1 and "not read in this build" in said[0] and "3 symbols" in said[0]
     done = next(r.getMessage() for r in caplog.records if " done: " in r.getMessage())
-    assert '"ext/5": {"kept": null, "result": "not read in this build: the worker\'s own rows"' in done
+    assert ('"ext/5": {"got": {"back_to_worker": 0, "confirmed": 0, "server": 0}, "kept": null, '
+            '"result": "not read in this build: the worker\'s own rows"') in done
 
 
 def test_E5_nothing_is_carried_from_one_build_to_the_next(monkeypatch):
-    """A record taken in one build is in no later pack unless that build read it again."""
+    """A record taken in one build is in no later pack unless that build read it again (a main pack's record: read
+    in full, or confirmed by its short read: the keep, E16; an ext pack's: read in full)."""
     table, door = _world()
     plain = _ext_build(table)
     monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
@@ -248,7 +251,7 @@ def due(monkeypatch, tmp_path):
     monkeypatch.setattr(ffseed, "should_build", lambda now=None: False)
     monkeypatch.setattr(sv, "_pass_said", "")
     # (review M6b) the builder loop's next step is far away unless a test says otherwise (E13, E14)
-    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (40 * 3600.0, "the next session's 04:00 ET in 144000 s"))
+    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (40 * 3600.0, "the next session's 04:00 ET"))
     return tmp_path
 
 
@@ -283,17 +286,21 @@ def test_E10_the_dry_pass_judges_every_named_pack_and_publishes_nothing(monkeypa
     real_build, real_run = ffseed.build, sv.Run
 
     def build(**kw):
-        order.append(("build", sv._pass_spent(), ffseed.building()))
+        order.append((kw.get("ext_symbols", "all"), sv._pass_spent(), ffseed.building(), len(door.calls)))
         assert kw["asof"] == date(2026, 11, 20)                   # the session the pass was asked for
-        return real_build(tfs=["5"], symbols=list(MAIN), ext_symbols=list(EXT), read=_fake_read(table), now=NIGHT,
-                          min_symbols=1, complete=_ALL, **{**kw, "asof": ASOF})    # (this table's rows end on ASOF)
+        return real_build(**{"tfs": ["5"], "symbols": list(MAIN), "ext_symbols": list(EXT), "read": _fake_read(table),
+                             "now": NIGHT, "min_symbols": 1, "complete": _ALL, **kw, "asof": ASOF})    # (this table ends on ASOF)
     monkeypatch.setattr(ffseed, "build", build)
     monkeypatch.setattr(sv, "Run", lambda *a, **k: real_run(*a, **{
         **k, "order": lambda _a, syms: list(syms), "splits": lambda s, rows: [], "fetch": door.fetch, "now": door.now,
         "mono": door.mono, "sleep": door.sleep, "threads": 0, "deadline": None}))
     with caplog.at_level(logging.WARNING):
         out = sv.run_pass(date(2026, 11, 20))
-    assert order == [("build", "2026-11-20#a", True)]             # recorded as run BEFORE the work; the builder is busy
+    # two stages, each its own build: the main packs with no ext symbol, then the ext packs (2026-12-29: the main packs'
+    # verdicts are in before the first ext read). Recorded as run BEFORE the work; the builder is busy throughout
+    assert [o[:3] for o in order] == [([], "2026-11-20#a", True), ("all", "2026-11-20#a", True)]
+    n = order[1][3]
+    assert {c[1] for c in door.calls[:n]} == set(MAIN) and {c[1] for c in door.calls[n:]} == set(EXT)
     assert uploads == [] and not ffseed.building()                # nothing uploaded, named or pruned
     assert out["5"]["result"] == "dry: would publish" and out["5"]["replaced"] == 2
     assert out["ext/5"]["result"] == "dry: would publish" and out["ext/5"]["kept"] == {"no_rows": 1, "short": 1}
@@ -395,16 +402,25 @@ def test_E13_the_room_of_a_pass_is_the_time_to_the_builder_loops_next_step(loop)
     mon_4am = datetime(2026, 11, 23, 4, 0, tzinfo=ffseed.ET)
     room, what = sv.pass_room(fri, SAT)
     assert room == (mon_4am - SAT).total_seconds() == ffseed_intraday.gap_end(fri) - SAT.timestamp()
-    assert what.startswith("the next session's 04:00 ET in ") and sv.pass_due(SAT) == fri
+    assert what == "the next session's 04:00 ET" and sv.pass_due(SAT) == fri
     # the pre-open pass of the session has not run: the pass must end before it starts (Saturday 01:30 ET)
     loop.setattr(ffseed_preopen, "load_state", lambda: {})
-    night = datetime(2026, 11, 20, 23, 0, tzinfo=ffseed.ET)                # Friday 23:00 ET, the build out
+    night = datetime(2026, 11, 20, 20, 20, tzinfo=ffseed.ET)               # Friday 20:20 ET (were the build out so soon)
     room, what = sv.pass_room(fri, night)
-    assert room == 2.5 * 3600 and what == "the pre-open pass's start in 9000 s" and sv.pass_due(night) == fri
-    late = datetime(2026, 11, 21, 0, 45, tzinfo=ffseed.ET)                 # 45 minutes before it: too near
-    assert sv.pass_room(fri, late)[0] == 45 * 60 and sv.pass_due(late) is None
+    assert room == 5 * 3600 + 600 and what == "the pre-open pass's start" and sv.pass_due(night) == fri
+    for h, m, left in ((23, 0, 150), (0, 45, 45)):                         # the night's real hours: too near
+        late = datetime(2026, 11, 20 + (h == 0), h, m, tzinfo=ffseed.ET)
+        assert sv.pass_room(fri, late)[0] == left * 60 and sv.pass_due(late) is None
+    # ...and says so ONCE, however many turns ask (the reason names the step, never a number of seconds)
+    said = []
+    loop.setattr(sv.log, "warning", lambda msg, *a: said.append(msg % a))
+    loop.setattr(sv, "_pass_said", "")
+    for minute in (45, 46, 50, 59):
+        assert sv.pass_due(datetime(2026, 11, 21, 0, minute, tzinfo=ffseed.ET)) is None
+    assert said == ["[ffseed-served] FFSEED_SERVED_PASS=2026-11-20#a: no pass now (the builder loop's next step is too "
+                    "near: the pre-open pass's start)"]
     loop.setattr(ffseed_preopen, "load_state", lambda: {"asof": "2026-11-20", "done": False, "tries": ffseed_preopen.MAX_TRIES})
-    assert sv.pass_room(fri, night)[1].startswith("the next session's 04:00 ET"), "out of turns: it will not run"
+    assert sv.pass_room(fri, night)[1] == "the next session's 04:00 ET", "out of turns: it will not run"
     # another step of the loop is due or waiting NOW: no pass
     for patch, why in (
             ((ffseed, "read_held", lambda: {"manifest": {}}), "a held rebuild waits for its W / M"),
@@ -429,7 +445,39 @@ def test_E13_the_room_of_a_pass_is_the_time_to_the_builder_loops_next_step(loop)
     # the bound is asked directly)
     loop.setattr(ffseed_intraday, "gap_end", lambda asof: SAT.timestamp() + 30 * 86400)
     room, what = sv.pass_room(fri, SAT)
-    assert what.startswith("the next market hours in ") and room == (datetime(2026, 11, 23, 14, 30, tzinfo=timezone.utc) - SAT).total_seconds()
+    assert what == "the next market hours" and room == (datetime(2026, 11, 23, 14, 30, tzinfo=timezone.utc) - SAT).total_seconds()
+
+
+def test_E13b_on_a_weekday_without_a_session_the_pass_waits_for_the_end_of_the_market_hours(loop):
+    """New Year's Day, Friday 2027-01-01, the dry pass before the switch-on. The pre-open pass of 12-31 reads every
+    symbol on a closed day and ends between 12:40 and 13:35Z (the worker's logs of 12-19 and 12-25). Every served read
+    stops at 14:30Z, session or not: a pass begun then (one hour of room was enough until 2026-12-29) is cut after an
+    hour with its value spent, and the packs it was for are never judged. It waits for 21:00Z, by itself."""
+    from api.services import ffseed_eth, ffseed_preopen
+    thu = date(2026, 12, 31)
+    loop.setenv("FFSEED_SERVED_PASS", "2026-12-31")
+    loop.setattr(ffseed, "_read_marker", lambda: 20261231)
+    loop.setattr(ffseed, "_read_published_manifest", lambda: {"asof": "2026-12-31", "build": "B1", "tfs": {}})
+    loop.setattr(ffseed_eth, "_held", lambda: {"asof": "2026-12-31", "build": "E1", "main_build": "B1", "tfs": {"1": {}}})
+    assert not ffseed.is_trading_day(date(2027, 1, 1)) and ffseed.next_session(thu) == date(2027, 1, 4)
+
+    def at(day, h, m):
+        return datetime(2027, 1, day, h, m, tzinfo=timezone.utc).astimezone(ffseed.ET)
+    # Thursday night, every pack out: the pre-open pass begins in two hours
+    loop.setattr(ffseed_preopen, "load_state", lambda: {})
+    assert sv.pass_room(thu, at(1, 4, 30)) == (2 * 3600.0, "the pre-open pass's start") and sv.pass_due(at(1, 4, 30)) is None
+    # Friday, that pass out: the market hours of a weekday are next, and then now
+    loop.setattr(ffseed_preopen, "load_state", lambda: {"asof": "2026-12-31", "done": True})
+    for h, m, left in ((12, 40, 110), (13, 25, 65)):                       # (more than an hour: enough, before)
+        assert sv.pass_room(thu, at(1, h, m)) == (left * 60.0, "the next market hours") and sv.pass_due(at(1, h, m)) is None
+    assert sv.pass_due(at(1, 14, 30)) is None and sv.pass_due(at(1, 20, 59)) is None
+    # 21:00Z: due with the same value, unspent, and nothing cuts it
+    room, what = sv.pass_room(thu, at(1, 21, 0))
+    assert sv.pass_due(at(1, 21, 0)) == thu and what == "the next session's 04:00 ET"
+    assert room == 60 * 3600.0 > sv.PASS_MAX_S + sv.PASS_MARGIN_S
+    # the keep's rehearsal of Sunday (another value, `#keep`) has its room too
+    loop.setenv("FFSEED_SERVED_PASS", "2026-12-31#keep")
+    assert sv.pass_due(at(3, 5, 35)) == thu and sv.pass_room(thu, at(3, 5, 35))[0] > sv.PASS_MAX_S + sv.PASS_MARGIN_S
 
 
 def test_E14_a_pass_reads_no_longer_than_its_room_and_is_not_spent_when_it_is_not_begun(monkeypatch, due, caplog):
@@ -437,20 +485,20 @@ def test_E14_a_pass_reads_no_longer_than_its_room_and_is_not_spent_when_it_is_no
     monkeypatch.setattr(ffseed, "build", lambda **kw: seen.append(kw["served"](date(2026, 11, 20), "B", {"5": ["AAA"]})))
     monkeypatch.setattr(sv, "_begin", lambda a, build, by_pack, how, **kw: seen.append((how, kw)) or None)
     t0 = time.time()
-    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (3 * 3600.0, "the pre-open pass's start in 10800 s"))
+    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (6 * 3600.0, "the pre-open pass's start"))
     with caplog.at_level(logging.WARNING):
         sv.run_pass(date(2026, 11, 20))
     how, kw = seen[0]
-    assert how == "dry" and kw["budget"] == 3 * 3600 - sv.PASS_MARGIN_S == 9000
-    assert t0 + 9000 <= kw["deadline"] <= time.time() + 9000, "the reads end half an hour before that step"
-    assert any("reads for at most 9000 s: the pre-open pass's start" in r.getMessage() for r in caplog.records)
+    assert how == "dry" and 6 * 3600 - sv.PASS_MARGIN_S == 19800 and 19790 < kw["budget"] <= 19800
+    assert t0 + 19800 <= kw["deadline"] <= time.time() + 19800, "the reads end half an hour before that step"
+    assert any("reads for at most 19800 s: the pre-open pass's start is 21600 s away" in r.getMessage() for r in caplog.records)
     assert sv._pass_spent() == "2026-11-20#a"
     # too little room: not begun, and the value is NOT spent (the same value runs on a later turn)
     monkeypatch.setenv("FFSEED_SERVED_PASS", "2026-11-20#b")
-    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (sv.PASS_MIN_S - 1.0, "the pre-open pass's start in 3599 s"))
+    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (sv.PASS_MIN_S - 1.0, "the pre-open pass's start"))
     n = len(seen)
     assert sv.run_pass(date(2026, 11, 20)) is None and len(seen) == n and sv._pass_spent() == "2026-11-20#a"
-    assert sv.PASS_MIN_S == 3600 and sv.PASS_MARGIN_S == 1800
+    assert sv.PASS_MIN_S == 5 * 3600 and sv.PASS_MARGIN_S == 1800
 
 
 # ---- the review fixes of stage 1 hold for an ext pack (its key is `ext/<tf>`, its timeframe `<tf>`) -------------------
@@ -477,3 +525,51 @@ def test_E15_an_ext_pack_passes_the_known_wrong_list_and_the_manifest_says_it_wa
     e = built["manifest"]["ext"]["5"]
     assert e["served"] == {"records": 1, "replaced": 1, "of": 3} and one_writer.stood_down(e)
     assert one_writer.stood_down(built["manifest"]["tfs"]["5"])
+
+
+# ---- THE KEEP (review H2 of #6670) is the main packs' alone, and a dry pass rehearses it ------------------------------
+
+def test_E16_a_rebuild_keeps_the_main_packs_records_and_reads_an_ext_packs_in_full(monkeypatch):
+    """The worker keeps a copy of each main pack (the delta's base), none of an ext pack: there is nothing to keep an
+    ext record from."""
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    table, door = _world()
+    first = _ext_build(table, served=_served(door))
+    _published(monkeypatch, first)
+    assert first["manifest"]["ext"]["5"]["served"] and first["manifest"]["tfs"]["5"]["served"]
+    door2 = Door(at=LATER)
+    door2.rows = dict(door.rows)
+    f = _served(door2)
+    again = ffseed.build(tfs=["5"], symbols=list(MAIN), ext_symbols=list(EXT), asof=ASOF, read=_fake_read(table),
+                         now=LATER, min_symbols=1, complete=_ALL, served=f)
+    short = f"bars={sv.CONFIRM_BARS['5']}"
+    for sym in MAIN:                                             # a main record: ONE short read, the night's record again
+        (call,) = door2.asked(sym)
+        assert short in call[3] and "rth_rows" not in call[3]
+        assert _same_record(again["packs"]["5"], first["packs"]["5"], sym)
+    assert all("rth_rows=1000" in c[3] for c in door2.asked("XXX")) and len(door2.asked("XXX")) == 2   # read, and checked
+    main, ext = f.runs[0].report["5"], f.runs[0].report["ext/5"]
+    assert main["keep"]["carried"] == 2 and main["keep"]["from"] == first["manifest"]["build"]
+    assert "keep" not in ext and ext["replaced"] == 1 and ext["check"]["sample"] == 1
+    assert sv.load_keep(ASOF, ["5", "ext/5"])[0].keys() == {"5"}
+    # A DRY PASS OF THE PUBLISHED SESSION REHEARSES IT: the same confirmations and judges, nothing published, and no
+    # sidecar of its own
+    door3 = Door(at=LATER)
+    door3.rows = dict(door.rows)
+    dry = _served(door3, "dry")
+    later = ffseed.build(tfs=["5"], symbols=list(MAIN), ext_symbols=list(EXT), asof=ASOF, read=_fake_read(table),
+                         now=LATER + (LATER - NIGHT), min_symbols=1, complete=_ALL, served=dry)
+    rep = dry.runs[0].report["5"]
+    assert rep["keep"]["carried"] == 2 and rep["result"] == "dry: would publish"
+    assert "served" not in later["manifest"]["tfs"]["5"] and "served" not in later["manifest"]["ext"]["5"]
+    from pathlib import Path
+    assert not Path(sv.side_path(later["manifest"]["build"], "5")).exists()
+    # an ext pack leaves no sidecar: there is no copy of it to keep from
+    assert Path(sv.side_path(first["manifest"]["build"], "5")).exists()
+    assert not Path(sv.side_path(first["manifest"]["build"], "ext/5")).exists()
+    # NOT BY ACCIDENT OF THERE BEING NO FILE: with the published MAIN pack's bytes and a sidecar planted under
+    # the ext pack's key, an ext pack is still kept from nothing (its key is not a main pack's entry)
+    m = first["manifest"]
+    ffseed._cache_pack(m["build"], "ext/5", first["packs"]["5"])
+    assert sv.write_side(m["build"], ASOF.isoformat(), "ext/5", {MAIN[0]: [7, None]}, 1.0, 1.0)
+    assert sv.load_keep(ASOF, ["5", "ext/5"])[0].keys() == {"5"}
