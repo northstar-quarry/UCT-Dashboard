@@ -30,12 +30,15 @@ export class Stream {
     setTimeout(() => { if (!this.closed) { this.up = Date.now(); this.onopen?.(); this._start() } }, Stream.rtt)
   }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
+  /** Every open connection breaks now (the pool opens new ones after its own wait). */
+  static cut = () => { for (const e of Stream.open()) { e.closed = true; e.readyState = 2; e.onerror?.({ type: 'error' }) } }
   close() { this.closed = true }
   _emit(data) { (this.listeners.bar || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
   /** One server for every connection: the first trade of a bucket comes `lag` ms after it opened (a quiet name's: seconds). With it the
    *  server sends the bucket before as final, then the new one, to ALL connections open then; the vendor's own minute bar sends the
    *  final once more at `am`. A connection that opens gets the newest candle the server knows at that instant, and nothing else. */
   _start() {
+    const quiet = (sym, t) => Real.quiet?.(sym, t) === true
     const p = new URL(this.url, 'http://x').searchParams
     const session = p.get('session') === 'eth' ? 'eth' : 'rth'
     const grid = { session }
@@ -48,14 +51,16 @@ export class Stream {
       for (const [sym, tf] of pairs) {
         const k = sym + tf
         const cur = bucketStartUnix(Math.floor(secs()), tf, grid)
-        const prev = bucketStartUnix(cur - 1, tf, grid)
-        const traded = Date.now() >= cur * 1000 + up(Stream.lagOf ? Stream.lagOf(sym, cur) : Stream.lag)
-        const amDone = Date.now() >= cur * 1000 + up(Stream.am)
+        let prev = bucketStartUnix(cur - 1, tf, grid)
+        const just = prev                                     // (the bucket that closed last; `prev`: the last one with a trade)
+        for (let n = 0; n < 200 && quiet(sym, prev); n++) prev = bucketStartUnix(prev - 1, tf, grid)
+        const traded = !quiet(sym, cur) && Date.now() >= cur * 1000 + up(Stream.lagOf ? Stream.lagOf(sym, cur) : Stream.lag)
+        const amDone = prev !== just || Date.now() >= cur * 1000 + up(Stream.am)
         if (first) {
           if (Stream.first !== 'newest') {
             const done = []
             for (let t = cur; done.length < 20;) { t = bucketStartUnix(t - 1, tf, grid); if (bucketEndUnix(t, tf, grid) < secs() - 15 * 60) break; done.unshift(t) }
-            for (const t of done) if (t !== prev || traded || amDone) send(sym, tf, t, CLOSED, true)
+            for (const t of done) if (!quiet(sym, t) && (t !== prev || traded || amDone)) send(sym, tf, t, CLOSED, true)
           }
           if (traded) send(sym, tf, cur, forming(), false)
           else if (amDone) send(sym, tf, prev, CLOSED, true)
@@ -65,7 +70,7 @@ export class Stream {
           continue
         }
         if (traded && sent.get(k) !== cur) {
-          for (let t = sent.get(k); t < cur; t = bucketEndUnix(t, tf, grid)) send(sym, tf, t, CLOSED, true)
+          for (let t = sent.get(k); t < cur; t = bucketEndUnix(t, tf, grid)) if (!quiet(sym, t)) send(sym, tf, t, CLOSED, true)
           sent.set(k, cur)
         }
         if (amDone && am.get(k) !== prev) { am.set(k, prev); send(sym, tf, prev, CLOSED, true) }
@@ -83,20 +88,20 @@ export class Stream {
  * proof reaches min(the market's newest stored minute, max(the end of the name's own newest row, now - 30 s)); a tail one bucket short
  * without that proof is `unverified`; the running candle comes from the live stream where that process has it (`Real.dev`).
  */
-export const Real = { lag: 900, dev: true, lagOf: null, quiet: null }
+export const Real = { lag: 900, dev: true, lagOf: null, quiet: null, from: OPEN }
 export function realBody(q, ms = Date.now()) {
   const tf = Number(q.tf), sec = ms / 1000, grid = {}
   const lag = (Real.lagOf ? Real.lagOf(q.sym) : Real.lag) / 1000
   const cur = bucketStartUnix(Math.floor(sec), String(q.tf), grid)
   const market = Math.floor((sec - lag) / 60) * 60                       // the end of the newest minute stored
   const rows = []
-  for (const b of intradayRows(tf, Math.floor(sec), { since: q.since })) {
+  for (const b of intradayRows(tf, Math.floor(sec), { since: q.since, from: Real.from })) {
     if (Real.quiet?.(q.sym, b.t)) continue
     const end = bucketEndUnix(b.t, String(q.tf), grid)
     if (end <= market) rows.push({ t: b.t, ...CLOSED })
     else if (tf >= 5 && b.t < market) rows.push({ t: b.t, ...CLOSED, h: 10.6, c: 10.3, v: Math.round(100 * (market - b.t) / (end - b.t)) })
   }
-  const all = intradayRows(tf, Math.floor(sec), {}).filter((b) => !Real.quiet?.(q.sym, b.t) && (tf >= 5 ? b.t < market : bucketEndUnix(b.t, String(q.tf), grid) <= market))
+  const all = intradayRows(tf, Math.floor(sec), { from: Real.from }).filter((b) => !Real.quiet?.(q.sym, b.t) && (tf >= 5 ? b.t < market : bucketEndUnix(b.t, String(q.tf), grid) <= market))
   const tail = all.length ? all.at(-1).t : null
   const own = tail == null ? null : tail + tf * 60
   const vt = Math.min(market, own == null ? sec - 30 : Math.max(own, Math.floor(sec - 30)))
@@ -150,7 +155,7 @@ export function faults(w, key, tf) {
   const stale = dev && bucketEndUnix(dev.t, tf, grid) <= now ? `${hhmm(dev.t)} ${dev.src}` : null
   if (!rows.length) return { missing, wrong, lacks, stale, rows: 0 }
   for (let t = rows[0].t; bucketEndUnix(t, tf, grid) <= now; t = bucketEndUnix(t, tf, grid)) {
-    if (!inExtendedSession(t)) continue
+    if (!inExtendedSession(t) || Real.quiet?.(s.sym, t)) continue
     if (t > newest) { lacks.push(hhmm(t)); continue }
     if (dev && dev.t === t) continue
     const b = have.get(t)
@@ -284,4 +289,56 @@ export async function restedAhead(V, { roll, rest = 4000, leave = 1600, press: p
   await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, S); const f = faults(w, key, tf); if (f.missing.length || f.wrong.length || f.lacks.length) badFor += 10 })
   un?.(); off?.(); w.store.dispose?.(); Stream.lagOf = null
   return { before, atPress, painted, badFor, asks0 }
+}
+
+/**
+ * A chart that is there already: on screen, or on a hidden board / layer shown at R + show with no prepare of its own (a kept board). `cut`: every
+ * connection breaks at that moment (ms after the roll). Resolves how long its copy stood wrong, short or still: while it was on screen (`shown`),
+ * and before (`hid`).
+ */
+export async function board(V, { tf = '1', roll, open = 400, lat = 100, rtt = 100, am = 700, hidden = false, show = null, cut = null, till = 6000, visited = true, extended = false }) {
+  const sym = name(); Stream.rtt = rtt; Stream.am = am
+  vi.setSystemTime(roll - 80_000)
+  const w = boot({ ...V, extended })
+  const key = w.key(sym, tf)
+  if (visited) { w.pf.prefetchBars([sym], tf, { urgent: true }); await w.run(300, 20) }
+  vi.setSystemTime(roll - open - 100); await w.run(100, 20)
+  const sum = () => ({ wrong: 0, missing: 0, lacks: 0, stale: 0 }), shown = sum(), hid = sum()
+  const un = w.store.subscribe(key, () => {}, { session: w.session, hidden })
+  let vis = !hidden, wasCut = cut == null, atShow = null, first = null
+  await w.run(open + till, lat, () => {
+    const d = Date.now() - roll
+    if (!wasCut && d >= cut) { wasCut = true; Stream.cut() }
+    if (!vis && show != null && d >= show) { atShow = faults(w, key, tf); vis = true; un.setHidden(false); first = faults(w, key, tf) }
+    const f = faults(w, key, tf), s = vis ? shown : hid
+    if (f.wrong.length) s.wrong += 10
+    if (f.missing.length) s.missing += 10
+    if (f.lacks.length) s.lacks += 10
+    if (f.stale) s.stale += 10
+  })
+  const end = faults(w, key, tf), dev = w.store.peek(key)?.developing
+  un(); w.store.dispose?.()
+  return { shown, hid, atShow, first, end, dev: dev ? `${hhmm(dev.t)} ${dev.src}` : null }
+}
+/** A row ahead of the arrow key for a while: its stream breaks at R + cut; the arrow key goes to it at R + press. */
+export async function aheadCut(V, { tf = '1', roll, cut = -500, press: pressAt = 5000, lat = 60, rtt = 100, am = 200, watch = 2500 }) {
+  const sym = name(), other = name(); Stream.rtt = rtt; Stream.am = am
+  vi.setSystemTime(roll - 80_000)
+  const w = boot({ ...V })
+  const key = w.key(sym, tf)
+  w.store.subscribe(w.key(other, tf), () => {}, { session: w.session }); await w.run(600, 20)
+  const un = w.store.watchLive(key)
+  w.pf.prefetchBars([sym], tf, { urgent: true }); await w.run(1500, 20)
+  vi.setSystemTime(roll - 20_000); await w.run(20_000 + cut, lat)
+  Stream.cut()
+  await w.run(pressAt - cut, lat)
+  const s = w.store.peek(key)
+  const atPress = { ...faults(w, key, tf), displayable: !!w.pf.peekDisplayable(sym, tf), dev: s?.developing ? `${hhmm(s.developing.t)} ${s.developing.src}` : null, rowsTo: hhmm(s.bars.at(-1).t) }
+  const p0 = Date.now()
+  let painted = null, off = null
+  const bad = { wrong: 0, missing: 0, lacks: 0, stale: 0 }
+  w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
+  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); const f = faults(w, key, tf); for (const k of ['wrong', 'missing', 'lacks']) if (f[k].length) bad[k] += 10; if (f.stale) bad.stale += 10 })
+  un?.(); off?.(); w.store.dispose?.()
+  return { atPress, painted, bad }
 }

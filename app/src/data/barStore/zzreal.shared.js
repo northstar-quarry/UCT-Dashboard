@@ -2,16 +2,17 @@
 import { vi } from 'vitest'
 import fs from 'node:fs'
 import { Stream, Real, press, arrow, at } from './zzpress.shared'
+import { OPEN } from './testing/fakeBarsServer'
 import { __resetLiveSoonForTests } from './liveSoonSwitch'
 import { pools } from './zzv'
 export function before(db) {
   db._clear(); vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test'); localStorage.removeItem('uct.liveSoon'); __resetLiveSoonForTests()
-  Object.assign(Stream, { lagOf: null, lag: 100, all: [], rtt: 100, first: 'newest', am: 1200, most: 0 }); Object.assign(Real, { lag: 900, dev: true, lagOf: null, quiet: null }); globalThis.EventSource = Stream
+  Object.assign(Stream, { lagOf: null, lag: 100, all: [], rtt: 100, first: 'newest', am: 1200, most: 0 }); Object.assign(Real, { lag: 900, dev: true, lagOf: null, quiet: null, from: OPEN }); globalThis.EventSource = Stream
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
   for (const p of pools) p._resetForTests()
 }
-export function after() { for (const p of pools) p._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); __resetLiveSoonForTests(); Stream.lagOf = null; Real.quiet = null }
+export function after() { for (const p of pools) p._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); __resetLiveSoonForTests(); Stream.lagOf = null; Real.quiet = null; Real.from = OPEN }
 export const save = (name, x) => { fs.mkdirSync('../remote-out', { recursive: true }); fs.writeFileSync(`../remote-out/${name}.json`, JSON.stringify(x, null, 1)) }
 
 /** N random presses (or arrow keys on a row ahead); the same seeds for every version. */
