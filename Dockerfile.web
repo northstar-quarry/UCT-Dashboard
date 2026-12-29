@@ -147,6 +147,9 @@ ARG VITE_PRESS_SAME_PICTURE
 # (2026-12-29) unset = OFF; "1" = the same question for the extended view and for D / W / M, where every row is drawn (the
 # same file's wide rule; docs/feature_flags.json)
 ARG VITE_PRESS_SAME_PICTURE_WIDE
+# (2026-12-29) unset = OFF; "1" = the long frame a hover's own hidden charts make does not hold the server's answer back past
+# the click, on a board of up to three charts (app/src/components/chart/pressBoard.js; docs/feature_flags.json)
+ARG VITE_PRESS_OWN_DRAW
 ARG VITE_REACT_PROFILING
 ARG VITE_REALTIME_BARS
 ARG VITE_RS_SPLIT_ENABLED
@@ -184,6 +187,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PINE_STRATEGY_BROKER_ENABLED=$VITE_PINE_STRATEGY_BROKER_ENABLED \
     VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
     VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
+    VITE_PRESS_OWN_DRAW=$VITE_PRESS_OWN_DRAW \
     VITE_PRESS_SAME_PICTURE=$VITE_PRESS_SAME_PICTURE \
     VITE_PRESS_SAME_PICTURE_WIDE=$VITE_PRESS_SAME_PICTURE_WIDE \
     VITE_PRESS_WHOLE_COPY=$VITE_PRESS_WHOLE_COPY \

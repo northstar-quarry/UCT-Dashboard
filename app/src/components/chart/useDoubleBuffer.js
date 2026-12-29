@@ -29,7 +29,7 @@
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender, flushCurrentNow, runSyncPass, pressRenderOverBudget } from './boardVisibility'
-import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor } from './pressBoard'
+import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor, noteRowDrawn, noteOwnDrawReady, ownDrawStats } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, newestBarIsFormingOf } from '../../data/barStore/adapter'
 import { keyOf } from '../../data/barStore/types'
@@ -51,10 +51,13 @@ import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/bar
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, doubleBufferStats } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
 import { isRatioSymbol } from '../../lib/ratioSymbol'
+
+// (pressBoard's counts of `uct.press.ownDraw`, beside this module's own: window.__uctDoubleBuffer, where the rigs read)
+doubleBufferStats().ownDraw = ownDrawStats()
 
 /** The bars array a chart of the reported symbol, timeframe and session hands the library NOW, by the chart's own
  *  path (useBarSnapshotBars): the base snapshot's rows (`adapter.legacyBars`, memoised per snapshot); for a CUSTOM
@@ -762,6 +765,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const now = _now()
         const tm = timesRef.current
         noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true, fresh: freshenedNow(s) })
+        if (handles[h].ownDrawn) { handles[h].ownDrawn = false; noteOwnDrawReady() }
         tm.press = now
         recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member, false, rested)
         _swapStats.applied += 1
@@ -893,6 +897,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
       { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
     if (!p.d.flip) return
+    if (handles[f].ownDrawn) { handles[f].ownDrawn = false; noteOwnDrawReady() }
     // (2026-12-29) was the layer this flip shows at rest? Read here: useLayerRest's own effect, later in this commit, takes
     // the mark off it
     let rested = false
@@ -1034,6 +1039,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
     reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
+    // ⭐ (2026-12-29, `uct.press.ownDraw`: pressBoard) a hidden layer a list row aimed drew, in this very task: the frame it
+    // makes is the row's own preparation, not a late page; and was this the answer's re-render that rule let through?
+    if (i !== bufRef.current.front) {
+      if (_now() < handles[i].rowAimUntil) noteRowDrawn(bufRef.current.syms[bufRef.current.front])
+      if (handles[i].ownLet) { handles[i].ownLet = false; handles[i].ownDrawn = true }
+    }
     if (frontWasRef.current?.i === i) frontWasRef.current = null   // (the layer's own report answers from here)
     // (lane C) its first pass of the row is drawn: later updates go back to idle time
     // ⛔ (review of #3727) ...OF THE ROW THE LAYER IS SET TO. A split pass of the OLD row that straddles the re-target's
@@ -1183,6 +1194,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
           sinceSched: timesRef.current.sched != null ? Math.round(_now() - timesRef.current.sched) : null }), at: _now() }
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
+        handles[i].ownLet = false; handles[i].ownDrawn = false   // (another row: pressBoard `uct.press.ownDraw`)
         handles[i].hot = hotTarget(full, tg)
       }
       retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf }))
