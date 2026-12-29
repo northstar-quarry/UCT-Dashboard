@@ -140,6 +140,9 @@ ARG VITE_PRESS_FRESHEN
 ARG VITE_PRESS_LATE_CATCHUP
 # ...and "1" = a hidden chart a list row aimed fits its header when it draws the row, not at the click (the same file)
 ARG VITE_PRESS_EARLY_FIT
+# (2026-12-29) unset = OFF; a chart copy the page already holds is shown in market hours when a witness says that nothing
+# traded since: "device" the device's copy, "server" the server's own proof, "1" both (app/src/data/barStore/heldVouchSwitch.js)
+ARG VITE_PRESS_VOUCH
 # (2026-12-28, the dates lane) unset = OFF; "1" = a held daily, weekly or monthly switch is shown when the device's whole
 # copy lands, not at the hold's 400 ms timer (the same file)
 ARG VITE_PRESS_WHOLE_COPY
@@ -181,6 +184,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
     VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
     VITE_PRESS_LATE_CATCHUP=$VITE_PRESS_LATE_CATCHUP \
+    VITE_PRESS_VOUCH=$VITE_PRESS_VOUCH \
     VITE_PRESS_WHOLE_COPY=$VITE_PRESS_WHOLE_COPY \
     VITE_REACT_PROFILING=$VITE_REACT_PROFILING \
     VITE_REALTIME_BARS=$VITE_REALTIME_BARS \

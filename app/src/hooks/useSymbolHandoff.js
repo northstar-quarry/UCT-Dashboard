@@ -492,7 +492,13 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     const left = outcome === 'left'
     let bars = null
     try { bars = storePrefetch.barsNow?.() ?? null } catch { bars = null }
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold: null, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
+    // `vouched` (2026-12-29, `uct.press.vouch`): the witness whose word showed a held copy that is behind the clock, 'device' |
+    // 'server' (data/barStore/heldVouch.js); null: none was needed. The `hold` a sweep reads says 'vouched:<who>' of a switch
+    // shown without a wait; one that waited says it behind its `prep:` (notePrep)
+    let vouched = null
+    try { vouched = intraday && !left ? storePrefetch.vouchedBy?.(sym, vtf, { ...sess, ending: true }) ?? null : null } catch { vouched = null }
+    const hold = vouched && route !== 'prepare' ? `vouched:${vouched}` : null
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold, vouched, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -833,7 +839,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const notePrep = (r) => {
         if (!r || prepNow == null) return
         r.prep = prepNow
-        if (r.hold == null) r.hold = `prep:${prepNow}`
+        if (r.hold == null) r.hold = `prep:${prepNow}${r.vouched ? `|vouched:${r.vouched}` : ''}`
       }
       // ⛔⛔ (2026-12-10: 1h charts shown as one candle) THE COPY THIS SWITCH DECIDED ON STAYS HELD UNTIL IT IS SHOWN. A chart ready at
       // once waits for its panes' columns and for the rest of its linked group, its rows pinned by nothing: a page over its

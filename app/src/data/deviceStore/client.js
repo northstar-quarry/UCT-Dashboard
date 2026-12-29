@@ -1078,6 +1078,9 @@ export function createDeviceClient({
       if (f.expired?.has(T)) return 'held:expired'
       return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
     },
+    /** (2026-12-29) The newest closed candle of each name's device copy, in a few numbers and in the order asked
+     *  (tailWord.js), or null. Nothing of it is cached: the bar store keeps the words (barStore/heldVouch.js). */
+    tails(syms, tf) { return _call({ op: 'tails', syms, tf, ...NO_EXT }, readTimeoutMs) },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
      *  in phases, the overlay's `through` now), or null. */
     liveTiming() { return _call({ op: 'liveTiming' }) },

@@ -1,0 +1,422 @@
+// "NOTHING TRADED SINCE" (2026-12-29, heldVouch.js, `uct.press.vouch`): a copy the page holds from the server is shown in the
+// press when a witness says that the name did not trade since: the device's copy of today ('device'), or the server's own
+// proof, whoever asked for it ('server'). The real store and facade; the server and the device are one market told twice
+// (testing/quietMarket), so no rail writes the two sides' rows apart.
+//   W1 each witness, in every session a chart shows: the regular one; extended hours before the open, in the session and after
+//      the close; 1m, 5m, 15m, 60m and the extended 60m (the clock's hours). CONTROL: without the word the switch waits.
+//   W2 the extended 60m: a switch never waited there; a timeframe press did (`edgeSettled` says nothing), and has the word now
+//   D* what the device's word must say          S* what the server's proof must be        N* where nobody may speak
+//   A* when the device is asked, and what       T* two tabs
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { createBarStore } from './index'
+import { createPrefetch } from './prefetch'
+import { createHeldVouch, TAILS_PER_ASK } from './heldVouch'
+import { keyOf, parseKey } from './types'
+import { installFakeIndexedDB } from './testing/fakeIndexedDB'
+import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
+import { et, steady, answerOf, wordOf, minuteMessage } from './testing/quietMarket'
+import { memClear } from '../../utils/barsMemCache'
+import { setViewShowExtended, holdOvernightView } from '../../utils/viewSession'
+import { _resetExtHours } from '../deviceStore/extHours'
+import * as chartSpeed from '../../lib/chartSpeed'
+
+vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+
+const THU = '2026-11-19', FRI = '2026-11-20'
+/** Every minute of a regular session. */
+const session = (iso, close = [15, 59]) => steady(et(iso, 9, 30), et(iso, ...close))
+/** A name that traded every minute today from `open` to its last trade, and all of yesterday's session. */
+const quietSince = (hh, mm, open = [9, 30]) => [...session(THU), ...steady(et(FRI, ...open), et(FRI, hh, mm))]
+
+let fakeDb
+beforeAll(() => { fakeDb = installFakeIndexedDB() })
+beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); _resetExtHours(); setViewShowExtended(false) })
+
+/** The channel the device's worker speaks on, heard by every page of the site. */
+function createHub() {
+  const open = []
+  return { open, makeChannel: (name) => { const ch = { name, onmessage: null }; open.push(ch); return ch }, post: (data) => { for (const ch of open) ch.onmessage?.({ data }) } }
+}
+
+/**
+ * One page. `trades`: sym -> its trades. `packs`: this browser holds the extended-hours packs. `mode`: the switch (null: off).
+ * Time only runs forward (`go`), so the wall clock and the ages move together.
+ */
+function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start = et(iso, 4, 0) - 3600, hub = createHub(), store = 'on' }) {
+  vi.setSystemTime(start * 1000)
+  _resetExtHours({ on: packs, account: packs })
+  setViewShowExtended(ext)
+  const dev = { through: 0, none: new Set() }
+  const device = { tails: vi.fn(async (syms, slot) => syms.map((s) => (dev.none.has(s) || !trades[s] ? null : wordOf(trades[s], slot, dev.through)))) }
+  const server = { opts: {}, hold: false }
+  const request = vi.fn(async (url) => {
+    if (server.hold) return new Promise(() => {})
+    const p = parseKey(server.key)
+    if (!String(url).startsWith('/api/bars/')) throw new Error('not in this rail')
+    return answerOf(p.sym, trades[p.sym], p.cacheTf, Math.floor(Date.now() / 1000), server.opts)
+  })
+  const vis = { on: true }
+  const s = createBarStore({
+    request, stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), history: null,
+    io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+    isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
+  })
+  let rule = null
+  const pf = createPrefetch({
+    store: s, tickerMeta: () => {}, extended: () => ext, visible: () => vis.on, deviceSource: () => (store === 'on' ? device : null),
+    heldVouch: (deps) => (mode ? (rule = createHeldVouch({ ...deps, mode, makeChannel: hub.makeChannel })) : null),
+  })
+  const w = {
+    store: s, pf, device, dev, server, vis, hub, request, ext, trades,
+    status: () => rule.status(),
+    key: (sym, tf) => keyOf({ sym, tf, session: ext ? 'eth' : 'rth' }),
+    async go(to) { await vi.advanceTimersByTimeAsync(Math.max(0, to * 1000 - Date.now())) },
+    /** A list's warm of (sym, tf) is answered at `at`: never the switch's own ask. */
+    async answered(sym, tf, at, opts = {}) {
+      await w.go(at)
+      const key = w.key(sym, tf)
+      server.key = key; server.opts = opts
+      pf.prefetch([key], { priority: 'urgent' })
+      await vi.advanceTimersByTimeAsync(20)
+      expect(s.peek(key)?.restSeen, `the server answered ${key}`).toBe(true)
+      return s.peek(key)
+    },
+    /** The device applied the minute that ends at `through`, 9 s later, and says so. */
+    async minute(through) {
+      await w.go(through + 9)
+      dev.through = through
+      hub.post(minuteMessage(iso, through))
+      await vi.advanceTimersByTimeAsync(1)
+    },
+    /** May the switch show (sym, tf) in the press, now? */
+    shows: (sym, tf) => pf.peekDisplayable(sym, tf, { showExtended: ext }),
+    /** Who says so. */
+    who: (sym, tf) => pf.vouchedBy(sym, tf, { showExtended: ext }),
+  }
+  return w
+}
+
+// [the chart, extended hours?, timeframe, its last trade, the open of its day, answered at, pressed at (the minute before it applied), a proof landed at]
+const CHARTS = [
+  ['1m, regular hours', false, '1', [10, 21], [9, 30], [10, 33], [10, 46, 45], [10, 46, 40]],
+  ['5m, regular hours', false, '5', [10, 21], [9, 30], [10, 33], [10, 46, 20], [10, 45, 40]],
+  ['60m, regular hours', false, '60', [10, 21], [9, 30], [10, 40], [12, 46, 20], [12, 30, 40]],
+  ['5m with extended hours, before the open', true, '5', [7, 21], [4, 0], [7, 33], [7, 46, 20], [7, 45, 40]],
+  ['5m with extended hours, in the session', true, '5', [10, 21], [4, 0], [10, 33], [10, 46, 20], [10, 45, 40]],
+  ['5m with extended hours, after the close', true, '5', [16, 21], [4, 0], [16, 33], [16, 46, 20], [16, 45, 40]],
+  ['15m with extended hours, after the close', true, '15', [16, 21], [4, 0], [16, 33], [17, 16, 20], [17, 15, 40]],
+]
+const HOURS = [
+  ['before the open', [5, 21], [6, 5], [7, 46, 20], [7, 0, 40]],
+  ['in the session', [10, 21], [11, 5], [12, 46, 20], [12, 0, 40]],
+  ['after the close', [16, 21], [17, 5], [18, 46, 20], [18, 0, 40]],
+]
+
+describe.each(CHARTS)('W1 %s: a name quiet since before the page read it', (_, ext, tf, last, open, answered, pressed, proved) => {
+  const trades = { QQ: quietSince(...last, open) }
+  const at = et(FRI, ...pressed)
+
+  it('the device says so: shown in the press; without its word the switch waits, as with the switch off', async () => {
+    for (const mode of [null, 'device']) {
+      const w = world({ mode, ext, trades })
+      await w.answered('QQ', tf, et(FRI, ...answered))
+      await w.go(Math.floor(at / 60) * 60 - 1)
+      expect(w.shows('QQ', tf), 'CONTROL: no word yet').toBe(false)
+      await w.minute(Math.floor(at / 60) * 60)
+      await w.go(at)
+      expect([mode, w.shows('QQ', tf), w.who('QQ', tf)]).toEqual(mode ? ['device', true, 'device'] : [null, false, null])
+    }
+  })
+
+  it('the server\'s proof says so, whoever asked: shown in the press; not with the switch off', async () => {
+    for (const mode of [null, 'server']) {
+      const w = world({ mode, ext, trades })
+      await w.answered('QQ', tf, et(FRI, ...proved))
+      await w.go(at)
+      expect([mode, w.shows('QQ', tf), w.who('QQ', tf)]).toEqual(mode ? ['server', true, 'server'] : [null, false, null])
+      expect(w.device.tails, 'the device is not asked for this witness').not.toHaveBeenCalled()
+    }
+  })
+})
+
+describe.each(HOURS)('W2 60m with extended hours, %s (the clock\'s hours)', (_, last, answered, pressed, proved) => {
+  const trades = { QQ: quietSince(...last, [4, 0]) }
+  it('a switch shows it as before; a timeframe press has a witness where edgeSettled says nothing', async () => {
+    for (const [mode, read] of [['device', answered], ['server', proved]]) {
+      const w = world({ mode, ext: true, trades })
+      await w.answered('QQ', '60', et(FRI, ...read))
+      expect(w.key('QQ', '60')).toBe('QQ_60e')
+      const at = et(FRI, ...pressed)
+      if (mode === 'device') await w.minute(Math.floor(at / 60) * 60)
+      await w.go(at)
+      expect([w.shows('QQ', '60'), w.pf.edgeSettled('QQ_60e', { showExtended: true }), w.who('QQ', '60')]).toEqual([true, null, mode])
+      expect(w.pf.vouchedBy('QQ', '60', { showExtended: true, ending: true }), 'no switch waited for it').toBe(null)
+    }
+  })
+  it('an hour that did trade since the copy was read: nobody vouches', async () => {
+    const w = world({ mode: '1', ext: true, trades: { QQ: [...trades.QQ, [et(FRI, pressed[0] - 1, 40), 11]] } })
+    await w.answered('QQ', '60', et(FRI, ...answered))
+    const at = et(FRI, ...pressed)
+    await w.minute(Math.floor(at / 60) * 60)
+    await w.go(at)
+    expect(w.who('QQ', '60')).toBe(null)
+  })
+})
+
+/** The regular 5m chart of W1, read at 10:33 and pressed at 10:46:20, with one thing changed. */
+async function pressed5({ trades = quietSince(10, 21), through = et(FRI, 10, 46), at = et(FRI, 10, 46, 20), read = et(FRI, 10, 33), opts = {}, before = null, ...o } = {}) {
+  const w = world({ mode: 'device', trades: { QQ: trades }, ...o })
+  await w.answered('QQ', '5', read, opts)
+  if (before) await before(w)
+  if (through != null) await w.minute(through)
+  await w.go(at)
+  return w
+}
+const said = (w) => [w.shows('QQ', '5'), w.who('QQ', '5')]
+
+describe('D the device\'s word', () => {
+  it('D1 a candle closed since: the switch waits for the server, as before', async () => {
+    const w = await pressed5({ trades: [...quietSince(10, 21), [et(FRI, 10, 41), 10.9]] })
+    expect(w.device.tails).toHaveBeenCalled()
+    expect(said(w)).toEqual([false, null])
+  })
+  it('D2 a candle is forming now: the copy lacks it, and the switch waits', async () => {
+    expect(said(await pressed5({ trades: [...quietSince(10, 21), [et(FRI, 10, 45, 30), 10.9]] }))).toEqual([false, null])
+  })
+  it('D3 the newest candle closed at another price, or the day holds another number of candles: it says nothing', async () => {
+    const t = quietSince(10, 21)
+    const w = await pressed5({ before: (x) => { x.trades.QQ = [...t.slice(0, -1), [t[t.length - 1][0], 10.77]] } })
+    expect(said(w), 'the last trade corrected after the answer').toEqual([false, null])
+    const n = await pressed5({ before: (x) => { x.trades.QQ = t.filter(([s]) => s < et(FRI, 9, 50) || s >= et(FRI, 9, 55)) } })
+    expect(said(n), 'one candle of the morning is on one side only').toEqual([false, null])
+  })
+  it('D4 a feed that stalled: no word that reaches the newest closed candle, or one over 2 minutes old', async () => {
+    expect(said(await pressed5({ through: et(FRI, 10, 44) })), 'it stops short of 10:45').toEqual([false, null])
+    expect(said(await pressed5({ at: et(FRI, 10, 47, 59) })), 'CONTROL: 119 s old').toEqual([true, 'device'])
+    expect(said(await pressed5({ at: et(FRI, 10, 48, 1) })), '121 s old').toEqual([false, null])
+  })
+  it('D5 a copy the server answered yesterday: the device does not vouch for it', async () => {
+    const w = world({ mode: 'device', trades: { QQ: session(THU) }, start: et(THU, 15, 0) })
+    await w.answered('QQ', '5', et(THU, 16, 5))
+    await w.minute(et(FRI, 10, 46))
+    await w.go(et(FRI, 10, 46, 20))
+    expect(w.store.peek('QQ_5').bars.at(-1).t, 'NON-VACUITY: the same newest candle on both sides').toBe(et(THU, 15, 55))
+    expect(said(w)).toEqual([false, null])
+  })
+  it('D6 a split day (or any day the device hands out no copy): no word', async () => {
+    const w = await pressed5({ before: (x) => { x.dev.none.add('QQ') } })
+    expect(w.device.tails).toHaveBeenCalledWith(['QQ'], '5')
+    expect(said(w)).toEqual([false, null])
+    // ...and a word it gave earlier is gone with the copy
+    const later = await pressed5({ before: async (x) => { await x.minute(et(FRI, 10, 45)); x.dev.none.add('QQ') } })
+    expect(said(later)).toEqual([false, null])
+  })
+  it('D7 a halted name: shown while nothing trades; the first trade after the halt ends it', async () => {
+    const w = await pressed5({ trades: [...quietSince(10, 21), ...steady(et(FRI, 11, 5), et(FRI, 11, 30))] })
+    expect(said(w)).toEqual([true, 'device'])
+    await w.minute(et(FRI, 11, 6))
+    expect(said(w)).toEqual([false, null])
+  })
+  it('D8 with extended hours on and only the regular packs: it speaks in the session, and only over a proven pre-market', async () => {
+    const pre = { ext: true, packs: false }
+    const morning = quietSince(10, 21, [4, 0])
+    expect(said(await pressed5({ ...pre, trades: morning })), 'the server proved 10:32').toEqual([true, 'device'])
+    expect(said(await pressed5({ ...pre, trades: morning, opts: { over: { verified_through: et(FRI, 9, 29) } } })), 'the pre-market is not proven').toEqual([false, null])
+    const early = await pressed5({ ...pre, trades: quietSince(7, 21, [4, 0]), read: et(FRI, 7, 33), through: et(FRI, 7, 46), at: et(FRI, 7, 46, 20) })
+    expect(said(early), 'before the open those packs know no minute').toEqual([false, null])
+    const late = await pressed5({ ...pre, trades: quietSince(16, 21, [4, 0]), read: et(FRI, 16, 33), through: et(FRI, 16, 46), at: et(FRI, 16, 46, 20) })
+    expect(said(late), 'nor after the close').toEqual([false, null])
+  })
+})
+
+/** The regular 5m chart answered at `landed`, pressed at 10:46:20: only the server's proof may speak. */
+const proved5 = (landed, opts = {}, o = {}) => pressed5({ mode: 'server', through: null, read: landed, opts, ...o })
+
+describe('S the server\'s own proof', () => {
+  it('S1 an answer that landed under 8 s after the candle closed proves nothing (it may still be short); at 8 s it does', async () => {
+    // (the server can stamp its proof past the roll before the closed candle is stored)
+    const past = { over: { verified_through: et(FRI, 10, 45) } }
+    expect(said(await proved5(et(FRI, 10, 45, 7), past))).toEqual([false, null])
+    expect(said(await proved5(et(FRI, 10, 45, 8), past))).toEqual([true, 'server'])
+  })
+  it('S2 the proof must reach the end of the newest closed candle, and the server must stand by its tail', async () => {
+    const at = et(FRI, 10, 45, 40)
+    expect(said(await proved5(at, { over: { verified_through: et(FRI, 10, 44, 59) } }))).toEqual([false, null])
+    expect(said(await proved5(at, { tail: 'unverified' }))).toEqual([false, null])
+    expect(said(await proved5(at)), 'CONTROL').toEqual([true, 'server'])
+  })
+  it('S3 a proof over 2 minutes old says nothing of the candle now forming', async () => {
+    const proof = { over: { verified_through: et(FRI, 10, 45, 10) } }
+    expect(said(await proved5(et(FRI, 10, 45, 40), proof, { at: et(FRI, 10, 47, 9) }))).toEqual([true, 'server'])
+    expect(said(await proved5(et(FRI, 10, 45, 40), proof, { at: et(FRI, 10, 47, 11) }))).toEqual([false, null])
+  })
+  it('S4 a proof whose landing is not known (a saved copy raised it) says nothing', async () => {
+    const w = await proved5(et(FRI, 10, 33))
+    const held = w.store.peek('QQ_5')
+    w.store.registry.dispatch('QQ_5', { type: 'idb-hit', key: 'QQ_5', payload: { bars: held.bars, adjBasis: held.adjBasis, verified_through: et(FRI, 10, 46, 10) } })
+    const s = w.store.peek('QQ_5')
+    expect([s.restSeen, s.verifiedThrough, s.verifiedAt], 'NON-VACUITY').toEqual([true, et(FRI, 10, 46, 10), null])
+    expect(said(w)).toEqual([false, null])
+  })
+  it('S5 with both on, a newer candle on the device silences the server\'s proof too', async () => {
+    // the server's answer at 10:45:40 lacks the 10:41 trade it says it proved: its store lags more than 8 s
+    const short = { storeLag: 600 }
+    const trades = [...quietSince(10, 21), [et(FRI, 10, 41), 10.9]]
+    const o = { trades, read: et(FRI, 10, 45, 40), opts: short, through: et(FRI, 10, 46) }
+    expect(said(await pressed5({ ...o, mode: 'server' })), 'CONTROL: alone it is believed').toEqual([true, 'server'])
+    expect(said(await pressed5({ ...o, mode: '1' }))).toEqual([false, null])
+  })
+})
+
+describe('N where nobody may speak', () => {
+  const both = { mode: '1' }
+  it('N1 the first candle of the regular session, in either view, and of the extended day', async () => {
+    for (const ext of [false, true]) {
+      const trades = ext ? quietSince(8, 21, [4, 0]) : session(THU)
+      const run = (at, through) => pressed5({ ...both, ext, trades, read: et(FRI, 9, 30, 40), opts: { proofLag: 0 }, through, at })
+      expect(said(await run(et(FRI, 9, 34, 50), et(FRI, 9, 34))), `09:34, extended ${ext}`).toEqual([false, null])
+      expect(said(await run(et(FRI, 9, 35, 50), et(FRI, 9, 35))), `CONTROL 09:35, extended ${ext}`).toEqual([true, 'device'])
+    }
+    const night = (at, through) => pressed5({ ...both, ext: true, trades: session(THU), read: et(FRI, 4, 0, 40), opts: { proofLag: 0 }, through, at })
+    expect((await night(et(FRI, 4, 4, 50), et(FRI, 4, 4))).who('QQ', '5'), '04:04').toBe(null)
+    expect((await night(et(FRI, 4, 6, 20), et(FRI, 4, 6))).who('QQ', '5'), 'CONTROL 04:06').toBe('device')
+  })
+  it('N2 a half day: the regular chart until 13:00, the extended one until 17:00', async () => {
+    const HALF = '2026-11-27', WED = '2026-11-25'
+    const run = async (ext, last, read, through) => {
+      const trades = [...session(WED), ...steady(et(HALF, ...(ext ? [4, 0] : [9, 30])), et(HALF, ...last))]
+      const w = world({ mode: 'device', ext, trades: { QQ: trades }, iso: HALF })
+      await w.answered('QQ', '5', et(HALF, ...read))
+      await w.minute(et(HALF, ...through))
+      return w.who('QQ', '5')
+    }
+    expect(await run(false, [12, 21], [12, 33], [12, 59])).toBe('device')
+    expect(await run(false, [12, 21], [12, 33], [13, 6]), 'after the 13:00 close').toBe(null)
+    expect(await run(true, [12, 21], [12, 33], [13, 6])).toBe('device')
+    expect(await run(true, [16, 21], [16, 33], [16, 59])).toBe('device')
+    expect(await run(true, [16, 21], [16, 33], [17, 6]), 'after the 17:00 close').toBe(null)
+  })
+  it('N3 a copy with a repair due (a history change, a refused answer), and one with a forming candle', async () => {
+    const w = await pressed5(both)
+    expect(said(w), 'CONTROL').toEqual([true, 'device'])
+    w.store.registry.invalidate('QQ_5', 'history_rev')
+    expect(w.store.peek('QQ_5')).toMatchObject({ needsFull: true, restSeen: true })
+    expect(w.who('QQ', '5')).toBe(null)
+    const t = et(FRI, 10, 30)
+    const dev = await pressed5({ ...both, opts: { over: { developing: { t, o: 10, h: 10, l: 10, c: 10, v: 1, rev: et(FRI, 10, 33) * 1000 } } } })
+    expect(dev.store.peek('QQ_5').developing?.t, 'NON-VACUITY').toBe(t)
+    expect(dev.who('QQ', '5')).toBe(null)
+  })
+  it('N4 another timeframe of the name on this page holds a later trade', async () => {
+    // the 1m chart was read after the 10:41 trade, which neither the 5m copy nor (its feed lagging) the device knows
+    const later = [...quietSince(10, 21), [et(FRI, 10, 41), 10.9]]
+    const w = await pressed5({ ...both, before: async (x) => {
+      const quiet = x.trades.QQ
+      x.trades.QQ = later
+      await x.answered('QQ', '1', et(FRI, 10, 43))
+      x.trades.QQ = quiet
+    } })
+    expect(w.store.peek('QQ_1').bars.at(-1).t).toBe(et(FRI, 10, 41))
+    expect(said(w)).toEqual([false, null])
+  })
+  it('N5 the 24-hour view', async () => {
+    const w = await pressed5({ ...both, ext: true, trades: quietSince(10, 21, [4, 0]) })
+    expect(w.who('QQ', '5'), 'CONTROL').toBe('device')
+    const release = holdOvernightView()
+    try { expect(w.who('QQ', '5')).toBe(null) } finally { release() }
+  })
+  it('N6 the device store off, or killed on the open page: as before, and nothing is asked', async () => {
+    const off = await pressed5({ mode: '1', store: 'off', read: et(FRI, 10, 45, 40) })
+    expect(said(off)).toEqual([false, null])
+    expect(off.hub.open, 'no channel is opened').toEqual([])
+    expect(off.device.tails).not.toHaveBeenCalled()
+    const w = await pressed5(both)
+    const asked = w.device.tails.mock.calls.length
+    vi.spyOn(chartSpeed, 'deviceStoreKillSeen').mockReturnValue(true)
+    expect(w.who('QQ', '5')).toBe(null)
+    await w.minute(et(FRI, 10, 47))
+    expect(w.device.tails.mock.calls.length).toBe(asked)
+  })
+  it('N7 a window at a date, and a daily chart', async () => {
+    const w = await pressed5(both)
+    expect(w.pf.vouchedBy('QQ', '5', { showExtended: false, viewWindow: { to: et(FRI, 10, 46) } })).toBe(null)
+    expect(w.pf.vouchedBy('QQ', 'D')).toBe(null)
+  })
+})
+
+describe('A when the device is asked', () => {
+  const calls = (w) => w.device.tails.mock.calls
+  it('A1 once a minute, the held copies without a newer candle; not a name it said traded since', async () => {
+    const trades = { QQ: quietSince(10, 21), BUSY: quietSince(15, 59) }
+    const w = world({ mode: 'device', trades })
+    await w.answered('QQ', '5', et(FRI, 10, 33))
+    await w.answered('BUSY', '5', et(FRI, 10, 33, 30))
+    await w.minute(et(FRI, 10, 41))
+    expect(calls(w).map(([s]) => [...s].sort())).toEqual([['BUSY', 'QQ']])
+    await w.minute(et(FRI, 10, 42))
+    expect(calls(w).slice(1)).toEqual([[['QQ'], '5']])
+    await w.go(et(FRI, 10, 42, 50))
+    expect(calls(w).length, 'nothing between two minutes').toBe(2)
+    expect(w.status()).toMatchObject({ asks: 2, names: 3, words: 2 })
+  })
+  it('A2 a hidden page asks nothing; seen again, the next minute does', async () => {
+    const w = await pressed5({ before: (x) => { x.vis.on = false } })
+    expect(calls(w)).toEqual([])
+    w.vis.on = true
+    await w.minute(et(FRI, 10, 47))
+    expect(calls(w)).toEqual([[['QQ'], '5']])
+    expect(said(w)).toEqual([true, 'device'])
+  })
+  it('A3 a few names a message, one message at a time, each timeframe on its own', async () => {
+    const names = Array.from({ length: TAILS_PER_ASK + 3 }, (_, i) => `Q${i}`)
+    const w = world({ mode: 'device', trades: Object.fromEntries(names.map((s) => [s, quietSince(10, 21)])) })
+    for (const s of names) await w.answered(s, '5', et(FRI, 10, 33))
+    await w.answered('Q0', '15', et(FRI, 10, 33))
+    let out = 0, most = 0
+    const answer = w.device.tails.getMockImplementation()
+    w.device.tails.mockImplementation(async (syms, slot) => { most = Math.max(most, ++out); await new Promise((r) => setTimeout(r, 20)); out--; return answer(syms, slot) })
+    await w.minute(et(FRI, 10, 46))
+    await vi.advanceTimersByTimeAsync(200)
+    expect(calls(w).map(([s, slot]) => [slot, s.length]).sort()).toEqual([['15', 1], ['5', 3], ['5', TAILS_PER_ASK]])
+    expect(most).toBe(1)
+    for (const s of names) expect(w.shows(s, '5'), s).toBe(true)
+  })
+  it('A4 an answer that lands and leaves the copy behind: the device is asked at once, and the switch that waits is woken', async () => {
+    // TMAT 5m, 2026-12-29 15:28:04Z: read ahead 0.2 s before the press, the server's proof over 4 minutes old
+    const w = world({ mode: '1', trades: { QQ: quietSince(10, 21), BUSY: quietSince(10, 46) } })
+    await w.go(et(FRI, 10, 46, 9))
+    w.dev.through = et(FRI, 10, 46)
+    const woke = vi.fn()
+    w.pf.watch('QQ', '5', { showExtended: false }, woke)
+    await w.answered('QQ', '5', et(FRI, 10, 46, 20), { over: { verified_through: et(FRI, 10, 41) }, tail: 'unverified' })
+    expect(calls(w)).toEqual([[['QQ'], '5']])
+    expect(woke).toHaveBeenCalled()
+    expect(said(w)).toEqual([true, 'device'])
+    // CONTROL: an answer that holds the newest closed candle asks nothing
+    await w.answered('BUSY', '5', et(FRI, 10, 46, 30))
+    expect(calls(w).length).toBe(1)
+  })
+  it('A5 a worker that does not know the question (another tab still runs the last version): no word, no error', async () => {
+    const w = await pressed5({ before: (x) => { x.device.tails.mockResolvedValue(null) } })
+    expect(calls(w).length).toBe(1)
+    expect(said(w)).toEqual([false, null])
+    const old = await pressed5({ before: (x) => { delete x.device.tails } })
+    expect(said(old)).toEqual([false, null])
+  })
+})
+
+describe('T two tabs', () => {
+  it('T1 both hear the minute the one worker applied, and each asks for the names it holds', async () => {
+    const hub = createHub()
+    const trades = { QQ: quietSince(10, 21), RR: quietSince(10, 11) }
+    const a = world({ mode: 'device', trades, hub })
+    const b = world({ mode: 'device', trades, hub })
+    await a.answered('QQ', '5', et(FRI, 10, 33))
+    await b.answered('RR', '5', et(FRI, 10, 34))
+    b.dev.through = et(FRI, 10, 46)
+    await a.minute(et(FRI, 10, 46))
+    expect([a.device.tails.mock.calls, b.device.tails.mock.calls]).toEqual([[[['QQ'], '5']], [[['RR'], '5']]])
+    expect([a.shows('QQ', '5'), b.shows('RR', '5')]).toEqual([true, true])
+  })
+})

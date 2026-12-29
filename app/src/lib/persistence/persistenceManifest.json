@@ -4598,6 +4598,17 @@
       ]
     },
     {
+      "key": "uct.press.vouch",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/data/barStore/heldVouchSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.wholeCopy",
       "store": "localStorage",
       "scope": "device-local",

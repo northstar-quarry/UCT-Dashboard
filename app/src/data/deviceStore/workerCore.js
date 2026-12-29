@@ -6,6 +6,9 @@
 // Page → worker, correlated by `id`:
 //   {id, op:'read', sym, tf}            → {id, ok, res: {t,o,h,l,c,v, build} | null}   (columns TRANSFERRED)
 //   {id, op:'readMany', syms, tf}       → {id, ok, res: [cols | null, ...]}
+//   {id, op:'tails', syms, tf}          → {id, ok, res: [word | null, ...] | null}   the newest candle of each copy a
+//                                         readMany would answer, in a few numbers (tailWord.js); null: a leader (another
+//                                         tab's, before 2026-12-29) that does not know the op
 //   {id, op:'why', sym, tf}             → {id, ok, res: 'ok' | 'seed-only:<rule>' | <rule> | null}  diagnostics
 //                                         (engine.why: the rule behind what 'read' answers; null: no engine yet)
 //   {id, op:'info'}                     → {id, ok, res: {tfs: {...}} | null}
@@ -60,6 +63,7 @@ import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/ap
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
 import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
 import { createPieceFetcher } from './piece'
+import { tailWordOf } from './tailWord'
 
 /**
  * ⭐ A LONG-LIVED PAGE RE-CHECKS THE SEED (review of #2537, M2). Each page asks for an ingest when it loads, and while
@@ -1022,6 +1026,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false, _morningOf(req))
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
       case 'liveTiming': return _liveTiming()
+      // (2026-12-29) not a read of the member's: no name is noted for the day's shards, no download pauses, no piece is fetched
+      case 'tails': return workerServesTf(req.tf) ? ((await _serveRead({ ...req, op: 'readMany' })) || []).map(tailWordOf) : null
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
       // (2026-12-06) the symbols the build proved have no intraday bars, as the engine vouches for them now (absentAll)
@@ -1159,7 +1165,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const tm = { r: stamp() }
       if (op === 'readBatch') { _readBatch(msg, tm.r); return }
       try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
+        if (op === 'read' || op === 'readMany' || op === 'tails' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'wmNamed' || op === 'liveTiming' || op === 'ds') {
           const req = _reqOf(msg, op)
           timeOf.set(req, tm)
           const res = await xt.request(req)
