@@ -13,15 +13,23 @@ import { FIRST_CHART_PAINT_EVENT, firstChartPainted } from '../../lib/firstChart
 export { ethSwitchOn, ETH_PACKS_KEY, ETH_PACKS_DEFAULT } from './ethSwitch'
 
 let _account = false         // does the member's own chart show extended hours (components/AccountHours.jsx)?
+let _known = false           // ...and has it said so, yes or no, on this page?
 const _listeners = new Set()
 
 /** Does this device keep the extended-hours packs? */
 export function ethPacksWanted() { return _account && ethSwitchOn() }
-export function setAccountHours(on) {
+/** The account's word. `known` false: its settings are not read yet, or could not be (`on` is then no word at all). */
+export function setAccountHours(on, known = true) {
   const was = ethPacksWanted()
   _account = on === true
+  _known = known === true
   if (!was && ethPacksWanted()) for (const cb of [..._listeners]) { try { cb() } catch { /* a listener is a speed-up only */ } }
 }
+/** The copies are switched on for this browser and the account's word has not come: this page does not know yet whether it
+ *  wants them. (2026-12-29) The word comes only after a chart has painted here (AccountHoursGate), so a page that warms a
+ *  list's rows and shows no chart waits for it for as long as it is open. The device client says so on its reports
+ *  (`ethWait`), and the leader does not count such a page as one that wants none (workerCore ETH_UNASKED_MS). */
+export function accountHoursPending() { return !_known && ethSwitchOn() }
 /** `cb` when they become wanted (the device client asks for them then). The call itself says a device client runs on this
  *  page and waits for the account's word: once a chart has painted here too, the shell loads the code that reads it
  *  (ethSwitch.js `noteAccountHoursAsked`, components/AccountHoursGate.jsx). */
@@ -74,4 +82,4 @@ export function deviceSlotFor(cacheTf, extended) {
 }
 
 /** (tests) */
-export function _resetExtHours({ on = null, account = false } = {}) { _setEthSwitch(on); _account = account; _listeners.clear(); _asker.clear() }
+export function _resetExtHours({ on = null, account = false } = {}) { _setEthSwitch(on); _account = account; _known = account; _listeners.clear(); _asker.clear() }
