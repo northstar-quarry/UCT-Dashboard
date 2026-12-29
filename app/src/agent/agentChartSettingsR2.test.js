@@ -34,7 +34,9 @@ describe('the promoted rows are eligible chart.setSetting options', () => {
     expect(c.hints.length).toBeLessThanOrEqual(1000)
     expect(c.shape.length).toBeLessThanOrEqual(600)
     expect(c.summary.length).toBeLessThanOrEqual(400)
-    expect(c.hints).toMatch(/candles\.priceLineStyle: solid\|dashed\|dotted/)
+    // O1b (12-07): solid|dashed|dotted is a self-describing option list — the row is an enum id, its values said by the rule
+    expect(c.args.properties.setting.enum).toContain('candles.priceLineStyle')
+    expect(c.hints).toMatch(/Other enum settings take their own named option; a wrong one is refused with the list\./)
     expect(c.shape).toMatch(/grid\.lines off\|horizontal\|vertical\|both/)
     expect(c.shape).toMatch(/timeZone exchange\|local\|utc\|/)
     expect(c.shape).toMatch(/header\.statLabels "stat=name"/)
