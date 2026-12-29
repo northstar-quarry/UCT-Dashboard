@@ -19,6 +19,9 @@
 //     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
 //     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
 //     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
+//   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
+//     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
+//     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
 //
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
@@ -105,3 +108,25 @@ export function pressWholeCopyOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }
+
+export const PRESS_QUIET_DAILY_KEY = 'uct.press.quietDaily'
+
+let _buildQuietDaily
+try { _buildQuietDaily = import.meta.env.VITE_PRESS_QUIET_DAILY } catch { _buildQuietDaily = undefined }
+
+function _storedQuietDaily() {
+  try { return globalThis.localStorage?.getItem(PRESS_QUIET_DAILY_KEY) ?? null } catch { return null }
+}
+
+let _quietDaily = null
+/** Which rule shows a daily chart of a ticker that has not traded today at the press: 'off' (none), 'two' (the device's word and a
+ *  second witness) or 'word' (the word alone: this browser only, never the build). */
+export function pressQuietDaily() {
+  if (_quietDaily === null) {
+    const stored = _storedQuietDaily()
+    _quietDaily = stored === 'word' ? 'word' : resolvePressSwitch({ stored, buildConst: _buildQuietDaily }) ? 'two' : 'off'
+  }
+  return _quietDaily
+}
+/** Tests: force the switch ('off' | 'two' | 'word'; null re-reads it). */
+export function __setPressQuietDailyForTests(v) { _quietDaily = v ?? null }

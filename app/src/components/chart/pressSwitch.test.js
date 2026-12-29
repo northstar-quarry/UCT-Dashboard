@@ -4,17 +4,20 @@
 //   S2 pressFreshenOn reads its own key, once (a later write is not seen until the page loads again)
 //   S3 the test override forces it, and null reads the key again
 //   S4 each switch reads its OWN key: one turned on turns no other on
+//   S5 the quiet daily has two rules: '1' (or the build) the word and a witness, 'word' this browser only
 import { describe, it, expect, afterEach } from 'vitest'
 import { resolvePressSwitch, pressFreshenOn, PRESS_FRESHEN_KEY, __setPressFreshenForTests,
   pressLateCatchUpOn, PRESS_LATE_CATCHUP_KEY, __setPressLateCatchUpForTests,
   pressEarlyFitOn, PRESS_EARLY_FIT_KEY, __setPressEarlyFitForTests,
-  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests } from './pressSwitch'
+  pressWholeCopyOn, PRESS_WHOLE_COPY_KEY, __setPressWholeCopyForTests,
+  pressQuietDaily, PRESS_QUIET_DAILY_KEY, __setPressQuietDailyForTests } from './pressSwitch'
 
 const SWITCHES = [
   ['freshen', PRESS_FRESHEN_KEY, 'uct.press.freshen', pressFreshenOn, __setPressFreshenForTests],
   ['lateCatchUp', PRESS_LATE_CATCHUP_KEY, 'uct.press.lateCatchUp', pressLateCatchUpOn, __setPressLateCatchUpForTests],
   ['earlyFit', PRESS_EARLY_FIT_KEY, 'uct.press.earlyFit', pressEarlyFitOn, __setPressEarlyFitForTests],
   ['wholeCopy', PRESS_WHOLE_COPY_KEY, 'uct.press.wholeCopy', pressWholeCopyOn, __setPressWholeCopyForTests],
+  ['quietDaily', PRESS_QUIET_DAILY_KEY, 'uct.press.quietDaily', () => pressQuietDaily() !== 'off', __setPressQuietDailyForTests],
 ]
 afterEach(() => { for (const [, key, , , reset] of SWITCHES) { try { localStorage.removeItem(key) } catch { /* no storage */ } reset(null) } })
 
@@ -71,5 +74,10 @@ describe('the press switches', () => {
       reset(null)
       expect(on(), `${name}: 0 did not turn it off`).toBe(false)
     }
+  })
+
+  it('S5 the quiet daily: off, the word and a witness, the word alone', () => {
+    const read = (v) => { localStorage.removeItem(PRESS_QUIET_DAILY_KEY); if (v != null) localStorage.setItem(PRESS_QUIET_DAILY_KEY, v); __setPressQuietDailyForTests(null); return pressQuietDaily() }
+    expect([null, '0', '1', 'word', 'yes'].map(read)).toEqual(['off', 'off', 'two', 'word', 'off'])
   })
 })

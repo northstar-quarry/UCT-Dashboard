@@ -521,6 +521,13 @@ function deviceRuleBeforeAnswer(sym, tf, sess) {
   } catch { return null }
 }
 
+/** ⭐ DIAGNOSTICS (2026-12-29): what the quiet-daily rule says of this press, a D / W / M chart of a ticker that has not traded today
+ *  (prefetch.quietSeen; the record's `quiet`), or null. Without DIAG nothing is asked. */
+function quietFor(sym, tf) {
+  if (!DIAG || INTRADAY.has(String(tf))) return null
+  try { return storePrefetch.quietSeen?.(sym, tf) ?? null } catch { return null }
+}
+
 /** ⭐ CAN THIS CHART SHOW `sym` IN THIS TASK (the key handler's decision, handoffGroups.decideGroupShow)? The same
  *  rules the effect below applies, in the same order: the settle rule says apply, and the switch would commit at
  *  once (an economic series; or displayable and whole with its panes' columns landed). Pure.
@@ -673,7 +680,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
-        if (r) r.shown = r.at   // (shown in the key's own task: its commit is its show)
+        if (r) { r.shown = r.at; r.quiet = quietFor(sym, viewRef.current.tf) }   // (shown in the key's own task: its commit is its show)
       },
     }))
   }, [scoped, scope, group, member, layerBoard])
@@ -854,7 +861,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // `pre`: the device rule's last answer while this switch waited with no server answer on the key
       // (deviceRuleBeforeAnswer); asked wherever the switch itself asks the rule, never on a timer of its own
       let pre = null
-      const seePre = () => { const r = deviceRuleBeforeAnswer(requestedSym, tf, sess); if (r) pre = r }
+      // `quiet` (2026-12-29): taken once, the first time the switch looks and the device's copy is in hand
+      let quiet = null
+      const seePre = () => { const r = deviceRuleBeforeAnswer(requestedSym, tf, sess); if (r) pre = r; quiet = quiet ?? quietFor(requestedSym, tf) }
       const noteDevice = () => {
         if (noted) return
         noted = true
@@ -862,6 +871,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
         if (rec && holdNow && (lastOutcomeRef.current === 'hang' || lastOutcomeRef.current === 'chain')) rec.hold = holdNow()
         else if (rec && holdNow && released) rec.hold = `released:${holdNow() ?? 'covered'}`
+        if (rec) rec.quiet = quiet ?? quietFor(requestedSym, tf)
         notePrep(rec)
       }
       const commit = () => {
