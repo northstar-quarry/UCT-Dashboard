@@ -3,7 +3,9 @@
 One request answers up to ``MAX_TICKERS`` symbols from the local bars store (no
 provider call), so a page of 60 rows costs one round trip, not 60. The series is
 the newest ``SESSIONS`` daily bars as stored, oldest first, with the date of the
-newest one, so a row can say what its line runs through.
+newest one, so a row can say what its line runs through. A day the store is known to
+hold at another price than the chart is drawn at the chart's (``chart_prices``): the
+weeks after a company split up were a cliff that never happened.
 
 Cached per ticker for ``TTL_S``: daily bars change once a night (and the forming
 bar a little during the session), and the list re-asks for the same names as a
@@ -27,16 +29,17 @@ _CACHE: dict = {}
 
 def _series(ticker: str) -> dict:
     from api.services import bars_sqlite
+    from . import chart_prices
     rows = bars_sqlite.get_bars(ticker, "D", SESSIONS) or []
     closes, asof = [], None
-    for r in rows:
+    for bar in chart_prices.on_chart(ticker, [dict(zip("tohlcv", r)) for r in rows]):
         try:
-            c = float(r[4])
-        except (TypeError, ValueError, IndexError):
+            c = float(bar["c"])
+        except (TypeError, ValueError, KeyError):
             continue
         if math.isfinite(c) and c > 0:
             closes.append(round(c, 4))
-            asof = r[0]
+            asof = bar["t"]
     return {"c": closes, "asof": asof}
 
 

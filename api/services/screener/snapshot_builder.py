@@ -11,7 +11,8 @@ The ``_read_*`` wrappers reuse data we ALREADY store — NO yfinance:
   - RS       -> ``rs_ranking``'s warmed universe rankings (``rs_rank``/``rs_return``);
                 computes once on a cold cache — see ``_read_rs_map``
   - meta     -> ``ticker_meta`` cache (name/sector/industry)
-  - mkt cap  -> ``_market_cap``: Massive's share count x the row's own price
+  - mkt cap  -> ``_market_cap``: Massive's share count x the row's own price, and
+                ``listed_share.counted`` where that count is from before a split
   - bulk fun -> ``fundamentals_bulk.fetch_bulk`` — the ten Group-A columns
                 (dividend_yield/pe_ttm/ps/pb/gross_margin/net_margin/roa/
                  debt_to_equity/current_ratio/beta) plus ``exchange``, from
@@ -158,6 +159,7 @@ non-null counts) and ``sources`` (per-reader failure counts) and logs any
 column that came out 0/N by NAME. See ``tests/test_scalar_population_rail.py``.
 """
 import datetime
+import functools
 import logging
 import os
 import threading
@@ -168,7 +170,7 @@ from . import (snapshot_db, candles, bar_character, bases, technicals, enrich, s
               analyst_pass, insider_capture, pattern_join, darkpool_agg, opt_flow,
               archive_join, rs_columns, rs_setup, short_columns, fund_trends,
               volume_volatility, beats_insiders_funds, store_columns, row_columns, weekly_chart,
-              listed_share)
+              listed_share, chart_prices)
 
 log = logging.getLogger(__name__)
 
@@ -361,6 +363,26 @@ def size_since(known, bars):
     session, cap = known
     then = next((b["c"] for b in reversed(bars) if int(b["t"]) == session), None)
     return cap * bars[-1]["c"] / then if then else None
+
+
+#: How many days back a split is looked for that a company's share count may not have taken in: two reports.
+SPLIT_DAYS = 200
+
+
+def _recent_splits(session):
+    """{TICKER as the source writes it: [(day, new shares for one old)]}, the declared splits of the `SPLIT_DAYS` days up
+    to `session` (YYYYMMDD). Never raises: without them a company's size is the source's, as it was."""
+    out = {}
+    try:
+        from api.services import reference_corp_actions as rca
+        last = datetime.date(session // 10000, session // 100 % 100, session % 100)
+        for row in rca.fetch_confirmed_splits((last - datetime.timedelta(days=SPLIT_DAYS)).isoformat(), last.isoformat()):
+            ratio = rca.split_ratio(row["split_from"], row["split_to"])
+            if ratio:
+                out.setdefault(row["ticker"], []).append((row["execution_date"], ratio))
+    except Exception as e:  # noqa: BLE001
+        log.warning("[screener] recent splits unreadable: %s: %s", type(e).__name__, e)
+    return out
 
 
 def anchor_asof(bars):
@@ -1029,7 +1051,8 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
                                 row["ticker"], type(e).__name__, e)
         row.update(_step("bars_ath_fields",
                          lambda: technicals.ath_fields(
-                             bars_full, ipo_date=row.get("ipo_date"))))
+                             bars_full, ipo_date=row.get("ipo_date"),
+                             chart_high=chart_prices.high(row["ticker"], bars_full))))
         row.update(_step("bars_single_candle",
                          lambda: candles.single_candle(bars)))
         row.update(_step("bars_multi_candle",
@@ -1321,7 +1344,10 @@ def _read_daily_bars(ticker):
     the bank at $139). Read whole, every bar-derived column of that row spans two
     securities: the 200-day line, the 52-week range, the one-year change, the RS line's
     highs. ``listing_break.current_listing`` is the chart's own cut, applied to what the
-    store hands the build (the rating's window uses the same rule)."""
+    store hands the build (the rating's window uses the same rule).
+
+    Days the store is known to hold otherwise than the chart read as the chart has them (``chart_prices.on_chart``):
+    a spin-off left Corteva at -88% for the year, and one bar of the morning moved FedEx's averages for weeks."""
     from api.services import bars_sqlite, listing_break
     rows = bars_sqlite.get_bars(ticker, "D", DEEP_BARS) or []
     out = []
@@ -1331,7 +1357,7 @@ def _read_daily_bars(ticker):
                         "c": r[4], "v": r[5]})
         except Exception:
             continue
-    return _without_lone_wicks(ticker, listing_break.current_listing(out))
+    return _without_lone_wicks(ticker, listing_break.current_listing(chart_prices.on_chart(ticker, out)))
 
 
 #: The benchmark symbols the bar-derived RS columns read, ONCE per build each
@@ -2641,6 +2667,7 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
     rc_ctx["reports"] = earn_reports
     from api.services import massive as _massive  # symbol mapping only; no I/O
     last_sizes = None                              # read at the first stock whose market value the source does not have
+    recent_splits = functools.lru_cache(maxsize=1)(_recent_splits)     # asked at the first stock whose share count is in doubt
     for t in targets:
         try:
             bars = bars_through(_read_daily_bars(t), through_ymd)
@@ -2744,6 +2771,16 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
                     fundamentals["market_cap"] = cap
                     told = sources.setdefault("massive_market_cap", {})
                     told["an_earlier_night"] = told.get("an_earlier_night", 0) + 1
+            elif mc_price and fundamentals.get("market_cap") and _security_types().get(T) != "ETF":
+                newest = s_ymd or int(bars[-1]["t"])
+                cap = listed_share.counted(
+                    T, fundamentals["market_cap"], mc_price, market_row.get("shares_outstanding"),
+                    (bulk_row or {}).get(listed_share.CARRIER),
+                    lambda: recent_splits(newest).get(_massive.to_polygon_symbol(T), []))
+                if cap != fundamentals["market_cap"]:
+                    fundamentals["market_cap"] = cap
+                    told = sources.setdefault("massive_market_cap", {})
+                    told["counted_again"] = told.get("counted_again", 0) + 1
             row = build_row(t, bars,
                             _read_ratings(t, failures=sources),
                             fundamentals,
