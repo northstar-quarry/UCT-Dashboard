@@ -163,9 +163,10 @@ const at = (h, m) => Date.UTC(2026, 10, 30, h + 5, m) / 60000
 const hhmm = (t) => new Date((t - 5 * 3600) * 1000).toISOString().slice(11, 16)
 /**
  * The minute files, stood in for: the REAL rollup (lib/minuteFrames/rollup, with the leader's own `accept`) into the
- * leader's real overlay. `through(until, syms)`: the newest consumer holds every minute from the 09:30 open through
- * `until`, one bar a minute per ticker of `syms` (a consumer made later, by a replay, is given the whole day again:
- * the day file). `tabOpts`: what createWorkerCore takes to use it, with a page that is always quiet.
+ * leader's real overlay. `through(until, syms)`: the newest consumer holds every minute from the 09:30 open (`from`:
+ * from another minute, 04:00 for both sessions) through `until`, one bar a minute per ticker of `syms` (a consumer made
+ * later, by a replay, is given the whole day again: the day file). `tabOpts`: what createWorkerCore takes to use it,
+ * with a page that is always quiet.
  */
 function feedOf() {
   const made = []
@@ -174,9 +175,9 @@ function feedOf() {
     made.push(c)
     return c
   } })
-  const through = (until, syms) => {
+  const through = (until, syms, from = at(9, 30)) => {
     const c = made.at(-1)
-    if (c.next == null) { c.next = at(9, 30); c.opts.sink.reset?.({ day: DAY }) }
+    if (c.next == null) { c.next = from; c.opts.sink.reset?.({ day: DAY }) }
     for (let m = c.next; m <= until; m++) {
       for (const s of syms) c.rollup.applyMinute(s, m, 10, 11, 9, 10.5, 100)
       c.rollup.advanceTo((m + 1) * 60)
@@ -455,6 +456,27 @@ export const scenarios = {
     expect(now?.build).toBe('h2')
     // (finding 6) their manifest: read ONCE for the two copies that went ahead, and once by their own pass, as ever
     expect(edge.mock.calls.map((c) => String(c[0])).filter((u) => u === ETH_MANIFEST)).toHaveLength(2)
+  },
+
+  // (re-check of #6720, point 3) only with `order` AND the extended copies on: after an extended copy landed the
+  // ordered pass went straight on, without starting the minute feed as it does after every other file
+  'in the SESSION the extended copy taken first answers as soon as it has landed, D still landing: the feed starts after it': async (mod) => {
+    const feed = feedOf()
+    const { edge, B, clock } = await returning(mod, { eth: ['5'], edge: { holds: [`${B2}/D.ffs`] }, tabOpts: feed.tabOpts })
+    clock.t = Date.UTC(2026, 10, 30, 15, 30)                          // 10:30 ET
+    await B.ask({ op: 'live', visible: true, atOpen: true, eth: true })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [], inViewEth: ['5'], extView: true, morning: 'order', eth: true })
+    await settle()
+    expect(asked(edge)).toEqual(['eth/5', 'D'])                       // the copy has landed; D's rebuild is still on its way
+    expect(feed.made, 'the feed, started by the copy that landed').toHaveLength(1)
+    feed.through(at(10, 46), ['AAA'], at(4, 0))                       // the day's minutes from 04:00: both sessions
+    clock.t = Date.UTC(2026, 10, 30, 15, 47)
+    // ⛔ the copy taken first was refused here until D had landed: it helped nobody for the length of D's rebuild
+    expect(await B.ask({ op: 'why', sym: 'AAA', tf: 'e5' })).toBe('ok')
+    const today = await todayOf(B, 'AAA', 'e5')
+    expect([today[0], today.at(-1)], 'today, pre-market included, through the bucket in progress').toEqual(['04:00', '10:45'])
+    edge.release(`${B2}/D.ffs`)
+    await through(B)
   },
 
   // (review of #6720, finding 6) their manifest stood behind the main pass; ahead of it, an answer that never comes

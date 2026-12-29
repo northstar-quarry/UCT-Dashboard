@@ -150,6 +150,7 @@ export const PLAIN_COLUMN_LABELS = {
   pct_vs_40wk: 'vs 40-week line',
   rsi14_weekly: 'Weekly RSI',
   weeks_up: 'Up weeks in a row',
+  on_lists: 'On ready-made lists',
   weekly_tight_pct: 'Last 3 weekly closes, spread',
   weekly_vol_ratio: 'Weekly volume vs the 10 weeks before',
   weekly_close_pos: 'Weekly close in its range',
@@ -270,6 +271,7 @@ export function wholeWords(key, spec) {
   if (key === 'gap_pct') return min > 0 ? `Gapped up ${min}%+` : null
   if (GROWTH[key]) return min > 0 ? `${GROWTH[key][0]} up ${min}%+ ${GROWTH[key][1]}` : null
   if (RISING[key]) return min > 1 ? `${RISING[key]} growth rising ${min}+ reports in a row` : null
+  if (key === 'on_lists') return min === 1 ? 'On a ready-made list' : min > 1 ? `On ${min} or more ready-made lists` : null
   if (key === 'weeks_up') return min === 1 ? 'Closed up last week' : min > 1 ? `Closed up ${min}+ weeks in a row` : null
   if (key === 'weekly_vol_ratio') return `Weekly volume ${min}×+ its 10-week average`
   if (key === 'weekly_close_pos' && min > 0 && min < 100) return `Closed in the top ${100 - min}% of the week's range`

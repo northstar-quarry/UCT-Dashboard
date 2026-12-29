@@ -22,11 +22,11 @@ async function disk() {
   eng.close()
   return d
 }
-/** The real worker core over `io` (null: a browser with no OPFS sync access). */
-function workerOver(io) {
+/** The real worker core over `io` (null: a browser with no OPFS sync access), its engine's day `now` (the pack's as-of). */
+function workerOver(io, now = AT_ASOF, makeCore = createWorkerCore) {
   const w = { onmessage: null, onerror: null, posted: [], terminate: vi.fn() }
-  const core = createWorkerCore({
-    tabId: 'T', locks: null, makeChannel: null, makeIO: async () => io, fetchFn: vi.fn(), engineOpts: { now: AT_ASOF },
+  const core = makeCore({
+    tabId: 'T', locks: null, makeChannel: null, makeIO: async () => io, fetchFn: vi.fn(), engineOpts: { now },
     post: (m) => queueMicrotask(() => w.onmessage?.({ data: m })),
   })
   w.postMessage = (m) => { w.posted.push(m); core.onMessage(structuredClone(m)) }
@@ -42,6 +42,44 @@ function answering(facts) {
   return w
 }
 const dsAsks = (w) => w.posted.filter((m) => m.op === 'ds').length
+
+/** (2026-12-29) `held:expired`, as scenarios over the two modules, so a changed copy of either can be put through them. */
+export const expiredScenarios = {
+  'the real worker: a held pack past the sessions it may answer for is held:expired, not ready': async (mods) => {
+    // the pack is as of Wednesday 11-18; on Friday 11-20 it is past its own session and the next: every read answers null
+    const w = workerOver(memoryIO(await disk()), () => Date.UTC(2026, 10, 20, 15, 0), mods.createWorkerCore)
+    const c = mods.createDeviceClient({ makeWorker: () => w, afterPaint: () => {} })
+    c.start()
+    await flush()
+    expect(c.dsOf('D')).toBe('held:expired')
+    expect(c.dsOf('5')).toBe('seeding')
+    c.dispose?.()
+    // ...and on its own as-of day the same pack serves: ready, as it always read
+    const w0 = workerOver(memoryIO(await disk()), AT_ASOF, mods.createWorkerCore)
+    const c0 = mods.createDeviceClient({ makeWorker: () => w0, afterPaint: () => {} })
+    c0.start()
+    await flush()
+    expect(c0.dsOf('D')).toBe('ready')
+    c0.dispose?.()
+  },
+  'held:expired comes after held:no-room and before gap; a leader that names none counts none': async (mods) => {
+    const w = answering(() => ({ supported: true, held: ['D', '5', '15', '30'], noRoom: ['15'], gap: true, expired: ['5', '15'] }))
+    const c = mods.createDeviceClient({ makeWorker: () => w, afterPaint: () => {} })
+    c.start()
+    await flush()
+    expect(['5', '15', '30', 'D', '1'].map((tf) => c.dsOf(tf))).toEqual(['held:expired', 'held:no-room', 'gap', 'ready', 'seeding'])
+    c.dispose?.()
+    // the leader may be an older page's worker (another tab): its answer has no `expired`, or not a list: none is counted
+    for (const expired of [undefined, 'D', null]) {
+      const old = answering(() => ({ supported: true, held: ['D', '5'], noRoom: [], gap: false, ...(expired === undefined ? {} : { expired }) }))
+      const c2 = mods.createDeviceClient({ makeWorker: () => old, afterPaint: () => {} })
+      c2.start()
+      await flush()
+      expect(['5', 'D'].map((tf) => c2.dsOf(tf))).toEqual(['ready', 'ready'])
+      c2.dispose?.()
+    }
+  },
+}
 
 describe('client.dsOf', () => {
   it('the real worker: starting before the first answer, then ready for a held pack and seeding for one not held', async () => {
@@ -82,6 +120,8 @@ describe('client.dsOf', () => {
     expect(['5', 'D', '15', '1'].map((tf) => c.dsOf(tf))).toEqual(['held:no-room', 'held:no-room', 'gap', 'seeding'])
     c.dispose?.()
   })
+
+  for (const [name, run] of Object.entries(expiredScenarios)) it(`(2026-12-29) ${name}`, () => run({ createDeviceClient, createWorkerCore }))
 
   it('a read costs no worker question: the facts are asked again only once they are DS_TTL_MS old, one ask at a time', async () => {
     let t = 1_000_000

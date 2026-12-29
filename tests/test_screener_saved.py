@@ -61,6 +61,7 @@ def test_starters_are_valid_specs(tmp_path, monkeypatch):
     unique non-empty strings.
     """
     ss = _svc(tmp_path, monkeypatch)
+    from api.services.screener import on_lists
     from api.services.screener import filters as scr_filters
     _OPERANDS = scr_filters.OP_OPERANDS
     from api.services.screener import snapshot_db
@@ -68,7 +69,7 @@ def test_starters_are_valid_specs(tmp_path, monkeypatch):
     ids = [s["id"] for s in starters]
     assert all(isinstance(i, str) and i for i in ids), ids
     assert len(ids) == len(set(ids)), f"duplicate starter ids: {ids}"
-    sortable = set(snapshot_db.COLUMNS)
+    sortable = set(snapshot_db.COLUMNS) | {on_lists.KEY}
     for s in starters:
         spec = s["spec"]
         assert isinstance(s["name"], str) and s["name"], s["id"]
@@ -78,7 +79,7 @@ def test_starters_are_valid_specs(tmp_path, monkeypatch):
             assert sort["key"] in sortable, (s["id"], sort["key"])
             assert sort["dir"] in ("asc", "desc"), (s["id"], sort["dir"])
         for f in spec["filters"]:
-            entry = scr_filters.FILTERS.get(f["key"])
+            entry = scr_filters.field(f["key"])
             assert entry is not None, (s["id"], f["key"])
             assert scr_filters.is_valid_op(f["key"], f["op"]), \
                 (s["id"], f["key"], f["op"])

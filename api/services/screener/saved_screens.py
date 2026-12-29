@@ -513,6 +513,16 @@ def setup_starters():
         for key, name, group, what in BASE_SETUPS]
 
 
+def several_lists():
+    """What the lists below have in common (2026-12-28): the stocks that several of them hold right now, each for its own reason.
+    Which lists count and how: `on_lists`. Production, session 2026-12-24: 257 stocks on 2 or more, 122 on 3, 56 on 4, 15 on 5."""
+    from . import on_lists  # noqa: PLC0415 - lazy
+    return {"id": on_lists.SCREEN_ID, "name": "On several lists", "group": "Momentum leaders",
+            "description": "Stocks on 4 or more of the ready-made lists right now, the ones on most lists first",
+            "spec": {"filters": [{"key": on_lists.KEY, "op": "gte", "min": 4}], "view": "bases",
+                     "sort": {"key": on_lists.KEY, "dir": "desc", "then": {"key": "rs_rank", "dir": "desc"}}}}
+
+
 def _growth_screen(sid, name, group, description, rules, rs_min):
     s = _setup(sid, name, group, f"{description}, {_SETUP_COPY}", rules, rs_min)
     s["spec"]["view"] = "earnings_growth"
@@ -1131,4 +1141,4 @@ def _starter_defs(rs_screens_on=None):
     # The two buy point screens lead their group: they are the ones to open first.
     first, setups = setup_starters()[:2], setup_starters()[2:]
     growth, *earnings = earnings_starters()
-    return first + [growth] + earnings + weekly_starters() + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()
+    return [several_lists()] + first + [growth] + earnings + weekly_starters() + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()

@@ -226,6 +226,9 @@ const BARE_POLL_SITES = {
   // useSWR on purpose: a closed bar changes once a session, so a phone gains nothing from a faster tick, and the app's
   // revalidateOnFocus off is what it wants. Arrived with G11 unlisted; the Watchlist, Screener and Wire strip share it.
   'app/src/hooks/useIndicatorColumns.js': 1,
+  // #6730 (2026-12-28): the tables those indicators draw, for one symbol. The same case as the row above: it asks once every 10 minutes for
+  // a table of closed daily bars, so halving it on a phone saves next to nothing, and it says `revalidateOnFocus: false` itself.
+  'app/src/hooks/useIndicatorTables.js': 1,
   // ⭐ THE ONE ROW THAT IS NOT HERE FOR THE 2026-08-09 REASON. Everything above
   // predates the helper; this site was ADDED after the census and is here
   // because the decision went the other way, measured:
