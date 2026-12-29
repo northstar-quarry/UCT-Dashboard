@@ -130,6 +130,21 @@ describe('useScreenSpec', () => {
     expect(result.current.baseSpec.sort).toEqual({ key: 'uct_composite', dir: 'desc' })
   })
 
+  it('a table heading that hands over a function is given the sort in use, on a ranked list too', () => {
+    const rank = { criteria: [{ key: 'uct_composite' }], top_n: 50 }
+    const { result } = renderHook(() => useScreenSpec())
+    const press = () => act(() => result.current.setSort(s => ({ key: 'price', dir: s.key === 'price' && s.dir === 'desc' ? 'asc' : 'desc' })))
+    press()
+    expect(result.current.sort).toEqual({ key: 'price', dir: 'desc' })
+    press()
+    expect(result.current.sort).toEqual({ key: 'price', dir: 'asc' })
+    act(() => result.current.applySpec({ filters: [], rank, sort: { key: 'uct_composite', dir: 'desc' } }))
+    press()
+    expect(result.current.baseSpec).toMatchObject({ rank, sort: { key: 'price', dir: 'desc', in_rank: true } })
+    press()
+    expect(result.current.baseSpec).toMatchObject({ rank, sort: { key: 'price', dir: 'asc', in_rank: true } })
+  })
+
   it('the sort of a ranked list is not carried to the next list, and any other sort still is', () => {
     const rank = { criteria: [{ key: 'uct_composite' }], top_n: 50 }
     const { result } = renderHook(() => useScreenSpec())

@@ -60,9 +60,12 @@ export function useSpecState(initial, { viewColumnsFor } = {}) {
   // A sort on a ranked list puts the SAME stocks in another order, and says so (`in_rank`): without
   // it the server leaves the order to the rank, whatever sort the page still held (query.py). It used
   // to drop the rank, and one press on "% Chg" made the 50 of UCT 50 every stock that passed its
-  // floors. `null` gives the order back to the rank.
+  // floors. `null` gives the order back to the rank; a function is given the sort in use (VirtualResults).
   const setSort = useCallback(v => {
-    setSortState(prev => (!v ? ownOrder(prev) : rank ? { ...v, in_rank: true } : v))
+    setSortState(prev => {
+      const next = typeof v === 'function' ? v(prev) : v
+      return !next ? ownOrder(prev) : rank ? { ...next, in_rank: true } : next
+    })
     setPage(1)
   }, [rank])
   const setRank = useCallback(r => { setRankState(r || null); setPage(1) }, [])
