@@ -181,6 +181,18 @@ def test_c1_where_the_chart_jumps_nothing_from_before_is_taken():
     assert days_of(got) == D[60:90] and got.since == D[60]
 
 
+def test_c1_the_nights_receipt_names_whom_it_takes_in_part_only(pod):
+    store(pod.db, "AAPL", list(zip(D, CALM)))
+    out, _ = go({**CHARTS, "AAPL": [(d, c, c) for d, c in zip(D, [c / 8 for c in CALM[:60]] + CALM[60:])]})
+    assert (out["not_from_the_start"], out["such_as"]) == (1, ["AAPL"]) and kept(pod, "AAPL").since == D[60]
+
+
+def test_c1_only_daily_bars_are_set_beside_the_daily_chart(pod):
+    pod.db.execute("INSERT INTO ohlcv VALUES ('AAPL', 'W', 20261221, 100.0, 9.0)")
+    go()
+    assert kept(pod, "AAPL").days == []
+
+
 def test_c1_after_the_last_jump_of_the_chart():
     twice = [c / 40 for c in CALM[:30]] + [c / 8 for c in CALM[30:60]] + CALM[60:]
     assert lines(twice, CALM).since == D[60]
@@ -305,14 +317,17 @@ def test_c4_the_charts_highest_price_and_the_builds_newer_bars(pod):
 
 
 @pytest.mark.parametrize("why", ["a split since", "another day", "older bars only", "nothing kept", "not asked for", "too new", "odd bars"])
-def test_c4_where_it_does_not_fit_these_bars_it_says_nothing(pod, why):
+def test_c4_where_it_does_not_fit_these_bars_it_says_nothing(pod, why, caplog):
     if why != "nothing kept":
         go({**CHARTS, "AAPL": [(20261224, 351.0, 350.0), (20261228, 345.0, 344.0)]})
     own = {"a split since": bars((20261221, 90.0, 89.0), (20261228, 88.0, 87.0)),
            "another day": bars((20261218, 180.0, 178.0), (20261228, 176.0, 174.12)),
            "older bars only": bars((20120614, 36.0, 35.0), (20120615, 36.0, 35.8)),
            "odd bars": [{"t": "2026-12-21", "c": 178.0, "h": 180.0}]}.get(why, bars((20261221, 179.0, 178.0), (20261228, 176.0, 174.12)))
+    caplog.clear()
     assert cp.high({"not asked for": "XYZ", "too new": "AAPL"}.get(why, "IHG"), own) is None
+    # that a stock has none is no fault: a night's log would hold thousands
+    assert len(caplog.records) == (why == "odd bars")
 
 
 def test_c4_the_build_takes_it(pod, monkeypatch):
@@ -626,7 +641,22 @@ def test_c9_the_nightly_build_works_with_the_charts_bars(pod, monkeypatch):
     # a day put right in the store since then is the store's; one without a close is left alone
     ours[5], ours[6] = (d[5], 61.0, 62.0, 60.0, 61.5, 7.0), (d[6], 1.0, 1.0, 1.0, None, 7.0)
     got = {x["t"]: x for x in b._read_daily_bars("CTVA")}
+    assert got[d[4]]["c"] == chart[4][4] and got[d[7]]["c"] == chart[7][4]
     assert got[d[5]] == {"t": d[5], "o": 61.0, "h": 62.0, "l": 60.0, "c": 61.5, "v": 7.0} and got[d[6]]["c"] is None
+
+
+def test_c9_a_halt_beside_a_wrong_price_is_no_new_listing(pod, monkeypatch):
+    """A month without trading at a price six times too high looks like another company's shares before it: the bars are put
+    right first, and cut after that."""
+    from api.services.screener import snapshot_builder as b
+    d = weekdays(120)
+    d = d[:50] + d[75:]
+    chart = [(s, c, c * 1.01, c * 0.99, c, 1000.0) for s, c in zip(d, CALM)]
+    ours = [(s, *(x * 6.6 for x in p), v) if i < 50 else (s, *p, v) for i, (s, *p, v) in enumerate(chart)]
+    charts = pair(pod, monkeypatch, "CTVA", chart, ours)
+    assert len(b._read_daily_bars("CTVA")) == len(d) - 50
+    go(charts)
+    assert [x["c"] for x in b._read_daily_bars("CTVA")] == [bar[4] for bar in chart]
 
 
 def test_c9_a_day_that_was_never_finished_no_longer_moves_the_averages(pod, monkeypatch):
