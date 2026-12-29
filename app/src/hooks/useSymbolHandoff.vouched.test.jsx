@@ -26,7 +26,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   newestBarWhy: () => 'stale',
   heldRows: () => st.rows,
   deviceVerdict: () => ({ paints: false, reason: 'answered', held: 'server' }),
-  prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
+  prepareForDisplay: () => (st.prepared ? Promise.resolve().then(() => { st.disp = true; return st.prepared }) : new Promise(() => {})),
   prepareWaitOf: () => null,
   prepareSettledOf: () => null,
   deviceTrailOf: () => null,
@@ -84,16 +84,14 @@ describe('the switch\'s record names the witness', () => {
   })
 
   it('VR3 nobody\'s word was needed: as before', async () => {
-    await load()
-    const h = switchTo('5', 'B')
-    await settle()
-    expect(rec()).toMatchObject({ route: 'now', hold: null, vouched: null })
-    h.unmount()
-    st.disp = false
-    await load()
-    switchTo('5', 'B')
-    await settle()
-    expect(rec()).toMatchObject({ route: 'prepare', hold: 'prep:behind:stale', vouched: null })
+    for (const [disp, was] of [[true, { route: 'now', hold: null }], [false, { route: 'prepare', hold: 'prep:behind:stale' }]]) {
+      st.disp = disp
+      await load()
+      const h = switchTo('5', 'B')
+      await settle()
+      expect(rec()).toMatchObject({ ...was, vouched: null })
+      h.unmount()
+    }
   })
 
   it('VR4 a switch left before it was shown, and a daily one: nobody is asked', async () => {

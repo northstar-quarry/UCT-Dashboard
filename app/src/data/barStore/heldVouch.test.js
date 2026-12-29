@@ -174,6 +174,8 @@ async function pressed5({ trades = quietSince(10, 21), through = et(FRI, 10, 46)
   return w
 }
 const said = (w) => [w.shows('QQ', '5'), w.who('QQ', '5')]
+/** A row older than all this page holds of it: what a deeper page or a saved copy may still bring to an answered copy. */
+const OLDER = { t: et(THU, 9, 25), o: 10, h: 10, l: 10, c: 10, v: 1 }
 
 describe('D the device\'s word', () => {
   it('D1 a candle closed since: the switch waits for the server, as before', async () => {
@@ -253,8 +255,7 @@ describe('S the server\'s own proof', () => {
   })
   it('S4 a proof whose landing is not known (a saved copy raised it) says nothing', async () => {
     const w = await proved5(et(FRI, 10, 33))
-    const held = w.store.peek('QQ_5')
-    w.store.registry.dispatch('QQ_5', { type: 'idb-hit', key: 'QQ_5', payload: { bars: held.bars, adjBasis: held.adjBasis, verified_through: et(FRI, 10, 46, 10) } })
+    w.store.registry.dispatch('QQ_5', { type: 'idb-hit', key: 'QQ_5', payload: { bars: [OLDER], verified_through: et(FRI, 10, 46, 10) } })
     const s = w.store.peek('QQ_5')
     expect([s.restSeen, s.verifiedThrough, s.verifiedAt], 'NON-VACUITY').toEqual([true, et(FRI, 10, 46, 10), null])
     expect(said(w)).toEqual([false, null])
@@ -298,8 +299,7 @@ describe('N where nobody may speak', () => {
     expect(await run(true, [16, 21], [16, 33], [17, 6]), 'after the 17:00 close').toBe(null)
   })
   it('N3 a copy with a repair due (its history changed, or its last ask was refused), and one with a forming candle', async () => {
-    const older = { bars: [{ t: et(THU, 9, 25), o: 10, h: 10, l: 10, c: 10, v: 1 }], history_rev: 2 }
-    for (const [type, payload, mark] of [['scroll-back', older, { needsFull: true }], ['rest-error', { status: 503, error: 'warming' }, { error: 'warming' }]]) {
+    for (const [type, payload, mark] of [['scroll-back', { bars: [OLDER], history_rev: 2 }, { needsFull: true }], ['rest-error', { status: 503, error: 'warming' }, { error: 'warming' }]]) {
       const w = await pressed5(both)
       expect(said(w), 'CONTROL').toEqual([true, 'device'])
       w.store.registry.dispatch('QQ_5', { type, key: 'QQ_5', payload })

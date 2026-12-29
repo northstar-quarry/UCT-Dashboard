@@ -103,7 +103,7 @@ export function createHeldVouch({ mode, peek, keys, answeredAt, wake, now, visib
     while (i >= 0 && !drawn(s.bars[i])) i--
     const held = s.bars[i]
     if (Math.max(w.last ?? -Infinity, w.forming ?? -Infinity) > (held?.t ?? -Infinity)) return 'newer'
-    if (!held || w.forming != null || w.last !== held.t || !(Math.abs(w.close - held.c) < PRICE_EPS)) return null
+    if (!held || w.last !== held.t || !(Math.abs(w.close - held.c) < PRICE_EPS)) return null
     if (w.through < roll || !deviceCopyFresh(w.through, p.tf, ms, { extended: both })) return null
     if (!both && !(inRegularSession(ms) && (!ext || s.verifiedThrough >= open))) return null
     let n = 0
