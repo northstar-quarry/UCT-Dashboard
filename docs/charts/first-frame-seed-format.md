@@ -797,6 +797,11 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
   `y1` .. `y60` beside an `e` pack of the same build, reads one through the page's `e` slot for a ticker the `e` pack does
   not hold (its rule reads `ext:<rule>`), and gives up their room first. Measured on build 20261212T2131Z: the RTH ext
   packs hold 8,199 (1m) to 9,437 (15m) tickers, 17.6 to 47.3 MB a timeframe.
+- (2026-12-29) MOST TRADED FIRST, AND A CUT SAYS SO. Both lists are read by 20-session dollar volume, so a build its
+  deadline stops leaves out the least traded (before, `FFSEED_ETH_SYMBOLS=0` read the main list by letter: build
+  20261229T0409Z ended at "PCB", without SPY, QQQ or TSLA). Over 2% of the list not read: one log line that starts with
+  `ETH-PACKS-CUT` (its count, the most traded tickers without a copy), and `cut` in the manifest. A cut rebuild never
+  replaces a fuller build of the same session. No file shows the order: a pack writes its symbols sorted.
 - (2026-12-26) THE JUNK FLOOR, `FFSEED_ETH_FLOOR` (worker; default `2026-12-11`, read per build): every `e` and `y` pack
   holds only rows whose ET session is on or after it. The worker's store still holds the fallback vendor's extended-hours
   bars from before #4511 (volume 0 / 1, prices the vendor never printed; ~June to 2026-12-09, `api/services/bars_junk_remove.py`),
