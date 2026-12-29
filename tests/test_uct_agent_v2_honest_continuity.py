@@ -396,3 +396,26 @@ def test_S1_a_bad_ref_retried_in_the_NEXT_round_is_decided_by_the_retry():
                     R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 2)), R(tx("Weekly."))),
               waiter({"status": "refused", "refusal": "that chart is locked"}))
     assert out["envelope"]["not_done"] == ["Not done: Change the timeframe — that chart is locked."]
+# ── OWNER 12-09: the short v2 conversation_memory rule (since agent/pl/v2-model-facing: under UCT_AGENT_V2_TARGETING_RULE_ENABLED=1) ──
+def test_the_SHORT_memory_rule_is_in_every_v2_system_prompt_both_layouts_exactly_once(monkeypatch):
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
+    rule = v2.V2_MEMORY_RULE
+    assert rule.startswith("MEMORY. <workspace_context>.conversation_memory") and len(rule.encode()) == 519
+    for needle in ("symbols_in_order", "subject_chart", "last_change", "recent_indicators", "recent_corrections", "question_set_aside"):
+        assert needle in rule
+    assert v2._start("hi", CTX, [], CAPS, None, None, None, None, None)["system"][0]["text"].count(rule) == 1
+    monkeypatch.setenv(v2.TOOLS_ENV, "search")
+    assert v2._start("hi", CTX, [], CAPS, None, None, None, None, None)["system"][0]["text"].count(rule) == 1
+    assert turn.CONVERSATION_MEMORY_RULE not in v2.V2_SYSTEM          # v2 carries its own short wording, not v1's paragraph
+
+
+def test_a_turn_WITH_conversation_memory_sends_the_rule_and_the_memory_a_turn_WITHOUT_it_keeps_the_same_system_prefix(monkeypatch):
+    monkeypatch.setenv(v2.TARGETING_RULE_ENV, "1")
+    mem = {**CTX, "conversation_memory": {"subject_chart": "c1", "recent_results": [{"set": "latest", "symbols_in_order": ["AAA", "BBB"]}]}}
+    c1, c2 = model(R(tx("ok"))), model(R(tx("ok")))
+    v2.run_turn_v2(message="the second one", context=mem, history=[], capabilities=CAPS, caller=c1, meter=None)
+    v2.run_turn_v2(message="hi", context=CTX, history=[], capabilities=CAPS, caller=c2, meter=None)
+    with_mem, without = c1.calls[0], c2.calls[0]
+    assert v2.V2_MEMORY_RULE in with_mem["system"][0]["text"] and "conversation_memory" in json.dumps(with_mem["messages"])
+    # the rule is a FIXED part of the prompt (the cached prefix is the same with or without memory): not conditional
+    assert with_mem["system"] == without["system"] and "conversation_memory" not in json.dumps(without["messages"])

@@ -160,6 +160,36 @@ NOT_DONE_RESEARCH = "UCT makes no changes after a web lookup in the same request
 NOT_DONE_DATES = "the dates it would cover didn't match your request"
 NOT_DONE_TIMEOUT = "it did not report back in time"
 MAX_NOT_DONE = 6
+#: OWNER 12-09 (V2-FUNDAMENTALS-1208 gap 2): what <workspace_context>.conversation_memory means, in v2's own SHORT wording
+#: (519 B; v1's shared paragraph, turn.CONVERSATION_MEMORY_RULE, would put the flagship worst case over the owner's growth
+#: room). Since 12-09 (agent/pl/v2-model-facing) it is sent ONLY under UCT_AGENT_V2_TARGETING_RULE_ENABLED=1 (with V2_TARGETS_RULE):
+#: off, the v2 system prompt is master's, byte for byte. On, it is a fixed part of the prompt (the same on every turn).
+V2_MEMORY_RULE = 'MEMORY. <workspace_context>.conversation_memory is UCT\'s record of this chat: recent_results.symbols_in_order are the tickers shown, in order ("the third one", "the others"); subject_chart is "it" when no chart is selected; last_change is the last change ("do the same on the right one"); recent_indicators in order ("those" = all); follow recent_corrections. "No, I meant 15" corrects your last change: undo it, then make the corrected one. question_set_aside: true = a new request. A reference that fits nothing: ask.'
+#: V2 TARGETING RULE (12-09, C:/w/pl-notes/MODEL-FACING-1209.md; coordinator-approved build, DARK): exactly "1" puts TWO
+#: paragraphs into every v2 system prompt, both layouts, right before HOW TO WORK: V2_MEMORY_RULE (above, merged from
+#: agent/pl/v2-memory-rule) and V2_TARGETS_RULE (which chart a step is for). Off (default): the system prompt is master's,
+#: byte for byte. v2 had no targeting rule at all (v1: turn.py TARGETING).
+TARGETING_RULE_ENV = "UCT_AGENT_V2_TARGETING_RULE_ENABLED"
+V2_TARGETS_RULE = ('TARGETS. A chart the member names by ticker, label or position is that chart. "This chart" is the selected '
+                   'one; "it" is the selected chart, else subject_chart; if both exist and differ, ask. A chart named only as '
+                   'the model to copy ("like the NVDA chart", "match the left one") is read, never changed. When several charts '
+                   'fit and nothing picks one, ask; never guess.')
+
+
+def targeting_rule_enabled() -> bool:
+    return os.environ.get(TARGETING_RULE_ENV, "") == "1"
+
+
+def with_targeting_rule(system_text: str) -> str:
+    """The v2 system text with the MEMORY and TARGETS paragraphs before HOW TO WORK when the flag is on; unchanged when off."""
+    if not targeting_rule_enabled():
+        return system_text
+    head, sep, rest = system_text.partition("HOW TO WORK")
+    if not sep:
+        return system_text
+    return head.rstrip() + "\n\n" + V2_MEMORY_RULE + "\n\n" + V2_TARGETS_RULE + "\n\n" + sep + rest
+
+
 ISOLATED_NOTE = ("[UCT showed the member this result on their screen. Its values are shown ONLY to the member and are "
                  "never given to you: do not state, estimate or repeat any value from it.]")
 
@@ -309,11 +339,49 @@ def _short(s: str, n: int) -> str:
     return cut + "…"
 
 
+def index_stubs(caps: list[dict]) -> dict[str, str]:
+    """Each action's index text: its summary cut to INDEX_SUMMARY_CHARS. 12-09 (MODEL-FACING-1209 (b)): actions whose cut
+    stubs are IDENTICAL (9 golden actions in 3 groups: "Delete one of the member's…", "Delete one of the member's OWN…",
+    "List the member's saved…") cannot be told apart from the index, so each of them drops the words the whole group
+    shares after its first word ("Delete one of the member's saved watchlists…" -> "Delete saved watchlists entirely…").
+    The manifest's own words only, generic (no per-action text), and NEVER WIDER: the group's reworded stubs together take
+    no more bytes than the identical stubs they replace (the longest is cut a word shorter until they fit); a group it
+    cannot tell apart that way keeps its stubs."""
+    stubs = {a["name"]: _short(a["summary"], INDEX_SUMMARY_CHARS) for a in caps}
+    groups: dict[str, list[dict]] = {}
+    for a in caps:
+        groups.setdefault(stubs[a["name"]], []).append(a)
+    for stub, members in groups.items():
+        if len(members) < 2:
+            continue
+        words = [" ".join(str(a["summary"] or "").split()).split(" ") for a in members]
+        k = 0
+        while all(len(w) > k + 1 for w in words) and len({w[k] for w in words}) == 1:
+            k += 1
+        if k < 2:
+            continue
+        texts = {a["name"]: w[0] + " " + " ".join(w[k:]) for a, w in zip(members, words)}
+        cut = {n: INDEX_SUMMARY_CHARS for n in texts}
+        budget = len(stub.encode()) * len(members)
+        new = {n: _short(t, cut[n]) for n, t in texts.items()}
+        while sum(len(v.encode()) for v in new.values()) > budget:
+            longest = max(new, key=lambda n: (len(new[n].encode()), n))
+            if cut[longest] <= 12:
+                break
+            cut[longest] -= 1
+            new[longest] = _short(texts[longest], cut[longest])
+        if len(set(new.values())) == len(members) and sum(len(v.encode()) for v in new.values()) <= budget:
+            stubs.update(new)
+    return stubs
+
+
 def action_index(caps: list[dict]) -> str:
     """Every action the member has, by domain: its EXACT tool name and a short summary (the model's map for load_actions)."""
     by: dict[str, list[str]] = {}
+    # 12-09 AUDIT-2 HOLD: the told-apart stubs only under the flag; off, every stub is master's cut summary byte for byte
+    stubs = index_stubs(caps) if targeting_rule_enabled() else {a["name"]: _short(a["summary"], INDEX_SUMMARY_CHARS) for a in caps}
     for a in caps:
-        by.setdefault(domain_for(a["name"]), []).append(f"{tool_name(a['name'])}: {_short(a['summary'], INDEX_SUMMARY_CHARS)}")
+        by.setdefault(domain_for(a["name"]), []).append(f"{tool_name(a['name'])}: {stubs[a['name']]}")
     out = []
     for d in DOMAIN_TOOLS:
         if by.get(d):
@@ -472,6 +540,17 @@ def _clean(s: Any, n: int = MAX_RESULT_CHARS) -> str:
     return _CTRL.sub(" ", str(s or "")).strip()[:n]
 
 
+def _bounded(s: Any, n: int = MAX_RESULT_CHARS) -> str:
+    """A query result for the model, never longer than _clean's bound; 12-09 (MODEL-FACING-1209 (c)): a result cut there
+    SAYS so, inside the same bound, so a cut-off list or JSON is never read as complete. An uncut result is _clean's, byte
+    for byte."""
+    full = _CTRL.sub(" ", str(s or "")).strip()
+    if len(full) <= n:
+        return full
+    shown = n - 60
+    return full[:shown] + f" …[cut: {len(full) - shown} more characters not shown]"
+
+
 def step_result_text(cap: dict | None, res: dict) -> tuple[str, bool]:
     """What the model may read of a step's outcome: receipt / refusal / result text, bounded, never a value of an
     isolated kind. (is_error for refused | failed.)"""
@@ -489,7 +568,8 @@ def step_result_text(cap: dict | None, res: dict) -> tuple[str, bool]:
         if isolated:
             return ISOLATED_NOTE, False
         r = res.get("result")
-        body = _clean(r if isinstance(r, str) else json.dumps(r, separators=(",", ":"), ensure_ascii=False, default=str))
+        raw = r if isinstance(r, str) else json.dumps(r, separators=(",", ":"), ensure_ascii=False, default=str)
+        body = _bounded(raw) if targeting_rule_enabled() else _clean(raw)   # off: master's silent cut (AUDIT-2 HOLD 12-09)
         if body and cap is not None:
             from api.services.uct_agent.knowledge import frame as kn_frame   # KN-1 review B2
             if kn_frame.is_knowledge_action(cap.get("name")):
@@ -744,11 +824,11 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     layout = layout_admin is True and layout_refs_enabled() and context_has_layout(context)
     if mode == "index":
         tools = build_index_tools(research, ask)
-        parts = [V2_SYSTEM.split("HOW TO WORK", 1)[0].rstrip() + "\n\n" + V2_SYSTEM_INDEX_HOW,
+        parts = [with_targeting_rule(V2_SYSTEM.split("HOW TO WORK", 1)[0].rstrip() + "\n\n" + V2_SYSTEM_INDEX_HOW),
                  t1._block("action_index", action_index(caps))]
     else:
         tools = build_tools(caps, research, ask, layout)
-        parts = [V2_SYSTEM]
+        parts = [with_targeting_rule(V2_SYSTEM)]
     if any(a["name"] == "breadth.show" for a in caps):
         parts.append(t1.BREADTH_RULE)
     if UNDO_ACTION in {a["name"] for a in caps}:
@@ -903,7 +983,7 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         # W1.1 R-01: the capability's own exact-shape example (manifest `shape`), when it declares one
         ex = f", e.g. {_clean(cap.get('shape'), 600)}" if cap.get("shape") else ""
         _note_refused(state, cap, target, NOT_DONE_ARGS)
-        return ("result", _tool_result(uid, f"args off schema for {cap['name']}: give exactly {{{props}}}{ex}", True))
+        return ("result", _tool_result(uid, f"args off schema for {cap['name']}: give exactly {{{props}}}{ex}{args_miss_detail(cap['args'], args) if targeting_rule_enabled() else ''}", True))
     if not isinstance(target, str) or target not in state["valid_refs"] | state["aliases"] | extra_aliases:
         _note_refused(state, cap, target, NOT_DONE_TARGET)
         return ("result", _tool_result(uid, "unknown target: use a ref from <workspace_context> (or an `as` name declared earlier in this turn)", True))
@@ -940,6 +1020,42 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
                                                     "left|right}, or null when the member did not place this chart relative to another", True))
             step["anchor"] = {"ref": anc["ref"], "side": anc["side"]}
     return ("step", uid, cap, step)
+
+
+MAX_ENUM_SHOWN = 24
+
+
+def _accepts(spec: dict) -> str:
+    """What one argument accepts, from its OWN schema: the enum values (bounded), else the JSON type(s)."""
+    branches = spec.get("anyOf") or [spec]
+    vals: list = []
+    types: list[str] = []
+    for b in branches:
+        for v in b.get("enum") or []:
+            if v not in vals:
+                vals.append(v)
+        t = b.get("type")
+        for x in (t if isinstance(t, list) else [t] if t else []):
+            if x not in types:
+                types.append(x)
+    if vals:
+        shown = ", ".join("null" if v is None else str(v) for v in vals[:MAX_ENUM_SHOWN])
+        return "one of: " + shown + (f", … ({len(vals) - MAX_ENUM_SHOWN} more)" if len(vals) > MAX_ENUM_SHOWN else "")
+    return " or ".join(types) if types else "a value of its schema"
+
+
+def args_miss_detail(schema: dict, args: Any) -> str:
+    """12-09 (MODEL-FACING-1209 (c)): WHICH key of an off-schema call is wrong and what it accepts (turn._schema_miss, the
+    capability's own closed schema; never the member's words). '' when no single key explains it."""
+    why, key = t1._schema_miss(schema, args)
+    props = (schema or {}).get("properties") or {}
+    if why == "missing" and key:
+        return f". Missing `{key}` ({_accepts(props.get(key) or {})})"
+    if why == "extra" and key:
+        return f". `{_clean(key, 60)}` is not an argument of this action"
+    if why == "value" and key:
+        return f". `{key}` must be {_accepts(props.get(key) or {})}"
+    return ""
 
 
 def _plannable(step: dict) -> bool:
