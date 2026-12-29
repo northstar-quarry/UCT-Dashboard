@@ -59,7 +59,7 @@ export function makeES(server, stats, o = {}) {
       const sess = p.get('session') === 'eth' ? '@eth' : ''
       const list = (x) => (p.get(x) || '').split(',').filter(Boolean).map((w) => (w.endsWith(':60') ? w + sess : w))
       this.sess = sess; this.at = Date.now()
-      this.keys = new Set([...list('bars'), ...list('ahead')])
+      this.keys = new Set([...list('bars'), ...(o.refuse ? [] : list('ahead'))])   // (`refuse`: at 80% of its places the server takes no row ahead)
       this.id = ++stats.opened
       ES.open.add(this)
       stats.most = Math.max(stats.most, ES.open.size)
