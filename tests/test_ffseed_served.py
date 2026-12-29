@@ -69,7 +69,8 @@ def _ok(rows, rev=7, stale=False, edge="tier", **more):
 
 
 class Door:
-    """`/api/bars` as a table {(symbol, tf): rows}. Time moves only by `sleep` and by a read's `latency`."""
+    """`/api/bars` as a table {(symbol, tf): rows}. Time moves only by `sleep` and by a read's `latency`. `script`: the
+    answers of (symbol, tf) in order, before the table's; of a daily asked by its date, (symbol, "D", that date)'s."""
 
     def __init__(self, at: datetime = NIGHT, latency: float = 0.05):
         self.t, self.m, self.latency = at.timestamp(), 5000.0, latency
@@ -88,16 +89,19 @@ class Door:
     def fetch(self, path):
         sym = path.split("/api/bars/")[1].split("?")[0]
         tf = path.split("tf=")[1].split("&")[0]
+        to = path.split("&to=")[1].split("&")[0] if "&to=" in path else None
         self.calls.append((round(self.m, 6), sym, tf, path))
         self.sleep(self.latency)
-        todo = self.script.get((sym, tf))
+        todo = self.script.get((sym, tf) if to is None else (sym, tf, to))
         if todo:
             r = todo.pop(0)
             if isinstance(r, Exception):
                 raise r
             return r
         rows = self.rows.get((sym, tf))
-        if rows is None:
+        if rows is not None and to is not None:
+            rows = [b for b in rows if b["t"] <= to]
+        if not rows:
             return 200, {"x-bars-edge": "tier"}, json.dumps({"ticker": sym, "bars": [], "no_data": True}).encode()
         return _ok(rows, self.rev.get((sym, tf), 7))
 

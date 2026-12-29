@@ -1218,11 +1218,11 @@ MAIN_TFS = ("1", "5", "15", "30", "60")
 
 
 def _pass(monkeypatch, n, *, confirming=True, rate=3.0, at=PASS_AT, moved=0):
-    """The run the pre-open pass begins over a night that served EVERY pack: `n` symbols a pack, each intraday record of
-    the five main and the five `e` packs kept (ONE short read confirms it; `moved` in ten of them the server has
-    rewritten since the night: a full read more), the daily read in full and answered stale-marked first, so two GETs a
-    record (as on the worker since 2026-12-28: GETS_PER_READ). The reads are made by `_pump`, as the reader threads make
-    them while the pass does its own work. Returns (the run, the door)."""
+    """The run the pre-open pass takes its reads from, over a night that served EVERY pack: `n` symbols a pack, each
+    intraday record of the five main and the five `e` packs kept (ONE short read confirms it; `moved` in ten of them the
+    server has rewritten since the night: a full read more), the daily read in full, by its date, so one GET a record (a
+    chart's own read of it would be answered stale-marked). The reads are made by `_pump`, as the reader threads make
+    them while the worker does its own work. Returns (the run, the door)."""
     names = [f"S{i:02d}" for i in range(n)]
     door = Door(at=at, latency=0.0)
     day = _daily(vol=2222)[-600:]

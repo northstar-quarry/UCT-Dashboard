@@ -253,6 +253,7 @@ import re
 import threading
 import time
 import urllib.parse
+import weakref
 from array import array
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
@@ -284,9 +285,6 @@ RTH_ROWS = 1000
 #: reads that land in time must be the ones that remove the most repaints; a pack whose reads cannot land inside what
 #: is left of the budget is not waited for at all (`Run.apply`).
 READ_ORDER = ("60", "D", "30", "15", "5", "1")
-#: GETs one record costs, for the wait's estimate alone: every daily answer was marked stale on 2026-12-28 (read
-#: twice; a third read, where the second is still marked, is not in the estimate)
-GETS_PER_READ = {"D": 2}
 PACE = 5.0                          # reads a second (FFSEED_SERVED_PACE can only lower it)
 PACE_OVERLAP = 3.0                  # ...between OVERLAP_UTC (the cloud rig's nightly sweep and its calibration)
 OVERLAP_UTC = (6 * 60 + 30, 8 * 60 + 30)
@@ -334,6 +332,14 @@ CHECK_SAMPLE = 299
 CHECK_MAX_S = 300.0                 # the longest that second read of a pack's sample may take
 CHECK_UNREAD_MAX = 0.25             # more of the sample unreadable than this: no check was made, the pack is refused
 CHECK_MOVED_MAX = 0.5               # more of the sample rewritten between the two reads than this: the reads are stale
+#: (the daily) the sampled records read as the chart asks, with no date (THE DAILY IS READ BY ITS DATE): each may cost
+#: bars-api one vendor call; the others are read as the records were
+CHECK_LIVE = 30
+#: (the daily) the as-of bar's volume may move this much between the two reads with no revision to say so (`_check`)
+ASOF_VOL_TOL = 0.005
+#: a pack the one writer aligns bars-api to (`one_writer.WRITE_TFS`) with more of its records unread than this stays the
+#: worker's, whole (`Run._apply`; review P2 of #6773)
+UNREAD_MAX = 0.10
 EXAMPLES = 5                        # symbols named per reason in a pack's line
 
 #: (slice A) the ext packs' family name in a pack key (`ext/<tf>`: ffseed.EXT_DIR) and in FFSEED_SERVED_PACKS
@@ -371,6 +377,10 @@ ORDER_CONFIRM = ("5", "15", "D", "eth/5", "eth/15", "eth/60", "30", "60", "eth/3
 #: `EXT_FIRST_PAGE` 960 at 1 / 5 / 15 / 30; at 60 `FIRST_PAINT_BARS` 600, clock hours the server builds from its 15m)
 ETH_PAGE = {"1": 960, "5": 960, "15": 960, "30": 960, "60": 600}
 PARK_S = 3 * 3600
+#: THE CONFIRMATIONS' OWN HOUR (`confirm_due`, FFSEED_SERVED_CONFIRM_LEAD_S): they begin this long before the pre-open
+#: pass's hour (01:00 ET for a pass at 01:30), on a thread of their own that looks once in CLOCK_S
+CONFIRM_LEAD_S = 30 * 60
+CLOCK_S = 60.0
 _ETH_CACHE_DIR = "ffseed_eth_cache"
 #: an extended 60m bar is made of the quarters of its hour: the confirmation of a kept one looks an hour further back
 ETH_HOUR_S = 3600
@@ -569,6 +579,16 @@ def preopen_pace() -> float:
     return max(PACE_FLOOR, min(PACE_MAX, v))
 
 
+def confirm_lead_s() -> float:
+    """How long before the pre-open pass's hour the confirmations begin (CONFIRM_LEAD_S; 0: with the pass, as before;
+    3 hours at most)."""
+    try:
+        v = float(os.environ.get("FFSEED_SERVED_CONFIRM_LEAD_S", "") or CONFIRM_LEAD_S)
+    except (TypeError, ValueError):
+        v = float(CONFIRM_LEAD_S)
+    return max(0.0, min(3 * 3600.0, v)) if math.isfinite(v) else float(CONFIRM_LEAD_S)
+
+
 def in_flight(rate: float) -> int:
     """Reads in flight at once for a run that reads `rate` a second: THREADS up to PACE, and in proportion above it
     (7 at PACE_MAX). Four in flight hold 5 a second only while a read takes under 0.8 s; the same margin at 8."""
@@ -606,18 +626,19 @@ def in_market_hours(now: datetime) -> bool:
     return cal.is_trading_day(et.date()) and cal.RTH_OPEN_MIN <= em < cal.rth_close_min(int(et.strftime("%Y%m%d")))
 
 
-def url_for(sym: str, tf: str, bars: Optional[int] = None, eth: bool = False) -> str:
+def url_for(sym: str, tf: str, bars: Optional[int] = None, eth: bool = False, to: Optional[str] = None) -> str:
     """The path and query of the read whose rows a chart draws first for (sym, tf), regular session. `bars`: the short
     read that confirms a kept record (the newest `bars` rows, as stored). `eth` (an `e` pack): the request an
     extended-hours chart makes first (ETH_PAGE rows, `session=eth`: the stored rows of both sessions; at 60 the
-    server's extended hours)."""
+    server's extended hours). `to` (the daily alone): the same rows asked up to that session (THE DAILY IS READ BY ITS
+    DATE, the module doc)."""
     s = urllib.parse.quote(str(sym), safe="")
     if eth:
         return f"/api/bars/{s}?tf={tf}&bars={int(bars or ETH_PAGE[tf])}&session=eth"
     if bars:
         return f"/api/bars/{s}?tf={tf}&bars={int(bars)}"
     if tf == "D":
-        return f"/api/bars/{s}?tf=D&bars={DAILY_BARS}"
+        return f"/api/bars/{s}?tf=D&bars={DAILY_BARS}" + (f"&to={to}" if to else "")
     return f"/api/bars/{s}?tf={tf}&bars={INTRADAY_BARS}&rth_rows={RTH_ROWS}"
 
 
@@ -728,8 +749,9 @@ class Reader:
                  now: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep, threads: int = THREADS,
                  confirm: Optional[Callable[[str, str, "Answer"], Optional[str]]] = None, direct: bool = False,
-                 deadline: Optional[float] = None, rate: Optional[float] = None):
+                 deadline: Optional[float] = None, rate: Optional[float] = None, to: Optional[str] = None):
         self._direct = bool(direct)                   # the door is bars-api itself: no edge stamps its answers
+        self._to = to                                 # the as-of session (ISO): the daily is read by its date
         self._deadline = deadline                     # no read is made at or after this (unix s)
         #: (the pre-open pass: `preopen_pace`) this run's OWN rate inside the sweep's window, where every other run
         #: reads at PACE_OVERLAP; None: the night's paces. Never above PACE_MAX, whoever passes it.
@@ -951,11 +973,13 @@ class Reader:
             self._stop_locked(why)
 
     # ---- one read
-    def _read(self, tf: str, sym: str, *, raw: bool = False, front: bool = False, bars: Optional[int] = None) -> Answer:
+    def _read(self, tf: str, sym: str, *, raw: bool = False, front: bool = False, bars: Optional[int] = None,
+              live: bool = False) -> Answer:
         """One read, tried up to ATTEMPTS times. `raw`: the answer keeps the door's rows as they came (`Answer.raw`)
         instead of the pack's cut of them; `front`: the caller's own read (`front()`); `bars`: the short read of a
-        confirmation (`url_for`)."""
-        path = url_for(sym, tf_of(tf), bars, is_eth(tf))  # (`tf` is the pack's key here: `5`, `ext/5`, `eth/5`)
+        confirmation (`url_for`); `live` (the daily): asked as the chart asks, with no date."""
+        # (`tf` is the pack's key here: `5`, `ext/5`, `eth/5`)
+        path = url_for(sym, tf_of(tf), bars, is_eth(tf), None if live else self._to)
         bare, why = 0, "http"
         for attempt in range(ATTEMPTS):
             if self.stopped:
@@ -1179,7 +1203,7 @@ class Reader:
         with self._cv:
             gets = 0
             for t in self._left:                          # (in the order the packs are read)
-                gets += max(0, self._left[t]) * GETS_PER_READ.get(tf_of(t), 1)
+                gets += max(0, self._left[t])
                 if t == tf:
                     break
             else:
@@ -1202,15 +1226,15 @@ class Reader:
                 del self._ans[k]
         return len(gone)
 
-    def read_now(self, tf: str, sym: str, after: float = 0.0) -> Answer:
+    def read_now(self, tf: str, sym: str, after: float = 0.0, live: bool = False) -> Answer:
         """One read made now (or `after` seconds from now), by the caller, through the same pace and pauses, ahead of
         the queued reads inside `front()`: the check before publish. The answer carries the door's rows as they came
-        (`Answer.raw`), stale-marked or not (`Answer.stale`): the caller decides."""
+        (`Answer.raw`), stale-marked or not (`Answer.stale`): the caller decides. `live`: `_read`."""
         if after > 0:
             self._sleep(after)
             with self._cv:
                 self.n["reread"] += 1
-        return self._read(tf, sym, raw=True, front=True)
+        return self._read(tf, sym, raw=True, front=True, live=live)
 
 
 # --------------------------------------------------------------------------------------------
@@ -1435,6 +1459,23 @@ def raw_fault(tf: str, final: List[dict], raw: list, eth: bool = False) -> Optio
         if (t <= hi if eth else lo <= t <= hi) and t not in have and (daily or eth or _regular(t)):
             return f"the answer's bar {t} is not in the record"
     return None
+
+
+def asof_volume_moved(final: List[dict], raw: list) -> bool:
+    """(THE CHECK, the daily) Is the volume of the record's newest bar, by at most ASOF_VOL_TOL of it, the ONLY thing in
+    which the daily record `final` is not what the answer's rows `raw` say? That one number the vendor still corrects
+    during the night, and no revision covers the served daily rows (THE KEEP): bars-api rewrites it, silently, behind
+    any read of the symbol that names no date. Measured 2026-12-29 between two reads four hours apart: 5 of 100 daily
+    series moved, each in that number alone, by 1 to 156 shares, `history_rev` unmoved on every one."""
+    try:
+        last = str(final[-1]["t"])[:10]
+        at = next(i for i, b in enumerate(raw) if isinstance(b, dict) and str(b.get("t"))[:10] == last)
+        mine, theirs = float(final[-1]["v"]), float(raw[at]["v"])
+    except (StopIteration, KeyError, IndexError, TypeError, ValueError):
+        return False
+    if mine == theirs or not abs(mine - theirs) <= ASOF_VOL_TOL * max(mine, theirs):
+        return False
+    return raw_fault("D", final, [*raw[:at], dict(raw[at], v=final[-1]["v"]), *raw[at + 1:]]) is None
 
 
 _MARKS = ("partial", "rth_whole", "series_from", "ended", "t_base")
@@ -1675,8 +1716,10 @@ class Run:
         self._room = None if room is None else max(0.0, float(room))
         self._spent = 0.0
         self._todo: List[str] = list(self.tfs)             # the packs of this build not handed to `apply` yet
+        _runs.add(self)
         self.read_tfs = self._read_order({**by_tf, **later})
-        self.reader = Reader(self._jobs({**by_tf, **later}), self._select, confirm=self._confirmed, **reader_kw)
+        self.reader = Reader(self._jobs({**by_tf, **later}), self._select, confirm=self._confirmed, to=asof.isoformat(),
+                             **reader_kw)
         self.report: Dict[str, dict] = {}
         self._moved: Dict[str, Dict[str, dict]] = {}       # tf -> {symbol: what taking it changed in the pack's stats}
 
@@ -1792,6 +1835,10 @@ class Run:
             log.exception("[ffseed-served] the reads could not be stopped")
         self._reads_line()
         self._last_line()
+
+    def reading(self) -> bool:
+        """Is a read of this run still to be made?"""
+        return not self.reader.stopped and any(self.reader.left(key) for key in self.reader.keys())
 
     def _reads_line(self) -> None:
         """THE READS OF THIS RUN, in one line at its end (each pre-open pass's, each build's): GETs made in all and per
@@ -1958,6 +2005,23 @@ class Run:
         self._waited += waited
         if need > had:
             rep["not_waited"] = f"its reads need about {need:.0f} s more, the budget has {had:.0f} s left"
+        # (review P2 of #6773) A PACK READ IN PART IS WORSE THAN ONE NOT READ. One replaced record marks the whole pack
+        # as served, and the one writer then publishes none of the worker's rows for ANY of its symbols: nothing aligns
+        # bars-api to the records that stayed the worker's until the next night. So a pack of a timeframe the one writer
+        # writes, with more than UNREAD_MAX of its records unread at its turn, stays the worker's whole: no mark, every
+        # symbol of it aligned as with the switch off, and its `e` packs not read (`_turn_over`). Not the daily and the
+        # 1m, which the one writer never writes: there each record that is in only adds. Nor an `e` pack, whose regular
+        # session nothing aligns once its main pack is served.
+        from api.services import one_writer
+        if not eth and frame in one_writer.WRITE_TFS and one_writer.publish_mode() == "1":
+            answers = (self.reader.answer(tf, sym) for sym in tr["symbols"])
+            unread = sum(1 for a in answers if a is None or not a.ok)
+            if unread > UNREAD_MAX * len(tr["symbols"]):
+                rep["result"] = (f"not taken: {unread} of {len(tr['symbols'])} records are not read at this pack's turn, "
+                                 f"over {UNREAD_MAX:.0%} of it: the worker's own rows, which the one writer aligns bars-api to")
+                rep["unread"] = unread
+                log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, rep["result"])
+                return data, stats
         partial = frozenset(tr.get("partial") or ())
         rth_whole = frozenset(tr.get("rth_whole") or ())
         series_from = tr.get("series_from") or {}
@@ -2172,7 +2236,9 @@ class Run:
         """THE CHECK BEFORE PUBLISH, part b: a seeded sample of the replaced records `taken` read again, each compared
         with its record decoded from `new` (the bytes that would be published) by `raw_fault`: against the answer's
         rows as they came. `why`: the refusal, when there is one. A stale-marked answer that differs is read once
-        more (the stored rows, a refresh behind them) and that answer decides."""
+        more (the stored rows, a refresh behind them) and that answer decides. A daily's first CHECK_LIVE are asked as
+        the chart asks; one whose as-of volume alone moved (`asof_volume_moved`) is `moved`, never `differ`: before
+        (2026-12-29) one such record in the 299 refused the whole daily pack, on nearly every trading night."""
         seed = int.from_bytes(hashlib.sha256(f"{self.build}/{tf}/served".encode()).digest()[:8], "big")
         sample = random.Random(seed).sample(taken, min(CHECK_SAMPLE, len(taken)))
         out: dict = {"sample": len(sample), "of": len(taken), "same": 0, "moved": 0, "unread": 0, "differ": []}
@@ -2183,16 +2249,18 @@ class Run:
         first_why = None
         # (`max_s`: A DEADLINE PASSED IN leaves the check no more than this)
         max_s = CHECK_MAX_S if max_s is None else min(CHECK_MAX_S, max_s)
+        daily = tr["tf"] == "D"
         with self.reader.front():
-            for sym in sample:
+            for i, sym in enumerate(sample):
                 if self.reader._mono() - t0 > max_s:
                     out["unread"] += 1
                     continue
-                a = self.reader.read_now(tf, sym)
+                live = daily and i < CHECK_LIVE
+                a = self.reader.read_now(tf, sym, live=live)
                 why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw, is_eth(tf)) if a.ok else None
                 if a.ok and why is not None and a.stale:
                     out["stale"] = out.get("stale", 0) + 1
-                    a = self.reader.read_now(tf, sym, after=STALE_REREAD_S)
+                    a = self.reader.read_now(tf, sym, after=STALE_REREAD_S, live=live)
                     why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw, is_eth(tf)) if a.ok else None
                 if not a.ok:
                     out["unread"] += 1
@@ -2200,6 +2268,9 @@ class Run:
                     out["same"] += 1
                 elif a.rev is not None and revs.get(sym) is not None and a.rev != revs[sym]:
                     out["moved"] += 1                      # the server rewrote this series between the two reads
+                elif daily and asof_volume_moved(_record_rows(new, tr, sym), a.raw):
+                    out["moved"] += 1                      # ...or the one number of a daily no revision covers
+                    out["asof_volume"] = out.get("asof_volume", 0) + 1
                 else:
                     out["differ"].append(sym)
                     first_why = first_why or f"{sym}: {why}"
@@ -2239,6 +2310,8 @@ class Run:
 _early: Optional[Run] = None
 _early_lock = threading.Lock()
 _wall = time.time
+#: every run of this process that is still held somewhere (`confirm_due`: does one of them still read?)
+_runs: "weakref.WeakSet" = weakref.WeakSet()
 
 
 def _park(run: Run) -> bool:
@@ -2256,6 +2329,8 @@ def _park(run: Run) -> bool:
         old, _early = _early, run
     if old is not None and old is not run:
         old.end()
+    if run._park_timer is not None:
+        run._park_timer.cancel()                           # (begun at the confirmations' own hour: `confirm_begin`)
     t = run._park_timer = threading.Timer(PARK_S, _unpark, args=(run,))
     t.daemon = True
     t.start()
@@ -2265,7 +2340,7 @@ def _park(run: Run) -> bool:
 
 
 def _unpark(run: Run) -> None:
-    """(the park's timer) No extended publish took the parked reads over: they end here. Never raises."""
+    """(the timer of a run no build owns) No publish took its reads over: they end here. Never raises."""
     global _early
     try:
         with _early_lock:
@@ -2273,8 +2348,8 @@ def _unpark(run: Run) -> None:
             if mine:
                 _early = None
         if mine:
-            log.warning("[ffseed-served] the extended packs' reads were parked %d s and no extended publish took them "
-                        "over: they end", PARK_S)
+            log.warning("[ffseed-served] the reads waiting for a publish since %.0f s were taken over by none: they end",
+                        run.reader._mono() - run.reader.began)
             run.end()
     except Exception:  # noqa: BLE001
         log.exception("[ffseed-served] the parked reads could not be ended")
@@ -2342,16 +2417,26 @@ def _begin(asof: date, build: str, by_pack: Dict[str, List[str]], how: str, room
     return run
 
 
-def confirm_begin(asof: date) -> Optional[Run]:
-    """THE KEEP, BEGUN EARLY (the pre-open pass, when it begins: `ffseed_preopen.run`): the confirmations of the
-    records the published build of `asof` keeps, the full reads of its other records and of the daily, started now
-    and read beside the pass's own work; the build the pass makes afterwards takes them over (`begin`). None with the
-    switch off or nothing to keep (the build then begins its reads itself, as before). Never raises."""
-    global _early
+def confirm_begin(asof: date, until: Optional[float] = None) -> Optional[Run]:
+    """THE KEEP, BEGUN EARLY (at the confirmations' own hour, `confirm_tick`, and by the pre-open pass when it begins:
+    `ffseed_preopen.run`): the confirmations of the records the published build of `asof` keeps, the full reads of its
+    other records and of the daily, started now and read beside the pass's own work; the build the pass makes
+    afterwards takes them over (`begin`). The pass finds the ones begun at their own hour and lets them go on. `until`
+    (unix s): no read at or after it, and a run no build has taken over by then ends. None with the switch off or
+    nothing to keep (the build then begins its reads itself, as before). Never raises."""
+    global _early, _begun_for
     try:
         how = mode()
         if how == "off":
             return None
+        _begun_for = asof.isoformat()                         # (before the work: a failure is not tried every minute)
+        with _early_lock:
+            early = _early
+        if early is not None and early.confirming and (early.asof, early.how) == (asof, how) and not early.reader.stopped:
+            log.warning("[ffseed-served] %s as-of %s: the confirmations begun %.0f s ago go on: %s", how, asof,
+                        early.reader._mono() - early.reader.began,
+                        json.dumps({key: early.reader.left(key) for key in early.reader.keys()}))
+            return early
         want = [tf for tf in tfs() if wanted(tf)]             # (the main packs FFSEED_SERVED_PACKS and _TFS name)
         want += list(eth_keys())                              # ...and the `e` packs: the pass may publish them again
         keep, cost = load_keep(asof, want)
@@ -2367,11 +2452,15 @@ def confirm_begin(asof: date) -> Optional[Run]:
         # most, first), at `preopen_pace` (one setting, a ceiling in code), with the reads in flight that rate needs
         rate = preopen_pace()
         run = Run(asof, "(before its build)", by_tf, how=how, keep=keep, cost=cost, direct=door()[1], confirming=True,
-                  rate=rate, threads=in_flight(rate))
+                  rate=rate, threads=in_flight(rate), deadline=until)
         with _early_lock:
             old, _early = _early, run
         if old is not None:
             old.end()
+        if until is not None:
+            t = run._park_timer = threading.Timer(max(1.0, until - _wall()), _unpark, args=(run,))
+            t.daemon = True
+            t.start()
         run.start()
         return run
     except Exception:  # noqa: BLE001 - the build begins its own reads, as before
@@ -2389,6 +2478,73 @@ def confirm_end() -> None:
             early.end()
     except Exception:  # noqa: BLE001
         log.exception("[ffseed-served] the early reads could not be stopped")
+
+
+# ---- THE CONFIRMATIONS' OWN HOUR (2026-12-29) ----------------------------------------------------------------------------
+# WHY. Begun by the pre-open pass, at 01:30 ET when that begins on time, the confirmations have about 78 minutes before the
+# pass's main build hands its first packs over and 88 before the daily's: 14,000 reads at the window's 3 a second, while a
+# trading night's records need about 26,400 (six packs of 3,640, one record in four moved and read again in full). The 30m
+# and the 60m went back to the worker's rows every trading morning. Waiting for a faster rate means more load on bars-api
+# beside the nightly sweep; the half hour before it (01:00 to 01:30 ET) is read at the night's own 5 a second.
+# The builder loop is inside the night's 1m pass at that hour, so a small thread looks at the clock (`clock_start`, only on
+# a worker whose switch is not off). It begins nothing a build or another run is using, and one run a session.
+_begun_for: Optional[str] = None                               # the session whose confirmations were begun, by either
+
+
+def confirm_due(now: Optional[datetime] = None) -> Optional[date]:
+    """The session whose confirmations should begin now, ahead of its pre-open pass, or None: the switch off, the lead 0,
+    no such pass to come (`ffseed_preopen.starts_in`: off, done, too late, the session's main packs not out) or its hour
+    more than `confirm_lead_s` away; begun once already; a build under way, reads of another run going on or waiting for
+    their publish (a night's `e` reads, PARKED); the session's `e` packs named and not out yet, until the pass's hour. And
+    no session the next morning (a weekend, a holiday): the pass then reads every symbol for hours, its build is made long
+    after these reads would be, and they begin with it, as before."""
+    lead = confirm_lead_s()
+    if mode() == "off" or lead <= 0:
+        return None
+    from api.services import ffseed, ffseed_eth, ffseed_intraday, ffseed_preopen
+    now = now or datetime.fromtimestamp(_wall(), ffseed.ET)
+    asof = ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN)
+    if (asof.isoformat() == _begun_for or not ffseed_preopen.main_enabled()
+            or ffseed_intraday.gap_end(asof) - ffseed_preopen.start_ts(asof) > 12 * 3600):
+        return None
+    ahead = ffseed_preopen.starts_in(now)
+    if ahead is None or ahead > lead:
+        return None
+    if ffseed.building() or _early is not None or any(run.reading() for run in list(_runs)):
+        return None
+    if ahead > 0 and eth_keys() and ffseed_eth.enabled():
+        if str((ffseed_eth._held() or {}).get("asof") or "") != asof.isoformat():
+            return None
+    return asof
+
+
+def confirm_tick(now: Optional[datetime] = None) -> Optional[Run]:
+    """One look at the clock: the confirmations begin when `confirm_due` names a session, once, to the end of its quiet
+    gap at most. Never raises."""
+    try:
+        asof = confirm_due(now)
+        if asof is None:
+            return None
+        from api.services import ffseed_intraday
+        return confirm_begin(asof, until=float(ffseed_intraday.gap_end(asof)))
+    except Exception:  # noqa: BLE001 - the pre-open pass begins them, as before
+        log.exception("[ffseed-served] the confirmations' own hour could not be judged (the pre-open pass begins them)")
+        return None
+
+
+def _clock_loop() -> None:
+    while True:
+        time.sleep(CLOCK_S)
+        confirm_tick()
+
+
+def clock_start() -> bool:
+    """(`ffseed.start_ffseed_builder`) The thread of THE CONFIRMATIONS' OWN HOUR. None with the switch off: a variable
+    changes with a restart."""
+    if mode() == "off" or confirm_lead_s() <= 0:
+        return False
+    threading.Thread(target=_clock_loop, daemon=True, name="ffseed-served-clock").start()
+    return True
 
 
 # --------------------------------------------------------------------------------------------
