@@ -107,16 +107,16 @@ describe('Research', () => {
   it('opens the stock\'s page, or the agent on it, and the page knows the way back', () => {
     open(); menu()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Full research' }))
-    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA?from=trade%3Astrat_7')
+    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA?from=option%3Astrat_7')
     menu(); fireEvent.click(screen.getByRole('menuitem', { name: 'Ask the UCT Agent about NVDA' }))
-    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA?section=ai&from=trade%3Astrat_7')
+    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA?section=ai&from=option%3Astrat_7')
   })
   it('compares the stock with another', async () => {
     open(); menu()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Compare NVDA with…' }))
     const search = await waitFor(() => { const el = document.querySelector('[data-sym="NVDA"]'); expect(el).toBeTruthy(); return el })
     fireEvent.click(search)
-    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA/compare/AMD?from=trade%3Astrat_7')
+    expect(navigateMock).toHaveBeenLastCalledWith('/research/NVDA/compare/AMD?from=option%3Astrat_7')
   })
 })
 

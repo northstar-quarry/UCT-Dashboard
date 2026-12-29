@@ -1,5 +1,6 @@
 import { useContext, useEffect } from 'react'
 import { VoiceContext } from '../../../../context/VoiceContext'
+import { watchSight } from '../../lib/watchers'
 
 const NOTHING = []
 
@@ -25,9 +26,8 @@ export function useCallShownHere(ref, on) {
     if (!on || !el) return undefined
     const root = document.documentElement
     const say = (here) => root.toggleAttribute('data-call-on-page', here)
-    if (typeof IntersectionObserver === 'undefined') { say(true); return () => say(false) }
-    const seen = new IntersectionObserver((all) => say(all[all.length - 1].isIntersecting), { threshold: .6 })
-    seen.observe(el)
-    return () => { seen.disconnect(); say(false) }
+    const stop = watchSight(el, (all) => say(all[all.length - 1].isIntersecting), { threshold: .6 })
+    if (!stop) say(true)
+    return () => { stop?.(); say(false) }
   }, [ref, on])
 }

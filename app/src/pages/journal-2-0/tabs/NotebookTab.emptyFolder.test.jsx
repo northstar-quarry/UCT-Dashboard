@@ -52,6 +52,52 @@ describe('an empty folder (VIS-5)', () => {
     expect(document.querySelector('[data-home-skeleton], [data-home-search-wrap]')).toBeNull()
   })
 
+  // It turned "Select" on for good: on a computer nothing on the page turned it off again, and from then on a press on any
+  // note, in any folder, ticked it instead of opening it.
+  describe('"Move notes…" turns "Select" on in All notes, and there alone', () => {
+    const list = () => screen.getByRole('group', { name: 'Notes' })
+    const note = (id) => list().querySelector(`[data-note-card-id="${id}"]`)
+    const box = (name) => screen.getByRole('checkbox', { name: `Select ${name}` })
+    const begin = async () => {
+      await renderAt('/journal/notebook?folder=f3')
+      fireEvent.click(await screen.findByRole('button', { name: 'Move notes…' }))
+      await waitFor(() => expect(note('n1')).not.toBeNull())
+    }
+
+    it('a press ticks the note, and "Done" stands there for everybody while it is on', async () => {
+      await begin()
+      const done = screen.getByRole('button', { name: 'Done' })
+      expect(done.closest('[data-list-pick]')).toHaveAttribute('data-on')
+      fireEvent.click(note('n1'))
+      expect(box('NVDA thesis')).toBeChecked()
+      fireEvent.click(note('n1'))
+      expect(box('NVDA thesis')).not.toBeChecked()
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+      expect(screen.getByRole('button', { name: 'Select' }).closest('[data-list-pick]')).not.toHaveAttribute('data-on')
+    })
+
+    it('Escape ends it, with or without a note ticked', async () => {
+      await begin()
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(screen.getByRole('button', { name: 'Select' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+      fireEvent.click(note('n1'))
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(box('NVDA thesis')).not.toBeChecked()
+      expect(screen.getByRole('button', { name: 'Select' })).toBeInTheDocument()
+    })
+
+    it('another folder is another list: there a press opens the note', async () => {
+      await begin()
+      fireEvent.click(screen.getByRole('treeitem', { name: 'Theses' }).querySelector('[data-tree-primary]'))
+      await settle()
+      await waitFor(() => expect(note('n1')).not.toBeNull())
+      expect(screen.getByRole('button', { name: 'Select' })).toBeInTheDocument()
+      fireEvent.click(note('n1'))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Notes' })).toBeNull())
+    })
+  })
+
   it('one solid primary on the screen: "New note here" is secondary beside the toolbar "+ New"', async () => {
     await renderAt('/journal/notebook?folder=f3')
     await screen.findByText('No notes in Archive 2025 yet')

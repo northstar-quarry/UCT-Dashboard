@@ -95,6 +95,12 @@ describe('AnalyticsTab before the first closed trade', () => {
     expect(await screen.findByText('Sections of 3 trades')).toBeInTheDocument()
     expect(screen.queryByText(/^Equity after/)).toBeNull()
   })
+  it.each([[44, 0, '44 trades'], [44, 6, '44 share trades'], [0, 1, '1 option trade'], [0, 0, '0 trades']])('%i share and %i option trades: its head says %s', async (tradeCount, strategyCount, said) => {
+    mockData = { tradeCount, strategyCount }
+    renderTab()
+    const head = await screen.findByRole('heading', { level: 2, name: 'Insights' })
+    await waitFor(() => expect(head.nextElementSibling?.textContent).toBe(said))
+  })
 })
 
 describe('AnalyticsTab — ScopeBar replaces the Range pill row', () => {

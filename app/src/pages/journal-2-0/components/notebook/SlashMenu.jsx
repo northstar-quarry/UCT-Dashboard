@@ -745,9 +745,9 @@ function builtRow(v, w) {
   const title = typeof w.name === 'string' && w.name.trim() ? w.name.trim() : 'Widget'
   const kind = {
     id: v.b.BUILT_KIND, title,
-    // Offline is said as the insert's own offline sentence; anything else in the client's words (a 402, busy, a cap).
+    // Offline and a plain failure are said in the insert's own words; anything else in the client's (a 402, busy, a cap).
     capture: (params) => v.b.runBuilt(params).then((got) => (got.ok ? { ok: true, payload: got.data }
-      : got.code === 'offline' ? { ok: false, reason: 'offline' } : { ok: false, message: v.b.failureText(got.code, got.message) })),
+      : got.code === 'offline' ? { ok: false, reason: 'offline' } : { ok: false, message: v.b.failureText(got.code, got.message, { failed: '' }) })),
   }
   return { title, defId: w.id, keywords: ['widget'], mark: v.b.MARK_YOURS, description: typeof w.summary === 'string' && w.summary ? w.summary : 'A widget you built',
     command: snapshotCommand(kind, { defId: w.id }) }

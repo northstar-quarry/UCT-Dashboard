@@ -47,7 +47,7 @@ vi.mock('../routines/openRoutineEditor', () => ({ openRoutineEditor: vi.fn(() =>
 const SHELF = SHELF_EXAMPLES   // the wave 8 shelf, read from the revision files (shelf.json is retired)
 const IDS = SHELF.map((e) => e.id)
 const DEFS = '/api/j2/widget-definitions'
-const EMPTY_CLOSED = 'No closed trades in this range. Widen the range, or log a trade.'
+const EMPTY_CLOSED = 'No closed share trades in this range. Widen the range, or log a trade.'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -478,7 +478,7 @@ describe('ExamplesGallery: Start from an example', () => {
     await openGallery()
     await inView(IDS.slice(0, 2))
     expect(describedText(card(IDS[0]))).toMatch(/\+\$2,140\.00/)
-    expect(describedText(card(IDS[1]))).toMatch(/No closed trades in this range/)
+    expect(describedText(card(IDS[1]))).toMatch(/No closed share trades in this range/)
     // Not yet answered: the description and range only, never a guessed figure.
     expect(describedText(card(IDS[20]))).not.toMatch(/\$/)
   })
@@ -538,7 +538,7 @@ describe('ExamplesGallery: Start from an example', () => {
     expect(onClose).toHaveBeenCalled()
     // ...and the real widget in the note shows its spec 5.9 empty sentence, never a zero.
     const placed = render(<BuiltWidgetEmbed attrs={widgetEmbedNode('builtWidget', inserted).attrs} />).container
-    expect(placed).toHaveTextContent('No closed trades in this range. Widen the range, or log a trade.')
+    expect(placed).toHaveTextContent('No closed share trades in this range. Widen the range, or log a trade.')
     expect(within(placed).queryByText(SAMPLE_RIBBON)).toBeNull()
   })
 

@@ -22,6 +22,7 @@ vi.mock('../../lib/noteBatch', async (importOriginal) => ({
 }))
 
 import AiActionsBox from './AiActionsPanel'
+import { forgetOutliving } from '../../hooks/useOutliving'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 import { BLOCKED_SENTENCE, UNSENT_BLOCK_SENTENCE } from '../../lib/aiActions'
 
@@ -94,6 +95,7 @@ async function openAndPlan(user, text = 'tag every note that mentions NVDA earni
 
 beforeEach(() => {
   __resetNotebookFlags()
+  forgetOutliving()
   latchNotebookFlags({ notebook_ai_actions_enabled: true })
   server = defaultServer()
   installFetch()
@@ -256,6 +258,66 @@ describe('undo', () => {
     await screen.findByRole('heading', { name: 'Undid 1 change. 1 change was left as it is.' })
     expect(screen.getByRole('list', { name: 'Changes that were left as they are' }))
       .toHaveTextContent('NVDA thesis: Add tag “earnings-nvda”. This note was edited after the change set was applied, so it was left as it is.')
+  })
+})
+
+// ⚰️ The window is closed with one key, and opening a changed note takes the list with the window away: the typed request, the
+// plan with its ticks and the Undo of what was just applied were gone.
+describe('what the part holds outlives the window', () => {
+  const box = () => screen.getByRole('textbox', { name: 'What should Notebook do?' })
+
+  it('the words, then the plan with its ticks, then the Undo are there again', async () => {
+    const user = userEvent.setup()
+    let view = renderBox()
+    await user.type(box(), 'tag my NVDA notes')
+    view.unmount()
+    view = renderBox()
+    expect(box()).toHaveValue('tag my NVDA notes')
+
+    await user.click(screen.getByRole('button', { name: 'Plan changes' }))
+    await screen.findByRole('heading', { name: 'Review 3 changes' })
+    await user.click(screen.getByRole('checkbox', { name: 'Add a line at the end' }))
+    view.unmount()
+    view = renderBox()
+    expect(screen.getByRole('heading', { name: 'Review 3 changes' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Add a line at the end' })).not.toBeChecked()
+    expect(posts('/plan')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }))
+    await screen.findByRole('heading', { name: 'Applied 2 changes.' })
+    view.unmount()
+    view = renderBox()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByRole('heading', { name: /^Undid 2 changes\./ })
+    // Done with: the next time it starts with an empty request.
+    view.unmount()
+    renderBox()
+    expect(box()).toHaveValue('')
+  })
+
+  it('a plan that comes while the window is closed is there when it is opened; a refusal is said once', async () => {
+    const user = userEvent.setup()
+    let answer
+    server.plan = () => new Promise((resolve) => { answer = resolve })
+    let view = renderBox()
+    await user.type(box(), 'tag')
+    await user.click(screen.getByRole('button', { name: 'Plan changes' }))
+    view.unmount()
+    view = renderBox()
+    expect(screen.getByRole('button', { name: 'Planning…' })).toBeDisabled()
+    view.unmount()
+    answer(json(200, SET))
+    await waitFor(() => { view = renderBox(); try { screen.getByRole('heading', { name: 'Review 3 changes' }) } catch (e) { view.unmount(); throw e } })
+    expect(posts('/plan')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    server.plan = () => json(429, { detail: "You've used today's AI change plans — they reset at midnight ET." })
+    await user.click(screen.getByRole('button', { name: 'Plan changes' }))
+    await screen.findByRole('alert')
+    view.unmount()
+    renderBox()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(box()).toHaveValue('tag')
   })
 })
 

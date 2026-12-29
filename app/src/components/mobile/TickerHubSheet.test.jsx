@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { vi, describe, beforeEach, beforeAll } from 'vitest'
+import { vi, describe, beforeEach, beforeAll, expect, it } from 'vitest'
 
 const navigateMock = vi.fn()
 vi.mock('react-router-dom', async (orig) => ({ ...(await orig()), useNavigate: () => navigateMock }))
@@ -33,7 +33,7 @@ vi.mock('../../hooks/useFilingWatch', () => ({ default: () => filingWatchMock })
 // bare StockChart. ChartPane is lazy + imports the very same StockChart module,
 // so stubbing it here still covers the pane's inner chart.
 vi.mock('../StockChart', () => ({ default: () => <div data-testid="stock-chart" /> }))
-vi.mock('../voice/CompassAssistButton', () => ({ default: ({ label }) => <button>{label}</button> }))
+vi.mock('../voice/CompassAssistButton', () => ({ default: ({ label, className }) => <button className={className}>{label}</button> }))
 // The canonical SymbolSearch component has its own dedicated coverage
 // elsewhere; stub it here exactly as TickerPopup.test.jsx does so the Compare
 // action can be exercised without its real dropdown/fetch machinery. The
@@ -100,6 +100,8 @@ test('opens with header, action buttons, TF chips and Compass', async () => {
   // The Compass button's label carries the app's compass icon, never an emoji.
   const ask = screen.getByRole('button', { name: 'Ask Compass about AAPL' })
   expect(ask.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
+  // ...and it is a quiet tile like the ones above it: without a class of its own it comes with a gold outline.
+  expect(ask.className).toMatch(/askCompass/)
 })
 
 test('Chart action navigates to /charts', () => {

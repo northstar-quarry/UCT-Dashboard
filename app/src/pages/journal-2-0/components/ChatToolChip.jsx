@@ -1,55 +1,60 @@
 /**
- * What Compass looked at for an answer: the names of its tools in a line, and under them what the one that is open said
- * (compass/Found.jsx).
+ * What Compass did for an answer, by name: what it looked at, and what it changed or did not change after asking. Under
+ * the names, what the open one said (compass/Found.jsx) or what became of the change.
  *
  * Props:
- *   calls: [{ id, name, args, status }]
+ *   calls: [{ id, name, args, status, preview? }]     // status 'confirmed' or 'cancelled' once a change was answered
  *   results: { [tool_call_id]: { tool_call_id, result } }
- *   summaries: { [tool_call_id]: string }   // shown instead of the tool's name
  */
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
+import { renderInline } from '../lib/coachMarkdown'
 import Found from './compass/Found'
+import { inWords } from './compass/foundWords'
+import toolWords, { changed, CHANGES, toolIcon } from './compass/toolWords'
 import styles from './CoachWriting.module.css'
 
-const TOOL_ICONS = {
-  list_recent_trades: 'search', get_aggregates: 'breadth', get_open_positions: 'equity',
-  get_trader_profile: 'user', get_recent_recaps: 'document', get_account_settings: 'gear',
-  get_setup_stats: 'patterns', find_arcs: 'refresh',
-  analyze_time_of_day: 'clock', analyze_day_of_week: 'calendar',
-  analyze_hold_duration: 'clock', analyze_sequence: 'refresh',
-  analyze_sizing_curve: 'ruler', analyze_correlation: 'link', compare_setups: 'scale',
-  tag_trade: 'tag', set_weekly_focus: 'compass', mute_setup: 'volumeOff', unmute_setup: 'volume',
-  set_a_plus_setups: 'star', update_discipline_setting: 'shield',
-  schedule_paper_only_day: 'edit',
+/** What was done in one sentence; where nothing was, what it had asked for and why it stayed as it was. */
+function Outcome({ call, result }) {
+  if (changed(call, result) === 'yes') return <p className={styles.said}>{renderInline(inWords(result.summary || 'It is done.'))}</p>
+  return (
+    <>
+      {call.preview?.narration && <p className={styles.said}>{renderInline(call.preview.narration)}</p>}
+      <p className={styles.said}>{result.cancelled ? 'You said not now.' : 'It could not be saved.'}</p>
+    </>
+  )
 }
 
-/** What Compass looked at, in words: `get_setup_stats` is "Setup stats". */
-const TOOL_WORDS = {
-  get_aggregates: 'Your totals', get_trade_by_id: 'One trade', get_trader_profile: 'What it knows about you', set_a_plus_setups: 'Set A+ setups',
-  setup_winrate: 'Setup win rate', search_my_notes: 'Your notes', ask_the_brain: 'UCT research', size_a_trade: 'Position size', pre_trade_verdict: 'Pre-trade check',
-  check_profile_divergence: 'Your habits and your profile', find_arcs: 'Good and bad runs', get_regime: 'Exposure backdrop',
-  record_onboarding_answer: 'Your answer', get_onboarding_progress: 'Where the interview stands', complete_onboarding: 'End of the interview',
-}
-function toolWords(name) {
-  const s = String(name || '').replace(/^(get|list|check|analyze|find|lookup|search)_/, '').replace(/_/g, ' ').trim()
-  return Object.hasOwn(TOOL_WORDS, name) ? TOOL_WORDS[name] : s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-export default function ChatToolChips({ calls, results = {}, summaries = {} }) {
+export default function ChatToolChips({ calls, results = {} }) {
   const [open, setOpen] = useState(null)
   const id = useId()
-  const shown = calls.find((c) => c.id === open)
-  const words = (c) => summaries[c.id] || toolWords(c.name)
-  return (
-    <div className={styles.looked}>
-      <span>Looked at</span>
-      {calls.map((c) => (
+  // Under the last answer it opens below the edge of the chat. It comes into sight, and what was pressed stays there.
+  const shown = useRef(null)
+  useEffect(() => {
+    const it = open && shown.current
+    if (it) for (const el of [it, it.parentElement.querySelector('[aria-expanded="true"]')]) el?.scrollIntoView?.({ block: 'nearest' })
+  }, [open])
+  const resultOf = (c) => (results[c.id] ? results[c.id].result ?? null : undefined)
+  const became = (c) => changed(c, resultOf(c))
+  const changes = calls.filter((c) => Object.hasOwn(CHANGES, c.name))
+  const groups = [
+    ['Looked at', calls.filter((c) => !changes.includes(c))],
+    ['Changed', changes.filter((c) => became(c) === 'yes')],
+    ['Not changed', changes.filter((c) => became(c) === 'no')],
+  ]
+  return groups.map(([title, of]) => of.length > 0 && (
+    <div key={title} className={styles.looked}>
+      <span>{title}</span>
+      {of.map((c) => (
         <button key={c.id} type="button" className={styles.look} aria-expanded={open === c.id} aria-controls={open === c.id ? id : undefined} onClick={() => setOpen(open === c.id ? null : c.id)}>
-          <UIcon name={TOOL_ICONS[c.name] || 'wrench'} size={12} gold={false} />{words(c)}
+          <UIcon name={toolIcon(c.name)} size={12} gold={false} />{toolWords(c.name)}
         </button>
       ))}
-      {shown && <div id={id} className={styles.found} role="region" aria-label={words(shown)}><Found name={words(shown)} result={results[shown.id] ? results[shown.id].result ?? null : undefined} /></div>}
+      {of.filter((c) => c.id === open).map((c) => (
+        <div key={c.id} ref={shown} id={id} className={styles.found} role="region" aria-label={toolWords(c.name)}>
+          {title === 'Looked at' ? <Found tool={c.name} name={toolWords(c.name)} result={resultOf(c)} /> : <Outcome call={c} result={resultOf(c)} />}
+        </div>
+      ))}
     </div>
-  )
+  ))
 }

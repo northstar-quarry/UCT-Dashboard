@@ -121,6 +121,46 @@ describe('SaveTranscriptPassage', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
+  // ⚰️ "Back to the call", to read what was said before it, threw the cut away: the turn came back whole.
+  it('a passage that was cut down is there again after a look at the call; another turn, and one that was saved, start whole', async () => {
+    const calls = installFetch([
+      [/\/quarters$/, 'GET', [200, QUARTERS]],
+      [/\/2026Q2$/, 'GET', [200, TRANSCRIPT]],
+      [/\/transcripts\/save$/, 'POST', [200, SAVED]],
+    ])
+    wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    const quote = async (n) => { fireEvent.click(await screen.findByRole('button', { name: `Quote from turn ${n}` })); return screen.getByLabelText(new RegExp(`Passage from turn ${n}`)) }
+    const back = () => fireEvent.click(screen.getByRole('button', { name: 'Back to the call' }))
+    const WHOLE = 'Revenue was a record and gross margin was 72.4%.'
+
+    fireEvent.change(await quote(2), { target: { value: 'gross margin was 72.4%' } })
+    back()
+    expect(await quote(2)).toHaveValue('gross margin was 72.4%')
+    // Words marked in the call since are what the member wants now.
+    back()
+    const line = screen.getByText(WHOLE)
+    const range = document.createRange()
+    range.setStart(line.firstChild, 0); range.setEnd(line.firstChild, 'Revenue was a record'.length)
+    window.getSelection().removeAllRanges(); window.getSelection().addRange(range)
+    expect(await quote(2)).toHaveValue('Revenue was a record')
+    window.getSelection().removeAllRanges()
+    // Emptied, or another turn: the words of the turn.
+    fireEvent.change(screen.getByLabelText(/Passage from turn 2/), { target: { value: ' ' } })
+    back()
+    expect(await quote(2)).toHaveValue(WHOLE)
+    fireEvent.change(screen.getByLabelText(/Passage from turn 2/), { target: { value: 'a record' } })
+    back()
+    expect(await quote(1)).toHaveValue('Welcome to the call.')
+    back()
+    // Saved is done with.
+    fireEvent.change(await quote(2), { target: { value: 'gross margin was 72.4%' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
+    await screen.findByText(/cited to turn 2\.$/)
+    expect(await quote(2)).toHaveValue(WHOLE)
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  })
+
   it('a call that could not be loaded says so and can be asked for again', async () => {
     let fail = true
     globalThis.fetch = vi.fn(async (url) => {

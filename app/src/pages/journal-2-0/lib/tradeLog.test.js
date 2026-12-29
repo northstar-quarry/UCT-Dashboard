@@ -23,7 +23,7 @@ describe('one row', () => {
     expect([tradeFigures({ fees: 0 }).fees, tradeFigures({ fees: 1.5 }).fees]).toEqual([null, 1.5])
   })
   it('the result is a word, and one the server does not know is nothing rather than a guess', () => {
-    expect(['Win', 'Loss', 'BE', 'Other', null].map((result) => tradeFigures({ result }).result)).toEqual(['Win', 'Loss', 'Break-even', null, null])
+    expect(['Win', 'Loss', 'BE', 'Other', null].map((result) => tradeFigures({ result }).result)).toEqual(['Win', 'Loss', 'Breakeven', null, null])
   })
   it('every column has its figure, so none can sort by something it does not show', () => {
     expect(Object.keys(tradeFigures({})).sort()).toEqual([...KEYS].sort())

@@ -3,6 +3,7 @@
 // are no pages to turn.
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useGridSort } from '../../../lib/presentation/dataGrid'
+import { watchSight } from './watchers'
 
 export const STEP = 100
 
@@ -14,11 +15,8 @@ export default function useBookRows(rows, rule) {
   const watch = useRef(null)
   const add = useCallback(() => setUpTo((n) => n + STEP), [])
   const end = useCallback((el) => {
-    watch.current?.disconnect()
-    watch.current = null
-    if (!el || typeof IntersectionObserver === 'undefined') return
-    watch.current = new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) add() })
-    watch.current.observe(el)
+    watch.current?.()
+    watch.current = watchSight(el, (seen) => { if (seen.some((x) => x.isIntersecting)) add() })
   }, [add])
   const { sorted } = grid
   const drawn = useMemo(() => (sorted.length > upTo ? sorted.slice(0, upTo) : sorted), [sorted, upTo])

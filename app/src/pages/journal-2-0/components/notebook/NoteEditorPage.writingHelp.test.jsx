@@ -243,6 +243,80 @@ describe('writing help — the preview, then Accept or Discard', () => {
     expect(JSON.stringify(editor.getJSON())).toBe(before)
   })
 
+  /** The note's blocks, as text. */
+  const blocks = (editor) => { const out = []; editor.state.doc.forEach((n) => out.push(n.textContent)); return out }
+
+  // ⚰️ The window is not in the way of typing, but the passage was looked for where it stood when "Write it" was pressed:
+  // one word typed above it, and Accept split the sentence under the cursor and left the passage as it was.
+  it('words typed higher up while the draft waits: Accept still replaces the passage, where it is by now', async () => {
+    const editor = await mount()
+    selectPhrase(editor, 'I sold', 'scared.')
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    act(() => { editor.chain().setTextSelection(1).insertContent('Monday. ').run() })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await closed()
+    expect(blocks(editor).slice(0, 3)).toEqual(['Monday. Keep this. ', 'Fear sold my NVDA early.', ' Keep that.'])
+    expect(await screen.findByText(/Added from writing help/)).toBeInTheDocument()
+  })
+
+  it('a passage that was changed meanwhile is kept, and the draft stands right after it, as the message says', async () => {
+    const editor = await mount()
+    selectPhrase(editor, 'I sold', 'scared.')
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    act(() => { editor.commands.insertContentAt(at(editor, 'scared'), 'very ') })
+    act(() => { editor.commands.setTextSelection(1) })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await closed()
+    expect(blocks(editor).slice(0, 3)).toEqual([
+      'Keep this. I sold NVDA early because I was very scared.', 'Fear sold my NVDA early.', ' Keep that.'])
+    expect(await screen.findByText(/Your selection changed while Compass wrote, so the draft was added after it/)).toBeInTheDocument()
+  })
+
+  it('the line says what the draft was written from, whatever is selected by now; "Try again" takes that passage as it reads now', async () => {
+    const editor = await mount()
+    selectPhrase(editor, 'I sold', 'scared.')
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    selectPhrase(editor, 'Keep', 'this.')
+    expect(scopeLine(dialog)).toBe('Written from what you selected (39 characters).')
+    act(() => { editor.commands.insertContentAt(at(editor, 'scared'), 'very ') })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }))
+    await within(dialog).findByRole('button', { name: 'Accept' })
+    const asked = fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/writing-help/stream')).map(([, o]) => JSON.parse(o.body).text)
+    expect(asked).toEqual(['I sold NVDA early because I was scared.', 'I sold NVDA early because I was very scared.'])
+    expect(scopeLine(dialog)).toBe('Written from what you selected (44 characters).')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
+    // Nothing is held any more: the line follows the selection again.
+    selectPhrase(editor, 'Keep', 'this.')
+    expect(scopeLine(dialog)).toBe('Works on what you selected (10 characters).')
+  })
+
+  // ⚰️ "Move the cursor outside any answer block and try again" stood there without the draft's Accept: the only way on was
+  // to have it written once more.
+  it('a draft that could not go where the cursor stood can be accepted once the cursor is elsewhere', async () => {
+    const editor = await mount()
+    const { appendAskInsert } = await import('../../lib/askInsert')
+    act(() => {
+      appendAskInsert(editor, {
+        type: 'askInsert', attrs: { insertedAt: '2026-09-24T10:00:00.000Z', scope: 'whole', question: 'Why?' },
+        content: [P('Because the stop was hit.')],
+      })
+    })
+    act(() => { editor.commands.setTextSelection(1) })
+    const dialog = await openHelp()
+    await writeIt(dialog)
+    act(() => { editor.commands.setTextSelection(at(editor, 'stop')) })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Move the cursor outside any answer block and try again.')
+    expect(inserts(editor)).toHaveLength(1)
+    act(() => { editor.commands.setTextSelection(1) })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }))
+    await closed()
+    expect(inserts(editor)).toHaveLength(2)
+  })
+
   // VIS-5 (audit 2026-11-05, issue 25): closing Writing help sent focus to "Share".
   it('closing the window hands focus back to the "AI" button that opened it', async () => {
     await mount()

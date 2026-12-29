@@ -183,6 +183,23 @@ describe('the note', () => {
     await waitFor(() => expect(box()).toHaveValue('From the phone\n\nFrom the desk'))
     expect(screen.getByText('This note was also changed on another device. It now holds both.')).toBeInTheDocument()
   })
+  it('typed on while the two are put together: the box, and what is saved from it, hold the others\' words too', async () => {
+    refuse = true
+    open(); await heading('NVDA')
+    type('mine'); fireEvent.blur(box())
+    await screen.findByText(/That was not saved/)
+    refuse = false
+    server.t1.notes = 'from the phone'
+    const release = hold()
+    fireEvent.blur(box())                          // sent again: it looks first what is there by now
+    type('mine and more')
+    await waitFor(() => expect(sent.at(-1)).toEqual(['t1', { notes: 'from the phone\n\nmine' }]))
+    await release()
+    expect(await screen.findByText('This note was also changed on another device. It now holds both.')).toBeInTheDocument()
+    expect(box()).toHaveValue('from the phone\n\nmine and more')
+    fireEvent.blur(box())
+    await waitFor(() => expect(server.t1.notes).toBe('from the phone\n\nmine and more'))
+  })
   it('is saved when the window goes into the background: a phone may close it there', async () => {
     open(); await heading('NVDA')
     type('Before the call')

@@ -32,7 +32,7 @@ export function keepRoom(id, px) {
 
 /** `[ref, held, settle]`: put `ref` on the piece and `held` (px, 0 for none) as its minimum height. It is let go, and
  *  the piece's own height remembered, after SETTLED_MS or as soon as `settle()` says the piece is complete. `first`: what a
- *  piece this device has not seen yet starts from. */
+ *  piece this device has not seen yet starts from. The line of a failure is not a height to expect next time. */
 export default function useKeptRoom(id, first = 0) {
   const ref = useRef(null)
   const [held, setHeld] = useState(() => ({ id, px: roomOf(id) || first }))
@@ -41,7 +41,7 @@ export default function useKeptRoom(id, first = 0) {
     if (!el) return
     const was = el.style.minHeight
     el.style.minHeight = ''
-    keepRoom(id, el.offsetHeight)
+    if (!el.querySelector('[data-load-failed]')) keepRoom(id, el.offsetHeight)
     el.style.minHeight = was
     setHeld(h => (h.px ? { id, px: 0 } : h))
   }, [id])

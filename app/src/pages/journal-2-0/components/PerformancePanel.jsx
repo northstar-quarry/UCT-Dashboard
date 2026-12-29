@@ -96,17 +96,18 @@ export default function PerformancePanel({ accountId, account, menu = null }) {
   const cash = effectiveBrokerCash(account)
   const from = PERIODS.find(([k]) => k === period)[1].toLowerCase()
   const reported = (data.equitySeries || []).length > 0
+  const now = account?.brokerBuyingPower != null || cash != null      // what the account has today, whatever the period holds
   return (
     <Part title="Equity" help={help} hint={data.estimated ? 'Some of the history is estimated' : null} right={right}>
       <LoadFailed what="your account balance" error={error} onRetry={refresh} stale />
       {!reported && <Nothing>Your broker has not reported a value in this period.</Nothing>}
-      {reported && <Figures>
-        {active.money
+      {(reported || now) && <Figures>
+        {reported && (active.money
           ? <Figure label={`Result, ${from}`} value={moneySigned(value)} sign={value} money lead />
-          : <Figure label={`Return, ${from}`} value={share(value)} sign={value} lead />}
-        {!active.money && <Figure label="Result" value={moneySigned(data.dollarPnl)} sign={data.dollarPnl} money />}
+          : <Figure label={`Return, ${from}`} value={share(value)} sign={value} lead />)}
+        {reported && !active.money && <Figure label="Result" value={moneySigned(data.dollarPnl)} sign={data.dollarPnl} money />}
         {account?.brokerBuyingPower != null && <Figure label="Buying power" value={money(account.brokerBuyingPower)} money />}
-        {(account?.brokerBuyingPower != null || cash != null) && <Figure label="Margin used" value={money(cash < 0 ? -cash : 0)} money />}
+        {now && <Figure label="Margin used" value={money(cash < 0 ? -cash : 0)} money />}
       </Figures>}
       {reported && <div className={s.under}><Chart option={option} money height={270} label="Account balance" /></div>}
 

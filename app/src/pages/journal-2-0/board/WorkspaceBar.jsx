@@ -13,6 +13,7 @@ import { MAX_BOARDS, MAX_NAME, stripMore, stripScroll } from './boardModel'
 import { RANGES } from './widgetRegistry'
 import { CLEARED, chosenFilters } from './filters'
 import MenuButton from './MenuButton'
+import { watchSize } from '../lib/watchers'
 import s from './Board.module.css'
 
 const RANGE_OPTIONS = RANGES.map(([value, label]) => ({ value, label }))
@@ -75,10 +76,7 @@ function BoardTabs({ boards, openId, api, onPick }) {
     }
     show()
     // The strip narrows when what is beside it grows (an account with a longer name, a smaller window).
-    if (typeof ResizeObserver !== 'function') return undefined
-    const seen = new ResizeObserver(show)
-    seen.observe(el)
-    return () => seen.disconnect()
+    return watchSize(el, show)
   }, [openId, boards.boards.length, openName, renaming])
   // The end that hides a tab fades, and a mouse wheel moves the strip: its scroll bar is not shown, so a mouse had no way
   // to a tab past the edge, and nothing said there was one.
@@ -98,9 +96,8 @@ function BoardTabs({ boards, openId, api, onPick }) {
     mark()
     el.addEventListener('scroll', mark, { passive: true })
     el.addEventListener('wheel', wheel, { passive: false })
-    const sized = typeof ResizeObserver === 'function' ? new ResizeObserver(mark) : null
-    sized?.observe(el)
-    return () => { el.removeEventListener('scroll', mark); el.removeEventListener('wheel', wheel); sized?.disconnect() }
+    const stop = watchSize(el, mark)
+    return () => { el.removeEventListener('scroll', mark); el.removeEventListener('wheel', wheel); stop() }
   }, [boards.boards, renaming])
   const reach = openId || boards.boards[0].id      // the one tab the Tab key stops on
   return (

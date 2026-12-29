@@ -280,7 +280,7 @@
      touch tier here is <=1024px, not <=640px. */
   min-height: var(--tap-min, 44px);
 }
-.searchLoadMoreBtn:hover { color: var(--set-bright); background: var(--set-soft); }
+.searchLoadMoreBtn:hover:not(:disabled) { color: var(--set-bright); background: var(--set-soft); }
 .searchLoadMoreBtn:disabled { color: var(--set-faint); cursor: default; }
 .searchResultRow {
   display: flex;

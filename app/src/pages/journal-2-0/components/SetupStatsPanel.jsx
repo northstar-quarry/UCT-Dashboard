@@ -12,7 +12,7 @@ import { plural, rateText, rText, tooFew, toneOf } from './analytics/partWords'
 import { Few } from './analytics/parts'
 import styles from './CoachNote.module.css'
 
-const LETTERS = { W: 'win', L: 'loss', B: 'break-even' }
+const LETTERS = { W: 'win', L: 'loss', B: 'breakeven' }
 
 function Fact({ name, tone, isPrivate, children }) {
   return <div><dt>{name}</dt><dd data-tone={tone} data-private={isPrivate || undefined}>{children}</dd></div>

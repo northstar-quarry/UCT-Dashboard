@@ -37,7 +37,8 @@ Rules it keeps:
 * `live` is True when `snapshot_count` was given and the live count differs from it; `note` then says
   "Live data; the snapshot was taken on <Mon D>" (the day from `snapshot_at`, else the sentence without
   a day). A foreign or deleted `accountId` reads all accounts and `note` leads with
-  `run.S_ACCOUNT_GONE`, as `/run` says it; both sentences are joined with a space.
+  `run.S_ACCOUNT_GONE`, as `/run` says it. Behind a figure of closed trades it ends with `NOTE_SHARES_ONLY`
+  when the member finished option trades in the same days. The sentences are joined with a space.
 * It runs under `run.admit(user_id, "drill")` and `run.deadline(conn)`: a full gate is `EngineBusy`, a
   slow read `EngineTooLong`. It is never cached and never counted against the daily run cap (the router
   counts it against the per-minute `notebook-widgets` scope).
@@ -64,6 +65,8 @@ LABEL_MAX = waggregate.LABEL_MAX
 S_BAD_CELL = "That part of the widget can't be opened."
 NOTE_LIVE = "Live data; the snapshot was taken on {day}"
 NOTE_LIVE_NO_DAY = "Live data; the snapshot was taken earlier"
+#: Behind a figure of closed trades, for a member who finished option trades in the same days.
+NOTE_SHARES_ONLY = "Option trades are not counted here."
 
 _CELL_KEYS = frozenset({"label", "label2", "d", "x", "y"})
 
@@ -273,6 +276,7 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                 fields = waggregate.plan_fields_on(sc.rows, merged, src,
                                                    check=wcompile.check_deadline)
                 rows = waggregate.apply_filters(sc.rows, merged, src, fields=fields)
+                shares_only = src.key == "closed_trades" and wsources.options_closed(conn, user_id, acc, rng)
                 table = _OWN_TABLE.get(src.key)
                 if table is not None:
                     mine = _owned_ids(conn, user_id, table, [r.get("_tid") for r in rows])
@@ -308,6 +312,8 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
     if live:
         day = _mon_d(snapshot_at) if snapshot_at else None
         notes.append(NOTE_LIVE.format(day=day) if day else NOTE_LIVE_NO_DAY)
+    if shares_only:
+        notes.append(NOTE_SHARES_ONLY)
     note = " ".join(notes) or None
     return {"rows": out_rows, "more": max(0, len(hits) - MAX_ROWS), "count": count,
             "live": live, "note": note}

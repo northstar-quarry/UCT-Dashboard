@@ -6,14 +6,14 @@
 //
 // As on a Charts board, one slot can hold several widgets as tabs, a widget can float over the board, and a widget
 // can open in its own window (Charts' PopoutWindow: a portal, so it keeps this page's data and stops with it).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import GridLayout from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import { COLS, GAP, ROW_H, fitRowHeight, inOrder, isFloating, isPlaced, openSlot, openTab, pairsOf, rowsOf, tabsOf } from './boardModel'
-import { TYPES, cardOf, emptyOf, ownRangeOf, widgetDef, widgetTitle, rangeLabel, rowNameOf } from './widgetRegistry'
+import { TYPES, canLeave, cardOf, emptyOf, ownRangeOf, widgetDef, widgetTitle, rangeLabel, rowNameOf } from './widgetRegistry'
 import UIcon from '../../../components/ui/UIcon'
-import { OwnPage } from '../../../components/mobile/ownPage'
+import { OwnPage, useOwnPage } from '../../../components/mobile/ownPage'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
 import EngineWidget from './EngineWidget'
 import ResultsStrip from './ResultsStrip'
@@ -21,8 +21,12 @@ import { lookOf } from './widgetLook'
 import { frameLook } from './widgetColours'
 import PartWidget from './PartWidget'
 import Guard from '../components/Guard'
+import Toast from '../components/Toast'
+import { OPENED_THERE } from './boardWords'
 import MenuButton from './MenuButton'
 import useKeptRoom from './keptRoom'
+import useNamedPiece from './useNamedPiece'
+import { watchSize } from '../lib/watchers'
 import PopoutWindow from '../../charts/popout/PopoutWindow'
 import { CardMenuContext } from '../lib/cardMenu'
 import { CardColours } from '../lib/chartInk'
@@ -77,9 +81,11 @@ function TabStrip({ tabs, open, api, edit, hostId }) {
 }
 
 // `slot`: { host, tabs } when this frame shows a grid slot; `floating`: the floating box's drag and close.
-function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, slim = false, onPop, popped = false, onUnpop, floating = null, focused = false, pageLook = null }) {
+function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movable = false, api, onSettings, onSaid, phone, drill = true, slot = null, slim = false, onPop, popped = false, onUnpop, floating = null, focused = false, named = null, pageLook = null }) {
   const def = widgetDef(w.type)
   const title = widgetTitle(w)
+  const me = useRef(null)
+  useNamedPiece(me, named)
   const own = ownRangeOf(w)
   // The board's filters for a piece of the Journal that follows them, with this widget's own range when it has one.
   const { setFilter, clearFilters } = api
@@ -131,7 +137,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
     ? { left: <span className={s.chartMover} {...mover}><h3 className="sr-only">{title}</h3></span>, right: controls, dragHandleClass: grip ? s.wBar : 'uct-chart-still', onUp: setChartUp }
     : { left: null, right: null, dragHandleClass: 'uct-chart-still', onUp: setChartUp }
   return (
-    <section className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget" data-menus={isChart ? undefined : 'theme'}
+    <section ref={me} className={`${s.w} uct-frame`} aria-label={title} data-widget={w.type} data-testid="board-widget" data-menus={isChart ? undefined : 'theme'}
       data-head={bare ? 'off' : undefined} data-card={frame.card !== 'board' ? frame.card : undefined} data-focused={focused ? '' : undefined}
       data-slim={slim ? '' : undefined} data-chart={isChart ? '' : undefined} data-in-chart={inChart ? '' : undefined} data-holds={holds && !chartUp ? '' : undefined}
       data-floating={floating ? '' : undefined} data-tabbed={tabbed ? '' : undefined}
@@ -155,7 +161,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
         <Guard name={title} resetKey={def?.part ? partFilters : card}>
         {popped
           ? <div className={s.wPopped} data-testid="popped"><p className={s.wNote}>{POPPED_NOTE}</p><button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Bring it back</button></div>
-          : w.opts?.pop === true && onPop && !phone
+          : w.opts?.pop === true && onPop && !phone && canLeave(w.type)
           ? <div className={s.wPopped} data-testid="was-popped"><p className={s.wNote}>{WAS_POPPED_NOTE}</p>
               <span><button type="button" className={s.quiet} onClick={() => onPop(w.id)}>Open it again</button>
                 <button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Keep it here</button></span></div>
@@ -239,9 +245,8 @@ function useRowHeight(ref, fit, rows, gap, boardId) {
     window.addEventListener('resize', measure)
     // What is above the board comes and goes (the line that says what it is filtered to, a first-steps card) and
     // moves the board with it. Applied inside the observer's own frame, so the board is never painted at the old size.
-    const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(() => flushSync(measure)) : null
-    if (seen) document.querySelectorAll('[data-journal-bar], [data-board-lead]').forEach(n => seen.observe(n))
-    return () => { window.removeEventListener('resize', measure); seen?.disconnect() }
+    const stop = watchSize([...document.querySelectorAll('[data-journal-bar], [data-board-lead]')], () => flushSync(measure))
+    return () => { window.removeEventListener('resize', measure); stop() }
   }, [ref, fit, rows, gap, boardId])
   return fit ? height : ROW_H
 }
@@ -256,10 +261,7 @@ function useBoardWidth(ref, there) {
     if (!there || !el) return undefined
     const measure = () => { if (el.clientWidth) setWidth(el.clientWidth) }
     measure()
-    if (typeof ResizeObserver !== 'function') return undefined
-    const seen = new ResizeObserver(() => flushSync(measure))
-    seen.observe(el)
-    return () => seen.disconnect()
+    return watchSize(el, () => flushSync(measure))
   }, [ref, there])
   return width
 }
@@ -286,15 +288,37 @@ function OwnWindow({ look, children }) {
   const [el, setEl] = useState(null)
   return (
     <div ref={setEl} className={`${s.page} ${s.popPage}`} data-jboard="" data-own-page="" {...(look || {})}>
-      {el && <OwnPage.Provider value={el.ownerDocument}>{children}</OwnPage.Provider>}
+      {el && <OwnPage.Provider value={el.ownerDocument}>{children}<OpenedThere /></OwnPage.Provider>}
     </div>
   )
 }
 
+// What a press in there opened on the page itself, perhaps on another screen, is said where it was pressed: it would seem to do nothing.
+const OPENED = '[role="dialog"], [role="menu"], [role="listbox"]'
+function OpenedThere() {
+  const page = useOwnPage()
+  const [times, setTimes] = useState(0)
+  const done = useCallback(() => setTimes(0), [])
+  useEffect(() => {
+    let at = 0
+    const pressed = () => { at = Date.now() }
+    const seen = new MutationObserver((changes) => {
+      if (Date.now() - at > 3000 || !changes.some(c => [...c.addedNodes].some(n => n.matches?.(OPENED) || n.querySelector?.(OPENED)))) return
+      at = 0
+      setTimes(t => t + 1)
+    })
+    for (const what of ['pointerdown', 'click']) page.addEventListener(what, pressed, true)
+    seen.observe(document.body, { childList: true })
+    return () => { seen.disconnect(); for (const what of ['pointerdown', 'click']) page.removeEventListener(what, pressed, true) }
+  }, [page])
+  return times > 0 ? <Toast key={times} message={OPENED_THERE} onDismiss={done} /> : null
+}
+
 // `failure`: the sentence for a board whose one request failed; every widget without an answer says it.
-// `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window.
+// `ghost`: { w, h } of a widget about to be added, drawn where it will land. `popped`: ids open in their own window. `named`: the widget
+// the page's address asks for (useBoardAddress.js).
 export default function JournalBoard({ board, cards, view, edit = false, movable = edit, api, onSettings, phone = false, failure = null, gap = GAP, drill = true,
-  ghost = null, fit = false, popped = null, onPop = null, onUnpop = null, onBlocked = null, focusId = null, pageLook = null }) {
+  ghost = null, fit = false, popped = null, onPop = null, onUnpop = null, onBlocked = null, focusId = null, named = null, pageLook = null }) {
   const widgets = board.widgets
   const placed = useMemo(() => widgets.filter(isPlaced), [widgets])
   const floats = useMemo(() => widgets.filter(isFloating), [widgets])
@@ -370,7 +394,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     return (
       <WidgetFrame w={shown} card={cardOf(cards, shown) || (failure ? { message: failure } : undefined)} failure={failure} hush={hushed.has(shown.id)} view={view} edit={edit} movable={movable} api={api}
         onSettings={onSettings} onSaid={setSaid} phone={phone} drill={drill} slot={tabs ? { host: w, tabs } : null}
-        onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} focused={focusId === shown.id || focusId === w.id} slim={touch && !phone && w.w <= 4} pageLook={pageLook} {...extra} />
+        onPop={onPop} popped={isPopped(shown.id)} onUnpop={onUnpop} focused={focusId === shown.id || focusId === w.id} named={named?.id === shown.id ? named.key : null} slim={touch && !phone && w.w <= 4} pageLook={pageLook} {...extra} />
     )
   }
   // Each popped widget, in its own window: the same frame, the page's look around it.
@@ -379,7 +403,7 @@ export default function JournalBoard({ board, cards, view, edit = false, movable
     if (!w) return null
     return (
       <PopoutWindow key={id} title={widgetTitle(w)} width={Math.max(480, w.w * 90)} height={Math.max(360, w.h * ROW_H + 80)}
-        windowName={`uct-journal-${id}`} onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
+        windowName={`uct-journal-${id}`} asOpener onClose={() => onUnpop?.(id)} onBlocked={() => (onBlocked || onUnpop)?.(id)}>
         <OwnWindow look={pageLook?.attrs}>
           {/* No settings in the window: they and the placement live on the board, where changes show too. */}
           <WidgetFrame w={w} card={cardOf(cards, w)} failure={failure} view={view} edit={false} api={api} onSettings={null} onSaid={() => {}} phone={false} drill={drill} pageLook={pageLook} />

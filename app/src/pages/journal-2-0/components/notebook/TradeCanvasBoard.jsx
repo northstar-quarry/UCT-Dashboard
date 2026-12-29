@@ -9,6 +9,7 @@ import { useNoteNavigation } from '../../lib/splitView'
 import { CARD_MENU } from './CardMenu'
 import NoteGlyph from './noteGlyphs'
 import CanvasItem, { NO_LEVELS } from './TradeCanvasItem'
+import { watchSize } from '../../lib/watchers'
 import { ArrowDialog, ChartDialog, KeysDialog, LevelDialog, LinkThesisDialog } from './TradeCanvasDialogs'
 import {
   BIG_STEP, CHART_MIN_ZOOM, GRID, SIZES, ZOOM_STEP,
@@ -245,11 +246,13 @@ export default function TradeCanvasBoard({
       }
     }
     measure()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver(measure)
-    ro.observe(vp)
-    return () => ro.disconnect()
+    return watchSize(vp, measure)
   }, [applyCamera])
+
+  // The zoom's figure is written by hand, above. A narrow board has none; the one drawn as it gets wide said "100%" at any zoom.
+  useLayoutEffect(() => {
+    if (zoomLabelRef.current) zoomLabelRef.current.textContent = `${Math.round(camRef.current.z * 100)}%`
+  }, [narrow])
 
   // New items (an add, an undo) may land off the rendered set.
   useEffect(() => { recomputeVisible() }, [board.items, recomputeVisible])

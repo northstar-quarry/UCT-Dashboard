@@ -6,6 +6,7 @@
  *   overview  coach overview payload (this_weeks_focus)
  */
 import { Link } from 'react-router-dom'
+import useJ2OptionStrategies from '../../hooks/useJ2OptionStrategies'
 import useJ2Positions from '../../hooks/useJ2Positions'
 import { dayInWords, todayET } from '../../lib/calendar'
 import p from '../../components/pageParts.module.css'
@@ -13,8 +14,9 @@ import s from './leads.module.css'
 
 export default function TodayPremarketLead({ overview }) {
   const { positions } = useJ2Positions()
+  const { strategies } = useJ2OptionStrategies({ status: 'open' })
   const today = todayET()
-  const owned = positions.length
+  const owned = positions.length + strategies.length
   const focus = overview?.this_weeks_focus
 
   return (

@@ -66,7 +66,7 @@ export default function RollupEditor({ value, onChange, defs, savedViews = [], s
         {needsOption && (
           <Pick name="Counts as a win" value={cfg.optionId} onChange={(v) => set({ optionId: v })}
             options={isTrades
-              ? TRADE_RESULTS.map((x) => ({ value: x, label: x === 'BE' ? 'Break even' : x }))
+              ? TRADE_RESULTS.map((x) => ({ value: x, label: x === 'BE' ? 'Breakeven' : x }))
               : (prop?.options || []).map((o) => ({ value: o.id, label: o.label }))} />
         )}
       </div>

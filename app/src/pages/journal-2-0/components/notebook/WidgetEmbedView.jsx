@@ -26,6 +26,7 @@ import { isoDayText } from './captureStamp'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import { useBlockParams } from './blocks/useBlockParams'
 import { isSnapshotKind, isDedicatedKind, widgetKind, WIDGET_KINDS } from '../../lib/notebookWidgets'
+import { watchSight, watchSize } from '../../lib/watchers'
 import { CHART_EMBED_TYPE_EVENT } from '../../lib/widgetEmbedNode'
 
 // S3: the Charts page's own ticker search, as the chart embed's ticker button. Loaded on use: only
@@ -401,13 +402,11 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
   const handleBarsReady = useCallback(() => { barsReadyRef.current = true }, [])
   useEffect(() => {
     const el = wrapRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver((entries) => {
+    if (!el) return undefined
+    return watchSize(el, (entries) => {
       const w = entries[0]?.contentRect?.width
       if (Number.isFinite(w) && w > 0) setWrapWidth(w)
     })
-    ro.observe(el)
-    return () => ro.disconnect()
   }, [])
   const height = embedRenderHeight(attrs.layout?.height, wrapWidth)
   const plot = PLOT_KINDS.has(attrs.widgetId)
@@ -425,13 +424,11 @@ function EmbedNodeView({ node, selected, editor, updateAttributes, deleteNode, g
     if (inView || typeof IntersectionObserver === 'undefined') return undefined
     const el = wrapRef.current
     if (!el) { setInView(true); return undefined }
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { setInView(true); io.disconnect() }
-    }, { rootMargin: '400px 0px' })
-    io.observe(el)
-    const now = () => { setInView(true); io.disconnect() }
+    let stop = null
+    const now = () => { setInView(true); stop?.() }
+    stop = watchSight(el, (entries) => { if (entries.some((e) => e.isIntersecting)) now() }, { rootMargin: '400px 0px' })
     window.addEventListener(DRAW_CARDS, now)
-    return () => { io.disconnect(); window.removeEventListener(DRAW_CARDS, now) }
+    return () => { stop?.(); window.removeEventListener(DRAW_CARDS, now) }
   }, [inView])
 
   useEffect(() => {

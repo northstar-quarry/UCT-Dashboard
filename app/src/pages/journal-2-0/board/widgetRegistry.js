@@ -81,6 +81,8 @@ export function cardFor(widget, board) {
   const settings = settingsFor(widget, def, board)
   return defId ? { key: widget.id, defId, settings } : { key: widget.id, def: def.plan, settings }
 }
+/** Whether a widget can stand in a window of its own (parts.js `ownWindow`). */
+export const canLeave = (type) => widgetDef(type)?.ownWindow !== false
 /** The range a widget keeps for itself, or null. One of a kind that has a range of its own (`ownRange`, `ownDates`) keeps none: what is
  *  stored is from what it showed before ("Show" in its settings), and is there again when it goes back to that. */
 export function ownRangeOf(widget) {

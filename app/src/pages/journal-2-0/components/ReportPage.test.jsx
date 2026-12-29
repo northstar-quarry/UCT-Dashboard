@@ -12,7 +12,7 @@ import ReportPage from './ReportPage'
 
 const trade = (id, over = {}) => ({ id, symbol: 'NVDA', side: 'Long', shares: 100, entryPrice: 10, exitPrice: 11, exitDate: '2026-12-02T15:00:00Z', setup: 'VCP', rMultiple: 1, pnlDollar: 100, result: 'Win', ...over })
 const TRADES = [
-  trade('t3', { exitDate: '2026-12-04T01:30:00Z', pnlDollar: -50, result: 'Loss' }),     // 8:30 PM on December 3 in New York
+  trade('t3', { exitDate: '2026-12-04T01:30:00Z', pnlDollar: -45, pnlDollarNet: -50, fees: 5, result: 'Loss' }),     // 8:30 PM on December 3 in New York
   trade('t1'),
   trade('t2', { symbol: 'AMD', setup: 'Flag', pnlDollar: 0, result: 'BE', rMultiple: 0 }),
   trade('t4', { symbol: 'GME', analyticsExcluded: true }),
@@ -86,6 +86,23 @@ describe('ReportPage: before there is a report', () => {
     expect(screen.getByText('No trades in this period.')).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
   })
+
+  it('a member who trades options reads how many are not in it, and what they made', async () => {
+    const said = () => screen.queryByText(/not in this report/)
+    results = { ...RESULTS, options: { headline: { count: 0, totalPnl: 0 } } }
+    const { unmount } = await read()
+    expect(said()).toBeNull()
+    unmount()
+    results = { ...RESULTS, options: { headline: { count: 6, totalPnl: 1419.2 } } }
+    const second = await read()
+    expect(said().textContent).toBe('6 option trades in this period are not in this report: +$1,419.20 in all.')
+    expect(within(said()).getByText('+$1,419.20')).toHaveAttribute('data-private')
+    second.unmount()
+    results = { ...RESULTS, tradeCount: 0, options: { headline: { count: 1, totalPnl: -20 } } }
+    await read()
+    expect(said().textContent).toBe('1 option trade in this period is not in this report: -$20.00 in all.')
+    expect(screen.getByText('No share trades in this period.')).toBeInTheDocument()
+  })
 })
 
 describe('ReportPage: the paper', () => {
@@ -141,10 +158,10 @@ describe('ReportPage: the paper', () => {
     expect(lines('By setup')).toEqual([['VCP', '30', '60%', '+1.00R', '+$50.00'], ['FlagToo few to judge', '1', '—', '0.00R', '$0']])
   })
 
-  it('lists each trade under the New York day it was closed on, oldest first, and only those of the period', async () => {
+  it('lists each trade under the New York day it was closed on, oldest first, after fees, and only those of the period', async () => {
     await read()
     expect(lines('Every trade').map((r) => [r[0], r[1], r[8], r[9]])).toEqual([
-      ['Dec 2, 2026', 'NVDA', '+$100.00', 'Win'], ['Dec 2, 2026', 'AMD', '$0', 'BE'], ['Dec 2, 2026', 'GME', '+$100.00', 'Win'], ['Dec 3, 2026', 'NVDA', '-$50.00', 'Loss'],
+      ['Dec 2, 2026', 'NVDA', '+$100.00', 'Win'], ['Dec 2, 2026', 'AMD', '$0', 'Breakeven'], ['Dec 2, 2026', 'GME', '+$100.00', 'Win'], ['Dec 3, 2026', 'NVDA', '-$50.00', 'Loss'],
     ])
     expect(part('Every trade').textContent).toContain('1 trade in this list is not counted in the results above.')
   })

@@ -60,10 +60,12 @@ function rulesWithMedia(css) {
   return out
 }
 
+/** Does this rule stand in a block for `media` (null = in none)? One block can be for several: `(max-width: 1024px), (hover: none)`. */
+const isFor = (r, media) => r.media === media || (r.media !== null && r.media.split(',').some((q) => q.trim() === media))
 /** The last value `prop` resolves to for `selector` under `media` (null = base rules). */
 function lastDecl(rules, selector, prop, media = null) {
   let v
-  for (const r of rules) if (r.selector === selector && r.media === media && r.decls.has(prop)) v = r.decls.get(prop)
+  for (const r of rules) if (r.selector === selector && isFor(r, media) && r.decls.has(prop)) v = r.decls.get(prop)
   return v
 }
 const px = (v) => {

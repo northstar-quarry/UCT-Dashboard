@@ -6,6 +6,7 @@ import { embedAutoCaption, etTodayIso } from '../../lib/widgetEmbedCore'
 import { etDayOf } from '../../lib/calendar'
 import { colorPlanAnnotations } from '../../lib/planColors'
 import { canvasOf } from '../../lib/useChartCanvas'
+import { watchSize } from '../../lib/watchers'
 import { canvasEntry } from '../../../../components/chart/pane/headerChrome'
 import { useThemeVersion } from '../../../../lib/theme'
 
@@ -102,10 +103,7 @@ function ChartEmbed({
     if (!frame) return undefined
     const put = () => frame.style.setProperty('--embed-head-h', `${head ? Math.ceil(head.getBoundingClientRect().height) : 0}px`)
     put()
-    if (!head || typeof ResizeObserver === 'undefined') return undefined
-    const ro = new ResizeObserver(put)
-    ro.observe(head)
-    return () => ro.disconnect()
+    return watchSize(head, put)
   }, [phoneMode, ownHead])
   // VIS-5 (issue 20): a line with a plan role is drawn in its role's colour (entry gold, stop --loss, target
   // --gain), the same language as the board and the plan panel; it was always the drawing's own gold.

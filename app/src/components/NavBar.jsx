@@ -54,7 +54,7 @@ export const NAV_ITEMS = [
   { to: '/formulas/reference', label: 'Formula Reference', icon: 'chart' },
   // JOURNAL
   { to: '/desk',         label: 'The Desk',      icon: 'desk' },
-  { to: '/journal',      label: 'Journal',       icon: 'journal' },
+  { to: '/journal',      label: 'Journal',       icon: 'journal', alsoActive: ['/journal-2-0'] },      // a trade's, a stock's and a day's own page
   { to: '/portfolio-heat', label: 'Portfolio Risk', icon: 'shield' },
   { to: '/community',    label: 'Community',     icon: 'community' },
   { to: '/support',      label: 'Support',       icon: 'chat' },

@@ -19,7 +19,7 @@ export const TRADE_COLUMNS = [
   { key: 'rMultiple', label: 'R', align: 'right', tooltip: 'What it made against what you risked: the way from your entry to your first stop' },
   { key: 'holdDays', label: 'Held', align: 'right', tooltip: 'Days from entry to exit' },
   { key: 'setup', label: 'Setup', align: 'left' },
-  { key: 'result', label: 'Result', align: 'left', tooltip: 'Win, loss or break-even, by the range you set for break-even', hiddenByDefault: true },
+  { key: 'result', label: 'Result', align: 'left', tooltip: 'Win, loss or breakeven, by the range you set for breakeven', hiddenByDefault: true },
   { key: 'pnlDollar', label: 'Before fees', align: 'right', tooltip: 'What it made before fees', hiddenByDefault: true },
   { key: 'fees', label: 'Fees', align: 'right', tooltip: 'Commissions and fees', hiddenByDefault: true },
   { key: 'originalStop', label: 'First stop', align: 'right', tooltip: 'The stop it was opened with. R is worked out from it', hiddenByDefault: true },
@@ -48,7 +48,8 @@ export const SPARE_TRADE_COLUMNS = ['originalStop', 'fees', 'pnlDollar', 'result
 export const PRIVATE_TRADE_COLUMNS = new Set(['shares', 'pnlDollarNet', 'pnlDollar', 'fees'])
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-const RESULTS = { Win: 'Win', Loss: 'Loss', BE: 'Break-even' }
+/** What a result is called, everywhere in the Journal. */
+export const RESULTS = { Win: 'Win', Loss: 'Loss', BE: 'Breakeven' }
 
 /** After fees. A trade from before fees were kept has only the one number. */
 export const netOf = t => num(t.pnlDollarNet) ?? num(t.pnlDollar)

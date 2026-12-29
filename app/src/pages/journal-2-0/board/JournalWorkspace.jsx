@@ -8,7 +8,7 @@ import { useIsPhone, useIsTablet } from '../../../hooks/useBreakpoint'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import lazyChunk from '../lib/lazyChunk'
 import { MAX_WIDGETS } from './boardModel'
-import { cardOf, explained, widgetDef } from './widgetRegistry'
+import { canLeave, cardOf, explained, widgetDef } from './widgetRegistry'
 import { SAVED_TYPE } from './parts'
 import { lookOf } from './workspaceSettings'
 import useJournalLook from './journalLook'
@@ -29,7 +29,7 @@ import { forgetPlaces, placeOf, rememberPlace } from '../lib/wayBack'
 import useJournalBoards from './useJournalBoards'
 import useBoardData from './useBoardData'
 import useKeptRoom, { keepRoom, roomOf } from './keptRoom'
-import { EXAMPLE_HINT } from './boardWords'
+import { EXAMPLE_HINT, NOT_LOADED, THE_FIGURES } from './boardWords'
 import { loadBoard } from './loadWorkspace'
 import { DoorBody, DoorBoundary, lazyDoor } from '../../../components/lazyDoor'
 import { WindowGuard } from '../components/Guard'
@@ -112,7 +112,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const phone = useIsPhone()
   const tablet = useIsTablet()
   const [boards, saved] = useJournalBoards(true, tablet ? 'tablet' : null, useAddress())
-  const { showsPage, section, go } = useBoardAddress(boards, saved)
+  const { showsPage, section, go, named } = useBoardAddress(boards, saved)
   // A board just made is opened, and deleting the open one opens its neighbour, from whatever page the member is on.
   const api = useMemo(() => {
     const open = make => (...a) => { const did = make(...a); if (did) go(); return did }
@@ -187,7 +187,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const openWindows = useMemo(() => {
     if (!desktop) return popped
     const n = new Set(popped)
-    for (const w of widgets) if (w.opts?.pop === true && !declined.has(w.id)) n.add(w.id)
+    for (const w of widgets) if (w.opts?.pop === true && canLeave(w.type) && !declined.has(w.id)) n.add(w.id)
     return n
   }, [desktop, popped, declined, widgets])
   // A row that is clicked goes to the board's chart, when it has one that follows. On a phone the chart is off screen
@@ -253,7 +253,8 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
   const exampleKey = `example:${board.id}:${accountId || ''}`       // by board: one without such cards never says it
   useEffect(() => { if (answered) keepRoom(exampleKey, sample ? 1 : 0) }, [answered, sample, exampleKey])
   const examples = sample || (data.loading && !data.error && roomOf(exampleKey) > 0)
-  const note = !drawn ? '' : built || (data.error ? data.error.message : examples ? EXAMPLE_NOTE : '')
+  const note = !drawn ? '' : built || (examples ? EXAMPLE_NOTE : '')
+  const unread = data.error ? { what: THE_FIGURES, error: data.error, retry: data.refresh, stale: Object.keys(data.cards).length > 0 } : null
   const isToday = board.preset === 'today'
   const [leadRef, leadRoom, leadKnown] = useKeptRoom(`lead:${isToday ? 'today' : ''}:${accountId || ''}`)
 
@@ -265,14 +266,14 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
       <div className={s.stage} data-beside={beside ? '' : undefined}>
         {drawn ? (
           <div ref={boardRef} className={s.page} data-jboard="" {...jl.attrs}>
-            <div data-board-lead="" ref={leadRef} style={leadRoom ? { minHeight: leadRoom } : undefined}><Suspense fallback={null}><BoardLead accountId={accountId} today={isToday} onKnown={leadKnown} onLogTrade={() => logRef.current?.()}
+            <div data-board-lead="" ref={leadRef} style={leadRoom ? { minHeight: leadRoom } : undefined}><Suspense fallback={null}><BoardLead accountId={accountId} today={isToday} unread={unread} onKnown={leadKnown} onLogTrade={() => logRef.current?.()}
               offer={boards.settings.tidy === 2} onTake={api.takeStarters} onKeep={() => api.setSetting('tidy', 1)} /></Suspense></div>
             <JournalSettingsContext.Provider value={settings}><BoardChartContext.Provider value={chartLink}>
               <Suspense fallback={<div className={s.boardHold} role="status" aria-label="Loading your board" />}><DoorBody door={boardDoor} board={board} cards={data.cards} view={view} edit={edit} movable={movable} api={api} phone={phone} fit={phone ? false : tablet ? 'tall' : true}
-                failure={data.error && !data.refreshing ? data.error.message : null} gap={jl.gap} drill={look.drill}
+                failure={data.error && !data.refreshing ? NOT_LOADED : null} gap={jl.gap} drill={look.drill}
                 onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))}
                 ghost={open?.kind === 'picker' && !open.into ? ghost : null} popped={openWindows} onPop={phone || tablet ? null : pop} onUnpop={unpop} onBlocked={refused}
-                focusId={focusId || openWidget?.id}
+                focusId={focusId || openWidget?.id} named={named}
                 pageLook={{ attrs: jl.attrs, colours: jl.colours, pair: jl.pair }} /></Suspense>
             </BoardChartContext.Provider></JournalSettingsContext.Provider>
           </div>

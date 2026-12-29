@@ -92,8 +92,9 @@ export function draftParagraphs(text) {
  *
  * ⛔ The selection is replaced ONLY while it still holds the words the draft
  * was written from. If they changed underneath the panel, the block goes in
- * after the current selection and nothing the member wrote is deleted
- * (`replaced: false` tells the caller to say so).
+ * right after that passage and nothing the member wrote is deleted
+ * (`replaced: false` tells the caller to say so). `range` is where the passage
+ * is NOW: the panel moves it along with every change of the note.
  * → `{ ok, replaced }` or `{ ok: false, reason }`.
  */
 export function acceptWritingHelp(editor, {
@@ -121,8 +122,8 @@ export function acceptWritingHelp(editor, {
     ;({ from, to } = range)
     replaced = true
   } else {
-    from = selection.to
-    to = selection.to
+    from = scope === 'selection' && range ? Math.min(range.to, size) : selection.to
+    to = from
   }
   // ⛔ D-H7: never INTO an Ask answer -- read at Accept, from where the block would go, so a
   // caret moved into an answer while the panel was open is refused too.

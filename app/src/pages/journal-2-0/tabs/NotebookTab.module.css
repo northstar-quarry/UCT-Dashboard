@@ -259,6 +259,10 @@
   border-radius: var(--radius-md);
   pointer-events: none;
 }
+/* Where the row's tick box stands in the margin (NoteCard.module.css `.selectRow .selectBox`) the highlight reaches round it. */
+@media (hover: hover) and (min-width: 1025px) {
+  .rows > [data-note-row]::before { left: -28px; }
+}
 .rows > [data-note-row]:hover::before,
 .rows > [data-note-row]:has(:focus-visible)::before { background: var(--set-soft); }
 /* Go-live wave 1 (D5): a SELECTED row keeps its fill under hover and keyboard focus (the ticked box in `:has` adds the
@@ -275,8 +279,18 @@
   padding: 12px 0;
   border-bottom: 1px solid var(--set-line);
 }
-/* "6 notes" and "Select", on touch only */
-.pickBar { display: none; }
+/* "6 notes" and "Select", where nothing hovers; its "Done" stands there for everybody while it is on (NotebookTab.jsx) */
+.pickBar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--set-faint);
+  font-size: var(--text-base);
+}
+.pickBar[data-on] { display: flex; }
+@media (max-width: 1024px), (hover: none) {
+  .pickBar { display: flex; }
+}
 .pickBtn {
   min-height: var(--tap-min, 44px);
   padding: 0 4px;
@@ -326,7 +340,7 @@
      `tapFloor.test.js` fails a finger target declared only under 640px. */
   min-height: var(--tap-min, 44px);
 }
-.loadMoreBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.loadMoreBtn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
 .loadMoreBtn:disabled { color: var(--set-faint); cursor: default; }
 .empty {
   padding: 48px 20px;
@@ -373,13 +387,6 @@
   .wrap.collapsed .main { padding-left: 60px; }
   .wrap.collapsed .toolbar { margin-left: calc(-1 * (var(--space-3xl) + var(--space-md))); padding-left: calc(var(--space-3xl) + var(--space-md)); }
   .toolbar { padding-block: 4px; }
-  .pickBar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    color: var(--set-faint);
-    font-size: var(--text-base);
-  }
   /* The icon-only ⋯ and ▾ need the WIDTH too — a 44px-tall, 32px-wide target is
      still a miss on the axis the finger is moving along. */
   .toolBtn { min-width: var(--tap-min, 44px); }

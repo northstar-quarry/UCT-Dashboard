@@ -14,6 +14,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AUTH, installFetch, NOTES, Providers } from '../a11y/fixtures'
 import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
@@ -172,12 +173,22 @@ describe('the tick box: on hover, on keyboard focus, on every row once anything 
     ]) expect(decl(sel, 'opacity'), sel).toBe('1')
   })
 
-  it('on the touch tier (<=1024px), where nothing hovers, it is gone until selecting is on, and then it is shown', () => {
-    const touch = parseRules([...css.matchAll(/@media\s*\(max-width:\s*1024px\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n'))
+  // An iPad on its side is wider than 1024px and hovers no more than upright: it showed neither the boxes nor "Select".
+  it('where nothing hovers (<=1024px, and a wide tablet) it is gone until selecting is on, and then it is shown', () => {
+    const touch = parseRules([...css.matchAll(/@media\s*\(max-width:\s*1024px\), \(hover: none\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n'))
     const of = (sel) => Object.assign({}, ...touch.filter((r) => r.selector === sel)
       .map((r) => Object.fromEntries(declarations(r).map((d) => [d.prop, d.value]))))
     expect(of('.selectBox').display).toBe('none')
     expect(of('.selectingAny .selectBox')).toMatchObject({ display: 'inline-flex', opacity: '1' })
+  })
+
+  it('there "Select" stands above the list, and in the table too a box is only hidden from what can hover', () => {
+    const tabCss = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/tabs/NotebookTab.module.css'), 'utf8').replace(/\r\n/g, '\n')
+    const tableCss = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/NotesTableView.module.css'), 'utf8').replace(/\r\n/g, '\n')
+    expect(tabCss).toMatch(/@media \(max-width: 1024px\), \(hover: none\) \{\n {2}\.pickBar \{ display: flex; \}\n\}/)
+    expect(tabCss).toContain('.pickBar[data-on] { display: flex; }')
+    const hidden = [...tableCss.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].filter(([, , body]) => /opacity: 0;/.test(body)).map(([, when]) => when.trim())
+    expect(hidden).toEqual(['(hover: hover) and (min-width: 1025px)'])
   })
 })
 

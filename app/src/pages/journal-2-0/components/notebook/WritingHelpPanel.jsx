@@ -45,7 +45,10 @@ export default function WritingHelp({ slot, editor, noteId, capture, onAccept, o
   const [meta, setMeta] = useState(null)
   const [error, setError] = useState('')
   const [picked, setPicked] = useState(() => selectedLength(editor))
-  const askedRef = useRef(null)   // what the draft on screen was written from
+  // What the draft is written from: the passage's words and its place in the note, and for the line above how many
+  // characters that was (0: the whole note; null: nothing asked for).
+  const askedRef = useRef(null)
+  const [asked, setAsked] = useState(null)
   const abortRef = useRef(null)
   useEffect(() => () => abortRef.current?.abort(), [])
   // The window is not modal: the member may select other words while it is open, and the line follows.
@@ -56,15 +59,43 @@ export default function WritingHelp({ slot, editor, noteId, capture, onAccept, o
     editor.on('selectionUpdate', read)
     return () => { editor.off('selectionUpdate', read) }
   }, [slot, editor])
+  // The note stays open to typing while a draft is written and while it waits, so the passage moves: its place moves along.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return undefined
+    const follow = ({ transaction, appendedTransactions = [] }) => {
+      const held = askedRef.current
+      if (held?.scope !== 'selection') return
+      let { from, to } = held.range
+      for (const { mapping } of [transaction, ...appendedTransactions]) {
+        from = mapping.map(from, 1)
+        to = Math.max(from, mapping.map(to, -1))
+      }
+      askedRef.current = { ...held, range: { from, to } }
+    }
+    editor.on('transaction', follow)
+    return () => { editor.off('transaction', follow) }
+  }, [editor])
+
+  /** "Try again": the same passage (or the whole note), in the words it holds by now. */
+  const askedAgain = () => {
+    const held = askedRef.current
+    if (!held || !editor || editor.isDestroyed) return held
+    const { doc } = editor.state
+    const passage = held.scope === 'selection'
+    const text = doc.textBetween(passage ? held.range.from : 0, passage ? held.range.to : doc.content.size, '\n\n', ' ')
+    return text.trim() ? { ...held, text, originalText: passage ? text : null } : held
+  }
 
   const choice = WRITING_HELP_CHOICES.find((c) => c.id === choiceId) || WRITING_HELP_CHOICES[0]
 
+  const fail = (sentence) => { askedRef.current = null; setAsked(null); setStatus('error'); setError(sentence) }
   const write = async (again) => {
-    const req = again === true && askedRef.current ? askedRef.current : capture()
+    const req = (again === true && askedAgain()) || capture()
     if (!req) return
     // ⛔ D-H7: inside an Ask answer nothing could be placed, so nothing is asked for and none of the day's use is spent.
-    if (req.insideAnswer) { setStatus('error'); setDraft(''); setError(INSIDE_ANSWER_SENTENCE); return }
+    if (req.insideAnswer) { fail(INSIDE_ANSWER_SENTENCE); setDraft(''); return }
     askedRef.current = req
+    setAsked(req.scope === 'selection' ? req.text.trim().length : 0)
     abortRef.current?.abort()
     const ac = new AbortController()
     abortRef.current = ac
@@ -74,12 +105,16 @@ export default function WritingHelp({ slot, editor, noteId, capture, onAccept, o
       onStart: setMeta, onDelta: setDraft,
     })
     if (ac.signal.aborted || res.aborted) return
-    if (!res.ok) { setStatus('error'); setError(res.error); return }
+    if (!res.ok) { fail(res.error); return }
     setDraft(res.text)
     setMeta({ model: res.model, action: res.action, instruction: res.instruction })
     setStatus('ready')
   }
-  const clear = () => { abortRef.current?.abort(); setStatus('idle'); setDraft(''); setError(''); setMeta(null) }
+  const clear = () => {
+    abortRef.current?.abort()
+    askedRef.current = null
+    setAsked(null); setStatus('idle'); setDraft(''); setError(''); setMeta(null)
+  }
   const accept = () => {
     const req = askedRef.current
     const res = onAccept({
@@ -88,19 +123,18 @@ export default function WritingHelp({ slot, editor, noteId, capture, onAccept, o
       range: req.range, originalText: req.originalText,
     })
     if (res?.ok) { clear(); onDone(); return }
-    setStatus('error')
-    setError(INSIDE_ANSWER_SENTENCE)
+    setError(INSIDE_ANSWER_SENTENCE)   // the draft stays, to be accepted once the cursor stands elsewhere
   }
 
   if (!slot) return null
   const writing = status === 'writing'
   const ready = status === 'ready'
+  const from = asked ?? picked
   return createPortal(
     <div className={styles.wrap}>
       <p className={styles.scope} data-testid="writing-scope">
-        {picked > 0
-          ? `Works on what you selected (${picked.toLocaleString('en-US')} characters).`
-          : 'Works on the whole note. Select some words to work on just those.'}
+        {`${ready ? 'Written from' : 'Works on'} ${from > 0 ? `what you selected (${from.toLocaleString('en-US')} characters)` : 'the whole note'}.`}
+        {asked == null && from === 0 && ' Select some words to work on just those.'}
       </p>
       <div className={styles.ask}>
         <ChoiceMenu ariaLabel="What to do" value={choiceId} options={CHOICES} onChange={setChoiceId} disabled={writing} />

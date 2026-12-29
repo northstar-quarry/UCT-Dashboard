@@ -510,6 +510,17 @@ describe('TodaySurface — a trading lock before the open', () => {
     expect(lead).toHaveTextContent('You carry 2 positions into today. Check their stops.')
     expect(within(lead).getByRole('link', { name: 'Write today’s plan' }).getAttribute('href')).toMatch(/^\/journal-2-0\/calendar\/\d{4}-\d{2}-\d{2}$/)
   })
+
+  // ⚰️ It counted shares only: "You carry no position into today", with an option trade open.
+  it('counts an open option trade as something carried', () => {
+    market = { isOpen: false, isPremarket: true, isExtended: false }
+    disciplineState = null
+    positions = []
+    optionStrategies = [{ id: 's1', underlying: 'NVDA', status: 'open' }]
+    renderToday()
+    const lead = screen.getByTestId('today-premarket')
+    expect(lead).toHaveTextContent('You carry 1 position into today. Check its stop.')
+  })
 })
 
 // Top-tier audit round 2, Lane E2: a FAILED read leaves the same empty lists a fresh account has, and it routed to the

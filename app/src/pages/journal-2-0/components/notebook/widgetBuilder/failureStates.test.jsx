@@ -177,6 +177,17 @@ describe('spec 5.10: every failure state reachable in wave 8', () => {
     expect(bodyOf(previews().at(-1)).plan.range).toEqual({ token: 'last_90d' })
   })
 
+  it('2c. A plain failure: the preview, a save and a widget to put in the note say what did not work, never that a saved snapshot is unchanged', async () => {
+    await lastGoodThen(() => answer({ detail: 'boom' }, 500))
+    expect(within(previewPane()).getByText("The preview didn't load.")).toBeInTheDocument()
+    keptResult()
+    route('POST', (u) => u === DEFS, () => answer({ detail: 'boom' }, 500))
+    fireEvent.click(saveButton())
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Your changes are kept here; try again.")
+    expect(document.body).not.toHaveTextContent(/snapshot/)
+  })
+
   it('3. Over 5,000 rows: the result shows, labelled with the newest-5,000 sentence', async () => {
     route('POST', (u) => u.endsWith('/preview'), () => answer(payload({ capped: true, notice: COPY.over5000 })))
     await openBuilder()

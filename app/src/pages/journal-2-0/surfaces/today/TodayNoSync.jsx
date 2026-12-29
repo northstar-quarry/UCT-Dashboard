@@ -30,7 +30,7 @@ export default function TodayNoSync({ overview, positions = [], prices = {}, onL
       </div>
       {positions.length > 0
         ? <HoldingsList positions={positions} prices={prices} />
-        : <p className={p.quiet}>You have no open positions.</p>}
+        : <p className={p.quiet}>You have no open share positions.</p>}
     </section>
   )
 }

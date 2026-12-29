@@ -7,6 +7,7 @@ import { Fragment, useRef, useState, useEffect, useLayoutEffect } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
 import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import { trackMenuRow } from '../../lib/notebookTelemetry'
+import { watchSize } from '../../lib/watchers'
 import styles from './NewNoteMenu.module.css'
 
 // ONE menu-button engine (S11, audit 2026-11-05): the notes list's toolbar menus (View, New, More, in
@@ -41,12 +42,10 @@ export function useMenuButton(name = null) {
       const edge = el.closest('#notebook-pane')?.getBoundingClientRect().left || 0
       const left = (el.offsetParent?.getBoundingClientRect().left || 0) + el.offsetLeft
       el.style.translate = left < edge ? `${Math.round(edge + 8 - left)}px` : ''
-      el.style.setProperty('--menu-room', `${Math.max(0, Math.round(window.innerHeight - el.getBoundingClientRect().top))}px`)
+      el.style.setProperty('--menu-room', `${Math.max(0, Math.round(el.ownerDocument.defaultView.innerHeight - el.getBoundingClientRect().top))}px`)
     }
     place()
-    const sized = new ResizeObserver(place)
-    sized.observe(el)
-    return () => sized.disconnect()
+    return watchSize(el, place)
   }, [open])
 
   useEffect(() => {

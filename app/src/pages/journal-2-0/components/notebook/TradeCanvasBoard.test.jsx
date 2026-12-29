@@ -426,6 +426,20 @@ describe('a narrow board (a phone, or a note beside the list)', () => {
     pressRow('Show the levels', CANVAS)
     expect(screen.getByRole('region', { name: 'Plan levels' })).toBeTruthy()
   })
+  it('one that gets wide says the zoom it is at', () => {
+    let measured = null
+    vi.stubGlobal('ResizeObserver', class { constructor(cb) { this.cb = cb } observe(el) { if (el.getAttribute('role') === 'application') measured = this.cb } unobserve() {} disconnect() {} })
+    try {
+      boardWidth = 380
+      mount(two())
+      expect(screen.queryByRole('button', { name: 'Show everything' })).toBeNull()
+      boardWidth = VW
+      act(() => measured())
+      const zoom = Number(/scale\(([\d.]+)\)/.exec(document.querySelector('[style*="scale("]').style.transform)[1])
+      expect(zoom).toBeLessThan(0.9)      // the two cards were fitted into 380px
+      expect(screen.getByRole('button', { name: 'Show everything' })).toHaveTextContent(`${Math.round(zoom * 100)}%`)
+    } finally { vi.unstubAllGlobals() }
+  })
   it('CONTROL — a wide one keeps zoom in its bar and shows the levels', () => {
     mount(plan(), { onLinkFromNote: () => {} })
     expect(screen.getByRole('button', { name: 'Show everything' })).toBeTruthy()

@@ -6,7 +6,7 @@ import { FILTERED_OUT, LOADING_SENTENCE, NOTHING_YET } from './boardWords'
 import Waiting from './Waiting'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
 
-const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
+const EMPTY = 'No closed share trades in this range. Widen the range, or log a trade.'
 const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
 
 describe('a board widget with nothing to show', () => {

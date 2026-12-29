@@ -79,7 +79,7 @@ const BOUND = {
   'today-note': () => <TodayNotePanel />,
   notices: () => <NoticesPanel />,
   'my-metrics': () => <MyMetrics />,
-  'coach-chat': ({ accountId }) => <CoachOnly><CoachChat accountId={accountId} fill /></CoachOnly>,
+  'coach-chat': ({ accountId }) => <CoachOnly><CoachChat key={accountId ?? 'all'} accountId={accountId} fill /></CoachOnly>,
   'week-review': ({ accountId }) => <CoachOnly><WeekReview accountId={accountId} /></CoachOnly>,
   'day-recap': ({ accountId }) => <CoachOnly><DayRecap accountId={accountId} /></CoachOnly>,
   'trader-profile': ({ accountId }) => <CoachOnly><TraderProfile accountId={accountId} /></CoachOnly>,

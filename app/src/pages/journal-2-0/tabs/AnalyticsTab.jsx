@@ -38,7 +38,7 @@ export default function AnalyticsTab() {
       <ScopeBar surface="analytics" lead={(
         <>
           <h2 className={styles.title}>Insights</h2>
-          {data && <span className={styles.count}>{plural(trades, 'trade')}</span>}
+          {data && <span className={styles.count}>{!strategies ? plural(trades, 'trade') : trades ? plural(trades, 'share trade') : plural(strategies, 'option trade')}</span>}
         </>
       )} />
 

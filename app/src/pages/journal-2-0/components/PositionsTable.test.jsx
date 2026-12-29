@@ -41,7 +41,7 @@ describe('the reference position (§14.7)', () => {
     const said = Object.fromEntries(heads().map((h, i) => [h, rowOf('YSS').children[i].textContent]))
     expect(said).toEqual({
       Symbol: 'YSS', Side: 'Long', Account: 'Swing', 'Entry date': 'Apr 9', Shares: '250', Entry: '$29.57', Price: '$35.53', Stop: '$27.90', 'P&L': '+$1,490.00', 'P&L %': '+20.16%',
-      '% of account': '8.9%', Risk: '$417.50', 'To stop': '21.5%', 'Risk %': '0.42%', Heat: '$1,907.50', 'Break-even sell': '55 (22%)',      // 55, not 56: rounded, not up
+      '% of account': '8.9%', Risk: '$417.50', 'To stop': '21.5%', 'Risk %': '0.42%', Heat: '$1,907.50', 'Breakeven sell': '55 (22%)',      // 55, not 56: rounded, not up
     })
   })
   it('a card draws only the columns it was given, and Symbol first of them', () => {
@@ -53,7 +53,7 @@ describe('the reference position (§14.7)', () => {
   it("the member's own size and money can be hidden; prices and percents stay", () => {
     table([YSS])
     const hidden = heads().filter((h, i) => rowOf('YSS').children[i].querySelector('[data-private]'))
-    expect(hidden).toEqual(['Shares', 'P&L', 'Risk', 'Heat', 'Break-even sell'])
+    expect(hidden).toEqual(['Shares', 'P&L', 'Risk', 'Heat', 'Breakeven sell'])
   })
 })
 
@@ -61,7 +61,7 @@ describe('where there is no figure', () => {
   const why = (sym, label) => within(cell(sym, label)).getByText('—').getAttribute('title')
   it('without a price: a dash that says why, and never a zero', () => {
     table([YSS], { prices: {} })
-    for (const label of ['Price', 'P&L', 'P&L %', '% of account', 'To stop', 'Heat', 'Break-even sell']) expect(why('YSS', label)).toBe('There is no price for it right now.')
+    for (const label of ['Price', 'P&L', 'P&L %', '% of account', 'To stop', 'Heat', 'Breakeven sell']) expect(why('YSS', label)).toBe('There is no price for it right now.')
     expect(cell('YSS', 'Risk').textContent).toBe('$417.50')      // risk needs no price
   })
   it("a quiet live feed: the broker's last price, and what follows from it", () => {
@@ -72,7 +72,7 @@ describe('where there is no figure', () => {
   // was shown as "$0.00" and the whole position was counted as risk.
   it.each([['logged without a stop', { stopPrice: 0, source: 'manual' }], ['imported from a broker', { stopPrice: 29.57, source: 'broker' }]])('%s: no stop, no risk, no heat', (_name, of) => {
     table([{ ...YSS, ...of }])
-    for (const label of ['Stop', 'Risk', 'Risk %', 'To stop', 'Heat', 'Break-even sell']) expect(why('YSS', label)).toBe('No stop set.')
+    for (const label of ['Stop', 'Risk', 'Risk %', 'To stop', 'Heat', 'Breakeven sell']) expect(why('YSS', label)).toBe('No stop set.')
     expect(rowOf('YSS').textContent).not.toMatch(/\$0\.00/)
   })
   it('CONTROL: the same position with a stop has all of them', () => {
@@ -91,7 +91,7 @@ describe('where there is no figure', () => {
   // Behind its entry the sum asks for more shares than there are: "500 (200%)" is nothing anyone can do.
   it.each([['behind its entry', 28.5], ['through its stop', 27]])('a break-even sell only once it has made enough: %s', (_name, price) => {
     table([YSS], { prices: { YSS: { price } } })
-    expect(why('YSS', 'Break-even sell')).toBe('It has not made enough for that yet.')
+    expect(why('YSS', 'Breakeven sell')).toBe('It has not made enough for that yet.')
   })
   it('a price through the stop is a warning, not a distance', () => {
     table([{ ...YSS, stopPrice: 36 }])

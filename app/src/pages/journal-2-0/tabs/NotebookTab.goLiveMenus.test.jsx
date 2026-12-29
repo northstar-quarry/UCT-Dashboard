@@ -183,6 +183,19 @@ describe('D2: "Ask your Notebook" is the touch tier\'s door; the toolbar AI is d
     await waitFor(() => expect(document.activeElement).toBe(more))
   })
 
+  it('closed with Escape, it holds the question that was being typed', async () => {
+    await renderTab()
+    const typed = () => screen.getByRole('textbox', { name: 'Your question about My Notebook' })
+    fireEvent.click(within(openMore()).getByRole('menuitem', { name: 'Ask your Notebook' }))
+    await waitFor(typed)
+    fireEvent.change(typed(), { target: { value: 'What did I write about NVDA?' } })
+    fireEvent.keyDown(typed(), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'AI' })).toBeNull())
+    fireEvent.click(within(openMore()).getByRole('menuitem', { name: 'Ask your Notebook' }))
+    await waitFor(typed)
+    expect(typed()).toHaveValue('What did I write about NVDA?')
+  })
+
   it('the stylesheet: touch-only rows hidden by default and shown at <=1024px, where the toolbar AI hides', () => {
     const css = readFileSync(join(process.cwd(), 'src', 'pages', 'journal-2-0', 'tabs', 'NotebookTab.module.css'), 'utf8')
     const base = parseRules(css).find((r) => r.selector === '.touchOnlyItem')

@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef } from 'react'
 import { useSWRConfig } from 'swr'
+import useOutliving from '../../hooks/useOutliving'
 import { notebookFlag } from '../../lib/offline/notebookFlags'
 import {
   AI_ACTIONS_EXAMPLES, applyApproved, describeApply, describeUndo, groupChangesByNote,
@@ -39,6 +40,13 @@ const STATUS_WORDS = {
   undo_failed: 'Left as it is',
 }
 
+// phase: idle | planning | review | applying | done | undoing | undone
+const NOTHING = {
+  request: '', phase: 'idle', error: '', changeSet: null, checked: new Set(), progress: { done: 0, total: 0 }, applyResults: [], undoBody: null,
+}
+/** What is kept while the part is away: all but a sentence that was read and an Undo that is done with. */
+const kept = (v) => (v.phase === 'undone' ? NOTHING : v.error ? { ...v, error: '' } : v)
+
 const many = (n) => `${n} ${n === 1 ? 'change' : 'changes'}`
 /** What was done, without the words that point at the list: it stands right under them. */
 const outcome = (sentence) => sentence.replace(' — listed below', '')
@@ -46,14 +54,11 @@ const outcome = (sentence) => sentence.replace(' — listed below', '')
 export function AiActionsPanel({ blockedNoteIds = null }) {
   const { mutate } = useSWRConfig()
   const ids = useId()
-  const [request, setRequest] = useState('')
-  const [phase, setPhase] = useState('idle') // idle | planning | review | applying | done | undoing | undone
-  const [error, setError] = useState('')
-  const [changeSet, setChangeSet] = useState(null)
-  const [checked, setChecked] = useState(() => new Set())
-  const [progress, setProgress] = useState({ done: 0, total: 0 })
-  const [applyResults, setApplyResults] = useState([])
-  const [undoBody, setUndoBody] = useState(null)
+  // Kept by name: the window is closed with one key, and the list it stands in goes away when a changed note is opened to be
+  // looked at. What was typed, the plan with its ticks and its Undo went with it.
+  const [state, put] = useOutliving('ai-changes', NOTHING, kept)
+  const { request, phase, error, changeSet, checked, progress, applyResults, undoBody } = state
+  const set = (patch) => put((v) => ({ ...v, ...patch }))
   const headingRef = useRef(null)
   const requestRef = useRef(null)
 
@@ -67,63 +72,48 @@ export function AiActionsPanel({ blockedNoteIds = null }) {
   const goingBack = useRef(false)
   useEffect(() => { if (phase === 'idle' && goingBack.current) { goingBack.current = false; requestRef.current?.focus() } }, [phase])
 
-  const reset = () => {
-    goingBack.current = true
-    setPhase('idle'); setChangeSet(null); setChecked(new Set()); setError('')
-    setApplyResults([]); setUndoBody(null); setProgress({ done: 0, total: 0 })
-  }
+  const reset = () => { goingBack.current = true; put((v) => ({ ...NOTHING, request: v.request })) }
 
   const plan = async (e) => {
     e?.preventDefault?.()
     if (phase === 'planning' || !request.trim()) {
-      if (!request.trim()) { setError('Say what to change first.'); requestRef.current?.focus() }
+      if (!request.trim()) { set({ error: 'Say what to change first.' }); requestRef.current?.focus() }
       return
     }
-    setError('')
-    setPhase('planning')
+    set({ error: '', phase: 'planning' })
     try {
       const cs = await planAiChanges(request.trim())
-      setChangeSet(cs)
-      setChecked(new Set((cs.changes || []).map((c) => c.id)))
-      setPhase('review')
+      set({ changeSet: cs, checked: new Set((cs.changes || []).map((c) => c.id)), phase: 'review' })
     } catch (err) {
-      setError(plainReason(err, "Couldn't plan that. Nothing was changed. Try again."))
-      setPhase('idle')
+      set({ error: plainReason(err, "Couldn't plan that. Nothing was changed. Try again."), phase: 'idle' })
     }
   }
 
-  const toggle = (id) => setChecked((prev) => {
-    const next = new Set(prev)
+  const toggle = (id) => put((v) => {
+    const next = new Set(v.checked)
     if (next.has(id)) next.delete(id); else next.add(id)
-    return next
+    return { ...v, checked: next }
   })
 
   const apply = async () => {
     if (!changeSet || !checked.size) return
-    setPhase('applying')
-    setError('')
+    set({ phase: 'applying', error: '' })
     const out = await applyApproved({
-      changeSet, approvedIds: [...checked], blockedNoteIds, onProgress: setProgress,
+      changeSet, approvedIds: [...checked], blockedNoteIds, onProgress: (at) => set({ progress: at }),
     })
-    setChangeSet(out.changeSet || changeSet)
-    setApplyResults(out.results)
-    setPhase('done')
+    set({ changeSet: out.changeSet || changeSet, applyResults: out.results, phase: 'done' })
     mutate(isNotebookKey)
   }
 
   const undo = async () => {
     if (!changeSet) return
-    setPhase('undoing')
-    setError('')
+    set({ phase: 'undoing', error: '' })
     try {
       const body = await undoAiChangeSet(changeSet.id)
-      setUndoBody(body)
-      if (body.changeSet) setChangeSet(body.changeSet)
-      setPhase('undone')
+      set({ undoBody: body, changeSet: body.changeSet || changeSet, phase: 'undone' })
       mutate(isNotebookKey)
     } catch (err) {
-      setError(plainReason(err, "Couldn't undo that. Nothing was changed. Try again."))
-      setPhase('done')
+      set({ error: plainReason(err, "Couldn't undo that. Nothing was changed. Try again."), phase: 'done' })
     }
   }
 
@@ -161,9 +151,10 @@ export function AiActionsPanel({ blockedNoteIds = null }) {
       })}
     </ul>
   )
-  const askAgain = <PlainButton onClick={() => { reset(); setRequest('') }}>Ask for something else</PlainButton>
+  const askAgain = <PlainButton onClick={() => { goingBack.current = true; put(NOTHING) }}>Ask for something else</PlainButton>
   const asked = changeSet && <p className={styles.asked}>You asked: “{changeSet.request}”</p>
-  const heading = (words) => <h3 ref={headingRef} tabIndex={-1} className={styles.heading}>{words}</h3>
+  // `data-ai-first`: where the keyboard goes when the window is opened on this part (NotebookAiPanel.jsx).
+  const heading = (words) => <h3 ref={headingRef} tabIndex={-1} className={styles.heading} data-ai-first="">{words}</h3>
 
   return (
     <div className={styles.part}>
@@ -171,6 +162,7 @@ export function AiActionsPanel({ blockedNoteIds = null }) {
         <form onSubmit={plan} className={styles.step}>
           <textarea
             ref={requestRef}
+            data-ai-first=""
             className={f.area}
             rows={3}
             maxLength={1000}
@@ -178,7 +170,7 @@ export function AiActionsPanel({ blockedNoteIds = null }) {
             placeholder={AI_ACTIONS_EXAMPLES[0]}
             aria-label="What should Notebook do?"
             aria-describedby={`${ids}-hint`}
-            onChange={(e) => setRequest(e.target.value)}
+            onChange={(e) => set({ request: e.target.value })}
             onKeyDown={onRequestKey}
             disabled={phase === 'planning'}
           />

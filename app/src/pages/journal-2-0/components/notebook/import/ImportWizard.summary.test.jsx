@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import ImportWizard from './ImportWizard'
-import { REPORT_TITLES, reportKind, whyNotSaved } from './ImportReport'
+import { REPORT_TITLES, reportKind, whyNotSaved } from './importWords'
 import { runImport } from '../../../lib/importer/commit'
 import { importNoticeText, MEDIA_RETRY_MAX_ATTEMPTS } from '../../../lib/importNoticeText'
 import { choicesOf, choose } from '../../../tabs/__tests__/menuDoors'
@@ -272,16 +272,109 @@ describe('ImportWizard — the report of what was kept, not copied, or not conne
     const dialog = await screen.findByRole('dialog', { name: 'Imported, with some left out' }, { timeout: 10000 })
     expect(within(dialog).getByText('Imported 1 note.')).toBeInTheDocument()
     const lost = within(dialog).getByRole('region', { name: 'Needs attention' })
-    expect(lost).toHaveTextContent('1 note not saved. The connection was lost while sending them.')
+    // Its answer never came: it may be in the Notebook, so nothing says that it is not.
+    expect(lost).toHaveTextContent('1 note may not be saved. The connection was lost while sending them.')
     expect(lost).toHaveTextContent('Importing the same files again tries only these. Nothing is added twice.')
     expect(within(lost).getByText('Lost one')).toBeInTheDocument()
     expect(dialog).not.toHaveTextContent(/fetch/)
     expect(within(dialog).getByRole('button', { name: 'Try the rest again' })).toBeInTheDocument()
   })
+
+  // ⚰️ "Nothing was imported" and "Nothing was added to your Notebook" stood there although the server may have saved
+  // every note: the answer is what got lost.
+  it.each([
+    ['the reply could not be read', 'They were sent, but the answer was lost, so some may be in your Notebook already.'],
+    ['Failed to fetch', 'The connection was lost while sending them.'],
+    ['HTTP 502', 'They were sent, but the answer was lost, so some may be in your Notebook already.'],
+  ])('an answer that got lost (%s) is not "nothing was imported"', async (reason, said) => {
+    runImport.mockResolvedValue(RESULT({
+      created: 0, outcomes: { 'file:hello.md': 'batch_failed' }, failedBatches: [{ batch: 1, notes: 1, reason }],
+    }))
+    await toPreview(undefined, { onShow: vi.fn() })
+    fireEvent.click(screen.getByRole('button', { name: IMPORT }))
+    const dialog = await screen.findByRole('dialog', { name: 'Import not finished' }, { timeout: 10000 })
+    expect(within(dialog).getByText(said)).toBeInTheDocument()
+    expect(dialog).not.toHaveTextContent(/Nothing was/)
+    expect(dialog).toHaveTextContent('Try again to finish it. Nothing is added twice.')
+    expect(within(within(dialog).getByRole('region', { name: 'These may be missing' })).getByText('Hello')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('list', { name: 'By folder' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeEnabled()
+  })
+})
+
+describe('the live charts put in from the report', () => {
+  let notes
+  let hold                                              // holds the next chart back until it is called
+  const chartsIn = (id) => notes[id].bodyJson.content.filter((n) => n.type === 'widgetEmbed').map((n) => n.attrs.params.symbol)
+  beforeEach(() => {
+    const body = (text) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+    notes = { 'id-a': { id: 'id-a', updatedAt: 'r1', bodyJson: body('NVDA and AMD') }, 'id-b': { id: 'id-b', updatedAt: 'r1', bodyJson: body('PLTR') } }
+    hold = null
+    const names = { 'id-a': ['NVDA', 'AMD'], 'id-b': ['PLTR'] }
+    vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+      const u = String(url)
+      if (u.endsWith('/import/check')) return new Response(JSON.stringify({ existing: {} }))
+      if (u.endsWith('/note-folders')) return new Response(JSON.stringify({ folders: [] }))
+      if (u.endsWith('/enrichment/scan')) {
+        const { noteIds } = JSON.parse(opts.body)
+        return new Response(JSON.stringify({ candidates: noteIds.map((id) => ({ id, title: id, tickers: names[id] })), scanned: noteIds.length }))
+      }
+      const [, id, embeds] = /\/api\/j2\/notes\/(id-[ab])(\/embeds)?$/.exec(u) || []
+      if (!id) return new Response(JSON.stringify({ ok: true }))
+      if (embeds) {
+        if (hold) await hold
+        notes[id].bodyJson.content.push({ type: 'widgetEmbed', attrs: JSON.parse(opts.body).attrs })
+      } else if (opts.method === 'PUT') notes[id].bodyJson = JSON.parse(opts.body).bodyJson
+      return new Response(JSON.stringify({ note: notes[id] }))
+    }))
+    runImport.mockReset()
+    runImport.mockResolvedValueOnce(RESULT({
+      created: 1, outcomes: { 'file:a.md': 'created', 'file:b.md': 'batch_failed' }, importedNoteIds: ['id-a'],
+      failedBatches: [{ batch: 2, notes: 1, reason: 'HTTP 503' }],
+    })).mockResolvedValueOnce(RESULT({
+      created: 1, skipped: 1, outcomes: { 'file:a.md': 'skipped', 'file:b.md': 'created' }, importedNoteIds: ['id-b'],
+    }))
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  // ⚰️ The report said "You can undo this until you close this window", and "Try the rest again" in that window threw
+  // the Undo away.
+  it('can still be undone after "Try the rest again", together with those of the second run', async () => {
+    await toPreview([mdFile('a.md'), mdFile('b.md')])
+    fireEvent.click(screen.getByRole('button', { name: IMPORT }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add live charts' }, { timeout: 10000 }))
+    await screen.findByRole('region', { name: 'Added 2 live charts to 1 note' })
+    expect(chartsIn('id-a')).toEqual(['NVDA', 'AMD'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try the rest again' }))
+    await screen.findByRole('dialog', { name: 'Import complete' }, { timeout: 10000 })
+    expect(screen.getByRole('region', { name: 'Added 2 live charts to 1 note' })).toBeInTheDocument()
+    expect(screen.getByTestId('enrich-undo-window')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add live charts' }))
+    await screen.findByRole('region', { name: 'Added 3 live charts to 2 notes' })
+    expect(screen.queryByRole('button', { name: 'Add live charts' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByText('Undone. The charts are out of your notes again.')
+    expect([chartsIn('id-a'), chartsIn('id-b')]).toEqual([[], []])
+  })
+
+  it('while they are being put in, the import cannot be started again', async () => {
+    let go
+    hold = new Promise((resolve) => { go = resolve })
+    await toPreview([mdFile('a.md'), mdFile('b.md')])
+    fireEvent.click(screen.getByRole('button', { name: IMPORT }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add live charts' }, { timeout: 10000 }))
+    expect(await screen.findByText('Adding charts: 0 of 2…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try the rest again' })).toBeDisabled()
+    go()
+    await screen.findByRole('region', { name: 'Added 2 live charts to 1 note' })
+    expect(screen.getByRole('button', { name: 'Try the rest again' })).toBeEnabled()
+  })
 })
 
 describe('the verdict and the reasons, one rule each', () => {
-  it('reportKind: stopped, done, partly, failed, nothing', () => {
+  it('reportKind: stopped, done, partly, failed, unsure, nothing', () => {
     expect(reportKind({ stopped: true, outcomes: { a: 'batch_failed' } }, 3)).toBe('stopped')
     expect(reportKind({ outcomes: { a: 'created' }, failures: [], failedBatches: [] }, 1)).toBe('done')
     expect(reportKind({ outcomes: { a: 'created', b: 'failed' } }, 1)).toBe('partly')
@@ -289,6 +382,11 @@ describe('the verdict and the reasons, one rule each', () => {
     expect(reportKind({ outcomes: {}, failures: [{ name: 'a' }] }, 0)).toBe('failed')
     expect(reportKind({ outcomes: { a: 'skipped' }, failures: [], failedBatches: [] }, 0)).toBe('nothing')
     expect(REPORT_TITLES.failed).toBe('Nothing was imported')
+    // Only the server's own refusals say that nothing was saved. One group without an answer, and nobody knows.
+    const after = (...reasons) => reportKind({ outcomes: { a: 'batch_failed' }, failedBatches: reasons.map((reason) => ({ reason })) }, 0)
+    expect(['HTTP 400: no', 'HTTP 413', 'HTTP 429', 'HTTP 500', 'HTTP 503: the database is busy'].map((r) => after(r))).toEqual(Array(5).fill('failed'))
+    expect(['the reply could not be read', 'Failed to fetch', '', 'HTTP 502', 'HTTP 504', 'HTTP 524'].map((r) => after(r))).toEqual(Array(6).fill('unsure'))
+    expect(after('HTTP 503', 'Failed to fetch')).toBe('unsure')
   })
 
   it('whyNotSaved never repeats a code or a browser\'s own words; a refusal written for the member is kept', () => {

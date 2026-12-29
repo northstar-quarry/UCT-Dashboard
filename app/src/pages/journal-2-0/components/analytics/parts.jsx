@@ -7,6 +7,7 @@ import { Children, Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import { WORDING } from '../../lib/sampleSize'
+import { watchSize } from '../../lib/watchers'
 import { inside, sentence, tooFew, toneOf } from './partWords'
 import s from './parts.module.css'
 
@@ -51,12 +52,7 @@ function evenRows(dl) {
 export function Figures({ children }) {
   const box = useRef(null)
   useLayoutEffect(() => { evenRows(box.current) })
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const seen = new ResizeObserver(() => evenRows(box.current))
-    seen.observe(box.current.parentElement)
-    return () => seen.disconnect()
-  }, [])
+  useEffect(() => watchSize(box.current.parentElement, () => evenRows(box.current)), [])
   const all = Children.toArray(children).map((f) => f.props || {})
   const lead = all.some((f) => f.lead) ? 1 : 0
   const short = all.every((f) => f.lead || (`${f.label}`.length <= 16 && `${f.value}`.length <= 12))
@@ -97,19 +93,16 @@ function useNarrow(box, columns) {
   const [narrow, setNarrow] = useState(null)
   const need = 120 + columns.slice(1).reduce((sum, c) => sum + (c.bar ? 190 : 76), 0)
   useEffect(() => {
-    if (!box.current || typeof ResizeObserver === 'undefined') return undefined
+    if (!box.current) return undefined
     const table = box.current.firstElementChild
     let least = need
-    const seen = new ResizeObserver(() => {
+    return watchSize([box.current, table], () => {
       const w = box.current?.clientWidth
       if (!w) return
       // Its words can need more room than the number of columns says.
       if (!table.dataset.narrow && table.offsetWidth > w + 1) least = table.offsetWidth
       setNarrow(w >= least ? null : w < PHONE ? 'phone' : 'card')
     })
-    seen.observe(box.current)
-    seen.observe(table)
-    return () => seen.disconnect()
   }, [box, need])
   return narrow
 }
@@ -117,10 +110,10 @@ function useNarrow(box, columns) {
 const SHORT = 26   // a name up to this long stays on one line where the columns stand side by side
 
 /**
- * Rows that compare. `columns`: `{ key, label, cell(row), main?, bar?(row), sign?(row), money?, extra?, blank? }`. The first
+ * Rows that compare. `columns`: `{ key, label, cell(row), main?, bar?(row), sign?(row), money?, extra?, blank?, text? }`. The first
  * column is the row's name; `main` is its result (it stays beside the name on a narrow card); `bar` gives the number its bar
  * shows, on the scale of all rows, or of `scale` where two lists must compare; `extra` is left out on a phone, where the row
- * has another way to it; `blank` keeps the column's name for a screen reader.
+ * has another way to it; `blank` keeps the column's name for a screen reader; `text`: words, which begin at the left.
  * `noteOf(row)`: quiet words under the name; `lineOf(row)`: a longer remark, on a line of its own under the row.
  * `countOf(row)`: how many trades the row stands on; too few is said under its name, and its figures (not its result, which
  * is a fact) go quiet.
@@ -137,7 +130,7 @@ export function StatTable({ label, columns, rows, keyOf, noteOf, lineOf, countOf
     <div ref={box} className={s.tableBox}>
       <table className={s.table} aria-label={label} data-narrow={narrow || undefined} data-many={columns.length > 5 || undefined}>
         <thead>
-          <tr>{columns.map((c) => <th key={c.key} scope="col">{c.blank ? <span className="sr-only">{c.label}</span> : c.label}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c.key} scope="col" data-text={c.text || undefined}>{c.blank ? <span className="sr-only">{c.label}</span> : c.label}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r) => {
@@ -161,7 +154,7 @@ export function StatTable({ label, columns, rows, keyOf, noteOf, lineOf, countOf
                     const said = c.cell(r)
                     const value = <span className={s.value} data-tone={toneOf(c.sign?.(r))} data-private={c.money || undefined}>{said}</span>
                     return (
-                      <td key={c.key} data-unknown={(!c.main && said === '—') || undefined} data-label={c.blank ? undefined : c.label} data-main={c.main || undefined} data-bar={c.bar ? '' : undefined} data-extra={c.extra || undefined}>
+                      <td key={c.key} data-unknown={(!c.main && said === '—') || undefined} data-label={c.blank ? undefined : c.label} data-text={c.text || undefined} data-main={c.main || undefined} data-bar={c.bar ? '' : undefined} data-extra={c.extra || undefined}>
                         {c.bar ? <span className={s.barCell}><Bar value={c.bar(r)} low={low} high={high} />{value}</span> : value}
                       </td>
                     )

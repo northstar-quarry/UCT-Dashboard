@@ -1,6 +1,6 @@
-// What comes before a board, only when there is something to say: a trading lock on any board, once the offer of the
-// simpler set of boards (boardModel.tidied), and on the Today board the first steps of a member with no trades, what could
-// not be read, and the first edge report.
+// What comes before a board, only when there is something to say: a trading lock and what could not be read on any board,
+// once the offer of the simpler set of boards (boardModel.tidied), and on the Today board the first steps of a member with
+// no trades and the first edge report.
 import { Suspense, useEffect, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import usePreferences from '../../../hooks/usePreferences'
@@ -18,7 +18,20 @@ export const REPORT_READY = 'Your first edge report is ready: what your trades a
 const FirstEdgeReport = lazyChunk(() => import('../components/onboarding/FirstEdgeReport'))
 const ImportCsvModal = lazyChunk(() => import('../components/ImportCsvModal'))
 
-function TodayLead({ accountId, onLogTrade, onKnown }) {
+/** What could not be read: one sentence with one "Try again" for all of it. A refusal that says why ("Busy right now…",
+ *  useBoardData.js) keeps its words, in a line of its own. */
+function Unread({ list }) {
+  const failed = list.filter((f) => f?.error)
+  const plain = failed.filter((f) => !f.error.reason)
+  return (
+    <>
+      <LoadFailed failures={plain} />
+      {failed.filter((f) => f.error.reason).map((f) => <LoadFailed key={f.what} failures={[f]} sentence={f.error.reason} />)}
+    </>
+  )
+}
+
+function TodayLead({ accountId, onLogTrade, onKnown, unread }) {
   const { zeroData, isLoading, failed, failures } = useTodayState()
   const { show, dismiss } = useFirstReport()
   const { prefs, setPref } = usePreferences()
@@ -28,34 +41,35 @@ function TodayLead({ accountId, onLogTrade, onKnown }) {
   // What there is to say is known, or has changed (closed, read): the room held for it becomes its own height again.
   const says = isLoading ? null : failed ? 'failed' : show ? (reading ? 'report' : 'ready') : zeroData && !onboardingDismissed(prefs) ? 'steps' : ''
   useEffect(() => { if (says !== null) onKnown?.() }, [says, onKnown])
-  if (isLoading) return null
-  if (failed) return <div><LoadFailed failures={failures} /></div>
-  // One line until it is asked for: the report is longer than the screen, and the board is what they came for.
-  if (show && !reading) {
-    return (
-      <div className={s.leadLine} role="region" aria-label="First edge report">
-        <span>{REPORT_READY}</span>
-        <button type="button" className={s.btn} onClick={() => setReading(true)}>Read it</button>
-        <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Close" onClick={dismiss}><UIcon name="x" size={14} gold={false} /></button>
-      </div>
-    )
-  }
-  if (show) return <div><Suspense fallback={null}><FirstEdgeReport accountId={accountId} onDismiss={dismiss} /></Suspense></div>
-  if (!zeroData || onboardingDismissed(prefs)) return null
   return (
-    <div>
-      <TodayZeroCompact onImport={() => setImporting(true)} onLogTrade={onLogTrade} onDismiss={() => setPref('journal_onboarding_dismissed', '1')} />
-      {importing && (
-        <Suspense fallback={null}>
-          <ImportCsvModal onClose={() => setImporting(false)} onConfirmed={() => { setImporting(false); invalidateJournal(mutate) }} />
-        </Suspense>
+    <>
+      <Unread list={failed ? [...failures, unread] : [unread]} />
+      {/* One line until it is asked for: the report is longer than the screen, and the board is what they came for. */}
+      {says === 'ready' && (
+        <div className={s.leadLine} role="region" aria-label="First edge report">
+          <span>{REPORT_READY}</span>
+          <button type="button" className={s.btn} onClick={() => setReading(true)}>Read it</button>
+          <button type="button" className={s.wBtn} style={{ opacity: 1 }} aria-label="Close" onClick={dismiss}><UIcon name="x" size={14} gold={false} /></button>
+        </div>
       )}
-    </div>
+      {says === 'report' && <div><Suspense fallback={null}><FirstEdgeReport accountId={accountId} onDismiss={dismiss} /></Suspense></div>}
+      {says === 'steps' && (
+        <div>
+          <TodayZeroCompact onImport={() => setImporting(true)} onLogTrade={onLogTrade} onDismiss={() => setPref('journal_onboarding_dismissed', '1')} />
+          {importing && (
+            <Suspense fallback={null}>
+              <ImportCsvModal onClose={() => setImporting(false)} onConfirmed={() => { setImporting(false); invalidateJournal(mutate) }} />
+            </Suspense>
+          )}
+        </div>
+      )}
+    </>
   )
 }
 
 export const NEW_BOARDS = 'Today, Calendar and Performance have a simpler layout. Your own versions stay, after the new ones.'
-export default function BoardLead({ accountId, today, onLogTrade, onKnown, offer = false, onTake, onKeep }) {
+/** `unread`: the board's own figures, when their one request failed: `{ what, error, retry, stale }`. */
+export default function BoardLead({ accountId, today, onLogTrade, onKnown, unread = null, offer = false, onTake, onKeep }) {
   return (
     <>
       <DisciplineLockStrip accountId={accountId} />
@@ -66,7 +80,7 @@ export default function BoardLead({ accountId, today, onLogTrade, onKnown, offer
           <button type="button" className={s.quiet} onClick={onKeep}>Keep mine</button>
         </div>
       )}
-      {today && <TodayLead accountId={accountId} onLogTrade={onLogTrade} onKnown={onKnown} />}
+      {today ? <TodayLead accountId={accountId} onLogTrade={onLogTrade} onKnown={onKnown} unread={unread} /> : <Unread list={[unread]} />}
     </>
   )
 }

@@ -67,12 +67,91 @@ def test_shares_and_options_net_of_fees_on_the_day_they_were_closed(db_conn, acc
     _share(db_conn, acc, d, 100, fees=3)
     _option(db_conn, acc, d, 2.5)
     _share(db_conn, acc, d - timedelta(days=1), -40)
-    _share(db_conn, acc, d, 5000, excluded=1)          # left out of the statistics: left out here
+    _share(db_conn, acc, d, 5000, excluded=1)          # left out of the statistics: left out here, but it was made
     rows = closed_results(db_conn, "u_res", acc)
     assert [(r["day"], round(r["net"], 2), r["result"]) for r in rows] == [
         ("2026-11-03", -40, "Loss"), ("2026-11-04", 97, "Win"), ("2026-11-04", 48, "Win")]
-    assert day_net(db_conn, "u_res", acc, "2026-11-04") == pytest.approx(145)
+    assert day_net(db_conn, "u_res", acc, "2026-11-04") == pytest.approx(5145)
     assert closed_results(db_conn, "u_res", acc, since="2026-11-04") == rows[1:]
+
+
+def test_a_loss_limit_counts_a_loss_left_out_of_the_statistics(db_conn, acc):
+    """Leaving a loss out of the statistics by hand does not bring the money back (ruling W10-R33); a data error never took it."""
+    st = accounts.get_account_settings("u_res", acc, conn=db_conn)
+    accounts.upsert_account_settings("u_res", acc, {**st, "accountSize": 10_000, "dailyLossLimitPct": 1}, conn=db_conn)
+    today = _today()
+    by_hand, error = _share(db_conn, acc, today, -120, excluded=1), _share(db_conn, acc, today, -5000, excluded=1)
+    db_conn.execute("UPDATE j2_trades SET analytics_excluded_reason = 'manual' WHERE id = ?", (by_hand,))
+    db_conn.execute("UPDATE j2_trades SET analytics_excluded_reason = 'phantom_short' WHERE id = ?", (error,))
+    db_conn.commit()
+    assert closed_results(db_conn, "u_res", acc) == []
+    assert day_net(db_conn, "u_res", acc, today.isoformat()) == -120
+    assert [r["type"] for r in discipline.compute_discipline_state("u_res", acc, conn=db_conn)["reasons"]] == ["daily_loss"]
+    db_conn.execute("UPDATE j2_trades SET analytics_excluded_reason = NULL WHERE id = ?", (by_hand,))
+    assert day_net(db_conn, "u_res", acc, today.isoformat()) == -120, "no reason recorded: by hand"
+
+
+def test_the_pause_after_a_loss_passes_over_a_data_error_and_nothing_else(db_conn, acc):
+    """A wrong row of the broker's took no money, so it starts no pause; a loss the member left out by hand did."""
+    today = _today()
+    real, error = _share(db_conn, acc, today - timedelta(days=2), -10), _share(db_conn, acc, today, -5000, excluded=1)
+    db_conn.execute("UPDATE j2_trades SET analytics_excluded_reason = 'phantom_short' WHERE id = ?", (error,))
+    db_conn.commit()
+    when = {r["id"]: r["exit_date"] for r in db_conn.execute("SELECT id, exit_date FROM j2_trades")}
+    assert newest_loss_at(db_conn, "u_res", acc) == when[real]
+    db_conn.execute("UPDATE j2_trades SET analytics_excluded_reason = 'manual' WHERE id = ?", (error,))
+    assert newest_loss_at(db_conn, "u_res", acc) == when[error]
+
+
+def _limits(db_conn, acc, **more):
+    st = accounts.get_account_settings("u_res", acc, conn=db_conn)
+    accounts.upsert_account_settings("u_res", acc, {**st, "accountSize": 10_000, **more}, conn=db_conn)
+
+
+@pytest.mark.parametrize("scope, rule", [("own", "daily_loss_approach"), ("_all_", "portfolio_daily_loss")])
+def test_compass_warns_of_the_loss_the_limit_counts(db_conn, acc, scope, rule):
+    """75% of a 1% limit on $10,000: a share trade that lost $30 with $6 of fees, and an option that lost $52."""
+    from api.services.journal_two import interventions
+    _limits(db_conn, acc, dailyLossLimitPct=1)
+    _share(db_conn, acc, _today(), -30, fees=6)
+    where = acc if scope == "own" else scope
+    assert interventions.evaluate_interventions(user_id="u_res", account_id=where, conn=db_conn) == []
+    _option(db_conn, acc, _today(), 1.5)
+    [said] = [i for i in interventions.evaluate_interventions(user_id="u_res", account_id=where, conn=db_conn) if i["rule"] == rule]
+    assert "$88" in said["message"]
+
+
+def test_compass_counts_losses_in_a_row_among_what_has_a_time(db_conn, acc):
+    """An option closed with its date only is stored at noon: it neither breaks a row of losses nor makes one."""
+    from api.services.journal_two import interventions
+    noon = datetime.now(ET).replace(hour=12, minute=0, second=0, microsecond=0)
+    rules = lambda: {i["rule"] for i in interventions.evaluate_interventions(user_id="u_res", account_id=acc, conn=db_conn)}
+    for minutes in (-60, 60):
+        _share(db_conn, acc, _today(), -10, at=(noon + timedelta(minutes=minutes)).astimezone(timezone.utc).isoformat())
+    _option(db_conn, acc, _today(), 1.0)
+    assert "loss_streak" not in rules(), "two losses with a time, one without"
+    _option(db_conn, acc, _today(), 3.0)
+    _share(db_conn, acc, _today(), -10, at=(noon + timedelta(minutes=90)).astimezone(timezone.utc).isoformat())
+    assert "loss_streak" in rules(), "a win without a time does not end it"
+
+
+def test_compass_knows_the_pause_after_an_options_loss(db_conn, acc):
+    from api.services.journal_two import interventions
+    _limits(db_conn, acc, coolingOffMinutesAfterLoss=30)
+    sid = _option(db_conn, acc, _today(), 1.0)
+    rules = lambda: {i["rule"] for i in interventions.evaluate_interventions(user_id="u_res", account_id=acc, conn=db_conn)}
+    assert "cooling_off_active" not in rules()
+    db_conn.execute("UPDATE j2_option_strategies SET closed_at = ? WHERE id = ?", ((datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(), sid))
+    db_conn.commit()
+    assert "cooling_off_active" in rules()
+
+
+def test_the_check_before_a_trade_counts_what_the_limit_counts(db_conn, acc):
+    from api.services.journal_two import pre_trade_verdict
+    _limits(db_conn, acc, dailyLossLimitPct=1)
+    _option(db_conn, acc, _today(), 0.5)
+    said = pre_trade_verdict._hard_checks(user_id="u_res", account_id=acc, params={"symbol": "NVDA"}, conn=db_conn)
+    assert said["hard_check_failed"] == "daily_loss_limit_breach" and "$152" in said["paragraph"]
 
 
 def test_the_filter_is_the_trade_logs_own(db_conn, acc):

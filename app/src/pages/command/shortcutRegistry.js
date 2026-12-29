@@ -260,6 +260,13 @@ export const SHORTCUTS = Object.freeze([
       + 'the page. Window capture, stops propagation when it acts. Before it, a menu closed only when the pointer left it.',
   }),
   decl({
+    id: 'chartWidget.menuEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the right-click menu of a chart on a board. Bound only while it is open; it acts only when no '
+      + 'layer is open above the menu. Window capture, stops propagation when it acts.',
+  }),
+  decl({
     // c705ca4fe3 (breadth line style editor) added this raw on document; migrated here (master-red5 follow-up)
     id: 'breadth.lineStyleEscape',
     chord: { keys: ['Escape'] },
@@ -696,7 +703,7 @@ const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
 const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
-  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape', 'workspace.toolbarMenuEscape']
+  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape', 'workspace.toolbarMenuEscape', 'chartWidget.menuEscape']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -714,6 +721,7 @@ const SURFACE_WHAT = {
   'chartIq.markCardEscape': 'The pinned Chart IQ mark card closes on it.',
   'widgetSettings.windowEscape': 'The Charts Widget settings window closes on it (or a text field in it blurs).',
   'workspace.toolbarMenuEscape': 'The open Charts toolbar menu (Add widget, layouts, Tools, Sync) closes on it.',
+  'chartWidget.menuEscape': 'The open right-click menu of a chart on a board closes on it.',
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([

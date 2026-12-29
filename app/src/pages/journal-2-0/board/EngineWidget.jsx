@@ -31,6 +31,7 @@ import { keepSide, KEPT_NONE } from './keepSide'
 import { isTradeList, tradeOfRow } from './oneTrade'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import { useBoardPick } from '../lib/boardChart'
+import { watchSize } from '../lib/watchers'
 import s from './Board.module.css'
 
 const ASKS = 'log a trade.'
@@ -83,7 +84,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
   useEffect(() => {
     const inner = wrap.current
     const body = inner?.parentElement
-    if (!body || typeof ResizeObserver !== 'function') return undefined
+    if (!body) return undefined
     const read = () => {
       const tall = body.clientHeight
       setShort(tall > 0 && tall < SHORT_BODY ? (tall < SHORT_TWO_LINES ? 'one' : 'two') : null)
@@ -95,10 +96,8 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
       const next = lineRoom(body.clientHeight, [Math.ceil(extent)], svg.getBoundingClientRect().height)
       setRoom((prev) => (Math.abs(prev - next) < TALL_STEP ? prev : next))
     }
-    const ro = new ResizeObserver(read)
-    ro.observe(body)
     read()
-    return () => ro.disconnect()
+    return watchSize(body, read)
   }, [card])
   useEffect(() => {
     if (drill || !refocus.current) return

@@ -15,6 +15,7 @@ vi.mock('../../../../hooks/useBreakpoint', async (original) => ({ ...(await orig
 import NotebookAiPanel, { AiActionsSlot, AI_ACTIONS_LOADING, AI_ACTIONS_UNAVAILABLE, aiActionsLoaders, aiActionsModule } from './NotebookAiPanel'
 import { RELOAD_TO_RECOVER, pageReload } from '../../lib/heldModule'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
+import { forgetOutliving } from '../../hooks/useOutliving'
 
 const REAL = { ...aiActionsLoaders }
 const wrap = (node) => <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{node}</SWRConfig>
@@ -23,6 +24,7 @@ const request = () => screen.queryByRole('textbox', { name: 'What should Noteboo
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 
 beforeEach(() => {
+  forgetOutliving()
   aiActionsModule.resetForTests()
   screenSize.touch = false
   latchNotebookFlags({ notebook_ai_actions_enabled: true })
@@ -136,6 +138,33 @@ describe("the notes list's AI window", () => {
     expect(ask).toHaveValue('What did I write about NVDA?')
     fireEvent.click(screen.getByRole('tab', { name: 'Change notes' }))
     expect(request()).toHaveValue('tag my NVDA notes')
+  })
+
+  // ⚰️ Escape is one key away while typing here, and it threw away what both parts held.
+  it.each([['a computer', false], ['a phone or tablet', true]])('closed and opened again, both parts are as they were, and the keyboard stands in the open one (%s)', async (_, touch) => {
+    screenSize.touch = touch
+    await act(async () => { await aiActionsModule.warm() })
+    const panel = (open, asked = 0) => wrap(<NotebookAiPanel id="ai" open={open} asked={asked} onClose={vi.fn()} onOpenNote={vi.fn()} />)
+    const { rerender, container } = render(panel(true))
+    const ask = () => screen.getByRole('textbox', { name: 'Your question about My Notebook' })
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Your question about My Notebook' }), { target: { value: 'What did I write about NVDA?' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Change notes' }))
+    fireEvent.change(request(), { target: { value: 'tag my NVDA notes' } })
+
+    rerender(panel(false))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(container.textContent).toBe('')
+
+    rerender(panel(true))
+    expect(screen.getByRole('tab', { name: 'Change notes' })).toHaveAttribute('aria-selected', 'true')
+    expect(request()).toHaveValue('tag my NVDA notes')
+    await waitFor(() => expect(document.activeElement).toBe(request()))
+    // "Ask your Notebook" opens it on the question, whatever it showed last.
+    rerender(panel(false, 1))
+    rerender(panel(true, 1))
+    expect(screen.getByRole('tab', { name: 'Ask all notes' })).toHaveAttribute('aria-selected', 'true')
+    expect(ask()).toHaveValue('What did I write about NVDA?')
+    await waitFor(() => expect(document.activeElement).toBe(ask()))
   })
 
   it('with "Change notes" switched off it is one part with its name, and nothing of the other is fetched', async () => {

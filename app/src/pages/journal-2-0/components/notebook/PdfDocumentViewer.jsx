@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { pdfjsLib, loadPdfDocument } from '../../lib/pdfjs'
 import LoadFailed from '../LoadFailed'
+import { watchSize } from '../../lib/watchers'
 import ScannedTextPanel from './ScannedTextPanel'
 import styles from './PdfDocumentViewer.module.css'
 
@@ -75,12 +76,10 @@ const PdfDocumentViewer = forwardRef(function PdfDocumentViewer(
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return undefined
-    const ro = new ResizeObserver((entries) => {
+    return watchSize(el, (entries) => {
       const w = entries[0]?.contentRect?.width
       if (w) setContainerWidth(Math.max(280, w - 32))
     })
-    ro.observe(el)
-    return () => ro.disconnect()
   }, [])
 
   // Fit-to-width, but CAPPED. Found live in the browser: the preview Sheet

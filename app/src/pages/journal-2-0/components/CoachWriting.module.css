@@ -55,7 +55,9 @@ ul.list { list-style-type: disc; }
 .act:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
 .act[data-main] { background: var(--set-soft-top); color: var(--set-bright); }
 .act[data-main]:hover:not(:disabled) { background: var(--set-soft-top-hi); }
-.act[data-main='danger'] { color: var(--set-bad); }
+.act[data-main='danger'], .act[data-main='danger']:hover:not(:disabled) { color: var(--set-bad); }
+.act[data-main='danger'] { background: var(--set-bad-soft); }
+.act[data-main='danger']:hover:not(:disabled) { background: var(--set-bad-soft-hi); }
 .act:disabled { color: var(--set-faint); cursor: default; }
 .thumbs .act { min-width: 28px; padding: 0 6px; background: none; color: var(--set-faint); }
 .thumbs .act:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
@@ -66,11 +68,14 @@ ul.list { list-style-type: disc; }
 .look { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--set-dim); font: inherit; cursor: pointer; }
 .look:hover, .look[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
 .found { flex: 1 0 100%; margin: 4px 0 6px; }
-/* What it asks before it changes something. */
-.ask { max-width: 72ch; margin: 14px 0; padding: 12px 14px; border-radius: 9px; background: var(--set-soft); }
+.look, .found { scroll-margin-block: 8px; }
+.found dl + :is(div, p, ul) { margin-top: 10px; }
+/* What it asks before it changes something. On a ground of its own, so that the red words of a risky "yes" can be read. */
+.ask { max-width: 72ch; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--set-line); border-radius: 9px; background: var(--set-panel); }
 .what { margin-bottom: 10px; color: var(--set-bright); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.whole { max-height: 260px; margin-bottom: 12px; padding: 10px 0; border-block: 1px solid var(--set-line); color: var(--set-text); font-size: 13px; overflow-y: auto; overflow-wrap: anywhere; }
 
-.act:focus-visible, .look:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.act:focus-visible, .look:focus-visible, .whole:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 @media (max-width: 1024px) {
   .act, .look { min-height: var(--tap-min, 44px); }

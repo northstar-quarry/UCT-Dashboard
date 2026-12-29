@@ -243,6 +243,7 @@ describe('the Mine group (wave 8 on)', () => {
       [503, { detail: { code: 'busy', message: 'x' } }, FAILURE_COPY.busy],
       [402, {}, FAILURE_COPY.paid],
       [429, { detail: { code: 'daily_cap', message: 'x' } }, FAILURE_COPY.daily_cap],
+      [500, {}, 'Win rate by hour could not be loaded just now, so nothing was added.'],
     ]) {
       __resetBuilt()
       installNet({ run: () => json(status, body) })

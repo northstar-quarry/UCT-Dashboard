@@ -153,6 +153,17 @@ describe('what Compass wrote, on a board', () => {
     expect(await screen.findByText(WORDS.quiet)).toBeTruthy()
   })
 
+  it('"You did not trade today" is said once: it is not still there when the member comes back after a trade', async () => {
+    day.value = hook('recaps', [], { generate: vi.fn(() => Promise.resolve({ skipped: true })) })
+    const a = draw(<DayRecap accountId="acc-9" />)
+    fireEvent.click(screen.getByRole('button', { name: WORDS.writeDay }))
+    expect(await screen.findByText(WORDS.quiet)).toBeTruthy()
+    a.unmount()
+    draw(<DayRecap accountId="acc-9" />)
+    expect(screen.queryByText(WORDS.quiet)).toBeNull()
+    expect(screen.getByRole('button', { name: WORDS.writeDay }).disabled).toBe(false)
+  })
+
   it.each([
     [403, 'Compass is turned off for this account. Turn it on in the menu at the top, under Account settings.'],
     [429, 'You have used today’s rewrites. There are more after midnight, New York time.'],

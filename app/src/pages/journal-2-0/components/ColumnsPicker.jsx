@@ -48,7 +48,7 @@ export default function ColumnsPicker({ opener, columns, hiddenKeys, noRoom = []
       top: `${top}px`,
       right: `${Math.max(GAP, Math.min(win.innerWidth - from.right, win.innerWidth - GAP - el.offsetWidth))}px`,
       maxHeight: `${win.innerHeight - GAP - top}px`,
-      visibility: 'visible',
+      opacity: 1,
     })
   }, [opener, doc])
   useLayoutEffect(place, [place])
@@ -87,7 +87,7 @@ export default function ColumnsPicker({ opener, columns, hiddenKeys, noRoom = []
   })
 
   return createPortal(
-    <div ref={box} className={c.box} role="dialog" aria-label="Column visibility and order" data-journal-window="" style={{ visibility: 'hidden' }} onKeyDown={onKeyDown}>
+    <div ref={box} className={c.box} role="dialog" aria-label="Column visibility and order" data-journal-window="" style={{ opacity: 0 }} onKeyDown={onKeyDown}>
       <div className={c.head}>
         <span className={c.title}>Columns</span>
         <button type="button" className={c.reset} onClick={onReset}>Reset</button>

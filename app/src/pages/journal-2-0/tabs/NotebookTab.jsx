@@ -1074,8 +1074,6 @@ export default function NotebookTab() {
           : tag ? `Notes tagged ${tag}`
             : folderId ? 'Notes in this folder'
               : 'All notes'
-  // "Select" above the list, on touch (where nothing hovers): the notes show their tick boxes and a press ticks one.
-  const [picking, setPicking] = useState(false)
   // S11 (audit 2026-11-05): the view LIVES in the address. `?view=board` opens the board, the View
   // menu writes the mode it picks back here (`chooseViewMode`), and a reload or Back opens the same view
   // again. ⚰️ This used to be a one-shot instruction, applied then rewritten to `?view=all`, so a reload
@@ -1637,13 +1635,24 @@ export default function NotebookTab() {
   const selectionOn = !noteId && !isToday && (isShelfView || viewMode === 'list' || viewMode === 'table')
   const visibleIds = useMemo(() => (selectionOn ? notes.map((n) => n.id) : []), [selectionOn, notes])
   const selection = useNoteSelection(visibleIds)
-  // Touch only (the CSS): how many notes, and "Select", which shows the tick boxes of the list and the table. A pointer
-  // gets a note's tick box by hovering it. The selection's own bar takes its place while anything is selected.
+  // A different folder / tag / view / mode is a different set of notes: the
+  // old selection must not ride along into it.
+  const selectionContext = [
+    folderId, tag, activeView?.id, tickerFilter, viewMode, isTrashView, noteId,
+    JSON.stringify(propertyFilter || null),
+  ].join('|')
+  // "Select": the notes show their tick boxes and a press ticks one. It is on in the list it was pressed in and goes with
+  // it, as the selection does; "Move notes…" (`next`) turns it on in the list it leads to.
+  const [pick, setPick] = useState(null)
+  if (pick && pick.list !== selectionContext) setPick(pick.next ? { list: selectionContext } : null)
+  const picking = pick !== null
+  // How many notes, and "Select", where nothing hovers (the CSS): a pointer gets a note's tick box by hovering it. While it
+  // is on, its "Done" stands there for everybody. The selection's own bar takes its place while anything is selected.
   const pickBar = selectionOn && selection.count === 0 && (
-    <div className={styles.pickBar} data-list-pick="">
+    <div className={styles.pickBar} data-list-pick="" data-on={picking || undefined}>
       <span>{total ?? notes.length} note{(total ?? notes.length) === 1 ? '' : 's'}</span>
       <button type="button" className={styles.pickBtn} aria-pressed={picking}
-        onClick={() => setPicking(!picking)}>
+        onClick={() => setPick(picking ? null : { list: selectionContext })}>
         {picking ? 'Done' : 'Select'}
       </button>
     </div>
@@ -1684,20 +1693,15 @@ export default function NotebookTab() {
     [tagTree, tagCounts],
   )
 
-  // A different folder / tag / view / mode is a different set of notes: the
-  // old selection must not ride along into it.
-  const selectionContext = [
-    folderId, tag, activeView?.id, tickerFilter, viewMode, isTrashView, noteId,
-    JSON.stringify(propertyFilter || null),
-  ].join('|')
   const clearSelection = selection.clear
   useEffect(() => { clearSelection() }, [selectionContext, clearSelection])
 
-  // Esc clears the selection — unless something else owns Esc right now: an
-  // open dialog, the command palette (it marks its Esc handled), or a text
-  // field (Esc there means "stop typing", not "forget my selection").
+  // Esc clears the selection, and ends "Select" — unless something else owns
+  // Esc right now: an open dialog, the command palette (it marks its Esc
+  // handled), or a text field (Esc there means "stop typing", not "forget my
+  // selection").
   useEffect(() => {
-    if (!selection.count) return undefined
+    if (!selection.count && !picking) return undefined
     const onKey = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const t = e.target
@@ -1710,11 +1714,12 @@ export default function NotebookTab() {
       // never to <body>.
       const fromBar = Boolean(t && t.closest && t.closest('[data-bulk-bar]'))
       clearSelection()
+      setPick(null)
       if (fromBar) paneHeadingRef.current?.focus()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [selection.count, clearSelection])
+  }, [selection.count, picking, clearSelection])
 
   // 13Q-5: Ctrl+Alt+B jumps focus straight into the bulk-action bar once a selection exists (the bar sits above the
   // whole list, so from a just-ticked row it was well over a hundred Tab presses away). It lands on the bar's first
@@ -1885,7 +1890,7 @@ export default function NotebookTab() {
           : { message, tone })
       }
       // Each of these takes the selected notes OUT of the view they were chosen in.
-      if (['trash', 'restore', 'archive', 'unarchive'].includes(op)) clearSelection()
+      if (['trash', 'restore', 'archive', 'unarchive'].includes(op)) { clearSelection(); setPick(null) }
       afterBulkWrite(op, changedIds)
     } catch (e) {
       console.error('[notebook] bulk action failed', e)
@@ -2362,22 +2367,25 @@ export default function NotebookTab() {
   useEffect(() => whenIdle(warmNoteBatch), [])
   const selecting = selection.selectedIds.length > 0
   useEffect(() => { if (selecting) warmNoteBatch() }, [selecting])
-  const [aiOpen, setAiOpen] = useState(false)
+  // `used`: opened once, and from then on it stays in the list while it is closed, so that what was asked in it is there again.
+  // `asked`: how often "Ask your Notebook" was chosen, which opens it on the question, whatever it showed last.
+  const [ai, setAi] = useState({ open: false, used: false, asked: 0 })
+  const aiOpen = ai.open
   const aiBtnRef = useRef(null)
   const aiOpenerRef = useRef(null)
   const toggleAi = () => {
     aiOpenerRef.current = aiBtnRef.current
-    setAiOpen((o) => !o)
+    setAi((a) => ({ ...a, open: !a.open, used: true }))
   }
   const openAiFromMenu = () => {
     aiOpenerRef.current = document.activeElement   // the ⋯ button: the menu hands focus back to it before this runs
-    setAiOpen(true)
+    setAi((a) => ({ open: true, used: true, asked: a.asked + 1 }))
   }
   // Preview fix round 1 (item 4): closing the question panel closes the WHOLE AI section -- the question panel and
   // "Or tell Notebook what to change" together (that door used to stay behind on its own) -- and hands focus back.
   // Fix round 1 (Task 1): only to an opener still in the page; a removed one falls back to "AI".
   const closeAi = () => {
-    setAiOpen(false)
+    setAi((a) => ({ ...a, open: false }))
     requestAnimationFrame(() => {
       const opener = aiOpenerRef.current
       ;(opener?.isConnected ? opener : aiBtnRef.current)?.focus?.()
@@ -2385,7 +2393,7 @@ export default function NotebookTab() {
   }
   // ...and the section is closed whenever the list is entered: it closes as the member leaves the list (a note, the
   // Daily brief), so coming back never finds it reopened by itself. Pressing "AI" again opens both pieces.
-  useEffect(() => { if (!listToolbarShown) setAiOpen(false) }, [listToolbarShown])
+  if (aiOpen && !listToolbarShown) setAi((a) => ({ ...a, open: false }))
   // Notebook simplify, Task 5: Research home's first-run doors for a member with no notes -- "Add a sample notebook"
   // and the get-started list -- are in the list's own empty state now (Research home is no longer routed).
   const sampleNotebook = useAddSampleNotebook({ onOpenNote: openNote })
@@ -2483,7 +2491,7 @@ export default function NotebookTab() {
     // Fix round 1 (review Important 3): selectAllNotes sets the explicit All-notes flag (`view=all`). A bare
     // setFolderId(null) left neither a filter nor the flag, so the member landed on Research Home.
     selectAllNotes()
-    setPicking(true)
+    setPick({ list: selectionContext, next: true })
     setBulkNotice({ message: `Select the notes you want, then choose “${name}” under Move to.`, tone: 'info' })
   }
   // Notebook simplify, Task 2: the filtered-empty message's "Clear filter". Every list filter goes (tag, ticker, saved
@@ -3290,8 +3298,9 @@ export default function NotebookTab() {
           </div>
         </div>
 
-        {aiOpen && (
-          <NotebookAiPanelSlot id="notebook-ai-panel" onOpenNote={openNote} onClose={closeAi} blockedNoteIds={blockedNoteIds} />
+        {ai.used && (
+          <NotebookAiPanelSlot id="notebook-ai-panel" open={aiOpen} asked={ai.asked} onOpenNote={openNote} onClose={closeAi}
+            blockedNoteIds={blockedNoteIds} />
         )}
 
         <NoteConnectorsTrustStrip />
@@ -3329,7 +3338,7 @@ export default function NotebookTab() {
             allSelected={selection.allSelected}
             onSelectAll={selection.selectAll}
             // F4 / A2R-04: "Clear" unmounts the bar it sits in -- focus goes to the list's heading.
-            onClear={() => { selection.clear(); setPicking(false); paneHeadingRef.current?.focus() }}
+            onClear={() => { selection.clear(); setPick(null); paneHeadingRef.current?.focus() }}
             trashView={isTrashView}
             archiveView={isArchiveView}
             busy={bulkBusy}

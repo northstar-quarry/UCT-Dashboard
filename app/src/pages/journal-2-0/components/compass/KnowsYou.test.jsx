@@ -119,6 +119,34 @@ describe('KnowsYou', () => {
     expect(box()).toBeNull()
   })
 
+  it.each([
+    ['opened and not changed', NOTES, () => choose('Change what it says')],
+    ['opened with nothing written yet', '', () => fireEvent.click(screen.getByRole('button', { name: 'Write them yourself' }))],
+  ])('Compass wrote in the notes meanwhile: a box that was %s closes, and they are shown', (_, notes, press) => {
+    hook = { ...hook, profile: notes }
+    const first = render(<KnowsYou accountId="a1" />)
+    press()
+    expect(box()).toHaveValue(notes)
+    first.unmount()
+    hook = { ...hook, profile: '## What works\n- You wait for the close' }
+    render(<KnowsYou accountId="a1" />)
+    expect(box()).toBeNull()
+    expect(screen.getByText('You wait for the close')).toBeInTheDocument()
+  })
+
+  it('and over words that were typed it is said, because Save puts them in the place of what is there now', async () => {
+    const { rerender } = render(<KnowsYou accountId="a1" />)
+    choose('Change what it says')
+    fireEvent.change(box(), { target: { value: 'My words' } })
+    expect(screen.queryByRole('status')).toBeNull()
+    hook = { ...hook, profile: 'What Compass added' }
+    rerender(<KnowsYou accountId="a1" />)
+    expect(box()).toHaveValue('My words')
+    expect(screen.getByRole('status')).toHaveTextContent('These notes were changed while you were writing. Save puts yours in their place, Cancel shows them.')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText('What Compass added')).toBeInTheDocument()
+  })
+
   it('a save that ends while another part is open is done when the member comes back; the words can not be changed under it', async () => {
     let done
     save.mockReturnValueOnce(new Promise((resolve) => { done = resolve }))

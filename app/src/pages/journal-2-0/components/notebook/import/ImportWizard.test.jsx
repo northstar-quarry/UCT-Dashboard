@@ -1082,6 +1082,7 @@ describe('ImportWizard — post-migration enrichment offer (§8.1)', () => {
   afterEach(() => vi.restoreAllMocks())
 
   function mockEnrichment({ scan, embedsBody, putOk = true } = {}) {
+    let note = null
     return vi.fn(async (url, opts) => {
       const u = String(url)
       if (u.endsWith('/import/check')) return new Response(JSON.stringify({ existing: {} }))
@@ -1090,10 +1091,10 @@ describe('ImportWizard — post-migration enrichment offer (§8.1)', () => {
       if (u.endsWith('/note-folders')) return new Response(JSON.stringify({ folders: [] }))
       if (u.endsWith('/enrichment/scan')) return new Response(JSON.stringify(scan))
       if (/\/notes\/[^/]+\/embeds$/.test(u)) {
-        return new Response(JSON.stringify(embedsBody ?? {
-          note: { bodyJson: { type: 'doc', content: [{ type: 'paragraph' }, { type: 'widgetEmbed', attrs: { widgetId: 'chart' } }] } },
-        }))
+        note = { bodyJson: { type: 'doc', content: [{ type: 'paragraph' }, { type: 'widgetEmbed', attrs: JSON.parse(opts.body).attrs }] } }
+        return new Response(JSON.stringify(embedsBody ?? { note }))
       }
+      if (!opts?.method && /\/notes\/id-1$/.test(u)) return new Response(JSON.stringify({ note }))
       if (opts?.method === 'PUT' && /\/notes\/[^/]+$/.test(u)) {
         return new Response(JSON.stringify({ note: putOk ? {} : null }), { status: putOk ? 200 : 500 })
       }
@@ -1154,9 +1155,8 @@ describe('ImportWizard — post-migration enrichment offer (§8.1)', () => {
 
     const undoCall = fetchMock.mock.calls.find((c) => c[1]?.method === 'PUT' && /\/notes\/id-1$/.test(String(c[0])))
     expect(undoCall).toBeTruthy()
-    // The undo PUT carries the doc with exactly its own last (the embed we
-    // just added) content node removed — proving this is a real reversal,
-    // not a client-side hide.
+    // The undo PUT carries the doc without the one chart just added — proving
+    // this is a real reversal, not a client-side hide.
     const restoredBody = JSON.parse(undoCall[1].body).bodyJson
     expect(restoredBody.content).toEqual([{ type: 'paragraph' }])
   })

@@ -65,6 +65,8 @@ export default function SaveTranscriptPassage({
   const [result, setResult] = useState(null)
   const [fetchedNotes, setFetchedNotes] = useState(null)
   const turnRefs = useRef({})
+  // The passage as it was cut down, while the member looks at the call again: { of, marked, words }.
+  const cut = useRef(null)
   const passageRef = useRef(null)
   const wrapRef = useRef(null)
   // Lane KEYS3 (Q19): the turns are ONE Tab stop (a call has fifty or more, each with a Quote
@@ -77,6 +79,7 @@ export default function SaveTranscriptPassage({
     setSymbolDraft(givenSymbol || '')
     setResult(null)
     setError('')
+    cut.current = null
   }, [open, givenSymbol])
 
   // A door that was not handed the member's notes (the calendar's transcript panel) asks for
@@ -155,9 +158,14 @@ export default function SaveTranscriptPassage({
   }, [open, transcript])
 
   const pickTurn = (t) => {
-    const chosen = selectionInside(turnRefs.current[t.turn])
+    const of = `${symbol} ${quarter} ${t.turn}`
+    const marked = selectionInside(turnRefs.current[t.turn])
+    const was = cut.current
+    // The same turn again: the words as they were left, unless others are marked now (a browser may still hold the old mark).
+    const again = was?.of === of && (!marked || marked === was.marked) ? was.words : ''
+    cut.current = { of, marked, words: '' }
     setTurn(t)
-    setPassage(chosen || turnWords(t))
+    setPassage(again || marked || turnWords(t))
     setError('')
     setResult(null)
     requestAnimationFrame(() => passageRef.current?.focus())
@@ -197,6 +205,7 @@ export default function SaveTranscriptPassage({
       setResult({ ...out, noteId, noteTitle })
       setAnnotation('')
       backToCall()
+      cut.current = null
       onSaved?.(out, noteId)
     } catch (e) {
       setError(plainReason(e, "Couldn't save that passage. Your note is unchanged."))
@@ -217,7 +226,7 @@ export default function SaveTranscriptPassage({
     <FormWindow title="Save from a call transcript" note={givenSymbol ? symbol : null} width={660} onClose={onClose}
       problem={error}
       aside={turn
-        ? <PlainButton onClick={backToCall}>Back to the call</PlainButton>
+        ? <PlainButton onClick={() => { cut.current = { ...cut.current, words: passage.trim() ? passage : '' }; backToCall() }}>Back to the call</PlainButton>
         : result && (
           <span className={styles.done} role="status" data-saved-excerpt={result.excerpt?.id || ''}>
             <span>{said}</span>

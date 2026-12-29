@@ -128,7 +128,9 @@
      so a Journal board, a Charts board and the Breadth page read as one family of cards. */
   border-radius: 10px; overflow: hidden; transition: border-color 0.15s ease;
   box-shadow: var(--set-shadow-card);
+  scroll-margin-top: 8px;                /* brought into sight, its title stays clear of the edge */
 }
+@media (max-width: 1024px) { .w { scroll-margin-top: calc(var(--mobile-topbar-h) + env(safe-area-inset-top, 0px) + 8px); } }      /* and of the fixed bar there */
 .w:hover { border-color: var(--set-outline); }
 .board[data-edit] .w { border-style: dashed; border-color: var(--set-outline); }
 /* A card at rest is its name and what it shows: no icon, no line under the name, no buttons until the pointer is on it. */
@@ -311,10 +313,10 @@
 .row:disabled { cursor: default; opacity: 0.5; }
 .rowIcon { display: inline-flex; flex: none; align-self: flex-start; padding-top: 1px; color: var(--set-dim); }
 .rowPlus { display: inline-flex; flex: none; color: var(--set-dim); }
-.row:hover .rowPlus { color: var(--set-bright); }
+.row:hover:not(:disabled) .rowPlus { color: var(--set-bright); }
 .card > * + * { border-top: 1px solid var(--set-line); }
 .row { transition: background 0.12s ease; }
-.row:hover { background: var(--set-raised); }
+.row:hover:not(:disabled) { background: var(--set-raised); }
 .rowText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rowName { font-size: 13px; font-weight: 500; }
 .rowHint { color: var(--set-faint); font-size: 11.5px; }
@@ -353,7 +355,7 @@
 .lookPage :global([data-testid='board-looks']) { padding: 4px; }
 .lookPage :global([data-testid='board-page']) { gap: 10px; }
 .quiet { appearance: none; border: 0; background: none; color: var(--set-dim); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
-.quiet:hover { color: var(--set-text); }
+.quiet:hover:not(:disabled) { color: var(--set-text); }
 .panelFoot > span { display: flex; gap: 8px; }
 .askFoot { display: flex; justify-content: flex-end; gap: 8px; padding: 0 10px 10px; }
 /* The picker's sections: one kind of widget at a time. */
@@ -594,13 +596,13 @@
 .wMenuItem { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--set-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .wMenuItem svg { color: var(--set-dim); flex: none; }
 .wMenuIcon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 14px; height: 14px; }
-.wMenuItem:hover { background: var(--set-selected); }
+.wMenuItem:hover:not(:disabled) { background: var(--set-selected); }
 /* the one chosen has a gold tick, something that is switched on a bright one: as in every other list */
 .wMenuItem[aria-checked='true'] { color: var(--set-bright); font-weight: 600; }
 .wMenuItem[aria-checked='true'] svg { color: var(--set-bright); }
 .wMenuItem[role='menuitemradio'][aria-checked='true'] svg { color: var(--ut-gold); }
-.wMenuItem[data-danger]:hover, .wMenuItem[data-danger]:focus-visible { color: var(--set-bad); }
-.wMenuItem[data-danger]:hover svg, .wMenuItem[data-danger]:focus-visible svg { color: var(--set-bad); }
+.wMenuItem[data-danger]:hover:not(:disabled), .wMenuItem[data-danger]:focus-visible { color: var(--set-bad); }
+.wMenuItem[data-danger]:hover:not(:disabled) svg, .wMenuItem[data-danger]:focus-visible svg { color: var(--set-bad); }
 .wMenuItem:disabled { color: var(--set-faint); cursor: default; }
 .wMenuItem[data-line] { position: relative; margin-top: 9px; }
 .wMenuItem[data-line]::before { content: ''; position: absolute; left: 6px; right: 6px; top: -5px; border-top: 1px solid var(--set-edge); }

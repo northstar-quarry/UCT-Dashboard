@@ -63,6 +63,17 @@ const attemptRef = { current: 0 }
 // A live conversation (the WebRTC session) would be cut off by a reload: it holds the quiet reload.
 addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))
 
+// The account chosen in the Journal ('_all_' is all of them), and the news that it changed (J/hooks/useJ2SelectedAccount.js).
+const ACCOUNT_KEY = 'uct.j2.selectedAccountId'
+const ACCOUNT_CHANGED = 'uct:j2:selected-account-changed'
+
+/** What the end of a talk tells the server. The account says which of the member's Compass chats gets the note of it. */
+function endOf(sess) {
+  let account = null
+  try { account = window.localStorage.getItem(ACCOUNT_KEY) } catch { /* nothing is kept here: the server takes the default account */ }
+  return JSON.stringify({ session_id: sess.id, duration_seconds: Math.max(0, Math.round((Date.now() - sess.startedAt) / 1000)), account_id: account })
+}
+
 // Tab close / reload: the component-unmount path no longer ends sessions, so
 // settle the server-side session record here. sendBeacon survives page unload
 // where fetch would be cancelled.
@@ -70,12 +81,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
     const sess = sessionRef.current
     if (!sess.id || typeof navigator === 'undefined' || !navigator.sendBeacon) return
-    const duration = Math.max(0, Math.round((Date.now() - sess.startedAt) / 1000))
     try {
-      navigator.sendBeacon('/api/voice/session/end', new Blob(
-        [JSON.stringify({ session_id: sess.id, duration_seconds: duration })],
-        { type: 'application/json' }
-      ))
+      navigator.sendBeacon('/api/voice/session/end', new Blob([endOf(sess)], { type: 'application/json' }))
     } catch { /* best effort */ }
   })
 }
@@ -105,13 +112,12 @@ export default function useRealtimeSession() {
     if (!sess.id) return
     // Let go of before the server answers: the next talk may have its own by then.
     if (sess === sessionRef.current) sessionRef.current = { id: null, openaiId: null, startedAt: 0 }
-    const duration = Math.max(0, Math.round((Date.now() - sess.startedAt) / 1000))
     try {
       await fetch('/api/voice/session/end', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sess.id, duration_seconds: duration }),
+        body: endOf(sess),
       })
     } catch (e) {
       console.warn('[useRealtimeSession] end-session failed', e)
@@ -182,11 +188,10 @@ export default function useRealtimeSession() {
             console.warn('[voice] no read-aloud plan for content', action.content)
           }
         } else if (action.type === 'switch_account' && action.account_id) {
-          safeSetItem('uct.j2.selectedAccountId', action.account_id)   // a full store never throws out of the voice handler
-          window.dispatchEvent(new StorageEvent('storage', {
-            key: 'uct.j2.selectedAccountId',
-            newValue: action.account_id,
-          }))
+          safeSetItem(ACCOUNT_KEY, action.account_id)   // a full store never throws out of the voice handler
+          // The Journal on screen follows. (It got a `storage` event, which nothing there listens to: Compass said "Switched"
+          // and the page kept the old account.)
+          window.dispatchEvent(new CustomEvent(ACCOUNT_CHANGED, { detail: { id: action.account_id } }))
         } else if (action.type === 'open_ticker' && action.symbol) {
           busOpenTicker(action.symbol)
         } else if (action.type === 'change_chart_timeframe' && action.timeframe) {

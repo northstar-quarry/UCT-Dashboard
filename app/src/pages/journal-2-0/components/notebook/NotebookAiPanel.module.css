@@ -13,6 +13,8 @@
   background: var(--set-card);
   box-shadow: none;
 }
+/* The parts stand outside the window and draw into it: nothing of theirs takes room in the list while it is closed. */
+.parts { display: contents; }
 .waiting {
   display: flex;
   flex-wrap: wrap;

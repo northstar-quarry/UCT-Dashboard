@@ -4,10 +4,10 @@ import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
 import { fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
 import { money } from '../../../../lib/journal-2-0'
 import { strategyFace } from '../../lib/optionCalcs'
+import { RESULTS } from '../../lib/tradeLog'
 import p from '../pageParts.module.css'
 import styles from './DayDetailPage.module.css'
 
-const RESULTS = { Win: 'Win', Loss: 'Loss', BE: 'Breakeven' }
 const NONE = <span className={styles.none}>—</span>
 const price = (n) => (Number.isFinite(n) ? money(n) : NONE)
 const tone = (n) => (n > 0 ? styles.pos : n < 0 ? styles.neg : '')

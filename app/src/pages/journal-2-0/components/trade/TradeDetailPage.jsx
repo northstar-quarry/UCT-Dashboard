@@ -15,7 +15,7 @@ import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchP
 import useSWR, { useSWRConfig } from 'swr'
 import { useTradeInk } from '../../lib/tradeInk'
 import { closedLast, tradeInScope } from '../../lib/tradeLog'
-import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
+import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
@@ -176,7 +176,7 @@ export default function TradeDetailPage() {
   // came was "nothing changed": it was not sent, and the answer put them back.
   const held = trade ? unsentNote(trade.id) ?? (trade.notes || '') : ''
   if (trade && (note.of !== trade.id || note.from !== held)) {
-    setNote({ of: trade.id, from: held, text: note.of !== trade.id || note.text === note.from ? held : note.text })
+    setNote({ of: trade.id, from: held, text: note.of !== trade.id ? held : typedOn(held, note.from, note.text) })
   }
   const addingStop = !!trade && stopForm?.of === trade.id
 
@@ -231,7 +231,7 @@ export default function TradeDetailPage() {
   // trade being left. What did not get through by then is said in the app's own message, and the trade opens with it the next time.
   const noteRef = useRef(null)
   useEffect(() => { noteRef.current = trade ? { ...note, symbol: trade.symbol, stored: trade.notes || '' } : null })
-  const sendNote = useCallback((of, text, symbol, stored) => saveTradeNote(of, text, everywhere, stored).then((saved) => {
+  const sendNote = useCallback((of, text, symbol, stored, from) => saveTradeNote(of, text, everywhere, stored, from).then((saved) => {
     if (noteRef.current?.of !== of) { if (!saved) showAppToast(`Your note on ${symbol} was not saved. Open the trade to try again.`); return }
     setNotSaved((was) => (saved ? (was?.field === 'notes' ? null : was) : { id: of, field: 'notes' }))
     if (saved === 'both') setSaid('This note was also changed on another device. It now holds both.')
@@ -240,7 +240,7 @@ export default function TradeDetailPage() {
     const { of, from, text, symbol, stored } = noteRef.current || {}
     if (!of || (text === from && (unsentNote(of) === null || noteOnItsWay(of)))) return      // nothing new, and nothing left to send again
     setNote((now) => (now.of === of ? { ...now, from: text } : now))
-    sendNote(of, text, symbol, stored)
+    sendNote(of, text, symbol, stored, from)
   }, [sendNote])
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') saveNote() }
@@ -302,6 +302,7 @@ export default function TradeDetailPage() {
   const mistakes = settings?.mistakeTags || []
   const emotions = settings?.emotionTags || []
   const noTags = settings && !mistakes.length && !emotions.length && !trade.mistakeTags?.length && !trade.emotionTags?.length
+  const addSome = openSettings && <button type="button" className={p.link} onClick={openSettings}>Add some</button>
   const setups = settings?.setups || []
   const setupChoices = [{ value: '', label: 'No setup' }, ...(trade.setup && !setups.includes(trade.setup) ? [trade.setup] : []).concat(setups).map((v) => ({ value: v, label: v }))]
 
@@ -446,11 +447,11 @@ export default function TradeDetailPage() {
 
           {noTags ? (
             <Field label="Tags">
-              <p className={`${p.quiet} ${styles.noTags}`}>You have no mistake or emotion tags yet.{openSettings && <> <button type="button" className={p.link} onClick={openSettings}>Add some</button></>}</p>
+              <p className={`${p.quiet} ${styles.noTags}`}>You have no mistake or emotion tags yet. {addSome}</p>
             </Field>
           ) : [['Mistakes', 'mistakeTags', mistakes], ['Emotions', 'emotionTags', emotions]].map(([label, field, available]) => (
             <Field key={field} label={label}>
-              <TagChipPicker label={label} available={available} selected={trade[field] || []} onChange={(next) => patchTrade({ [field]: next })} />
+              <TagChipPicker label={label} available={available} selected={trade[field] || []} onChange={(next) => patchTrade({ [field]: next })} placeholder={addSome && <>No tags yet. {addSome}</>} />
               {failed === field && <NotSaved />}
             </Field>
           ))}

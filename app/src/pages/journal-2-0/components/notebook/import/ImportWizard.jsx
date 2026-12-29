@@ -34,7 +34,8 @@ import Window from '../library/Window'
 import p from '../library/parts.module.css'
 import s from '../page.module.css'
 import ExportGuide from './ExportGuide'
-import ImportReport, { ARRIVED_OUTCOMES, REPORT_TITLES, reportKind } from './ImportReport'
+import ImportReport from './ImportReport'
+import { ARRIVED_OUTCOMES, chartsBusy, REPORT_TITLES, reportKind } from './importWords'
 import styles from './ImportWizard.module.css'
 import HelpAnswerLink from '../HelpAnswerLink'
 import { NOTEBOOK_EVENTS, trackNotebookEvent } from '../../../lib/notebookTelemetry'
@@ -344,11 +345,10 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
   const [stoppedEarly, setStoppedEarly] = useState(false)
 
   // ── post-migration enrichment (spec §8.1) ────────────────────────────────
-  // `enrichScan`: null (not yet run) | {status: 'scanning'|'ready'|'none', candidates, scanned}
+  // `enrichScan`: null (not yet run) | {status: 'scanning'|'ready'|'none'|'dismissed'|'taken', candidates, scanned}
   // `enrichApply`: null | {status: 'applying'|'done'|'undoing'|'undone', done, total, records, failures}
-  // `records` holds {noteId, ticker, bodyAfter} — `bodyAfter` is exactly what
-  // `addChartEmbed` returned, which is what `revertChartEmbed` needs to undo
-  // ONLY that one append (see lib/importer/enrichment.js).
+  // `records` holds {noteId, ticker, embedId} — `embedId` is the chart's own id, which is
+  // what `removeChartEmbeds` needs to take out ONLY that chart (see lib/importer/enrichment.js).
   const [enrichScan, setEnrichScan] = useState(null)
   const [enrichApply, setEnrichApply] = useState(null)
 
@@ -813,7 +813,8 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
       })
       if (cancelled()) return
       setEnrichScan(null)
-      setEnrichApply(null)
+      // "Try the rest again": the charts put in before can still be undone, as this window said.
+      setEnrichApply((prev) => (prev?.status === 'done' && prev.records.length > 0 ? prev : null))
       setSummaryResult(result)
       setStep('summary')
       // Wave 10 (10D, R-16): the import finished — the adapter and three counts.
@@ -871,9 +872,8 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
   }, [])
 
   // Opt-in, one click, per-(note,ticker) — a note mentioning two tickers
-  // gets two charts. Every success is recorded with the doc `addChartEmbed`
-  // returned (`bodyAfter`), which is exactly what `handleUndoEnrichment`
-  // needs to reverse ONLY that append (see lib/importer/enrichment.js).
+  // gets two charts. Every success is recorded with that chart's own id, which is what
+  // `handleUndoEnrichment` needs to take out ONLY what was put in from here.
   const handleApplyEnrichment = useCallback(async () => {
     if (!enrichScan || enrichScan.status !== 'ready' || enrichScan.candidates.length === 0) return
     const gen = generationRef.current
@@ -881,39 +881,42 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
     for (const c of enrichScan.candidates) {
       for (const ticker of c.tickers) jobs.push({ noteId: c.id, title: c.title, ticker })
     }
-    setEnrichApply({ status: 'applying', done: 0, total: jobs.length, records: [], failures: [] })
+    const before = enrichApply?.status === 'done' ? enrichApply.records : []
+    setEnrichScan((prev) => ({ ...prev, status: 'taken' }))
+    setEnrichApply({ status: 'applying', done: 0, total: jobs.length, records: before, failures: [] })
     const { addChartEmbed } = await import('../../../lib/importer/enrichment')
-    const records = []
+    const records = [...before]
     const failures = []
     for (const job of jobs) {
       try {
-        const bodyAfter = await addChartEmbed(job.noteId, job.ticker)
-        records.push({ noteId: job.noteId, ticker: job.ticker, bodyAfter })
+        const embedId = await addChartEmbed(job.noteId, job.ticker)
+        records.push({ noteId: job.noteId, ticker: job.ticker, embedId })
       } catch (err) {
         failures.push({ name: `${job.title} (${job.ticker})`, reason: err?.message || String(err) })
       }
       if (generationRef.current !== gen) return
-      setEnrichApply({ status: 'applying', done: records.length + failures.length, total: jobs.length,
+      setEnrichApply({ status: 'applying', done: records.length - before.length + failures.length, total: jobs.length,
         records: [...records], failures: [...failures] })
     }
     if (generationRef.current !== gen) return
     setEnrichApply({ status: 'done', done: jobs.length, total: jobs.length, records, failures })
-  }, [enrichScan])
+  }, [enrichScan, enrichApply])
 
-  // A real undo: PUTs every touched note back to its exact pre-enrichment
-  // body (see lib/importer/enrichment.js::revertChartEmbed), not a client-
-  // side hide. Available as long as this screen is open.
+  // A real undo: takes the charts out of every touched note, one write a note
+  // (lib/importer/enrichment.js::removeChartEmbeds), not a client-side hide.
+  // Available as long as this screen is open.
   const handleUndoEnrichment = useCallback(async () => {
     if (!enrichApply || enrichApply.records.length === 0) return
     const gen = generationRef.current
     setEnrichApply((prev) => ({ ...prev, status: 'undoing' }))
-    const { revertChartEmbed } = await import('../../../lib/importer/enrichment')
+    const { removeChartEmbeds } = await import('../../../lib/importer/enrichment')
     const undoFailures = []
-    for (const rec of enrichApply.records) {
+    for (const noteId of new Set(enrichApply.records.map((r) => r.noteId))) {
+      const charts = enrichApply.records.filter((r) => r.noteId === noteId)
       try {
-        await revertChartEmbed(rec.noteId, rec.bodyAfter)
+        await removeChartEmbeds(noteId, charts.map((c) => c.embedId))
       } catch (err) {
-        undoFailures.push({ name: rec.ticker, reason: err?.message || String(err) })
+        undoFailures.push(...charts.map((c) => ({ name: c.ticker, reason: err?.message || String(err) })))
       }
     }
     if (generationRef.current !== gen) return
@@ -944,7 +947,7 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
   }[step]
 
   const importWords = `Import ${pluralize(visibleDocs.length, 'note')}`
-  const again = (words) => <button type="button" className={`${p.btn} ${p.main}`} onClick={handleConfirm}>{words}</button>
+  const again = (words) => <button type="button" className={`${p.btn} ${p.main}`} onClick={handleConfirm} disabled={chartsBusy(enrichApply)}>{words}</button>
   const footer = step === 'preview' ? (
     <>
       <button type="button" className={`${p.btn} ${p.ghost}`} onClick={() => setStep('drop')}>Back</button>
@@ -957,11 +960,11 @@ export default function ImportWizard({ open, onClose, onImported, onShow, initia
     // saved stays saved.
     <button type="button" className={p.btn} onClick={handleStop} disabled={stopping}>{stopping ? 'Stopping…' : 'Stop import'}</button>
   ) : step === 'summary' ? (
-    kind === 'failed' ? again('Try again')
+    kind === 'failed' || kind === 'unsure' ? again('Try again')
       : kind === 'stopped' ? again('Import the rest')
         : (
           <>
-            {kind === 'partly' && <button type="button" className={p.btn} onClick={handleConfirm}>Try the rest again</button>}
+            {kind === 'partly' && <button type="button" className={p.btn} onClick={handleConfirm} disabled={chartsBusy(enrichApply)}>Try the rest again</button>}
             {onShow && (
               <button type="button" className={`${p.btn} ${p.main}`} onClick={() => onShow(summaryDest?.id ?? '__unfiled__')}>Show the notes</button>
             )}

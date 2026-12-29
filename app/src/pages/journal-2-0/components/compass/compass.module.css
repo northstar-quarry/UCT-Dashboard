@@ -24,7 +24,8 @@
 /* ── The page: the chat, and beside it one card with what there is to read. ── */
 .page { container-type: inline-size; height: 100%; min-height: 0; color: var(--set-text); font-family: var(--font-sans); font-size: 13px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; height: clamp(480px, calc(100dvh - 150px), 1000px); }
-.card { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 16px; box-sizing: border-box; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); }
+.card { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 16px; box-sizing: border-box; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); scroll-margin-top: 8px; }
+@media (max-width: 1024px) { .card { scroll-margin-top: calc(var(--mobile-topbar-h) + env(safe-area-inset-top, 0px) + 8px); } }
 .strip { display: flex; flex: none; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; }
 .tabs { display: flex; flex: 1; min-width: 0; gap: 4px 16px; overflow-x: auto; scrollbar-width: none; }
 .tabs button { flex: none; min-height: 28px; padding: 0; border: 0; background: none; color: var(--set-dim); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }

@@ -38,7 +38,7 @@
   text-align: left;
   cursor: pointer;
 }
-.item:hover,
+.item:hover:not(:disabled),
 .item:focus-visible {
   background: var(--set-soft);
   color: var(--set-bright);

@@ -156,6 +156,7 @@ import { widgetsWaveOn } from '../../lib/notebookWidgetsFlags'
 import TickerCardSlot from './widgets/TickerCardSlot'
 import NotebookTipSlot from './NotebookTipSlot'
 import { useReloadHold, useFieldsSaved } from '../../../../lib/useReloadHold'
+import { watchSize } from '../../lib/watchers'
 // Item 10: NOTHING of the screenshot chip is eager (I5). The poll and its network code (lib/screenshotRead, which
 // also computes the alt and carries it on the offer) and the accept decision (lib/screenshotTag) are dynamic
 // imports below, and the chip itself is lazy.
@@ -915,10 +916,9 @@ export function useAutoGrow(ref, value) {
     let width = 0
     const fit = () => { width = el.clientWidth; el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px` }
     fit()
-    const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (el.clientWidth !== width) fit() }) : null
-    seen?.observe(el)
+    const stop = watchSize(el, () => { if (el.clientWidth !== width) fit() })
     window.addEventListener('resize', fit)
-    return () => { seen?.disconnect(); window.removeEventListener('resize', fit) }
+    return () => { stop(); window.removeEventListener('resize', fit) }
   }, [ref, value])
 }
 
@@ -1468,12 +1468,10 @@ export default function NoteEditorPage({
   useEffect(() => {
     const chrome = chromeRef.current
     const page = pageRef.current
-    if (!chrome || !page || typeof ResizeObserver === 'undefined') return undefined
+    if (!chrome || !page) return undefined
     const set = () => page.style.setProperty('--uct-chrome-h', `${chrome.offsetHeight}px`)
-    const ro = new ResizeObserver(set)
-    ro.observe(chrome)
     set()
-    return () => ro.disconnect()
+    return watchSize(chrome, set)
   }, [])
   // The note's name takes its place in the top row once the big title has gone under it.
   const [titleAway, setTitleAway] = useState(false)

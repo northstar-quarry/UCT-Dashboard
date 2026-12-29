@@ -13,6 +13,7 @@ import useMediaQuery from '../../../../../hooks/useMediaQuery'
 import { useIsPhone } from '../../../../../hooks/useBreakpoint'
 import ExampleCard from './ExampleCard'
 import { rankExamples, examplesFailureText, REDUCED_MOTION } from './examplesModel'
+import { watcherOf } from '../../../lib/watchers'
 import p from '../library/parts.module.css'
 import styles from './ExamplesGallery.module.css'
 
@@ -285,8 +286,9 @@ function ExamplesGallery({
   // One observer for every card, rooted on the sheet's scroller: what comes into view is wanted. Rebuilt when the width
   // crosses the phone boundary (8.16 N5): the builder lays out differently there, so the scroller is found again.
   useEffect(() => {
-    if (typeof IntersectionObserver !== 'function') return undefined
-    const obs = new IntersectionObserver((entries) => {
+    const Watcher = watcherOf(rootEl.current, 'IntersectionObserver')
+    if (typeof Watcher !== 'function') return undefined
+    const obs = new Watcher((entries) => {
       const fresh = []
       for (const e of entries) {
         const id = e.target.getAttribute('data-example-id')

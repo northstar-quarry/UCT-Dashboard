@@ -10,6 +10,7 @@ import { installFetch, Providers } from './fixtures'
 import { axeSurface } from './surface'
 import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
 import AiActionsBox from '../components/notebook/AiActionsPanel'
+import { forgetOutliving } from '../hooks/useOutliving'
 import AiChangeSetHistory from '../components/notebook/AiChangeSetHistory'
 
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
@@ -27,6 +28,7 @@ const SET = {
 describe('lane 11C surfaces', () => {
   beforeEach(() => {
     __resetNotebookFlags()
+    forgetOutliving()
     latchNotebookFlags({ notebook_ai_actions_enabled: true })
     installFetch([
       [/^\/api\/j2\/ai-actions\/plan$/, SET],

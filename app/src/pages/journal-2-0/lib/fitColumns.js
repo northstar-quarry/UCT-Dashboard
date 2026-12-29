@@ -3,6 +3,7 @@
 // Measured, not guessed: the columns are drawn, and while the table is wider than its box the least needed one is left
 // out, before anything is painted. They come back as the card gets wider. In jsdom every width is 0, so nothing is left out.
 import { useLayoutEffect, useRef, useState } from 'react'
+import { watchSize } from './watchers'
 
 /** The columns to draw when the first `n` of `spare` (the least needed first) are left out. */
 export function withoutSpare(columns, spare, n) {
@@ -21,10 +22,7 @@ export default function useFitColumns(box, columns, spare, on = true) {
   const drawn = on && shown.length > 0
   useLayoutEffect(() => {
     const el = box.current
-    if (!drawn || !el || typeof ResizeObserver === 'undefined') return undefined
-    const seen = new ResizeObserver(() => setWidth(el.clientWidth))
-    seen.observe(el)
-    return () => seen.disconnect()
+    return drawn ? watchSize(el, () => setWidth(el.clientWidth)) : undefined
   }, [box, drawn])
   // Every time it is drawn: a longer figure can arrive with any price. (It draws again before the first paint, by design:
   // how many columns fit is only known once they are drawn.)

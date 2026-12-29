@@ -127,9 +127,9 @@
   background: transparent;
 }
 
-/* Touch (phone AND tablet): no tick boxes until "Select" is on; then each is a 44 px finger target of its own, and the
-   notes make room for it. Rail: a11y/targetFloors.test.js. */
-@media (max-width: 1024px) {
+/* Touch (a phone, a tablet, also a wide one on its side): no tick boxes until "Select" is on; then each is a 44 px finger
+   target of its own, and the notes make room for it. Rail: a11y/targetFloors.test.js. */
+@media (max-width: 1024px), (hover: none) {
   .selectBox { display: none; }
   .selectingAny .selectBox {
     display: inline-flex;

@@ -139,7 +139,7 @@ describe('a conversation with Compass', () => {
   const said = (over) => page(<ChatMessage message={{ id: 'm', role: 'assistant', content: 'Wait for 9:45.', ...over }} />).container
   it('says what it looked at in words, never in a code name', () => {
     const c = said({ tool_calls: ['get_setup_stats', 'analyze_time_of_day', 'set_a_plus_setups', 'mute_setup'].map((name) => ({ id: name, name })) })
-    expect(within(c).getAllByRole('button').map(b => b.textContent)).toEqual(['Setup stats', 'Time of day', 'Set A+ setups', 'Mute setup'])
+    expect(within(c).getAllByRole('button').map(b => b.textContent)).toEqual(['Setup stats', 'Time of day'])      // what it changed stands apart, once it is done (ChatToolChip.test.jsx)
   })
   it('an answer it could not check says so in words; one it could says nothing', () => {
     expect(said({ metadata: { audit_passed: false } }).textContent).toContain('Some claims unverified')

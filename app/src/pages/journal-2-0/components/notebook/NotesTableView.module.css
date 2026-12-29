@@ -135,7 +135,7 @@
   margin: 0;
   cursor: pointer;
 }
-@media (min-width: 1025px) {
+@media (hover: hover) and (min-width: 1025px) {
   .table:not(.selecting) .selectBox {
     opacity: 0;
   }
@@ -188,9 +188,9 @@
   gap: 8px;
 }
 
-/* Touch: no tick boxes until "Select" is on (NotebookTab.jsx); then each is a 44px finger target. A phone's cards are
-   rows with a thin line between them. */
-@media (max-width: 1024px) {
+/* Touch, a wide tablet on its side too: no tick boxes until "Select" is on (NotebookTab.jsx); then each is a 44px finger
+   target. A phone's cards are rows with a thin line between them. */
+@media (max-width: 1024px), (hover: none) {
   .table:not(.selecting) :is(.selectCol, .selectBox) {
     display: none;
   }

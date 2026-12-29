@@ -6,6 +6,7 @@ import {
   BUILT_KIND, DEFS_URL, FAILED_SENTENCE, getJson, postJson, runBuilt, builtRefreshParams, failureText,
   loadShelf, placedShelfRev,
 } from '../../../lib/builtWidgets'
+import { OFFLINE_SENTENCE } from '../../../lib/notebookWidgetsFetch'
 import SnapshotFrame, { useSnapshotFrame, snapshotStyles as s } from './SnapshotFrame'
 import NumberView from './builtViews/NumberView'
 import TableView from './builtViews/TableView'
@@ -51,6 +52,7 @@ const VIEWS = {
 export const SAVED_COPY_SENTENCE = 'Running from the saved copy in this note.'
 /** The row that brings an archived widget back to the member's list. */
 export const RESTORE_ROW = 'Restore this archived widget'
+const PUT_BACK_FAILED = Object.freeze({ failed: 'It could not be put back. Try again.', offline: "You're offline, so it was not put back." })
 /** The menu's read failed, or the browser is offline: the member is told the check did not happen. */
 export const CHECK_FAILED_SENTENCE = "Couldn't check for updates."
 /** A 404 while wave 8 is dark is the wave, not the widget (lib/builtWidgets FAILURE_COPY.unavailable). */
@@ -145,7 +147,7 @@ function BuiltRows({ params, editor, getPos, onApplyLatest, table, onTable, mine
   const restore = async () => {
     const got = await postJson(`/${encodeURIComponent(defId)}/unarchive`, {})
     if (!mounted.current) return
-    setMessage(got.ok ? { text: 'It is back in your widgets.' } : { text: failureText(got.code, got.message) || FAILED_SENTENCE, bad: true })
+    setMessage(got.ok ? { text: 'It is back in your widgets.' } : { text: failureText(got.code, got.message, PUT_BACK_FAILED), bad: true })
     if (got.ok) setStatus((st) => (st?.kind === 'ok' ? { ...st, def: { ...st.def, archived: false } } : st))
   }
 
@@ -238,7 +240,7 @@ export default function BuiltWidgetEmbed({
 
   const applyLatest = async (rev) => {
     const got = await runBuilt({ ...paramsRef.current, defRev: rev })
-    if (!got.ok) return { ok: false, text: failureText(got.code, got.message) }
+    if (!got.ok) return { ok: false, text: failureText(got.code, got.message, { offline: OFFLINE_SENTENCE }) }
     const write = writeRef.current
     if (typeof write !== 'function') return { ok: false, text: FAILED_SENTENCE }
     write(builtRefreshParams(paramsRef.current, got.data))

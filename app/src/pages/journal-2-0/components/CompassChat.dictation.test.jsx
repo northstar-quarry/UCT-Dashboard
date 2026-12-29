@@ -10,6 +10,7 @@ let turned
 vi.mock('../hooks/useCompassOff', () => ({ default: () => turned }))
 vi.mock('../../../hooks/useRealtimeSession', () => ({ default: () => ({}) }))
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
+import { forgetOutliving } from '../hooks/useOutliving'
 import CompassChat, { CHAT_AWAY } from './CompassChat'
 
 const send = vi.fn()
@@ -27,7 +28,7 @@ const box = () => screen.getByRole('textbox', { name: 'Message Compass' })
 const type = (value) => fireEvent.change(box(), { target: { value } })
 const say = (words) => act(async () => { spoken.say(words) })
 const ask = async (words) => { let why; await act(async () => { why = await chat.current.ask(words) }); return why }
-beforeEach(() => { localStorage.clear(); send.mockReset().mockResolvedValue(undefined); turned = { off: false, openSettings: null } })
+beforeEach(() => { forgetOutliving(); localStorage.clear(); send.mockReset().mockResolvedValue(undefined); turned = { off: false, openSettings: null } })
 
 describe('dictated words', () => {
   it('go behind what is typed already', async () => {
@@ -51,6 +52,18 @@ describe('dictated words', () => {
     await say('How am I doing?')
     expect(send).not.toHaveBeenCalled()
     expect(box()).toHaveValue('How am I doing?')
+  })
+})
+
+describe('what is half typed', () => {
+  it('is there again when the chat is opened again, and never in another account’s chat', () => {
+    const first = open(); type('Half a question')
+    first.unmount()
+    const again = open()
+    expect(box()).toHaveValue('Half a question')
+    again.unmount()
+    render(<CompassChat accountId="acc2" />)
+    expect(box()).toHaveValue('')
   })
 })
 

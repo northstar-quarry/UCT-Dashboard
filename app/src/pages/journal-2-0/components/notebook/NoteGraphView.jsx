@@ -3,6 +3,7 @@ import useSWR from 'swr'
 import { SkeletonBlock } from '../../../../components/Skeleton'
 import LoadFailed from '../LoadFailed'
 import p from './library/parts.module.css'
+import { watchSize } from '../../lib/watchers'
 import v from './noteViews.module.css'
 import styles from './NoteGraphView.module.css'
 import {
@@ -233,7 +234,8 @@ export default function NoteGraphView({ onOpenNote }) {
   // detaches, however many times, with no dependency array to get wrong.
   const attachCanvas = useCallback((node) => {
     canvasRef.current = node
-    if (roRef.current) { roRef.current.disconnect(); roRef.current = null }
+    roRef.current?.()
+    roRef.current = null
     if (resizeTimerRef.current) { clearTimeout(resizeTimerRef.current); resizeTimerRef.current = null }
     if (!node || typeof ResizeObserver === 'undefined') return
     const el = node.parentElement
@@ -262,12 +264,10 @@ export default function NoteGraphView({ onOpenNote }) {
       apply(Math.floor(r.width), Math.max(360, Math.floor(r.height)))
     }
     measure()                                  // first one is immediate, not debounced
-    const ro = new ResizeObserver(() => {
+    roRef.current = watchSize(el, () => {
       if (resizeTimerRef.current) clearTimeout(resizeTimerRef.current)
       resizeTimerRef.current = setTimeout(measure, RESIZE_SETTLE_MS)
     })
-    ro.observe(el)
-    roRef.current = ro
   }, [])
 
   // ── lay out, draw, stop ───────────────────────────────────────────────────

@@ -27,8 +27,8 @@ export default function ComparisonGrid({ accounts = [], isLoading }) {
           <Row name="P&L" accounts={accounts} of={(a) => <span data-private data-tone={tone(a.totalPnl)}>{moneySigned(a.totalPnl)}</span>} />
           <Row name="Trades" accounts={accounts} of={(a) => a.tradeCount} />
           <Row name="Win rate" accounts={accounts} of={(a) => percent(a.winRate, { dp: 1 })} />
-          {/* no losses at all: the factor has no end; no trades: there is none */}
-          <Row name="Profit factor" accounts={accounts} of={(a) => (none(a) ? '—' : a.profitFactor == null ? '∞' : a.profitFactor.toFixed(2))} />
+          {/* wins and no loss at all: the factor has no end; nothing won either (no trades, or all at the entry price): there is none */}
+          <Row name="Profit factor" accounts={accounts} of={(a) => (a.profitFactor != null ? a.profitFactor.toFixed(2) : a.avgWin > 0 ? '∞' : '—')} />
           <Row name="Average win" accounts={accounts} of={(a) => (none(a) ? '—' : <span data-private data-tone={tone(a.avgWin)}>{moneySigned(a.avgWin)}</span>)} />
           <Row name="Average loss" accounts={accounts} of={(a) => (none(a) ? '—' : <span data-private data-tone={tone(a.avgLoss)}>{money(a.avgLoss)}</span>)} />
           <Row name="Average per trade" title="Expectancy: what one trade makes on average" accounts={accounts} of={(a) => (none(a) ? '—' : <span data-private data-tone={tone(a.expectancy)}>{moneySigned(a.expectancy)}</span>)} />

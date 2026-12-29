@@ -69,13 +69,13 @@ describe('Task 8.15 fix 1', () => {
     let runs = 0
     route('POST', (u) => u.endsWith('/run'), (u, init) => {
       runs += 1
-      return runs === 1 ? refusal(503, 'busy', 'x') : answer(payload({ defId: 'd-9', defRev: bodyOf([u, init]).defRev }))
+      return runs === 1 ? answer({ detail: 'boom' }, 500) : answer(payload({ defId: 'd-9', defRev: bodyOf([u, init]).defRev }))
     })
     route('PUT', (u) => u.endsWith('/d-9'), () => answer({ ...SAVED, id: 'd-9', rev: 2, etag: 2, usedIn: 0 }))
     const { onClose } = await openBuilder({ editor })
     fireEvent.click(saveButton())
     await flush()
-    expect(screen.getByRole('alert')).toHaveTextContent(SAVED_NOT_PLACED)
+    expect(screen.getByRole('alert')).toHaveTextContent(new RegExp(`${SAVED_NOT_PLACED} Try again\\.$`))
     expect(insertWidgetEmbed).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed after' } })
     fireEvent.click(saveButton())

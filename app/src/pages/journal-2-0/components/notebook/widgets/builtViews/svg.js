@@ -6,6 +6,7 @@
 // view's `width` prop.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
+import { watchSize } from '../../../../lib/watchers'
 import { registerShortcuts } from '../../../../../command/shortcutRegistry'
 
 export const W = 600
@@ -105,19 +106,18 @@ export function useChartWidth(forced) {
     }
   }, [take])
   const ref = useCallback((el) => {
-    if (ro.current) { ro.current.disconnect(); ro.current = null }
+    ro.current?.()
+    ro.current = null
     box.current = el
     if (!el || forced > 0) return
     read(el.clientWidth)
-    if (typeof ResizeObserver === 'undefined') return
-    ro.current = new ResizeObserver((entries) => {
+    ro.current = watchSize(el, (entries) => {
       const e = entries && entries[0]
       read(e && e.contentRect ? e.contentRect.width : el.clientWidth)
     })
-    ro.current.observe(el)
   }, [forced, read])
   useEffect(() => () => {
-    if (ro.current) ro.current.disconnect()
+    ro.current?.()
     if (timer.current) clearTimeout(timer.current)
   }, [])
   const width = forced > 0 ? forced : (measured > 0 ? measured : W)

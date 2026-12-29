@@ -16,6 +16,7 @@ vi.mock('../../lib/offline/settleNoteWrite', () => ({
 }))
 
 import AiActionsBox from './AiActionsPanel'
+import { forgetOutliving } from '../../hooks/useOutliving'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 
 const WHY = 'The tag "security" doesn\'t exist in the workspace\'s allowed tag list, so no changes are proposed.'
@@ -43,6 +44,7 @@ async function plan(user, text = EMPTY.request) {
 
 beforeEach(() => {
   __resetNotebookFlags()
+  forgetOutliving()
   latchNotebookFlags({ notebook_ai_actions_enabled: true })
   planBody = EMPTY
   global.fetch = vi.fn(async (url) => (url === '/api/j2/ai-actions/plan' ? json(200, planBody) : json(404, {})))

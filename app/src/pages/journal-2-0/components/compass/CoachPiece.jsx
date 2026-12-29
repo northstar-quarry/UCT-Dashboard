@@ -30,6 +30,7 @@ import More from './More'
 import useInCall from './useInCall'
 
 const IDLE = Object.freeze({ again: false, failed: null })
+const writing = (was) => (was.again ? was : IDLE)      // why it failed is said once
 
 export default function CoachPiece({ id, name, when, writtenAt, text, warning = null, feedback, onFeedback, onRegenerate, onForget, about, drafts }) {
   const paid = useIsPaid()
@@ -37,7 +38,7 @@ export default function CoachPiece({ id, name, when, writtenAt, text, warning = 
   const canCall = paid && call.can
   const [line, setLine] = useState(null)
   const free = call.on ? null : line
-  const [{ again, failed }, setWork] = useOutliving(`piece:${name}:${id}`, IDLE)      // again: it is being written again
+  const [{ again, failed }, setWork] = useOutliving(`piece:${name}:${id}`, IDLE, writing)      // again: it is being written again
   const [asking, setAsking] = useState(false)
   const [toast, setToast] = useState(null)
   const body = useMemo(() => renderMarkdown(text), [text])

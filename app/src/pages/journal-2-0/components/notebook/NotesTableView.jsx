@@ -329,10 +329,11 @@ export default function NotesTableView({
       // uses. Passing n.id here instead sent openNote a bare string,
       // whose own .id read as undefined -- a real bug caught live via
       // browser E2E (?note=undefined, "Couldn't load this note").
-      onRowClick={(n) => onOpenNote(n)}
+      // While "Select" is on, a press ticks the note, as in the other two views.
+      onRowClick={(n) => (selection?.picking ? selection.onToggle(n, { shift: false }) : onOpenNote(n))}
       // F4 / A2R-02: the row is a Tab stop that opens its note on Enter or
       // Space, and its name says what that does (the title alone reads as data).
-      rowLabel={(n) => `Open ${n.title || 'Untitled'}`}
+      rowLabel={(n) => `${selection?.picking ? 'Select' : 'Open'} ${n.title || 'Untitled'}`}
       // Lane KEYS3: the rows are ONE Tab stop (Down / Up between notes, Right / Left to a
       // row's tick box and value chips), as the card view's list already is.
       oneTabStop

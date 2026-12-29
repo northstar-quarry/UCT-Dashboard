@@ -23,9 +23,10 @@ async function load([, body]) {
 async function ask(cards) {
   const got = await runBoard(cards)
   if (!got.ok) {
-    const err = new Error(failureText(got.code, got.message) || 'Could not load this board.')
-    err.code = got.code
+    // No status: no answer came. LoadFailed tells that from a refusal by the kind of error.
+    const err = new (got.status ? Error : TypeError)(`board: ${got.code}`)
     err.status = got.status          // a server that is being replaced is said once for the whole app (lib/serverGap.js)
+    err.reason = failureText(got.code, got.message, { failed: '', offline: '' })       // "Busy right now…"; '' for a plain failure
     throw err
   }
   // `asked`: the plan an answer is for, so a widget changed into another is not drawn with the figures of what it was (cardOf).

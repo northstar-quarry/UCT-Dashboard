@@ -129,7 +129,7 @@ def _todays_pnl(
     account_id: str,
     now_et: datetime,
 ) -> float:
-    """What the account made today, the calendar's figure for the day (account_results.day_net)."""
+    """What the account made or lost today, as its loss limit counts it (account_results.day_net)."""
     return day_net(conn, user_id, account_id, now_et.date().isoformat())
 
 

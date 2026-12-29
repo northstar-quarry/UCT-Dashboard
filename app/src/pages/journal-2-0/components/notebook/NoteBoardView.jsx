@@ -11,6 +11,7 @@ import { ComputedChips } from './ComputedValue'
 import { MenuTick } from './NewNoteMenu'
 import { useOptimisticNoteProperty } from '../../lib/useOptimisticNoteProperty'
 import { isOfferable } from '../../lib/kindOfNoteOffer'
+import { watchSize } from '../../lib/watchers'
 import p from './library/parts.module.css'
 import v from './noteViews.module.css'
 import styles from './NoteBoardView.module.css'
@@ -198,13 +199,12 @@ export default function NoteBoardView({
     }
     update()
     el.addEventListener('scroll', update, { passive: true })
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
-    ro?.observe(el)
+    const stop = watchSize(el, update)
     window.addEventListener('resize', update)
     return () => {
       dead = true
       el.removeEventListener('scroll', update)
-      ro?.disconnect()
+      stop()
       window.removeEventListener('resize', update)
     }
     // `columns.length` is the CONTENT key: switching "Group by" (or the

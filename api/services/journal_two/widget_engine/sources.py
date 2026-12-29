@@ -547,6 +547,19 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
     return out
 
 
+def options_closed(conn: sqlite3.Connection, user_id: str, account_id: str | None, rng: ResolvedRange) -> bool:
+    """Has the member finished an option trade in these days? `closed_trades` reads share trades only; the list behind one
+    of its figures says so to a member whose Calendar and trade log count both. The day is the filters' own (`filters.DAY_SQL`)."""
+    day = "COALESCE(trading_day_et, substr(closed_at, 1, 10))"
+    sql = f"SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND status != 'open' AND {day} <= ?"
+    params: list[Any] = [user_id, rng.to_day]
+    if rng.from_day is not None:
+        sql, params = f"{sql} AND {day} >= ?", [*params, rng.from_day]
+    if account_id:
+        sql, params = f"{sql} AND account_id = ?", [*params, account_id]
+    return conn.execute(sql + " LIMIT 1", params).fetchone() is not None
+
+
 def scan_closed(conn: sqlite3.Connection, plan: dict, settings: dict | None,
                 rng: ResolvedRange, user_id: str, *, today: date | None = None) -> Scan:
     acc = owned_account_id(conn, user_id, wcompile.account_param(plan, settings))
@@ -1808,7 +1821,7 @@ def scan_notes(conn: sqlite3.Connection, plan: dict, settings: dict | None,
 
 # ── the sources and the catalog ────────────────────────────────────────────────────────────────
 
-CLOSED = Source("closed_trades", "Closed trades", "Every trade you have closed.", "trades",
+CLOSED = Source("closed_trades", "Closed trades", "Every share trade you have closed.", "trades",
                 CLOSED_FIELDS, scan_closed)
 POSITIONS = Source("open_positions", "Open positions", "What you hold right now.", "positions",
                    POSITION_FIELDS, scan_positions)

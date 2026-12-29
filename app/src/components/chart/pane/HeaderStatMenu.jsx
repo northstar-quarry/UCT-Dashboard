@@ -136,7 +136,7 @@ export default function HeaderStatMenu({ anchor, stat, look = {}, onRename, onVa
   const doc = anchor.ownerDocument
   const menu = createPortal(
     <div ref={ref} className={styles.menu} data-menus={menusOfPage()} role="dialog" aria-label={`${name} options`} data-header-stat-menu={stat.key}
-      style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999, visibility: 'hidden' }}>
+      style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999, opacity: 0 }}>
       <div className={styles.head}>
         <span className={styles.headName}>{name}</span>
         {stat.value != null && stat.value !== '' ? <span className={styles.headVal}>{stat.value}</span> : null}
@@ -219,7 +219,7 @@ export default function HeaderStatMenu({ anchor, stat, look = {}, onRename, onVa
     {menu}
     {cur && createPortal(
       <div ref={panelRef} {...{ [PORTAL_POPUP_ATTR]: 'header-stat-color' }} data-color-panel=""
-        style={{ position: 'fixed', zIndex: 6010, ...(panelPos ? { left: panelPos.left, top: panelPos.top } : { left: -9999, top: -9999, visibility: 'hidden' }) }}>
+        style={{ position: 'fixed', zIndex: 6010, ...(panelPos ? { left: panelPos.left, top: panelPos.top } : { left: -9999, top: -9999, opacity: 0 }) }}>
         <ColorPanel title={`${name} · ${cur.title}`} value={cur.value} onChange={cur.onChange} onClose={() => setPicking(null)}
           savedColors={savedColors} onSaveColor={onSaveColor} onDeleteColor={onDeleteColor} />
       </div>,

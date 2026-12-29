@@ -89,6 +89,13 @@ describe('PerformancePanel', () => {
     expect(screen.getByRole('button', { name: 'Deposits, dividends and fees' })).toBeInTheDocument()      // money may have come in before the first value
   })
 
+  it('and what the account has today is there all the same: that is not of the period', () => {
+    answer = { ...answer, data: { ...PAYLOAD, timeWeighted: null, moneyWeighted: null, simple: null, dollarPnl: null, equitySeries: [] } }
+    open({ ...BROKER, brokerCash: -12053.04, brokerBuyingPower: 9470.11 })
+    expect(screen.getByText('Your broker has not reported a value in this period.')).toBeInTheDocument()
+    expect(words()).toEqual({ 'Buying power': '$9,470.11', 'Margin used': '$12,053.04' })
+  })
+
   it('what the broker booked is behind one row, and opening it is remembered', () => {
     const { unmount } = open()
     const row = () => screen.getByRole('button', { name: 'Deposits, dividends and fees' })

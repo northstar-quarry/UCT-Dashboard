@@ -27,6 +27,7 @@ import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import LoadFailed from '../LoadFailed'
 import { Marks } from './DayCell'
 import useNarrowDays from './useNarrowDays'
+import { watchSize } from '../../lib/watchers'
 import styles from './WeekView.module.css'
 
 const DOWS = dowLabels().map((d) => d.charAt(0) + d.slice(1).toLowerCase())
@@ -38,12 +39,10 @@ function TradeList({ trades, count, inR, narrow }) {
   const [room, setRoom] = useState(8)
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el || typeof ResizeObserver !== 'function') return undefined
+    if (!el) return undefined
     const read = () => { if (el.clientHeight) setRoom(Math.max(1, Math.floor(el.clientHeight / ROW_PX))) }
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
     read()
-    return () => ro.disconnect()
+    return watchSize(el, read)
   }, [])
   const total = Math.max(count, trades.length)
   const shown = trades.slice(0, total > room ? Math.max(1, room - 1) : room)

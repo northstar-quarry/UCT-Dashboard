@@ -8,7 +8,7 @@
  *   available: string[]   null while the member's lists are being read: nothing is drawn yet
  *   selected:  string[]   a tag that has since left the list is still shown, so it can be taken off
  *   onChange(next: string[]): void
- *   placeholder?: string  shown when there is nothing to pick
+ *   placeholder?: node    shown when there is nothing to pick
  *   label?: string        the group's name, for a screen reader
  *   words?(tag): string   how a tag is written on its button ("early_exit" as "Early exit"); what is saved is the tag
  */

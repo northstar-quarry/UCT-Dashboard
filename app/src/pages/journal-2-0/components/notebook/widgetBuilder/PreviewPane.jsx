@@ -84,7 +84,7 @@ function PreviewBody({ payload, status, error, onRetry, onSuggestRange, canSugge
   const [asTable, setAsTable] = useState(false)
   const failed = status === 'error' && error
   const last = showingLast(payload, status, error, stale)
-  const text = failed ? failureText(error.code, error.message) : ''
+  const text = failed ? failureText(error.code, error.message, { failed: "The preview didn't load." }) : ''
   if (!payload) {
     return (
       <div className={styles.previewFail}>

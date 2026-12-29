@@ -17,7 +17,8 @@ export const warmAiPanel = () => { aiPanelModule.warm() }
 export const ASK_UNAVAILABLE = 'Ask could not be loaded.'
 export const ASK_LOADING = 'Loading Ask…'
 
-export default function NotebookAiPanelSlot(props) {
+/** @param open  false: closed, but it keeps what it holds */
+export default function NotebookAiPanelSlot({ open = true, ...props }) {
   const { status, Component } = useHeldModule(aiPanelModule)
   useEffect(() => { aiPanelModule.warm() }, [])
   const statusRef = useRef(null)
@@ -34,7 +35,8 @@ export default function NotebookAiPanelSlot(props) {
     setStale(true)
     retryRef.current?.focus()
   }, [failed])
-  if (Component) return <Component {...props} />
+  if (Component) return <Component open={open} {...props} />
+  if (!open) return null
   const retry = () => {
     retryingRef.current = true
     statusRef.current?.focus()

@@ -16,6 +16,7 @@ import useJ2Accounts from '../hooks/useJ2Accounts'
 import { fmtSignedDollar, fmtSignedPct, tradeDay } from '../lib/calendar'
 import { REPORT_PARTS, REPORT_PERIODS } from '../lib/reportParts'
 import { WORDING } from '../lib/sampleSize'
+import { netOf, RESULTS } from '../lib/tradeLog'
 import LoadFailed from './LoadFailed'
 import WrappedDoor from './WrappedDoor'
 import PaperLine from './analytics/PaperLine'
@@ -55,10 +56,16 @@ export default function ReportPage() {
   }
   const account = accountId ? accounts.find((a) => a.id === accountId)?.name : 'All accounts'
   const period = REPORT_PERIODS.find(([key]) => key === (search.get('period') || 'month'))?.[1]
+  // The sheet adds up share trades. A member who trades options too reads how many it leaves out, and what they made.
+  const options = results.data.options?.headline
+  const left = options?.count > 0 && (
+    <p className={s.left}>{`${plural(options.count, 'option trade')} in this period ${options.count === 1 ? 'is' : 'are'} not in this report: `}<span data-private>{fmtSignedDollar(options.totalPnl)}</span>{' in all.'}</p>
+  )
   return (
     <Paper accountId={accountId} about={[account, period, from && to && `${long(from)} to ${long(to)}`].filter(Boolean)}>
+      {left}
       {results.data.tradeCount === 0
-        ? <p className={s.none}>No trades in this period.</p>
+        ? <p className={s.none}>{left ? 'No share trades in this period.' : 'No trades in this period.'}</p>
         : <Parts a={results.data} parts={parts} trades={trades} log={log} />}
     </Paper>
   )
@@ -232,7 +239,7 @@ function Parts({ a, parts, trades, log }) {
               ['Shares', (t) => t.shares?.toLocaleString('en-US') ?? '—'],
               ['Entry', (t) => money(t.entryPrice)],   // privacy: a price, not an amount of the member's
               ['Exit', (t) => money(t.exitPrice)],     // privacy: a price, not an amount of the member's
-              ['Setup', (t) => t.setup || '—', { text: true, low: true }], ['R', (t) => rText(t.rMultiple), { low: true }], PNL((t) => t.pnlDollar), ['Result', (t) => t.result || '—', { text: true, low: true }],
+              ['Setup', (t) => t.setup || '—', { text: true, low: true }], ['R', (t) => rText(t.rMultiple), { low: true }], PNL(netOf), ['Result', (t) => RESULTS[t.result] || '—', { text: true, low: true }],
             ]} />
           )}
           {uncounted > 0 && <p className={s.note}>{`${plural(uncounted, 'trade')} in this list ${uncounted === 1 ? 'is' : 'are'} not counted in the results above.`}</p>}

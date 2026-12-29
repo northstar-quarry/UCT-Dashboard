@@ -131,7 +131,7 @@ function rulesNote(r) {
   )
 }
 
-const RESULT = { W: 'win', L: 'loss', B: 'break-even' }
+const RESULT = { W: 'win', L: 'loss', B: 'breakeven' }
 
 function LastFive({ results }) {
   if (!results?.length) return '—'

@@ -182,7 +182,17 @@
 .alertSet:disabled { opacity: 0.4; cursor: default; }
 
 .compassRow { display: flex; }
-.compassRow > :global(button) { width: 100%; min-height: var(--tap-min); }
+/* One more tile like the actions above, as wide as the sheet. */
+.askCompass {
+  width: 100%;
+  min-height: var(--tap-min);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text-bright);
+  font: 600 var(--text-base) var(--font-sans);
+  cursor: pointer;
+}
 
 .why { display: flex; flex-direction: column; gap: 6px; }
 .whyHdr {
@@ -209,5 +219,5 @@
 
 /* A pointer that hovers (an iPad trackpad): the action tile under it lifts its edge (lane R2). */
 @media (hover: hover) {
-  .action:not(:disabled):hover { border-color: var(--border-accent); background: var(--bg-hover, var(--bg-elevated)); }
+  .action:not(:disabled):hover, .askCompass:hover { border-color: var(--border-accent); background: var(--bg-hover, var(--bg-elevated)); }
 }

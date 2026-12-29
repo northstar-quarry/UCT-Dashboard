@@ -21,7 +21,7 @@ export const POSITIONS_COLUMNS = [
   { key: 'stopDist', label: 'To stop', align: 'right', tooltip: 'How far the price is from the stop', hiddenByDefault: true },
   { key: 'riskAcct', label: 'Risk %', align: 'right', tooltip: 'Risk as a percent of your account', hiddenByDefault: true },
   { key: 'heat', label: 'Heat', align: 'right', tooltip: 'What you give back from here if the stop is hit', hiddenByDefault: true },
-  { key: 'beSell', label: 'Break-even sell', align: 'right', tooltip: 'How many shares to sell now so that the rest can hit the stop and you still break even', hiddenByDefault: true },
+  { key: 'beSell', label: 'Breakeven sell', align: 'right', tooltip: 'How many shares to sell now so that the rest can hit the stop and you still break even', hiddenByDefault: true },
 ]
 
 /** The sets this table wrote to storage by itself before 2026-12-28, when it saved on every visit (useGridColumns.js). */

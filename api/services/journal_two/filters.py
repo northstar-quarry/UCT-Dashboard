@@ -217,6 +217,12 @@ def _named_range(token: str) -> tuple[str | None, str | None, int | None]:
 ANALYTICS_INCLUDED_SQL = (
     "AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
 )
+# A loss limit is about the money, not about the statistics (ruling W10-R33): a trade the member left out by hand lost it
+# all the same and is counted; only one set aside as a data error ('phantom_short') is not.
+MONEY_INCLUDED_SQL = (
+    "AND (analytics_excluded IS NULL OR analytics_excluded = 0"
+    " OR analytics_excluded_reason IS NULL OR analytics_excluded_reason = 'manual')"
+)
 
 
 def analytics_included_sql(alias: str | None = None) -> str:

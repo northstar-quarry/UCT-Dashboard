@@ -69,7 +69,7 @@ describe('PlaybookSection, the setups', () => {
     expect(cell(row, 'Average R').textContent).toBe('+0.90R')
     expect(cell(row, 'Expectancy').textContent).toBe('+$88.50')
     expect(cell(row, 'Profit factor').textContent).toBe('2.10')
-    expect(within(cell(row, 'Last 5')).getByText('win, win, loss, win, break-even')).toBeInTheDocument()
+    expect(within(cell(row, 'Last 5')).getByText('win, win, loss, win, breakeven')).toBeInTheDocument()
     expect(order(setups())).toEqual(['VCP', 'Flag'])
   })
 

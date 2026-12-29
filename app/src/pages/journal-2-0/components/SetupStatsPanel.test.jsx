@@ -25,7 +25,7 @@ describe('SetupStatsPanel', () => {
     expect(words()).toEqual({ 'Win rate': '45% (5 of 11)', Average: '+1.21R', 'In all': '+$4,250.00', 'In R': '+14.78R', 'Last 5': 'WLLWB' })
     expect(facts()['In all']).toHaveAttribute('data-private')
     expect(facts()['Win rate']).not.toHaveAttribute('data-private')
-    expect(facts()['Last 5']).toHaveAccessibleName('Last 5 trades: win, loss, loss, win, break-even')
+    expect(facts()['Last 5']).toHaveAccessibleName('Last 5 trades: win, loss, loss, win, breakeven')
   })
 
   it('too few trades to judge: the count in place of a rate, the average without a colour, and the words', () => {

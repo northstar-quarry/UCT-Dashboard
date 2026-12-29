@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { auditFile } from './a11y/contrastAudit'
+import { opaque, parseColor, resolveVars } from './a11y/cssAudit'
+import { contrast } from '../../styles/__tests__/contrastMath'
 import { signatureThemes } from '../terminal/a11y/__tests__/terminalContrast'
 import { colourVars } from './board/widgetColours'
 
@@ -136,5 +138,18 @@ describe('every colour in the Journal is the theme\'s', () => {
       if (bad.length) low.push(`${r.file}:${r.line} ${r.selector.slice(0, 70)} ${r.value} -- ${bad[0][0]} ${bad[0][1].error || `${bad[0][1].ratio.toFixed(2)} on ${bad[0][1].on}`} (${bad.length} themes)`)
     }
     expect(low).toEqual([])
+  })
+  // A risky answer is red words on a red wash, and the wash is stronger under the pointer. That reads on a window's own ground and on
+  // nothing lighter, so the one piece that holds such an answer outside a window has that ground too.
+  it('a risky answer reads where it stands, also under the pointer', () => {
+    const sheet = code['components/CoachWriting.module.css']
+    const ground = /\.ask \{[^}]*background: var\((--[\w-]+)\)/.exec(sheet)[1]
+    expect(sheet).toMatch(/\.act\[data-main='danger'\]:hover:not\(:disabled\) \{ background: var\(--set-bad-soft-hi\); \}/)
+    const worst = (on) => Math.min(...Object.values(signatureThemes()).map((v) => {
+      const rgb = name => parseColor(resolveVars(`var(${name})`, v))
+      return contrast(rgb('--set-bad').rgb, opaque(rgb('--set-bad-soft-hi'), rgb(on).rgb))
+    }))
+    expect(worst(ground)).toBeGreaterThanOrEqual(4.5)
+    expect(worst('--set-raised')).toBeLessThan(4.5)          // CONTROL: what it stood on first
   })
 })

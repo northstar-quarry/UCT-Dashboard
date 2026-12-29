@@ -8,7 +8,7 @@ import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isP
 import UIcon from '../../../components/ui/UIcon'
 import { UPDOWN_PALETTES } from '../../../lib/displayPrefs'
 import { FIGURES, figuresOf, figuresPatch } from './results'
-import { GROUPS, RANGES, TYPES as TYPE_SIZES, searchWidgets, shelfOf, widgetDef, widgetIcon, widgetTitle } from './widgetRegistry'
+import { GROUPS, RANGES, TYPES as TYPE_SIZES, canLeave, searchWidgets, shelfOf, widgetDef, widgetIcon, widgetTitle } from './widgetRegistry'
 import { kindOfType } from './families'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
@@ -419,7 +419,7 @@ function Placement({ widget, board, api, onPop, popped, onAddTab, onFloat, onArr
           <span className={s.rowText}><span className={s.rowName}>Float over the board</span><span className={s.rowHint}>Drag it by its bar; size it from its corner.</span></span></button>}
         {isFloating(widget) && <button type="button" className={s.row} onClick={() => api.dropFloat(widget.id)}>
           <span className={s.rowText}><span className={s.rowName}>Put it back on the board</span></span></button>}
-        {onPop && <button type="button" className={s.row} disabled={popped} onClick={() => onPop(widget.id)}>
+        {onPop && canLeave(widget.type) && <button type="button" className={s.row} disabled={popped} onClick={() => onPop(widget.id)}>
           <span className={s.rowText}><span className={s.rowName}>Open in its own window</span><span className={s.rowHint}>{popped ? `${name} is open in its own window.` : 'For a second screen. It closes with this page.'}</span></span></button>}
         {onArrows && !isFloating(widget) && <button type="button" className={s.row} onClick={onArrows}>
           <span className={s.rowText}><span className={s.rowName}>Move with the arrow keys</span><span className={s.rowHint}>Shift and an arrow key resize it.</span></span></button>}

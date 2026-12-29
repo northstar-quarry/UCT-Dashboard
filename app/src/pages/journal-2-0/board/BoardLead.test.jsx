@@ -8,11 +8,11 @@ vi.mock('../hooks/useTodayState', () => ({ default: () => now.state }))
 vi.mock('../hooks/useFirstReport', () => ({ default: () => now.report }))
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: now.prefs, setPref: now.setPref }) }))
 vi.mock('../components/DisciplineLockStrip', () => ({ default: ({ accountId }) => <p>{`lock ${accountId}`}</p> }))
-vi.mock('../components/LoadFailed', () => ({ default: ({ failures }) => <p>{failures[0].what}</p> }))
 vi.mock('../components/onboarding/FirstEdgeReport', () => ({ default: ({ onDismiss }) => <button onClick={onDismiss}>first report</button> }))
 vi.mock('../components/ImportCsvModal', () => ({ default: ({ onConfirmed }) => <button onClick={onConfirmed}>import it</button> }))
 vi.mock('../lib/invalidateJournal', () => ({ invalidateJournal: () => { now.invalidated += 1 } }))
 import BoardLead, { NEW_BOARDS, REPORT_READY } from './BoardLead'
+import { THE_FIGURES } from './boardWords'
 
 const EMPTY = { zeroData: true, isLoading: false, failed: false, failures: [] }
 const draw = (more) => render(<MemoryRouter><BoardLead accountId="a1" today onLogTrade={() => {}} {...more} /></MemoryRouter>)
@@ -65,8 +65,38 @@ describe('what comes before a board', () => {
   it('a read that failed is said, never "you have nothing"', () => {
     now.state = { ...EMPTY, zeroData: false, failed: true, failures: [{ what: 'your open positions', error: new Error('500') }] }
     draw()
-    expect(screen.getByText('your open positions')).toBeTruthy()
+    expect(screen.getByText("Couldn't load your open positions.")).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull()
+  })
+  describe('a board whose own figures could not be read', () => {
+    const unread = (error, more) => ({ what: THE_FIGURES, error, retry: vi.fn(), ...more })
+    const lines = () => screen.getAllByRole('status').map((l) => l.textContent)
+    it('says it once above any board, with a way to ask again', () => {
+      now.state = EMPTY
+      const mine = unread(new Error('board: failed'))
+      draw({ today: false, unread: mine })
+      expect(lines()).toEqual(["Couldn't load this board's figures.Try again"])
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(mine.retry).toHaveBeenCalledTimes(1)
+    })
+    it('says that what stands there is from before, when there is something', () => {
+      draw({ today: false, unread: unread(new Error('board: failed'), { stale: true }) })
+      expect(lines()).toEqual(["Couldn't refresh this board's figures. What you see is from the last time it loaded.Try again"])
+    })
+    it('on Today: one sentence and one button with whatever else could not be read', () => {
+      const positions = { what: 'your open positions', error: new Error('500'), retry: vi.fn() }, mine = unread(new Error('board: failed'))
+      now.state = { ...EMPTY, zeroData: false, failed: true, failures: [positions, { what: 'your open options', error: null, retry: vi.fn() }] }
+      draw({ unread: mine })
+      expect(lines()).toEqual(["Couldn't load your open positions and this board's figures.Try again"])
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect([positions.retry, mine.retry].map((r) => r.mock.calls.length)).toEqual([1, 1])
+    })
+    it('a refusal that says why keeps its words; the rest of what comes before the board stays', () => {
+      now.state = EMPTY
+      draw({ unread: unread(Object.assign(new Error('board: busy'), { reason: 'Busy right now. Try again in a moment.' })) })
+      expect(lines()).toEqual(['Busy right now. Try again in a moment.Try again'])
+      expect(screen.getByRole('region', { name: 'Get started' })).toBeTruthy()
+    })
   })
   it('the first edge report comes once a member has enough trades, until they close it', async () => {
     now.state = { ...EMPTY, zeroData: false }

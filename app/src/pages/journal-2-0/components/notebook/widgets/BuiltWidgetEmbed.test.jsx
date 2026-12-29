@@ -186,8 +186,8 @@ describe('BuiltWidgetEmbed', () => {
 
   it('an empty payload shows its sentence, never a zero or a blank chart', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, count: 0, value: { v1: null, n1: 0, s1: '', n: 0 },
-      empty: 'No closed trades in this range. Widen the range, or log a trade.' })} />)
-    expect(document.body).toHaveTextContent('No closed trades in this range. Widen the range, or log a trade.')
+      empty: 'No closed share trades in this range. Widen the range, or log a trade.' })} />)
+    expect(document.body).toHaveTextContent('No closed share trades in this range. Widen the range, or log a trade.')
     expect(screen.queryByTestId('built-number-view')).toBeNull()
     expect(screen.queryByText('$0.00')).toBeNull()
   })
@@ -423,6 +423,15 @@ describe('BuiltWidgetEmbed', () => {
     expect(urlOf(post)).toBe('/api/j2/widget-definitions/d-1/unarchive')
   })
 
+  it('a widget that could not be put back says that, and can be asked for again', async () => {
+    fetchSpy.mockImplementation((url, init) => (init?.method === 'POST' ? answer({ detail: 'boom' }, 500)
+      : answer({ id: 'd-1', rev: 1, placedRev: 1, etag: 3, archived: true, summary: 's' })))
+    render(<BuiltWidgetEmbed attrs={attrsOf(NUMBER)} editable onUpdateParams={() => true} />)
+    await pressWhenThere(RESTORE_ROW)
+    expect(await screen.findByText('It could not be put back. Try again.')).toBeInTheDocument()
+    expect(queryRow(RESTORE_ROW)).toBeTruthy()
+  })
+
   it('consolidation: a 402 says the plan sentence, on the menu read and on Restore, never a generic failure', async () => {
     let plan = true
     fetchSpy.mockImplementation((url, init) => {
@@ -458,7 +467,7 @@ describe('BuiltWidgetEmbed', () => {
 
   it('an empty closed-trades widget asks for a trade once, and that is the link', () => {
     render(<BuiltWidgetEmbed attrs={attrsOf({ ...NUMBER, count: 0, value: { v1: null, n1: 0, s1: '', n: 0 },
-      empty: 'No closed trades in this range. Widen the range, or log a trade.' })} />)
+      empty: 'No closed share trades in this range. Widen the range, or log a trade.' })} />)
     expect(screen.getByRole('link', { name: 'log a trade' })).toHaveAttribute('href', '/journal/trades')
     expect(document.body.textContent.match(/log a trade/gi)).toHaveLength(1)
   })

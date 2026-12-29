@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Routes, Route, Link } from 'react-router-dom'
+import { MemoryRouter, Outlet, Routes, Route, Link } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
 import { MQ } from '../../../../styles/breakpoints'
@@ -108,8 +108,9 @@ vi.mock('../../../../context/AuthContext', async () => {
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({
   default: () => ({ accountId: 'a1', account: null, accounts: [] }),
 }))
+const lists = vi.hoisted(() => ({ mistakeTags: ['FOMO'], emotionTags: ['calm'] }))
 vi.mock('../../hooks/useJ2Settings', () => ({
-  default: () => ({ settings: { setups: ['VCP', 'HTF'], mistakeTags: ['FOMO'], emotionTags: ['calm'] } }),
+  default: () => ({ settings: { setups: ['VCP', 'HTF'], ...lists } }),
 }))
 vi.mock('../../hooks/useJ2Trades', () => ({
   default: () => ({
@@ -239,6 +240,25 @@ describe('TradeDetailPage', () => {
     expect(figure('R-multiple')).toHaveTextContent('No stop was logged, so there is no risk to measure by.')
     expect(within(figure('R-multiple')).getByText('—')).toHaveAttribute('title', 'No stop was logged, so there is no risk to measure by.')
     expect(screen.getByRole('button', { name: '+ Add stop' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['no emotions, but mistakes', { emotionTags: [] }, 'No tags yet. Add some'],
+    ['neither', { emotionTags: [], mistakeTags: [] }, 'You have no mistake or emotion tags yet. Add some'],
+  ])('a member\'s empty list of tags leads to where they are added: %s', (_, empty, words) => {
+    const was = { ...lists }, openSettings = vi.fn()
+    Object.assign(lists, empty)
+    try {
+      render(
+        <MemoryRouter initialEntries={['/journal-2-0/trade/t1']}>
+          <Routes><Route element={<Outlet context={{ openSettings }} />}><Route path="/journal-2-0/trade/:id" element={<TradeDetailPage />} /></Route></Routes>
+        </MemoryRouter>,
+      )
+      const add = screen.getByRole('button', { name: 'Add some' })
+      expect(add.parentElement.textContent).toBe(words)
+      fireEvent.click(add)
+      expect(openSettings).toHaveBeenCalledTimes(1)
+    } finally { Object.assign(lists, was) }
   })
 
   // The two figures read off the price bars: a number, or a dash with its reason. Never "Pending", "N/A" or a made-up number.

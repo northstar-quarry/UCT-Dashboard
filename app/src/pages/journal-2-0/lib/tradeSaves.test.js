@@ -1,15 +1,15 @@
 // A trade's changes until the server has them (lib/tradeSaves.js), over a small stand-in for SWR's store and a server that answers when told.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLine, LONGEST } from './inLine'
-import { forgetTradeSaves, noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, unsentNote, withOpenChanges } from './tradeSaves'
+import { forgetTradeSaves, noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from './tradeSaves'
 
 let store, asked
 const write = (key, change, opts) => { if (change === undefined) asked.reread.push(key(tradeUrl('t1')) && 'the Journal'); else store.set(key, typeof change === 'function' ? change(store.get(key)) : change); return opts }
 const trade = (id) => store.get(tradeUrl(id)).trade
 const settle = () => new Promise((r) => { setTimeout(r, 0) })
-/** The oldest request still open is answered: with the trade as the server has it after that change, or with an error. */
-const answer = async (ok = true) => {
-  const { url, body, done } = asked.open.shift()
+/** The oldest request still open is answered (or the one at that place): with the trade as the server has it after that change, or with an error. */
+const answer = async (ok = true, at = 0) => {
+  const [{ url, body, done }] = asked.open.splice(at, 1)
   if (ok) asked.server[url] = { ...asked.server[url], ...body }
   done(ok ? { ok: true, json: async () => ({ ...asked.server[url] }) } : { ok: false, status: 500, json: async () => ({}) })
   await settle()
@@ -76,12 +76,68 @@ describe('a read of the trade that is older than a change made since', () => {
   })
 })
 
+/** What waits starts at once then, past the one before it that has no answer yet. */
+const leave = (event = 'visibilitychange', state = 'hidden') => {
+  const now = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+  ;(event === 'pagehide' ? window : document).dispatchEvent(new Event(event, { bubbles: true }))
+  now.mockRestore()
+}
+
+describe('one that has no answer yet, and the next one was let past it', () => {
+  it('a tag that is saved stays on the page, and the next one is added to it', async () => {
+    saveTrade('t1', { mistakeTags: ['late'] }, write)
+    saveTrade('t1', { mistakeTags: ['late', 'fomo'] }, write)
+    leave(); await settle()
+    await answer(true, 1)                              // the second one: the first still hangs
+    expect(trade('t1').mistakeTags).toEqual(['late', 'fomo'])
+    expect(withOpenChanges('t1', asked.server[tradeUrl('t1')]).mistakeTags).toEqual(['late', 'fomo'])
+    expect(asked.reread).toEqual(['the Journal'])      // nothing newer is on its way
+    await answer(false)                                // the first one never got there
+    expect(trade('t1').mistakeTags).toEqual(['late', 'fomo'])
+    expect(asked.open).toEqual([])
+  })
+  it('answered after it, the older one may have landed on top: what was made last is sent once more', async () => {
+    saveTrade('t1', { mistakeTags: ['late'], setup: 'Flag' }, write)
+    saveTrade('t1', { mistakeTags: ['late', 'fomo'], rating: 4 }, write)
+    leave(); await settle()
+    await answer(true, 1)
+    await answer()                                     // the first one arrives last
+    expect(asked.server[tradeUrl('t1')].mistakeTags).toEqual(['late'])
+    expect(trade('t1')).toMatchObject({ mistakeTags: ['late', 'fomo'], setup: 'Flag', rating: 4 })
+    expect(asked.open.map((x) => x.body)).toEqual([{ mistakeTags: ['late', 'fomo'] }])      // only what both of them had changed
+    await answer()
+    expect(asked.server[tradeUrl('t1')]).toMatchObject({ mistakeTags: ['late', 'fomo'], setup: 'Flag', rating: 4 })
+    expect(asked.open).toEqual([])
+  })
+  it('a note: the older one failing later is no failure, and saved later it does not go over the newer words', async () => {
+    const first = saveTradeNote('t1', 'a', write, 'old')
+    const second = saveTradeNote('t1', 'a b', write, 'old')
+    leave(); await settle()
+    await answer(true, 1)
+    expect([await second, unsentNote('t1'), trade('t1').notes]).toEqual([true, null, 'a b'])
+    await answer(false)
+    expect([await first, unsentNote('t1'), trade('t1').notes]).toEqual([true, null, 'a b'])
+
+    const third = saveTradeNote('t1', 'a b c', write, 'a b')
+    saveTradeNote('t1', 'a b c d', write, 'a b')
+    leave(); await settle()
+    await answer(true, 1); await answer()
+    expect(await third).toBe(true)
+    expect([asked.server[tradeUrl('t1')].notes, unsentNote('t1')]).toEqual(['a b c', 'a b c d'])
+    await settle(); await answer()
+    expect([asked.server[tradeUrl('t1')].notes, trade('t1').notes, unsentNote('t1')]).toEqual(['a b c d', 'a b c d', null])
+  })
+  it('and when the newer words are not saved either, that is what it answers', async () => {
+    const first = saveTradeNote('t1', 'a', write, 'old')
+    saveTradeNote('t1', 'a b', write, 'old')
+    leave(); await settle()
+    await answer(false, 1); await answer(false)
+    expect(await first).toBe(false)
+    expect(unsentNote('t1')).toBe('a b')
+  })
+})
+
 describe('the page is left while something still waits', () => {
-  const leave = (event = 'visibilitychange', state = 'hidden') => {
-    const now = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
-    ;(event === 'pagehide' ? window : document).dispatchEvent(new Event(event, { bubbles: true }))
-    now.mockRestore()
-  }
   it.each(['visibilitychange', 'pagehide'])('%s: all of it goes at once, in order, in a way the browser finishes after the tab is closed', async (event) => {
     saveTrade('t1', { setup: 'Flag' }, write)
     saveTrade('t1', { mistakeTags: ['late'] }, write)
@@ -134,6 +190,44 @@ describe('the note', () => {
     expect(asked.server[tradeUrl('t1')].notes).toBe('from the phone\n\nmine')
     expect([unsentNote('t1'), trade('t1').notes]).toEqual([null, 'from the phone\n\nmine'])
   })
+  it('typed on while the two were being put together: the others\' words stay above that too', async () => {
+    saveTradeNote('t1', 'mine', write, 'old')
+    await answer(false)
+    asked.server[tradeUrl('t1')].notes = 'from the phone'
+    saveTradeNote('t1', 'mine', write, 'old')          // it looks first
+    saveTradeNote('t1', 'mine and more', write, 'old', 'mine')
+    await settle()
+    expect(asked.open.map((x) => x.body)).toEqual([{ notes: 'from the phone\n\nmine' }])
+    expect(unsentNote('t1')).toBe('from the phone\n\nmine and more')
+    await answer(); await settle()
+    expect(asked.open.map((x) => x.body)).toEqual([{ notes: 'from the phone\n\nmine and more' }])
+    // The box still held the words from before when it was left: they go under the others' as well, and only once.
+    saveTradeNote('t1', 'mine and more, then', write, 'old', 'mine and more')
+    await answer(); await settle(); await answer()
+    expect(asked.server[tradeUrl('t1')].notes).toBe('from the phone\n\nmine and more, then')
+    expect(unsentNote('t1')).toBe(null)
+  })
+  it('the answer to the two put together is lost: sent again, nothing stands there twice', async () => {
+    saveTradeNote('t1', 'mine', write, 'old')
+    await answer(false)
+    asked.server[tradeUrl('t1')].notes = 'from the phone'
+    saveTradeNote('t1', 'mine', write, 'old')
+    await settle()
+    asked.server[tradeUrl('t1')].notes = asked.open[0].body.notes      // it got there
+    await answer(false)
+    expect(unsentNote('t1')).toBe('from the phone\n\nmine')
+    saveTradeNote('t1', unsentNote('t1'), write)
+    await settle(); await answer()
+    expect(asked.server[tradeUrl('t1')].notes).toBe('from the phone\n\nmine')
+  })
+  it.each([
+    ['nothing typed since: what is there now', ['b', 'a', 'a'], 'b'],
+    ['nothing came from elsewhere: what was typed', ['a', 'a', 'a more'], 'a more'],
+    ['somebody else\'s above it: they stay above', ['x\n\na', 'a', 'a more'], 'x\n\na more'],
+    ['the box was empty', ['x', '', 'typed'], 'x\n\ntyped'],
+    ['taken out of the box meanwhile', ['x\n\na', 'a', ''], 'x'],
+    ['the same place written on elsewhere: what was typed here', ['a, theirs', 'a', 'a, mine'], 'a, mine'],
+  ])('what the box says then: %s', (_, [held, from, text], out) => { expect(typedOn(held, from, text)).toBe(out) })
   it('a version of its own that arrived though its answer was lost is not taken for somebody else\'s', async () => {
     saveTradeNote('t1', 'mine', write, 'old')
     asked.server[tradeUrl('t1')].notes = 'mine'

@@ -2,6 +2,8 @@
 // room below, always inside the part of the window one can see (a phone's keyboard covers the rest). It is placed again
 // when the note scrolls and when its rows change: a list that gets shorter stays beside the caret.
 // `rows` is the element the list is drawn in, `caret()` answers where the caret is now, or nothing.
+import { watchSize } from './watchers'
+
 export default function caretList(rows, className, caret) {
   const box = document.createElement('div')
   box.className = className
@@ -24,8 +26,7 @@ export default function caretList(rows, className, caret) {
     box.style.top = `${top}px`
   }
   place()
-  const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null
-  watch?.observe(box)
+  const stop = watchSize(box, place)
   window.addEventListener('scroll', place, true)
   window.addEventListener('resize', place)
   seen?.addEventListener('resize', place)
@@ -33,7 +34,7 @@ export default function caretList(rows, className, caret) {
     box,
     place,
     close() {
-      watch?.disconnect()
+      stop()
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
       seen?.removeEventListener('resize', place)

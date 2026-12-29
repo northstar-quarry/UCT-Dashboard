@@ -3,7 +3,7 @@ import UIcon from '../../../../../components/ui/UIcon'
 import { useHasCoarsePointer, useIsPhone } from '../../../../../hooks/useBreakpoint'
 import { normalizeParams, paramsPlainText } from '../../../../../widgets/registry'
 import {
-  BUILT_KIND, DEFS_URL, FAILED_SENTENCE, FAILURE_COPY, builtRefreshParams, failureText, getJson, loadAccounts,
+  BUILT_KIND, DEFS_URL, FAILURE_COPY, builtRefreshParams, failureText, getJson, loadAccounts,
   loadCatalog, loadVocabulary, postJson, putJson, runBuilt, newIdempotencyKey, outcomeConfirmed,
 } from '../../../lib/builtWidgets'
 import { reducer, initState, blankPlan, nameOf, changeKind, DEFAULT_RANGE } from './builderState'
@@ -105,6 +105,7 @@ export { RESUME_OFFER }
 export const STALE_DRAFT = 'This widget changed since you left. Save your version as a new widget?'
 export const SAVED_NOT_PLACED = 'Your widget is saved, but it could not be added to the note yet.'
 export const OFFLINE_SAVE = "Offline. Your changes are kept here; save when you're back."
+export const SAVE_FAILED = "Couldn't save that. Your changes are kept here; try again."
 export const LOAD_FAILED = "Couldn't open the widget builder."
 /** Spec 5.10, "Definition missing": the placed widget runs, and is edited, from the copy the note carries. */
 export const SAVED_COPY_SENTENCE = 'Running from the saved copy in this note.'
@@ -920,7 +921,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
     setLevel({ kind: 'main' })
     formulaRefused(got, sent)
     if (got.code === 'offline') { setSaveMsg(OFFLINE_SAVE); return }
-    let text = failureText(got.code, got.message) || FAILED_SENTENCE
+    let text = failureText(got.code, got.message, { failed: SAVE_FAILED })
     if (got.code === 'conflict' && !keepDraft()) text = `${text} ${KEEP_FAILED}`
     setSaveMsg(text)
   }
@@ -978,7 +979,7 @@ export default function WidgetBuilderSheet({ editor = null, from = null, start, 
     if (!got.ok) {
       setSaving(false)
       setLevel({ kind: 'main' })
-      setSaveMsg(`${SAVED_NOT_PLACED} ${failureText(got.code, got.message) || FAILED_SENTENCE}`)
+      setSaveMsg(`${SAVED_NOT_PLACED} ${failureText(got.code, got.message, { failed: 'Try again.', offline: "You're offline." })}`)
       return
     }
     if (s.how === 'replace' && !replaceNode(got.data)) {

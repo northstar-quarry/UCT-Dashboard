@@ -10,6 +10,7 @@
 import { useState, useRef, useEffect, useImperativeHandle, useMemo } from 'react'
 import UIcon from '../../../components/ui/UIcon'
 import useCompassOff from '../hooks/useCompassOff'
+import useOutliving from '../hooks/useOutliving'
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
 import useJ2Playbook from '../hooks/useJ2Playbook'
 import LoadFailed, { SaveFailed } from './LoadFailed'
@@ -56,10 +57,11 @@ function Starters({ onAsk }) {
   )
 }
 
-/** `ref`: `{ ask(words) }`, for a button beside the chat that puts a question to it. Answers with a sentence when it could not. */
+/** `ref`: `{ ask(words) }`, for a button beside the chat that puts a question to it. Answers with a sentence when it could not.
+ *  Every account has a chat of its own: whoever draws this gives it the account as its `key`. */
 export default function CompassChat({ accountId, ref = null }) {
   const {
-    messages, status, isLoading, isStreaming, streamingTokens, pendingAction, sent,
+    messages, hasMore, status, isLoading, isStreaming, streamingTokens, pendingAction, sent,
     error, loadError, refresh, send, confirm, cancel, forgetAll,
     isOnboarding, needsOnboarding,
     startOnboarding, skipOnboarding, redoOnboarding,
@@ -79,7 +81,7 @@ export default function CompassChat({ accountId, ref = null }) {
   }, [call.on, refresh])
   const [line, setLine] = useState(null)
   const free = call.on ? null : line
-  const [input, setInput] = useState('')
+  const [input, setInput] = useOutliving(`chat-box:${accountId ?? 'all'}`, '')
   const [asking, setAsking] = useState(null)      // 'clear' | 'again'
   const [undone, setUndone] = useState(null)      // what did not work, in a sentence
   const [ttsEnabled, setTtsEnabled] = useState(() => kept('compassTtsEnabled'))
@@ -219,6 +221,7 @@ export default function CompassChat({ accountId, ref = null }) {
           </div>
         )}
 
+        {hasMore && <p className={w.earlier}>Only the latest messages are shown.</p>}
         {shown.map((m) => <ChatMessage key={m.id} message={m} toolResults={toolResults} />)}
         {call.words.map((t, i) => <ChatMessage key={`call-${i}`} message={{ id: `call-${i}`, role: t.role, content: t.text }} />)}
         {isStreaming && sent && <ChatMessage message={{ id: '_sent', role: 'user', content: sent }} />}
@@ -261,7 +264,7 @@ export default function CompassChat({ accountId, ref = null }) {
 
       {asking === 'clear' && (
         <ConfirmModal
-          title="Clear this conversation?" body="Every message in it goes for good. What Compass knows about you stays." confirmLabel="Clear conversation"
+          title="Clear this conversation?" body="Every message in it goes for good. What Compass remembers of it and knows about you stays." confirmLabel="Clear conversation"
           onConfirm={() => tried(forgetAll, 'The conversation could not be cleared. Try again.')} onClose={() => setAsking(null)}
         />
       )}

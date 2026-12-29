@@ -1021,7 +1021,7 @@
   "sources": [
     {
       "allAccountsOnly": false,
-      "description": "Every trade you have closed.",
+      "description": "Every share trade you have closed.",
       "fields": [
         {
           "filter": true,

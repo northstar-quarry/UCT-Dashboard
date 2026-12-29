@@ -43,6 +43,7 @@
 .table tbody :is(th, td) { height: 38px; border-top: 1px solid var(--set-line); color: var(--set-text); font-weight: 400; }
 .table tbody tr:hover > :is(th, td) { background: var(--set-soft); }
 .table :is(th, td):first-child { padding-left: 4px; text-align: left; }
+.table :is(th, td)[data-text] { text-align: left; }
 .table :is(th, td):last-child { padding-right: 4px; }
 .table tbody .rowName { min-width: 120px; padding-top: 6px; padding-bottom: 6px; color: var(--set-bright); font-weight: 500; white-space: normal; overflow-wrap: break-word; }
 .table:not([data-narrow]) tbody .rowName[data-short] { white-space: nowrap; }
@@ -84,7 +85,7 @@
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: none;
   color: var(--set-rest); font: inherit; font-size: 12.5px; font-weight: 500; text-decoration: none; cursor: pointer;
 }
-.quiet:hover { background: var(--set-soft); color: var(--set-bright); }
+.quiet:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
 .quiet:disabled { color: var(--set-faint); cursor: default; }
 .inline { padding: 0; border: 0; background: none; color: var(--set-rest); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .inline:hover { color: var(--set-bright); }

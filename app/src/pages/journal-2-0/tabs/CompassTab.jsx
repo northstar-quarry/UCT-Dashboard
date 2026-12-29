@@ -14,6 +14,7 @@ import { todayET } from '../lib/calendar'
 import { DayRecap, TraderProfile, WeekReview } from '../board/CoachReads'
 import MenuButton from '../board/MenuButton'
 import Waiting from '../board/Waiting'
+import useNamedPiece, { useArrival } from '../board/useNamedPiece'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import useJ2CoachReviews from '../hooks/useJ2CoachReviews'
@@ -38,6 +39,7 @@ import c from '../components/compass/compass.module.css'
 
 const PARTS = [['now', 'Now'], ['week', 'Week in review'], ['day', 'Day recap'], ['you', 'About you']]
 const GO_THROUGH = 'Let us go through what you want to add to what you know about me.'
+const FIRST = 3          // of what it wants to go through: the chat goes through all of it
 
 /** How things stand now. What Compass wants to add to its notes is gone through in the chat (`onAsk`), or put aside. */
 function Now({ accountId, onAsk }) {
@@ -63,8 +65,11 @@ function Now({ accountId, onAsk }) {
         {interventions.length > 0 && <li><InterventionBanner interventions={interventions} onDismiss={dismissHeadsUp} /></li>}
         {suggestions.length > 0 && (
           <li>
-            <h3>Compass would like to add this to what it knows about you</h3>
-            <ul className={w.list}>{suggestions.map((s) => s.suggestion && <li key={s.id}>{renderInline(s.suggestion)}</li>)}</ul>
+            <h3>Compass would like to go through this with you</h3>
+            <ul className={w.list}>
+              {suggestions.slice(0, FIRST).map((s) => (s.said || s.suggestion) && <li key={s.id}>{renderInline(s.said || s.suggestion)}</li>)}
+              {suggestions.length > FIRST && <li>And {suggestions.length - FIRST} more</li>}
+            </ul>
             <div className={w.foot}>
               <button type="button" className={w.act} onClick={ask}>Go through it in the chat</button>
               <button type="button" className={w.act} onClick={() => setAsking(true)}>Dismiss</button>
@@ -91,10 +96,13 @@ function Reading({ accountId, onAsk }) {
   const [part, setPart] = useState(asked || 'now')
   const [came, setCame] = useState(key)          // each arrival is answered once: after it the member's own choice stands
   if (came !== key) { setCame(key); if (asked) setPart(asked) }
+  const me = useRef(null)
+  const arrival = useArrival()
+  useNamedPiece(me, asked && arrival ? arrival.key : null)      // under the chat on a phone
   const [items, setItems] = useState(null)
   const name = PARTS.find(([id]) => id === part)[1]
   return (
-    <section className={c.card} aria-label="What Compass wrote">
+    <section ref={me} className={c.card} aria-label="What Compass wrote">
       <div className={c.strip}>
         <PageTabs tabs={PARTS} value={part} onChange={setPart} label="What Compass wrote" className={c.tabs} />
         <MenuButton label={`Options for ${name}`} title="Options" items={items || []} className={p.icon} testId="compass-menu" />
@@ -129,7 +137,7 @@ export default function CompassTab() {
       <div className={c.page}>
         {inScope.length > 1 && <p className={c.all}>Coaching across every account: {inScope.join(', ')}.</p>}
         <div className={c.cols}>
-          <div className={c.card} data-chat=""><CompassChat accountId={accountId} ref={chat} /></div>
+          <div className={c.card} data-chat=""><CompassChat key={accountId ?? 'all'} accountId={accountId} ref={chat} /></div>
           <Reading accountId={accountId} onAsk={(words) => chat.current?.ask(words)} />
         </div>
       </div>

@@ -56,7 +56,7 @@ export default function TickListMenu({ title, groups, hidden, onToggle, onClose,
   }
   return createPortal((
     <div ref={ref} className={s.menu} data-menus={menus} role="menu" aria-label={title} onKeyDown={onKey}
-      style={{ ...(menus ? null : themeVars), width, ...(at || { visibility: 'hidden' }) }}>
+      style={{ ...(menus ? null : themeVars), width, ...(at || { opacity: 0 }) }}>
       <div className={s.head}>{title}</div>
       <div className={s.scroll}>
         {groups.map(g => (

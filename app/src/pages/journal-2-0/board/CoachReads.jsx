@@ -42,9 +42,10 @@ function Drafts({ accountId, day = false }) {
 // One list, newest first: the latest is shown and the arrows reach the older ones. `off`: hooks/useCompassOff.js. `asks`: what is
 // written when it is asked for, by name: the page may show something else while it is, and must not offer it a second time.
 const IDLE = Object.freeze({ busy: false, said: '' })
+const writing = (was) => (was.busy ? was : IDLE)      // what came of it is said once
 function Reads({ asks, list, isLoading, error, refresh, what, none, draw, onWrite, write, drafts, off }) {
   const [at, setAt] = useState(0)
-  const [{ busy, said }, setWork] = useOutliving(asks, IDLE)
+  const [{ busy, said }, setWork] = useOutliving(asks, IDLE, writing)
   const i = Math.min(at, Math.max(0, list.length - 1))
   const run = async () => {
     setWork({ busy: true, said: '' })

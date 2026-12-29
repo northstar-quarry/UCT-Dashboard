@@ -50,7 +50,7 @@
   flex: none;
   color: var(--set-faint);
 }
-.row:hover {
+.row:hover:not(:disabled):not([data-disabled]) {
   background: var(--set-soft);
   color: var(--set-bright);
 }

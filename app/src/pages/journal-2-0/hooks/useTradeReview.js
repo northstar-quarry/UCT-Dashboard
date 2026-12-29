@@ -14,6 +14,7 @@ import { sendJson } from '../lib/sendJson'
 import useOutliving from './useOutliving'
 
 const IDLE = Object.freeze({ busy: false, error: null })
+const writing = (was) => (was.busy ? was : IDLE)      // why it failed is said once
 const read = async (url) => {
   const r = await fetch(url, { credentials: 'include' })
   if (!r.ok) throw Object.assign(new Error(`${r.status}`), { status: r.status })
@@ -25,7 +26,7 @@ export default function useTradeReview(accountId, tradeId) {
   const key = base && `${base}?trade_id=${encodeURIComponent(tradeId)}`
   const { data, isLoading: reading } = useSWR(key, read, { revalidateOnFocus: false, shouldRetryOnError: false })
   const { mutate: write } = useSWRConfig()
-  const [{ busy, error }, setWork] = useOutliving(`trade-review:${tradeId}`, IDLE)
+  const [{ busy, error }, setWork] = useOutliving(`trade-review:${tradeId}`, IDLE, writing)
   const [written, setWritten] = useState(null)      // the id of the one written while this was open
   const review = data?.reviews?.[0] ?? null
   const keep = (next) => write(key, { reviews: next ? [next] : [] }, { revalidate: false })      // by address: the answer may come late

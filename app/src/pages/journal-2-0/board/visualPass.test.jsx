@@ -39,7 +39,7 @@ describe('a window opened from inside a card', () => {
 })
 
 describe('a widget with nothing in it', () => {
-  const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
+  const EMPTY = 'No closed share trades in this range. Widen the range, or log a trade.'
   const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
   it('says "log a trade" once, and that is the link', () => {
     const { container } = render(<EngineWidget card={card()} />)
@@ -59,8 +59,13 @@ describe('money on the pages under the bar', () => {
     expect(screen.queryByText('∞')).toBeNull()
   })
   it('CONTROL: wins and no losses is still an endless profit factor', () => {
-    render(<ComparisonGrid accounts={[{ id: 'a', name: 'New', color: 'teal', currentBalance: 1, totalReturn: 0.1, totalPnl: 5, tradeCount: 2, profitFactor: null, maxDrawdown: 0 }]} />)
+    render(<ComparisonGrid accounts={[{ id: 'a', name: 'New', color: 'teal', currentBalance: 1, totalReturn: 0.1, totalPnl: 5, tradeCount: 2, avgWin: 2.5, profitFactor: null, maxDrawdown: 0 }]} />)
     expect(screen.getByText('∞')).toBeInTheDocument()
+  })
+  it('an account whose only trade was closed at its entry price has no profit factor either', () => {
+    render(<ComparisonGrid accounts={[{ id: 'a', name: 'New', color: 'teal', currentBalance: 1, totalReturn: 0, totalPnl: 0, tradeCount: 1, avgWin: null, profitFactor: null, maxDrawdown: 0 }]} />)
+    expect(screen.queryByText('∞')).toBeNull()
+    expect(screen.getByRole('row', { name: /^Profit factor/ })).toHaveTextContent('Profit factor—')
   })
   it('My Playbook groups its thousands, and only a signed figure wears a colour', () => {
     expect([fmtDollar(38672.13), fmtDollar(-1959.28), fmtDollar(0)]).toEqual(['+$38,672.13', '-$1,959.28', '$0.00'])

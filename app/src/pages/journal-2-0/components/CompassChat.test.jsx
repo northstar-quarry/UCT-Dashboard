@@ -16,6 +16,7 @@ const talk = {}
 vi.mock('../../../hooks/useRealtimeSession', () => ({ default: () => talk }))
 
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
+import { forgetOutliving } from '../hooks/useOutliving'
 import { VoiceProvider, useVoice } from '../../../context/VoiceContext'
 
 function _hookReturn(overrides = {}) {
@@ -42,8 +43,20 @@ function _hookReturn(overrides = {}) {
   }
 }
 
+beforeEach(forgetOutliving)
+
 describe('CompassChat', () => {
   beforeEach(() => { vi.clearAllMocks(); playbook = []; turned = { off: false, openSettings: null } })
+
+  it('says that older messages are not shown, only where there are some', () => {
+    const messages = [{ id: 1, role: 'user', content: 'Why?' }]
+    useJ2CoachChat.mockReturnValue(_hookReturn({ messages, hasMore: true }))
+    const { rerender } = render(<CompassChat accountId="acc1" />)
+    expect(screen.getByText('Only the latest messages are shown.')).toBeInTheDocument()
+    useJ2CoachChat.mockReturnValue(_hookReturn({ messages }))
+    rerender(<CompassChat accountId="acc1" />)
+    expect(screen.queryByText('Only the latest messages are shown.')).toBeNull()
+  })
 
   it('renders empty state with suggested prompts when no messages', () => {
     useJ2CoachChat.mockReturnValue(_hookReturn())

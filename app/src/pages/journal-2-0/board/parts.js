@@ -54,7 +54,8 @@ export const PARTS = Object.freeze([
     blurb: 'Talk to your coach: ask about your trades, a setup or the day, by typing or by voice.' },
   { id: 'trader-profile', name: 'What Compass knows about you', group: PARTS_GROUP, part: 'trader-profile', ownRange: true, icon: 'user', w: 6, h: 8, minW: 4, minH: 4,
     blurb: 'Your trader profile, which the coach reads before every answer. Edit it or clear it.' },
-  { id: 'notebook-page', name: 'Notebook', group: PARTS_GROUP, part: 'notebook-page', ownRange: true, icon: 'journal', w: 12, h: 16, minW: 6, minH: 8,
+  // `ownWindow: false`: what its editor opens (the "/" list, a block's menu, the handle beside a line) belongs to the page it runs in.
+  { id: 'notebook-page', name: 'Notebook', group: PARTS_GROUP, part: 'notebook-page', ownRange: true, ownWindow: false, icon: 'journal', w: 12, h: 16, minW: 6, minH: 8,
     blurb: 'Your whole Notebook: notes, folders, search and templates. Alone on a board it fills the screen.' },
   { id: 'compass-page', name: 'Compass, all of it', group: PARTS_GROUP, part: 'compass-page', ownRange: true, w: 12, h: 14, minW: 6, minH: 6,
     blurb: 'Your coach: chat, the overview, reviews and recaps with their history, and your trader profile.' },

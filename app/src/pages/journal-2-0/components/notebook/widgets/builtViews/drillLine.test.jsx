@@ -42,10 +42,10 @@ describe('one row behind a figure, in the columns every kind shares', () => {
   })
 })
 
-describe('the panel behind a figure of a board', () => {
+describe('the panel behind a figure', () => {
   beforeEach(() => { drillBuilt.mockReset() })
   function Where() { return <p data-testid="where">{useLocation().pathname}</p> }
-  const draw = (onClose = vi.fn()) => { render(<MemoryRouter initialEntries={['/journal']}><DrillPanel params={{ sourceKey: 'closed_trades', view: 'number', asOf: ASOF, live: true }} cell={{}} what="Net P&L" opener={null} onClose={onClose} board /><Where /></MemoryRouter>); return onClose }
+  const draw = (onClose = vi.fn(), board = true) => { render(<MemoryRouter initialEntries={['/journal']}><DrillPanel params={{ sourceKey: 'closed_trades', view: 'number', asOf: ASOF, live: true }} cell={{}} what="Net P&L" opener={null} onClose={onClose} board={board} /><Where /></MemoryRouter>); return onClose }
 
   it('opens a trade inside the app: no page load', async () => {
     drillBuilt.mockResolvedValue({ ok: true, data: { rows: [TRADE, { ...TRADE, id: 't-2', symbol: 'AMD' }], more: 1 } })
@@ -62,13 +62,17 @@ describe('the panel behind a figure of a board', () => {
     expect(await screen.findAllByRole('link', { name: 'Open NVDA on Charts' })).toHaveLength(1)
     expect(within(screen.getByTestId('built-drill-rows')).queryByRole('link', { name: 'Open NVDA on Charts' })).toBeNull()
   })
-  it('asks again when it could not be read', async () => {
-    drillBuilt.mockResolvedValueOnce({ ok: false, code: 'busy', message: '' }).mockResolvedValue({ ok: true, data: { rows: [TRADE], more: 0 } })
-    draw()
-    expect(await screen.findByText('Couldn\'t load these trades.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('link', { name: 'NVDALong' })).toBeTruthy()
-    expect(drillBuilt).toHaveBeenCalledTimes(2)
+  // In a note it said that the saved snapshot is unchanged, with no way to ask again.
+  it.each([['of a board', true], ['of a widget in a note', false]])('%s: asks again when it could not be read, and keeps the words of a refusal that says why', async (_, board) => {
+    drillBuilt.mockResolvedValueOnce({ ok: false, code: 'failed', message: 'boom', status: 500 }).mockRejectedValueOnce(new Error('x'))
+      .mockResolvedValueOnce({ ok: false, code: 'busy', message: '' }).mockResolvedValue({ ok: true, data: { rows: [TRADE], more: 0 } })
+    draw(vi.fn(), board)
+    for (const words of ["Couldn't load these trades.", "Couldn't load these trades.", 'Busy right now. Try again in a moment.']) {
+      expect(await screen.findByText(words)).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    }
+    expect((await screen.findAllByRole('link', { name: /NVDA/ })).length).toBeGreaterThan(0)
+    expect(drillBuilt).toHaveBeenCalledTimes(4)
   })
   it('says in its own words what asking again would not mend', async () => {
     drillBuilt.mockResolvedValue({ ok: false, code: 'too_long', message: '' })

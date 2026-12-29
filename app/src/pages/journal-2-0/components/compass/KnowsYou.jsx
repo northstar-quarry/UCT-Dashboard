@@ -4,6 +4,8 @@
  *
  *   - Nothing can be changed before it was read: writing over notes that did not load would lose them.
  *   - What did not save stays in the box, and so does what is being typed when the member looks at something else first.
+ *   - Compass may write in the notes meanwhile (a refinement confirmed in the chat, a weekly review). A box in which nothing was
+ *     typed yet closes then; over words that were typed it is said, because Save puts them in the place of what is there now.
  */
 import { useMemo, useState } from 'react'
 import Waiting from '../../board/Waiting'
@@ -61,22 +63,24 @@ function StartFrom({ accounts, has, save, onClose }) {
   )
 }
 
-// draft: the words being changed, or null
-const IDLE = Object.freeze({ draft: null, saving: false, failed: null })
+// draft: the words being changed, or null; from: the notes as they were when that began
+const IDLE = Object.freeze({ draft: null, from: '', saving: false, failed: null })
+const typing = (was) => (was.draft !== null || was.saving ? was : IDLE)
 
 export default function KnowsYou({ accountId }) {
   const { profile, isLoading, error, refresh, save } = useJ2TraderProfile(accountId)
   const { accounts } = useJ2Accounts()
   const { off, openSettings } = useCompassOff(accountId)
-  const [{ draft, saving, failed }, setWork] = useOutliving(`profile:${accountId ?? 'all'}`, IDLE)
+  const [{ draft, from, saving, failed }, setWork] = useOutliving(`profile:${accountId ?? 'all'}`, IDLE, typing)
   const [pressed, setPressed] = useState(false)   // it was opened here just now: the box takes the focus
   const [open, setOpen] = useState(null)          // 'clear' | 'from'
-  const editing = draft !== null
+  const changed = draft !== null && !saving && profile !== from && profile !== draft      // by Compass, or on another device
+  const editing = draft !== null && !(changed && draft === from)
   const read = !isLoading && !error
   const sources = useMemo(() => (accountId === null ? accounts.filter((a) => a.compassEnabled !== false) : []), [accountId, accounts])
 
   const items = useMemo(() => (!read || editing ? [] : [
-    profile && { label: 'Change what it says', icon: 'edit', run: () => { setPressed(true); setWork({ ...IDLE, draft: profile }) } },
+    profile && { label: 'Change what it says', icon: 'edit', run: () => { setPressed(true); setWork({ ...IDLE, draft: profile, from: profile }) } },
     sources.length > 0 && { label: 'Start from an account', icon: 'copy', run: () => setOpen('from') },
     profile && { label: 'Clear it', icon: 'trash', danger: true, line: true, run: () => setOpen('clear') },
   ].filter(Boolean)), [read, editing, profile, sources, setWork])
@@ -94,6 +98,7 @@ export default function KnowsYou({ accountId }) {
       <div className={c.reads}>
         <textarea aria-label="What Compass knows about you" className={c.edit} value={draft} autoFocus={pressed} readOnly={saving}
           onChange={(e) => { const words = e.target.value; setWork((was) => ({ ...was, draft: words })) }} />
+        {changed && <p className={c.note} role="status">These notes were changed while you were writing. Save puts yours in their place, Cancel shows them.</p>}
         {failed && <SaveFailed message={failed} />}
         <div className={c.btns}>
           <button type="button" className={w.act} disabled={saving} onClick={() => setWork(IDLE)}>Cancel</button>

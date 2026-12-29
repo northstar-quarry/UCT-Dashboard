@@ -17,6 +17,7 @@ import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 import { hideIfPrivate } from '../../../../../../lib/privacyMode'
+import { watchSize } from '../../../../lib/watchers'
 
 /**
  * Built widgets (wave 8, Task 8.14): the rows behind one number, bar, point, cell or row of a placed widget.
@@ -103,13 +104,21 @@ const symbolOf = (sourceKey, r) => (
   (sourceKey === 'open_positions' || !['options_strategies', 'notes', 'trading_days', 'routine_history', 'tracker_history'].includes(sourceKey))
   && typeof r.symbol === 'string' && TICKER.test(r.symbol) ? r.symbol : null)
 
-function DrillBody({ params, state, onLink }) {
+/** What a second try can mend; anything else is only said ("Try a shorter range"). */
+const PASSING = new Set(['failed', 'busy', 'rate', 'offline'])
+/** Why there are no rows, and a way to ask again where that can help. */
+function NotRead({ state, unit, onRetry }) {
+  if (!PASSING.has(state.code)) return <p className={s.message} role="status">{state.text}</p>
+  return <LoadFailed what={`these ${countNoun(unit, 2)}`} error={state} onRetry={onRetry} sentence={state.text} compact />
+}
+
+function DrillBody({ params, state, unit, onLink, onRetry }) {
   usePrivacyOn()      // its rows are written as text (hideIfPrivate), so they are written again when the mode changes
   const sourceKey = params?.sourceKey
   // Every row opens inside the app (InAppLink); a note drawn outside a router opens in place.
   const inApp = !!useContext(UNSAFE_NavigationContext)?.navigator
   if (state.status === 'loading') return <p className={styles.caption} role="status">Loading the rows…</p>
-  if (state.status === 'error') return <p className={s.message} role="status">{state.text}</p>
+  if (state.status === 'error') return <NotRead state={state} unit={unit} onRetry={onRetry} />
   const d = state.data
   const rows = Array.isArray(d.rows) ? d.rows.filter((r) => r && typeof r === 'object') : []
   const follow = (e, link) => { if (!inApp && link.note) openNoteInPlace(e, link.note); onLink() }
@@ -152,14 +161,10 @@ function DrillBody({ params, state, onLink }) {
   )
 }
 
-/** What a second try can mend; anything else is said in its own words ("Try a shorter range"). */
-const PASSING = new Set(['failed', 'busy', 'rate', 'offline'])
 /** The same on a Journal board: the lines, or why there are none. */
 function BoardBody({ state, unit, lines, onLink, onRetry }) {
   if (state.status === 'loading') return <p className={styles.caption} role="status">Loading</p>
-  if (state.status === 'error') {
-    return PASSING.has(state.code) ? <LoadFailed what={`these ${countNoun(unit, 2)}`} error={state} onRetry={onRetry} compact /> : <p className={s.message} role="status">{state.text}</p>
-  }
+  if (state.status === 'error') return <NotRead state={state} unit={unit} onRetry={onRetry} />
   return <DrillLines lines={lines} more={Number(state.data.more) || 0} notes={[state.data.notice, state.data.note].filter((x) => typeof x === 'string' && x)} onGone={onLink} />
 }
 
@@ -214,10 +219,12 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
   const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
+    const failed = (code, message) => setState({ status: 'error', code, text: failureText(code, message, { failed: '', offline: '' }) })
     drillBuilt(params, cell).then((got) => {
       if (!live) return
-      setState(got?.ok ? { status: 'ok', data: got.data } : { status: 'error', code: got?.code || 'failed', text: failureText(got?.code, got?.message) })
-    }, () => { if (live) setState({ status: 'error', code: 'failed', text: failureText('failed') }) })
+      if (got?.ok) setState({ status: 'ok', data: got.data })
+      else failed(got?.code || 'failed', got?.message)
+    }, () => { if (live) failed('failed') })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tries])
@@ -252,9 +259,8 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     }
     place()
     window.addEventListener('resize', place)
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
-    ro?.observe(box)
-    return () => { window.removeEventListener('resize', place); ro?.disconnect() }
+    const stop = watchSize(box, place)
+    return () => { window.removeEventListener('resize', place); stop() }
   }, [sheet, container, opener, page, win])
   useEffect(() => {
     if (sheet) return undefined
@@ -282,9 +288,10 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
   const lines = board && state.status === 'ok' ? drillLines(params?.sourceKey, state.data.rows, params?.asOf) : []
   const sym = onlySymbol(lines)
   const title = board && what ? <>{what}{n > 0 && <span className={styles.drillCount}>{`${n} ${countNoun(unit, n)}`}</span>}{sym && <ToChart sym={sym} onGone={gone} />}</> : name
+  const again = () => { setState({ status: 'loading' }); setTries((k) => k + 1) }
   const body = board
-    ? <BoardBody state={state} unit={unit} lines={lines} onLink={gone} onRetry={() => { setState({ status: 'loading' }); setTries((k) => k + 1) }} />
-    : <DrillBody params={params} state={state} onLink={gone} />
+    ? <BoardBody state={state} unit={unit} lines={lines} onLink={gone} onRetry={again} />
+    : <DrillBody params={params} state={state} unit={unit} onLink={gone} onRetry={again} />
   if (sheet) {
     return (
       <Sheet open onClose={() => closeCb.current?.(true)} title={title} variant={isTouch ? 'bottom-sheet' : 'modal'}

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
+import { watchSize } from '../../lib/watchers'
 
 /** The widths (px) under which a day has no room for "+$11,280.01", and none for "+$111,280" either (a tablet, a small card). */
 const DAY_FULL = 126
@@ -13,12 +14,10 @@ export default function useNarrowDays(ref, nth, columns) {
   const [narrow, setNarrow] = useState('')
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el || typeof ResizeObserver !== 'function') return undefined
+    if (!el) return undefined
     const read = () => { const w = el.children[nth]?.offsetWidth || DAY_FULL; setNarrow(w >= DAY_FULL ? '' : w >= DAY_WHOLE ? 'narrow' : 'tight') }
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
     read()
-    return () => ro.disconnect()
+    return watchSize(el, read)
   }, [ref, nth, columns])
   return narrow
 }

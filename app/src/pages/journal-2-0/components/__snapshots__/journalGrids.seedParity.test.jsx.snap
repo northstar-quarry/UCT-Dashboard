@@ -1054,7 +1054,7 @@ exports[`the order under every heading, clicked twice > the open book 1`] = `
     ],
   },
   {
-    "after": "Break-even sell ×1",
+    "after": "Breakeven sell ×1",
     "ariaSort": [
       "∅",
       "∅",
@@ -1084,7 +1084,7 @@ exports[`the order under every heading, clicked twice > the open book 1`] = `
     ],
   },
   {
-    "after": "Break-even sell▼ ×2",
+    "after": "Breakeven sell▼ ×2",
     "ariaSort": [
       "∅",
       "∅",

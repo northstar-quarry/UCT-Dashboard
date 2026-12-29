@@ -1,8 +1,8 @@
 /* LoadFailed: the one inline "this didn't load". A line on whatever it stands on, never a box of its own. */
 .loadFailed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; margin: 6px 0; color: var(--set-text); font-size: 12.5px; line-height: 1.45; }
 .compact { margin: 2px 0; }
-.sentence { min-width: 0; overflow-wrap: anywhere; }
-.sentence svg { margin-right: 6px; vertical-align: -2px; color: var(--set-warn); }
+.sentence { display: flex; gap: 6px; min-width: 0; overflow-wrap: anywhere; }      /* a second line begins under the first, not under the mark */
+.sentence svg { flex: none; margin-top: 2px; color: var(--set-warn); }
 .retry { padding: 4px 10px; border: 0; border-radius: 7px; background: var(--set-soft); color: var(--set-bright); font: inherit; font-weight: 600; cursor: pointer; }
 .retry:hover:not(:disabled) { background: var(--set-soft-hi); }
 .retry:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }

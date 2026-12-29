@@ -2,14 +2,20 @@
 // offers (columns, table or list, export, which readings) has to be there too: the piece draws no buttons of its own for it.
 import { useMemo, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 const chose = vi.hoisted(() => vi.fn())
-const first = vi.hoisted(() => ({ page: undefined }))      // the page a piece finds round itself as it is drawn for the first time
+const first = vi.hoisted(() => ({ page: undefined, frame: null }))      // the page a piece finds round itself as it is drawn for the first time; a real other window
 vi.mock('react-grid-layout', () => ({ default: ({ children }) => <div>{children}</div>, WidthProvider: C => C }))
 vi.mock('react-grid-layout/css/styles.css', () => ({}))
-vi.mock('../../charts/popout/PopoutWindow', () => ({ default: ({ children }) => <div data-testid="popout-window">{children}</div> }))
+vi.mock('../../charts/popout/PopoutWindow', async () => {
+  const { createPortal } = await import('react-dom')
+  return { default: ({ children }) => {
+    const drawn = <div data-testid="popout-window">{children}</div>
+    return first.frame ? createPortal(drawn, first.frame.contentDocument.body) : drawn
+  } }
+})
 vi.mock('./PartWidget', async () => {
   const { default: useCardMenu } = await import('../lib/cardMenu')
   return { BOUND_PARTS: [], default: function Piece({ part }) {
@@ -45,6 +51,31 @@ describe('a widget in a window of its own', () => {
   it('has no menu where the piece offers nothing', () => {
     draw(['w-2'])
     expect(within(screen.getByTestId('popout-window')).queryByRole('button', { name: /^Options for/ })).toBeNull()
+  })
+  it('says so where the press was when it opened something in the main window', async () => {
+    first.frame = document.body.appendChild(document.createElement('iframe'))
+    const there = first.frame.contentDocument
+    const said = () => there.querySelector('[role="status"]')?.textContent
+    const comesUp = async (role) => {
+      const box = document.body.appendChild(document.createElement('div'))
+      box.setAttribute('role', role)
+      await act(async () => {})
+      box.remove()
+    }
+    draw(['w-1'])
+    await comesUp('dialog')
+    expect(said(), 'nothing was pressed there').toBeUndefined()
+    fireEvent.click(there.querySelector('[data-testid="part-widget"]'))
+    await comesUp('status')
+    expect(said(), 'a message is no window').toBeUndefined()
+    await comesUp('dialog')
+    expect(said()).toBe('That opened in the main window.')
+    expect(document.querySelector('[role="status"]')).toBeNull()
+    fireEvent.click(there.querySelector('[role="status"] button'))
+    expect(said()).toBeUndefined()
+    cleanup()
+    first.frame.remove()
+    first.frame = null
   })
   it('CONTROL: on the board the same menu goes on with the settings and the way off it', () => {
     draw([])

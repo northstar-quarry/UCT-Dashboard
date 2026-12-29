@@ -15,7 +15,8 @@ vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: '
 // The bar's own two controls have their own tests; here they are only in their place.
 vi.mock('../components/accounts/AccountSelector', () => ({ default: () => <span data-testid="account" /> }))
 vi.mock('../LogTradeButton', () => ({ default: () => <span data-testid="log-trade" /> }))
-vi.mock('./BoardLead', () => ({ default: () => null }))              // its own test: BoardLead.test.jsx
+// Its own test: BoardLead.test.jsx. Here only what it is told about a board that could not be read.
+vi.mock('./BoardLead', () => ({ default: ({ unread }) => (unread ? <button type="button" data-testid="unread" data-stale={unread.stale} onClick={() => unread.retry()}>{unread.what}</button> : null) }))
 vi.mock('../../../hooks/useBreakpoint', () => ({ useIsPhone: () => false, useIsTablet: () => false, useIsTouch: () => false }))
 vi.mock('react-grid-layout', () => {
   const Grid = ({ children, isDraggable, isResizable, useCSSTransforms }) => <div data-testid="grid" data-on={[isDraggable, isResizable, useCSSTransforms].join()}>{children}</div>
@@ -496,13 +497,18 @@ describe('the Journal workspace', () => {
     expect(lastCards()[0].settings).toEqual({ range: { token: 'ytd' }, accountId: 'acc-1', scope: { sides: ['Long'] } })
   })
 
-  it('says so in every widget when the board could not load, instead of loading forever', async () => {
-    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: { code: 'busy', message: 'Still working on your other widgets. Try again in a moment.' } }), { status: 429, headers: { 'content-type': 'application/json' } }))
+  it('a board that could not load: every widget says so instead of loading forever, why stands once above them, and asking again brings the figures', async () => {
+    const works = globalThis.fetch
+    globalThis.fetch = vi.fn(async () => json({ detail: 'boom' }, 500))
     draw()
-    await waitFor(() => expect(screen.queryAllByText('Loading', { selector: 'p' })).toHaveLength(0))
-    const said = screen.getAllByTestId('board-widget').map(w => w.textContent)
-    expect(said.length).toBe(NUMBERS.length)
-    for (const t of said) expect(t).toMatch(/Try again|could not/i)
+    const why = await screen.findByTestId('unread')
+    expect([why.textContent, why.dataset.stale]).toEqual(["this board's figures", 'false'])
+    await waitFor(() => expect(screen.getAllByText("Couldn't load.")).toHaveLength(NUMBERS.length))
+    expect(document.body.textContent).not.toMatch(/snapshot/)
+    globalThis.fetch = works
+    fireEvent.click(why)
+    await waitFor(() => expect(screen.queryByTestId('unread')).toBeNull())
+    expect(screen.queryAllByText("Couldn't load.")).toHaveLength(0)
   })
 
   it('draws a piece of the Journal without asking the engine, on the board\'s own filters; one that cannot be narrowed says so', async () => {
@@ -1008,6 +1014,21 @@ describe('the Journal workspace', () => {
       expect(screen.queryByTestId('popout-window')).toBeNull()
       await settle()
       expect(saved()[0].opts).toBeUndefined()
+    })
+
+    it('does not offer it for the Notebook, whose lists and menus belong to this page; one left open before is simply on the board', () => {
+      seed([{ id: 'w-1', type: 'notebook-page', x: 0, y: 0, w: 8, h: 12, opts: { pop: true } }, { id: 'w-2', type: 'net-pnl', x: 8, y: 0, w: 4, h: 3 }])
+      for (const app of [false, true]) {
+        desk.app = app
+        try {
+          draw()
+          expect(screen.queryByTestId('popout-window')).toBeNull()
+          expect(screen.queryByTestId('was-popped')).toBeNull()
+          for (const [name, there] of [['Notebook', false], ['Net P&L', true]]) {
+            expect(!!within(within(settingsOf(name, 'Place')).getByTestId('widget-place')).queryByRole('button', { name: /^Open in its own window/ }), name).toBe(there)
+          }
+        } finally { desk.app = false; cleanup() }
+      }
     })
 
     it('after a reload, offers a widget that was in its own window back, or keeps it on the board', async () => {

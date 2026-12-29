@@ -194,12 +194,13 @@ def append_message(
     tool_results: list | None = None,
     parent_id: str | None = None,
     metadata: dict | None = None,
+    created_at: str | None = None,
     conn=None,
 ) -> str:
     _conn, _close = _get_conn(conn)
     try:
         mid = str(uuid.uuid4())
-        now = datetime.now(timezone.utc).isoformat()
+        now = created_at or datetime.now(timezone.utc).isoformat()
         _conn.execute(
             """INSERT INTO j2_chat_messages
                (id, user_id, account_id, role, content, tool_calls, tool_results,
@@ -244,15 +245,12 @@ def list_messages(
             if row:
                 sql += " AND created_at < ?"
                 params.append(row["created_at"])
-        sql += " ORDER BY created_at ASC LIMIT ?"
-        params.append(limit)
+        # The NEWEST ones, given back oldest first. Asked for oldest first, a chat stood still at its 200th message:
+        # what was said after it was never shown again (2026-12-29).
+        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        params.append(limit + 1)
         rows = _conn.execute(sql, params).fetchall()
-        out = [_row_to_dict(r) for r in rows]
-        total = _conn.execute(
-            "SELECT COUNT(*) AS n FROM j2_chat_messages WHERE user_id = ? AND account_id = ? AND forgotten = 0",
-            (user_id, account_id),
-        ).fetchone()["n"]
-        return {"messages": out, "has_more": len(out) < total}
+        return {"messages": [_row_to_dict(r) for r in reversed(rows[:limit])], "has_more": len(rows) > limit}
     finally:
         if _close:
             _conn.close()
@@ -592,27 +590,56 @@ def _extract_tool_use_from_event(ev) -> dict | None:
     return None
 
 
+# How many messages of a conversation the model is given. The chat's own list asks for as many.
+WINDOW = 200
+
+
+def _window(*, user_id: str, account_id: str, conn) -> tuple[list[dict], list[dict]]:
+    """(the short memories of what was said before, the newest messages since the last of them)."""
+    where = "user_id = ? AND account_id = ? AND forgotten = 0"
+    mine: list[Any] = [user_id, account_id]
+    earlier = [_row_to_dict(r) for r in conn.execute(
+        f"SELECT * FROM j2_chat_messages WHERE {where} AND role = 'summary' "
+        "ORDER BY created_at DESC, rowid DESC LIMIT 10", mine)][::-1]
+    since = ""
+    up_to = next((s["metadata"]["up_to"] for s in reversed(earlier) if (s["metadata"] or {}).get("up_to")), None)
+    mark = up_to and conn.execute("SELECT created_at, rowid FROM j2_chat_messages WHERE id = ?", (up_to,)).fetchone()
+    if mark:
+        since = " AND (created_at, rowid) > (?, ?)"
+        mine += [mark["created_at"], mark["rowid"]]
+    rows = conn.execute(
+        f"SELECT * FROM j2_chat_messages WHERE {where} AND role != 'summary'{since} "
+        "ORDER BY created_at DESC, rowid DESC LIMIT ?", [*mine, WINDOW]).fetchall()
+    return earlier, [_row_to_dict(r) for r in reversed(rows)]
+
+
+_STARTS_HERE = "[What you can see of this conversation starts here.]"
+_UNANSWERED = json.dumps({
+    "ok": False, "unanswered": True,
+    "reason": "No answer at this point: the member had not decided yet, or the step was cut short.",
+})
+
+
 def _reconstruct_messages(
     *, user_id: str, account_id: str, conn,
 ) -> list[dict]:
-    """Pull non-forgotten messages and translate into Anthropic messages-API
-    shape (alternating user/assistant; tool calls + results inlined)."""
-    rows = list_messages(user_id=user_id, account_id=account_id, limit=200, conn=conn)["messages"]
-    out: list[dict] = []
-    pending_tool_results: list[dict] = []
-
-    def _flush_tool_results():
-        nonlocal pending_tool_results
-        if pending_tool_results:
-            out.append({"role": "user", "content": pending_tool_results})
-            pending_tool_results = []
+    """The conversation as the messages API takes it. It refuses the WHOLE conversation, so every later question until
+    the chat is cleared, when (2026-12-29):
+      - a tool call is not answered in the very next message: a card the member never pressed, the first of two cards in
+        one answer, a server restart in the middle of an answer;
+      - a result stands there without its call: the call is older than the window;
+      - the first message is not the member's: a note of a call or a notice Compass wrote first, a window that begins in
+        the middle.
+    """
+    earlier, rows = _window(user_id=user_id, account_id=account_id, conn=conn)
+    out: list[dict] = [{"role": "user", "content": f"[Earlier in this conversation, summarized: {s['content'] or ''}]"}
+                       for s in earlier]
+    calls: dict[str, tuple] = {}   # tool call id -> (its result block, the message that holds it, its name)
 
     for r in rows:
         if r["role"] == "user":
-            _flush_tool_results()
             out.append({"role": "user", "content": r["content"] or ""})
         elif r["role"] == "assistant":
-            _flush_tool_results()
             blocks: list = []
             if r["content"]:
                 blocks.append({"type": "text", "text": r["content"]})
@@ -628,17 +655,24 @@ def _reconstruct_messages(
                 # surface as a 500 on the next chat turn.
                 continue
             out.append({"role": "assistant", "content": blocks})
+            if r["tool_calls"]:
+                answers = {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": tc["id"], "content": _UNANSWERED} for tc in r["tool_calls"]]}
+                calls.update((tc["id"], (block, answers, tc["name"]))
+                             for tc, block in zip(r["tool_calls"], answers["content"]))
+                out.append(answers)
         elif r["role"] == "tool":
             for tr in (r["tool_results"] or []):
-                pending_tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": tr["tool_call_id"],
-                    "content": json.dumps(tr["result"]),
-                })
-        elif r["role"] == "summary":
-            out.append({"role": "user",
-                        "content": f"[Earlier in this conversation, summarized: {r['content'] or ''}]"})
-    _flush_tool_results()
+                block, answers, name = calls.get(tr["tool_call_id"], (None, None, None))
+                if block is None:
+                    continue
+                result = json.dumps(tr["result"])
+                if out[-1] is answers:
+                    block["content"] = result
+                else:   # answered after something else was said
+                    out.append({"role": "user", "content": f"[Your request {name} was answered only now: {result}]"})
+    if out and out[0]["role"] != "user":
+        out.insert(0, {"role": "user", "content": _STARTS_HERE})
     return out
 
 
@@ -790,12 +824,13 @@ def handle_user_turn(
                     })
                     continue
                 if spec["requires_confirm"]:
+                    preview = _question(spec, user_id=user_id, account_id=account_id, args=tu["args"], conn=_conn)
+                    if "error" in preview:
+                        inline_results.append({"tool_call_id": tu["id"], "result": {"ok": False, **preview}})
+                        _mark_tool_call_status(_conn, asst_id, tu["id"], "cancelled")
+                        continue
                     had_pending_action = True
-                    preview = spec["preview"](
-                        user_id=user_id, account_id=account_id,
-                        args=tu["args"], conn=_conn,
-                    )
-                    _mark_tool_call_status(_conn, asst_id, tu["id"], "pending_confirm")
+                    _mark_tool_call_status(_conn, asst_id, tu["id"], "pending_confirm", preview=preview)
                     yield {
                         "type": "tool_call_pending",
                         "tool_call_id": tu["id"], "name": tu["name"], "args": tu["args"],
@@ -837,7 +872,19 @@ def handle_user_turn(
             _conn.close()
 
 
-def _mark_tool_call_status(conn, assistant_msg_id: str, tool_call_id: str, status: str) -> None:
+def _question(spec: dict, *, user_id: str, account_id: str, args: dict, conn) -> dict:
+    """What the card asks before something is changed. `{"error": …}` where there is nothing to ask, because the trade
+    is gone or it is so already: that is told to Compass, and the member is not asked to confirm what cannot be done."""
+    try:
+        return spec["preview"](user_id=user_id, account_id=account_id, args=args or {}, conn=conn)
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+
+
+def _mark_tool_call_status(conn, assistant_msg_id: str, tool_call_id: str, status: str,
+                           preview: dict | None = None) -> None:
+    """`preview`: what the card says that asks the member. Kept with the call, so the chat can ask again after a reload,
+    and one after the other where two were asked in one answer."""
     row = conn.execute(
         "SELECT tool_calls FROM j2_chat_messages WHERE id = ?", (assistant_msg_id,),
     ).fetchone()
@@ -850,6 +897,8 @@ def _mark_tool_call_status(conn, assistant_msg_id: str, tool_call_id: str, statu
     for tc in calls:
         if tc.get("id") == tool_call_id:
             tc["status"] = status
+            if preview is not None:
+                tc["preview"] = preview
     conn.execute(
         "UPDATE j2_chat_messages SET tool_calls = ? WHERE id = ?",
         (json.dumps(calls), assistant_msg_id),
@@ -875,10 +924,13 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
 # ── Pending-action confirm / cancel ─────────────────────────────────────────
 
 
-def _find_pending_tool_call(conn, *, message_id: str, tool_call_id: str) -> dict | None:
-    row = conn.execute(
-        "SELECT tool_calls FROM j2_chat_messages WHERE id = ?", (message_id,),
-    ).fetchone()
+_ASKED_HERE = "SELECT tool_calls FROM j2_chat_messages WHERE id = ? AND user_id = ? AND account_id = ?"
+
+
+def _find_pending_tool_call(conn, *, user_id: str, account_id: str, message_id: str, tool_call_id: str) -> dict | None:
+    """Only a request of this member, asked in this account's own chat: confirmed from another account's chat it
+    would have changed that other account (2026-12-29)."""
+    row = conn.execute(_ASKED_HERE, (message_id, user_id, account_id)).fetchone()
     if row is None or not row["tool_calls"]:
         return None
     try:
@@ -891,7 +943,7 @@ def _find_pending_tool_call(conn, *, message_id: str, tool_call_id: str) -> dict
     return None
 
 
-def _claim_pending_tool_call(conn, *, message_id: str, tool_call_id: str,
+def _claim_pending_tool_call(conn, *, user_id: str, account_id: str, message_id: str, tool_call_id: str,
                              to_status: str) -> dict | None:
     """ATOMICALLY move one tool call from 'pending_confirm' to `to_status`.
 
@@ -903,9 +955,7 @@ def _claim_pending_tool_call(conn, *, message_id: str, tool_call_id: str,
     by a DIFFERENT call in the same message changing is retried.
     Returns the claimed tool call, or None when it is not pending."""
     for _attempt in range(5):
-        row = conn.execute(
-            "SELECT tool_calls FROM j2_chat_messages WHERE id = ?", (message_id,),
-        ).fetchone()
+        row = conn.execute(_ASKED_HERE, (message_id, user_id, account_id)).fetchone()
         if row is None or not row["tool_calls"]:
             return None
         raw = row["tool_calls"]
@@ -945,7 +995,8 @@ def confirm_pending_action(
     deadline = _TurnDeadline()
     _conn, _close = _get_conn(conn)
     try:
-        tc = _find_pending_tool_call(_conn, message_id=message_id, tool_call_id=tool_call_id)
+        tc = _find_pending_tool_call(_conn, user_id=user_id, account_id=account_id,
+                                     message_id=message_id, tool_call_id=tool_call_id)
         if tc is None or tc.get("status") != "pending_confirm":
             yield {"type": "error", "code": "no_pending_action",
                    "message": "Tool call not found or no longer pending."}
@@ -965,8 +1016,8 @@ def confirm_pending_action(
 
         # The atomic pending -> confirmed transition: of two concurrent
         # confirms of one action, only the one that wins this runs the tool.
-        if _claim_pending_tool_call(_conn, message_id=message_id,
-                                    tool_call_id=tool_call_id,
+        if _claim_pending_tool_call(_conn, user_id=user_id, account_id=account_id,
+                                    message_id=message_id, tool_call_id=tool_call_id,
                                     to_status="confirmed") is None:
             yield {"type": "error", "code": "no_pending_action",
                    "message": "Tool call not found or no longer pending."}
@@ -1047,9 +1098,14 @@ def _estimate_tokens(messages: list[dict]) -> int:
 
 def _maybe_summarize(*, user_id: str, account_id: str, summary_client=None,
                      conn=None, deadline: "_TurnDeadline | None" = None) -> bool:
-    """If history exceeds the threshold, summarize the oldest 30% of
-    non-summary messages into a single 'summary' row and mark them
-    forgotten. Returns True if summarization happened.
+    """If history exceeds the threshold, or fills the window, summarize the
+    oldest 30% of non-summary messages into a single 'summary' row and mark
+    them forgotten. Returns True if summarization happened.
+
+    The summary stands where the messages stood that it is for, and names the
+    last of them (`up_to`): what is older than that is not given to the model
+    again. A full window counts too: without it the oldest message would drop
+    out at every turn, unremembered, and the cached prefix with it.
 
     ⏱️ This runs INLINE on the request path, ahead of the first token, so it
     spends the SAME turn budget the streaming loop is about to spend. Passing
@@ -1059,11 +1115,10 @@ def _maybe_summarize(*, user_id: str, account_id: str, summary_client=None,
     try:
         if deadline is not None and deadline.expired():
             return False
-        messages = _reconstruct_messages(user_id=user_id, account_id=account_id, conn=_conn)
-        if _estimate_tokens(messages) < SUMMARIZE_THRESHOLD_TOKENS:
+        _, non_summary = _window(user_id=user_id, account_id=account_id, conn=_conn)
+        if len(non_summary) < WINDOW and _estimate_tokens(
+                _reconstruct_messages(user_id=user_id, account_id=account_id, conn=_conn)) < SUMMARIZE_THRESHOLD_TOKENS:
             return False
-        rows = list_messages(user_id=user_id, account_id=account_id, limit=200, conn=_conn)["messages"]
-        non_summary = [r for r in rows if r["role"] != "summary"]
         cut = max(1, int(len(non_summary) * 0.3))
         to_summarize = non_summary[:cut]
         if not to_summarize:
@@ -1080,6 +1135,7 @@ def _maybe_summarize(*, user_id: str, account_id: str, summary_client=None,
         append_message(
             user_id=user_id, account_id=account_id,
             role="summary", content=summary_text, conn=_conn,
+            created_at=to_summarize[-1]["created_at"], metadata={"up_to": to_summarize[-1]["id"]},
         )
         ids = [r["id"] for r in to_summarize]
         if ids:
@@ -1247,8 +1303,8 @@ def cancel_pending_action(
     try:
         # The same atomic transition confirm uses, so a cancel racing a
         # confirm can never overwrite an action that already ran.
-        if _claim_pending_tool_call(_conn, message_id=message_id,
-                                    tool_call_id=tool_call_id,
+        if _claim_pending_tool_call(_conn, user_id=user_id, account_id=account_id,
+                                    message_id=message_id, tool_call_id=tool_call_id,
                                     to_status="cancelled") is None:
             yield {"type": "error", "code": "no_pending_action",
                    "message": "Tool call not found or no longer pending."}
@@ -1408,10 +1464,16 @@ def start_onboarding(
             if spec is None:
                 continue
             if spec["requires_confirm"]:
-                preview = spec["preview"](
-                    user_id=user_id, account_id=account_id, args=tu["args"], conn=_conn,
-                )
-                _mark_tool_call_status(_conn, asst_id, tu["id"], "pending_confirm")
+                preview = _question(spec, user_id=user_id, account_id=account_id, args=tu["args"], conn=_conn)
+                if "error" in preview:
+                    append_message(
+                        user_id=user_id, account_id=account_id, role="tool",
+                        tool_results=[{"tool_call_id": tu["id"], "result": {"ok": False, **preview}}],
+                        parent_id=asst_id, conn=_conn,
+                    )
+                    _mark_tool_call_status(_conn, asst_id, tu["id"], "cancelled")
+                    continue
+                _mark_tool_call_status(_conn, asst_id, tu["id"], "pending_confirm", preview=preview)
                 yield {"type": "tool_call_pending", "tool_call_id": tu["id"],
                        "name": tu["name"], "args": tu["args"],
                        "preview": preview, "message_id": asst_id}

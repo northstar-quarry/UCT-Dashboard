@@ -336,7 +336,7 @@ function dedicatedChangeState(kind, params) {
 /** A built widget's failed run as the frame reads it: the spec 5.10 sentence, or `quiet` when there is none to
  *  show (a superseded run: a newer one is already in flight). */
 function builtFailure(got) {
-  const text = failureText(got?.code, got?.message)
+  const text = failureText(got?.code, got?.message, { offline: OFFLINE_SENTENCE })
   return text ? { ok: false, reason: got?.code || 'failed', text, message: text } : { ok: false, quiet: true }
 }
 

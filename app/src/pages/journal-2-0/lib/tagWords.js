@@ -1,8 +1,8 @@
 /**
  * A tag, a rule or a code as words: "early_exit" is "Early exit", "fomo" is "FOMO". A tag the member wrote as words keeps
- * them; only its first letter is made a capital.
+ * them; only its first letter is made a capital. Compass's questions follow the same rule (api/services/journal_two/coach_words.py).
  */
-const CAPITALS = { atr: 'ATR', ema: 'EMA', fomo: 'FOMO', orb: 'ORB', pnl: 'P&L', rsi: 'RSI', sma: 'SMA', spy: 'SPY', qqq: 'QQQ', vcp: 'VCP', vwap: 'VWAP' }
+const CAPITALS = { atr: 'ATR', ema: 'EMA', fomo: 'FOMO', orb: 'ORB', pnl: 'P&L', rsi: 'RSI', sma: 'SMA', spy: 'SPY', qqq: 'QQQ', uct: 'UCT', vcp: 'VCP', vwap: 'VWAP' }
 
 export default function tagWords(tag) {
   const raw = String(tag ?? '').trim()

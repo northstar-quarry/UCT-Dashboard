@@ -17,8 +17,12 @@ vi.mock('../hooks/useInterventions', () => ({ default: () => s.heads }))
 vi.mock('../hooks/useProfileSuggestions', () => ({ default: () => s.suggestions }))
 vi.mock('../hooks/useCompassOverview', () => ({ default: () => s.overview }))
 vi.mock('../components/CompassChat', async () => {
-  const { useImperativeHandle } = await import('react')
-  function Chat({ accountId, ref }) { useImperativeHandle(ref, () => ({ ask: s.asked })); return <div>Chat of {String(accountId)}</div> }
+  const { useImperativeHandle, useState } = await import('react')
+  function Chat({ accountId, ref }) {
+    const [openedFor] = useState(accountId)
+    useImperativeHandle(ref, () => ({ ask: s.asked }))
+    return <div data-opened-for={String(openedFor)}>Chat of {String(accountId)}</div>
+  }
   return { default: Chat }
 })
 vi.mock('../board/CoachReads', async () => {
@@ -44,6 +48,13 @@ const open = (path = '/journal/compass') => render(at(path))
 const panel = () => screen.getByRole('tabpanel')
 
 describe('CompassTab', () => {
+  it('another account has a chat of its own: nothing that stood in the first one stays, least of all a question to be answered', () => {
+    const { rerender } = open()
+    s.account = { accountId: 'a3', isAllAccounts: false }
+    rerender(at('/journal/compass'))
+    expect(screen.getByText('Chat of a3')).toHaveAttribute('data-opened-for', 'a3')
+  })
+
   it('what can be done with the part that is shown stands in one "…" at the end of the names, and goes with it', () => {
     s.forgot = vi.fn()
     open()
@@ -144,10 +155,19 @@ describe('CompassTab', () => {
     expect(await within(panel()).findByRole('alert')).toHaveTextContent('It could not be dismissed. Try again.')
   })
 
-  it('what it would like to add is gone through in the chat, or dismissed after a question', async () => {
-    s.suggestions = { suggestions: [{ id: 's1', suggestion: 'You size **up** after a win.' }, { id: 's2', suggestion: 'You skip Mondays.' }], dismiss: vi.fn().mockResolvedValue() }
+  it('of a long list the newest three stand here, and how many more there are', () => {
+    s.suggestions = { suggestions: ['One.', 'Two.', 'Three.', 'Four.', 'Five.'].map((suggestion, i) => ({ id: `s${i}`, suggestion })), dismiss: vi.fn() }
     open()
+    expect(within(panel()).getAllByRole('listitem').map((li) => li.textContent).filter((t) => /^(One|Two|Three|Four|Five|And)/.test(t))).toEqual(['One.', 'Two.', 'Three.', 'And 2 more'])
+  })
+
+  it('what it would like to add is gone through in the chat, or dismissed after a question', async () => {
+    s.suggestions = { suggestions: [{ id: 's1', suggestion: 'You size **up** after a win.' }, { id: 's2', suggestion: 'User marked weekly_review from 2026-12-12 as unhelpful', said: 'You marked a weekly review as not helpful on December 12.' }], dismiss: vi.fn().mockResolvedValue() }
+    open()
+    expect(within(panel()).getByRole('heading', { name: 'Compass would like to go through this with you' })).toBeInTheDocument()
     expect(within(panel()).getByText('up').tagName).toBe('STRONG')
+    expect(within(panel()).getByText('You marked a weekly review as not helpful on December 12.')).toBeInTheDocument()
+    expect(panel().textContent).not.toMatch(/weekly_review|2026-12-12/)
     s.asked.mockResolvedValueOnce('Compass is still answering. Try again when it has finished.')
     fireEvent.click(screen.getByRole('button', { name: 'Go through it in the chat' }))
     expect(await within(panel()).findByRole('alert')).toHaveTextContent('Compass is still answering. Try again when it has finished.')
