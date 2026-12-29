@@ -3,6 +3,7 @@ import useSWR from 'swr'
 import { depthFetcher } from './depthFetch'
 import styles from './Depth.module.css'
 import { useDepthChrome, DepthLoading } from './depthChrome'
+import { exactTime } from '../../charts/widgets/newsFeedModel'
 
 // Lane R — Research › Depth › News desk, over the company-news store.
 // Three annotations, each riding ONLY with its own server flag (the payload's
@@ -26,7 +27,7 @@ function Versions({ id }) {
       {(data.prior_versions || []).map(v => (
         <li key={v.version_no}>
           <span>{v.headline}</span>
-          <span className={styles.cite}> · replaced {v.replaced_at} · changed: {(v.changed || []).join(', ')}</span>
+          <span className={styles.cite}> · replaced {exactTime(v.replaced_at) || 'at an unknown time'} · changed: {(v.changed || []).join(', ')}</span>
         </li>
       ))}
     </ol>
@@ -83,7 +84,7 @@ export default function NewsDeskPanel({ sym }) {
                       onClick={() => { if (ann.includes('read') && !it.read_at) setRead([it.id], true) }}>{it.headline}</a>
                   </div>
                   <div className={styles.cite}>
-                    {it.source} · {it.published_at} · {it.category}
+                    {it.source} · {exactTime(it.published_at) || 'time unknown'} · {it.category}
                     {ann.includes('importance') && it.importance && (
                       <span data-testid="news-importance"> · <strong>{LABEL[it.importance.label] || it.importance.label}</strong>
                         {' '}({(it.importance.reasons || []).join('; ')})</span>

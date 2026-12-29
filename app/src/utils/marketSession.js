@@ -162,11 +162,14 @@ export function isDailyTailStale(isoTail) {
 // unchanged.
 export function expectedDailyTailForPaintET(nowMs = serverNow()) {
   const nowET = etWallDate(nowMs)
-  const dow = nowET.getDay()
   const mins = nowET.getHours() * 60 + nowET.getMinutes()
-  // RTH (weekday 09:30–16:00 ET): the server carries today's developing bar, so the
+  // RTH (a session day, 09:30–16:00 ET): the server carries today's developing bar, so the
   // expected paint tail is TODAY.
-  if (dow >= 1 && dow <= 5 && mins >= 570 && mins < _effectiveCloseMinutesET(nowET)) {
+  // ⛔ (2026-12-28, the PC sweep of Fri 2026-12-25: 38 daily charts of ordinary names, STWD, FCFS, NHI..., held for the server's
+  // answer) A WEEKDAY HOLIDAY IS NO SESSION. The server adds no bar for it (massive.todays_daily_bar), so from 09:30 to 16:00
+  // every daily copy that ended on the last session, all there is, read "behind" and was not painted. The same calendar as
+  // the closed-session rule above (lib/marketClock/nyseCalendar, through _isNonTradingDayET).
+  if (!_isNonTradingDayET(nowET) && mins >= 570 && mins < _effectiveCloseMinutesET(nowET)) {
     const p = (n) => String(n).padStart(2, '0')
     return `${nowET.getFullYear()}-${p(nowET.getMonth() + 1)}-${p(nowET.getDate())}`
   }

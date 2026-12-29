@@ -38,10 +38,10 @@ _ID = re.compile(r"^[a-z][a-zA-Z]{1,23}$")
 #: The groups that hold data to read, each with what a trader asks for when it is the one. The browser's title (which names the
 #: actions it holds today) is shown beside it. A group not here is a control, and is never picked.
 HOLDS = {
-    "data": "a stock's profile, price, earnings results and next report; news and why a stock or a group is moving; the strongest and weakest themes or groups",
+    "data": "a stock's profile, price, earnings results and next report; news and why a stock or a group is moving; the strongest and weakest groups or themes today, this week, this month or this year",
     "screener": "finding, listing or tabling the stocks that meet conditions (price, volume, growth, near highs)",
     "breadth": "how many stocks are above their averages, new highs and lows, advance and decline",
-    "calendar": "who reports on a day or this week",
+    "calendar": "who reports on a day, this week or next week",
     "rs": "how a stock ranks against its industry or the market",
     "cot": "how futures traders are positioned",
     "catalysts": "UCT's own board of what moved the market",
@@ -51,7 +51,7 @@ HOLDS = {
     "marketReads": "is the market healthy, risk on or off; confirmed setups; the UCT 20; dilution",
     "marketBoards": "gamma walls, options flow picks and how they did",
     "marketViews": "what an earnings season looks like; the stocks inside one sector or theme",
-    "marketTables": "industry ranks week by week; estimate revisions by sector; lockups; IV rank leaders",
+    "marketTables": "how an industry's or sector's rank has changed over past weeks and months (not which are strongest now); estimate revisions by sector; lockups; IV rank leaders",
     "marketRecords": "seasonality; the market tide; open interest change; Treasury yields",
     "marketCalendars": "splits, dividends, IPO dates",
     "marketRates": "Treasury auctions, real yields",
@@ -76,7 +76,7 @@ WHILE_SERVED = {
 #: "what did congress buy lately" was told the data is outside UCT and to search another site, with CONG in the same window.
 #: Only what the web cannot stand in for (an economic figure is looked up instead).
 ON_A_PAGE = (
-    ("congress.trades", "trades by members of Congress", "CONG"), ("insider.market", "insider buys and sells across the market", "INS"),
+    ("congress.trades", "trades by members of Congress", "CONG"), ("insider.market", "insider buys and sells across the whole market (not one stock's)", "INS"),
     ("market.deals", "mergers and deals", "MNA"), ("market.periodChange", "top movers between two dates", "PCHG"),
     ("market.setupStudy", "how chart setups did across the market", "SETH"), ("filings.feed", "the feed of SEC filings", "FEED"),
     ("options.positioning", "options positioning and max pain", "POS"), ("options.straddleHistory", "the history of straddle prices", "OHIS"),
@@ -93,10 +93,31 @@ def on_a_page() -> str:
                       "Terminal's command box. Never say UCT does not have it, and never send the member to another site for it.")
 
 
+PAGE = "page"
+
+
+def pages() -> list[dict]:
+    """The pages whose data this Agent is not given now, offered beside the sections (live 2026-12-28: told of CONG in words
+    alone, the planner still asked which member of Congress was meant, and could have read none of them)."""
+    from api.services.uct_agent.marketdata import gateway
+    served = gateway.served_kinds()
+    return [{"id": PAGE + code, "words": words, "code": code} for kind, words, code in ON_A_PAGE if kind not in served]
+
+
+def page_answer(named: Any) -> Optional[str]:
+    """UCT's own words for a pick that named only a page; None for anything else."""
+    hit = [p for p in pages() if p["id"] in (named or [])]
+    if not hit or len(hit) != len(named):
+        return None
+    where = " ".join(f"UCT shows {p['words']} on its {p['code']} page: type {p['code']} in the Terminal's command box." for p in hit)
+    return f"{where} I can't read {'that page' if len(hit) == 1 else 'those pages'} from this chat yet."
+
+
 SYSTEM = (
     "You route a trader's message inside the UCT app to the SECTION of UCT's own data that answers it.\n"
     "First write `asks`: the one thing asked for, in a few plain words. Then `groups`: the section whose description holds exactly "
     "that thing. Who is buying a stock is not its price, and how shorted it is is not its options.\n"
+    "- A section marked PAGE is only pointed to, never read. Name it when it is exactly what is asked and no other section holds it.\n"
     "- Name 1 section; 2 only when the message clearly asks for two different things.\n"
     "- Name none ([]) for an instruction to change a chart, a board, a list, an alert or a setting, for a lesson or a question "
     "about how UCT works, for an opinion on the member's own plan, and for small talk.\n"
@@ -144,7 +165,8 @@ def data_groups(routing: Any) -> list[dict]:
 def request(message: str, earlier: str, groups: list[dict]) -> dict:
     """The call's own arguments: the data groups and the member's words."""
     from api.services.uct_agent import turn as t1
-    listing = "SECTIONS:\n" + "\n".join(f"- {g['id']}: {holds(g['id'])}. ({g['title']})" for g in groups)
+    listing = "SECTIONS:\n" + "\n".join(f"- {g['id']}: {g['words']}. (PAGE)" if "words" in g else f"- {g['id']}: {holds(g['id'])}. ({g['title']})"
+                                        for g in groups)
     words = json.dumps({"earlier": earlier[:200], "message": message}, ensure_ascii=False)
     return dict(model=t1.model(), max_tokens=MAX_TOKENS,
                 system=[{"type": "text", "text": SYSTEM}],
@@ -202,7 +224,7 @@ def start(message: str, history: Any, routing: Any, closed: Optional[list[dict]]
         return None
     rows = [h for h in (history or []) if isinstance(h, dict) and h.get("role") == "member"]
     try:
-        return Pick(message, str(rows[-1].get("text") or "") if rows else "", groups, meter)
+        return Pick(message, str(rows[-1].get("text") or "") if rows else "", groups + pages(), meter)
     except Exception as e:  # noqa: BLE001 - never the member's failure
         log.warning("[uct-agent] group pick did not start: %s", type(e).__name__)
         return None

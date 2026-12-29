@@ -12,6 +12,7 @@
 //
 // What the widget keeps (in its own `opts`, saved with the layout): `keys`, the outputs in the member's order.
 import { isIndicatorColumnKey, cellView } from '../../watchlist/indicatorColumns'
+import { MAX_INDICATOR_TABLES, isDefId, tablesOf, withTable } from './indicatorTablesModel'
 
 /** The most outputs one widget shows: the server computes at most this many columns in one request
  *  (`api/services/indicator_columns.py` MAX_COLUMNS; `indicatorsWidgetModel.test.js` reads that file and pins the two). */
@@ -125,13 +126,8 @@ export const PIN_BAD = 'bad'
 /** The storage id of a slot's own widget among its tabs (`widgetTabs.patchWidgetTabOpts`). */
 export const BASE_TAB = '__main__'
 
-/**
- * @param {object[]} widgets  the board's widgets (`layout.widgets`)
- * @param {string} key        an indicator column key
- * @returns {{how:'bad'}|{how:'already'}|{how:'added',id:string,tabId:string,opts:object}|{how:'new',seed:{keys:string[]}}}
- */
-export function planBoardPin(widgets, key) {
-  if (!isIndicatorColumnKey(key)) return { how: PIN_BAD }
+/** Every My Indicators widget on the board, a slot's own and a slot's tab alike: `[{id, tabId, opts}]`. */
+function boardHomes(widgets) {
   const homes = []
   for (const w of Array.isArray(widgets) ? widgets : []) {
     if (!w || typeof w !== 'object' || typeof w.id !== 'string') continue
@@ -140,10 +136,52 @@ export function planBoardPin(widgets, key) {
       if (t && t.type === 'indicators' && typeof t.id === 'string' && t.id) homes.push({ id: w.id, tabId: t.id, opts: t.opts })
     }
   }
+  return homes
+}
+
+/**
+ * @param {object[]} widgets  the board's widgets (`layout.widgets`)
+ * @param {string} key        an indicator column key
+ * @returns {{how:'bad'}|{how:'already'}|{how:'added',id:string,tabId:string,opts:object}|{how:'new',seed:{keys:string[]}}}
+ */
+export function planBoardPin(widgets, key) {
+  // (2026-12-28) an indicator's TABLE is sent through the same door, under its own key (`tableKeyOf`)
+  const tableOf = tableIdOf(key)
+  if (tableOf) return planBoardTable(widgets, tableOf)
+  if (!isIndicatorColumnKey(key)) return { how: PIN_BAD }
+  const homes = boardHomes(widgets)
   if (homes.some((h) => keysOf(h.opts).includes(key))) return { how: PIN_ALREADY }
   const roomy = homes.find((h) => hasRoom(h.opts))
   if (roomy) return { how: PIN_ADDED, id: roomy.id, tabId: roomy.tabId, opts: withKey(roomy.opts, key) }
   return { how: PIN_NEW, seed: { keys: [key] } }
+}
+
+// ─── (2026-12-28) THE SAME DOOR FOR AN INDICATOR'S TABLE ───────────────────────────────────────────────────────
+//
+// A saved JavaScript indicator's table (`indicatorTablesModel.js`) goes to the board the way an output does: into a
+// My Indicators widget that already shows it (nothing to do), else the first one with room for a table, else a new
+// one. It rides the board's one door as a key of its own, so the board needs no second door.
+
+export const PIN_TABLE_LABEL = 'Show its table on my board'
+const TABLE_KEY = 'tbl:'
+
+/** The key the board's door takes for the table of a saved indicator, or null for anything that is not one's id. */
+export const tableKeyOf = (defId) => (isDefId(defId) ? `${TABLE_KEY}${defId}` : null)
+
+/** The indicator a table key names, or null (an output's key, anything else). */
+export function tableIdOf(key) {
+  if (typeof key !== 'string' || !key.startsWith(TABLE_KEY)) return null
+  const id = key.slice(TABLE_KEY.length)
+  return isDefId(id) ? id : null
+}
+
+/** `planBoardPin`'s answer for a table: `{how:'already'}`, `{how:'added', id, tabId, opts}` or `{how:'new', seed:{tables}}`. */
+function planBoardTable(widgets, defId) {
+  const homes = boardHomes(widgets)
+  if (homes.some((h) => tablesOf(h.opts).includes(defId))) return { how: PIN_ALREADY }
+  const roomy = homes.find((h) => tablesOf(h.opts).length < MAX_INDICATOR_TABLES)
+  if (roomy) return { how: PIN_ADDED, id: roomy.id, tabId: roomy.tabId, opts: withTable(roomy.opts, defId) }
+  return { how: PIN_NEW, seed: { tables: [defId] } }
 }
 
 /** What the member is told happened, by outcome. '' for an outcome with nothing to say (not a key, no board). */

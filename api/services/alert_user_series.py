@@ -2384,6 +2384,28 @@ def _days_inside_supply(ticker: str, bars: list, tf: str) -> Callable[[str], lis
     return days
 
 
+def script_lower_timeframe_why(definition: Mapping[str, Any], params: Optional[Mapping],
+                               tf: Optional[str]) -> Optional[tuple]:
+    """(2026-12-29) Why a JavaScript program cannot be computed on bars of a day or longer: it reads a timeframe below a
+    day (declared, or chosen by a timeframe setting), and shorter bars cannot be made out of longer ones.
+    ``(BLANK_LOWER_TIMEFRAME, sentence)``, else None. A formula's own answer is ``blank_why`` (`_make_value_fn`); a
+    program is asked BEFORE its value functions are built, because building them refuses the whole program in an
+    alert's words (`_script_read_fns`: "An alert on it would arm and never fire")."""
+    from api.services import ast_interpret as _lane
+    from api.services import script_server_lane as ssl
+    if not tf or _lane.is_below_a_day(tf):
+        return None
+    below = sorted({str(t) for t in ssl.script_reads(script_document_at(definition, params))[1]
+                    if _lane.is_below_a_day(t)}, key=int)
+    if not below:
+        return None
+    return (BLANK_LOWER_TIMEFRAME,
+            "it reads %s (%s), and these bars are a day or longer: shorter bars cannot be made out of longer ones. "
+            "It draws on a chart below %s minutes"
+            % (" and ".join("the %s-minute timeframe" % c for c in below),
+               ", ".join("`bar.tf('%s', ...)`" % c for c in below), below[0]))
+
+
 def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, Any]) -> Callable[..., Optional[float]]:
     """One (script document, plot) -> "what number is this script at now": `_make_value_fn`'s shape (``fn`` +
     ``fn.column``), the column computed by the chart's own prelude (`script_server_lane.run`), its length asserted."""

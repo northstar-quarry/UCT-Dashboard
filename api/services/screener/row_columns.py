@@ -338,9 +338,19 @@ def _month_end(bars, ts, hi: int, ym: Optional[int]) -> Optional[dict]:
         if ym is not None and ts[i] // 100 != ym:
             return None
         c = _seas_close(bars[i])
-        if c is not None:
+        if c is not None and not _seas_bad_day(bars, ts, i, c):
             return {"t": ts[i], "c": c}
     return None
+
+
+def _seas_bad_day(bars, ts, i: int, c: float) -> bool:
+    """SEAS leaves this day out (`seasonality.without_bad_days`). Two comparisons for an ordinary day; the days around
+    it are read only when its close is far from the one before it."""
+    p = _seas_close(bars[i - 1]) if i else None
+    if p is None or 1 / SEAS.BAD_DAY_JUMP < c / p < SEAS.BAD_DAY_JUMP:
+        return False
+    rows = SEAS._clean(bars[max(0, i - 10):i + 3])
+    return all(d != SEAS._ymd(ts[i]) for d, _c in SEAS.without_bad_days(rows))
 
 
 def _keep_months(ends: list, months) -> list:
@@ -353,7 +363,11 @@ def _keep_months(ends: list, months) -> list:
 def _month_ends_any(bars) -> list:
     """`month_ends` for any list: one step per bar."""
     best: dict = {}
+    clean = SEAS._clean(bars)
+    bad = {d for d, _c in clean} - {d for d, _c in SEAS.without_bad_days(clean)}
     for b in bars or ():
+        if bad and SEAS._ymd(b.get("t")) in bad:
+            continue
         t = b.get("t")
         if type(t) is int:                                          # the store's own shape: no text round trip
             if not 10_000_000 <= t <= 99_999_999:
