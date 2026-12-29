@@ -64,3 +64,21 @@ describe('P2 the same roll for a row ahead of an arrow key (the path that exists
     }
   }
 })
+
+describe('P3 rested on around the roll, pressed much later in the same minute: is the copy still spoiled?', () => {
+  const R = at(10, 5, 0)
+  const CASES = {
+    'the minute bar (+400) came before its stream (+650); pressed 20 s after the roll': { ask: 250, sweep: [1200, 900, 600], press: 20_000, am: 400 },
+    'the same, pressed 45 s after the roll, a slow answer (600 ms)': { ask: 700, lat: 600, sweep: [1200, 900, 600], press: 45_000, am: 400 },
+    'the minute bar came on the early stream (+1200); pressed 20 s after the roll': { ask: 150, lat: 50, rtt: 250, press: 20_000, am: 1200 },
+  }
+  for (const [n, o] of Object.entries(CASES)) {
+    for (const v of ['new', 'old']) {
+      it(`${v}: ${n}`, async () => {
+        const g = await press(V[v], { roll: R, ...o })
+        out[`late ${v}: ${n}`] = g; save()
+        expect({ wrong: g.painted.wrong, wrongFor: g.wrongFor }, JSON.stringify(g)).toEqual({ wrong: [], wrongFor: 0 })
+      })
+    }
+  }
+})

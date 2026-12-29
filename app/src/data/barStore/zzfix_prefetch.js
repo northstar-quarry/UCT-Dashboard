@@ -4047,7 +4047,7 @@ export function createPrefetch(o = {}) {
       // ⭐ (2026-12-14) ...and, while a session runs, the switch's own tail of a copy behind the clock (tailAhead), once the
       // warm has settled: a held copy (the warm asks nothing for it) or one the warm read and its legacy rule let paint (one
       // bucket short) is asked now, not at the click. Nothing for a copy that paints, off hours, or a D/W/M key.
-      const tailAfter = (w) => { Promise.resolve(w).then(() => tailAhead(sym, tf, { lane: 'hover', priority: 'urgent' })).catch(() => {}) }
+      const tailAfter = (w) => { Promise.resolve(w).then(() => (intentSym === T ? tailAhead(sym, tf, { lane: 'hover', priority: 'urgent' }) : false)).catch(() => {}) }
       if (depthOnly) { tailAfter(held ? null : Promise.resolve(prefetch([key], { priority: 'urgent' })).catch(() => {})); return }
       // (2026-12-04) ...and where it does, the pieces that view draws (`_frameBars`, the switch's own bound), not the
       // whole depth: the prime was every piece back to 20,000 bars, pinned for the page, for each row the pointer crossed

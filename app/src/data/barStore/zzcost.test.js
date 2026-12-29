@@ -10,7 +10,8 @@ import { createPrefetch } from './prefetch'
 import { Stream, boot, name, at, tick } from './zzpress.shared'
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 const real = performance.now
-const now = () => real.call(performance)
+const perf = performance
+const now = () => real.call(perf)
 let db
 beforeAll(() => { db = installFakeIndexedDB() })
 beforeEach(() => {
