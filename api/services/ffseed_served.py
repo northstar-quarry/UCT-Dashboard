@@ -241,6 +241,7 @@ from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 from api.services import ffseed_format as fmt
 
 log = logging.getLogger(__name__)
@@ -2072,7 +2073,7 @@ def _park(run: Run) -> bool:
         old, _early = _early, run
     if old is not None and old is not run:
         old.end()
-    t = run._park_timer = threading.Timer(PARK_S, _unpark, args=(run,))
+    t = run._park_timer = threading.Timer(PARK_S, _cpu_pin.bg(_unpark), args=(run,))
     t.daemon = True
     t.start()
     log.warning("[ffseed-served] %s build=%s: the extended packs' reads go on for their publish: %d left, parked at "
