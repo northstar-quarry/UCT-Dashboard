@@ -101,8 +101,8 @@ def test_flag_off_the_rs_starters_are_todays_nine_with_none_of_the_new_keys(off)
     assert [s["id"] for s in ss.rs_starters()] == list(TODAY_RS)
     for s in ss.starters():
         assert not (set(NEW_KEYS) & set(s)), (s["id"], sorted(set(NEW_KEYS) & set(s)))
-        # "On several lists" (2026-12-28) has a second order of its own: the most lists, then the strongest
-        assert "then" not in (s["spec"].get("sort") or {}) or s["id"] == "starter_on_several_lists", s["id"]
+        # Two lists (2026-12-28) have a second order of their own: the most lists, then the strongest; a group, then its stocks
+        assert "then" not in (s["spec"].get("sort") or {}) or s["id"] in ("starter_on_several_lists", "starter_strongest_groups"), s["id"]
         assert s["spec"].get("view") not in F.RS_SCREENS_VIEWS, s["id"]
     by = _by_id()
     assert "starter_rs_top_rating" not in by and "starter_rs_leaders" not in by

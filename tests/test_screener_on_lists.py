@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from api.services.screener import asof_scan, filters, logic, on_lists, query, saved_screens
+from api.services.screener import asof_scan, filters, logic, on_lists, query, saved_screens, worked_out
 from api.services.screener import snapshot_db as sdb
 
 DAY = "2026-12-24"
@@ -223,7 +223,7 @@ def test_a_group_and_a_past_day_refuse_it_in_words(monkeypatch):
     with pytest.raises(ValueError):
         _scan([], logic={"any": [MINE]})
     said = asof_scan.refusals({"filters": [MINE]}, {"price"})
-    assert [(r["label"], r["reason"]) for r in said] == [("The number of ready-made lists", "is known for today only")]
+    assert [(r["label"], r["reason"]) for r in said] == [("On ready-made lists", "is known for today only")]
 
 
 def test_a_screen_without_it_is_the_statement_it_always_was():
@@ -249,7 +249,8 @@ def test_the_lists_are_read_the_same_way_whatever_the_screen_that_asks_adds():
         return got, [s for s in said if "FILTER (WHERE" in s]
     with sdb.connect() as conn:
         plain = query._overlay(conn, None)
-    busy = plain.with_own_pivot("flat-base").with_lists('{"ONE":9}')
+    busy = plain.with_own_pivot("flat-base")
+    busy.lists, busy.groups = '{"ONE":9}', ["[]", "[]"]
     busy.pm_on, busy.pm_params = True, ["{}"]
     alone = read(plain)
     assert len(alone[1]) == 1 and len(alone[0]["on"]) == 3, "one read answers for every list"
@@ -271,7 +272,7 @@ def test_an_answer_is_never_more_than_a_minute_old(monkeypatch):
     """Which lists there are and which stocks were bought out can change while the table stands still."""
     worked, real, clock = [], on_lists._work_out, [1000.0]
     monkeypatch.setattr(on_lists, "_work_out", lambda *a: worked.append(1) or real(*a))
-    monkeypatch.setattr(on_lists, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(worked_out, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
     on_lists.answer()
     clock[0] += 59
     on_lists.answer()
