@@ -292,7 +292,7 @@ export const TF_INTENT_MS = 1500
  *                                    widget shows something of its symbol outside the layers; null: yes
  * @returns {{on: boolean, syms: (string|null)[], tfs: (string|null)[], front: number, handles: object[], reporters: Function[], viewChanged: Function, focusFront: Function}}
  */
-export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null }) {
+export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null, choices = null }) {
   const [owner] = useState(() => ({}))
   const [slotOk, setSlotOk] = useState(false)
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
@@ -514,6 +514,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       try { hold = savedHold(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report) }) } catch { hold = null }
       if (hold) d = { flip: false, why: 'saved-hold' }
     }
+    // ⛔⛔ (2026-12-29, ./widgetChoices) ...AND ONLY WITH EVERY CHOICE THE MEMBER MADE ON THIS WIDGET DRAWN ON IT (the toolbar
+    // hidden, the indicators hidden, the magnet, the risk %...), and nothing of its last ticker still in hand. Each value was
+    // handed over when it was set; a press that comes before the hidden layer has drawn it is the normal switch.
+    if (d.flip && choices) {
+      const c = choices.behind(s)
+      if (c) { d = { flip: false, why: 'view-choice' }; detail = { choice: c } }
+    }
     // (2026-11-27, the live dry run) WHICH 'no-shadow': no budget, no hidden pane, the hidden pane on ANOTHER row (the
     // list's next row moved, the member reversed), or on this row with no committed pass yet (its chart still loading)
     if (d.why === 'no-shadow') {
@@ -720,6 +727,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const shows = m.out.d.short ? false : (m.out.d.tail ? 'tail' : true)
         if (shows) handles[h].showsCurrent = shows
         try { handles[h].flip('visible') } finally { handles[h].showsCurrent = false }
+        choices?.shown(h)
         // what React will render next: the layers as shown, every symbol React may still be handed for this widget until its
         // handoff adopts `s` (`stale`: the front React committed, and any swap before this one) mapped onto `s`
         const was = appliedRef.current
@@ -857,6 +865,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     }
     if (proved) handles[f].showsCurrent = proved
     try { handles[f].flip('visible') } finally { handles[f].showsCurrent = false }
+    choices?.shown(f)
     if (!p) return
     pendingRef.current = null
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,

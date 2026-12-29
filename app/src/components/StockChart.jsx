@@ -17,6 +17,7 @@ import { trimLookback, setChartLookback } from '../data/barStore/windowLookback'
 import { historyLookbackOf } from './chart/historyLookback'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
+import { useWidgetChoice, useStoredMoved, useLayerHand, useLayerOpen } from './chart/widgetChoices'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
@@ -5927,7 +5928,7 @@ function StockChartBody({
   // to localStorage (same idiom as the toolbar's favorites/hidden-tools prefs) so
   // "hide toolbar" survives a refresh / arrangement save until it's reopened.
   const TOOLBAR_COLLAPSED_LS = 'uct.chart.toolbar.collapsed'
-  const [toolbarCollapsed, setToolbarCollapsed] = useState(() => {
+  const [toolbarCollapsed, setToolbarCollapsed] = useWidgetChoice('toolbar.hidden', () => {
     // An explicit user choice (either direction) always wins; the host default
     // only seeds a browser that has never touched the toggle. The phone shell
     // passes toolbarDefaultCollapsed so its canvas starts clean, chevron to expand.
@@ -5952,7 +5953,7 @@ function StockChartBody({
   const setToolbarCollapsedPersist = useCallback((v) => {
     setToolbarCollapsed(v)
     try { localStorage.setItem(TOOLBAR_COLLAPSED_LS, v ? '1' : '0') } catch { /* private mode — non-fatal */ }
-  }, [])
+  }, [setToolbarCollapsed])
 
   // Explicit "adjust watermark" mode: the dragged spot is held here (pending)
   // until the user hits Confirm — so a hover-drag can't silently move the mark.
@@ -7220,7 +7221,7 @@ function StockChartBody({
 
   // The `+N` fold, expanded in place. False on every mount on purpose: a strip
   // that reopens itself is a strip the user closed for nothing.
-  const [chipsExpanded, setChipsExpanded] = useState(false)
+  const [chipsExpanded, setChipsExpanded] = useWidgetChoice('legend.expanded', false)
   // ⭐ Owner 12-17 — the member's own fold of the indicator rows, a stored per-chart setting.
   // Opening or closing it changes the legend's height without changing its rows, so the height
   // the responsive collapse remembers is dropped, exactly as a row-count change drops it.
@@ -7740,12 +7741,12 @@ function StockChartBody({
   const [activeTool, setActiveTool] = useState(null)
   const activeToolRef = useRef(activeTool)
   activeToolRef.current = activeTool
-  const [positionTool, setPositionTool] = useState({ entry: '', stop: '', target: '', risk: 200, direction: 'long' })
+  const [positionTool, setPositionTool] = useWidgetChoice('position', () => ({ entry: '', stop: '', target: '', risk: 200, direction: 'long' }))
   // ⭐ UCT Agent (drawing extras): the Position Calculator's read-back (getDateMeta.positionCalc) reads the live values
   const positionToolRef = useRef(positionTool)
   positionToolRef.current = positionTool
   const positionPriceLines = useRef([])
-  const [drawColor, setDrawColor] = useState(cs.drawingDefaults.color || UCT_DRAW_GOLD)
+  const [drawColor, setDrawColor] = useWidgetChoice('draw.color', cs.drawingDefaults.color || UCT_DRAW_GOLD)
   // THE COLOUR FOLLOWS THE USER'S SAVED DEFAULT AND NOTHING ELSE.
   //
   // This used to read `canvasTheme === 'sunrise' ? '#000000' : cs.drawingDefaults.color`
@@ -7760,19 +7761,18 @@ function StockChartBody({
   // palette pick survives a theme switch, and someone who genuinely wants black
   // on Sunrise picks black and saves it as their default - which now sticks,
   // because nothing overrides it.
-  useEffect(() => {
-    setDrawColor(cs.drawingDefaults.color || UCT_DRAW_GOLD)
-  }, [cs.drawingDefaults.color])
-  const [drawWidth, setDrawWidth] = useState(cs.drawingDefaults.width)
-  const [magnet, setMagnet] = useState(false)  // snap drawings to nearest O/H/L/C
+  // ⛔ (2026-12-29) on a MOVE of the saved default, never at mount: a widget's hidden layer mounts after the member picked
+  useStoredMoved(cs.drawingDefaults.color || UCT_DRAW_GOLD, setDrawColor)
+  const [drawWidth, setDrawWidth] = useWidgetChoice('draw.width', cs.drawingDefaults.width)
+  const [magnet, setMagnet] = useWidgetChoice('draw.magnet', false)  // snap drawings to nearest O/H/L/C
   // The drawing bar's 45° snap (touch has no Shift key; a keyboard holds Shift). Remembered on this device.
-  const [angleSnap, setAngleSnapState] = useState(readAngleSnap)
-  const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [])
+  const [angleSnap, setAngleSnapState] = useWidgetChoice('draw.angleSnap', readAngleSnap)
+  const setAngleSnap = useCallback((on) => { setAngleSnapState(!!on); saveAngleSnap(!!on) }, [setAngleSnapState])
   const [selectedId, setSelectedId] = useState(null)
   // the date replay's ← / → read it at key time: a selected drawing owns the arrows (it is nudged instead)
   const selectedIdRef = useRef(selectedId)
   selectedIdRef.current = selectedId
-  const [repeatMode, setRepeatMode] = useState(() => {
+  const [repeatMode, setRepeatMode] = useWidgetChoice('draw.repeat', () => {
     // Default OFF: after placing a drawing the tool reverts to no-tool, so you can
     // immediately hover-and-drag annotations without clicking the cursor button.
     // Users who explicitly enabled repeat (localStorage 'true') keep it.
@@ -7781,7 +7781,7 @@ function StockChartBody({
   const handleSetRepeatMode = useCallback((val) => {
     setRepeatMode(val)
     try { localStorage.setItem('uct-draw-repeat', val ? 'true' : 'false') } catch {}
-  }, [])
+  }, [setRepeatMode])
   // ⭐ A1.2 — WHO AND WHERE for the indicator Undo stack (see `indicatorHistoryStore`).
   const historyUserId = useHistoryUserId()
   const _mountId = useId()
@@ -8062,28 +8062,29 @@ function StockChartBody({
   // waiting and stops the auto-arm for it on this chart; the chip menu's "Set <title> on chart"
   // re-arms it. ⛔ Never armed across a symbol or timeframe change (derived, as `rsPickArmed`).
   const [pinePick, setPinePick] = useState(null)
-  const pinePickArmed = pinePick && pinePick.sym === sym && pinePick.tf === resolvedTf ? pinePick : null
+  // the instances whose pick the member cancelled here: the widget's, so the other layer does not ask again
+  const [pineDeclined, setPineDeclined] = useWidgetChoice('pine.declined', () => new Set())
+  const pinePickArmed = pinePick && pinePick.sym === sym && pinePick.tf === resolvedTf && !pineDeclined.has(pinePick.instanceId) ? pinePick : null
   const pinePickRef = useRef(null)
   pinePickRef.current = pinePickArmed
-  const pinePickDeclinedRef = useRef(new Set())
   useEffect(() => { setPinePick(null) }, [sym, resolvedTf])
   const cancelPinePick = useCallback(() => {
     const was = pinePickRef.current
-    if (was) pinePickDeclinedRef.current.add(was.instanceId)
+    if (was) setPineDeclined((s) => new Set([...s, was.instanceId]))
     pinePickRef.current = null
     setPinePick(null)
-  }, [])
+  }, [setPineDeclined])
   const armPinePick = useCallback((instanceId, key) => {
     const inst = findInstance(cs, instanceId)
     const def = inst ? engineRegistry.getDefinition(inst.defId) : null
     const input = pickInputsOf(def).find((p) => p.key === key)
     if (!input) return
-    pinePickDeclinedRef.current.delete(instanceId)
+    setPineDeclined((s) => (s.has(instanceId) ? new Set([...s].filter((id) => id !== instanceId)) : s))
     setPinePick({ instanceId, input: input.key, kind: input.kind, label: input.label, sym, tf: resolvedTf })
-  }, [cs, sym, resolvedTf])
+  }, [cs, sym, resolvedTf, setPineDeclined])
   // the auto-arm: the first live instance still waiting, unless the member cancelled it here
   const pineAwaiting = firstAwaitingPick(cs.indicatorInstances, (id) => engineRegistry.getDefinition(id),
-    (id) => findInstance(cs, id), pinePickDeclinedRef.current)
+    (id) => findInstance(cs, id), pineDeclined)
   const pineAwaitingKey = pineAwaiting ? `${pineAwaiting.instanceId}|${pineAwaiting.key}` : ''
   useEffect(() => {
     if (!pineAwaiting || rsPickArmed) return
@@ -9258,32 +9259,32 @@ function StockChartBody({
   // Toggle persists via chart_settings (usePreferences). Local UI state mirrors
   // the persisted flag so toggle feels instant; handleTogglePatterns writes through.
   const persistedShowPatterns = !!cs.showPatterns
-  const [showPatterns, setShowPatterns] = useState(persistedShowPatterns)
-  useEffect(() => { setShowPatterns(persistedShowPatterns) }, [persistedShowPatterns])
+  const [showPatterns, setShowPatterns] = useWidgetChoice('patterns', persistedShowPatterns)
+  useStoredMoved(persistedShowPatterns, setShowPatterns)
   // ⚡ (2026-12-04, the owner's board: the Patterns press 50-92 ms) THIS CHART SHOWS THE CHANGE AT ONCE (its own state drives
   // its overlay and its button); the shared settings, which every other chart on the board re-renders for, follow in a
   // transition after that frame is painted.
   const handleTogglePatterns = useCallback((next) => {
     setShowPatterns(next)
     startTransition(() => { handleUpdateChartSettings({ ...cs, showPatterns: next, preset: 'custom' }) })
-  }, [cs, handleUpdateChartSettings])
+  }, [cs, handleUpdateChartSettings, setShowPatterns])
   const [activeDetection, setActiveDetection] = useState(null)
   // ── Chart IQ (pattern recognition drawn on the chart; api/routers/chart_iq.py) ── the toolbar switch persists in chart_settings
   // like Patterns; it shows only while the server allows this viewer (chart_iq_enabled), and the engine reads DAILY bars, so
   // the fetch and the drawing happen on the 1D timeframe only. `disablePatterns` (grid cells) kills it with the pattern layer.
   const chartIqAllowed = useChartIqAllowed()
   const persistedShowChartIq = !!cs.showChartIq
-  const [showChartIq, setShowChartIq] = useState(persistedShowChartIq)
-  useEffect(() => { setShowChartIq(persistedShowChartIq) }, [persistedShowChartIq])
+  const [showChartIq, setShowChartIq] = useWidgetChoice('chartIq', persistedShowChartIq)
+  useStoredMoved(persistedShowChartIq, setShowChartIq)
   const handleToggleChartIq = useCallback((next) => {
     setShowChartIq(next)
     handleUpdateChartSettings({ ...cs, showChartIq: next, preset: 'custom' })
-  }, [cs, handleUpdateChartSettings])
+  }, [cs, handleUpdateChartSettings, setShowChartIq])
   const chartIqOn = showChartIq && chartIqAllowed && !disablePatterns
   const chartIqActive = chartIqOn && CHART_IQ_TFS.includes(resolvedTf)   // daily, or weekly (the daily read's price levels)
   const { data: chartIqData, error: chartIqError, isLoading: chartIqLoading } = useChartIq(sym, resolvedTf, chartIqActive)
-  const [chartIqLayers, setChartIqLayers] = useState(chartIqDefaultLayers)   // per tab, not persisted
-  const handleChartIqLayer = useCallback((id, on) => setChartIqLayers((l) => ({ ...l, [id]: on })), [])
+  const [chartIqLayers, setChartIqLayers] = useWidgetChoice('chartIq.layers', chartIqDefaultLayers)   // per tab, not persisted
+  const handleChartIqLayer = useCallback((id, on) => setChartIqLayers((l) => ({ ...l, [id]: on })), [setChartIqLayers])
   // Auto Structures (AUTO_STRUCTURES_ENABLED): the overlay, its fetch and its toolbar toggle are
   // ADMIN-ONLY while the flag is on, and off for everyone else — a member whose persisted
   // `showPatterns` is true still sees (and fetches) nothing, exactly as before.
@@ -9296,7 +9297,7 @@ function StockChartBody({
   // TEAM DRAWING SET (owner direction 2026-10-17): an admin's chart draws the team set by default
   // (the trusted tier + the learned levels/trendlines); "All" shows every tier and the Levels layer.
   // Per-tab, not persisted.
-  const [showAllDrawings, setShowAllDrawings] = useState(false)
+  const [showAllDrawings, setShowAllDrawings] = useWidgetChoice('patterns.all', false)
   const autoStructuresTrustedOnly = autoStructuresScope === 'trusted' || (autoStructuresOn && !showAllDrawings)
   const patternsActive = showPatterns && autoStructuresScope != null && !disablePatterns
   // ── UCT Intelligence indicator (uctIntelligence.js) ── `showPatterns` above stays the ONE switch for
@@ -9309,9 +9310,9 @@ function StockChartBody({
   const patternsFetch = patternsActive || uctIntelOn
   // The ubiquitous level emitters (support/resistance, volume nodes) are a separate,
   // default-off layer; per-tab, not persisted.
-  const [showPatternLevels, setShowPatternLevels] = useState(false)
+  const [showPatternLevels, setShowPatternLevels] = useWidgetChoice('patterns.levels', false)
   // Admin panel toggle for the learned drawer's lines; per-tab, default ON (today's behaviour).
-  const [showLearnedLines, setShowLearnedLines] = useState(true)
+  const [showLearnedLines, setShowLearnedLines] = useWidgetChoice('patterns.learned', true)
   const {
     detections: patternDetections, drawn: patternDrawn, dealStatus: patternDealStatus,
     levelsSr: patternLevelsSr, candleMarks: patternCandleMarks, setupDraws: patternSetupDraws,
@@ -9343,7 +9344,7 @@ function StockChartBody({
   const handleUctIntelRemove = useCallback(() => {
     setShowPatterns(false)
     handleUpdateChartSettings({ ...removeUctIntelligence(cs), preset: 'custom' })
-  }, [cs, handleUpdateChartSettings])
+  }, [cs, handleUpdateChartSettings, setShowPatterns])
   // Offered in the toolbar's Indicators library only while the pattern layer exists for this viewer.
   const uctIntelLibraryRows = useMemo(() => (uctIntelAvailable ? [UCT_INTELLIGENCE_ROW] : null), [uctIntelAvailable])
 
@@ -12593,7 +12594,7 @@ function StockChartBody({
   // Docked-legend layout: split comparisons into individual tickers + named groups
   // (theme/sector/industry added as a unit). A group renders as ONE collapsible row
   // ("Memory & HBM · N", avg %) so a 40-name overlay doesn't flood the legend.
-  const [openCmpGroups, setOpenCmpGroups] = useState({})
+  const [openCmpGroups, setOpenCmpGroups] = useWidgetChoice('compare.openGroups', () => ({}))
   const comparisonLegend = useMemo(() => {
     const inds = []
     const gmap = new Map()
@@ -18968,7 +18969,7 @@ function StockChartBody({
   }, [])
 
   // ── Hide all indicators (Alt+Shift+I) · add-to-watchlist (Alt+Q) · alert (Alt+N) ──
-  const [indicatorsHidden, setIndicatorsHidden] = useState(false)
+  const [indicatorsHidden, setIndicatorsHidden] = useWidgetChoice('indicators.hidden', false)
   // Mirrored into a ref during render (before any effect runs) so `updateChart`
   // — defined far above, and deliberately not re-created when this flips — can
   // tell the indicator engine whether its series should be visible. See the ref's
@@ -21919,6 +21920,13 @@ function StockChartBody({
     setActiveTool(null)
     setSelectedId(null)
   }, [sym, resolvedTf])
+  // (2026-12-29) ...and when a swap hides this layer: the ticker the member left is still on it until its next row, and a
+  // swap back found the tool still in hand. Everything a move of the ticker or the timeframe puts down here, by the same rule.
+  useLayerHand(!!(activeTool || selectedId || rsPick || tourPending || earningsPopup || ipoPopup), () => {
+    setActiveTool(null); setSelectedId(null); cancelRsPick(); setTourPending(null); setEarningsPopup(null); setIpoPopup(null)
+  })
+  // ...and what is open inside this layer stays open: the next ticker is drawn here, not on the other one
+  useLayerOpen(!!(helpOpen || screenshotPopoverOpen || sharePrompt || activeDetection || dateJumpOpen || addListOpen || wmPending))
 
   // ── Writer C (realtimeCandle registry) → chart/legacyLiveWriters.js; inert under BARSTORE (P3-S2) ──
   useLegacyRegistryWriterC({

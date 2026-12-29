@@ -15,6 +15,7 @@ import ChartIqContextStrip, { contextItems } from './ChartIqContextStrip'
 import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
 import ChartIqTonight from './ChartIqTonight'
 import ChoiceMenu from '../ChoiceMenu'
+import { useLayerOpen } from '../widgetChoices'
 import css from './ChartIqSwitches.module.css'
 import Switch from '../../ui/Switch'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
@@ -391,6 +392,7 @@ function useLegendTop(ref) {
 export default function ChartIqPanel({ data, loading, error, layers, onLayer, onClose, notDaily = false, onShowDaily = null, weekly = false,
   onPickSymbol = null }) {
   const [open, setOpen] = useState(false)
+  useLayerOpen(open)
   const ref = useRef(null)
   const touch = useTouchTier()
   const legendTop = useLegendTop(ref)
