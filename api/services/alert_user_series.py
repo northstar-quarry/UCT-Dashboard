@@ -2107,6 +2107,21 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     from api.services import definition_uses
     for use in definition_uses.script_uses_of(definition):
         alias = str(use["alias"])
+        if isinstance(use.get(definition_uses.COPY_SOURCE), str):
+            # ⭐⭐ (2026-12-29) a PROGRAM's copy: its own run on these bars, the output read from it (a script plot's
+            # value function, as an alert on that program's own plot is computed)
+            out_key = str(use.get("output"))
+            held = use.get(definition_uses.COPY_SETTINGS)
+            copied = {"id": def_id, "name": alias, "version": 1, "plots": [{"key": out_key, "style": "line"}],
+                      # the settings it was saved with, as its own run is handed them (`script_inputs_for`)
+                      "inputs": [{"key": k, "default": v} for k, v in (held.items() if isinstance(held, Mapping) else ())],
+                      "compute": {"kind": "script", "fn": f"script-use:{alias}", "data": [],
+                                  "source": use[definition_uses.COPY_SOURCE]}}
+            try:
+                out[definition_uses.use_key(alias)] = _make_script_value_fn(f"{def_id}[use:{alias}]", out_key, copied)
+            except AdmissionRefused as exc:
+                raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
+            continue
         synth = {"id": def_id, "name": alias, "version": 1, "meta": {"semantics": 2},
                  "plots": [{"key": "v", "style": "line"}],
                  "compute": {"kind": "ast", "fn": f"script-use:{alias}", "ast": use["tree"]}}
@@ -2115,6 +2130,12 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
         except AdmissionRefused as exc:
             raise AdmissionRefused(exc.gate, f"{def_id!r} uses {use.get('name') or alias}: {exc}") from exc
     return out
+
+
+def _used_only(data_fns: Mapping[str, Any]) -> dict:
+    """The saved indicators a program uses among its supply (``use:<name>``), without its UCT data reads."""
+    from api.services import definition_uses
+    return {k: f for k, f in data_fns.items() if str(k).startswith(definition_uses.USE_DATA_PREFIX)}
 
 
 def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> dict:
@@ -2502,8 +2523,12 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
         try:
             from api.services import alert_daily_supply
             with alert_daily_supply.judging(None):          # a script may keep what it read on any bar: every bar is computed
+                # ⭐⭐ (2026-12-29) a caller that placed the UCT data itself (a scan) placed no saved indicator the
+                # program uses: those are computed here on these bars whoever calls. ⚰️ Handed ``data`` alone, a
+                # screen over a program that uses one read it empty on every symbol, and said nothing.
                 r = ssl.run(source, rows, script_inputs_for(definition, params), supply,
-                            _script_data_supply(own, rows, tf, sym) if data is None else data, ticker=ticker or sym)
+                            _script_data_supply(own, rows, tf, sym) if data is None
+                            else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker or sym)
         except ssl.ScriptRefused as exc:
             if exc.guard != ssl.GUARD_DEADLINE:
                 raise

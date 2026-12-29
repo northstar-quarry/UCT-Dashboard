@@ -8,12 +8,15 @@
 //   U5 a copy the formula lane refuses refuses the run, naming the indicator; one still gathering holds it
 //   U6 the lookup: the server's copies, its refusal sentence, and a lookup that could not be made (asked again)
 //   U7 the check resolves the names and its answer carries the copies; a refused name is the program's error
+//   U8 a saved PROGRAM is used the same way: its copy is its text and settings, run by the script lane on these bars
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import * as shipped from './nativeRegistry'
-import { resetScriptColumns, warmScriptLane, scriptSupplyFor } from './scriptColumns'
+import { resetScriptColumns, warmScriptLane, scriptSupplyFor, forgetScriptSandboxForTests } from './scriptColumns'
 import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import { definitionFromScript, checkJs } from '../builder/authoring/jsScriptAnswer'
-import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, MAX_USES, MAX_USE_NAME } from './jsLane/scriptUses.js'
+import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, MAX_USES, MAX_USE_NAME, MAX_COPY_SOURCE,
+  isProgramCopy, columnOfUse, settingsOfUse } from './jsLane/scriptUses.js'
+import { HOST_PENDING_KEY } from './hostLaneAsync.js'
 import { resolveUses, forgetResolvedUses, askedOf, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
 import { validateDefinition } from './defSchema'
 import { columnErrors } from './astColumns.js'
@@ -236,5 +239,102 @@ describe('U7 the check', () => {
     expect(check.ok).toBe(true)
     expect('usesResolved' in check.meta).toBe(false)
     expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('U8 a saved PROGRAM is used the same way', () => {
+  const BASE = `indicator({
+  name: 'Scaled close', inputs: { k: { type: 'int', default: 3 } },
+  outputs: { scaled: { type: 'line' }, half: { type: 'histogram' } },
+  compute(bar) { return { scaled: bar.close * bar.input.k, half: bar.close / 2 } },
+})`
+  const COPY = { alias: 'base', def_id: 'u_0123456789b0', version: 2, output: 'scaled', name: 'Scaled close', tree_hash: 'js1:copy', source: BASE, settings: { k: 3 } }
+  const OVER = `indicator({
+  name: 'Over', pane: 'own', uses: { base: 'Scaled close' },
+  outputs: { gap: { type: 'line' }, got: { type: 'line' } },
+  compute(bar) { const a = bar.use('base'); return { gap: a === null ? null : a - bar.close, got: a } },
+})`
+
+  it('its copy is held by its text and settings, and the schema holds that shape', () => {
+    expect(isProgramCopy(COPY)).toBe(true)
+    expect(isProgramCopy(PIN)).toBe(false)
+    expect(isProgramCopy({ ...COPY, tree: SMA3 })).toBe(false)             // one or the other, never both
+    expect(columnOfUse(COPY)).toBe('scaled')
+    expect(columnOfUse(PIN)).toBe('v')
+    expect(settingsOfUse(COPY)).toEqual({ k: 3 })
+    expect(settingsOfUse(PIN)).toEqual({})
+    const def = defOf(OVER, [COPY])
+    expect(def.compute.uses).toEqual([COPY])
+    expect(scriptUsesOf(def)).toEqual([COPY])
+    expect(validateDefinition(def).errors || []).toEqual([])
+    expect(usesShapeError([COPY])).toBe(null)
+    expect(usesShapeError([{ ...COPY, source: '  ' }])).toMatch(/base carries no program text a copy can hold/)
+    expect(usesShapeError([{ ...COPY, source: 'x'.repeat(MAX_COPY_SOURCE + 1) }])).toMatch(/no program text a copy can hold/)
+    expect(usesShapeError([{ ...COPY, tree: SMA3 }])).toMatch(/no program text a copy can hold/)
+    expect(usesShapeError([{ ...COPY, tree_hash: '' }])).toMatch(/no program text a copy can hold/)
+    expect(usesShapeError([{ ...COPY, settings: [3] }])).toMatch(/base carries no settings a copy can hold/)
+    expect(usesShapeError([{ ...COPY, settings: undefined }])).toMatch(/no settings a copy can hold/)
+    expect('uses' in defOf(OVER, [{ ...COPY, settings: null }]).compute).toBe(false)   // never stored half formed
+  })
+
+  it('its copy is one more JavaScript document: the text, one plot under the output read', () => {
+    const d = definitionOfUse({ id: 'u_x' }, COPY)
+    expect(d.compute).toMatchObject({ kind: 'script', source: BASE, data: [] })
+    expect(d.plots).toEqual([{ key: 'scaled', label: 'Scaled close', style: 'line', role: 'primary' }])
+    expect(d.id).toBe('__script-use:u_x:base:scaled')
+    expect(definitionOfUse({ id: 'u_x' }, { ...COPY, tree_hash: 'js1:other' }).compute.fn).not.toBe(d.compute.fn)
+    expect(definitionOfUse({ id: 'u_x' }, { ...COPY, output: 'half' }).plots[0].key).toBe('half')
+  })
+
+  it('the chart runs the copy and the program reads its output, at the settings the copy holds', () => {
+    const cols = shipped.computeFor(defOf(OVER, [COPY]), BARS, {}, CTX)
+    expect(columnErrors(cols)).toEqual({})
+    for (const i of [0, 7, 39]) {
+      expect(cols.got[i]).toBeCloseTo(BARS[i].c * 3, 9)
+      expect(cols.gap[i]).toBeCloseTo(BARS[i].c * 2, 9)
+    }
+    // the SETTING in the copy is the one its run is handed, and the OUTPUT in it is the one read
+    const five = shipped.computeFor(defOf(OVER, [{ ...COPY, tree_hash: 'js1:five', settings: { k: 5 } }]), BARS, {}, CTX)
+    expect(five.got[7]).toBeCloseTo(BARS[7].c * 5, 9)
+    const half = shipped.computeFor(defOf(OVER, [{ ...COPY, tree_hash: 'js1:half', output: 'half' }]), BARS, {}, CTX)
+    expect(half.got[7]).toBeCloseTo(BARS[7].c / 2, 9)      // (the same text and settings: a different run, by its output)
+  })
+
+  it('the copy is run on the chart pane it is drawn for, at its own settings', () => {
+    const seen = []
+    const computeFor = (d, b, i, c) => { seen.push({ id: d.id, kind: d.compute.kind, inputs: i, hostPane: c.hostPane }); return shipped.computeFor(d, b, i, c) }
+    const supplied = scriptSupplyFor(defOf(OVER, [COPY, { ...PIN }]), BARS, {}, { ...CTX, hostPane: 'pane-7' }, computeFor)
+    expect(seen).toEqual([
+      { id: '__script-use:u_usesprogram01:base:scaled', kind: 'script', inputs: { k: 3 }, hostPane: 'pane-7' },
+      { id: '__script-use:u_usesprogram01:avg', kind: 'ast', inputs: {}, hostPane: undefined }])     // CONTROL: a formula's copy, as before
+    expect(Object.keys(supplied.data).sort()).toEqual([keyOfUse('avg'), keyOfUse('base')])
+    expect(supplied.data[keyOfUse('base')][10]).toBeCloseTo(BARS[10].c * 3, 9)
+  })
+
+  it('a copy that stops, or no longer returns the output, refuses the run by the indicator\'s name', () => {
+    const broken = { ...COPY, tree_hash: 'js1:broken', source: 'indicator({ outputs: { scaled: {} }, compute(bar) { return { scaled: nope } } })', settings: {} }
+    const a = scriptSupplyFor(defOf(OVER, [broken]), BARS, {}, CTX, shipped.computeFor)
+    expect(a.data).toBeUndefined()
+    expect(a.refused.message).toMatch(/^This indicator uses Scaled close: .*nope/)
+    const gone = scriptSupplyFor(defOf(OVER, [{ ...COPY, tree_hash: 'js1:gone', output: 'left' }]), BARS, {}, CTX, shipped.computeFor)
+    expect(gone.refused.message).toMatch(/^This indicator uses Scaled close: the script does not return an output named `left`/)
+    expect(gone.refused.guard).toBe('script:output-missing')
+  })
+
+  it('a copy still running holds the run, also while its last picture stands in; its landing draws the program', async () => {
+    const def = defOf(OVER, [COPY])
+    expect(scriptSupplyFor(def, BARS, {}, CTX, () => ({}))).toEqual({ pending: true })
+    const stale = Object.defineProperty({ scaled: Float64Array.from(BARS, () => 7) }, HOST_PENDING_KEY, { value: { stale: true }, enumerable: false })
+    expect(scriptSupplyFor(def, BARS, {}, CTX, () => stale)).toEqual({ pending: true })
+    // CONTROL: the same column not marked stale is handed on
+    expect(scriptSupplyFor(def, BARS, {}, CTX, () => ({ scaled: Float64Array.from(BARS, () => 7) })).data[keyOfUse('base')][3]).toBe(7)
+    // and on a page whose sandbox is still loading: nothing, then the copy, then the program
+    forgetScriptSandboxForTests()
+    resetScriptColumns()
+    expect(Object.keys(shipped.computeFor(def, BARS, {}, CTX))).toEqual([])
+    await warmScriptLane()
+    await new Promise((r) => setTimeout(r, 0))
+    const cols = shipped.computeFor(def, BARS, {}, CTX)
+    expect(cols.got[7]).toBeCloseTo(BARS[7].c * 3, 9)
   })
 })

@@ -219,4 +219,41 @@ describe('a look at a program that uses a saved indicator', () => {
     expect(look.ok).toBe(true)
     expect(at(look, 12).avg.text).not.toMatch(/\d/)
   })
+
+  // (2026-12-29) a saved PROGRAM it uses is run on the page for the look, at the settings its copy holds
+  const BASE = `indicator({ name: 'Scaled close', inputs: { k: { type: 'int', default: 3 } }, outputs: { scaled: {} },
+  compute(bar) { return { scaled: bar.close * bar.input.k } } })`
+  const OVER = `indicator({
+  name: 'Uses a program', pane: 'own', uses: { base: 'Scaled close' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { return { got: bar.use('base') } },
+})`
+  const copy = (over = {}) => ({ alias: 'base', def_id: 'u_0123456789b0', version: 1, output: 'scaled', name: 'Scaled close',
+    tree_hash: 'js1:copy', source: BASE, settings: { k: 4 }, ...over })
+
+  it('⭐ a saved program it uses is run here, on the look\'s bars, and never waited for', async () => {
+    answer({ uses: [copy()], refused: [] })
+    const asked = []
+    // the chart's own answer for a copy it has not run yet is "still running" ({}): the look must not stand on it
+    const registry = { computeFor: (d, b, i, c) => { asked.push(d.id); return String(d.id).startsWith('__script-use:') ? {} : computeFor(d, b, i, c) } }
+    const look = await lookInside(OVER, chartWith([runOf({ registry })]))
+    expect(look.ok).toBe(true)
+    expect(look.fed).toBe(true)
+    expect(look.notes).toEqual([])
+    expect(Number(at(look, 12).got.text)).toBeCloseTo(BARS[12].c * 4, 9)
+    expect(asked.filter((id) => String(id).startsWith('__script-use:'))).toEqual([])
+  })
+
+  it('a used program that stops is said by its name, and reads empty', async () => {
+    answer({ uses: [copy({ source: 'indicator({ outputs: { scaled: {} }, compute(bar) { return { scaled: nope } } })', settings: {} })], refused: [] })
+    const look = await lookInside(OVER, chartWith([runOf()]))
+    expect(look.ok).toBe(true)
+    expect(look.notes.join(' ')).toMatch(/one of its reads, so it reads empty here: This indicator uses Scaled close: .*nope/)
+    expect(at(look, 12).got.text).not.toMatch(/\d/)
+    // and one whose output is gone
+    forgetResolvedUses()
+    answer({ uses: [copy({ output: 'left' })], refused: [] })
+    const gone = await lookInside(OVER, chartWith([runOf()]))
+    expect(gone.notes.join(' ')).toMatch(/This indicator uses Scaled close: it no longer returns an output named left/)
+  })
 })
