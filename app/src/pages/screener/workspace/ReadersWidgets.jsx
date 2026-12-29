@@ -2,6 +2,7 @@
 // group. Both follow the list that leads their colour (screenBus.js).
 import { useWorkspace } from '../../charts/WorkspaceContext'
 import DetailsCard from '../focus/board/DetailsCard'
+import { Parts } from '../focus/Facts'
 import { ScreenSidebar } from '../focus/board/ScreenNav'
 import useOnLists, { SEVERAL_LISTS, listsOf } from '../hooks/useOnLists'
 import useSavedScreens from '../hooks/useSavedScreens'
@@ -32,6 +33,12 @@ export const WhyWidget = p => <Dressed type={WHY} title="Why it's here" {...p}><
 export const ScreensWidget = p => <Dressed type={SCREENS} title="Screens" {...p}><Screens color={p.color} /></Dressed>
 
 const NONE = []
+/** The other ready-made lists the stock is on, by name; pressing one opens it. */
+const AlsoOn = ({ label, lists, open }) => (
+  <div className={css.alsoOn} role="group" aria-label={label}>
+    <Parts parts={lists.map((it, i) => <>{i === 0 && <span className={css.alsoOnHead}>{label} </span>}<button type="button" title={it.description || undefined} onClick={() => open(it)}>{it.name}</button></>)} />
+  </div>
+)
 function Why({ color }) {
   const v = useLead(color)
   const { groupSyms } = useWorkspace()
@@ -75,7 +82,7 @@ function Why({ color }) {
   }
   return (
     <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
-      lists={{ label: listsLabel, items: lists, open: openList }}
+      also={lists.length > 0 && <AlsoOn label={listsLabel} lists={lists} open={openList} />}
       own={rules.length ? rules.map(r => ({ id: r.handle, name: r.name, parts: told?.[r.handle]?.parts || null })) : null}
       onOpenFilters={v.acts.openFilters} onFlag={v.acts.flag} onWatch={v.acts.watch} />
   )

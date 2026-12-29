@@ -209,13 +209,6 @@
 .dTags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .dFacts { margin: 0; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; }
 .dFacts, .dWhySub { color: var(--scr-dim); font-variant-numeric: tabular-nums; }
-/* The ready-made lists it is on: names to press, in the line of facts above them. */
-.dLists { --facts-gap: 1.35em; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; color: var(--scr-dim); }
-.dListsHead { margin-right: 0.35em; }
-.dLists button { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--scr-rest); font: inherit; text-align: left; text-decoration: underline 1px color-mix(in srgb, currentColor 30%, transparent); text-underline-offset: 0.25em; cursor: pointer; }
-.dLists button:hover { color: var(--scr-bright); text-decoration-color: currentColor; }
-.dLists button:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
-@media (max-width: 1024px) { .dLists button { min-height: var(--tap-min); } }
 /* The rules it met, as a small table: the mark, the rule, the stock's own number. Never wider than an eye follows across. */
 .dWhy { list-style: none; margin: 0; padding: 0; max-width: calc(540px * var(--scr-size, 1)); display: flex; flex-direction: column; }
 .dWhyItem { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; padding: calc(4px * var(--scr-size, 1)) 0; border-bottom: 1px solid var(--scr-raised); }
@@ -238,7 +231,7 @@
 @container uctw (min-width: 720px) {
   .dClose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, calc(540px * var(--scr-size, 1))); grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 40px; align-content: start; }
   .dClose > .dHead { grid-column: 1 / -1; }
-  .dClose > :is(.dTags, .dFacts, .dLists) { grid-column: 1; }
+  .dClose > :is(.dTags, .dFacts, .dAlso) { grid-column: 1; }
   .dClose > .dWhy { grid-column: 2; grid-row: 2 / span 3; align-self: start; width: 100%; }
 }
 .dHead > .dActions button { height: 26px; padding: 0 9px; font-size: calc(12px * var(--scr-size, 1)); }

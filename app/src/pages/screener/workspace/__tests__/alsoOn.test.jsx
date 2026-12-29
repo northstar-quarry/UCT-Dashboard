@@ -69,8 +69,8 @@ describe('the line', () => {
     expect(names(also)).toEqual(['Earnings leaders', 'Trend template'])
     expect(within(also).getByRole('button', { name: 'Earnings leaders' })).toHaveAttribute('title', 'Earnings leaders, in a sentence')
     // what the stock is, then where else it is, then the rules it met
-    const parts = [...also.parentElement.children].map(e => e.className.replace(/^_?([A-Za-z]+).*/, '$1'))
-    expect(parts).toEqual(['dHead', 'dTags', 'dLists', 'dWhy'])
+    const parts = [...also.parentElement.parentElement.children].map(e => e.className.replace(/^_?([A-Za-z]+).*/, '$1'))
+    expect(parts).toEqual(['dHead', 'dTags', 'dAlso', 'dWhy'])
   })
   test('is not there for a stock on the open list alone, and one answer serves every stock and every card', async () => {
     board(NEAR, W('w-y2', WHY, 10, 10, 10, 10))

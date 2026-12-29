@@ -157,3 +157,11 @@ p.checking { display: block; }
 /* a past day: the Charts scanner's list, filling the widget */
 .past { display: flex; flex-direction: column; }
 .past > * { flex: 1 1 auto; min-height: 0; }
+
+/* Why it's here, the other ready-made lists the stock is on: names to press, set as the line of facts above them. */
+.alsoOn { --facts-gap: 1.35em; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; color: var(--scr-dim); }
+.alsoOnHead { margin-right: 0.35em; }
+.alsoOn button { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--scr-rest); font: inherit; text-align: left; text-decoration: underline 1px color-mix(in srgb, currentColor 30%, transparent); text-underline-offset: 0.25em; cursor: pointer; }
+.alsoOn button:hover { color: var(--scr-bright); text-decoration-color: currentColor; }
+.alsoOn button:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
+@media (max-width: 1024px) { .alsoOn button { min-height: var(--tap-min); } }
