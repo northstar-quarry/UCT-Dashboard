@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { vi, afterEach, beforeEach, test, expect } from 'vitest'
 import AlertsCenter, { splitAlerts, describeRow } from './AlertsCenter'
+import { optionTags } from '../lib/alertKinds'
 
 const ARMED = { id: 'a1', sym: 'NVDA', target_price: 140, direction: 'above', is_active: 1, created_at: '2026-12-18T10:00:00Z' }
 const FIRED = { id: 'f1', sym: 'AMD', target_price: 99.5, direction: 'below', is_active: 0, triggered_at: '2026-12-18T19:31:00Z' }
@@ -53,9 +54,14 @@ test('pure helpers', () => {
 
 // Lane R1 (2026-12-22): the full list, so a % move alert set on a phone is listed here, with its options.
 test('a % move alert reads as a move (never a dollar level) and every row says its options', async () => {
-  rows = [{ id: 'm1', sym: 'NVDA', target_price: 5, direction: 'above', is_active: 1, alert_type: 'pct_move', repeat: 1, expires_at: '2026-12-29T12:00:00Z', created_at: '2026-12-20T10:00:00Z' }]
+  // (2026-12-29) `expires_at` was the fixed '2026-12-29T12:00:00Z'. From that minute the alert had EXPIRED, its row
+  // read as an expired one, and this test failed for everyone. The day is now three days after the test's own clock;
+  // the words of "until <day>" stay pinned by lib/alertKinds.test.js, whose `optionTags` writes them here.
+  const move = { id: 'm1', sym: 'NVDA', target_price: 5, direction: 'above', is_active: 1, alert_type: 'pct_move', repeat: 1, expires_at: new Date(Date.now() + 3 * 86400000).toISOString(), created_at: '2026-12-20T10:00:00Z' }
+  rows = [move]
   ui()
-  await screen.findByRole('link', { name: /NVDA: When it is up 5% on the day · every time · until Dec 29/ })
+  expect(optionTags(move)).toMatch(/^ · every time · until [A-Z][a-z]{2} \d{1,2}/)
+  await screen.findByRole('link', { name: (n) => n.startsWith(`NVDA: When it is up 5% on the day${optionTags(move)}`) })
   expect(globalThis.fetch.mock.calls[0][0]).toBe('/api/watchlist-alerts?active_only=false&include_moves=true')
   expect(screen.getByRole('button', { name: 'Delete the NVDA alert at 5%' })).toBeTruthy()
   expect(describeRow({ ...ARMED, repeat: 1 })).toBe('When it goes above $140.00 · every time')
