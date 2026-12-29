@@ -240,7 +240,11 @@ async function renderEditor() {
   return dom.editor
 }
 
-const caretAtEnd = (editor) => act(() => { editor.commands.focus('end') })
+// TipTap's focus command lands on the next animation frame, which on a busy machine comes after the menu
+const caretAtEnd = async (editor) => {
+  act(() => { editor.commands.focus('end') })
+  await waitFor(() => expect(active()).toBe(editor.view.dom))
+}
 
 describe('focus in the note editor', () => {
   beforeEach(() => { installFetch(); latchWave8Flags(true) })
@@ -273,7 +277,7 @@ describe('focus in the note editor', () => {
 
   it('Escape in the slash menu leaves focus in the note, caret unmoved', async () => {
     const editor = await renderEditor()
-    caretAtEnd(editor)
+    await caretAtEnd(editor)
     act(() => { editor.commands.insertContent('/') })
     await waitFor(() => expect(document.getElementById('uct-slash-menu')).not.toBeNull())
     const caret = editor.state.selection.from
@@ -287,7 +291,7 @@ describe('focus in the note editor', () => {
 
   it('Escape in the emoji menu leaves focus in the note, caret unmoved', async () => {
     const editor = await renderEditor()
-    caretAtEnd(editor)
+    await caretAtEnd(editor)
     act(() => { editor.commands.insertContent(' :smi') })
     await waitFor(() => expect(document.getElementById('uct-emoji-menu')).not.toBeNull())
     const caret = editor.state.selection.from

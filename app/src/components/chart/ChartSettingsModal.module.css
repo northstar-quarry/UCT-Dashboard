@@ -125,6 +125,8 @@
   --cs-square: var(--field-edge);
   --menu-accent: var(--ut-gold) !important;
   --menu-accent-bg: color-mix(in srgb, var(--ut-gold) 12%, transparent) !important;
+  --menu-up: var(--set-up) !important;
+  --menu-down: var(--set-down) !important;
   /* its closed drop-downs (ChoiceMenu): their fill was a white wash, so on a light window they had none */
   --pick-fill: var(--set-soft);
   --pick-fill-hi: var(--set-soft-hi);

@@ -25,6 +25,7 @@ async function ask(cards) {
   if (!got.ok) {
     const err = new Error(failureText(got.code, got.message) || 'Could not load this board.')
     err.code = got.code
+    err.status = got.status          // a server that is being replaced is said once for the whole app (lib/serverGap.js)
     throw err
   }
   // `asked`: the plan an answer is for, so a widget changed into another is not drawn with the figures of what it was (cardOf).

@@ -253,7 +253,7 @@ describe('the manager is the one room: its lists', () => {
     // the count is not known yet: the row never claims "no notes"
     expect(row).not.toHaveTextContent(/Used in|Not in any note/)
     pressOption('Morning prep', 'Archive')
-    expect(await screen.findByTestId('archive-sentence')).toHaveTextContent("It stays in your 3 notes. New notes can't use it until you restore it.")
+    await screen.findByText("It stays in your 3 notes. New notes can't use it until you restore it.")   // after "Checking which notes use it…"
     expect(sent('GET', 'journal-styles/s1/used-in')).toHaveLength(1)        // its own notes, read on the press
     expect(sent('POST', 'journal-styles/s1/archive')).toHaveLength(0)       // asked, nothing sent
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }))

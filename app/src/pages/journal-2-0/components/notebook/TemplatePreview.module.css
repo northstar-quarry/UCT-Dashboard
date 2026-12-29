@@ -27,6 +27,17 @@
 .para {
   margin: 0;
 }
+/* A link as in the note itself (lib/noteContent.css); without a rule it was the browser's own blue. */
+.body a {
+  color: var(--set-blue);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 3px;
+}
+.body a:hover {
+  text-decoration-color: currentColor;
+}
 /* An empty line of the note: its room, not its whole height, so a template of headings reads as a list. */
 .paraEmpty {
   height: 4px;

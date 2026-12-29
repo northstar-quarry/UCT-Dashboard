@@ -55,7 +55,7 @@ import { CalendarRoute, TerminalRoute } from './pages/terminal/TerminalRoutes'
 // Layout.jsx's feedback-FAB gate so the two can never drift (spec v1.5 exception (h)).
 import useHubActive from './hub/useHubActive'
 import { shouldRetryOnErrorAppWide } from './lib/swrRetry'
-import { appServerGap } from './lib/serverGap'
+import { appServerGap, statusOf } from './lib/serverGap'
 import ServerUpdatingBanner from './components/ServerUpdatingBanner'
 import { isAppVisible } from './lib/deskVisibility'
 // /charts is mounted by ChartsDeskHost (inside Layout) so it can outlive a route change while a
@@ -372,7 +372,7 @@ export const SWR_CONFIG = {
   isVisible: isAppVisible,
   // The deploy gap (lib/serverGap.js): gateway errors from any SWR read are reported once; when the new
   // web pod answers, every key on the page revalidates (below), so the screen refills by itself.
-  onError: (err) => appServerGap().report(err?.status),
+  onError: (err) => appServerGap().report(statusOf(err)),
 }
 appServerGap(() => { swrMutateAll(() => true) })
 

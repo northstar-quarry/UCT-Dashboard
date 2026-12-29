@@ -63,6 +63,14 @@ describe('what a template is made of is drawn as it will read', () => {
     expect(document.querySelector('details, [hidden]')).toBeNull()
   })
 
+  // It had no rule at all and stood there in the browser's own blue (2026-12-28).
+  it('a link looks as it does in the note', () => {
+    render(<DocBody body={{ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'the plan', marks: [{ type: 'link', attrs: { href: 'https://example.com' } }] }] }] }} />)
+    expect(screen.getByRole('link', { name: 'the plan' })).toHaveAttribute('href', 'https://example.com')
+    const ink = (file, rule) => new RegExp(`${rule}[^{]*\\{\\s*color: ([^;]+);`).exec(fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/pages/journal-2-0', file), 'utf8'))?.[1]
+    expect(ink('components/notebook/TemplatePreview.module.css', '\\.body a')).toBe(ink('lib/noteContent.css', '\\.uctProse a:not'))
+    expect(ink('components/notebook/TemplatePreview.module.css', '\\.body a')).toMatch(/^var\(--set-/)
+  })
   it('CONTROL: words straight under a container this file does not know are never dropped', () => {
     expect(draw({ type: 'somethingNew', content: [{ type: 'text', text: 'Still here' }] })).toHaveTextContent('Still here')
   })
