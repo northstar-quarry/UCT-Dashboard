@@ -143,7 +143,7 @@ export function savedGroup(indicators) {
     return Object.freeze(x.usable
       ? { id: String(x.def_id), name: x.name, label: read, insert: read, use: x.name, detail: `version ${x.version}`,
           note: 'Its main output on each bar, as the indicator is when you press Apply.', words: `${x.name} saved indicator my own formula` }
-      : { id: String(x.def_id), name: x.name, label: x.name, insert: '', disabled: true, detail: 'cannot be used here',
+      : { id: String(x.def_id), name: x.name, label: x.name, insert: '', disabled: true, detail: '',
           note: String(x.why || 'It cannot be used inside a program.'), words: `${x.name} saved indicator my own` })
   })
   const usable = rows.filter((r) => !r.disabled).length

@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) The Code tab's reference lists the member's saved indicators: one a program can use is pressed into the program (`bar.use('Name')`, and the name listed in `uses`); one it cannot is listed with the check's own sentence. The list is the check's answer name by name (`definition_uses.usable_for_script`, `GET /api/user-definitions/uses/usable`).",
+  "mutants": [
+    {
+      "id": "RL-1",
+      "mutant": "every saved indicator is listed as usable",
+      "file": "api/services/definition_uses.py",
+      "from": "            usable = bool(got[\"uses\"]) and not got[\"refused\"]",
+      "to": "            usable = True",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "the_list_says_which_saved_indicators"
+    },
+    {
+      "id": "RL-2",
+      "mutant": "the list is not usable-first",
+      "file": "api/services/definition_uses.py",
+      "from": "    out.sort(key=lambda e: (not e[\"usable\"], e[\"name\"].casefold(), e[\"def_id\"]))",
+      "to": "    out.sort(key=lambda e: (e[\"name\"].casefold(), e[\"def_id\"]))",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "the_list_says_which_saved_indicators"
+    },
+    {
+      "id": "RL-3",
+      "mutant": "the list answers by its own rule, not the check's",
+      "file": "api/services/definition_uses.py",
+      "from": "            got = resolve_for_script(user_id, [{\"alias\": \"a\", \"name\": name}], rows=rows)",
+      "to": "            got = resolve_for_script(user_id, [{\"alias\": \"a\", \"name\": str(row.get(\"def_id\"))}], rows=rows)",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "the_list_is_the_checks_own_answer"
+    },
+    {
+      "id": "RL-4",
+      "mutant": "an indicator that cannot be used is offered as a row to press",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": "    return Object.freeze(x.usable\n",
+      "to": "    return Object.freeze(x.name\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "one a program can use is a row"
+    },
+    {
+      "id": "RL-5",
+      "mutant": "a name already listed is listed again",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": "    if (list[1].includes(lit) || list[1].includes(JSON.stringify(String(name)))) return null",
+      "to": "    if (false) return null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "nothing when it is already listed"
+    },
+    {
+      "id": "RL-6",
+      "mutant": "a program that declares none is given no uses line",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": "  return { at: open.index + open[0].length, insert: `\\n  uses: [${lit}],` }",
+      "to": "  return null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "a program that declares none gets the line"
+    },
+    {
+      "id": "RL-7",
+      "mutant": "an apostrophe in a name breaks the program",
+      "file": "app/src/components/chart/builder/editor/jsReference.js",
+      "from": ".replace(/'/g, \"\\\\'\")}'`",
+      "to": "}'`",
+      "rail": "cd app && npx vitest run src/components/chart/builder/editor/jsReference.test.js --maxWorkers=2",
+      "expectRed": "THE CASE"
+    },
+    {
+      "id": "RL-8",
+      "mutant": "the list is read at every open",
+      "file": "app/src/components/chart/builder/studio/ScriptReference.jsx",
+      "from": "    if (!e.currentTarget.open || asked.current) return",
+      "to": "    if (!e.currentTarget.open) return",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReference.test.jsx --maxWorkers=2",
+      "expectRed": "are read ONCE"
+    },
+    {
+      "id": "RL-9",
+      "mutant": "a list that could not be read is never asked for again",
+      "file": "app/src/components/chart/builder/studio/ScriptReference.jsx",
+      "from": "      else asked.current = false                 // a list that could not be read is asked for again at the next open",
+      "to": "      else asked.current = true",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReference.test.jsx --maxWorkers=2",
+      "expectRed": "asked for again at the next open"
+    },
+    {
+      "id": "RL-10",
+      "mutant": "the group is put first, before the bar values",
+      "file": "app/src/components/chart/builder/studio/ScriptReference.jsx",
+      "from": "    const at = base.findIndex((g) => g.key === 'calls') + 1",
+      "to": "    const at = 0",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReference.test.jsx --maxWorkers=2",
+      "expectRed": "listed after the functions on bar"
+    },
+    {
+      "id": "RL-11",
+      "mutant": "pressing a saved indicator does not list it in uses",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "  if (row.use) return declareUse(source, row.use)",
+      "to": "  if (row.use) return null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReference.test.jsx --maxWorkers=2",
+      "expectRed": "in the Code tab: the read goes in at the cursor AND the name is listed"
+    }
+  ]
+}
