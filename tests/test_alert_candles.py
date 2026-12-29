@@ -114,6 +114,7 @@ def test_C5_days_weeks_months_and_coins():
     assert n("M:rth", (2026, 12, 1), 2027, 1, 1, 12, 0) == 0             # (New Year's Day has no candle)
     assert n("3M:rth", (2026, 10, 1), 2026, 12, 31, 12, 0) == 0 and n("3M:rth", (2026, 10, 1), 2027, 1, 4, 9, 30) == 1
     assert n("D:all", (2026, 11, 27), 2026, 11, 29, 12, 0) == 2
+    assert n("D:all", (2026, 11, 27), 2026, 11, 29, 20, 0) == 3          # (days by UTC: Monday there)
     assert n("2D:all", (2026, 11, 27), 2026, 11, 29, 12, 0) == 1
     assert since(at(2026, 11, 28, 12, 0), at(2026, 11, 29, 12, 0), "15:all") == 96
 
