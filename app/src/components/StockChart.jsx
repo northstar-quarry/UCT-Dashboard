@@ -20800,7 +20800,8 @@ function StockChartBody({
         closest = drawnRows[Math.max(0, Math.min(drawnRows.length - 1, Math.round(logical)))]
       }
       if (!closest) return
-      try { closest = { ...closest, day: closeDayOf(closest.t, resolvedTf, etDateOf(serverNow() / 1000)) } } catch { /* (the menu still opens) */ }
+      let barDay = null                                        // the trading day its close is from
+      try { barDay = closeDayOf(closest.t, resolvedTf, etDateOf(serverNow() / 1000)) } catch { /* (the menu still opens) */ }
 
       // Only block the browser default menu once we know we have a bar.
       e?.preventDefault?.()
@@ -20927,6 +20928,7 @@ function StockChartBody({
       if (onBarContextMenu) {
         onBarContextMenu({
           bar: closest,
+          barDay,
           reportItem,
           clientX,
           clientY,
@@ -20995,6 +20997,7 @@ function StockChartBody({
             sym,
             tf: resolvedTf,
             bar: closest,
+            barDay,
             clientX,
             clientY,
             getScreenshotBlob,

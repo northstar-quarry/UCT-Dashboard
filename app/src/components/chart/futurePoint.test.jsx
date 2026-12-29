@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /* A POINT PAST THE LAST CANDLE IS COUNTED FROM THE CANDLE STORED WITH IT (2026-12-29), never from the newest one.
  *   S1-S8  its place among the candles of a chart (drawingTimeBase.futureSlot)
- *   P1-P4  the place of an end older than every row loaded (drawingTimeBase.placeOf)
+ *   P1-P5  the place of an end older than every row loaded (drawingTimeBase.placeOf)
  *   M1-M5  who writes it: a sideways move stores the bars and their timeframe, a move onto a candle takes both off, a move
  *          up or down leaves the point alone
  *   A1-A9  its alert's time (drawingAlertAnchors): the same whatever candles came since
@@ -121,6 +121,16 @@ describe('a time older than every row loaded', () => {
       const got = all.slice(0, cut).map((r) => place(r.t, rows, tf))
       expect(Math.max(...got.map((g, i) => Math.abs(g - (i - cut)))), tf).toBeLessThanOrEqual(off)
     }
+  })
+  const everyday = Array.from({ length: 300 }, (_, i) => ({ t: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10) }))
+  it.each([
+    ['2D', 'a ticker that trades every day', everyday, resampleForSpec(everyday, resampleSpec('2D'))],
+    ['2W', 'the weekly chart', resampleDailyToWeekly(year), cases['two weeks'][1]],
+    ['3M', 'the monthly chart', resampleDailyToMonthly(year), cases['three months'][1]],
+  ])('P5 %s, a point set on a candle of %s: in the candle that will hold it', (tf, _, points, all) => {
+    const cut = all.length - 4, rows = all.slice(cut), older = points.filter((p) => p.t >= all[0].t && p.t < rows[0].t)
+    expect(older.length).toBeGreaterThan(9)
+    expect(older.map((p) => place(p.t, rows, tf))).toEqual(older.map((p) => inRows(all)(p.t) - cut))
   })
   it('P2 a loaded row keeps its own place; a time of another kind has none', () => {
     expect(place(FIVES[7].t, FIVES, '5')).toBe(7)
