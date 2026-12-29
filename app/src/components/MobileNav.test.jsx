@@ -149,3 +149,53 @@ describe('the phone top bar: a reply from support, not yet read', () => {
     expect(box).toMatch(/height:\s*var\(--tap-min\)/)
   })
 })
+
+// 2026-12-29 (phone UX audit #13): the chevron was always named for the route's parent ("Back to Charts" on a stock
+// page) while the press walked history, so Today -> search NVDA -> Back said Charts and went to Today.
+describe('the phone top bar: the Back chevron is named for what the press does', () => {
+  const before = window.history.state
+  afterEach(() => { window.history.replaceState(before, '') })
+
+  function Where() {
+    const loc = useLocation()
+    return <output data-testid="where">{loc.pathname}</output>
+  }
+  /**
+   * The app's BrowserRouter numbers its entries on window.history (`state.idx`); a MemoryRouter keeps its own list and
+   * writes nothing there, so the test writes the number the member's browser would hold for the last entry.
+   */
+  function open(entries) {
+    window.history.replaceState({ idx: entries.length - 1 }, '')
+    return render(
+      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+        <MobileNav />
+        <Where />
+      </MemoryRouter>,
+    )
+  }
+  const names = () => within(screen.getByRole('banner')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+
+  it('a screen of the app is behind it: plain "Back", and the press returns THERE, not to the parent', () => {
+    open(['/today', '/research/NVDA'])
+    expect(names()[0]).toBe('Back')
+    expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByTestId('where').textContent).toBe('/today')
+  })
+
+  it('opened first (a shared link, a notification): "Back to Charts", and the press goes to Charts', () => {
+    open(['/research/NVDA'])
+    expect(names()[0]).toBe('Back to Charts')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Charts' }))
+    expect(screen.getByTestId('where').textContent).toBe('/charts')
+  })
+
+  it('the name follows the address: the same bar says "Back" once the member has moved on inside the app', () => {
+    open(['/charts', '/community', '/community/abc123'])
+    expect(names()[0]).toBe('Back')
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByTestId('where').textContent).toBe('/community')
+    // a root screen has no chevron at all, with or without history
+    expect(names()).toEqual(['Search', 'Market movers', 'Alerts'])
+  })
+})
