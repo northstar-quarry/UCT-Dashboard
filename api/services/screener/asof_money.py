@@ -29,6 +29,7 @@ A rebuilt day is corrected here as it is read, by what the Screener knows of the
     ones in 2018. ⛔ Not for a small company years back: a count since grown tenfold makes a giant of it.
 A night's own rows (kept since 2026-12-04) had the ratios right and printed home currency per share as dollars. The build
 stores `reporting_currency` since `listed_share` settles that: a session holding the column is right as it is.
+A night that was LOST and rebuilt goes by the money of the night after it (`of`).
 """
 from __future__ import annotations
 
@@ -84,6 +85,13 @@ def facts(row: dict) -> dict:
     if row.get("security_type") == "ADR":
         out[RECEIPT] = 1
     return out
+
+
+def of(sess):
+    """The session whose money a past day goes by: its own, or for a lost night the one that answers for it."""
+    from . import asof_archive
+    near = asof_archive.night_for(sess.session)
+    return near and asof_archive.load(near) or sess
 
 
 def stands_in(session: int, known: dict) -> bool:
