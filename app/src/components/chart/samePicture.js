@@ -26,6 +26,17 @@
 //      drawings stand on (`drawingsFrom` in its report, asked at the press: a drawing is made between passes), and the
 //      walk goes on to that bar, DRAWING_ROWS at most. Unless every drawn row is equal, a drawing that starts before the
 //      equal ones is refused ('drawing'). A horizontal line is a price alone and never counts.
+//   4. WHAT THE LIBRARY AND THE LAYOUT MAKE OF THEM STANDS TOO (found on the extended view, asked of every chart alike):
+//      THE TIME LABELS, and the grid lines under them. The library picks them from the left end of the series: a label is left out
+//        when it stands within a label's width of the last one kept, so a few rows more years ago can move every label in
+//        view (days 7 to 26 bars apart under wider labels: every second day is kept, and WHICH ones follows from the
+//        first). They stand when the equal rows hold a period start that is kept whatever came before it (`labelsStand`); when
+//        every drawn row is equal there is nothing to follow from. ⛔ Among the rows THE LIBRARY HOLDS: a long series is handed
+//        to it from a window's start on (windowedChart renderWindowRows), and a start left of that is not in it (the review
+//        of #6818). The chart says how many newest rows it holds at least (`heldRows` in its report).
+//      THE PANES' HEIGHTS. A chart's first drawing plans them before the library has sized its panes, the next one again
+//        (engine/binder verifyPendingLayout has the measurement), and they move by a pixel or two. The chart says whether its
+//        next drawing plans the same (`panesStand` in its report). Asked last, whatever the rows are ('panes').
 // Never asked of: the 24-hour view (the chart answers null), a custom timeframe, a replay cutoff, a date anchor.
 //
 // ⚡⚡ (2026-12-29) THE EXTENDED-HOURS VIEW, AND D / W / M: EVERY ROW IS DRAWN. Members' default is extended hours on, and on boards like
@@ -35,11 +46,7 @@
 // compared are the ones the picture is made of, and no flat 600:
 //   candles, volume, the shading, the session breaks: the bars across the view (`seen.span`) and EDGE_ROWS more
 //   the studies: `rowsBack` left of those. The previous day's and the pre-market levels: the newest two sessions
-//   the gold bar and the drawings: as above
-//   THE TIME LABELS and the grid lines under them. The library picks them from the left end of the series: a label is left out
-//     when it stands within a label's width of the last one kept, so a few rows more years ago can move every label in
-//     view (days 7 to 16 bars apart under labels 17 bars wide: every second day is kept, and WHICH ones follows from the
-//     first). They stand when the equal rows hold a period start that is kept whatever came before it (`labelsStand`).
+//   the gold bar, the drawings, the time labels and the panes: as above
 //   the newest bar may differ while it trades (`seen.forming`: live ticks paint it; doubleBuffer barsCurrentButTail's
 //     reason), never on W / M (their bar stays open when nothing trades), never when it could take or lose the gold
 //   everything else on the chart is drawn from the quote, the clock or the settings, which a row far back does not move
@@ -158,37 +165,47 @@ export function samePictureWalk(now, drawn, tf, max = Infinity, from = Infinity,
 }
 
 const _month = (t) => { const d = new Date(toChartTime(t) * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth() }
-/** The day, the month and the year a row stands in, as the library weighs a mark (a date as it is, a time on the chart's clock). */
+/** The hour, the day, the month and the year a row stands in, as the library weighs a mark (a date as it is, a time on the
+ *  chart's clock). Each one's starts are starts of the one before it too. */
 const _periods = [
+  (t) => (typeof t === 'string' ? t : Math.floor(toChartTime(t) / 3600)),
   (t) => (typeof t === 'string' ? t : Math.floor(toChartTime(t) / 86400)),
   (t) => (typeof t === 'string' ? t.slice(0, 7) : _month(t)),
   (t) => (typeof t === 'string' ? t.slice(0, 4) : Math.floor(_month(t) / 12)),
 ]
-const _labelMemo = new WeakMap()   // drawn -> Map('n|view|wide' -> do they stand): a press asks up to three times
+const _labelMemo = new WeakMap()   // drawn -> Map('n|view|wide|every' -> do they stand): a press asks up to three times
 /**
- * Do the time labels of the newest `view` rows follow from the newest `n` rows alone, whatever stands before those?
+ * Do the time labels of the newest `view` rows follow from the newest `n` rows alone, whatever stands before those? (Rows as
+ * they are drawn: `every` as in the walk.)
  * The library (tick marks, `buildMarksImpl`) keeps marks from the highest weight (year, month, day, then the hours) down, each from
- * the left, and leaves one out within `wide` bars of a kept one. Two starts of one kind of period (day, month or year) in a
- * row, `wide` or more apart: whatever is kept at or before the first cannot reach the second or anything after it, so from
- * the second on every choice is made among rows both charts hold. That second one has to stand at the view's left edge or before.
+ * the left, and leaves one out within `wide` bars of a kept one. Take the start of a period (hour, day, month, year) with no other
+ * start of that kind in the `wide` rows before it: whatever is kept further left cannot reach it or anything after it, and a
+ * lighter mark gives way to it; so from it on every choice is made among rows both charts hold. It has to stand at the
+ * view's left edge or before, and those `wide` rows among the equal ones.
  */
-export function labelsStand(rows, n, view, wide) {
+export function labelsStand(rows, n, view, wide, every = true) {
   if (!(wide > 0)) return false
-  const key = `${n}|${view}|${wide}`
+  const key = `${n}|${view}|${wide}|${every}`
   let m = _labelMemo.get(rows)
   if (!m) { m = new Map(); _labelMemo.set(rows, m) }
-  if (!m.has(key)) m.set(key, _labelsStand(rows, n, view, wide))
+  if (!m.has(key)) m.set(key, _labelsStand(rows, n, view, wide, every))
   return m.get(key)
 }
-function _labelsStand(rows, n, view, wide) {
-  const L = rows.length
-  for (const periodOf of _periods) {
-    let start = -1   // the last start of a period met, in rows back from the newest
-    for (let k = Math.max(0, Math.ceil(view)); k + 1 < n; k++) {
-      if (periodOf(rows[L - 1 - k].t) === periodOf(rows[L - 2 - k].t)) continue
-      if (start >= 0 && k - start >= wide) return true
-      start = k
+function _labelsStand(rows, n, view, wide, every) {
+  const last = _periods.map(() => -1)   // the last start met of each kind, in drawn rows back from the newest
+  let newer = null   // the drawn row after this one, `k - 1` back
+  for (let i = rows.length - 1, k = 0; i >= 0 && k < n; i--) {
+    const t = rows[i].t
+    if (!every && !isRthBar(t)) continue
+    if (newer !== null && k - 1 >= view) {
+      let p = 0
+      for (; p < _periods.length && _periods[p](newer) !== _periods[p](t); p++) {
+        if (last[p] >= 0 && k - 1 - last[p] >= wide) return true
+        last[p] = k - 1
+      }
+      for (; p < _periods.length; p++) if (last[p] >= 0 && k - last[p] >= wide) return true
     }
+    newer = t; k += 1
   }
   return false
 }
@@ -198,8 +215,8 @@ function _labelsStand(rows, n, view, wide) {
  * 'ext' / 'tf' (that view's own switch is off, or a custom timeframe), 'dated', 'reads' (the chart draws something this module cannot answer for), 'need', 'bars', 'long', or the
  * walk's own answer ('missing', 'price', 'volume', 'offgrid', 'order', 'row'), 'short' (the equal rows do not cover the
  * view), 'reach' (they do not cover what its studies read), 'drawing' (a drawing starts before them), 'labels' (nor what
- * the time labels follow from), 'gold'.
- * @param {{tf, ext, cutoff, anchor, bars, rowsBack, drawingsFrom, labelRows}} report  the hidden chart's last committed pass
+ * the time labels follow from), 'gold', 'panes' (its next drawing sizes them anew).
+ * @param {{tf, ext, cutoff, anchor, bars, rowsBack, drawingsFrom, labelRows, heldRows, panesStand}} report  the hidden chart's last committed pass
  * @param {Array|null} now  the rows the store holds for that chart now
  * @param {number} need  the drawn rows the view needs (paintLog viewNeed)
  * @param {{span, forming}|null} seen  the extended view's, and D / W / M's: how many bars wide the view is (paintLog memberViewSpan; not known:
@@ -232,14 +249,18 @@ export function samePictureRefusal(report, now, need, seen = null) {
   else if (w.n < cover) return w.end === 'older' ? 'short' : w.end
   else if (report.rowsBack > w.n - view) return 'reach'
   else if (!(w.since <= from)) return 'drawing'
-  else if (every) {
+  else {
     const wide = typeof report.labelRows === 'function' ? report.labelRows() : null
-    while (!labelsStand(drawn, w.n, view, wide)) {   // (further back, while the rows go on being equal)
-      if (w.end !== 'enough' || !(wide > 0) || w.n >= DRAWING_ROWS) return 'labels'
+    const edge = span ?? view + EDGE_ROWS
+    // (asked at both ends of what the view's width may be: a wide one is handed fewer screens)
+    const held = typeof report.heldRows === 'function' ? Math.min(report.heldRows(edge), report.heldRows(edge - EDGE_ROWS - 1)) : 0
+    while (!(held > 0) || !labelsStand(drawn, Math.min(w.n, held), edge, wide, every)) {   // (further back, while the rows go on being equal)
+      if (w.end !== 'enough' || !(wide > 0) || !(held > 0) || w.n >= DRAWING_ROWS) return 'labels'
       max = Math.max(max, w.n) * 2
       w = samePictureWalk(now, drawn, tf, max, from, mode)
       if (w.end === 'whole') break
     }
   }
-  return w.gold ? 'gold' : null
+  if (w.gold) return 'gold'
+  return typeof report.panesStand === 'function' && report.panesStand() === true ? null : 'panes'
 }

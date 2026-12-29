@@ -59,7 +59,7 @@ function Widget(props) {
   React.useLayoutEffect(() => { last = v })
   return <>{v.syms.map((s, i) => <Layer key={i} i={i} sym={s} />)}</>
 }
-const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, ...x }) })
+const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, ...x }) })
 const flushFrames = () => act(() => { for (const f of frames.splice(0)) f() })
 const set = (rows) => { store.BBB = Object.freeze([...rows]); rev += 1 }
 
@@ -226,7 +226,7 @@ describe.each([['React commits the swap', false], ['the direct swap', true]])('t
 // ⚡ (2026-12-29) THE EXTENDED VIEW (its own switch): every row is drawn, and the rows compared are the ones across the view the
 // front shows, not a flat 600. The hidden chart lacks one row, 1,000 back.
 describe.each([['React commits the swap', false], ['the direct swap', true]])('the extended view, a row joined far back: %s', (_, direct) => {
-  const EXT = { ext: true, rowsBack: 200, labelRows: () => 12 }
+  const EXT = { ext: true, rowsBack: 200 }
   const lacks = (back) => Object.freeze(WHOLE.filter((b, i) => i !== WHOLE.length - back))
   const go = ({ span = 80, x = {}, back = 1000, moving = false } = {}) => {
     if (span) noteMemberView(MEMBER, span, { tf: '5' })

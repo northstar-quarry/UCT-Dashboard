@@ -190,7 +190,7 @@ import { ENGINE_OWNED, engineDrawsAnything, engineDrawnDefIds } from './chart/en
 // Flip C retired it.
 import {
   paneMode, computePaneLayout, paneStackHeightPx, SEPARATOR_PX, NO_STACK_MAIN_MARGINS,
-  defaultPaneKeys, paneStretchPlan, paneHeightMismatch,
+  defaultPaneKeys, paneStretchPlan,
 } from './chart/engine/paneLayout'
 import { resolvePaneOrder, movePaneTo, PRICE_PANE, VOLUME_PANE } from './chart/engine/paneOrder'
 import { orderPaneRows } from './chart/engine/paneSeriesOrder'
@@ -10234,12 +10234,20 @@ function StockChartBody({
   useLayoutEffect(() => { _drawingsShownRef.current = cs.hideDrawings ? null : drawings }, [cs.hideDrawings, drawings])
   const _drawingsFrom = useCallback(() => drawingsFrom(_drawingsShownRef.current), [])
   const _drawingsFromDate = useCallback(() => drawingsFromDate(_drawingsShownRef.current), [])
-  // ...and how many bars wide the library makes a time label (its own sum; one more, for the rounding), or null: cannot say,
-  // or its study panes are not at the heights its layout asks for (a chart's first drawing plans them before their separators
-  // exist: the next one moves them by a pixel)
+  // ...would its next drawing plan the panes from the height this one did? (The first one reads the stack before the library has
+  // sized it: engine/binder verifyPendingLayout. Their heights are a function of that number and the settings.)
+  const _panesStand = useCallback(() => {
+    try { const h = paneStackHeightPx(chartRef.current); return h > 0 && paneLayoutRef.current?.chartHeight === h } catch { return false }
+  }, [])
+  // ...how many of its newest rows does the library hold at least: the render window this load was given, and the one a view
+  // `span` bars wide is given (null: it holds every row)
+  const _heldRows = useCallback((span) => {
+    const rw = plotWindowRef.current?.rw
+    return rw ? Math.min(rw.rows ?? Infinity, renderWindowRows(span, 0)) : 0
+  }, [])
+  // ...and how many bars wide the library makes a time label (its own sum; one more, for the rounding), or null
   const _labelRows = useCallback(() => {
     try {
-      if (paneLayoutRef.current?.panes?.length && paneHeightMismatch(chartRef.current, paneLayoutRef.current)) return null
       const ts = chartRef.current.timeScale().options()
       const n = (((chartRef.current.options().layout.fontSize + 4) * 5) / 8) * (ts.tickMarkMaxCharacterLength || 8) / ts.barSpacing
       return Number.isFinite(n) && n > 0 ? Math.ceil(n) + 1 : null
@@ -13543,7 +13551,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:

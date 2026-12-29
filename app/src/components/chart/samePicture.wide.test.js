@@ -7,7 +7,7 @@
 //   W4 the newest bar while it trades: may differ; not when it is closed, not a newer one, not with the gold bar, not on W / M
 //   W5 the gold bar and the drawings, on rows of every session and on dates
 //   W6 D / W / M: rows named by a date
-//   W7 the time labels: no answer without them, and the walk goes further back for them
+//   W7 the time labels: no answer without them, and the walk goes further back for them; W7b the panes, asked last
 //   W8 THE ORACLE: where labelsStand says yes, the library's own choice of labels is the same in view whatever stood before
 //      the equal rows; and without it the choice does move (non-vacuity)
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -15,7 +15,8 @@ import { flipDecision, barsCurrentFor } from './doubleBuffer'
 import { samePictureRefusal, samePictureStats, labelsStand, EDGE_ROWS, DRAWING_ROWS, __resetSamePictureStatsForTests } from './samePicture'
 import { __setPressSamePictureForTests, __setPressSamePictureWideForTests } from './pressSwitch'
 import { drawingsFromDate } from './drawingTimeBase'
-import { toChartTime } from './barTime'
+import { isRthBar, toChartTime } from './barTime'
+import { renderWindowRows, renderWindowStartFor } from './windowedChart'
 import { etUnix } from '../../data/barStore/__fixtures__/seededSeries'
 
 function days(n, last = Date.UTC(2026, 11, 4)) {
@@ -30,10 +31,30 @@ const at = (rows, back, x) => { const r = [...rows], k = r.length - back; r[k] =
 const without = (rows, ...back) => Object.freeze(rows.filter((_, i) => !back.includes(rows.length - i)))
 const SPAN = 80
 const seen = { span: SPAN, forming: false }
-const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '60', ext: true, bars, settings: 1, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, ...x })
+const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '60', ext: true, bars, settings: 1, rowsBack: 200, drawingsFrom: () => Infinity, labelRows: () => 12, heldRows: () => Infinity, panesStand: () => true, ...x })
 const repD = (bars, x = {}) => rep(bars, { tf: 'D', drawingsFrom: () => '~', ...x })
 const no = (now, r, s = seen, need = 600) => samePictureRefusal(r, now, need, s)
 const READ = SPAN + EDGE_ROWS + 200   // the rows the picture above is made of
+
+// THE LIBRARY'S OWN CHOICE: lightweight-charts 5.2.0 `buildMarksImpl`, over the weights of its time scale (`weightByTime`)
+const WITHIN = [[43200, 33], [21600, 32], [10800, 31], [3600, 30], [1800, 22], [300, 21], [60, 20]]
+const weight = (a, b) => (a.slice(0, 4) !== b.slice(0, 4) ? 70 : a.slice(0, 7) !== b.slice(0, 7) ? 60 : a.slice(0, 10) !== b.slice(0, 10) ? 50
+  : WITHIN.find(([s]) => Math.floor(Date.parse(a) / 1000 / s) !== Math.floor(Date.parse(b) / 1000 / s))[1])
+const kept = (times, wide) => {
+  const by = new Map()
+  times.forEach((t, i) => { const w = i ? weight(times[i - 1], t) : 70; if (!by.has(w)) by.set(w, []); by.get(w).push(i) })
+  let marks = []
+  for (const w of [...by.keys()].sort((a, b) => b - a)) {
+    const prev = marks; marks = []
+    let p = 0, right = Infinity, left = -Infinity
+    for (const i of by.get(w)) {
+      while (p < prev.length) { if (prev[p] < i) { left = prev[p]; marks.push(prev[p]); p += 1; right = Infinity } else { right = prev[p]; break } }
+      if (right - i >= wide && i - left >= wide) { marks.push(i); left = i }
+    }
+    for (; p < prev.length; p++) marks.push(prev[p])
+  }
+  return marks.sort((a, b) => a - b)
+}
 
 beforeEach(() => { __setPressSamePictureForTests(true); __setPressSamePictureWideForTests(true); __resetSamePictureStatsForTests() })
 afterEach(() => { __setPressSamePictureForTests(null); __setPressSamePictureWideForTests(null) })
@@ -69,7 +90,8 @@ describe('the same picture where every row is drawn', () => {
     expect(no(without(H60, 30), rep(H60))).toBe('missing')
     // a narrow view: the newest two sessions carry the previous day's levels
     const s = { span: 10, forming: false }
-    expect(no(H60, rep(at(H60, 33, { c: 1 }), { rowsBack: 0, labelRows: () => 1 }), s)).toBe('labels')
+    expect(no(H60, rep(at(H60, 33, { c: 1 }), { rowsBack: 0, labelRows: () => 1 }), s)).toBe(null)
+    expect(no(H60, rep(at(H60, 33, { c: 1 }), { rowsBack: 0, labelRows: () => 18 }), s), 'no day start stands clear of the one before').toBe('labels')
     expect(no(H60, rep(at(H60, 32, { c: 1 }), { rowsBack: 0, labelRows: () => 1 }), s)).toBe('price')
     // fewer rows than the view on one side
     expect(no(H60, rep(Object.freeze(H60.slice(-60))))).toBe('short')
@@ -138,7 +160,7 @@ describe('the same picture where every row is drawn', () => {
   it('W7 the time labels', () => {
     const drawn = without(H60, 400)
     for (const labelRows of [undefined, () => null, () => NaN, () => 0]) expect(no(H60, rep(drawn, { labelRows })), String(labelRows)).toBe('labels')
-    // days of 16 bars under labels 20 wide: a day may be left out, a month never; two month starts left of the view are further back
+    // days of 16 bars under labels 20 wide: a day may be left out, a month never; the month's start left of the view is further back
     const wide = { rowsBack: 0, labelRows: () => 20 }
     expect(no(H60, rep(without(H60, 400), wide))).toBe('labels')
     expect(no(H60, rep(without(H60, 900), wide))).toBe(null)
@@ -151,43 +173,72 @@ describe('the same picture where every row is drawn', () => {
     expect(DRAWING_ROWS).toBeGreaterThan(600)
   })
 
-  it('W8 the oracle: the library\'s choice of labels', () => {
-    // lightweight-charts 5.2.0 `buildMarksImpl`, over the weights of its time scale (year 70, month 60, day 50, an hour 30)
-    const weight = (a, b) => (a.slice(0, 4) !== b.slice(0, 4) ? 70 : a.slice(0, 7) !== b.slice(0, 7) ? 60 : a.slice(0, 10) !== b.slice(0, 10) ? 50 : 30)
-    const kept = (times, wide) => {
-      const by = new Map()
-      times.forEach((t, i) => { const w = i ? weight(times[i - 1], t) : 70; if (!by.has(w)) by.set(w, []); by.get(w).push(i) })
-      let marks = []
-      for (const w of [...by.keys()].sort((a, b) => b - a)) {
-        const prev = marks; marks = []
-        let p = 0, right = Infinity, left = -Infinity
-        for (const i of by.get(w)) {
-          while (p < prev.length) { if (prev[p] < i) { left = prev[p]; marks.push(prev[p]); p += 1; right = Infinity } else { right = prev[p]; break } }
-          if (right - i >= wide && i - left >= wide) { marks.push(i); left = i }
-        }
-        for (; p < prev.length; p++) marks.push(prev[p])
-      }
-      return marks.sort((a, b) => a - b)
+  it('W7b the panes: a chart whose next drawing sizes them anew, or that does not say', () => {
+    for (const panesStand of [undefined, () => false, () => null]) {
+      expect(no(H60, rep(without(H60, 400), { panesStand })), String(panesStand)).toBe('panes')
+      expect(no(DAY, repD(without(DAY, 900), { panesStand }))).toBe('panes')
+      expect(no(H60, rep(H60.map((b) => ({ ...b })), { panesStand })), 'every row equal').toBe('panes')
     }
+    expect(no(H60, rep(at(H60, 20, { c: 1 }), { panesStand: () => false })), 'asked last').toBe('price')
+  })
+
+  it('W8 the oracle: the library\'s choice of labels', () => {
     let seed = 20261230
     const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n) }
     const all = days(420), iso = (b) => new Date(toChartTime(b.t) * 1000).toISOString()
-    const tally = { yes: 0, no: 0, moved: 0 }
-    for (let r = 0; r < 600; r++) {
-      const daily = rnd(3) === 0, perDay = 3 + rnd(14), end = 200 + rnd(220)
-      const rowsOf = (list) => list.flatMap((d) => (daily ? [{ t: d }] : Array.from({ length: Math.max(1, perDay - rnd(perDay)) }, (_, k) => ({ t: etUnix(d, 240 + k * 60) }))))
-      const list = all.slice(0, end), cut = Math.max(1, end - 6 - rnd(80))
-      const same = rowsOf(list.slice(cut)), n = same.length, view = 3 + rnd(n), wide = 2 + rnd(28)
+    const tally = { yes: 0, no: 0, moved: 0, hours: 0, regularYes: 0, regularMoved: 0 }
+    for (let r = 0; r < 900; r++) {
+      // a third of them: the regular-hours view of 15-minute rows, the ones outside it in the arrays and not on the chart
+      const regular = r % 3 === 2, daily = !regular && rnd(3) === 0, perDay = 3 + rnd(14), end = regular ? 40 + rnd(60) : 200 + rnd(220)
+      const rowsOf = (list) => list.flatMap((d) => (regular ? Array.from({ length: 32 }, (_, k) => ({ t: etUnix(d, 525 + k * 15) })).filter(() => rnd(12) > 0)
+        : daily ? [{ t: d }] : Array.from({ length: Math.max(1, perDay - rnd(perDay)) }, (_, k) => ({ t: etUnix(d, 240 + k * 60) }))))
+      const list = all.slice(0, end), cut = Math.max(1, end - 6 - rnd(regular ? 30 : 80))
+      const shown = (x) => (regular ? x.filter((b) => isRthBar(b.t)) : x)
+      const same = rowsOf(list.slice(cut)), n = shown(same).length, view = 3 + rnd(n), wide = regular && rnd(2) ? 24 + rnd(30) : 2 + rnd(28)
       const sides = [0, 1, 2].map(() => [...rowsOf(list.slice(rnd(cut), cut).filter(() => rnd(8) > 0)), ...same])
-      const seenOn = sides.map((x) => JSON.stringify(kept(x.map((b) => (daily ? b.t : iso(b))), wide).map((i) => x.length - i).filter((back) => back <= view)))
+      const seenOn = sides.map(shown).map((x) => JSON.stringify(kept(x.map((b) => (daily ? b.t : iso(b))), wide).map((i) => x.length - i).filter((back) => back <= view)))
       const alike = seenOn.every((x) => x === seenOn[0])
-      const yes = labelsStand(sides[0], n, view, wide)
+      const yes = labelsStand(sides[0], n, view, wide, !regular)
+      if (regular) { if (yes) tally.regularYes += 1; if (!alike) tally.regularMoved += 1; if (yes && wide <= 4) tally.hours += 1 }
       if (!alike) tally.moved += 1
       tally[yes ? 'yes' : 'no'] += 1
-      if (yes) expect(alike, `round ${r}: the labels moved (${daily ? 'D' : perDay}, view ${view} of ${n}, wide ${wide})`).toBe(true)
+      if (yes) expect(alike, `round ${r}: the labels moved (${regular ? 'regular' : daily ? 'D' : perDay}, view ${view} of ${n}, wide ${wide})`).toBe(true)
     }
     expect(tally.yes, 'NON-VACUITY').toBeGreaterThan(100)
     expect(tally.moved, 'NON-VACUITY: labels that do move').toBeGreaterThan(20)
+    expect(tally.regularYes, 'NON-VACUITY: of the regular hours').toBeGreaterThan(40)
+    expect(tally.regularMoved, 'NON-VACUITY: that do move there').toBeGreaterThan(10)
+    expect(tally.hours, 'NON-VACUITY: narrow labels').toBeGreaterThan(5)
+  })
+
+  it('W8c the oracle on the rows the library is handed: a long series from its window\'s start on', () => {
+    // 30 minutes of both sessions, 32 bars a day, labels 37 wide: a month's start names what follows it, and it may stand left
+    // of the window. Two histories of one stock, one with more older rows: their windows start at different rows
+    const half = days(170).flatMap((d) => Array.from({ length: 32 }, (_, i) => ({ t: etUnix(d, 240 + i * 30) })))
+    const wide = 37, view = 194, equal = 942, rows = renderWindowRows(190, 0), tally = { yes: 0, blind: 0 }
+    const shown = (x) => {
+      const from = renderWindowStartFor(x.map((b) => ({ time: toChartTime(b.t) })), rows), held = x.slice(from)
+      return JSON.stringify(kept(held.map((b) => new Date(toChartTime(b.t) * 1000).toISOString()), wide).map((i) => held.length - i).filter((back) => back <= view))
+    }
+    for (let skip = 0; skip < 60; skip++) {
+      const now = half.slice(0, half.length - skip * 32)
+      for (const older of [900, 1010, 1130]) {
+        const a = now.slice(-(equal + older)), b = now.slice(-(equal + 2400)), alike = shown(a) === shown(b)
+        if (labelsStand(a, equal, view, wide) && !alike) tally.blind += 1
+        if (!labelsStand(a, Math.min(equal, rows), view, wide)) continue
+        tally.yes += 1
+        expect(alike, `the labels moved (newest day ${skip} back, ${older} older rows)`).toBe(true)
+      }
+    }
+    expect(tally.yes, 'NON-VACUITY').toBeGreaterThan(20)
+    expect(tally.blind, 'NON-VACUITY: a start the library does not hold').toBeGreaterThan(0)
+  })
+
+  it('W8b one array, asked as both views draw it: two answers', () => {
+    // 16 rows a day, 6 or 7 of them in regular hours: an hour's start every row, a day's every 16 or every 6
+    const rows = Object.freeze(H60.slice(-160)), n = rows.filter((b) => isRthBar(b.t)).length
+    expect(n).toBeGreaterThan(40)
+    expect([labelsStand(rows, n, 30, 12), labelsStand(rows, n, 30, 12, false), labelsStand(rows, n, 30, 12)]).toEqual([true, false, true])
   })
 
   it('W9 the oldest date a D / W / M drawing stands on', () => {

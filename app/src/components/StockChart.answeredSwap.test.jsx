@@ -105,17 +105,23 @@ async function hiddenLayer(M, { settings = BOARD, props = {}, rows = DEVICE } = 
   vi.spyOn(M.store.persist, 'deviceThroughOf').mockReturnValue(rows.at(-1).t + 300)
   M.store.registry.acquire(M.key)
   M.land(M.ACTION.DEVICE_HIT, { sym: 'SYN', bars: rows, saved_at: Date.now() - 3_600_000, through: rows.at(-1).t + 300 })
+  const old = M.chartKeyFor({ sym: 'OLD', resolvedTf: '5', showExtended: false, replayCutoff: null, hasOverride: false })
+  M.store.registry.acquire(old)
+  M.store.registry.dispatch(old, { type: M.ACTION.REST_FULL, key: old, gen: M.store.registry.getSnapshot(old).gen, payload: { ticker: 'OLD', sym: 'OLD', tf: '5', bars: rows.map((b) => ({ ...b })), newest_bar_is_forming: false } })
   const reports = []
   const vis = M.vis.createBoardVisibility({ layer: true, current: true })
   vis.state = 'hidden'
-  const view = render(
+  const board = (sym) => (
     <M.LayerPaintContext.Provider value={(r) => reports.push(r)}>
       <M.vis.BoardVisibilityContext.Provider value={vis}>
-        <M.StockChart sym="SYN" tf="5" backgroundWarm={false} forceExtendedHours={false} settingsOverride={settings} onSettingsPersist={noop} {...props} />
+        <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} settingsOverride={settings} onSettingsPersist={noop} {...props} />
       </M.vis.BoardVisibilityContext.Provider>
-    </M.LayerPaintContext.Provider>,
+    </M.LayerPaintContext.Provider>
   )
-  await settle(() => reports.length > 0 && candles().length > 0, 'the hidden layer drew the device copy and reported')
+  const view = render(board('OLD'))
+  await settle(() => reports.at(-1)?.sym === 'OLD' && candles().length > 0, 'the hidden layer drew another symbol')
+  view.rerender(board('SYN'))
+  await settle(() => reports.at(-1)?.sym === 'SYN' && candles().length > 0, 'the hidden layer drew the device copy and reported')
   return { vis, reports, view }
 }
 const WANT = { sym: 'SYN', tf: '5', ext: false, settings: 1, need: 600 }

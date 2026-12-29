@@ -9,11 +9,16 @@
 //   E3 CONTROL a bar the 200-bar average reads, left of the view: refused, and shown anyway the picture does move
 //   E4 CONTROL THE TIME LABELS: days 16 bars apart under wider labels. One thin day, left of everything the view and its studies
 //      read, filled in: refused ('labels'), and shown anyway the labels in view do move
+//   E5 CONTROL the first chart a layer ever draws: refused ('panes'), and shown anyway its panes do move
+//   E6 CONTROL the regular-hours view of 15 minutes under 3 px a bar, where a label is wider than a day: older days
+//      join: refused ('labels'), and shown anyway the days named in view do change
+//   E7 the same rows at the usual width: nothing drawn differs. E8 the first chart a layer draws: its word about its panes is right
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
 import { loadWithBarStore } from '../testing/barStoreModes'
+import { isRthBar } from './chart/barTime'
 import { installRecordingCanvas } from '../testing/stockChartLibraryTrace'
 import { etUnix } from '../data/barStore/__fixtures__/seededSeries'
 
@@ -44,6 +49,10 @@ const price = (t, i) => { const c = 40 + Math.sin(i / 17) * 4 + (i % 13) * 0.07;
 // (the highest volume held is in view on every side: the gold bar stands)
 const loud = (b, i, rows) => (rows.length - i === 50 ? Object.freeze({ ...b, v: 5_000_000 }) : b)
 const HOURS = Object.freeze(DATES.slice(-70).flatMap((d) => Array.from({ length: 16 }, (_, k) => etUnix(d, 240 + k * 60))).map(price).map(loud))
+// 15 minutes, 04:00 to 20:00, the older part of November left out: its first day is in a view 320 bars wide, October's is not
+const QUARTERS = Object.freeze(DATES.slice(-70).filter((d) => !(d >= '2026-11-01' && d < '2026-11-23'))
+  .flatMap((d) => Array.from({ length: 64 }, (_, k) => etUnix(d, 240 + k * 15))).map(price).map(loud))
+const REGULAR = Object.freeze(QUARTERS.filter((b) => isRthBar(b.t)))
 const DAYS = Object.freeze(DATES.map(price).map(loud))
 /** `rows` without the ones `back` rows from the newest (1: the newest). */
 const without = (rows, back) => rows.filter((_, i) => !back(rows.length - i))
@@ -57,7 +66,7 @@ const BOARD = Object.freeze({
 })
 const noop = () => {}
 
-async function load(tf = '60') {
+async function load(tf = '60', ext = true) {
   cleanup()
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
@@ -69,7 +78,7 @@ async function load(tf = '60') {
     return Promise.resolve(r)
   }))
   localStorage.clear()
-  localStorage.setItem('uct.press.samePictureWide', '1')
+  localStorage.setItem(ext ? 'uct.press.samePictureWide' : 'uct.press.samePicture', '1')   // (each view by its own switch)
   const M = await loadWithBarStore(true, async () => ({
     StockChart: (await import('./StockChart')).default,
     store: (await import('../data/barStore/index')).getBarStore(),
@@ -84,7 +93,7 @@ async function load(tf = '60') {
   }))
   expect(M.__barStore, 'NON-VACUITY: the chart reads the bar store').toBe(true)
   M.rec = installRecordingCanvas()
-  M.key = M.chartKeyFor({ sym: 'SYN', resolvedTf: tf, showExtended: true, replayCutoff: null, hasOverride: false })
+  M.key = M.chartKeyFor({ sym: 'SYN', resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
   M.land = (type, payload, more = {}) => M.store.registry.dispatch(M.key, { type, key: M.key, gen: M.store.registry.getSnapshot(M.key).gen, payload, ...more })
   return M
 }
@@ -98,12 +107,12 @@ async function settle(pred, what) {
 
 /** A hidden CURRENT layer, as on a board: it drew another symbol, then `rows`, the device's copy (of both sessions), and reported.
  *  `first`: the copy is the first chart it ever draws. */
-async function hiddenLayer(M, tf, rows, settings, first) {
-  const newest = rows.at(-1).t, through = tf === 'D' ? etUnix(newest, 960) : newest + 3600
+async function hiddenLayer(M, tf, rows, settings, first, ext) {
+  const newest = rows.at(-1).t, through = tf === 'D' ? etUnix(newest, 960) : newest + Number(tf) * 60
   vi.spyOn(M.store.persist, 'deviceThroughOf').mockReturnValue(through)
   M.store.registry.acquire(M.key)
-  M.land(M.ACTION.DEVICE_HIT, { sym: 'SYN', bars: rows.map((b) => ({ ...b })), saved_at: Date.now() - 3_600_000, through, eth: true })
-  const other = M.chartKeyFor({ sym: 'OLD', resolvedTf: tf, showExtended: true, replayCutoff: null, hasOverride: false })
+  M.land(M.ACTION.DEVICE_HIT, { sym: 'SYN', bars: rows.map((b) => ({ ...b })), saved_at: Date.now() - 3_600_000, through, eth: ext })
+  const other = M.chartKeyFor({ sym: 'OLD', resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
   M.store.registry.acquire(other)
   M.store.registry.dispatch(other, { type: M.ACTION.REST_FULL, key: other, gen: M.store.registry.getSnapshot(other).gen, payload: { ticker: 'OLD', sym: 'OLD', tf, bars: rows.map((b) => ({ ...b })), newest_bar_is_forming: false } })
   const reports = []
@@ -112,7 +121,7 @@ async function hiddenLayer(M, tf, rows, settings, first) {
   const board = (sym) => (
     <M.LayerPaintContext.Provider value={(r) => reports.push(r)}>
       <M.vis.BoardVisibilityContext.Provider value={vis}>
-        <M.StockChart sym={sym} tf={tf} backgroundWarm={false} forceExtendedHours settingsOverride={settings} onSettingsPersist={noop} />
+        <M.StockChart sym={sym} tf={tf} backgroundWarm={false} forceExtendedHours={ext} settingsOverride={settings} onSettingsPersist={noop} />
       </M.vis.BoardVisibilityContext.Provider>
     </M.LayerPaintContext.Provider>
   )
@@ -147,12 +156,12 @@ const DAILY = Object.freeze({ ...BOARD, indicatorInstances: BOARD.indicatorInsta
 
 /** The copy is drawn, the server's answer lands, the layer is shown whatever the rule says of it: the rule's answer, and what the
  *  chart draws and says at the swap and once its catch-up has run. */
-async function swap(tf, copy, answer, { settings = BOARD, range = null, first = false } = {}) {
-  const M = await load(tf)
-  const x = await hiddenLayer(M, tf, copy, settings, first)
+async function swap(tf, copy, answer, { settings = BOARD, range = null, first = false, ext = true } = {}) {
+  const M = await load(tf, ext)
+  const x = await hiddenLayer(M, tf, copy, settings, first, ext)
   const report = x.reports.at(-1), ts = S.chart.timeScale()
   expect(candles().length, 'NON-VACUITY: it drew the copy').toBe(copy.length)
-  expect(report.ext).toBe(true)
+  expect(report.ext).toBe(ext)
   if (range) { act(() => ts.setVisibleLogicalRange({ from: copy.length - range, to: copy.length + 6 })); await wait(150) }
   const r = ts.getVisibleLogicalRange(), span = r.to - r.from
   const pressing = setInterval(() => M.vis.noteBoardInput(), 20)
@@ -160,16 +169,16 @@ async function swap(tf, copy, answer, { settings = BOARD, range = null, first = 
   act(() => { M.land(M.ACTION.REST_FULL, { ticker: 'SYN', sym: 'SYN', tf, bars: answer.map((b) => ({ ...b })), newest_bar_is_forming: false }) })
   const now = M.barsNowFor(report)
   expect(now, 'NON-VACUITY: the answer joined').not.toBe(report.bars)   // (a day the exchange was closed is not kept)
-  expect(now.length).toBeGreaterThan(answer.length - 40)
+  expect(now.length).toBeGreaterThan(answer.length - 65)
   expect(M.vis.hasPendingCurrent(x.vis), 'NON-VACUITY: its re-render waits').toBe(true)
-  const want = { sym: 'SYN', tf, ext: true, settings: 1, need: 600, seen: () => ({ span, forming: false }) }
+  const want = { sym: 'SYN', tf, ext, settings: 1, need: Math.max(600, Math.ceil(span) + 400), seen: () => (ext ? { span, forming: false } : null) }
   const said = M.db.flipDecision(want, { ...report, settings: 1 }, M.barsNowFor, () => 'ok')
   const calls = S.calls.length
   act(() => { x.vis.showsCurrent = 'tail'; try { x.vis.flip('visible') } finally { x.vis.showsCurrent = false } })
   expect(S.calls.length, 'the catch-up ran inside the show').toBe(calls)
   const at = { canvas: M.rec.drawingOf(S.chart), text: words(x.view) }
   clearInterval(pressing)
-  await settle(() => x.reports.at(-1).bars !== report.bars && candles().length === now.length, 'the catch-up')
+  await settle(() => x.reports.at(-1).bars !== report.bars && candles().length === (ext ? now : now.filter((b) => isRthBar(b.t))).length, 'the catch-up')
   const q = ts.getVisibleLogicalRange()
   expect(q.to - q.from, 'the same width').toBeCloseTo(span, 3)
   return { said, report, span, at, after: { canvas: M.rec.drawingOf(S.chart), text: words(x.view) } }
@@ -193,6 +202,7 @@ describe('a swap to a chart whose rows differ far back, every row drawn', () => 
   it('E1 extended 60m', async () => {
     const r = await swap('60', without(HOURS.slice(-615), (b) => [480, 481, 500, 533, 590].includes(b)), HOURS)
     expect(r.report.rowsBack, 'the board says what it reads').toBeGreaterThan(199)
+    expect([r.report.heldRows(67), r.report.heldRows(400)], 'the library holds the window of this load, however wide a view asks').toEqual([600, 600])
     expect(r.said).toEqual(YES)
     still(r)
   }, 90_000)
@@ -224,7 +234,27 @@ describe('a swap to a chart whose rows differ far back, every row drawn', () => 
 
   it('E5 CONTROL the first chart a layer ever draws: its next drawing moves the panes', async () => {
     const r = await swap('D', restated(DAYS.slice(-1000), 700), DAYS, { settings: DAILY, first: true })
-    expect(`${r.said.why} ${r.said.same}`).toBe('stale labels')
+    expect(`${r.said.why} ${r.said.same}`).toBe('stale panes')
     expect(moved(r.at.canvas, r.after.canvas).calls, 'the panes stood: the rule refuses too much').not.toBe('')
+  }, 90_000)
+
+  it('E8 the first chart a layer ever draws, in regular hours: what it says of its panes is what they do', async () => {
+    const r = await swap('15', REGULAR.slice(-754), QUARTERS, { ext: false, first: true })
+    const m = moved(r.at.canvas, r.after.canvas).calls
+    expect([null, 'panes'].includes(r.said.same ?? null) || r.said.same === true, `refused for ${r.said.same}`).toBe(true)
+    expect(m === '', `said ${r.said.why} ${r.said.same}; moved: ${m}`).toBe(r.said.flip)
+  }, 90_000)
+
+  it('E6 CONTROL regular hours, 15 minutes, a label wider than a day: older days change which ones are named', async () => {
+    const r = await swap('15', REGULAR.slice(-728), QUARTERS, { settings: PLAIN, range: 320, ext: false })   // (from the 3rd trading day of October on: every second day is named, the other ones)
+    expect(r.report.labelRows(), 'NON-VACUITY: labels wider than a day').toBeGreaterThan(27)
+    expect(`${r.said.why} ${r.said.same}`).toBe('stale labels')
+    expect(labels(r.after.canvas), 'the labels stood: the rule refuses too much').not.toEqual(labels(r.at.canvas))
+  }, 90_000)
+
+  it('E7 the same rows at the usual width: swapped, and nothing moves', async () => {
+    const r = await swap('15', REGULAR.slice(-754), QUARTERS, { ext: false })
+    expect(r.said).toEqual(YES)
+    still(r)
   }, 90_000)
 })
