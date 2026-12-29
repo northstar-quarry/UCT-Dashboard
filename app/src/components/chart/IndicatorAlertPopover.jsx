@@ -129,6 +129,8 @@ export default function IndicatorAlertPopover({
   sym, onClose, chartInstances = [], initial = null, chartId = null, chartTf = null,
   // Alerts v2 (owner 12-28): set inside the Create alert window, in its look; the window has its own title and close.
   embedded = false,
+  // In the Create alert window: what sits beside its button (the window's Close), so the button row matches the others.
+  embeddedFoot = null,
 }) {
   const ownSym = sym ? String(sym).toUpperCase() : ''
   // ⭐ THE CHART ID REACHES THE REQUEST. `useIndicatorAlerts` turns it into
@@ -781,6 +783,8 @@ export default function IndicatorAlertPopover({
           </div>
         )}
 
+        <div className={embedded ? styles.embeddedFoot : undefined} style={embedded ? undefined : { display: 'contents' }}>
+        {embedded && embeddedFoot}
         <button
           type="submit"
           data-guide="chart.alertAdd"
@@ -788,8 +792,9 @@ export default function IndicatorAlertPopover({
           disabled={!ownSym || submitting || !catalogReady || !plot || (needsThreshold && !threshold)
             || preflightRefused || !!askRefused}
         >
-          {submitting ? 'Adding…' : 'Add Alert'}
+          {embedded ? (submitting ? 'Setting…' : 'Create alert') : (submitting ? 'Adding…' : 'Add Alert')}
         </button>
+        </div>
         {confirmed && (
           <div className={styles.confirmed} role="status" data-testid="alert-set-confirmation">{confirmed}</div>
         )}

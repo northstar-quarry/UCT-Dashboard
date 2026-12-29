@@ -29,6 +29,10 @@ import { hasNativeCapability, setAppBadge } from '../lib/nativeBridge'
 import { showDesktopNotification } from '../lib/desktopBridge'
 import useAlertVoice, { pollWhileHidden } from '../hooks/useAlertVoice'
 import { QUICK_ACTION_OPEN_ALERTS } from '../lib/quickActionsEntry'
+// The member's Inbox choices (owner 12-29): this bell lists what the workspace bell lists. Show in Inbox (inboxMuted),
+// a deleted row (inboxHidden) and Clear all (inboxClearedAt) are one setting on every device, in either bell.
+import { useAlertCenterSettings } from '../alerts2/alertSettings'
+import { INBOX_KINDS, isMutedRow } from '../alerts2/inboxKinds'
 
 // `credentials: 'same-origin'` is the browser default, stated explicitly
 // because the session cookie is now load-bearing: without it every request is
@@ -142,7 +146,16 @@ export default function AlertBell() {
   const initialLoadRef = useRef(true)
   const identityRef = useRef(userId)
 
-  const items = userId && Array.isArray(alerts) ? alerts : []
+  const { settings: inboxPrefs, save: saveInboxPrefs } = useAlertCenterSettings()
+  const muted = inboxPrefs.inboxMuted
+  const hiddenIds = new Set(inboxPrefs.inboxHidden)
+  const stampOf = (a) => { const v = Date.parse(a?.timestamp); return Number.isFinite(v) ? v : 0 }
+  const [choosing, setChoosing] = useState(false)
+  const toggleKind = (id) => saveInboxPrefs({ inboxMuted: muted.includes(id) ? muted.filter((x) => x !== id) : [...muted, id] })
+  // A row turned off, deleted or cleared is not listed, not counted (the badge) and never notifies from this tab.
+  const items = userId && Array.isArray(alerts)
+    ? alerts.filter((a) => !hiddenIds.has(String(a.id)) && (!inboxPrefs.inboxClearedAt || stampOf(a) > inboxPrefs.inboxClearedAt) && !isMutedRow(muted, a))
+    : []
   const unreadCount = items.filter(a => !a.read).length
 
   // ⛔ THE LIST IS THE AUTHORITY, NOT THE COUNT. The server serves both a
@@ -301,6 +314,10 @@ export default function AlertBell() {
           <div className={styles.header}>
             <span className={styles.headerTitle}>Notifications</span>
             <span className={styles.headerActions}>
+              <button type="button" className={styles.markAll} aria-pressed={choosing} data-testid="alertbell-kinds"
+                title="Choose what shows here" onClick={() => setChoosing((c) => !c)}>
+                {choosing ? 'Done' : 'Filter'}{!choosing && muted.length > 0 && <span className={styles.filterDot} aria-hidden="true" />}
+              </button>
               {unreadCount > 0 && (
                 <button className={styles.markAll} onClick={markAllRead}>Mark all read</button>
               )}
@@ -311,6 +328,19 @@ export default function AlertBell() {
               </button>
             </span>
           </div>
+
+          {choosing && (
+            <div className={styles.kinds} data-testid="alertbell-kinds-panel">
+              <div className={styles.kindsHead}>Show here</div>
+              {INBOX_KINDS.map((k) => (
+                <label key={k.id} className={styles.kind}>
+                  <input type="checkbox" checked={!muted.includes(k.id)} onChange={() => toggleKind(k.id)} data-testid={`alertbell-kind-${k.id}`} />
+                  <span className={styles.kindText}><span className={styles.kindLabel}>{k.label}</span><span className={styles.kindHint}>{k.hint}</span></span>
+                </label>
+              ))}
+              <div className={styles.kindsNote}>Turned off: not listed here, and no pop-up or sound. Phone and browser push have their own switches in Settings.</div>
+            </div>
+          )}
 
           {/* 🔴 THE ALERTS THAT DID NOT REACH YOU. Rendered ABOVE the feed on
               purpose: it is a statement about what is MISSING from the list
@@ -346,16 +376,16 @@ export default function AlertBell() {
             </div>
           )}
 
-          {items.length === 0 && failures.length === 0 && (
+          {!choosing && items.length === 0 && failures.length === 0 && (
             <div className={styles.empty}>
-              {watchingCount > 0
+              {muted.length > 0 ? 'Nothing to show. Some kinds are turned off with Filter above.' : watchingCount > 0
                 ? `Nothing has fired yet. Watching ${watchingCount} price alert${watchingCount === 1 ? '' : 's'}.`
                 : 'No notifications yet'}
             </div>
           )}
 
           <div className={styles.list}>
-            {items.map(a => (
+            {!choosing && items.map(a => (
               <div
                 key={a.id}
                 data-panel-row

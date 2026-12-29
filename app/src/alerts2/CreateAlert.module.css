@@ -1,6 +1,10 @@
 /* app/src/alerts2/CreateAlert.module.css — the Create alert window: the Alert settings window's shape (AlertSettings.module.css),
    a little smaller. White primary button; no gold. */
-.dialog { width: min(680px, calc(100vw - 32px)); height: min(600px, calc(100vh - 48px)); }
+/* Only as tall as what it shows (owner 12-29: it was taller than its contents), from a floor that keeps the rail
+   comfortable up to the old 600px cap; past that the right side scrolls. */
+.dialog { width: min(680px, calc(100vw - 32px)); height: auto; min-height: min(360px, calc(100vh - 48px)); max-height: min(600px, calc(100vh - 48px)); }
+.dialog > div { min-height: 0; }
+.dialog > div > :last-child { flex: 0 1 auto; min-height: 0; }
 .sym { width: 120px; font-weight: 700; text-transform: uppercase; }
 .sym::placeholder { text-transform: none; font-weight: 500; }
 .foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
