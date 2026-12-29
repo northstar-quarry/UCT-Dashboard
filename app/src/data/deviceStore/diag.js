@@ -56,7 +56,8 @@
 //     quiet    (2026-12-29) of a D / W / M press on a ticker the device holds no candle of today for: what the quiet-daily rule says
 //              (barStore/quietDaily.js), taken before the server's answer: {day, word (the day the device says the server holds
 //              no row of, or null), age (s since the copy's `through`), price: 'open' | 'no-open' | 'closed' | 'left-out' | 'old' |
-//              'none', pack: 'has' | 'lacks' | 'none', last (the copy's newest day), byWord / byTwo (would the word alone / the word
+//              'none', pack: 'has' | 'lacks' | 'none', last (the copy's newest day), whole (the day the
+//              build named the copy whole through, or null), byWord / byTwo (would the word alone / the word
 //              and a second witness have shown it), mode (the switch: 'off' | 'two' | 'word'), src (the entry's source), bar, at (epoch ms), wrong (true: the
 //              server's answer proved the word false; null: no answer yet), answer: {last, bar, ms}}; null: not such a press
 //     outcome  'hang': its own HANDOFF_HANG_MS passed; 'chain' (2026-12-09): forced earlier by the bound of a run of requests

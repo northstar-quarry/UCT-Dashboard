@@ -3,10 +3,12 @@
 //   R2 what the today pack says: only a loaded pack of today speaks
 //   R3 the verdict: the word needs to be of today and fresh, the copy to end at the previous session; a witness that saw a trade
 //      ends it; the word alone never says "two"
+//   R5 a copy that ends earlier: only when the build named it whole through the previous session, that day and no other; the word and a
+//      second witness are asked all the same
 //   R4 the record and the server's answer: false for D when the answer holds the day, for W / M when the newest candle differs; a
 //      live tick is never read as the answer
 import { describe, it, expect } from 'vitest'
-import { priceSays, packSays, quietVerdict, quietRecord, noteQuietAnswer } from './quietDaily'
+import { priceSays, packSays, quietVerdict, quietRecord, noteQuietAnswer, wholeToPrev } from './quietDaily'
 
 const NOW = Date.UTC(2026, 11, 10, 16, 0)            // Thu 2026-12-10 11:00 ET
 const sec = (y, m, d) => Date.UTC(y, m - 1, d) / 1000
@@ -54,6 +56,26 @@ describe('quietVerdict', () => {
     ['no stamp', { through: null }], ['a copy that lacks the previous session', { last: '2026-12-08' }],
     ['a price row with today’s open', { price: 'open' }], ['the pack holds the ticker', { pack: 'has' }],
   ])('R3 %s: neither', (_n, over) => { expect(v(over)).toEqual({ word: false, two: false }) })
+  it('R5 a copy that ends before the previous session', () => {
+    const old = { last: '2026-12-02' }
+    expect(v({ ...old, whole: '2026-12-09' })).toEqual({ word: true, two: true })
+    expect(v({ ...old, whole: null })).toEqual({ word: false, two: false })
+    for (const whole of ['2026-12-08', '2026-12-10']) expect(v({ ...old, whole }), whole).toEqual({ word: false, two: false })
+    expect(v({ ...old, whole: '2026-12-09', pack: 'none' }), 'the word alone, as ever').toEqual({ word: true, two: false })
+    for (const over of [{ word: null }, { price: 'open' }, { pack: 'has' }, { through: NOW / 1000 - 180 }]) {
+      expect(v({ ...old, whole: '2026-12-09', ...over }), JSON.stringify(over)).toEqual({ word: false, two: false })
+    }
+  })
+  it('R5 the build’s word, read off the entry', () => {
+    const entry = (over = {}) => ({ tf: 'D', bars: [{ t: sec(2026, 12, 2) }], developing: null, restSeen: false, deviceRows: true, deviceThrough: NOW / 1000 - 60, deviceDayOk: '2026-12-09', ...over })
+    expect(wholeToPrev(entry(), NOW)).toBe('2026-12-09')
+    expect(wholeToPrev(entry(), NOW + 7 * 3600e3), 'after the close, until the next build').toBe('2026-12-09')
+    expect(wholeToPrev(entry({ deviceDayOk: '2026-12-04', bars: [{ t: sec(2026, 12, 1) }] }), Date.UTC(2026, 11, 7, 16)), 'a Monday: the Friday').toBe('2026-12-04')
+    for (const over of [{ deviceDayOk: null }, { deviceDayOk: '2026-12-08' }, { restSeen: true }, { developing: { t: sec(2026, 12, 10) } }, { deviceRows: false }]) {
+      expect(wholeToPrev(entry(over), NOW), JSON.stringify(over)).toBe(null)
+    }
+    expect(wholeToPrev(null, NOW)).toBe(null)
+  })
   it('R3 W / M: the copy’s newest label is not a day to check', () => {
     expect(v({ tf: 'W', last: '2026-12-11' })).toEqual({ word: true, two: true })
   })

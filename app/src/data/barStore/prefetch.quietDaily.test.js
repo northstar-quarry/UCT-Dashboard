@@ -8,6 +8,8 @@
 //   QD4 the word goes with its copy: three minutes on, a copy that does not carry it, a refused copy, an answered key: refused
 //   QD5 the record (`quietSeen`): what the rule would have done with the switch off, and the server's later answer against it;
 //       nothing for a copy that holds today, an answered key, an intraday chart, a W without the word
+//   QD7 a copy that ends days earlier (a unit, a warrant): the same rule, once the build named it whole through the previous session
+//       (`day_ok`); in the session and after its close; without the name, with another day's, or with the switch off: refused
 //   QD6 the page's own witnesses are the ones asked (the price store, what its last answer left out, the today pack)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -119,6 +121,36 @@ describe('the quiet daily chart', () => {
     expect(c.store.peek(key), 'NON-VACUITY: refused').toBe(before)
     expect(c.store.persist.deviceNoDayOf(key), 'the refused copy’s word stayed').toBe(null)
     c.store.dispose()
+  })
+
+  it('QD7 a copy that ends days earlier, named whole through the previous session', async () => {
+    const says = { price: 'none', pack: 'lacks' }
+    for (const [name, mode, over, shown] of [
+      ['named', 'two', { dayOk: '2026-12-09' }, 'quiet'], ['not named', 'two', {}, 'no:status:provisional'],
+      ['named for the day before', 'two', { dayOk: '2026-12-08' }, 'no:status:provisional'], ['named, the switch off', 'off', { dayOk: '2026-12-09' }, 'no:status:provisional'],
+      ['named, no word of today', 'two', { dayOk: '2026-12-09', noDayRow: null }, 'no:status:provisional'],
+    ]) {
+      memClear(); fakeDb._clear()
+      const w = boot({ mode, says })
+      const key = await w.land(copy(days(2), over))
+      expect(w.store.peek(key).bars.at(-1).t, 'NON-VACUITY: it ends on 12-02').toBe(day(2))
+      expect(w.shows(), name).toBe(shown)
+      if (name === 'named') {
+        expect(w.pf.quietSeen('QUIT', 'D')).toMatchObject({ last: '2026-12-02', whole: '2026-12-09', byWord: true, byTwo: true })
+        w.seen.says = { price: 'open', pack: 'lacks' }
+        expect(w.shows(), 'it traded').toBe('no:status:provisional')
+        w.seen.says = NONE
+        expect(w.shows(), 'no second witness').toBe('no:status:provisional')
+      }
+      w.store.dispose()
+    }
+    // after the close, before the next build
+    const evening = Date.UTC(2026, 11, 10, 22, 30)
+    vi.setSystemTime(evening); memClear(); fakeDb._clear()
+    const w = boot({ mode: 'two', says })
+    await w.land(copy(days(2), { dayOk: '2026-12-09', through: evening / 1000 - 60, savedAt: evening - 60_000 }))
+    expect(w.shows()).toBe('quiet')
+    w.store.dispose()
   })
 
   it('QD5 the record, with the switch off, and the server’s answer against it', async () => {

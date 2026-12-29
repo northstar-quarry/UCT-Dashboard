@@ -76,9 +76,10 @@ import { todayOpenOf } from '../../components/chart/liveBarClassify'
 import { getTodayBar, todayPackDate, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot, leftOutAt } from '../../hooks/livePriceStore'
-import { priceSays, packSays, quietVerdict, quietRecord, noteQuietAnswer } from './quietDaily'
+import { priceSays, packSays, quietVerdict, quietRecord, noteQuietAnswer, wholeToPrev, QUIET_GAPS } from './quietDaily'
 import { pressQuietDaily } from '../../components/chart/pressSwitch'
 import { deviceCopyFresh, inRegularSession, savedWmBehind } from '../deviceStore/fresh'
+import { deviceDayProvenOf } from './status'
 import { deviceTfOf, noteChartSession } from '../deviceStore/extHours'
 import { deviceSource } from '../deviceStore/source'
 import { batchPhase } from '../deviceStore/readSchedule'
@@ -1443,9 +1444,11 @@ export function createPrefetch(o = {}) {
     // (2026-12-12) a saved copy the device has not answered for yet (persist.dWaits, the chart's own rule too): not shown
     // and then changed; the device's copy takes its place a few ms later
     if (S().persist?.dWaits?.(key) === true) return true
+    // ⭐ (2026-12-29) the device's copy, named the server's whole daily by the build: the chart paints it too (the same call)
+    if (deviceDayProvenOf(s, now())) return false
     const v = dailyCachePaintVerdict(unixToDateLabel(last.t), S().persist?.savedAtOf?.(key) ?? null,
       { hasSeed: seedable(String(sym).toUpperCase()) }, now())
-    return v !== 'ok' && !(v === 'no-local-today' && quietDailyPaints(sym))
+    return v !== 'ok' && !(QUIET_GAPS.includes(v) && quietDailyPaints(sym))
   }
 
   /**
@@ -1463,7 +1466,7 @@ export function createPrefetch(o = {}) {
     if (!last) return false
     const at = now()
     const v = quietVerdict({ word: S().persist?.deviceNoDayOf?.(key) ?? null, through: S().persist?.deviceThroughOf?.(key) ?? null, tf: 'D',
-      last: unixToDateLabel(last.t), nowMs: at, ...quietWitnesses(String(sym).toUpperCase(), at) })
+      last: unixToDateLabel(last.t), whole: wholeToPrev(s, at), nowMs: at, ...quietWitnesses(String(sym).toUpperCase(), at) })
     return mode === 'word' ? v.word : v.two
   }
 
@@ -1484,7 +1487,7 @@ export function createPrefetch(o = {}) {
     const word = S().persist?.deviceNoDayOf?.(key) ?? null
     const last = s.developing ?? s.bars?.[s.bars.length - 1]
     if (!last || (String(tf) === 'D' ? unixToDateLabel(last.t) >= etDateOf(Math.floor(at / 1000)) : word == null)) return null
-    const q = quietRecord({ s, tf: String(tf), word, through: S().persist?.deviceThroughOf?.(key) ?? null, mode: quietMode(), nowMs: at,
+    const q = quietRecord({ s, tf: String(tf), word, through: S().persist?.deviceThroughOf?.(key) ?? null, mode: quietMode(), whole: wholeToPrev(s, at), nowMs: at,
       ...quietWitnesses(String(sym).toUpperCase(), at) })
     let off = null
     const look = () => { if (q.answer || !noteQuietAnswer(q, S().peek(key), String(tf), now())) return; const f = off; off = null; if (f) f() }
@@ -4378,7 +4381,8 @@ export function createPrefetch(o = {}) {
         _tellTyped(typedSym, tf, alsoTfs, originGate)
         _fetchLinked(typedSym, tf, alsoTfs, ctl.signal, cover, originGate)
         const last = s0.developing ? s0.developing.t : s0.bars[s0.bars.length - 1].t
-        if (!deep && _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null)) return 'cache'
+        // (2026-12-29) ...or the copy the build named the server's whole daily (status.deviceDayProvenOf): the chart paints it
+        if (!deep && (deviceDayProvenOf(S().peek(key), now()) || _typedCachePaints(key.split('_')[0], String(tf), unixToDateLabel(last), S().persist.savedAtOf?.(key) ?? null))) return 'cache'
       }
       // ⛔ A PREFIX IS NOT A TICKER: uncached text is asked only when an authority says it is one.
       // ⭐⭐ (2026-11-28, cold-arch 3.3 item 2) ...AND THE UNIVERSE IS THE FIRST AUTHORITY. This line was

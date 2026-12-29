@@ -38,11 +38,13 @@ import { getBarStore } from '../../data/barStore/index'
 import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf, newestBarUnconfirmedOf } from '../../data/barStore/adapter'
 import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, heldRows, deviceVerdict, deviceTrailOf, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView, deviceWarm, tailWarmed, quietDailyPaints } from '../../data/barStore/prefetch'
+import { QUIET_GAPS } from '../../data/barStore/quietDaily'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { pressQuietDaily } from './pressSwitch'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
 import { keyOf, parseKey, STATUS, isDateTf, dateLabelToUnix, PERIOD_SEC } from '../../data/barStore/types'
+import { deviceDayProvenOf } from '../../data/barStore/status'
 import { isNativeTf, fetchTf, resampleSpec, baseBarsFor } from './timeframes'
 import { savedWmBehind } from '../../data/deviceStore/fresh'
 import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
@@ -510,10 +512,12 @@ export function useBarSnapshotBars({
   // younger than it was on a clock that far off, and the two rules disagreed)
   const _dailyVerdict = _dailyLocal
     ? dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) : 'ok'
-  const _quietDaily = _dailyVerdict === 'no-local-today' && pressQuietDaily() !== 'off'
+  const _quietDaily = QUIET_GAPS.includes(_dailyVerdict) && pressQuietDaily() !== 'off'
     && (_quietShownRef.current === `${key}|${tailT}` || quietDailyPaints(sym))
   const _dailyLocalRefused = _dailyLocal && (
-    _dailyVerdict !== 'ok' && !_quietDaily || lastDailyBarInsane(all))
+    // ⭐ (2026-12-29) ...unless the build named the device's copy the server's whole daily (a ticker that did not trade in the last
+    // session): the one exemption, the switch's too (prefetch.dailyCopyRefused), so the two never disagree
+    _dailyVerdict !== 'ok' && !_quietDaily && !deviceDayProvenOf(snap, serverNow()) || lastDailyBarInsane(all))
   // ── ...and for a LOCAL W / M copy (2026-12-10) ───────────────────────────────
   // ⛔ A weekly or monthly copy saved in this browser painted at once however old on a timeframe press or a page load (the
   // symbol switch asks prefetch.dailyCopyRefused), and the answer then changed the candles. One that lacks trading its

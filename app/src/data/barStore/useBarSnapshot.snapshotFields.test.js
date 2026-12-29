@@ -62,7 +62,7 @@ const K = keyOf({ sym: 'AAA', tf: 'D' })
 const ROW = { t: '2026-10-01', o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }
 function snapshotsBuilt() {
   const s0 = initialState(K)
-  const dev = reduce(s0, { type: ACTION.DEVICE_HIT, key: K, payload: { bars: [ROW], through: 1 } })
+  const dev = reduce(s0, { type: ACTION.DEVICE_HIT, key: K, payload: { bars: [ROW], through: 1, day_ok: '2026-10-02' } })
   const noData = reduce(dev, { type: ACTION.REST_ERROR, key: K, gen: dev.gen, payload: { error: 'no_data', reason: 'timeframe_not_carried' } })
   const rest = reduce(s0, { type: ACTION.REST_FULL, key: K, gen: s0.gen, payload: { bars: [ROW], tail_status: 'ok', verified_through: 1, newest_bar_is_forming: true } })
   return { s0, dev, noData, rest }
@@ -74,7 +74,7 @@ describe('every snapshot field is compared or deliberately ignored', () => {
     const { s0, dev, noData, rest } = snapshotsBuilt()
     const fields = [...new Set([s0, dev, noData, rest].flatMap((s) => Object.keys(s)))]
     // NON-VACUITY: the fields only some snapshots carry are among them
-    for (const k of ['deviceRows', 'deviceThrough', 'noDataReason', 'newestForming']) expect(fields).toContain(k)
+    for (const k of ['deviceRows', 'deviceThrough', 'deviceDayOk', 'noDataReason', 'newestForming']) expect(fields).toContain(k)
     expect(noData.noDataReason).toBe('timeframe_not_carried')
     expect(rest.newestForming).toMatchObject({ forming: true })
     expect(unclassified(fields), 'classify each in useBarSnapshot NON_BAR_FIELDS or in IGNORED (with its reason)').toEqual([])
@@ -82,7 +82,7 @@ describe('every snapshot field is compared or deliberately ignored', () => {
     expect(SNAPSHOT_FIELDS_COMPARED.includes('bars')).toBe(false)
     // the initial state carries every field but the device / no-data ones: a field only a later action adds is a
     // field these four snapshots may miss (add a snapshot that builds it, then list it here)
-    const ADDED_LATER = ['deviceRows', 'deviceThrough', 'noDataReason']
+    const ADDED_LATER = ['deviceRows', 'deviceThrough', 'deviceDayOk', 'noDataReason']
     for (const s of [dev, noData, rest]) expect(Object.keys(s).filter((k) => !(k in s0) && !ADDED_LATER.includes(k))).toEqual([])
     expect(ADDED_LATER.every((k) => fields.includes(k) && !(k in s0)), 'NON-VACUITY: each is added later').toBe(true)
   })

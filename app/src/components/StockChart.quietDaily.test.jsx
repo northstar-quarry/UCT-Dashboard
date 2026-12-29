@@ -7,6 +7,8 @@
 //   C3 on, the word was false: the answer's candle of today is added, once, and every earlier candle stands
 //   C4 on, the proof grows old while the answer is still out: the chart keeps what it shows, never a blank
 //   C5 on, a marked price row alone (`market_closed`) is no second witness: nothing before the answer
+//   C7 on, a copy that ends four sessions earlier, named whole through the previous one by the build: drawn, and the answer moves
+//      nothing (its candles, its empty slots, its frame); not named: nothing before the answer
 //   C6 on, it trades before the answer: today's candle comes from the price row, on the chart already shown
 import React from 'react'
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
@@ -113,10 +115,10 @@ function dates(last, n = 700) {
 const BAR = { o: 10.05, h: 10.2, l: 9.9, c: 10, v: 4000 }
 const REAL = { o: 10.3, h: 10.5, l: 10.25, c: 10.4, v: 700 }
 /** The device's copy, complete through a minute ago (deviceStore/source `_hit`'s shape). */
-const deviceCopy = () => {
-  const rows = dates('2026-09-21').map((t) => ({ t: at(`${t}T00:00:00Z`), ...BAR }))
+const deviceCopy = (last = '2026-09-21', dayOk = null) => {
+  const rows = dates(last).map((t) => ({ t: at(`${t}T00:00:00Z`), ...BAR }))
   const through = at(NOW) - 60
-  return { rows, n: rows.length, through, savedAt: through * 1000, formingT: null, lastT: rows.at(-1).t, wholeFrom: rows[0].t, noDayRow: TODAY, of: {} }
+  return { rows, n: rows.length, through, savedAt: through * 1000, formingT: null, lastT: rows.at(-1).t, wholeFrom: rows[0].t, noDayRow: TODAY, dayOk, of: {} }
 }
 const markedRow = () => ({
   price: 10, change_pct: 0, change: 0, volume: 4000, day_open: 10.05, day_high: 10.2, day_low: 9.9, prev_close: 10, day_close: 10,
@@ -193,10 +195,10 @@ describe('the daily chart of a quiet ticker, from the device', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); setMode(null); expect(caught.error, caught.error?.message).toBeNull() })
 
   /** The member presses the ticker; `atMs` is when it was first drawn, or null within `within` ms. */
-  async function press({ mode, answer, within = 700 }) {
+  async function press({ mode, answer, within = 700, copy = deviceCopy() }) {
     setMode(mode)
     world.sym = `QD${++n}`
-    world.copy = deviceCopy()
+    world.copy = copy
     world.netBars = answer
     const before = dates('2026-09-21', 60).map((t) => ({ t, o: 50, h: 51, l: 49, c: 50, v: 1e6 }))
     const show = (sym, props) => <Boundary><StockChart sym={sym} tf="D" {...PROPS} {...props} /></Boundary>
@@ -263,6 +265,24 @@ describe('the daily chart of a quiet ticker, from the device', () => {
     expect(await p).toBe(null)
     await answered()
     expect(candlesFrom('2026-09-21')).toHaveLength(1)
+  }, 30000)
+
+  it('C7 a copy that ends days earlier: shown when the build named it whole, and the answer moves nothing', async () => {
+    const old = () => dates('2026-09-15').map((t) => ({ t, ...BAR }))
+    expect(await press({ mode: 'two', answer: old(), copy: deviceCopy('2026-09-15') }), 'CONTROL: not named').toBe(null)
+    await answered()
+    const byAnswer = drawn()
+    expect(candlesFrom('2026-09-15', byAnswer)).toHaveLength(1)
+    const first = await press({ mode: 'two', answer: old(), copy: deviceCopy('2026-09-15', '2026-09-21') })
+    expect(first, 'not drawn from the device').toBeTruthy()
+    await wait(100)
+    const [shown, frame] = [drawn(), spy.last]
+    expect(candlesFrom('2026-09-15', shown).map((c) => c.time)).toEqual(['2026-09-15'])
+    await answered()
+    const tail = (l) => l.filter((x) => x.time >= '2026-08-01').map((c) => [c.time, c.open === undefined ? null : ohlc(c)])
+    expect(tail(drawn()), 'the answer changed the picture').toEqual(tail(shown))
+    expect(tail(shown), 'another picture than the server path draws').toEqual(tail(byAnswer))
+    expect(spy.last.to - spy.last.from).toBeCloseTo(frame.to - frame.from, 5)
   }, 30000)
 
   it('C6 it trades before the answer: today comes from the price row', async () => {

@@ -19,6 +19,10 @@
 //             'has' | 'lacks' | 'none' (not loaded, too old, or of another day)
 // Either of them saying "it traded" ends it: today's candle is then drawn from that witness, as it always was.
 //
+// THE COPY MUST BE WHOLE THROUGH THE SESSION BEFORE TODAY'S. It is when its newest row is that session's, or when the build named it the
+// server's whole daily through that session (status.deviceDayProvenOf: a ticker that did not trade then either: a unit, a warrant, a
+// thin ETF, about 950 a night). ⛔ Never by the copy's stamp alone: a pack can lack a day the server holds.
+//
 // FRESH IS ONE RULE: deviceStore/fresh.deviceCopyFresh (two minutes), for the word (its copy's `through`) as for every device copy;
 // a price row is held to the same two minutes (DEVICE_FRESH_MS).
 //
@@ -31,8 +35,20 @@ import { prevSessionISO } from '../deviceStore/sessions'
 import { etDateLabel } from '../../components/chart/barTime'
 import { todayOpenOf } from '../../components/chart/liveBarClassify'
 import { unixToDateLabel } from './types'
+import { deviceDayProvenOf } from './status'
+import { prevSessionCloseUnix } from '../../utils/marketSession'
 
 const _recent = (ms, nowMs) => Number(ms) > 0 && nowMs - Number(ms) <= DEVICE_FRESH_MS
+
+/** The verdicts of the chart's daily rule (marketSession.dailyCachePaintVerdict) this one may answer: the copy lacks today, or more. */
+export const QUIET_GAPS = Object.freeze(['no-local-today', 'too-far-behind'])
+
+/** The session before today's (ISO) when the build named entry `s` the server's whole daily through it, else null: the one function that
+ *  reads that word, asked at that session's close (from today's open on, its own answer is about today). */
+export function wholeToPrev(s, nowMs) {
+  const close = prevSessionCloseUnix(Math.floor(nowMs / 1000), false)
+  return close != null && deviceDayProvenOf(s, close * 1000) ? etDateLabel(close) : null
+}
 
 /** What the page's price row says of today (header, PRICE). `leftOutAt`: when an answer that was asked for the ticker came without it
  *  (livePriceStore.leftOutAt), epoch ms, or null. */
@@ -58,16 +74,18 @@ export function packSays({ usable, date, bar } = {}, nowMs) {
  * @param {number|null} o.through  what the copy is complete up to (unix s)
  * @param {string} o.tf            'D' | 'W' | 'M'
  * @param {string|null} o.last     D: the day of the copy's newest row (W / M: resample.periodKnown asked that of the daily)
+ * @param {string|null} o.whole    D: the day the build named the copy whole through (`wholeToPrev`), or null
  * @param {string} o.price         priceSays
  * @param {string} o.pack          packSays
  * @param {number} o.nowMs         the server's time
  * @returns {{word: boolean, two: boolean}} by the word alone; by the word and a second witness
  */
-export function quietVerdict({ word, through, tf, last, price, pack, nowMs }) {
+export function quietVerdict({ word, through, tf, last, whole = null, price, pack, nowMs }) {
   const NO = { word: false, two: false }
   const today = etDateLabel(Math.floor(nowMs / 1000))
   if (typeof word !== 'string' || word !== today || !deviceCopyFresh(through, tf, nowMs)) return NO
-  if (tf === 'D' && last !== prevSessionISO(today)) return NO
+  const prev = prevSessionISO(today)
+  if (tf === 'D' && last !== prev && !(whole === prev && last < prev)) return NO
   if (price === 'open' || pack === 'has') return NO
   return { word: true, two: pack === 'lacks' || price === 'no-open' }
 }
@@ -82,11 +100,11 @@ const _newestAnswered = (s) => {
 }
 
 /** (diagnostics) The record's `quiet` for a press on entry `s` that holds the device's rows and no server answer. */
-export function quietRecord({ s, tf, word, through, price, pack, mode, nowMs }) {
+export function quietRecord({ s, tf, word, through, whole = null, price, pack, mode, nowMs }) {
   const bar = _newest(s)
   const last = bar ? unixToDateLabel(bar.t) : null
-  const v = quietVerdict({ word, through, tf, last, price, pack, nowMs })
-  return { day: etDateLabel(Math.floor(nowMs / 1000)), word: word ?? null, age: Number.isFinite(through) ? Math.round(nowMs / 1000 - through) : null, price, pack, last,
+  const v = quietVerdict({ word, through, tf, last, whole, price, pack, nowMs })
+  return { day: etDateLabel(Math.floor(nowMs / 1000)), word: word ?? null, age: Number.isFinite(through) ? Math.round(nowMs / 1000 - through) : null, price, pack, last, whole,
     byWord: v.word, byTwo: v.two, mode: mode ?? 'off', src: s.source ?? null, bar: _tuple(bar), at: nowMs, wrong: null, answer: null }
 }
 
