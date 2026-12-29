@@ -44,7 +44,11 @@ THE SLICES SO FAR (the rest: docs/charts/one-writer.md section 3).
       - no older day is carried because that pack differs from the build before it, nor from the build after it (the
         undo build: a pack of the worker's rows again). Such a difference is the two STORES', not a bar the worker
         re-read: carrying it would write up to 30 days a symbol of the worker's rows over bars-api's.
-    The ext packs and the extended-hours packs, which that step does not take, go on as before.
+    (2026-12-29) AN EXTENDED-HOURS PACK OF THE MAIN SYMBOLS STANDS DOWN THE SAME WAY (an `e` pack:
+    `ffseed_served.eth_step` writes the same mark in the extended manifest's entry): the extended objects
+    (`publish_eth`, `eth_packed_symbols`) leave its symbols out, and a 60m pack that stands down takes the 15m
+    object's symbols of its family with it (its hours are that series' quarters). The `y` packs, which that step does
+    not take, go on as before.
 """
 from __future__ import annotations
 
@@ -575,21 +579,33 @@ def eth_windows(asof: date, n: int) -> List[List[int]]:
     return sorted(out)
 
 
-def eth_packed_symbols(e: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]]) -> Optional[List[str]]:
+def eth_packed_symbols(e: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]],
+                       stood: Optional[set] = None) -> Optional[List[str]]:
     """The symbols the extended build's `e` and `y` packs of `tf` hold, sorted; None when it names neither, or a named
-    one cannot be read whole (sha256)."""
+    one cannot be read whole (sha256). `stood` (a set, when given; ONE SOURCE, `ffseed_served.eth_step`): the symbols
+    of a pack that stands down (`stood_down`: it carries bars-api's rows) are added to it and LEFT OUT of the answer,
+    as `packed_symbols` leaves them out of the main objects. The 15m series carries the 60m packs too (their hours are
+    its quarters), so a 60m pack that stands down takes the 15m pack of its family with it."""
     from api.services import ffseed_format as fmt
-    entries = [x for x in ((e.get("tfs") or {}).get(tf), (e.get("ext") or {}).get(tf)) if isinstance(x, dict)]
+    entries = [(x, fam) for fam in ("tfs", "ext") for x in ((e.get(fam) or {}).get(tf),) if isinstance(x, dict)]
     if not entries:
         return None
     syms: set = set()
-    for i, entry in enumerate(entries):
-        data = pack_bytes(entry, str(entry.get("build") or e["build"]), f"eth-{tf}" if i == 0 else f"eth-ext-{tf}")
+    out: set = set()
+    for entry, fam in entries:
+        data = pack_bytes(entry, str(entry.get("build") or e["build"]), f"eth-{tf}" if fam == "tfs" else f"eth-ext-{tf}")
         if data is None:
             return None
-        syms.update(str(s).upper() for s in fmt.iter_symbols(fmt.read_trailer(data)))
+        names = {str(s).upper() for s in fmt.iter_symbols(fmt.read_trailer(data))}
         del data
-    return sorted(syms)
+        down = stood_down(entry) or (tf == "15" and stood_down((e.get(fam) or {}).get("60")))
+        if stood is not None and down:
+            out |= names
+        else:
+            syms |= names
+    if stood is not None:
+        stood |= out
+    return sorted(syms - out)
 
 
 def publish_eth(e: dict, *, put: Callable[[str, bytes, str], bool],
@@ -604,7 +620,8 @@ def publish_eth(e: dict, *, put: Callable[[str, bytes, str], bool],
            "windows": windows, "tfs": {}, "skipped": {}}
     t0 = time.monotonic()
     for tf in eth_tfs():
-        syms = eth_packed_symbols(e, tf, pack_bytes)
+        stood: set = set()
+        syms = eth_packed_symbols(e, tf, pack_bytes, stood)
         if syms is None:
             idx["skipped"][tf] = "no readable pack"
             continue
@@ -624,6 +641,9 @@ def publish_eth(e: dict, *, put: Callable[[str, bytes, str], bool],
             return None
         idx["tfs"][tf] = dict(st, key=key, sha256=hashlib.sha256(blob).hexdigest(), bytes=len(blob),
                               packed=len(syms), windows=windows)
+        if stood:
+            # (ONE SOURCE) symbols of an `e` pack that carries bars-api's rows: in no line of this object
+            idx["tfs"][tf]["stood_down"] = len(stood)
         del blob
     if not idx["tfs"]:
         log.warning("[one-writer] extended build %s: no pack to publish rows for (%s)", build, idx["skipped"])
@@ -657,8 +677,8 @@ def publish_eth_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Opti
             return None
         _write_json(_ETH_PUBLISHED_FILE, {"build": e["build"], "at": idx["at"], "asof": e["asof"]})
         log.warning("[one-writer] published extended build %s asof %s: %s", e["build"], e["asof"], json.dumps(
-            {tf: {k: x[k] for k in ("packed", "symbols", "rows", "bytes")} for tf, x in idx["tfs"].items()},
-            sort_keys=True))
+            {tf: {k: x[k] for k in ("packed", "symbols", "rows", "bytes", "stood_down") if k in x}
+             for tf, x in idx["tfs"].items()}, sort_keys=True))
         return idx
     except Exception:  # noqa: BLE001 - the next tick tries again
         log.exception("[one-writer] extended publish failed")

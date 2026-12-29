@@ -120,7 +120,8 @@ def test_E4_an_ext_pack_the_list_does_not_name_is_the_workers_own_and_says_so(mo
     said = [r.getMessage() for r in caplog.records if "tf=ext/5" in r.getMessage()]
     assert len(said) == 1 and "not read in this build" in said[0] and "3 symbols" in said[0]
     done = next(r.getMessage() for r in caplog.records if " done: " in r.getMessage())
-    assert '"ext/5": {"kept": null, "result": "not read in this build: the worker\'s own rows"' in done
+    assert ('"ext/5": {"got": {"back_to_worker": 0, "confirmed": 0, "server": 0}, "kept": null, '
+            '"result": "not read in this build: the worker\'s own rows"') in done
 
 
 def test_E5_nothing_is_carried_from_one_build_to_the_next(monkeypatch):
@@ -528,3 +529,9 @@ def test_E16_a_rebuild_keeps_the_main_packs_records_and_reads_an_ext_packs_in_fu
     # an ext pack leaves no sidecar: there is no copy of it to keep from
     assert Path(sv.side_path(first["manifest"]["build"], "5")).exists()
     assert not Path(sv.side_path(first["manifest"]["build"], "ext/5")).exists()
+    # NOT BY ACCIDENT OF THERE BEING NO FILE: with the published MAIN pack's bytes and a sidecar planted under
+    # the ext pack's key, an ext pack is still kept from nothing (its key is not a main pack's entry)
+    m = first["manifest"]
+    ffseed._cache_pack(m["build"], "ext/5", first["packs"]["5"])
+    assert sv.write_side(m["build"], ASOF.isoformat(), "ext/5", {MAIN[0]: [7, None]}, 1.0, 1.0)
+    assert sv.load_keep(ASOF, ["5", "ext/5"])[0].keys() == {"5"}

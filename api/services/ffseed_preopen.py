@@ -151,8 +151,30 @@ def ext_enabled() -> bool:
 
 
 def eth_publish_s() -> int:
-    """What the extended publish needs: its own, plus building the ext packs again (`ffseed_eth.ext_room_s`) when on."""
-    return ETH_PUBLISH_S + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+    """What the extended publish needs: its own (`eth_own_s`), plus building the ext packs again
+    (`ffseed_eth.ext_room_s`) when on."""
+    return eth_own_s() + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+
+
+def eth_own_s() -> int:
+    """What the extended publish of the main symbols' packs needs: ETH_PUBLISH_S, and (ONE SOURCE) what the served
+    rows' step holds for them (`ffseed_served.preopen_reserve_s(eth=True)`: 0 unless that switch is on and names an
+    `e` pack), so the step has room before the open and the publish never loses its own to it."""
+    from api.services import ffseed_served
+    return ETH_PUBLISH_S + ffseed_served.preopen_reserve_s(eth=True)
+
+
+def served_eth_follows(changed: dict) -> bool:
+    """(ONE SOURCE, the `e` packs) Do the extended packs follow THIS pass's main republish in the same turn? Yes while
+    `ffseed_served` may put the server's rows in them (its switch not off, an `e` pack named) and the pass republishes
+    the main packs. WHY: a new main build makes `ffseed_eth.run_due` build the extended packs again (`rebuild_due`,
+    "main") on the builder loop's NEXT turn, 30 minutes later: the confirmations this pass began at 01:30 ET are gone by
+    then (`ffseed_served.confirm_end`) and the quiet gap has no room left for new ones, so every record of every `e`
+    pack would go back to the worker's rows minutes before the open, for a change that may be a single daily bar.
+    Published here, right after the main packs, the step takes those confirmations over and keeps what they prove.
+    With that switch off, or no `e` pack named: as before (only when a row of theirs changed)."""
+    from api.services import ffseed_served
+    return bool(main_enabled() and (changed or {}).get("main") and ffseed_served.mode() != "off" and ffseed_served.eth_keys())
 
 
 def at_min() -> int:
@@ -700,14 +722,16 @@ def _run(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
     ext_built = bool(st["changed"].get("ext"))
     # (2026-12-22) D AND ITS W / M IN ONE MANIFEST, where the night has the room for it beside every publish still owed
     # (weekends, holidays, a weekday pass that read quickly: `_publish_main`); else as before (`wm_now`)
-    eth_owed = (eth_publish_s() if ext_built else ETH_PUBLISH_S) if (
-        ffseed_eth.enabled() and (st["changed"].get("eth") or ext_built) and not pub.get("eth")) else 0
+    follows = served_eth_follows(st["changed"])        # (ONE SOURCE) the `e` packs follow the main republish, this turn
+    eth_owed = (eth_publish_s() if ext_built else eth_own_s()) if (
+        ffseed_eth.enabled() and (st["changed"].get("eth") or ext_built or follows) and not pub.get("eth")) else 0
     for part, need, publish in (
             ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof, eth_owed)),
-            ("eth", eth_publish_s() if ext_built else ETH_PUBLISH_S,
+            ("eth", eth_publish_s() if ext_built else eth_own_s(),
              lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
                                         ext="build" if ext_built else "carry"))):
-        moved = st["changed"].get(part) or (part == "eth" and ext_built)
+        moved = st["changed"].get(part) or (part == "eth" and (
+            ext_built or (follows and str(pub.get("main") or "too-late") != "too-late")))
         if not (moved and not pub.get(part)):
             continue
         if (part == "eth" and not ffseed_eth.enabled()) or (part == "main" and not main_enabled()):

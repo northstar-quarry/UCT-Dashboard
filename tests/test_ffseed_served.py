@@ -864,10 +864,11 @@ def test_R15_the_packs_are_read_where_the_most_bars_differ_first_whatever_order_
     by_tf = {tf: [f"B{tf}", f"A{tf}"] for tf in ("1", "5", "15", "30", "60", "D")}       # the build's order
     run = sv.Run(ASOF, "B", by_tf, how="dry", order=lambda a, s: sorted(s),
                  fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep, threads=0)
-    assert run.reader.eta("60") == 2 / 5 and run.reader.eta("D") == (2 + 2 * 2) / 5      # a daily read is two GETs
+    # (the daily first: FFSEED_SERVED_ORDER's default, `sv.ORDER`; then the intraday packs where the most bars differ)
+    assert run.reader.eta("D") == 2 * 2 / 5 and run.reader.eta("60") == (2 * 2 + 2) / 5  # a daily read is two GETs
     assert run.reader.eta("1") == (5 * 2 + 2 * 2) / 5 and run.reader.eta("W") == 0.0
     run.reader.wait("1", 1e9)
-    assert [(c[2], c[1]) for c in door.calls] == [(tf, s) for tf in ("60", "D", "30", "15", "5", "1")
+    assert [(c[2], c[1]) for c in door.calls] == [(tf, s) for tf in ("D", "60", "30", "15", "5", "1")
                                                   for s in (f"A{tf}", f"B{tf}")]
     assert run.reader.eta("1") == 0.0
 
@@ -1490,7 +1491,7 @@ def test_H2_a_rebuild_keeps_the_records_its_confirmations_prove_unchanged(cache,
     assert len(door.calls) == 3 and len(_confirm_only(door)) == 3, "one short read a record: no full read, no check read"
     rep = f.runs[0].report["5"]
     assert rep["keep"] == {"from": first["manifest"]["build"], "listed": 3, "carried": 3, "moved": 0, "moved_why": {},
-                           "reread": 0, "unconfirmed": 0}
+                           "reread": 0, "unconfirmed": 0, "back_to_worker": 0}
     assert (rep["replaced"], rep["result"], rep["check"]["sample"], rep["decoded"]) == (3, "published", 0, 3)
     assert second["manifest"]["tfs"]["5"]["served"] == {"records": 3, "replaced": 3, "of": 3}
     # the rebuilt pack leaves its own sidecar, with the same revisions: the next rebuild keeps from it
