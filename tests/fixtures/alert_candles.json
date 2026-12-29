@@ -1,0 +1,328 @@
+{
+ "about": "One line on one chart: its ends stand on candles `from` and `to`, and at `now` the newest candle is `candle`, where the chart draws it at `price`. Read by StockChart.alertCandles.test.jsx (what the chart draws, what the page sends) and tests/test_alert_candles.py (the level the server checks). `days`: [first candle, how many]. Written by hand, New York = UTC-5; no calendar was asked.",
+ "cases": [
+  {
+   "name": "over a night, a minute after the open",
+   "clock": "5:rth",
+   "step": 300,
+   "days": [
+    [
+     1794925800,
+     78
+    ],
+    [
+     1795012200,
+     78
+    ]
+   ],
+   "from": 54,
+   "to": 77,
+   "p1": 100,
+   "p2": 104,
+   "now": 1795012260,
+   "candle": 78,
+   "price": 104.173913
+  },
+  {
+   "name": "over a night, mid-morning",
+   "clock": "5:rth",
+   "step": 300,
+   "days": [
+    [
+     1794925800,
+     78
+    ],
+    [
+     1795012200,
+     78
+    ]
+   ],
+   "from": 54,
+   "to": 77,
+   "p1": 100,
+   "p2": 104,
+   "now": 1795016520,
+   "candle": 92,
+   "price": 106.608696
+  },
+  {
+   "name": "in the evening: the last candle of the day",
+   "clock": "5:rth",
+   "step": 300,
+   "days": [
+    [
+     1794925800,
+     78
+    ],
+    [
+     1795012200,
+     78
+    ]
+   ],
+   "from": 40,
+   "to": 70,
+   "p1": 100,
+   "p2": 103,
+   "now": 1794964500,
+   "candle": 77,
+   "price": 103.7
+  },
+  {
+   "name": "over a weekend",
+   "clock": "5:rth",
+   "step": 300,
+   "days": [
+    [
+     1795185000,
+     78
+    ],
+    [
+     1795444200,
+     78
+    ]
+   ],
+   "from": 30,
+   "to": 70,
+   "p1": 100,
+   "p2": 103,
+   "now": 1795449780,
+   "candle": 96,
+   "price": 104.95
+  },
+  {
+   "name": "on a Sunday: the last candle of Friday",
+   "clock": "5:rth",
+   "step": 300,
+   "days": [
+    [
+     1795185000,
+     78
+    ],
+    [
+     1795444200,
+     78
+    ]
+   ],
+   "from": 30,
+   "to": 70,
+   "p1": 100,
+   "p2": 103,
+   "now": 1795366800,
+   "candle": 77,
+   "price": 103.525
+  },
+  {
+   "name": "over a holiday and a half day",
+   "clock": "5:rth",
+   "step": 300,
+   "days": [
+    [
+     1795617000,
+     78
+    ],
+    [
+     1795789800,
+     42
+    ],
+    [
+     1796049000,
+     78
+    ]
+   ],
+   "from": 60,
+   "to": 110,
+   "p1": 100,
+   "p2": 104,
+   "now": 1796050800,
+   "candle": 126,
+   "price": 105.28
+  },
+  {
+   "name": "in the afternoon of the half day: its last candle",
+   "clock": "5:rth",
+   "step": 300,
+   "days": [
+    [
+     1795617000,
+     78
+    ],
+    [
+     1795789800,
+     42
+    ],
+    [
+     1796049000,
+     78
+    ]
+   ],
+   "from": 60,
+   "to": 110,
+   "p1": 100,
+   "p2": 104,
+   "now": 1795809600,
+   "candle": 119,
+   "price": 104.72
+  },
+  {
+   "name": "15 minutes over a half day",
+   "clock": "15:rth",
+   "step": 900,
+   "days": [
+    [
+     1795617000,
+     26
+    ],
+    [
+     1795789800,
+     14
+    ],
+    [
+     1796049000,
+     26
+    ]
+   ],
+   "from": 10,
+   "to": 30,
+   "p1": 100,
+   "p2": 103,
+   "now": 1796050200,
+   "candle": 41,
+   "price": 104.65
+  },
+  {
+   "name": "60 minutes over a night (seven candles a day)",
+   "clock": "60:rth",
+   "step": 3600,
+   "days": [
+    [
+     1794925800,
+     7
+    ],
+    [
+     1795012200,
+     7
+    ],
+    [
+     1795098600,
+     7
+    ]
+   ],
+   "from": 2,
+   "to": 9,
+   "p1": 100,
+   "p2": 103,
+   "now": 1795121100,
+   "candle": 20,
+   "price": 107.714286
+  },
+  {
+   "name": "extended hours, the next pre-market",
+   "clock": "5:ext",
+   "step": 300,
+   "days": [
+    [
+     1794906000,
+     192
+    ],
+    [
+     1794992400,
+     192
+    ]
+   ],
+   "from": 150,
+   "to": 190,
+   "p1": 100,
+   "p2": 104,
+   "now": 1794992820,
+   "candle": 193,
+   "price": 104.3
+  },
+  {
+   "name": "extended hours, at the open of the next day",
+   "clock": "5:ext",
+   "step": 300,
+   "days": [
+    [
+     1794906000,
+     192
+    ],
+    [
+     1794992400,
+     192
+    ]
+   ],
+   "from": 150,
+   "to": 190,
+   "p1": 100,
+   "p2": 104,
+   "now": 1795012380,
+   "candle": 258,
+   "price": 110.8
+  },
+  {
+   "name": "daily, over weekends and a holiday",
+   "clock": "D:rth",
+   "rows": [
+    "2026-11-02",
+    "2026-11-03",
+    "2026-11-04",
+    "2026-11-05",
+    "2026-11-06",
+    "2026-11-09",
+    "2026-11-10",
+    "2026-11-11",
+    "2026-11-12",
+    "2026-11-13",
+    "2026-11-16",
+    "2026-11-17",
+    "2026-11-18",
+    "2026-11-19",
+    "2026-11-20",
+    "2026-11-23",
+    "2026-11-24",
+    "2026-11-25",
+    "2026-11-27",
+    "2026-11-30"
+   ],
+   "from": 2,
+   "to": 14,
+   "p1": 100,
+   "p2": 106,
+   "now": 1796050800,
+   "candle": 19,
+   "price": 108.5
+  },
+  {
+   "name": "daily, before the open: the session before",
+   "clock": "D:rth",
+   "rows": [
+    "2026-11-02",
+    "2026-11-03",
+    "2026-11-04",
+    "2026-11-05",
+    "2026-11-06",
+    "2026-11-09",
+    "2026-11-10",
+    "2026-11-11",
+    "2026-11-12",
+    "2026-11-13",
+    "2026-11-16",
+    "2026-11-17",
+    "2026-11-18",
+    "2026-11-19",
+    "2026-11-20",
+    "2026-11-23",
+    "2026-11-24",
+    "2026-11-25",
+    "2026-11-27"
+   ],
+   "from": 2,
+   "to": 14,
+   "p1": 100,
+   "p2": 106,
+   "now": 1796043600,
+   "candle": 18,
+   "price": 108.0
+  }
+ ]
+}

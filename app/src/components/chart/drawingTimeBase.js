@@ -100,6 +100,11 @@ const tradingDaysBefore = (day) => {
   const n = dayNumber(day), w = ((n % 7) + 7) % 7
   return ((n - w) / 7) * 5 + Math.min(w, 5) - before(HOLIDAYS, day)
 }
+/** Does this ticker trade seven days a week (coins)? Read off its own daily candles: seven of them make a week. */
+export const everyDay = (rows) => {
+  const a = rows[rows.length - 8]?.t, b = rows[rows.length - 1]?.t
+  return typeof a === 'string' && typeof b === 'string' && dayNumber(b) - dayNumber(a) === 7
+}
 /** The hours a chart draws, read off its own rows: [first minute, last minute], or null: round the clock (coins, overnight). */
 const _hours = new WeakMap()
 function hoursOf(rows) {
@@ -121,8 +126,7 @@ function candleNumber(t, tf, rows) {
   if (typeof t === 'string') {
     if (tf === 'W') return Math.floor(dayNumber(t) / 7)
     if (tf === 'M') return +t.slice(0, 4) * 12 + +t.slice(5, 7)
-    const [a, b] = [rows[rows.length - 8]?.t, rows[rows.length - 1]?.t]
-    return a && dayNumber(b) - dayNumber(a) === 7 ? dayNumber(t) : tradingDaysBefore(t)   // (seven rows a week: a coin)
+    return everyDay(rows) ? dayNumber(t) : tradingDaysBefore(t)
   }
   const min = SPAN[tf], hours = hoursOf(rows)
   if (!hours) return Math.floor(t / 60 / min)
@@ -130,6 +134,14 @@ function candleNumber(t, tf, rows) {
   let n = tradingDaysBefore(day) * a
   if (rth) for (const [d, close] of HALF_DAYS) if (d < day) n -= a - Math.ceil((close - lo) / min)
   return n + Math.min(a - 1, Math.max(-1, Math.floor((etMinuteOfDay(t) - lo) / min)))
+}
+
+/** The chart that draws `rows`, in the server's words ("5:rth", api/services/candle_count.py), or null: no such chart. */
+export function clockOf(rows, tf) {
+  if (!SPAN[tf]) return null
+  if (/[DWM]/.test(tf)) return `${tf}:${tf === 'D' && everyDay(rows) ? 'all' : 'rth'}`
+  const hours = rows.length ? hoursOf(rows) : 0
+  return hours === 0 ? null : `${tf}:${!hours ? 'all' : hours[0] === 570 ? 'rth' : 'ext'}`
 }
 
 /** The place of a time among `rows`: `indexOf`'s row, or how far left of the first one when it is older than all of them. */
