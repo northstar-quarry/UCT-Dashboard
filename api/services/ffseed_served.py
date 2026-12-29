@@ -259,6 +259,7 @@ from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
+from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 from api.services import ffseed_format as fmt
 
 log = logging.getLogger(__name__)
@@ -2331,7 +2332,7 @@ def _park(run: Run) -> bool:
         old.end()
     if run._park_timer is not None:
         run._park_timer.cancel()                           # (begun at the confirmations' own hour: `confirm_begin`)
-    t = run._park_timer = threading.Timer(PARK_S, _unpark, args=(run,))
+    t = run._park_timer = threading.Timer(PARK_S, _cpu_pin.bg(_unpark), args=(run,))
     t.daemon = True
     t.start()
     log.warning("[ffseed-served] %s build=%s: the extended packs' reads go on for their publish: %d left, parked at "
@@ -2458,7 +2459,7 @@ def confirm_begin(asof: date, until: Optional[float] = None) -> Optional[Run]:
         if old is not None:
             old.end()
         if until is not None:
-            t = run._park_timer = threading.Timer(max(1.0, until - _wall()), _unpark, args=(run,))
+            t = run._park_timer = threading.Timer(max(1.0, until - _wall()), _cpu_pin.bg(_unpark), args=(run,))
             t.daemon = True
             t.start()
         run.start()
@@ -2543,7 +2544,7 @@ def clock_start() -> bool:
     changes with a restart."""
     if mode() == "off" or confirm_lead_s() <= 0:
         return False
-    threading.Thread(target=_clock_loop, daemon=True, name="ffseed-served-clock").start()
+    threading.Thread(target=_cpu_pin.bg(_clock_loop), daemon=True, name="ffseed-served-clock").start()
     return True
 
 
