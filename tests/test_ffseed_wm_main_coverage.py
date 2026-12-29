@@ -227,7 +227,7 @@ def test_M4_bars_api_says_why_before_its_packs(r2, store, monkeypatch):  # noqa:
         monkeypatch.setattr(data_sync, "put_bytes",
                             lambda k, b, t, f=fail: f(k, b, t) if k == wm_served.LEFT_KEY else real(k, b, t))
         _export(names)
-        assert set(r2) == {"wm-served/W.ffs", "wm-served/M.ffs"}
+        assert set(r2) == {*apart, "wm-served/W.ffs", "wm-served/M.ffs"}
         assert "AAA" in fmt.read_trailer(r2["wm-served/W.ffs"])["symbols"]
 
 

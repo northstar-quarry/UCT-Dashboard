@@ -68,9 +68,14 @@ STATED = {"HOLE", "FROZEN"}
 def _all_the_reasons():
     """Names the export leaves out, {name: its reason}; the rows of `STATED` are stated apart."""
     _thin("HOLE")
-    # ... and with a completed week and month frozen as their first days, which the answer corrects from the daily
-    _thin("FROZEN", spoil=lambda tf, i, p: p["t"] in ("2026-11-13", "2026-10-01") and p.update(
-        c=p["o"], h=p["o"] + 0.25, v=p["v"] // 3))
+    # ... and with a completed week and month frozen as their first days, which the answer corrects from the daily, and an older
+    # one of each some shares short, which it corrects where the daily is the source (BARS_WM_SOURCE=d)
+    def spoil(tf, i, p):
+        if p["t"] in ("2026-11-13", "2026-10-01"):
+            p.update(c=p["o"], h=p["o"] + 0.25, v=p["v"] // 3)
+        if p["t"] in ("2026-07-10", "2026-07-01"):
+            p.update(v=p["v"] - 5)
+    _thin("FROZEN", spoil=spoil)
     _seed_ended("UNSET", NOV04, recent=(-3,))
     for sym, k in (("RANGE", {"h": 9}), ("SHARES", {"c": -0.5, "v": 9}), ("LATER", None)):
         daily = _seed(sym, spoil=_old)
@@ -95,17 +100,19 @@ def test_X1_the_rows_are_the_answer_of_api_bars_itself(r2, page, monkeypatch, so
         assert set(tr["symbols"]) == STATED and tr["asof"] == WED.isoformat() and tr["tf"] == tf and "ended" not in tr
         assert tr["series_from"] == {s: rev[s, tf] for s in STATED}
         assert st["apart"][tf] == {"symbols": 2, "bytes": len(data)}
-        corrected = set()
+        corrected = {}
         for s in STATED:
             stored = _rows(bf._fmt_sqlite_bars(bf.read_newest(s, tf, 600), tf, s))
             told = _rows(fmt.read_served(data, s))
-            corrected |= {s} if told != stored else set()
+            corrected[s] = sum(told[t] != stored[t] for t in stored)
             assert told == _rows(page(s, tf)), (s, tf)
-        assert corrected == ({"FROZEN"} if source == "stored" else STATED), "NON-VACUITY"
+        assert corrected == {"HOLE": 0, "FROZEN": 2 if source == "d" else 1}, "NON-VACUITY"
     assert st["apart"]["tried"] == 4 and st["apart"]["why"] == {} and st["apart"]["secs"] >= 0
 
 
-def test_X2_nothing_is_written_and_nobody_asked(r2, store, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("source", ["stored", "d"])
+def test_X2_nothing_is_written_and_nobody_asked(r2, store, monkeypatch, source):  # noqa: F811
+    monkeypatch.setenv("BARS_WM_SOURCE", source)
     why = _all_the_reasons()
     for name in ("_fetch_weekly", "_fetch_monthly", "_fetch_daily", "_delta_weekly", "_delta_monthly", "_delta_daily",
                  "_recent_daily_iso"):
