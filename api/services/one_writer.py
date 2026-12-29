@@ -246,7 +246,7 @@ def stood_down(entry) -> bool:
     return bool(s.get("replaced")) if isinstance(s, dict) else bool(s)
 
 
-def eth_served_out(asof: date, tf: str) -> frozenset:
+def eth_served_out(asof: date, tf: str, m: Optional[dict] = None) -> frozenset:
     """(ONE SOURCE, review E1 of #6732) The symbols the MAIN object of the stored series `tf` leaves out because their
     extended-hours pack may carry bars-api's rows tonight: with FFSEED_SERVED=1 and an `e` pack built from that series
     named in FFSEED_SERVED_PACKS (`eth/<tf>`; for 15 also `eth/60`: the server makes its extended hours of its 15m rows
@@ -259,10 +259,17 @@ def eth_served_out(asof: date, tf: str) -> frozenset:
     Decided by what is NAMED, not by what was taken: this publish comes before the extended build of the session. It
     errs toward not writing into bars-api, which is where one source ends. The stored 60m series is no `e` pack's
     source (their 60m is the 15m's): the main 60m object is not touched. Empty with the switch off or dry, the
-    extended packs off, or no such pack named. Never raises."""
+    extended packs off, or no such pack named. Never raises.
+    ⭐ (2026-12-29, THE PAIRING, N1 of the review of #6744) AND ONLY WHEN THE MAIN PACK OF `tf` IN THE BUILD `m` STANDS
+    DOWN ITSELF. `ffseed_served.unpaired` takes an `e` pack only beside such a main pack, so a named `e` pack whose
+    main pack is the worker's rows will NOT be taken tonight: its symbols' rows are published as before and bars-api
+    stays aligned to the pack devices hold. (By the name alone, this left that series aligned by nothing on a night
+    whose budget did not reach the main pack.)"""
     try:
         from api.services import ffseed_eth, ffseed_served
         if tf == "60" or ffseed_served.mode() != "on":
+            return frozenset()
+        if m is not None and not stood_down((m.get("tfs") or {}).get(tf)):
             return frozenset()
         if not any(ffseed_served.wanted(key) for key in (f"eth/{tf}", *(("eth/60",) if tf == "15" else ()))):
             return frozenset()
@@ -463,7 +470,7 @@ def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
         if syms is None:
             idx["skipped"][tf] = "no readable pack"
             continue
-        out = eth_served_out(asof, tf)
+        out = eth_served_out(asof, tf, m)
         if out:
             # (ONE SOURCE, review E1 of #6732) a symbol whose `e` pack may carry bars-api's rows tonight: in no line of
             # this object either (counted with the stood-down ones; a day owed for it stays owed)

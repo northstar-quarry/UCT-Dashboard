@@ -213,6 +213,11 @@ taken: they stay the worker's rows.
     main packs') confirms each kept record and keeps the ones that have not moved. The confirmation of a 60m record
     compares the hours of the last NINE hours: an hour is made of quarters, and the newest of them that no revision
     covers may lie in the hour before the eight-hour mark.
+  * THE PAIRING (`unpaired`, 2026-12-29): an `e` pack is taken only beside a main pack of its series (5, 15, 30; the
+    60m's is the 15m) that carries the server's rows in the main build it follows. Named without it inside the budget,
+    the `e` pack stays the worker's, says why, and its reads are not begun: otherwise the one writer would align
+    bars-api to the worker's rows of that series UNDER a pack made of bars-api's own, or (with the main object standing
+    down for it) nothing would align that series at all.
   * THE ONE WRITER STANDS DOWN for them (`one_writer.publish_eth`): the worker's rows of a symbol whose `e` pack carries
     the server's rows are in no extended object, so bars-api never installs them over the rows the pack was made of.
   * DRY (FFSEED_SERVED=dry) runs every step and line of the above at each extended publish and publishes the worker's
@@ -454,6 +459,37 @@ def read_order(by_tf, asof: Optional[date] = None) -> Tuple[str, ...]:
             if key not in out:
                 out.append(key)
     return tuple(out + [k for k in by_tf if k not in out])
+
+
+#: THE PAIRING (N1 of the review of #6744): the stored series whose MAIN pack must carry the server's rows before an
+#: `e` pack may. It is the series the `e` pack's regular-session rows are, and the one bars-api is aligned to the
+#: worker's rows of by the one writer whenever that main pack is the worker's (the extended 60m is the 15m's). The 1m
+#: has none: the one writer never writes 1m rows (`one_writer.WRITE_TFS`).
+ETH_PAIR = {"5": "5", "15": "15", "30": "30", "60": "15"}
+
+
+def unpaired(key: str, main: Optional[dict], asof: date, would: Optional[frozenset] = None) -> Optional[str]:
+    """THE PAIRING. Why the `e` pack `key` may NOT carry the server's rows beside the main build `main` (the published
+    manifest the extended build follows), or None: it may. An `e` pack holds the regular session too. When the main
+    pack of its series carries the worker's rows, the one writer publishes those rows and bars-api installs them: an
+    `e` pack of the server's rows read before that install would not match what the server answers after it. So the
+    `e` pack is taken only when that main pack stands down (`one_writer.stood_down`: the one writer's own test, on the
+    entry's `served` mark), in a build of this session. `would` (dry, where no mark is written): the main packs the
+    main build of this run would have published with the server's rows."""
+    src = ETH_PAIR.get(tf_of(key))
+    if src is None or main is None:
+        return None
+    if would is not None:
+        ok = src in would
+    else:
+        from api.services import one_writer
+        ok = (str(main.get("asof") or "") == asof.isoformat()
+              and one_writer.stood_down((main.get("tfs") or {}).get(src)))
+    if ok:
+        return None
+    return (f"the main {src}m pack of build {main.get('build')} {'would not carry' if would is not None else 'does not carry'} "
+            f"the server's rows (`{key}` is named without it inside the budget): bars-api is aligned to the worker's "
+            f"rows of that series, and an `e` pack of the server's rows would not match them")
 
 
 def eth_keys() -> Tuple[str, ...]:
@@ -1492,6 +1528,9 @@ class Run:
         #: (the `e` packs) reads of theirs are queued that no extended publish has taken over yet: `close` parks them
         self._eth_owed = any(is_eth(key) for key in (*by_tf, *later))
         self._park_timer: Optional[threading.Timer] = None
+        #: (THE PAIRING, dry) the main packs the main build of this run published, or would have, with the server's
+        #: rows: set when that build closes and its `e` reads are parked (`_park`)
+        self.main_would: Optional[frozenset] = None
         self._order = order or _popular
         #: THE KEEP: the packs of the build devices hold whose records a confirmation may keep, and what each pack's
         #: step cost the build that made it
@@ -1632,7 +1671,8 @@ class Run:
                 # records stayed the worker's for want of its read (a pack not named for this build is not counted;
                 # reads that were stopped are `stopped`, beside it)
                 "all_read": bool(self.report) and all(
-                    "kept" in r and not r["kept"].get("unread") for tf, r in self.report.items() if tf not in self.skipped),
+                    "kept" in r and not r["kept"].get("unread") for tf, r in self.report.items()
+                    if tf not in self.skipped and r.get("paired") is not False),
                 # (review M5) the replaced bars that differ from the worker's row and are older than the as-of session:
                 # the pack reconcile no longer sees them; only bars-api's own vendor check still can
                 "differs_from_worker_older": sum((r.get("differs_from_worker") or {}).get("older", 0)
@@ -2023,6 +2063,8 @@ def _park(run: Run) -> bool:
     dropped here: only the `e` packs' are still needed."""
     global _early
     left = sum(run.reader.left(key) for key in run.read_tfs if is_eth(key))
+    run.main_would = frozenset(tf for tf, r in run.report.items() if "/" not in tf and r.get("replaced")
+                               and str(r.get("result") or "").startswith(("published", "dry: would publish")))
     run._last_line(parked=left)                            # (the build's own last line, before its packs are dropped)
     dropped = run.reader.forget(is_eth)
     run.keep = {key: k for key, k in run.keep.items() if is_eth(key)}
@@ -2184,14 +2226,18 @@ def _keep_copy(build: str, key: str, data: bytes) -> None:
                     "session reads every record of it in full", key, build, type(e).__name__)
 
 
-def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[float] = None) -> Optional[dict]:
+def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[float] = None,
+             main: Optional[dict] = None) -> Optional[dict]:
     """THE EXTENDED-HOURS PACKS (`ffseed_eth.publish`, after its build and before its uploads): each `e` pack of the
     extended build `m` that FFSEED_SERVED_PACKS names, with every taken record replaced by the server's rows (the
     module doc). `packs` {timeframe: bytes} and that pack's entry in `m["tfs"]` (bytes, sha256, bars, short, and the
     `served` mark `one_writer.publish_eth` stands down on) are changed IN PLACE, together, for a pack published with
     them; in dry, on a refusal or on a failure a pack and its entry stay as they are. The reads are the ones a main
     build queued (parked), the pre-open pass began (`confirm_begin`), or begun here. `room_s`: the seconds this step
-    may add to the publish. Returns each pack's report; None with the switch off or no `e` pack named. Never raises."""
+    may add to the publish. `main`: the published main manifest this extended build follows (THE PAIRING, `unpaired`:
+    an `e` pack is taken only beside a main pack of its series that carries the server's rows; one that is not says
+    why, is the worker's pack, and none of its reads is begun here). Returns each pack's report; None with the switch
+    off or no `e` pack named. Never raises."""
     global _early
     try:
         how = mode()
@@ -2205,14 +2251,29 @@ def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[floa
         if early is not None and (early.asof != asof or early.how != how or early.reader.stopped):
             early.end()
             early = None
-        by_key = {key: [str(sym) for sym in fmt.read_trailer(packs[tf_of(key)])["symbols"]] for key in keys}
         build = str(m["build"])
+        # THE PAIRING: in dry no mark is written, so the main build of this very run says what it would have published
+        # (a dry step with no such build behind it refuses nothing: its lines are the rehearsal)
+        would = early.main_would if how == "dry" and early is not None else None
+        refused: Dict[str, dict] = {}
+        if main is not None and not (how == "dry" and would is None):
+            for key in keys:
+                why = unpaired(key, main, asof, would)
+                if why is not None:
+                    refused[key] = {"symbols": m["tfs"][tf_of(key)].get("symbols"), "served": 0, "paired": False,
+                                    "result": f"not taken: {why}"}
+                    log.warning("[ffseed-served] %s tf=%s build=%s: %s", how, key, build, refused[key]["result"])
+        keys = [key for key in keys if key not in refused]
+        if not keys and early is None:
+            return refused
+        by_key = {key: [str(sym) for sym in fmt.read_trailer(packs[tf_of(key)])["symbols"]] for key in keys}
         if early is not None:
             run = early.adopt(build, by_key, room_s, budget=budget_s())
         else:
             keep, cost = load_keep(asof, by_key)
             run = Run(asof, build, by_key, how=how, keep=keep, cost=cost, room=room_s, direct=door()[1])
             run.start()
+        run.report.update(refused)                         # (its last line names them too: `got` server 0)
         try:
             for key in keys:
                 tf = tf_of(key)

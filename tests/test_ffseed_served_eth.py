@@ -659,6 +659,9 @@ def _pub_world(monkeypatch, on, r2):
     door = _door(table)
     made = on(door)
     _main(store)
+    main = json.loads(store["ffseed/latest.json"])               # (THE PAIRING: its main packs carry the server's rows)
+    main["tfs"] = {tf: {"served": {"records": 1, "replaced": 1, "of": 1}} for tf in ("5", "15", "30")}
+    store["ffseed/latest.json"] = json.dumps(main).encode()
     return store, puts, door, made
 
 
@@ -681,7 +684,7 @@ def test_G9b_the_room_is_what_the_quiet_gap_leaves_and_the_delta_clock_does_not_
     seen = {}
     monkeypatch.setenv("FFSEED_SERVED", "1")
     monkeypatch.setenv("FFSEED_SERVED_PACKS", "eth")
-    monkeypatch.setattr(sv, "eth_step", lambda asof, m, packs, room_s=None: seen.update(room=room_s, asof=asof))
+    monkeypatch.setattr(sv, "eth_step", lambda asof, m, packs, room_s=None, main=None: seen.update(room=room_s, asof=asof))
     gap = ffseed_intraday.gap_end(ASOF) - NOW.timestamp()
     eth._served_step(ASOF, {}, {}, "carry")
     assert seen == {"room": gap - eth.SERVED_AFTER_S, "asof": ASOF} and eth.SERVED_AFTER_S == 18 * 60
@@ -716,7 +719,7 @@ def test_G9c_the_delta_window_begins_after_the_step_however_long_it_took(monkeyp
     monkeypatch.setattr(eth, "time", SimpleNamespace(monotonic=lambda: clock["t"]))
     asked = []
     monkeypatch.setattr(ffseed, "attach_delta", lambda tf, *a, **k: asked.append(tf))
-    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext: clock.__setitem__("t", clock["t"] + 5000.0))
+    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext, main=None: clock.__setitem__("t", clock["t"] + 5000.0))
     m = eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))
     assert asked == list(m["tfs"]) and len(asked) == 5, "every pack is offered its delta: the step's 5,000 s are not the window's"
 
@@ -730,6 +733,15 @@ def test_G9d_a_step_that_fails_publishes_the_workers_packs(on, monkeypatch, r2):
     m = eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))
     assert puts[-1] == "ffseed/eth/latest.json" and all("served" not in e for e in m["tfs"].values())
     assert len(m["tfs"]) == 5 and made == []
+
+
+def test_G9f_the_publish_hands_the_main_manifest_to_the_pairing(on, monkeypatch, r2):
+    store, puts, door, made = _pub_world(monkeypatch, on, r2)
+    main = json.loads(store["ffseed/latest.json"])
+    main["tfs"] = {}                                             # no main pack of this build carries the server's rows
+    m = eth.publish(ASOF, main)
+    assert [tf for tf, e in m["tfs"].items() if "served" in e] == ["1"], "only the 1m, which the one writer never writes"
+    assert {c[2] for c in door.calls} == {"1"}
 
 
 def test_G9e_one_pack_that_fails_inside_the_step_costs_only_itself(on, monkeypatch):
@@ -800,17 +812,23 @@ def test_G10b_the_extended_index_counts_them(monkeypatch):
     assert idx["tfs"]["5"]["packed"] == 1
 
 
-def test_G16_the_main_objects_leave_out_the_symbols_whose_e_pack_may_carry_the_servers_rows(monkeypatch):
-    """Review E1 of #6732. An `e` pack holds the regular session too, and the regular-session rows travel in the MAIN
-    objects: with the `e` pack of a stored series named for tonight, the main object of that series holds no line of
-    the extended packs' symbols, so bars-api never installs the worker's rows under a pack made of its own."""
+def _mainm(served=(), asof=ASOF, replaced=2):
+    """A published main manifest whose packs of `served` carry the server's rows."""
+    return {"build": "20261119T0100Z", "asof": asof.isoformat(),
+            "tfs": {tf: ({"served": {"records": 3, "replaced": replaced, "of": 3}} if tf in served else {})
+                    for tf in ("1", "5", "15", "30", "60", "D")}}
+
+
+def test_G16_the_main_objects_leave_out_an_e_packs_symbols_only_beside_a_main_pack_that_stands_down(monkeypatch):
+    """Review E1 of #6732, as THE PAIRING left it (N1 of the review of #6744). By the name alone, a named `e` pack
+    emptied the main object of its series even on a night whose budget took neither pack: that series was then
+    aligned by nothing. Now the `e` pack is taken only beside a main pack that carries the server's rows, and the
+    main object leaves the symbols out only then (where the main pack's own stand-down has left them out already)."""
     monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
     monkeypatch.delenv("ONE_WRITER_TFS", raising=False)
     monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB"])
     files = {"m5": _tiny("5", ["AAA", "BBB"]), "x5": _tiny("5", ["YYY"]), "m15": _tiny("15", ["AAA", "BBB"]),
              "m30": _tiny("30", ["AAA", "BBB"]), "m60": _tiny("60", ["AAA", "BBB"])}
-    m = {"build": "B", "asof": ASOF.isoformat(), "ext": {"5": {"key": "x5"}},
-         "tfs": {"5": {"key": "m5"}, "15": {"key": "m15"}, "30": {"key": "m30"}, "60": {"key": "m60"}}}
     took = {}
 
     def obj(conn, syms, tf, windows, path, **kw):
@@ -821,39 +839,130 @@ def test_G16_the_main_objects_leave_out_the_symbols_whose_e_pack_may_carry_the_s
     monkeypatch.setattr(ow, "build_tf_object", obj)
     monkeypatch.setattr(ow, "older_days", lambda *a, **k: {})
 
-    def publish(switch, named):
+    def publish(switch, named, served=()):
         for name, value in (("FFSEED_SERVED", switch), ("FFSEED_SERVED_PACKS", named)):
             if value is None:
                 monkeypatch.delenv(name, raising=False)
             else:
                 monkeypatch.setenv(name, value)
+        m = {"build": "B", "asof": ASOF.isoformat(), "ext": {"5": {"key": "x5"}},
+             "tfs": {tf: dict({"key": f"m{tf}"}, **({"served": {"records": 2, "replaced": 2, "of": 2}} if tf in served else {}))
+                     for tf in ("5", "15", "30", "60")}}
         took.clear()
         stood = {}
-        idx = ow.publish(m, put=lambda *a: True, pack_bytes=lambda entry, build, name: files[entry["key"]], now=1.0,
-                         carry={}, stood_out=stood)
-        return idx, stood
+        ow.publish(m, put=lambda *a: True, pack_bytes=lambda entry, build, name: files[entry["key"]], now=1.0,
+                   carry={}, stood_out=stood)
+        return m, stood
     full = {"5": ["AAA", "BBB", "YYY"], "15": ["AAA", "BBB"], "30": ["AAA", "BBB"], "60": ["AAA", "BBB"]}
-    # off, dry, or no `e` pack named: every symbol in every object, as before
-    for switch, named in ((None, "main,eth"), ("0", "main,eth"), ("dry", "main,eth"), ("1", "main"), ("1", None), ("1", "ext")):
-        idx, stood = publish(switch, named)
-        assert took == full and stood == {} and all("stood_down" not in e for e in idx["tfs"].values()), (switch, named)
-    # on, every `e` pack named: the main symbols are in no line at 5 / 15 / 30; the ext list's symbol stays; the stored
-    # 60m is no `e` pack's source and is not touched
-    idx, stood = publish("1", "main,eth")
-    assert took == {"5": ["YYY"], "15": [], "30": [], "60": ["AAA", "BBB"]}
-    assert stood == {tf: {"AAA", "BBB"} for tf in ("5", "15", "30")}, "counted with the stood-down ones: their days stay owed"
-    assert [idx["tfs"][tf].get("stood_down") for tf in ("5", "15", "30", "60")] == [2, 2, 2, None] and idx["tfs"]["5"]["packed"] == 1
-    # the `e` 60m alone: its hours are the 15m's quarters, so the 15m object alone
-    assert publish("1", "main,eth/60")[1] == {"15": {"AAA", "BBB"}} and took == dict(full, **{"15": []})
-    assert publish("1", "eth/5")[1] == {"5": {"AAA", "BBB"}} and took == dict(full, **{"5": ["YYY"]})
-    # the extended packs off: there is no `e` pack to protect
-    monkeypatch.setenv("FFSEED_ETH_ENABLED", "0")
-    assert publish("1", "main,eth")[1] == {} and took == full
-    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
-    # their symbols cannot be read: nothing is left out (as before), and the publish goes on
+    # no main pack carries the server's rows: every symbol in every object, WHATEVER is named (the `e` packs will not
+    # be taken: `unpaired`), so bars-api stays aligned to the packs devices hold
+    for switch, named in ((None, "main,eth"), ("0", "main,eth"), ("dry", "main,eth"), ("1", "main"), ("1", None),
+                          ("1", "main,eth"), ("1", "eth/5,eth/60")):
+        m, stood = publish(switch, named)
+        assert took == full and stood == {}, (switch, named)
+        for tf in full:
+            assert ow.eth_served_out(ASOF, tf, m) == frozenset(), (switch, named, tf)
+    # the main 5m pack carries the server's rows: its symbols are in no line (the ext list's symbol stays), and with
+    # `eth/5` named the rule says the same of the `e` pack's symbols
+    m, stood = publish("1", "main,eth", served=("5",))
+    assert took == dict(full, **{"5": ["YYY"]}) and stood == {"5": {"AAA", "BBB"}}
+    assert ow.eth_served_out(ASOF, "5", m) == {"AAA", "BBB"} and ow.eth_served_out(ASOF, "15", m) == frozenset()
+    assert ow.eth_served_out(ASOF, "5") == {"AAA", "BBB"}, "asked without a build: by the name, as it was"
+    # the `e` 60m is the 15m's: named beside a main 15m pack that stands down
+    m, _ = publish("1", "main,eth/60", served=("15",))
+    assert ow.eth_served_out(ASOF, "15", m) == {"AAA", "BBB"} and ow.eth_served_out(ASOF, "60", m) == frozenset()
+    m, _ = publish("dry", "main,eth", served=("5",))
+    assert ow.eth_served_out(ASOF, "5", m) == frozenset(), "dry publishes the worker's packs: nothing is left out for an `e` pack"
+    # their symbols cannot be read: nothing is left out for them, and the publish goes on
     monkeypatch.setattr(eth, "pack_symbols", lambda asof: 1 / 0)
-    assert publish("1", "main,eth")[1] == {} and took == full
-    assert ow.eth_served_out(ASOF, "60") == ow.eth_served_out(ASOF, "D") == frozenset()
+    m, stood = publish("1", "main,eth", served=("5",))
+    assert ow.eth_served_out(ASOF, "5", m) == frozenset() and stood == {"5": {"AAA", "BBB"}}
+
+
+def test_G17_an_e_pack_is_taken_only_beside_a_main_pack_of_its_series_that_carries_the_servers_rows(on, monkeypatch, caplog):
+    """THE PAIRING (N1 of the review of #6744): an `e` pack named without its main pack inside the budget is refused,
+    with a line saying why, and none of its reads is begun."""
+    import logging
+    table = _table()
+
+    def step(main, **kw):
+        m, packs = _built(table)
+        door = _door(table)
+        on(door)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            out = sv.eth_step(ASOF, m, packs, main=main, **kw)
+        return out, m, packs, door
+
+    def taken(out, result="published"):
+        return sorted(k for k, r in out.items() if r["result"] == result)
+    assert sv.ETH_PAIR == {"5": "5", "15": "15", "30": "30", "60": "15"}
+    # no main pack carries the server's rows (the budget reached none): only the 1m, which the one writer never writes
+    out, m, packs, door = step(_mainm())
+    assert taken(out) == ["eth/1"] and {c[2] for c in door.calls} == {"1"}, "no read of a refused pack is begun"
+    for tf in ("5", "15", "30", "60"):
+        r, src = out[f"eth/{tf}"], "15" if tf == "60" else tf
+        assert r["result"].startswith(f"not taken: the main {src}m pack of build 20261119T0100Z does not carry the server's rows")
+        assert r["paired"] is False and r["served"] == 0 and "served" not in m["tfs"][tf]
+    assert sum(1 for rec in caplog.records if "not taken: the main" in rec.getMessage()) == 5, "a line a pack, and the last one"
+    line = _done(caplog)
+    assert line["all_read"] is True, "what was read was read whole: a refused pack had nothing to read"
+    assert line["packs"]["eth/5"]["got"] == {"server": 0, "confirmed": 0, "back_to_worker": 0}
+    # the main 15m does: the `e` 15m and the `e` 60m (its hours are the 15m's quarters) are taken; 5m and 30m are not
+    assert taken(step(_mainm(("15",)))[0]) == ["eth/1", "eth/15", "eth/60"]
+    assert taken(step(_mainm(("5", "30", "60")))[0]) == ["eth/1", "eth/30", "eth/5"], "the stored 60m pairs with no `e` pack"
+    assert taken(step(_mainm(("5", "15", "30")))[0]) == sorted(f"eth/{tf}" for tf in eth.ETH_TFS)
+    # records equal to the worker's alone are no stand-down; another session's main build pairs with nothing
+    assert taken(step(_mainm(("5", "15", "30"), replaced=0))[0]) == ["eth/1"]
+    assert taken(step(_mainm(("5", "15", "30"), asof=ASOF - timedelta(days=1)))[0]) == ["eth/1"]
+    # every pack refused: no run is made at all
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "eth/5,eth/30")
+    out, m, packs, door = step(_mainm())
+    assert sorted(out) == ["eth/30", "eth/5"] and door.calls == [] and all(r["paired"] is False for r in out.values())
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,eth")
+    # a caller that hands no main manifest asks no pairing
+    assert len(taken(step(None)[0])) == 5
+    # DRY writes no mark: a dry step with no main build of its own behind it refuses nothing (its lines are the rehearsal)
+    monkeypatch.setenv("FFSEED_SERVED", "dry")
+    assert len(taken(step(_mainm())[0], "dry: would publish")) == 5
+
+
+def test_G17b_in_dry_the_main_build_of_the_same_run_says_what_it_would_have_published(on, monkeypatch):
+    monkeypatch.setenv("FFSEED_SERVED", "dry")
+    table = _table()
+    door = _door(table)
+    real_fetch = door.fetch                                                 # (the main pack's own reads: no rows here)
+    door.fetch = lambda path: real_fetch(path) if "session=eth" in path else (
+        200, {"x-bars-edge": "tier"}, json.dumps({"bars": [], "no_data": True}).encode())
+    run, made = _main_begins(monkeypatch, on, table, door)                  # a dry main build that queues the `e` reads
+    run.report.update({"5": {"replaced": 3, "result": "dry: would publish"},
+                       "15": {"replaced": 0, "result": "dry: would publish (no record differs)"},
+                       "30": {"replaced": 3, "result": "REFUSED: 1 of 3 sampled records differ from a second read"},
+                       "60": {"result": "not taken: 0 s of the caller's room are left and this pack's step needs about 46 s"}})
+    assert run.main_would is None
+    run.close()
+    assert run.main_would == frozenset({"5"}) and sv._early is run
+    m, packs = _built(table)
+    out = sv.eth_step(ASOF, m, packs, main=_mainm())
+    assert sorted(k for k, r in out.items() if r["result"] == "dry: would publish") == ["eth/1", "eth/5"]
+    assert all("would not carry the server's rows" in out[f"eth/{tf}"]["result"] for tf in ("15", "30", "60"))
+    assert len(made) == 1 and run.reader.stopped == "closed"
+
+
+def test_G17c_with_the_switch_on_the_published_manifest_decides_not_the_run(on, monkeypatch):
+    table = _table()
+    door = _door(table)
+    real_fetch = door.fetch
+    door.fetch = lambda path: real_fetch(path) if "session=eth" in path else (
+        200, {"x-bars-edge": "tier"}, json.dumps({"bars": [], "no_data": True}).encode())
+    run, made = _main_begins(monkeypatch, on, table, door)
+    run.report.update({"5": {"replaced": 3, "result": "published"}})        # what this run believes it published...
+    run.close()
+    assert run.main_would == frozenset({"5"})
+    m, packs = _built(table)
+    out = sv.eth_step(ASOF, m, packs, main=_mainm(("15",)))                  # ...and what the published manifest says
+    assert sorted(k for k, r in out.items() if r["result"] == "published") == ["eth/1", "eth/15", "eth/60"]
+    assert out["eth/5"]["result"].startswith("not taken: the main 5m pack of build 20261119T0100Z does not carry")
 
 
 # ---- G11: the pre-open pass ---------------------------------------------------------------------------------

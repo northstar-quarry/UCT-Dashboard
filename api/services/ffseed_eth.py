@@ -642,7 +642,7 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
     # (ONE SOURCE, 2026-12-29) the packs FFSEED_SERVED_PACKS names carry the server's rows (`_served_step`); off, dry or
     # on any doubt, these very packs.
-    _served_step(asof, m, packs, ext)
+    _served_step(asof, m, packs, ext, main)
     # THE DELTA CLOCK STARTS HERE, WITH THE UPLOADS (see DELTA_UNTIL_S): after the reads and after that step, so neither
     # can use the window up; and no delta is begun too near the quiet gap's end (`delta_room`).
     t0 = time.monotonic()
@@ -670,18 +670,19 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     return m
 
 
-def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str) -> float:
+def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str, main: Optional[dict] = None) -> float:
     """(ONE SOURCE) `ffseed_served.eth_step` on the build `m` and its `packs`, both changed in place for a pack that is
     published with the server's rows, with the room this publish has for it: what is left of the session's quiet gap
     beyond SERVED_AFTER_S and, when the ext packs are built after it, their own room (`ext_room_s`). Returns the
-    seconds it took. Nothing with FFSEED_SERVED off or no `e` pack named. Never raises."""
+    seconds it took. `main`: the published main manifest this build follows (the step's PAIRING). Nothing with
+    FFSEED_SERVED off or no `e` pack named. Never raises."""
     t = time.monotonic()
     try:
         from api.services import ffseed_intraday, ffseed_served
         if ffseed_served.mode() != "off" and ffseed_served.eth_keys():
             room = (ffseed_intraday.gap_end(asof) - _wall() - SERVED_AFTER_S
                     - (ext_room_s() if ext_enabled() and ext == "build" else 0))
-            ffseed_served.eth_step(asof, m, packs, room_s=max(0.0, room))
+            ffseed_served.eth_step(asof, m, packs, room_s=max(0.0, room), main=main)
     except Exception:  # noqa: BLE001 - the worker's own packs are published, as before
         log.exception("[ffseed-eth] the served rows' step failed (the worker's own packs are published, as before)")
     return time.monotonic() - t
