@@ -421,7 +421,7 @@ function _wirePush(qp) {
     qp.onQuotes(_applyPushed, 'livePriceStore')
     qp.onHealth(_onPushHealth, 'livePriceStore')
   }
-  qp.setTickers('rest', _union())
+  qp.setTickers('rest', _union)   // the function, not the list: read once, when the push rebuilds (quotePush.setTickers)
 }
 function _pushTickers() {
   const qp = getQuotePush()
