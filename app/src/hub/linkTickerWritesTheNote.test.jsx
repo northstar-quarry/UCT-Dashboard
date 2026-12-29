@@ -367,7 +367,7 @@ describe('R-17 — the sheet is where the symbol comes from', () => {
 
     expect(field('ticker').value).toBe('NVDA')
     expect(screen.getByTestId('hub-confirm-body'))
-      .toHaveTextContent('NVDA is the symbol in scope')
+      .toHaveTextContent('NVDA is the one you looked at last')
   })
 })
 

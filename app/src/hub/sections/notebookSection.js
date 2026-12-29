@@ -196,7 +196,7 @@ export function linkTickerConfirmPayload({ noteId = null, symbol = null, write }
   return {
     title: 'Set ticker',
     body: seed
-      ? `File this note under a ticker. ${seed} is the symbol in scope — change it if it is not the one.`
+      ? `File this note under a ticker. ${seed} is the one you looked at last: change it if you mean another.`
       : 'File this note under a ticker. Type the symbol, e.g. NVDA.',
     primaryLabel: 'Set ticker',
     fields: [{ name: 'ticker', type: 'text', value: seed }],

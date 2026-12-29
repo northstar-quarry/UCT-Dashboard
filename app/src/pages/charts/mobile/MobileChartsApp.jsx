@@ -476,6 +476,7 @@ export default function MobileChartsApp({
     customTfs: Array.isArray(cs?.header?.customTimeframes) ? cs.header.customTimeframes : [],
     onTf: handleTf,
     onDraw: drawTrendline,
+    guest: embedded, // one card on another page: that page's own joystick actions come first
   })
 
   const handleSymbolPick = useCallback((s) => {

@@ -108,6 +108,15 @@ export default function HubConfirmSheet({ payload, onClose }) {
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
+          ) : field.type !== 'number' ? (
+            // ⛔ WORDS GET NO − AND + EITHER: a step on "NVDA" is arithmetic on a name, and it left "NaN" in the field.
+            <input
+              id={`hub-cf-${field.name}`}
+              data-testid={`hub-confirm-field-${field.name}`}
+              type="text"
+              value={values[field.name]}
+              onChange={(e) => { const typed = e.target.value; setValues((v) => ({ ...v, [field.name]: typed })) }}
+            />
           ) : (
           <div className={styles.confirmStepper}>
             <button
@@ -118,8 +127,8 @@ export default function HubConfirmSheet({ payload, onClose }) {
             <input
               id={`hub-cf-${field.name}`}
               data-testid={`hub-confirm-field-${field.name}`}
-              type={field.type === 'number' ? 'number' : 'text'}
-              inputMode={field.type === 'number' ? 'decimal' : undefined}
+              type="number"
+              inputMode="decimal"
               step={field.step}
               min={field.min}
               max={field.max}

@@ -55,6 +55,9 @@
   font-size: var(--text-base);
   cursor: pointer;
 }
+.form > .chip {
+  align-self: stretch; /* the button beside a field is as tall as the field */
+}
 .chip:hover:not(:disabled) {
   background: var(--set-soft-hi);
   color: var(--set-bright);
