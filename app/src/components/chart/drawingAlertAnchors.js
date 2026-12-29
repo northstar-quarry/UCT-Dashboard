@@ -175,13 +175,15 @@ function futureTime(p, drawing, { bars, tf, etOffset }) {
   return barsAfter(at, p.futureBars, own, bars, etOffset)
 }
 
-/** The kinds of chart a point without `futureTf` can have been counted on. */
-const KIN = (t) => (isDay(t) ? ['D', 'W', 'M'] : Object.keys(PERIOD_SECONDS))
+/** The charts that show a point: days on days, minutes on minutes. */
+const DAYS = ['D', 'W', 'M'], MINUTES = Object.keys(PERIOD_SECONDS)
+const KIN = (t) => (isDay(t) ? DAYS : MINUTES)
 
 /**
  * May the server keep the times it holds for a line that ends past the last candle, though this chart gives others?
  *   a point that names its timeframe: yes, until the candle it was drawn on has come, and that chart knows its time
- *   an older point: only when its time is N bars after ITS candle on some chart; ⚰️ else it was counted from the newest
+ *   an older point: only when its time is N bars after ITS candle on some chart (any: one that does not show the line can be
+ *   the one that saw it move); ⚰️ else it was counted from the newest
  */
 export function futureTimesStand(alert, drawing, { bars = [], tf = 'D', etOffset = 0 } = {}) {
   return [1, 2].every((n) => {
@@ -189,7 +191,7 @@ export function futureTimesStand(alert, drawing, { bars = [], tf = 'D', etOffset
     if (!(p?.futureBars > 0) || p.time == null) return true
     const at = typeof p.time === 'number' ? pointUnixTime(p.time, drawing) : p.time
     const counted = (k) => Math.round(barsAfter(at, p.futureBars, k, bars, etOffset))
-    if (!p.futureTf) return !KIN(at).includes(tf) || KIN(at).some((k) => counted(k) === held)
+    if (!p.futureTf) return !KIN(at).includes(tf) || [...DAYS, ...MINUTES].some((k) => counted(k) === held)
     return p.futureTf !== tf || held !== counted(tf) || held === Math.round(futureTime(p, drawing, { bars, tf, etOffset }))
   })
 }

@@ -44,12 +44,13 @@ import { boardHiddenNow, useLayerBoard } from './boardVisibility'
 // against in `drawingsStore` (`_addGuard`, `_gestureGuard`).
 const _lastPushed = new Map()   // drawing_id -> the geometry signature the server holds
 const _seen = new Set()         // drawing_ids this session has positively observed
-const _inflight = new Set()     // drawing_ids with a request in the air
+const _inflight = new Map()     // drawing_id -> the line the write in the air carries; null: a delete is in the air
+const _next = new Map()         // drawing_id -> the write that waits for that answer (`write` below)
 const _line = new Map()         // alert id -> the line (its own points) the server's row was counted for; null: another line
 const _recounted = new Set()    // alert ids whose time was put right on a line nobody moved: once
 
 export function _resetBoundAlertSync() {
-  _lastPushed.clear(); _seen.clear(); _inflight.clear(); _line.clear(); _recounted.clear()
+  _lastPushed.clear(); _seen.clear(); _inflight.clear(); _next.clear(); _line.clear(); _recounted.clear()
 }
 
 /** The line's own points, the same on every chart: what changes when somebody moves it. */
@@ -78,6 +79,36 @@ export const ownsBoundId = (did, namespace = '') =>
 const fetcher = (url) => fetch(url).then((r) => (r.ok ? r.json() : []))
 const revalidateAlerts = () =>
   globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
+
+/**
+ * One write at a time for a line. Moved again before the answer: the last place goes out when the answer is in, whatever
+ * is on screen by then. ⚰️ (2026-12-29) It waited for the chart to look again, and a member who let go of the line and
+ * pressed the next ticker had left it: the line ended at 118 and its alert at 111 until they came back to that ticker.
+ */
+function write(did, w) {
+  _inflight.set(did, w.line)
+  fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(w.geom),
+  })
+    .then((r) => {
+      if (!r || !r.ok) return
+      _lastPushed.set(did, w.sig)
+      for (const id of w.ids) {                                   // (one write moves every alert on the line)
+        _line.set(id, w.line)
+        if (w.still) _recounted.add(id)
+      }
+      revalidateAlerts()
+    })
+    .catch(() => { /* non-fatal — retried on the next snapshot */ })
+    .finally(() => {
+      _inflight.delete(did)
+      const next = _next.get(did)
+      _next.delete(did)
+      if (next) write(did, next)
+    })
+}
 
 export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOffset = 0, namespace = '' }) {
   const symU = String(sym || '').toUpperCase()
@@ -108,7 +139,6 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
       if (!did || !a.is_active) continue
       if (String(a.sym || '').toUpperCase() !== symU) continue
       if (!ownsBoundId(did, namespace)) continue
-      if (_inflight.has(did)) continue
 
       // ⭐ A FIB LEVEL ALERT'S BOUND ID IS `<drawingId>#<level>`. Splitting it
       // here is the whole of the Fib integration on this side: the drawing is
@@ -119,8 +149,8 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
 
       if (!d) {
         // Only a seen→absent transition counts as a delete (see the header).
-        if (!_seen.has(did) || boardHiddenNow(board)) continue
-        _inflight.add(did)
+        if (_inflight.has(did) || !_seen.has(did) || boardHiddenNow(board)) continue
+        _inflight.set(did, null)
         fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, { method: 'DELETE' })
           .then(() => { _seen.delete(did); _lastPushed.delete(did); revalidateAlerts() })
           .catch(() => { /* non-fatal — retried on the next snapshot */ })
@@ -132,6 +162,15 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
       const geom = anchorsForDrawing(d, { bars, tf, etOffset, level })
       if (!geom) continue
       const sig = geometrySignature(geom), line = lineOf(d), times = chartTimes(d, geom)
+      const uncounted = times.length > 0 && !bars.length && !namespace
+      const put = (still) => ({ geom, sig, line, still, ids: alerts.filter((b) => b?.drawing_id === did).map((b) => b.id) })
+      if (_inflight.has(did)) {
+        const air = _inflight.get(did)
+        if (air === null || uncounted || boardHiddenNow(board)) continue
+        if (air === line) _next.delete(did)                                       // (moved back)
+        else if (_next.get(did)?.line !== line) _next.set(did, put(false))        // (the first chart to see it, as below)
+        continue
+      }
       if (!_line.has(a.id)) _line.set(a.id, oneLine(a, geom, times) ? line : null)
       if (_lastPushed.get(did) === sig) continue
       // The server's row speaks the same shape — if it already agrees, adopt the
@@ -140,28 +179,10 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
       // Counted differently, moved by nobody (see the header); or no candle here yet to count from (the Notebook's panel,
       // the one caller with a `namespace`, never has any).
       const still = times.length > 0 && _line.get(a.id) === line
-      if (times.length && !bars.length && !namespace) continue
+      if (uncounted) continue
       if (still && (_recounted.has(a.id) || futureTimesStand(a, d, { bars, tf, etOffset }))) continue
       if (boardHiddenNow(board)) continue
-
-      _inflight.add(did)
-      fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(geom),
-      })
-        .then((r) => {
-          if (!r || !r.ok) return
-          _lastPushed.set(did, sig)
-          for (const b of alerts) {                                 // (one write moves every alert on the line)
-            if (b?.drawing_id !== did) continue
-            _line.set(b.id, line)
-            if (still) _recounted.add(b.id)
-          }
-          revalidateAlerts()
-        })
-        .catch(() => { /* non-fatal — retried on the next snapshot */ })
-        .finally(() => { _inflight.delete(did) })
+      write(did, put(still))
     }
   }, [symU, drawings, alerts, getBars, tf, etOffset, namespace, board])
 
