@@ -28,6 +28,10 @@ where it told none, `error-<Type>` for a row the pack cannot hold; a series that
 build names it beside each main ticker it leaves out (ffseed_wm_exceptions `main`). Best effort: a failed write is
 logged and the packs are published all the same.
 
+⭐ (2026-12-30) THE FIRST DAY OF EVERY STORED DAILY (`FIRST_KEY`, `wm-served/daily-first.json`: {asof, first: {ticker:
+YYYYMMDD}}), written before anything else: two index seeks a ticker. The seed builder holds its own dailies against it
+(`ffseed_daily_start`): one that starts later lacks days members are served. Best effort, like the reasons.
+
 READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
 20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
 """
@@ -43,6 +47,7 @@ from typing import Callable, Iterable, List, Optional, Tuple
 _log = logging.getLogger(__name__)
 KEY = "wm-served/{tf}.ffs"
 LEFT_KEY = "wm-served/left-out.json"   # why each ticker of the roster is in no pack (see the header)
+FIRST_KEY = "wm-served/daily-first.json"   # the first day of every stored daily (see the header)
 READY_MIN = 20 * 60 + 45          # ET: the live daily poll's window has closed, and the split pass begun at 20:00 is over
 SPLITS_UNTIL_MIN = 23 * 60 + 30   # ...waited for until then, no longer (the seed build leaves every split ticker in doubt out)
 RETRY_S = 30 * 60
@@ -148,6 +153,27 @@ def _told(before: dict, after: dict) -> Optional[str]:
     return next((k for k in new if k.startswith("overlay-")), new[0] if new else None)
 
 
+def _put_firsts(asof: date, tickers: Iterable[str], put, rest: Callable[[float], None]) -> int:
+    """Write FIRST_KEY: how many tickers it names (0: not written). Never raises."""
+    from api.services import bars_sqlite
+    try:
+        first, t0 = {}, time.monotonic()
+        for n, t in enumerate(tickers, 1):
+            f = bars_sqlite.get_first_ts(t, "D")
+            if f is not None:
+                first[str(t).upper()] = int(f)
+            if n % 100 == 0:
+                rest(time.monotonic() - t0)
+                t0 = time.monotonic()
+        body = json.dumps({"asof": asof.isoformat(), "first": first}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if put(FIRST_KEY, body, "application/json"):
+            return len(first)
+        _log.warning("[wm-served] the dailies' first days were not written (the packs are published without them)")
+    except Exception as e:  # noqa: BLE001 - they never cost the packs
+        _log.warning("[wm-served] the dailies' first days were not written: %s", type(e).__name__)
+    return 0
+
+
 def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, put=None,
            rest: Callable[[float], None] = lambda s: time.sleep(max(0.005, min(2.0, 2 * s)))) -> dict:
     """Publish both packs. `rest(seconds the last ticker took)`: between two tickers. Raises when an upload fails."""
@@ -162,9 +188,12 @@ def export(asof: date, *, names: Optional[Iterable[str]] = None, recent=None, pu
     stats: dict = {"asof": asof.isoformat(), "failed": 0, "why": {}, "ended": 0}
     left: dict = {tf: {} for tf in ffseed.WM_TFS}           # {tf: {ticker: why it is in no pack}} (LEFT_KEY)
     if names is not None:
+        names = list(names)
+        stats["firsts"] = _put_firsts(asof, names, put, rest)
         roster = [(s, ended_on(s, ymd)) for s in names]
     else:                                                   # every daily ending on the session, then every one that ENDED
         ends = _daily_ends()
+        stats["firsts"] = _put_firsts(asof, (t for t, _last in ends), put, rest)
         roster = [(t, None) for t, last in ends if last == ymd]
         roster += [(t, e) for t, last in ends if last and (e := ended_on(t, ymd, last)) is not None]
     for sym, end in roster:

@@ -141,11 +141,13 @@ def _iso(ymd: int) -> str:
 
 def older_rows(sym: str, tf: str, first: int) -> Optional[List[dict]]:
     """This worker's served rows older than `first` (unix s) and the one AT it (last, when there is one): the sealed history
-    behind bars-api's newest rows. [] when none is stored."""
+    behind bars-api's newest rows. [] when none is stored. (2026-12-30) A stored W / M that starts later than `first` is
+    still read when the DAILY starts before it: the read deepens it from there (`bars_sanitize._deepen_from_daily`), and
+    that is what /api/bars-history answers."""
     from api.services import bars_sqlite
     iso = fmt.iso_of_day_seconds(first)
-    ts = bars_sqlite.get_first_ts(sym, tf)
-    if ts is None or int(ts) >= int(iso.replace("-", "")):
+    ts, day = bars_sqlite.get_first_ts(sym, tf), bars_sqlite.get_first_ts(sym, "D")
+    if ts is None or min(int(ts), int(day or ts)) >= int(iso.replace("-", "")):
         return []
     rows, _n = ffseed.store_read(sym, tf, 60000)
     return [b for b in rows if b["t"] <= iso]

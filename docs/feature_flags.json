@@ -4907,6 +4907,23 @@
       "owner": "chart speed",
       "note": "KILL SWITCH, default ON, NOT SET ANYWHERE. A split or basis repair writes its rescaled rows at 6 decimals and bars_regrain leaves such rows to that repair's undo, so one of them kept a ticker out of a timeframe's packs altogether: GE, DHR, IP and KMB had no daily copy on any device for weeks (10,493 of GE's 16,356 daily rows, the newest of 2003-09-09) and so no weekly or monthly one. On, the pack takes each such price as the store's own write door would keep it (api/services/ffseed_format.py at_grain, price_grain.px); no stored row is touched. Only where no candle can move on a switch: a price from a dollar up (the page keeps the drawn price where the answer's is the same at the grain: reducer.js _asDrawn), or an older one than the 600 rows of the server's first D / W / M answer; never one the rounding moves by over half a percent (reducer.js BASIS_EPS), never a volume that is not whole. Anything else leaves the ticker out as before (skipped.off_grain). ONE LINE A BUILD names them: `[ffseed] build=...: N series hold prices past the store's grain and are packed at the grain (FFSEED_ROUND_TO_GRAIN), largest change ...: D: GE 10493, ...`; W / M: `[ffseed-wm] tf=W v2 N of them hold prices past the store's grain ...` and `grained` in bars-api's `[wm-served]` line. KILL: FFSEED_ROUND_TO_GRAIN=0 on the worker and on bars-api, then a redeploy: the next build leaves those tickers out again. Rails: tests/test_ffseed_round_to_grain.py."
     },
+    "FFSEED_DAILY_START": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed.py::daily_start_mode, read per nightly build (ffseed_daily_start.before_build) and per D pack (build_tf, daily_starts) on the worker",
+      "kind": "gate",
+      "status": "dark",
+      "since": "2026-12-30",
+      "default": "unset / 0 = off: nothing read, nothing written, the packs as before",
+      "values": [
+        "1",
+        "dry",
+        "undo",
+        "0"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after review. A daily copy is named WHOLE when the worker's store holds fewer rows than it was asked for, and 368 of the 12,816 whole copies of build 20261229T0754Z start later than the daily bars-api serves (QQQ 2006 against 1999, KO 1976 against 1962): their older days were never filled on this store, and /api/bars-history answers from it too. Each night, before the packs are read, api/services/ffseed_daily_start.py holds the first day bars-api states of every stored daily (wm_served.FIRST_KEY, written each evening) against the store's own, reads bars-api's whole daily for the names that start later here and for the short copies whose start nothing here proves, and ADDS the missing older days (INSERT OR IGNORE, logged in daily_start_log) only where every added day is bars-api's own row and the prices agree at the seam. A name it cannot prove keeps today's state and is named. A short copy that starts where bars-api's answer does is packed WHOLE (the 17 tickers of the module's LATE excepted: bars-api itself starts them too late). At most 900 s a night. ONE LINE A NIGHT: `[ffseed-dstart] {mode, stated, asked, left, rows, secs, found}`, then one line per reason with its names; the D pack's lines end in (FFSEED_DAILY_START). dry: reads and judges, writes no row and changes no mark. undo: takes out every added row that is still as it was logged, at the next nightly build. ARM: FFSEED_DAILY_START=1 on the worker and a redeploy. ROLLBACK: 0 stops it and gives the old marks back (added days stay, they are the served ones); undo removes them. Rails: tests/test_ffseed_daily_start.py."
+    },
     "FFSEED_START_FROM_SERVED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed.py::start_from_served_enabled, read per D pack (build_tf) on the worker",
