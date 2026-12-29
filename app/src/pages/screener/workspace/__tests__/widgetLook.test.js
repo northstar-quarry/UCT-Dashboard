@@ -38,6 +38,14 @@ test('where a narrow widget takes the room for its screen\'s name from is still 
   for (const hook of asked) expect(src('charts/WidgetHeader.jsx'), hook).toContain(hook)
 })
 
+// In the columns panel the name over a column wraps to a second line where there is no room for it, and the row shows one line.
+test('a column\'s full name has the row of the columns panel before its short one', () => {
+  const css = readFileSync(resolve(globalThis.process.cwd(), 'src/pages/screener/workspace/Table.module.css'), 'utf8')
+  const rule = name => new RegExp(`\\n\\.${name} \\{([^}]*)\\}`).exec(css)[1]
+  for (const part of ['flex-wrap: wrap;', 'gap: 12px 9px;', 'height: var(--row);', 'overflow: hidden;']) expect(rule('pick')).toContain(part)
+  expect(rule('pick label')).toContain('min-height: calc(var(--row) - 6px);')
+})
+
 describe('what a list draws beside each stock', () => {
   it('logos, and a trend line where a stock takes one line, until the member says otherwise', () => {
     expect([undefined, { rows: 'line' }, { rows: 'two' }].map(o => [showsIn('logos', o), showsIn('spark', o)])).toEqual([[true, true], [true, true], [true, false]])

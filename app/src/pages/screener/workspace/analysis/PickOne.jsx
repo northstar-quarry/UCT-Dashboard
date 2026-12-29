@@ -10,7 +10,7 @@ import table from '../Table.module.css'
 import { STATS, typeFor } from './asks'
 import css from './Analysis.module.css'
 
-const SIZE = { width: 300, height: 420 }
+const SIZE = { width: 370, height: 420 } // the longest field name fits
 
 /** `groups`: [{ key, label, items: [{ key, label, hint }] }]. `head`, `foot`: what stands above and under the list, given
  *  `close`. `note`: said in place of the list. */

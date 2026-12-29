@@ -62,6 +62,18 @@ describe('the Chat card of the program drawn on the chart', () => {
     expect(chat[0].chart).toBe(CHART)
   })
 
+  it('⭐ (2026-12-29) a program the chart did not draw: the card does not say "drawn", and gives the reason', async () => {
+    const STOP = 'It is not drawn: it reads the 60-minute timeframe, and this chart\'s bars are a day or longer.'
+    asked.answer = () => ({ pending: false, notes: [STOP], notDrawn: true })
+    mount()
+    await start()
+    await waitFor(() => expect(note()).toBeTruthy(), { timeout: 5000 })
+    const card = screen.getByTestId('create-indicator-standin')
+    expect(note().textContent).toBe(STOP)
+    expect(card.textContent).not.toContain('It is drawn on your chart now')
+    expect(screen.getByTestId('create-indicator-standin-drawn').textContent).toBe('This chart does not draw it: the reason is below. Nothing is added until you say so.')
+  })
+
   it('⛔ CONTROL: a program the chart reads in full has no such note', async () => {
     mount()
     await start()

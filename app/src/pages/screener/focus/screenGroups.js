@@ -18,6 +18,8 @@ const BY_LABEL = Object.fromEntries(GROUPS.map(g => [g.label.toLowerCase(), g.ke
 export const FALLBACK_GROUP = {
   starter_uct_50: 'momentum',
   starter_on_several_lists: 'momentum',
+  starter_strongest_groups: 'momentum',
+  starter_on_their_own: 'momentum',
   starter_momentum_leaders: 'momentum',
   starter_pullback_20ema: 'momentum',
   starter_power_play: 'momentum',

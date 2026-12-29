@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (872)
+## Member session reads (873)
 
 ### Limits
 
@@ -866,6 +866,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/screener/layout-gallery` | paid | screener | boards=False, kind |
 | GET | `/api/screener/meta` | paid | screener |  |
 | GET | `/api/screener/methodology` | paid | screener | column |
+| GET | `/api/screener/on-lists` | paid | screener |  |
 | GET | `/api/screener/row/{ticker}` | paid | screener | {ticker}, columns |
 | GET | `/api/screener/rows` | paid | screener | tickers, columns |
 | GET | `/api/screener/rs-alerts` | paid | screener |  |

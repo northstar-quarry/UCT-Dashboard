@@ -6,8 +6,8 @@
       "id": "CRN-1",
       "mutant": "the Chat card of the program on the chart never asks what the chart could not give it",
       "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
-      "from": "          {live && typeof js.source === 'string' && <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} />}\n",
-      "to": "",
+      "from": "            ? <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} line={liveLine} />",
+      "to": "            ? <p className={styles.replyNote}>{liveLine}</p>",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.chatReadNotes.test.jsx --maxWorkers=2",
       "expectRed": "says what the chart could not give it"
     },
@@ -15,8 +15,8 @@
       "id": "CRN-2",
       "mutant": "the Chat card is handed no asker",
       "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
-      "from": "<ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} />",
-      "to": "<ScriptReadNotes source={js.source} readNotes={null} />",
+      "from": "<ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} line={liveLine} />",
+      "to": "<ScriptReadNotes source={js.source} readNotes={null} line={liveLine} />",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.chatReadNotes.test.jsx --maxWorkers=2",
       "expectRed": "says what the chart could not give it"
     },
@@ -60,8 +60,8 @@
       "id": "CRN-7",
       "mutant": "the note box draws empty where there is nothing to say",
       "file": "app/src/components/chart/builder/studio/ScriptReadNotes.jsx",
-      "from": "  if (!notes.length) return null\n",
-      "to": "",
+      "from": "      {notes.length > 0 && (\n",
+      "to": "      {true && (\n",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
       "expectRed": "nothing to say draws nothing"
     }

@@ -220,6 +220,8 @@ EXEMPT: dict[str, str] = {
     "screen_alert_subs": "not-a-saved-object: an alert subscription, managed from its screen",
     "spec_alert_subs": "not-a-saved-object: a standing alert on a screen, managed from that screen",
     "user_alerts": "not-a-saved-object: a delivered alert (bell row), not saved work",
+    "alert_sounds": "not-a-saved-object: a member's own alert sound is picked in an alert's form and played by it, "
+                    "never opened by URL",
     "voice_documents": "not-a-saved-object: a voice-assistant document, not opened by URL",
     "floor_attachments": "not-a-saved-object: an attachment belongs to its Floor post",
     "client_errors": "not-a-saved-object: an error report, not member work",

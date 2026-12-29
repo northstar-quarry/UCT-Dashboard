@@ -12,7 +12,7 @@ import { MAX_COLUMNS, cleanColumns, columnGroups, moveColumn } from '../focus/ta
 import focus from '../focus/FocusScreener.module.css'
 import css from './Table.module.css'
 
-const WIDTH = 320
+const WIDTH = 370 // the longest column name fits
 
 /** `own`: these columns were chosen (by the member, or saved with the screen); null: they follow the screen. `btn`: the button that opens it;
  *  `drawn: false` when that button is not here but on the list's headings (LineHead.jsx). `setup`: whether the setup's words show. */

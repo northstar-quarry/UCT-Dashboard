@@ -8,6 +8,30 @@ import { columnErrors } from '../astColumns.js'
 import { scriptColumnKeysOf } from './scriptDrawings.js'
 
 const ASK = 'Open it in Create Indicator and ask for a fix'
+// ⭐ (2026-12-29) A READ OF A TIMEFRAME THIS CHART'S BARS CANNOT BE MADE INTO, in a member's words. The run's message ends
+// on the engine's own clause (`interpret.js::intradayHtfRefusal`, the one decision); each is read here by its fixed
+// words and said as a table's column says it (the server's `alert_user_series.script_lower_timeframe_why`).
+// ⛔ scriptStops.test.js feeds these the engine's OWN clauses: a reworded clause turns that test red, never this silent.
+const SHORTER = 'shorter bars cannot be made out of longer ones'
+const reads = (code) => `it reads the ${code}-minute timeframe (\`bar.tf('${code}', ...)\`)`
+const TIMEFRAME_CLAUSES = Object.freeze([
+  [/'(\d+)' minutes is read from an intraday chart's own bars only/,
+    (m) => `${reads(m[1])}, and this chart's bars are a day or longer: ${SHORTER}. It draws on a chart below ${m[1]} minutes`],
+  [/'(\d+)' minutes is not above this '(\d+)' minute chart/,
+    (m) => (Number(m[1]) < Number(m[2])
+      ? `${reads(m[1])}, and this chart's bars are ${m[2]} minutes: ${SHORTER}. It draws on a chart below ${m[1]} minutes` : null)],
+  [/'(\d+)' minutes is not a whole number of this chart's '(\d+)' minute bars/,
+    (m) => `${reads(m[1])}, and this chart's ${m[2]}-minute bars do not fit into it evenly. It draws on a chart whose minutes divide ${m[1]}`],
+])
+/** The member's sentence for a timeframe refusal's message, or the message itself where no clause is known. */
+export function timeframeStopWords(message) {
+  for (const [re, say] of TIMEFRAME_CLAUSES) {
+    const m = re.exec(String(message || ''))
+    const said = m ? say(m) : null
+    if (said) return said
+  }
+  return message
+}
 const SAID = Object.freeze({
   'script:deadline': () => 'it was stopped because it ran too long on this computer. Reload the page to try again; if it keeps '
     + 'stopping, open it in Create Indicator and ask for a faster version',
@@ -18,6 +42,7 @@ const SAID = Object.freeze({
   'script:syntax': (m) => `its code has a mistake and cannot run (${m}). ${ASK}`,
   'script:runtime': (m) => `its code stopped with an error (${m}). ${ASK}`,
   'script:output-missing': (m) => `${m}. ${ASK}`,
+  'interpret:timeframe': (m) => timeframeStopWords(m),
   'script:sandbox-unavailable': () => 'UCT could not start the part that runs JavaScript indicators. Reload the page to try again',
 })
 const clean = (m) => String(m || 'no reason was given').trim().replace(/[.\s]+$/, '')

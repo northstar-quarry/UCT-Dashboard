@@ -5755,6 +5755,14 @@
     {
       "limit": "600/minute",
       "method": "GET",
+      "params": "",
+      "path": "/api/screener/on-lists",
+      "rate_limit_family": "screener",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
       "params": "{ticker}, columns",
       "path": "/api/screener/row/{ticker}",
       "rate_limit_family": "screener",
