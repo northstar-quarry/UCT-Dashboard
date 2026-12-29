@@ -401,6 +401,13 @@ def follow(seen: dict) -> None:
                   at=float("inf"))
 
 
+def kept_sessions() -> set:
+    """The sessions whose current copy is a night's own rows; every other one was rebuilt from history. As fresh as
+    `available_sessions()`."""
+    available_sessions()
+    return _AVAIL.get("kept") or set()
+
+
 def forget(session: int) -> None:
     """Drop a session from memory and the local disk copy (a newer copy was published)."""
     with _LOAD_LOCK:
@@ -521,14 +528,18 @@ def available_sessions(force: bool = False) -> list:
         return _AVAIL["sessions"]
     keys = set()
     at_map = {}
+    writer = {}
     for src in INDEX_KEYS:
         for k, meta in read_index(src).items():
             keys.add(int(k))
             try:
-                at_map[int(k)] = max(at_map.get(int(k), 0.0), float((meta or {}).get("at") or 0.0))
+                at = float((meta or {}).get("at") or 0.0)
             except (TypeError, ValueError):
-                pass
+                continue
+            if at >= at_map.get(int(k), 0.0):
+                at_map[int(k)], writer[int(k)] = at, src
     _AVAIL["at_map"] = at_map
+    _AVAIL["kept"] = {k for k, src in writer.items() if src == "nightly"}
     try:
         for name in os.listdir(cache_dir()):
             if name.endswith(".bin") and name[:-4].isdigit():

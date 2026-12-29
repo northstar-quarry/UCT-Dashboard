@@ -97,13 +97,14 @@ def _recounted(session: int, sess, statics: dict, closes) -> dict:
     odd = [t for t, k, filed, x in zip(sess.tickers, known, of_the_filing, times)
            if filed and x > (1.0 if RECEIPT in k else MISFILED / 10)]
     charted = closes(odd, [session]) if odd else {}
-    out = {}
-    for t in odd:
-        close, value = charted.get((t, session)), sess.value("market_cap", t)
-        x = value / close / statics[t][SHARES] if close else 0.0
-        if RECEIPT in statics[t]:
-            if x > TWO_FOR_ONE:
-                out[t] = value / x
-        elif x > MISFILED:
-            out[t] = value / 1000.0 ** round(math.log(x, 1000.0))
-    return out
+    out = {t: recounted(sess.value("market_cap", t), charted.get((t, session)), statics[t]) for t in odd}
+    return {t: value for t, value in out.items() if value is not None}
+
+
+def recounted(value, close, known: dict):
+    """A past day's market value on the listed share's own count, where `value` rests on another one; None where it stands.
+    `close`: the chart's, on today's shares, like the count in `known` (`facts`)."""
+    x = value / close / known[SHARES] if close else 0.0
+    if RECEIPT in known:
+        return value / x if x > TWO_FOR_ONE else None
+    return value / 1000.0 ** round(math.log(x, 1000.0)) if x > MISFILED else None

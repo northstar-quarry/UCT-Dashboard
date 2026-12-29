@@ -1,6 +1,6 @@
 // METR's pure half (no React): the choice, the question asked of the server, and what the picture and the table show.
 //   GET /api/screener/history                                           the metrics held and the day each begins
-//   GET /api/screener/history/{key}?symbols=NVDA,AMD&span=5Y&group=industry   { dates, series, group, begins, weekly }
+//   GET /api/screener/history/{key}?symbols=NVDA,AMD&span=5Y&group=industry   { dates, series, group, begins, weekly, notes }
 // Every number is the Screener's own for that day, written with the Screener's own format (columnDefs).
 //
 // ⛔ A MISSING VALUE IS A BREAK, NEVER 0. ⛔ A METRIC WHOSE HISTORY STARTS LATE SAYS WHEN.
@@ -116,6 +116,7 @@ export function metrView(body, { key }) {
   const newest = Math.max(-1, ...lines.map((l) => l.values.findLastIndex(fin)))
   return {
     dates, xs, rows, chart, scale, height: HEIGHT, zero, range, weekly: !!body.weekly, begins: body.begins || null, groupInfo: g,
+    notes: (Array.isArray(body.notes) ? body.notes : []).filter((n) => typeof n === 'string'),
     newest: newest >= 0 ? dates[newest] : null, silent: rows.filter((r) => r.symbol && !r.count).map((r) => r.symbol),
   }
 }
