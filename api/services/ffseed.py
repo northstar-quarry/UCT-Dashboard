@@ -1383,6 +1383,41 @@ def set_totals(stats: dict, symbols: int) -> None:
     stats["tail_share"] = (stats["reach_last"] / traded) if traded > 0 else 0.0
 
 
+#: (2026-12-29) A PRICE PAST THE STORE'S GRAIN IS PACKED AT THE GRAIN (ffseed_format `at_grain`: which ones, and why no candle
+#: moves). Before, one such row kept the ticker out of the timeframe (`off_grain`: GE, DHR, IP, KMB had no daily copy).
+#: Read per build, on the worker and on bars-api (wm_served). "0": refused as before.
+ROUND_TO_GRAIN_ENV = "FFSEED_ROUND_TO_GRAIN"
+
+
+def round_to_grain() -> bool:
+    return os.environ.get(ROUND_TO_GRAIN_ENV, "1").strip() != "0"
+
+
+def compared_from(tf: str, bars: List[dict]):
+    """The `t` of the oldest of `bars` the server's first answer reaches (its newest 600 rows on D / W / M), or None: every
+    bar is compared (an intraday pack is no deeper than that answer)."""
+    n = {"D": FIRST_PAINT_READ["D"], "W": WM_TAIL_READ, "M": WM_TAIL_READ}.get(tf)
+    return bars[-n]["t"] if n and len(bars) > n else None
+
+
+def _note_grained(grained: Optional[Dict[str, list]], key: str, stats: Optional[dict]) -> None:
+    """Add the series `stats` packed at the grain ([(symbol, its bars that changed, the largest change)]) under pack `key`."""
+    got = (stats or {}).get("grained_names")
+    if grained is not None and got:
+        grained[key] = list(got)
+
+
+def _say_grained(bid: str, grained: Dict[str, list]) -> None:
+    """The build's one line on it: per pack, the symbols (the first 40) and their bars; the largest change of all."""
+    if not grained:
+        return
+    log.warning("[ffseed] build=%s: %d series hold prices past the store's grain and are packed at the grain (%s), largest "
+                "change %.7f: %s", bid, sum(len(v) for v in grained.values()), ROUND_TO_GRAIN_ENV,
+                max(most for v in grained.values() for _s, _n, most in v),
+                "; ".join(f"{key}: " + ", ".join(f"{s} {n}" for s, n, _m in sorted(v)[:40])
+                          + (f" and {len(v) - 40} more" if len(v) > 40 else "") for key, v in sorted(grained.items())))
+
+
 def _counted(symbols: Iterable[str], stats: dict, out: dict):
     """Yield `symbols`; `out[symbol]` = what it added to the counts of `stats`: {("stale", None): 1} or, for a nested
     counter, {("underived_why", reason): 1}. `move_counts` takes one back or adds it (ffseed_parallel's splice)."""
@@ -1472,9 +1507,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
     full = wm or (tf == "D" and daily_is_full(n))
-    pb = fmt.PackBuilder(tf, asof=asof.isoformat(), build=build, depth=n, comp=comp, whole=full)
+    grain = round_to_grain()
+    pb = fmt.PackBuilder(tf, asof=asof.isoformat(), build=build, depth=n, comp=comp, whole=full, to_grain=grain)
     stats = {"no_bars": 0, "stale": 0, "old_grid": 0, "inexact": 0, "error": 0, "short": 0, "bars": 0,
              "incomplete": 0, "reach_last": 0}
+    if grain:
+        stats["grained"] = 0
+        stats["grained_names"] = []                 # [(symbol, bars that changed, the largest change)] (`_say_grained`)
     if full:
         stats["partial"] = 0
     if (whole_proof is None and tf == "D" and full and complete is None and read is store_read
@@ -1667,7 +1706,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         _e0 = time.perf_counter()
         try:
             try:
-                facts = pb.add_served(sym, bars)
+                facts = pb.add_served(sym, bars, compared_from(tf, bars))
             except fmt.InexactError:
                 # (2026-12-10) HUGE OLD PRICES (NUWE, TOPS, UVXY ...: reverse splits): the daily is packed from the first
                 # bar the rest of it can be held exactly with, and named PARTIAL, as a symbol that filled the depth is:
@@ -1680,9 +1719,10 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                          sym, len(bars) - len(kept), len(bars))
                 bars, whole = kept, False
                 stats["shortened"] = stats.get("shortened", 0) + 1
-                facts = pb.add_served(sym, bars)
+                facts = pb.add_served(sym, bars, compared_from(tf, bars))
         except fmt.OffGrainError as exc:
-            # (2026-12-13) a price past the store's grain: never in a pack, the server answers it (ffseed_format doc)
+            # (2026-12-13) a price past the store's grain that may not be rounded (2026-12-29: ffseed_format `at_grain`):
+            # never in a pack, the server answers it
             log.warning("[ffseed] %s tf=%s left out: %s", sym, tf, exc)
             stats["off_grain"] = stats.get("off_grain", 0) + 1
             continue
@@ -1692,6 +1732,9 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             continue
         finally:
             t_enc += time.perf_counter() - _e0
+        if sym in pb.grained:
+            stats["grained"] += 1
+            stats["grained_names"].append((str(sym).upper(), *pb.grained[sym]))
         stats["bars"] += facts["bars"]
         if tal is not None and sym in tally:
             tal["symbols"] += 1
@@ -2067,6 +2110,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     refused: Dict[str, dict] = {}
     packed: set = set()                 # every symbol a 5m / 15m / 30m / 60m pack of this build holds (see `absent`)
     basis: Dict[str, set] = {}          # (2026-12-15) symbol -> the intraday timeframes it was left out of as `basis`
+    grained: Dict[str, list] = {}       # (2026-12-29) pack -> its series packed at the store's grain (`_say_grained`)
     # SERVED DELISTED (2026-12-09, `_served_delisted`): never in an intraday pack (1m / 5m / 15m / 30m / 60m)
     dead = _served_delisted(served_delisted, list(symbols) + list(ext_syms), trades_after)
     if dead:
@@ -2128,11 +2172,12 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
             run = None
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
-                    on_ext, refuse_wm, basis, run)
+                    on_ext, refuse_wm, basis, run, grained)
     finally:
         pool.finish()
         if run is not None:
             run.close()
+    _say_grained(bid, grained)
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
     # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)
@@ -2148,12 +2193,14 @@ def _note_basis(basis: Optional[Dict[str, set]], tf: str, stats: Optional[dict])
 
 
 def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
-                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None) -> None:
+                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None,
+                grained: Optional[Dict[str, list]] = None) -> None:
     """`build`'s pack loop, in the serial build's order (see `build`). `basis` (when given) collects the symbols each
     intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish.
     `served` (an `ffseed_served.Run`, or None): each main pack that is fit to publish, and each ext pack beside it,
     passes its `apply` before it is named, uploaded or diffed (the run takes only the packs FFSEED_SERVED_PACKS names:
-    every other comes back as it went in); the W / M packs never do."""
+    every other comes back as it went in); the W / M packs never do. `grained` (when given) collects each pack's series
+    packed at the store's grain (`_note_grained`)."""
     for tf in tfs:
         t0 = time.time()
         if tf in WM_TFS:
@@ -2163,6 +2210,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             wst: Optional[dict] = None
             try:
                 data, wst, _ = pool.get(tf)
+                _note_grained(grained, tf, wst)
                 floor = floor_for(tf) if min_symbols is None else min_symbols
                 why = unfit(tf, wst, floor)
                 if why is not None:
@@ -2191,6 +2239,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
         if add:
             packed |= add
         _note_basis(basis, tf, stats)
+        _note_grained(grained, tf, stats)
         ask_history(tf, stats)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
@@ -2242,6 +2291,7 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             if xadd:
                 packed |= xadd
             _note_basis(basis, tf, xstats)
+            _note_grained(grained, f"{EXT_DIR}/{tf}", xstats)
             ask_history(tf, xstats)
             if xstats["symbols"] > 0:
                 if served is not None:
@@ -3212,6 +3262,56 @@ def nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None)
         _building.clear()
 
 
+#: (2026-12-29) THE NIGHT PASSES A BUILD LOOKS AT ONCE (`_nightly`: each module's `before_build`): (its switch as the line
+#: names it, the module, its mode, is it still owed for the night?). A name the code does not have is passed over.
+_NIGHT_PASSES = (
+    ("BARS_REGRAIN", "bars_regrain", lambda m: m.mode(), lambda m, n: m._owed(n)),
+    ("BARS_D_BASIS_SERVED", "bars_d_basis_served", lambda m: m.mode(), None),
+    ("BARS_D_BASIS_REPAIR", "bars_d_basis_repair", lambda m: m.mode(), lambda m, n: m._owed(n)),
+    ("BARS_WM_BASIS_REPAIR", "wm_basis_repair", lambda m: m.mode("basis"), lambda m, n: m._owed("basis", n)),
+    ("BARS_REGRAIN_HELD", "wm_basis_repair", lambda m: m.mode("held"), lambda m, n: m._owed("held", n)),
+    ("BARS_PRECISION_HEAL_INTRADAY", "intraday_precision_heal", lambda m: m.mode(), lambda m, n: m._owed(n)),
+    ("BARS_JUNK_REMOVE_WORKER", "bars_junk_remove", lambda m: m.mode("worker"), lambda m, n: m._owed(n, "worker")
+     and m._load_state("worker").get("last_night") != n),     # (owed again after a slice: that night it did run)
+    # (a label, not the bare name: code that names this switch exactly is a reader of it, and only two may be, test_bars_derive_peer)
+    ("BARS_DERIVE_FROM_BASE backfill", "bars_derive_backfill", lambda m: m.mode(), lambda m, n: m._owed(n)),
+)
+
+
+def _passes_not_run(asof: date, now: Optional[datetime] = None) -> List[str]:
+    """(2026-12-29) `SWITCH=mode` of every ARMED night pass (dry or on) that is still owed after the one look `_nightly` gave
+    it, and one line naming them, the hour and the hours they may run in. WHY: they run only while `bars_vendor_check.
+    _must_stop` is false, which on a trading day begins BARS_LIVE_SETTLE_AFTER_MIN (30) minutes after the 20:00 ET close,
+    and the build looks from 20:15 ET (BUILD_AFTER_MIN): from 12-22 to 12-29 every one of them was turned away on each
+    normal night and nothing said so. Reads only; never raises."""
+    import importlib
+    night, out = int(asof.strftime("%Y%m%d")), []
+    try:
+        from api.services import bars_fetch, bars_live_store, bars_vendor_check
+        et = (now or datetime.now(ET)).astimezone(ET)
+        shut = bool(bars_vendor_check._must_stop(et))
+        for switch, name, mode, owed in _NIGHT_PASSES:
+            try:
+                m = importlib.import_module(f"api.services.{name}")
+                how = mode(m)
+                if how != "off" and (owed(m, night) if owed is not None else shut):
+                    out.append(f"{switch}={how}")
+            except Exception:  # noqa: BLE001 - a pass that cannot be asked is not named
+                continue
+        if out:
+            opens = 20 * 60
+            if bars_fetch._is_trading_day_ymd(et):
+                opens = max(opens, bars_fetch._ext_close_minutes(int(et.strftime("%Y%m%d")))
+                            + bars_live_store.SETTLE_AFTER_CLOSE_MIN)
+            log.warning("[ffseed] as-of %s: %d armed night pass(es) did NOT run before this build, looked at once at %s ET "
+                        "(%s): %s", asof, len(out), et.strftime("%H:%M"),
+                        f"outside their hours, {opens // 60:02d}:{opens % 60:02d} to 04:00 ET, or beside a split run or the "
+                        "night fill" if shut else "inside their hours: refused or failed, see their own lines", ", ".join(out))
+    except Exception:  # noqa: BLE001 - a line, never a reason for a build not to run
+        log.exception("[ffseed] the night passes that did not run could not be listed")
+    return out
+
+
 def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None) -> dict:
     """One session's build: the long-tail 1m pass, the intraday completion pass (5m / 15m fetched,
     30m / 60m derived: `ffseed_intraday`), the build and publish, the marker, then the 1m retention.
@@ -3240,6 +3340,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
+    _passes_not_run(asof)              # an armed pass the clock turned away is said, by name and hour
     # (2026-12-23, FFSEED_D_FIRST, off by default) THE SESSION'S DAILY FIRST: once bars-api's own daily of the session is
     # final, the D pack is built and published BEFORE the hours of intraday passes below, so every device's daily copy is
     # fresh from ~20:30 ET instead of from this build's publish. Never raises; on any doubt it publishes nothing.
