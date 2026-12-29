@@ -1,7 +1,7 @@
 // Every window of the Journal is one kind of window: the member's theme, a 12px panel with one outline, a square close button
 // that lights up, and menus of the same theme (2026-12). It had been six, one of them dark in every theme.
 import { afterEach, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -35,4 +35,32 @@ it('that look is made of the theme\'s own colours only, with a visible edge and 
   expect(panel).toMatch(/color: var\(--set-text\);/)
   expect(css).toMatch(/data-sheet-variant='modal'\] > :global\(\[data-sheet-panel\]\) \{ border-radius: 12px; \}/)
   expect(css).toMatch(/box-shadow: var\(--set-shadow-window\);/)
+})
+
+// Three kinds of tick box stood side by side, the browser's own white one on the dark pages among them.
+it('tick boxes and radios are drawn, in the theme\'s colours, on every page and in every window; never gold', () => {
+  for (const kind of ['checkbox', 'radio']) {
+    const at = `:global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='${kind}']))`
+    const rule = css.split('}').find((r) => r.split('{')[0].trim() === at)?.split('{')[1] || ''
+    expect([kind, /(?:^|\s)appearance: none;/.test(rule), /border: 0;/.test(rule)]).toEqual([kind, true, true])
+  }
+  const boxes = css.slice(css.indexOf("input[type='radio']"))
+  expect(boxes).not.toMatch(/--ut-gold/)
+  expect(boxes).toMatch(/:checked, :indeterminate\)\)\)::before \{ background: var\(--set-selected\); \}/)
+  expect(boxes).toMatch(/background: var\(--set-bright\);[^}]*mask:/)
+  // the ring of an empty one is the edge a field has
+  expect(boxes.match(/inset 0 0 0 1\.5px var\(--field-edge\)/g)).toHaveLength(2)
+})
+
+// "Saved" was said behind the window it was about on a phone.
+it('a message stands over every window and every list of the Journal', () => {
+  const dir = join(globalThis.process.cwd(), 'src/pages/journal-2-0')
+  const layers = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith('.css') && e.name !== 'Toast.module.css')
+    .flatMap((e) => [...readFileSync(join(e.parentPath, e.name), 'utf8').matchAll(/z-index: *(\d+)/g)].map((m) => Number(m[1])))
+  const form = Number(/zIndex=\{(\d+)\}/.exec(readFileSync(join(dir, 'components/formParts.jsx'), 'utf8'))[1])
+  const toast = Number(/z-index: *(\d+)/.exec(readFileSync(join(dir, 'components/Toast.module.css'), 'utf8'))[1])
+  expect(layers.length).toBeGreaterThan(20)
+  expect(form).toBeGreaterThan(1000)
+  expect(toast).toBeGreaterThan(Math.max(form, ...layers))
 })

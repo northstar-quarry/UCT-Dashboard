@@ -1,6 +1,8 @@
 // A style that names a colour or a size nobody gives is a bug no theme can mend: with a fallback the fallback is drawn in every
 // theme, without one the whole line is thrown away (a border with no colour, a menu with no ground). Several such names were behind
-// the Journal's wrong colours (2026-12). None in the Journal; and nowhere in the app without a fallback.
+// wrong colours in the Journal and on the chart's menus (2026-12). Nowhere in the app without a fallback; in the Journal never.
+// It fails? Give the name in a stylesheet (or as a style's key, or through setProperty), or use one that exists (styles/tokens.css,
+// styles/signature.css).
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
