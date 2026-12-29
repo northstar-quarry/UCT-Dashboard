@@ -3,12 +3,13 @@
 
 /** What a row says about its group (`groupOf` reads them). */
 export const GROUP_FIELDS = ['group_name', 'group_chg_1d', 'group_n', 'group_up', 'group_down']
-/** The order that puts each group's stocks together: its place among the groups rising together. */
-export const BY_GROUP = 'group_place_1d'
-export const inGroups = (sort, rank) => !rank && sort?.key === BY_GROUP
-/** What a row stands under in that order. The stocks after the last rising group are each of another one: they share a heading. */
-export const APART = 'Not in a rising group'
-export const headOf = row => (row[BY_GROUP] ? row.group_name : APART)
+/** The orders that stand a list under its groups (the server's IN_GROUPS), and the one heading of the stocks at their end: they
+ *  have no group, or it is not one of those rising together. */
+const APART = { group_chg_1d: 'No group', group_place_1d: 'Not in a rising group' }
+/** The order's key when a list is in one of them, else null. */
+export const inGroups = (sort, rank) => (!rank && APART[sort?.key] ? sort.key : null)
+/** { name, group } a row stands under in the order `by`; `group` as `groupOf`. */
+export const headOf = (row, by) => (Number.isFinite(row[by]) ? { name: row.group_name, group: groupOf(row) } : { name: APART[by], group: null })
 
 /** { name, chg, said: "5 of 5 down" }, or null for a stock without a group. */
 export function groupOf(row) {

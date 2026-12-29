@@ -225,12 +225,17 @@ def test_the_rule_on_the_name_keeps_or_leaves_out_whole_groups():
             _scan([{"key": "group_name", **bad}])
 
 
-def test_in_the_order_of_the_groups_each_goes_from_its_strongest_stock_down():
-    ask = {"filters": [], "columns": ["price"], "page_size": 500}
-    for way, want in (("asc", "OC OB OA CC CB CA CD"), ("desc", "CC CB CA CD OC OB OA")):
-        assert " ".join(r["ticker"] for r in query.run_scan({**ask, "sort": {"key": "group_place_1d", "dir": way}})["rows"][:7]) == want
-    named = {"key": "group_place_1d", "dir": "asc", "then": {"key": "ticker", "dir": "asc"}}
-    assert " ".join(r["ticker"] for r in query.run_scan({**ask, "sort": named})["rows"][:7]) == "OA OB OC CA CB CC CD", "a second order of the member's own stays"
+def test_in_the_order_of_the_groups_each_stays_together_from_its_strongest_stock_down():
+    sdb.upsert_rows([_row("TA", 5.0, "Twin"), _row("TB", 4.0, "Twin"), _row("TC", 9.0, "Twin")])      # moves exactly as Oil does
+    its_group.forget()
+
+    def order(**sort):
+        spec = {"filters": [{"key": "group_name", "op": "in", "values": ["Oil", "Twin", "Chips"]}], "columns": ["price"], "page_size": 500, "sort": sort}
+        return " ".join(r["ticker"] for r in query.run_scan(spec)["rows"])
+    assert order(key="group_chg_1d", dir="desc") == "OC OB OA TC TA TB CC CB CA CD"
+    assert order(key="group_chg_1d", dir="asc") == "CC CB CA CD OC OB OA TC TA TB"
+    assert order(key="group_place_1d", dir="asc") == "OC OB OA TC TA TB CC CB CA CD"
+    assert order(key="group_chg_1d", dir="desc", then={"key": "ticker", "dir": "asc"}) == "OA OB OC TA TB TC CA CB CC CD", "a second order of the member's own stays"
 
 
 def test_it_can_sort_and_a_stock_without_a_group_comes_last_either_way():
@@ -354,7 +359,7 @@ def _js(name):
 def test_the_page_opens_a_group_with_the_stocks_it_is_measured_on():
     """Its name on a stock's card opens `groupSpec`: with other floors that list would not be the "5 of 5" it was pressed for."""
     assert _js("COUNTS") == [dict(r) for r in its_group.COUNTS]
-    assert set(_js("GROUP_FIELDS")) <= its_group.COLUMNS and _js("BY_GROUP") in its_group.COLUMNS
+    assert set(_js("GROUP_FIELDS")) <= its_group.COLUMNS and tuple(_js("APART")) == its_group.IN_GROUPS
 
 
 def test_the_two_lists_find_what_they_say():

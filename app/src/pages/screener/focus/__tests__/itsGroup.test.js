@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { APART, groupOf, groupSpec, headOf, inGroups } from '../itsGroup'
+import { groupOf, groupSpec, headOf, inGroups } from '../itsGroup'
 
 const row = { group_name: 'Shipping', group_chg_1d: 1.46, group_n: 22, group_up: 20, group_down: 1 }
 test('a group says which way it moves, and how many of its stocks go that way', () => {
@@ -10,15 +10,17 @@ test('a group says which way it moves, and how many of its stocks go that way', 
 test('a stock without one, or a list that did not ask, says nothing', () => {
   for (const r of [null, undefined, {}, { ...row, group_name: null }, { ...row, group_chg_1d: null }, { ...row, group_n: 0 }, { group_name: 'Shipping' }]) expect(groupOf(r)).toBeNull()
 })
-test('only the order of the groups puts their stocks together, and a ranked list has an order of its own', () => {
-  expect(inGroups({ key: 'group_place_1d', dir: 'asc' }, null)).toBe(true)
-  expect(inGroups({ key: 'group_chg_1d', dir: 'desc' }, null)).toBe(false) // two groups can move the same
-  expect(inGroups({ key: 'group_place_1d', dir: 'asc' }, { criteria: [{ key: 'rs_rank' }] })).toBe(false)
-  expect(inGroups(undefined, undefined)).toBe(false)
+test('two orders put the stocks of a group together, and a ranked list has an order of its own', () => {
+  expect(['group_chg_1d', 'group_place_1d', 'group_up_pct', 'vs_group_1d', 'chg_pct_1d'].map(key => inGroups({ key, dir: 'desc' }, null))).toEqual(['group_chg_1d', 'group_place_1d', null, null, null])
+  expect(inGroups({ key: 'group_place_1d', dir: 'asc' }, { criteria: [{ key: 'rs_rank' }] })).toBeNull()
+  expect(inGroups(undefined, undefined)).toBeNull()
 })
-test('in that order a stock stands under its group while that has a place, and under one heading with the others when not', () => {
-  expect(headOf({ ...row, group_place_1d: 3 })).toBe('Shipping')
-  expect([{ ...row, group_place_1d: null }, { ...row, group_name: null, group_place_1d: null }, {}].map(headOf)).toEqual([APART, APART, APART])
+test('there a stock stands under its group, and the ones at the end under one heading that says why', () => {
+  const up = { ...row, group_place_1d: 3 }, flat = { ...row, group_place_1d: null }, none = { group_name: null, group_chg_1d: null, group_place_1d: null }
+  expect([up, flat, none].map(r => headOf(r, 'group_place_1d').name)).toEqual(['Shipping', 'Not in a rising group', 'Not in a rising group'])
+  expect([up, flat, none].map(r => headOf(r, 'group_chg_1d').name)).toEqual(['Shipping', 'Shipping', 'No group'])
+  expect(headOf(up, 'group_place_1d').group).toEqual(groupOf(up))
+  expect(headOf(flat, 'group_place_1d').group, 'one group does not speak for the rest').toBeNull()
 })
 test('two groups opened one after the other are two screens', () => {
   expect(groupSpec('Shipping').filters[0]).toEqual({ key: 'group_name', op: 'in', values: ['Shipping'] })

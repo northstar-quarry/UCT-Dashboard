@@ -1945,7 +1945,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     then = _then_sort(sort, known)
     if then is not None and then[0] == sort_key:
         then = None                 # the same column twice orders nothing further
-    if then is None and sort_key == its_group.PLACE:
+    if then is None and sort_key in its_group.IN_GROUPS:
         then = ("chg_pct_1d", "DESC")
     page = max(int(spec.get("page", 1)), 1)
     page_size = min(max(int(spec.get("page_size", 50)), 1), _MAX_PAGE)
@@ -2052,6 +2052,8 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # none, `then_sql` is empty and this is the statement it always was.
         then_sql = (f", {_sort_expr(shown, then[0])} {then[1]} NULLS LAST"
                     if then else "")
+        if sort_key in its_group.IN_GROUPS:
+            then_sql = f", {shown.col_expr('group_name')} ASC{then_sql}"
         tiebreak = ("" if "ticker" in (sort_key, then[0] if then else None)
                     else f", {overlay.col_expr('ticker')} ASC")
         sql = (f"SELECT {select_sql} FROM {shown.from_sql()}{where} "

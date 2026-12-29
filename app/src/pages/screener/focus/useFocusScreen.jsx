@@ -61,7 +61,7 @@ import {
   saveFrozenList, saveStandingAlert, saveToNotebook,
 } from './focusActions'
 import { countFilters, joinScans, ownOf } from './ownRules'
-import { BY_GROUP, GROUP_FIELDS, inGroups } from './itsGroup'
+import { GROUP_FIELDS, inGroups } from './itsGroup'
 import styles from './FocusScreener.module.css'
 
 // Every column the list, the chart header and the setup line read. Each must be a
@@ -146,7 +146,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
   const askGroups = inGroups(s.sort, s.rank)
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters, s.rank), ...factColumns(rowFact(s.filters)), ...(askGroups ? [...GROUP_FIELDS, BY_GROUP] : []), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, s.rank, askGroups, rsCols, tableKeys])
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters, s.rank), ...factColumns(rowFact(s.filters)), ...(askGroups ? [...GROUP_FIELDS, askGroups] : []), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, s.rank, askGroups, rsCols, tableKeys])
   const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
   const partKey = part ? JSON.stringify(part) : ''
   // Rows already loaded do not hold a column asked for now, so the list is read again from its first page. So it is

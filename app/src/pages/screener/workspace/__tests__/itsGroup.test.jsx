@@ -121,26 +121,38 @@ describe('the list in the order of the groups', () => {
     expect(within(screen.getByLabelText('Screen results')).getByText('+2.0%').className).toMatch(/up/)
     expect(scanBodies().at(-1).columns).toEqual(expect.arrayContaining(GROUP_FIELDS))
   })
-  test('any other list in that order: the stocks of no rising group stand together under one heading', async () => {
+  const NONE = { group_name: null, group_chg_1d: null, group_n: null, group_place_1d: null }, SOFT = group('Software', 0.4, 9, 5)
+  test('any other list in that order: the stocks of no rising group share one heading', async () => {
     board({ ...NEAR, spec: { ...NEAR.spec, sort: { key: 'group_place_1d', dir: 'asc' } } })
-    net.scan = () => [row('LRCX', CHIPS), row('FRO', SHIPS), row('AAPL', { group_name: null, group_chg_1d: null, group_n: null, group_place_1d: null }), row('QBTS', QUANTUM), row('SAP', group('Software', 0.4, 9, 5))]
+    net.scan = () => [row('LRCX', CHIPS), row('FRO', SHIPS), row('AAPL', NONE), row('QBTS', QUANTUM), row('SAP', SOFT)]
     open()
     await screen.findByTestId('focus-row-SAP')
     expect(listed()).toEqual(['Semiconductor Equipment+2.0%19 of 20 up', 'LRCX', 'Shipping+1.5%20 of 22 up', 'FRO', 'Not in a rising group', 'AAPL', 'QBTS', 'SAP'])
     expect(scanBodies().at(-1).columns).toEqual(expect.arrayContaining([...GROUP_FIELDS, 'group_place_1d']))
   })
-  test.each(['its sort menu', 'the column'])('any list can be put in that order from %s, the strongest group first', async from => {
-    net.meta = { ...META, filters: [...META.filters, { key: 'group_place_1d', column: 'group_place_1d', label: "Group's Place Today", category: 'technical', type: 'range', presets: [{ label: 'Any' }] }] }
-    board(NEAR, from === 'the column' ? { opts: { rows: 'table', cols: ['price', 'group_place_1d'] } } : {})
+  const knows = (key, label) => { net.meta = { ...META, filters: [...META.filters, { key, column: key, label, category: 'technical', type: 'range', presets: [{ label: 'Any' }] }] } }
+  test('any list goes under its groups from its sort menu, rising or not, the strongest first', async () => {
+    knows('group_chg_1d', 'Group Today')
     open()
     await screen.findByTestId('focus-row-QBTS')
-    if (from === 'the column') fireEvent.click(screen.getAllByRole('columnheader').find(h => /^Group Place/.test(h.textContent)).querySelector('button'))
+    net.scan = () => [row('FRO', SHIPS), row('SAP', SOFT), row('NOW', SOFT), row('QBTS', QUANTUM), row('AAPL', NONE)]
+    fireEvent.click(await screen.findByRole('button', { name: /^Sort: / }))
+    fireEvent.click(await within(screen.getByRole('menu', { name: /^Sort: / })).findByRole('menuitem', { name: 'Its group today' }))
+    await screen.findByTestId('focus-row-SAP')
+    expect(scanBodies().at(-1).sort).toEqual({ key: 'group_chg_1d', dir: 'desc' })
+    expect(listed()).toEqual(['Shipping+1.5%20 of 22 up', 'FRO', 'Software+0.4%5 of 9 up', 'SAP', 'NOW', 'Quantum Computing−5.1%5 of 5 down', 'QBTS', 'No group', 'AAPL'])
+  })
+  test.each(['its column', 'the sort menu'])('chosen from %s, the place starts with the first', async from => {
+    knows('group_place_1d', "Group's Place Today")
+    board(NEAR, { opts: { rows: 'table', cols: ['price', 'group_place_1d'] } })
+    open()
+    await screen.findByTestId('focus-row-QBTS')
+    if (from === 'its column') fireEvent.click(screen.getAllByRole('columnheader').find(h => /^Group Place/.test(h.textContent)).querySelector('button'))
     else {
       fireEvent.click(await screen.findByRole('button', { name: /^Sort: / }))
       fireEvent.click(await within(screen.getByRole('menu', { name: /^Sort: / })).findByRole('menuitem', { name: "Its group's place today" }))
     }
     await waitFor(() => expect(scanBodies().at(-1).sort).toEqual({ key: 'group_place_1d', dir: 'asc' }))
-    expect(await screen.findByText('Not in a rising group')).toBeInTheDocument()
   })
   test('"Group by setup" does not pull a group apart', async () => {
     net.scan = () => [row('LRCX', { ...CHIPS, base_render: 'Flat Base' }), row('AMAT', { ...CHIPS, base_render: 'Cup with Handle' }), row('FRO', { ...SHIPS, base_render: 'Flat Base' })]

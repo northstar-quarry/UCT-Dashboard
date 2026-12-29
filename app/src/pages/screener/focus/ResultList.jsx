@@ -5,7 +5,7 @@ import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
 import useSparks from './useSparks'
 import Facts from './Facts'
-import { APART, groupOf, headOf } from './itsGroup'
+import { headOf } from './itsGroup'
 import RsResultRow from './RsResultRow'
 import { rowDisplay, leadOf, setupWords } from './rsRows'
 import BoardRow, { BoardCols } from './board/BoardRow'
@@ -75,13 +75,13 @@ const ResultList = forwardRef(function ResultList(
   const curTicker = rows[index]?.ticker
   const seenOn = !!board?.seen
   useEffect(() => { if (seenOn && curTicker) setSeen(prev => (prev.has(curTicker) ? prev : new Set(prev).add(curTicker))) }, [curTicker, seenOn])
-  // `byGroup`: the list is in the order of the groups its stocks belong to (itsGroup.js), so it stands under their names.
-  const byGroup = !!board?.byGroup && labMode !== 'chips', groupOn = !!board?.group && labMode !== 'chips'
-  const labels = useMemo(() => (byGroup ? rows.map(headOf) : groupOn ? rows.map(r => (rsRow ? setupWords(r) : setupLine(r, NO_STRUCTURES).text) || 'Other') : null), [byGroup, groupOn, rows, rsRow])
+  // `byGroup`: the list is in an order of the groups its stocks belong to (itsGroup.js), so it stands under their names.
+  const byGroup = labMode !== 'chips' && board?.byGroup, groupOn = !!board?.group && labMode !== 'chips'
+  const labels = useMemo(() => (byGroup ? rows.map(r => headOf(r, byGroup).name) : groupOn ? rows.map(r => (rsRow ? setupWords(r) : setupLine(r, NO_STRUCTURES).text) || 'Other') : null), [byGroup, groupOn, rows, rsRow])
   const groupCounts = useMemo(() => { const m = {}; (labels || []).forEach(l => { m[l] = (m[l] || 0) + 1 }); return m }, [labels])
   const headAt = i => {
     if (!labels || (i > 0 && labels[i] === labels[i - 1])) return null
-    const g = byGroup && labels[i] !== APART ? groupOf(rows[i]) : null, said = byGroup ? g?.said : groupCounts[labels[i]]
+    const g = byGroup ? headOf(rows[i], byGroup).group : null, said = byGroup ? g?.said : groupCounts[labels[i]]
     return (
       <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">
         <span className={boardStyles.groupName}>{labels[i]}</span>{g && <span className={g.chg > 0 ? styles.up : g.chg < 0 ? styles.down : styles.flat}>{fmtChg(g.chg)}</span>}{said && <span className={boardStyles.groupN}>{said}</span>}
