@@ -798,6 +798,62 @@ def test_G10b_the_extended_index_counts_them(monkeypatch):
     assert idx["tfs"]["5"]["packed"] == 1
 
 
+def test_G16_the_main_objects_leave_out_the_symbols_whose_e_pack_may_carry_the_servers_rows(monkeypatch):
+    """Review E1 of #6732. An `e` pack holds the regular session too, and the regular-session rows travel in the MAIN
+    objects: with the `e` pack of a stored series named for tonight, the main object of that series holds no line of
+    the extended packs' symbols, so bars-api never installs the worker's rows under a pack made of its own."""
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    monkeypatch.delenv("ONE_WRITER_TFS", raising=False)
+    monkeypatch.setattr(ffseed, "universe", lambda: ["AAA", "BBB"])
+    files = {"m5": _tiny("5", ["AAA", "BBB"]), "x5": _tiny("5", ["YYY"]), "m15": _tiny("15", ["AAA", "BBB"]),
+             "m30": _tiny("30", ["AAA", "BBB"]), "m60": _tiny("60", ["AAA", "BBB"])}
+    m = {"build": "B", "asof": ASOF.isoformat(), "ext": {"5": {"key": "x5"}},
+         "tfs": {"5": {"key": "m5"}, "15": {"key": "m15"}, "30": {"key": "m30"}, "60": {"key": "m60"}}}
+    took = {}
+
+    def obj(conn, syms, tf, windows, path, **kw):
+        took[tf] = list(syms)
+        with open(path, "wb") as f:
+            f.write(b"x")
+        return {"symbols": len(syms), "rows": 0}
+    monkeypatch.setattr(ow, "build_tf_object", obj)
+    monkeypatch.setattr(ow, "older_days", lambda *a, **k: {})
+
+    def publish(switch, named):
+        for name, value in (("FFSEED_SERVED", switch), ("FFSEED_SERVED_PACKS", named)):
+            if value is None:
+                monkeypatch.delenv(name, raising=False)
+            else:
+                monkeypatch.setenv(name, value)
+        took.clear()
+        stood = {}
+        idx = ow.publish(m, put=lambda *a: True, pack_bytes=lambda entry, build, name: files[entry["key"]], now=1.0,
+                         carry={}, stood_out=stood)
+        return idx, stood
+    full = {"5": ["AAA", "BBB", "YYY"], "15": ["AAA", "BBB"], "30": ["AAA", "BBB"], "60": ["AAA", "BBB"]}
+    # off, dry, or no `e` pack named: every symbol in every object, as before
+    for switch, named in ((None, "main,eth"), ("0", "main,eth"), ("dry", "main,eth"), ("1", "main"), ("1", None), ("1", "ext")):
+        idx, stood = publish(switch, named)
+        assert took == full and stood == {} and all("stood_down" not in e for e in idx["tfs"].values()), (switch, named)
+    # on, every `e` pack named: the main symbols are in no line at 5 / 15 / 30; the ext list's symbol stays; the stored
+    # 60m is no `e` pack's source and is not touched
+    idx, stood = publish("1", "main,eth")
+    assert took == {"5": ["YYY"], "15": [], "30": [], "60": ["AAA", "BBB"]}
+    assert stood == {tf: {"AAA", "BBB"} for tf in ("5", "15", "30")}, "counted with the stood-down ones: their days stay owed"
+    assert [idx["tfs"][tf].get("stood_down") for tf in ("5", "15", "30", "60")] == [2, 2, 2, None] and idx["tfs"]["5"]["packed"] == 1
+    # the `e` 60m alone: its hours are the 15m's quarters, so the 15m object alone
+    assert publish("1", "main,eth/60")[1] == {"15": {"AAA", "BBB"}} and took == dict(full, **{"15": []})
+    assert publish("1", "eth/5")[1] == {"5": {"AAA", "BBB"}} and took == dict(full, **{"5": ["YYY"]})
+    # the extended packs off: there is no `e` pack to protect
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "0")
+    assert publish("1", "main,eth")[1] == {} and took == full
+    monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")
+    # their symbols cannot be read: nothing is left out (as before), and the publish goes on
+    monkeypatch.setattr(eth, "pack_symbols", lambda asof: 1 / 0)
+    assert publish("1", "main,eth")[1] == {} and took == full
+    assert ow.eth_served_out(ASOF, "60") == ow.eth_served_out(ASOF, "D") == frozenset()
+
+
 # ---- G11: the pre-open pass ---------------------------------------------------------------------------------
 
 def test_G11_the_pre_open_pass_holds_the_steps_seconds_before_its_extended_publish(monkeypatch):
