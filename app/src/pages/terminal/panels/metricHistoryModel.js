@@ -116,7 +116,7 @@ export function metrView(body, { key }) {
   const newest = Math.max(-1, ...lines.map((l) => l.values.findLastIndex(fin)))
   return {
     dates, xs, rows, chart, scale, height: HEIGHT, zero, range, weekly: !!body.weekly, begins: body.begins || null, groupInfo: g,
-    notes: (Array.isArray(body.notes) ? body.notes : []).filter((n) => typeof n === 'string'),
+    notes: Array.isArray(body.notes) ? body.notes : [],
     newest: newest >= 0 ? dates[newest] : null, silent: rows.filter((r) => r.symbol && !r.count).map((r) => r.symbol),
   }
 }

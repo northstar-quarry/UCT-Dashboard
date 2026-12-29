@@ -195,6 +195,7 @@ def test_m6_they_come_with_todays_classification(tmp_path, monkeypatch):
     with sqlite3.connect(path) as c:
         c.execute("ALTER TABLE screener_rows DROP COLUMN reporting_currency")
     assert asof_scan._today_statics()["TSM"] == {"sector": "Technology", "security_type": "ADR", "_shares": 2.0, "_receipt": 1}
+    assert list(asof_scan._today_statics(["AAPL", "ZZZ"])) == ["AAPL"] and asof_scan._today_statics({}) == {}
 
 
 @pytest.fixture

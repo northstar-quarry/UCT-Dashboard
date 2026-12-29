@@ -111,9 +111,9 @@ describe('the picture and the numbers', () => {
   })
   it('says why a stock has no value on some days, with a picture and without one', async () => {
     const why = 'ZZA reports in another currency, so this metric is only held since Jan 4, 2030.'
-    routes[RS] = body({ notes: [why, null] })
-    show()
-    expect((await screen.findByTestId('terminal-metr-words')).textContent.trim()).toMatch(new RegExp(`session\\. ${why}$`))
+    routes[`${RS}&group=industry`] = body({ notes: [why], group: { kind: 'industry', name: 'Chips', companies: 12, values: [40, 41, 42, 43] } })
+    show({ group: 'industry' })
+    expect((await screen.findByTestId('terminal-metr-words')).textContent.trim()).toMatch(new RegExp(`12 companies in Chips today\\. ${why}$`))
     cleanup()
     routes[RS] = body({ notes: [why], series: [{ symbol: 'ZZA', values: [null, null, null, null] }] })
     show()
