@@ -49,10 +49,12 @@ const SWITCH_MAX_CELL_LEN = 32
 const SWITCH_MAX_COUNTERS = 16
 /** (2026-12-09) the daily hold's rules (lib/switchSpeed SWITCH_HOLD_WHY: 4 triggers x 4 rules x 2) */
 const SWITCH_MAX_HOLDS = 64
-/** (2026-12-29) the two optional splits of the same samples: `ds` rows [tf, ds, n0 .. n10] (lib/switchSpeed SWITCH_DS:
- *  3 timeframe classes x 21 states) and `scr` rows [screen, n0 .. n10] (SWITCH_SCREEN: 11 screens). */
+/** (2026-12-29) the optional splits of the same samples: `ds` rows [tf, ds, n0 .. n10] (lib/switchSpeed SWITCH_DS:
+ *  3 timeframe classes x 21 states), `scr` rows [screen, n0 .. n10] (SWITCH_SCREEN: 11 screens) and `rest` rows
+ *  [state, n0 .. n10] (SWITCH_REST: 4 states). */
 const SWITCH_MAX_DS_ROWS = 64
 const SWITCH_MAX_SCR_ROWS = 16
+const SWITCH_MAX_REST_ROWS = 8
 /** ⛔ (review of #6721) THE STATES A SERVER FROM BEFORE 2026-12-29 KNOWS: the first SWITCH_DS_BASE names of
  *  lib/switchSpeed SWITCH_DS (api/services/perf_beacon.py SWITCH_DS_BASE holds the same number, pinned equal). A `ds` row
  *  of a state outside a server's list refuses the WHOLE report, and by then this page has forgotten those counts: in the
@@ -60,7 +62,7 @@ const SWITCH_MAX_SCR_ROWS = 16
  *  does not know, so the rows of every later state ride under their own key, `dsx`. A literal, not an import. */
 const SWITCH_DS_BASE = 20
 /** In this order they give way when a switches report would pass MAX_BODY_BYTES: the cells are the report. */
-const SWITCH_OPTIONAL_PARTS = ['ds', 'dsx', 'scr']
+const SWITCH_OPTIONAL_PARTS = ['ds', 'dsx', 'scr', 'rest']
 const SWITCH_MAX_INT = 100000
 
 /** The body cap the server holds (api/services/perf_beacon.py MAX_BODY_BYTES): an interactions report is fitted under it. */
@@ -199,7 +201,7 @@ export function switchesField(raw) {
   const out = { v: raw.v, cells, counters }
   // (2026-12-29, optional) the same samples split by device-store state and by screen: whole numbers only, or the
   // report is not sent; absent when the instrument hands none over
-  for (const [part, maxRows] of [['ds', SWITCH_MAX_DS_ROWS], ['scr', SWITCH_MAX_SCR_ROWS]]) {
+  for (const [part, maxRows] of [['ds', SWITCH_MAX_DS_ROWS], ['scr', SWITCH_MAX_SCR_ROWS], ['rest', SWITCH_MAX_REST_ROWS]]) {
     if (raw[part] === undefined) continue
     const rows = wholeRows(raw[part], maxRows)
     if (!rows) return undefined
