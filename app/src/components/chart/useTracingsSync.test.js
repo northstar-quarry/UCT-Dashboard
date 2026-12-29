@@ -79,9 +79,12 @@ describe('useTracingsSync', () => {
     expect(drawingsStore.idsOnBoards()).toBeNull()
     mockLoading = false; mockReadFailed = true; rerender()
     expect(drawingsStore.idsOnBoards()).toBeNull()
-    mockReadFailed = false; mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }; rerender()
-    expect(drawingsStore.idsOnBoards()).toEqual(new Set(['d']))
     unmount()
+    expect(drawingsStore.idsOnBoards(), 'leaving the page does not make them known').toBeNull()
+    mockReadFailed = false; mockPrefs = { tracings_doc: JSON.stringify({ updatedAt: 5000, doc: serverBlob(42) }) }
+    const next = renderHook(() => useTracingsSync())
+    expect(drawingsStore.idsOnBoards()).toEqual(new Set(['d']))
+    next.unmount()
     expect(drawingsStore.idsOnBoards()).toEqual(new Set(['d']))
   })
 

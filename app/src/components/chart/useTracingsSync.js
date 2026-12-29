@@ -164,8 +164,9 @@ function useTracingsSyncViaPreferences() {
     pushTimerRef.current = setTimeout(flushPush, PUSH_DEBOUNCE_MS)
   }, [flushPush])
 
-  // Until the account's boards are read, a line this browser lacks may still be on one of them (`idsOnBoards`).
-  useEffect(() => { drawingsStore.awaitBoards(true); return () => drawingsStore.awaitBoards(false) }, [])
+  // Until the account's boards are read, a line this browser lacks may still be on one of them (`idsOnBoards`). ⛔ Leaving the
+  // page before that does not make them known.
+  useEffect(() => { drawingsStore.awaitBoards(!hydratedRef.current) }, [])
 
   // Hydrate from the server exactly once, newer-wins.
   useEffect(() => {
@@ -332,7 +333,7 @@ function useTracingsSyncViaStore() {
     pushTimerRef.current = setTimeout(flushPush, PUSH_DEBOUNCE_MS)
   }, [flushPush])
 
-  useEffect(() => { drawingsStore.awaitBoards(true); return () => drawingsStore.awaitBoards(false) }, [])   // (as above)
+  useEffect(() => { drawingsStore.awaitBoards(true) }, [])   // (as above)
 
   // Hydrate from the server exactly once, newer-wins by revision.
   useEffect(() => {
