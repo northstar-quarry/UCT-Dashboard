@@ -393,8 +393,9 @@ def test_a_stored_row_gets_the_builders_own_columns(market):
 
 
 def test_a_block_of_days_gives_each_day_the_row_it_gets_alone(market):
-    """SPY's weekly bars are kept for a whole block (half of a rebuild's time was making them for every row)."""
-    block = asof_scan._w_ticker_block(["NEWC", "OLDA"], [S1, S2, S3], {})
+    """SPY's weekly bars are kept for a whole block (half of a rebuild's time was making them for every row), and for no other."""
+    block = asof_scan._w_ticker_block(["NEWC", "OLDA"], [S2, S3], {})
+    block.update(asof_scan._w_ticker_block(["NEWC", "OLDA"], [S1], {}))            # the same process, an older block
     for s in (S1, S2, S3):
         alone = asof_scan._build_chunk(s, ["NEWC", "OLDA"], {})
         for t, row in alone.items():
