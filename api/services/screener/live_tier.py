@@ -373,8 +373,26 @@ def max_deviation_pct() -> float:
     that is the CORRECT direction: we refuse to publish −67% as a day move, the
     symbol keeps its nightly values, the count appears in the receipt under
     ``insane_deviation``, and tonight's build re-anchors. ⛔ Do not "fix" a
-    split day by raising the threshold."""
+    split day by raising the threshold. A move the day itself tells passes:
+    ``_the_day_tells_it``."""
     return _env_float("SCREENER_LIVE_MAX_DEVIATION_PCT", 50.0)
+
+
+#: ⭐ THE DAY'S BIGGEST MOVERS ARE PAST THE GATE (2026-12-29). SEED was up 171% on $191 million and stood here with
+#: yesterday's -11.4%, and with it the five biggest gainers and the biggest loser of the session: a scan for the
+#: day's gainers began at +49.95%. What tells such a move from a split or a wrong print, all of it in the same quote:
+SAME_CLOSE = 0.05               # the feed counts from the close our levels end on. A split that only one of the two knows sets
+                                # them apart by its ratio; the feed restates its previous close that day (14 of 14 that day)
+BAR_ROOM = 0.05                 # today's bar holds the price (a trade that is newer than the bar may lie a little outside)
+MIN_DAY_DOLLARS = 50_000.0      # a few shares at an odd price are a print, not a move
+
+
+def _the_day_tells_it(p0: float, p1: float, prev_close: float, today_vol: float, quote: dict) -> bool:
+    """Is a move past ``max_deviation_pct`` the stock's own?"""
+    low, high = _num(quote.get("day_low")) or 0.0, _num(quote.get("day_high")) or 0.0
+    return (abs(prev_close / p0 - 1.0) <= SAME_CLOSE and low > 0
+            and low * (1.0 - BAR_ROOM) <= p1 <= high * (1.0 + BAR_ROOM)
+            and today_vol * p1 >= MIN_DAY_DOLLARS)
 
 
 def min_traded_fraction() -> float:
@@ -698,7 +716,8 @@ def sanity_reason(anchor_row: dict, quote, ymd: int) -> str | None:
     age = anchor_age_sessions(anchor_row.get("bars_asof"), ymd)
     if age is None or age > max_anchor_age_sessions():
         return "stale_anchor"
-    if abs(p1 / p0 - 1.0) > max_deviation_pct() / 100.0:
+    if (abs(p1 / p0 - 1.0) > max_deviation_pct() / 100.0
+            and not _the_day_tells_it(p0, p1, prev_close, today_vol, quote)):
         return "insane_deviation"
     return None
 
