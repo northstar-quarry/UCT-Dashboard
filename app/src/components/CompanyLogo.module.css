@@ -7,6 +7,14 @@
    an empty box) and upgrades in place. Clipped to the wrap's radius (round/tile). */
 .base { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center;
         color: var(--text-bright); font-weight: 800; transition: opacity 140ms ease; }
+/* (2026-12-29, the slow device's frame) Covered by its logo, the letter is not painted at all: `visibility` follows the
+   140 ms fade, so it goes only once nothing of it shows, and it is back the moment the class goes (`.base` has no
+   transition on it).
+   At opacity 0 alone the letter was still painted, as text on its own opaque tile, and at normal screen scaling Chrome
+   never merges such text with text it cannot prove is on an opaque background (pending_layer.cc CanMerge, LCD text):
+   each row of a list beside a chart was TWO compositor layers, 219 of the Charts board's 294, walked again by every
+   chart switch. */
+.baseCovered { visibility: hidden; transition: opacity 140ms ease, visibility 0s linear 140ms; }
 
 /* The logo image, overlaid on the monogram; revealed (opacity) only once a REAL
    logo has loaded. */
