@@ -39,6 +39,7 @@ import AdherenceChecklist from './AdherenceChecklist'
 import TagSuggestions from './TagSuggestions'
 import TradeMoreMenu from './TradeMoreMenu'
 import BackLink from '../BackLink'
+import LoadFailed from '../LoadFailed'
 import ResearchMenu from '../ResearchMenu'
 import { Field, Figure, Fold, NoFigure, Signed } from '../pageParts'
 import useTagSuggestions from '../../hooks/useTagSuggestions'
@@ -276,12 +277,12 @@ export default function TradeDetailPage() {
     return (
       <div className={p.page}>
         <div className={p.top}>{back}</div>
-        <p className={p.text} role={unread ? 'alert' : undefined}>
-          {!id ? 'No trade selected.' : unread ? (
-            <>This trade could not be loaded. Nothing about it has changed.{' '}
-              <button type="button" className={p.link} onClick={() => mutate()}>Retry</button></>
-          ) : 'This trade isn’t available. It may have been deleted, or it is an option strategy: those open from the trade log.'}
-        </p>
+        {unread ? <LoadFailed what="this trade" error={loadError} onRetry={() => mutate()} /> : (
+          <p className={p.text}>
+            {!id ? 'No trade selected.'
+              : 'This trade isn’t available. It may have been deleted, or it is an option strategy: those open from the trade log.'}
+          </p>
+        )}
       </div>
     )
   }

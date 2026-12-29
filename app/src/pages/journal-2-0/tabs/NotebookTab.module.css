@@ -695,6 +695,8 @@
   .wrap[data-note-open] .sidebarSlot {
     display: none;
   }
+  /* The panel's search: its answers are the page, not a list above the whole list. */
+  .wrap[data-panel-search]:not([data-note-open]) .main { display: none; }
   /* S12 (audit 2026-11-05, B13): inside a note, Folders is the in-note door, which opens the folders Sheet
      (FolderSheet); the panel's own floating toggle steps aside there so there is one Folders. */
   .noteFoldersBtn { display: inline-flex; }

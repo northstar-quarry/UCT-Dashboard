@@ -1100,8 +1100,8 @@ describe('lane KEYS3 (Q11): "#notes" lands keyboard focus on the notes list\'s h
 })
 
 // P0.13: search in place. The `#search` door (the command palette's, and Research Home's search box before Task 5)
-// hands its text to the folders panel's one search. ⚰️ The panel also reported when it was searching, so Home could
-// step aside; Home is not routed since Notebook simplify Task 5, so nothing asks for that report any more.
+// hands its text to the folders panel's one search. The panel says when it is searching: on a phone, where it stands above
+// the list, the list steps aside (the CSS half: NotebookTab.phoneNote.test.jsx).
 describe('NotebookTab — P0.13 search in place', () => {
   const renderAt = (entry) => render(
     <MemoryRouter initialEntries={[entry]}>
@@ -1132,10 +1132,19 @@ describe('NotebookTab — P0.13 search in place', () => {
     expect(lastSidebarProps().searchRequest).toBe(0)
   })
 
-  it('Task 5: the tab no longer asks the panel for its search mode (Home, its only reader, is not routed)', async () => {
-    renderAt({ pathname: '/journal/notebook', hash: '#search', state: { q: 'nvda' } })
-    await screen.findByTestId('folder-sidebar')
-    expect(sidebarProps.every((p) => p.onSearchModeChange == null)).toBe(true)
+  it('the page is marked while the panel searches, and not while the panel is closed', async () => {
+    renderAt('/journal/notebook')
+    const page = (await screen.findByTestId('folder-sidebar')).closest('[data-menus="theme"]')
+    const marked = () => page.hasAttribute('data-panel-search')
+    expect(marked()).toBe(false)
+    act(() => lastSidebarProps().onSearchModeChange(true))
+    expect(marked()).toBe(true)
+    act(() => lastSidebarProps().onToggleSidebar())
+    expect(marked()).toBe(false)
+    act(() => lastSidebarProps().onToggleSidebar())
+    expect(marked()).toBe(true)
+    act(() => lastSidebarProps().onSearchModeChange(false))
+    expect(marked()).toBe(false)
   })
 
   // Fix round 1: fast typing in Home's box is one PUSH then REPLACE navigations carrying the

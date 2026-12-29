@@ -18,6 +18,7 @@ import { useEffect } from 'react'
 import useChecklistSources from '../hooks/useChecklistSources'
 import { CHECKLIST_ACCOUNT_LINES, RULE_PREFIX, checklistItems, toggleChecked, uncheckedItems } from '../lib/blocks/checklistItems'
 import { softWarning } from '../lib/blocks/logTradeChecklist'
+import LoadFailed from './LoadFailed'
 import styles from './notebook/blocks/Blocks.module.css'
 
 const LOADING = 'Loading your pre-entry checklist…'
@@ -43,12 +44,7 @@ export default function LogTradeChecklist({ setup, requireAll, checked, onChange
 
   if (settingsState === 'loading') return <p className={styles.muted}>{LOADING}</p>
   if (settingsState === 'error') {
-    return (
-      <div className={styles.error}>
-        <span>Your setups couldn&apos;t load, so your pre-entry checklist isn&apos;t shown.</span>
-        <button type="button" className={`btn btn-ghost ${styles.tap}`} onClick={retrySettings}>Retry</button>
-      </div>
-    )
+    return <LoadFailed error sentence="Your setups couldn't load, so your pre-entry checklist isn't shown." onRetry={retrySettings} />
   }
   if (!oneAccount) return <p className={styles.muted}>{ACCOUNT_LINES[rulesState] || LOADING}</p>
   if (!setup) return <p className={styles.muted}>Pick a setup to see its pre-entry checklist.</p>

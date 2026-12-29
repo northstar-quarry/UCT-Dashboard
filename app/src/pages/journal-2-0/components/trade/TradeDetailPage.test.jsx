@@ -303,8 +303,8 @@ describe('TradeDetailPage', () => {
 
   it('TERM-033: a failed read says it failed, never "may have been deleted"', () => {
     renderPage('broken')
-    expect(screen.getByRole('alert').textContent).toMatch(/could not be loaded/)
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByRole('status').textContent).toMatch(/Couldn't load this trade/)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.queryByText(/isn’t available/)).toBeNull()
   })
 

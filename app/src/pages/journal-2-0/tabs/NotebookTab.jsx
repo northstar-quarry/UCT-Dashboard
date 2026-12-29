@@ -774,6 +774,8 @@ export default function NotebookTab() {
   // S12: the phone "+" and its sheet (NotebookPlusSheet, on demand).
   const [plusOpen, setPlusOpen] = useState(false)
   const plusRef = useRef(null)
+  // The panel's search is open: on a phone, where the panel stands above the list, the list steps aside (CSS).
+  const [panelSearch, setPanelSearch] = useState(false)
 
   // Lane KEYS: the command palette's "Search Notebook" arrives with `#search`
   // (lib/notebookSearchDoor.js). The folders panel is shown if it was hidden (for this visit
@@ -2777,6 +2779,7 @@ export default function NotebookTab() {
     sidebarOpen: sidebarOpen,
     searchRequest: searchRequest,
     searchSeed: searchSeed,
+    onSearchModeChange: setPanelSearch,
     // Notebook simplify, Task 2: the saved views are listed in the notes list's View menu now, not in the panel.
     // `isHome`: All notes is not lit while the Daily brief is the page (the panel's name for "not the list").
     isHome: isToday,
@@ -2799,6 +2802,7 @@ export default function NotebookTab() {
       ref={wrapRef}
       className={`${styles.wrap} ${sidebarOpen ? '' : styles.collapsed} ${dragging ? styles.dragging : ''}`}
       data-list-toolbar={!noteId && !isToday ? '' : undefined}
+      data-panel-search={panelSearch && sidebarOpen ? '' : undefined}
       data-menus="theme"
       style={{ '--nb-sb-w': `${sidebarWidth}px` }}
       // D2 (design finding D-1): a phone stacks the folder panel ABOVE the notes,

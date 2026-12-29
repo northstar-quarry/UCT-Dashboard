@@ -442,6 +442,13 @@ describe('D-1 -- the phone rule (structural; d2_phone_measure.py is the verdict)
     expect(declaresProp(phone, HIDE, 'display', /^none$/)).toBe(true)
   })
 
+  it('at 390 px the list steps aside while the panel searches; not with a note open, and not where they stand side by side', () => {
+    const SEARCHING = '.wrap[data-panel-search]:not([data-note-open]) .main'
+    expect(declaresProp(phone, SEARCHING, 'display', /^none$/)).toBe(true)
+    expect(declaresProp(tablet, SEARCHING, 'display', /^none$/)).toBe(false)
+    expect(declaresProp(baseRules(CSS), SEARCHING, 'display', /^none$/)).toBe(false)
+  })
+
   it('at 390 px the back control shows, at a finger-sized height', () => {
     expect(declaresProp(phone, '.phoneBack', 'display', /^inline-flex$/)).toBe(true)
     // the finger floor is declared for every width (tapFloor.test.js), so the phone gets it too

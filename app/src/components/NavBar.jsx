@@ -261,16 +261,18 @@ export default function NavBar({ onOpenPalette }) {
         </span>
       </Link>
 
-      <button
-        type="button"
-        className={`${styles.item} ${styles.searchTrigger}`}
-        onClick={() => onOpenPalette?.()}
-        aria-label="Search — Ctrl+K"
-      >
-        <span className={styles.icon} aria-hidden="true"><UIcon name="search" gold={false} /></span>
-        <span className={styles.label}>Search</span>
-        <kbd className={styles.shortcutHint} aria-hidden="true">⌘K</kbd>
-      </button>
+      <div className={styles.searchRow}>
+        <button
+          type="button"
+          className={`${styles.item} ${styles.searchTrigger}`}
+          onClick={() => onOpenPalette?.()}
+          aria-label="Search — Ctrl+K"
+        >
+          <span className={styles.icon} aria-hidden="true"><UIcon name="search" gold={false} /></span>
+          <span className={styles.label}>Search</span>
+          <kbd className={styles.shortcutHint} aria-hidden="true">⌘K</kbd>
+        </button>
+      </div>
 
       <div className={styles.mainItems}>
         {GROUPED_NAV_ITEMS.filter((group) => group.items.some((i) => i.to !== '/support' && shown(i))).map((group) => (

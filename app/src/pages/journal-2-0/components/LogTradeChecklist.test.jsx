@@ -122,7 +122,7 @@ describe('LogTradeChecklist', () => {
     }
   })
 
-  it('settings still loading, or failed: says so; a failure offers Retry', () => {
+  it('settings still loading, or failed: says so; a failure offers Try again', () => {
     src.settings = { settings: undefined, isLoading: true }
     const { unmount } = renderList()
     expect(screen.getByText('Loading your pre-entry checklist…')).toBeTruthy()
@@ -131,7 +131,7 @@ describe('LogTradeChecklist', () => {
     src.settings = { settings: undefined, isLoading: false, error: new Error('x'), refresh }
     renderList()
     expect(screen.getByText("Your setups couldn't load, so your pre-entry checklist isn't shown.")).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
