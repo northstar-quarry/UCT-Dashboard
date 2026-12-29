@@ -46665,6 +46665,45 @@
     "UBCP",
     "HTO"
    ]
+  },
+  {
+   "id": "cloud/52631971173-1/LIVE-m5h1-typed-ext",
+   "at": "2026-12-29T23:10:14+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "SPY",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "META",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "KO",
+    "PEP",
+    "WMT"
+   ],
+   "reused": [
+    "NVDA",
+    "TSLA",
+    "QQQ",
+    "SPY",
+    "AAPL",
+    "AMD",
+    "PLTR",
+    "META",
+    "AMZN",
+    "MSFT",
+    "AVGO",
+    "IWM",
+    "KO",
+    "PEP",
+    "WMT"
+   ]
   }
  ]
 }
