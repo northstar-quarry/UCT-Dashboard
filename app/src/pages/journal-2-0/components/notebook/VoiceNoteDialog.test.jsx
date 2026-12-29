@@ -303,6 +303,7 @@ describe('keyboard', () => {
     await user.keyboard('{Enter}')
     expect(await screen.findByText('Recording')).toBeInTheDocument()
     // the button that was pressed is gone: the focus is on the next step's, never on the page behind
+    await act(async () => {})      // the focus moves in an effect, a moment after the words are drawn
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pause' }))
     await user.keyboard(' ')
     expect(screen.getByText('Paused')).toBeInTheDocument()
