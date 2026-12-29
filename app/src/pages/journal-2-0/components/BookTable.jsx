@@ -23,7 +23,7 @@ import b from './BookTable.module.css'
 
 const OWN_USE = 'a, button, input, select, textarea, label'
 
-export default function BookTable({ label, list, columns: chosen, cell, masked, rowProps = null, onRow = null, end = null, landing = false, boxRef = null }) {
+export default function BookTable({ label, list, columns: chosen, cell, masked, rowProps = null, onRow = null, end = null, landing = false, boxRef = null, ahead = null }) {
   const { sort, drawn, more, requestSort } = list
   const { ref, onKeyDown, onFocus } = useGridRoving({ rowSelector: '[data-book-row]', typeahead: true })
   const columns = [...chosen.filter((c) => c.nonHideable), ...chosen.filter((c) => !c.nonHideable)]
@@ -35,6 +35,7 @@ export default function BookTable({ label, list, columns: chosen, cell, masked, 
   }
   return (
     <div className={b.box} ref={boxRef}>
+      {ahead}
       <table className={b.table} data-book="" aria-label={label}>
         <thead>
           <tr>

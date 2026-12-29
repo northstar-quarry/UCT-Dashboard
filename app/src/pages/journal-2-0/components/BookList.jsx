@@ -33,10 +33,11 @@ export default function BookList({ label, landing = false, children }) {
  * beneath   at the end of the second
  * menu      what can be done with it (RowMenu.jsx)
  * lit       the board's chart is showing it
+ * opens     the stock whose chart is on the page it opens: asked for ahead of the click (lib/boardChart.js rowsAhead)
  */
-export function BookRow({ sym, find, cover = null, name, chip = null, under, middle = null, made, pct = null, dp = 2, why, beneath = null, menu = null, lit = false }) {
+export function BookRow({ sym, find, cover = null, name, chip = null, under, middle = null, made, pct = null, dp = 2, why, beneath = null, menu = null, lit = false, opens = null }) {
   return (
-    <li className={l.row} data-book-row="" data-typeahead-label={find} data-on-chart={lit ? '' : undefined}>
+    <li className={l.row} data-book-row="" data-typeahead-label={find} data-on-chart={lit ? '' : undefined} data-opens-chart={opens || undefined}>
       {cover}
       <CompanyLogo sym={sym} size={28} tile />
       <div className={l.words}>

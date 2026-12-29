@@ -15,7 +15,7 @@ import { DESC, ariaSortFor, nextSort } from '../../../lib/presentation/dataGrid'
 import { money, percent, shares as fmtShares } from '../../../lib/journal-2-0'
 import useHoldingsSparklines from '../hooks/useHoldingsSparklines'
 import useThesisChips from '../hooks/useThesisChips'
-import { pickOfPosition, useBoardPick, useBoardPickedId } from '../lib/boardChart'
+import { pickOfPosition, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import { SORT_OPTIONS, buildEquityRows, sortRows } from '../lib/holdingsRows'
 import { optionToRow } from '../lib/openBook'
 import { computeDaysToExpiration } from '../lib/optionCalcs'
@@ -85,6 +85,7 @@ export default function HoldingsList({ positions = NONE, optionStrategies = NONE
 
   return (
     <div className={s.wrap}>
+      {rowsAhead()}
       {rows.length > 0 && (
         <section aria-label="Stocks and ETFs">
           <div className={s.head}>
@@ -139,7 +140,7 @@ function Row({ of: p, rowKey, chip = null, held, spark = null, made, madePct, dp
   const to = positionPage(p)
   return (
     <BookRow
-      sym={p.underlying || p.symbol} find={p.symbol} lit={toChart != null && lit} chip={chip} under={held}
+      sym={p.underlying || p.symbol} find={p.symbol} lit={toChart != null && lit} chip={chip} under={held} opens={p.isOption || toChart || here ? null : p.symbol}
       cover={here ? null : toChart
         ? <button type="button" className={l.cover} aria-label={`Show ${p.symbol} on the chart`} title="Show on the chart" data-hub-pos={rowKey ?? undefined} onClick={() => toChart(pickOfPosition(p))} />
         : <Link className={l.cover} to={to} aria-label={`${p.symbol} position detail`} data-hub-pos={rowKey ?? undefined} data-row-key={String(p.id)} />}

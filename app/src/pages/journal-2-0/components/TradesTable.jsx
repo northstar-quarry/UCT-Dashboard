@@ -12,7 +12,7 @@ import UIcon from '../../../components/ui/UIcon'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { dateWord, money, moneySigned, percent, rMultiple, shares as fmtShares } from '../../../lib/journal-2-0'
 import { usePlanStatuses } from '../hooks/usePlanGrade'
-import { pickOfTrade, useBoardPick, useBoardPickedId } from '../lib/boardChart'
+import { pickOfTrade, rowsAhead, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import { isFractional } from '../lib/positionColumns'
 import { PRIVATE_TRADE_COLUMNS, TRADES_SORT, tradeDays, tradeFigures } from '../lib/tradeLog'
 import useBookRows from '../lib/useBookRows'
@@ -129,8 +129,8 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
   }
   return (
     <BookTable
-      label="Trades" list={list} columns={columns} cell={cell} masked={PRIVATE_TRADE_COLUMNS} boxRef={boxRef} landing
-      rowProps={({ of: x }) => ({ 'data-on-chart': toChart && onChart === String(x.id) ? '' : undefined })}
+      label="Trades" list={list} columns={columns} cell={cell} masked={PRIVATE_TRADE_COLUMNS} boxRef={boxRef} landing ahead={rowsAhead()}
+      rowProps={({ of: x }) => ({ 'data-on-chart': toChart && onChart === String(x.id) ? '' : undefined, 'data-opens-chart': toChart || x.isOption ? undefined : x.symbol })}
       onRow={({ of: x }) => press(x)}
     />
   )
