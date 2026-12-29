@@ -185,7 +185,8 @@ def test_M4_bars_api_says_why_before_its_packs(r2, store, monkeypatch):  # noqa:
     _seed("NEWER", daily=_daily(8))                           # ...and one whose listing the pod has not proven yet
     _listed(monkeypatch, "NEW")
     _seed_ended("UNSET", NOV04, recent=(-3,))
-    _seed("GRAIN")
+    # (under a dollar: from a dollar up such a row is packed at the grain since 2026-12-29, ffseed_format.at_grain)
+    _seed("GRAIN", daily=[{**b, **dict.fromkeys("ohlc", 0.53)} for b in _daily()])
     row = bs.get_bars("GRAIN", "W", 600)[2]
     bs._conn().execute("UPDATE ohlcv SET h=? WHERE ticker='GRAIN' AND tf='W' AND ts=?", (float(row[2]) + 0.000001, row[0]))
     bs._conn().commit()
