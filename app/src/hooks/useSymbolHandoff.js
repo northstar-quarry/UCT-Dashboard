@@ -28,6 +28,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, boardIsHiding, forwardWhileShown, useLayerBoard, whileBoardShown } from '../components/chart/boardVisibility'
 import { settleAction, BURST_SETTLE_MS } from './useSymbolSettle'
+import { pressWholeCopyOn } from '../components/chart/pressSwitch'
 import { groupJoin, groupLeave, groupReady, registerMember, settleClock, createSettleClock, decisionFor, subscribeDecisions, latestOnly, observeGroupSwitches } from './handoffGroups'
 import { memPeek } from '../utils/barsMemCache'
 import * as legacyPrefetch from '../utils/prefetchBars'
@@ -980,7 +981,15 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           seePre()
           // (2026-12-06) the key says "no data" now (the server's answer, or the build's proof reaching the page): shown
           if (noDataFor(requestedSym, rv.tf, sess)) { land('nodata'); return true }
-          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
+          // ⭐ (2026-12-28, the stored PC rows of 12-23 to 12-28: 34 of 61 held switches on the slow device, 8 of 653 on the normal one,
+          // `route=daily-hold pre=paints painted=device`; behind pressSwitch `wholeCopy`) ...OR IT IS THE WHOLE SERIES, by the
+          // pack's own mark (prefetch.deviceWhole). A device W / M copy is always whole (persist `_deviceHit`) and shorter than the
+          // view for most listings (a monthly view asks 600 months), so one that landed a few ms AFTER the press waited out
+          // DAILY_HOLD_MAX_MS, though the key task shows the same copy at once when it is already held (dailyHoldWhy) and the
+          // timer then shows it too. ⛔ Only the moment changes: a copy the device rule paints and the chart does not refuse; one
+          // not proved whole holds as before (never a short page).
+          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need)
+            || (pressWholeCopyOn() && storePrefetch.deviceWhole?.(requestedSym, tf) === true))) { land('device'); return true }
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
           // NOTHING MORE IS COMING: the deep history's join settled (prefetch.watch wakes on it, network.subscribeSettled)
