@@ -67,8 +67,10 @@ describe('on the card', () => {
     open()
     let card = await pickStock('QBTS')
     expect(its(card)).toHaveTextContent(/^Its group Quantum Computing\s*−5\.1% · 5 of 5 down today$/)
+    expect(within(its(card)).getByText('−5.1%').className).toMatch(/down/)
     card = await pickStock('FRO')
     expect(its(card)).toHaveTextContent(/^Its group Shipping\s*\+1\.5% · 20 of 22 up today$/)
+    expect(within(its(card)).getByText('+1.5%').className).toMatch(/up/)
     expect(its(await pickStock('AAPL')), 'a stock without a group').toBeNull()
   })
   test('the list reads it with its own rows, and only where a card shows it', async () => {
@@ -105,6 +107,7 @@ describe('the list in the order of the groups', () => {
     open()
     await screen.findByTestId('focus-row-FRO')
     expect(listed()).toEqual(HEADED)
+    expect(within(screen.getByLabelText('Screen results')).getByText('+2.0%').className).toMatch(/up/)
     expect(scanBodies().at(-1).columns).toEqual(expect.arrayContaining(GROUP_FIELDS))
   })
   test('"Group by setup" does not pull a group apart', async () => {
