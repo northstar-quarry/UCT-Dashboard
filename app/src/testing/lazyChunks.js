@@ -26,7 +26,7 @@ export const LAZY_CHUNKS = Object.freeze({
   // memberDoorAsync lazily, and memberPaneDefinition loads with it)
   memberDoorAsync: { importer: 'components/chart/IndicatorHouseTab.jsx', spec: './builder/memberPane/memberDoorAsync',
     load: () => import('../components/chart/builder/memberPane/memberDoorAsync') },
-  tradeChartPane: { importer: 'pages/journal-2-0/components/trade/TradeDetailPage.jsx', spec: '../../../../components/chart/pane/ChartPane',
+  tradeChartPane: { importer: 'pages/journal-2-0/components/TradeChart.jsx', spec: '../../../components/chart/pane/ChartPane',
     load: () => import('../components/chart/pane/ChartPane') },
   capturedSourceSheet: { importer: 'pages/journal-2-0/components/notebook/NoteEditorPage.jsx', spec: './CapturedSourceSheet',
     load: () => import('../pages/journal-2-0/components/notebook/CapturedSourceSheet') },
