@@ -406,7 +406,8 @@ export function createDeviceClient({
   let absentAsking = false
   /** (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS, as the leader last answered (workerCore `_dsFacts`): null until
    *  the first answer. Asked at start, after every pack generation, and when a switch reads facts older than DS_TTL_MS;
-   *  one ask in flight. `dsOf` reads it synchronously. Field data only: read by no decision. */
+   *  one ask in flight. `dsOf` reads it synchronously. ⛔ NOT only field data: source.js `packsHere` reads `dsOf`'s word
+   *  for a paint rule (an old saved W / M copy kept off the screen), so a new word needs its answer there. */
   let dsFacts = null
   let dsAsking = false
   let dsAskedAt = -Infinity
@@ -1008,7 +1009,9 @@ export function createDeviceClient({
      *   'held:expired'  (2026-12-29) held, but it no longer SERVES: past its as-of session and the next one, every read
      *                   of it answers null until the night's build lands (the usual morning of a returning browser;
      *                   after 'held:no-room', which is then why it stays so, and before 'gap')
-     * Field data only: read by no decision.
+     * ⛔ Read by the switch report (source.deviceStoreDs) AND by one decision: source.js `packsHere` (may an old saved
+     * W / M copy be kept off the screen?). A word added here must be given its answer there: 'held:expired' answers
+     * yes, as 'ready' / 'gap' did for the same pack before the word existed (review of #6721).
      */
     dsOf(tf) {
       if (offStopped) return 'off:stored-0'
