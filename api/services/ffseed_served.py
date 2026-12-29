@@ -199,12 +199,15 @@ taken: they stay the worker's rows.
     (FFSEED_SERVED_BUDGET_S), and the room its caller passes: what is left of the session's quiet gap beyond the
     uploads. While it waits, the builder loop's thread does nothing else (its next turn, the pre-open pass, the one
     writer's extended publish, the share steps): at most the smaller of that budget and that room.
-  * THE ORDER (FFSEED_SERVED_ORDER, default `D,eth,main,ext`; decided 2026-12-28): the main DAILY first (every
-    member's D chart paints from it), then the `e` packs 60 / 30 / 15 / 5 / 1 (extended hours is the account default:
-    most intraday charts paint from them), then the main intraday packs, then the ext packs. It is the order of the
-    full reads and of the keep's confirmations alike, so under a budget, and before an open, the packs most members
-    paint from are the ones that carry the server's rows; the others fall back to the worker's rows, and each build's
-    last line says so per pack: `got: {server, confirmed, back_to_worker}`, with `all_read` for the build.
+  * THE ORDER (`order`; decided 2026-12-28, the trading nights' default 12-29, review E2 of #6732): the main DAILY
+    first (every member's D chart paints from it); then, on a CLOSED night (a weekend or a holiday ahead: everything
+    fits), the `e` packs 60 / 30 / 15 / 5 / 1 and then the main intraday packs; on any other night or morning the
+    main intraday packs first and the `e` packs after them, because the extended copies are off for every member
+    until their share is switched on. FFSEED_SERVED_ORDER, when set, is the order of every night: set it to
+    `D,eth,main,ext` when the copies are on for most devices. It is the order of the full reads and of the keep's
+    confirmations alike: under a budget, and before an open, what is read first carries the server's rows and the
+    rest falls back to the worker's rows; each build's last line says so per pack: `got: {server, confirmed,
+    back_to_worker}`, with `all_read` for the build.
   * THE KEEP holds here too: a pack published with the server's rows leaves the worker a copy and a sidecar
     (`<DATA_DIR>/ffseed_eth_cache/<build>/`); a rebuild of that session (the pre-open republish, a rebuild after the
     main packs') confirms each kept record and keeps the ones that have not moved. The confirmation of a 60m record
@@ -315,13 +318,21 @@ EXT = "ext"
 #: that queued them when no extended publish takes them over; the worker's own copies of the packs it may keep from
 ETH = "eth"
 ETH_READ_ORDER = ("60", "30", "15", "5", "1")
-#: THE ORDER THE FAMILIES ARE READ IN (FFSEED_SERVED_ORDER, a comma list read per build, of pack keys and of the
-#: families `main`, `eth`, `ext`): the main DAILY first (every member's D chart paints from it, whatever the session
-#: setting), then the `e` packs (extended hours is the account default: most intraday charts paint from them), then
-#: the main intraday packs, then the ext packs. A family token stands for its packs that no earlier token named, in
-#: the family's own order (READ_ORDER; ETH_READ_ORDER); a pack no token names is read last, in this default order.
-#: Under a budget or before an open, what is read first is what members get from the server (`Run._read_order`).
+#: THE ORDER THE FAMILIES ARE READ IN (`order`, read when a run begins and when a build takes reads over; a comma list
+#: of pack keys and of the families `main`, `eth`, `ext`). A family token stands for its packs that no earlier token
+#: named, in the family's own order (READ_ORDER; ETH_READ_ORDER); a pack no token names is read last, in the night's
+#: default order. Under a budget or before an open, what is read first is what members get from the server.
+#:   * FFSEED_SERVED_ORDER set: that order, every night.
+#:   * unset, a CLOSED night (`closed_night`: the next session's extended open is CLOSED_NIGHT_S or more away, a
+#:     weekend or a holiday): ORDER, the main daily, the `e` packs, the main intraday packs, the ext packs. Everything
+#:     fits such a night; the `e` packs first is the order for the day the extended copies are on for most devices.
+#:   * unset, any other night or morning: ORDER_TRADING, the main packs before the `e` packs (review E2 of #6732,
+#:     decided 12-29): the extended copies are off for every member until their share is switched on, so a trading
+#:     night's budget goes to the packs devices read. When the share is on for most devices, set
+#:     FFSEED_SERVED_ORDER=D,eth,main,ext.
 ORDER = ("D", ETH, "main", EXT)
+ORDER_TRADING = ("D", "main", ETH, EXT)
+CLOSED_NIGHT_S = 12 * 3600
 #: THE CHART'S OWN FIRST PAGE: the rows an extended-hours chart asks the server for first (app/src/utils/barsBackfill.js:
 #: `EXT_FIRST_PAGE` 960 at 1 / 5 / 15 / 30; at 60 `FIRST_PAINT_BARS` 600, clock hours the server builds from its 15m)
 ETH_PAGE = {"1": 960, "5": 960, "15": 960, "30": 960, "60": 600}
@@ -404,9 +415,21 @@ def ext_named() -> bool:
     return any(t == EXT or t.startswith(EXT + "/") for t in packs())
 
 
-def order() -> Tuple[str, ...]:
-    """FFSEED_SERVED_ORDER (the note at ORDER), read per build: its tokens, then the default's, so every pack has a
-    place. A token that is no family and no pack key is ignored."""
+def closed_night(asof: date) -> bool:
+    """Is the session after `asof` CLOSED_NIGHT_S or more away (its extended open: `ffseed_intraday.gap_end`)? A weekend
+    or a holiday lies between: the night has the time for every read. Unknown is not closed."""
+    try:
+        from api.services import ffseed_intraday
+        return ffseed_intraday.gap_end(asof) - _wall() >= CLOSED_NIGHT_S
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def order(asof: Optional[date] = None) -> Tuple[str, ...]:
+    """The order of this night's reads (the note at ORDER): FFSEED_SERVED_ORDER's tokens, then the night's default
+    (ORDER on a closed night of `asof`, else ORDER_TRADING), so every pack has a place. A token that is no family and
+    no pack key is ignored."""
+    default = ORDER if asof is not None and closed_night(asof) else ORDER_TRADING
     out = []
     for tok in (x.strip() for x in os.environ.get("FFSEED_SERVED_ORDER", "").split(",")):
         low, tf = tok.lower(), tok.rsplit("/", 1)[-1].upper()
@@ -416,17 +439,17 @@ def order() -> Tuple[str, ...]:
             out.append(tf)
         elif low.startswith((ETH + "/", EXT + "/")) and tf in SUPPORTED_TFS:
             out.append(low.split("/", 1)[0] + "/" + tf)
-    return tuple(dict.fromkeys((*out, *ORDER)))
+    return tuple(dict.fromkeys((*out, *default)))
 
 
-def read_order(by_tf) -> Tuple[str, ...]:
-    """The packs of `by_tf` in the order they are read (FFSEED_SERVED_ORDER: `order`): by default the daily, the `e`
-    packs, the main intraday packs, the ext packs; inside a family, its own order."""
+def read_order(by_tf, asof: Optional[date] = None) -> Tuple[str, ...]:
+    """The packs of `by_tf` in the order they are read on the night of `asof` (`order`); inside a family, its own
+    order."""
     family = {"main": [tf for tf in READ_ORDER if tf in by_tf],
               ETH: [f"{ETH}/{tf}" for tf in ETH_READ_ORDER if f"{ETH}/{tf}" in by_tf],
               EXT: [f"{EXT}/{tf}" for tf in READ_ORDER if f"{EXT}/{tf}" in by_tf]}
     out: List[str] = []
-    for tok in order():
+    for tok in order(asof):
         for key in family.get(tok, [tok] if tok in by_tf else []):
             if key not in out:
                 out.append(key)
@@ -1493,9 +1516,8 @@ class Run:
         from api.services import ffseed
         return ffseed.depth_for(tf_of(key))
 
-    @staticmethod
-    def _read_order(by_tf) -> Tuple[str, ...]:
-        return read_order(by_tf)
+    def _read_order(self, by_tf) -> Tuple[str, ...]:
+        return read_order(by_tf, self.asof)
 
     def _jobs(self, by_tf: Dict[str, List[str]]) -> List[tuple]:
         """The reads of `by_tf`, in order: a record the keep lists is CONFIRMED, any other is read in full."""
@@ -2175,7 +2197,7 @@ def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[floa
         how = mode()
         with _early_lock:
             early, _early = _early, None
-        keys = [key for key in read_order({f"{ETH}/{tf}": () for tf in packs}) if wanted(key)]
+        keys = [key for key in read_order({f"{ETH}/{tf}": () for tf in packs}, asof) if wanted(key)]
         if how == "off" or not keys:
             if early is not None:
                 early.end()

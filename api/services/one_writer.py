@@ -49,6 +49,9 @@ THE SLICES SO FAR (the rest: docs/charts/one-writer.md section 3).
     (`publish_eth`, `eth_packed_symbols`) leave its symbols out, and a 60m pack that stands down takes the 15m
     object's symbols of its family with it (its hours are that series' quarters). The `y` packs, which that step does
     not take, go on as before.
+    (2026-12-29, review E1 of #6732) AND THE MAIN OBJECTS LEAVE THOSE SYMBOLS OUT TOO, at the stored series an `e` pack
+    named for tonight is built from (`eth_served_out`): an `e` pack holds the regular session as well, and the main
+    objects are where its rows travel.
 """
 from __future__ import annotations
 
@@ -243,6 +246,32 @@ def stood_down(entry) -> bool:
     return bool(s.get("replaced")) if isinstance(s, dict) else bool(s)
 
 
+def eth_served_out(asof: date, tf: str) -> frozenset:
+    """(ONE SOURCE, review E1 of #6732) The symbols the MAIN object of the stored series `tf` leaves out because their
+    extended-hours pack may carry bars-api's rows tonight: with FFSEED_SERVED=1 and an `e` pack built from that series
+    named in FFSEED_SERVED_PACKS (`eth/<tf>`; for 15 also `eth/60`: the server makes its extended hours of its 15m rows
+    on read), the extended packs' symbols (`ffseed_eth.pack_symbols`).
+    WHY. An `e` pack holds BOTH sessions. Its stand-down (`eth_packed_symbols`) covers the extended objects, which carry
+    the pre- and post-market windows alone; the regular-session rows of the newest session travel in the main objects,
+    and those left a symbol out only when its MAIN pack of that timeframe stood down. On a night whose budget takes
+    the `e` pack and not the main one (the default trading night), bars-api would install the worker's regular-session
+    rows UNDER a pack made of bars-api's own: the server would then answer rows the pack does not hold.
+    Decided by what is NAMED, not by what was taken: this publish comes before the extended build of the session. It
+    errs toward not writing into bars-api, which is where one source ends. The stored 60m series is no `e` pack's
+    source (their 60m is the 15m's): the main 60m object is not touched. Empty with the switch off or dry, the
+    extended packs off, or no such pack named. Never raises."""
+    try:
+        from api.services import ffseed_eth, ffseed_served
+        if tf == "60" or ffseed_served.mode() != "on":
+            return frozenset()
+        if not any(ffseed_served.wanted(key) for key in (f"eth/{tf}", *(("eth/60",) if tf == "15" else ()))):
+            return frozenset()
+        return frozenset(ffseed_eth.pack_symbols(asof))
+    except Exception:  # noqa: BLE001 - unknown: nothing is left out, as before
+        log.exception("[one-writer] tf %s: the extended packs' symbols could not be read (none is left out)", tf)
+        return frozenset()
+
+
 def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]],
                    stood: Optional[set] = None) -> Optional[List[str]]:
     """The symbols the build's main and ext packs of `tf` hold (each pack's trailer), sorted; None when the manifest
@@ -434,6 +463,12 @@ def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
         if syms is None:
             idx["skipped"][tf] = "no readable pack"
             continue
+        out = eth_served_out(asof, tf)
+        if out:
+            # (ONE SOURCE, review E1 of #6732) a symbol whose `e` pack may carry bars-api's rows tonight: in no line of
+            # this object either (counted with the stood-down ones; a day owed for it stays owed)
+            stood |= out.intersection(syms)
+            syms = [s for s in syms if s not in out]
         path = _data(f"one_writer_{tf}.ndjson.gz.tmp")
         try:
             tw = tf_windows(tf, windows)
