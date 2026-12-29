@@ -8,6 +8,7 @@
 //   E5  CONTROLS extended hours shown, and a daily chart: E1 to E4 as they always were
 //   E7  a line drawn past the last candle, with an alert on it: at each candle the alert's price is the line's on the canvas
 //   E8  that alert is not written again by a chart that only opens
+//   E10 the right-click menu's candle ("Add to Portfolio" takes its price and day): under the pointer, else the newest one drawn
 //   E6  Alt+N keeps its side by the newest price there is: after the close that is an extended-hours one, drawn or not
 //   E9  a line past the last candle that is moved: its alert is written once, counted from the last candle drawn
 // "before the open": a daily chart that shows extended hours holds one candle more than the store, today's
@@ -219,5 +220,51 @@ describe('what asks for the newest price', () => {
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0].target_price).toBeCloseTo(105, 0)
     expect(posts[0].direction).toBe('below')
+  }, 40000)
+})
+
+describe('the right-click menu', () => {
+  /** Right-click `at` slots from the newest candle drawn; the candle the menu was given, and the one drawn there. */
+  const menuAt = async (view, at, { moved = false, props = {} } = {}) => {
+    const got = []
+    await start(view, { onBarContextMenu: (p) => got.push(p), ...props })
+    const drawn = () => candles().data().filter((r) => r.close != null), last = drawn().length - 1
+    await prices(); await look(last - 60, last + 20)
+    const x = S.chart.timeScale().logicalToCoordinate(last + at)
+    if (moved) await pointer(plot(), 'mousemove', x, 200)
+    await act(async () => { fireEvent.contextMenu(plot(), { clientX: x, clientY: 200, button: 2 }) })
+    await step(50)
+    expect(got, 'NON-VACUITY: the menu was asked for').toHaveLength(1)
+    return { bar: got[0].bar, there: drawn()[last + Math.min(0, at)], menu: got[0] }
+  }
+  /** (a candle under the mouse carries its time as a number, a daily one too: midnight UTC of its day) */
+  const secs = (t) => (typeof t === 'number' ? t : Date.parse(`${t}T00:00:00Z`) / 1000)
+  const same = (bar, there) => {
+    expect(secs(bar.t), 'the day and time').toBe(typeof there.time === 'number' ? fromChartTime(there.time) : secs(there.time))
+    expect(bar.c, 'the price').toBeCloseTo(there.close, 6)
+  }
+  describe.each(Object.keys(VIEWS))('%s', (view) => {
+    it.each([['a candle', -30, false], ['a candle, the mouse moved there', -30, true], ['the blank space right of the newest one', 8, false], ['the same, the mouse moved there', 8, true]])('E10 on %s', async (_, at, moved) => {
+      const { bar, there } = await menuAt(view, at, { moved })
+      same(bar, there)
+    }, 40000)
+  })
+  it('E11 in a replay the blank space names the newest candle shown, never a later one', async () => {
+    early.on = false
+    const got = []
+    const v = VIEWS['a daily chart'], day = DAILY[60].t
+    render(<SWRConfig value={{ provider: () => new Map() }}><StockChart sym="AAA" tf="D" barsOverride={v.rows} settingsOverride={v.cs} lockWatermark replayCutoff={day} onBarContextMenu={(p) => got.push(p)} /></SWRConfig>)
+    await waitFor(() => expect(candles()?.data().filter((r) => r.close != null).length).toBe(61), { timeout: 8000 })
+    await step(200); await prices(); await look(20, 80)
+    const x = S.chart.timeScale().logicalToCoordinate(68)
+    await act(async () => { fireEvent.contextMenu(plot(), { clientX: x, clientY: 200, button: 2 }) })
+    expect(got.map((p) => p.bar.t)).toEqual([day])
+  }, 40000)
+  it('E12 with Heikin Ashi candles: the price that was traded, not the average that is drawn', async () => {
+    const cs = { ...VIEWS['a daily chart'].cs, heikinAshi: true }
+    const { bar, there } = await menuAt('a daily chart', -30, { moved: true, props: { settingsOverride: cs } })
+    const real = DAILY.find((r) => r.t === there.time)
+    expect(Math.abs(there.close - real.c), 'NON-VACUITY: the drawn close is another').toBeGreaterThan(0.01)
+    expect([bar.o, bar.h, bar.l, bar.c]).toEqual([real.o, real.h, real.l, real.c])
   }, 40000)
 })

@@ -20783,13 +20783,20 @@ function StockChartBody({
       // Prefer the currently-hovered bar (from crosshair tracking). Falls
       // back to coordinateToLogical if crosshair hasn't fired yet (edge
       // case: user right-clicks immediately without moving the mouse).
-      let closest = hoveredBarRef.current
+      // ⛔ (2026-12-29) Off the rows the canvas draws, with their real prices. ⚰️ It was every row: with extended hours hidden
+      // the blank space beside the newest candle named one of days earlier, and "Add to Portfolio" took its price and day.
+      const drawnRows = __heavy.committed.sessionAppliedBars || []
+      const pointed = hoveredBarRef.current
+      let closest = pointed
+      if (pointed && cs.heikinAshi) {   // (Heikin Ashi draws averages: nobody traded at them)
+        const real = drawnRows.find((r) => (typeof r.t === 'number' ? r.t : Date.parse(`${r.t}T00:00:00Z`) / 1000) === pointed.t)
+        if (real) closest = { t: pointed.t, o: real.o, h: real.h, l: real.l, c: real.c }
+      }
       if (!closest) {
         let logical = null
         try { logical = chart.timeScale().coordinateToLogical(px) } catch { return }
         if (logical == null) return
-        const idx = Math.max(0, Math.min(__heavy.committed.bars.length - 1, Math.round(logical)))
-        closest = __heavy.committed.bars[idx]
+        closest = drawnRows[Math.max(0, Math.min(drawnRows.length - 1, Math.round(logical)))]
       }
       if (!closest) return
 
@@ -20939,7 +20946,7 @@ function StockChartBody({
           // Location-aware: true when the click's price sits within the nearest
           // bar's high–low (i.e. on a candle) vs blank plot space.
           onCandle: (() => {
-            const b = closest
+            const b = pointed || closest   // (as drawn)
             return !!(b && Number.isFinite(clickPrice) && Number.isFinite(b.l) && Number.isFinite(b.h) && clickPrice >= b.l && clickPrice <= b.h)
           })(),
           resetView: () => {
