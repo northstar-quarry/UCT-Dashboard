@@ -1,0 +1,520 @@
+"""A past day holds every name the Screener lists (12-29). Until then a rebuilt day held the 3,639 names of an old list: no
+SpaceX, one small company in ten, 222 funds.
+
+The whole rebuild (`asof_backfill.run`) runs here in one process over a small market of its own: what a day has stored stays,
+the names it lacks are built, and what is ranked across the day is ranked again. api/services/screener/asof_backfill.py."""
+import datetime
+import json
+import math
+import sqlite3
+import threading
+from concurrent.futures import Future
+
+import pytest
+
+from api.services.screener import asof_archive as h
+from api.services.screener import asof_backfill as B
+from api.services.screener import asof_columns as AC
+from api.services.screener import asof_scan
+from api.services.screener import asof_supervisor as sup
+from api.services.screener import earnings_history as EH
+from tests.test_screener_history_durable import FakeR2
+
+OLD, NEW, FUND, LATE = ("OLDA", "OLDB"), "NEWC", "FUND", "LATE"
+ALL = {*OLD, NEW, FUND, LATE}
+
+
+def _weekdays(n, start=datetime.date(2024, 1, 1)):
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(int(d.strftime("%Y%m%d")))
+        d += datetime.timedelta(days=1)
+    return out
+
+
+DAYS = _weekdays(330)
+S1, S2, S3, NIGHT = DAYS[-4:]
+SLOPE = {"SPY": 1.0005, "RSP": 1.0004, "OLDA": 1.002, "OLDB": 0.9995, "NEWC": 1.003, "FUND": 1.0008, "LATE": 1.001}
+
+
+def _series(t):
+    out, p = [], 20.0 + len(t)
+    for i, d in enumerate(DAYS):
+        p *= SLOPE[t] * (1 + 0.01 * math.sin(i / (5 + len(t) + ord(t[-1]) % 7)))
+        if t != "LATE" or i >= len(DAYS) - 90:
+            out.append({"t": d, "o": p * 0.995, "h": p * 1.015, "l": p * 0.985, "c": p, "v": 1_000_000.0 + 1000 * (i % 17)})
+    return out
+
+
+BARS = {t: _series(t) for t in SLOPE}
+
+
+class _Here:
+    """The process pool, one task at a time in this process."""
+    lock = threading.RLock()
+
+    def __init__(self, *a, **k):
+        pass
+
+    def submit(self, fn, *a, **k):
+        f = Future()
+        with self.lock:
+            try:
+                f.set_result(fn(*a, **k))
+            except Exception as e:                                     # noqa: BLE001
+                f.set_exception(e)
+        return f
+
+    def map(self, fn, *its):
+        return [fn(*a) for a in zip(*its)]
+
+    def shutdown(self, **k):
+        pass
+
+
+@pytest.fixture
+def market(tmp_path, monkeypatch):
+    from api.services import bars_sqlite, cap_universe
+    from api.services.screener import asof_mcap, rs_history, screener_universe
+    monkeypatch.setenv("SCREENER_HISTORY_DIR", str(tmp_path / "days"))
+    monkeypatch.setenv("EARNINGS_HISTORY_DB", str(tmp_path / "earnings.db"))
+    r2 = FakeR2()
+    r2.install(monkeypatch)
+    monkeypatch.setattr(h, "_r2_configured", lambda: True)
+    monkeypatch.setattr(h, "_LOADED", {})
+    con = sqlite3.connect(":memory:", check_same_thread=False)
+    con.execute("CREATE TABLE ohlcv (ticker TEXT, tf TEXT, ts INTEGER)")
+    con.executemany("INSERT INTO ohlcv VALUES ('SPY', 'D', ?)", [(d,) for d in DAYS])
+    monkeypatch.setattr(bars_sqlite, "_conn", lambda: con)
+    bars = {t: [dict(b) for b in v] for t, v in BARS.items()}
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: bars.get(t, []))
+    monkeypatch.setattr(asof_scan, "_BLOCK", {})
+    monkeypatch.setattr(asof_scan, "_vv_context", lambda: None)
+    monkeypatch.setattr(AC, "_fund_symbols", lambda: [])
+    monkeypatch.setattr(rs_history, "default_bars_reader", lambda t, n, to: [
+        (b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in bars.get(t, []) if b["t"] <= to][-n:])
+    monkeypatch.setattr(rs_history, "default_etf_tickers", lambda: {"SPY", "FUND"})
+    monkeypatch.setattr(rs_history, "ranking_universe", lambda: set(bars) - {"SPY", "RSP"})
+    monkeypatch.setattr(cap_universe, "symbols", lambda: set(OLD))
+    monkeypatch.setattr(screener_universe, "symbols", lambda: list(OLD))
+    monkeypatch.setattr(screener_universe, "types", lambda: {})
+    monkeypatch.setattr(asof_mcap, "snapshot", lambda names: None)
+    monkeypatch.setattr(B, "ProcessPoolExecutor", _Here)
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: [] for t in names})
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names: {})
+    monkeypatch.setattr(B, "_FACTS", {})
+    asked = []
+    monkeypatch.setattr(B, "_fmp_prefetch", asked.append)
+    kinds = {"OLDA": "Stock", "OLDB": "Stock", "NEWC": "Stock", "FUND": "ETF", "LATE": "Stock"}
+    h.publish(NIGHT, {t: {"price": 1.0, "security_type": k, "ipo_date": "2024-12-01" if t == "LATE" else "2001-01-02"}
+                      for t, k in kinds.items()}, "nightly")
+    h.write_index("nightly", {str(NIGHT): {"n": 5, "at": 1.0}})
+
+    class M:
+        store, series, statements = r2, bars, asked
+
+        @staticmethod
+        def run(**kw):
+            h._LOADED.clear()
+            return B.run(S1, NIGHT, **{**dict(workers=1, block=0, max_sessions=None, force=False, dry_run=False, upload=True,
+                                              rank_from_ibd=True, keep_local=False), **kw})
+
+        @staticmethod
+        def as_it_was(monkeypatch):
+            """The days as the rebuild before this one left them: the old list's names, at version 3."""
+            with monkeypatch.context() as m:
+                m.setattr(AC, "ROW_VERSION", 3)
+                m.setattr(B, "todays_names", lambda strict: {t: {"security_type": None, "is_etf": None} for t in OLD})
+                assert M.run()["written"] == 3
+
+        @staticmethod
+        def day(s):
+            return h.Session(r2.objs[h.session_key(s)])
+
+        @staticmethod
+        def change(s, how, source="backfill", version=3):
+            rows = B.rows_of(M.day(s))
+            how(rows)
+            r2.objs[h.session_key(s)] = h.encode_session(s, rows, source, version)
+
+        @staticmethod
+        def index(src="backfill"):
+            return json.loads(r2.objs[h.INDEX_KEYS[src]].decode())["sessions"]
+
+        @staticmethod
+        def set_index(src, s, **kw):
+            entries = M.index(src)
+            entries[str(s)] = {**entries.get(str(s), {}), **kw}
+            r2.objs[h.INDEX_KEYS[src]] = json.dumps({"sessions": entries}).encode()
+            import os
+            for name in os.listdir(h.cache_dir()):
+                if name.endswith(".json"):
+                    os.remove(os.path.join(h.cache_dir(), name))
+    return M
+
+
+# ── what a day holds ────────────────────────────────────────────
+
+def test_a_day_gets_every_name_and_keeps_what_it_had(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    assert market.day(S2).tickers == sorted(OLD) and market.index()[str(S2)]["v"] == 3
+    market.change(S2, lambda rows: rows["OLDA"].update(rsi14=12.5))        # a mark no new build would make
+    got = market.run()
+    assert got["written"] == 3 and got["rows"] == 15
+    for s in (S1, S2, S3):
+        day = market.day(s)
+        assert set(day.tickers) == ALL and day.source == "backfill" and day.version == AC.ROW_VERSION
+        assert market.index()[str(s)]["v"] == AC.ROW_VERSION and market.index()[str(s)]["n"] == 5
+    rows = B.rows_of(market.day(S2))
+    assert rows["OLDA"]["rsi14"] == pytest.approx(12.5)
+    assert rows["NEWC"]["price"] == pytest.approx(market.series["NEWC"][DAYS.index(S2)]["c"], rel=1e-5)
+    # what the old rows lacked is on all of them
+    assert all("pct_vs_10wk" in rows[t] for t in ALL)
+
+
+def test_a_kept_day_says_what_a_day_built_from_nothing_says(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.run()
+    kept = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    market.run(force=True)
+    for s in (S1, S2, S3):
+        new = B.rows_of(market.day(s))
+        assert set(new) == set(kept[s])
+        for t in new:
+            assert kept[s][t] == new[t], (s, t, {c for c in {**kept[s][t], **new[t]} if kept[s][t].get(c) != new[t].get(c)})
+    assert {"rs_rating_ibd", "rs_rank", "price", "pct_vs_40wk", "rs_rating_chg_20"} <= set(kept[S3]["OLDA"])
+
+
+def test_a_row_whose_price_is_no_longer_the_charts_is_built_anew(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+
+    def other_basis(rows):
+        rows["OLDB"].update(rsi14=12.5, price=rows["OLDB"]["price"] / 2)                 # a split since
+        rows["OLDA"].update(rsi14=12.5, price=rows["OLDA"]["price"] * 1.002)             # a cent of another print
+    market.change(S1, other_basis)
+    market.run()
+    rows = B.rows_of(market.day(S1))
+    assert rows["OLDB"]["price"] == pytest.approx(market.series["OLDB"][DAYS.index(S1)]["c"], rel=1e-5)
+    assert rows["OLDB"]["rsi14"] != pytest.approx(12.5) and rows["OLDA"]["rsi14"] == pytest.approx(12.5)
+
+
+def test_a_stored_price_is_as_traded_and_judged_so(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.change(S1, lambda rows: rows["OLDA"].update(rsi14=12.5, price=rows["OLDA"]["price"] * 10))
+    monkeypatch.setattr(B, "_split_lists", lambda names: {t: [("2030-01-02", 10.0)] if t == "OLDA" else [] for t in names})
+    market.run()
+    row = B.rows_of(market.day(S1))["OLDA"]
+    assert row["rsi14"] == pytest.approx(12.5)                              # ten for one since: the same price
+    assert row["price"] == pytest.approx(10 * market.series["OLDA"][DAYS.index(S1)]["c"], rel=1e-5)
+
+
+def test_a_name_the_chart_has_lost_keeps_its_row(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.series.pop("OLDB")
+    market.run()
+    assert "OLDB" in market.day(S1).tickers and "price" in B.rows_of(market.day(S1))["OLDB"]
+
+
+def test_a_day_built_soon_after_itself_is_built_anew(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    for s, days in ((S1, 99), (S2, 101)):
+        market.change(s, lambda rows: rows["OLDA"].update(rsi14=12.5))
+        market.set_index("backfill", s, at=B._noon(s) + days * 86400.0)
+    market.run()
+    assert B.rows_of(market.day(S1))["OLDA"]["rsi14"] != pytest.approx(12.5)
+    assert B.rows_of(market.day(S2))["OLDA"]["rsi14"] == pytest.approx(12.5)
+
+
+def test_a_day_of_an_older_build_is_built_anew(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.change(S1, lambda rows: rows["OLDA"].update(rsi14=12.5))
+    market.set_index("backfill", S1, v=AC.KEEPS - 1)
+    market.run()
+    assert B.rows_of(market.day(S1))["OLDA"]["rsi14"] != pytest.approx(12.5)
+
+
+def test_a_column_the_stored_rows_lack_is_left_out(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    monkeypatch.setattr(B, "ENOUGH_ROWS", 2)
+    market.change(S1, lambda rows: [r.pop("adr_pct") for r in rows.values()])
+    market.run()
+    assert "adr_pct" not in market.day(S1).columns                           # "ADR above 5" would find the added names alone
+    assert "adr_pct" in market.day(S2).columns
+    assert set(AC.ADDED) - {"base_pivot_dist_pct"} <= market.day(S1).columns
+
+
+def test_a_rare_column_is_not_taken_for_a_later_one():
+    stored = {f"S{i}": {"price": 1.0} for i in range(100)}
+    new = {f"N{i}": {"price": 1.0, "later": 2.0, "sector": "Tech", **({"rare": 1.0} if i < 20 else {})} for i in range(100)}
+    assert B._came_later(stored, new) == {"later"}
+    assert B._came_later(dict(list(stored.items())[:99]), new) == set()
+
+
+def test_no_static_fact_and_no_helper_is_kept_in_a_day(market):
+    market.run()
+    held = market.day(S1).columns
+    assert not held & {*asof_scan.STATIC_COLUMNS, "ipo_age_days", AC.ACCDIS_RATIO}
+
+
+def test_a_company_is_on_no_day_before_it_listed(market):
+    market.series["LATE"][:] = [b for b in market.series["LATE"] if b["t"] >= S3]
+    market.run()
+    assert "LATE" not in market.day(S2).tickers and "LATE" in market.day(S3).tickers
+
+
+def test_a_fund_is_not_asked_for_statements(market):
+    market.run()
+    assert market.statements == [sorted(ALL - {FUND})]
+
+
+# ── the nights ─────────────────────────────────────────────────
+
+def test_a_nights_own_rows_are_never_replaced(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.change(S2, lambda rows: rows["OLDA"].update(rsi14=12.5), source="nightly", version=0)     # its index write was lost
+    before = market.store.objs[h.session_key(S2)]
+    market.run()
+    assert market.store.objs[h.session_key(S2)] == before
+    assert market.index()[str(S2)]["src"] == "nightly" and set(market.day(S1).tickers) == ALL
+    assert market.run()["todo"] == 0
+
+
+def test_a_night_a_rebuild_was_written_over_is_a_rebuilt_day(market, monkeypatch):
+    """2026-12-03: 10,775 rows from the night, then a rebuild's 3,536 over them, and the nights' index still named it."""
+    market.as_it_was(monkeypatch)
+    market.set_index("nightly", S2, n=5, at=1.0)
+    assert market.run()["written"] == 3
+    assert set(market.day(S2).tickers) == ALL
+    assert market.run()["todo"] == 0
+
+
+def test_CONTROL_a_night_kept_after_the_rebuild_is_done(market, monkeypatch):
+    market.as_it_was(monkeypatch)
+    market.change(S2, lambda rows: None, source="nightly", version=0)
+    market.set_index("nightly", S2, n=5, at=9e9)
+    assert market.run()["todo"] == 2
+
+
+@pytest.mark.parametrize("night,rebuilt,over", [
+    ({"at": 5}, None, False), ({"at": 5}, {"at": 9, "v": 3}, True), ({"at": 9}, {"at": 5, "v": 3}, False),
+    ({"at": 5}, {"at": 9, "v": 3, "src": "nightly"}, False), ({}, {"at": 9}, True)])
+def test_who_wrote_a_day_last(night, rebuilt, over):
+    assert B._written_over(night, rebuilt) is over
+
+
+def test_names_come_from_the_nights_the_newest_last(market):
+    h.publish(S3, {"GONE": {"price": 1.0, "security_type": "Stock"}, "NEWC": {"price": 1.0, "security_type": "ADR",
+                                                                              "next_earnings_date": "2025-05-01", "earnings_session": "bmo"}},
+              "nightly")
+    h.write_index("nightly", {str(S3): {"n": 2, "at": 1.0}})
+    h._LOADED.clear()
+    names = B.todays_names(strict=True)
+    assert set(names) == ALL | {"GONE"}
+    assert names["NEWC"] == {"security_type": "Stock", "ipo_date": "2001-01-02", "is_etf": False, "coming": [(S3, "2025-05-01", "bmo")]}
+    assert names["FUND"]["is_etf"] is True and names["GONE"]["is_etf"] is False
+
+
+def test_a_day_is_not_stored_with_a_short_list(market):
+    del market.store.objs[h.session_key(NIGHT)]
+    h._LOADED.clear()
+    import os
+    for name in os.listdir(h.cache_dir()):
+        if name.endswith(".bin"):
+            os.remove(os.path.join(h.cache_dir(), name))
+    with pytest.raises(h.StoreUnavailable):
+        market.run()
+    assert h.session_key(S1) not in market.store.objs
+    assert set(B.todays_names(strict=False)) == set(OLD)                    # a trial run goes on with what there is
+
+
+# ── what is ranked across the day ───────────────────────────────
+
+def _day_rows(n=300, seed=7):
+    import random
+    rnd = random.Random(seed)
+    rows, ratings = {}, {}
+    for i in range(n):
+        t = f"S{i:03d}"
+        rows[t] = {"price": 30.0, "dollar_vol_30d": 5e7, "security_type": "Stock", "market_cap": 1e9, "eps_growth": rnd.uniform(-50, 150),
+                   "rev_growth": rnd.uniform(-20, 80), "op_margin": rnd.uniform(-10, 40), "roe": rnd.uniform(-10, 40),
+                   "rs_return": rnd.uniform(-30, 60), AC.ACCDIS_RATIO: rnd.uniform(0.5, 2.0)}
+        ratings[t] = {"bars": 260, "score": rnd.random()}
+    return rows, ratings
+
+
+RATINGS = ("rating_eps", "rating_growth", "rating_smr", "accdis", "uct_composite")
+
+
+def test_a_fund_or_a_small_company_is_not_rated_and_moves_nobody():
+    rows, ratings = _day_rows()
+    AC.session_pass(20240105, rows, ratings, curated=set())
+    want = {t: {c: r.get(c) for c in RATINGS} for t, r in rows.items()}
+    more, ratings = _day_rows()
+    for i in range(200):
+        kind, size = (("ETF", 9e9), ("Stock", 50e6), ("Stock", None))[i % 3]
+        more[f"X{i:03d}"] = {**more[f"S{i:03d}"], "security_type": kind, "market_cap": size}
+        ratings[f"X{i:03d}"] = {"bars": 260, "score": 0.5}
+    AC.session_pass(20240105, more, ratings, curated=set())
+    assert {t: {c: more[t].get(c) for c in RATINGS} for t in want} == want
+    for i in range(200):
+        assert not {*RATINGS, AC.ACCDIS_RATIO} & set(more[f"X{i:03d}"])
+
+
+def test_a_name_of_the_nights_own_list_is_rated_whatever_its_size():
+    rows = {"SMALL": {"security_type": "Stock", "market_cap": 1e6}, "LISTED": {"security_type": "Stock", "market_cap": 1e6},
+            "BIG": {"security_type": "ADR", "market_cap": 5e9}, "FUND": {"security_type": "ETF", "market_cap": 5e9}}
+    assert AC.rated(rows, {"LISTED"}) == {"LISTED", "BIG"}
+
+
+def test_what_was_ranked_among_fewer_names_goes():
+    from api.services.screener import rs_post_pass as RP
+    ranked = {*AC._RATING_KEEP, *B.RS_COLUMNS.values(), "rs_rating_chg_5", "rs_rating_chg_20", "rs_rank", "rs_rating_pos",
+              "rs_rating_pos_n", "rs_rating_prev20", "rs_rating_session", *(c for c, _ in RP.PERIOD_PLACES)}
+    row = {**{c: 1.0 for c in ranked}, "price": 5.0, "eps_growth": 3.0}
+    AC.unrank(row)
+    assert row == {"price": 5.0, "eps_growth": 3.0}
+
+
+def test_a_stored_row_gets_the_builders_own_columns(market):
+    from api.services.screener import snapshot_builder
+    bars = market.series["NEWC"]
+    row = snapshot_builder.build_row("NEWC", bars[-asof_scan.ROW_WINDOW:], None, {}, spy_bars=market.series["SPY"], rsp_bars=market.series["RSP"],
+                                     spy_closes=[b["c"] for b in market.series["SPY"]])
+    got = AC.added(bars[-asof_scan.ROW_WINDOW:])
+    assert {c: got.get(c) for c in AC.ADDED if c != "base_pivot_dist_pct"} == {c: row.get(c) for c in AC.ADDED if c != "base_pivot_dist_pct"}
+    assert got["rsi14_weekly"] is not None and AC.ACCDIS_RATIO in got
+    old = {"price": 110.0, "base_pivot_px": 100.0}
+    AC.pivot_distance(old)
+    assert old["base_pivot_dist_pct"] == 10.0
+    for lacks in ({"price": 110.0}, {"price": 110.0, "base_pivot_px": 0.0}, {"base_pivot_px": 100.0}):
+        AC.pivot_distance(lacks)
+        assert "base_pivot_dist_pct" not in lacks
+
+
+def test_a_block_of_days_gives_each_day_the_row_it_gets_alone(market):
+    """SPY's weekly bars are kept for a whole block (half of a rebuild's time was making them for every row)."""
+    block = asof_scan._w_ticker_block(["NEWC", "OLDA"], [S1, S2, S3], {})
+    for s in (S1, S2, S3):
+        alone = asof_scan._build_chunk(s, ["NEWC", "OLDA"], {})
+        for t, row in alone.items():
+            assert row and {c: block[s][t].get(c) for c in row} == row, (s, t)
+
+
+# ── how it runs ────────────────────────────────────────────────
+
+def test_the_newest_days_come_first_and_in_small_blocks():
+    todo = [20260105, 20210104, 20201231, 20130102, 20121231, 20060103]
+    assert B._blocks(todo, 0) == [[20260105, 20210104, 20201231, 20130102, 20121231, 20060103]]          # fewer than one block
+    many = [20260100 + i for i in range(45, 0, -1)] + [20200100 + i for i in range(85, 0, -1)] + [20100100 + i for i in range(170, 0, -1)]
+    assert [len(b) for b in B._blocks(many, 0)] == [20, 20, 20, 40, 40, 80, 80]
+    assert sum(B._blocks(many, 0), []) == many
+    assert [len(b) for b in B._blocks(many, 100)] == [100, 100, 100]
+
+
+@pytest.mark.parametrize("cores,want", [(32, 26), (64, 26), (16, 10), (8, 9), (None, 9)])
+def test_as_many_processes_as_cores_to_spare(monkeypatch, tmp_path, cores, want):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SCREENER_HISTORY_BACKFILL_WORKERS", raising=False)
+    monkeypatch.setattr(sup.os, "cpu_count", lambda: cores)
+    assert sup._workers() == want
+    monkeypatch.setenv("SCREENER_HISTORY_BACKFILL_WORKERS", "5")
+    assert sup._workers() == 5
+    assert "--block" not in sup.command(5)
+    assert sup.child_env()["OPENBLAS_NUM_THREADS"] == "1"
+
+
+def test_bars_are_judged_as_before():
+    from api.services.screener.technicals import usable_bars
+
+    def as_before(bars):
+        def ok(v):
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
+        return [b for b in (bars or []) if all(ok(b.get(k)) for k in ("o", "h", "l", "c"))]
+    import itertools
+    odd = [1.5, 2, None, float("nan"), float("inf"), True, "3", 0.0, -1.0]
+    bars = [dict(zip("ohlc", v)) for v in itertools.product(odd, repeat=4)] + [{}, {"c": 1.0}, {"o": 1.0, "h": 1.0, "l": 1.0}]
+    assert [id(b) for b in usable_bars(bars)] == [id(b) for b in as_before(bars)] and len(usable_bars(bars)) == 5 ** 4
+    assert usable_bars(None) == [] == usable_bars([])
+
+
+# ── what the readers keep in memory ──────────────────────────────
+
+def test_the_days_in_memory_are_bounded_by_their_size(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCREENER_HISTORY_DIR", str(tmp_path))
+    r2 = FakeR2()
+    r2.install(monkeypatch)
+    monkeypatch.setattr(h, "_LOADED", {})
+    for d in range(1, 9):
+        r2.objs[h.session_key(20240100 + d)] = h.encode_session(20240100 + d, {f"T{i}": {"price": i * 1.7 + d} for i in range(500)}, "backfill")
+    size = len(r2.objs[h.session_key(20240101)])
+    monkeypatch.setattr(h, "_LOADED_MAX_BYTES", int(size * 3.5))
+    for d in range(1, 9):
+        assert h.load(20240100 + d).size == len(r2.objs[h.session_key(20240100 + d)])
+    assert sorted(h._LOADED) == [20240106, 20240107, 20240108]
+    monkeypatch.setattr(h, "_LOADED_MAX_BYTES", 10)
+    assert h.load(20240101) is not None and sorted(h._LOADED) == [20240101]        # the one being read stays
+
+
+def test_a_day_says_which_build_made_it(tmp_path):
+    rows = {"AAA": {"price": 1.0}}
+    assert h.Session(h.encode_session(20240105, rows, "backfill", 4)).version == 4
+    assert h.Session(h.encode_session(20240105, rows, "nightly")).version == 0
+
+
+# ── past earnings dates ─────────────────────────────────────────
+
+def test_a_companys_reports_are_found_by_either_number(tmp_path):
+    """SEC's ticker list had no NWE and UTZ on 12-29, and gave Sysco's to a new parent company with no reports yet."""
+    import zipfile
+
+    def filings(*days):
+        return json.dumps({"filings": {"recent": {"form": ["8-K"] * len(days), "items": ["2.02"] * len(days), "filingDate": list(days),
+                                                  "acceptanceDateTime": [f"{d}T12:00:00.000Z" for d in days]}}})
+    p = tmp_path / "submissions.zip"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("CIK0000000021.json", filings("2026-11-24"))
+        z.writestr("CIK0000000022.json", filings("2015-05-01", "2026-08-04"))
+        z.writestr("CIK0000000031.json", filings("2020-02-03"))
+    got = EH.parse_zip(str(p), ["SYY", "NWE", "AAA", "NONE"], {"SYY": 21, "AAA": 31}, {"SYY": 22, "NWE": 31, "AAA": 31})
+    assert {t: [d for d, _s in v] for t, v in got.items()} == {
+        "SYY": ["2015-05-01", "2026-08-04", "2026-11-24"], "NWE": ["2020-02-03"], "AAA": ["2020-02-03"]}
+    assert EH.parse_zip(str(p), ["SYY", "NWE"], {"SYY": 21}) == {"SYY": [("2026-11-24", got["SYY"][-1][1])]}
+
+
+def test_a_table_made_for_the_old_list_is_made_again(tmp_path):
+    db = str(tmp_path / "eh.db")
+    EH.write({"AAA": [("2024-02-01", "amc")]}, db)
+    assert not EH.stale(db)
+    with sqlite3.connect(db) as c:
+        c.execute("DELETE FROM meta WHERE key = 'holds'")
+    assert EH.built_at(db) and EH.stale(db)
+
+
+def test_reports_are_kept_for_every_company_and_no_fund(monkeypatch):
+    monkeypatch.setattr(B, "todays_names", lambda strict: {"A": {"is_etf": False}, "F": {"is_etf": True}, "N": {"is_etf": None}})
+    assert EH.names() == ["A", "N"]
+
+
+def test_a_report_still_to_come_is_the_calendars():
+    coming = [(20261204, "2027-02-11", "amc"), (20261210, "2027-02-12", "bmo")]
+    filed = [(20260804, "bmo"), (20261104, "bmo")]
+    assert EH.columns_at(filed, 20261120, coming)[0] == {"next_earnings_date": "2027-02-11", "days_to_earnings": 83, "earnings_session": "amc"}
+    assert EH.columns_at(filed, 20261209, coming)[0]["next_earnings_date"] == "2027-02-12"          # as the next night had it
+    assert EH.columns_at(filed, 20261020, coming)[0]["next_earnings_date"] == "2026-11-04"          # a filed one wins
+    assert EH.columns_at(filed, 20261222, coming)[0] == {} == EH.columns_at(filed, 20261120, None)[0]
+    # a company with no filed reports: one may have come in between, unless the nights on both sides agree
+    assert EH.columns_at([], 20261120, coming) == ({}, None)
+    same = [(20261204, "2027-02-11", "amc"), (20261208, "2027-02-11", None)]
+    assert EH.columns_at([], 20261207, same)[0] == {"next_earnings_date": "2027-02-11", "days_to_earnings": 66, "earnings_session": "tbd"}
+    assert EH.columns_at([], 20261207, coming)[0] == {}
+    assert EH.columns_at(filed, 20270301, [(20270305, "2027-02-11", "amc")])[0] == {}                # a date gone by
+
+
+def test_a_rebuilt_day_has_the_report_still_to_come(market):
+    h.publish(NIGHT, {t: {"price": 1.0, "security_type": "Stock", "next_earnings_date": "2025-06-02"} for t in ("OLDA", "NEWC")}, "nightly")
+    EH.write({"OLDA": [("2024-08-01", "amc")]})
+    h._LOADED.clear()
+    market.run()
+    rows = B.rows_of(market.day(S3))
+    assert rows["OLDA"]["next_earnings_date"] == "2025-06-02" and "next_earnings_date" not in rows["NEWC"]

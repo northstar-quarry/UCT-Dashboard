@@ -1,10 +1,10 @@
 """Fill the screener's history archive (asof_archive) for past sessions — the worker's job, run by hand.
 
     python -m api.services.screener.asof_backfill --since 2016-01-04 [--until 2026-11-26]
-           [--workers 12] [--block 10] [--max-sessions N] [--force] [--dry-run] [--no-upload]
+           [--workers 12] [--block N] [--max-sessions N] [--force] [--dry-run] [--no-upload]
 
 Newest sessions first, resumable (a session already in either index is skipped unless --force), one
-block of sessions at a time. For each session every screener-universe ticker gets:
+block of sessions at a time. For each session every name the Screener lists (`todays_names`) gets:
   • the nightly build's bar-derived row (`snapshot_builder.build_row` on bars cut at the session — the
     same builder tonight's row comes from; asof_scan._w_ticker_block);
   • POINT-IN-TIME FUNDAMENTALS from the SEC filings store, as public at that day's close
@@ -12,6 +12,10 @@ block of sessions at a time. For each session every screener-universe ticker get
     sales growth, margins, returns, shares; market cap / P/E / P/S from that day's close);
   • RS RATINGS ranked across every stock that traded that day (`rs_history.compute_ratings`, the nightly
     rating's own function, over windows ending at the session).
+
+⭐ A ROW ONCE BUILT STAYS (12-29, `asof_columns.KEEPS`) while the chart still has its price: only the names a day lacks are
+built, and what is ranked across the day (RS places, UCT ratings) is worked out again over all of them. `_w_chunk` builds a
+few names over a block of sessions, `_w_day` puts one session together and stores it.
 
 ⛔ Not on the web pod (its memory runs near the limit): this runs on the worker, which holds its own
 bars.db, and ships each session to R2, where the web reads it. The web joins sector / industry / name
@@ -25,8 +29,14 @@ import json
 import logging
 import multiprocessing
 import os
+import pickle
+import shutil
+import tempfile
 import time
-from concurrent.futures import ProcessPoolExecutor
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+
+import numpy as np
 
 from . import asof_archive, asof_columns, asof_mcap, asof_scan
 
@@ -66,6 +76,11 @@ def current_entry(entry) -> bool:
     if not isinstance(entry, dict):
         return False
     return entry.get("src") == "nightly" or int(entry.get("v") or 1) >= asof_columns.ROW_VERSION
+
+
+def _written_over(night, rebuilt) -> bool:
+    """Was this night's file replaced by a rebuilt one? Its rows are the rebuild's then, whatever the nights' index says."""
+    return bool(rebuilt) and rebuilt.get("src") != "nightly" and (rebuilt.get("at") or 0) > ((night or {}).get("at") or 0)
 
 
 def split_factor(splits, session: int):
@@ -252,17 +267,135 @@ def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day, mcap=N
     return out
 
 
-def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict, splits: dict, mcap_path=None) -> dict:
-    """{session: {TICKER: row}}: the bar-derived rows plus the point-in-time fundamentals, then the levels
-    converted to as-traded. ⚠️ ORDER: market cap / P/E / P/S are computed on the ADJUSTED price first —
+def _save(path: str, what) -> None:
+    tmp = asof_archive._tmp(path)
+    with open(tmp, "wb") as f:
+        pickle.dump(what, f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp, path)
+
+
+def _load(path: str):
+    with open(path, "rb") as f:                            # written by this run, in its own folder
+        return pickle.load(f)
+
+
+def _w_statements(tickers: list, folder: str, part: int) -> int:
+    got = _w_fund_metrics(tickers)
+    _save(os.path.join(folder, f"statements-{part}"), got)
+    return len(got)
+
+
+def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_path, held: dict, folder: str, part: int) -> int:
+    """These names' rows on each session, left in the run's folder: the bar-derived rows plus the point-in-time fundamentals,
+    then the levels converted to as-traded. `held`: {session: {TICKER: the price its stored row has}}; such a row stays, and
+    gets what it lacks, while the chart has that price (`asof_scan._w_ticker_block`). Returns how many were built.
+    ⚠️ ORDER: market cap / P/E / P/S are computed on the ADJUSTED price first —
     the SEC store's shares and EPS are on today's share basis too (fundamentals_pit/price_derived.py)."""
-    rows = asof_scan._w_ticker_block(tickers, sessions, statics)
-    mcaps = asof_mcap.read(mcap_path, tickers)
+    now, more, built = {}, {}, 0
+    for s, by_t in held.items():
+        now[s] = {}
+        for t, price in by_t.items():
+            f = split_factor(splits.get(t), s)
+            now[s][t] = price / f if price and f else None
+    rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more)
+    mcaps, fund = asof_mcap.read(mcap_path, tickers), _load(os.path.join(folder, f"statements-{part}"))
     for s, by_t in rows.items():
         for t, r in by_t.items():
             r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
             as_traded(r, split_factor(splits.get(t), s))
-    return rows
+            built += 1
+        if by_t or more.get(s):
+            _save(os.path.join(folder, str(s), str(part)), {"rows": by_t, "more": more.get(s) or {}})
+    return built
+
+
+def _stored(session: int, upload: bool):
+    """The session's file as it is stored NOW (never this disk's copy of it), or None. Raises when it cannot be read."""
+    if not upload:
+        return asof_archive.load(session)
+    raw, read = asof_archive._r2_get_checked(asof_archive.session_key(session))
+    if not read:
+        raise asof_archive.StoreUnavailable(f"{session} could not be read")
+    return asof_archive.Session(raw) if raw else None
+
+
+def rows_of(sess) -> dict:
+    """A stored session's rows as they were built: {TICKER: {column: value}}, without what it holds no value of."""
+    rows = [{} for _ in sess.tickers]
+    for c in sess.columns:
+        vals = sess.col(c)
+        if isinstance(vals, np.ndarray):
+            for i in np.flatnonzero(~np.isnan(vals)):
+                rows[i][c] = float(vals[i])
+        else:
+            for i, v in enumerate(vals):
+                if v is not None:
+                    rows[i][c] = v
+    return dict(zip(sess.tickers, rows))
+
+
+_FACTS: dict = {}
+
+
+#: A column that one in five of a day's new rows has and none of its stored rows (this many at least) came after those.
+ENOUGH_ROWS, OFTEN = 100, 0.2
+
+
+def _came_later(stored: dict, new: dict) -> set:
+    """The columns the stored rows were built without. ⛔ They are no columns of that day: a filter on one would find the
+    names added and no other."""
+    if len(stored) < ENOUGH_ROWS:
+        return set()
+    known = set().union(*stored.values()) | {*asof_scan.STATIC_COLUMNS, "ipo_age_days"}
+    seen = Counter(c for r in new.values() for c in r if c not in known)
+    return {c for c, n in seen.items() if n > OFTEN * len(new)}
+
+
+def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool) -> dict:
+    """One session put together: the rows it held, the ones built for it, what is ranked across all of them, and stored.
+    {n, cols, uploaded} | {night: header} (⛔ a night's own rows are never replaced, whatever its index says)."""
+    if _FACTS.get("of") != folder:
+        _FACTS.clear()
+        _FACTS.update(_load(os.path.join(folder, "facts")), of=folder)
+    statics, calendar = _FACTS["statics"], _FACTS["calendar"]
+    was = _stored(session, upload)
+    if was is not None and was.source == "nightly":
+        return {"night": {"cols": len(was.columns), "n": len(was.tickers)}}
+    if held and was is None:
+        raise asof_archive.StoreUnavailable(f"{session} was stored and is not there now")
+    rows, new = rows_of(was) if held else {}, {}
+    for r in rows.values():
+        asof_columns.unrank(r)
+        asof_columns.pivot_distance(r)
+    place = os.path.join(folder, str(session))
+    for part in os.listdir(place):
+        got = _load(os.path.join(place, part))
+        new.update(got["rows"])
+        for t, r in got["more"].items():
+            rows[t].update(r)
+    left_out = _came_later(rows, new) if held else set()
+    for r in new.values():
+        for c in left_out:
+            r.pop(c, None)
+    rows.update(new)
+    i = calendar.index(session)
+    ratings = {s: _load(os.path.join(folder, f"rs-{s}"))
+               for s in (session, *(calendar[i - back] for _c, back in RS_CHG if i >= back))}
+    for t, r in rows.items():
+        r.update({c: v for c, v in (statics.get(t) or {}).items() if v is not None})
+        r.update(rs_columns_for(t, session, ratings, calendar, _FACTS["rank_from_ibd"]))
+    try:
+        asof_columns.session_pass(session, rows, ratings[session], _FACTS["curated"])
+    except Exception:                                                  # noqa: BLE001
+        log.warning("[asof-backfill] session pass failed for %s", session, exc_info=True)
+    for r in rows.values():                                # today's facts are joined when a day is read, never kept in it
+        for c in (*asof_scan.STATIC_COLUMNS, "ipo_age_days", asof_columns.ACCDIS_RATIO):
+            r.pop(c, None)
+    done = {"n": len(rows), "new": len(new), "left_out": sorted(left_out)}
+    if not rows or _FACTS["dry_run"]:
+        return {**done, "cols": 0, "uploaded": False}
+    return {**done, **asof_archive.publish(session, rows, "backfill", upload=upload, keep_local=keep_local,
+                                           version=asof_columns.ROW_VERSION)}
 
 
 def _fmp_prefetch(universe) -> None:
@@ -362,11 +495,76 @@ def _chunks(seq, n):
     return [seq[i:i + n] for i in range(0, len(seq), n)]
 
 
+#: Names one process builds at a time.
+NAMES_AT_ONCE = 30
+#: The nights whose names a past day is rebuilt for (`todays_names`).
+NIGHTS_READ = 40
+#: (sessions since, how many of them in one block). A block costs every name's whole history once, however long it is; the
+#: older the day, the fewer names it lacks. The newest days come in small blocks: they are there first.
+BLOCKS = ((20210101, 20), (20130101, 40), (0, 80))
+
+
+def todays_names(strict: bool) -> dict:
+    """{TICKER: {security_type, is_etf, ipo_date, coming}}: whom a past day is rebuilt for, every name the Screener lists. The
+    nights kept say who that is, the newest last word on what each is. `coming`: the next report as each night had it
+    (`earnings_history._expected`).
+
+    ⚰️ Until 12-29 this was `screener_universe.symbols()` alone. The worker has no copy of the Screener's list, so that
+    answered the 3,639 names of `cap_universe.json`, and every past day lacked two names in three.
+    ⛔ `strict` (a run that stores): without the newest night it raises. A short list would be stored as whole days."""
+    from . import screener_universe
+    types = screener_universe.types() or {}
+    out = {t: {"security_type": types.get(t)} for t in screener_universe.symbols()}
+    nights = sorted(int(k) for k in asof_archive.read_index("nightly", strict=strict))[-NIGHTS_READ:]
+    for s in nights:
+        sess = asof_archive.load(s)
+        if sess is None:
+            if strict and s == nights[-1]:
+                raise asof_archive.StoreUnavailable(f"the night of {s} could not be read: whom to rebuild a day for is not known")
+            continue
+        kind, listed, report, when = (sess.col(c) for c in ("security_type", "ipo_date", "next_earnings_date", "earnings_session"))
+        for i, t in enumerate(sess.tickers):
+            facts = out.setdefault(t, {})
+            for c, vals in (("security_type", kind), ("ipo_date", listed)):
+                if isinstance(vals, list) and vals[i]:
+                    facts[c] = vals[i]
+            if isinstance(report, list) and report[i]:
+                facts.setdefault("coming", []).append((s, report[i], when[i] if isinstance(when, list) else None))
+    if strict and not nights:
+        raise asof_archive.StoreUnavailable("no night is kept: whom to rebuild a day for is not known")
+    for f in out.values():
+        f["is_etf"] = (f["security_type"] == "ETF") if f.get("security_type") else None
+    return out
+
+
+def _noon(session: int) -> float:
+    return datetime.datetime(session // 10000, session // 100 % 100, session % 100, 12, tzinfo=datetime.timezone.utc).timestamp()
+
+
+def _blocks(todo: list, block: int) -> list:
+    """`todo` (newest first) in blocks of `block` sessions, or as `BLOCKS` has them (0)."""
+    out, i = [], 0
+    while i < len(todo):
+        n = block or next(n for since, n in BLOCKS if todo[i] >= since)
+        out.append(todo[i:i + n])
+        i += n
+    return out
+
+
+def _run_folder() -> str:
+    """This run's folder on the pod's own disk (gone with it on a deploy). A stopped run's is taken away first."""
+    base = tempfile.gettempdir()
+    for name in os.listdir(base):
+        if name.startswith("screener_history_") and not os.path.exists(f"/proc/{name.split('_')[2]}") and os.path.isdir("/proc"):
+            shutil.rmtree(os.path.join(base, name), ignore_errors=True)
+    return tempfile.mkdtemp(prefix=f"screener_history_{os.getpid()}_")
+
+
 def run(since: int, until: int | None, *, workers: int, block: int, max_sessions: int | None,
         force: bool, dry_run: bool, upload: bool, rank_from_ibd: bool, lag_sessions: int = 0,
         keep_local: bool = True) -> dict:
     from api.services import bars_sqlite
-    from . import rs_history, screener_universe
+    from . import rs_history
     t_start = time.time()
     if upload and not dry_run and not asof_archive._r2_configured():
         # every session would be built and then fail to upload, again each pass: refuse loudly instead
@@ -387,10 +585,12 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         # missing, and the per-block nightly check below would let a rebuild replace the nightly rows.
         # a NIGHTLY session is done whatever it holds (the rows members saw); a backfilled one only when it was
         # built at this ROW_VERSION (an older one is rebuilt with the columns added since)
-        done.update(int(k) for k in asof_archive.read_index("nightly", strict=upload))
-        for k, e in asof_archive.read_index("backfill", strict=upload).items():
+        nights, rebuilt = (asof_archive.read_index(k, strict=upload) for k in ("nightly", "backfill"))
+        for k, e in rebuilt.items():
             if current_entry(e):
                 done.add(int(k))
+        # ⚰️ 2026-12-03 is a night a rebuild was written over (12-08), and what is there now is the rebuild's
+        done.update(int(k) for k, e in nights.items() if not _written_over(e, rebuilt.get(k)))
         if upload:
             # an index entry counts only when R2 holds its file (an entry left by a failed upload is built again)
             done &= asof_archive.stored_sessions()
@@ -401,90 +601,107 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
                "todo": len(todo), "written": 0, "rows": 0, "dry_run": dry_run}
     if not todo:
         return receipt
-    universe = sorted(set(screener_universe.symbols()))
-    types = screener_universe.types() or {}
-    statics = {t: {"security_type": types.get(t), "is_etf": (types.get(t) == "ETF") if types.get(t) else None}
-               for t in universe}
+    statics = todays_names(strict=upload and not dry_run)
+    universe = sorted(statics)
     split_lists = _split_lists(universe)
     etfs = set(rs_history.default_etf_tickers())
     rs_targets = sorted({t for t in rs_history.ranking_universe()} | etfs)
+    stored = {} if force else {int(k): e or {} for k, e in asof_archive.read_index("backfill", strict=upload).items()}
     log.info("[asof-backfill] %d sessions to fill (%s → %s), universe %d, RS population %d, %d workers",
              len(todo), todo[0], todo[-1], len(universe), len(rs_targets), workers)
+    folder = _run_folder()
+    parts = _chunks(universe, NAMES_AT_ONCE)
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
-    idx = {}
+
+    def held_prices(s: int):
+        """{TICKER: price} of the rows the day has already, of a build that knew what this one does; None: build all of it."""
+        e = stored.get(s) or {}
+        if int(e.get("v") or 1) < asof_columns.KEEPS or not e.get("at") or e["at"] - _noon(s) < asof_columns.SETTLED_S:
+            return None
+        sess = _stored(s, upload)
+        if sess is None or sess.source != "backfill":
+            return None
+        price = sess.col("price")
+        return {t: None if price is None or price[i] != price[i] else float(price[i]) for i, t in enumerate(sess.tickers)}
+
+    def build(blk: list) -> dict:
+        t0, sessions = time.time(), sorted(blk)
+        with ThreadPoolExecutor(max_workers=8) as io:
+            held = {s: h for s, h in zip(sessions, io.map(held_prices, sessions)) if h}
+        for s in sessions:
+            os.makedirs(os.path.join(folder, str(s)), exist_ok=True)
+        # RS: windows ending at each session of the block, plus 20 sessions earlier for the changes
+        rs_sessions = calendar[max(0, calendar.index(sessions[0]) - 20):calendar.index(sessions[-1]) + 1]
+        depth = rs_history.READ_BARS + len(rs_sessions) + 30
+        reads = [pool.submit(_w_rs_series, ch, sessions[-1], depth) for ch in _chunks(rs_targets, 400)]
+        rows = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: split_lists.get(t) for t in ch}, mcap_path,
+                            {s: {t: h[t] for t in ch if t in h} for s, h in held.items()}, folder, n) for n, ch in enumerate(parts)]
+        series = {}
+        for f in reads:
+            series.update(f.result())
+        for s in rs_sessions:
+            path = os.path.join(folder, f"rs-{s}")
+            if not os.path.exists(path):                       # the block after this one asks for its first 20 again
+                _save(path, ratings_at(series, etfs, s))
+        del series
+        built = sum(f.result() for f in rows)
+        days = {s: pool.submit(_w_day, s, folder, s in held, upload, keep_local) for s in sessions}
+        out = {}
+        for s, f in days.items():
+            try:
+                out[s] = f.result()
+            except asof_archive.StoreUnavailable as e:
+                log.warning("[asof-backfill] %s left for the next run: %s", s, e)
+                out[s] = {"n": 0, "failed": True}
+            shutil.rmtree(os.path.join(folder, str(s)), ignore_errors=True)
+        for s in calendar[calendar.index(sessions[0]):calendar.index(sessions[-1]) + 1]:      # no older block reads these
+            try:
+                os.remove(os.path.join(folder, f"rs-{s}"))
+            except FileNotFoundError:
+                pass
+        log.info("[asof-backfill] block %s..%s: %d sessions in %.0fs (%d rows built, %d in all, %.0f min elapsed)%s",
+                 sessions[0], sessions[-1], len(sessions), time.time() - t0, built, sum(d.get("n") or 0 for d in out.values()),
+                 (time.time() - t_start) / 60,
+                 "; left out, the stored rows have none: %s" % sorted({c for d in out.values() for c in d.get("left_out") or ()}))
+        return out
+
     try:
-        _fmp_prefetch(universe)
-        fund = {}
-        for part in pool.map(_w_fund_metrics, _chunks(universe, 120)):
-            fund.update(part)
-        log.info("[asof-backfill] fundamentals read for %d of %d tickers", len(fund), len(universe))
+        _fmp_prefetch([t for t in universe if not statics[t]["is_etf"]])      # a fund files no statements
+        got = sum(pool.map(_w_statements, parts, [folder] * len(parts), range(len(parts))))
+        log.info("[asof-backfill] fundamentals read for %d of %d tickers", got, len(universe))
         # company market cap history (MCAP_V1, owner 12-03); off with SCREENER_HISTORY_MCAP_V1=0
         mcap_path = asof_mcap.snapshot(universe) if os.environ.get("SCREENER_HISTORY_MCAP_V1", "1") == "1" else None
-        for blk in _chunks(todo, block):
-            t0 = time.time()
-            sessions = sorted(blk)
-            # RS: windows ending at each session of the block, plus 20 sessions earlier for the changes
-            first_i = calendar.index(sessions[0])
-            rs_sessions = calendar[max(0, first_i - 20):calendar.index(sessions[-1]) + 1]
-            depth = rs_history.READ_BARS + len(rs_sessions) + 30
-            series = {}
-            for part in pool.map(_w_rs_series, _chunks(rs_targets, 400), [sessions[-1]] * len(_chunks(rs_targets, 400)),
-                                 [depth] * len(_chunks(rs_targets, 400))):
-                series.update(part)
-            ratings = {s: ratings_at(series, etfs, s) for s in rs_sessions}
-            del series
-            # rows: bars + fundamentals
-            by_session = {s: {} for s in sessions}
-            chunks = _chunks(universe, 60)
-            futs = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: fund[t] for t in ch if t in fund},
-                                {t: split_lists.get(t) for t in ch}, mcap_path)
-                    for ch in chunks]
-            for f in futs:
-                for s, rows in f.result().items():
-                    by_session[s].update(rows)
-            # ⛔ never replace a NIGHTLY session (the rows members saw, every column): re-read its index now,
-            # since tonight's build may have archived one of these sessions while this block ran
-            nightly = set(int(k) for k in asof_archive.read_index("nightly", strict=upload))
-            for s in sessions:
-                if s in nightly:
-                    continue
-                if upload:
-                    # the file's own header is the last word: never replace the NIGHTLY rows members saw,
-                    # even when the nightly's index write was deferred (it is then only in the web's local copy)
-                    head = asof_archive._r2_get_head(asof_archive.session_key(s))
-                    if head and head.get("source") == "nightly":
+        from api.services import cap_universe
+        _save(os.path.join(folder, "facts"), {
+            "statics": {t: {c: f.get(c) for c in ("security_type", "is_etf")} for t, f in statics.items()}, "calendar": calendar,
+            "curated": set(cap_universe.symbols()), "rank_from_ibd": rank_from_ibd, "dry_run": dry_run})
+        # two blocks at a time: the one behind fills the processes while the one ahead is put together
+        with ThreadPoolExecutor(max_workers=2) as ahead:
+            for out in ahead.map(build, _blocks(todo, block)):
+                idx = {}
+                for s, got in out.items():
+                    receipt["rows"] += got.get("n") or 0
+                    if got.get("night"):
                         log.info("[asof-backfill] %s already holds the nightly rows; left alone", s)
                         # indexed as current, so a later pass does not pick it up again
-                        idx[str(s)] = {"cols": len(head.get("cols") or ()), "n": len(head.get("tickers") or ()),
-                                       "at": time.time(), "v": asof_columns.ROW_VERSION, "src": "nightly"}
-                        continue
-                rows = by_session[s]
-                for t, r in rows.items():
-                    r.update(rs_columns_for(t, s, ratings, calendar, rank_from_ibd))
-                try:
-                    asof_columns.session_pass(s, rows, ratings.get(s) or {})
-                except Exception:                                      # noqa: BLE001
-                    log.warning("[asof-backfill] session pass failed for %s", s, exc_info=True)
-                receipt["rows"] += len(rows)
-                if dry_run or not rows:
-                    continue
-                out = asof_archive.publish(s, rows, "backfill", upload=upload, keep_local=keep_local)
-                if upload and not out["uploaded"]:
-                    receipt["upload_failed"] = receipt.get("upload_failed", 0) + 1
-                    continue                                   # not indexed: the next pass builds it again
-                idx[str(s)] = {"cols": out["cols"], "n": out["n"], "at": time.time(), "v": asof_columns.ROW_VERSION}
-                receipt["written"] += 1
-            if not dry_run and idx:
-                try:
-                    # merged over R2's copy; on an R2 error the local copy holds `idx` and the next block's
-                    # write uploads the union (idx keeps every session this run wrote)
-                    asof_archive.write_index("backfill", idx, upload=upload)
-                except asof_archive.StoreUnavailable as e:
-                    log.warning("[asof-backfill] index write deferred: %s", e)
-            log.info("[asof-backfill] block %s..%s: %d sessions in %.0fs (%d written so far, %.0f min elapsed)",
-                     sessions[0], sessions[-1], len(sessions), time.time() - t0, receipt["written"], (time.time() - t_start) / 60)
+                        idx[str(s)] = {**got["night"], "at": time.time(), "v": asof_columns.ROW_VERSION, "src": "nightly"}
+                    elif dry_run or not got.get("n") or got.get("failed"):
+                        receipt["upload_failed"] = receipt.get("upload_failed", 0) + bool(got.get("failed"))
+                    elif upload and not got["uploaded"]:
+                        receipt["upload_failed"] = receipt.get("upload_failed", 0) + 1       # not indexed: built again
+                    else:
+                        idx[str(s)] = {"cols": got["cols"], "n": got["n"], "at": time.time(), "v": asof_columns.ROW_VERSION}
+                        receipt["written"] += 1
+                if not dry_run and idx:
+                    try:
+                        # merged over R2's copy; on an R2 error the local copy holds `idx` and the next block's
+                        # write uploads the union
+                        asof_archive.write_index("backfill", idx, upload=upload)
+                    except asof_archive.StoreUnavailable as e:
+                        log.warning("[asof-backfill] index write deferred: %s", e)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
+        shutil.rmtree(folder, ignore_errors=True)
     receipt["minutes"] = round((time.time() - t_start) / 60, 1)
     return receipt
 
@@ -494,7 +711,7 @@ def main(argv=None) -> int:
     ap.add_argument("--since", required=True, help="first session, YYYY-MM-DD")
     ap.add_argument("--until", default=None, help="last session, YYYY-MM-DD (default: the newest bar)")
     ap.add_argument("--workers", type=int, default=max(1, min(12, (os.cpu_count() or 2) - 2)))
-    ap.add_argument("--block", type=int, default=10, help="sessions built together")
+    ap.add_argument("--block", type=int, default=0, help="sessions built together (0: as `BLOCKS` has it)")
     ap.add_argument("--max-sessions", type=int, default=None)
     ap.add_argument("--force", action="store_true", help="rebuild sessions already archived")
     ap.add_argument("--dry-run", action="store_true", help="build, write nothing")

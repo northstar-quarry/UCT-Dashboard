@@ -101,4 +101,9 @@ raising `ROW_VERSION` (when a past-day column is added) makes the supervisor reb
 session, newest first, with no manual step. Sessions archived by the nightly build are never rebuilt.
 Before it builds, the supervisor refreshes the past earnings dates (`earnings_history`, SEC 8-K Item 2.02,
 `/data/earnings_history.db`) when they are a week old: a ~1.6 GB SEC download, deleted after the parse.
+
+**Version 4 (2026-12-29): every name the Screener lists, not the 3,639 of the old list.** A stored row of version 3 stays
+while the chart has its price; the names a day lacks are built, and what is ranked across the day is ranked again. About
+14 million rows in 5,267 days, newest days first, with 26 processes on the 32-core pod (`_workers`; each at low priority,
+one thread, 150 to 500 MB). A block's rows wait in `/tmp/screener_history_<pid>_*`, gone with the block or the pod.
 While no dates exist yet it waits for them (up to three failed tries, then builds without them).

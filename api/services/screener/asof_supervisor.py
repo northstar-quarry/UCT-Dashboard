@@ -16,7 +16,7 @@ What it keeps true, forever, without anyone running a command:
 
 Status: <DATA_DIR>/screener_history_supervisor.json. Log of the child: <DATA_DIR>/screener_history_backfill.log.
 Kill switch: SCREENER_HISTORY_BACKFILL_ENABLED=0 on the worker (default on).
-Knobs: SCREENER_HISTORY_BACKFILL_WORKERS (9), SCREENER_HISTORY_BACKFILL_SINCE (2006-01-03),
+Knobs: SCREENER_HISTORY_BACKFILL_WORKERS (`_workers`), SCREENER_HISTORY_BACKFILL_SINCE (2006-01-03),
 SCREENER_HISTORY_MEM_STOP (0.88 of the pod limit), SCREENER_HISTORY_TICK_S (21600 = 6 h idle re-check).
 """
 from __future__ import annotations
@@ -35,7 +35,9 @@ log = logging.getLogger(__name__)
 MODULE = "api.services.screener.asof_backfill"
 #: The site's RS flags (web: RS_RANK_IBD_ENABLED, RS_V2_ENABLED, RS_V3_ENABLED, RS_SCREENS_ENABLED = 1 since
 #: 11-2026). The worker sets none of them for its own jobs, so the child gets these unless the worker sets one.
-CHILD_FLAG_DEFAULTS = {"RS_RANK_IBD_ENABLED": "1", "RS_V2_ENABLED": "1", "RS_V3_ENABLED": "1", "RS_SCREENS_ENABLED": "1"}
+CHILD_FLAG_DEFAULTS = {"RS_RANK_IBD_ENABLED": "1", "RS_V2_ENABLED": "1", "RS_V3_ENABLED": "1", "RS_SCREENS_ENABLED": "1",
+                       # one thread per process: each of them is one of many
+                       "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
 LAG_SESSIONS = 2
 MIN_WORKERS = 3
 ALERT_BEHIND = 4
@@ -81,10 +83,13 @@ def _save_status(**kw) -> dict:
 
 
 def _workers() -> int:
+    """As many processes as the pod has cores to spare (26 of the worker's 32; 9 until 12-29, when a day held a third of the
+    names). They run at low priority, and memory still stops them (`_mem_stop`)."""
+    spare = max(9, min(26, (os.cpu_count() or 1) - 6))
     try:
-        base = int(os.environ.get("SCREENER_HISTORY_BACKFILL_WORKERS", "9"))
+        base = int(os.environ.get("SCREENER_HISTORY_BACKFILL_WORKERS", "") or spare)
     except ValueError:
-        base = 9
+        base = spare
     stepped = read_status().get("workers_after_mem_stop")
     return max(MIN_WORKERS, min(base, int(stepped))) if stepped else max(MIN_WORKERS, base)
 
@@ -96,7 +101,7 @@ def _since() -> str:
 
 def command(workers: int) -> list:
     return [sys.executable, "-m", MODULE, "--since", _since(), "--lag-sessions", str(LAG_SESSIONS),
-            "--workers", str(int(workers)), "--block", "10", "--no-keep-local"]
+            "--workers", str(int(workers)), "--no-keep-local"]
 
 
 def _child_preexec() -> None:

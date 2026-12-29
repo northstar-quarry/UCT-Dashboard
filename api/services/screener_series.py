@@ -416,6 +416,7 @@ class Panel:
         (hlen,) = struct.unpack(">I", data[5:9])
         head = json.loads(data[9:9 + hlen].decode())
         self._body = memoryview(data)[9 + hlen:]
+        self.size = len(data)
         self.column = head["column"]
         self.year = int(head["year"])
         self.sessions: List[int] = [int(s) for s in head["sessions"]]
@@ -575,6 +576,8 @@ _MANIFEST = {"at": 0.0, "m": None}
 MANIFEST_TTL_S = 300.0
 _PANELS: Dict[Tuple[str, int], Tuple[float, Panel]] = {}
 _PANELS_MAX = 64
+#: ... and no more than this much of them: a year's panel is up to 3 times as large since past days hold every name (12-29).
+_PANELS_MAX_BYTES = 96 * 1024 * 1024
 _LOCK = threading.Lock()
 
 
@@ -627,7 +630,7 @@ def _panel(column: str, year: int, published: float) -> Optional[Panel]:
         return None
     with _LOCK:
         _PANELS[k] = (published, p)
-        while len(_PANELS) > _PANELS_MAX:
+        while len(_PANELS) > 1 and (len(_PANELS) > _PANELS_MAX or sum(x[1].size for x in _PANELS.values()) > _PANELS_MAX_BYTES):
             _PANELS.pop(next(iter(_PANELS)))
     return p
 
