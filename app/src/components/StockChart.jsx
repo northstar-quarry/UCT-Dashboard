@@ -378,6 +378,8 @@ const NO_FRAMED_COMPARISONS = Object.freeze([])
 /** `paneLegendKeys`' empty value. A stable identity, so the state write below
  *  can bail on "still nothing" without allocating a fresh `[]` every layout. */
 const NO_PANE_KEYS = Object.freeze([])
+/** The chart the mouse moved over last, by its `cursorPriceRef`: only that one is asked for "the price at the cursor" (Alt+N). */
+let cursorChart = null
 
 /**
  * The legend chips grouped by the INDICATOR PANE they are drawn in — one entry
@@ -19027,6 +19029,9 @@ function StockChartBody({
   indicatorsHiddenRef.current = indicatorsHidden
   const [addListOpen, setAddListOpen] = useState(false)
   const [addLists, setAddLists] = useState([])
+  // ⛔⛔ (2026-12-29) THE CURSOR'S PRICE IS ONE TICKER'S: `{ price, sym }`, `sym` = whose candles were on screen under the mouse.
+  // It was a bare number that outlived the ticker: the mouse at rest, an arrow key to the next row, Alt+N, and the new ticker
+  // got an alert at the last one's price. Another ticker's price is no price: "Hover the chart, then press Alt+N".
   const cursorPriceRef = useRef(null)
   const [chartToast, setChartToast] = useState(null)
   const chartToastTimer = useRef(null)
@@ -19056,7 +19061,9 @@ function StockChartBody({
     } catch { showChartToast('Could not add') }
   }, [sym, showChartToast])
   const createAlertAtCursor = useCallback(async () => {
-    const price = cursorPriceRef.current
+    const at = cursorPriceRef.current
+    // ...and only on the chart the mouse was last on (a widget's other layer, another cell, a popup over the board)
+    const price = at && at.sym === sym && cursorChart === cursorPriceRef ? at.price : null
     if (price == null || !Number.isFinite(price) || !sym) { showChartToast('Hover the chart, then press Alt+N'); return }
     const arr = drawBarsRef.current || []
     const last = arr.length ? arr[arr.length - 1]?.c : null
@@ -19081,7 +19088,7 @@ function StockChartBody({
       const series = candleSeriesRef.current
       if (!series) return
       const r = el.getBoundingClientRect()
-      try { cursorPriceRef.current = series.coordinateToPrice(ev.clientY - r.top) } catch { /* disposed */ }
+      try { cursorPriceRef.current = { price: series.coordinateToPrice(ev.clientY - r.top), sym: prevBarsSymRef.current }; cursorChart = cursorPriceRef } catch { /* disposed */ }
     }
     el.addEventListener('mousemove', onMove)
     return () => el.removeEventListener('mousemove', onMove)
@@ -19620,6 +19627,8 @@ function StockChartBody({
       // Commit only on a real pointer-UP that actually dragged — a pointercancel
       // (browser interrupt) or a stray Ctrl+click that never moved makes no line.
       if (!e || e.type !== 'pointerup') return
+      // the ticker moved under the drag: its first point is the last one's price, so no line
+      if (st.sym !== symRef.current) return
       const p = getPos(e)
       if (Math.abs(p.x - st.startX) < 4 && Math.abs(p.y - st.startY) < 4) return
       const b = ptAt(p.x, p.y); if (!b) return
@@ -19643,7 +19652,7 @@ function StockChartBody({
       // data-poll re-applyOptions so a poll can't unlock mid-draw.
       measureLockRef.current = true
       try { chartRef.current?.applyOptions({ handleScroll: false, handleScale: false }) } catch { /* noop */ }
-      trendDragStateRef.current = { startX: x, startY: y, a }
+      trendDragStateRef.current = { startX: x, startY: y, a, sym: symRef.current }
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', end)
       window.addEventListener('pointercancel', end)
@@ -20810,6 +20819,15 @@ function StockChartBody({
   useTouchScrub({ enabled: !!touchScrub, chartReady, chartRef, containerRef, seriesRef: candleSeriesRef, activeToolRef,
     onScrubRef: onTouchScrubRef, onDoubleTapRef: onPlotDoubleTapRef, axisWidthOf: touchAxisWidthOf })
 
+  // ⛔ (2026-12-29) THE APP-ROOT MENU THIS CHART OPENED IS ABOUT ONE TICKER (its price, its bar, "Draw line at $187.42"): it closes
+  // when this chart's ticker moves (GlobalAddPositionProvider hears it). A host's own menu is the host's to close (ChartWidget).
+  const rootMenuElRef = useRef(null)   // the element it was opened on, until then
+  useLayoutEffect(() => {
+    const opener = rootMenuElRef.current
+    if (!opener) return
+    rootMenuElRef.current = null
+    window.dispatchEvent(new CustomEvent('uct:chart-contextmenu-close', { detail: { opener } }))
+  }, [sym])
   // The ⋯ door's opener (set by the effect below while the chart has a menu to open; null otherwise).
   const chartMenuDoorRef = useRef(null)
   useEffect(() => {
@@ -20962,6 +20980,7 @@ function StockChartBody({
 
       if (onBarContextMenu) {
         onBarContextMenu({
+          sym,   // the ticker `clickPrice` and `bar` belong to
           bar: closest,
           reportItem,
           clientX,
@@ -21022,10 +21041,12 @@ function StockChartBody({
             } catch { /* noop */ }
           },
           openSettings: () => { try { toolbarRef.current?.openSettings() } catch { /* noop */ } },
-          clearDrawings: () => { try { clearAll?.() } catch { /* noop */ } },
+          // the drawings of the ticker the menu opened on, while it is still the one on screen
+          clearDrawings: () => { if (symRef.current !== sym) return; try { clearAll?.() } catch { /* noop */ } },
           hasDrawings: (drawings?.length || 0) > 0,
         })
       } else {
+        rootMenuElRef.current = el
         window.dispatchEvent(new CustomEvent('uct:chart-contextmenu', {
           detail: {
             sym,

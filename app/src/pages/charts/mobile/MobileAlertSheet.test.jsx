@@ -9,7 +9,7 @@ vi.mock('../../../components/mobile/haptics', () => ({ default: { tap() {}, succ
 vi.mock('../../../components/mobile/Sheet', () => ({ default: ({ open, children }) => (open ? <div>{children}</div> : null) }))
 vi.mock('../../../hooks/useBreakpoint', () => ({ useIsTablet: () => false }))
 vi.mock('../../../hooks/useRealtimePrices', () => ({
-  default: () => ({ prices: { NVDA: { price: 181.2, prev_close: 180 } } }),
+  default: () => ({ prices: { NVDA: { price: 181.2, prev_close: 180 }, AMD: { price: 151.5, prev_close: 150 } } }),
 }))
 vi.mock('../../../context/AuthContext', async () => {
   const { createContext } = await import('react')
@@ -63,6 +63,18 @@ describe('a new alert', () => {
     fireEvent.click(down)
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0].body).toMatchObject({ sym: 'NVDA', target_price: 4, direction: 'below', alert_type: 'pct_move' })
+  })
+
+  // (2026-12-29) broken copy: ma1 the form is not keyed by its ticker
+  it('the ticker moves under an open sheet: the level is the new ticker\'s, never the last one\'s', async () => {
+    const sheet = (sym) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><MobileAlertSheet open onClose={() => {}} sym={sym} /></SWRConfig>
+    )
+    const { rerender } = render(sheet('NVDA'))
+    rerender(sheet('AMD'))
+    fireEvent.click(screen.getByText('Alert above'))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body).toEqual({ sym: 'AMD', target_price: 151.5, direction: 'above' })
   })
 
   it('every time and an expiry ride on the create', async () => {
