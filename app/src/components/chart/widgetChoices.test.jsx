@@ -8,7 +8,7 @@
 //   U4 the stored default sets it when it MOVES, not because a second layer mounts (trap 1)
 //   U4b a hidden layer never speaks for the widget: a stored default that reaches it late is put back
 //   U5 what is in hand never crosses: the layer a swap hides drops it, the other never hears of it (trap 2)
-//   U6 something open inside a layer keeps the widget on it, until it closes
+//   U6 something the member is typing in keeps the widget on its layer, until it closes; two of them, until both do
 //   U7 a chart with no second layer: `useState`, its own start read at every mount; two widgets share nothing
 //   U8 a copy that is gone, or that mounted while a value was on its way
 import React, { useState } from 'react'
@@ -135,7 +135,7 @@ describe('one widget, one set of choices', () => {
     expect(P.B.hand).toBe('rect')
   })
 
-  it('U6 something open inside the layer shown keeps the widget on it, until it closes', async () => {
+  it('U6 what the member is typing in keeps the widget on its layer, until it closes', async () => {
     const store = createWidgetChoices()
     render(<Two store={store} />)
     act(() => { P.A.setOpen(true) })

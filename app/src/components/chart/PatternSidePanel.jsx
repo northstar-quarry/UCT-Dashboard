@@ -26,6 +26,7 @@ import { useAuth } from '../../context/AuthContext'
 import UIcon from '../ui/UIcon'
 import PatternArchiveStats from './PatternArchiveStats'
 import { patternPrice } from './patternShapes/patternPrice'
+import { useLayerOpen, useWidgetChoice } from './widgetChoices'
 import styles from './PatternSidePanel.module.css'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -70,7 +71,7 @@ const TREND_STAGE_LABELS = {
 // ─── Collapsible row primitive ───────────────────────────────────────────────
 
 function Subsection({ title, defaultOpen = false, children }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const [open, setOpen] = useWidgetChoice(`pattern.fold:${title}`, defaultOpen)
   return (
     <div className={styles.subsection}>
       <button type="button" className={styles.subsectionHeader} onClick={() => setOpen(o => !o)}>
@@ -90,7 +91,8 @@ export default function PatternSidePanel({ detection, onClose, onArchiveLines })
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitStatus, setSubmitStatus] = useState(null) // 'success' | 'error' | null
-  const [contextOpen, setContextOpen] = useState(true)
+  const [contextOpen, setContextOpen] = useWidgetChoice('pattern.context', true)
+  useLayerOpen(!!detection && !!note.trim() && submitStatus !== 'success')   // a note typed and not sent
 
   // Reset local state on detection change.
   useEffect(() => {

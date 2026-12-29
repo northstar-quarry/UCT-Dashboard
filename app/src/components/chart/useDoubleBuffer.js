@@ -519,7 +519,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // handed over when it was set; a press that comes before the hidden layer has drawn it is the normal switch.
     if (d.flip && choices) {
       const c = choices.behind(s)
-      if (c) { d = { flip: false, why: 'view-choice' }; detail = { choice: c } }
+      if (c) { d = { flip: false, why: c === 'open-panel' ? c : 'view-choice' }; detail = { choice: c } }
     }
     // (2026-11-27, the live dry run) WHICH 'no-shadow': no budget, no hidden pane, the hidden pane on ANOTHER row (the
     // list's next row moved, the member reversed), or on this row with no committed pass yet (its chart still loading)

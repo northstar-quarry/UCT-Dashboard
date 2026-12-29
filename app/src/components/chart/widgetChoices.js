@@ -12,8 +12,11 @@
 //     as a transition, never in a press and never at a swap.
 //   • WHAT ONE CHART DROPS when the ticker or the timeframe moves (a tool in hand, a selected drawing, a one-shot pick, a
 //     popup) never crosses: `useLayerHand`. The layer a swap hides drops it, as its own ticker change would have.
-//   • WHAT IS OPEN INSIDE THE CHART and one chart keeps open (the docked Create Indicator, a panel, the watermark being
-//     moved) stays with the layer it is open on: `useLayerOpen`. That layer is not swapped away while it is open.
+//     A PANEL THAT IS OPEN IS ONE OF THEM (the plan card, the Chart IQ switches, a pattern's panel, the screenshot box):
+//     members leave those open all day, and a press must stay as fast with them as without.
+//   • ONLY WHAT THE MEMBER IS TYPING IN OR READING OVER THE CHART THIS MOMENT stays with the layer it is on: the docked
+//     Create Indicator, the date box, the keyboard help, a note not yet sent. `useLayerOpen`: no swap while it is open,
+//     refused under its own name, 'open-panel'.
 //   • A LAYER THAT HAS NOT DRAWN A CHOICE YET, or still has something in hand, IS NOT SWAPPED TO: `behind(i)` names it,
 //     useDoubleBuffer refuses with 'view-choice' (counted for every member like every refusal), and the press takes the
 //     normal switch of the chart that has it.
@@ -47,7 +50,7 @@ export function createWidgetChoices(count = 2) {
 
   const layers = Array.from({ length: count }, (_, i) => ({
     slots: new Set(),   // every choice mounted in this layer: { name, take, value: what its last commit drew, live }
-    hand: null,         // { drop }: this layer holds something that belongs to the ticker it shows
+    hands: new Set(),   // { drop }: each thing this layer holds that belongs to the ticker it shows
     open: 0,            // panels open inside this layer's own box (a swap would clip them away)
     /** A choice's first value: the widget's while another copy of it is mounted, else its own start (as with one chart:
      *  a card that comes back reads its stored value again). */
@@ -84,15 +87,15 @@ export function createWidgetChoices(count = 2) {
       const l = layers[i]
       if (!l) return null
       for (const s of l.slots) if (!Object.is(s.value, want.get(s.name))) return s.name
-      return l.hand ? 'in-hand' : i !== front && layers[front].open > 0 ? 'open-panel' : null
+      return l.hands.size ? 'in-hand' : i !== front && layers[front].open > 0 ? 'open-panel' : null
     },
     /** Layer `i` is the one shown (told at every swap): the one it hid drops what belongs to the ticker it showed. */
     shown(i) {
       if (i === front) return
       const was = front
       front = i
-      if (!layers[was]?.hand) return
-      whenInputQuiet(() => { if (front !== was) startTransition(() => layers[was].hand?.drop()) })
+      if (!layers[was]?.hands.size) return
+      whenInputQuiet(() => { if (front !== was) startTransition(() => { for (const h of [...layers[was].hands]) h.drop() }) })
     },
   }
 }
@@ -129,7 +132,8 @@ export function useStoredMoved(stored, set) {
   }, [stored, set])
 }
 
-/** `on`: something is open inside this layer's own box (not one portaled to the page): the chart stays on this layer. */
+/** `on`: the member is typing or reading in something inside this layer's own box: the chart stays on this layer. ⛔ Every
+ *  press takes the slow path meanwhile: never for a panel that can stay open while a member works (`useWidgetChoice`). */
 export function useLayerOpen(on) {
   const layer = useContext(LayerChoicesContext)
   useEffect(() => {
@@ -147,7 +151,7 @@ export function useLayerHand(on, drop) {
   useEffect(() => {
     if (!layer || !on) return undefined
     const hand = { drop: () => dropRef.current() }
-    layer.hand = hand
-    return () => { if (layer.hand === hand) layer.hand = null }
+    layer.hands.add(hand)
+    return () => { layer.hands.delete(hand) }
   }, [layer, on])
 }

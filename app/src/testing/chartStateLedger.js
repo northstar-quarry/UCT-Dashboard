@@ -8,7 +8,9 @@
 //
 // THE QUESTION TO ASK OF A NEW STATE: a chart with ONE pane goes to the next ticker: does this stay as it is?
 //   choice   Yes, the member set it. → `useWidgetChoice(name, init)` (components/chart/widgetChoices.js), both layers have it.
-//   held     Yes, and it is something open INSIDE the pane's own box. → `useLayerOpen(on)`: no swap while it is open.
+//            ⛔ A PANEL THAT IS OPEN (or folded) IS A CHOICE: members leave the plan card and the Chart IQ switches open all day.
+//   held     Yes, and the member is typing in it or reading it over the chart this moment. → `useLayerOpen(on)`: no swap while
+//            it is open, so every press takes the slow path ('open-panel'). Only for what nobody leaves open while working.
 //   ticker   No, a move of the ticker or the timeframe puts it down. → `useLayerHand(on, drop)` in StockChart does it for a swap.
 //   stored   Yes, and it follows the chart settings, or a store that tells every reader. Both layers already hear it.
 //   panel    It lives in a menu, dialog or window that is portaled to the page (it stays on screen), or inside one that is
@@ -27,13 +29,14 @@ const file = (byKind) => Object.entries(byKind).flatMap(([kind, names]) => of(ki
 export const CHART_STATE = {
   'components/StockChart.jsx': file({
     choice: `toolbarCollapsed chipsExpanded positionTool drawColor drawWidth magnet angleSnap repeatMode pineDeclined showPatterns
-      showChartIq chartIqLayers showAllDrawings showPatternLevels showLearnedLines openCmpGroups indicatorsHidden`,
-    held: 'helpOpen wmPending activeDetection screenshotPopoverOpen sharePrompt dateJumpOpen addListOpen',
+      showChartIq chartIqLayers showAllDrawings showPatternLevels showLearnedLines openCmpGroups indicatorsHidden
+      wmPending activeDetection screenshotPopoverOpen sharePrompt addListOpen`,
+    held: 'helpOpen dateJumpOpen',
     // pinePick: armed again by itself on the next ticker while the script still waits, and never when it was declined
     ticker: 'earningsPopup ipoPopup activeTool selectedId rsPick pinePick tourPending',
     // scaleOverride: dropped on both layers when the stored scale moves, which on this board it always does with the click
     stored: 'scaleOverride',
-    // studioPreview*: the docked Create Indicator's, which is `held`; addLists: the list box's rows
+    // studioPreview*: the docked Create Indicator's, which is `held`; addLists: the list box's rows, read by each layer
     panel: 'settingsInstanceId chipMenu chipPage chipAbout reportFor studioPreview studioPreviewReplaces addLists',
     moment: 'dpHover legendHeld legendHoverPeek crosshairHeld measureReadout periodDragging chartToast frameFadeAlpha',
     drawn: `metaStore _pairDecimals legendInks overlayBounds indexOverlayBounds chartReady chartGen dpSettingsBars _mv deskCallLevels
@@ -76,8 +79,10 @@ export const CHART_STATE = {
   'components/chart/pane/useHeaderStatItems.js': file({ drawn: 'customValues' }),
   'components/chart/chartIq/ChartIqPlanCard.jsx': file({ choice: 'risk open', stored: 'draft' }),   // draft follows `risk`
   'components/chart/chartIq/ChartIqPanel.jsx': file({
-    held: 'open', panel: 'vote note state key tune', drawn: 'on room top paneW',
+    choice: 'open key tune', held: 'note', ticker: 'vote state', drawn: 'on room top paneW',
   }),
+  'components/chart/chartIq/ChartIqTonight.jsx': file({ choice: 'open mine' }),
+  'components/chart/PatternSidePanel.jsx': file({ choice: 'open contextOpen', held: 'note', panel: 'rating submitting submitStatus' }),
   'components/chart/chartIq/ChartIqOverlay.jsx': file({ ticker: 'pin', moment: 'hover', drawn: 'size setTick room', host: 'phoneDockOpen' }),
   'components/chart/UctIntelligencePanel.jsx': file({ choice: 'open' }),
   'components/chart/UnavailableIndicators.jsx': file({ choice: 'dismissed', panel: 'open note' }),
@@ -130,9 +135,8 @@ export const WHOLE_FILES = [
   ['components/chart/pane/ChartTypeMenu.jsx', 'panel'], ['components/chart/pane/ChartTfBar.jsx', 'panel'],
   ['components/mobile/', 'panel'], ['components/SendToPhoneButton.jsx', 'panel'],
   ['pages/charts/density/', 'panel'], ['pages/charts/widgets/TimeframeMenu.jsx', 'panel'],
-  // inside a panel that is `held` (see CHART_STATE)
-  ['components/chart/PatternSidePanel.jsx', 'panel'], ['components/chart/ScreenshotPopover.jsx', 'panel'],
-  ['components/chart/chartIq/ChartIqTonight.jsx', 'panel'], ['components/chart/chartIq/ChartIqMarkCard.jsx', 'panel'],
+  // the screenshot box's last answer ("copied"); the pinned mark's card, gone with its mark
+  ['components/chart/ScreenshotPopover.jsx', 'moment'], ['components/chart/chartIq/ChartIqMarkCard.jsx', 'panel'],
   // the header's search box: what is being typed
   ['components/chart/SymbolSearch.jsx', 'moment'],
 ]

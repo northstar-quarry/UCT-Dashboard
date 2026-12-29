@@ -10,6 +10,8 @@
 //   C5 CONTROL: two charts of two widgets share none of it
 //   C6 the chart's parts: the risk % and the fold of the plan card, the hidden drawing tools
 //   C7 what the chart hands to its panels: the Chart IQ marks that are on, the position calculator's numbers
+//   C8 the chart as a member has it all day (toolbar shown, Chart IQ on, the real line and card on it): nothing of it holds the
+//      widget on a layer, card folded or open, switches open or not; the keyboard help does, while it is open
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 
@@ -29,13 +31,19 @@ vi.mock('./chart/ChartToolbar', async (orig) => {
 
 // (C7) the panels' props, per layer; Chart IQ allowed, with nothing read
 const panels = vi.hoisted(() => ({ iq: new Map(), pos: new Map() }))
-const spy = vi.hoisted(() => async (kind) => {
-  const { useContext } = await import('react')
+const spy = vi.hoisted(() => async (kind, Real) => {
+  const { createElement, useContext } = await import('react')
   const { LayerChoicesContext: Ctx } = await import('./chart/widgetChoices')
-  return function Panel(props) { panels[kind].set(useContext(Ctx), props); return null }
+  return function Panel(props) { panels[kind].set(useContext(Ctx), props); return createElement(Real, props) }
 })
-vi.mock('./chart/chartIq/ChartIqPanel', async (orig) => ({ ...(await orig()), default: await spy('iq') }))
-vi.mock('./chart/PositionPanel', async (orig) => ({ ...(await orig()), default: await spy('pos') }))
+vi.mock('./chart/chartIq/ChartIqPanel', async (orig) => { const m = await orig(); return { ...m, default: await spy('iq', m.default) } })
+vi.mock('./chart/PositionPanel', async (orig) => { const m = await orig(); return { ...m, default: await spy('pos', m.default) } })
+// (C8) the read of each chart's ticker, once a test gives one
+const iqRead = vi.hoisted(() => ({ of: null }))
+vi.mock('../hooks/useChartIq', async (orig) => {
+  const useChartIq = (sym, _tf, on) => ({ data: on && iqRead.of ? iqRead.of(sym) : null, error: null, isLoading: false })
+  return { ...(await orig()), useChartIq, default: useChartIq }
+})
 vi.mock('./chart/chartIq/chartIqGate', async (orig) => ({ ...(await orig()), useChartIqAllowed: () => true }))
 
 const ctx2d = new Proxy({}, {
@@ -57,7 +65,7 @@ afterAll(() => { vi.unstubAllGlobals() })
 beforeEach(() => {
   localStorage.clear(); localStorage.setItem('uct.renderwindow.off', '1')
   for (const k of Object.keys(bar)) delete bar[k]
-  panels.iq.clear(); panels.pos.clear()
+  panels.iq.clear(); panels.pos.clear(); iqRead.of = null
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
 })
 afterEach(() => { cleanup(); localStorage.clear() })
@@ -67,6 +75,7 @@ const { ChartIqPlanCard } = await import('./chart/chartIq/ChartIqPlanCard')
 const { default: RealToolbar } = await vi.importActual('./chart/ChartToolbar')
 const { mergeChartSettings } = await import('./chart/chartDefaults')
 const { LayerChoicesContext, createWidgetChoices } = await import('./chart/widgetChoices')
+const { default: READ } = await import('./chart/chartIq/__fixtures__/syntheticV6.json')
 
 // what the plan card draws of a plan (chartIq/chartIqV6.test.jsx has its full rails)
 const PLAN = {
@@ -82,7 +91,7 @@ const api = {}
 const setApi = { 0: (a) => { api[0] = a }, 1: (a) => { api[1] = a } }
 const rest = (ms = 700) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const onLayer = (store, i, child) => <LayerChoicesContext.Provider key={i} value={store.layers[i]}>{child}</LayerChoicesContext.Provider>
-const Chart = ({ i, sym, tf = 'D' }) => <StockChart sym={sym} tf={tf} barsOverride={BARS} settingsOverride={CS} showDrawingTools onDateNavApi={setApi[i]} />
+const Chart = ({ i, sym, tf = 'D', bars = BARS }) => <StockChart sym={sym} tf={tf} barsOverride={bars} settingsOverride={CS} showDrawingTools onDateNavApi={setApi[i]} />
 const pair = (store, second = { sym: 'BBB' }) => (
   <>{onLayer(store, 0, <Chart key="a" i={0} sym="AAA" />)}{second && onLayer(store, 1, <Chart key="b" i={1} {...second} />)}</>
 )
@@ -228,4 +237,30 @@ it('C7 the Chart IQ marks that are on and the numbers of the position calculator
   await rest(400)
   expect([mark(A), mark(B)], 'set back on the second').toEqual([first, first])
   expect(panels.pos.get(B)).toMatchObject({ entry: '100', stop: '95', target: '120' })
+}, 60000)
+
+it('C8 toolbar shown, Chart IQ on, its card folded, open, its switches open: the next chart may be shown each time', async () => {
+  const store = createWidgetChoices()
+  const seen = {}
+  iqRead.of = (sym) => (seen[sym] = seen[sym] || { ...READ, ticker: sym, plan: PLAN })
+  const { getByTestId } = render(<>{['AAA', 'BBB'].map((sym, i) => onLayer(store, i, <div data-testid={`chart${i}`}><Chart i={i} sym={sym} bars={READ.bars} /></div>))}</>)
+  await rest(1200)
+  act(() => { bar['AAA@D'].onToggleChartIq(true) })
+  await rest(800)
+  const on = (i, id) => within(getByTestId(`chart${i}`)).queryByTestId(id)
+  const look = (i) => [bar[i ? 'BBB@D' : 'AAA@D'].collapsed, !!on(i, 'chart-iq-panel'), on(i, 'chart-iq-plan-toggle')?.getAttribute('aria-expanded'), !!on(i, 'chart-iq-switches')]
+  expect([look(0), look(1)], 'the real line and the real card, folded, on both').toEqual([[false, true, 'false', false], [false, true, 'false', false]])
+  expect(store.behind(1), 'as a new member has it').toBe(null)
+  fireEvent.click(on(0, 'chart-iq-plan-toggle'))
+  await rest(400)
+  expect([look(0), look(1), store.behind(1)], 'the card open').toEqual([[false, true, 'true', false], [false, true, 'true', false], null])
+  fireEvent.click(on(0, 'chart-iq-strip'))
+  await rest(400)
+  expect([look(0), look(1), store.behind(1)], 'the switches open').toEqual([[false, true, 'true', true], [false, true, 'true', true], null])
+  act(() => { bar['AAA@D'].onScreenshot() })
+  await rest(400)
+  expect(store.behind(1), 'the screenshot box open').toBe(null)
+  act(() => { bar['AAA@D'].onShowHelp() })
+  await rest(400)
+  expect(store.behind(1), 'CONTROL: what does hold it').toBe('open-panel')
 }, 60000)

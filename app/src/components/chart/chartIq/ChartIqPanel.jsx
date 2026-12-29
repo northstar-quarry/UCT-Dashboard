@@ -15,7 +15,8 @@ import ChartIqContextStrip, { contextItems } from './ChartIqContextStrip'
 import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
 import ChartIqTonight from './ChartIqTonight'
 import ChoiceMenu from '../ChoiceMenu'
-import { useLayerOpen } from '../widgetChoices'
+import { useLayerOpen, useWidgetChoice } from '../widgetChoices'
+import { useBoardHidden, useLayerBoard, whileBoardShown } from '../boardVisibility'
 import css from './ChartIqSwitches.module.css'
 import Switch from '../../ui/Switch'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
@@ -50,7 +51,10 @@ export function ChartIqFeedback({ data, markIds = [] }) {
   const [vote, setVote] = useState(data?.my_feedback?.vote || '')
   const [note, setNote] = useState(data?.my_feedback?.note || '')
   const [state, setState] = useState('')
+  const kept = useRef(note)   // the note as last saved: one typed since holds the widget on this layer
+  useLayerOpen(!!vote && vote !== 'useful' && note.trim() !== kept.current.trim())
   useEffect(() => {
+    kept.current = data?.my_feedback?.note || ''
     setVote(data?.my_feedback?.vote || ''); setNote(data?.my_feedback?.note || ''); setState('')
   }, [data?.ticker, data?.asof]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (v) => {
@@ -64,6 +68,7 @@ export function ChartIqFeedback({ data, markIds = [] }) {
       })
       if (!r.ok) throw new Error(r.status === 429 ? 'Daily limit reached' : `HTTP ${r.status}`)
       const saved = await r.json()
+      kept.current = note
       mutate(chartIqKey(data.ticker, 'D', true, getChartIqEngine()), (d) => (d ? { ...d, my_feedback: saved } : d), { revalidate: false })
       setState('Saved, thank you')
     } catch (e) {
@@ -263,8 +268,8 @@ export function ConceptToggles({ data, layers, onLayer, sheet = false }) {
 // The popover hangs from the strip on the side the strip is anchored to (owner 12/10 screenshot: anchored right while the
 // strip sat at the left, it ran off the chart's left edge and cut every row's first letters).
 export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null, alignRight = false }) {
-  const [key, setKey] = useState(false)
-  const [tune, setTune] = useState(false)
+  const [key, setKey] = useWidgetChoice('chartIq.keyOpen', false)
+  const [tune, setTune] = useWidgetChoice('chartIq.tuneOpen', false)
   const uid = useId()
   const pick = (id, level) => {
     onLayer?.(id, level)
@@ -359,7 +364,8 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
         {body}
       </div>
     )
-    return typeof document !== 'undefined' && document.body ? createPortal(el, document.body) : el
+    // (on the page itself, so the hidden layer of a widget must not draw its copy)
+    return typeof document !== 'undefined' && document.body ? <OnShownLayer>{createPortal(el, document.body)}</OnShownLayer> : el
   }
   return (
     <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches" className={`${css.panel} ${css.pop}${alignRight ? ' ' + css.popRight : ''}`}
@@ -368,6 +374,8 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
     </div>
   )
 }
+
+function OnShownLayer({ children }) { return useBoardHidden() ? null : children }
 
 // Under the OHLC legend: the strip measures the legend it sits beside (StockChart's `.legend`, a sibling in the same
 // wrapper, whose height follows its indicator chips) and keeps 4 px below it. Without a legend it takes the old top-right
@@ -391,8 +399,9 @@ function useLegendTop(ref) {
 
 export default function ChartIqPanel({ data, loading, error, layers, onLayer, onClose, notDaily = false, onShowDaily = null, weekly = false,
   onPickSymbol = null }) {
-  const [open, setOpen] = useState(false)
-  useLayerOpen(open)
+  // (the switches stay open from ticker to ticker, like everything the member set: both layers of a widget have it)
+  const [open, setOpen] = useWidgetChoice('chartIq.switchesOpen', false)
+  const vis = useLayerBoard()
   const ref = useRef(null)
   const touch = useTouchTier()
   const legendTop = useLegendTop(ref)
@@ -410,12 +419,12 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
   useEffect(() => {
     if (!open) return undefined
     // a surface Escape (shortcutRegistry SURFACE_ESCAPES): a modal layer above owns the key; else close and claim it
-    return registerShortcuts({ 'chartIq.panelEscape': (e) => {
+    return whileBoardShown(vis, () => registerShortcuts({ 'chartIq.panelEscape': (e) => {
       if (modalLayerOpen()) return
       e?.stopPropagation?.()
       setOpen(false)
-    } })
-  }, [open])
+    } }))
+  }, [open, setOpen, vis])
   const place = legendTop != null
     ? { top: legendTop, left: 8, maxWidth: 'calc(100% - 96px)' }
     : { top: 30, right: 72, maxWidth: 'min(640px, calc(100% - 80px))' }

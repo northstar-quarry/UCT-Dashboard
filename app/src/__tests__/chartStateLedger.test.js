@@ -97,7 +97,10 @@ describe('every state under the chart pane is filed', () => {
     // pinePick arms itself again on every ticker while its script waits: there is nothing to put down
     expect([...hand, 'pinePick'].sort()).toEqual(CHART_STATE['components/StockChart.jsx'].filter(([, k]) => k === 'ticker').map(([n]) => n).sort())
     expect(code(read('components/chart/pane/ChartPane.jsx'))).toMatch(/useLayerOpen\(studioOpen\)/)
-    expect(code(read('components/chart/chartIq/ChartIqPanel.jsx'))).toMatch(/useLayerOpen\(open\)/)
+    // ⛔ who may hold a widget on its layer at all: the docked studio, the date box and the help, and a note not yet sent
+    const holders = FILES.filter((f) => /\buseLayerOpen\(/.test(code(read(f)))).sort()
+    expect(holders).toEqual(['components/StockChart.jsx', 'components/chart/PatternSidePanel.jsx', 'components/chart/chartIq/ChartIqPanel.jsx', 'components/chart/pane/ChartPane.jsx'])
+    for (const f of ['components/chart/PatternSidePanel.jsx', 'components/chart/chartIq/ChartIqPanel.jsx']) expect(code(read(f)), f).toMatch(/useLayerOpen\([^\n]*note\.trim\(\)/)
   })
 
   it('L6: the kinds are the ones the file explains', () => {

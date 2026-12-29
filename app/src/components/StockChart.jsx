@@ -5957,7 +5957,7 @@ function StockChartBody({
 
   // Explicit "adjust watermark" mode: the dragged spot is held here (pending)
   // until the user hits Confirm — so a hover-drag can't silently move the mark.
-  const [wmPending, setWmPending] = useState(null)
+  const [wmPending, setWmPending] = useWidgetChoice('watermark.pending', null)
   // (The company logo for the watermark's optional "Logo" field is `wmLogoRef` below: an image the loader hands
   // the primitive directly, never state — its landing re-rendered this whole chart for one badge.)
   useWatermarkDrag({
@@ -6008,7 +6008,7 @@ function StockChartBody({
       c?.setArmed?.(true)
     } catch { /* noop */ }
     return () => { try { wmCtrlRef.current?.setArmed?.(false) } catch { /* noop */ } }
-  }, [watermarkAdjusting])
+  }, [watermarkAdjusting, setWmPending])
   // Apply the watermark's placement (position + alignment + hard-centering) to the
   // primitive the INSTANT its inputs change — not only on the next data poll. This
   // is what makes "Reset to center" (watermarkX→null) and an alignment change take
@@ -9268,7 +9268,7 @@ function StockChartBody({
     setShowPatterns(next)
     startTransition(() => { handleUpdateChartSettings({ ...cs, showPatterns: next, preset: 'custom' }) })
   }, [cs, handleUpdateChartSettings, setShowPatterns])
-  const [activeDetection, setActiveDetection] = useState(null)
+  const [activeDetection, setActiveDetection] = useWidgetChoice('patterns.panel', null)
   // ── Chart IQ (pattern recognition drawn on the chart; api/routers/chart_iq.py) ── the toolbar switch persists in chart_settings
   // like Patterns; it shows only while the server allows this viewer (chart_iq_enabled), and the engine reads DAILY bars, so
   // the fetch and the drawing happen on the 1D timeframe only. `disablePatterns` (grid cells) kills it with the pattern layer.
@@ -9349,7 +9349,7 @@ function StockChartBody({
   const uctIntelLibraryRows = useMemo(() => (uctIntelAvailable ? [UCT_INTELLIGENCE_ROW] : null), [uctIntelAvailable])
 
   // ── Screenshot + Share state ──
-  const [screenshotPopoverOpen, setScreenshotPopoverOpen] = useState(false)
+  const [screenshotPopoverOpen, setScreenshotPopoverOpen] = useWidgetChoice('screenshot.open', false)
   const lastPriceRef = useRef(null)
   const lastChangePctRef = useRef(null)
   // Last (and prior) REGULAR-session close, for the PNG export header — so a downloaded
@@ -9522,7 +9522,7 @@ function StockChartBody({
   // Never includes `cs` in deps — that would re-fire and overwrite the member's changes.
   const shareClaimRef = useRef(null)
   const shareAppliedRef = useRef(false)
-  const [sharePrompt, setSharePrompt] = useState(null)   // { decoded, count }
+  const [sharePrompt, setSharePrompt] = useWidgetChoice('share.prompt', null)   // { decoded, count }
   useEffect(() => {
     shareClaimRef.current = claimShareState()
   }, [])
@@ -9574,7 +9574,7 @@ function StockChartBody({
     if (!sharePrompt) return
     handleUpdateChartSettings(applyShareIndicators(cs, sharePrompt.decoded), { historyLabel: "Used the shared chart's indicators", historyKind: 'share' })
     setSharePrompt(null)
-  }, [sharePrompt, cs, handleUpdateChartSettings])
+  }, [sharePrompt, cs, handleUpdateChartSettings, setSharePrompt])
   const { drawings, addDrawing, removeDrawing, updateDrawing, clearAll, undo, redo, snapshotHistory, canUndo, canRedo } = useChartDrawings(_study ? null : sym)
   addDrawingRef.current = addDrawing
   clearAllRef.current = clearAll
@@ -18975,7 +18975,7 @@ function StockChartBody({
   // tell the indicator engine whether its series should be visible. See the ref's
   // declaration for why this is not a dependency.
   indicatorsHiddenRef.current = indicatorsHidden
-  const [addListOpen, setAddListOpen] = useState(false)
+  const [addListOpen, setAddListOpen] = useWidgetChoice('addToList.open', false)
   const [addLists, setAddLists] = useState([])
   const cursorPriceRef = useRef(null)
   const [chartToast, setChartToast] = useState(null)
@@ -18987,13 +18987,19 @@ function StockChartBody({
   }, [])
   chartToastRef.current = showChartToast
 
-  const openAddList = useCallback(async () => {
-    setAddListOpen(true)
-    try {
-      const r = await fetch('/api/watchlists')
-      if (r.ok) { const d = await r.json(); setAddLists(Array.isArray(d) ? d : (d.watchlists || d.lists || [])) }
-    } catch { /* offline / unauth */ }
-  }, [])
+  const openAddList = useCallback(() => { setAddListOpen(true) }, [setAddListOpen])
+  // (each layer of a widget reads the lists for the box it shows)
+  useEffect(() => {
+    if (!addListOpen) return undefined
+    let live = true
+    ;(async () => {
+      try {
+        const r = await fetch('/api/watchlists')
+        if (r.ok && live) { const d = await r.json(); if (live) setAddLists(Array.isArray(d) ? d : (d.watchlists || d.lists || [])) }
+      } catch { /* offline / unauth */ }
+    })()
+    return () => { live = false }
+  }, [addListOpen])
   const addToList = useCallback(async (listId) => {
     setAddListOpen(false)
     try {
@@ -19004,7 +19010,7 @@ function StockChartBody({
       showChartToast(r.ok ? `${sym} added` : 'Could not add')
       if (r.ok) notePositiveMoment('watchlist_add') // the phone app may ask for a store rating (lib/reviewPrompt.js)
     } catch { showChartToast('Could not add') }
-  }, [sym, showChartToast])
+  }, [sym, showChartToast, setAddListOpen])
   const createAlertAtCursor = useCallback(async () => {
     const price = cursorPriceRef.current
     if (price == null || !Number.isFinite(price) || !sym) { showChartToast('Hover the chart, then press Alt+N'); return }
@@ -21925,8 +21931,8 @@ function StockChartBody({
   useLayerHand(!!(activeTool || selectedId || rsPick || tourPending || earningsPopup || ipoPopup), () => {
     setActiveTool(null); setSelectedId(null); cancelRsPick(); setTourPending(null); setEarningsPopup(null); setIpoPopup(null)
   })
-  // ...and what is open inside this layer stays open: the next ticker is drawn here, not on the other one
-  useLayerOpen(!!(helpOpen || screenshotPopoverOpen || sharePrompt || activeDetection || dateJumpOpen || addListOpen || wmPending))
+  // ...and what the member is typing in or reading this moment: the next ticker is drawn here, not on the other layer
+  useLayerOpen(!!(helpOpen || dateJumpOpen))
 
   // ── Writer C (realtimeCandle registry) → chart/legacyLiveWriters.js; inert under BARSTORE (P3-S2) ──
   useLegacyRegistryWriterC({
