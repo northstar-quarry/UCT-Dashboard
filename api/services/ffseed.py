@@ -3226,6 +3226,8 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
     from api.services import bars_regrain
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
+    from api.services import bars_d_basis_served
+    bars_d_basis_served.before_build(asof)    # (BARS_D_BASIS_SERVED, dry) the reviewed old-scale dailies: bars-api's rows
     from api.services import bars_d_basis_repair
     bars_d_basis_repair.before_build(asof)    # (BARS_D_BASIS_REPAIR, dry) the reviewed dailies on the vendor's basis
     from api.services import wm_basis_repair
