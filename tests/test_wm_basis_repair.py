@@ -182,6 +182,13 @@ def test_a_listed_ticker_is_made_from_its_daily_where_the_vendor_has_no_row(wbs)
     assert [(k, n) for k, _o, n in plan["W"]] == [(WK, rs[WK]), (WK2, rs[WK2])] and counts["listed"] == 2
 
 
+def test_a_listed_ticker_is_left_while_the_vendor_gives_no_answer(wbs):
+    """No answer is not "the vendor has no row": the list speaks only where the vendor was read and is silent."""
+    rs = seed("MUTE")
+    plan, counts = wb.plan_basis("MUTE", lambda *a: None, lists=listing("MUTE", rs))
+    assert plan == {} and counts["vendor-unread"] == 2
+
+
 def test_the_list_reaches_no_further_than_its_range(wbs):
     rs = seed("RNGE")
     plan, counts = wb.plan_basis("RNGE", vendor_of({}), lists=listing("RNGE", rs, hi=WK))
@@ -224,6 +231,9 @@ def test_a_ticker_on_hold_is_never_made_from_its_daily_before_the_date(wbs):
     lists = listing("BVFX", rs, hold={"BVFX": 20250512}, over="even so")         # WK2's Monday
     plan, counts = wb.plan_basis("BVFX", vendor_of(), lists=lists)
     assert [k for k, _o, _n in plan["W"]] == [WK2] and counts["held"] == 1
+    lists["hold"]["BVFX"] = 20250514                    # the Wednesday of WK2: that week holds the false step itself
+    plan, counts = wb.plan_basis("BVFX", vendor_of(), lists=lists)
+    assert plan == {} and counts["held"] == 2
 
 
 def test_without_its_file_the_pass_does_nothing(wbs, monkeypatch, tmp_path):
