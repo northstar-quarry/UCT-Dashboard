@@ -380,7 +380,7 @@ def nights(store, monkeypatch):
     own = {20261204, 20261208}
     rows = {s: {t: {"price": price[t], "market_cap": count[t][i] and count[t][i] * 1e9 * price[t], "shares_outstanding": count[t][i] and count[t][i] * 1e9,
                     "pe_ttm": (20.0 if s in own else 12.0) + i, "roe": 92.0 if s in own else 24.0, "rating_eps": 92.0 if s in own else 24.0, "rs_rank": 80.0 if s in own else 95.0,
-                    "rsi14": 50.0 + i, "accdis": "B" if s in own else "C", "short_float_pct": 3.0 + i if s in own else None}
+                    "p_fcf": 9.0 + i if t == "V" or s not in own else None, "rsi14": 50.0 + i, "accdis": "B" if s in own else "C", "short_float_pct": 3.0 + i if s in own else None}
                 for t in price} for i, s in enumerate(NIGHTS)}
     today = {"KMB": 0.62, "SNDK": 1.14, "V": 1.81}
     monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: {asof_money.SHARES: n * 1e9, asof_money.LARGE: 1} for t, n in today.items() if tickers is None or t in tickers})
@@ -390,7 +390,7 @@ def nights(store, monkeypatch):
     read = []
     monkeypatch.setattr(ss, "_load_once", lambda s: read.append(s) or asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
     monkeypatch.setattr(mh, "_weekly", lambda days: list(range(len(days))))
-    _update(NIGHTS, rows, columns=("market_cap", "pe_ttm", "roe", "rs_rank", "rsi14", "short_float_pct"))
+    _update(NIGHTS, rows, columns=("market_cap", "pe_ttm", "roe", "rs_rank", "rsi14", "short_float_pct", "p_fcf"))
     monkeypatch.setattr(ss, "READS", {c: ss.READS[c] for c in ("accdis", "rating_eps")})         # what a formula reads, that job indexes
     ss.update_index(lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")), NIGHTS, {}, upload=False)
     return read
@@ -409,6 +409,7 @@ def test_a_lost_night_takes_what_no_price_gives_and_keeps_what_one_does(nights):
     assert _drawn("pe_ttm", "KMB") == [12, 13, 22, 24, 24, 24]
     assert _drawn("roe", "KMB") == _drawn("rating_eps", "KMB") == [24, 24, 92, 92, 92, 92]
     assert _drawn("rs_rank", "V") == [95, 95, 80, 80, 80, 80] and _drawn("short_float_pct", "V") == [None, None, 5, 7, 7, 7]
+    assert _drawn("p_fcf", "V") == [9, 10, 11, 13, 13, 13] and _drawn("p_fcf", "KMB") == [9, 10, None, 12, None, 14]     # no night has one: the day's own
     assert _drawn("rsi14", "KMB") == [50, 51, 52, 53, 54, 55] and _drawn("accdis", "KMB") == [3, 3, 4, 3, 4, 3]
 
 
