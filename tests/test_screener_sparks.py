@@ -1,6 +1,7 @@
 """The Focus list's per-row price line: /api/screener/sparks and its service."""
 import contextlib
 import inspect
+import json
 import sqlite3
 from datetime import date, timedelta
 
@@ -22,14 +23,17 @@ def store(tmp_path, monkeypatch):
     db_asked = []
     db.set_trace_callback(lambda sql: db_asked.append(sql) if sql.startswith("SELECT") else None)
     sparks._CACHE.clear()
+    sparks._DOOR.clear()
 
     class Store:
         asked = db_asked
+        db = None
 
         def put(self, ticker, rows, tf="D"):
             """(day, close)"""
             db.executemany("INSERT INTO ohlcv VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [(ticker, tf, d, c, c, c, c, 5) for d, c in rows])
             db_asked.clear()
+    Store.db = db
     yield Store()
     sparks._CACHE.clear()
     db.close()
@@ -119,6 +123,77 @@ def test_CONTROL_an_expired_entry_is_read_again(store):
     sparks._CACHE["AAA"] = (0.0, sparks._CACHE["AAA"][1])
     sparks.closes_for(["AAA"])
     assert len(store.asked) == 1
+
+
+@pytest.fixture
+def ledger(tmp_path, monkeypatch):
+    """The corrections as published, on this volume; `ledger.unpacked` names every stock whose entries were unpacked."""
+    unpacked, real = [], bars_corrections.decode_payload
+    monkeypatch.setenv(bars_corrections.ENV_SERVE, "1")
+    monkeypatch.setattr(bars_corrections, "decode_payload", lambda body: (lambda doc: unpacked.append(doc["sym"]) or doc)(real(body)))
+    monkeypatch.setattr(bars_corrections, "_state", dict(bars_corrections._state))
+    monkeypatch.setattr(bars_corrections, "_cache", {})
+    monkeypatch.setattr(bars_corrections, "_CACHE_MAX", 1)                 # the page is larger than what the ledger keeps
+
+    def publish(version, by):
+        for sym, entries in by.items():
+            path = bars_corrections.local_dir() / f"v{version}" / f"{sym}.json.gz"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(bars_corrections.encode_payload(sym, version, entries))
+        (bars_corrections.local_dir() / "manifest.json").write_text(json.dumps({"version": version, "symbols": list(by)}))
+        assert bars_corrections.load_local()
+    publish.unpacked = unpacked
+    return publish
+
+
+def _wrong(day, stored, right):
+    return {"tf": "D", "src": "store", "d": f"{str(day)[:4]}-{str(day)[4:6]}-{str(day)[6:]}", "op": "set", "f": {k: [stored, right] for k in "ohlc"}}
+
+
+def test_what_the_ledger_changes_of_a_line_is_unpacked_once(store, ledger):
+    """Up to 10,000 entries a stock, and the ledger keeps a few dozen stocks: a page of 60 always began anew."""
+    days = DAYS[:70]
+    for t in ("AAA", "BBB", "CCC"):
+        store.put(t, [(d, 10.0 + i) for i, d in enumerate(days)])
+    drop = {"tf": "D", "src": "store", "d": _wrong(days[-4], 0, 0)["d"], "op": "drop", "old": [76.0, 76.0, 76.0, 76.0, 5]}
+    ledger(3, {"AAA": [_wrong(days[-2], 78.0, 7.8), drop, _wrong(days[0], 10.0, 1.0)], "BBB": [_wrong(days[-9], 71.0, 7.1)]})
+
+    def ask():
+        sparks._CACHE.clear()
+        got = sparks.closes_for(["AAA", "BBB", "CCC"])
+        for t, line in got.items():                                        # the store's own answer, each time
+            assert line["c"] == [b[4] for b in bars_sqlite.get_bars(t, "D", 63)], t
+        return got
+    first = ask()
+    assert first["AAA"]["c"][-4:] == [75.0, 77.0, 7.8, 79.0] and len(first["AAA"]["c"]) == 62 and first["BBB"]["c"][-9] == 7.1
+    ledger.unpacked.clear()
+    sparks._CACHE.clear()
+    assert sparks.closes_for(["AAA", "BBB", "CCC"]) == first and ledger.unpacked == []
+    # today's price goes on moving: no reason to unpack anything
+    store.db.execute("UPDATE ohlcv SET c = 80.5, h = 80.5 WHERE ts = ?", (days[-1],))
+    sparks._CACHE.clear()
+    assert sparks.closes_for(["AAA"])["AAA"]["c"][-2:] == [7.8, 80.5] and ledger.unpacked == []
+
+
+@pytest.mark.parametrize("why", ["the day was written anew", "a new ledger", "a day has passed", "an old split's scale"])
+def test_and_again_when_it_may_say_another_thing(store, ledger, monkeypatch, why):
+    store.put("AAA", [(d, 10.0 + i) for i, d in enumerate(DAYS[:70])])
+    ledger(3, {"AAA": [_wrong(DAYS[68], 78.0, 7.8)]})
+    assert sparks.closes_for(["AAA"])["AAA"]["c"][-2] == 7.8
+    ledger.unpacked.clear()
+    bars_corrections._cache.clear()                                        # other stocks have been asked for since
+    if why == "the day was written anew":
+        store.db.execute("UPDATE ohlcv SET o = 7.9, h = 7.9, l = 7.9, c = 7.9 WHERE ts = ?", (DAYS[68],))
+    elif why == "a new ledger":
+        ledger(4, {"AAA": [_wrong(DAYS[68], 78.0, 7.9)]})
+    elif why == "a day has passed":
+        sparks._DOOR["AAA"] = (3, sparks._DOOR["AAA"][1] - sparks.DOOR_S - 1, {})
+    else:
+        monkeypatch.setattr(bars_corrections, "split_scales", lambda: {"AAA": ((DAYS[0], DAYS[69], 10.0, 79.0),)})
+    sparks._CACHE.clear()
+    line = sparks.closes_for(["AAA"])["AAA"]["c"]
+    assert line == [b[4] for b in bars_sqlite.get_bars("AAA", "D", 63)] and line[-2] == {"a day has passed": 7.8, "an old split's scale": 0.78}.get(why, 7.9)
+    assert ledger.unpacked
 
 
 def test_every_line_is_what_reading_the_stock_on_its_own_says(store, monkeypatch):
