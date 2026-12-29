@@ -211,3 +211,27 @@ test('holds the rows around the selection and deepens the next ones; clears on u
   unmount()
   expect(hold.clear).toHaveBeenCalled()
 })
+
+test('a stock named to stay on is picked in the next list that comes, at once, and in that one only', () => {
+  const seen = []
+  const { result, rerender } = renderHook(p => { const sel = useFocusSelection(p); seen.push(sel.selected?.ticker); return sel }, { initialProps: { rows: rows(5), resetKey: 'a' } })
+  act(() => result.current.select(3))
+  act(() => result.current.stayOn('T3'))
+  expect(result.current.index).toBe(3)
+  seen.length = 0
+  rerender({ rows: [{ ticker: 'X' }, { ticker: 'Y' }, { ticker: 'T3' }], resetKey: 'b' })
+  expect(result.current.index).toBe(2)
+  expect(new Set(seen)).toEqual(new Set(['T3'])) // never the first of the new list for a moment
+  rerender({ rows: [{ ticker: 'X' }, { ticker: 'T3' }], resetKey: 'c' })
+  expect(result.current.index).toBe(0)
+})
+test('a stock to stay on that the next list does not have leaves its first one picked', () => {
+  const { result, rerender } = renderHook(p => useFocusSelection(p), { initialProps: { rows: rows(5), resetKey: 'a' } })
+  act(() => result.current.stayOn('GONE'))
+  rerender({ rows: [{ ticker: 'X' }, { ticker: 'Y' }], resetKey: 'b' })
+  expect(result.current.selected.ticker).toBe('X')
+  rerender({ rows: [{ ticker: 'Y' }, { ticker: 'X' }], resetKey: 'b' })
+  expect(result.current.selected.ticker).toBe('X') // picked like any other: it stays the one when the list is asked again
+  rerender({ rows: [{ ticker: 'Z' }, { ticker: 'GONE' }], resetKey: 'c' })
+  expect(result.current.selected.ticker).toBe('Z')
+})

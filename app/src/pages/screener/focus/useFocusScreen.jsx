@@ -457,8 +457,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A screen the member chose is the one the next open lands on. Landing itself goes through
   // applyScreen, so a member who only ever landed is still a first-timer.
   // (A widget keeps its own choice. If it moved the last-used screen, a neighbour that has none of its
-  // own would open on it next time.)
-  const chooseScreen = (spec, item) => { if (!home.keep) writeLastScreen(uid, { ...item, spec }); applyScreen(spec, item) }
+  // own would open on it next time.) `stay`: the stock to stand on there, if the list has it; else its first.
+  const chooseScreen = (spec, item, stay = null) => { if (!home.keep) writeLastScreen(uid, { ...item, spec }); sel.stayOn(stay); applyScreen(spec, item) }
   // Landing on a screen, as opposed to the member choosing one: nothing is kept for it.
   const land = fn => { const was = acted.current; fn(); acted.current = was }
   // ── landing (owner decision 2026-11-10, Perf 3) ────────────────────────

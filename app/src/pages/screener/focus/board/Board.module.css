@@ -229,10 +229,10 @@
 .dClose { gap: 8px; padding: 9px 14px 10px; }
 /* a wide one: what it is on the left, the rules on the right, instead of one line of words across the whole board */
 @container uctw (min-width: 720px) {
-  .dClose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, calc(540px * var(--scr-size, 1))); grid-template-rows: auto auto minmax(0, 1fr); column-gap: 40px; align-content: start; }
+  .dClose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, calc(540px * var(--scr-size, 1))); grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 40px; align-content: start; }
   .dClose > .dHead { grid-column: 1 / -1; }
-  .dClose > :is(.dTags, .dFacts) { grid-column: 1; }
-  .dClose > .dWhy { grid-column: 2; grid-row: 2 / span 2; align-self: start; width: 100%; }
+  .dClose > :is(.dTags, .dFacts, .dAlso) { grid-column: 1; }
+  .dClose > .dWhy { grid-column: 2; grid-row: 2 / span 3; align-self: start; width: 100%; }
 }
 .dHead > .dActions button { height: 26px; padding: 0 9px; font-size: calc(12px * var(--scr-size, 1)); }
 @media (max-width: 1024px) { .dHead > .dActions button { height: var(--tap-min); } }

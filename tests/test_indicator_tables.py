@@ -180,6 +180,23 @@ def test_a_program_that_fails_is_refused_with_the_lanes_sentence_never_a_crash()
     assert "boom" in out["why"] and out["t"] == LAST.isoformat()
 
 
+def test_a_program_reading_a_timeframe_below_a_day_is_named_in_a_tables_words():
+    doc = _script("Hourly table", "bar.table('h', 'top_right', [['Hour close', String(bar.tf('60', 'close'))]]);")
+    doc["compute"].update(timeframes=["60"], source=doc["compute"]["source"].replace("indicator({ ", "indicator({ timeframes: ['60'], ", 1))
+    got = _ask("u_aaaaaaaaaa60", rows={"u_aaaaaaaaaa60": _row("u_aaaaaaaaaa60", doc)})
+    assert got["state"] == ic.STATE_REFUSED and got["reason"] == ic.R_NOT_COMPUTABLE
+    assert got["why"].startswith("it reads the 60-minute timeframe (`bar.tf('60', ...)`)")
+    assert "It draws on a chart below 60 minutes" in got["why"] and "alert" not in got["why"].lower()
+
+
+def test_CONTROL_a_program_reading_the_week_still_draws_its_table():
+    doc = _script("Weekly table", "bar.table('w', 'top_right', [['Week close', String(bar.tf('W', 'close'))]]);")
+    doc["compute"].update(timeframes=["W"], source=doc["compute"]["source"].replace("indicator({ ", "indicator({ timeframes: ['W'], ", 1))
+    got = _ask("u_aaaaaaaaaa0w", rows={"u_aaaaaaaaaa0w": _row("u_aaaaaaaaaa0w", doc)})
+    assert got["state"] == it.STATE_OK and len(got["tables"]) == 1, got.get("why")
+    assert _texts(got["tables"][0])[1][2] not in ("NaN", "null", "undefined")          # the week's close was supplied
+
+
 def test_a_formula_is_refused_by_name():
     out = _ask("u_ccccccccccc6")
     assert out["reason"] == ic.R_NOT_COMPUTABLE and "JavaScript" in out["why"]

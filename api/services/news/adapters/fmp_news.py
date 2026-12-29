@@ -179,7 +179,13 @@ def _parse_dt(raw: Any) -> datetime | None:
                 continue
         else:
             return None
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else from_new_york(d)
+
+
+def from_new_york(wall: datetime) -> datetime:
+    """FMP stamps every lane in New York time and names no zone. Read as UTC (until 2026-12-28) a story looked 4 to 5 h
+    old the minute it came out: 72 stored stories, the quickest "arrived" 305 minutes after its own time."""
+    return wall.replace(tzinfo=_ET).astimezone(timezone.utc)
 
 
 def normalize(row: dict, *, lane: str) -> dict | None:
@@ -191,9 +197,6 @@ def normalize(row: dict, *, lane: str) -> dict | None:
     published = _parse_dt(row.get("publishedDate") or row.get("date"))
     if not published:
         return None
-    if lane == "coin" and "+" not in str(row.get("publishedDate")) and "Z" not in str(row.get("publishedDate")):
-        # FMP stamps New York time and no zone (2026-12-27 00:47Z: the newest row read "2026-12-26 19:37:17").
-        published = published.replace(tzinfo=_ET).astimezone(timezone.utc)
     sym = (row.get("symbol") or "").upper().strip()
     return {
         "provider": "fmp",
@@ -214,6 +217,7 @@ def normalize(row: dict, *, lane: str) -> dict | None:
         "body": (row.get("text") or row.get("snippet") or "").strip(),
         "image": (row.get("image") or "").strip(),
         "published_at": published,
+        "clock": "et",
         "tags": [sym] if sym else [],
         "author": (row.get("author") or "").strip(),
     }

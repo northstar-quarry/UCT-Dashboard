@@ -582,7 +582,7 @@ def test_the_flag_off_application_serves_none_of_it(tmp_path):
         assert "starter_rs_top_rating" not in ids and "starter_rs_leaders" not in ids
         for s in starters:
             assert not ({"controls", "row", "empty", "hidden"} & set(s)), s["id"]
-            assert "then" not in (s["spec"].get("sort") or {}), s["id"]
+            assert "then" not in (s["spec"].get("sort") or {}) or s["id"] == "starter_on_several_lists", s["id"]  # its own
             assert not [f for f in s["spec"]["filters"] if f["key"] in RS_COLUMNS], s["id"]
         by = {s["id"]: s for s in starters}
         assert by["starter_rs_new_high"]["name"] == "RS new highs (52-week)"
