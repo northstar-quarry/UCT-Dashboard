@@ -23,7 +23,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
-from api.services.journal_two.filters import FilterSpec, trades_where
+from api.services.journal_two.account_results import closed_results
+from api.services.journal_two.filters import FilterSpec
 
 
 # 12-color curated palette — keys map to hex client-side.
@@ -986,7 +987,7 @@ def comparison(
     """Per-account aggregate metrics for the Comparison view.
 
     Scope (Task A4): a passed ``spec`` scopes each account's trade-derived
-    metrics (via ``trades_where`` in ``_account_metrics``) — the full non-date +
+    metrics (via ``closed_results`` in ``_account_metrics``) — the full non-date +
     date facets. Broker equity/return resolution is unchanged (account-row based,
     not trade-derived). Absent ``spec`` → behavior identical to before."""
     owned = conn is None
@@ -1052,22 +1053,9 @@ def _account_metrics(
     *,
     spec: FilterSpec | None = None,
 ) -> dict[str, Any]:
-    sql = (
-        "SELECT pnl_dollar, fees, result, exit_date, trading_day_et "
-        "  FROM j2_trades "
-        " WHERE user_id = ? AND account_id = ? "
-        # FIX-C: account stat aggregate — skip trades the reconstruction can't
-        # vouch for (phantom short / user opt-out). The list still shows them.
-        "   AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
-    )
-    params: list[Any] = [user_id, account_id]
-    if spec is not None:
-        frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
-        if frag:
-            sql += " " + frag
-            params.extend(filter_params)
-    sql += " ORDER BY exit_date ASC"
-    rows = conn.execute(sql, params).fetchall()
+    # Shares and option trades alike, net of fees, as the calendar counts them (account_results). A trade left out
+    # of the statistics (phantom short / user opt-out) is left out; the trade list still shows it.
+    rows = closed_results(conn, user_id, account_id, spec=spec)
 
     if not rows:
         return {
@@ -1084,8 +1072,7 @@ def _account_metrics(
             "expectancy": None,
         }
 
-    # One definition (journal_two.measures): a result is NET, what the trade made after its fees.
-    pnls = [float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows]
+    pnls = [r["net"] for r in rows]
     wins = [p for p, r in zip(pnls, rows) if r["result"] == "Win"]
     losses = [p for p, r in zip(pnls, rows) if r["result"] == "Loss"]
     bes = [p for p, r in zip(pnls, rows) if r["result"] == "BE"]
@@ -1111,11 +1098,9 @@ def _account_metrics(
 
     # Drawdown: running peak vs current, walked DAY BY DAY on the ET trading day (the one drawdown
     # rule: two trades of one day are that day's net, never a dip between them).
-    from api.services.journal_two.calendar import _row_et_day
     by_day: dict[str, float] = {}
-    for p, r in zip(pnls, rows):
-        d = _row_et_day(r, "exit_date")
-        by_day[d] = by_day.get(d, 0.0) + p
+    for r in rows:
+        by_day[r["day"]] = by_day.get(r["day"], 0.0) + r["net"]
     peak = starting_balance
     max_dd = 0.0
     max_dd_pct = 0.0
@@ -1156,17 +1141,12 @@ def goal_progress(
     spec: FilterSpec | None = None,
 ) -> dict[str, Any] | None:
     """Return current Daily/Weekly/Monthly/Yearly P&L totals + each
-    goal's percentage. Buckets each trade on its ET trading-session day via
-    the shared calendar._row_et_day spine (stamped trading_day_et when present,
-    else to_et_date(exit_date)) so Goals agree with Calendar/Analytics.
-
-    Scope (Task A4): a passed ``spec`` splices the full FilterSpec WHERE fragment
-    (date spine + symbol/sides/setups/tags via ``trades_where``) after the base
-    predicate — this surface is date-bucketed on the spine, so the full facets
-    apply. Absent ``spec`` → behavior identical to before.
+    goal's percentage. The trades are the calendar's own (account_results:
+    shares and options, net of fees, on the ET day they were closed), so a goal
+    agrees with the calendar beside it. A passed ``spec`` filters them.
     """
     from datetime import date as Date, timedelta
-    from api.services.journal_two.calendar import _row_et_day, ET
+    from api.services.journal_two.calendar import ET
 
     owned = conn is None
     conn = conn or get_connection()
@@ -1182,32 +1162,17 @@ def goal_progress(
         month_start = today_et.replace(day=1)
         year_start = today_et.replace(month=1, day=1)
 
-        sql = (
-            "SELECT exit_date, trading_day_et, pnl_dollar, fees "
-            "  FROM j2_trades "
-            " WHERE user_id = ? AND account_id = ? "
-            "   AND exit_date >= ? "
-            # FIX-C: goal P&L aggregate excludes unvouched trades.
-            "   AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
-        )
-        params: list[Any] = [
-            user_id, account_id, year_start.isoformat() + "T00:00:00Z",
-        ]
-        if spec is not None:
-            frag, filter_params = trades_where(spec, user_id=user_id, account_id=account_id, aggregate=True)
-            if frag:
-                sql += " " + frag
-                params.extend(filter_params)
-        rows = conn.execute(sql, params).fetchall()
+        # In the first days of January this week began last year.
+        rows = closed_results(conn, user_id, account_id, spec=spec,
+                              since=min(year_start, monday).isoformat())
 
         daily_pnl = 0.0
         weekly_pnl = 0.0
         monthly_pnl = 0.0
         yearly_pnl = 0.0
         for r in rows:
-            d_str = _row_et_day(r, "exit_date")
-            d = Date.fromisoformat(d_str)
-            pnl = float(r["pnl_dollar"] or 0) - float(r["fees"] or 0)     # net, as Calendar is
+            d = Date.fromisoformat(r["day"])
+            pnl = r["net"]
             if d >= year_start:
                 yearly_pnl += pnl
             if d >= month_start:

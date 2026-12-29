@@ -251,6 +251,17 @@ describe('found by the all-widgets sweep (2026-12-10)', () => {
     const own = { ...p, def: { split: { by: 'setup' } } }
     expect(boardModel(tableModelOf(own), own).rows[0].label).toBe('calm')
   })
+  it('boardModel: under "Trading plan" a row does not say the heading again, and is still found by its whole name', () => {
+    const names = ['Linked to a trading plan', 'No trading plan linked']
+    const p = { ...MONTHS, def: { split: { by: 'plan_linked' } }, rows: names.map(label => ({ ...ROWS[0], label })) }
+    const m = boardModel(tableModelOf(p), p)
+    expect(m.rows.map(r => r.label)).toEqual(['Linked', 'None linked'])
+    expect(m.rows.map(r => r.cells[0].text)).toEqual(['Linked', 'None linked'])
+    expect(m.rows.map(r => r.drill)).toEqual(names.map(label => ({ label })))
+    // the same words in a column of the member's own stay as they wrote them
+    const own = { ...p, def: { split: { by: 'setup' } } }
+    expect(boardModel(tableModelOf(own), own).rows[0].label).toBe(names[0])
+  })
 
   it('a board\'s table, bars and list name a month "Sep 2026"; a note\'s embed keeps the label as captured', () => {
     const a = render(<TableView params={MONTHS} board />); expect(screen.getByText('Sep 2026')).toBeTruthy(); a.unmount()

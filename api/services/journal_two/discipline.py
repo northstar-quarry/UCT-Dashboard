@@ -5,8 +5,8 @@ Computes whether a single account is currently locked from new trades,
 and the human-readable reasons. Pure read; never mutates DB rows.
 
 Three guard types:
-  - daily_loss:        today's realized P&L (sum of j2_trades closed today, ET)
-                       breached -X% of accountSize.
+  - daily_loss:        today's result, as the calendar counts it (shares and options
+                       closed today ET, net of fees), breached -X% of accountSize.
   - cooling_off:       most-recent losing trade's exit was within N minutes of `now`.
   - no_trade_window:   `now` (in ET) falls within any user-defined HH:MM window.
 
@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import accounts as accounts_service
+from api.services.journal_two.account_results import day_net, newest_loss_at
 
 
 ET = ZoneInfo("America/New_York")
@@ -128,24 +129,8 @@ def _todays_pnl(
     account_id: str,
     now_et: datetime,
 ) -> float:
-    """Sum pnl_dollar for trades whose exit_date (ISO timestamp) falls on the
-    current ET calendar day. We can't filter in SQL by ET date directly,
-    so we widen by ±1 day in UTC ISO strings and bucket precisely in Python."""
-    today_et_date = now_et.date()
-    day_start_et = datetime.combine(today_et_date, datetime.min.time(), tzinfo=ET)
-    day_end_et = day_start_et + timedelta(days=1)
-    day_start_utc = day_start_et.astimezone(timezone.utc).isoformat()
-    day_end_utc = day_end_et.astimezone(timezone.utc).isoformat()
-
-    rows = conn.execute(
-        """
-        SELECT pnl_dollar FROM j2_trades
-         WHERE user_id = ? AND account_id = ?
-           AND exit_date >= ? AND exit_date < ?
-        """,
-        (user_id, account_id, day_start_utc, day_end_utc),
-    ).fetchall()
-    return sum(float(r["pnl_dollar"] or 0) for r in rows)
+    """What the account made today, the calendar's figure for the day (account_results.day_net)."""
+    return day_net(conn, user_id, account_id, now_et.date().isoformat())
 
 
 def _last_loss_exit(
@@ -153,20 +138,13 @@ def _last_loss_exit(
     user_id: str,
     account_id: str,
 ) -> datetime | None:
-    """Return the most-recent losing trade's exit timestamp as a UTC datetime,
-    or None if no losing trades exist."""
-    row = conn.execute(
-        """
-        SELECT exit_date FROM j2_trades
-         WHERE user_id = ? AND account_id = ? AND result = 'Loss'
-         ORDER BY exit_date DESC LIMIT 1
-        """,
-        (user_id, account_id),
-    ).fetchone()
-    if row is None or not row["exit_date"]:
+    """When the newest losing trade (shares or options) was closed, as a UTC datetime,
+    or None if there is none."""
+    at = newest_loss_at(conn, user_id, account_id)
+    if not at:
         return None
     try:
-        dt = datetime.fromisoformat(str(row["exit_date"]).replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
     except ValueError:
         return None
     if dt.tzinfo is None:
