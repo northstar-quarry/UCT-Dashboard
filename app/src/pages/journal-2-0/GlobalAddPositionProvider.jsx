@@ -93,7 +93,7 @@ export default function GlobalAddPositionProvider() {
     }
   }, [mutateLists])
 
-  const [menu, setMenu] = useState(null)       // { clientX, clientY, sym, bar }
+  const [menu, setMenu] = useState(null)       // { clientX, clientY, sym, bar, barDay }
   const [prefill, setPrefill] = useState(null) // { symbol, entryPrice, entryDate }
   const [toast, setToast] = useState(null)
 
@@ -110,6 +110,7 @@ export default function GlobalAddPositionProvider() {
         clientY: d.clientY,
         sym: d.sym,
         bar: d.bar,
+        barDay: d.barDay,
         getScreenshotBlob: d.getScreenshotBlob,
         sections: Array.isArray(d.sections) ? d.sections : [],
         clickPrice: Number.isFinite(d.clickPrice) ? d.clickPrice : null,
@@ -128,7 +129,7 @@ export default function GlobalAddPositionProvider() {
     setPrefill({
       symbol: menu.sym,
       entryPrice: menu.bar.c,
-      entryDate: menu.bar.day,   // (the trading day of that close, by the chart: chart/candleDay.js)
+      entryDate: menu.barDay,   // (the trading day of that close, by the chart: chart/candleDay.js)
       // Pass bar OHLC so AddPositionModal can compute chart-aware stops
       // (bar_low_high mode uses the clicked bar's low/high directly).
       barLow: menu.bar.l,
