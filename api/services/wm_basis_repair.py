@@ -57,7 +57,9 @@ every logged row still exactly as written, and the holders' post-images with it.
 WHEN. bars-api: the leader's settle loop, after `bars_regrain`. Worker: its nightly seed build, BEFORE the packs
 (`ffseed._nightly`). Each tier repairs ITS OWN store. Quiet hours only (`bars_vendor_check._must_stop`), once per night
 and mode, at most CAP rows, VENDOR_CAP vendor reads and BUDGET_S seconds a night, resumable (DATA_DIR/<job>.json). The
-tickers the list file names under `first` are read before the rest (the known ones, in the first night).
+tickers the list file names under `first` are read before the rest (the known ones, in the first night). A ticker the
+vendor gave no answer for is asked again after the rest (`unread` in the line), UNREAD_TRIES times in all;
+UNREAD_IN_A_ROW of them one after the other end the night.
 SWITCHES, on bars-api AND worker, read per night: BARS_WM_BASIS_REPAIR / BARS_REGRAIN_HELD = "dry" (DEFAULT: the same
 scan, writes nothing, one line `[wm-basis] (dry) {...}` / `[regrain-held] (dry) {...}` per night) | "1" | "undo" | "0".
 """
@@ -90,6 +92,8 @@ VENDOR_CAP_DEFAULT = 600
 BUDGET_S_DEFAULT = 600.0
 BATCH = 2000
 TOP = 20
+UNREAD_IN_A_ROW = 3               # tickers the vendor did not answer for, one after the other: it is down, the night ends
+UNREAD_TRIES = 3                  # ...and such a ticker is asked again at the end of the pass, this often in all
 RESCAN_DAYS = 7                   # a finished `basis` pass (dry or 1) starts over after this many days
 LIST_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "wm_second_source.json")
 #: tickers whose daily was proven by hand where the vendor cannot prove it (module doc)
@@ -630,7 +634,8 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
     named = dict(st.get("named") or {})
     tonight = {k: 0 for k in _COUNTS}
     top = list(st.get("top") or [])
-    t0, ended = time.monotonic(), "done"
+    unread = dict(st.get("unread") or {})
+    t0, ended, fails = time.monotonic(), "done", 0
     _state[job].update(running=True, ended=None)
     try:
         if how == "undo":
@@ -638,13 +643,15 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
         else:
             pending = bars_regrain._split_pending()
             if pending is None:
-                ended, todo, ahead = "the split check's record is unreadable", [], []
+                ended, todo, ahead, walk = "the split check's record is unreadable", [], [], 0
             else:
                 todo = [s for s in symbols if s > (st.get("cursor") or "")] if symbols is not None \
                     else _tickers(job, st.get("cursor") or "")
                 known = lists.get("first") or [] if symbols is None else []
                 ahead = known[int(st.get("first") or 0):]
                 todo = ahead + [s for s in todo if s not in set(known)]
+                walk = len(todo)
+                todo += sorted(unread)                 # (grows below: the unread are asked again after the rest)
             for i, sym in enumerate(todo):
                 if vc._must_stop(clock()) or (tier == "bars-api" and bls._settle.get("running")):
                     ended = "out of time"
@@ -690,11 +697,25 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
                     if k in tonight:
                         tonight[k] += v
                         total[k] += v
-                st.update({"first": int(st.get("first") or 0) + 1} if i < len(ahead) else {"cursor": sym})
-                st.update(counts=total, per_tf=per_tf, top=top, named=named)
+                if got.get("vendor-unread"):
+                    fails += 1
+                    unread[sym] = unread.get(sym, 0) + 1
+                    if unread[sym] >= UNREAD_TRIES:
+                        del unread[sym]
+                    elif i < walk:
+                        todo.append(sym)
+                else:
+                    unread.pop(sym, None)
+                    fails = 0 if got.get("vendor_calls") else fails
+                if i < walk:
+                    st.update({"first": int(st.get("first") or 0) + 1} if i < len(ahead) else {"cursor": sym})
+                st.update(counts=total, per_tf=per_tf, top=top, named=named, unread=unread)
                 _save_state(job, st)
+                if fails >= UNREAD_IN_A_ROW:
+                    ended = f"{fails} tickers in a row without the vendor's answer"
+                    break
                 time.sleep(vc.REST * (time.thread_time() - busy))
-        if ended == "done":
+        if ended == "done" and not unread:
             st["done"] = True
         st.update(counts=total, per_tf=per_tf, top=top, named=named)
         _save_state(job, st)
@@ -702,7 +723,7 @@ def run(night: int, *, job: str = "basis", clock: Optional[Callable[[], datetime
         _state[job].update(running=False, ended=ended)
     res = {"mode": how, "job": job, "tier": tier, "night": int(night), "ended": ended, "done": bool(st.get("done")),
            "cursor": st.get("cursor"), "tonight": tonight, "total": total, "per_tf": per_tf, "named": named, "top": top,
-           "seconds": round(time.monotonic() - t0, 1)}
+           "unread": sorted(unread), "seconds": round(time.monotonic() - t0, 1)}
     _log.warning("[%s]%s %s", tag, "" if how == "on" else f" ({how})", json.dumps(res, sort_keys=True))
     return res
 

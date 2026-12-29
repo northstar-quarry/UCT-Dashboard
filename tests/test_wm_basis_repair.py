@@ -328,6 +328,61 @@ def test_the_known_tickers_are_read_first_and_once_and_the_pass_goes_on_from_the
     assert run()["ended"] == "done" and seen == ["CCC", "NONE", "AAA", "BBB"]
 
 
+def _down(names, calls):
+    """A vendor that answers for everybody but `names` (a live set), and logs whom it was asked for."""
+    good = vendor_of()
+
+    def v(sym, tf, lo, hi):
+        calls.append(sym)
+        return None if sym in names else good(sym, tf, lo, hi)
+    return v
+
+
+def test_a_ticker_the_vendor_gave_no_answer_for_is_asked_again_after_the_rest(wbs, monkeypatch):
+    monkeypatch.setenv("BARS_WM_BASIS_REPAIR", "1")
+    for sym in ("AAA", "BBB", "CCC"):
+        seed(sym)
+    down, calls = {"AAA"}, []
+    out = run(vendor=_down(down, calls))
+    assert calls == ["AAA", "BBB", "CCC", "AAA"] and out["unread"] == ["AAA"] and not out["done"]
+    down.clear()
+    calls.clear()
+    out = run(vendor=_down(down, calls))
+    assert calls == ["AAA"] and out["done"] and out["unread"] == [] and out["total"]["written"] == 6
+
+
+def test_a_ticker_that_never_answers_does_not_keep_the_pass_open(wbs):
+    seed("AAA")
+    seed("BBB")
+    calls = []
+    assert not run(vendor=_down({"AAA"}, calls))["done"]
+    out = run(vendor=_down({"AAA"}, calls))
+    assert calls == ["AAA", "BBB", "AAA", "AAA"] and out["done"] and out["unread"] == []
+
+
+def test_nothing_is_read_while_the_split_checks_record_is_unreadable(wbs, monkeypatch):
+    seed("AAA")
+    calls = []
+    run(vendor=_down({"AAA"}, calls))
+    monkeypatch.setattr(rg, "_split_pending", lambda: None)
+    calls.clear()
+    out = run(vendor=_down(set(), calls))
+    assert calls == [] and out["ended"] == "the split check's record is unreadable" and out["unread"] == ["AAA"]
+
+
+def test_a_vendor_that_is_down_ends_the_night_and_costs_no_ticker(wbs, monkeypatch):
+    names = ["AAA", "BBB", "CCC", "DDD", "EEE"]
+    for sym in names:
+        seed(sym)
+    monkeypatch.setattr(wb, "second_source", lambda: {"first": ["DDD", "EEE"], "hold": {}, "tickers": {}})
+    calls = []
+    out = run(vendor=_down(set(names), calls))
+    assert calls == ["DDD", "EEE", "AAA"] and out["ended"] == "3 tickers in a row without the vendor's answer"
+    calls.clear()
+    out = run(vendor=_down(set(), calls))
+    assert calls == ["BBB", "CCC", "AAA", "DDD", "EEE"] and out["done"] and out["total"]["rows"] == 10
+
+
 def test_another_list_or_a_week_starts_the_pass_again(wbs, monkeypatch):
     seed("ONCE")
     assert run()["done"] and not wb._owed("basis", 20261220) and not wb._owed("basis", 20261225)
