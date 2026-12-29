@@ -385,7 +385,7 @@ def max_deviation_pct() -> float:
 #: day's gainers began at +49.95%. What tells such a move from a split or a wrong print, all of it in the same quote:
 SAME_CLOSE = 0.05               # the feed counts from the close our levels end on. A split that only one of the two knows sets
                                 # them apart by its ratio; the feed restates its previous close that day (14 of 14 that day)
-BAR_ROOM = 0.05                 # today's bar holds the price (a trade that is newer than the bar may lie a little outside)
+BAR_ROOM = 0.05                 # today's bar holds the price; a trade newer than the bar may lie a little outside (`_day_bar`)
 MIN_DAY_DOLLARS = 50_000.0      # a few shares at an odd price are a print, not a move
 
 
@@ -692,6 +692,19 @@ def anchor_age_sessions(bars_asof, ymd: int):
     return _weekday_sessions_between(d0, d1)
 
 
+def _day_bar(quote: dict, p1: float) -> tuple:
+    """``(open, high, low)`` of today so far, ``None`` where the feed has none. The last trade is often newer than the bar:
+    a stock at its high this second trades a cent above it. Such a trade widens the bar. Before 2026-12-29 the two
+    "contradicted" each other and the row kept yesterday's candle: 65 stocks at one moment, CME and Cintas among them, and
+    a scan for stocks at the high of their day lost the ones that were. A price far outside is not the bar's."""
+    o, h, l = (v if v is not None and v > 0 else None for v in (_num(quote.get(k)) for k in ("day_open", "day_high", "day_low")))
+    if h is not None and h < p1 <= h * (1.0 + BAR_ROOM):
+        h = p1
+    if l is not None and l * (1.0 - BAR_ROOM) <= p1 < l:
+        l = p1
+    return o, h, l
+
+
 def sanity_reason(anchor_row: dict, quote, ymd: int) -> str | None:
     """``None`` if this symbol may be written; otherwise the ONE reason it may
     not, named exactly as the receipt reports it.
@@ -759,10 +772,7 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     p0 = float(_num(anchor_row.get("price")))
     p1 = float(_num(quote.get("last_price")))
     prev_close = float(_num(quote.get("prev_close")))
-    day_open = _num(quote.get("day_open"))
-    day_high = _num(quote.get("day_high"))
-    day_open = day_open if (day_open or 0) > 0 else None
-    day_high = day_high if (day_high or 0) > 0 else None
+    day_open, day_high, day_low = _day_bar(quote, p1)
 
     # Seed from the nightly row: every overwrite below is an IMPROVEMENT on a
     # value that was already honest, never a hole being filled with a guess.
@@ -870,8 +880,6 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     # ⛔ REFUSES EXACTLY WHERE THE NIGHTLY BUILD REFUSES. No range, or an OHLC
     # that contradicts itself, keeps the nightly value rather than publishing
     # a shape computed from 0/0 — the same rule, stated once, in `candles`.
-    day_low = _num(quote.get("day_low"))
-    day_low = day_low if (day_low or 0) > 0 else None
     if None not in (day_open, day_high, day_low):
         o, h, l, c = float(day_open), float(day_high), float(day_low), p1
         rng = h - l
