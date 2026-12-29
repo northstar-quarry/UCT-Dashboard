@@ -112,6 +112,16 @@ const prices = async () => {
 }
 /** The time of the candle under `x`, by the library (the axis's own time: New York wall clock, or a date). */
 const under = (x) => S.chart.timeScale().coordinateToTime(x)
+/** The mouse on the price pane, as the library hears it (it listens on the pane's own canvas, and only after the mouse came in). */
+const hover = async (x, y) => {
+  const pane = [...plot().querySelector('tr').children[1].querySelectorAll('canvas')].at(-1), heard = []
+  const hear = (p) => heard.push(p.seriesData.size)
+  S.chart.subscribeCrosshairMove(hear)
+  await pointer(pane, 'mouseenter', x, y); await pointer(pane, 'mousemove', x, y)
+  S.chart.unsubscribeCrosshairMove(hear)
+  expect(heard.length, 'NON-VACUITY: the library heard the mouse').toBeGreaterThan(0)
+  return heard.at(-1) > 0
+}
 const dayOf = (axisTime) => (typeof axisTime === 'number' ? new Date(axisTime * 1000).toISOString().slice(0, 10) : String(axisTime))
 const axisTimeOf = (t) => (typeof t === 'number' ? toChartTime(t) : t)
 const pointer = (target, type, x, y, extra = {}) => act(async () => {
@@ -232,7 +242,7 @@ describe('the right-click menu', () => {
     const drawn = () => candles().data().filter((r) => r.close != null), last = drawn().length - 1
     await prices(); await look(last - 60, last + 20)
     const x = S.chart.timeScale().logicalToCoordinate(last + at)
-    if (moved) await pointer(plot(), 'mousemove', x, 200)
+    if (moved) expect(await hover(x, 200), 'a candle is under the mouse').toBe(at <= 0)
     await act(async () => { fireEvent.contextMenu(plot(), { clientX: x, clientY: 200, button: 2 }) })
     await step(50)
     expect(got, 'NON-VACUITY: the menu was asked for').toHaveLength(1)
@@ -259,7 +269,7 @@ describe('the right-click menu', () => {
     await waitFor(() => expect([...S.live.values()].some((e) => e.s.data?.().filter((r) => (r.close ?? r.value) != null).length === rows.length)).toBe(true), { timeout: 8000 })
     await step(200); await look(at - 20, at + 20)
     const x = S.chart.timeScale().logicalToCoordinate(at)
-    if (moved) await pointer(plot(), 'mousemove', x, 200)
+    if (moved) expect(await hover(x, 200), 'a candle is under the mouse').toBe(true)
     await act(async () => { fireEvent.contextMenu(plot(), { clientX: x, clientY: 200, button: 2 }) })
     expect(got, 'NON-VACUITY: the menu was asked for').toHaveLength(1)
     return got[0].bar
