@@ -60,13 +60,17 @@ export function createWidgetChoices(count = 2) {
     join(slot) {
       slot.live = true
       layers[i].slots.add(slot)
-      // (a value set between this copy's first render and its commit)
-      if (!Object.is(slot.value, want.get(slot.name))) handOver(slot)
+      this.drew(slot)       // (a value set between this copy's first render and its commit)
       return () => { slot.live = false; layers[i].slots.delete(slot); due.delete(slot) }
     },
-    /** The member set it here: the widget's value from now on, handed to every other copy. */
+    /** A copy committed: if that is not the widget's value (a render that was on its way), it is handed the value again. */
+    drew(slot) { if (slot.live && !Object.is(slot.value, want.get(slot.name))) handOver(slot) },
+    /** The member set it here: the widget's value from now on, handed to every other copy. ⛔ Only the layer SHOWN speaks
+     *  for the widget: what a hidden one sets itself (a stored default that reaches it late, after the member chose again)
+     *  is put back, never sent to the chart the member looks at. */
     say(name, value, from) {
       if (want.has(name) && Object.is(want.get(name), value)) return
+      if (i !== front) { handOver(from); return }
       want.set(name, value)
       for (const l of layers) for (const s of l.slots) if (s !== from && s.name === name) handOver(s)
     },
@@ -109,7 +113,7 @@ export function useWidgetChoice(name, init) {
     if (layer) layer.say(name, v, slot)
   }, [layer, name, slot])
   // (passive, like the effects that put a choice on the canvas: one flush runs them all, so a press finds both or neither)
-  useEffect(() => { slot.value = value }, [slot, value])
+  useEffect(() => { slot.value = value; layer?.drew(slot) }, [layer, slot, value])
   useEffect(() => (layer ? layer.join(slot) : undefined), [layer, slot])
   return [value, set]
 }

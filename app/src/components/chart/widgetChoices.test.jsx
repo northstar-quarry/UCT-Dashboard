@@ -6,6 +6,7 @@
 //   U2 nothing of the other layer renders in the click, nor in front of a press that follows; several sets are ONE render
 //   U3 a layer that mounts later starts on what the member picked, not on its own start
 //   U4 the stored default sets it when it MOVES, not because a second layer mounts (trap 1)
+//   U4b a hidden layer never speaks for the widget: a stored default that reaches it late is put back
 //   U5 what is in hand never crosses: the layer a swap hides drops it, the other never hears of it (trap 2)
 //   U6 something open inside a layer keeps the widget on it, until it closes
 //   U7 a chart with no second layer: `useState`, its own start read at every mount; two widgets share nothing
@@ -105,6 +106,17 @@ describe('one widget, one set of choices', () => {
     h.rerender(<Two store={store} a={{ stored: 'blue' }} b={{ stored: 'blue' }} />)
     await quiet()
     expect([P.A.colour, P.B.colour, store.behind(0), store.behind(1)]).toEqual(['blue', 'blue', null, null])
+  })
+
+  it('U4b a hidden layer that hears of a stored default late does not undo what the member chose since', async () => {
+    const store = createWidgetChoices()
+    const h = render(<Two store={store} a={{ stored: 'off' }} b={{ stored: 'off' }} />)
+    act(() => { P.A.setColour('on') }); h.rerender(<Two store={store} a={{ stored: 'on' }} b={{ stored: 'off' }} />)
+    act(() => { P.A.setColour('off') })                       // on, then off again, before the hidden one heard of either
+    h.rerender(<Two store={store} a={{ stored: 'off' }} b={{ stored: 'on' }} />)
+    expect([P.A.colour, store.behind(1)], 'the chart shown keeps the choice; the other is not shown with the old one').toEqual(['off', 'colour'])
+    await quiet()
+    expect([P.A.colour, P.B.colour, store.behind(1)]).toEqual(['off', 'off', null])
   })
 
   it('U5 what is in hand never crosses; the layer a swap hides puts it down, and is not swapped to before it has', async () => {

@@ -98,6 +98,7 @@ for (const [name, second, other] of [['C1 another ticker', { sym: 'BBB' }, 'BBB@
     for (const [what, read, set, values] of SWITCHES) {
       for (const [n, [from, to]] of [layers, [...layers].reverse()].entries()) {
         const v = values[n]
+        store.shown(from[1])   // the layer the member looks at: a swap says so
         if (Object.is(read(from[0], from[1]), v)) { wrong.push(`${what}: already ${v}, the test says nothing`); continue }
         act(() => { set(from[0], v, from[1]) })
         if (!Object.is(read(from[0], from[1]), v)) wrong.push(`${what}: ${from[0]} did not take ${v}`)
