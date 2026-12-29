@@ -41,7 +41,7 @@ const fmtFactor = (f) => {
 // the chrome (3 labels) and the row count (+1) budget for them. Used to estimate
 // the panel height BEFORE it renders so we can clamp it on-screen — the charts
 // workspace is viewport-locked, so an off-screen panel is unrecoverable.
-const PANEL_W = 316
+const PANEL_W = 400
 const PANEL_CHROME_H = 72
 const PANEL_ROW_H = 30
 const GUTTER = 8
@@ -155,7 +155,6 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         <span className={styles.rowName}>Common stock</span>
         <span className={`${styles.rowFactor} ${styles.rowFactorStock}`}>1X</span>
         <span className={styles.rowVol}>—</span>
-        <span className={styles.rowBestPad} aria-hidden="true" />
         <span
           className={`${styles.rowDot} ${on ? styles.rowDotOn : ''}`}
           aria-hidden="true"
@@ -164,7 +163,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
     )
   }
 
-  const renderRow = (row, side, best) => (
+  const renderRow = (row, side) => (
     <button
       key={row.ticker}
       type="button"
@@ -178,9 +177,6 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
         {fmtFactor(row.factor)}X{side === 'short' ? '↓' : '↑'}
       </span>
       <span className={styles.rowVol}>{fmtVol(row.avg_dollar_vol)}</span>
-      {row.ticker === best
-        ? <span className={styles.rowBest}>Most liquid</span>
-        : <span className={styles.rowBestPad} aria-hidden="true" />}
       {/* filled indicator on the currently-charted member — an empty span
           (reserved on every row) so it never pollutes the row's textContent */}
       <span
@@ -189,6 +185,9 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
       />
     </button>
   )
+
+  // The server hands each side over by how much of it trades a day. A mark on the first row took the width the names need.
+  const groupLabel = (name, rows) => <div className={styles.groupLabel}>{name}{rows.length > 1 && <span>, most liquid first</span>}</div>
 
   return (
     <div ref={wrapRef} className={variant === 'tabs' ? `${styles.wrap} ${styles.wrapTabs}` : styles.wrap}>
@@ -249,14 +248,14 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
             {renderStockRow()}
             {longs.length > 0 && (
               <>
-                <div className={styles.groupLabel}>Long</div>
-                {longs.map(row => renderRow(row, 'long', bestLong))}
+                {groupLabel('Long', longs)}
+                {longs.map(row => renderRow(row, 'long'))}
               </>
             )}
             {shorts.length > 0 && (
               <>
-                <div className={styles.groupLabel}>Short</div>
-                {shorts.map(row => renderRow(row, 'short', bestShort))}
+                {groupLabel('Short', shorts)}
+                {shorts.map(row => renderRow(row, 'short'))}
               </>
             )}
           </div>
