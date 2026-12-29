@@ -148,19 +148,24 @@ def _before_asof(t):
 PREV = _days(2)[0]          # the session before the as-of one: the quiet ticker's last trade
 
 
-def test_a_ticker_proven_quiet_on_the_as_of_session_is_packed_as_the_main_build_packs_it():
+def test_a_ticker_proven_quiet_on_the_as_of_session_is_packed_as_the_main_build_packs_it(monkeypatch):
     """⭐ (2026-12-13, the night sweep: 75 extended charts the x60 pack held and the y60 did not) The main build packs a
     symbol the post-close pass proved QUIET (ffseed.build_tf: its rows rightly end on an earlier day); these packs left
     every such one out, so an extended chart of a thin name always waited for the server."""
     t = _before_asof(_store())
     assert not _build(_fake_read(t))[1], "NON-VACUITY: without the proof, nothing (as before)"
-    _m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
-    assert set(packs) == {"5", "15", "30", "60"}, "every proven timeframe; the 1m never (as the main build's)"
+    m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
+    assert set(packs) == set(eth.ETH_TFS), "every timeframe, the 1m too (2026-12-29: THE 1m; held to the proven 5m)"
+    assert m["counts"]["1m_quiet"] == 1
     for tf in packs:
         got = _of(packs, tf)
         assert got and ffseed.session_ymd_of(got[-1], tf) == int(PREV.strftime("%Y%m%d")), tf
+    assert [b["t"] for b in _of(packs, "1")] == [r[0] for r in t[("AAA", "1")]][-600:], "its every minute"
     _m, packs = _build(_fake_read(t), thin=lambda s: True)
-    assert set(packs) == {"5", "15", "30", "60"}, "A THIN DAY: the same"
+    assert set(packs) == set(eth.ETH_TFS), "A THIN DAY: the same"
+    monkeypatch.setenv("FFSEED_ETH_1M_PARTS", "0")
+    m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
+    assert set(packs) == {"5", "15", "30", "60"} and m["counts"]["1m_quiet"] == 0, "the way back: the 1m never"
 
 
 def test_a_quiet_proof_that_does_not_cover_the_rows_packs_nothing():
@@ -200,7 +205,7 @@ def test_a_symbol_the_server_answers_delisted_is_in_no_pack_at_any_timeframe(mon
     m, packs = _build(_fake_read(t), **kw)
     assert m["skipped"] == {"delisted": 0}
     assert all("CSGS" in fmt.read_trailer(packs[tf])["symbols"] for tf in eth.ETH_TFS)
-    assert all("MAXN" in fmt.read_trailer(packs[tf])["symbols"] for tf in ("5", "15", "30", "60"))
+    assert all("MAXN" in fmt.read_trailer(packs[tf])["symbols"] for tf in eth.ETH_TFS)
     monkeypatch.delenv("FFSEED_UNPACK_DELISTED")
     # its trading-again check holds (a reused ticker that trades in this store stays packed), and any doubt packs it
     m, packs = _build(_fake_read(t), **{**kw, "trades_after": lambda s: s == "CSGS"})
@@ -221,18 +226,136 @@ def test_the_default_gate_brings_the_pass_own_quiet_proof(monkeypatch):
     monkeypatch.setattr(ffseed_intraday, "thin_day", lambda asof: (lambda s: False))
     _m, packs = eth.build(ASOF, read=_fake_read(_before_asof(_store())), symbols=["AAA"], series_from=lambda *a: None,
                           floor=lambda tf: 1, now=NOW)
-    assert set(packs) == {"5", "15", "30", "60"} and seen["complete"] is YES, "the gate's own proof, read once"
+    assert set(packs) == set(eth.ETH_TFS) and seen["complete"] is YES, "the gate's own proof, read once"
 
 
 @pytest.mark.parametrize("why, hurt", [
-    ("a minute of the post-market missing", lambda rows: [r for r in rows if r[0] != rows[-90][0]]),
+    ("a minute of the newest 5m missing", lambda rows: rows[:-3] + rows[-2:]),
     ("the post-market not read yet", lambda rows: rows[:-200]),
+    ("a minute past the proven 5m's newest bucket", lambda rows: rows + [(rows[-1][0] + 60, *rows[-1][1:])]),
 ])
-def test_a_1m_short_of_the_proven_5m_is_left_out(why, hurt):
+def test_a_1m_whose_newest_bucket_is_not_the_proven_5ms_is_left_out(why, hurt):
     t = _store()
-    assert "1" in _build(_fake_read(t))[1], "NON-VACUITY"
+    m, packs = _build(_fake_read(t))
+    assert "1" in packs and m["counts"]["1m_short"] == 0, "NON-VACUITY"
     t[("AAA", "1")] = hurt(t[("AAA", "1")])
-    assert "1" not in _build(_fake_read(t))[1], why
+    m, packs = _build(_fake_read(t))
+    assert "1" not in packs and m["counts"]["1m_short"] == 1, why
+    assert (m["counts"]["1m_cut"], m["counts"]["1m_quiet"]) == (0, 0)
+
+
+# ---- the 1m, as far back as it is proven (2026-12-29) -----------------------------------------
+
+def _bucket(t):
+    return t // 300 * 300
+
+
+DAY = 192                   # the 5m buckets of one session (04:00 to 20:00 ET) in these rows
+
+
+def _without(rows, *back):
+    """`rows` (1m) with one minute missing in the 5m bucket `back` buckets before the newest, for each of `back`."""
+    buckets = sorted({_bucket(r[0]) for r in rows})
+    gone = {buckets[-1 - k] + 60 for k in back}
+    assert gone <= {r[0] for r in rows}, "NON-VACUITY: those minutes are there"
+    return [r for r in rows if r[0] not in gone]
+
+
+def test_a_short_bucket_cuts_the_1m_there_instead_of_dropping_it(monkeypatch):
+    """⭐ 472 symbols of the whole build of 2026-12-25 had no extended 1m for ONE short 5m bucket in up to twelve sessions."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    t, asked = _store(), []
+    t[("AAA", "1")] = _without(t[("AAA", "1")], DAY + 18, DAY + 40)
+    m, packs = _build(_fake_read(t), series_from=lambda s, tf, n: asked.append(tf) or 12345)
+    got = _of(packs, "1")
+    newest_short = t[("AAA", "5")][-1 - DAY - 18][0]
+    assert [b["t"] for b in got] == [r[0] for r in t[("AAA", "1")] if r[0] >= newest_short + 300], "after the NEWEST one"
+    assert len(got) == 5 * (DAY + 18) and m["counts"]["1m_cut"] == 1 and m["counts"]["1m_short"] == 0
+    assert "1" not in asked and "series_from" not in fmt.read_trailer(packs["1"]), "a cut copy claims nothing"
+    monkeypatch.setenv("FFSEED_ETH_1M_PARTS", "0")
+    m, packs = _build(_fake_read(t))
+    assert "1" not in packs and m["counts"]["1m_short"] == 1, "the way back: whole or none"
+
+
+def test_a_cut_1m_that_begins_in_the_as_of_session_is_no_copy(monkeypatch):
+    """Until its morning run the history lake ends with the session before: the page could join nothing below such a copy."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    # a short bucket in the as-of session, its first one (04:00), and the last one of the session before: what is left
+    # begins at 18:30, at 04:05 and at 04:00 of the as-of session
+    for back, first in ((18, (18, 30)), (DAY - 1, (4, 5)), (DAY, (4, 0))):
+        t = _store()
+        t[("AAA", "1")] = _without(t[("AAA", "1")], back)
+        left = eth.minutes_proven(*([dict(zip("tohlcv", r)) for r in t[("AAA", tf)]] for tf in ("1", "5")))
+        at = datetime.fromtimestamp(left[0]["t"], ET)
+        assert (at.date(), at.hour, at.minute) == (ASOF, *first), "NON-VACUITY"
+        m, packs = _build(_fake_read(t))
+        assert set(packs) == {"5", "15", "30", "60"} and (m["counts"]["1m_short"], m["counts"]["1m_cut"]) == (1, 0), back
+    # ...one bucket earlier, and what is left holds the last bucket of the session before: a copy
+    t = _store()
+    t[("AAA", "1")] = _without(t[("AAA", "1")], DAY + 1)
+    m, packs = _build(_fake_read(t))
+    assert len(_of(packs, "1")) == 5 * (DAY + 1) and (m["counts"]["1m_short"], m["counts"]["1m_cut"]) == (0, 1)
+
+
+def test_a_whole_1m_may_begin_in_the_as_of_session(monkeypatch):
+    """Nothing was cut from it: a symbol listed that day, whose copy is its series."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    t = _store()
+    t = {key: [r for r in rows if r[0] >= t[("AAA", "1")][-5 * DAY][0]] for key, rows in t.items()}
+    m, packs = _build(_fake_read(t))
+    assert len(_of(packs, "1")) == 5 * DAY and (m["counts"]["1m_short"], m["counts"]["1m_cut"]) == (0, 0)
+
+
+def test_a_cut_1m_of_a_young_series_never_states_its_start(monkeypatch):
+    """Every stored minute is read here (`raw < n`), so only the cut keeps the copy from naming its first row the series'."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    t = _store()
+    day = t[("AAA", "1")][-5 * DAY - 120:]
+    t[("AAA", "1")] = day
+    t[("AAA", "5")] = [r for r in t[("AAA", "5")] if r[0] >= day[0][0]]
+    sf = lambda s, tf, n: {"1": day[0][0]}.get(tf)
+    assert fmt.read_trailer(_build(_fake_read(t), series_from=sf)[1]["1"])["series_from"] == {"AAA": day[0][0]}, "NON-VACUITY"
+    t[("AAA", "1")] = _without(day, DAY + 5)
+    _m, packs = _build(_fake_read(t), series_from=sf)
+    assert len(_of(packs, "1")) == 5 * (DAY + 5) and "series_from" not in fmt.read_trailer(packs["1"])
+
+
+def test_minutes_older_than_the_proven_5m_reaches_are_not_in_the_copy(monkeypatch):
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "1800")
+    t = _store()
+    first = t[("AAA", "5")][-DAY - 20][0]
+    t[("AAA", "5")] = [r for r in t[("AAA", "5")] if r[0] >= first]
+    _m, packs = _build(_fake_read(t))
+    got = _of(packs, "1")
+    assert got[0]["t"] == first and len(got) == 5 * (DAY + 20), "the 5m holds nothing older to prove them by"
+
+
+def test_a_quiet_day_proves_no_1m_that_lacks_the_last_days_trades():
+    """The 5m of a quiet symbol ends with its last trade: a 1m without that last bucket is short, however quiet the day."""
+    t = _before_asof(_store())
+    t[("AAA", "1")] = t[("AAA", "1")][:-5]
+    m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
+    assert set(packs) == {"5", "15", "30", "60"} and m["counts"]["1m_short"] == 1 and m["counts"]["1m_quiet"] == 0
+
+
+def test_a_quiet_1m_can_be_cut_too():
+    """Inside its last session as well: that one is before the as-of session, and in the lake."""
+    t = _before_asof(_store())
+    t[("AAA", "1")] = _without(t[("AAA", "1")], 30)
+    m, packs = _build(_fake_read(t), quiet=lambda s: PREV)
+    assert len(_of(packs, "1")) == 150 and (m["counts"]["1m_quiet"], m["counts"]["1m_cut"]) == (1, 1)
+
+
+def test_the_kept_part_is_minutes_whole_itself_and_a_whole_one_is_not_touched():
+    ones = [dict(zip("tohlcv", r)) for r in _rows(1, 1)]
+    fives = [dict(zip("tohlcv", r)) for r in _rows(5, 1)]
+    assert eth.minutes_whole(ones, fives) and eth.minutes_proven(ones, fives) == ones
+    for back in (1, 7, 100, 190):
+        hurt = [dict(zip("tohlcv", r)) for r in _without(_rows(1, 1), back)]
+        kept = eth.minutes_proven(hurt, fives)
+        assert not eth.minutes_whole(hurt, fives) and len(kept) == 5 * back, back
+        assert eth.minutes_whole(kept, fives), "what is kept holds every trade of the 5m from its first row on"
+    assert eth.minutes_proven([], fives) == [] == eth.minutes_proven(ones, [])
 
 
 def test_a_short_series_carries_the_servers_own_series_from():
@@ -579,7 +702,8 @@ def test_clean_child_processes_build_the_very_packs_this_process_does(monkeypatc
         bars_sqlite._drop_local_conn()
     assert set(here[1]) == set(eth.ETH_TFS) and here[0]["tfs"]["5"]["symbols"] == 2 and here[0]["tfs"]["15"]["symbols"] == 3
     assert theirs[1] == here[1]
-    assert theirs[0]["counts"] == {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0}
+    assert theirs[0]["counts"] == {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0,
+                                   "1m_quiet": 0, "1m_cut": 0, "1m_short": 0}
 
 
 def test_a_child_that_dies_costs_its_symbols_only(monkeypatch, tmp_path):
