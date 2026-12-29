@@ -61,7 +61,6 @@ def test_starters_are_valid_specs(tmp_path, monkeypatch):
     unique non-empty strings.
     """
     ss = _svc(tmp_path, monkeypatch)
-    from api.services.screener import on_lists
     from api.services.screener import filters as scr_filters
     _OPERANDS = scr_filters.OP_OPERANDS
     from api.services.screener import snapshot_db
@@ -69,7 +68,7 @@ def test_starters_are_valid_specs(tmp_path, monkeypatch):
     ids = [s["id"] for s in starters]
     assert all(isinstance(i, str) and i for i in ids), ids
     assert len(ids) == len(set(ids)), f"duplicate starter ids: {ids}"
-    sortable = set(snapshot_db.COLUMNS) | {on_lists.KEY}
+    sortable = set(snapshot_db.COLUMNS) | set(scr_filters.worked_out())
     for s in starters:
         spec = s["spec"]
         assert isinstance(s["name"], str) and s["name"], s["id"]

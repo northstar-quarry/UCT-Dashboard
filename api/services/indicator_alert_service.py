@@ -526,8 +526,10 @@ def _with_instance_label(row: dict) -> dict:
     """
     try:
         from api.services import indicator_alert_evaluator as ev
-        address = ev.resolve_address(row.get("indicator"))
-        row["instance_label"] = ev.instance_label(address, ev._parse_params(row))
+        # ⭐ (2026-12-29) `ev.label_for_alert`: the one name of an alert row, the notification's too. A member's own
+        # indicator was listed as "u_7c9a23037d72.value Above threshold @ 0.086" (seen in a real browser) while the
+        # confirmation a moment earlier, and the picker, said "Gap from average".
+        row["instance_label"] = ev.label_for_alert(row)
     except Exception:  # noqa: BLE001 - a display label must not break a listing
         row["instance_label"] = row.get("indicator")
     return row
@@ -1392,6 +1394,7 @@ def _refusal_of(row: dict, def_id: str) -> tuple[Optional[str], str]:
         definition = aus._gate_lane(row)
         aus._gate_repaint(row, definition)
         aus._gate_budget(definition, def_id)
+        aus._gate_script_reads(definition, def_id)      # (2026-12-29) the picker's fifth gate, in the picker's order
     except aus.AdmissionRefused as exc:
         return exc.gate, str(exc)
     except Exception as exc:  # noqa: BLE001 - a TableRefusal out of `check_budget`

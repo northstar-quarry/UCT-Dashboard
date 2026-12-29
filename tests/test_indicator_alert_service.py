@@ -1432,3 +1432,66 @@ def _symbols_are_listed(monkeypatch):
     """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
     from api.services import price_alert_evaluator
     monkeypatch.setattr(price_alert_evaluator, "price_exists", lambda _sym: True)
+
+
+# ─── (2026-12-29) A LISTED ALERT ON A MEMBER'S OWN INDICATOR IS NAMED, NOT ADDRESSED ─────────────────────────────────
+def _own_alert(user_id, indicator, params_json=None):
+    """One stored alert on a member's own indicator, written straight to the table (arming is not under test)."""
+    import time as _time
+    with ias._conn() as db:
+        cur = db.execute(
+            "INSERT INTO indicator_alerts (user_id, sym, indicator, condition, threshold, tf, params_json, created_at) "
+            "VALUES (?, 'SPY', ?, 'above', 1.0, 'D', ?, ?)", (user_id, indicator, params_json, int(_time.time())))
+        return cur.lastrowid
+
+
+def _own_store(monkeypatch, rows):
+    from api.services import user_definitions
+    monkeypatch.setattr(user_definitions, "get",
+                        lambda user_id, def_id, version=None: rows.get((str(user_id), def_id)))
+
+
+_AVERAGE = {"def_id": "u_a1b2c3d4e5f6", "version": 1, "definition": {
+    "meta": {"name": "Slow average"}, "inputs": [{"key": "length", "type": "int", "default": 20}],
+    "plots": [{"key": "average", "style": "line"}],
+    "compute": {"kind": "ast", "ast": {"type": "call", "name": "sma", "args": [
+        {"type": "series", "name": "close"}, {"type": "param", "name": "length"}]}}}}
+_TWO_PLOTS = {"def_id": "u_0f0e0d0c0b0a", "version": 1, "definition": {
+    "meta": {"name": "Band"}, "inputs": [],
+    "plots": [{"key": "upper", "style": "line"}, {"key": "lower", "style": "line"}],
+    "compute": {"kind": "script", "source": "indicator({ outputs: { upper: {}, lower: {} }, compute(bar) { return { upper: bar.high, lower: bar.low } } })"}}}
+
+
+def test_a_listed_alert_on_a_members_own_indicator_carries_its_name(tmp_db, monkeypatch):
+    from api.services import alert_user_series as aus
+    _own_store(monkeypatch, {("u1", "u_a1b2c3d4e5f6"): _AVERAGE, ("u1", "u_0f0e0d0c0b0a"): _TWO_PLOTS})
+    _own_alert("u1", "u_a1b2c3d4e5f6.average", '{"length": 50}')
+    _own_alert("u1", "u_0f0e0d0c0b0a.lower")
+    listed = {a["indicator"]: a["instance_label"] for a in ias.list_for_user("u1")}
+    # the name the create path and the prefill give it: derived from the one function, never restated here
+    for address, params in (("u_a1b2c3d4e5f6.average", {"length": 50}), ("u_0f0e0d0c0b0a.lower", {})):
+        assert listed[address] == aus.instance_label_for("u1", address, params)
+        assert not listed[address].startswith("u_")
+    assert listed["u_a1b2c3d4e5f6.average"].startswith("Slow average")
+    assert "50" in listed["u_a1b2c3d4e5f6.average"]          # the settings THIS alert recorded
+    assert listed["u_0f0e0d0c0b0a.lower"] == "Band · lower"   # more than one plot: the plot is said
+
+
+def test_a_listed_alert_whose_indicator_is_gone_says_its_address(tmp_db, monkeypatch):
+    """The definition was deleted: the address is all that is known, and the listing still answers."""
+    _own_store(monkeypatch, {})
+    _own_alert("u1", "u_a1b2c3d4e5f6.average")
+    assert ias.list_for_user("u1")[0]["instance_label"] == "u_a1b2c3d4e5f6.average"
+
+
+def test_another_accounts_indicator_never_names_this_accounts_alert(tmp_db, monkeypatch):
+    """The store is asked with the ALERT's own user id: account u2 holding the same id names nothing for u1."""
+    _own_store(monkeypatch, {("u2", "u_a1b2c3d4e5f6"): _AVERAGE})
+    _own_alert("u1", "u_a1b2c3d4e5f6.average")
+    assert ias.list_for_user("u1")[0]["instance_label"] == "u_a1b2c3d4e5f6.average"
+
+
+def test_a_builtin_alert_is_named_as_before(tmp_db):
+    ias.create(user_id="u1", sym="AAPL", indicator="rsi", condition="above", threshold=70, tf="D",
+               params_json={"period": 7})
+    assert ias.list_for_user("u1")[0]["instance_label"] == "RSI(7)"

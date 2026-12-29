@@ -19,8 +19,9 @@ const unb64url = s => decodeURIComponent(escape(
 const thenOf = t => (t && typeof t === 'object' && typeof t.key === 'string' && t.key
   ? { key: t.key, dir: t.dir === 'asc' ? 'asc' : 'desc' } : null)
 
+// `in_rank` (a ranked list the member sorted, useScreenSpec.setSort) is part of it too: without it the ranking orders the list again.
 const isDefaultSort = sort =>
-  !sort || (sort.key === DEFAULT_SORT.key && sort.dir === DEFAULT_SORT.dir && !thenOf(sort.then))
+  !sort || (sort.key === DEFAULT_SORT.key && sort.dir === DEFAULT_SORT.dir && !thenOf(sort.then) && !sort.in_rank)
 
 // A grouped-logic node (FT-026): {all|any|none: [node]} | {not: node} | a leaf
 // ({key, ...}). Shape-checked on DECODE so a hand-edited URL can never reach
@@ -64,7 +65,7 @@ export function decodeSpec(str) {
     return {
       filters: p.f && typeof p.f === 'object' && !Array.isArray(p.f) ? p.f : {},
       sort: p.sort?.key
-        ? { key: String(p.sort.key), dir: p.sort.dir === 'asc' ? 'asc' : 'desc', ...(thenOf(p.sort.then) ? { then: thenOf(p.sort.then) } : {}) }
+        ? { key: String(p.sort.key), dir: p.sort.dir === 'asc' ? 'asc' : 'desc', ...(thenOf(p.sort.then) ? { then: thenOf(p.sort.then) } : {}), ...(p.rank && p.sort.in_rank === true ? { in_rank: true } : {}) }
         : { ...DEFAULT_SORT },
       view: typeof p.view === 'string' && p.view ? p.view : DEFAULT_VIEW,
       columns: Array.isArray(p.cols) && p.cols.every(c => typeof c === 'string') && p.cols.length ? p.cols : null,

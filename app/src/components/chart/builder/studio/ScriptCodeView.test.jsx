@@ -10,7 +10,8 @@ import ScriptCodeView from './ScriptCodeView'
 import { saveFile } from '../../../../lib/saveFile'
 
 vi.mock('../../../../lib/saveFile', async (orig) => ({ ...(await orig()), saveFile: vi.fn(async () => 'download') }))
-import { CODE_WORDS, JS_CHECK_MS, READ_NOTES_MS, READ_NOTES_TRIES, fileNameOf } from './scriptCodeWords'
+import { CODE_WORDS, JS_CHECK_MS, READ_NOTES_MS, READ_NOTES_TRIES, fileNameOf, notDrawnNote } from './scriptCodeWords'
+import { NO_OUTPUTS_HINT } from '../editor/jsErrorHint'
 
 const SOURCE = "indicator({ name: 'Stop', outputs: { s: { type: 'line' } }, compute(bar) { return { s: 1 } } })"
 const NO_EDITOR = () => Promise.resolve(null)
@@ -275,3 +276,88 @@ describe('the reads the chart could not give the program on it', () => {
     expect(notes()).toBeNull()
   })
 })
+
+// ⭐ (2026-12-29) THE STATUS NEVER SAYS "DRAWN" OVER A PANE THE CHART LEFT EMPTY. ⚰️ A program reading 60-minute bars on a
+// daily chart: "Applied. It is drawn on your chart now." and nothing under the chart's candles, with no reason given.
+describe('a program the chart ran and did not draw', () => {
+  const STOP = notDrawnNote('not drawn: it reads the 60-minute timeframe, and this chart\'s bars are a day or longer')
+  const WHY = 'SCR:SHORT_FLOAT_PCT on SPY holds no values yet. It reads empty here.'
+  const notes = () => screen.queryByTestId('create-indicator-js-read-notes')
+  const ask = async () => { await act(async () => { vi.advanceTimersByTime(READ_NOTES_MS) }); await act(async () => {}) }
+  const next = SOURCE.replace('s: 1', 's: 2')
+
+  it('⭐ THE CASE: after Apply the status says it is not drawn, in the warning state, with the reason below', async () => {
+    const readNotes = vi.fn(async (source) => ({ pending: false, notes: source === next ? [STOP] : [], notDrawn: source === next }))
+    mount({ readNotes })
+    type(next)
+    await settle()
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-apply')) })
+    expect(status().textContent).toContain(CODE_WORDS.applied)                    // until the chart has answered
+    await ask()
+    expect(status().textContent).toContain(CODE_WORDS.appliedNotDrawn)
+    expect(status().textContent).not.toContain('It is drawn on your chart now')
+    expect(status().getAttribute('data-state')).toBe('invalid')
+    expect(notes().textContent).toBe(STOP)
+  })
+
+  it('the program already on the chart, opened here: the status says the same of it', async () => {
+    mount({ readNotes: vi.fn(async () => ({ pending: false, notes: [STOP], notDrawn: true })) })
+    expect(status().textContent).toBe(CODE_WORDS.same)
+    await ask()
+    expect(status().textContent).toBe(CODE_WORDS.sameNotDrawn)
+    expect(status().getAttribute('data-state')).toBe('invalid')
+  })
+
+  it('⛔ CONTROLS: an empty read is not "not drawn"; a program that did not run keeps its own words', async () => {
+    const view = mount({ readNotes: vi.fn(async () => ({ pending: false, notes: [WHY] })) })
+    await ask()
+    expect(notes().textContent).toBe(WHY)
+    expect(status().textContent).toBe(CODE_WORDS.same)
+    expect(status().getAttribute('data-state')).toBe('valid')
+    view.unmount()
+    mount({ runs: false, readNotes: vi.fn(async () => ({ pending: false, notes: [STOP], notDrawn: true })) })
+    await ask()
+    expect(status().textContent).toBe(CODE_WORDS.broken)
+  })
+
+  it('⛔ while the text is being edited the status is about the text, never the chart', async () => {
+    mount({ readNotes: vi.fn(async () => ({ pending: false, notes: [STOP], notDrawn: true })) })
+    await ask()
+    type(next)
+    await settle()
+    expect(status().textContent).toBe(CODE_WORDS.valid)
+    expect(notes()).toBeNull()
+  })
+
+  it('the two sentences say where the reason is, and neither says "drawn on your chart now"', () => {
+    for (const words of [CODE_WORDS.appliedNotDrawn, CODE_WORDS.sameNotDrawn]) {
+      expect(words).toContain('this chart does not draw it: the reason is below')
+      expect(words).not.toContain('drawn on your chart now')
+    }
+    expect(CODE_WORDS.appliedNotDrawn).toContain('It is not saved until you save it in Chat.')
+  })
+})
+
+// ⭐ (2026-12-29) a refusal with one known fix says the fix, after the sandbox's own words
+describe('the next step is said with the refusal', () => {
+  it('a program that only draws: the status names the output it still needs', async () => {
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'the program declares no outputs' })) })
+    type(SOURCE.replace("outputs: { s: { type: 'line' } }, ", ''))
+    await settle()
+    expect(status().textContent).toBe(`The chart cannot run this: the program declares no outputs. ${NO_OUTPUTS_HINT}`)
+    expect(status().getAttribute('data-state')).toBe('invalid')
+  })
+  it('a read the chart refuses is said without its internal code', async () => {
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'other-symbol:fan-out: This indicator reads 13 other symbols, and one indicator may read at most 12' })) })
+    type(`${SOURCE} `)
+    await settle()
+    expect(status().textContent).toBe('The chart cannot run this: This indicator reads 13 other symbols, and one indicator may read at most 12')
+  })
+  it('⛔ CONTROL: an error with no known fix is the sandbox\'s words alone', async () => {
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'script:runtime: ReferenceError: y is not defined, line 1' })) })
+    type(`${SOURCE} `)
+    await settle()
+    expect(status().textContent).toBe('The chart cannot run this: ReferenceError: y is not defined, line 1')
+  })
+})
+

@@ -24,6 +24,7 @@ import { useInRouterContext, useNavigate } from 'react-router-dom'
 import { screenerColumnHref } from '../../../../pages/watchlist/indicatorColumns'
 import styles from './SaveReceipt.module.css'
 import { SET_ALERT_LABEL } from './receiptAlert'
+import { SCREENER_COLUMN_LABEL } from './saveInsight'
 import { pinSentence, PIN_LABEL, PIN_TABLE_LABEL, tableKeyOf } from '../../../../pages/charts/widgets/indicatorsWidgetModel'
 import { useIndicatorTableCatalog } from '../../../../hooks/useIndicatorTables'
 
@@ -32,7 +33,7 @@ const SharePanel = lazy(() => import('../SharePanel'))
 
 export const RECEIPT_COMPLETE_MS = 6000
 export const EVIDENCE_LABEL = 'How has it done?'
-export const SCREENER_COLUMN_LABEL = 'Use as a screener column'
+export { SCREENER_COLUMN_LABEL }
 // ⭐ (2026-12-28) "Show on my board": the saved indicator's value for the board's symbol, kept in the My Indicators
 // widget (the host's `onShowOnBoard(columnKey)` answers what happened; the receipt says it and stays).
 export const BOARD_LABEL = PIN_LABEL

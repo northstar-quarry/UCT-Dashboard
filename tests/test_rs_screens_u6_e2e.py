@@ -580,8 +580,9 @@ def test_the_flag_off_application_serves_none_of_it(tmp_path):
         starters = client.get("/api/screener/saved-screens").json()["starters"]
         ids = [s["id"] for s in starters]
         assert "starter_rs_top_rating" not in ids and "starter_rs_leaders" not in ids
+        # Strongest groups today (2026-12-28) has words of its own for a day without such a group
+        assert [(s["id"], k) for s in starters for k in ("controls", "row", "empty", "hidden") if k in s] == [("starter_strongest_groups", "empty")]
         for s in starters:
-            assert not ({"controls", "row", "empty", "hidden"} & set(s)), s["id"]
             assert "then" not in (s["spec"].get("sort") or {}) or s["id"] == "starter_on_several_lists", s["id"]  # its own
             assert not [f for f in s["spec"]["filters"] if f["key"] in RS_COLUMNS], s["id"]
         by = {s["id"]: s for s in starters}

@@ -528,10 +528,13 @@ def _refuse_contradictions(row, state):
     vintage — so refusing on one would blank correct values. Advisories are for
     the receipt; proofs are for the gate.
 
-    ⛔ ALL OF THE IDENTITY'S COLUMNS ARE WITHHELD, not one. A violation of
-    ``gross_margin >= op_margin`` proves that at least one of the two is wrong
-    and says nothing about WHICH, so publishing either would be picking a
-    winner by coin-toss and calling it data.
+    ⛔ ALL OF THE IDENTITY'S COLUMNS ARE WITHHELD, not one, unless the identity
+    itself names the side that is wrong (``withholds``). A violation of
+    ``daily_change_matches_prev_close`` proves that at least one of its three
+    is wrong and says nothing about WHICH, so publishing any would be picking
+    a winner by coin-toss and calling it data. ``gross_margin_ge_op_margin`` can say: until
+    2026-12-29 it blanked both, and Lockheed, Boeing and some 90 others showed
+    no margins at all.
 
     ⚠️ A row is still WRITTEN. This withholds columns, never the row — the
     reason the ``_step`` guard above exists at all: a dropped row is not an
@@ -554,7 +557,7 @@ def _refuse_contradictions(row, state):
     if not fired:
         return
     for ident in fired:
-        _withhold(row, state, ident.name, ident.columns)
+        _withhold(row, state, ident.name, ident.blanks)
 
 
 def _withhold(row, state, name, columns) -> bool:

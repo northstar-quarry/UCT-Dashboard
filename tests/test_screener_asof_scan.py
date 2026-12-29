@@ -356,6 +356,7 @@ def test_a9c_every_dollar_level_in_a_row_is_converted():
     from api.services.screener import asof_backfill as b
     for col in ("price", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "base_pivot_px",
                 "live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "avg_body", "avg_range",
+                "live_base_prev_open", "live_base_prev_high", "live_base_prev_low",
                 "eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"):
         assert col in b.PRICE_LEVEL_COLUMNS, col
     for col in ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
@@ -427,6 +428,14 @@ def test_a14_a_ranked_scan_takes_the_top_n_by_the_screeners_own_percentile():
     rows = {"AAA": {"uct_composite": 50}, "BBB": {"uct_composite": 90}, "CCC": {"uct_composite": None},
             "DDD": {"uct_composite": 70}}
     assert asof_scan.evaluate(spec, rows) == ["BBB", "DDD"]          # a row without the criterion is not ranked
+
+
+def test_a14_a_ranked_scan_a_member_sorted_is_the_same_stocks_that_day():
+    spec = {"filters": [], "rank": {"criteria": [{"key": "uct_composite"}], "top_n": 3}, "sort": {"key": "price", "dir": "asc"}}
+    rows = {"AAA": {"uct_composite": 50, "price": 1}, "BBB": {"uct_composite": 90, "price": 7}, "CCC": {"uct_composite": 60, "price": None},
+            "DDD": {"uct_composite": 70, "price": 3}}
+    assert asof_scan.evaluate(spec, rows) == ["BBB", "DDD", "CCC"]                                              # left over: the ranking orders it
+    assert asof_scan.evaluate({**spec, "sort": {**spec["sort"], "in_rank": True}}, rows) == ["DDD", "BBB", "CCC"]      # AAA is the cheapest and no part of it
 
 
 def test_a15_optionable_is_todays_flag_and_says_so(monkeypatch):
