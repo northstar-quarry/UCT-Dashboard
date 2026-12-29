@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from api.middleware.auth_middleware import get_current_user, get_current_user_with_plan
 from api.routers import screener as screener_mod
 from api.services import deal_status, web_follower_proxy as wfp, web_roles
-from api.services.screener import live_tier, query, shared_state, snapshot_db as db
+from api.services.screener import live_tier, on_lists, query, shared_state, snapshot_db as db
 
 PAID = {"id": "u1", "role": "member", "plan": "pro"}
 LOW = {"filters": [{"key": "price", "op": "gte", "min": 5}], "sort": {"key": "price", "dir": "desc"}}
@@ -25,6 +25,9 @@ ASKS = {
     "/api/screener/count/batch": {"specs": [LOW, {"filters": []}]},
     "/api/screener/analyze": {"asks": [{"kind": "number", "spec": LOW, "stat": "count"}]},
 }
+#: The same reads behind an address of their own.
+GETS = ("/api/screener/on-lists",)
+ON_A_LIST = {"base_matches": ",cup-with-handle,", "rs_rank": 85, "above_50sma": 1, "dollar_vol_30d": 5e7}
 
 
 @pytest.fixture(autouse=True)
@@ -42,8 +45,9 @@ def pod(tmp_path, monkeypatch):
     monkeypatch.setattr(query, "_spawn", lambda fn: fn())
     query._reset_deal_memo()
     db.init_db()
-    db.upsert_rows([{"ticker": t, "price": p, "security_type": "Stock", "snapshot_date": "2026-12-24"}
-                    for t, p in (("AAA", 100.0), ("BBB", 50.0), ("PIN", 30.0))])
+    db.upsert_rows([{"ticker": t, "price": p, "security_type": "Stock", "snapshot_date": "2026-12-24", **more}
+                    for t, p, more in (("AAA", 100.0, ON_A_LIST), ("BBB", 50.0, {}), ("PIN", 30.0, ON_A_LIST))])
+    on_lists.forget()
     monkeypatch.setattr(live_tier, "_LAST_RECEIPT", None)
     monkeypatch.setattr(live_tier, "_EFFECTIVE_COLUMNS", None)
     monkeypatch.setattr(web_roles, "_role", "leader")
@@ -54,6 +58,7 @@ def pod(tmp_path, monkeypatch):
             monkeypatch.setattr(live_tier, "_LAST_RECEIPT", None)
             monkeypatch.setattr(live_tier, "_EFFECTIVE_COLUMNS", None)
             query._reset_deal_memo()
+            on_lists.forget()
     yield be
     query._reset_deal_memo()
 
@@ -79,7 +84,7 @@ def _post(url):
     app.include_router(screener_mod.router)
     app.dependency_overrides[get_current_user] = lambda: dict(PAID)
     app.dependency_overrides[get_current_user_with_plan] = lambda: dict(PAID)
-    return TestClient(app).post(url, json=ASKS[url])
+    return TestClient(app).get(url) if url in GETS else TestClient(app).post(url, json=ASKS[url])
 
 
 def _handed(r):
@@ -87,10 +92,10 @@ def _handed(r):
 
 
 def test_every_read_post_has_a_question_here():
-    assert set(ASKS) == set(wfp.READ_POSTS)
+    assert set(ASKS) == set(wfp.READ_POSTS) and set(GETS) <= set(wfp.FOLLOWER_ROUTES)
 
 
-@pytest.mark.parametrize("url", ASKS)
+@pytest.mark.parametrize("url", [*ASKS, *GETS])
 def test_a_follower_says_exactly_what_the_leader_says(pod, monkeypatch, url):
     _sweep(monkeypatch)
     lead = _post(url)
@@ -103,6 +108,8 @@ def test_a_follower_says_exactly_what_the_leader_says(pod, monkeypatch, url):
     if url.endswith("/scan"):              # what is compared is not empty: the pinned stock is out, the live block is said
         said = lead.json()
         assert [r["ticker"] for r in said["rows"]] == ["AAA", "BBB"]
+    if url in GETS:
+        assert list(lead.json()["on"]) == ["AAA"]
 
 
 def test_the_live_facts_cross_over_whole(pod, monkeypatch):
@@ -123,7 +130,7 @@ def test_a_cycle_that_failed_is_said_too(pod, monkeypatch):
     assert live_tier.last_receipt()["skipped_reason"] == "error"
 
 
-@pytest.mark.parametrize("url", ASKS)
+@pytest.mark.parametrize("url", [*ASKS, *GETS])
 @pytest.mark.parametrize("missing", ["receipt", "buyouts"])
 def test_without_one_of_the_leaders_facts_the_leader_answers(pod, monkeypatch, url, missing):
     _sweep(monkeypatch)

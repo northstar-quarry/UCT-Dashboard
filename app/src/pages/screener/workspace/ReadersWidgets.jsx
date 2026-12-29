@@ -3,6 +3,7 @@
 import { useWorkspace } from '../../charts/WorkspaceContext'
 import DetailsCard from '../focus/board/DetailsCard'
 import { ScreenSidebar } from '../focus/board/ScreenNav'
+import useOnLists, { SEVERAL_LISTS, listsOf } from '../hooks/useOnLists'
 import useSavedScreens from '../hooks/useSavedScreens'
 import usePinnedScreens from '../focus/usePinnedScreens'
 import usePreferences from '../../../hooks/usePreferences'
@@ -35,9 +36,14 @@ function Why({ color }) {
   const v = useLead(color)
   const { groupSyms } = useWorkspace()
   const linked = groupSyms?.[color] || null
-  const { bus, addResults } = useScreenerBoard()
+  const { bus, addResults, phone } = useScreenerBoard()
   const unopened = useBus(bus, b => b.unopened(color)) != null
   const rules = v?.own || NONE, told = useOwnWhy(rules, v?.day || v?.busy ? null : v?.row?.ticker)
+  const answer = useOnLists(!!v?.row && !v.day)
+  const lists = listsOf(answer, v?.row?.ticker, v?.starters, v?.screenId)
+  const listsLabel = v?.screenId === SEVERAL_LISTS ? `On ${lists.length} list${lists.length === 1 ? '' : 's'}` : 'Also on'
+  // One of them opens in the same list and keeps the stock: it is on that one too.
+  const openList = item => { v.acts.chooseScreen(item.spec, { ...item, kind: 'starter' }, v.row.ticker); phone?.show(bus.lead(color)) }
   if (!v && unopened) return <div className={css.empty}><p>This says why the stock you pick in a Results widget is there. The one on this color is in a tab that has not been opened yet: open that tab once.</p></div>
   if (!v) {
     return (
@@ -69,6 +75,7 @@ function Why({ color }) {
   }
   return (
     <DetailsCard framed={false} row={v.row} livePx={v.livePx} liveChg={v.liveChg} why={v.why} theme={v.theme} isFlagged={v.isFlagged} structures={v.structures} busy={v.busy} called={v.called}
+      lists={lists.length ? { label: listsLabel, items: lists, open: openList } : null}
       own={rules.length ? rules.map(r => ({ id: r.handle, name: r.name, parts: told?.[r.handle]?.parts || null })) : null}
       onOpenFilters={v.acts.openFilters} onFlag={v.acts.flag} onWatch={v.acts.watch} />
   )
