@@ -13,15 +13,16 @@ than recomputing any of its gates.
 import contextlib
 import copy
 import datetime as _dt
+import json
 import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import contention_trace_temp, filters, pattern_join, ranking, scan_store, shared_state, snapshot_db
+from . import contention_trace_temp, filters, on_lists, pattern_join, ranking, scan_store, shared_state, snapshot_db
 from . import premarket as _pm_mod
 
 _ET = ZoneInfo("America/New_York")
-_SORTABLE = set(snapshot_db.COLUMNS)
+_SORTABLE = set(snapshot_db.COLUMNS) | {on_lists.KEY}
 _MAX_PAGE = 500
 _SCAN_KEY = "scan"
 _LIST_KEY = "list"
@@ -124,7 +125,7 @@ class _Overlay:
     case and renders the pre-overlay SQL exactly.
     """
     __slots__ = ("on", "columns", "table", "predicate", "live_params", "reason",
-                 "pm_on", "pm_columns", "pm_params", "own_pivot")
+                 "pm_on", "pm_columns", "pm_params", "own_pivot", "lists")
 
     def __init__(self, on=False, columns=frozenset(), table=None,
                  predicate=None, join_params=(), reason=None,
@@ -149,6 +150,14 @@ class _Overlay:
         #: The one pattern this screen asks for, when it has a buy point: {"key", "sql"} (`_own_pivot`). The two buy
         #: point columns then answer for THAT pattern, in the list, the sort and the filters alike.
         self.own_pivot = None
+        #: How many ready-made lists each stock is on (`on_lists.counts_json`), for a statement that reads that number.
+        self.lists = None
+
+    def with_lists(self, counts):
+        """This overlay for a statement that reads how many lists a stock is on. A copy, as `with_own_pivot`."""
+        ov = copy.copy(self)
+        ov.lists = counts
+        return ov
 
     def with_own_pivot(self, own):
         """This overlay for a screen of one pattern. A copy: one overlay serves every screen of a batch."""
@@ -161,9 +170,9 @@ class _Overlay:
     @property
     def join_params(self) -> list:
         """Every join parameter in FROM-CLAUSE ORDER: the live join's first (it is
-        written first), then `pm`'s. Every call site splices this ahead of the
-        WHERE params, so the order here is the order the statement binds."""
-        return [*self.live_params, *self.pm_params]
+        written first), then `pm`'s, then the lists'. Every call site splices this ahead
+        of the WHERE params, so the order here is the order the statement binds."""
+        return [*self.live_params, *self.pm_params, *([] if self.lists is None else [self.lists])]
 
     # ── the one expression builder ───────────────────────────────────────────
     def col_expr(self, col: str) -> str:
@@ -179,6 +188,8 @@ class _Overlay:
         """
         if col in self.pm_columns:
             return f'{_PM}."pm_{col}"' if self.pm_on else 'NULL'
+        if col == on_lists.KEY:
+            return 'COALESCE(ol.ol_n, 0)' if self.lists is not None else 'NULL'
         if self.own_pivot and col in _PIVOT_COLUMNS:
             px = self.own_pivot["sql"](self._column)
             return px if col == "base_pivot_px" else f"ROUND(({self._column('price')} / {px} - 1) * 100, 2)"
@@ -217,8 +228,10 @@ class _Overlay:
                 f'{_ROWS} LEFT JOIN {self.table} {_LIVE} '
                 f'ON {_LIVE}.ticker = {_ROWS}.ticker AND {self.predicate}')
         # The pre-market join comes AFTER the live one, so its params follow the
-        # live params in `join_params`.
-        return base + _pm_from_sql() if self.pm_on else base
+        # live params in `join_params`. The lists' comes last. Its names are its own, as `pm`'s are.
+        base = base + _pm_from_sql() if self.pm_on else base
+        return base if self.lists is None else (
+            f'{base} LEFT JOIN (SELECT key AS ol_ticker, value AS ol_n FROM json_each(?)) ol ON ol.ol_ticker = {_ROWS}.ticker')
 
     def extra_select(self) -> list:
         """The per-row provenance the disclosure reads: `live_row` (the 0/1 the
@@ -344,6 +357,11 @@ def _known_columns(conn=None) -> frozenset:
     # still a REAL check: it catches a filter key whose registered column was
     # never declared at all, just not a pod-specific ALTER lag.
     return frozenset(snapshot_db.COLUMNS)
+
+
+def _readable_columns(conn) -> frozenset:
+    """What a row can show and be sorted by: the table's own columns, and the number of ready-made lists the stock is on."""
+    return _known_columns(conn) | {on_lists.KEY}
 
 
 def _member_label(name: str) -> str:
@@ -929,6 +947,20 @@ def _own_handles(f, named) -> dict:
     return out
 
 
+def _on_lists_clauses(f, clauses, params, overlay, conn):
+    """How many of the ready-made lists a stock is on right now, as the names that are on enough of them (`on_lists`)."""
+    these, names = on_lists.passing(conn, overlay, f)
+    clauses.append(f"{overlay.col_expr('ticker')} {'IN' if these else 'NOT IN'} (SELECT value FROM json_each(?))")
+    params.append(json.dumps(names))
+
+
+def _reads_lists(spec) -> bool:
+    """Does this screen show the number of lists or go by it? (A rule about it needs no number on the row.)"""
+    sort = spec.get("sort") if isinstance(spec.get("sort"), dict) else {}
+    then = sort.get("then") if isinstance(sort.get("then"), dict) else {}
+    return on_lists.KEY in (*(spec.get("columns") or ()), *(spec.get("also") or ()), sort.get("key"), then.get("key"))
+
+
 def _scan_clauses(f, clauses, params, scan_joins):
     """The my_scans join: the nightly hits-store intersected with screener_rows,
     disclosed per hash.
@@ -1170,6 +1202,9 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
             continue
         if key == _UNIVERSE_KEY:
             _universe_clauses(f, clauses, params, overlay)
+            continue
+        if key == on_lists.KEY:
+            _on_lists_clauses(f, clauses, params, overlay, conn)
             continue
         if key in (_TICKERS_KEY, _ARITH_KEY):
             # FT-029 v2, dark: refused with a sentence while off -- never
@@ -1808,8 +1843,10 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     # criterion's, the sort key's, an explicit column request's) — a second
     # read from the one `build_where` takes internally via `conn`, not a
     # second AUTHORITY: both call the identical `_known_columns(conn)`.
-    known = _known_columns(conn)
+    known = _readable_columns(conn)
     overlay = overlay.with_own_pivot(_own_pivot(spec.get("filters"), known))
+    if _reads_lists(spec):
+        overlay = overlay.with_lists(on_lists.counts_json(conn, overlay))
     # ⛔ `user_id` IS A PARAMETER, NOT A SPEC FIELD. The spec is client-supplied
     # JSON; a `list` filter resolved against a user_id read out of it would let
     # any member screen any other member's watchlist. It arrives from the route's
@@ -1900,7 +1937,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
 
     cols_req = spec.get("columns")
     if cols_req:
-        bad = [c for c in cols_req if c not in set(snapshot_db.COLUMNS)]
+        bad = [c for c in cols_req if c not in _SORTABLE]
         if bad:
             raise ValueError(f"unknown columns: {', '.join(sorted(bad))}")
         # ⛔ F1 — declared (passed the check above) but not yet live used to
@@ -1911,7 +1948,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         if unready:
             raise _readiness_refusal(_member_label(unready[0]))
         # Read for a widget beside the list, which can do without: one there is no such column for is left out.
-        cols_req = [*cols_req, *(c for c in spec.get("also") or [] if c in known and c in snapshot_db.COLUMNS)]
+        cols_req = [*cols_req, *(c for c in spec.get("also") or [] if c in known and c in _SORTABLE)]
         # ticker first, then the request's own order, then the sort column so
         # the client can always show why the rows are in this order. Dedupe
         # preserves first position.
@@ -1939,7 +1976,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
                     extra.append(d)
         if extra:
             select_cols = [*out_columns, *extra]
-    elif overlay.on or overlay.pm_on or overlay.own_pivot:
+    elif overlay.on or overlay.pm_on or overlay.own_pivot or overlay.lists is not None:
         # (The pre-market join adds no name `screener_rows` has, but `SELECT *`
         # would still return the nightly NULL under the column's name and the
         # served value under `pm_*`; the explicit list serves it under its own.)
@@ -1949,7 +1986,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # copy for every row INCLUDING the ones the serve predicate refused. The
         # list becomes explicit and every item goes through `col_expr`, which is
         # the only expression that respects the predicate.
-        select_cols = list(snapshot_db.COLUMNS)
+        select_cols = [*snapshot_db.COLUMNS, *([] if overlay.lists is None else [on_lists.KEY])]
         out_columns = view["columns"]
     else:
         select_cols = None          # `SELECT *`, exactly as before the overlay
@@ -2719,18 +2756,19 @@ def rows_for(tickers, columns, user=None) -> dict:
     if len(syms) > MAX_ROW_TICKERS:
         raise ValueError(f"a row request can name at most {MAX_ROW_TICKERS} tickers")
     cols = list(dict.fromkeys(["ticker", *[str(c) for c in (columns or [])]]))
-    declared = set(snapshot_db.COLUMNS)
-    bad = [c for c in cols if c not in declared]
+    bad = [c for c in cols if c not in _SORTABLE]
     if bad:
         raise ValueError(f"unknown columns: {', '.join(sorted(bad))}")
     with snapshot_db.connect() as conn:
-        known = _known_columns(conn)
+        known = _readable_columns(conn)
         unready = [c for c in cols if c not in known]
         if unready:
             raise _readiness_refusal(_member_label(unready[0]))
         if not syms:
             return {}
         overlay = _overlay(conn, user)
+        if on_lists.KEY in cols:
+            overlay = overlay.with_lists(on_lists.counts_json(conn, overlay))
         tick = overlay.col_expr("ticker")
         named = f"UPPER({tick}) IN ({','.join('?' for _ in syms)})"
         select_sql = ", ".join(overlay.select_item(c) for c in cols)

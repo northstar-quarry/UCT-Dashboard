@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from api.services.screener import base_catalog, filters, query, saved_screens
+from api.services.screener import base_catalog, filters, on_lists, query, saved_screens
 from api.services.screener import snapshot_builder as builder
 from api.services.screener import snapshot_db as sdb
 
@@ -119,5 +119,7 @@ def test_every_offered_screen_has_a_floor(monkeypatch):
         if s.get("hidden"):
             continue
         keys = {f["key"] for f in s["spec"]["filters"]}
+        if s["id"] == on_lists.SCREEN_ID:
+            continue                                   # its stocks come from the lists checked here, each with its floor
         assert own_floor.get(s["id"], "dollar_vol_30d") in keys, s["id"]
         assert "price" in keys or s["id"] in {"starter_value_quality", "starter_trend_template", "starter_tight_base"}, s["id"]

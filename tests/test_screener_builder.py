@@ -652,11 +652,11 @@ def test_every_starter_screen_is_executable():
         assert s["name"] and spec["view"] in filters.VIEWS, s["id"]
         for f in spec["filters"]:
             key = f["key"]
-            assert key in filters.FILTERS, (s["id"], key)
+            assert filters.field(key), (s["id"], key)
             assert filters.is_valid_op(key, f["op"]), (s["id"], key, f["op"])
         sort_key = (spec.get("sort") or {}).get("key")
         if sort_key:
-            assert sort_key in filters.FILTERS or sort_key in ("market_cap",), \
+            assert filters.field(sort_key) or sort_key in ("market_cap",), \
                 (s["id"], sort_key)
 
 

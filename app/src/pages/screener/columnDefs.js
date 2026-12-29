@@ -818,6 +818,9 @@ export const COLUMN_DEFS = {
     desc: 'The last finished week\'s volume against the ten weeks before it, by the average day, so a week with a holiday is not read as a quiet one. 1.5× is 50% more than usual.' },
   weekly_close_pos: { label: 'Wk Close', fmt: v => v == null ? '—' : `${v.toFixed(0)}%`,
     desc: 'Where the last finished week closed between its low (0%) and its high (100%). A close near the high means buyers held the week.' },
+  // Worked out from the lists as they are now, not a stored column (2026-12-28, the server's `on_lists`).
+  on_lists: { label: 'Lists', fmt: num(0),
+    desc: 'How many of the ready-made lists the stock is on right now. Lists that rank most of the market, warnings and the extended-hours lists do not count, and a list that only narrows another one counts as one with it. Changes as prices do during the session.' },
   turned_profit_last: { label: 'Turned Profit', fmt: bool,
     desc: 'Whether the newest report is a profit where the same quarter a year before was a loss. Blank when there is no year-ago quarter to compare.' },
   insider_buys_30d: { label: 'Ins Buys 30D', fmt: num(0),
