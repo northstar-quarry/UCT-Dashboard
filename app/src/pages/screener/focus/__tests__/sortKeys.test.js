@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { sortableColumns, isNumericColumn, columnTypes, ALWAYS_SORTABLE } from '../sortKeys'
+import { sortableColumns, isNumericColumn, columnTypes, firstWay, ALWAYS_SORTABLE } from '../sortKeys'
 import { COLUMN_DEFS } from '../../columnDefs'
 
 // ⭐ CAPTURED 2026-10-14 from the server, not typed: `filters.VIEWS` (every view's columns) and,
@@ -105,7 +105,7 @@ test('order: the default, the current sort, then the view; each once; default al
   expect(sortableColumns({ meta: META, columns: [], sortKey: 'base_render', defaultKey: DEFAULT, always: [] })).toEqual([DEFAULT])
 })
 test('volume-vs-usual-by-now and pattern-entry distance are offered in EVERY view, after its own columns', () => {
-  expect(ALWAYS_SORTABLE).toEqual(['rvol_live', 'pattern_entry_dist_pct'])
+  expect(ALWAYS_SORTABLE).toEqual(['rvol_live', 'pattern_entry_dist_pct', 'group_place_1d'])
   for (const [view, cols] of Object.entries(VIEWS)) {
     const keys = sortableColumns({ meta: META, columns: cols, defaultKey: DEFAULT })
     expect(keys, view).toContain('rvol_live')
@@ -118,4 +118,9 @@ test('volume-vs-usual-by-now and pattern-entry distance are offered in EVERY vie
   expect(sortableColumns({ meta: META, columns: ['price'], defaultKey: DEFAULT })).toEqual([DEFAULT, 'price', 'rvol_live', 'pattern_entry_dist_pct'])
   // still numeric-checked: with no meta to say they are numbers, neither is offered
   expect(sortableColumns({ meta: null, columns: [], defaultKey: DEFAULT })).toEqual([DEFAULT])
+})
+test("a group's place is offered in every view once the server has it, and the strongest group comes first", () => {
+  const meta = { filters: [...META.filters, { key: 'group_place_1d', column: 'group_place_1d', type: 'range' }] }
+  for (const [view, cols] of Object.entries(VIEWS)) expect(sortableColumns({ meta, columns: cols, defaultKey: DEFAULT }).at(-1), view).toBe('group_place_1d')
+  expect(['group_place_1d', 'ticker', 'rs_rank', 'chg_pct_1d'].map(firstWay)).toEqual(['asc', 'asc', 'desc', 'desc'])
 })

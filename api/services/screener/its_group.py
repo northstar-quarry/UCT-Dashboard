@@ -28,6 +28,8 @@ from statistics import median
 
 from .worked_out import Kept, holds
 
+#: A list in this order stands under its groups, and in each of them the strongest stock is first (`query.build_scan_sql`).
+PLACE = "group_place_1d"
 #: The two ready-made lists that ask about groups (`saved_screens.group_starters`).
 STRONGEST, ALONE = "starter_strongest_groups", "starter_on_their_own"
 #: The stocks a group is measured on: the floors of the ready-made lists, and no funds.
@@ -72,7 +74,7 @@ FIELDS = {f["key"]: f for f in (
            [*({"label": f"{n}% or more ahead", "op": "gte", "min": n} for n in (2, 4, 6)),
             *({"label": f"{n}% or more behind", "op": "lte", "max": -n} for n in (2, 4, 6))],
            f"Its change today less that of its group's typical stock. {_WHOSE}"),
-    _field("group_place_1d", "Group's Place Today", None,
+    _field(PLACE, "Group's Place Today", None,
            [{"label": f"Top {n}", "op": "lte", "max": n} for n in (3, 5, 10)],
            f"Its group's place among the groups that rise together today, the strongest first. A group counts when {TOGETHER}% or more of "
            f"its stocks are up. {_WHOSE}"),

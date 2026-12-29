@@ -11,6 +11,7 @@
 // Meta's filter entries carry NO `column` field, and every range filter's key IS its column
 // (filters.py), so the key is read; `column` is honoured only if a later payload carries it.
 import { COLUMN_DEFS } from '../columnDefs'
+import { BY_GROUP } from './itsGroup'
 
 const NUMERIC_TYPES = new Set(['range'])
 
@@ -29,10 +30,13 @@ export function isNumericColumn(key, types, columnDefs = COLUMN_DEFS) {
   return typeof columnDefs[key]?.heat === 'function'
 }
 
-// Offered in EVERY view, after the view's own columns: the two orderings a momentum trader asks of
-// any list. "Volume vs usual by now" (live in the session) and "distance to the pattern entry".
-// Neither is in most views, so a view-only menu could not rank by them. Still numeric-checked.
-export const ALWAYS_SORTABLE = ['rvol_live', 'pattern_entry_dist_pct']
+// Offered in EVERY view, after the view's own columns: the orderings a momentum trader asks of
+// any list. "Volume vs usual by now" (live in the session), "distance to the pattern entry", and "its group's
+// place today", which puts any list under its groups, the strongest first (itsGroup.js).
+// None is in most views, so a view-only menu could not rank by them. Still numeric-checked.
+export const ALWAYS_SORTABLE = ['rvol_live', 'pattern_entry_dist_pct', BY_GROUP]
+/** The way a column sorts when it is chosen: the most first, but a symbol from A and the groups from the strongest. */
+export const firstWay = key => (key === 'ticker' || key === BY_GROUP ? 'asc' : 'desc')
 
 // The sort menu's keys, in order: the default sort, the current sort, the view's columns, then
 // ALWAYS_SORTABLE; each once and only when numeric. The default sort is always offered.

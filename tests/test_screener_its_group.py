@@ -225,6 +225,14 @@ def test_the_rule_on_the_name_keeps_or_leaves_out_whole_groups():
             _scan([{"key": "group_name", **bad}])
 
 
+def test_in_the_order_of_the_groups_each_goes_from_its_strongest_stock_down():
+    ask = {"filters": [], "columns": ["price"], "page_size": 500}
+    for way, want in (("asc", "OC OB OA CC CB CA CD"), ("desc", "CC CB CA CD OC OB OA")):
+        assert " ".join(r["ticker"] for r in query.run_scan({**ask, "sort": {"key": "group_place_1d", "dir": way}})["rows"][:7]) == want
+    named = {"key": "group_place_1d", "dir": "asc", "then": {"key": "ticker", "dir": "asc"}}
+    assert " ".join(r["ticker"] for r in query.run_scan({**ask, "sort": named})["rows"][:7]) == "OA OB OC CA CB CC CD", "a second order of the member's own stays"
+
+
 def test_it_can_sort_and_a_stock_without_a_group_comes_last_either_way():
     for way in ("asc", "desc"):
         got = [r["vs_group_1d"] for r in query.run_scan({"filters": [], "columns": ["price"], "sort": {"key": "vs_group_1d", "dir": way}, "page_size": 500})["rows"]]

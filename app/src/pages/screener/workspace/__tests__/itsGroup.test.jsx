@@ -15,7 +15,7 @@ import ScreenerWorkspace from '../ScreenerWorkspace'
 import { AuthContext } from '../../../../context/AuthContext'
 import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
-import { installFetch, net, pin, resetNet, scanBodies } from '../../focus/__tests__/rsHarness'
+import { META, installFetch, net, pin, resetNet, scanBodies } from '../../focus/__tests__/rsHarness'
 import { GROUP_FIELDS } from '../../focus/itsGroup'
 import { WORKSPACE_PREF } from '../boardModel'
 import { RESULTS, WHY } from '../widgetTypes'
@@ -128,6 +128,19 @@ describe('the list in the order of the groups', () => {
     await screen.findByTestId('focus-row-SAP')
     expect(listed()).toEqual(['Semiconductor Equipment+2.0%19 of 20 up', 'LRCX', 'Shipping+1.5%20 of 22 up', 'FRO', 'Not in a rising group', 'AAPL', 'QBTS', 'SAP'])
     expect(scanBodies().at(-1).columns).toEqual(expect.arrayContaining([...GROUP_FIELDS, 'group_place_1d']))
+  })
+  test.each(['its sort menu', 'the column'])('any list can be put in that order from %s, the strongest group first', async from => {
+    net.meta = { ...META, filters: [...META.filters, { key: 'group_place_1d', column: 'group_place_1d', label: "Group's Place Today", category: 'technical', type: 'range', presets: [{ label: 'Any' }] }] }
+    board(NEAR, from === 'the column' ? { opts: { rows: 'table', cols: ['price', 'group_place_1d'] } } : {})
+    open()
+    await screen.findByTestId('focus-row-QBTS')
+    if (from === 'the column') fireEvent.click(screen.getAllByRole('columnheader').find(h => /^Group Place/.test(h.textContent)).querySelector('button'))
+    else {
+      fireEvent.click(await screen.findByRole('button', { name: /^Sort: / }))
+      fireEvent.click(await within(screen.getByRole('menu', { name: /^Sort: / })).findByRole('menuitem', { name: "Its group's place today" }))
+    }
+    await waitFor(() => expect(scanBodies().at(-1).sort).toEqual({ key: 'group_place_1d', dir: 'asc' }))
+    expect(await screen.findByText('Not in a rising group')).toBeInTheDocument()
   })
   test('"Group by setup" does not pull a group apart', async () => {
     net.scan = () => [row('LRCX', { ...CHIPS, base_render: 'Flat Base' }), row('AMAT', { ...CHIPS, base_render: 'Cup with Handle' }), row('FRO', { ...SHIPS, base_render: 'Flat Base' })]

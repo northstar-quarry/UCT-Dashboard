@@ -35,7 +35,7 @@ import NewTodayLine from './NewTodayLine'
 import useNewToday from './useNewToday'
 import { activeStructures, structureLabels, structureDescs, setupLine } from './setupLine'
 import { plainColumnLabel } from './plainWords'
-import { sortableColumns } from './sortKeys'
+import { firstWay, sortableColumns } from './sortKeys'
 import { capToTopN, poolOf } from './counts'
 import { defaultLanding, sameScreen, readLandingSeed, writeLandingSeed, readLastScreen, writeLastScreen, rsExtras } from './landing'
 import { livePriceOf } from './livePrice'
@@ -760,7 +760,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
       <MenuHeading>Sort by</MenuHeading>
       {sortKeys.map(k => (
         <MenuItem key={k} hint={!s.rank && k === sortKey ? sortArrow : undefined}
-          onSelect={() => ed.setSort({ key: k, dir: k === sortKey && !s.rank ? s.sort.dir : 'desc' })}>{colLabel(k)}</MenuItem>
+          onSelect={() => ed.setSort({ key: k, dir: k === sortKey && !s.rank ? s.sort.dir : firstWay(k) })}>{colLabel(k)}</MenuItem>
       ))}
       {!s.rank && (
         <MenuItem onSelect={() => ed.setSort(nextSort({ key: sortKey, dir: s.sort?.dir }, sortKey))}

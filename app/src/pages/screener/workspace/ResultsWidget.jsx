@@ -40,6 +40,7 @@ import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
 import { inkStyle, lookStyle, showsIn } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
+import { firstWay } from '../focus/sortKeys'
 import ColumnChooser from './ColumnChooser'
 import { TableHead, TableRow } from './TableRows'
 import tableCss from './Table.module.css'
@@ -301,7 +302,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const asTableNow = (keys, setup) => { ed.setColumns(keys); setOpts({ rows: 'table', cols: keys, setup: setup || undefined }) }
   const pickCols = keys => (asLine ? asTableNow([...keys.filter(k => !LINE_NUMBERS.includes(k)), ...keys.filter(k => LINE_NUMBERS.includes(k))], true) : setCols(keys))
   const setSetup = on => (asLine ? asTableNow(LINE_NUMBERS, on) : setOpts({ setup: on || undefined }))
-  const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key, k => (k === 'ticker' ? 'asc' : 'desc')))
+  const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key, firstWay))
   const logos = showsIn('logos', opts), spark = showsIn('spark', opts)
   const shape = { logos, spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
   const layout = tableCols && tableLayout(tableCols, opts.widths, shape)

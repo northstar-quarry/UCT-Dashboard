@@ -1945,6 +1945,8 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     then = _then_sort(sort, known)
     if then is not None and then[0] == sort_key:
         then = None                 # the same column twice orders nothing further
+    if then is None and sort_key == its_group.PLACE:
+        then = ("chg_pct_1d", "DESC")
     page = max(int(spec.get("page", 1)), 1)
     page_size = min(max(int(spec.get("page_size", 50)), 1), _MAX_PAGE)
     offset = (page - 1) * page_size
