@@ -175,6 +175,14 @@ def test_what_the_ledger_changes_of_a_line_is_unpacked_once(store, ledger):
     assert sparks.closes_for(["AAA"])["AAA"]["c"][-2:] == [7.8, 80.5] and ledger.unpacked == []
 
 
+def test_a_bar_the_ledger_drops_leaves_its_day_to_the_charts(store, ledger):
+    store.put("AAA", [(d, 10.0 + i) for i, d in enumerate(DAYS[:70])])
+    ledger(3, {"AAA": [{"tf": "D", "src": "store", "d": _wrong(DAYS[66], 0, 0)["d"], "op": "drop", "old": [76.0, 76.0, 76.0, 76.0, 5]}]})
+    with contextlib.closing(chart_prices._write()) as c:
+        chart_prices._keep(c, "AAA", 20261229, chart_prices.Kept(days=((DAYS[66], chart_prices.LACKS, 1.0, 2.0, 0.5, 7.6, 7.0),)))
+    assert sparks.closes_for(["AAA"])["AAA"]["c"][-4:] == [7.6, 77.0, 78.0, 79.0]
+
+
 @pytest.mark.parametrize("why", ["the day was written anew", "a new ledger", "a day has passed", "an old split's scale"])
 def test_and_again_when_it_may_say_another_thing(store, ledger, monkeypatch, why):
     store.put("AAA", [(d, 10.0 + i) for i, d in enumerate(DAYS[:70])])
@@ -193,7 +201,7 @@ def test_and_again_when_it_may_say_another_thing(store, ledger, monkeypatch, why
     sparks._CACHE.clear()
     line = sparks.closes_for(["AAA"])["AAA"]["c"]
     assert line == [b[4] for b in bars_sqlite.get_bars("AAA", "D", 63)] and line[-2] == {"a day has passed": 7.8, "an old split's scale": 0.78}.get(why, 7.9)
-    assert ledger.unpacked
+    assert ledger.unpacked and sparks.DOOR_S <= 86400                      # a stock's old scale is written down once a night
 
 
 def test_every_line_is_what_reading_the_stock_on_its_own_says(store, monkeypatch):
