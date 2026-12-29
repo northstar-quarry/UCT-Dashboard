@@ -4875,6 +4875,22 @@
       "owner": "chart speed",
       "note": "DARK until armed after review: the session's EVENING D pack (api/services/ffseed_dfirst.py). Armed (1), at the start of the night's build, once bars-api's mark bars-final/daily.json says its daily of the session is the vendor's grouped daily (written by bars_live_store after its proven final pass, at or after 20:10 ET; the daily row moves with every poll until 20:00 ET, half days too) AND the worker's own final daily pass (FFSEED_DAILY_FINAL) landed every row, it builds the D pack alone and republishes the held manifest with ONLY its D entries replaced (their own build; delta required, else nothing is published), so devices take the session's daily ~3-7 h before the night's build. The night's build stays the authority: its D delta is from the evening build plus a one-step chain for devices on the build before (engine.js _chainStep). It leaves out of the evening D every ticker whose session row is not bars-api's (its rows file bars-final/daily-rows.json.gz, named by sha256 in the mark) or that the worker's final pass left as it was. dry: every check runs and is logged, with the line '[ffseed-dfirst] dry compare as-of ...: n= diff= only_worker= kept= kept_diff=' (THE GATE before 1: read it for one night), nothing is built or published. ORDER: web (engine.js) and bars-api (the mark) deployed first, the web build live about a day (an old tab ignores chain and takes the full D once), then railway variables --service worker --set FFSEED_D_FIRST=dry, a manual worker deploy after 05:30Z and that night's [ffseed] published, read '[ffseed-dfirst] ... DRY, every check holds' and the dry compare line, then set 1. ROLLBACK: unset (the next night's build supersedes as before). Rails: tests/test_ffseed_dfirst.py, app/src/data/deviceStore/engine.chain.test.js."
     },
+    "FFSEED_DAY_OK": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/ffseed_day_ok.py::mode, read at each look of the builder's loop on the worker (ffseed._loop, after the builds and after the pre-open pass)",
+      "kind": "mode",
+      "status": "dark",
+      "since": "2026-12-29",
+      "default": "unset = 0 (off: nothing is read, the manifest carries no list)",
+      "values": [
+        "0",
+        "dry",
+        "1"
+      ],
+      "where": [],
+      "owner": "chart speed",
+      "note": "DARK until armed after its review and a dry night: THE DAILY MARK. The published D packs hold about 950 copies a night of tickers that did not trade in the last session; a device refuses to paint one (its last day is not there) and the switch waits for the server, which asks its vendors first. Once the packs are out the worker asks the public door for each such ticker's newest daily rows (one plain GET a ticker, one a second, about 17 minutes, never in market hours, never past the next session's 04:00 ET) and names, in a list `day_ok` on the D entry of ffseed/latest.json, the ones whose newest row on the server IS the copy's newest row, all six fields, in an answer bars-api made sure of (its layer `fetch` or `sqlite`). A device of today's build paints a named copy until 09:30 ET of the next session; an older one ignores the key. dry = the reads and one log line ([ffseed-dayok]), nothing published. Back to 0 or dry: the published lists are withdrawn at the loop's next look, and devices drop them at their next manifest read (25 minutes)."
+    },
     "FFSEED_SERVED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/ffseed_served.py::mode, read once per main build on the worker (ffseed.build_and_publish -> ffseed_served.begin)",
