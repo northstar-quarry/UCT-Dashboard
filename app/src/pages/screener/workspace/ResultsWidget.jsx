@@ -8,6 +8,10 @@ import UIcon from '../../../components/ui/UIcon'
 import lazy from '../../../utils/lazyWithRetry'
 import { UctHeaderSlotContext, useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
 import { useWorkspace } from '../../charts/WorkspaceContext'
+import useGroupRowPress from '../../charts/useGroupRowPress'
+import useNameNextRows from '../../../components/chart/useNameNextRows'
+import { useListPointer } from '../../../components/chart/useRowPress'
+import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { scanErrorText, scanErrorReportable } from '../shell/scanErrorText'
 import FlaggedActions from '../shell/FlaggedActions'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
@@ -36,6 +40,8 @@ import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
 import { inkStyle, lookStyle, showsIn } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
+import { sortOf } from '../focus/rsScreens'
+import { firstWay } from '../focus/sortKeys'
 import ColumnChooser from './ColumnChooser'
 import { TableHead, TableRow } from './TableRows'
 import tableCss from './Table.module.css'
@@ -131,20 +137,37 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // chart beside it switches at once; picking makes this the list its colour follows.
   const following = useRef(false)
   const picked = useRef(null) // the list a stock was last picked from
+  // The stocks a pick may land on next are named to the charts on the colour, which draw one of them out of sight: the pick then
+  // shows it, and draws nothing. The same path as a watchlist's rows (useRowPress.js). Not for a finger, which rests on nothing.
+  const names = listPressOn('screener') && !phone && !copy
+  const rowPress = useGroupRowPress(color, linked)
+  const { clickCame } = rowPress
   const onMove = useCallback((row, key) => {
+    clickCame()
     if (following.current) return
     picked.current = key
     bus.use(id)
     setGroupSym(color, row.ticker)
-  }, [bus, id, color, setGroupSym])
+  }, [bus, id, color, setGroupSym, clickCame])
   const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
-  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols,
+  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols, tableSetup: !!opts.setup,
     only: past || !parts.length ? null : parts, alsoRead: wanted?.[color] || '' })
   const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps, setRetryNonce } = x
   // Rules in the member's own words are checked on the newest finished day when their list is opened.
   const inRules = !past && !!x.listed, listFilters = s.baseSpec?.filters
   const rulesOwn = useMemo(() => (inRules ? rulesIn(listFilters, ...parts.map(p => p.filters)) : NO_ROWS), [inRules, listFilters, parts])
   const checked = useOwnList(rulesOwn, x.listed?.scan_joins, setRetryNonce)
+
+  // Only the list whose stock is on the chart names any, for the arrows and for the mouse alike (`drives`: it leads a colour with
+  // a chart on it), and not while a watchlist of Charts' own has the arrow keys: the chart draws one stock ahead, and that one is
+  // the watchlist's next. The rows of a screen being left (`pending`) are never named.
+  const order = useMemo(() => listRows.map(r => r.ticker), [listRows])
+  const hasKeys = () => { const last = activeWatchlistRef?.current; return last == null || !!bus.get(last) } // (boardKeys.js stepFrom)
+  useNameNextRows({ sym: selected?.ticker || null, order, index: sel.index, on: names && drives && !pending && !past, mayName: hasKeys })
+  const rowPointer = useListPointer(names ? rowPress : null, el => {
+    const row = pending || !bus.drives(id) || !hasKeys() ? null : el.closest?.('[data-index]')
+    return (row && order[row.dataset.index]) || null
+  })
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
   // when the selected stock leaves the list, the chart stays on what the member was looking at.
@@ -209,7 +232,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const showAll = () => { bus.show(id); if (opts.part) setOpts({ part: undefined }) }
   const drop = p => (p.by === id ? setOpts({ part: undefined }) : bus.show(id, p.by))
   const acts = useActs({
-    chooseScreen: (spec, item) => { bus.use(id); showAll(); if (past) setDay(null); x.chooseScreen(spec, item) },
+    chooseScreen: (spec, item, stay) => { bus.use(id); showAll(); if (past) setDay(null); x.chooseScreen(spec, item, stay) },
     day: setDay, // null: today
     openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
     screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),
@@ -280,22 +303,22 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const asTableNow = (keys, setup) => { ed.setColumns(keys); setOpts({ rows: 'table', cols: keys, setup: setup || undefined }) }
   const pickCols = keys => (asLine ? asTableNow([...keys.filter(k => !LINE_NUMBERS.includes(k)), ...keys.filter(k => LINE_NUMBERS.includes(k))], true) : setCols(keys))
   const setSetup = on => (asLine ? asTableNow(LINE_NUMBERS, on) : setOpts({ setup: on || undefined }))
-  const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key, k => (k === 'ticker' ? 'asc' : 'desc')))
+  const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(sortOf(s), key, firstWay))
   const logos = showsIn('logos', opts), spark = showsIn('spark', opts)
   const shape = { logos, spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
   const layout = tableCols && tableLayout(tableCols, opts.widths, shape)
   const table = tableCols && {
     Row: TableRow, columns: tableCols, className: tableCss.list, style: { '--tcols': layout.cols, '--tmin': layout.min },
-    head: <TableHead columns={tableCols} sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.widths} shape={shape} onColumns={setCols} onSetup={setSetup} onChoose={() => setChoosing(true)}
+    head: <TableHead columns={tableCols} sort={sortShownAs(sortOf(s))} widths={opts.widths} shape={shape} onColumns={setCols} onSetup={setSetup} onChoose={() => setChoosing(true)}
       onWidths={w => setOpts({ widths: Object.keys(w).length ? w : undefined })}
       onSort={sortBy} />,
   }
   const rows = opts.rows || 'line', marks = useStockMarks()
   const list = {
     table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
-    cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} fact={paneProps.structures?.fact} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
+    cols: asLine && !phone ? <LineHead sort={sortShownAs(sortOf(s))} widths={opts.lineWidths} shape={shape} fact={paneProps.structures?.fact} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
       onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
-    rows, head: false, logos, spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
+    rows, head: false, logos, spark, group: !!opts.group, byGroup: x.byGroup, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (
@@ -395,7 +418,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       <List idBase={`list-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`} rows={listRows} index={sel.index} onSelect={phone ? acts.press : sel.select} onKeyDown={x.onListKeyDown} livePrices={x.prices} radar={x.radar}
         sortLabel={x.sortLabel} total={x.newOnlyOn ? listRows.length : x.shownTotal} hasMore={x.listHasMore} onLoadMore={s.loadMore} isLoading={x.isLoading}
         showCompany={!!opts.company} pending={pending} structures={x.structures} newSet={x.newSet} rsRow={x.rsRowShown} themes={x.rsRow ? x.themeData : null}
-        board={list} title={current?.name || 'Custom screen'}
+        board={list} title={current?.name || 'Custom screen'} rowPointer={rowPointer}
         headBelow={<>
           {under && <span className={css.under}>{x.newLine}</span>}
           {x.rsRow?.list && (

@@ -48,12 +48,12 @@ def test_an_uncorroborated_zero_is_refused_because_it_means_undefined():
 
     # ...and the same shape for every other uncorroborated column.
     assert fb.value_for(fb.RATIO_SPECS["pe_ttm"],
-                        {"priceToEarningsRatioTTM": "0"}) is None
+                        {"priceToEarningsDilutedRatioTTM": "0"}) is None
     assert fb.value_for(fb.RATIO_SPECS["ps"],
                         {"priceToSalesRatioTTM": "0"}) is None
     assert fb.value_for(fb.RATIO_SPECS["pb"],
                         {"priceToBookRatioTTM": "0",
-                         "bookValuePerShareTTM": "10.02"}) is None
+                         "shareholdersEquityPerShareTTM": "10.02"}) is None
     assert fb.value_for(fb.KEY_METRIC_SPECS["roa"],
                         {"returnOnAssetsTTM": "0"}) is None
     assert fb.value_for(fb.PROFILE_SPECS["beta"], {"beta": "0"}) is None
@@ -113,6 +113,15 @@ def test_op_margins_zeros_are_refused_because_the_REVENUE_is_what_is_missing():
                         ) == pytest.approx(28.19, abs=0.01)
 
 
+@pytest.mark.parametrize("column,field", [("gross_margin", "grossProfitMarginTTM"), ("op_margin", "operatingProfitMarginTTM")])
+def test_a_margin_above_the_whole_revenue_is_refused(column, field):
+    """IFRX's operating margin, 2026-12-29: 96,252%, the first row of every list sorted by the column. Exactly 100 is a
+    company with no such cost, and stays; so does any loss."""
+    ask = lambda v: fb.value_for(fb.RATIO_SPECS[column], {field: v, "revenuePerShareTTM": "0.01"})
+    assert ask("962.52") is None and ask("1.0004") is None
+    assert ask("1.0") == 100.0 and ask("-45.8") == pytest.approx(-4580.0)
+
+
 def test_roes_zeros_are_refused_because_four_ratios_share_one_balance_sheet():
     """🔴 THE NEAR-MISS THIS PASS ALMOST SHIPPED. `returnOnEquityTTM` is 0 on 6
     names, and `returnOnAssetsTTM`, `returnOnInvestedCapitalTTM` and
@@ -141,11 +150,11 @@ def test_roes_zeros_are_refused_because_four_ratios_share_one_balance_sheet():
 def test_a_peg_of_zero_is_refused_because_it_needs_a_pe_of_zero():
     """PEG = P/E ÷ growth, so a PEG of exactly 0 requires a P/E of exactly 0 —
     the dead numerator `pe_ttm` already refuses. Measured: 3 zeros (AGCC, MGRT,
-    NPCT), each with `priceToEarningsRatioTTM == 0` AND
+    NPCT), each with `priceToEarningsDilutedRatioTTM == 0` AND
     `netIncomePerShareTTM == 0`. ⛔ Corroborating with the P/E would only
     launder one column's refusal into another."""
-    dead = {"symbol": "AGCC", "priceToEarningsGrowthRatioTTM": "0",
-            "priceToEarningsRatioTTM": "0", "netIncomePerShareTTM": "0",
+    dead = {"symbol": "AGCC", "priceToEarningsDilutedGrowthRatioTTM": "0",
+            "priceToEarningsDilutedRatioTTM": "0", "netIncomePerShareTTM": "0",
             "revenuePerShareTTM": "0"}
     assert fb.value_for(fb.RATIO_SPECS["peg"], dead) is None
     # ⭐ A NEGATIVE PEG IS A REAL ANSWER and must survive — shrinking earnings
@@ -153,14 +162,14 @@ def test_a_peg_of_zero_is_refused_because_it_needs_a_pe_of_zero():
     # "refuse anything odd" rule would blank both. That ruling STANDS and is
     # re-asserted in test_screener_valuation_sign_guard.
     # ⚠️ THE P/E IS NOW PART OF THE FIXTURE, and it belongs there: `peg` gained
-    # `requires_positive=("priceToEarningsRatioTTM",)` for defect #1, so a row
+    # `requires_positive=("priceToEarningsDilutedRatioTTM",)` for defect #1, so a row
     # carrying a PEG and no P/E is refused as unverifiable. This row was always
     # meant to be the "positive P/E, shrinking earnings" case its own comment
     # describes — it just never said so. Measured cost of the absent branch in
     # production: 0 rows, the two fields are present on the same 3,653.
     assert fb.value_for(fb.RATIO_SPECS["peg"],
-                        {"priceToEarningsGrowthRatioTTM": "-6.007024067388682",
-                         "priceToEarningsRatioTTM": "11.4"}
+                        {"priceToEarningsDilutedGrowthRatioTTM": "-6.007024067388682",
+                         "priceToEarningsDilutedRatioTTM": "11.4"}
                         ) == pytest.approx(-6.007, abs=0.001)
 
 
@@ -184,7 +193,7 @@ def test_fractions_become_percent_and_ratios_are_left_alone():
         "grossProfitMarginTTM": "0.4865291555900202",
         "netProfitMarginTTM": "0.27618604910212224",
         "dividendYieldTTM": "0.0033511", "dividendPerShareTTM": "1.05",
-        "priceToEarningsRatioTTM": "35.768264840182646",
+        "priceToEarningsDilutedRatioTTM": "35.768264840182646",
         "priceToSalesRatioTTM": "9.858103082924362",
         "priceToBookRatioTTM": "42.81627348353795",
         "debtToEquityRatioTTM": "0.7841052827380952",
@@ -1028,11 +1037,11 @@ def test_a_peg_divided_by_a_rounded_zero_growth_is_refused():
     not a growth rate. Refused as undefined. Real extremes still publish:
     CURI 842.6 and the negative ABCB -6.01 are both answers."""
     spec = fb.RATIO_SPECS["peg"]
-    assert fb.value_for(spec, {"priceToEarningsGrowthRatioTTM": "-505661516984907.94",
-                               "priceToEarningsRatioTTM": "11.23"}) is None
-    assert fb.value_for(spec, {"priceToEarningsGrowthRatioTTM": "6.9e14",
-                               "priceToEarningsRatioTTM": "15.3"}) is None
-    assert fb.value_for(spec, {"priceToEarningsGrowthRatioTTM": "842.6",
-                               "priceToEarningsRatioTTM": "36.2"}) == pytest.approx(842.6)
-    assert fb.value_for(spec, {"priceToEarningsGrowthRatioTTM": "-6.007",
-                               "priceToEarningsRatioTTM": "11.4"}) == pytest.approx(-6.007)
+    assert fb.value_for(spec, {"priceToEarningsDilutedGrowthRatioTTM": "-505661516984907.94",
+                               "priceToEarningsDilutedRatioTTM": "11.23"}) is None
+    assert fb.value_for(spec, {"priceToEarningsDilutedGrowthRatioTTM": "6.9e14",
+                               "priceToEarningsDilutedRatioTTM": "15.3"}) is None
+    assert fb.value_for(spec, {"priceToEarningsDilutedGrowthRatioTTM": "842.6",
+                               "priceToEarningsDilutedRatioTTM": "36.2"}) == pytest.approx(842.6)
+    assert fb.value_for(spec, {"priceToEarningsDilutedGrowthRatioTTM": "-6.007",
+                               "priceToEarningsDilutedRatioTTM": "11.4"}) == pytest.approx(-6.007)

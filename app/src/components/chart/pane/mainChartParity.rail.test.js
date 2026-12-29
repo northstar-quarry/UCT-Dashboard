@@ -20,7 +20,7 @@ import jsx from 'acorn-jsx'
 const SRC = path.join(process.cwd(), 'src')
 const HOOKS = new Set(['useOwnChartLook', 'useFollowMainChart', 'useChartSurfaceSettings'])
 const CHARTS = ['components/StockChart.jsx', 'components/chart/pane/ChartPane.jsx',
-  'components/chart/pane/StableStockChart.jsx', 'pages/charts/widgets/ChartWidget.jsx']
+  'components/chart/pane/StableStockChart.jsx', 'components/chart/pane/ReadyChartPane.jsx', 'pages/charts/widgets/ChartWidget.jsx']
 
 // Charts that do NOT follow the main chart, each on purpose. A new entry needs a reason a member would accept.
 const ON_PURPOSE = {

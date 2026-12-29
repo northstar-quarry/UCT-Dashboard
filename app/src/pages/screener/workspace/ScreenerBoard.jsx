@@ -18,7 +18,7 @@ import { BODY_PAD, computeRowHeight } from '../../charts/rowHeight'
 import { ChartHostOverlayContext } from '../../charts/widgets/chartHostOverlay'
 import UIcon from '../../../components/ui/UIcon'
 import styles from '../../charts/ChartsWorkspace.module.css'
-import usePivotLines from '../focus/usePivotLines'
+import { usePivotLinesOf } from '../focus/usePivotLines'
 import AddGhost from './AddGhost'
 import ChartKeys from './ChartKeys'
 import { COLS, ROWS, inFront } from './boardModel'
@@ -32,20 +32,18 @@ const CHART = '[role="region"][aria-label$="price chart"]' // chart/pane/ChartPa
 const minWFor = type => TYPES[type]?.minW || 2
 const minHFor = type => TYPES[type]?.minH || 3
 
-// What a chart here draws besides its own: the selected stock's pivot, when the chart is on that stock.
+// What a chart here draws besides its own: the pivot of the stock it is on, for a stock of the list it follows. The next stock is
+// drawn out of sight before it is picked (ResultsWidget names it), its pivot with it, and a step down the list gives the charts
+// nothing new to draw: `value` stays the same one from stock to stock.
 // `symbolDebounceMs: 0`: the next stocks are already in memory. `newsPeek`: stepping down a list must
 // not start an AI write-up per stock.
 function Hosted({ color, children }) {
   const { bus } = useScreenerBoard()
-  const row = useBus(bus, b => b.get(b.lead(color))?.row || null)
+  const rows = useBus(bus, b => b.get(b.lead(color))?.rows || null)
   const structures = useBus(bus, b => b.get(b.lead(color))?.structures || null)
-  const lines = usePivotLines(row, structures)
-  const ticker = row?.ticker || null
-  const overlay = useMemo(() => ({
-    priceLinesFor: shown => (shown && shown === ticker && lines.length ? lines : null),
-    symbolDebounceMs: 0, newsPeek: true,
-  }), [ticker, lines])
-  return <ChartHostOverlayContext.Provider value={overlay}>{children}</ChartHostOverlayContext.Provider>
+  const priceLinesFor = usePivotLinesOf(rows, structures)
+  const value = useMemo(() => ({ priceLinesFor, symbolDebounceMs: 0, newsPeek: true }), [priceLinesFor])
+  return <ChartHostOverlayContext.Provider value={value}>{children}</ChartHostOverlayContext.Provider>
 }
 
 // `acts`: { onRemove, onColor, onOpts, onReplace, onPopOut }, each taking the widget's id; stable.

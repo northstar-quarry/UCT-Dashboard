@@ -17,6 +17,8 @@ import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { UNKNOWN_DATA_GUARD, unknownDataReads, unknownDataSentence } from '../../engine/scriptDataNames.js'
 import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, DEEPVUE_SYMBOL_MAX, DEEPVUE_SYMBOL_HINT, uctReadOf } from '../../engine/jsLane/deepvueReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
+import { usesShapeError } from '../../engine/jsLane/scriptUses.js'
+import { resolveUses, USES_GUARD } from './usedIndicators.js'
 import { homePartOf, panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
 export const MAX_JS_ROUNDS = 2
@@ -150,10 +152,14 @@ export function definitionFromScript({ source, data = [], name = '', reply = '' 
   const listed = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : [])
   const symbols = listed(meta && meta.symbols)
   const timeframes = listed(meta && meta.timeframes)
+  // ⭐⭐ (2026-12-29) the saved indicators it uses, each the pinned copy the check resolved (`checkJs`, `usedIndicators.js`):
+  // stored beside the source so every run computes the copy, never the source as it is later. Absent when it uses none.
+  const uses = meta && Array.isArray(meta.usesResolved) && meta.usesResolved.length && !usesShapeError(meta.usesResolved)
+    ? meta.usesResolved : []
   return {
     schemaVersion: 1, id, version: 1,
     compute: { kind: 'script', fn: `script:${id}`, rev: 1, source, data: Array.isArray(data) ? data : [],
-      ...(symbols.length ? { symbols } : {}), ...(timeframes.length ? { timeframes } : {}) },
+      ...(symbols.length ? { symbols } : {}), ...(timeframes.length ? { timeframes } : {}), ...(uses.length ? { uses } : {}) },
     meta: { name: title, shortName: chipName(title), category: 'Custom', description: String(reply || '').slice(0, 400),
       tags: ['custom', 'javascript'] },
     // (2026-12-20) a program's own 'scale: { min, max }' frames its pane as the chart's RSI is (`pool.fixedRangeProvider`)
@@ -206,6 +212,14 @@ export async function checkJs(source, chart, { maxBars = CHECK_BARS, panes = tru
     // member's chart gets an empty rectangle (`engine/paneParts.js`)
     const empty = panes ? emptyPaneOf(r.meta, r.drawings) : null
     if (empty) return { ok: false, error: `script:pane-empty: the ${empty} pane holds no drawn output; draw something there or give its outputs another pane` }
+    // ⭐⭐ (2026-12-29) the saved indicators it declares (`uses: [...]`), copied now, by the server, at their newest
+    // version. A name that cannot be used is the program's error here, in the server's own sentence; the copies ride
+    // the answer (`meta.usesResolved`) to `definitionFromScript`, the one place a program becomes a document.
+    if (Array.isArray(r.meta.uses) && r.meta.uses.length) {
+      const got = await resolveUses(r.meta.uses)
+      if (!got.ok) return { ok: false, error: `${USES_GUARD}: ${got.error}` }
+      return { ok: true, meta: { ...r.meta, usesResolved: got.uses } }
+    }
     return { ok: true, meta: r.meta }
   } catch (e) {
     return { ok: false, error: e instanceof ScriptLaneError ? `${e.code}: ${e.message}` : String((e && e.message) || e) }

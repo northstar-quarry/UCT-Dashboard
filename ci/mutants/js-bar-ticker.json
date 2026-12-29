@@ -105,8 +105,8 @@
    "id": "BT-12",
    "mutant": "a scan row's symbol is not the run's",
    "file": "api/services/alert_user_series.py",
-   "from": "if data is None else data, ticker=ticker or sym)",
-   "to": "if data is None else data, ticker=ticker)",
+   "from": "else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker or sym)",
+   "to": "else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker)",
    "rail": "python -m pytest tests/test_script_bar_ticker.py -q -p no:cacheprovider -k \"test_a_scan_row_names_its_symbol\"",
    "expectRed": "test_a_scan_row_names_its_symbol_the_way_the_scan_calls_the_column"
   },

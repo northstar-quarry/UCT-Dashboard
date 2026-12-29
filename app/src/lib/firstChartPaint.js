@@ -54,5 +54,9 @@ export function afterFirstChartPaint(fn, { maxWaitMs = PACK_START_MAX_WAIT_MS } 
   whenFirstChartPainted(fn, { maxWaitMs, checkMark: false })
 }
 
+/** Has a chart painted on this page (StockChart's own word, above)? For a reader that must not run on the timer:
+ *  afterFirstChartPaint also runs after `maxWaitMs` on a page where no chart ever paints. */
+export function firstChartPainted() { return _firstChartPainted }
+
 /** Test seam: forget that a chart painted. */
 export function __resetFirstChartPaint() { _firstChartPainted = false }

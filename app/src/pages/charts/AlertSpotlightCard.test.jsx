@@ -45,7 +45,8 @@ test('a link with no symbol: the alert names it, and the chart follows', async (
   act(() => setAlertSpotlight({ id: 'm1' }))
   ui({ setGroupSym })
   await waitFor(() => expect(opened).toHaveLength(1))
-  expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA')
+  // (the review of #6671, finding 6: the write is made from an effect and says so)
+  expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA', { fromEffect: true })
 })
 
 test('an alert that is gone says so, and Escape closes the card', async () => {

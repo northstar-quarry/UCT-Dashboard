@@ -8084,7 +8084,7 @@
   "market_cap": "Market Cap",
   "rs_rank": "RS Rank",
   "pct_vs_sma200": "vs 200-day avg",
-  "sma200_rising": "SMA200 Rising",
+  "sma200_rising": "200-day avg rising",
   "dist_52w_high_pct": "From 52-week high",
   "rs_line_above_ma": "RS line above its 21-day avg",
   "rs_flag": "Setup flag",

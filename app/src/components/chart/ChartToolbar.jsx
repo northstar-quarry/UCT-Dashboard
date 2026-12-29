@@ -54,7 +54,8 @@ const BuilderSheet = lazy(() => import('./builder/BuilderSheet'))
 // ⭐ (2026-12-01, ruling C+B+A) the rebuilt studio. ⚰️ The old panel (`builder/studio/CreateIndicatorPanel.jsx`) was deleted 2026-12-02.
 const CreateIndicatorPanel = lazy(() => import('./builder/studio/IndicatorStudio'))
 import { jsCodeTabEnabled } from './builder/studio/jsCodeTabGate'
-const SaveReceipt = lazy(() => import('./builder/studio/SaveReceipt'))
+// (2026-12-28) the save receipt, with the board's "Show on my board" door when it is shown on a desktop board
+const BoardSaveReceipt = lazy(() => import('./builder/studio/BoardSaveReceipt'))
 import { mintScope, chartScope, createKey, editKey, draftWillRestore } from './builder/authoring/conversationSessions'
 import { seedFrom, sendSeedFrom } from './builder/agentSeams'
 import { useUserDefinitions, readUserDefinition } from '../../hooks/useUserDefinitions'
@@ -89,7 +90,7 @@ import Checkbox from '../ui/Checkbox'
 import { routeIndicatorAuthoring } from '../../agent/indicatorEntry'
 import { onFavoriteToolsChange, readFavoriteTools, toggledFavorites, writeFavoriteTools } from './drawToolFavorites'
 import { scriptOpenTarget, formulaEditorOpensStudio } from './builder/scriptDoors'
-import { receiptAlertTarget } from './builder/studio/receiptAlert'
+import { receiptAlertTarget, alertTargetOf } from './builder/studio/receiptAlert'
 
 // ─── SVG icon factory ────────────────────────────────────────────────────────
 const I = (children) => (
@@ -1716,7 +1717,17 @@ function ChartToolbar({
       setAlertPopoverOpen(true)
       return true
     },
-  }), [canManageIndicators, currentSym, openBuilder, onStudioPreview, rowFor, chartSettings, onUpdateSettings, canModifyWithIntelligence, createOpen, createEditRow, studioScope, chartId, agentPreviewToken, onOpenLibrary])
+    // ⭐ (2026-12-29) the same form on one of the member's saved indicators, by its id: the door its row in Your
+    // indicators presses. ⚠️ FALSE WHEN IT IS NOT ON THIS CHART (or there is no symbol): the form would open on some
+    // other indicator, so nothing opens and the row says what to do first (`receiptAlert.alertTargetOf`).
+    openAlertsOnDefinition: (defId) => {
+      const target = alertTargetOf(defId, chartInstances, currentSym)
+      if (!target) return false
+      setAlertInitial(target)
+      setAlertPopoverOpen(true)
+      return true
+    },
+  }), [canManageIndicators, currentSym, openBuilder, onStudioPreview, rowFor, chartSettings, onUpdateSettings, canModifyWithIntelligence, createOpen, createEditRow, studioScope, chartId, agentPreviewToken, onOpenLibrary, chartInstances])
 
   // Comparison symbols update handler: merge into chartSettings via onUpdateSettings
   const cs = chartSettings
@@ -2331,7 +2342,7 @@ function ChartToolbar({
 
         {saveReceipt && (
           <Suspense fallback={null}>
-            <SaveReceipt receipt={saveReceipt} anchorRef={anchorRef || favBoundsRef} onDismiss={() => setSaveReceipt(null)}
+            <BoardSaveReceipt receipt={saveReceipt} anchorRef={anchorRef || favBoundsRef} onDismiss={() => setSaveReceipt(null)}
               // ⭐ (2026-12-21) "Set an alert" on what was just saved: the SAME form the bell and the chip open, on this
               // indicator's instance on this chart (`receiptAlert.js`); not offered when it is not on the chart
               onSetAlert={receiptAlertTarget(saveReceipt, chartInstances, currentSym)

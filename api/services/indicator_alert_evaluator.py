@@ -1191,6 +1191,28 @@ def resolve_address(raw: Optional[str]) -> str:
     return _CANONICAL_ADDRESS.get(lowered, lowered)
 
 
+def label_for_alert(alert: dict) -> str:
+    """⭐ (2026-12-29) THE ONE NAME OF AN ALERT ROW: what the listing shows it as (`indicator_alert_service.
+    _with_instance_label`) and what its notification says (`_dispatch_delivery`). They were two copies of one
+    expression, kept alike by a comment; both called `instance_label`, which names the builtins and answers any other
+    address with the address itself. So an alert on a MEMBER'S OWN indicator was listed, and delivered, as
+    ``SPY u_7c9a23037d72.value alert``. A member's address is named by the member's lane
+    (`alert_user_series.instance_label_for`: the definition's name, the settings this alert recorded, and the plot
+    when there is more than one), with the ALERT's own user id, so one account's indicator never names another's
+    alert. A definition that is gone from the store leaves the address, said as it is.
+    A program's ``bar.alert()`` target is named by the indicator alone: its message is the script's own words."""
+    from api.services import alert_user_series as aus
+    raw = alert.get("indicator")
+    params = _parse_params(alert)
+    if aus.is_user_address(raw):
+        label = aus.instance_label_for(alert.get("user_id"), str(raw), params)
+        if not label:
+            return str(raw)
+        tail = f" · {aus.ALERT_CALLS_KEY}"
+        return label[:-len(tail)] if label.endswith(tail) else label
+    return instance_label(resolve_address(raw), params)
+
+
 def instance_label(address: str, params: Optional[dict] = None) -> str:
     """⭐ SPEC §8 — "RSI(7) crossed 70" vs "RSI(14)", from ONE authority.
 
@@ -2802,7 +2824,7 @@ def _dispatch_delivery(alert: dict, value: float, *,
         # or parsing the params differently here would be a second spelling of the
         # same name, which is the defect one level up.
         address = resolve_address(alert.get("indicator"))
-        label = instance_label(address, _parse_params(alert))
+        label = label_for_alert(alert)      # (2026-12-29) the listing's own function, not a copy of its expression
         condition = (alert.get("condition") or "").replace("_", " ")
         threshold = alert.get("threshold")
         thr_str = format_alert_value(address, threshold, sym)

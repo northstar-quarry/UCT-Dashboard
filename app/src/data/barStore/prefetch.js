@@ -455,8 +455,11 @@ const SHORT_FULL_MAX = 4000
  * timeframe change), so the two can never disagree. Null for an entry with no device rows: never anything with the
  * store off.
  *   'ext-hours' an EXTENDED view of a key both sessions share (1/5/15/30): the device copy is the regular-session view
- *               (review of #2189), and the server's answer would add the pre/post-market bars after the paint. Not a copy
- *               of both sessions (2026-12-10, the extended-hours packs: reducer `deviceExt`), which is held to the
+ *               (review of #2189), and the server's answer would add the pre/post-market bars after the paint.
+ *               ⛔ (2026-12-26) Not the ones OLDER than the answer: those days kept the device's regular-session rows alone
+ *               and the lake joins only deeper rows, so they lacked their pre/post-market bars for good. The answer's
+ *               first extended read now cuts that band (reducer applyRest rule 1, extBand.js) before this rule lets go.
+ *               Not a copy of both sessions (2026-12-10, the extended-hours packs: reducer `deviceExt`), which is held to the
  *               extended clock instead; the 24-hour view is refused still (its night bars are in no pack): the chart that
  *               shows it by its own word (`overnight`), and at a switch every chart while one on the page does
  *   'stale'     not complete through the last 2 minutes / the last closed session (deviceStore/fresh.js), and, while
@@ -2817,6 +2820,13 @@ export function createPrefetch(o = {}) {
     if (S().network?.filling?.(key) || S().deepPending?.(key) || S().deepUnavailable?.(key)) return null
     return s.bars
   }
+  /** (2026-12-28) SYNCHRONOUS, D / W / M: does the store hold a copy of (sym, tf) that a DEVICE copy named the symbol's whole
+   *  series (persist.deviceWhole: the entry still starts at that copy's first bar)? Then nothing older exists, however few
+   *  bars it holds. ⛔ The pack's own proof, never "nothing is due" (deepPending is false after a failed read too). */
+  function deviceWhole(sym, tf) {
+    const key = keyFor(sym, tf)
+    return !!key && S().persist?.deviceWhole?.(key) === true
+  }
   function historyComplete(sym, tf, { showExtended } = {}) {
     const key = keyFor(sym, tf, { showExtended })
     return !!key && !!S().historyComplete?.(key)
@@ -2858,6 +2868,16 @@ export function createPrefetch(o = {}) {
       try { rth = S().persist?.deviceRthWhole?.(key) === true } catch { rth = false }
       return `no(from=${from ?? '-'},first=${first ?? '-'},src=${s?.source ?? '-'},rth=${rth ? 1 : 0})`
     } catch { return 'no(error)' }
+  }
+
+  /** (diagnostics, 2026-12-26, review of #6538 F6) How many rows the first extended answer's band cut took from the key the
+   *  chart `sym` / `tf` reads (reducer `extCut`, extBand.js), or 0: the switch record's hold reason names it, so a rig row
+   *  can count the first paints that waited for the lake because of the cut. Read by no decision. */
+  function extBandCutOf(sym, tf, { showExtended, viewWindow = null } = {}) {
+    try {
+      const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+      return (key && S().peek(key)?.extCut) || 0
+    } catch { return 0 }
   }
 
   /** (2026-12-10) Intraday: neither the server nor the history lake has a row older than the ones held for the chart `sym` /
@@ -4404,7 +4424,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, wholeSeriesWhy, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
+    keyFor, peek, ensure, prefetch, pinForSwitch, barsNow, peekDisplayable, edgeSettled, peekBars, holdsBars, dailyCopyRefused, heldRows, prepareForDisplay, nothingOlder, onlyNewestUnproven, newestBarWhy, recheckBehind, recheckTail, prepareErrorWhy, prepareWaitOf, prepareSettledOf, olderWindowEmpty, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, deviceWhole, historyComplete, holdsWholeSeries, wholeSeriesWhy, extBandCutOf, viewDrawsNone, devicePaints, heldPaints, deviceVerdict, deviceWarm, deviceAhead, watch,
     deviceHold, savedHold, askForDisplay, noDataNow, deviceTrailOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -4459,10 +4479,14 @@ export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailabl
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
+/** D / W / M: is the copy held the symbol's whole series, by the device's own mark (createPrefetch `deviceWhole`)? */
+export function deviceWhole(sym, tf) { return _f().deviceWhole(sym, tf) }
 export function settledRows(sym, tf, opts = {}) { return _f().settledRows(sym, tf, opts) }
 export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 /** (diagnostics, 2026-12-19) What the whole-series proof said for (sym, tf), named (createPrefetch `wholeSeriesWhy`). */
 export function wholeSeriesWhy(sym, tf, opts = {}) { return _f().wholeSeriesWhy(sym, tf, opts) }
+/** (diagnostics, 2026-12-26) The rows the extended-hours band cut took from (sym, tf)'s key (createPrefetch `extBandCutOf`). */
+export function extBandCutOf(sym, tf, opts = {}) { return _f().extBandCutOf(sym, tf, opts) }
 /** (2026-12-09) Does a regular-hours view draw nothing of the rows held for (sym, tf)? (createPrefetch `viewDrawsNone`) */
 export function viewDrawsNone(sym, tf, opts = {}) { return _f().viewDrawsNone(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }

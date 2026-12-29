@@ -677,6 +677,11 @@ GATE_READ_PATHS = (
     # that landing until 2026-12-22; it is not in the deploy gate's blocking set, so it failed every PR's rails shard.)
     "api/main.py",
     "api/services/watchlist_alert_service.py",
+    # READ BY app/src/components/chart/engine/scriptStops.timeframe.test.js (2026-12-29: a JavaScript indicator
+    # that reads a shorter timeframe than the chart says why in the same words as the server): its last test
+    # readFileSync's the server's sentence (`script_lower_timeframe_why`) and holds the fixed parts of the two together.
+    # A change to that sentence CAN change a suite result. Exact path.
+    "api/services/alert_user_series.py",
 )
 
 

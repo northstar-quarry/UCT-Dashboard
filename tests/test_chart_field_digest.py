@@ -9,6 +9,18 @@
   D3  a day at target, or with too few switches, raises nothing
   D4  the read: a day not stored is computed now, its alert what WOULD be raised, nothing sent or written
   D5  perf_beacon's housekeeping beat calls the digest, and a digest that raises never stops the beat
+  D6  a digest as log lines: the total, every dimension, the device-store states over 60 ms (and that none were
+      recorded, when no page sent any), the slowest groups
+  D7  off prints nothing; a digested day prints its share, then those lines; a day with no switch prints one
+  D8  the stored days are said once per deploy, by one process of it; one mark file per kind is left
+  D9  only the newest PRINT_DAYS stored days are said, and no line is over MAX_LINE whatever a digest holds
+  D10 today so far: one line per clock hour while the session is open and the hour after it, never outside
+  D11 the hourly line's window follows an early close and skips a holiday
+  D12 a failure in the lines is printed and costs the digest nothing
+  D13 the lines hold only names from perf_beacon's fixed lists, fixed words and numbers
+  D14 today's line is not asked for while the beacon store's one-time rebuild runs, and is said on the next beat
+(The screens themselves, 2026-12-29: tests/test_perf_beacon_screen.py S4, S5; the extended-hours copies' bit:
+tests/test_perf_beacon_eth_cohort.py.)
 """
 from __future__ import annotations
 
@@ -40,6 +52,8 @@ def store(tmp_path, monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(pb, "_last_prune", 0.0)
     monkeypatch.setattr(pb, "_keys", {}, raising=False)
+    monkeypatch.setattr(fd, "_claimed", set(), raising=False)      # a new process: nothing said yet
+    monkeypatch.delenv("RAILWAY_DEPLOYMENT_ID", raising=False)
     cha.clear()
     pages, mails = [], []
     monkeypatch.setattr(cha, "_page_discord", lambda *a, **k: pages.append(a))
@@ -169,3 +183,172 @@ def test_D5_the_housekeeping_beat_calls_the_digest_and_survives_its_failure(stor
     t.start()
     t.join(timeout=5)
     assert not t.is_alive() and len(calls) >= 2, "the beat must go on after the digest raised"
+
+
+# -- the log lines (2026-12-28): the digest's breakdown, printed by the same beat -------------------------------------
+
+WEEK = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]
+SHARE_LINE = "[field-digest] 2026-12-10: 80.0% of 120 under 60 ms UNDER TARGET (alert raised)"
+DAY_LINES = [
+    "2026-12-10 total: 80.0% of 120 under 60 ms (24 over); target 100%: UNDER; reports 3; senders at most 3;"
+    " held:no-room 6 switches (6 over); no sample: superseded 3",
+    "2026-12-10 by client: desktop 92.0% of 100 (8 over) | browser 20.0% of 20 (16 over)",
+    "2026-12-10 by trigger: list-key 100.0% of 90 (0 over) | click 20.0% of 20 (16 over) | typed 20.0% of 10 (8 over)",
+    "2026-12-10 by tf: intraday-other 85.5% of 110 (16 over) | daily-plus 20.0% of 10 (8 over)",
+    "2026-12-10 by route: now 100.0% of 90 (0 over) | deferred 20.0% of 20 (16 over) | daily-hold 20.0% of 10 (8 over)",
+    "2026-12-10 by screen: unknown 80.0% of 120 (24 over)",          # the seed's pages are from before the screens
+    "2026-12-10 by eth copies: unknown 80.0% of 120 (24 over)",      # ...and before the extended-hours copies' bit
+    "2026-12-10 by store: on 85.5% of 110 (16 over) | off 20.0% of 10 (8 over);"
+    " by session: rth 92.0% of 100 (8 over) | extended 20.0% of 20 (16 over)",
+    "2026-12-10 ds states with switches over 60 ms: held:no-room 6 over of 6 | ready 2 over of 4"
+    " (8 of 24 switches over 60 ms carry a ds)",
+    "2026-12-10 slowest: 6x 500+ ms desktop daily-plus typed route=daily-hold store=off rth senders=1"
+    " ds=held:no-room,ready hold=deep-device; 14x 100-150 ms browser intraday-other click route=deferred store=on"
+    " extended senders=1",
+]
+EMPTY_DAY = ("[field-digest] 2026-12-09 total: no switches; target 100%: insufficient; reports 0; senders at most 0;"
+             " held:no-room 0 switches (0 over); no sample: none")
+NO_DS = ("2026-12-10 ds states with switches over 60 ms: NONE RECORDED: 0 of 24 switches over 60 ms carry a ds,"
+         " so held:no-room above is not a measurement")
+TODAY_LINE = ("[field-digest] today so far 2026-12-10 15:00 ET: 80.0% of 120 under 60 ms (24 over);"
+              " by store: on 85.5% of 110 (16 over) | off 20.0% of 10 (8 over);"
+              " by session: rth 92.0% of 100 (8 over) | extended 20.0% of 20 (16 over);"
+              " by eth copies: unknown 80.0% of 120 (24 over); by screen: unknown 80.0% of 120 (24 over)")
+
+
+def _said(capsys, holding=""):
+    return [s for s in capsys.readouterr().out.splitlines() if s.startswith("[field-digest]") and holding in s]
+
+
+def test_D6_a_digest_as_log_lines_every_dimension_and_the_slowest(store):
+    _seed()
+    dg = fd.build_day("2026-12-10")
+    assert fd.lines(dg) == DAY_LINES
+    # a state recorded by two clients is one entry: its switches over 60 ms and all its switches, summed
+    more = [{"client": "browser", "tf": "intraday-1m", "ds": "ready", "switches": 10, "over_60": 3}]
+    assert fd.lines({**dg, "ds_over_60": dg["ds_over_60"] + more})[8] == (
+        "2026-12-10 ds states with switches over 60 ms: held:no-room 6 over of 6 | ready 5 over of 14"
+        " (11 of 24 switches over 60 ms carry a ds)")
+    # no page sent a `ds` row (every member page until the beacon passes them on): the line must not read "none"
+    assert fd.lines({**dg, "ds_over_60": []})[8] == NO_DS
+    assert fd.lines({**dg, "ds_over_60": [], "over_60": 0})[8] == (
+        "2026-12-10 ds states with switches over 60 ms: none (no switch over 60 ms)")
+
+
+def test_D7_off_prints_nothing_and_a_digested_day_prints_its_share_then_its_breakdown(store, monkeypatch, capsys):
+    _seed()
+    fd.step(now=MON_NOON)
+    assert _said(capsys) == [], "off: not one line"
+    monkeypatch.setenv(fd.FLAG, "1")
+    assert fd.step(now=MON_NOON) == WEEK
+    said = _said(capsys)
+    assert said.index(SHARE_LINE) == 3 and [s[15:25] for s in said[:5]] == WEEK, "the five share lines come first, as before"
+    assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [fd.PREFIX + s for s in DAY_LINES]
+    assert [s for s in said if s.startswith("[field-digest] 2026-12-09 ")] == [EMPTY_DAY], "a day with no switch: one line"
+    assert not any("said once per deploy" in s for s in said), "the days this beat digested are not said twice"
+    assert said[-1] == ("[field-digest] today so far 2026-12-14 12:00 ET: no switches; by store: none; by session: none;"
+                        " by eth copies: none; by screen: none")
+    assert len(said) == 5 + 4 + 10 + 1 and all(len(s) <= fd.MAX_LINE for s in said)
+
+
+def test_D8_stored_days_are_said_once_per_deploy_by_one_process(store, monkeypatch, capsys):
+    tmp = store[0]
+    _seed()
+    monkeypatch.setenv(fd.FLAG, "1")
+    monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deploy-a")
+    fd.step(now=MON_NOON)
+    capsys.readouterr()
+    # the next deploy: a new process over the same store
+    monkeypatch.setattr(fd, "_claimed", set())
+    monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deploy-b")
+    assert fd.step(now=MON_NOON + 600) == []
+    said = _said(capsys)
+    assert said[0] == "[field-digest] stored days, said once per deploy: 2026-12-07 to 2026-12-11 (5 of 5 stored)"
+    assert [s for s in said if s.startswith("[field-digest] 2026-12-10 ")] == [fd.PREFIX + s for s in DAY_LINES]
+    assert len(said) == 1 + 4 + 10, "nothing else: the hour's line was said by the deploy before"
+    # a later beat of that process, then another process of the same deploy (its own memory, the same DATA_DIR): silent
+    fd.step(now=MON_NOON + 1200)
+    monkeypatch.setattr(fd, "_claimed", set())
+    fd.step(now=MON_NOON + 1800)
+    assert _said(capsys) == []
+    assert sorted(p.name for p in tmp.glob("*" + fd.MARK_SUFFIX)) == [
+        "chart_field_digest.json.deploy.deploy-b.said", "chart_field_digest.json.hour.2026-12-14T12.said"]
+    # a folder that takes no mark: each process says it once, from its own memory
+    monkeypatch.setenv("DATA_DIR", str(tmp / "absent"))
+    assert [fd._claim("deploy", "deploy-c"), fd._claim("deploy", "deploy-c")] == [True, False]
+
+
+def test_D9_only_the_newest_stored_days_are_said_and_no_line_is_over_the_cap(store, capsys):
+    _seed()
+    dg = fd.build_day("2026-12-10")
+    many = [{**dg["slowest"][0], "switches": 1, "lo_ms": 440 - i} for i in range(60)]     # far more than one line holds
+    days = {f"2026-11-{d:02d}": {**dg, "day": f"2026-11-{d:02d}", "slowest": many} for d in range(2, 11)}
+    fd._say_more(days, [], SAT)
+    said = _said(capsys)
+    assert said[0] == "[field-digest] stored days, said once per deploy: 2026-11-04 to 2026-11-10 (7 of 9 stored)"
+    assert len(said) == 1 + fd.PRINT_DAYS * 10 and not any(" 2026-11-03 " in s for s in said)
+    slow = [s for s in said if " slowest: " in s]
+    assert len(slow) == 7 and all(fd.MAX_LINE - 150 < len(s) <= fd.MAX_LINE for s in slow)
+    assert all(s.endswith(" more groups)") and " 1x 440+ ms " in s for s in slow), "whole groups, slowest first, and how many are left"
+    assert max(len(s) for s in said) <= fd.MAX_LINE
+
+
+def test_D10_today_so_far_once_per_clock_hour_while_the_session_is_open(store, monkeypatch, capsys):
+    _seed()                                                       # Thursday 12-10, 15:00 ET
+    monkeypatch.setenv(fd.FLAG, "1")
+    fd.step(now=THU)
+    assert _said(capsys, "today so far") == [TODAY_LINE]
+    fd.step(now=THU + 600)                                        # the same hour: this process again,
+    monkeypatch.setattr(fd, "_claimed", set())
+    fd.step(now=THU + 1200)                                       # and another process
+    assert _said(capsys, "today so far") == []
+    fd.step(now=THU + 3600)                                       # 16:00 ET, the hour after the close: the whole session
+    assert _said(capsys, "today so far") == [TODAY_LINE.replace("15:00 ET", "16:00 ET")]
+    fd.step(now=THU + 2 * 3600)                                   # 17:00 ET
+    fd.step(now=SAT)                                              # no session
+    assert _said(capsys, "today so far") == []
+
+
+def test_D11_the_hourly_window_follows_an_early_close_and_skips_a_holiday(store):
+    at = lambda d, h, m: datetime(2026, 12, d, h, m, tzinfo=ET).timestamp()
+    assert fd._session_hour(at(10, 9, 29)) is None and fd._session_hour(at(10, 9, 30)) == "2026-12-10T09"
+    assert fd._session_hour(at(10, 16, 59)) == "2026-12-10T16" and fd._session_hour(at(10, 17, 0)) is None
+    assert fd._session_hour(at(24, 13, 59)) == "2026-12-24T13" and fd._session_hour(at(24, 14, 0)) is None, "13:00 close"
+    assert fd._session_hour(at(25, 11, 0)) is None and fd._session_hour(at(12, 11, 0)) is None, "a holiday, a Saturday"
+
+
+def test_D12_a_failing_line_is_printed_and_costs_the_digest_nothing(store, monkeypatch, capsys):
+    _seed()
+    monkeypatch.setenv(fd.FLAG, "1")
+    monkeypatch.setattr(fd, "lines", lambda dg: 1 / 0)
+    assert fd.step(now=MON_NOON) == WEEK
+    assert fd.stored()["2026-12-10"]["under_60_pct"] == 80.0 and len(cha.list_recent()) == 1
+    said = _said(capsys)
+    assert SHARE_LINE in said and said[-1] == "[field-digest] breakdown lines failed (non-fatal): ZeroDivisionError"
+
+
+def test_D13_the_lines_hold_only_fixed_names_and_numbers(store):
+    import re
+    _seed()
+    names = {*pb.CLIENTS, *pb.SWITCH_TF, *pb.SWITCH_TRIGGER, *pb.SWITCH_ROUTE, *pb.SWITCH_DS, *pb.SWITCH_COUNTERS,
+             *pb.SWITCH_HOLD_WHY, *pb.SWITCH_SCREEN, *pb.SWITCH_ETH, "on", "off", "rth", "extended"}
+    words = set("total of under over ms target UNDER met insufficient reports senders at most switches no sample none by"
+                " client trigger tf route screen eth copies room store session ds states with slowest hold more groups today so"
+                " far ET x"
+                " carry a NONE RECORDED above is not measurement".split())
+    text = fd.lines(fd.build_day("2026-12-10")) + [fd.today_line(fd.build_day("2026-12-10"), THU), NO_DS]
+    for token in re.split(r"[\s|;,=()%+]+", " ".join(text)):
+        bare = re.sub(r"^\d+x$", "x", token.rstrip(":"))
+        assert not bare or bare in names or bare in words or re.fullmatch(r"[\d.:-]+", bare), f"not a fixed name: {token!r}"
+
+
+def test_D14_todays_line_waits_out_the_beacon_stores_rebuild(store, monkeypatch, capsys):
+    _seed()
+    monkeypatch.setenv(fd.FLAG, "1")
+    monkeypatch.setattr(pb, "_migrating", threading.Event())
+    pb._migrating.set()                                  # the one-time rebuild after a boot has the store
+    fd.step(now=THU)
+    assert _said(capsys, "today so far") == [] and not list(store[0].glob("*.hour.*")), "not said, and the hour not taken"
+    pb._migrating.clear()
+    fd.step(now=THU + 600)                               # the next beat, the same hour
+    assert _said(capsys, "today so far") == [TODAY_LINE.replace("15:00 ET", "15:10 ET")]

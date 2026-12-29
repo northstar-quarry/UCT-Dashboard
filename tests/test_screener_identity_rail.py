@@ -18,15 +18,24 @@ def _clean_row():
 
 # ── what it withholds ────────────────────────────────────────────────────────
 
-def test_a_self_contradicting_row_has_both_columns_withheld():
-    """PLD published a 29.05% gross margin against its own 38.43% operating
-    margin — arithmetically impossible. The identity proves one of the two is
-    wrong and cannot say WHICH, so neither is published."""
+def test_a_contradiction_that_cannot_say_which_side_is_wrong_blanks_every_side():
+    """A 20% upside beside a target 5% above the price: one of the three is wrong, and nothing in the row says which."""
+    row = {"ticker": "X", "pt_upside_pct": 20.0, "pt_target": 105.0, "price": 100.0}
+    state = {}
+    sb._refuse_contradictions(row, state)
+    assert (row["pt_upside_pct"], row["pt_target"], row["price"]) == (None, None, None)
+    assert state["price_target_upside_matches_target"]["columns"] == ["price", "pt_target", "pt_upside_pct"]
+
+
+def test_a_gross_margin_far_under_the_operating_one_is_the_one_that_goes():
+    """PLD published a 29.05% gross margin (74.31% reported) beside its own, exact, 38.43% operating margin. Until
+    2026-12-29 both went, and some 90 companies showed no margins at all."""
     row = {"ticker": "PLD", "gross_margin": 29.05, "op_margin": 38.43}
     state = {}
     sb._refuse_contradictions(row, state)
     assert row["gross_margin"] is None
-    assert row["op_margin"] is None
+    assert row["op_margin"] == 38.43
+    assert state["gross_margin_ge_op_margin"]["columns"] == ["gross_margin"]
     assert state["gross_margin_ge_op_margin"]["withheld"] == 1
     assert state["gross_margin_ge_op_margin"]["rows"] == 1
     assert state["gross_margin_ge_op_margin"]["systemic"] is False
@@ -89,7 +98,7 @@ def test_the_cap_is_read_once_per_build_not_once_per_row(monkeypatch):
     monkeypatch.setenv("SCREENER_IDENTITY_MAX_ROWS", "5")
     state = {}
     sb._refuse_contradictions({"ticker": "A", "gross_margin": 1.0,
-                               "op_margin": 2.0}, state)
+                               "op_margin": 20.0}, state)
     monkeypatch.setenv("SCREENER_IDENTITY_MAX_ROWS", "999")
     assert state["_cap"] == 5
 
@@ -132,7 +141,7 @@ def test_a_withheld_column_does_not_count_as_populated():
     for col, val in row.items():
         if val is not None and col in populated:
             populated[col] += 1
-    assert populated == {"gross_margin": 0, "op_margin": 0}
+    assert populated == {"gross_margin": 0, "op_margin": 1}
 
 
 def test_the_rail_runs_on_the_finished_row_inside_build_row():
@@ -143,7 +152,7 @@ def test_the_rail_runs_on_the_finished_row_inside_build_row():
     row = sb.build_row("T", bars, None,
                        {"gross_margin": 29.05, "op_margin": 38.43},
                        identity_state=state)
-    assert row["gross_margin"] is None and row["op_margin"] is None
+    assert row["gross_margin"] is None and row["op_margin"] == 38.43
     assert state["gross_margin_ge_op_margin"]["withheld"] == 1
     assert row["ticker"] == "T", "the row is still written"
     assert row["snapshot_date"] is not None

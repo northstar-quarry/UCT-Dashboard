@@ -1,0 +1,204 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) \"Run over a list\" lands on something that runs: an indicator that cannot be a nightly screen is handed to the rule scan's panel, opened on it; the hint waits for the member's list (a cold load dropped it); a scannable one's detail is brought into view and offers the rule scan; the menu's own stylesheet is loaded; a run survives the dev build's double mount.",
+  "mutants": [
+    {
+      "id": "ROL-1",
+      "mutant": "an unscannable indicator is not handed to the rule scan",
+      "file": "app/src/pages/screener/scanLink.js",
+      "from": "return { open: true, detailId: null, scanWith: id }",
+      "to": "return { open: true, detailId: null }",
+      "rail": "cd app && npx vitest run src/pages/screener/scanLink.test.js --maxWorkers=2",
+      "expectRed": "handed to the rule scan"
+    },
+    {
+      "id": "ROL-2",
+      "mutant": "the manager opens the list of reasons and never the rule scan",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "    if (hint.scanWith && typeof onScanWith === 'function') onScanWith(hint.scanWith)\n    else if (hint.open)",
+      "to": "    if (hint.open)",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "the door is called with that indicator"
+    },
+    {
+      "id": "ROL-3",
+      "mutant": "the hint is read while the member's list is still loading",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "if (!id || !Array.isArray(defRows) || defsLoading) return",
+      "to": "if (!id || !Array.isArray(defRows)) return",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "a cold load"
+    },
+    {
+      "id": "ROL-4",
+      "mutant": "the browser's kept list reads the hint off",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "    if (!hint.open && defsKept) return\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "kept list that does not hold it"
+    },
+    {
+      "id": "ROL-5",
+      "mutant": "a kept list that holds it waits anyway",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "if (!hint.open && defsKept) return",
+      "to": "if (defsKept) return",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "kept list that does not hold it"
+    },
+    {
+      "id": "ROL-6",
+      "mutant": "the row's door hands over the wrong thing",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "                        onClick={() => { setOpen(false); onScanWith(row.def_id) }}>\n                        Scan with a rule\n                      </button>\n                    )}",
+      "to": "                        onClick={() => { setOpen(false) }}>\n                        Scan with a rule\n                      </button>\n                    )}",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "each row has the door"
+    },
+    {
+      "id": "ROL-7",
+      "mutant": "the row's door leaves the menu open",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "                        onClick={() => { setOpen(false); onScanWith(row.def_id) }}>\n                        Scan with a rule\n                      </button>\n                    )}",
+      "to": "                        onClick={() => { onScanWith(row.def_id) }}>\n                        Scan with a rule\n                      </button>\n                    )}",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "each row has the door"
+    },
+    {
+      "id": "ROL-8",
+      "mutant": "the list promises the door where there is none",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "                  {typeof onScanWith === 'function' && (\n                    <>Each of these still runs over a list",
+      "to": "                  {(\n                    <>Each of these still runs over a list",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "with no such door the list has no button"
+    },
+    {
+      "id": "ROL-9",
+      "mutant": "the hinted detail is not brought into view",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "setDetailId(hint.detailId); hintDetailRef.current = hint.detailId }",
+      "to": "setDetailId(hint.detailId) }",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "is brought into view once"
+    },
+    {
+      "id": "ROL-10",
+      "mutant": "every detail is scrolled, also one opened by hand",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "    if (!el || hintDetailRef.current !== el.getAttribute('data-scan-detail')) return",
+      "to": "    if (!el) return",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "opens by hand is not scrolled"
+    },
+    {
+      "id": "ROL-11",
+      "mutant": "the detail's rule door hands over nothing",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "                            onClick={() => { setOpen(false); onScanWith(row.def_id) }}>\n                            Scan with a rule",
+      "to": "                            onClick={() => { setOpen(false) }}>\n                            Scan with a rule",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.scanHint.test.jsx --maxWorkers=2",
+      "expectRed": "is brought into view once"
+    },
+    {
+      "id": "ROL-12",
+      "mutant": "the rows read their classes off the other sheet",
+      "file": "app/src/pages/screener/ScreensManager.jsx",
+      "from": "<span className={ownStyles.unscannableName}>{scanName(row)}</span>",
+      "to": "<span className={styles.unscannableName}>{scanName(row)}</span>",
+      "rail": "cd app && npx vitest run src/pages/screener/ScreensManager.ownStyles.test.js --maxWorkers=2",
+      "expectRed": "none of them is read off the other sheet"
+    },
+    {
+      "id": "ROL-13",
+      "mutant": "the panel ignores the indicator it was opened on",
+      "file": "app/src/pages/screener/indicatorScan/IndicatorScanPanel.jsx",
+      "from": "initial={opened || start}",
+      "to": "initial={opened}",
+      "rail": "cd app && npx vitest run src/pages/screener/indicatorScan/IndicatorScanPanel.test.jsx --maxWorkers=2",
+      "expectRed": "starts with it picked"
+    },
+    {
+      "id": "ROL-14",
+      "mutant": "the builder is not restarted when the catalog answers",
+      "file": "app/src/pages/screener/indicatorScan/IndicatorScanPanel.jsx",
+      "from": "key={`${builderKey}:${start && !opened ? start.def_id : ''}`}",
+      "to": "key={builderKey}",
+      "rail": "cd app && npx vitest run src/pages/screener/indicatorScan/IndicatorScanPanel.test.jsx --maxWorkers=2",
+      "expectRed": "starts with it picked"
+    },
+    {
+      "id": "ROL-15",
+      "mutant": "an indicator the catalog lacks is passed over in silence",
+      "file": "app/src/pages/screener/indicatorScan/IndicatorScanPanel.jsx",
+      "from": "  const startMissing = !!startDefId && status === 'ready' && !start",
+      "to": "  const startMissing = false",
+      "rail": "cd app && npx vitest run src/pages/screener/indicatorScan/IndicatorScanPanel.test.jsx --maxWorkers=2",
+      "expectRed": "one the catalog does not hold"
+    },
+    {
+      "id": "ROL-16",
+      "mutant": "the note shows with nothing handed over",
+      "file": "app/src/pages/screener/indicatorScan/IndicatorScanPanel.jsx",
+      "from": "  const startMissing = !!startDefId && status === 'ready' && !start",
+      "to": "  const startMissing = status === 'ready' && !start",
+      "rail": "cd app && npx vitest run src/pages/screener/indicatorScan/IndicatorScanPanel.test.jsx --maxWorkers=2",
+      "expectRed": "with none handed over"
+    },
+    {
+      "id": "ROL-17",
+      "mutant": "the start is on the last output, not the first",
+      "file": "app/src/pages/screener/indicatorScan/builderModel.js",
+      "from": "  return { def_id: defId, conditions: [{ output: ind.outputs[0].key }] }",
+      "to": "  return { def_id: defId, conditions: [{ output: ind.outputs[ind.outputs.length - 1].key }] }",
+      "rail": "cd app && npx vitest run src/pages/screener/indicatorScan/builderModel.start.test.js --maxWorkers=2",
+      "expectRed": "one condition on its FIRST output"
+    },
+    {
+      "id": "ROL-18",
+      "mutant": "an indicator with no output starts a builder anyway",
+      "file": "app/src/pages/screener/indicatorScan/builderModel.js",
+      "from": "  if (!ind || !Array.isArray(ind.outputs) || !ind.outputs.length) return null",
+      "to": "  if (!ind) return null",
+      "rail": "cd app && npx vitest run src/pages/screener/indicatorScan/builderModel.start.test.js --maxWorkers=2",
+      "expectRed": "null until the indicators are known"
+    },
+    {
+      "id": "ROL-19",
+      "mutant": "the shell does not pass the indicator to the panel",
+      "file": "app/src/pages/screener/shell/ScannerShell.jsx",
+      "from": "                startDefId={scanPanelStart} returnFocusTo={scanPanelBtnRef}",
+      "to": "                returnFocusTo={scanPanelBtnRef}",
+      "rail": "cd app && npx vitest run src/pages/Screener.runOverAList.test.jsx --maxWorkers=2",
+      "expectRed": "the panel is open on it"
+    },
+    {
+      "id": "ROL-20",
+      "mutant": "the shell does not give the menu the door",
+      "file": "app/src/pages/screener/shell/ScannerShell.jsx",
+      "from": "              }} onScanWith={scanWithIndicator} />",
+      "to": "              }} />",
+      "rail": "cd app && npx vitest run src/pages/Screener.runOverAList.test.jsx --maxWorkers=2",
+      "expectRed": "the panel is open on it"
+    },
+    {
+      "id": "ROL-21",
+      "mutant": "the toolbar button reopens on the last handed-over indicator",
+      "file": "app/src/pages/screener/shell/ScannerShell.jsx",
+      "from": "onClick={() => { setScanPanelStart(null); setScanPanelOpen(true) }}>",
+      "to": "onClick={() => { setScanPanelOpen(true) }}>",
+      "rail": "cd app && npx vitest run src/pages/Screener.runOverAList.test.jsx --maxWorkers=2",
+      "expectRed": "opens the panel on NO indicator"
+    },
+    {
+      "id": "ROL-22",
+      "mutant": "the mounted flag is only ever cleared",
+      "file": "app/src/pages/screener/indicatorScan/IndicatorScanBuilder.jsx",
+      "from": "  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])",
+      "to": "  useEffect(() => () => { alive.current = false }, [])",
+      "rail": "cd app && npx vitest run src/pages/screener/indicatorScan/IndicatorScanBuilder.test.jsx --maxWorkers=2",
+      "expectRed": "double mount is polled and shown"
+    }
+  ]
+}

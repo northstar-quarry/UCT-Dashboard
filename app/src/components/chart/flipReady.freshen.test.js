@@ -1,0 +1,56 @@
+// @vitest-environment node
+// (2026-12-28, the press profile, design A) THE FRESHENER'S DOOR (flipReady.js setFlipFreshen / flipFreshenWould / flipFreshen):
+// one per member (the token its chart paints under), set by its useDoubleBuffer, asked by the group's decision.
+//   R1 no freshener: would is false and run is false (a member without a double buffer is never freshened)
+//   R2 would passes 'swap' and 'freshen' through and nothing else; run answers true only for a strict true
+//   R3 a throw in either is a no
+//   R4 null takes it away; a half-made api is not registered; a member that is no object is ignored
+import { describe, it, expect } from 'vitest'
+import { setFlipFreshen, flipFreshenWould, flipFreshen } from './flipReady'
+
+describe('flipReady: the freshener door', () => {
+  it('R1 no freshener registered: no', () => {
+    const m = {}
+    expect(flipFreshenWould(m, 'AAA')).toBe(false)
+    expect(flipFreshen(m, 'AAA')).toBe(false)
+    expect(flipFreshenWould(null, 'AAA')).toBe(false)
+    expect(flipFreshen(m, '')).toBe(false)
+  })
+
+  it('R2 would passes swap and freshen through, nothing else; run is true only for true', () => {
+    const m = {}
+    const asked = []
+    let answer = 'freshen'
+    let ran = true
+    setFlipFreshen(m, { would: (s) => { asked.push(`would ${s}`); return answer }, run: (s) => { asked.push(`run ${s}`); return ran } })
+    expect(flipFreshenWould(m, 'AAA')).toBe('freshen')
+    answer = 'swap'
+    expect(flipFreshenWould(m, 'AAA')).toBe('swap')
+    for (const other of [true, 'flip', 1, null, undefined, 'stale']) { answer = other; expect(flipFreshenWould(m, 'AAA'), String(other)).toBe(false) }
+    expect(asked.filter((a) => a.startsWith('run')), 'the question ran the freshen').toEqual([])
+    expect(flipFreshen(m, 'BBB')).toBe(true)
+    for (const other of [1, 'yes', null, undefined, false]) { ran = other; expect(flipFreshen(m, 'BBB'), String(other)).toBe(false) }
+    expect(asked.filter((a) => a.startsWith('run')).length).toBe(6)
+    expect(flipFreshenWould({}, 'AAA'), 'another member answered').toBe(false)
+  })
+
+  it('R3 a throw is a no', () => {
+    const m = {}
+    setFlipFreshen(m, { would: () => { throw new Error('x') }, run: () => { throw new Error('y') } })
+    expect(flipFreshenWould(m, 'AAA')).toBe(false)
+    expect(flipFreshen(m, 'AAA')).toBe(false)
+  })
+
+  it('R4 null takes it away; a half-made api is not registered', () => {
+    const m = {}
+    setFlipFreshen(m, { would: () => 'freshen', run: () => true })
+    expect(flipFreshenWould(m, 'AAA')).toBe('freshen')
+    setFlipFreshen(m, null)
+    expect(flipFreshenWould(m, 'AAA')).toBe(false)
+    expect(flipFreshen(m, 'AAA')).toBe(false)
+    setFlipFreshen(m, { would: () => 'freshen' })
+    expect(flipFreshenWould(m, 'AAA'), 'registered without a run').toBe(false)
+    setFlipFreshen('x', { would: () => 'freshen', run: () => true })
+    expect(flipFreshenWould('x', 'AAA')).toBe(false)
+  })
+})

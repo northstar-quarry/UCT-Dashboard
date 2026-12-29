@@ -31,6 +31,9 @@ describe('ColumnPicker', () => {
     fireEvent.change(screen.getByLabelText('Find a column'), { target: { value: 'pole' } })
     expect(screen.getByText('Pole%')).toBeInTheDocument()
     expect(screen.queryByText('Price')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Find a column'), { target: { value: 'pct pole' } })
+    expect(screen.getByText('Pole%')).toBeInTheDocument()
+    expect(screen.queryByText('Price')).toBeNull()
   })
 
   it('moving the SECOND visible item up never displaces ticker from position 0', () => {

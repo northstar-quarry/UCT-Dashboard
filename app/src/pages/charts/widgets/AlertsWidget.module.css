@@ -28,7 +28,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: var(--alerts-accent, var(--alerts-chrome-strong, var(--ut-gold, #dcbb5e)));
+  color: var(--alerts-accent, var(--alerts-chrome-strong, var(--text-bright)));
 }
 .title {
   font-weight: 700;
@@ -53,7 +53,7 @@
   border-radius: 5px;
 }
 .gearBtn:hover, .gearBtnActive {
-  color: var(--alerts-accent, var(--ut-gold, #dcbb5e));
+  color: var(--alerts-accent, var(--text-bright));
   background: var(--alerts-row-hover, color-mix(in srgb, var(--text) 6%, transparent));
 }
 
@@ -61,7 +61,9 @@
       the frame header already names the widget, so the inner title row folds away. ── */
 :global(.uct-frame) .bar { height: 0; padding: 0; border: none; z-index: 2; }
 
-:global(.uct-frame) .bar .titleWrap { position: absolute; right: 84px; top: 13px; }
+/* Live check 12-28: on the board the frame's title row already says Alerts; the old inner title showed through
+   the empty Expired tab and above the first row, so it is not drawn there at all. */
+:global(.uct-frame) .bar .titleWrap { display: none; }
 :global(.uct-frame) .bar .gearBtn { top: 8px; transform: none; width: 22px; height: 22px; padding: 0; border-radius: 6px; color: var(--widget-text, var(--text-muted)); }
 :global(.uct-frame) .bar .gearBtn:hover,
 :global(.uct-frame) .bar .gearBtnActive { color: var(--widget-text-strong, var(--text-bright)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }

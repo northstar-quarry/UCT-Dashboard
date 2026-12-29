@@ -29,15 +29,19 @@ export function isNumericColumn(key, types, columnDefs = COLUMN_DEFS) {
   return typeof columnDefs[key]?.heat === 'function'
 }
 
-// Offered in EVERY view, after the view's own columns: the two orderings a momentum trader asks of
-// any list. "Volume vs usual by now" (live in the session) and "distance to the pattern entry".
-// Neither is in most views, so a view-only menu could not rank by them. Still numeric-checked.
-export const ALWAYS_SORTABLE = ['rvol_live', 'pattern_entry_dist_pct']
+// Offered in EVERY view, after the view's own columns: the orderings a momentum trader asks of
+// any list. "Volume vs usual by now" (live in the session), "distance to the pattern entry", and "its group
+// today", which stands any list under its groups, the strongest first (itsGroup.js).
+// None is in most views, so a view-only menu could not rank by them. Offered once the server's own
+// filters name them, and still numeric-checked.
+export const ALWAYS_SORTABLE = ['rvol_live', 'pattern_entry_dist_pct', 'group_chg_1d']
+/** The way a column sorts when it is chosen: the most first, but a symbol from A and a place from the first. */
+export const firstWay = key => (key === 'ticker' || key === 'group_place_1d' ? 'asc' : 'desc')
 
 // The sort menu's keys, in order: the default sort, the current sort, the view's columns, then
 // ALWAYS_SORTABLE; each once and only when numeric. The default sort is always offered.
 export function sortableColumns({ meta, columns = [], sortKey = null, defaultKey, columnDefs = COLUMN_DEFS, always = ALWAYS_SORTABLE }) {
   const types = columnTypes(meta)
-  return [...new Set([defaultKey, ...(sortKey ? [sortKey] : []), ...(columns || []), ...(always || [])])]
+  return [...new Set([defaultKey, ...(sortKey ? [sortKey] : []), ...(columns || []), ...(always || []).filter(k => types.has(k))])]
     .filter(k => k && (k === defaultKey || isNumericColumn(k, types, columnDefs)))
 }

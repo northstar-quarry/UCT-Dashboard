@@ -62,6 +62,7 @@ import time
 from collections import OrderedDict
 from typing import Optional
 
+from api.services.research import options_log_kept
 from api.services.research import options_screener as osc
 
 #: The most rows one answer carries (the panel draws fewer at first). The rest are counted.
@@ -70,6 +71,9 @@ MAX_ROWS = 50
 #: 2026-11-23): live, a request waited the full 2 seconds and then said `computing` anyway (mirroring a screen
 #: file takes far longer); the panel asks again every 5 seconds.
 WAIT_S = 0.0
+#: Unless both files are on the volume already (`options_log_kept`): then the build fetches nothing and takes milliseconds,
+#: so it is waited for. The first answer after a restart is the answer, and so is the first one of a new session.
+KEPT_WAIT_S = 2.0
 #: How long the held pair is served before the listing is looked at again (in the background).
 RECHECK_S = 600.0
 #: After a failed build, how long requests are told so before another build is tried.
@@ -220,7 +224,7 @@ def _build_bg(store, done: threading.Event) -> None:
 
 def _pair(store, wait_s: float) -> dict:
     """The held pair; `computing` while the first build runs; `unavailable` after a failed one.
-    Starts at most ONE background build, and only when nothing fresh is held."""
+    Starts at most ONE background build, and only when nothing fresh is held (`KEPT_WAIT_S`: when it is waited for)."""
     global _inflight, builds_started
     now = time.monotonic()
     with _lock:
@@ -233,12 +237,15 @@ def _pair(store, wait_s: float) -> dict:
             threading.Thread(target=_build_bg, args=(store, _inflight), daemon=True,
                              name="options-oi-change").start()
         waiting = _inflight
-    if held is not None:
+    if held is not None and (fresh or failed is not None):
+        return held
+    here = store is None and options_log_kept.store() is not None
+    if held is not None and not here:
         return held                       # the last pair keeps answering while the listing is re-read
     if failed is not None:
         return {"status": "unavailable", "error": failed[1]}
     if waiting is not None:
-        waiting.wait(wait_s)
+        waiting.wait(max(wait_s, KEPT_WAIT_S) if here else wait_s)
     with _lock:
         if _held is not None:
             return _held

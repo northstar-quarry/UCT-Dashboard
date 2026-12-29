@@ -56,14 +56,20 @@ export function columnsForScreen(spec, meta) {
   return [...own, ...FILLERS.filter(k => !own.includes(k)).slice(0, Math.max(0, FULL - own.length))]
 }
 
+// A heading is short ("S50/S200", "E10↑"), so its tip says the name, then what it means.
+const tipOf = (key, def, filter) => {
+  const name = plainColumnLabel(key) || filter?.label || def.label
+  return [name === def.label ? null : name, def.desc || filter?.description].filter(Boolean).join('. ') || undefined
+}
+
 /** What is drawn: [{ key, label, title, text }]. `text` columns read from the left, numbers from the right. */
 export function describeColumns(keys, meta, rows = []) {
-  const types = columnTypes(meta)
+  const types = columnTypes(meta), filters = new Map((meta?.filters || []).map(f => [f.key, f]))
   return keys.map(key => {
     const def = COLUMN_DEFS[key]
     const type = types.get(key)
     const sample = type || def.heat ? null : rows.find(r => r[key] != null)?.[key]
-    return { key, label: def.label, title: def.desc || undefined, text: type === 'enum' || def.cell === 'tag' || key === 'company' || typeof sample === 'string' }
+    return { key, label: def.label, title: tipOf(key, def, filters.get(key)), text: type === 'enum' || def.cell === 'tag' || key === 'company' || typeof sample === 'string' }
   })
 }
 
@@ -104,7 +110,7 @@ export function columnGroups(meta, chosen = []) {
   const seen = new Set()
   const take = key => { const k = shownAs(key); if (!k || seen.has(k) || hidden.has(k)) return []; seen.add(k); return [k] }
   const names = new Map((meta?.filters || []).map(f => [shownAs(f.key), f.label]))
-  const named = k => ({ key: k, label: plainColumnLabel(k) || names.get(k) || COLUMN_DEFS[k].label, also: [names.get(k), COLUMN_DEFS[k].label].filter(Boolean).join(' ') })
+  const named = k => ({ key: k, label: plainColumnLabel(k) || names.get(k) || COLUMN_DEFS[k].label, also: [names.get(k), COLUMN_DEFS[k].label, k].filter(Boolean).join(' ') })
   const byCat = (meta?.categories || []).map(c => ({ key: c.key, label: c.label,
     columns: (meta.filters || []).filter(f => f.category === c.key).flatMap(f => take(f.key)).map(named) }))
   const rest = ['company', ...(meta?.views || []).flatMap(v => v.columns), ...chosen].flatMap(take).map(named)

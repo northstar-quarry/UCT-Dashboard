@@ -163,6 +163,7 @@ def process(raw: dict, *, stats: Counter | None = None) -> int | None:
         "is_primary": True,
         "reject_reason": reject or "",
         "raw_ref": raw.get("lane") or "",
+        "clock": raw.get("clock") or "",
     }
 
     nid = store.upsert(item, links)
@@ -329,7 +330,8 @@ def run_fmp_cycle(*, budget: int | None = None) -> dict[str, Any]:
     b = fmp_news.RequestBudget(budget or POLL_BUDGET, "fmp-poll")
     stats: Counter = Counter()
     result: dict[str, Any] = {"mode": "", "items": 0, "requests": 0}
-    since = datetime.now(timezone.utc) - timedelta(hours=6)
+    # Two hours: what the "6 hours" here really were while FMP's New York times were read as UTC, so a poll costs the same.
+    since = datetime.now(timezone.utc) - timedelta(hours=2)
 
     support = fmp_news.probe_latest(b)
     result["latest_support"] = support
@@ -739,6 +741,10 @@ def fmp_every_s() -> float:
 def fmp_poll() -> str:
     """One scheduled FMP cycle, the ONE body both processes run. Never raises; returns what it did."""
     try:
+        from api.services.news import clock_repair
+        fixed = clock_repair.step()
+        if fixed != "done":
+            print(f"[news] story times: {fixed}", flush=True)
         res = run_fmp_cycle()
         line = f"mode={res.get('mode')} items={res.get('items')} req={res.get('requests')}"
         print(f"[news] fmp cycle {line}", flush=True)

@@ -87,6 +87,17 @@ test('a narrow list gives up whole columns, never the one it is sorted by', () =
   const left = (...a) => columnsThatFit(columns, ...a).map(c => c.key).join('')
   expect([left(250), left(249), left(200, 'c'), left(199), left(10), left(10, 'b')]).toEqual(['abcd', 'abd', 'acd', 'ad', 'ad', 'abd'])
 })
+test('the first column has what its longest name takes, before any column that can go', () => {
+  const columns = [{ key: 'a', width: 100 }, { key: 'b', width: 50, spare: 2 }, { key: 'c', width: 50, spare: 1 }, { key: 'd', width: 50 }]
+  const wide = (room, name) => columnsThatFit(columns, room, null, name).map(c => `${c.key}${c.width}`).join(' ')
+  expect([wide(250, 100), wide(250, 107), wide(170, 120), wide(10, 130)]).toEqual(['a100 b50 c50 d50', 'a107 b50 d50', 'a120 d50', 'a130 d50'])
+  expect(columns[0].width).toBe(100) // the widget's own columns are everyone's
+})
+test('what is left takes the least it can do with, and only where the list would have to be scrolled sideways', () => {
+  const columns = [{ key: 'a', width: 100, least: 88 }, { key: 'b', width: 50, spare: 1 }, { key: 'c', width: 60 }]
+  const wide = room => columnsThatFit(columns, room).map(c => `${c.key}${c.width}`).join(' ')
+  expect([wide(210), wide(160), wide(159), wide(10)]).toEqual(['a100 b50 c60', 'a100 c60', 'a88 c60', 'a88 c60'])
+})
 
 describe('what a widget is set to', () => {
   test('is only what it knows', () => {

@@ -206,16 +206,22 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0, starved: 0, plain: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0, showSync: 0, starved: 0, plain: 0, late: 0, showSyncWhy: {} }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
  *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`;
  *  (2026-12-14) catch-up transitions that `starved` (HIDDEN_CATCHUP_STARVE_MS) and catch-ups committed `plain`ly
- *  (useBarSnapshot counts both through `noteHiddenCatchUp`). */
-export function hiddenFeedStats() { return { ..._hiddenFeed } }
-/** (useBarSnapshot) a hidden catch-up's transition starved ('starved') or a catch-up was committed plainly ('plain'). */
-export function noteHiddenCatchUp(kind) { if (kind === 'starved' || kind === 'plain') _hiddenFeed[kind] += 1 }
-export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hiddenFeed)) _hiddenFeed[k] = 0 }
+ *  (useBarSnapshot counts both through `noteHiddenCatchUp`); (2026-12-28) shows whose catch-up waited for the paint
+ *  because only the answer stamps had moved (`late`: useBarSnapshot ANSWER_STAMP_FIELDS), and, for the ones that ran in the
+ *  show's own task (`showSync`), what kept them there (`showSyncWhy`: 'bars' = the bars were not proved the store's, else
+ *  the first compared snapshot field that moved). */
+export function hiddenFeedStats() { return { ..._hiddenFeed, showSyncWhy: { ..._hiddenFeed.showSyncWhy } } }
+/** (useBarSnapshot) a hidden catch-up's transition starved ('starved'), a catch-up was committed plainly ('plain'), or a
+ *  show's catch-up waited for the paint on the answer stamps alone ('late'). */
+export function noteHiddenCatchUp(kind) { if (kind === 'starved' || kind === 'plain' || kind === 'late') _hiddenFeed[kind] += 1 }
+/** (useBarSnapshot, the show below) why a show caught its layer up in its own task: counted by reason. */
+export function noteShowSyncWhy(why) { const k = String(why || 'unknown'); _hiddenFeed.showSyncWhy[k] = (_hiddenFeed.showSyncWhy[k] || 0) + 1 }
+export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hiddenFeed)) _hiddenFeed[k] = k === 'showSyncWhy' ? {} : 0 }
 
 // ─── ⭐⭐ (2026-12-14, the low-end rig: CPU 4.2x, arrow presses refused 'stale' on 38 of 67, the normal PC on 1 of 83, the
 // same tickers, 1.1-2.5 s after the last paint) THIS PAGE'S MAIN THREAD STARVES TRANSITIONS ─────────────────────────────
@@ -562,6 +568,8 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (same) { deferCatchUp(); return }
     // (2026-12-13, diagnostics: the rig reads it beside a slow flip's handler time) a show that catches up IN its own task
     _hiddenFeed.showSync += 1
+    // (2026-12-28) ...and why: the bars were not proved the store's (the fields that moved are counted by `sameAsShown`)
+    if (vis.showsCurrent !== true) noteShowSyncWhy('bars')
     catchUp()
   })
   const forward = cb

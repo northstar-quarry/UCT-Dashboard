@@ -102,6 +102,22 @@ describe('F1b the views (review of #2922, F1; the typed-Enter dry run)', () => {
     expect(mirrorFrameFor(pinned(160), { ...pinned(160), plotWidthPx: 400, pinReserve: 0 })).toEqual(frameOf(146.4, -13.6))   // gap 34/400
     expect(mirrorFrameFor(pinned(80), { ...pinned(160, 1), pinReserve: 0 })).toEqual(frameOf(76, -4))   // a new width: the chart's reserve, not the read-back
   })
+  it('RESTATE (the press freshener): the frame is given even when the chart reads as there; never when the pin is not known or nothing may be moved', () => {
+    const R = { restate: true }
+    expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 1 }, R)).toEqual(frameOf(151, -9))
+    expect(mirrorFrameFor(pinned(160), { ...pinned(160), pinReserve: 0 }, R)).toEqual(frameOf(152, -8))
+    expect(mirrorFrameFor(pinned(160), { ...pinned(160), pinReserve: 0, frame: { fromRight: 151.6, toRight: -8.4, locked: false } }, R)).toEqual(frameOf(152, -8))
+    // (a frame it gives anyway is the same frame)
+    expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 0 }, R)).toEqual(frameOf(152, -8))
+    expect(mirrorFrameFor(pinned(80), { ...pinned(160, 1), pinReserve: 0 }, R)).toEqual(frameOf(76, -4))
+    // the pin not known, or nothing that may be moved: null, as without it
+    expect(mirrorFrameFor(pinned(160), pinned(160, 1), R)).toBe(null)
+    expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 0, plotWidthPx: null }, R)).toBe(null)
+    expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 0, priceAuto: false }, R)).toBe(null)
+    expect(mirrorFrameFor(pinned(160, 0, { replay: { mode: true } }), { ...pinned(160, 1), pinReserve: 0 }, R)).toBe(null)
+    // CONTROL: without it the chart that reads at its pin is left alone
+    expect(mirrorFrameFor(pinned(160), { ...pinned(160), pinReserve: 0 })).toBe(null)
+  })
   it('on its own pin, within half a bar of it, no pin to read, or nothing that may be moved: null', () => {
     expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 1 })).toBe(null)
     expect(mirrorFrameFor(pinned(160), { ...pinned(160), pinReserve: 0, frame: { fromRight: 151.6, toRight: -8.4, locked: false } })).toBe(null)
@@ -187,6 +203,7 @@ describe('F5 the view MODE (owner, 2026-11-27: instant scanning zoomed out 2014-
     const at = (fromRight, toRight, l, replayLock = null) => ({ fromRight: expect.closeTo(fromRight, 6), toRight: expect.closeTo(toRight, 6), activeRange: null, locked: !!l, lock: l, replayLock })
     expect(mirrorFrameFor(locked(atLock), meta({ fromRight: 152, toRight: -8 }), D)).toEqual(at(2850, -150, lock))
     expect(mirrorFrameFor(locked(atLock), locked(atLock), D)).toBe(null)
+    expect(mirrorFrameFor(locked(atLock), locked(atLock), { ...D, restate: true }), 'restated: the lock frame even when the chart reads at it').toEqual(at(2850, -150, lock))
     expect(mirrorFrameFor(meta({ fromRight: 152, toRight: -8 }), locked(atLock), D)).toEqual(at(152, -8, null))   // the front's lock was reset: the pin, unlocked
     const rl = { barsFromRight: 1, width: 120 }
     expect(mirrorFrameFor(meta({ fromRight: 300, toRight: 180 }, { replayLock: rl }), meta({ fromRight: 152, toRight: -8 }), D)).toEqual(at(120, 0, null, rl))

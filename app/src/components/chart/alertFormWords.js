@@ -36,3 +36,14 @@ export function alertSetLine({ name, condition, threshold = null, sym, tf }) {
   const rule = [String(name || '').trim(), String(condition || '').trim()].filter(Boolean).join(' ')
   return `Alert set: ${rule}${level} on ${sym}, ${tf} bars.`
 }
+
+/**
+ * (2026-12-29) What the form calls one of an indicator's settings: the name the catalog serves for it
+ * (`input_labels`, a member's own indicator: the settings panel's "Length"), else its key, as every builtin has it.
+ * @param {{input_labels?: Record<string, string>}|null|undefined} plotEntry  the served plot
+ * @param {string} key
+ */
+export function settingName(plotEntry, key) {
+  const said = plotEntry && plotEntry.input_labels ? plotEntry.input_labels[key] : null
+  return typeof said === 'string' && said.trim() ? said.trim() : key
+}

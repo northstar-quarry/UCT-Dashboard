@@ -7,6 +7,7 @@ import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
+import DateLoadingNote from './chart/DateLoadingNote'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
@@ -8279,6 +8280,10 @@ function StockChartBody({
       },
       openAlerts: (initialFor = null) => {
         try { return toolbarRef.current?.openAlerts?.(initialFor) ?? false } catch { return false }
+      },
+      // (2026-12-29) the same form on one of the member's saved indicators, by its id (its row in Your indicators)
+      openAlertsOnDefinition: (defId) => {
+        try { return toolbarRef.current?.openAlertsOnDefinition?.(defId) ?? false } catch { return false }
       },
       // Chart snapshot as a PNG blob — the same takeScreenshot() recipe the bar
       // context menu's "Save to Notebook" path uses (LWC canvases only; DOM
@@ -22775,6 +22780,12 @@ function StockChartBody({
             ? `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}. ${sym}'s current listing began ${_mdy(_firstTradeDate)}; shown: earlier rows under the symbol, to ${_mdy(_gapBar.t)}`
             : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
         </div>
+      )}
+      {/* (2026-12-28) a date whose bars are not in hand after 200 ms says so, over the chart it leaves; then the loading cover */}
+      {_tfSwitchHold && _anchorBox && !showSkeleton && (
+        <DateLoadingNote key={`${sym}|${resolvedTf}|${anchorDate}`} className={styles.replayBadge}>
+          {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
+        </DateLoadingNote>
       )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
         // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
