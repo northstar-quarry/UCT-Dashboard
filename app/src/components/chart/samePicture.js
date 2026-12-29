@@ -134,7 +134,7 @@ export function samePictureRefusal(report, now, need) {
   if (now.length > SAME_PICTURE_MAX || drawn.length > SAME_PICTURE_MAX) return 'long'
   const w = samePictureWalk(now, drawn, report.tf)
   if (w.end === 'whole') return w.n > 0 ? null : 'bars'
-  if (w.n < Math.max(need, 2 * (sessionRows(report.tf, 'rth') || 0))) return w.end === 'older' ? 'short' : w.end
+  if (w.n < need) return w.end === 'older' ? 'short' : w.end
   if (report.rowsBack > w.n - need + VIEW_LOOKBACK_ROWS) return 'reach'
   return w.gold ? 'gold' : null
 }
