@@ -25,15 +25,10 @@
     cursor: pointer;
   }
 }
-/* The rows of the sheet in two groups: ways to start a note, then what is not a note. */
+/* The rows of the sheet: ways to start a note. */
 .group {
   display: flex;
   flex-direction: column;
-}
-.group + .group {
-  margin-top: var(--space-sm);
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--set-line);
 }
 .row {
   display: flex;

@@ -4823,27 +4823,24 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 if c_ is not None:
                     c_.close()
 
-    # ── discover.plus-ask-390 (390) ────────────────────────────────────────────────────────────────
-    # Simplify pass 2 (A8 and its fix round; review check a). From an open note, the floating "+" > "Ask your Notebook"
-    # goes to the notes list with the Notebook's Ask open and focus in its question field, in one press; closing Ask
-    # hands focus back to the "+" ("Add to your notebook").
+    # ── discover.ask-390 (390) ────────────────────────────────────────────────────────────────
+    # The phone's door to the Notebook's own Ask is a row of the list's "…" ("Ask your Notebook"; the "+" only adds since
+    # 2026-12-28). One press opens Ask with focus in its question field; closing Ask hands focus back to the "…".
     ACTIVE_JS = r"""() => { const a = document.activeElement; if (!a) return null;
       return { tag: a.tagName.toLowerCase(), label: a.getAttribute('aria-label'), placeholder: a.getAttribute('placeholder'),
-               plus: a.hasAttribute('data-notebook-plus') } }"""
+               more: a.getAttribute('aria-label') === 'Options for the Notebook' } }"""
 
-    def d_plus_ask_390():
+    def d_ask_390():
         cP, emailP, meP, iP, pP = new_member("c2pak", "390")
         try:
-            st, body = C.api(cP, iP, "POST", base, "/api/j2/notes", {"title": "A note to ask from", "bodyJson": TEXT_DOC})
-            nid = ((body or {}).get("note") or body or {}).get("id") if isinstance(body, dict) else None
+            C.api(cP, iP, "POST", base, "/api/j2/notes", {"title": "A note to ask about", "bodyJson": TEXT_DOC})
             at(pP, base, "/journal/notebook", first_run=True)
-            at(pP, base, f"/journal/notebook?note={nid}", ".ProseMirror")
-            plus = pP.locator("[data-notebook-plus]").filter(visible=True)
-            shown = C.vis_loc(plus, 15000)
-            row = pP.get_by_role("button", name="Ask your Notebook", exact=True)
+            more = pP.get_by_role("button", name="Options for the Notebook", exact=True).filter(visible=True)
+            shown = C.vis_loc(more, 15000)
+            row = pP.get_by_role("menuitem", name="Ask your Notebook", exact=True)
             focus_in, url_after, ask_open, focus_back, err = None, None, False, None, None
             try:
-                C.press_through(pP, plus.first)
+                C.press_through(pP, more.first)
                 row.first.wait_for(state="visible", timeout=10000)
                 row.first.click()
                 field = pP.locator('[placeholder^="What have I written about"]').filter(visible=True)
@@ -4851,16 +4848,16 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                 pP.wait_for_timeout(1200)
                 focus_in = pP.evaluate(ACTIVE_JS)
                 url_after = pP.url.split(base)[-1]
-                pP.get_by_role("button", name="Close Ask", exact=True).filter(visible=True).first.click(timeout=8000)
+                pP.get_by_role("button", name="Close AI", exact=True).filter(visible=True).first.click(timeout=8000)
                 pP.wait_for_timeout(800)
                 focus_back = pP.evaluate(ACTIVE_JS)
             except Exception as e:  # noqa: BLE001
                 err = str(e)[:300]
             on_list = bool(url_after) and "note=" not in url_after and "/journal/notebook" in url_after
             in_field = bool(focus_in) and (focus_in.get("placeholder") or "").startswith("What have I written about")
-            C.step(pP, iP, "discover.plus-ask-390", "390 px, from an open note: + > Ask your Notebook lands on the notes list with Ask open and focus in its field; closing Ask returns focus to +",
-                   "PASS" if shown and ask_open and on_list and in_field and (focus_back or {}).get("plus") else "FAIL",
-                   plus_shown=shown, ask_open=ask_open, url_after=url_after, focus_after_press=focus_in,
+            C.step(pP, iP, "discover.ask-390", "390 px: the list's … > Ask your Notebook opens Ask with focus in its field; closing Ask returns focus to the …",
+                   "PASS" if shown and ask_open and on_list and in_field and (focus_back or {}).get("more") else "FAIL",
+                   more_shown=shown, ask_open=ask_open, url_after=url_after, focus_after_press=focus_in,
                    focus_after_close=focus_back, reach_error=err)
         finally:
             cP.close()
@@ -4947,7 +4944,7 @@ def run_c2(C, browser, admin, base, fs, data_dir, only) -> None:
                  ("daily-brief", d_daily_brief), ("more-views", d_more_views), ("note-second-views", d_note_second_views),
                  # Pass 2 final fix, part 2: the recap door with a daily template on a day with no note (I1, row b).
                  ("recap-template", d_recap_template),
-                 ("plus-ask-390", d_plus_ask_390), ("insert-palette", d_insert_palette))
+                 ("ask-390", d_ask_390), ("insert-palette", d_insert_palette))
         for name, fn in doors:
             HOLD.clear()
             try:

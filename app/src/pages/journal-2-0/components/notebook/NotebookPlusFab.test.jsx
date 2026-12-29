@@ -1,17 +1,15 @@
 // S12 + VIS-4 (audit 2026-11-05, M9): ONE floating "+" on a phone's Notebook, with a Sheet of quick doors, replacing
 // the five floating buttons (the Compass orb and its Train Me, paperclip and agent menu, and the Help "?") on
-// Notebook routes only. Fix round 1: the sheet is its own chunk (NotebookPlusSheet, fetched on first open); the Help
-// row opens the Help & Feedback menu; the orb's "in a call" attribute is pinned by a RENDERED test
-// (FloatingOrb.coachmark.test.jsx). ⛔ jsdom lays nothing out: the phone-only drawing is pinned on the stylesheets.
+// Notebook routes only. Fix round 1: the sheet is its own chunk (NotebookPlusSheet, fetched on first open); the orb's
+// "in a call" attribute is pinned by a RENDERED test (FloatingOrb.coachmark.test.jsx). ⛔ jsdom lays nothing out: the phone-only drawing is pinned on the stylesheets.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { useRef, useState } from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import NotebookPlusFab, { NOTEBOOK_ROUTE_ATTR } from './NotebookPlusFab'
 import NotebookPlusSheet from './NotebookPlusSheet'
-import { OPEN_FEEDBACK_EVENT } from '../../../../components/feedbackDoor'
 
 afterEach(cleanup)
 function Where() { const l = useLocation(); return <output data-testid="where">{l.pathname}</output> }
@@ -31,41 +29,29 @@ const mount = (props = {}) => render(
 const open = () => { fireEvent.click(screen.getByRole('button', { name: 'Add to your notebook' })); return screen.getByRole('dialog', { name: 'Add' }) }
 
 describe('the floating "+"', () => {
-  it('opens a sheet of the ways to add a note, then Ask your Notebook and Help & feedback (every gate on)', () => {
-    mount({ onVoiceNote: vi.fn(), onPhoto: vi.fn(), onMoreWays: vi.fn(), onAskNotebook: vi.fn() })
+  it('opens a sheet of the ways to add a note, and of nothing else (every gate on)', () => {
+    mount({ onVoiceNote: vi.fn(), onPhoto: vi.fn(), onMoreWays: vi.fn() })
     const sheet = open()
     expect(screen.getByRole('button', { name: 'Add to your notebook' })).toHaveAttribute('aria-expanded', 'true')
-    for (const name of ['Quick note', 'Voice note', 'Ask your Notebook', 'Help & feedback']) {
+    for (const name of ['Quick note', 'Voice note', 'More ways to start']) {
       expect(within(sheet).getByRole('button', { name })).toBeTruthy()
     }
     expect(within(sheet).getByLabelText('Photo / chart screenshot')).toHaveAttribute('type', 'file')
-    // Task 1 fix round 1: the rows, exactly and in order, so an "Ask AI" row (the Compass door this replaced) cannot
-    // come back beside the new one unseen.
+    // The rows, exactly and in order: asking and Help have their doors in the menus of the page (2026-12-28).
     const groups = [...sheet.querySelectorAll('[class*="group"]')]
       .map((g) => [...g.querySelectorAll('button, label')].map((el) => el.textContent.trim()))
     expect(groups).toEqual([
       ['Quick note', 'Voice note', 'Photo / chart screenshot', 'More ways to start'],
-      ['Ask your Notebook', 'Help & feedback'],
     ])
   })
 
-  // Simplify pass 2 (A8): the row was "Ask AI" and opened Compass (the voice coach page). It is the Notebook's own
-  // Ask now, the same door as the list's More row "Ask your Notebook", and it never leaves the Notebook.
-  it('each row runs its door: Quick note creates, Ask your Notebook opens the Notebook\'s Ask, Help opens the Help & Feedback menu', async () => {
+  it('Quick note creates a note, on this page, and the sheet closes', () => {
     const onQuickNote = vi.fn()
-    const onAskNotebook = vi.fn()
-    const feedback = vi.fn()
-    window.addEventListener(OPEN_FEEDBACK_EVENT, feedback)
-    mount({ onQuickNote, onAskNotebook })
+    mount({ onQuickNote })
     fireEvent.click(within(open()).getByRole('button', { name: 'Quick note' }))
     expect(onQuickNote).toHaveBeenCalledTimes(1)
-    fireEvent.click(within(open()).getByRole('button', { name: 'Ask your Notebook' }))
-    expect(onAskNotebook).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId('where').textContent).toBe('/journal/notebook')
     expect(screen.queryByRole('dialog', { name: 'Add' })).toBeNull()
-    fireEvent.click(within(open()).getByRole('button', { name: 'Help & feedback' }))
-    await waitFor(() => expect(feedback).toHaveBeenCalledTimes(1))   // on the next frame (fix round 2, N2)
-    window.removeEventListener(OPEN_FEEDBACK_EVENT, feedback)
   })
 
   it('More ways to start opens the New note window, and the sheet is gone first', () => {
@@ -91,9 +77,9 @@ describe('the floating "+"', () => {
     mount()
     const sheet = open()
     expect(within(sheet).queryByRole('button', { name: 'Voice note' })).toBeNull()
-    expect(within(sheet).queryByRole('button', { name: 'Ask your Notebook' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'More ways to start' })).toBeNull()
     expect(within(sheet).queryByLabelText('Photo / chart screenshot')).toBeNull()
-    expect(within(sheet).getByRole('button', { name: 'Help & feedback' })).toBeTruthy()
+    expect(within(sheet).getByRole('button', { name: 'Quick note' })).toBeTruthy()
   })
 
   it('marks <html> while the Notebook is on screen, and clears it after', () => {
@@ -120,7 +106,7 @@ describe('the stylesheets: phone-only, and the five floating buttons give way on
       .toMatch(/@media \(max-width: 640px\) \{\s*:global\(html\[data-notebook-route\]\) \.orbCluster:not\(\[data-in-session\]\) \{\s*display: none;/)
   })
   // Release 2 of Help (2026-12-23): the corner Help "?" is deleted on every page, so it has nothing left to give
-  // way with. The "+" sheet's "Help & feedback" row (above) still opens the Help menu.
+  // way with. Help is a row of the Journal's own "…" (JournalLayout.jsx).
   it('the Help "?" is gone: no stylesheet of it is left', () => {
     expect(() => css('components/FeedbackWidget.module.css')).toThrow(/ENOENT/)
     expect(() => css('components/voice/FloatingOrb.module.css')).not.toThrow()   // CONTROL: the probe reads the tree

@@ -1,18 +1,16 @@
 // S12 (audit 2026-11-05, M9): the phone Notebook's "+" sheet -- Quick note · Voice note · Photo / chart screenshot ·
-// Ask your Notebook · Help & feedback. Fetched on its FIRST open (NotebookTab's `lazyDialog`), so the Notebook's first
-// open pays only for the button (NotebookPlusFab.jsx). ⛔ Each row runs a door that already exists; a door whose gate
-// is off is absent, never a row that opens nothing.
-// Simplify pass 2 (A8): the Ask row was "Ask AI" and went to Compass (the voice coach page). It is the Notebook's own
-// Ask now: `onAskNotebook` is the SAME handler as the list ⋯ row "Ask your Notebook" (NotebookTab passes it only for a
-// paid member, the row's old gate), so there is one way to open that section, not two.
+// More ways to start. Fetched on its FIRST open (NotebookTab's `lazyDialog`), so the Notebook's first open pays only for
+// the button (NotebookPlusFab.jsx). ⛔ Each row runs a door that already exists; a door whose gate is off is absent,
+// never a row that opens nothing.
+// It only ADDS (2026-12-28): asking is a row of the list's "…" and the AI button of an open note, Help a row of the
+// Journal's own "…". Each of them stood here a second time.
 import Sheet from '../../../../components/mobile/Sheet'
 import UIcon from '../../../../components/ui/UIcon'
-import { openFeedback } from '../../../../components/feedbackDoor'
 import { trackMenuRow } from '../../lib/notebookTelemetry'
 import styles from './NotebookPlusFab.module.css'
 
 export default function NotebookPlusSheet({ open, onClose, returnFocusTo, onQuickNote, onVoiceNote = null, onPhoto = null,
-  onMoreWays = null, onAskNotebook = null, busy = false }) {
+  onMoreWays = null, busy = false }) {
   const setOpen = (v) => { if (!v) onClose() }
   const rows = [
     { key: 'note', label: 'Quick note', icon: 'edit', run: onQuickNote, disabled: busy, row: 'quick_note' },
@@ -20,13 +18,6 @@ export default function NotebookPlusSheet({ open, onClose, returnFocusTo, onQuic
     onPhoto && { key: 'photo', label: 'Photo / chart screenshot', icon: 'camera', row: 'photo' },
     // The New note window: a note type, a template, an import, a review draft.
     onMoreWays && { key: 'more', label: 'More ways to start', icon: 'library', run: onMoreWays, disabled: busy, row: 'template' },
-    onAskNotebook && { key: 'ask', label: 'Ask your Notebook', icon: 'sparkle', run: onAskNotebook, row: 'ask_notebook', apart: true },
-    // Review Minor 8: the Help "?" is not drawn on the phone Notebook, so this row opens ITS menu (Send Feedback,
-    // Submit a ticket) through the widget's own door -- not a second form.
-    {
-      key: 'help', label: 'Help & feedback', icon: 'info', run: () => openFeedback('menu', returnFocusTo?.current || null),
-      row: 'help', apart: true,
-    },
   ].filter(Boolean)
   // Follow-up A: each row counts once as `menu_row_used` ('plus_sheet') by the id written on it above.
   const choose = (r) => () => { trackMenuRow('plus_sheet', r.row); setOpen(false); r.run?.() }
@@ -53,8 +44,7 @@ export default function NotebookPlusSheet({ open, onClose, returnFocusTo, onQuic
 
   return (
     <Sheet open={open} onClose={onClose} title="Add" labelledByTitle variant="bottom-sheet" returnFocusTo={returnFocusTo}>
-      <div className={styles.group}>{rows.filter((r) => !r.apart).map(draw)}</div>
-      <div className={styles.group}>{rows.filter((r) => r.apart).map(draw)}</div>
+      <div className={styles.group}>{rows.map(draw)}</div>
     </Sheet>
   )
 }

@@ -162,56 +162,22 @@ describe('D2: "Ask your Notebook" is the touch tier\'s door; the toolbar AI is d
     expect(ask.className).not.toContain(styles.phoneOnlyItem)
   })
 
-  // Simplify pass 2 (A8): the phone "+" sheet's row is the same door: "Ask your Notebook" opens the Notebook's own Ask
-  // (it was "Ask AI" and went to Compass, the voice coach page).
-  // Task 1 fix round 1 (item 1): the "+" is drawn on every Notebook view on a phone, but the Ask section only with the
-  // notes list. From a note or the Daily brief the row goes to the list first (the panel's "All notes" action) and
-  // opens Ask there, in ONE press, with focus in the question field; it never opens a section nobody can see.
-  const plusSheet = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Add to your notebook' }))
-    return screen.findByRole('dialog', { name: 'Add' }, { timeout: 5000 })
-  }
+  // The phone "+" only adds (2026-12-28): asking stood there a second time.
   const askWindow = () => screen.getByRole('dialog', { name: 'AI' })
   const readsAll = 'Reads all your notes, their files and your saved passages.'
-  it.each([
-    ['the notes list', '/journal/notebook?view=all'],
-    ['an open note', '/journal/notebook?note=n1'],
-    ['the Daily brief', '/journal/notebook?view=today'],
-  ])('the "+" sheet\'s "Ask your Notebook" from %s: one press shows the list with Ask open and focused', async (_, route) => {
-    await renderTab([], route)
-    expect(screen.queryByTestId('ai-reads')).toBeNull()
-    const sheet = await plusSheet()
-    // the rows, exactly: no "Ask AI" (the Compass row this replaced) can come back unseen
-    expect(within(sheet).getAllByRole('button').map((b) => b.textContent.trim()))
-      .toEqual(expect.arrayContaining(['Quick note', 'Ask your Notebook', 'Help & feedback']))
-    expect(within(sheet).queryByText(/Ask AI/)).toBeNull()
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Ask your Notebook' }))
-    expect(await screen.findByTestId('ai-reads', {}, { timeout: 5000 })).toHaveTextContent(readsAll)
-    expect(bar()).toBeTruthy()                                   // the notes list is what is shown
-    expect(document.querySelector('[data-today-home]')).toBeNull()
-    expect(askWindow()).toBeTruthy()
-    await waitFor(() => {
-      expect(askWindow().contains(document.activeElement)).toBe(true)
-      expect(document.activeElement.tagName).toMatch(/^(INPUT|TEXTAREA)$/)
-    }, { timeout: 5000 })
-  })
-
-  // Task 1 fix round 1 (item 2): the sheet's row is gone when Ask closes, so focus goes back to the "+" itself.
-  it('opened from the "+", closing Ask puts focus back on "Add to your notebook"', async () => {
+  it('the "+" sheet has no second door to it, and none to Help', async () => {
     await renderTab()
-    fireEvent.click(within(await plusSheet()).getByRole('button', { name: 'Ask your Notebook' }))
-    await screen.findByTestId('ai-reads', {}, { timeout: 5000 })
-    await waitFor(() => expect(askWindow().contains(document.activeElement)).toBe(true), { timeout: 5000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Close AI' }))
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Ask your Notebook' })).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add to your notebook' })))
+    fireEvent.click(screen.getByRole('button', { name: 'Add to your notebook' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Add' }, { timeout: 5000 })
+    expect(within(sheet).getByRole('button', { name: 'Quick note' })).toBeTruthy()
+    expect(within(sheet).queryByText(/Ask|Help/)).toBeNull()
   })
 
   it('opened from the "…" row, closing Ask puts focus back on the "…"', async () => {
     await renderTab()
     const more = moreBtn()
     fireEvent.click(within(openMore()).getByRole('menuitem', { name: 'Ask your Notebook' }))
-    await screen.findByTestId('ai-reads', {}, { timeout: 5000 })
+    expect(await screen.findByTestId('ai-reads', {}, { timeout: 5000 })).toHaveTextContent(readsAll)
     await waitFor(() => expect(askWindow().contains(document.activeElement)).toBe(true), { timeout: 5000 })
     fireEvent.click(screen.getByRole('button', { name: 'Close AI' }))
     await waitFor(() => expect(document.activeElement).toBe(more))
