@@ -159,9 +159,12 @@ def test_m5_a_nights_own_rows_had_only_the_dollar_signs_wrong():
     assert blanks(got["TSM"]) == blanks(got["TM"]) == wrong
     assert got["TM"]["market_cap"] == NIGHT["TM"]["market_cap"]              # the night's market value is not a filing's
     assert not blanks(got["DEO"]) and not blanks(got["GRMN"]) and not blanks(got["AAPL"])
+    assert asof_money.notes(need, session(NIGHT, "nightly")) == [asof_money.CURRENCY_NOTE]
+    assert asof_money.notes({"pe_ttm", "market_cap"}, session(NIGHT, "nightly")) == []
     # since the build that stores the currency they are in dollars
     since = {t: {**r, "reporting_currency": TODAY[t].get("reporting_currency")} for t, r in NIGHT.items()}
     assert not any(blanks(r) for r in read(since, "nightly", need).values())
+    assert asof_money.notes(need, session(since, "nightly")) == []
 
 
 def test_m6_the_facts_of_todays_row():
