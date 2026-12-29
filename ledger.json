@@ -45777,6 +45777,72 @@
     "DWTX",
     "MRT"
    ]
+  },
+  {
+   "id": "cloud/52572876659-1/LIVE-m5h1-typed",
+   "at": "2026-12-29T17:16:59+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QQQ",
+    "NVDA",
+    "SPY",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "IWM",
+    "MSFT",
+    "AMZN",
+    "PLTR",
+    "AVGO"
+   ],
+   "reused": [
+    "QQQ",
+    "NVDA",
+    "SPY",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "IWM",
+    "MSFT",
+    "AMZN",
+    "PLTR",
+    "AVGO"
+   ]
+  },
+  {
+   "id": "cloud/52572876659-1/LIVE-m1-typed",
+   "at": "2026-12-29T17:16:59+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QQQ",
+    "NVDA",
+    "SPY",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "IWM",
+    "MSFT",
+    "AMZN",
+    "PLTR",
+    "AVGO"
+   ],
+   "reused": [
+    "QQQ",
+    "NVDA",
+    "SPY",
+    "TSLA",
+    "AAPL",
+    "AMD",
+    "META",
+    "IWM",
+    "MSFT",
+    "AMZN",
+    "PLTR",
+    "AVGO"
+   ]
   }
  ]
 }
