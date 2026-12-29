@@ -381,8 +381,9 @@ export const SWR_CONFIG = {
   // web pod answers, every key on the page revalidates (below), so the screen refills by itself.
   // Any other stretch without an answer: a key with a `refreshInterval` is asked again at its own pace until one comes
   // (lib/keepAsking.js); SWR alone stops its timer at the first error.
-  ...keepAsking,
+  onSuccess: keepAsking.onSuccess,
   onError: (err, key, config) => { appServerGap().report(err?.status); keepAsking.onError(err, key, config) },
+  onErrorRetry: keepAsking.onErrorRetry,
 }
 appServerGap(() => { swrMutateAll(() => true) })
 
