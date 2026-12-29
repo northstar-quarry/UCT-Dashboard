@@ -12,6 +12,7 @@
 // whose point sits exactly there is read as a legacy chart time. Residual: a hand-drawn point on that
 // exact pre-market minute reads 4-5h late (documented; the overlay could stamp `tb` to retire it).
 import { etDateOf, etMinuteOfDay, fromChartTime, toChartTime } from './barTime'
+import { parseTf } from './timeframes'
 import { EARLY_CLOSE_ROWS, HOLIDAY_ROWS } from '../../lib/marketClock/sessionCalendar'
 
 const LEGACY_AGENT_RESIDUE = 9 * 3600 + 30 * 60   // 09:30 wall clock as a chart time
@@ -64,9 +65,16 @@ export function stampTimeBase(obj) {
 // `futureTf` is the timeframe the bars were counted on, so another chart puts the end at the same moment. A point stored
 // before it (no `futureTf`) is counted in the bars of the chart that shows it, as ever.
 
-/** Bars of one kind of chart against each other: minutes, or trading days. */
-const SPAN = { 1: 1, 5: 5, 15: 15, 30: 30, 60: 60, D: 1, W: 5, M: 21 }
-const sameKind = (a, b) => !!SPAN[a] && !!SPAN[b] && /[DWM]/.test(a) === /[DWM]/.test(b)
+/** One bar of any chart, the custom ones too: so many minutes, or trading days ("3D" is three days of the calendar). */
+const TRADED = { days: 5 / 7, weeks: 5, months: 21 }
+export function spanOf(tf) {
+  const { unit, count, minutes } = parseTf(tf)
+  return minutes != null ? { intraday: true, size: minutes } : { intraday: false, size: tf === 'D' ? 1 : count * TRADED[unit] }
+}
+const inBarsOf = (n, from, to) => {
+  const a = spanOf(from), b = spanOf(to)
+  return from && from !== to && a.size > 0 && b.size > 0 && a.intraday === b.intraday ? Math.round((n * a.size) / b.size) : n
+}
 
 /** The fields of a point `bars` past the last candle of a `tf` chart; what a point ON a candle must not keep. */
 export const futureFields = (bars, tf) => ({ futureBars: bars, ...(tf ? { futureTf: tf } : {}) })
@@ -81,8 +89,7 @@ export function futureSlot(p, rows, indexOf, tf = null) {
   if (!(n > 0) || !rows?.length) return null
   const at = p.time == null ? null : indexOf(p.time)
   if (at == null) return rows.length - 1 + n
-  const from = p.futureTf
-  return at + (from && from !== tf && sameKind(from, tf) ? Math.round((n * SPAN[from]) / SPAN[tf]) : n)
+  return at + inBarsOf(n, p.futureTf, tf)
 }
 
 // ─── A POINT OLDER THAN EVERY ROW LOADED ────────────────────────────────────
@@ -116,15 +123,19 @@ function hoursOf(rows) {
   }
   return h
 }
-/** The number of a chart's candle at time `t`; only a difference between two means something. NaN: not to be counted. */
+/** The number of a chart's candle at time `t`; only a difference between two means something. NaN: not to be counted.
+ *  (Several days, weeks or months in one candle: the windows of utils/resampleBars.js.) */
 function candleNumber(t, tf, rows) {
+  const { unit, count, minutes: min } = parseTf(tf)
   if (typeof t === 'string') {
-    if (tf === 'W') return Math.floor(dayNumber(t) / 7)
-    if (tf === 'M') return +t.slice(0, 4) * 12 + +t.slice(5, 7)
+    const day = dayNumber(t)
+    if (unit === 'weeks') return Math.floor((Math.floor(day / 7) + 1) / count)
+    if (unit === 'months') return Math.floor((+t.slice(0, 4) * 12 + +t.slice(5, 7) - 1) / count)
+    if (count > 1) return Math.floor((day + 4) / count)
     const [a, b] = [rows[rows.length - 8]?.t, rows[rows.length - 1]?.t]
     return a && dayNumber(b) - dayNumber(a) === 7 ? dayNumber(t) : tradingDaysBefore(t)   // (seven rows a week: a coin)
   }
-  const min = SPAN[tf], hours = hoursOf(rows)
+  const hours = hoursOf(rows)
   if (!hours) return Math.floor(t / 60 / min)
   const [lo, hi] = hours, day = etDateOf(t), rth = lo === 570, a = Math.ceil((hi - lo) / min)
   let n = tradingDaysBefore(day) * a
@@ -132,11 +143,15 @@ function candleNumber(t, tf, rows) {
   return n + Math.min(a - 1, Math.max(-1, Math.floor((etMinuteOfDay(t) - lo) / min)))
 }
 
-/** The place of a time among `rows`: `indexOf`'s row, or how far left of the first one when it is older than all of them. */
+/** The place of a time among `rows`: `indexOf`'s row, or how far left of the first one when it is older than all of them.
+ *  A chart does not draw every candle there could be (five minutes nobody traded in, a weekend, a 2D of Saturday and Sunday):
+ *  the rows loaded say how many it does. */
 export function placeOf(t, rows, indexOf, tf) {
   const at = indexOf(t)
-  if (at !== 0 || !SPAN[tf] || !(t < rows[0].t)) return at
-  const back = candleNumber(rows[0].t, tf, rows) - candleNumber(t, tf, rows)
+  if (at !== 0 || !(spanOf(tf).size > 0) || !(t < rows[0].t)) return at
+  const number = (x) => candleNumber(x, tf, rows), first = number(rows[0].t)
+  const could = number(rows[rows.length - 1].t) - first, drawn = could > 0 ? Math.min(1, (rows.length - 1) / could) : 1
+  const back = Math.round((first - number(t)) * drawn)
   return back > 0 ? -back : 0
 }
 

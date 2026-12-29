@@ -18,8 +18,9 @@ import { historyLookbackOf } from './chart/historyLookback'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
-import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
+import { closeDayOf } from './chart/candleDay'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -20788,7 +20789,7 @@ function StockChartBody({
       const drawnRows = __heavy.committed.sessionAppliedBars || []
       const pointed = hoveredBarRef.current
       let closest = pointed
-      if (pointed && cs.heikinAshi) {   // (Heikin Ashi draws averages: nobody traded at them)
+      if (pointed && (cs.heikinAshi || pointed.c == null)) {   // (Heikin Ashi draws averages, a line or an area only the close)
         const real = drawnRows.find((r) => (typeof r.t === 'number' ? r.t : Date.parse(`${r.t}T00:00:00Z`) / 1000) === pointed.t)
         if (real) closest = { t: pointed.t, o: real.o, h: real.h, l: real.l, c: real.c }
       }
@@ -20799,6 +20800,7 @@ function StockChartBody({
         closest = drawnRows[Math.max(0, Math.min(drawnRows.length - 1, Math.round(logical)))]
       }
       if (!closest) return
+      try { closest = { ...closest, day: closeDayOf(closest.t, resolvedTf, etDateOf(serverNow() / 1000)) } } catch { /* (the menu still opens) */ }
 
       // Only block the browser default menu once we know we have a bar.
       e?.preventDefault?.()

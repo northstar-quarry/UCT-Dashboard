@@ -18,14 +18,18 @@
 
 import { fibLevelPrice, isFib as isFibType } from './drawingFib'
 import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
-import { futureSlot, pointUnixTime } from './drawingTimeBase'
+import { futureSlot, pointUnixTime, spanOf } from './drawingTimeBase'
+import { NATIVE_TFS, parseTf } from './timeframes'
 
 // Bar spacing for a timeframe, in seconds. Matches how the chart lays out its
 // uniform logical axis, so a point placed PAST the last candle resolves to a real
 // future time consistent with the visual line — not a fragile median.
-const PERIOD_SECONDS = { '1': 60, '5': 300, '15': 900, '30': 1800, '60': 3600 }
-export const barSeconds = (tf) =>
-  PERIOD_SECONDS[tf] || (tf === 'W' ? 604800 : tf === 'M' ? 2592000 : 86400)
+// ⚰️ (2026-12-29) A custom timeframe (2h, 4h, 45m, 2D, 2W, 3M) had no entry here and was a day: ten 4h bars were ten days.
+const UNIT_SECONDS = { days: 86400, weeks: 604800, months: 2592000 }
+export const barSeconds = (tf) => {
+  const { unit, count, minutes } = parseTf(tf)
+  return (minutes != null ? minutes * 60 : count * UNIT_SECONDS[unit]) || 86400
+}
 
 /** Which alert shape a drawing type produces — or null if it cannot carry one.
  *  A flat line has a single fixed level; a sloped one needs two anchors.
@@ -176,8 +180,7 @@ function futureTime(p, drawing, { bars, tf, etOffset }) {
 }
 
 /** The charts that show a point: days on days, minutes on minutes. */
-const DAYS = ['D', 'W', 'M'], MINUTES = Object.keys(PERIOD_SECONDS)
-const KIN = (t) => (isDay(t) ? DAYS : MINUTES)
+const showsIt = (t, tf) => isDay(t) !== spanOf(tf).intraday
 
 /**
  * May the server keep the times it holds for a line that ends past the last candle, though this chart gives others?
@@ -191,7 +194,7 @@ export function futureTimesStand(alert, drawing, { bars = [], tf = 'D', etOffset
     if (!(p?.futureBars > 0) || p.time == null) return true
     const at = typeof p.time === 'number' ? pointUnixTime(p.time, drawing) : p.time
     const counted = (k) => Math.round(barsAfter(at, p.futureBars, k, bars, etOffset))
-    if (!p.futureTf) return !KIN(at).includes(tf) || [...DAYS, ...MINUTES].some((k) => counted(k) === held)
+    if (!p.futureTf) return !showsIt(at, tf) || [tf, ...NATIVE_TFS].some((k) => counted(k) === held)
     return p.futureTf !== tf || held !== counted(tf) || held === Math.round(futureTime(p, drawing, { bars, tf, etOffset }))
   })
 }

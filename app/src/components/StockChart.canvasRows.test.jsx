@@ -9,6 +9,7 @@
 //   E7  a line drawn past the last candle, with an alert on it: at each candle the alert's price is the line's on the canvas
 //   E8  that alert is not written again by a chart that only opens
 //   E10 the right-click menu's candle ("Add to Portfolio" takes its price and day): under the pointer, else the newest one drawn
+//   E11 the same in a replay · E12 with Heikin Ashi · E13 on a line and an area chart · E14 a weekly candle's day
 //   E6  Alt+N keeps its side by the newest price there is: after the close that is an extended-hours one, drawn or not
 //   E9  a line past the last candle that is moved: its alert is written once, counted from the last candle drawn
 // "before the open": a daily chart that shows extended hours holds one candle more than the store, today's
@@ -242,6 +243,7 @@ describe('the right-click menu', () => {
   const same = (bar, there) => {
     expect(secs(bar.t), 'the day and time').toBe(typeof there.time === 'number' ? fromChartTime(there.time) : secs(there.time))
     expect(bar.c, 'the price').toBeCloseTo(there.close, 6)
+    expect(bar.day, 'the trading day that goes with it').toBe(dayOf(there.time))
   }
   describe.each(Object.keys(VIEWS))('%s', (view) => {
     it.each([['a candle', -30, false], ['a candle, the mouse moved there', -30, true], ['the blank space right of the newest one', 8, false], ['the same, the mouse moved there', 8, true]])('E10 on %s', async (_, at, moved) => {
@@ -249,6 +251,28 @@ describe('the right-click menu', () => {
       same(bar, there)
     }, 40000)
   })
+  /** A daily-kind chart of `rows`; right-click row `at`, the mouse moved there first or not. */
+  const barAt = async (tf, rows, at, cs, moved) => {
+    early.on = false
+    const got = [], v = VIEWS['a daily chart']
+    render(<SWRConfig value={{ provider: () => new Map() }}><StockChart sym="AAA" tf={tf} barsOverride={rows} settingsOverride={{ ...v.cs, ...cs }} lockWatermark onBarContextMenu={(p) => got.push(p)} /></SWRConfig>)
+    await waitFor(() => expect([...S.live.values()].some((e) => e.s.data?.().filter((r) => (r.close ?? r.value) != null).length === rows.length)).toBe(true), { timeout: 8000 })
+    await step(200); await look(at - 20, at + 20)
+    const x = S.chart.timeScale().logicalToCoordinate(at)
+    if (moved) await pointer(plot(), 'mousemove', x, 200)
+    await act(async () => { fireEvent.contextMenu(plot(), { clientX: x, clientY: 200, button: 2 }) })
+    expect(got, 'NON-VACUITY: the menu was asked for').toHaveLength(1)
+    return got[0].bar
+  }
+  it.each(['line', 'area'])('E13 %s: the pointed place has only a time, the menu has the whole candle', async (chartType) => {
+    const real = DAILY[70], bar = await barAt('D', DAILY, 70, { chartType }, true)
+    expect([bar.day, bar.o, bar.h, bar.l, bar.c]).toEqual([real.t, real.o, real.h, real.l, real.c])
+  }, 40000)
+  it.each([false, true])('E14 a weekly candle (the mouse moved there: %s): the last day traded of its week', async (moved) => {
+    const weeks = Array.from({ length: 60 }, (_, i) => ({ ...row(0, 100 + Math.sin(i / 9)), t: new Date(Date.UTC(2025, 9, 3 + 7 * i)).toISOString().slice(0, 10) }))
+    expect(weeks[26].t, 'Good Friday').toBe('2026-04-03')
+    expect((await barAt('W', weeks, 26, {}, moved)).day).toBe('2026-04-02')
+  }, 40000)
   it('E11 in a replay the blank space names the newest candle shown, never a later one', async () => {
     early.on = false
     const got = []
