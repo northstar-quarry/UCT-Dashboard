@@ -12,6 +12,7 @@ const PLACES = ['pages/journal-2-0', 'components/chart', 'components/mobile', 'p
 // Hidden until placed, and give nothing in themselves the keyboard as they open; or keep asking until it is taken.
 const FINE = {
   'components/chart/ChartDrawingOverlay.jsx': 'the menu of a drawing; the field that takes the keyboard is the note typed on the chart',
+  'components/chart/ChartSettingsModal.jsx': 'the Reset button beside a slider: it keeps its place while there is nothing to reset',
   'components/mobile/ContextPopover.jsx': 'asks again until the row has it',
   'pages/charts/widgets/ScatterWidget.jsx': 'asks a frame later',
   'pages/journal-2-0/components/notebook/ThesisChip.jsx': 'gives the keyboard back to its button',

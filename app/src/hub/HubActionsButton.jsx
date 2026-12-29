@@ -300,7 +300,7 @@ export default function HubActionsButton({
                   aria-disabled={disabled ? 'true' : undefined}
                   onClick={() => handlePick(action)}
                 >
-                  <UIcon name={action.icon} size={18} />
+                  <UIcon name={action.icon} size={18} gold={false} />
                   <span>{action.label}</span>
                   {reason ? <span className={styles.actionReason}>{reason}</span> : null}
                 </button>
@@ -309,7 +309,7 @@ export default function HubActionsButton({
           })}
           <li role="listitem" className={styles.actionListItem}>
             <button type="button" className={styles.actionListButton} onClick={handleFeedback}>
-              <UIcon name="chat" size={18} />
+              <UIcon name="chat" size={18} gold={false} />
               <span>Report a problem</span>
             </button>
           </li>
@@ -319,7 +319,7 @@ export default function HubActionsButton({
                   be reachable by a screen-reader user and by anyone who cannot perform the
                   drag — the same WCAG 2.5.1 single-pointer path every other action uses. */}
               <button type="button" className={styles.actionListButton} onClick={handleHide}>
-                <UIcon name="moveStop" size={18} />
+                <UIcon name="moveStop" size={18} gold={false} />
                 <span>Hide joystick</span>
               </button>
             </li>

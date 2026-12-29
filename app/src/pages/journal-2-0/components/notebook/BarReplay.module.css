@@ -107,6 +107,7 @@
   color: var(--set-faint);
   cursor: default;
 }
+/* As wide as its longest word, "Restart": a button that grows at the last bar moves the slider under the pointer. */
 .playBtn {
   min-width: 92px;
   background: var(--set-soft-top);
@@ -145,5 +146,6 @@ button.speed { height: 30px; }
     min-height: var(--tap-min, 44px);
     min-width: var(--tap-min, 44px);
   }
+  .playBtn { min-width: 92px; }
   .scrub { min-height: var(--tap-min, 44px); }
 }

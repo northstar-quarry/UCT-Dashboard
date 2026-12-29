@@ -612,43 +612,61 @@
   outline: var(--focus-ring);
 }
 
+/* The sheet's rows are one quiet card with a line between two rows, as in every other sheet of the app
+   (docs/uct-signature-style.md): a box around each of eight rows is eight boxes. */
 .actionList {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   list-style: none;
+  border-radius: 10px;
+  background: var(--set-card);
+  overflow: hidden;
 }
 
 .actionListItem {
   display: block;
 }
 
+.actionListItem + .actionListItem {
+  border-top: 1px solid var(--set-line);
+}
+
 .actionListButton {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   min-height: var(--tap-min);
   padding: 8px 12px;
-  border-radius: var(--radius-lg);
-  background: var(--hub-glass-tint);
-  border: var(--hub-rim-width) solid var(--hub-rim);
-  color: var(--text);
+  border: 0;
+  background: none;
+  color: var(--set-text);
   font-size: var(--text-md);
+  font-weight: 500;
   text-align: left;
 }
 
+.actionListButton svg {
+  flex: none;
+  color: var(--set-dim);
+}
+
+.actionListButton:hover:not([aria-disabled='true']) {
+  background: var(--set-raised);
+}
+
 .actionListButton:focus-visible {
-  outline: var(--focus-ring);
+  outline: 2px solid var(--set-ring);
+  outline-offset: -2px;
 }
 
 .actionListButton[aria-disabled='true'] {
-  opacity: 0.5;
+  color: var(--set-faint);
 }
 
 .actionReason {
   margin-left: auto;
-  color: var(--text-muted);
+  color: var(--set-faint);
   font-size: var(--text-xs);
 }
 
@@ -879,10 +897,8 @@
 }
 
 .scrubRangeLabel {
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  color: var(--set-dim);
   flex: 0 0 auto;
 }
 
@@ -895,14 +911,16 @@
   accent-color: var(--hub-rim);
 }
 
+/* The same width whatever it says: it names the note or the timeframe the thumb is on, and a text that grows and shrinks
+   moves the slider under the finger that holds it. */
 .scrubRangeValue {
-  flex: 0 0 auto;
-  max-width: 45%;
+  flex: 0 0 42%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: right;
   font-size: var(--text-sm);
-  color: var(--text-muted);
+  color: var(--set-dim);
 }
 
 /* ─── W2 / R2 — the admin-preview REPORT affordance ──────────────────────────────────────────────

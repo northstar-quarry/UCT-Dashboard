@@ -3830,7 +3830,9 @@
 .panel { width: min(700px, 96vw) !important; height: min(620px, 88vh) !important; }
 .side { flex-basis: 168px !important; }
 :global(:root:root) .panel .field { min-height: 40px; }
-:global(:root:root) .panel .fieldLabel { font-size: 13px; font-weight: 500; }
+/* a row whose words take two lines keeps its distance from the line above and the line below */
+:global(:root:root) .panel .field:not(.fieldCol) { padding-block: 5px; }
+:global(:root:root) .panel .fieldLabel { font-size: 13px; font-weight: 500; line-height: 1.45; }
 
 /* Sidebar sections and foot buttons one step brighter (owner 11-15: "really dim and hard to see"):
    resting #c9c6be — the left nav's resting shade — hover/active stay #ededed / #f8f7f3. */
