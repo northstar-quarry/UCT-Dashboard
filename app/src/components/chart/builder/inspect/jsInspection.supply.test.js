@@ -256,4 +256,26 @@ describe('a look at a program that uses a saved indicator', () => {
     const gone = await lookInside(OVER, chartWith([runOf()]))
     expect(gone.notes.join(' ')).toMatch(/This indicator uses Scaled close: it no longer returns an output named left/)
   })
+
+  // (2026-12-29) a used program that reads another symbol reads it from the chart's own supply, also for a look
+  const READER = `indicator({ name: 'Versus SPY', symbols: ['SPY'], outputs: { ratio: {} },
+  compute(bar) { const s = bar.symbol('SPY', 'close'); return { ratio: s === null ? null : bar.close / s } } })`
+  const reading = () => copy({ alias: 'base', name: 'Versus SPY', output: 'ratio', source: READER, settings: {}, reads: { symbols: ['SPY'] }, tree_hash: 'js1:reader' })
+
+  it('⭐ a used program that reads another symbol is handed the chart\'s bars of it', async () => {
+    answer({ uses: [reading()], refused: [] })
+    const look = await lookInside(OVER, chartWith([runOf()]))
+    expect(look.ok).toBe(true)
+    expect(look.notes).toEqual([])
+    expect(Number(at(look, 12).got.text)).toBeCloseTo(BARS[12].c / SPY[12].c, 3)       // (the look shows four figures)
+  })
+
+  it('while that symbol is still loading the look says a read is not loaded yet, and reads it empty', async () => {
+    answer({ uses: [reading()], refused: [] })
+    const loading = () => new Map([[storeTickerOf('CBOE:VVIX'), { status: 'available', ...VVIX }], ['SPY', { status: 'loading' }]])
+    const look = await lookInside(OVER, chartWith([runOf({ ctx: () => ctxOf(loading()) })]))
+    expect(look.ok).toBe(true)
+    expect(look.notes.join(' ')).toMatch(/A read this program uses is not loaded on the chart yet/)
+    expect(at(look, 12).got.text).not.toMatch(/\d/)
+  })
 })

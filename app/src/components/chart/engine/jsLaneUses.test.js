@@ -9,13 +9,15 @@
 //   U6 the lookup: the server's copies, its refusal sentence, and a lookup that could not be made (asked again)
 //   U7 the check resolves the names and its answer carries the copies; a refused name is the program's error
 //   U8 a saved PROGRAM is used the same way: its copy is its text and settings, run by the script lane on these bars
+//   U9 a used program may read other symbols, timeframes and UCT data: its copy carries them, its user lists them
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import * as shipped from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, scriptSupplyFor, forgetScriptSandboxForTests } from './scriptColumns'
 import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import { definitionFromScript, checkJs } from '../builder/authoring/jsScriptAnswer'
 import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, MAX_USES, MAX_USE_NAME, MAX_COPY_SOURCE,
-  isProgramCopy, columnOfUse, settingsOfUse } from './jsLane/scriptUses.js'
+  isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS } from './jsLane/scriptUses.js'
+import { symTickersOf } from './otherSymbols.js'
 import { HOST_PENDING_KEY } from './hostLaneAsync.js'
 import { resolveUses, forgetResolvedUses, askedOf, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
 import { validateDefinition } from './defSchema'
@@ -336,5 +338,80 @@ describe('U8 a saved PROGRAM is used the same way', () => {
     await new Promise((r) => setTimeout(r, 0))
     const cols = shipped.computeFor(def, BARS, {}, CTX)
     expect(cols.got[7]).toBeCloseTo(BARS[7].c * 3, 9)
+  })
+})
+
+describe('U9 a used program may read other symbols, timeframes and UCT data', () => {
+  const READER = `indicator({
+  name: 'Versus SPY', symbols: ['SPY'],
+  outputs: { ratio: { type: 'line' } },
+  compute(bar) { const s = bar.symbol('SPY', 'close'); return { ratio: s === null ? null : bar.close / s } },
+})`
+  const COPY = { alias: 'rel', def_id: 'u_0123456789c0', version: 1, output: 'ratio', name: 'Versus SPY', tree_hash: 'js1:reader',
+    source: READER, settings: {}, reads: { symbols: ['SPY'] } }
+  const OVER = `indicator({
+  name: 'Over', pane: 'own', uses: { rel: 'Versus SPY' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { return { got: bar.use('rel') } },
+})`
+  const SPY = BARS.map((b, i) => ({ t: b.t, o: 600 + i, h: 601 + i, l: 599 + i, c: 600.5 + i, v: 5000 }))
+  const ctxWith = (secondary) => ({ ...CTX, historyFromListing: false, exchangeOf: () => null, secondary, hostPane: 'p1' })
+  const HAVE = () => new Map([['SPY', { status: 'available', bars: SPY }]])
+
+  it('the copy says what it reads, its document declares it, and the schema holds the shape', () => {
+    expect(readsOfUse(COPY)).toEqual({ symbols: ['SPY'], timeframes: [], data: [] })
+    expect(readsOfUse(PIN)).toEqual({ symbols: [], timeframes: [], data: [] })
+    expect(readsOfUse({ ...COPY, reads: undefined })).toEqual({ symbols: [], timeframes: [], data: [] })
+    const d = definitionOfUse({ id: 'u_x' }, { ...COPY, reads: { symbols: ['SPY', 'QQQ'], timeframes: ['W'], data: ['CBOE:VVIX'] } })
+    expect(d.compute).toMatchObject({ kind: 'script', symbols: ['SPY', 'QQQ'], timeframes: ['W'], data: ['CBOE:VVIX'] })
+    const bare = definitionOfUse({ id: 'u_x' }, { ...COPY, reads: undefined }).compute
+    expect('symbols' in bare || 'timeframes' in bare).toBe(false)
+    expect(bare.data).toEqual([])
+    expect(usesShapeError([COPY])).toBe(null)
+    for (const bad of [{}, ['SPY'], { symbols: [] }, { symbols: ['SPY'], other: ['x'] }, { symbols: ['SPY', 7] }, { symbols: [' '] },
+      { symbols: Array.from({ length: MAX_COPY_READS + 1 }, () => 'S') }]) {
+      expect(usesShapeError([{ ...COPY, reads: bad }]), JSON.stringify(bad).slice(0, 40)).toMatch(/rel carries no list of reads a copy can hold/)
+    }
+    expect(READ_KINDS).toEqual(['symbols', 'timeframes', 'data'])
+  })
+
+  it('⭐ the program that uses it LISTS what the copy reads in its own document, each name once', () => {
+    const def = defOf(OVER, [COPY])
+    expect(def.compute.symbols).toEqual(['SPY'])
+    expect('timeframes' in def.compute).toBe(false)
+    expect(def.compute.data).toEqual([])
+    expect(validateDefinition(def).errors || []).toEqual([])
+    // its own declaration first and as written, the copies' after it, a name both hold listed once
+    const own = "indicator({ name: 'Own', symbols: ['QQQ', 'spy'], timeframes: ['M'], uses: { rel: 'Versus SPY' }, outputs: { x: {} }, compute(bar) { return { x: bar.use('rel') } } })"
+    const many = { ...COPY, reads: { symbols: ['SPY', 'IWM'], timeframes: ['W', 'M'], data: ['CBOE:VVIX'] } }
+    const merged = definitionFromScript({ source: own, data: ['SCR:RS_RATING_3M'] }, { ...metaOf(own), usesResolved: [many] }, { id: 'u_merged0000001' })
+    expect(merged.compute.symbols).toEqual(['QQQ', 'SPY', 'IWM'])        // (the sandbox reads a declared symbol in capitals)
+    expect(merged.compute.timeframes).toEqual(['M', 'W'])
+    expect(merged.compute.data).toEqual(['SCR:RS_RATING_3M', 'CBOE:VVIX'])
+    expect(withCopyReads(['a'], [many, PIN, null], 'symbols')).toEqual(['a', 'SPY', 'IWM'])
+    expect(withCopyReads(undefined, undefined, 'data')).toEqual([])
+    // CONTROL: a program that uses none keeps the lists it was given, the same array for its data
+    const data = ['CBOE:VVIX']
+    expect(definitionFromScript({ source: OVER, data }, metaOf(OVER), { id: 'u_plain00000001' }).compute.data).toBe(data)
+  })
+
+  it('so the chart fetches the copy\'s symbol for the program it draws', () => {
+    expect(symTickersOf(defOf(OVER, [COPY]))).toEqual(['SPY'])
+    expect(symTickersOf(defOf(OVER, [{ ...COPY, reads: undefined }]))).toEqual([])     // CONTROL
+  })
+
+  it('and the copy reads it from the chart\'s own store: the program reads the saved program\'s number', () => {
+    const cols = shipped.computeFor(defOf(OVER, [COPY]), BARS, {}, ctxWith(HAVE()))
+    expect(columnErrors(cols)).toEqual({})
+    for (const i of [0, 11, 39]) expect(cols.got[i]).toBeCloseTo(BARS[i].c / SPY[i].c, 9)
+  })
+
+  it('while the symbol is still loading the run is held; a symbol the store refuses refuses it by the indicator\'s name', () => {
+    const def = defOf(OVER, [COPY])
+    expect(scriptSupplyFor(def, BARS, {}, ctxWith(new Map([['SPY', { status: 'loading' }]])), shipped.computeFor)).toEqual({ pending: true })
+    const bad = { ...COPY, tree_hash: 'js1:bad', source: READER.replace(/SPY/g, 'NOT A TICKER'), reads: { symbols: ['NOT A TICKER'] } }
+    const refused = scriptSupplyFor(defOf(OVER, [bad]), BARS, {}, ctxWith(HAVE()), shipped.computeFor)
+    expect(refused.data).toBeUndefined()
+    expect(refused.refused.message).toMatch(/NOT A TICKER/)
   })
 })
