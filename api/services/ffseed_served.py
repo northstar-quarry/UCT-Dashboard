@@ -109,17 +109,17 @@ time than they need: the records taken at night went back to the worker's rows b
     on (`confirm_begin`, from `ffseed_preopen.run`: it begins them itself when they are not, before a closed day always),
     and the build it makes afterwards takes them over (`begin`). WHY. The six main packs of a trading night need about
     27,000 reads (3,640 symbols each; three intraday records in ten have moved by then and are read again in full). At
-    the 3 a second of the sweep's window, from 01:30 ET, about 14,000 are made before the pass's build hands its first
-    packs over: the 5m, the 15m and the daily landed, the 30m, the 60m and the 1m went back to the worker's rows every
-    trading morning. The hour before that window is read at the night's 5 a second: all six are in, with 25 minutes to
-    spare, and the 5m, the 15m and the daily are still in when the pace was halved at the first read. No more reads than
-    before, none of them a vendor call; the time a record has to move between its confirmation and the open is an hour
-    longer.
+    the 3 a second of the sweep's window, from 01:30 ET, about 12,000 are made before the pass's build hands its first
+    packs over: the 5m, the 15m and the daily land, and the 30m, the 60m and the 1m would go back to the worker's rows on
+    every trading morning. The hour before that window is read at the night's 5 a second: all six are in, with a quarter of
+    an hour to spare, and the 5m, the 15m and the daily still are when the pace is halved at the first read (the tests'
+    G18, on the clock of the pass's publishes). No more reads than before, none of them a vendor call; the time a record
+    has to move between its confirmation and the open is an hour longer.
     IN THE PASS'S OWN ORDER (ORDER_CONFIRM): 5m, 15m, the daily, then `e5`, `e15`, `e60`, then 30m, 60m, `e30`, 1m, `e1`:
     that build hands its packs over in the order 1, 5, 15, 30, 60, D, and the night's order (the daily, 60, 30, 15, 5, 1)
-    is the reverse. With the `e` packs named too (43,440 records), at 3 a second, the 60m, the 1m and `e1` are the
-    worker's again, and each pack's `keep` says so: FFSEED_SERVED_PREOPEN_PACE at 6 (`preopen_pace`: PACE_MAX at most)
-    brings them in, a lead of 90 minutes all but the main 1m. A PACK WHOSE TURN IS OVER GIVES THE QUEUE UP
+    is the reverse. With the `e` packs named too (43,440 records), at 3 a second, the 30m, the 60m, the 1m and `e30` are
+    the worker's again, and each pack's `keep` says so: FFSEED_SERVED_PREOPEN_PACE at 6 (`preopen_pace`: PACE_MAX at
+    most), or a lead of 90 minutes, brings in all but the main 1m. A PACK WHOSE TURN IS OVER GIVES THE QUEUE UP
     (`Run._turn_over`): its reads not made yet are not made, nor are those of the `e` packs of its series when it did not
     take the server's rows. A symbol the night's pack did not hold is read with its own pack's (`Reader.add`), not behind
     every other pack's.
@@ -389,9 +389,9 @@ ORDER = ("D", "main", ETH, EXT)
 #: the order 1, 5, 15, 30, 60, D, from about 13 minutes after it begins (worker log 2026-12-23, build 20261223T0754Z:
 #: 1m +13:12, 5m +13:35, 15m +13:56, 30m +19:12, 60m +24:27, D +27:12), and the extended packs' step comes after that
 #: build. READ_ORDER's order (D, 60, 30, 15, 5, 1) is the reverse: at the window's 3 reads a second the 5m, the 1m and
-#: every `e` pack went back to the worker's rows each trading morning, their confirmations not made by their turn
-#: (43,440 are asked; from the pass's own hour about 14,000 were made before the first hand-over, from the
-#: confirmations' own, CONFIRM_LEAD_S, about 32,000). So: what members open most outside
+#: every `e` pack would go back to the worker's rows each trading morning, their confirmations not made by their turn
+#: (43,440 are asked; from the pass's own hour about 12,000 are made before the first hand-over, from the
+#: confirmations' own, CONFIRM_LEAD_S, about 30,000). So: what members open most outside
 #: regular hours first (5m, 15m), each in time for its main pack's hand-over; the daily, handed over last; then the
 #: `e` packs, each AFTER the main pack of its series (THE PAIRING: an `e` pack is never confirmed beside a main pack
 #: that was not); 30m, 60m and 1m, which the hand-over reaches before their reads at that pace, after the pairs they

@@ -830,7 +830,7 @@ def _run(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
     for part, need, publish in (
             ("main", publish_s("main"), lambda: _publish_main(asof, eth_owed)),
             ("eth", eth_need, lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
-                                                         ext="build" if ext_built else "carry"))):
+                                                         ext="build" if ext_built else "carry", owed_s=wm_owed))):
         moved = st["changed"].get(part) or (part == "eth" and (
             ext_built or (follows and str(pub.get("main") or "too-late") != "too-late")))
         if not (moved and not pub.get(part)):

@@ -11,6 +11,7 @@ What is pinned here (each proven able to fail):
   E6b     (review M6a) a refused bearer on the direct door is a failed try, never "not public"
   E13-E14 (review M6b) the pass ends before the builder loop's next step is due, and is not begun while one waits
   E13b    a weekday without a session: the pass waits for the end of the market hours instead of being cut by them
+  E17     (review P2 of #6773) an ext pack read in part stays the worker's whole while the one writer writes
 """
 import hashlib
 import json
@@ -32,7 +33,7 @@ _PASS_ROOM = sv.pass_room                                         # (the `due` f
 @pytest.fixture(autouse=True)
 def _knobs(monkeypatch):
     for k in ("FFSEED_SERVED_PACKS", "FFSEED_SERVED_DOOR", "FFSEED_SERVED_PASS", "FFSEED_SERVED_PASS_MAX_S",
-              "RAILWAY_SERVICE_BARS_API_URL", "PUSH_SECRET"):
+              "RAILWAY_SERVICE_BARS_API_URL", "PUSH_SECRET", "ONE_WRITER_PUBLISH"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -573,3 +574,28 @@ def test_E16_a_rebuild_keeps_the_main_packs_records_and_reads_an_ext_packs_in_fu
     ffseed._cache_pack(m["build"], "ext/5", first["packs"]["5"])
     assert sv.write_side(m["build"], ASOF.isoformat(), "ext/5", {MAIN[0]: [7, None]}, 1.0, 1.0)
     assert sv.load_keep(ASOF, ["5", "ext/5"])[0].keys() == {"5"}
+
+
+def test_E17_an_ext_pack_with_over_a_tenth_of_its_records_unread_stays_the_workers_whole(monkeypatch):
+    """The one writer aligns bars-api to the rows of the wider list's packs too, and stands down for ALL of a pack's
+    symbols at its first served record (tests/test_ffseed_served.py O3)."""
+    from api.services import one_writer as ow
+    monkeypatch.setenv("FFSEED_SERVED_PACKS", "main,ext")
+    table, _door = _world()
+    plain = _ext_build(table)
+
+    def build(publishes):
+        monkeypatch.setenv("ONE_WRITER_PUBLISH", publishes)
+        door = Door()
+        for s in MAIN + EXT:
+            door.rows[(s, "5")] = _five(vol=4321)
+        door.script[("ZZZ", "5")] = [(503, {"x-bars-edge": "tier", "retry-after": "4"}, b'{"bars":[],"warming":true}')]
+        f = _served(door)
+        return _ext_build(table, served=f), f.runs[0].report
+    built, report = build("1")
+    assert report["ext/5"]["result"].startswith("not taken: 1 of 3 records are not read at this pack's turn")
+    assert report["ext/5"]["unread"] == 1 and built["packs"]["ext/5"] == plain["packs"]["ext/5"]
+    assert built["manifest"]["ext"] == plain["manifest"]["ext"] and not ow.stood_down(built["manifest"]["ext"]["5"])
+    assert report["5"]["replaced"] == 2 and ow.stood_down(built["manifest"]["tfs"]["5"]), "the main pack, read whole, is taken"
+    built, report = build("0")                                    # its switch off: each record that is in is taken
+    assert report["ext/5"]["replaced"] == 2 and report["ext/5"]["kept"] == {"warming": 1}
