@@ -33,8 +33,8 @@
       "id": "SOB-4",
       "mutant": "anything is accepted as a key",
       "file": "app/src/pages/charts/widgets/indicatorsWidgetModel.js",
-      "from": "  if (!isIndicatorColumnKey(key)) return { how: PIN_BAD }\n  const homes = []",
-      "to": "  const homes = []",
+      "from": "  if (!isIndicatorColumnKey(key)) return { how: PIN_BAD }\n  const homes = boardHomes(widgets)",
+      "to": "  const homes = boardHomes(widgets)",
       "rail": "cd app && npx vitest run src/pages/charts/widgets/indicatorsWidgetModel.test.js --maxWorkers=2",
       "expectRed": "not an indicator column key"
     },
