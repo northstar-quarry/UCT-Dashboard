@@ -141,6 +141,7 @@ function _notify(sym) {
 // record:false for its per-move writes (it snapshots ONCE up front via
 // snapshotHistory) so the whole drag collapses into a single undo step.
 function _commit(sym, e, updated, record = true) {
+  if (updated.length < e.drawings.length) _linesLeft(e.drawings, updated)
   if (record) {
     e.past.push(e.drawings)
     if (e.past.length > MAX_HISTORY) e.past.shift()
@@ -293,6 +294,7 @@ export function undo(sym) {
   if (!e.past.length) return
   e.future.push(e.drawings)
   e.drawings = e.past.pop()
+  _linesLeft(e.future[e.future.length - 1], e.drawings)
   _writeSym(sym, e.drawings)
   e.snapshot = _buildSnapshot(e)
   _notify(sym)
@@ -309,6 +311,7 @@ export function redo(sym) {
   if (!e.future.length) return
   e.past.push(e.drawings)
   e.drawings = e.future.pop()
+  _linesLeft(e.past[e.past.length - 1], e.drawings)
   _writeSym(sym, e.drawings)
   e.snapshot = _buildSnapshot(e)
   _notify(sym)
@@ -498,6 +501,7 @@ function _reloadAllEntriesFrom(activeMap) {
     e.snapshot = _buildSnapshot(e)
     _notify(sym)
   }
+  _linesLeft()
 }
 
 // Make `id` the active sheet. The active sheet's drawings live in STORAGE_KEY, so
@@ -527,6 +531,7 @@ export function deleteTracing(id) {
   if (doc.tracings.length <= 1) return                        // always keep one sheet
   if (!doc.tracings.some((t) => t.id === id)) return
   const deletingActive = id === doc.activeId
+  _linesLeft(Object.values((deletingActive ? loadAll() : (doc.archive || {})[id]) || {}).flat())
   doc.tracings = doc.tracings.filter((t) => t.id !== id).map((t, i) => ({ ...t, order: i }))
   const nextArchive = { ...(doc.archive || {}) }; delete nextArchive[id]
   doc.archive = nextArchive
@@ -663,6 +668,46 @@ export function reloadFromStorage() {
   _tracingSubs.forEach((cb) => { try { cb() } catch { /* */ } })
 }
 
+// ── Is a line still on any board? (2026-12-29) ──────────────────────────────
+// An alert that follows a line goes when that line is on none of the member's boards (useBoundDrawingAlerts.js). A chart
+// cannot tell: it holds one ticker of the board on show.
+let _boardsAwaited = false
+let _leftQueued = false
+const _leftSubs = new Set()
+let _leftIds = new Set()
+/** Lines may have gone: another board shown, or read in; or taken off by the member, by hand: `before` without `after`.
+ *  Told (with the ids taken off by hand) when the task is over, and with it every write of the storage. */
+function _linesLeft(before = [], after = []) {
+  if (!_leftSubs.size) return
+  const still = new Set(after.map((d) => d.id))
+  for (const d of before) if (d?.id && !still.has(d.id)) _leftIds.add(d.id)
+  if (_leftQueued) return
+  _leftQueued = true
+  queueMicrotask(() => {
+    const ids = _leftIds
+    _leftIds = new Set(); _leftQueued = false
+    _leftSubs.forEach((cb) => { try { cb(ids) } catch { /* one bad subscriber never breaks the rest */ } })
+  })
+}
+export function onLinesLeft(cb) { _leftSubs.add(cb) }
+/** The sync: the account's boards are still to be read (true), or read (false). */
+export function awaitBoards(v) { _boardsAwaited = !!v; if (!v) _linesLeft() }
+/** The id of every line on every board, or null: not known now (still to be read; the storage taken away, as at a sign-out,
+ *  unreadable, or on another board than this page). */
+export function idsOnBoards() {
+  if (_boardsAwaited) return null
+  try {
+    const shown = localStorage.getItem(STORAGE_KEY), raw = localStorage.getItem(TRACINGS_KEY)
+    if (shown == null) return null
+    const doc = raw ? JSON.parse(raw) : _virtualDoc()
+    if (doc.activeId !== getActiveTracingId()) return null
+    const ids = new Set()
+    for (const e of _entries.values()) for (const d of e.drawings) ids.add(d.id)
+    for (const board of [JSON.parse(shown), ...Object.values(doc.archive || {})]) for (const list of Object.values(board)) for (const d of list) ids.add(d.id)
+    return ids
+  } catch { return null }
+}
+
 // ── Test/debug helpers (mirrors realtimeCandle.js) ──────────────────────────
 export function _reset() {
   _entries.clear()
@@ -676,6 +721,9 @@ export function _reset() {
   _tracingSubs.clear()
   _changeSeq = 0
   _anySubs.clear()
+  _boardsAwaited = false
+  _leftSubs.clear()
+  _leftIds.clear()
 }
 
 export function _setSyncNotify(v) { _syncNotify = !!v }

@@ -10,6 +10,11 @@ export function ownerIs(id) {
   try { return id != null && localStorage.getItem(OWNER_KEY) === String(id) } catch { return false }
 }
 
+/** Are they recorded as another account's than `id`'s, or as signed out? (No record at all: nobody else's.) */
+export function storageIsAnothers(id) {
+  try { const mark = localStorage.getItem(OWNER_KEY); return mark != null && mark !== String(id) } catch { return true }
+}
+
 /** The swap itself, loaded only when it has work to do. */
 export const loadMemberScope = () => import('./memberScope')
 

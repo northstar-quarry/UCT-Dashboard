@@ -16,6 +16,13 @@
  * must have positively observed the drawing before it may conclude it is gone.
  * A drawing this browser has never seen is left strictly alone.
  *
+ * ⭐ GONE MEANS: ON NONE OF THE MEMBER'S DRAWING BOARDS (2026-12-29, `linesLeft`). The store of drawings says when lines may
+ * have gone and which are left, on any ticker; it says nothing while the boards are not known (still being read, signed out).
+ * ⚰️ The chart asked its own list. Another board shown: the alerts of the lines on the first one were deleted for good. The
+ * only line of a ticker deleted, or "Clear all": without a line the chart had no list of alerts, and the alert stayed armed.
+ * A line taken off by hand (deleted, or its board was) is looked up in the member's list, also when no chart here showed it.
+ * A caller with a `namespace` (the Notebook's plan levels are on no board) is still asked for its own list.
+ *
  * ⛔ AND A PAGE LOAD MUST NOT WRITE. The alert row carries the same field names
  * the geometry does, so the server's own anchors go through `geometrySignature`
  * unchanged: if they already agree with the drawing, the baseline is adopted
@@ -35,6 +42,9 @@ import { mutate as globalMutate } from 'swr'
 // ⭐ `useMobileSWR` (2026-09-25): this poll rides every chart, phones included —
 // halves there, stops while hidden (`hooks/pollingSites.rail.test.js`).
 import useMobileSWR from '../../hooks/useMobileSWR'
+import * as drawingsStore from './drawingsStore'
+import { prefsUser } from '../../lib/prefsSession'
+import { storageIsAnothers } from '../../lib/persistence/memberOwner'
 import { anchorsForDrawing, alertKindFor, futureTimesStand, geometrySignature, parseBoundId } from './drawingAlertAnchors'
 import { boardHiddenNow, useLayerBoard } from './boardVisibility'
 
@@ -44,6 +54,12 @@ import { boardHiddenNow, useLayerBoard } from './boardVisibility'
 // against in `drawingsStore` (`_addGuard`, `_gestureGuard`).
 const _lastPushed = new Map()   // drawing_id -> the geometry signature the server holds
 const _seen = new Set()         // drawing_ids this session has positively observed
+const _boardLines = new Set()   // ...of those, the ones on the member's drawing boards
+const _taken = new Set()        // drawing ids taken off by hand, not yet looked up in the list
+let _list = null                // the member's alerts as a chart last read them
+const _owed = new Set()         // drawing_ids whose line went while a write for it was in the air
+const _failed = new Map()       // drawing_id -> the refused write that is sent again
+const _tries = new Map()        // drawing_id -> how often its delete was sent again
 const _inflight = new Map()     // drawing_id -> the line the write in the air carries; null: a delete is in the air
 const _next = new Map()         // drawing_id -> the write that waits for that answer (`write` below)
 const _line = new Map()         // alert id -> the line (its own points) the server's row was counted for; null: another line
@@ -51,6 +67,7 @@ const _recounted = new Set()    // alert ids whose time was put right on a line 
 
 export function _resetBoundAlertSync() {
   _lastPushed.clear(); _seen.clear(); _inflight.clear(); _next.clear(); _line.clear(); _recounted.clear()
+  _boardLines.clear(); _taken.clear(); _list = null; _owed.clear(); _failed.clear(); _tries.clear()
 }
 
 /** The line's own points, the same on every chart: what changes when somebody moves it. */
@@ -80,20 +97,64 @@ const fetcher = (url) => fetch(url).then((r) => (r.ok ? r.json() : []))
 const revalidateAlerts = () =>
   globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
 
+/** Refused, or no answer: sent again after 5 seconds and once more after 30, whatever is on screen by then. */
+const AGAIN_MS = [5000, 30000]
+
+/** Take the alert of a line that is gone. `keepalive`: the page may be closing. */
+function remove(did, again) {
+  _inflight.set(did, null); _failed.delete(did)
+  fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, { method: 'DELETE', keepalive: true })
+    .then((r) => {
+      if (!r?.ok) throw new Error('refused')
+      _seen.delete(did); _boardLines.delete(did); _lastPushed.delete(did); _tries.delete(did); revalidateAlerts()
+    })
+    .catch(() => again?.())
+    .finally(() => { _inflight.delete(did) })
+}
+
+/** Which alerts follow the lines in `ids`? (The list, when no chart has read it yet: one request.) */
+async function lookUp(ids) {
+  const list = _list || await fetch('/api/watchlist-alerts').then((r) => { if (!r?.ok) throw new Error('refused'); return r.json() })
+  const theirs = (Array.isArray(list) ? list : []).filter((a) => a?.is_active && a.drawing_id && ownsBoundId(a.drawing_id) && ids.has(parseBoundId(a.drawing_id).drawingId))
+  for (const a of theirs) { _seen.add(a.drawing_id); _boardLines.add(a.drawing_id) }
+  if (theirs.length) linesLeft()
+}
+
+/** Lines may have gone from a chart or a board: the alerts of those that are on no board any more go (see the header). */
+function linesLeft(taken = []) {
+  for (const id of taken) _taken.add(id)
+  if (!(_boardLines.size || _taken.size) || storageIsAnothers(prefsUser())) return
+  const left = drawingsStore.idsOnBoards()
+  if (!left) return
+  const known = new Set([..._boardLines].map((did) => parseBoundId(did).drawingId))
+  const ids = new Set([..._taken].filter((id) => !left.has(id) && !known.has(id)))
+  _taken.clear()
+  if (ids.size) lookUp(ids).catch(() => { ids.forEach((id) => _taken.add(id)) })   // (asked again when more lines go)
+  for (const did of [..._boardLines]) {
+    if (left.has(parseBoundId(did).drawingId)) continue
+    if (_inflight.has(did)) { if (_inflight.get(did) !== null) _owed.add(did); continue }
+    remove(did, () => {
+      const n = _tries.get(did) || 0
+      if (n < AGAIN_MS.length) { _tries.set(did, n + 1); setTimeout(() => linesLeft(), AGAIN_MS[n]) }
+    })
+  }
+}
+
 /**
  * One write at a time for a line. Moved again before the answer: the last place goes out when the answer is in, whatever
  * is on screen by then. ⚰️ (2026-12-29) It waited for the chart to look again, and a member who let go of the line and
  * pressed the next ticker had left it: the line ended at 118 and its alert at 111 until they came back to that ticker.
  */
-function write(did, w) {
-  _inflight.set(did, w.line)
+function write(did, w, tried = 0) {
+  _inflight.set(did, w.line); _failed.delete(did)
   fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, {
     method: 'PATCH',
+    keepalive: true,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(w.geom),
   })
     .then((r) => {
-      if (!r || !r.ok) return
+      if (!r?.ok) throw new Error('refused')
       _lastPushed.set(did, w.sig)
       for (const id of w.ids) {                                   // (one write moves every alert on the line)
         _line.set(id, w.line)
@@ -101,12 +162,17 @@ function write(did, w) {
       }
       revalidateAlerts()
     })
-    .catch(() => { /* non-fatal — retried on the next snapshot */ })
+    .catch(() => {                                                // (a chart that looks again sends it at once, as ever)
+      if (tried >= AGAIN_MS.length) return
+      _failed.set(did, w)
+      setTimeout(() => { if (_failed.get(did) === w) write(did, w, tried + 1) }, AGAIN_MS[tried])
+    })
     .finally(() => {
       _inflight.delete(did)
       const next = _next.get(did)
       _next.delete(did)
-      if (next) write(did, next)
+      if (_owed.delete(did)) linesLeft()
+      if (next && !_inflight.has(did)) write(did, next)
     })
 }
 
@@ -129,10 +195,14 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
   const alerts = Array.isArray(data) ? data : []
   const board = useLayerBoard()   // (a handle: asked at the write itself, a layer may be hidden after this render)
 
+  useEffect(() => { if (!namespace) drawingsStore.onLinesLeft(linesLeft) }, [namespace])
+
   useEffect(() => {
     if (!symU || !alerts.length) return
+    _list = alerts
     const byId = new Map((drawings || []).map((d) => [d.id, d]))
     const bars = (typeof getBars === 'function' && getBars()) || []
+    const ofBoards = !namespace && drawings === drawingsStore.getSnapshot(sym).drawings
 
     for (const a of alerts) {
       const did = a && a.drawing_id
@@ -149,19 +219,18 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
 
       if (!d) {
         // Only a seen→absent transition counts as a delete (see the header).
-        if (_inflight.has(did) || !_seen.has(did) || boardHiddenNow(board)) continue
-        _inflight.set(did, null)
-        fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, { method: 'DELETE' })
-          .then(() => { _seen.delete(did); _lastPushed.delete(did); revalidateAlerts() })
-          .catch(() => { /* non-fatal — retried on the next snapshot */ })
-          .finally(() => { _inflight.delete(did) })
+        if (_inflight.has(did) || !_seen.has(did) || _boardLines.has(did) || boardHiddenNow(board)) continue
+        if (!namespace && drawingsStore.idsOnBoards()?.has(drawingId)) continue
+        remove(did)
         continue
       }
 
       _seen.add(did)
+      if (ofBoards) _boardLines.add(did)
       const geom = anchorsForDrawing(d, { bars, tf, etOffset, level })
       if (!geom) continue
       const sig = geometrySignature(geom), line = lineOf(d), times = chartTimes(d, geom)
+      if (_failed.has(did) && _failed.get(did).line !== line) _failed.delete(did)      // (moved since)
       const uncounted = times.length > 0 && !bars.length && !namespace
       const put = (still) => ({ geom, sig, line, still, ids: alerts.filter((b) => b?.drawing_id === did).map((b) => b.id) })
       if (_inflight.has(did)) {
@@ -184,7 +253,7 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
       if (boardHiddenNow(board)) continue
       write(did, put(still))
     }
-  }, [symU, drawings, alerts, getBars, tf, etOffset, namespace, board])
+  }, [sym, symU, drawings, alerts, getBars, tf, etOffset, namespace, board])
 
   return alerts
 }
