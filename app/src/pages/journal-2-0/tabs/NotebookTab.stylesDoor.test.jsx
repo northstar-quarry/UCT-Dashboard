@@ -1,14 +1,15 @@
 // S7 (audit 2026-11-05): the Styles button reads "Manage templates" (the manager's own title too).
 // Notebook P1 lane C: the Styles button and the `?styles=1` deep link on the REAL Notebook tab, with only the
 // network faked. ⛔ THE SWITCH GATES THE DOOR: off => no button a member could press, and the deep link opens
-// nothing. Each absent case has a control that proves the list header itself rendered (the Import button).
+// nothing. Each absent case has a control that proves the list header itself rendered (its "…" and Export).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFetch, Providers } from '../a11y/fixtures'
 import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
 import NotebookTab from './NotebookTab'
 import JournalStylesCard from '../components/JournalStylesCard'
-import { pressToolbar, toolbarOffers } from './__tests__/toolbarDoors'
+import { preloadNewNoteWindow, pressToolbar, toolbarOffers } from './__tests__/toolbarDoors'
+import { choicesOf, optionsOffered } from './__tests__/menuDoors'
 
 // The manager has its own rail (styles/StylesManager.test.jsx), and refuses to render while the switch is off.
 // It is replaced here by a stub that does NOT refuse, so these tests prove the TAB's gate on its own: with the
@@ -19,6 +20,8 @@ vi.mock('../components/notebook/styles/StylesManager', () => ({
     <><h2>Manage templates</h2><p data-testid="manager-show">{`${String(show)} #${showKey}`}</p></>
   ) : null),
 }))
+
+preloadNewNoteWindow()
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
 const LIST = { kinds: [{ id: 'trade_plan', name: 'Trade plan', icon: 'chart', builtin: true, sortOrder: 0 }], blockKinds: ['chart'], styles: [] }
@@ -31,7 +34,7 @@ afterEach(() => { cleanup(); __resetNotebookFlags() })
 async function show(route = '/journal/notebook?view=all') {
   render(<Providers route={route}><NotebookTab /></Providers>)
   await settle()
-  expect(toolbarOffers('Import')).toBe(true)   // control: the header rendered
+  expect(toolbarOffers('Export')).toBe(true)   // control: the header rendered
 }
 
 describe('the Styles door on the Notebook tab', () => {
@@ -120,9 +123,9 @@ describe('the Styles door on the Notebook tab', () => {
     expect(await screen.findByTestId('manager-show')).toHaveTextContent(/^null #/)
   })
 
-  // Follow-up C: the New note sheet's "Your templates" picks; its two links open the manager at the Plain templates
-  // group (Manage) or the daily control (Change), and the New note sheet closes first (one room at a time).
-  it("the New note sheet's Manage and Change links open the manager in the right place and close the sheet", async () => {
+  // Follow-up C: the New note window's "Your templates" picks; its Manage opens the manager at the plain templates, and
+  // the New note window closes first (one room at a time). What daily notes start from is changed there, not here.
+  it("the New note window's Manage opens the manager in the right place and closes the window", async () => {
     latchNotebookFlags({ notebook_journal_styles_enabled: true })
     installFetch([[/^\/api\/j2\/journal-styles$/, LIST], [/mapping-offer$/, { offer: null }],
       [/^\/api\/j2\/note-templates$/, { templates: [{ id: 't1', name: 'Morning plan', title: '', createdAt: '1' }] }]])
@@ -132,30 +135,35 @@ describe('the Styles door on the Notebook tab', () => {
     expect(await screen.findByTestId('manager-show')).toHaveTextContent(/^plain #/)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New note' })).toBeNull())
     // (fix round 1, 2g: where focus goes on close is the manager's own; StylesManager.plain.test.jsx)
-    cleanup()
-    await show('/journal/notebook?view=all#templates')
-    fireEvent.click(await within(await screen.findByRole('dialog', { name: 'New note' }))
-      .findByRole('button', { name: 'Change what daily notes start from' }))
-    expect(await screen.findByTestId('manager-show')).toHaveTextContent(/^daily #/)
   })
 
-  it('CONTROL: with the switch off the New note sheet draws neither link, and keeps its own controls (fix round 1, 2c)', async () => {
+  it('with the manager there, a row only picks: no "…" on it and no daily control in the window', async () => {
+    latchNotebookFlags({ notebook_journal_styles_enabled: true })
+    installFetch([[/^\/api\/j2\/journal-styles$/, LIST], [/mapping-offer$/, { offer: null }],
+      [/^\/api\/j2\/note-templates$/, { templates: [{ id: 't1', name: 'Morning plan', title: '', createdAt: '1' }] }]])
+    await show('/journal/notebook?view=all#templates')
+    const sheet = await screen.findByRole('dialog', { name: 'New note' })
+    expect(await within(sheet).findByRole('button', { name: 'Morning plan' })).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: 'Options for Morning plan' })).toBeNull()
+    expect(within(sheet).queryByText('Daily notes start from')).toBeNull()
+  })
+
+  it('CONTROL: with the switch off the New note window has no Manage, and keeps its own controls (fix round 1, 2c)', async () => {
     latchNotebookFlags({ notebook_journal_styles_enabled: false })
     installFetch([[/^\/api\/j2\/note-templates$/, { templates: [{ id: 't1', name: 'Morning plan', title: '', createdAt: '1' }] }]])
     await show('/journal/notebook?view=all#templates')
     const sheet = await screen.findByRole('dialog', { name: 'New note' })
     expect(await within(sheet).findByRole('button', { name: /^Morning plan/ })).toBeInTheDocument()   // the list drew
     expect(within(sheet).queryByRole('button', { name: 'Manage your plain templates' })).toBeNull()
-    expect(within(sheet).queryByText(/Daily notes start from:/)).toBeNull()
-    expect(within(sheet).getByRole('button', { name: 'Rename Morning plan' })).toBeInTheDocument()
-    expect(within(sheet).getByRole('combobox', { name: 'Daily notes start from' })).toBeInTheDocument()
+    expect(choicesOf('Daily notes start from', within(sheet))).toEqual(['A blank page', 'Morning plan'])
+    expect(optionsOffered('Morning plan', within(sheet))).toEqual(['Rename', 'Delete'])
   })
 
-  it('with the switch NOT YET latched (nothing heard from the server) the New note sheet keeps its own controls too', async () => {
+  it('with the switch NOT YET latched (nothing heard from the server) the New note window keeps its own controls too', async () => {
     installFetch([[/^\/api\/j2\/note-templates$/, { templates: [{ id: 't1', name: 'Morning plan', title: '', createdAt: '1' }] }]])
     await show('/journal/notebook?view=all#templates')
     const sheet = await screen.findByRole('dialog', { name: 'New note' })
-    expect(await within(sheet).findByRole('button', { name: 'Rename Morning plan' })).toBeInTheDocument()
+    expect(await within(sheet).findByRole('button', { name: 'Options for Morning plan' })).toBeInTheDocument()
     expect(within(sheet).queryByRole('button', { name: 'Manage your plain templates' })).toBeNull()
   })
 })

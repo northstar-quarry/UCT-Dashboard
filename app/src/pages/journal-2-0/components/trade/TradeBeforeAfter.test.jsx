@@ -1,7 +1,7 @@
 // Wave 13 lane 13I-2 — before and after: the entry-day chart beside the exit-day chart, each
 // FROZEN with replayCutoff (the note chart's own freeze), with the plan's levels and the fills.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 
@@ -30,6 +30,8 @@ function renderIt() {
   )
 }
 
+const open = () => fireEvent.click(screen.getByRole('button', { name: 'Before and after' }))
+
 describe('TradeBeforeAfter', () => {
   afterEach(() => { __resetNotebookFlags(); vi.restoreAllMocks(); panes.length = 0 })
 
@@ -41,16 +43,46 @@ describe('TradeBeforeAfter', () => {
 
   it('renders nothing and fetches nothing with the gate off', () => {
     latchNotebookFlags({ notebook_visual_playbook_enabled: false })
-    global.fetch = vi.fn()
+    globalThis.fetch = vi.fn()
     const { container } = renderIt()
     expect(container.innerHTML).toBe('')
-    expect(global.fetch).not.toHaveBeenCalled()
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('reads nothing and draws no chart until it is opened; closing it keeps what is drawn', async () => {
+    latchNotebookFlags({ notebook_visual_playbook_enabled: true })
+    globalThis.fetch = vi.fn(() => respond(200, DATA))
+    renderIt()
+    const door = screen.getByRole('button', { name: 'Before and after' })
+    expect(door).toHaveAttribute('aria-expanded', 'false')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    open()
+    expect((await screen.findAllByTestId('pane')).length).toBe(2)
+    const reads = globalThis.fetch.mock.calls.length
+    open()                                                     // closed again: out of sight, still built
+    expect(door).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getAllByTestId('pane')[0]).not.toBeVisible()
+    open()
+    expect(screen.getAllByTestId('pane')[0]).toBeVisible()
+    expect(globalThis.fetch.mock.calls.length).toBe(reads)
+  })
+
+  it('a read that failed says so in words, with the way to try again', async () => {
+    latchNotebookFlags({ notebook_visual_playbook_enabled: true })
+    globalThis.fetch = vi.fn(() => respond(500, {}))
+    renderIt()
+    open()
+    expect(await screen.findByRole('alert')).toHaveTextContent('The two charts could not be loaded. Try again')
+    globalThis.fetch = vi.fn(() => respond(200, DATA))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect((await screen.findAllByTestId('pane')).length).toBe(2)
   })
 
   it('the entry chart is frozen at the entry day and the exit chart at the exit day, both with the plan', async () => {
     latchNotebookFlags({ notebook_visual_playbook_enabled: true })
-    global.fetch = vi.fn(() => respond(200, DATA))
+    globalThis.fetch = vi.fn(() => respond(200, DATA))
     renderIt()
+    open()
     expect((await screen.findAllByTestId('pane')).length).toBe(2)
     const [before, after] = panes.slice(-2)
     expect(before.stockChartProps.replayCutoff).toBe('2026-09-30')
@@ -73,8 +105,9 @@ describe('TradeBeforeAfter', () => {
 
   it('with no frozen plan, only the fills are drawn and it says so', async () => {
     latchNotebookFlags({ notebook_visual_playbook_enabled: true })
-    global.fetch = vi.fn(() => respond(200, { ...DATA, planStatus: 'none', plan: null, planChart: null }))
+    globalThis.fetch = vi.fn(() => respond(200, { ...DATA, planStatus: 'none', plan: null, planChart: null }))
     renderIt()
+    open()
     expect(await screen.findByText('No frozen plan for this trade, so only the fills are drawn.')).toBeTruthy()
     expect(panes.at(-1).stockChartProps.priceLines).toEqual([])
   })

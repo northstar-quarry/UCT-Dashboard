@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -13,6 +13,7 @@ import { MemoryRouter } from 'react-router-dom'
 import TemplatePicker from './TemplatePicker'
 import { PlainTemplatesManage } from './MemberTemplates'
 import { loadTemplates } from '../../lib/templatesLoader'
+import { optionsOf, optionsOffered, pressOption } from '../../tabs/__tests__/menuDoors'
 
 // Wave 7 Task 7.4: the picker reads the catalog through the loader (no static import). Loaded once up front, the
 // picker renders synchronously, as it does on the page once the catalog has arrived.
@@ -83,23 +84,51 @@ describe('Your templates', () => {
   it('says where templates come from when there are none', async () => {
     templates = []
     renderPicker({ onPickMember: vi.fn() })
-    expect(await screen.findByText('Save any note as a template from its menu, and it appears here.')).toBeInTheDocument()
+    expect(await screen.findByText('Save any note as a template from its options, and it appears here.')).toBeInTheDocument()
+  })
+
+  it('in Manage templates a row shows its template, and the rest is in its "…"', async () => {
+    renderManaged()
+    expect(await screen.findByRole('button', { name: 'Show Weekly review' })).toBeInTheDocument()
+    expect(optionsOffered('Weekly review')).toEqual(['Rename', 'Delete'])
+    expect(screen.queryByRole('button', { name: /^(Rename|Delete) / })).toBeNull()
   })
 
   it('renames in place and says so (in Manage templates)', async () => {
     renderManaged()
-    fireEvent.click(await screen.findByRole('button', { name: 'Rename Weekly review' }))
+    await screen.findByRole('button', { name: 'Options for Weekly review' })
+    pressOption('Weekly review', 'Rename')
     const input = screen.getByRole('textbox', { name: 'New name for Weekly review' })
     fireEvent.change(input, { target: { value: '  Friday review ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Renamed to “Friday review”.')).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'PATCH')).toEqual({
       url: '/api/j2/note-templates/t1', method: 'PATCH', body: { name: '  Friday review ' } })
+    // back on the row it was opened from
+    await waitFor(() => expect(document.querySelector('[data-plain-template="t1"] [data-options]')).toHaveFocus())
+  })
+
+  it('a refused rename says so in our words, never the code or the browser\'s own', async () => {
+    renderManaged()
+    await screen.findByRole('button', { name: 'Options for Weekly review' })
+    pressOption('Weekly review', 'Rename')
+    const real = global.fetch
+    for (const refuse of [
+      async () => ({ ok: false, status: 500, json: async () => ({ detail: 'KeyError: name' }) }),
+      async () => ({ ok: false, status: 404, json: async () => null }),
+    ]) {
+      global.fetch = vi.fn(refuse)
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^Couldn't rename that template\. It kept its old name\.$/)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    }
+    global.fetch = real
   })
 
   it('asks before deleting, and deletes only on the second press (in Manage templates)', async () => {
     renderManaged()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Earnings prep' }))
+    await screen.findByRole('button', { name: 'Options for Earnings prep' })
+    pressOption('Earnings prep', 'Delete')
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     const ask = screen.getByRole('group', { name: 'Delete Earnings prep?' })
     expect(within(ask).getByText('Delete “Earnings prep”? This can’t be undone.'.replace('’', "'"))).toBeInTheDocument()
@@ -110,11 +139,14 @@ describe('Your templates', () => {
 
   it('"Keep it" deletes nothing, and a refused delete says the template is still there (in Manage templates)', async () => {
     renderManaged()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Earnings prep' }))
+    await screen.findByRole('button', { name: 'Options for Earnings prep' })
+    pressOption('Earnings prep', 'Delete')
+    expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus()      // the safe answer
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    await waitFor(() => expect(optionsOf('Earnings prep')).toHaveFocus())
     refuseDelete = true
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Earnings prep' }))
+    pressOption('Earnings prep', 'Delete')
     fireEvent.click(within(screen.getByRole('group', { name: 'Delete Earnings prep?' })).getByRole('button', { name: 'Delete' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t delete “Earnings prep”. It is still here.'.replace('’', "'"))
   })

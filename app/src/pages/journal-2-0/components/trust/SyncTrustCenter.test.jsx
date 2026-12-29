@@ -1,320 +1,250 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { standAt } from '../../../../testing/clock'
+import { render as renderBare, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { SWRConfig } from 'swr'
 
-// ── Mocks ────────────────────────────────────────────────────────────────────
-// SyncTrustCenter reads the active account (for the manual-account hide) via
-// useJ2SelectedAccount, self-fetches trust/sync-log/orphans via useSyncTrust,
-// and pulls the closed-trade list for the reattach picker via useJ2Trades.
-// Mock all three; keep everything else real.
-
+// The line reads the chosen account (an account kept by hand has no broker), the state of the brokers with their past syncs and
+// lost screenshots (useSyncTrust), and, only once lost screenshots are looked at, the closed trades. All three are given here.
 let selected
 let trustState
+let paid
 const reattach = vi.fn()
+const syncNow = vi.fn()
 
-vi.mock('../../hooks/useJ2SelectedAccount', () => ({
-  default: () => selected,
-}))
-vi.mock('../../hooks/useSyncTrust', () => ({
-  default: () => trustState,
-}))
+vi.mock('../../hooks/useJ2SelectedAccount', () => ({ default: () => selected }))
+vi.mock('../../hooks/useSyncTrust', () => ({ default: () => trustState }))
+vi.mock('../../../../context/AuthContext', () => ({ useIsPaid: () => paid }))
 vi.mock('../../hooks/useJ2Trades', () => ({
-  // A couple of closed trades — the picker's options carry the real j2_trades
-  // row UUIDs (option value = trade.id), which is what the backend reattach
-  // expects. Defined inside the factory (vi.mock is hoisted above imports).
   default: () => ({
     trades: [
-      { id: 'trade-123', symbol: 'AAPL', exitDate: '2026-06-10', pnlDollarNet: 250 },
-      { id: 'trade-456', symbol: 'NVDA', exitDate: '2026-06-12', pnlDollarNet: -80 },
+      { id: 't-tsla', symbol: 'TSLA', exitDate: '2026-06-11', pnlDollarNet: 15 },
+      { id: 't-aapl-old', symbol: 'AAPL', exitDate: '2026-02-02', pnlDollarNet: -40 },
+      { id: 't-aapl', symbol: 'AAPL', exitDate: '2026-06-10', pnlDollarNet: 250 },
+      { id: 't-nvda', symbol: 'NVDA', exitDate: '2026-06-12', pnlDollarNet: -80 },
     ],
   }),
 }))
 
 import SyncTrustCenter from './SyncTrustCenter'
 
-const RECENT = new Date(Date.now() - 5 * 60_000).toISOString()
+standAt('2026-12-28T15:00:00Z')
 
-const okAccount = () => ({
-  brokerAccountId: 'ba1',
-  j2AccountId: 'a1',
-  brokerageName: 'Robinhood',
-  accountNumberMasked: '••1234',
-  status: 'active',
-  lastSyncAt: RECENT,
-  lastSyncStatus: 'ok',
-  lastError: null,
-  syncEnabled: true,
-  warming: false,
-  importedActivityCount: 128,
-  tradeCount: 42,
-  positionCount: 7,
-  tokenState: 'ok',
+const RECENT = '2026-12-28T14:55:00Z'
+const okAccount = (over = {}) => ({
+  brokerAccountId: 'ba1', j2AccountId: 'a1', brokerageName: 'Robinhood', accountNumberMasked: '••1234', status: 'active',
+  lastSyncAt: RECENT, lastSyncStatus: 'ok', lastError: null, syncEnabled: true, warming: false,
+  importedActivityCount: 128, tradeCount: 42, positionCount: 7, tokenState: 'ok', ...over,
 })
+const syncRow = (over = {}) => ({ startedAt: RECENT, finishedAt: RECENT, tradesImported: 3, positionsUpserted: 2, optionsImported: 1, status: 'ok', error: null, ...over })
+// trade_refs.py scan_orphans
+const orphan = (over = {}) => ({ tradeRef: 'ext:abc', kind: 'attachment+excursion', summary: '3 screenshots, excursion data', symbol: 'AAPL', date: '2026-06-09', ...over })
+const withAccounts = (...accounts) => { trustState = { ...trustState, trust: { ...trustState.trust, anyBroker: true, accounts } } }
 
-const syncRow = () => ({
-  startedAt: RECENT,
-  finishedAt: RECENT,
-  tradesImported: 3,
-  positionsUpserted: 2,
-  optionsImported: 1,
-  status: 'ok',
-  error: null,
-})
-
-const orphan = () => ({
-  tradeRef: 'ext:abc',
-  kind: 'screenshot',
-  summary: 'AAPL long · 3 screenshots',
-})
-
-const syncNow = vi.fn()
-
+let status
 beforeEach(() => {
-  reattach.mockReset()
-  reattach.mockResolvedValue({ moved: 1 })
-  syncNow.mockReset()
-  syncNow.mockResolvedValue(undefined)
+  reattach.mockReset().mockResolvedValue({ moved: 1 })
+  syncNow.mockReset().mockResolvedValue({ trades: 2, positions: 7, options: 0 })
+  paid = true
+  status = { dupFlagsPending: 0, snaptradeConfigured: true }
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => status })))
   selected = { accountId: 'a1', account: { id: 'a1', name: 'RH', balanceSource: 'broker' }, accounts: [] }
   trustState = {
     trust: { anyBroker: true, accounts: [okAccount()], syncCadence: 'auto-syncs daily' },
-    syncLog: [syncRow()],
-    orphans: [],
-    reattach,
-    syncNow,
-    isLoading: false,
+    syncLog: [syncRow()], orphans: [], reattach, syncNow, error: null, refresh: vi.fn(),
   }
 })
+const render = (el) => renderBare(<SWRConfig value={{ provider: () => new Map() }}><MemoryRouter>{el}</MemoryRouter></SWRConfig>)
+const open = () => fireEvent.click(within(screen.getByRole('region', { name: 'Broker sync' })).getAllByRole('button', { expanded: false })[0])
 
-describe('SyncTrustCenter', () => {
-  it('header owns the one-tap re-sync (absorbed BrokerSyncStatus bar)', async () => {
+describe('the brokers in one line', () => {
+  it('is one line until it is opened: the broker, how it is doing, and Sync now', () => {
+    render(<SyncTrustCenter />)
+    const line = screen.getByRole('region', { name: 'Broker sync' })
+    expect(line.textContent).toBe('Robinhood ••1234Up to date, 5 minutes agoSync now')
+    expect(screen.queryByText(/Past syncs/)).toBeNull()
+  })
+
+  it('Sync now says what came in, and tells the page', async () => {
     const onSynced = vi.fn()
     render(<SyncTrustCenter onSynced={onSynced} />)
-    // The cadence chip reflects the REAL backend cadence (from trust.syncCadence),
-    // never the old hardcoded "auto every 20m" that didn't match the daily default.
-    expect(screen.getByText(/auto-syncs daily/i)).toBeInTheDocument()
-    expect(screen.queryByText(/auto every 20m/i)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Sync now/i }))
-    await waitFor(() => expect(syncNow).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(onSynced).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
+    expect(await screen.findByText('2 new trades came in')).toBeInTheDocument()
+    expect(syncNow).toHaveBeenCalledTimes(1)
+    expect(onSynced).toHaveBeenCalledTimes(1)
   })
 
-  it('falls back to a safe cadence label when the backend omits syncCadence', () => {
-    trustState = { ...trustState, trust: { anyBroker: true, accounts: [okAccount()] } }
-    render(<SyncTrustCenter onSynced={vi.fn()} />)
-    expect(screen.getByText(/auto-syncs/i)).toBeInTheDocument()
-    expect(screen.queryByText(/20m/i)).toBeNull()
+  it('a sync that did not run says so instead of looking done', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    syncNow.mockRejectedValue(new Error('502'))
+    const onSynced = vi.fn()
+    render(<SyncTrustCenter onSynced={onSynced} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }))
+    expect(await screen.findByText(/The sync did not work/)).toBeInTheDocument()
+    expect(screen.queryByText('502')).toBeNull()
+    expect(onSynced).not.toHaveBeenCalled()
   })
 
-  it('hides entirely for a manual account', () => {
+  it('is not there for an account kept by hand, nor without a broker', () => {
     selected = { accountId: 'm1', account: { id: 'm1', name: 'Manual', balanceSource: 'manual' }, accounts: [] }
-    const { container } = render(<SyncTrustCenter />)
+    const { container, unmount } = render(<SyncTrustCenter />)
     expect(container).toBeEmptyDOMElement()
-    // No health panel / brokerage badge.
-    expect(screen.queryByLabelText(/Sync Trust/i)).toBeNull()
-    expect(screen.queryByText('Robinhood')).toBeNull()
+    unmount()
+    selected = { accountId: null, account: null, accounts: [] }
+    trustState = { ...trustState, trust: { anyBroker: false, accounts: [] } }
+    expect(render(<SyncTrustCenter />).container).toBeEmptyDOMElement()
   })
 
-  it('renders the health badge + counts for a broker account', () => {
+  it('a state that could not be read is said, with a way to ask again; it never offers to connect a broker', () => {
+    trustState = { ...trustState, trust: null, error: new Error('500') }
     render(<SyncTrustCenter />)
-    expect(screen.getByLabelText(/Sync Trust/i)).toBeInTheDocument()
-    expect(screen.getByText(/Robinhood/)).toBeInTheDocument()
-    // "synced Xm ago" from lastSyncAt.
-    expect(screen.getByText(/synced .*ago/i)).toBeInTheDocument()
-    // Imported-vs-broker counts.
-    expect(screen.getByText('128')).toBeInTheDocument() // broker ledger
-    expect(screen.getByText('42')).toBeInTheDocument()  // trades
-    expect(screen.getByText('7')).toBeInTheDocument()   // positions
+    expect(screen.getByText("Couldn't load the state of your broker connection.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(trustState.refresh).toHaveBeenCalled()
+    expect(screen.queryByText(/connect a broker/i)).toBeNull()
   })
 
-  it('keeps the sync audit log collapsed by default', () => {
+  it('a connection that is gone is an alert with the way to connect again, and nothing to sync', () => {
+    withAccounts(okAccount({ tokenState: 'broken', status: 'broken' }))
     render(<SyncTrustCenter />)
-    const toggle = screen.getByRole('button', { name: /sync activity/i })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    // Expanding reveals the recent rows.
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText(/3 trades/i)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Connect it again: new trades are not coming in')
+    expect(screen.getByRole('link', { name: 'Connect again' })).toHaveAttribute('href', '/settings?section=connections')
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull()
   })
 
-  it('shows a reconnect banner + Settings link when the token is broken', () => {
-    const acct = { ...okAccount(), tokenState: 'broken', status: 'broken' }
-    trustState = { ...trustState, trust: { anyBroker: true, accounts: [acct] } }
+  it('a difference with the broker is said in dollars, never hidden behind "up to date"', () => {
+    withAccounts(okAccount({ mirror: { ok: false, checkedAt: RECENT, driftDollar: -512.34 } }))
     render(<SyncTrustCenter />)
-    expect(screen.getByRole('alert')).toHaveTextContent(/reconnect/i)
-    const link = screen.getByRole('link', { name: /settings/i })
-    expect(link).toHaveAttribute('href', '/settings?section=connections')
+    const words = screen.getByText('Off by $512 from your broker')
+    expect(words).toHaveAttribute('data-private')
+    expect(screen.queryByText(/up to date/i)).toBeNull()
   })
 
-  it('lists orphans + a trade picker whose Reattach calls the endpoint with the chosen trade id', async () => {
-    trustState = { ...trustState, orphans: [orphan()] }
+  it('an account whose first import is running has its own line over the page, so it is not said here too', () => {
+    withAccounts(okAccount({ warming: true }))
+    expect(render(<SyncTrustCenter />).container).toBeEmptyDOMElement()
+  })
+})
+
+describe('the line opened', () => {
+  it('tells each account in turn, in words a trader knows', () => {
+    withAccounts(
+      okAccount({ mirror: { ok: true, checkedAt: RECENT, driftDollar: 0 }, live: { verdict: 'ok', checkedAt: RECENT, fills: 2 } }),
+      okAccount({ brokerAccountId: 'ba2', brokerageName: 'Schwab', accountNumberMasked: '••99', live: { verdict: 'structural', checkedAt: RECENT, fills: 0 } }),
+    )
     render(<SyncTrustCenter />)
-    expect(screen.getByText(/AAPL long · 3 screenshots/i)).toBeInTheDocument()
-    // The reattach control is now a <select> of the user's closed trades.
-    const select = screen.getByRole('combobox', { name: /reattach .* to a trade/i })
-    // Options are the real closed trades (option value = j2_trades UUID).
-    expect(within(select).getByRole('option', { name: /AAPL/ })).toBeInTheDocument()
-    // Reattach is disabled until a trade is chosen.
-    expect(screen.getByRole('button', { name: /^reattach$/i })).toBeDisabled()
-    fireEvent.change(select, { target: { value: 'trade-123' } })
-    fireEvent.click(screen.getByRole('button', { name: /^reattach$/i }))
-    await waitFor(() => {
-      expect(reattach).toHaveBeenCalledWith('ext:abc', 'trade-123')
-    })
-    // Clean move (no excursionConflict) → the plain "Reattached" confirmation.
-    expect(await screen.findByText(/^Reattached$/)).toBeInTheDocument()
+    open()
+    const region = screen.getByRole('region', { name: 'Broker sync' })
+    expect(within(region).getByText('2 broker accounts')).toBeInTheDocument()
+    expect(region.textContent).toContain('42 trades and 7 open positions from 128 broker records')
+    expect(region.textContent).toContain('Matches your broker')
+    expect(region.textContent).toContain('2 trades from today are in')
+    expect(region.textContent).toContain('The balance does not add up yet and is being checked')
+    expect(region.textContent).toContain('Syncs by itself every day.')
+    expect(region.textContent).not.toMatch(/structural|upsert|book lag|ledger|net liq|auto-syncs/i)
   })
 
-  it('shows an honest "left in place" message when the reattach hits an excursion conflict', async () => {
+  it('the past syncs: the newest three, then all', () => {
+    trustState = { ...trustState, syncLog: [syncRow(), syncRow({ status: 'error', error: 'SnapTransient 502' }), syncRow({ tradesImported: 0, optionsImported: 0 }), syncRow({ tradesImported: 9 })] }
+    render(<SyncTrustCenter />)
+    open()
+    expect(screen.getByText('3 new trades, 1 option, 2 open positions')).toBeInTheDocument()
+    expect(screen.getByText('Did not work')).toBeInTheDocument()
+    expect(screen.queryByText(/SnapTransient/)).toBeNull()
+    expect(screen.queryByText(/9 new trades/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 4' }))
+    expect(screen.getByText(/9 new trades/)).toBeInTheDocument()
+  })
+
+  it('trades that may be there twice are counted in the line and looked at in the Settings', async () => {
+    status = { dupFlagsPending: 2 }
+    render(<SyncTrustCenter />)
+    fireEvent.click(await screen.findByRole('button', { name: '2 to sort out' }))
+    expect(screen.getByRole('link', { name: 'Look at them' })).toHaveAttribute('href', '/settings?section=connections')
+  })
+})
+
+describe('screenshots that lost their trade', () => {
+  const lost = (over, what = 'AAPL, 3 screenshots, added Jun 9') => {
+    trustState = { ...trustState, orphans: [orphan(over)] }
+    render(<SyncTrustCenter />)
+    open()
+    fireEvent.click(screen.getByRole('button', { name: `Pick the trade for ${what}` }))
+  }
+
+  it('offers the three nearest trades by symbol and day, then all of them', () => {
+    lost()
+    const names = () => screen.getAllByRole('radio').map((r) => r.closest('label').textContent)
+    expect(names()).toHaveLength(3)
+    expect(names()[0]).toMatch(/^AAPLJun 10/)
+    expect(names()[1]).toMatch(/^AAPLFeb 2/)
+    expect(names()[2]).toMatch(/^TSLA/)
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 4 trades' }))
+    expect(names()).toHaveLength(4)
+  })
+
+  it('without a symbol the exits closest to the day come first', () => {
+    lost({ symbol: null, summary: '1 screenshot', date: '2026-02-03' }, '1 screenshot, added Feb 3')
+    expect(screen.getAllByRole('radio')[0].closest('label').textContent).toMatch(/^AAPLFeb 2/)
+  })
+
+  it('attaches them to the trade that was picked, and only then', async () => {
+    lost()
+    expect(screen.getByRole('button', { name: 'Attach' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('radio', { name: /AAPL.*Jun 10/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
+    await waitFor(() => expect(reattach).toHaveBeenCalledWith('ext:abc', 't-aapl'))
+    expect(await screen.findByText('Attached')).toBeInTheDocument()
+  })
+
+  it('says what stayed when that trade already had a price range of its own', async () => {
     reattach.mockResolvedValue({ moved: 3, excursionConflict: true })
-    trustState = { ...trustState, orphans: [orphan()] }
+    lost()
+    fireEvent.click(screen.getByRole('radio', { name: /AAPL.*Jun 10/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
+    expect(await screen.findByText(/already had its own best and worst price, so those stay/)).toBeInTheDocument()
+    expect(screen.queryByText(/^Attached$/)).toBeNull()
+  })
+
+  it('a move that failed says nothing was moved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    reattach.mockRejectedValue(new Error('409'))
+    lost()
+    fireEvent.click(screen.getByRole('radio', { name: /TSLA/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't attach these. Nothing was moved. Try again.")
+  })
+
+  it('is not there when nothing was lost', () => {
     render(<SyncTrustCenter />)
-    const select = screen.getByRole('combobox', { name: /reattach .* to a trade/i })
-    fireEvent.change(select, { target: { value: 'trade-456' } })
-    fireEvent.click(screen.getByRole('button', { name: /^reattach$/i }))
-    await waitFor(() => {
-      expect(
-        screen.getByText(/already has excursion data, so that was left in place/i),
-      ).toBeInTheDocument()
-    })
-    // NOT the plain "Reattached ✓" success — the orphan actually persisted.
-    expect(screen.queryByText(/^Reattached$/)).toBeNull()
-  })
-
-  it('renders no orphan section when there are 0 orphans', () => {
-    render(<SyncTrustCenter />) // beforeEach → orphans: []
-    expect(screen.queryByText(/orphan/i)).toBeNull()
-    expect(screen.queryByRole('button', { name: /^reattach$/i })).toBeNull()
-  })
-
-  it('renders no emoji (all iconography via UIcon)', () => {
-    trustState = { ...trustState, orphans: [orphan()] }
-    const { container } = render(<SyncTrustCenter />)
-    expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
+    open()
+    expect(screen.queryByText(/lost their trade/)).toBeNull()
   })
 })
 
-// ── Mirror-drift sentinel chip ───────────────────────────────────────────────
-
-describe('mirror verdict chip', () => {
-  it('shows the verified line when the last sync matched the broker', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{
-        ...okAccount(),
-        mirror: { ok: true, checkedAt: RECENT, driftDollar: 0, consecutiveDrifts: 0 },
-      }] },
-      syncLog: [], orphans: [], reattachOrphan: reattach,
-      dupPending: 0, syncNow: vi.fn(), syncBusy: false,
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.getByText(/Verified against your broker/i)).toBeTruthy()
+describe('on the Accounts page', () => {
+  it('shows the brokers whichever account is chosen', () => {
+    selected = { accountId: 'm1', account: { id: 'm1', balanceSource: 'manual' }, accounts: [] }
+    render(<SyncTrustCenter everywhere />)
+    expect(screen.getByText('Up to date, 5 minutes ago')).toBeInTheDocument()
   })
 
-  it('surfaces drift honestly instead of hiding it', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{
-        ...okAccount(),
-        mirror: { ok: false, checkedAt: RECENT, driftDollar: -512.34, consecutiveDrifts: 1 },
-      }] },
-      syncLog: [], orphans: [], reattachOrphan: reattach,
-      dupPending: 0, syncNow: vi.fn(), syncBusy: false,
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.getByRole('alert').textContent).toMatch(/\$512\.34/)
-    expect(screen.queryByText(/Verified against your broker/i)).toBeNull()
-  })
-
-  it('renders no chip before the first verdict exists', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{ ...okAccount(), mirror: null }] },
-      syncLog: [], orphans: [], reattachOrphan: reattach,
-      dupPending: 0, syncNow: vi.fn(), syncBusy: false,
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.queryByText(/Verified against your broker/i)).toBeNull()
+  it('without a broker it says how to connect one; the phone apps draw nothing for a member without a plan', () => {
+    trustState = { ...trustState, trust: { anyBroker: false, accounts: [] } }
+    const { unmount } = render(<SyncTrustCenter everywhere />)
+    expect(screen.getByRole('link', { name: 'Connect a broker' })).toHaveAttribute('href', '/settings?section=connections')
+    unmount()
+    paid = false
+    window.uctNative = { platform: 'android', bridgeVersion: 3, capabilities: [], billingMode: 'none' }
+    const { container } = render(<SyncTrustCenter everywhere />)
+    expect(container).toBeEmptyDOMElement()
+    delete window.uctNative
   })
 })
 
-// ── Live-composition sentinel chip ──────────────────────────────────────────
-
-describe('live verdict chip', () => {
-  const base = () => ({
-    syncLog: [], orphans: [], reattachOrphan: reattach,
-    dupPending: 0, syncNow: vi.fn(), syncBusy: false,
-  })
-
-  it('shows the live check passing with the reflected fill count', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{
-        ...okAccount(),
-        live: { verdict: 'ok', checkedAt: RECENT, residualDollar: 0.02, fills: 2 },
-      }] },
-      ...base(),
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.getByText(/Live balance check passed — 2 intraday fills reflected/i)).toBeTruthy()
-  })
-
-  it('explains a fills-pending (book_lag) state honestly', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{
-        ...okAccount(),
-        live: { verdict: 'book_lag', checkedAt: RECENT, residualDollar: -10990, fills: 1 },
-      }] },
-      ...base(),
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.getByText(/1 intraday fill in your cash — position lands at next sync/i)).toBeTruthy()
-  })
-
-  it('flags a structural mismatch as an alert', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{
-        ...okAccount(),
-        live: { verdict: 'structural', checkedAt: RECENT, residualDollar: 10848.2, fills: 0 },
-      }] },
-      ...base(),
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.getByRole('alert').textContent).toMatch(/Live balance check flagged/i)
-  })
-
-  it('renders nothing before the first live check', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{ ...okAccount(), live: null }] },
-      ...base(),
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.queryByText(/Live balance check/i)).toBeNull()
-  })
-})
-
-describe('honest mirror chip over a dollar gap', () => {
-  it('shows the actual reconciliation gap instead of claiming Verified', () => {
-    // The $1.6M Schwab account sat $1,918 off its broker total, "ok" under
-    // the % tolerance — and the chip said "Verified". To a member comparing
-    // their broker app, that reads as broken or lying.
-    trustState = {
-      trust: { anyBroker: true, accounts: [{
-        ...okAccount(),
-        mirror: { ok: true, checkedAt: RECENT, driftDollar: 1918.01, consecutiveDrifts: 0 },
-      }] },
-      syncLog: [], orphans: [], reattachOrphan: reattach,
-      dupPending: 0, syncNow: vi.fn(), syncBusy: false,
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.getByText(/Reconciled with your broker — \$1918\.01 mark-timing gap/i)).toBeTruthy()
-    expect(screen.queryByText(/Verified against your broker/i)).toBeNull()
-  })
-
-  it('still says Verified when the gap is genuinely small', () => {
-    trustState = {
-      trust: { anyBroker: true, accounts: [{
-        ...okAccount(),
-        mirror: { ok: true, checkedAt: RECENT, driftDollar: 2.14, consecutiveDrifts: 0 },
-      }] },
-      syncLog: [], orphans: [], reattachOrphan: reattach,
-      dupPending: 0, syncNow: vi.fn(), syncBusy: false,
-    }
-    render(<SyncTrustCenter />)
-    expect(screen.getByText(/Verified against your broker/i)).toBeTruthy()
-  })
+it('no emoji anywhere (UIcon draws the icons)', () => {
+  trustState = { ...trustState, orphans: [orphan()] }
+  const { container } = render(<SyncTrustCenter />)
+  open()
+  expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
 })

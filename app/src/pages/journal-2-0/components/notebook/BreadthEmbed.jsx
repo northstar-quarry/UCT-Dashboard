@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { WorkspaceContext } from '../../../charts/WorkspaceContext'
 import BreadthWidget from '../../../charts/widgets/BreadthWidget'
 import { frozenWorkspaceValue } from './frozenWorkspace'
-import { embedAutoCaption } from '../../lib/widgetEmbedCore'
+import EmbedCard from './EmbedCard'
+import { pageStamp } from './captureStamp'
 
 /**
  * The breadth journal renderer: the REAL BreadthWidget under the frozen
@@ -18,16 +19,15 @@ export default function BreadthEmbed({ attrs, height = 320 }) {
   const frozen = useMemo(() => ({
     row: params.row || null,
     series: params.series || {},
-    updated: params.updated || null,
+    // The day it stands for in words, when it was kept without a time.
+    updated: pageStamp(params.updated || params.row?.date),
   }), [params.row, params.series, params.updated])
   const opts = useMemo(
     () => ({ hiddenMetrics: Array.isArray(params.hiddenMetrics) ? params.hiddenMetrics : [] }),
     [params.hiddenMetrics],
   )
   return (
-    // Wave 8 (8A): a figure named by the embed's own caption -- the same
-    // words its archived image uses for alt (embedAutoCaption).
-    <div style={{ height, overflow: 'hidden' }} role="figure" aria-label={embedAutoCaption(attrs)}>
+    <EmbedCard attrs={attrs} height={height} title="Breadth" stamp={frozen.updated && `as of ${frozen.updated}`} keepBar>
       <WorkspaceContext.Provider value={value}>
         <BreadthWidget
           opts={opts}
@@ -37,6 +37,6 @@ export default function BreadthEmbed({ attrs, height = 320 }) {
           journalDoor={false}
         />
       </WorkspaceContext.Provider>
-    </div>
+    </EmbedCard>
   )
 }

@@ -45,7 +45,7 @@ import { expect, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { buildExtensions } from '../../tiptap'
 import { openableLinkHref, internalNoteIdFromHref, pendingLinkFallbackHref, isPlainTextPendingLink } from '../../linkClickOpen'
-import { importNoticeText, OPEN_ORIGINAL } from '../../importNoticeText'
+import { importNoticeText } from '../../importNoticeText'
 import { hrefAsRead } from '../linkPolicy'
 import { expandArchives } from '../intake'
 import { detectAdapter } from '../registry'
@@ -464,7 +464,7 @@ export const renderedChips = (root) => [...root.querySelectorAll('[data-type="at
 export const renderedNotices = (root) => [...root.querySelectorAll('[data-type="import-notice"]')]
   .map((n) => ({ text: n.textContent, href: n.querySelector('a')?.getAttribute('href') ?? null }))
 
-/** Text-link anchors in a rendered body (not a chip, a notice's "open the original", an embed bar). */
+/** Text-link anchors in a rendered body (not a chip, a notice's "Open the original", an embed bar). */
 export const renderedLinks = (root) => [...root.querySelectorAll('a[href]')].filter((a) => a.getAttribute('data-type') !== 'attachmentChip'
   && !a.closest('[data-type="import-notice"]') && !a.closest('[data-type="web-embed"]'))
   .map((a) => ({ text: a.textContent, href: a.getAttribute('href'), plain: a.hasAttribute('data-link-plain') }))
@@ -479,7 +479,7 @@ const UNSAFE_READ = /^(javascript|data|vbscript|file):/i
  *   - every image renders its stored src, and every one is an attachment URL: nothing hotlinked,
  *     no `data:`, no `import-ref://` left anywhere;
  *   - every attachment chip is an attachment URL;
- *   - every importNotice renders its sentence (+ "open the original" to its sourceUrl).
+ *   - every importNotice renders its sentence (+ "Open the original" to its sourceUrl).
  * Returns how many notes it checked, so a caller can pin that the corpus was not empty.
  */
 export function assertCorpusInvariants(run) {
@@ -514,7 +514,7 @@ export function assertCorpusInvariants(run) {
     expect(renderedChips(root).map((c) => c.href), where('chips')).toEqual(nodes(body, 'attachmentChip').map((c) => c.attrs.href))
     const notices = nodes(body, 'importNotice')
     expect(renderedNotices(root), where('notices')).toEqual(notices.map((n) => ({
-      text: importNoticeText(n.attrs) + (n.attrs.sourceUrl ? ` — ${OPEN_ORIGINAL}` : ''),
+      text: importNoticeText(n.attrs) + (n.attrs.sourceUrl ? '. Open the original' : ''),
       href: n.attrs.sourceUrl,
     })))
     expect(root.innerHTML, where('rendered import-ref')).not.toContain('import-ref://')

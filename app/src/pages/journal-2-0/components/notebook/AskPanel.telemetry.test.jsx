@@ -88,7 +88,8 @@ describe('ask_used — the Ask door counts itself once per answered ask (T7)', (
     const fetchFn = mockFetch([head(), { type: 'delta', text: 'Margins [1]' }, { type: 'error', detail: 'boom' }])
     render(<AskPanel scope="note" target="n1" autoOpen />)
     askOnce()
-    await screen.findByText('boom')
+    await screen.findByText('The answer did not come. Try again.')
+    expect(screen.queryByText('boom')).toBeNull()                    // the server's own text is never shown
     expect(askUsed(fetchFn)).toEqual([])
   })
 
@@ -96,7 +97,7 @@ describe('ask_used — the Ask door counts itself once per answered ask (T7)', (
     const fetchFn = mockFetch([head(), { type: 'final', answer: '' }])
     render(<AskPanel scope="note" target="n1" autoOpen />)
     askOnce()
-    await screen.findByText('No answer came back.')
+    await screen.findByText('No answer came back. Try again.')
     expect(askUsed(fetchFn)).toEqual([])
   })
 

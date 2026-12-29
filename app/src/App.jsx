@@ -55,7 +55,7 @@ import { CalendarRoute, TerminalRoute } from './pages/terminal/TerminalRoutes'
 // Layout.jsx's feedback-FAB gate so the two can never drift (spec v1.5 exception (h)).
 import useHubActive from './hub/useHubActive'
 import { shouldRetryOnErrorAppWide } from './lib/swrRetry'
-import { appServerGap } from './lib/serverGap'
+import { appServerGap, statusOf } from './lib/serverGap'
 import { createKeepAsking } from './lib/keepAsking'
 import ServerUpdatingBanner from './components/ServerUpdatingBanner'
 import { isAppVisible } from './lib/deskVisibility'
@@ -382,7 +382,7 @@ export const SWR_CONFIG = {
   // Any other stretch without an answer: a key with a `refreshInterval` is asked again at its own pace until one comes
   // (lib/keepAsking.js); SWR alone stops its timer at the first error.
   onSuccess: keepAsking.onSuccess,
-  onError: (err, key, config) => { appServerGap().report(err?.status); keepAsking.onError(err, key, config) },
+  onError: (err, key, config) => { appServerGap().report(statusOf(err)); keepAsking.onError(err, key, config) },
   onErrorRetry: keepAsking.onErrorRetry,
 }
 appServerGap(() => { swrMutateAll(() => true) })

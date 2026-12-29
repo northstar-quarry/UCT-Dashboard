@@ -43,14 +43,14 @@ describe('MarketOnMyNamesEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('a null cell is n/a with a reason in its title', () => {
+  it('a null cell is a dash with a reason in its title', () => {
     mount()
     const xom = screen.getByText('XOM').closest('tr')
-    const xomNa = within(xom).getAllByText('n/a')
+    const xomNa = within(xom).getAllByText('—')
     expect(xomNa.length).toBe(2)
     expect(xomNa[0].getAttribute('title')).toBe('Only one of your names is in this sector')
     const newco = screen.getByText('NEWCO').closest('tr')
-    const nas = within(newco).getAllByText('n/a')
+    const nas = within(newco).getAllByText('—')
     expect(nas.length).toBe(4)
     expect(nas[0].getAttribute('title')).toBe('Fewer than six daily bars on record')
     expect(nas[1].getAttribute('title')).toBe('Not in the theme taxonomy')

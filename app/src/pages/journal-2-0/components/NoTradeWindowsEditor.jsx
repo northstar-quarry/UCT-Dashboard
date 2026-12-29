@@ -1,93 +1,54 @@
 /**
- * No-trade time-window list editor.
+ * The hours a member does not trade in: from, to and a name for each, Eastern time.
  *
- * Each row: <start HH:MM> – <end HH:MM> [label] [Remove]
- * Plus a "+ Add window" button at the bottom.
- *
- * Fully controlled — no internal state. The parent owns the `value` array
- * and `onChange(nextArray)` fires on any keystroke or button click.
- *
- * Native `<input type="time">` for mobile-friendly UX. Tests use
- * fireEvent.change to bypass jsdom segment-typing limitations.
+ * Fully controlled: the parent owns `value`, and `onChange(nextArray)` runs on any keystroke or press. `problems[i]` is what is
+ * wrong with row i, said under it.
  */
+import { useEffect, useRef } from 'react'
+import UIcon from '../../../components/ui/UIcon'
+import f from './formParts.module.css'
+import s from './NoTradeWindowsEditor.module.css'
 
-export default function NoTradeWindowsEditor({ value = [], onChange }) {
-  const updateAt = (idx, patch) => {
-    onChange(value.map((row, i) => (i === idx ? { ...row, ...patch } : row)))
-  }
-  const removeAt = (idx) => {
-    onChange(value.filter((_, i) => i !== idx))
-  }
-  const addWindow = () => {
-    onChange([...value, { start: '', end: '', label: '' }])
-  }
+export default function NoTradeWindowsEditor({ value = [], onChange, problems = [] }) {
+  const box = useRef(null)
+  const was = useRef(value.length)
+  // A new row is written in at once; after one was taken away the keyboard stands on the button that adds one.
+  useEffect(() => {
+    if (value.length > was.current) box.current?.querySelector('[data-row]:last-of-type input')?.focus()
+    if (value.length < was.current) box.current?.querySelector('[data-add]')?.focus()
+    was.current = value.length
+  }, [value.length])
+
+  const put = (i, patch) => onChange(value.map((row, at) => (at === i ? { ...row, ...patch } : row)))
+  const time = (row, i, key, name) => (
+    <input
+      type="time" className={f.input} aria-label={`No-trade time ${i + 1}, ${name}`} aria-invalid={problems[i] ? true : undefined}
+      value={row[key]} onChange={(e) => put(i, { [key]: e.target.value })}
+    />
+  )
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {value.map((row, idx) => (
-        <div
-          key={idx}
-          style={{
-            display: 'flex',
-            gap: 8,
-            alignItems: 'center',
-            flexWrap: 'wrap',
-          }}
-        >
-          <input
-            type="time"
-            aria-label={`Window ${idx + 1} start`}
-            value={row.start}
-            onChange={(e) => updateAt(idx, { start: e.target.value })}
-            style={{ minWidth: 100 }}
-          />
-          <span style={{ color: 'var(--text-muted)' }}>–</span>
-          <input
-            type="time"
-            aria-label={`Window ${idx + 1} end`}
-            value={row.end}
-            onChange={(e) => updateAt(idx, { end: e.target.value })}
-            style={{ minWidth: 100 }}
-          />
-          <input
-            type="text"
-            aria-label={`Window ${idx + 1} label`}
-            value={row.label || ''}
-            onChange={(e) => updateAt(idx, { label: e.target.value })}
-            placeholder="Label (optional)"
-            style={{ flex: 1, minWidth: 140 }}
-          />
-          <button
-            type="button"
-            onClick={() => removeAt(idx)}
-            aria-label={`Remove window ${idx + 1}`}
-            style={{
-              padding: '4px 10px',
-              background: 'transparent',
-              border: '1px solid var(--loss, #ef4444)',
-              color: 'var(--loss, #ef4444)',
-              borderRadius: 6, fontSize: 12, cursor: 'pointer',
-            }}
-          >
-            Remove
-          </button>
+    <div ref={box} className={s.times}>
+      {value.map((row, i) => (
+        <div key={i} data-row="">
+          <div className={s.row}>
+            {time(row, i, 'start', 'from')}
+            <span className={s.to}>to</span>
+            {time(row, i, 'end', 'to')}
+            <input
+              type="text" className={`${f.input} ${s.name}`} aria-label={`No-trade time ${i + 1}, name`} placeholder="Name, e.g. Lunch"
+              value={row.label || ''} onChange={(e) => put(i, { label: e.target.value })}
+            />
+            <button type="button" className={f.tool} aria-label={`Remove no-trade time ${i + 1}`} title="Remove" onClick={() => onChange(value.filter((_, at) => at !== i))}>
+              <UIcon name="x" size={14} gold={false} />
+            </button>
+          </div>
+          {problems[i] && <p className={s.wrong} role="alert">{problems[i]}</p>}
         </div>
       ))}
-      <div>
-        <button
-          type="button"
-          onClick={addWindow}
-          style={{
-            padding: '6px 12px',
-            background: 'transparent',
-            border: '1px solid var(--border)',
-            color: 'var(--text-bright)',
-            borderRadius: 6, fontSize: 12, cursor: 'pointer',
-          }}
-        >
-          + Add window
-        </button>
-      </div>
+      <button type="button" className={s.add} data-add="" onClick={() => onChange([...value, { start: '', end: '', label: '' }])}>
+        <UIcon name="plus" size={14} gold={false} />Add a time
+      </button>
     </div>
   )
 }

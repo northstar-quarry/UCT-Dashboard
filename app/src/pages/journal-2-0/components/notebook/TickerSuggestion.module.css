@@ -4,30 +4,29 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  font-size: 13px;
+  gap: 4px;
+  margin: 0 0 12px;
+  color: var(--set-dim);
+  font-size: var(--text-md);
   line-height: 1.5;
   min-width: 0;
 }
 
-.text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.text { min-width: 0; margin-right: 4px; overflow-wrap: anywhere; }
 
 .btn {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-bright);
   font: inherit;
   cursor: pointer;
 }
-.btn:disabled { opacity: 0.6; cursor: default; }
+.btn + .btn { background: transparent; color: var(--set-dim); }
+.btn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.btn:disabled { color: var(--set-faint); cursor: default; }
 
 /* TOUCH tier: every button is a full tap target. */
 @media (max-width: 1024px) {

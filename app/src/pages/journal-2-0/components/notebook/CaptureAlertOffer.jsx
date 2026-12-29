@@ -46,7 +46,7 @@ export default function CaptureAlertOffer({ text }) {
       <div className={styles.offer} role="status" data-capture-alert-offer={ready ? 'ready' : ''}>
         {ready ? (
           <>
-            <UIcon name="bell" size={14} />
+            <UIcon name="bell" size={16} gold={false} />
             <span>{describeAlert(parsed, symbol)}</span>
             <button type="button" className={styles.link} onClick={() => setSheet({ ...parsed, symbol })}>Set alert…</button>
           </>

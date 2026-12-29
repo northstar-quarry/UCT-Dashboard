@@ -1,13 +1,13 @@
 // The Notebook's views, looked at by hand on 2026-12-24 (computer and phone):
 // * the board opened on empty columns with every note past the right edge;
 // * the phone calendar hid Friday and Saturday;
-// * the phone table repeated its sort buttons inside every card;
+// * the phone table repeated its sort buttons inside every card (its order is picked in the bar's Sort menu now);
 // * a menu marked its chosen row in gold words instead of a tick.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { todayET } from '../../lib/calendar'
 import NoteBoardView from './NoteBoardView'
-import NoteCalendarView from './NoteCalendarView'
+import NoteCalendarView, { dayInWords } from './NoteCalendarView'
 import NotesTableView from './NotesTableView'
 import { MenuRows } from './NewNoteMenu'
 
@@ -52,7 +52,7 @@ describe('the calendar on a phone', () => {
     phone(true)
     const onOpenNote = vi.fn()
     render(<NoteCalendarView notes={[note('1', { rd: todayET() })]} propertyDefs={[REVIEW]} onOpenNote={onOpenNote} />)
-    const cell = screen.getByRole('gridcell', { name: `${todayET()}, 1 note` })
+    const cell = screen.getByRole('gridcell', { name: `${dayInWords(todayET())}, 1 note` })
     expect(cell.querySelector('[data-day-dot]')).not.toBeNull()
     expect(within(cell).queryByRole('button')).toBeNull()
     const list = screen.getByRole('region', { name: /^Notes in / })
@@ -62,7 +62,7 @@ describe('the calendar on a phone', () => {
 
   it('CONTROL: on a computer the note sits on its day and there is no list', () => {
     render(<NoteCalendarView notes={[note('1', { rd: todayET() })]} propertyDefs={[REVIEW]} />)
-    expect(within(screen.getByRole('gridcell', { name: todayET() })).getByRole('button', { name: /Note 1/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('gridcell', { name: dayInWords(todayET()) })).getByRole('button', { name: /Note 1/ })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: /^Notes in / })).toBeNull()
   })
 })
@@ -72,15 +72,32 @@ describe('the table on a phone', () => {
     propertyDefs: [STATUS], sort: 'updated', onSortChange: vi.fn(), propertySort: null,
     onPropertySortChange: vi.fn(), onQuickFilter: vi.fn(), onOpenNote: vi.fn(),
   }
-  it('has its sort buttons once, above the cards, and they still sort', () => {
+  const sortButtons = () => screen.queryAllByRole('button', { name: /^(Title|Updated|Status)$/ })
+  it('has no sort buttons, neither in a card nor over the cards: a card is its facts, each named once', () => {
     phone(true)
     render(<NotesTableView {...props} notes={[note('1', { st: 'w' }), note('2', { st: 'a' })]} />)
-    const bar = screen.getByRole('group', { name: 'Sort and filter the table' })
-    expect(screen.getAllByRole('button', { name: /^Updated/ })).toHaveLength(1)
-    expect(screen.getAllByRole('button', { name: 'Status' })).toHaveLength(1)
-    fireEvent.click(within(bar).getByRole('button', { name: 'Status' }))
+    expect(sortButtons()).toHaveLength(0)
+    expect(screen.queryByRole('group', { name: 'Filter the table' })).toBeNull()
+    expect(screen.getAllByText('Status')).toHaveLength(2)
+    expect(screen.getByText('Watching')).toBeInTheDocument()
+  })
+
+  it('CONTROL: on a computer the headings sort', () => {
+    render(<NotesTableView {...props} notes={[note('1', { st: 'w' })]} />)
+    expect(sortButtons()).toHaveLength(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Status' }))
     expect(props.onPropertySortChange).toHaveBeenCalledWith('st')
-    expect(within(bar).getByRole('button', { name: 'Title' })).toBeInTheDocument()
+  })
+
+  it('a formula has no heading to filter by, so its filter stands once over the cards, by name', () => {
+    phone(true)
+    const R = { id: 'r1', name: 'R', type: 'formula', source: 'user_set', computed: true, config: {} }
+    const value = { computed: { r1: { value: 2, kind: 'formula', name: 'R' } } }
+    render(<NotesTableView {...props} propertyDefs={[STATUS, R]} propertyFilter={null} onComputedFilter={vi.fn()}
+      notes={[note('1', {}, value), note('2', {}, value)]} />)
+    const bar = screen.getByRole('group', { name: 'Filter the table' })
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Filter R'])
+    expect(screen.getAllByRole('button', { name: 'Filter R' })).toHaveLength(1)
   })
 
   it('a card names a ticker only when the note has one', () => {

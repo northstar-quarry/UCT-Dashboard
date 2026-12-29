@@ -102,7 +102,8 @@ describe('/news (Task 16)', () => {
   it('a bare /news completes to /news and a valid symbol inserts', () => {
     latchNotebookFlags(W4)
     const [bare] = snapshotWidgetItems('ne').filter((i) => i.cmd === 'news')
-    expect(bare.description).toBe('Type a symbol — e.g. /news NVDA')
+    expect(bare.description).toBe('Catalysts and headlines as they read now') // what it is, until the command is typed
+    expect(snapshotWidgetItems('news')[0].description).toBe('Type a symbol, like /news NVDA')
     const ed = mount('<p>/ne</p>')
     bare.command({ editor: ed, range: slashRange(ed) })
     expect(ed.state.doc.textContent).toBe('/news ')
@@ -149,18 +150,18 @@ describe('/news (Task 16)', () => {
     }
   })
 
-  it('the not-built-yet sentence renders where the member inserts (the widget palette status line)', async () => {
+  it('the Insert panel asks for the ticker, and the not-built-yet sentence is said in the note', async () => {
     latchNotebookFlags(W4)
     global.fetch = vi.fn(async (url) => (String(url).startsWith('/api/news-catalysts/')
       ? ok({ status: 'generating', events: EVENTS }) : answer(url)))
     const ed = mount('<p>x</p>')
+    const notify = vi.fn()
+    ed.storage.uctJournalWidgets = { ...(ed.storage.uctJournalWidgets || {}), notify }
     render(<WidgetPalette editor={ed} />)
-    // Simplify pass 2 (C4): News is in the panel's "More" group, folded behind "Show all".
-    fireEvent.click(screen.getByRole('button', { name: 'Show all widgets' }))
-    fireEvent.click(screen.getByText('News and catalysts'))
+    fireEvent.click(screen.getByText('News and catalysts').closest('[role="option"]'))
     fireEvent.change(screen.getByLabelText('Ticker'), { target: { value: 'NVDA' } })
-    fireEvent.keyDown(screen.getByLabelText('Ticker'), { key: 'Enter' })
-    expect(await screen.findByText(UNCOVERED)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    await waitFor(() => expect(notify).toHaveBeenLastCalledWith(UNCOVERED, 'error'))
     expect(embeds(ed)).toHaveLength(0)
   })
 

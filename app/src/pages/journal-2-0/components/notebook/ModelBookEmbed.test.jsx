@@ -78,7 +78,7 @@ describe('ModelBookEmbed — a reference that re-renders from the store', () => 
 describe('ModelBookEmbed — the tombstone, never an error', () => {
   const expectTombstone = async () => {
     expect(await screen.findByTestId('modelbook-embed-tombstone')).toHaveTextContent('This Model Book entry was removed')
-    expect(screen.getByText(`Captured as: ${CAPTURE.title}`)).toBeInTheDocument()
+    expect(screen.getByText(CAPTURE.title)).toBeInTheDocument()
     // The member's own words outlive the entry they were about.
     expect(screen.getByTestId('modelbook-embed-annotation')).toHaveTextContent('the gap that started it')
     expect(screen.queryByRole('alert')).toBeNull()

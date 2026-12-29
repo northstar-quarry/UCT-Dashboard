@@ -411,7 +411,8 @@ def _component_testids() -> set:
         if path.suffix not in (".jsx", ".js", ".tsx", ".ts") or _TEST_FILE.search(path.name):
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        found.update(_re.findall(r"""data-testid\s*=\s*\{?\s*["'`]([A-Za-z0-9_\-]+)["'`]""", text))
+        # `data-testid="x"`, and the two ways a shared part is given one: the prop `testId="x"` and the key `testId: 'x'`
+        found.update(_re.findall(r"""(?:data-testid|\btestId)\s*[=:]\s*\{?\s*["'`]([A-Za-z0-9_\-]+)["'`]""", text))
     return found
 
 

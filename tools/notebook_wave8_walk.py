@@ -508,11 +508,11 @@ def tour_steps():
 
 
 def gone_sentence(relpath):
-    """The dead-link sentence a public page renders (`<h1 className={styles.goneTitle}>`)."""
-    m = re.search(r"className=\{styles\.goneTitle\}>([^<]+)</h1>", repo_text(relpath))
+    """The dead-link sentence a public page renders: its `GONE.title`, which public/PublicPage.jsx draws with a full stop."""
+    m = re.search(r"const GONE = \{\s*title: '([^']+)'", repo_text(relpath))
     if not m:
-        raise LookupError(f"no goneTitle heading in {relpath}")
-    return m.group(1).strip()
+        raise LookupError(f"no GONE title in {relpath}")
+    return m.group(1).strip() + "."
 
 
 def tour_link_text():
@@ -635,6 +635,7 @@ def wanted(key):
 # ⛔ A crash must never discard what was already measured -- dump the partial
 # `res` on ANY exit, and record the exception itself in it (wave5's own rule).
 import atexit  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 
 def _dump_partial():
@@ -1002,8 +1003,8 @@ def select_box(pg, title):
 
 def open_manager(pg):
     """Manage templates, the way a member opens it (follow-up C): the notes list's More menu, "Manage templates"."""
-    pg.get_by_role("button", name="More notebook actions", exact=True).click(timeout=20000)
-    pg.get_by_role("menu", name="More notebook actions").get_by_role("menuitem", name="Manage templates", exact=True).click(timeout=15000)
+    pg.get_by_role("button", name=doors.OPTIONS, exact=True).click(timeout=20000)
+    pg.get_by_role("menu", name=doors.OPTIONS).get_by_role("menuitem", name="Manage templates", exact=True).click(timeout=15000)
     pg.get_by_role("dialog", name="Manage templates").wait_for(state="visible", timeout=20000)
 
 
@@ -1362,17 +1363,17 @@ with sync_playwright() as p:
         #     the row leaves the menu
         pg.goto(notebook_url())
         dismiss_intro(pg)
-        more = pg.get_by_role("button", name="More notebook actions", exact=True)
+        more = pg.get_by_role("button", name=doors.OPTIONS, exact=True)
         more.first.wait_for(state="visible", timeout=20000)
         more.first.click()
-        row = pg.get_by_role("menu", name="More notebook actions").get_by_role("menuitem", name=copy["remove_row"], exact=True)
+        row = pg.get_by_role("menu", name=doors.OPTIONS).get_by_role("menuitem", name=copy["remove_row"], exact=True)
         row.first.wait_for(state="visible", timeout=20000)     # the sample's status is read the first time the menu opens
         row.first.click()
         pg.get_by_text(copy["removed"], exact=True).first.wait_for(state="visible", timeout=20000)
         more.first.click()
         strip_gone = True                                      # the door is gone once the sample is
         try:
-            pg.get_by_role("menu", name="More notebook actions").get_by_role(
+            pg.get_by_role("menu", name=doors.OPTIONS).get_by_role(
                 "menuitem", name=copy["remove_row"], exact=True).first.wait_for(state="visible", timeout=5000)
             strip_gone = False
         except Exception:  # noqa: BLE001 -- the wait running out IS the measurement
@@ -2149,7 +2150,7 @@ with sync_playwright() as p:
         fence_open("W7: one lazy chunk aborted once (deliberate)")
         t_click = _t.time()
         bpg.get_by_role("button", name="Tasks view", exact=True).click()
-        mounted = bpg.get_by_text("To tick a task off, open its note.").or_(bpg.get_by_text(re.compile(r"^No open tasks")))
+        mounted = bpg.locator("[data-tour='tasks-group']").or_(bpg.get_by_text(re.compile(r"^No open tasks")))
         recovered = True
         try:
             mounted.first.wait_for(state="visible", timeout=30000)
@@ -2329,10 +2330,10 @@ with sync_playwright() as p:
         open_list(page)
         # Follow-up C: the control lives in Manage templates' Plain templates group (the list's More menu row).
         open_manager(page)
-        pick = page.get_by_role("dialog", name="Manage templates").get_by_label("Daily notes start from")
-        pick.wait_for(state="visible", timeout=15000)
+        mgr = page.get_by_role("dialog", name="Manage templates")
+        doors.choice(mgr, "Daily notes start from").first.wait_for(state="visible", timeout=15000)
         with page.expect_response(pref_post(pref_key), timeout=15000) as pi:
-            pick.select_option(tpl.get("id"))
+            doors.choose(mgr, "Daily notes start from", tpl.get("name"))
         written = pi.value
         try:   # read NOW: after the reload below the browser no longer holds the body
             written_body = written.json()
@@ -2341,12 +2342,12 @@ with sync_playwright() as p:
         page.reload()
         dismiss_intro(page)
         open_manager(page)
-        pick = page.get_by_role("dialog", name="Manage templates").get_by_label("Daily notes start from")
-        pick.wait_for(state="visible", timeout=15000)
-        shown = pick.input_value()
+        mgr = page.get_by_role("dialog", name="Manage templates")
+        doors.choice(mgr, "Daily notes start from").first.wait_for(state="visible", timeout=15000)
+        shown = doors.chosen(mgr, "Daily notes start from")
         stored = pref_value(api, pref_key)
         page.keyboard.press("Escape")
-        ok = written.status == 200 and shown == tpl.get("id") and stored == tpl.get("id")
+        ok = written.status == 200 and shown == tpl.get("name") and stored == tpl.get("id")
         record("W9_daily_template_pref", "PASS" if ok else "FAIL", pref_key=pref_key, template_id=tpl.get("id"),
                template_status=tr.status, write_status=written.status, write_body=written_body,
                select_after_reload=shown, stored_value=stored)

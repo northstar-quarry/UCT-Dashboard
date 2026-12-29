@@ -1,7 +1,7 @@
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
 import { rMultiple } from '../../../../../lib/journal-2-0/format'
 import SnapshotFrame, {
-  useSnapshotFrame, numCell, toneOf, fmtMoneySigned, fmtRatioPct, fmtDay, accountSourceLine, snapshotStyles as s,
+  useSnapshotFrame, numCell, toneOf, fmtMoneySigned, fmtRatioPct, fmtDays, accountSourceLine, snapshotStyles as s,
 } from './SnapshotFrame'
 
 const VIEW_W = 300
@@ -31,15 +31,14 @@ export function equityPoints(equity) {
 export default function MyPnlStatsEmbed({ attrs, height = 260, editable = false, onUpdateParams, uid }) {
   const p = attrs?.params || {}
   const frame = useSnapshotFrame('myPnlStats', attrs, { editable, onUpdateParams, uid })
-  const from = fmtDay(p.range?.from)
-  const to = fmtDay(p.range?.to)
+  const days = fmtDays(p.range)
   const points = equityPoints(p.equity)
   const noTrades = typeof p.empty === 'string' && p.empty
 
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="my-pnl-stats-embed">
       <SnapshotFrame {...frame} sourceLine={accountSourceLine(p)}>
-        {from && to && <p className={s.range}>{`${from} to ${to}`}</p>}
+        {days && <p className={s.range}>{days}</p>}
         {noTrades ? (
           <p className={s.empty}>{p.empty}</p>
         ) : (

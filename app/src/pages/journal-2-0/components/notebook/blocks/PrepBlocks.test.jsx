@@ -7,7 +7,9 @@
 // retyped literal). The levels cards are the setups board's real cards. ⛔ Copy is asserted as
 // RENDERED DOM text, never as state.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { standAt } from '../../../../../testing/clock'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import BlockNodeView from './BlockNodeView'
 import PrepWireBlock from './PrepWireBlock'
 import { PREP_NAMES_ASK } from './PrepCapture'
 import PrepEarningsBlock from './PrepEarningsBlock'
@@ -15,6 +17,11 @@ import PrepMoversBlock from './PrepMoversBlock'
 import PrepLevelsBlock from './PrepLevelsBlock'
 import { contractBody } from '../../../__fixtures__/contract'
 import { FINAL_WORDS } from './PrepCapture'
+import { CardHost, pressRow } from '../../../lib/testing/card.testkit'
+
+standAt('2026-12-28T15:00:00Z')
+
+vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
 
 const FAILED = "This couldn't be read just now. Nothing was changed."
 const wire = () => contractBody('trader-blocks.prep.wire.held')
@@ -91,15 +98,19 @@ describe('Capture now', () => {
 })
 
 describe('a frozen block', () => {
-  it('says when it was captured (Eastern) and offers Capture again, which freezes a new snapshot', async () => {
+  it('says when it was captured (Eastern) in the title row and offers Capture again, which freezes a new snapshot', async () => {
     const fresh = { ...wire(), headline: 'A newer headline.' }
     globalThis.fetch = reply(fresh)
     const setParams = vi.fn(() => true)
-    render(<PrepWireBlock params={{ snapshot: wire() }} setParams={setParams} editable />)
+    const card = render(<BlockNodeView node={{ attrs: { widgetId: 'prepWire', params: { snapshot: wire() } } }}
+      editor={{ isEditable: true, storage: {} }} updateAttributes={() => {}} deleteNode={() => {}} />)
     // capturedAt is 2026-10-05T14:30:00Z: 10:30 in New York (EDT)
-    expect(screen.getByText(/^Captured Oct 5, 2026, 10:30\sAM ET$/)).toBeTruthy()
+    const stamp = await screen.findByText(/^as of Oct 5, 10:30\sAM$/)
+    expect(stamp.getAttribute('title')).toMatch(/^Oct 5, 2026, 10:30\sAM ET$/)
+    card.unmount()
+    render(<PrepWireBlock params={{ snapshot: wire() }} setParams={setParams} editable />, { wrapper: CardHost })
     expect(screen.queryByRole('button', { name: 'Capture now' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Capture again' }))
+    pressRow('Capture again')
     await waitFor(() => expect(setParams).toHaveBeenCalledWith({ snapshot: fresh }))
   })
 

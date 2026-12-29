@@ -195,11 +195,11 @@ describe('update_note — the enrichment doors', () => {
     expect(landed()).toEqual([T2])
   })
 
-  it('revertChartEmbed lands too — an undo is a write like any other', async () => {
-    const { revertChartEmbed } = await import('../importer/enrichment')
-    answering({ note: NOTE })
+  it('removeChartEmbeds lands too — an undo is a write like any other', async () => {
+    const { removeChartEmbeds } = await import('../importer/enrichment')
+    answering({ note: { ...NOTE, bodyJson: { type: 'doc', content: [{ type: 'widgetEmbed', attrs: { embedId: 'a' } }] } } })
 
-    await revertChartEmbed('n1', { type: 'doc', content: [{ type: 'widgetEmbed' }] })
+    await removeChartEmbeds('n1', ['a'])
     expect(landed()).toEqual([T2])
   })
 

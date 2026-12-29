@@ -16,7 +16,7 @@ function sections(overrides = {}) {
     {
       id: 'chart',
       items: [
-        { id: 'add', label: '+ Add to Portfolio', primary: true, onSelect: overrides.onAdd || vi.fn() },
+        { id: 'add', label: 'Log open position…', onSelect: overrides.onAdd || vi.fn() },
       ],
     },
   ]
@@ -29,7 +29,7 @@ describe('ChartContextMenu (generic sections)', () => {
     render(<ChartContextMenu {...base} sections={sections()} />)
     expect(screen.getByText('Volume')).toBeInTheDocument()
     expect(screen.getByRole('menuitemcheckbox', { name: /Show volume/ })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: '+ Add to Portfolio' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Log open position…' })).toBeInTheDocument()
   })
 
   it('does not render when open=false', () => {
@@ -53,7 +53,7 @@ describe('ChartContextMenu (generic sections)', () => {
     const onAdd = vi.fn()
     const onClose = vi.fn()
     render(<ChartContextMenu {...base} onClose={onClose} sections={sections({ onAdd })} />)
-    await user.click(screen.getByRole('menuitem', { name: /Add to Portfolio/ }))
+    await user.click(screen.getByRole('menuitem', { name: /Log open position/ }))
     expect(onAdd).toHaveBeenCalled()
     expect(onClose).toHaveBeenCalled()
   })
@@ -85,6 +85,25 @@ describe('ChartContextMenu (generic sections)', () => {
     await user.click(green)
     expect(onPick).toHaveBeenCalled()
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('a list behind one row says what is chosen in it, and its rows are radios', async () => {
+    const user = userEvent.setup()
+    const secs = [{ id: 's', items: [
+      { id: 'tf', label: 'Timeframe', kind: 'submenu', value: 'Daily', submenu: [
+        { id: 'tf-D', label: 'Daily', kind: 'choice', checked: true, onSelect: vi.fn() },
+        { id: 'tf-W', label: 'Weekly', kind: 'choice', checked: false, onSelect: vi.fn() },
+      ] },
+    ] }]
+    render(<ChartContextMenu {...base} sections={secs} />)
+    const row = screen.getByRole('menuitem', { name: /Timeframe/ })
+    expect(row.textContent).toBe('TimeframeDaily')
+    await user.click(row)
+    expect(row.textContent, 'the open list says it itself').toBe('Timeframe')
+    expect(screen.getByRole('menuitemradio', { name: 'Daily' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('menuitemradio', { name: 'Weekly' })).toHaveAttribute('aria-checked', 'false')
+    // the tick is a drawing, not a letter in the row's words
+    expect(screen.getByRole('menuitemradio', { name: 'Daily' }).textContent).toBe('Daily')
   })
 
   it('Esc closes', () => {

@@ -57,8 +57,8 @@ describe('lane 13H-2 surfaces (the chart plan)', () => {
     installFetch([[/^\/api\/j2\/chart-plan\/size$/, SIZE], [/^\/api\/watchlist-alerts$/, []]])
     panel({ open: true })
     await screen.findByText(/^Sized by the Position size formula/)
-    screen.getByRole('radiogroup', { name: 'Role of the line at 97.25' })
-    screen.getByRole('button', { name: 'Arm alert at this level, 112.00' })
+    screen.getByRole('button', { name: 'Role of the line at 97.25: Stop' })
+    screen.getByRole('button', { name: 'Set an alert at 112.00' })
     await settle()
   })
 
@@ -66,7 +66,7 @@ describe('lane 13H-2 surfaces (the chart plan)', () => {
     _resetBoundAlertSync()
     installFetch([[/^\/api\/j2\/chart-plan\/size$/, { ...SIZE, plan: { ...SIZE.plan, entry: null, stop: null, side: null } }]])
     panel({ open: true, attrs: { ...ATTRS, annotations: [] } })
-    await screen.findByText(/Draw a horizontal line on this chart/)
+    await screen.findByText('Draw a horizontal line on the chart and mark it here, or type a price.')
     await screen.findByText(/Draw an entry and a stop/)
   })
 
@@ -84,7 +84,7 @@ describe('lane 13H-2 surfaces (the chart plan)', () => {
       [/^\/api\/bars\/NVDA$/, { bars: BARS }],
     ])
     panel({ open: false, replayOpen: true, onCloseReplay: () => {} })
-    await screen.findByText('At the note — step forward')
+    await screen.findByText('At the note. Step forward.')
     fireEvent.click(screen.getByRole('button', { name: 'Step forward one bar' }))
     screen.getByText('1 bar after the note')
     await settle()

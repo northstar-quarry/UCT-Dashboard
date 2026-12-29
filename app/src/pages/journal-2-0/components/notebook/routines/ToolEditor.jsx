@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import Sheet from '../../../../../components/mobile/Sheet'
 import {
   CRUD_COPY, archiveTool, createTool, deleteTool, duplicateTool, getTool, saveTool, undeleteTool, unarchiveTool,
 } from '../../../lib/toolsCrud'
 import { ArchivePanel, DeletePanel, DeletedPanel, ManageSection, UsedInPanel } from './ToolManage'
 import { COPY, fieldOf, restoredSentence } from './toolEditorLib'
+import Window from '../library/Window'
+import { inOpenList } from '../library/openList'
+import p from '../library/parts.module.css'
 import styles from './routines.module.css'
 import { holdSheetKeys } from '../sheetKeys'
 
 /**
- * The frame both editors share (Task 9.16): ONE Sheet, the form, Save, and the item's own management (Used in,
- * Duplicate, Archive, then Restore and Delete permanently from the archive, with Undo after a delete).
+ * The frame both editors share (Task 9.16): ONE window, the form, Save, and the item's own management (Used in,
+ * Duplicate, Archive, then Restore and Delete from the archive, with Undo after a delete).
  *
  * `spec` is the kind's own part: `{kind, titles: {new, edit, view}, blank(), fromTool(tool), body(draft, mode),
  * check(draft) -> {field: sentence}, liveCheck?(draft), archivedText}`. `renderForm({draft, setDraft, error, mode,
@@ -22,7 +24,7 @@ import { holdSheetKeys } from '../sheetKeys'
  *   * ONE always-mounted live region (the notice line, visible while it says something), its text in a keyed child so
  *     the same sentence twice is read twice.
  *   * aria-disabled plus a guard, never `disabled`, so a control is still found and explained.
- *   * Escape goes back one level (a question or a panel back to the form); at the form the Sheet's own Escape asks
+ *   * Escape goes back one level (a question or a panel back to the form); at the form the window's own Escape asks
  *     "Keep your changes?" only when something changed, and otherwise closes.
  *   * `handOff(message)`: opened from a placed block, a tool that cannot be read closes the editor and the block's own
  *     line says why, rather than leaving an empty sheet.
@@ -48,7 +50,10 @@ export default function ToolEditor({
   const openerRef = useRef(null)
   const focusNext = useRef(null)
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
 
   const mode = tool || toolId ? 'edit' : 'new'
   const readOnly = !!tool && (tool.archived === true || tool.readOnly === true)
@@ -106,7 +111,11 @@ export default function ToolEditor({
   useEffect(() => { if (toolId) load() }, [])            // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── focus ──────────────────────────────────────────────────────────────────────────────────────
-  const fieldEl = (f) => rootRef.current?.querySelector(`[data-field="${f}"]`) || null
+  /** A field by its name: a text field or a tick itself, a setting's own button (or the setting, when it only says a fact). */
+  const fieldEl = (f) => {
+    const el = rootRef.current?.querySelector(`[data-field="${f}"]`)
+    return (el?.matches('[role="group"]') && el.querySelector('button')) || el || null
+  }
   useEffect(() => {
     const want = focusNext.current
     if (!want) return
@@ -138,7 +147,7 @@ export default function ToolEditor({
       return !!panel && panels[panels.length - 1] === panel
     }
     const onKey = (e) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || inOpenList(e.target)) return
       const lvl = levelRef.current
       if (lvl === 'main' || lvl === 'deleted' || !isTop()) return
       e.preventDefault()
@@ -153,7 +162,7 @@ export default function ToolEditor({
 
   // ── closing ────────────────────────────────────────────────────────────────────────────────────
   const close = (focusTo) => onClose?.(focusTo)
-  /** Cancel, the Sheet's ×, its backdrop and its Escape. `from` is a clicked element, a click event (the ×), or
+  /** Cancel, the window's ×, its backdrop and its Escape. `from` is a clicked element, a click event (the ×), or
    *  nothing (Escape: the focused element is where to come back to). */
   const requestClose = (from) => {
     if (savingRef.current) return
@@ -273,33 +282,35 @@ export default function ToolEditor({
   const rebase = useCallback((d) => setDraft(d, { rebase: true }), [setDraft])
 
   let content
-  if (phase === 'loading') content = <p className={styles.hint}>{COPY.loading}</p>   // M-6: no second live region
+  if (phase === 'loading') content = <p className={p.note}>{COPY.loading}</p>   // M-6: no second live region
   else if (phase === 'failed') {
     content = (
-      <div className={styles.stateBox}>
-        <p className={styles.sentence}>{failure?.message || COPY.loadFailed}</p>
+      <div className={p.band}>
+        <span>{failure?.message || COPY.loadFailed}</span>
         {failure?.code !== 'unavailable' && failure?.code !== 'paid' && failure?.code !== 'missing' && (
-          <button type="button" className={styles.btn} onClick={load}>Try again</button>
+          <button type="button" className={p.btn} onClick={load}>Try again</button>
         )}
       </div>
     )
   } else {
     content = (
       <>
-        <div className={styles.mainLevel} hidden={level !== 'main'} data-level="main">
+        <div className={styles.level} hidden={level !== 'main'} data-level="main">
           {readOnly ? renderSummary(tool) : renderForm({ draft, setDraft, error, mode, say, rebase })}
           {tool && tool.readOnly !== true && (
             <ManageSection kind={kind} tool={tool} dirty={dirty} busy={busy} manage={manage} archivedText={spec.archivedText} />
           )}
         </div>
         {level === 'ask' && (
-          <section className={styles.panel} aria-labelledby={`${uid}-ask`}>
-            <h3 id={`${uid}-ask`} className={styles.panelTitle} tabIndex={-1} data-panel-heading="">{COPY.keep}</h3>
-            <p className={styles.hint}>{COPY.keepHint}</p>
-            <div className={styles.actions}>
-              <button type="button" className={styles.btnPrimary} onClick={save}>Save them</button>
-              <button type="button" className={styles.btn} onClick={() => close()}>Discard them</button>
-              <button type="button" className={styles.btn} onClick={back}>Keep editing</button>
+          <section className={p.stack} aria-labelledby={`${uid}-ask`}>
+            <div>
+              <h3 id={`${uid}-ask`} className={p.pageTitle} tabIndex={-1} data-panel-heading="">{COPY.keep}</h3>
+              <p className={p.note}>{COPY.keepHint}</p>
+            </div>
+            <div className={p.actions}>
+              <button type="button" className={`${p.btn} ${p.main}`} onClick={save}>Save them</button>
+              <button type="button" className={p.btn} onClick={back}>Keep editing</button>
+              <button type="button" className={`${p.btn} ${p.danger}`} onClick={() => close()}>Discard them</button>
             </div>
           </section>
         )}
@@ -320,35 +331,30 @@ export default function ToolEditor({
   }
 
   const showFooter = phase === 'ready' && level === 'main'
-  const footer = !showFooter ? null : readOnly ? (
-    <div className={styles.footer}>
-      <button type="button" className={styles.btnPrimary} onClick={() => close()}>Close</button>
-    </div>
-  ) : (
-    <div className={styles.footer}>
-      <button type="button" className={styles.btn} data-focus-key="cancel" onClick={(e) => requestClose(e.currentTarget)}>Cancel</button>
-      <button type="button" className={styles.btnPrimary} onClick={save} aria-disabled={saving || undefined}
+  const footer = !showFooter || readOnly ? null : (
+    <>
+      <button type="button" className={p.btn} data-focus-key="cancel" onClick={(e) => requestClose(e.currentTarget)}>Cancel</button>
+      <button type="button" className={`${p.btn} ${p.main}`} onClick={save} aria-disabled={saving || undefined}
         aria-busy={saving || undefined} data-testid="tool-editor-save">
         {saving ? 'Saving…' : 'Save'}
       </button>
-    </div>
+    </>
   )
 
   return (
-    <Sheet open onClose={requestClose} title={<h2 className={styles.dialogTitle}>{title}</h2>} labelledByTitle
-      maxWidth={640} className={styles.sheetPanel} footer={footer}>
+    <Window open onClose={requestClose} title={<h2>{title}</h2>} maxWidth={560} footer={footer}>
       <div ref={rootRef} className={styles.root} data-testid={`${kind}-editor`}>
         {/* The ONE live region: always mounted, visible while it says something. */}
-        <div className={notice.text ? styles.notice : styles.liveIdle} role="status" data-testid="tool-editor-live">
+        <div className={notice.text ? p.band : styles.liveIdle} role="status" data-testid="tool-editor-live">
           <span key={notice.n}>{notice.text}</span>
         </div>
         {notice.reload && notice.text && tool && level === 'main' && (
-          <div className={styles.noticeActions}>
-            <button type="button" className={styles.btn} onClick={reload} aria-disabled={busy || undefined}>Reload</button>
+          <div className={p.actions}>
+            <button type="button" className={p.btn} onClick={reload} aria-disabled={busy || undefined}>Reload</button>
           </div>
         )}
         {content}
       </div>
-    </Sheet>
+    </Window>
   )
 }

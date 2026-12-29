@@ -1,24 +1,32 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 
 const navSpy = vi.fn()
 vi.mock('react-router-dom', () => ({ useNavigate: () => navSpy }))
 
 let hookResult
+let related
 vi.mock('../../hooks/useNoteBacklinksList', () => ({ default: () => hookResult }))
+vi.mock('../../hooks/useNoteRelatedFrom', () => ({ default: () => related }))
+let mentions
+vi.mock('./UnlinkedMentions', async (original) => ({ ...(await original()), useUnlinkedMentions: () => mentions }))
 
 import NoteBacklinksSection from './NoteBacklinksSection'
 import { SplitViewContext } from '../../lib/splitView'
 
+const NONE = { count: 0, notes: [], isLoading: false, error: null, refresh: () => {} }
+
 beforeEach(() => {
   navSpy.mockClear()
-  hookResult = { count: 0, notes: [], isLoading: false, error: null }
-  // CollapsibleSection persists its open/closed state to REAL localStorage
-  // keyed by `id` -- every test here uses the same noteId="n1", so a click
-  // that opens the section in one test would leak into the next as an
-  // already-open initial state without this.
+  hookResult = NONE
+  related = NONE
+  mentions = { ...NONE, title: 'This note' }
+  // CollapsibleSection persists its open/closed state to REAL localStorage (one preference for every note), so a click
+  // that opens the section in one test would leak into the next as an already-open initial state without this.
   window.localStorage.clear()
 })
+
+const openLinks = () => fireEvent.click(screen.getByRole('button', { name: /^Links/ }))
 
 describe('NoteBacklinksSection', () => {
   it('renders nothing while loading', () => {
@@ -44,7 +52,7 @@ describe('NoteBacklinksSection', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('shows the collapsible section with a count when backlinks exist', () => {
+  it('shows one closed "Links" line with the count when backlinks exist', () => {
     hookResult = {
       count: 2, isLoading: false, error: null,
       notes: [
@@ -53,7 +61,10 @@ describe('NoteBacklinksSection', () => {
       ],
     }
     render(<NoteBacklinksSection noteId="n1" />)
-    expect(screen.getByText('Linked from (2)')).toBeTruthy()
+    const fold = screen.getByRole('button', { name: /^Links/ })
+    expect(fold).toHaveTextContent('Linked from 2')
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Source A')).toBeNull()
   })
 
   it('expanding the section and clicking a row navigates to the source note', () => {
@@ -62,7 +73,7 @@ describe('NoteBacklinksSection', () => {
       notes: [{ id: 'a', title: 'Source A', refs: 1 }],
     }
     render(<NoteBacklinksSection noteId="n1" />)
-    fireEvent.click(screen.getByText('Linked from (1)'))
+    openLinks()
     fireEvent.click(screen.getByText('Source A'))
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=a')
   })
@@ -73,7 +84,7 @@ describe('NoteBacklinksSection', () => {
       notes: [{ id: 'a', title: 'Source A', refs: 3 }],
     }
     render(<NoteBacklinksSection noteId="n1" />)
-    fireEvent.click(screen.getByText('Linked from (1)'))
+    openLinks()
     expect(screen.getByText('3×')).toBeTruthy()
   })
 
@@ -83,7 +94,7 @@ describe('NoteBacklinksSection', () => {
       notes: [{ id: 'a', title: 'Source A', refs: 1, context: 'Worth revisiting this thesis' }],
     }
     render(<NoteBacklinksSection noteId="n1" />)
-    fireEvent.click(screen.getByText('Linked from (1)'))
+    openLinks()
     expect(screen.getByText('Source A')).toBeTruthy()
     expect(screen.getByText('Worth revisiting this thesis')).toBeTruthy()
   })
@@ -94,9 +105,49 @@ describe('NoteBacklinksSection', () => {
       notes: [{ id: 'a', title: 'Source A', refs: 1, context: null }],
     }
     const { container } = render(<NoteBacklinksSection noteId="n1" />)
-    fireEvent.click(screen.getByText('Linked from (1)'))
+    openLinks()
     expect(screen.getByText('Source A')).toBeTruthy()
     expect(container.querySelector('[class*="rowContext"]')).toBeNull()
+  })
+})
+
+// The three kinds of link stand in one fold; a kind without notes is not named at all.
+describe('NoteBacklinksSection: one fold for every kind of link', () => {
+  it('the closed line counts each kind, and each kind is a named part with its own rows', () => {
+    hookResult = { ...NONE, count: 1, notes: [{ id: 'a', title: 'Source A', refs: 1 }] }
+    related = { ...NONE, count: 1, notes: [{ id: 'r', title: 'AMD thesis', properties: ['Peers', 'Supply chain'] }] }
+    mentions = { ...NONE, title: 'NVDA', count: 2, notes: [
+      { id: 'm1', title: 'Tuesday', occurrences: 1, snippet: { before: 'Bought ', match: 'nvda', after: ' today' } },
+      { id: 'm2', title: 'Setups', occurrences: 3, snippet: null },
+    ] }
+    render(<NoteBacklinksSection noteId="n1" />)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: /^Links/ })).toHaveTextContent('Linked from 1 · Related 1 · Unlinked mentions 2')
+    openLinks()
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Linked from', 'Related', 'Unlinked mentions'])
+    expect(within(screen.getByRole('region', { name: 'Related' })).getByText('Peers · Supply chain')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Unlinked mentions' })).getByText('3 mentions')).toBeTruthy()
+    fireEvent.click(screen.getByText('AMD thesis'))
+    expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=r')
+  })
+
+  it('a kind without notes is not named, and a failed one is said beside the ones that loaded', () => {
+    hookResult = { ...NONE, count: 1, notes: [{ id: 'a', title: 'Source A', refs: 1 }] }
+    related = { ...NONE, error: new Error('500'), refresh: vi.fn() }
+    render(<NoteBacklinksSection noteId="n1" />)
+    expect(screen.getByRole('button', { name: /^Links/ })).toHaveTextContent(/^LinksLinked from 1$/)
+    expect(screen.getByRole('status')).toHaveTextContent("Couldn't load the notes related to this one.")
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(related.refresh).toHaveBeenCalled()
+  })
+
+  it('open or closed is one choice for every note', () => {
+    hookResult = { ...NONE, count: 1, notes: [{ id: 'a', title: 'Source A', refs: 1 }] }
+    const { unmount } = render(<NoteBacklinksSection noteId="n1" />)
+    openLinks()
+    unmount()
+    render(<NoteBacklinksSection noteId="n2" />)
+    expect(screen.getByText('Source A')).toBeTruthy()
   })
 })
 
@@ -111,7 +162,7 @@ describe('NoteBacklinksSection — split view', () => {
         <NoteBacklinksSection noteId="n1" />
       </SplitViewContext.Provider>,
     )
-    fireEvent.click(screen.getByText('Linked from (1)'))
+    openLinks()
     fireEvent.click(screen.getByText('Source A'), { ctrlKey: true })
     expect(openToSide).toHaveBeenCalledWith('a')
     expect(navSpy).not.toHaveBeenCalled()

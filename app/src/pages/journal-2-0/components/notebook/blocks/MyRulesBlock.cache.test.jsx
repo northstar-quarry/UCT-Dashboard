@@ -1,7 +1,7 @@
 // Fix round 1 (m6): the saved rule reaches the screen at once. The block writes the server's answer into
-// the rule list's SWR cache, so the switch moves BEFORE the re-read answers. This file runs the REAL
+// the rule list's SWR cache, so the tick moves BEFORE the re-read answers. This file runs the REAL
 // seam and the REAL useJournalRules over SWR; only fetch and the selected account are stood in for, and
-// the re-read is held so it can never be what moved the switch.
+// the re-read is held so it can never be what moved the tick.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
@@ -19,7 +19,7 @@ beforeEach(() => {
   globalThis.fetch = vi.fn((url, init) => {
     if (url === LIST) {
       listReads += 1
-      // the first read answers; every re-read is held, so it can never move the switch
+      // the first read answers; every re-read is held, so it can never move the tick
       if (listReads === 1) return Promise.resolve({ ok: true, status: 200, json: async () => [RULE] })
       return new Promise(() => {})
     }
@@ -39,12 +39,12 @@ const fresh = () => render(
 )
 
 describe('MyRulesBlock: the saved rule shows before the re-read (m6)', () => {
-  it('the switch shows the saved state while the re-read is still out', async () => {
+  it('the tick shows the saved state while the re-read is still out', async () => {
     fresh()
-    const sw = await screen.findByRole('switch', { name: "Check 'Wait 15 minutes' before entry" })
+    const sw = await screen.findByRole('checkbox', { name: "Check 'Wait 15 minutes' before entry" })
     expect(sw.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(sw)
-    await waitFor(() => expect(screen.getByRole('switch', { name: "Check 'Wait 15 minutes' before entry" })
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: "Check 'Wait 15 minutes' before entry" })
       .getAttribute('aria-checked')).toBe('true'))
     // the re-read was asked for, and is still held: the cache write is what moved it
     expect(listReads).toBeGreaterThanOrEqual(2)

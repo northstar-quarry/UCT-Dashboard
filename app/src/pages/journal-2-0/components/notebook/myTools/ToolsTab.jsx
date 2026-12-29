@@ -12,11 +12,16 @@ import {
 import { ArchivePanel, DeletePanel } from '../routines/ToolManage'
 import UsedInList from './UsedInList'
 import PanelHead from './PanelHead'
+import OptionsButton from './OptionsButton'
+import ItemRow from '../library/ItemRow'
+import { inOpenList } from '../library/openList'
+import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import {
   LIBRARY_ACTIONS, LIST_RENDER_MAX, canUpdateFromLibrary, TOOL_FILTERS, TOOL_LIST_COPY, creditText, dayText, fromTemplateText, isLibraryCopy,
   keptUntilText, listHeadingText,
 } from './myToolsLib'
 import { libraryOn, openShare, takeUpdate } from './libraryActions'
+import p from '../library/parts.module.css'
 import styles from './myTools.module.css'
 import { holdSheetKeys } from '../sheetKeys'
 
@@ -28,13 +33,13 @@ import { holdSheetKeys } from '../sheetKeys'
  *    schedule in words, a tracker's kind and unit), "Used in N notes" (which lists those notes), when it was last
  *    edited, "From template: X" when a template made it (wave 11, `settings.fromTemplate`), and the library's credit
  *    line for a copy ("Based on Sam's Morning routine", the server's words).
- *  * The two check-in trackers come FIRST on Trackers, read-only: "From your check-ins", and Open only.
- *  * Active: Open (the editor), Rename, Duplicate, Archive. Archived: Restore, Delete permanently (the name typed).
- *    Recently deleted: Restore, kept RECENTLY_DELETED_DAYS days. While wave 11 and the library are on (Task 11.19):
+ *  * The two check-in trackers come FIRST on Trackers, read-only: "From your check-ins", and they only open.
+ *  * Active: a press on the row opens it (the editor); Rename, Duplicate, Archive. Archived: Restore, Delete
+ *    (the name typed). Recently deleted: Restore, kept RECENTLY_DELETED_DAYS days. While wave 11 and the library are on (Task 11.19):
  *    "Share to library" on the member's own work (never a copy, never a check-in tracker), and "Update from the
  *    library" on a copy the server marks `updateAvailable`.
- *  * Every action is a ContextPopover on the row (a bottom sheet on touch); on desktop the row's main action is also a
- *    button of its own. A panel (the notes, rename, archive, delete) pushes in place of the list; the list stays
+ *  * Restore is a button of its own; every other action is in the row's "…", a ContextPopover (a bottom sheet on touch).
+ *    A panel (the notes, rename, archive, delete) pushes in place of the list; the list stays
  *    mounted, hidden, so Back (or Escape) returns focus to the row it came from.
  *
  * ⛔ ONE authority per behaviour: every read and write is lib/toolsCrud's (which re-reads this tool's placed blocks
@@ -69,60 +74,28 @@ function templateText(d) {
 /** The check-in trackers first (the server sends them first; this keeps it so whatever order arrives). */
 const builtinsFirst = (xs) => [...xs.filter((t) => t.readOnly === true), ...xs.filter((t) => t.readOnly !== true)]
 
-function Row({ kind, d, filter, phone, touch, busy, menuOpen, onMenu, onPrimary, onUsedIn }) {
+function Row({ kind, d, filter, touch, busy, menuOpen, onMenu, onPrimary }) {
   const used = usedCount(d)
-  const builtin = d.readOnly === true
-  const primary = filter === 'active' ? 'Open' : 'Restore'
-  const template = templateText(d)
-  const credit = creditText(d)
+  const active = filter === 'active'
+  const said = filter === 'deleted' ? [`Deleted ${dayText(d.deletedAt)}`, keptUntilText(d.deletedAt, new Date(), RECENTLY_DELETED_DAYS)]
+    : d.readOnly === true ? [FROM_CHECKINS, whatText(kind, d)]
+      : [whatText(kind, d), used > 0 ? usedInText(used) : TOOL_COPY.notInNote, editedText(d.updatedAt)]
+  const restore = !active && (
+    <button type="button" className={p.btn} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+      onClick={(e) => { if (!busy) onPrimary(d, e.currentTarget) }} aria-label={`Restore ${d.name}`}>Restore</button>
+  )
   return (
-    <li className={`${styles.row}`} data-tool-id={d.id}
-      data-testid="my-tools-tool-row">
-      <span className={styles.thumb} aria-hidden="true">
-        <UIcon name={kind === 'routine' ? 'check' : 'graph'} size={20} gold={false} />
-      </span>
-      <div className={styles.rowMain}>
-        <span className={styles.rowName} title={d.name}><span data-tool-name="">{d.name}</span></span>
-        <span className={styles.rowMeta}>
-          {filter === 'deleted' ? (
-            <>
-              <span>{`Deleted ${dayText(d.deletedAt)}`}</span>
-              <span aria-hidden="true">·</span>
-              <span>{keptUntilText(d.deletedAt, new Date(), RECENTLY_DELETED_DAYS)}</span>
-            </>
-          ) : builtin ? (
-            <>
-              <span>{FROM_CHECKINS}</span>
-              <span aria-hidden="true">·</span>
-              <span>{whatText(kind, d)}</span>
-            </>
-          ) : (
-            <>
-              <span>{whatText(kind, d)}</span>
-              <span aria-hidden="true">·</span>
-              {!phone && used > 0 ? (
-                <button type="button" className={styles.linkBtn} onClick={() => onUsedIn(d)}
-                  aria-label={`${usedInText(used)}: list the notes with ${d.name}`}>{usedInText(used)}</button>
-              ) : <span>{used > 0 ? usedInText(used) : TOOL_COPY.notInNote}</span>}
-              {editedText(d.updatedAt) && <><span aria-hidden="true">·</span><span>{editedText(d.updatedAt)}</span></>}
-            </>
-          )}
-          {template && <><span aria-hidden="true">·</span><span>{template}</span></>}
-          {credit && <><span aria-hidden="true">·</span><span data-credit="">{credit}</span></>}
-        </span>
-      </div>
-      {!phone && (
-        <button type="button" className={styles.btn} aria-disabled={busy || undefined} aria-busy={busy || undefined}
-          onClick={(e) => onPrimary(d, e.currentTarget)} aria-label={`${primary} ${d.name}`}>{primary}</button>
-      )}
-      {/* Neither button is ever `disabled` while busy (a control that loses focus drops it to the page): the Restore
-          above is aria-disabled, and ONE guard, in `act`, ignores a second action while one is in flight. */}
-      <button type="button" className={styles.moreBtn} aria-label={`Actions for ${d.name}`}
-        aria-haspopup={touch ? 'dialog' : 'menu'} aria-expanded={menuOpen} aria-busy={busy || undefined}
-        data-actions-for={d.id} onClick={(e) => onMenu(d, e.currentTarget)}>
-        <UIcon name="more" size={18} gold={false} />
-      </button>
-    </li>
+    <ItemRow name={d.name} nameProps={{ 'data-tool-name': '' }} icon={kind === 'routine' ? 'check' : 'graph'}
+      facts={[...said, templateText(d), creditText(d)]} label={`Open ${d.name}`}
+      onPress={active ? (e) => onPrimary(d, e.currentTarget) : null} data-tool-id={d.id} data-testid="my-tools-tool-row"
+      side={(
+        <>
+          {restore}
+          {/* Never `disabled` while busy (a control that loses focus drops it to the page): ONE guard, in `act`, ignores
+              a second action while one is in flight. A check-in tracker only opens, so it has no menu. */}
+          {(filter !== 'deleted' && d.readOnly !== true) && <OptionsButton d={d} touch={touch} open={menuOpen} busy={busy} onMenu={onMenu} />}
+        </>
+      )} />
   )
 }
 
@@ -140,7 +113,7 @@ function RenamePanel({ kind, d: initial, onBack, onDone, onGone, onConflict, say
   const fail = (got) => {
     if (got.code === 'missing') { onGone(failText(got)); return }
     const text = failText(got)
-    say(text, 'error')
+    say(text, 'quiet')   // the sentence stands under the field: on screen once, still announced
     setError({ text, conflict: got.code === 'conflict' })
     if (got.code === 'conflict') onConflict?.()
   }
@@ -151,7 +124,7 @@ function RenamePanel({ kind, d: initial, onBack, onDone, onGone, onConflict, say
     const check = !clean ? (kind === 'routine' ? CHECK.routineName : CHECK.trackerName)
       : charCount(clean) > NAME_MAX ? CHECK.nameLong : ''
     if (check) {
-      say(check, 'error')
+      say(check, 'quiet')
       setError({ text: check, conflict: false })
       input.current?.focus()
       return
@@ -177,16 +150,16 @@ function RenamePanel({ kind, d: initial, onBack, onDone, onGone, onConflict, say
   return (
     <div className={styles.pushPanel} data-testid="my-tools-rename">
       <PanelHead title={`Rename “${d.name}”`} onBack={onBack} focusHeading={false} backLabel={backLabel} />
-      <form className={styles.form} onSubmit={save}>
-        <label className={styles.fieldLabel} htmlFor={id}>Name</label>
-        <input ref={input} id={id} className={styles.input} value={name}
+      <form className={p.stack} onSubmit={save}>
+        <label className={p.note} htmlFor={id}>Name</label>
+        <input ref={input} id={id} className={p.input} value={name}
           aria-describedby={error ? `${id}-err` : undefined} aria-invalid={error ? true : undefined}
           onChange={(e) => setName(e.target.value)} />
-        {error && <p className={styles.inlineError} id={`${id}-err`}>{error.text}</p>}
-        <div className={styles.actions}>
-          {error?.conflict && <button type="button" className={styles.btn} aria-disabled={busy || undefined} onClick={reload}>Reload</button>}
-          <button type="button" className={styles.btn} onClick={onBack}>Cancel</button>
-          <button type="submit" className={styles.btnPrimary} aria-disabled={clean === d.name || busy || undefined}
+        {error && <p className={p.error} id={`${id}-err`}>{error.text}</p>}
+        <div className={p.foot}>
+          {error?.conflict && <button type="button" className={p.btn} aria-disabled={busy || undefined} onClick={reload}>Reload</button>}
+          <button type="button" className={p.btn} onClick={onBack}>Cancel</button>
+          <button type="submit" className={`${p.btn} ${p.main}`} aria-disabled={clean === d.name || busy || undefined}
             aria-busy={busy || undefined}>{busy ? 'Saving…' : 'Save name'}</button>
         </div>
       </form>
@@ -194,7 +167,7 @@ function RenamePanel({ kind, d: initial, onBack, onDone, onGone, onConflict, say
   )
 }
 
-export default function ToolsTab({ kind, phone, navigate = null, onCloseAll }) {
+export default function ToolsTab({ kind, navigate = null, onCloseAll }) {
   const L = TOOL_LIST_COPY[kind]
   const touch = useIsTouch()
   const [filter, setFilter] = useState('active')
@@ -320,7 +293,7 @@ export default function ToolsTab({ kind, phone, navigate = null, onCloseAll }) {
       return !!panel && panels[panels.length - 1] === panel
     }
     const onKey = (e) => {
-      if (e.key !== 'Escape' || !isTop()) return
+      if (e.key !== 'Escape' || !isTop() || inOpenList(e.target)) return
       const k = keys.current
       if (k.menu) { e.preventDefault(); e.stopPropagation(); setMenu(null); return }
       if (k.view.kind === 'list') return
@@ -414,8 +387,9 @@ export default function ToolsTab({ kind, phone, navigate = null, onCloseAll }) {
     setBusyId(null)
     if (!got.ok) {
       if (got.code === 'missing') { gone(failText(got)); return }
-      say(failText(got), 'error')
-      if (view.kind === 'archive') setPanelError(failText(got))
+      const beside = view.kind === 'archive'   // the panel says it beside its button: on screen once
+      say(failText(got), beside ? 'quiet' : 'error')
+      if (beside) setPanelError(failText(got))
       return
     }
     returnTo.current = null
@@ -437,7 +411,7 @@ export default function ToolsTab({ kind, phone, navigate = null, onCloseAll }) {
     setBusyId(null)
     if (!got.ok) {
       if (got.code === 'missing') { gone(failText(got)); return }
-      say(failText(got), 'error')
+      say(failText(got), 'quiet')
       setPanelError(failText(got))
       return
     }
@@ -473,7 +447,6 @@ export default function ToolsTab({ kind, phone, navigate = null, onCloseAll }) {
     refresh('active')
   })
 
-  const rowControl = (d) => rootRef.current?.querySelector(actionsFor(d.id)) || null
   const primary = (d, from) => {
     if (filter === 'active') openEditor(d, from)
     else if (filter === 'archived') unarchive(d)
@@ -483,29 +456,22 @@ export default function ToolsTab({ kind, phone, navigate = null, onCloseAll }) {
   const menuItems = (d) => {
     const used = usedCount(d)
     const usedIn = used > 0 ? [{ key: 'used', label: usedInText(used), onClick: () => push('usedIn', d) }] : []
-    if (filter === 'deleted') return [{ key: 'restore', label: 'Restore', onClick: () => undelete(d) }]
     if (filter === 'archived') {
       return [
-        { key: 'restore', label: 'Restore', onClick: () => unarchive(d) },
         ...usedIn,
-        { separator: true },
-        { key: 'delete', label: 'Delete permanently', danger: true, onClick: () => push('delete', d),
+        { key: 'delete', label: <span className={p.bad}>Delete</span>, danger: true, onClick: () => push('delete', d),
           hint: `Needs the name typed. Kept in Recently deleted for ${RECENTLY_DELETED_DAYS} days.` },
       ]
     }
-    const open = { key: 'open', label: 'Open', onClick: () => openEditor(d, rowControl(d)) }
-    if (d.readOnly === true) return [open]                // a check-in tracker: read-only, Open only
     const copy = isLibraryCopy(d)
     const library = !libraryOn() ? []
       : copy ? (canUpdateFromLibrary(d) ? [{ key: 'update', label: LIBRARY_ACTIONS.update, onClick: () => { setMenu(null); update(d) } }] : [])
         : [{ key: 'share', label: LIBRARY_ACTIONS.share, onClick: () => share(d) }]
     return [
-      open,
       { key: 'rename', label: 'Rename', onClick: () => push('rename', d) },
       { key: 'duplicate', label: 'Duplicate', onClick: () => { setMenu(null); duplicate(d) } },
       ...library,
       ...usedIn,
-      { separator: true },
       { key: 'archive', label: 'Archive', onClick: () => archive(d), hint: archiveSentence(used) },
     ]
   }
@@ -543,62 +509,57 @@ export default function ToolsTab({ kind, phone, navigate = null, onCloseAll }) {
   const tone = message?.tone
   return (
     <div ref={rootRef} className={styles.widgets} data-testid={`my-tools-${kind}s`}>
-      <p className={!message?.text ? styles.liveIdle : tone === 'error' ? styles.error : tone === 'quiet' ? styles.srOnly : styles.status}
+      <p className={!message?.text ? styles.liveIdle : tone === 'error' ? `${p.band} ${p.error} ${styles.said}` : tone === 'quiet' ? 'sr-only' : `${p.band} ${styles.said}`}
         role="status" aria-live="polite" aria-atomic="true" data-tone={tone || undefined}
         data-testid="my-tools-message">{message?.text ? <span key={message.n}>{message.text}</span> : null}</p>
       {panel}
       <div hidden={view.kind !== 'list'} className={styles.listWrap}>
-        <div className={styles.toolbar}>
-          <div role="group" aria-label="Show" className={styles.filters}>
-            {TOOL_FILTERS.map(([key, label]) => (
-              <button key={key} type="button" className={`${styles.filter} ${filter === key ? styles.filterOn : ''}`}
-                aria-pressed={filter === key} onClick={() => { setFilter(key); setMessage(null) }}>
-                {label}
+        <div className={p.bar}>
+          {state?.status === 'ok' && <h3 className={p.label} tabIndex={-1} data-list-heading="">{heading}</h3>}
+          <span className={p.barEnd}>
+            <ChoiceMenu value={filter} ariaLabel="Show" btnClassName={p.quietChoice}
+              options={TOOL_FILTERS.map(([key, label]) => ({ value: key, label }))}
+              onChange={(key) => { setFilter(key); setMessage(null) }} />
+            {filter === 'active' && (
+              <button type="button" className={`${p.btn} ${p.main}`} onClick={(e) => openEditor(null, e.currentTarget)}>
+                <UIcon name="plus" size={16} gold={false} /> {L.make}
               </button>
-            ))}
-          </div>
-          {filter === 'active' && (
-            <button type="button" className={styles.btnPrimary} onClick={(e) => openEditor(null, e.currentTarget)}>
-              <UIcon name="plus" size={14} gold={false} /> {L.make}
-            </button>
-          )}
+            )}
+          </span>
         </div>
 
-        {(!state || state.status === 'loading') && <p className={styles.hint}>{L.loading}</p>}
+        {(!state || state.status === 'loading') && <p className={p.note}>{L.loading}</p>}
         {state?.status === 'error' && (
-          <div className={styles.stateBox} data-load-failed-box="">
-            <p className={styles.sentence} tabIndex={-1} data-testid="my-tools-load-failed">{readText(state)}</p>
+          <div className={p.band} data-load-failed-box="">
+            <p className={p.factsLead} tabIndex={-1} data-testid="my-tools-load-failed">{readText(state)}</p>
             {state.code !== 'unavailable' && state.code !== 'paid' && (
-              <button type="button" className={styles.btn} onClick={() => { say(null); refresh(filter) }}>Try again</button>
+              <button type="button" className={p.btn} onClick={() => { say(null); refresh(filter) }}>Try again</button>
             )}
           </div>
         )}
         {state?.status === 'ok' && (
           <>
-            <h3 className={styles.listHeading} tabIndex={-1} data-list-heading="">{heading}</h3>
             {items.length === 0 ? (
-              <div className={styles.stateBox}>
-                <p className={styles.sentence} data-testid="my-tools-empty">{empty}</p>
-              </div>
+              <p className={p.note} data-testid="my-tools-empty">{empty}</p>
             ) : (
-              <ul className={styles.list}>
+              <ul className={p.list}>
                 {shown.map((d) => (
-                  <Row key={d.id} kind={kind} d={d} filter={filter} phone={phone} touch={touch}
+                  <Row key={d.id} kind={kind} d={d} filter={filter} touch={touch}
                     busy={busyId === d.id} menuOpen={menu?.d.id === d.id}
-                    onMenu={openMenu} onPrimary={primary} onUsedIn={(x) => push('usedIn', x)} />
+                    onMenu={openMenu} onPrimary={primary} />
                 ))}
               </ul>
             )}
             {items.length > shown.length && (
-              <p className={styles.hint}>{`Showing the ${shown.length} most recently changed. ${items.length - shown.length} more are not shown.`}</p>
+              <p className={p.note}>{`Showing the ${shown.length} most recently changed. ${items.length - shown.length} more are not shown.`}</p>
             )}
           </>
         )}
       </div>
 
       {menu && (
-        <ContextPopover open onClose={() => setMenu(null)} anchor={menu.anchor} title={menu.d.name}
-          items={menuItems(menu.d)} width={240} />
+        <ContextPopover open onClose={() => setMenu(null)} anchor={menu.anchor} title={menu.d.name} titleClassName="sr-only"
+          items={menuItems(menu.d)} width={240} signature themed />
       )}
     </div>
   )

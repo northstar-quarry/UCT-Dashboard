@@ -82,6 +82,7 @@ import re
 import secrets
 import sys
 import time
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -1230,13 +1231,13 @@ def main(argv=None) -> int:
             def _delete():
                 page.goto(f"{a.base}/journal/notebook?note={sr_id}", wait_until="domcontentloaded"); time.sleep(5)
                 GUARD.ensure(); time.sleep(1)
-                # Delete lives inside the "More note actions" disclosure (NoteMoreMenu.jsx), not on the
+                # Delete lives inside the note's own "…" disclosure (NoteMoreMenu.jsx), not on the
                 # Tab path the script describes. r2 matched the SIDEBAR's "Delete SR view" by prefix.
-                focus_role("button", "More note actions"); time.sleep(1); press("enter"); time.sleep(1.5)
+                focus_role("button", doors.MORE_NOTE_ACTIONS); time.sleep(1); press("enter"); time.sleep(1.5)
                 page.get_by_role("button", name="Delete", exact=True).first.focus(); time.sleep(1); press("enter"); time.sleep(1.5)
                 page.get_by_role("dialog").get_by_role("button", name="Delete", exact=True).first.focus(); time.sleep(0.8); press("enter")
-            row(24, "open the note; More note actions, Enter; Delete, Enter; confirm Delete", ["Delete this note", "dialog"], _delete,
-                note="(script says Tab to Delete; it sits in the More note actions disclosure)")
+            row(24, "open the note; Options for this note, Enter; Delete, Enter; confirm Delete", ["Delete this note", "dialog"], _delete,
+                note="(script says Tab to Delete; it sits in the note's own menu)")
 
             def _home_empty():
                 for nid in list(made["notes"]):

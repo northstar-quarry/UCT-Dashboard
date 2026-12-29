@@ -4,17 +4,18 @@
 // ⛔ THE SERVER OWNS THE COPY. Every sentence a member reads about their numbers is a payload line, rendered verbatim
 // (shelf_discipline.py / shelf_compose.py). The words written here are only labels: column headings, a legend, a bar's
 // name. No number is computed that the payload does not carry; a bar's LENGTH is drawn from the carried figures.
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
+import useCardMenu from '../../../lib/cardMenu'
 import SnapshotFrame, {
   useSnapshotFrame, fmtPrice, fmtMoneySigned, accountSourceLine, snapshotStyles as s,
 } from './SnapshotFrame'
 import { SMALL_SAMPLE } from './builtViews/builtModel'
 import d from './DedicatedEmbeds.module.css'
 
-/** Bar geometry: a 300-unit viewBox stretched to the widget's width, always 44 px tall. */
+/** Bar geometry: a 300-unit viewBox stretched to the widget's width, one slim line (`.bar` has the same height). */
 export const BAR_W = 300
-export const BAR_H = 44
+export const BAR_H = 10
 /** An unknown figure in a table: "no data", never a 0 (W9-R7). */
 export const NO_DATA = 'no data'
 /** A carried 0 in a money cell (none used, none left): the honest word, never "$0.00". */
@@ -23,13 +24,16 @@ export const NONE = 'none'
 export const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
 export const strings = (xs) => (Array.isArray(xs) ? xs.filter((x) => typeof x === 'string' && x) : [])
 
+/** A sentence with its negative amounts kept on one line: a browser may break after a minus sign. */
+const whole = (t) => t.split(/([−-]\$[\d,.]*\d)/).map((x, i) => (i % 2 ? <span key={i} className={d.whole}>{x}</span> : x))
+
 /** The payload's own sentences, one per line, verbatim. */
 export function Lines({ lines, testId, className = '' }) {
   const list = strings(lines)
   if (!list.length) return null
   return (
     <ul className={`${d.lines} ${className}`} data-testid={testId}>
-      {list.map((t, i) => <li key={i} className={d.line}>{t}</li>)}
+      {list.map((t, i) => <li key={i} className={d.line}>{whole(t)}</li>)}
     </ul>
   )
 }
@@ -70,24 +74,21 @@ export function SmallBadge() {
   return <span className={d.badge}>{SMALL_SAMPLE}</span>
 }
 
-/** The "Show as table" toggle and its state (spec 5.11: every chart has a table). */
+/** "Show as table" (spec 5.11: every chart has a table), a row of the card's "…". Drawn inside the frame, which takes it. */
+export function TableRow({ on, onChange }) {
+  useCardMenu(useMemo(() => [{ label: 'Show as table', tick: on, run: () => onChange(!on) }], [on, onChange]))
+  return null
+}
+/** The table's state and its row. */
 export function useTableToggle() {
   const [asTable, setAsTable] = useState(false)
-  const toggle = (
-    <div className={d.tools}>
-      <button type="button" className={`${s.btn} ${d.tableToggle}`} aria-pressed={asTable}
-        onClick={() => setAsTable((v) => !v)}>
-        Show as table
-      </button>
-    </div>
-  )
-  return [asTable, toggle]
+  return [asTable, <TableRow key="as-table" on={asTable} onChange={setAsTable} />]
 }
 
 /**
- * One limit as a 44 px bar: used against left, and past the limit HATCHED with a "Past the limit" label, never colour
- * alone. Drawn only from the carried `limit`, `used` and `left`; the scale is the larger of the limit and what was
- * used, so a breach shows how far past the limit it went.
+ * One limit as a bar: used against left, and past the limit HATCHED with a "Past the limit" label, never colour alone
+ * (what is used and left is in the server's sentence beside it). Drawn only from the carried `limit`, `used` and `left`;
+ * the scale is the larger of the limit and what was used, so a breach shows how far past the limit it went.
  */
 export function LimitBar({ label, limit, used, left, testId }) {
   const hatch = useId()
@@ -123,13 +124,9 @@ export function LimitBar({ label, limit, used, left, testId }) {
           </>
         )}
       </svg>
-      <ul className={d.legend}>
-        <li className={d.legendItem}><span className={`${d.swatch} ${d.swUsed}`} />Used</li>
-        {!past && <li className={d.legendItem}><span className={`${d.swatch} ${d.swLeft}`} />Left</li>}
-        {past && (
-          <li className={`${d.legendItem} ${d.pastText}`}><span className={`${d.swatch} ${d.swPast}`} />Past the limit</li>
-        )}
-      </ul>
+      {past && (
+        <p className={d.legend}><span className={`${d.legendItem} ${d.pastText}`}><span className={`${d.swatch} ${d.swPast}`} />Past the limit</span></p>
+      )}
     </div>
   )
 }

@@ -21,7 +21,7 @@
   border-radius: 12px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   color: var(--signature-text);
-  color-scheme: dark;
+  color-scheme: var(--pick-scheme, dark);
   font: 600 13.5px/1 var(--font-sans);
   animation: barIn 160ms var(--ease-out) 1;
 }
@@ -68,7 +68,7 @@
 .stop:hover { background: var(--signature-sel); }
 .stop[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .stop[aria-disabled="true"]:hover { background: var(--signature-raised); }
-.stop:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.55); outline-offset: 2px; }
+.stop:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.55)); outline-offset: 2px; }
 .square { flex: none; width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
 
 /* how much of the 30 seconds is used: a hairline along the bar's bottom edge */

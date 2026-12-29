@@ -1,6 +1,7 @@
 /**
  * Wave 6 — the table toolbar: a small floating bar that appears while the
- * caret is in a table, and only then.
+ * caret is in a table, and only then. "Row" and "Column" add one after the
+ * caret's; everything else a table can do is in its one "…".
  *
  * The table nodes themselves have been registered since the Notebook shipped
  * (`@tiptap/extension-table` in lib/tiptap.js) and `/table` inserts one, but
@@ -17,8 +18,8 @@
  * prosemirror-tables' own `TableMap`, reordering whole rows or writing the
  * same `colwidth` the drag handle writes, so the table's shape never changes.
  *
- * ⛔ A CONTROL THAT WOULD DO NOTHING IS DISABLED, NEVER SILENT: each button asks
- * `editor.can()` before it is offered (deleting the only column, for one).
+ * ⛔ A CONTROL THAT WOULD DO NOTHING IS DISABLED, NEVER SILENT: each button and row
+ * asks `editor.can()` before it is offered (deleting the only column, for one).
  *
  * Keyboard: Tab / Shift-Tab move between cells (the table extension's own
  * keymap, railed in TableToolbar.test.jsx). Alt+F10 — the rich-editor
@@ -26,7 +27,7 @@
  * table, and Escape hands it back to the cell it came from.
  *
  * ⛔ THE BAR IS ONE TAB STOP (screen-reader pass 2026-10-09, finding F2). Each of
- * its twelve buttons used to be its own Tab stop, so from the note heading Tab
+ * its buttons used to be its own Tab stop, so from the note heading Tab
  * reached the body on the 29th press on any note with a table, while the Editor
  * toolbar two stops earlier was ONE stop with arrow roving. The same hook now
  * runs this bar (`lib/useToolbarRoving.js`): exactly one enabled control holds
@@ -41,6 +42,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { selectedRect } from '@tiptap/pm/tables'
 import UIcon from '../../../../components/ui/UIcon'
+import MenuButton from '../../board/MenuButton'
 import { TOOLBAR_ICON } from '../../lib/notebookIcons'
 import useToolbarRoving from '../../lib/useToolbarRoving'
 import {
@@ -50,6 +52,7 @@ import {
 import styles from './TableToolbar.module.css'
 
 export const TABLE_TOOLBAR_LABEL = 'Table'
+export const TABLE_MENU_LABEL = 'Options for this table'
 
 /** The table the selection sits in: `{ node, pos }` (pos is BEFORE the table), or null. */
 export function tableAtSelection(state) {
@@ -110,16 +113,17 @@ export function hasHeaderRow(table) {
   return hasHeaderRowNode(table)
 }
 
-// One row of the bar: [command name, visible label, accessible name, icon].
-// The command name is the table extension's own; `run` and `can` both read it.
-const CONTROLS = [
-  ['addRowBefore', 'Row above', 'Add a row above', 'plus'],
-  ['addRowAfter', 'Row below', 'Add a row below', 'plus'],
-  ['deleteRow', 'Delete row', 'Delete this row', 'trash'],
-  ['addColumnBefore', 'Column left', 'Add a column to the left', 'plus'],
-  ['addColumnAfter', 'Column right', 'Add a column to the right', 'plus'],
-  ['deleteColumn', 'Delete column', 'Delete this column', 'trash'],
+// The two buttons of the bar: [command name, visible label, accessible name]. The command name is the table extension's own.
+const ADD = [
+  ['addRowAfter', 'Row', 'Add a row below'],
+  ['addColumnAfter', 'Column', 'Add a column to the right'],
 ]
+
+/** The bottom edge of the note's own sticky bar over this table (a second note can be open beside it). */
+function barAbove(rect) {
+  const bars = [...document.querySelectorAll('[data-tour="note-toolbar"]')].map((el) => el.getBoundingClientRect())
+  return bars.find((b) => b.left <= rect.right && b.right >= rect.left)?.bottom || 0
+}
 
 export default function TableToolbar({ editor }) {
   // F2: the one-stop toolbar pattern, on the DOM that is there. The hook owns tabindex and
@@ -175,9 +179,8 @@ export default function TableToolbar({ editor }) {
 
   const table = editor && !editor.isDestroyed && editor.isEditable ? tableAtSelection(editor.state) : null
 
-  // Place the bar just above the table (below it when there is no room above),
-  // clamped to the viewport. Written straight to the element: a position is not
-  // state, and re-rendering the page to move a bar would be the wrong trade.
+  // Placed straight on the element: a position is not state, and re-rendering
+  // the page to move a bar would be the wrong trade.
   const place = useCallback(() => {
     const bar = barRef.current
     if (!bar || !editor || editor.isDestroyed) return
@@ -190,11 +193,12 @@ export default function TableToolbar({ editor }) {
     const h = bar.offsetHeight || 0
     const w = bar.offsetWidth || 0
     const vw = typeof window !== 'undefined' ? window.innerWidth : 0
-    const left = Math.max(8, Math.min(rect.left, (vw || rect.left + w + 8) - w - 8))
-    let top = rect.top - h - 6
-    if (top < 8) top = rect.bottom + 6
+    const left = Math.max(8, Math.min(rect.right, (vw || rect.right + 8) - 8) - w)
+    // Above the table's right end; pinned under the note's own bar while a long table scrolls past; gone with the table.
+    const ceiling = barAbove(rect) + 4
     bar.style.left = `${Math.round(left)}px`
-    bar.style.top = `${Math.round(top)}px`
+    bar.style.top = `${Math.round(Math.max(ceiling, rect.top - h - 4))}px`
+    bar.style.visibility = rect.height && rect.bottom < ceiling ? 'hidden' : ''
   }, [editor])
 
   useLayoutEffect(() => { if (table) place() })
@@ -285,6 +289,20 @@ export default function TableToolbar({ editor }) {
   // re-focuses the editor on run either way.
   const keep = (e) => e.preventDefault()
 
+  const off = (cmd) => !can(cmd)
+  const items = [
+    { label: 'Add a row above', icon: 'chevronUp', off: off('addRowBefore'), run: () => run('addRowBefore') },
+    { label: 'Add a column to the left', icon: 'chevronLeft', off: off('addColumnBefore'), run: () => run('addColumnBefore') },
+    { label: 'Sort this column, A to Z', icon: 'rows', line: true, off: !sortable.ok, run: () => sortBy('asc') },
+    { label: 'Sort this column, Z to A', icon: 'rows', off: !sortable.ok, run: () => sortBy('desc') },
+    { label: 'Make this column narrower', icon: 'columns', line: true, off: width == null || width <= COLUMN_MIN_PX, run: () => resizeBy(-COLUMN_STEP_PX) },
+    { label: 'Make this column wider', icon: 'columns', off: width == null || width >= COLUMN_MAX_PX, run: () => resizeBy(COLUMN_STEP_PX) },
+    { label: 'Header row', icon: 'rows', line: true, tick: header, off: off('toggleHeaderRow'), run: () => run('toggleHeaderRow') },
+    { label: 'Delete this row', icon: 'trash', line: true, off: off('deleteRow'), run: () => run('deleteRow') },
+    { label: 'Delete this column', icon: 'trash', off: off('deleteColumn'), run: () => run('deleteColumn') },
+    { label: 'Delete table', icon: 'trash', danger: true, off: off('deleteTable'), run: () => run('deleteTable') },
+  ]
+
   return (
     <div
       ref={rovingRef}
@@ -295,93 +313,15 @@ export default function TableToolbar({ editor }) {
       onKeyDown={onBarKeyDown}
       onFocus={rovingFocus}
     >
-      {CONTROLS.map(([cmd, label, name, icon], i) => (
-        <span key={cmd} className={styles.slot}>
-          {i === 3 && <span className={styles.divider} aria-hidden="true" />}
-          <button
-            type="button"
-            className={styles.btn}
-            onMouseDown={keep}
-            onClick={() => run(cmd)}
-            disabled={!can(cmd)}
-            aria-label={name}
-            title={name}
-          >
-            <UIcon name={icon} {...TOOLBAR_ICON} />
-            <span className={styles.label}>{label}</span>
-          </button>
-        </span>
+      {ADD.map(([cmd, label, name]) => (
+        <button key={cmd} type="button" className={styles.btn} onMouseDown={keep} onClick={() => run(cmd)} disabled={off(cmd)} aria-label={name} title={name}>
+          <UIcon name="plus" {...TOOLBAR_ICON} size={16} />
+          {label}
+        </button>
       ))}
-      <span className={styles.divider} aria-hidden="true" />
-      <button
-        type="button"
-        className={styles.btn}
-        onMouseDown={keep}
-        onClick={() => sortBy('asc')}
-        disabled={!sortable.ok}
-        aria-label="Sort rows by this column, A to Z"
-        title={sortable.ok ? 'Sort the rows by this column: A to Z, smallest number first (the header row stays on top)' : sortable.reason}
-      >
-        <span className={styles.label}>Sort A→Z</span>
-      </button>
-      <button
-        type="button"
-        className={styles.btn}
-        onMouseDown={keep}
-        onClick={() => sortBy('desc')}
-        disabled={!sortable.ok}
-        aria-label="Sort rows by this column, Z to A"
-        title={sortable.ok ? 'Sort the rows by this column: Z to A, largest number first (the header row stays on top)' : sortable.reason}
-      >
-        <span className={styles.label}>Sort Z→A</span>
-      </button>
-      <button
-        type="button"
-        className={styles.btn}
-        onMouseDown={keep}
-        onClick={() => resizeBy(-COLUMN_STEP_PX)}
-        disabled={width == null || width <= COLUMN_MIN_PX}
-        aria-label="Make this column narrower"
-        title="Make this column narrower (or drag the column's edge)"
-      >
-        <span className={styles.label}>Narrower</span>
-      </button>
-      <button
-        type="button"
-        className={styles.btn}
-        onMouseDown={keep}
-        onClick={() => resizeBy(COLUMN_STEP_PX)}
-        disabled={width == null || width >= COLUMN_MAX_PX}
-        aria-label="Make this column wider"
-        title="Make this column wider (or drag the column's edge)"
-      >
-        <span className={styles.label}>Wider</span>
-      </button>
-      <span className={styles.divider} aria-hidden="true" />
-      <button
-        type="button"
-        className={`${styles.btn} ${header ? styles.btnOn : ''}`}
-        onMouseDown={keep}
-        onClick={() => run('toggleHeaderRow')}
-        disabled={!can('toggleHeaderRow')}
-        aria-pressed={header}
-        aria-label="Header row"
-        title={header ? 'Turn the header row off' : 'Make the first row a header'}
-      >
-        <span className={styles.label}>Header row</span>
-      </button>
-      <button
-        type="button"
-        className={`${styles.btn} ${styles.danger}`}
-        onMouseDown={keep}
-        onClick={() => run('deleteTable')}
-        disabled={!can('deleteTable')}
-        aria-label="Delete table"
-        title="Delete this table"
-      >
-        <UIcon name="trash" {...TOOLBAR_ICON} />
-        <span className={styles.label}>Delete table</span>
-      </button>
+      {/* Why a column cannot be sorted is said under the rows, where a row that is off is looked at. */}
+      <MenuButton label={TABLE_MENU_LABEL} title={TABLE_MENU_LABEL} className={`${styles.btn} ${styles.more}`} items={items} testId="table-menu"
+        foot={sortable.ok ? null : sortable.reason} buttonProps={{ onMouseDown: keep }} />
     </div>
   )
 }

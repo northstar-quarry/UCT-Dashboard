@@ -1,6 +1,6 @@
 // Wave 10 (Task 10.15): Revenge trades -- the last 30 finished sessions (shelf_discipline.my_revenge_clean_days,
 // ruling W10-R54). A DATED strip drawn from the payload's own `days` list, oldest first: clean, a revenge re-entry
-// (HATCHED), no trades (a dotted outline) or not checked (a dashed outline). Every cell carries its day and its state as
+// (HATCHED), no trades (a thin outline) or not checked (a dashed one). Every cell carries its day and its state as
 // text, so colour never carries it alone.
 //
 // ⛔ The strip is drawn from `days` ONLY. It is never rebuilt from the counts: a `days` list that is missing, the wrong

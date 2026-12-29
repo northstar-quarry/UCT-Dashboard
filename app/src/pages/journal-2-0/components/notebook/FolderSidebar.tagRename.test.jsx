@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import FolderSidebar, { MORE_FOLD_KEY, TAGS_FOLD_KEY } from './FolderSidebar'
+import { optionsOffered, pressOption } from '../../tabs/__tests__/menuDoors'
 
 /**
  * Wave 6 lane E fix round 1, I4 — item 8's rename was server-only (the
  * batch `renameTag` op + `GET /notes/tag-members?tag=` existed with no
- * client caller). This builds the door: the tag tree's own "Rename"
- * affordance, previewing who a rename touches before it runs.
+ * client caller). This builds the door: "Rename" in the tag's own "…" (and
+ * in its right-click menu), previewing who a rename touches before it runs.
  *
  * Same hook-mock harness as FolderSidebar.tags.test.jsx. Wave 6 fix round 1
  * built this only for the NESTED tree render path (`TagNode`); round 2 (I4
@@ -86,7 +87,7 @@ beforeEach(() => {
   }))
 })
 
-// Notebook simplify, Task 2: Unfiled/Archived/Trash/My Playbook sit under the panel's "More" fold and the tags
+// Notebook simplify, Task 2: Unfiled/Archived/Trash sit under the panel's "Other notes" fold and the tags
 // under its "Tags" fold, both closed by default. This file is about what those rows DO, so it opens both folds
 // the way a member's browser remembers them (FolderSidebar.folds.test.jsx owns the folds themselves).
 beforeEach(() => {
@@ -101,15 +102,15 @@ afterEach(() => {
 describe('FolderSidebar — tag rename (wave 6 fix round 1, I4)', () => {
   it('shows who a rename touches, fetched from GET /notes/tag-members', async () => {
     renderSidebar()
-    fireEvent.click(screen.getByRole('button', { name: 'Rename research' }))
-    expect(global.fetch).toHaveBeenCalledWith('/api/j2/notes/tag-members?tag=research', expect.anything())
+    pressOption('#research', 'Rename')
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/j2/notes/tag-members?tag=research', expect.anything()))
     expect(await screen.findByText(/will affect 3 notes/)).toBeTruthy()
     expect(screen.getByText(/NVDA thesis/)).toBeTruthy()
   })
 
   it('submitting calls onRenameTag with the from/to spelling and the touched note ids', async () => {
     const { onRenameTag } = renderSidebar()
-    fireEvent.click(screen.getByRole('button', { name: 'Rename research' }))
+    pressOption('#research', 'Rename')
     await screen.findByText(/will affect 3 notes/)
     const input = screen.getByLabelText('Rename tag research')
     fireEvent.change(input, { target: { value: 'sector-research' } })
@@ -119,7 +120,7 @@ describe('FolderSidebar — tag rename (wave 6 fix round 1, I4)', () => {
 
   it('Cancel closes the panel without calling onRenameTag', async () => {
     const { onRenameTag } = renderSidebar()
-    fireEvent.click(screen.getByRole('button', { name: 'Rename research' }))
+    pressOption('#research', 'Rename')
     await screen.findByText(/will affect 3 notes/)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByLabelText('Rename tag research')).toBeNull()
@@ -129,21 +130,21 @@ describe('FolderSidebar — tag rename (wave 6 fix round 1, I4)', () => {
   it('a tag nobody carries yet still previews honestly, and Rename stays disabled at zero', async () => {
     global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ notes: [], total: 0 }) }))
     renderSidebar()
-    fireEvent.click(screen.getByRole('button', { name: 'Rename research' }))
+    pressOption('#research', 'Rename')
     expect(await screen.findByText(/No live notes carry #research/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled()
   })
 })
 
 describe('FolderSidebar — M6 (wave 6 fix round 2): no onRenameTag means no live-but-inert control', () => {
-  it('HIDES the Rename affordance on the nested tree when no onRenameTag is given', () => {
+  it('HIDES the "…" on the nested tree when no onRenameTag is given', () => {
     renderSidebarWithoutRenameHandler()
-    expect(screen.queryByRole('button', { name: 'Rename research' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Options for #research' })).toBeNull()
     // the select button itself is unaffected — still reachable, still named.
     expect(screen.getByRole('button', { name: /^Tag research,/ })).toBeInTheDocument()
   })
 
-  it('HIDES the Rename affordance on a flat-library row too', () => {
+  it('HIDES the "…" on a flat-library row too, and a right-click there keeps the browser\'s own menu', () => {
     tagsHook.mockReturnValue({
       tagCounts: [{ tag: 'swing', count: 5 }],
       tagTree: [{ path: 'swing', key: 'swing', own: 5, total: 5 }],
@@ -151,8 +152,10 @@ describe('FolderSidebar — M6 (wave 6 fix round 2): no onRenameTag means no liv
       error: null,
     })
     renderSidebarWithoutRenameHandler()
-    expect(screen.queryByRole('button', { name: 'Rename swing' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Options for #swing' })).toBeNull()
     expect(screen.getByText('#swing')).toBeInTheDocument()
+    expect(fireEvent.contextMenu(screen.getByText('#swing'))).toBe(true)
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 })
 
@@ -168,8 +171,9 @@ describe('FolderSidebar — tag rename on the FLAT-LIBRARY row (I4 remainder, wa
 
   it('a library with no nested tags can rename its flat tag, previewed and confirmed the same way as the tree', async () => {
     const { onRenameTag } = renderSidebar()
-    fireEvent.click(screen.getByRole('button', { name: 'Rename swing' }))
-    expect(global.fetch).toHaveBeenCalledWith('/api/j2/notes/tag-members?tag=swing', expect.anything())
+    expect(optionsOffered('#swing')).toEqual(['Rename'])
+    pressOption('#swing', 'Rename')
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/j2/notes/tag-members?tag=swing', expect.anything()))
     expect(await screen.findByText(/will affect 3 notes/)).toBeTruthy()
     const input = screen.getByLabelText('Rename tag swing')
     fireEvent.change(input, { target: { value: 'momentum' } })
@@ -178,7 +182,7 @@ describe('FolderSidebar — tag rename on the FLAT-LIBRARY row (I4 remainder, wa
   })
 
   // ⛔ CONTROL, same assertion as FolderSidebar.tags.test.jsx's own control:
-  // the SELECT button (never the new Rename button beside it) still carries
+  // the SELECT button (never the "…" beside it) still carries
   // no new accessible name, so that pre-existing rail stays true of this row.
   it('the select button itself still carries no accessible name', () => {
     renderSidebar()
@@ -205,8 +209,8 @@ describe('FolderSidebar — tag rename on a FILTERED row (I4 remainder, wave 6 f
   it('a tag surfaced only by the filter can still be renamed', async () => {
     const { onRenameTag } = renderSidebar()
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter tags' }), { target: { value: 'fed' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Rename macro/rates/fed' }))
-    expect(global.fetch).toHaveBeenCalledWith('/api/j2/notes/tag-members?tag=macro%2Frates%2Ffed', expect.anything())
+    pressOption('#macro/rates/fed', 'Rename')
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/j2/notes/tag-members?tag=macro%2Frates%2Ffed', expect.anything()))
     expect(await screen.findByText(/will affect 3 notes/)).toBeTruthy()
     const input = screen.getByLabelText('Rename tag macro/rates/fed')
     fireEvent.change(input, { target: { value: 'fed-watch' } })

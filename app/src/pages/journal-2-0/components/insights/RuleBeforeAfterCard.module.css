@@ -1,22 +1,8 @@
-/* RuleBeforeAfterCard — "Before / after this rule" under the Psychology panels (Notebook P2b Task 9).
-   Matches the J2 insights idiom (bg-surface, --border); the two windows sit side by side and stack on
-   a phone. Finger targets are raised at every touch width (<=1024px), never the phone alone. */
-.card { display: flex; flex-direction: column; gap: 10px; padding: 16px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-xl); }
-.title { margin: 0; font-size: 13px; font-weight: 700; color: var(--text-bright); }
-.sub { margin: 0; max-width: 560px; font-size: 12.5px; line-height: 1.6; color: var(--text-muted); }
-.muted { margin: 0; font-size: 12.5px; color: var(--text-muted); }
-.pick { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); }
-.pick select { min-width: 0; max-width: 100%; font: inherit; }
-.failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); }
-.version { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
-.words { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-bright); overflow-wrap: anywhere; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.col { min-width: 0; }
-.colHead { margin: 0 0 4px; font-size: 11px; font-weight: 700; color: var(--text-muted); }
-.lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-bright); font-variant-numeric: tabular-nums; }
-@media (max-width: 1024px) {
-  .tap { min-height: var(--tap-min); }
-}
-@media (max-width: 640px) {
-  .cols { grid-template-columns: 1fr; }
-}
+button.pick { flex: 0 1 auto; min-width: 0; max-width: 340px; }
+.version { padding: 10px 0; }
+.version + .version { border-top: 1px solid var(--set-line); }
+.words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0 0 8px; color: var(--set-bright); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.when { color: var(--set-faint); font-size: 12px; font-weight: 400; }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px 28px; }
+.side { margin: 0 0 4px; color: var(--set-dim); font-size: 11.5px; font-weight: 600; }
+.lines { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; color: var(--set-text); font-size: 13px; font-variant-numeric: tabular-nums; }

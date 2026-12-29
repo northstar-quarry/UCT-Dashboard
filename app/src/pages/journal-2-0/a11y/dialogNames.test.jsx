@@ -14,7 +14,9 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { installFetch, latchWave8Flags, Providers } from './fixtures'
 import NotebookTab from '../tabs/NotebookTab'
-import { pressToolbar } from '../tabs/__tests__/toolbarDoors'
+import { preloadNewNoteWindow, pressNewNoteRow, pressToolbar } from '../tabs/__tests__/toolbarDoors'
+
+preloadNewNoteWindow()
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) {
@@ -31,13 +33,13 @@ describe('the Notebook dialogs are named (F4, A2R-08)', () => {
   beforeEach(() => { installFetch(); latchWave8Flags(true) })
 
   it.each([
-    ['Templates', 'New note'],
-    ['Import', 'Import notes'],
-    ['Export', 'Export your notebook'],
-  ])('%s opens a dialog named "%s", by its visible title', async (button, name) => {
+    ['the ▾', 'New note', () => pressToolbar('Templates')],
+    ['Import notes', 'Import notes', () => pressNewNoteRow('Import notes')],   // a row of the New note window
+    ['Export', 'Export your notebook', () => pressToolbar('Export')],          // a row of the "…"
+  ])('%s opens a dialog named "%s", by its visible title', async (door, name, press) => {
     const wrap = await renderTab()
     expect(wrap).toBeTruthy()
-    pressToolbar(button)   // S11: each is a row of a toolbar menu now
+    await press()
     const dialog = await screen.findByRole('dialog', { name })
     // the name IS the visible title (aria-labelledby), not a second copy of it
     const by = dialog.getAttribute('aria-labelledby')

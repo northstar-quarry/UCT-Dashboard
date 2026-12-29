@@ -24,10 +24,10 @@ describe('RoomBuzzOnMyNamesEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('an unknown count is n/a with a reason, never 0', () => {
+  it('an unknown count is a dash with a reason, never 0', () => {
     render(<RoomBuzzOnMyNamesEmbed attrs={attrsOf()} />)
     const amd = screen.getByText('AMD').closest('tr')
-    expect(within(amd).getByText('n/a').getAttribute('title')).toMatch(/\w/)
+    expect(within(amd).getByText('—').getAttribute('title')).toMatch(/\w/)
   })
 
   it('no mentions, or no channels set up, shows the server sentence', () => {

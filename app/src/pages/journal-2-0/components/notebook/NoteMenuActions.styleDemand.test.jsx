@@ -18,7 +18,7 @@ afterEach(() => __resetNotebookFlags())
 
 describe('Save this note\'s setup as a style: loaded on demand', () => {
   // Notebook simplify, Task 4: the door is the "Keep live blocks" choice inside the one "Save as template" entry.
-  it('opening "Save as template" fetches nothing; choosing "Keep live blocks" fetches the door', async () => {
+  it('opening "Save as template" fetches nothing; ticking "Keep live blocks" fetches the door', async () => {
     latchNotebookFlags({ notebook_journal_styles_enabled: true })
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -26,7 +26,7 @@ describe('Save this note\'s setup as a style: loaded on demand', () => {
       </SWRConfig>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Save as template' }))
-    const btn = screen.getByRole('button', { name: 'Keep live blocks' })
+    const btn = screen.getByRole('checkbox', { name: 'Keep live blocks' })
     await vi.dynamicImportSettled()
     expect(loaded.surfaces).toBe(0)
     fireEvent.click(btn)

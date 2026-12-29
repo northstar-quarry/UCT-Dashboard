@@ -7,15 +7,39 @@
  * page. On a phone-sized screen the next Tab then started again at the sheet's Close button
  * (6 Tabs to Insert). 18 and 24 keys against a budget of 9.
  *
- *   - the command palette's "Ask about this note" asks for a door the NOTE's Ask panel answers;
+ *   - the command palette's "Ask about this note" asks for a door the open NOTE answers with its AI window;
  *   - when the answer ends and focus was lost, focus goes to the answer (never to the field: on
  *     a phone that would raise the keyboard over the answer). A member who moved keeps their place.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import AskPanel from './AskPanel'
+import NoteEditorPage from './NoteEditorPage'
 import { NOTEBOOK_DOORS, openNotebookDoor } from '../../lib/notebookDoors'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
+
+Range.prototype.getClientRects = () => []
+Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
+
+const NOTE = {
+  id: 'n1', title: 'NVDA', subtitle: '', folderId: null, ticker: null, tags: [], heroImageUrl: null,
+  updatedAt: '2026-01-01T00:00:00Z', isFavorite: false,
+  bodyJson: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Margins held.' }] }] },
+}
+vi.mock('../../hooks/useJ2Notes', () => ({
+  useJ2Note: () => ({ note: NOTE, isLoading: false, update: vi.fn(), refresh: vi.fn() }),
+  recordNoteOpened: vi.fn(),
+  setNoteFavorite: vi.fn(),
+}))
+const AUTH = { user: { id: 'u1' }, isPaid: true }
+vi.mock('../../../../context/AuthContext', () => ({ useAuth: () => AUTH }))
+vi.mock('../../hooks/useJ2NoteFolders', () => ({ default: () => ({ folders: [] }) }))
+// The microphone has its own tests; it is kept out of this file's way.
+vi.mock('../VoiceInputButton', async () => {
+  const React = await import('react')
+  return { default: React.forwardRef(() => null) }
+})
 
 function sse(events) {
   const enc = new TextEncoder()
@@ -36,7 +60,7 @@ const EVENTS = [
   { type: 'final', answer: 'Margins fell [1].', cited: [1], invalidCitations: [] },
 ]
 const serveAnswer = () => {
-  global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: sse(EVENTS), json: async () => ({}) })
+  globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: sse(EVENTS), json: async () => ({}) })
 }
 
 beforeEach(() => {
@@ -46,17 +70,21 @@ beforeEach(() => {
 })
 
 describe('the note door opens Ask (lane KEYS3)', () => {
-  it('a note\'s Ask panel answers the door: it opens with the cursor in the question field', async () => {
-    render(<AskPanel scope="note" target="n1" />)
+  it('the open note answers the door: its AI window opens at this note with the cursor in the question field', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))
+    render(<MemoryRouter><NoteEditorPage noteId="n1" onBack={vi.fn()} showBack /></MemoryRouter>)
+    await waitFor(() => expect(document.querySelector('.ProseMirror')?.editor).toBeTruthy())
     expect(screen.queryByRole('dialog')).toBeNull()
     let took
     act(() => { took = openNotebookDoor(NOTEBOOK_DOORS.ASK) })
     expect(took).toBe(true)
-    await screen.findByRole('dialog', { name: /^Ask / })
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox')))
+    expect(await screen.findByRole('tab', { name: 'Ask this note' })).toHaveAttribute('aria-selected', 'true')
+    const ai = screen.getByRole('dialog', { name: 'AI' })
+    expect(within(ai).getByText('Reads this note only.')).toBeInTheDocument()
+    await waitFor(() => expect(document.activeElement).toBe(within(ai).getByRole('textbox')))
   })
 
-  it('CONTROL: the Notebook-wide Ask (not a note\'s) does not answer the note door', () => {
+  it('CONTROL: an Ask panel outside a note does not answer the note door', () => {
     render(<AskPanel scope="notebook" />)
     let took
     act(() => { took = openNotebookDoor(NOTEBOOK_DOORS.ASK) })

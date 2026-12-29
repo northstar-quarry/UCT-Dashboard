@@ -1,16 +1,16 @@
 /**
- * Compass surface — renders the existing Compass tab. Paid-gated: free users
- * see a designed teaser (never a blank / broken surface, per spec §61) instead
- * of the AI-cost Compass tab. The primary-nav item is also gated in
- * JournalLayout; this is the route-level guard for a direct deep-link.
+ * Compass surface — renders the Compass page. It is part of a paid plan: an account without one reads what Compass is and
+ * where the plans are (never a blank or a broken page, per spec §61). The primary-nav item is also gated in JournalLayout;
+ * this is the route-level guard for a direct deep-link.
  */
 
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useIsPaid } from '../../../context/AuthContext'
-import { useBillingMode } from '../../../lib/billingMode'
+import { PurchaseSurface, useBillingMode } from '../../../lib/billingMode'
 import { UPGRADE_PATH } from '../../../constants/freePages'
 import CompassTab from '../tabs/CompassTab'
-import styles from '../JournalLayout.module.css'
+import w from '../components/CoachWriting.module.css'
+import c from '../components/compass/compass.module.css'
 
 export default function CompassSurface() {
   const isPaid = useIsPaid()
@@ -21,12 +21,9 @@ export default function CompassSurface() {
   if (!isPaid && !sells) return <Navigate to={UPGRADE_PATH} replace />
   if (!isPaid) {
     return (
-      <div className={styles.placeholder}>
-        <p className={styles.placeholderTitle}>Compass — your AI trading coach</p>
-        <p className={styles.placeholderHint}>
-          Pre-trade verdicts, daily recaps, and a coach that learns your edge.
-          Upgrade to unlock Compass.
-        </p>
+      <div className={c.none}>
+        <p>Compass, your trading coach, comes with a paid plan. Upgrade to unlock Compass.</p>
+        <PurchaseSurface><Link className={w.act} to={UPGRADE_PATH}>See the plans</Link></PurchaseSurface>
       </div>
     )
   }

@@ -126,21 +126,18 @@ def test_options_empty_spec_returns_all(db_conn):
     assert [s["id"] for s in via_empty] == [s["id"] for s in baseline]
 
 
-def test_options_non_symbol_facets_do_not_filter_strategies(db_conn):
-    """A3 precedent: side/setups/tags have no strategy analog → ignored. A spec
-    carrying only those facets must leave the strategy list unchanged."""
+@pytest.mark.parametrize("spec,left", [
+    ({"sides": ["Long"]}, 2), ({"sides": ["Short"]}, 0), ({"setups": ["ZZZ"]}, 0), ({"tags": ["fomo"]}, 0),
+])
+def test_every_facet_filters_option_trades(db_conn, spec, left):
+    """The rule of the calendar and the trade log (filters.strategies_where): two long calls without a setup."""
     from api.services.journal_two import options as options_service
     from api.services.journal_two.filters import FilterSpec
     acc = _seed_account(db_conn)
     _make_strategy(db_conn, user_id="u_a4", account_id=acc["id"], underlying="NVDA")
     _make_strategy(db_conn, user_id="u_a4", account_id=acc["id"], underlying="AMD")
 
-    got = options_service.list_strategies(
-        "u_a4",
-        spec=FilterSpec(sides=["Short"], setups=["ZZZ"], tags=["fomo"]),
-        conn=db_conn,
-    )
-    assert len(got) == 2
+    assert len(options_service.list_strategies("u_a4", spec=FilterSpec(**spec), conn=db_conn)) == left
 
 
 def test_options_scope_date_facet_applies(db_conn):

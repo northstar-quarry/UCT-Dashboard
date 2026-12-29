@@ -1,13 +1,9 @@
 /**
- * CollapsibleSection — accordion panel for the Analytics tab.
- *
- * Wraps a heavy chart section behind a clickable header so the user can
- * collapse what they don't want to scroll past. Open/closed state persists
- * per-section in localStorage. Children are unmounted while collapsed, so the
- * ECharts instances inside don't render (and don't cost layout) until opened.
+ * CollapsibleSection — a part of a page behind one row that opens it. Open or closed is remembered per part (localStorage).
+ * What is folded away is not mounted, so a chart in it costs nothing until it is opened.
  */
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import styles from './CollapsibleSection.module.css'
 
 const KEY_PREFIX = 'uct.j2.analytics.section.'
@@ -44,9 +40,11 @@ export default function CollapsibleSection({
   const [open, setOpen] = useState(() => readInitial(id, defaultOpen))
   const regionId = useId()
 
-  useEffect(() => {
+  const [seenSignal, setSeenSignal] = useState(null)
+  if (openSignal !== seenSignal) {
+    setSeenSignal(openSignal)
     if (openSignal) setOpen(true)
-  }, [openSignal])
+  }
 
   const toggle = useCallback(() => {
     setOpen((prev) => {
@@ -64,7 +62,7 @@ export default function CollapsibleSection({
     <section className={styles.panel}>
       <button
         type="button"
-        className={`${styles.header} ${open ? styles.headerOpen : ''}`}
+        className={styles.header}
         onClick={toggle}
         aria-expanded={open}
         aria-controls={regionId}

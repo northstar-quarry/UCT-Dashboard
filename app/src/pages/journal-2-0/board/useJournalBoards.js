@@ -30,7 +30,7 @@ function atAddress(state, at) {
 // Journal settings: the first board, or the board for the part of the trading day it is now (when one is set for it).
 // Anything else opens on the board the member was last on, which is what is stored.
 function opened(read, at) {
-  const state = model.withSections(read, PRESETS, TYPES)
+  const state = model.tidied(model.withSections(read, PRESETS, TYPES), PRESETS, TYPES)
   if (at?.section && boardFor(state, at.section, at.search)) return atAddress(state, at)
   const openOn = lookOf(state.settings).openOn
   const want = openOn === 'first' ? state.boards[0] : openOn === 'session' ? model.sessionBoard(state, sessionNow()) : null
@@ -150,6 +150,7 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
     moveBoard: (id, to) => apply(model.moveBoard, [id, to]),
     resetBoard: id => apply(model.resetBoard, [id, PRESETS, TYPES]),
     clearBoard: id => apply(model.clearBoard, [id]),
+    takeStarters: () => apply(model.takeStarters, [PRESETS, TYPES]),
     setSetting: (key, value) => apply(model.setSetting, [key, value], false),
     // The board's filter bar, for a piece of the Journal that offers its own way to it (lib/boardScope.js).
     setFilter: (key, value) => apply(model.setSetting, [key, value], false),

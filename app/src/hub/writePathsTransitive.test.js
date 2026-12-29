@@ -217,8 +217,9 @@ const ENTRIES = [
        + 'that call site is invisible to BOTH this rail and `writePaths.test.js`. It is out of '
        + "`useJ2Note`'s reach either way, but the blind spot is real and is written down here "
        + 'rather than left for the next person to discover.\n'
-       + '⚠️ ALSO RECORDED: `update` calls the SWR `mutate` it destructured from `useSWR`. That is '
-       + 'a LOCAL binding, not an import, so it is neither followed nor reported as unresolved. It '
+       + '⚠️ ALSO RECORDED: `refresh` calls the SWR `mutate` it destructured from `useSWR`, and `update` '
+       + 'and `patchTags` the one from `useSWRConfig` (declared below). Those are '
+       + 'LOCAL bindings, not imports, so they are neither followed nor reported as unresolved. It '
        + "is the same SWR revalidation `globalMutate` is declared inert for above, re-running this "
        + "module's own read-only `fetcher`.",
     inertHops: [
@@ -228,6 +229,16 @@ const ENTRIES = [
         revalidatesVia: 'fetcher',
         why: "the SWR hook itself. What it calls is this module's `fetcher`, which is "
            + '`url => fetch(url, {credentials})` with no method option — a GET.',
+      },
+      {
+        // ⭐ ADDED BY THE NOTEBOOK WORKSTREAM, 2026-12-29. A save's answer is written to the note it was for, by its
+        // address. `useSWR`'s own `mutate` writes to whichever note the hook reads by then: with another one opened
+        // meanwhile, that one's copy became this note, and its next save would have sent it.
+        name: 'useSWRConfig',
+        from: 'swr',
+        revalidatesVia: 'fetcher',
+        why: "SWR's cache writer. Both calls hand it the answer the server just gave and `{ revalidate: false }`, so they "
+           + "store that answer and request nothing; a revalidation would re-run this module's read-only `fetcher`.",
       },
       {
         // f20cab6d9a (2026-11-13): the note read's SWR key is built in one place so the outbox

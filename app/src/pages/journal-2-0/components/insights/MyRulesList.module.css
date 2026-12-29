@@ -1,93 +1,12 @@
-/* MyRulesList — the "My rules" list under the Psychology panels (P6-6).
-   Matches the J2 insights idiom (bg-surface, --border, --ut-gold). */
+.list { margin: 0; padding: 0; list-style: none; }
+.item { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 0; border-top: 1px solid var(--set-line); }
+.item:first-child { border-top: 0; }
+.words { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.label { color: var(--set-bright); font-size: 13px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.evidence { color: var(--set-faint); font-size: 11.5px; overflow-wrap: anywhere; }
 
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-}
-
-.title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-bright);
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  background: var(--bg-hover, var(--bg));
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
-.main {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.label {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text-bright);
-  line-height: 1.35;
-}
-
-.evidence {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.dismiss {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
-
-.dismiss:hover {
-  color: var(--loss, #e74c3c);
-  border-color: var(--border);
-  background: var(--bg);
-}
-
-.dismiss:focus-visible {
-  outline: 2px solid var(--ut-gold);
-  outline-offset: 2px;
-}
-
-.empty {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text); font-weight: 500;
-  font-style: italic;
+/* Where there is a mouse, a row shows its button when it is pointed at or reached with the keyboard. */
+@media (hover: hover) and (min-width: 1025px) {
+  .item .away { opacity: 0; }
+  .item:hover .away, .item .away:focus-visible { opacity: 1; }
 }

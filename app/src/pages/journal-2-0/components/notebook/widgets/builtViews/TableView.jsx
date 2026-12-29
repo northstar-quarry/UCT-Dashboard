@@ -13,7 +13,7 @@ import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
  */
 export default function TableView({ params, onDrill, label = 'Widget rows, as captured', board = false, look = null, rowName = null, height: tall }) {
   const raw = tableModelOf(params || {})
-  const model = board ? sayOnce(boardTable(boardModel(raw), params)) : raw
+  const model = board ? sayOnce(boardTable(boardModel(raw, params), params)) : raw
   const group = useCellGroup()
   if (!model.rows.length) return <p className={s.empty}>{'No rows to show.'}</p>
   // The rows share the card's room (its head row and the gap under it take about 36 px), up to a comfortable height.
@@ -36,7 +36,7 @@ export default function TableView({ params, onDrill, label = 'Widget rows, as ca
             return (
               <tr key={r.key} {...mark} className={drill ? styles.drillRow : undefined}>
                 {r.cells.map((c, i) => (
-                  <td key={model.columns[i]?.key || i} title={c.full} className={tone(c, i)}>
+                  <td key={model.columns[i]?.key || i} title={[c.full, board && c.small ? 'Small sample' : ''].filter(Boolean).join(', ') || undefined} className={tone(c, i)}>
                     {board && c.text === NO_DATA ? <span aria-label={NO_DATA}>—</span> : c.text}
                     {i === 0 && r.flagged && <span className={styles.flagged}>Flagged</span>}
                     {c.small && <Small board={board} />}

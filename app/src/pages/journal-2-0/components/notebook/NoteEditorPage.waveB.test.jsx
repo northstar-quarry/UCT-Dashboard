@@ -2,6 +2,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useSearchParams } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { noteOption, noteOptions } from '../../lib/testing/note.testkit'
 
 // Wave B (High-Frequency Notebook UX): Favorites toggle, the ConfirmModal
 // delete flow (replacing native confirm()), and the Recents "opened" beacon.
@@ -23,13 +24,6 @@ vi.mock('../../hooks/useJ2Notes', () => ({
   setNoteFavorite: (...args) => setNoteFavoriteMock(...args),
 }))
 vi.mock('../../../../context/AuthContext', () => ({ useAuth: () => ({ user: null }) }))
-// Wave 10 lane K2 (D-3): the page-level actions (Duplicate, Lock, Archive, Save as template,
-// Open beside, Delete) sit behind the note's "More note actions" door -- open it first.
-const openMoreNoteActions = (scope = screen) => {
-  const more = scope.getByRole('button', { name: 'More note actions' })
-  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more)
-}
-
 vi.mock('../../hooks/useJ2NoteFolders', () => ({ default: () => ({ folders: [] }) }))
 
 let fetchMock
@@ -51,35 +45,41 @@ async function renderEditor(props = {}) {
   return { onBack }
 }
 
-describe('NoteEditorPage — Wave B Favorites toggle', () => {
-  it('renders the star as outline when the note is not favorited', async () => {
+describe('NoteEditorPage — Wave B Favorites, the first row of the note\'s options', () => {
+  const words = () => within(noteOptions()).getAllByRole('button')[0].textContent
+
+  it('says what a press will do: add it', async () => {
     await renderEditor()
-    expect(screen.getByRole('button', { name: 'Add to Favorites' })).toBeInTheDocument()
+    expect(words()).toBe('Add to favorites')
   })
 
-  it('clicking the star optimistically fills it and calls setNoteFavorite(id, true)', async () => {
+  it('a press says so at once and calls setNoteFavorite(id, true)', async () => {
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'Add to Favorites' }))
+    fireEvent.click(noteOption('Add to favorites'))
     expect(setNoteFavoriteMock).toHaveBeenCalledWith('n1', true)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove from Favorites' })).toBeInTheDocument())
+    await waitFor(() => expect(words()).toBe('Remove from favorites'))
   })
 
-  it('a failed favorite write reverts the star back to its prior state', async () => {
-    setNoteFavoriteMock.mockRejectedValueOnce(new Error('500'))
+  it('a favorite the server refuses goes back to what it was, and is said', async () => {
+    let refuse
+    setNoteFavoriteMock.mockImplementationOnce(() => new Promise((_, reject) => { refuse = () => reject(new Error('500')) }))
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'Add to Favorites' }))
-    // Optimistic fill happens immediately...
-    expect(screen.getByRole('button', { name: 'Remove from Favorites' })).toBeInTheDocument()
-    // ...then reverts once the write fails.
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to Favorites' })).toBeInTheDocument())
+    fireEvent.click(noteOption('Add to favorites'))
+    // It reads as done at once...
+    expect(words()).toBe('Remove from favorites')
+    // ...then goes back once the write fails.
+    refuse()
+    await waitFor(() => expect(words()).toBe('Add to favorites'))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(/favorite/i)
+    expect(alert.textContent).not.toContain('500')
   })
 
-  it('clicking again unfavorites (POST then DELETE semantics via the isFavorite arg)', async () => {
+  it('a second press takes it off again (POST then DELETE semantics via the isFavorite arg)', async () => {
     await renderEditor()
-    const star = screen.getByRole('button', { name: 'Add to Favorites' })
-    fireEvent.click(star)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove from Favorites' })).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: 'Remove from Favorites' }))
+    fireEvent.click(noteOption('Add to favorites'))
+    await waitFor(() => expect(words()).toBe('Remove from favorites'))
+    fireEvent.click(noteOption('Remove from favorites'))
     expect(setNoteFavoriteMock).toHaveBeenLastCalledWith('n1', false)
   })
 })
@@ -88,16 +88,14 @@ describe('NoteEditorPage — Wave B delete uses ConfirmModal, not native confirm
   it('clicking Delete opens a modal instead of calling window.confirm', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm')
     await renderEditor()
-    openMoreNoteActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    fireEvent.click(noteOption('Move to Trash'))
     expect(confirmSpy).not.toHaveBeenCalled()
     expect(screen.getByText('Move this note to Trash?')).toBeInTheDocument()
   })
 
   it('cancel closes the modal without deleting', async () => {
     await renderEditor()
-    openMoreNoteActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    fireEvent.click(noteOption('Move to Trash'))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByText('Move this note to Trash?')).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/j2/notes/n1', expect.objectContaining({ method: 'DELETE' }))
@@ -105,8 +103,7 @@ describe('NoteEditorPage — Wave B delete uses ConfirmModal, not native confirm
 
   it('confirming deletes the note and navigates back', async () => {
     const { onBack } = await renderEditor()
-    openMoreNoteActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    fireEvent.click(noteOption('Move to Trash'))
     // The modal's own confirm button carries the same accessible name as the
     // header's Delete trigger -- disambiguate by scoping to the dialog.
     const dialog = screen.getByRole('dialog')
@@ -117,10 +114,11 @@ describe('NoteEditorPage — Wave B delete uses ConfirmModal, not native confirm
 
   it('Escape closes the modal without deleting', async () => {
     await renderEditor()
-    openMoreNoteActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    fireEvent.click(noteOption('Move to Trash'))
     expect(screen.getByText('Move this note to Trash?')).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: 'Escape' })
+    const dialog = screen.getByRole('dialog')
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     expect(screen.queryByText('Move this note to Trash?')).not.toBeInTheDocument()
   })
 })
@@ -185,8 +183,7 @@ describe('NoteEditorPage — Duplicate note (UX #12)', () => {
     ))
     global.fetch = fetchMock
     await renderEditor()
-    openMoreNoteActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate note' }))
+    fireEvent.click(noteOption('Duplicate note'))
     await waitFor(() => expect(postCreate()).toBeTruthy())
     const body = JSON.parse(postCreate()[1].body)
     expect(body.title).toBe('Copy of Original Title')
@@ -212,8 +209,7 @@ describe('NoteEditorPage — Duplicate note (UX #12)', () => {
       </MemoryRouter>,
     )
     await screen.findByPlaceholderText('Title')
-    openMoreNoteActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate note' }))
+    fireEvent.click(noteOption('Duplicate note'))
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toContain('note=dup1'))
   })
 
@@ -226,8 +222,7 @@ describe('NoteEditorPage — Duplicate note (UX #12)', () => {
     global.fetch = fetchMock
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     await renderEditor()
-    openMoreNoteActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate note' }))
+    fireEvent.click(noteOption('Duplicate note'))
     await waitFor(() => expect(postCreate()).toBeTruthy())
     expect(screen.getByPlaceholderText('Title')).toHaveValue('Original Title')
     errSpy.mockRestore()
@@ -242,8 +237,7 @@ describe('NoteEditorPage — Duplicate note (UX #12)', () => {
     ))
     global.fetch = fetchMock
     await renderEditor()
-    openMoreNoteActions()
-    const btn = screen.getByRole('button', { name: 'Duplicate note' })
+    const btn = noteOption('Duplicate note')
     fireEvent.click(btn)
     fireEvent.click(btn)
     await waitFor(() => expect(btn).toBeDisabled())

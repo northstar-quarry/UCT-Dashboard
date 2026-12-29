@@ -5,7 +5,7 @@
 // toolbar is one stop. Left and Right move inside it, Home and End jump to its ends, and
 // every control stays reachable. Nothing about hover or touch changes: only tabindex does.
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
 
 vi.mock('@tiptap/react', async (orig) => ({ ...(await orig()), NodeViewWrapper: (props) => <div {...props} /> }))
@@ -22,6 +22,7 @@ vi.mock('./ChartPlanPanel', () => ({ default: () => <div data-testid="plan-panel
 
 import WidgetEmbedView from './WidgetEmbedView'
 import { buildWidgetEmbedAttrs } from '../../lib/widgetEmbedCore'
+import { choiceButton } from '../../lib/testing/card.testkit'
 
 const nowSec = Math.floor(Date.now() / 1000)
 const chartAttrs = () => buildWidgetEmbedAttrs('chart', { symbol: 'NVDA', tf: 'D', to: nowSec })
@@ -41,9 +42,9 @@ afterAll(() => { globalThis.IntersectionObserver = RealIO })
 beforeEach(() => { __resetNotebookFlags(); touch.on = false })
 afterEach(() => __resetNotebookFlags())
 
-async function mount(planOn = true) {
+async function mount(planOn = true, extra = {}) {
   latchNotebookFlags({ notebook_chart_plan_enabled: planOn })
-  render(<WidgetEmbedView node={{ attrs: chartAttrs() }} selected={false} editor={editor()} updateAttributes={vi.fn()} />)
+  render(<WidgetEmbedView node={{ attrs: { ...chartAttrs(), ...extra } }} selected={false} editor={editor()} updateAttributes={vi.fn()} />)
   await screen.findByTestId('chart-embed-stub')
   const bar = screen.getByRole('toolbar', { name: 'Chart tools' })
   const controls = () => [...bar.querySelectorAll('button, a[href], select')].filter((el) => !el.disabled)
@@ -54,9 +55,8 @@ async function mount(planOn = true) {
 describe('the chart toolbar in a note is one Tab stop', () => {
   it('is a named toolbar and exactly one of its controls is in the Tab order', async () => {
     const { controls, stops } = await mount()
-    // NON-VACUITY: there is a real row to walk. Six since P0.2 (the hide toggle, Live / Snapshot,
-    // Draw, Plan, Replay and More); the other nine controls moved under More.
-    expect(controls().length).toBeGreaterThanOrEqual(6)
+    // NON-VACUITY: there is a real row to walk: Draw, Plan, Replay and the card's "…"; everything else is in that menu.
+    expect(controls().map((el) => el.getAttribute('aria-label') || el.textContent)).toEqual(['Draw', 'Plan', 'Replay', 'Options for this card'])
     expect(stops().length).toBe(1)
     expect(controls().filter((el) => el.tabIndex === -1).length).toBe(controls().length - 1)
   })
@@ -88,8 +88,8 @@ describe('the chart toolbar in a note is one Tab stop', () => {
   it('Home and End reach the first and last control, and Right wraps from the last to the first', async () => {
     const { controls } = await mount()
     const all = controls()
-    all[3].focus()
-    fireEvent.keyDown(all[3], { key: 'End' })
+    all[2].focus()
+    fireEvent.keyDown(all[2], { key: 'End' })
     expect(document.activeElement).toBe(all[all.length - 1])
     fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' })
     expect(document.activeElement).toBe(all[0])
@@ -110,15 +110,16 @@ describe('the chart toolbar in a note is one Tab stop', () => {
     expect(seen.size).toBe(all.length)
   })
 
-  it('Up and Down are left alone, so the touch tier\'s timeframe list still changes with them', async () => {
+  it('Up and Down are left alone, so the touch tier\'s timeframe menu still opens and walks with them', async () => {
     touch.on = true
-    const { bar } = await mount()
-    const select = bar.querySelector('select')
-    select.focus()
-    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-    select.dispatchEvent(down)
-    expect(down.defaultPrevented).toBe(false)
-    expect(document.activeElement).toBe(select)
+    const { bar } = await mount(true, { fallback: { url: '/x.png' } })
+    const time = choiceButton('Timeframe', within(bar))
+    time.focus()
+    fireEvent.click(time)
+    const list = screen.getByRole('listbox', { name: 'Timeframe' })
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowDown' })
+    // The key was the list's: the row of tools did not move on to its next control.
+    expect(list.contains(document.activeElement) || document.activeElement === time).toBe(true)
   })
 
   it('a control the pointer focuses becomes the stop (a click does not strand the Tab order)', async () => {

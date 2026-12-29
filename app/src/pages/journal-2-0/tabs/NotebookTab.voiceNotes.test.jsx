@@ -1,15 +1,17 @@
-// Wave 11 lane 11A — "Start from audio" in the Notebook's New note sheet: the real
-// NotebookTab with only the network faked (a11y/fixtures.jsx).
+// Wave 11 lane 11A — "Voice note" in the Notebook's New note window: the real NotebookTab
+// with only the network faked (a11y/fixtures.jsx). One row; where the sound comes from (the
+// microphone, a file, a Desk session) is the first choice of the window it opens.
 //
 // ⛔ THE GATE IS RAILED ON THE RENDERED DOM: "flag off ⇒ absent" means no button a
 // member could press is in the document. Each absent case carries a control that
-// the sheet itself rendered (its template gallery), so absence is never vacuous.
+// the window itself rendered (its blank note), so absence is never vacuous.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AUTH, installFetch, latchWave8Flags, Providers } from '../a11y/fixtures'
 import { __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import NotebookTab from './NotebookTab'
 import { pressToolbar } from './__tests__/toolbarDoors'
+import { choicesOf, choose, chosen } from './__tests__/menuDoors'
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
 
@@ -29,41 +31,41 @@ async function openNewNoteSheet(auth = AUTH) {
   return sheet
 }
 
-describe('Start from audio — who sees it', () => {
+describe('Voice note — who sees it', () => {
   it('nobody while no flag has latched', async () => {
     __resetNotebookFlags()
     const sheet = await openNewNoteSheet()
-    expect(within(sheet).queryByRole('group', { name: 'Start from audio' })).toBeNull()
     expect(within(sheet).queryByRole('button', { name: /Voice note/ })).toBeNull()
   })
 
   it('nobody while the gate is latched OFF (every other flag on)', async () => {
     latchWave8Flags(true, { notebook_voice_notes_enabled: false })
     const sheet = await openNewNoteSheet()
-    expect(within(sheet).queryByRole('button', { name: /Upload recording/ })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: /Voice note/ })).toBeNull()
   })
 
   it('not a free member, gate on', async () => {
     latchWave8Flags(true, { notebook_voice_notes_enabled: true })
     const sheet = await openNewNoteSheet({ ...AUTH, isPaid: false, plan: 'free' })
-    expect(within(sheet).queryByRole('group', { name: 'Start from audio' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: /Voice note/ })).toBeNull()
   })
 
-  it('a paid member with the gate on: Voice note, Upload recording, From a Desk session', async () => {
+  it('a paid member with the gate on: one row, and no second one for a file or a Desk session', async () => {
     latchWave8Flags(true, { notebook_voice_notes_enabled: true })
     const sheet = await openNewNoteSheet()
-    const group = within(sheet).getByRole('group', { name: 'Start from audio' })
-    expect(within(group).getAllByRole('button').map((b) => b.textContent.trim())).toEqual([
-      'Voice note', 'Upload recording', 'From a Desk session'])
+    expect(within(sheet).getAllByRole('button', { name: /voice|audio|recording|desk/i })).toEqual([
+      within(sheet).getByRole('button', { name: 'Voice note' })])
   })
 
-  it('Upload recording opens the voice-note dialog on its upload step', async () => {
+  it('it opens the voice-note window, which offers all three sources; "a file" is its upload step', async () => {
     latchWave8Flags(true, { notebook_voice_notes_enabled: true })
     const sheet = await openNewNoteSheet()
-    fireEvent.click(within(sheet).getByRole('button', { name: /Upload recording/ }))
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Voice note' }))
     const dialog = await screen.findByRole('dialog', { name: 'Voice note' })
-    expect(within(dialog).getByRole('button', { name: /Upload a file/ })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(dialog).getByLabelText('Choose an audio file')).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'New note' })).toBeNull()
+    expect(choicesOf('From', within(dialog))).toEqual(['Your microphone', 'An audio file', 'A Desk session'])
+    choose('From', 'An audio file', within(dialog))
+    expect(chosen('From', within(dialog))).toBe('An audio file')
+    expect(within(dialog).getByLabelText('Choose an audio file')).toBeInTheDocument()
   })
 })

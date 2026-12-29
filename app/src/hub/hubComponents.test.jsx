@@ -46,6 +46,18 @@ describe('HubKnob — accessible name carries the mode (§C2)', () => {
     expect(screen.queryByRole('button', { name: /^scan mode$/i })).not.toBeInTheDocument()
   })
 
+  // Insights opened directly on a phone said "undefined actions" over the sheet, "Joystick, undefined" to a screen reader, and
+  // drew an empty bubble beside the buttons (2026-12-29).
+  it('a page without a mode: the hub is named for itself, and has no chip', () => {
+    ran()
+    const { container } = render(<><HubKnob /><HubActionsButton actions={[]} onFeedback={() => {}} /><HubChip /></>)
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Joystick', 'Joystick', 'Report a problem'])
+    expect(container.querySelector('[data-testid="hub-chip"]')).toBeNull()
+    fireEvent.click(screen.getByTestId('hub-actions'))
+    expect(screen.getByRole('dialog').textContent).toMatch(/^Joystick/)
+    expect(document.body.innerHTML).not.toContain('undefined')
+  })
+
   it('never names the button for the target action — only the mode', () => {
     ran()
     render(<HubKnob mode={scanMode.label} modeColor={scanMode.color} targetColor="--hub-mode-chart" />)

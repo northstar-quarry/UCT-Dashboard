@@ -15,6 +15,9 @@ function figure(row, v) {
   return row?.label === 'R' ? rMultiple(v) : fmtPrice(v)
 }
 
+/** A row's sentence without the name the row already carries ("Stop: Planned $96.00..."). */
+const rowWords = (r) => (typeof r.text === 'string' && r.label && r.text.startsWith(`${r.label}: `) ? r.text.slice(r.label.length + 2) : r.text)
+
 export default function PlanVsActualEmbed({ attrs, height = 320, editable = false, onUpdateParams, uid }) {
   const p = attrs?.params || {}
   const rows = Array.isArray(p.rows) ? p.rows.filter((r) => r && typeof r === 'object') : []
@@ -32,16 +35,16 @@ export default function PlanVsActualEmbed({ attrs, height = 320, editable = fals
       {rows.length > 0 && (
         <div className={s.tableWrap}>
           <table className={s.table} aria-label="Plan against the fills" data-testid="pva-table">
-            <thead>
-              <tr><th scope="col">Row</th><th scope="col">Planned</th><th scope="col">Actual</th><th scope="col">What happened</th></tr>
+            <thead className={d.figures}>
+              <tr><th scope="col"><span className={d.srOnly}>Row</span></th><th scope="col" className={d.figure}>Planned</th><th scope="col" className={d.figure}>Actual</th><th scope="col" className={d.what}>What happened</th></tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i} data-row={r.label}>
                   <th scope="row">{r.label}</th>
-                  <td data-col="planned">{figure(r, r.planned)}</td>
-                  <td data-col="actual">{figure(r, r.actual)}</td>
-                  <td className={d.line}>{r.text}</td>
+                  <td className={d.figure} data-col="planned">{figure(r, r.planned)}</td>
+                  <td className={d.figure} data-col="actual">{figure(r, r.actual)}</td>
+                  <td className={d.what}>{rowWords(r)}</td>
                 </tr>
               ))}
             </tbody>

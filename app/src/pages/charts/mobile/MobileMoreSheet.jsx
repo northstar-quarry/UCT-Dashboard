@@ -16,7 +16,7 @@ export default function MobileMoreSheet({
   open, onClose, sym,
   widgets = [],            // NON-chart widgets of the saved layout
   onOpenWidget,            // (widgetId) => void — open as a full-screen page
-  onAddWidget,             // (type) => void
+  onAddWidget,             // (type) => void (the "Add widget" part is hidden when absent: a chart on a Journal board has no board of its own)
   onOpenLayouts,           // MOB-01 — the workspace/layout sheet (row hidden when absent)
   activeLayoutName,        // name of the open named layout, or null for the working board
   onOpenBoards,            // the Drawing Boards sheet (row hidden when absent)
@@ -186,14 +186,14 @@ export default function MobileMoreSheet({
           </>
         )}
 
-        <div className={styles.sectionLabel}>Add widget</div>
-        {MOBILE_MENU_TYPES.map((t) => (
+        {onAddWidget && <div className={styles.sectionLabel}>Add widget</div>}
+        {onAddWidget && MOBILE_MENU_TYPES.map((t) => (
           <button
             key={t}
             type="button"
             className={styles.row}
             aria-label={`Add ${MENU_LABEL[t] || t}`}
-            onClick={() => { haptics.tap(); onClose(); onAddWidget?.(t) }}
+            onClick={() => { haptics.tap(); onClose(); onAddWidget(t) }}
           >
             <span className={styles.rowIcon}><UIcon name="plus" size={16} gold={false} /></span>
             <span className={styles.rowLabel}>{MENU_LABEL[t] || t}</span>

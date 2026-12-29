@@ -11,7 +11,7 @@ describe('menu_row_used from the "+" sheet', () => {
   it('Quick note sends one {plus_sheet, quick_note} and runs its door', () => {
     spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true })
     const onQuickNote = vi.fn()
-    render(<NotebookPlusSheet open onClose={vi.fn()} onQuickNote={onQuickNote} onAskNotebook={vi.fn()} />)
+    render(<NotebookPlusSheet open onClose={vi.fn()} onQuickNote={onQuickNote} />)
     fireEvent.click(screen.getByRole('button', { name: /Quick note/ }))
     expect(onQuickNote).toHaveBeenCalledTimes(1)
     expect(sent()).toEqual([{ event: 'menu_row_used', props: { menu: 'plus_sheet', row: 'quick_note' } }])

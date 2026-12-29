@@ -1,8 +1,8 @@
-/* The editor's Export menu (wave 8 lane 8C, C4). The trigger borrows the editor's
-   `.chromeBtn`; this file adds only what a menu needs: an anchor, a popover, and rows. */
+/* The note's Export row and its formats (wave 8 lane 8C, C4). The row is the note's options row (NoteMoreMenu.module.css);
+   this file holds the formats' list and what the row says when they could not be fetched. */
 .menuWrap {
   position: relative;
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
 }
 /* Final fix M8: the menu's chunk could not be fetched: the sentence and a Reload, on their own line under Export. */
@@ -11,15 +11,24 @@
   flex-basis: 100%;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-xs);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: var(--text-base);
+  color: var(--set-dim);
 }
-.trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.reload {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
+  font: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
 }
+.reload:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+/* Alone, without the note's options around it, the formats drop down under the button. */
 .menu {
   position: absolute;
   top: calc(100% + 4px);
@@ -27,14 +36,13 @@
   z-index: var(--z-dropdown);
   display: flex;
   flex-direction: column;
-  gap: 2px;
   width: 300px;
   max-width: calc(100vw - 32px);
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-popover);
+  padding: 4px;
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-lg);
+  background: var(--set-raised);
+  box-shadow: var(--set-shadow);
 }
 .item {
   display: flex;
@@ -42,48 +50,44 @@
   align-items: flex-start;
   gap: 2px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-bright);
+  color: var(--set-text);
   text-align: left;
   cursor: pointer;
   font: inherit;
 }
 .item:hover,
 .item:focus-visible {
-  background: var(--bg-hover);
-}
-.item:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
+  background: var(--set-selected);
+  color: var(--set-bright);
 }
 .itemLabel {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-md);
+  font-weight: 500;
 }
 .itemKeeps {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-muted);
+  font-size: var(--text-base);
+  line-height: 1.35;
+  color: var(--set-faint);
 }
-
-/* The touch tier: every row is a finger target, phone AND tablet. */
-@media (max-width: 1024px) {
-  .trigger { min-height: var(--tap-min); }
-  .item { min-height: var(--tap-min); }
-}
-/* Notebook simplify, Task 4: the rule between the on-screen doors (PNG, Print) and the file formats. */
+/* Notebook simplify, Task 4: the rule between the on-screen doors (the picture, Print) and the file formats. */
 .sep {
   height: 1px;
-  margin: 2px 4px;
-  background: var(--border);
+  margin: 4px 8px;
+  background: var(--set-line);
 }
-/* Simplify pass 2 (C3): inside the note's More panel the formats are the panel's second view (drawn into its slot, not
+/* Simplify pass 2 (C3): inside the note's options the formats are the panel's second view (drawn into its slot, not
    dropped under the button), so the menu is a plain column of the panel's rows. */
 .view {
   display: flex;
   flex-direction: column;
-  gap: inherit;
+}
+
+/* The touch tier: every row is a finger target, phone AND tablet. */
+@media (max-width: 1024px) {
+  .item { min-height: var(--tap-min); }
+  .reload { min-height: var(--tap-min); min-width: var(--tap-min); }
 }

@@ -68,7 +68,7 @@
   cursor: pointer;
   flex-shrink: 0;
 }
-.caret:hover, .caret[aria-expanded='true'] { color: #ededed; background: rgba(248, 247, 243, 0.07); border-color: transparent; }
+.caret:hover, .caret[aria-expanded='true'] { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(248, 247, 243, 0.07)); border-color: transparent; }
 
 /* ── Dropdown popover (portaled to body, positioned by anchor) ──
    UCT Signature style (owner 11-15, docs/uct-signature-style.md): the graphite menu panel, a
@@ -77,78 +77,78 @@
 .pop {
   position: fixed;
   z-index: 9200;
-  background: #111214;
-  border: 1px solid #383b41;
+  background: var(--signature-panel);
+  border: 1px solid var(--signature-outline);
   border-radius: 10px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.55));
   font-family: var(--font-sans, 'Instrument Sans', system-ui, sans-serif);
-  color: #ededed;
-  color-scheme: dark;
+  color: var(--signature-text);
+  color-scheme: var(--pick-scheme, dark);
   overflow: hidden;
   animation: dnavIn 110ms ease-out;
 }
 @keyframes dnavIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 
 /* Go to a date */
-.goRow { display: flex; gap: 6px; padding: 10px 10px 8px; border-bottom: 1px solid #26282c; margin: 0; }
+.goRow { display: flex; gap: 6px; padding: 10px 10px 8px; border-bottom: 1px solid var(--signature-row); margin: 0; }
 .goField {
   flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px;
-  background: #0f1012; color: #ededed; border: 1px solid rgba(248, 247, 243, 0.08); border-radius: 7px;
+  background: var(--signature-well); color: var(--signature-text); border: 1px solid var(--pick-edge, rgba(248, 247, 243, 0.08)); border-radius: 7px;
   font: 500 12.5px var(--font-sans, inherit); font-variant-numeric: tabular-nums;
 }
-.goField::placeholder { color: #6f6c66; }
-.goField:focus { outline: none; border-color: rgba(248, 247, 243, 0.3); }
+.goField::placeholder { color: var(--signature-faint); }
+.goField:focus { outline: none; border-color: var(--pick-ring, rgba(248, 247, 243, 0.3)); }
 .goBtn {
   height: 30px; padding: 0 14px; border: none; border-radius: 7px; cursor: pointer;
-  background: #f8f7f3; color: #111214; font: 700 12px var(--font-sans, inherit);
+  background: var(--pick-main, #f8f7f3); color: var(--pick-main-ink, #111214); font: 700 12px var(--font-sans, inherit);
 }
-.goBtn:hover:not(:disabled) { background: #ffffff; }
-.goBtn:disabled { background: rgba(248, 247, 243, 0.06); color: #6f6c66; cursor: default; }
+.goBtn:hover:not(:disabled) { background: var(--pick-main-hi, #ffffff); }
+.goBtn:disabled { background: var(--pick-fill, rgba(248, 247, 243, 0.06)); color: var(--signature-faint); cursor: default; }
 
 .popBody { display: flex; }
 
 /* Calendar column */
 .cal { padding: 8px 8px 10px; flex: 1; min-width: 0; }
 .calHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.calTitle { font-size: 13px; font-weight: 700; color: #f8f7f3; }
+.calTitle { font-size: 13px; font-weight: 700; color: var(--signature-bright); }
 .calNav {
   display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
-  background: transparent; border: none; cursor: pointer; color: #a9a59b; padding: 0; border-radius: 6px;
+  background: transparent; border: none; cursor: pointer; color: var(--signature-dim); padding: 0; border-radius: 6px;
 }
-.calNav:hover { color: #f8f7f3; background: rgba(248, 247, 243, 0.07); }
+.calNav:hover { color: var(--signature-bright); background: var(--pick-fill, rgba(248, 247, 243, 0.07)); }
 .calDow { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 2px; }
-.calDow span { text-align: center; font-size: 10.5px; font-weight: 600; color: #93939a; padding: 2px 0; }
+.calDow span { text-align: center; font-size: 10.5px; font-weight: 600; color: var(--signature-faint); padding: 2px 0; }
 .calGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .calEmpty { height: 28px; }
 .calDay {
   position: relative;
   height: 28px; background: transparent; border: none; border-radius: 6px;
-  color: #ededed; font: 500 12.5px var(--font-sans, inherit); font-variant-numeric: tabular-nums;
+  color: var(--signature-text); font: 500 12.5px var(--font-sans, inherit); font-variant-numeric: tabular-nums;
   cursor: pointer; padding: 0;
 }
-.calDay:hover { background: #1a1b1f; color: #f8f7f3; }
-.calDay:disabled { color: #93939a; cursor: default; opacity: 0.35; }
-.calDay:disabled:hover { background: transparent; color: #93939a; }
-.calDay:focus-visible, .yearBtn:focus-visible, .calNav:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: -2px; }
+.calDay:hover { background: var(--signature-card); color: var(--signature-bright); }
+.calDay:disabled { color: var(--signature-faint); cursor: default; opacity: 0.35; }
+.calDay:disabled:hover { background: transparent; color: var(--signature-faint); }
+.calDay:focus-visible, .yearBtn:focus-visible, .calNav:focus-visible { outline: 2px solid var(--pick-ring, rgba(248, 247, 243, 0.4)); outline-offset: -2px; }
 /* The currently-framed date — the selected shade, bold white. */
-.calDaySel, .calDaySel:hover { background: #2c2e33; color: #f8f7f3; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.22); }
+.calDaySel, .calDaySel:hover { background: var(--signature-sel); color: var(--signature-bright); font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signature-bright) 22%, transparent); }
 
 /* Year list column */
-.years { width: 76px; border-left: 1px solid #26282c; display: flex; flex-direction: column; padding: 8px 6px; }
-.yearsLabel { font-size: 10.5px; font-weight: 600; color: #93939a; padding: 4px 0 6px; text-align: center; }
+.years { width: 76px; border-left: 1px solid var(--signature-row); display: flex; flex-direction: column; padding: 8px 6px; }
+.yearsLabel { font-size: 10.5px; font-weight: 600; color: var(--signature-faint); padding: 4px 0 6px; text-align: center; }
 /* No scrollbar chrome, so the centred years use the full column width (wheel/touch still scroll). */
 .yearsScroll { overflow-y: auto; max-height: 236px; display: flex; flex-direction: column; gap: 2px; scrollbar-width: none; }
 .yearsScroll::-webkit-scrollbar { width: 0; height: 0; }
-.yearsHint { font-size: 11px; color: #93939a; padding: 4px 2px; text-align: center; }
+.yearsHint { font-size: 11px; color: var(--signature-faint); padding: 4px 2px; text-align: center; }
 .yearBtn {
   position: relative;
-  background: transparent; border: none; border-radius: 6px; color: #ededed;
+  background: transparent; border: none; border-radius: 6px; color: var(--signature-text);
   font: 500 12.5px var(--font-sans, inherit); font-variant-numeric: tabular-nums;
   text-align: center; padding: 5px 8px; cursor: pointer;
 }
-.yearBtn:hover { background: #1a1b1f; color: #f8f7f3; }
+.yearBtn:hover { background: var(--signature-card); color: var(--signature-bright); }
 /* The year of the currently-framed date — the selected shade, bold white. */
-.yearBtnSel, .yearBtnSel:hover { background: #2c2e33; color: #f8f7f3; font-weight: 700; }
+.yearBtnSel, .yearBtnSel:hover { background: var(--signature-sel); color: var(--signature-bright); font-weight: 700; }
 
 /* Sunrise (light) chart theme */
 :global([data-charts-theme='sunrise']) .step,
@@ -156,17 +156,17 @@
 :global([data-charts-theme='sunrise']) .field { color: #12202c; border-color: rgba(28, 40, 54, 0.24); }
 /* UCT Signature gold "mix" (owner 11-15): gold marks only what is current or chosen — see docs/uct-signature-style.md §2b. */
 .calDaySel::after, .yearBtnSel::after {
-  content: ""; position: absolute; left: 32%; right: 32%; bottom: 3px; height: 2px; border-radius: 2px; background: var(--ut-gold);
+  content: ""; position: absolute; left: 32%; right: 32%; bottom: 3px; height: 2px; border-radius: 2px; background: var(--menu-accent);
 }
 /* The year's underline spans the whole year: four digits wide, centered (owner 11-19). */
 .yearBtnSel::after { left: 50%; right: auto; width: 4ch; transform: translateX(-50%); bottom: 2px; }
 
 /* Scanner "As of" (owner 11-28): an intro line above the date field, the year the calendar is showing (when the
    chosen day is in another year), and a footer row. */
-.popIntro { padding: 10px 12px 0; font-size: 12px; line-height: 1.45; color: var(--wl-text-dim, #a9a59b); }
-.popIntro b { color: var(--wl-text, #ededed); font-weight: 600; }
-.yearBtnView { color: var(--wl-text, #ededed); background: rgba(248, 247, 243, 0.06); }
-.popFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid rgba(248, 247, 243, 0.08); }
+.popIntro { padding: 10px 12px 0; font-size: 12px; line-height: 1.45; color: var(--wl-text-dim, var(--signature-dim)); }
+.popIntro b { color: var(--wl-text, var(--signature-text)); font-weight: 600; }
+.yearBtnView { color: var(--wl-text, var(--signature-text)); background: var(--pick-fill, rgba(248, 247, 243, 0.06)); }
+.popFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--pick-edge, rgba(248, 247, 243, 0.08)); }
 
 /* UCT Signature · Quiet Pro (owner 2026-12-23: "not sure I love the grey box around RTH, 1D…"): the date reads as plain
    text until the pointer is on it. No resting outline; a faint fill on hover; a bright hairline (not gold) while typing.

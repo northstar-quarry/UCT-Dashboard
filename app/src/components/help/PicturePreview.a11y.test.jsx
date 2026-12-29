@@ -194,7 +194,7 @@ describe('the stylesheet', () => {
 
   it('a focused box and every button show the panel\'s ring', () => {
     expect(rule('.box:focus-visible')).toMatch(/outline:\s*2px solid/)
-    expect(rule('.tool:focus-visible, .done:focus-visible')).toMatch(/outline:\s*2px solid rgba\(248, 247, 243, 0\.55\)/)
+    expect(rule('.tool:focus-visible, .done:focus-visible')).toMatch(/outline:\s*2px solid var\(--pick-ring, rgba\(248, 247, 243, 0\.55\)\)/)
     expect(rule('.tool:focus-visible, .done:focus-visible')).toMatch(/outline-offset:\s*2px/)
   })
 

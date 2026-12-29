@@ -7,7 +7,7 @@
 // the fixture world's today is 2026-10-05 ET, so the clock is pinned there (and to December for the
 // current-year door).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, within, act } from '@testing-library/react'
+import { fireEvent, render, screen, within, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 
@@ -25,7 +25,7 @@ beforeEach(() => {
   latchNotebookFlags({ journal_tier3_enabled: true })
   fixture = 'wrapped.years'
   calls = []
-  global.fetch = vi.fn(async (url) => {
+  globalThis.fetch = vi.fn(async (url) => {
     const u = String(url)
     calls.push(u)
     if (u === '/api/j2/wrapped/years') return contractResponse(fixture)
@@ -46,18 +46,23 @@ function renderDoor() {
   )
 }
 
+/** The years in the list beside the link. */
+const others = (door) => {
+  fireEvent.click(within(door).getByRole('button', { name: 'Earlier years' }))
+  return within(screen.getByRole('menu', { name: 'Earlier years' })).getAllByRole('menuitem').map((o) => o.textContent)
+}
+
 describe('WrappedDoor reads the recorded GET /api/j2/wrapped/years', () => {
-  it('in October: no current-year link, and a picker of the earlier recorded years', async () => {
+  it('in October: the latest earlier year, a list of the ones before it, and no current-year link', async () => {
     expect(contractBody('wrapped.years').years).toContain(2026)        // non-vacuity: the current year is sent
     renderDoor()
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
     expect(calls).toEqual(['/api/j2/wrapped/years'])
-    const picker = within(door).getByRole('combobox', { name: 'Earlier years' })
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['2025', '2023'])
     const links = within(door).getAllByRole('link')
     expect(links.map((a) => a.textContent)).toEqual(['Your 2025 in trading'])
     expect(links[0].getAttribute('href')).toBe('/journal-2-0/wrapped/2025?account_id=_all_')
-    expect(door.textContent).not.toContain('Your 2026 in trading')
+    expect(others(door)).toEqual(['2023'])
+    expect(document.body.textContent).not.toContain('2026')
   })
 
   it('from December 1: the current year opens beside the earlier years', async () => {
@@ -65,9 +70,9 @@ describe('WrappedDoor reads the recorded GET /api/j2/wrapped/years', () => {
     renderDoor()
     const door = await screen.findByRole('navigation', { name: 'Your trading year' })
     const links = within(door).getAllByRole('link')
-    expect(links.map((a) => a.textContent)).toEqual(['Your 2026 in trading', 'Your 2025 in trading'])
+    expect(links.map((a) => a.textContent)).toEqual(['Your 2026 in trading'])
     expect(links[0].getAttribute('href')).toBe('/journal-2-0/wrapped/2026?account_id=_all_')
-    expect(within(door).getAllByRole('option').map((o) => o.textContent)).toEqual(['2025', '2023'])
+    expect(others(door)).toEqual(['2025', '2023'])
   })
 
   it('a member with no closed trades, in October: no door at all', async () => {
@@ -79,7 +84,7 @@ describe('WrappedDoor reads the recorded GET /api/j2/wrapped/years', () => {
     expect(screen.queryByText(/in trading/)).not.toBeInTheDocument()
   })
 
-  it('a refused member (402), in October: no door, never a picker of nothing', async () => {
+  it('a refused member (402), in October: no door, never a list of nothing', async () => {
     fixture = 'wrapped.years.free-plan'
     renderDoor()
     await settle()

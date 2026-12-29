@@ -1,6 +1,11 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import CollapsibleSection from '../CollapsibleSection'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
+import { dateWord } from '../../../../lib/journal-2-0/format'
+import plainReason from '../../lib/plainReason'
+import LoadFailed, { SaveFailed } from '../LoadFailed'
+import RowFold from './RowFold'
+import useLinkTargets from './useLinkTargets'
 import UIcon from '../../../../components/ui/UIcon'
 import useThesisSummary from '../../hooks/useThesisSummary'
 import useNoteFacts from '../../hooks/useNoteFacts'
@@ -15,6 +20,7 @@ import lazyChunk from '../../lib/lazyChunk'
 import { searchResultTitle } from '../../lib/searchResultLabel'
 import { notePath } from '../../../../hooks/useNoteBacklinks'
 import { SkeletonLine } from '../../../../components/Skeleton'
+import rows from './PropertiesSection.module.css'
 import styles from './ThesisSection.module.css'
 
 // Tier 1a bytes (perf-budgets.md): the review section is fetched only for a note that IS a thesis (this section renders
@@ -122,43 +128,38 @@ function ExcerptEvidenceRow({ evidence, localExcerpt, candidate, onOpen }) {
   // computed by the same `_target_exists` that guards attachment.
   if (evidence.targetAvailable === false) {
     return (
-      <span className={`${styles.evidenceLink} ${styles.evidenceGone}`}
-            title="This evidence's source is no longer available">
-        <UIcon name="warning" size={11} gold={false}
-               style={{ verticalAlign: '-1px', marginRight: 4 }} />
+      <span className={styles.gone} title="This evidence's source is no longer available">
         {evidence.caption
-          ? <>{evidence.caption}<span className={styles.evidenceCitation}>
-              {' '}— source no longer available</span></>
+          ? <>{evidence.caption}<span className={styles.citation}>: source no longer available</span></>
           : "This evidence's source is no longer available"}
       </span>
     )
   }
   return (
-    <button type="button" className={styles.evidenceLink} onClick={onOpen}>
-      <UIcon name="link" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+    <button type="button" className={styles.link} onClick={onOpen}>
       {evidence.caption || citation || 'Saved evidence'}
       {evidence.caption && citation && (
-        <span className={styles.evidenceCitation}> — {citation}</span>
+        <span className={styles.citation}>{`, ${citation}`}</span>
       )}
-      {/* ⛔⛔ WAVE P5 — AND IT SAYS SO AFTER THE DECISION TOO.
-          §24 put this chip in the PICKER so a member knows the words were read
-          off an image BEFORE they stake a thesis on them. Driving the journey
-          on a phone showed the chip then vanishing at the moment it starts to
-          matter: the attached row is what they re-read weeks later, next to
-          their own reasoning, and it read exactly like a quotation lifted from
-          a text PDF. Provenance that survives only until the click is the same
-          defect as no provenance.
-          ⛔ Only where the origin is actually KNOWN. `candidate` is this
-          note's own material; an excerpt captured into another note resolves
-          to nothing here, and inventing "native" from a missing answer is the
-          claim this whole wave exists to avoid. */}
+      {/* ⛔⛔ WAVE P5 — AND IT SAYS SO AFTER THE DECISION TOO: words read off an image are marked in the picker and
+          here, where they are re-read weeks later beside the member's own reasoning.
+          ⛔ Only where the origin is actually KNOWN: an excerpt captured into another note resolves to nothing here. */}
       {candidate && isScannedText(candidate) && (
-        <span className={styles.scannedChip} title={SCANNED_TEXT_HINT}>
-          {SCANNED_TEXT_LABEL}
-        </span>
+        <span className={styles.scanned} title={SCANNED_TEXT_HINT}>{SCANNED_TEXT_LABEL}</span>
       )}
     </button>
   )
+}
+
+/** A note as evidence: its title, and why it matters when the member said so. A note that is gone is no door. */
+function NoteEvidenceRow({ evidence, onOpen }) {
+  const [{ target }] = useLinkTargets([evidence.targetId])
+  const gone = evidence.targetAvailable === false || target === null || target?.status === 'trashed'
+  const title = target?.title || (gone ? 'Missing note' : 'Linked note')
+  const words = <>{title}{evidence.caption && <span className={styles.citation}>{`: ${evidence.caption}`}</span>}</>
+  return gone
+    ? <span className={styles.gone} title="This note was deleted or is in the Trash">{words}</span>
+    : <button type="button" className={styles.link} onClick={onOpen}>{words}</button>
 }
 
 function eventLabel(e) {
@@ -166,7 +167,7 @@ function eventLabel(e) {
     case 'thesis_edited':
       return 'Thesis edited'
     case 'restored': {
-      const d = e.restoredFromVersionAt ? new Date(e.restoredFromVersionAt).toLocaleDateString() : null
+      const d = e.restoredFromVersionAt ? dateWord(e.restoredFromVersionAt) : null
       return d ? `Restored to the version from ${d}` : 'Restored an earlier version'
     }
     case 'property_changed': {
@@ -186,9 +187,9 @@ function eventLabel(e) {
     case 'position_linked':
       return `Linked to ${e.symbol || 'a trade'}`
     case 'trade_closed':
-      return `Trade closed${e.symbol ? ` — ${e.symbol}` : ''}${e.result ? ` (${e.result})` : ''}`
+      return `Trade closed${e.symbol ? `: ${e.symbol}` : ''}${e.result ? ` (${e.result})` : ''}`
     case 'compass_verdict':
-      return `Compass verdict: ${e.label}${e.symbol ? ` — ${e.symbol}` : ''}`
+      return `Compass verdict: ${e.label}${e.symbol ? ` for ${e.symbol}` : ''}`
     default:
       return e.type
   }
@@ -199,19 +200,15 @@ function eventLabel(e) {
  * above the editor body (checkpoint §39), and renders nothing at all for a
  * note that isn't being used as a thesis (see isThesisShaped above).
  *
- * Evidence follows PropertiesSection's own progressive-disclosure idiom
- * exactly: empty state is a single small "+ Add evidence" link, not a
- * permanent panel. The changelog is a CollapsibleSection (Analytics' own
- * accordion, reused rather than a bespoke one) that shows an honest empty
- * state rather than nothing (checkpoint §31) once the note IS a thesis --
- * that's the one place this section deliberately shows itself with nothing
- * in it, because "no changes yet" is itself informative for a thesis.
+ * It is three more rows of the note's details (PropertiesSection's rows): the
+ * evidence, the reviews, and what changed. "None yet" is said rather than
+ * nothing (checkpoint §31): for a thesis that is itself worth knowing.
  */
 export default function ThesisSection({ noteId, note, onOpenExcerptSource,
                                         anchorReviewId = null,
                                         onReviewAnchorConsumed = null }) {
   const { evidence, changelog, isLoading, error: summaryError, refresh } = useThesisSummary(noteId)
-  const { facts } = useNoteFacts(noteId)
+  const { facts, isLoading: factsLoading, error: factsError, refresh: askFacts } = useNoteFacts(noteId)
   const { excerpts } = useNoteExcerpts(noteId)
   const navigate = useNavigate()
 
@@ -240,13 +237,15 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
   // query both calls resolve to the same URL, so SWR dedupes them to ONE
   // request and the common case costs nothing.
   const [excerptQuery, setExcerptQuery] = useState('')
-  const { candidates: excerptCandidates } = useEvidenceCandidates(noteId, {
+  const { candidates: excerptCandidates, isLoading: passagesLoading, error: passagesError, refresh: askPassages } = useEvidenceCandidates(noteId, {
     q: excerptQuery,
     enabled: pickerOpen && targetType === 'document_excerpt',
   })
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   const [searching, setSearching] = useState(false)
+  const [answered, setAnswered] = useState('')      // the words the list was looked up for
+  const [searchFailed, setSearchFailed] = useState(false)
   const [selected, setSelected] = useState(null)
   const [caption, setCaption] = useState('')
   const [saving, setSaving] = useState(false)
@@ -257,6 +256,9 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
   // with focus on <body> because the button they had pressed was unmounted.
   const [announcement, setAnnouncement] = useState('')
   const addTriggerRef = useRef(null)
+  // The evidence just taken away, for Undo; and a removal that did not land.
+  const [removed, setRemoved] = useState(null)
+  const [removeError, setRemoveError] = useState(null)
 
   useEffect(() => {
     if (targetType !== 'note' || selected || !query.trim()) { setResults([]); return undefined }
@@ -264,9 +266,14 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
     setSearching(true)
     const t = setTimeout(() => {
       fetch(`/api/j2/notes?q=${encodeURIComponent(query.trim())}&limit=8&sort=updated`, { credentials: 'include' })
-        .then((r) => (r.ok ? r.json() : { notes: [] }))
-        .then((body) => { if (alive) setResults((body?.notes || []).filter((n) => n.id !== noteId)) })
-        .catch(() => { if (alive) setResults([]) })
+        .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
+        .then((body) => {
+          if (!alive) return
+          setResults((body?.notes || []).filter((n) => n.id !== noteId))
+          setAnswered(query.trim())
+          setSearchFailed(false)
+        })
+        .catch(() => { if (alive) { setResults([]); setSearchFailed(true) } })
         .finally(() => { if (alive) setSearching(false) })
     }, 300)
     return () => { alive = false; clearTimeout(t) }
@@ -294,308 +301,296 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
     requestAnimationFrame(() => addTriggerRef.current?.focus())
   }
 
+  const attach = async (body) => {
+    const res = await fetch(`/api/j2/notes/${noteId}/evidence`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) {
+      const answer = await res.json().catch(() => ({}))
+      throw new Error(answer?.detail || '')
+    }
+    await refresh()
+    // ⛔ The candidate list carries `alreadyAttached`, so it must be re-read
+    // after a write — otherwise the member can pick the same passage twice
+    // and only learn it was a duplicate by being refused.
+    await refreshCandidates()
+  }
+
   const submit = async () => {
     if (!selected) return
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch(`/api/j2/notes/${noteId}/evidence`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetType, targetId: selected.id, stance, caption: caption.trim() || null,
-        }),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body?.detail || 'Could not add evidence')
-      }
-      await refresh()
-      // ⛔ The candidate list carries `alreadyAttached`, so it must be re-read
-      // after a write — otherwise the member can pick the same passage twice
-      // and only learn it was a duplicate by being refused.
-      await refreshCandidates()
+      await attach({ targetType, targetId: selected.id, stance, caption: caption.trim() || null })
       setAnnouncement(`Evidence added as ${stance === 'supports' ? 'supporting' : 'opposing'}.`)
+      setRemoved(null)
       resetPicker()
     } catch (e) {
-      setError(e.message)
+      setError(plainReason(e, 'That did not save. Try again.'))
     } finally {
       setSaving(false)
     }
   }
 
-  const remove = async (evidenceId) => {
-    await fetch(`/api/j2/evidence/${evidenceId}`, { method: 'DELETE', credentials: 'include' }).catch(() => {})
+  const remove = async (row) => {
+    setRemoveError(null)
+    const ok = await fetch(`/api/j2/evidence/${row.id}`, { method: 'DELETE', credentials: 'include' })
+      .then((r) => r.ok !== false, () => false)
+    if (ok) setRemoved(row)
+    else setRemoveError('That evidence was not removed. Try again.')
     await refresh()
     // Removing evidence frees the candidate again — the picker must say so.
     await refreshCandidates()
   }
+  const putBack = async () => {
+    const { targetType: type, targetId, stance: side, caption: why } = removed
+    try {
+      await attach({ targetType: type, targetId, stance: side, caption: why || null })
+      setRemoved(null)
+    } catch (e) {
+      setRemoveError(plainReason(e, 'That evidence was not put back. Try again.'))
+    }
+  }
+
+  const pickType = (type) => { setTargetType(type); setSelected(null) }
 
   return (
-    <div className={styles.wrap} data-export-exclude>
+    <div className={rows.section} data-export-exclude>
       {/* Polite, and outside the picker so it survives the picker unmounting. */}
       {/* ⛔ NAMED. ThesisReviewSection renders its own status region in this
           same subtree, and two anonymous ones leave assistive tech (and any
           probe) unable to say which just spoke — the Wave N harness lost a day
           to exactly that ambiguity. */}
-      <div className={styles.srOnly} role="status" aria-live="polite"
+      <div className="sr-only" role="status" aria-live="polite"
            aria-label="Evidence status">{announcement}</div>
-      <div className={styles.evidenceBlock}>
-        {evidence.length > 0 && (
-          <ul className={styles.evidenceList}>
-            {evidence.map((e) => (
-              <li key={e.id} className={styles.evidenceRow}>
-                <span className={`${styles.stancePill} ${e.stance === 'supports' ? styles.supports : styles.opposes}`}>
-                  {e.stance === 'supports' ? 'Supports' : 'Opposes'}
-                </span>
-                {e.targetType === 'note' ? (
-                  <button type="button" className={styles.evidenceLink} onClick={() => navigate(notePath(e.targetId))}>
-                    <UIcon name="link" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                    {e.caption || 'Linked note'}
+      <div className={rows.row}>
+        <span className={rows.label}>Evidence</span>
+        <div className={styles.cell}>
+          {evidence.length > 0 && (
+            <ul className={rows.list}>
+              {evidence.map((e) => (
+                <li key={e.id} className={styles.evidence}>
+                  <span className={styles.stance}>{e.stance === 'supports' ? 'Supports' : 'Opposes'}</span>
+                  {e.targetType === 'note' ? (
+                    <NoteEvidenceRow evidence={e} onOpen={() => navigate(notePath(e.targetId))} />
+                  ) : e.targetType === 'document_excerpt' ? (
+                    <ExcerptEvidenceRow
+                      evidence={e}
+                      localExcerpt={excerpts.find((ex) => ex.id === e.targetId)}
+                      candidate={candidates.find((c) => c.id === e.targetId)}
+                      onOpen={() => onOpenExcerptSource?.(e.targetId)}
+                    />
+                  ) : (
+                    <span className={styles.fact}>{e.caption || 'Captured fact'}</span>
+                  )}
+                  <button
+                    type="button"
+                    className={`${rows.iconBtn} ${styles.remove}`}
+                    onClick={() => remove(e)}
+                    aria-label="Remove evidence"
+                    title="Remove evidence"
+                  >
+                    <UIcon name="x" size={16} gold={false} />
                   </button>
-                ) : e.targetType === 'document_excerpt' ? (
-                  <ExcerptEvidenceRow
-                    evidence={e}
-                    localExcerpt={excerpts.find((ex) => ex.id === e.targetId)}
-                    candidate={candidates.find((c) => c.id === e.targetId)}
-                    onOpen={() => onOpenExcerptSource?.(e.targetId)}
-                  />
-                ) : (
-                  <span className={styles.evidenceLabel}>{e.caption || 'Captured fact'}</span>
-                )}
-                <button
-                  type="button"
-                  className={styles.removeBtn}
-                  onClick={() => remove(e.id)}
-                  aria-label="Remove evidence"
-                >
-                  <UIcon name="x" size={11} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {!pickerOpen ? (
-          <button type="button" ref={addTriggerRef} className={styles.addLink}
-                  onClick={() => { setAnnouncement(''); setPickerOpen(true) }}>
-            <UIcon name="plus" size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-            Add evidence
-          </button>
-        ) : (
-          <div className={styles.picker}>
-            <div className={styles.pickerRow}>
-              <div className={styles.stanceToggle} role="group" aria-label="Evidence stance">
-                <button
-                  type="button"
-                  className={`${styles.stanceBtn} ${stance === 'supports' ? styles.stanceBtnActive : ''}`}
-                  onClick={() => setStance('supports')}
-                >
-                  Supports
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.stanceBtn} ${stance === 'opposes' ? styles.stanceBtnActive : ''}`}
-                  onClick={() => setStance('opposes')}
-                >
-                  Opposes
-                </button>
-              </div>
-              <div className={styles.stanceToggle} role="group" aria-label="Evidence type">
-                <button
-                  type="button"
-                  className={`${styles.stanceBtn} ${targetType === 'note' ? styles.stanceBtnActive : ''}`}
-                  onClick={() => { setTargetType('note'); setSelected(null) }}
-                >
-                  Note
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.stanceBtn} ${targetType === 'fact' ? styles.stanceBtnActive : ''}`}
-                  onClick={() => { setTargetType('fact'); setSelected(null) }}
-                >
-                  Captured fact
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.stanceBtn} ${targetType === 'document_excerpt' ? styles.stanceBtnActive : ''}`}
-                  onClick={() => { setTargetType('document_excerpt'); setSelected(null) }}
-                >
-                  Document excerpt
-                </button>
-              </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {removed && (
+            <p className={styles.removed} role="status">
+              Evidence removed.
+              <button type="button" className={rows.ghostBtn} onClick={putBack}>Undo</button>
+            </p>
+          )}
+          <SaveFailed message={removeError} onDismiss={() => setRemoveError(null)} />
+          {!pickerOpen && (
+            <button type="button" ref={addTriggerRef} className={rows.addLink}
+                    onClick={() => { setAnnouncement(''); setPickerOpen(true) }}>
+              <UIcon name="plus" size={16} gold={false} />
+              Add evidence
+            </button>
+          )}
+        </div>
+        {pickerOpen && (
+          <div className={rows.form} role="group" aria-label="Add evidence"
+               onKeyDown={(e) => { if (e.key === 'Escape' && !e.isDefaultPrevented()) { e.stopPropagation(); resetPicker() } }}>
+            <div className={rows.row}>
+              <span className={rows.label}>What</span>
+              <span className={rows.control}>
+                <ChoiceMenu ariaLabel="Evidence type" value={targetType} onChange={pickType} options={[
+                  { value: 'note', label: 'A note' },
+                  { value: 'fact', label: 'A captured fact' },
+                  { value: 'document_excerpt', label: 'A saved passage' },
+                ]} />
+              </span>
             </div>
-
-            {targetType === 'document_excerpt' ? (
-              selected ? (
-                <div className={styles.selectedRow}>
-                  <span>{selected.title}</span>
-                  <button type="button" className={styles.clearSel} onClick={() => setSelected(null)}>Change</button>
-                </div>
-              ) : (
-              <>
-                {(excerptCandidates.length >= CANDIDATE_PAGE || excerptQuery) && (
-                  <input
-                    type="text"
-                    className={styles.searchInput}
-                    placeholder="Search your captured passages…"
-                    aria-label="Search your captured passages"
-                    value={excerptQuery}
-                    onChange={(e) => setExcerptQuery(e.target.value)}
-                  />
-                )}
-                {excerptCandidates.length ? (
-                <ul className={styles.resultsList}>
-                  {excerptCandidates.map((c) => {
-                    // ⛔ ONE labeller, shared with Search. A web capture reads
-                    // "Captured passage · Reuters: NVDA margins (reuters.com)";
-                    // a real PDF keeps "NVDA 10-Q · p.47".
-                    const label = searchResultTitle(
-                      { sourceKind: c.sourceKind, name: c.sourceTitle,
-                        pageNumber: c.pageNumber, sourceUrl: c.sourceUrl },
-                      // ⛔ 'page' rather than 'excerpt' is deliberate: in the
-                      // PICKER the member is choosing the capture itself, and
-                      // the wave directive's own example wording is "Captured
-                      // passage · <title> (<domain>)". 'excerpt' would render
-                      // "Saved passage", which describes the storage rather
-                      // than what the member did.
-                      { kind: 'page' })
-                    return (
-                      <li key={c.id}>
+            <div className={rows.row}>
+              <span className={rows.label}>Which one</span>
+              <div className={styles.which}>
+                {selected ? (
+                  <div className={styles.selected}>
+                    <span>{selected.title || 'Untitled'}</span>
+                    <button type="button" className={rows.ghostBtn} onClick={() => setSelected(null)}>Change</button>
+                  </div>
+                ) : targetType === 'document_excerpt' ? (
+                  <>
+                    {(excerptCandidates.length >= CANDIDATE_PAGE || excerptQuery) && (
+                      <input
+                        type="text"
+                        className={rows.field}
+                        placeholder="Search your captured passages…"
+                        aria-label="Search your captured passages"
+                        value={excerptQuery}
+                        onChange={(e) => setExcerptQuery(e.target.value)}
+                      />
+                    )}
+                    {excerptCandidates.length ? (
+                      <ul className={styles.results}>
+                        {excerptCandidates.map((c) => {
+                          // ⛔ ONE labeller, shared with Search. A web capture reads
+                          // "Captured passage · Reuters: NVDA margins (reuters.com)";
+                          // a real PDF keeps "NVDA 10-Q · p.47". 'page' rather than
+                          // 'excerpt' is deliberate: here the member chooses the capture
+                          // itself ("Captured passage"), not its storage ("Saved passage").
+                          const label = searchResultTitle(
+                            { sourceKind: c.sourceKind, name: c.sourceTitle,
+                              pageNumber: c.pageNumber, sourceUrl: c.sourceUrl },
+                            { kind: 'page' })
+                          return (
+                            <li key={c.id}>
+                              <button
+                                type="button"
+                                className={styles.result}
+                                disabled={c.alreadyAttached}
+                                onClick={() => setSelected({ id: c.id, title: label })}
+                              >
+                                <span className={styles.candidate}>
+                                  {label}{c.alreadyAttached ? ' · already attached' : ''}
+                                  {/* ⛔ WAVE P4 §24 — words read off an image are said to be
+                                      so before a thesis is staked on them. */}
+                                  {isScannedText(c) && (
+                                    <span className={styles.scanned} title={SCANNED_TEXT_HINT}>{SCANNED_TEXT_LABEL}</span>
+                                  )}
+                                </span>
+                                {/* ⛔ SOURCE CLAIM AND MEMBER NOTE ARE TWO THINGS. Concatenated,
+                                    their own opinion would be filed as a publisher's quotation. */}
+                                <span className={styles.source}>
+                                  &ldquo;{c.text.slice(0, 90)}{c.text.length > 90 ? '…' : ''}&rdquo;
+                                </span>
+                                {c.annotation && (
+                                  <span className={styles.annotation}>
+                                    Your note: {c.annotation.slice(0, 70)}
+                                    {c.annotation.length > 70 ? '…' : ''}
+                                  </span>
+                                )}
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    ) : passagesError ? (
+                      <LoadFailed compact what="the passages saved in this note" error={passagesError} onRetry={askPassages} />
+                    ) : passagesLoading ? null : (
+                      <p className={styles.hint}>
+                        {excerptQuery
+                          ? 'No captured passage in this note matches that.'
+                          : 'Nothing here yet. Save a passage from the web or from a PDF in this note first.'}
+                      </p>
+                    )}
+                    {/* ⛔ SAY WHAT IS BEING SHOWN. A capped list that looks complete reads as
+                        "these are my passages". It never claims a total it does not have. */}
+                    {excerptCandidates.length >= CANDIDATE_PAGE && (
+                      <p className={styles.hint}>Showing your {CANDIDATE_PAGE} most recent. Search to find an older one.</p>
+                    )}
+                  </>
+                ) : targetType === 'note' ? (
+                  <>
+                    <Input aria-label="Search notes"
+                      type="text"
+                      className={rows.field}
+                      placeholder="Search notes…"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      autoFocus
+                    />
+                    {searching && (
+                      // G-106: a couple of skeleton rows standing in for result rows, instead of bare text.
+                      <div className={styles.searching} role="status" aria-label="Searching…">
+                        <SkeletonLine width="75%" height={12} />
+                        <SkeletonLine width="55%" height={12} />
+                      </div>
+                    )}
+                    {results.length > 0 && (
+                      <ul className={styles.results}>
+                        {results.map((n) => (
+                          <li key={n.id}>
+                            <button type="button" className={styles.result} onClick={() => setSelected({ id: n.id, title: n.title })}>
+                              {n.title || 'Untitled'}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {!searching && searchFailed && <p className={styles.hint} role="alert">Couldn&apos;t search your notes. Type a letter to try again.</p>}
+                    {!searching && !searchFailed && answered && answered === query.trim() && results.length === 0 && (
+                      <p className={styles.hint} role="status">No note found.</p>
+                    )}
+                  </>
+                ) : facts.length ? (
+                  <ul className={styles.results}>
+                    {facts.map((f) => (
+                      <li key={f.id}>
                         <button
                           type="button"
-                          className={styles.resultItem}
-                          disabled={c.alreadyAttached}
-                          onClick={() => setSelected({ id: c.id, title: label })}
+                          className={styles.result}
+                          onClick={() => setSelected({ id: f.id, title: `${f.ticker} ${f.factLabel}` })}
                         >
-                          <span className={styles.candidateLabel}>
-                            {label}{c.alreadyAttached ? ' · already attached' : ''}
-                            {/* ⛔ WAVE P4 §24 — the member is choosing what to
-                                stake a thesis on. If these words were READ OFF
-                                AN IMAGE they should know before they attach,
-                                not after. Quiet, and only where it is true. */}
-                            {isScannedText(c) && (
-                              <span className={styles.scannedChip} title={SCANNED_TEXT_HINT}>
-                                {SCANNED_TEXT_LABEL}
-                              </span>
-                            )}
-                          </span>
-                          {/* ⛔ SOURCE CLAIM AND MEMBER NOTE ARE TWO THINGS, and
-                              the picker is where a member decides which they are
-                              attaching. Concatenating them here would let their
-                              own opinion be filed as a publisher's quotation. */}
-                          <span className={styles.candidateSource}>
-                            &ldquo;{c.text.slice(0, 90)}{c.text.length > 90 ? '…' : ''}&rdquo;
-                          </span>
-                          {c.annotation && (
-                            <span className={styles.candidateAnnotation}>
-                              Your note: {c.annotation.slice(0, 70)}
-                              {c.annotation.length > 70 ? '…' : ''}
-                            </span>
-                          )}
+                          {f.ticker} {f.factLabel}
                         </button>
                       </li>
-                    )
-                  })}
-                </ul>
-                ) : (
-                  <div className={styles.hint}>
-                    {excerptQuery
-                      ? 'No captured passage in this note matches that.'
-                      : 'Capture a passage from the web, or save an excerpt from a PDF, in this note first.'}
-                  </div>
+                    ))}
+                  </ul>
+                ) : factsError ? (
+                  <LoadFailed compact what="the live figures in this note" error={factsError} onRetry={askFacts} />
+                ) : factsLoading ? null : (
+                  <p className={styles.hint}>Nothing here yet. Put a live figure in this note first: type /price.</p>
                 )}
-                {/* ⛔ SAY WHAT IS BEING SHOWN. A capped list that looks complete
-                    is the CoverageLine defect in miniature: the member reads
-                    "these are my passages" and acts on a subset. It never
-                    claims a total it does not have. */}
-                {excerptCandidates.length >= CANDIDATE_PAGE && (
-                  <div className={styles.hint}>
-                    Showing your {CANDIDATE_PAGE} most recent — search to narrow.
-                  </div>
-                )}
-              </>
-              )
-            ) : targetType === 'note' ? (
-              selected ? (
-                <div className={styles.selectedRow}>
-                  <span>{selected.title || 'Untitled'}</span>
-                  <button type="button" className={styles.clearSel} onClick={() => setSelected(null)}>Change</button>
-                </div>
-              ) : (
-                <>
-                  <Input aria-label="Search notes"
-                    type="text"
-                    className={styles.searchInput}
-                    placeholder="Search notes…"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    autoFocus
-                  />
-                  {searching && (
-                    // G-106 (Wave B lower-frequency sweep): a couple of
-                    // skeleton rows standing in for result rows, instead of
-                    // bare text -- same idiom as NoteLinkMenu's popup.
-                    <div className={styles.searchingSkeleton} role="status" aria-label="Searching…">
-                      <SkeletonLine width="75%" height={12} />
-                      <SkeletonLine width="55%" height={12} />
-                    </div>
-                  )}
-                  {results.length > 0 && (
-                    <ul className={styles.resultsList}>
-                      {results.map((n) => (
-                        <li key={n.id}>
-                          <button type="button" className={styles.resultItem} onClick={() => setSelected({ id: n.id, title: n.title })}>
-                            {n.title || 'Untitled'}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
-              )
-            ) : (
-              selected ? (
-                <div className={styles.selectedRow}>
-                  <span>{selected.title}</span>
-                  <button type="button" className={styles.clearSel} onClick={() => setSelected(null)}>Change</button>
-                </div>
-              ) : facts.length ? (
-                <ul className={styles.resultsList}>
-                  {facts.map((f) => (
-                    <li key={f.id}>
-                      <button
-                        type="button"
-                        className={styles.resultItem}
-                        onClick={() => setSelected({ id: f.id, title: `${f.ticker} ${f.factLabel}` })}
-                      >
-                        {f.ticker} — {f.factLabel}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className={styles.hint}>Capture a financial fact in this note first (try /price).</div>
-              )
-            )}
-
-            <Input aria-label="Why this matters"
-              type="text"
-              className={styles.searchInput}
-              placeholder="Why this matters (optional)"
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-            />
+              </div>
+            </div>
+            <div className={rows.row}>
+              <span className={rows.label}>It</span>
+              <span className={rows.control}>
+                <ChoiceMenu ariaLabel="Evidence stance" value={stance} onChange={setStance} options={[
+                  { value: 'supports', label: 'Supports the thesis' },
+                  { value: 'opposes', label: 'Opposes the thesis' },
+                ]} />
+              </span>
+            </div>
+            <div className={rows.row}>
+              <span className={rows.label}>Because</span>
+              <span className={rows.control}>
+                <Input aria-label="Why this matters"
+                  type="text"
+                  className={rows.field}
+                  placeholder="Why (optional)"
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                />
+              </span>
+            </div>
 
             {/* ⛔ role=alert: a refusal the member cannot see is a refusal they
                 will repeat. The duplicate guard's 400 arrives here. */}
-            {error && <div className={styles.error} role="alert">{error}</div>}
+            {error && <div className={rows.error} role="alert">{error}</div>}
 
-            <div className={styles.pickerActions}>
-              <button type="button" className={styles.cancelBtn} onClick={resetPicker}>Cancel</button>
-              <button type="button" className={styles.saveBtn} onClick={submit} disabled={!selected || saving}>
+            <div className={rows.formActions}>
+              <button type="button" className={rows.mainBtn} onClick={submit} disabled={!selected || saving}>
                 {saving ? 'Saving…' : 'Add evidence'}
               </button>
+              <button type="button" className={rows.ghostBtn} onClick={resetPicker}>Cancel</button>
             </div>
           </div>
         )}
@@ -613,20 +608,23 @@ export default function ThesisSection({ noteId, note, onOpenExcerptSource,
                              onAnchorConsumed={onReviewAnchorConsumed} />
       </Suspense>
 
-      <CollapsibleSection id={`thesis-changelog-${noteId}`} title="Changelog" defaultOpen={false}>
-        {changelog.length === 0 ? (
-          <div className={styles.emptyChangelog}>Changes will appear here as this thesis evolves.</div>
-        ) : (
-          <ul className={styles.changelogList}>
-            {changelog.map((e, i) => (
-              <li key={`${e.type}-${e.at}-${i}`} className={styles.changelogRow}>
-                <span className={styles.changelogDate}>{new Date(e.at).toLocaleDateString()}</span>
-                <span className={styles.changelogText}>{eventLabel(e)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CollapsibleSection>
+      <div className={rows.row}>
+        <span className={rows.label}>Changes</span>
+        <div className={styles.cell}>
+          {changelog.length === 0 ? <span className={rows.text}>None yet</span> : (
+            <RowFold label={changelog.length === 1 ? '1 change' : `${changelog.length} changes`}>
+              <ul className={styles.changes}>
+                {changelog.map((e, i) => (
+                  <li key={`${e.type}-${e.at}-${i}`}>
+                    <span className={styles.when}>{dateWord(e.at)}</span>
+                    <span>{eventLabel(e)}</span>
+                  </li>
+                ))}
+              </ul>
+            </RowFold>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

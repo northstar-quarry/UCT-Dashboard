@@ -10,8 +10,8 @@
 //             is in the list header, and `/journal/notebook` alone is Research Home, where it
 //             does not exist.
 //   P5-R-C11  the Community library tour requires the template-gallery switch (its door lives in
-//             the template picker), waits on step 2 for the gallery to open, and anchors Adopt in
-//             StyleLibraryCard.jsx.
+//             the template picker), waits on step 2 for the library to open, and anchors a card's Use in
+//             library/ItemCard.jsx.
 //   V8        the Styles button is on screen at 390 px (a 44 px icon), so no phone-only step.
 //   T3-5      anchors are `data-tour`, never an accessible name (two firm cards share one).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -39,7 +39,7 @@ const TAB = 'tabs/NotebookTab.jsx'
 const MANAGER = 'components/notebook/styles/StylesManager.jsx'
 const PICKER = 'components/notebook/TemplatePicker.jsx'
 const GALLERY = 'components/notebook/TemplateGallery.jsx'
-const CARD = 'components/notebook/StyleLibraryCard.jsx'
+const CARD = 'components/notebook/library/ItemCard.jsx'
 
 describe('the B4 track is registered', () => {
   it('declares exactly the two P5 tours, each on its own flag', () => {
@@ -87,8 +87,8 @@ describe('the steps point where R-P5-7 and the rulings say', () => {
   })
 
   // Final fix (A1): the ▾ is not drawn on a phone, so its step is wide-only and two phone steps open the sheet
-  // through ⋯ > "New from a template"; steps 2 to 4 are shared (b1TemplateGallery.steps.test.js pins the tiers).
-  it('Community library: Templates (wait for the door), the door (wait for the gallery), the type chips, Adopt', async () => {
+  // through "…" > "More ways to start a note"; steps 2 to 4 are shared (b1TemplateGallery.steps.test.js pins the tiers).
+  it('Template library: the arrow (wait for the door), the door (wait for the library), its Filter, a card\'s Use', async () => {
     const { steps } = await TOURS.find((t) => t.id === 'style-library').load()
     expect(steps.map(({ anchor, file, waitFor, tier }) => ({ anchor, file, waitFor: waitFor ?? null, tier: tier ?? null }))).toEqual([
       { anchor: 'templates', file: TAB, waitFor: 'template-gallery-door', tier: 'wide' },
@@ -112,12 +112,12 @@ describe('the steps point where R-P5-7 and the rulings say', () => {
     // the opening tag holds `() =>`, so match its LINE rather than a `[^>]*` tag pattern
     const lines = src.split(/\r?\n/).filter((l) => l.includes('data-tour="styles-button"'))
     expect(lines, 'exactly one line carries data-tour="styles-button"').toHaveLength(1)
-    expect(lines[0]).toMatch(/^\s*aria-label="More notebook actions"/)
+    expect(lines[0]).toMatch(/^\s*aria-label="Options for the Notebook"/)
     // the trigger's opening tag, `<button {...moreMenu.triggerProps} ...`, is the line above
     const all = src.split(/\r?\n/)
     expect(all[all.findIndex((l) => l.includes('data-tour="styles-button"')) - 1]).toMatch(/^\s*<button \{\.\.\.moreMenu\.triggerProps\}/)
     // and that menu holds the door that opens the manager (follow-up C: through openStyles(), which opens it at Active)
-    expect(src).toContain("label: 'Manage templates', icon: 'sliders', run: () => openStyles()")
+    expect(src).toContain("label: 'Manage templates', run: () => openStyles()")
     const { steps } = await TOURS.find((t) => t.id === 'journal-styles').load()
     expect(steps.filter((s) => s.file === TAB).map((s) => s.anchor)).toEqual(['styles-button'])
   })

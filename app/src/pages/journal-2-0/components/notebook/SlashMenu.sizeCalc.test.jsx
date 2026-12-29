@@ -1,7 +1,7 @@
 // Wave 10 Task 10.20: the position size calculator's `/` item (W10-R8). Offered only while wave 10 is on (the latched
-// notebook_widgets_w10_enabled), in the Planning a trade group; `/size` puts it first; it inserts its own kind.
+// notebook_widgets_w10_enabled), under My trading; `/size` puts it first; it inserts its own kind.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { ITEMS, blockItemsAvailable, blockItemGroup, rankedBlockItems, slashItems } from './SlashMenu'
+import { ITEMS, blockItemsAvailable, rankedBlockItems, slashItems } from './SlashMenu'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 
 const TITLE = 'Position size calculator'
@@ -18,13 +18,12 @@ describe('/ Position size calculator', () => {
     expect(slashItems('size', {}).some((i) => i.title === TITLE)).toBe(false)
     expect(slashItems('', {}).some((i) => i.title === TITLE)).toBe(false)
     __resetNotebookFlags()
-    // on: offered, in Planning a trade, and the bare / lists it
+    // on: offered, and the bare / lists it under My trading
     latchNotebookFlags({ notebook_widgets_w10_enabled: true })
     const here = blockItemsAvailable({})
     const it10 = here.find((i) => i.title === TITLE)
     expect(it10).toBeTruthy()
-    expect(blockItemGroup(it10)).toBe('plan')
-    expect(slashItems('', {}).some((i) => i.title === TITLE)).toBe(true)
+    expect(slashItems('', {}).find((i) => i.title === TITLE)?.section).toBe('trading')
   })
 
   it('its words, keywords and the /size command', () => {

@@ -1,66 +1,28 @@
 /**
- * Today — All-Accounts lead.
- *
- * The concrete-account modules (live hero, goals) can't render across the
- * aggregate view, but the coach overview DOES support the `_all_` scope — so
- * the lead is the aggregate command-center read (regime · today · week-to-date)
- * plus a muted "pick an account" affordance where the hero/goals would sit. Per
- * §22 this is an explicit decision: never a blank.
+ * Today with all accounts chosen: what they made together today and this week. Positions and goals belong to one account, so it
+ * says how to see them.
  *
  * Props:
  *   overview  coach overview payload fetched with the `_all_` scope
  */
 import { moneySigned } from '../../../../lib/journal-2-0'
-import UIcon from '../../../../components/ui/UIcon'
-import styles from '../TodaySurface.module.css'
-
-function StatBlock({ label, value, tone, money = false }) {
-  return (
-    <div className={styles.statBlock}>
-      <div className={styles.statLabel}>{label}</div>
-      <div className={`${styles.statValue} ${tone || ''}`} data-private={money || undefined}>{value}</div>
-    </div>
-  )
-}
-
-function toneOf(n) {
-  if (n == null) return ''
-  return n > 0 ? styles.pos : n < 0 ? styles.neg : ''
-}
+import FigureStrip, { Figure } from '../../components/calendar/FigureStrip'
+import p from '../../components/pageParts.module.css'
+import s from './leads.module.css'
 
 export default function TodayAllAccountsLead({ overview }) {
-  const today = overview?.today || {}
-  const wtd = overview?.week_to_date || {}
-  const regime = overview?.regime
-
+  const { net_pnl_dollar: day, trade_count: dayTrades } = overview?.today || {}
+  const { net_pnl_dollar: week, trade_count: weekTrades } = overview?.week_to_date || {}
   return (
-    <section className={styles.card} data-testid="today-all-accounts" aria-label="All accounts overview">
-      <div className={styles.postHead}>
-        <h2 className={styles.cardTitle}>All accounts</h2>
-        {regime && <span className={styles.regimePill}>{regime}</span>}
-      </div>
-
-      <div className={styles.statRow}>
-        <StatBlock label="Today’s trades" value={today.trade_count ?? 0} />
-        <StatBlock
-          label="Today’s P&L"
-          value={today.net_pnl_dollar == null ? '—' : moneySigned(today.net_pnl_dollar)}
-          tone={toneOf(today.net_pnl_dollar)}
-          money
-        />
-        <StatBlock label="Week trades" value={wtd.trade_count ?? 0} />
-        <StatBlock
-          label="Week P&L"
-          value={wtd.net_pnl_dollar == null ? '—' : moneySigned(wtd.net_pnl_dollar)}
-          tone={toneOf(wtd.net_pnl_dollar)}
-          money
-        />
-      </div>
-
-      <div className={styles.selectAcctNote}>
-        <UIcon name="user" size={15} style={{ verticalAlign: '-2px', marginRight: 7 }} />
-        Select a single account to see your live positions and goals.
-      </div>
+    <section className={p.card} data-testid="today-all-accounts" aria-label="All accounts overview">
+      <h2 className={p.title}>All accounts</h2>
+      <FigureStrip>
+        <Figure label="P&L today" value={day == null ? '—' : moneySigned(day)} sign={day} money />
+        <Figure label="Trades today" value={dayTrades ?? '—'} />
+        <Figure label="P&L this week" value={week == null ? '—' : moneySigned(week)} sign={week} money />
+        <Figure label="Trades this week" value={weekTrades ?? '—'} />
+      </FigureStrip>
+      <p className={`${p.quiet} ${s.foot}`}>Select a single account to see its positions and goals.</p>
     </section>
   )
 }

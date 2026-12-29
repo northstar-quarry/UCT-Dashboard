@@ -208,7 +208,11 @@ export function HubProvider({ children }) {
   // default below applies. `useHubMode.js` is the only intended caller of
   // `registerHubMode`.
   const [pageModeConfig, setPageModeConfig] = useState(null)
-  const registerHubMode = useCallback((config) => {
+  // A section that stands on ANOTHER page's board (the chart card of a Journal board on a phone) registers as a guest: its actions
+  // are offered while the page has none of its own. With one slot the chart, which loads last, took the joystick away from the open
+  // positions beside it, and Move stop, Breakeven and Close could not be reached.
+  const [guestModeConfig, setGuestModeConfig] = useState(null)
+  const registerHubMode = useCallback((config, { guest = false } = {}) => {
     // ⛔ THE CONTRACT IS CHECKED HERE, AT THE MOUNTED BOUNDARY — not in `useHubMode`.
     //
     // Two reasons, and the second is the one that decided it:
@@ -224,14 +228,15 @@ export function HubProvider({ children }) {
     // Registration only — this runs when a page mounts or its config identity changes, never per
     // render. DEV throws, production logs; see contracts.js.
     validateSectionConfig(config, 'registerHubMode')
-    setPageModeConfig(config)
+    const setSlot = guest ? setGuestModeConfig : setPageModeConfig
+    setSlot(config)
     return () => {
       // Identity guard: only clear the slot if WE are still the registered
       // config. A fast unmount/remount (or a stale cleanup racing a newer
       // registration) must never clobber a page that already took over —
       // the same shape as the bucket-teardown identity guards in
       // `priceStreamManager.js` / `useRealtimePrices.js`.
-      setPageModeConfig((current) => (current === config ? null : current))
+      setSlot((current) => (current === config ? null : current))
     }
   }, [])
 
@@ -239,7 +244,7 @@ export function HubProvider({ children }) {
   // should actually read: a page's own registration wins; otherwise the
   // registry's route-derived default for the current mode. This is computed
   // ONCE, here, so nothing downstream re-derives the same fallback rule.
-  const activeModeConfig = pageModeConfig ?? modesById[mode] ?? null
+  const activeModeConfig = pageModeConfig ?? guestModeConfig ?? modesById[mode] ?? null
 
   // ── shared cross-section values (spec §4 / Part C4) ───────────────────────
   // S4 CP3 (GATE-S4-CONTEXT-BUS): `symbol` is no longer this component's own

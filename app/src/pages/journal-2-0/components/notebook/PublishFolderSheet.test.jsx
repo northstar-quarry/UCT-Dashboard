@@ -50,7 +50,7 @@ function mount({ onClose = vi.fn(), returnFocusTo = null, open = true } = {}) {
 
 async function openSheet(opts) {
   const m = mount(opts)
-  const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Weekly plans"' })
+  const dialog = await screen.findByRole('dialog', { name: 'Publish “Weekly plans”' })
   await waitFor(() => expect(within(dialog).queryByText('Loading…')).toBeNull())
   return { ...m, dialog }
 }
@@ -63,19 +63,19 @@ const telemetry = () => S.calls.filter((c) => c.url === TELEMETRY).map((c) => c.
 const status = (dialog) => within(dialog).getAllByRole('status').map((n) => n.textContent).join(' ')
 
 describe('the confirmation says what becomes public before anything is sent', () => {
-  it('shows the Share door\'s two sentences, Publish and Cancel — and only the list has been read', async () => {
+  it('shows the Share door\'s two sentences, Publish and one way out — and only the list has been read', async () => {
     const { dialog } = await openSheet()
     expect(dialog).toHaveTextContent(PUBLIC)
     expect(dialog).toHaveTextContent(SCOPE)
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeEnabled()
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    expect(within(dialog).getAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent).sort()).toEqual(['Close', 'Publish'])
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toHaveAccessibleDescription(`${PUBLIC} ${SCOPE}`)
     expect(S.calls).toEqual([{ method: 'GET', url: '/api/j2/publish', body: null }])
   })
 
-  it('Cancel closes and publishes nothing', async () => {
+  it('its × closes and publishes nothing', async () => {
     const { dialog, onClose } = await openSheet()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(posts()).toEqual([])
   })

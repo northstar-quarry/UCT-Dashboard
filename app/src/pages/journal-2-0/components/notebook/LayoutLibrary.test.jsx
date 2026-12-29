@@ -1,5 +1,5 @@
 // S7 fix round 1 (audit 2026-11-05): an outline card's "Use template" COPIES (no note), so it says so: "Add to my templates". One word, one outcome.
-// P4b Task 7: shared PAGE LAYOUTS in the community library, end to end in the client: the Page layouts chip and its
+// P4b Task 7: shared PAGE LAYOUTS in the community library, end to end in the client: the Page layouts type and its
 // gate (capabilities.layoutSharing, P4b-R-T3-2), a layout card, Preview, the adopt confirm with what changes, Undo,
 // a refused adopt, a failed preference write and Try again, the readFailed refusal, a layout that cannot be used
 // (payload null, P4b-T6b-R1), and the controls' names and tab order.
@@ -14,7 +14,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { render, screen, within, waitFor, act } from '@testing-library/react'
+import { render, screen, within, waitFor, act, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig, useSWRConfig, mutate as globalMutate } from 'swr'
 import { MemoryRouter } from 'react-router-dom'
@@ -25,6 +25,9 @@ import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/note
 import { ITEM_TYPES, LAYOUT_UNSUPPORTED_SENTENCE, LISTED_ITEM_TYPES, TOOL_ITEM_TYPES } from '../../lib/styleLibrary'
 import { DEFAULT_LAYOUT, LAYOUT_PREF, LOAD_FAILED, PANELS, normalizeLayout } from '../../lib/pageLayouts'
 import { contract, contractBody } from '../../__fixtures__/contract'
+import {
+  choiceBtn, choicesOf, choose, chosen, libraryFilter, libraryFiltered, libraryFilterOffers, openOptions, optionsOffered, pressOption,
+} from '../../tabs/__tests__/menuDoors'
 
 const LIST = contract('template-gallery.list.layouts')
 const ROW = LIST.body.templates[0]
@@ -124,7 +127,7 @@ function renderGallery(props = {}) {
     <MemoryRouter>
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MutateHandle />
-        <TemplateGallery onBack={vi.fn()} {...props} />
+        <TemplateGallery {...props} />
       </SWRConfig>
     </MemoryRouter>,
   )
@@ -135,15 +138,15 @@ const layoutCard = (title = ROW.title) => screen.getByRole('heading', { name: ti
 
 async function openLayouts() {
   const user = renderGallery()
-  const types = await screen.findByRole('group', { name: 'Filter by type' })
-  await user.click(await within(types).findByRole('button', { name: 'Page layouts' }))
+  await screen.findByRole('heading', { name: OUTLINES[0].title })          // the first answer says what may be offered
+  libraryFilter('Type', 'Page layouts')
   await screen.findByRole('heading', { name: ROW.title })
   return user
 }
 
 async function openConfirm() {
   const user = await openLayouts()
-  await user.click(within(layoutCard()).getByRole('button', { name: `Use this layout: ${ROW.title}` }))
+  await user.click(within(layoutCard()).getByRole('button', { name: `Use ${ROW.title}` }))
   const dialog = await screen.findByRole('dialog', { name: 'Use this layout for the trade page?' })
   return { user, dialog }
 }
@@ -169,53 +172,48 @@ describe('the recorded layout library holds what these rails read (non-vacuity)'
   })
 })
 
-describe('1. the Page layouts chip is gated on capabilities.layoutSharing (P4b-R-T3-2)', () => {
-  it('false: no Page layouts chip, and a page_layout row in a stale cache renders nothing', async () => {
+describe('1. the Page layouts type is gated on capabilities.layoutSharing (P4b-R-T3-2)', () => {
+  it('false: Filter does not offer it, and a page_layout row in a stale cache renders nothing', async () => {
     server.sharing = false
     renderGallery()
-    const types = await screen.findByRole('group', { name: 'Filter by type' })
     // the untyped list still carried the layout row: it must not render, as a layout card or as an outline card
     await screen.findByRole('heading', { name: OUTLINES[0].title })
     expect(listCalls().some((c) => c.search === '')).toBe(true)
-    expect(within(types).getAllByRole('button').map((b) => b.textContent))
-      .toEqual(['All', ...LISTED_ITEM_TYPES.filter((t) => t.key !== 'page_layout' && !TOOL_ITEM_TYPES.includes(t.key))
-        .map((t) => t.label)])   // wave 11 is off here too, so no tool chips (W11-R17)
-    expect(within(types).queryByRole('button', { name: 'Page layouts' })).not.toBeInTheDocument()
+    expect(libraryFilterOffers('Type'))
+      .toEqual(['All types', ...LISTED_ITEM_TYPES.filter((t) => t.key !== 'page_layout' && !TOOL_ITEM_TYPES.includes(t.key))
+        .map((t) => t.label)])   // wave 11 is off here too, so no tool types (W11-R17)
     expect(screen.queryByRole('heading', { name: ROW.title })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: `Add ${ROW.title} to my templates` })).not.toBeInTheDocument()
+    expect(document.querySelector('[data-library-layout]')).toBeNull()
   })
 
-  it('true: the chip shows and filters the URL', async () => {
+  it('true: it is offered and filters the URL', async () => {
     await openLayouts()
     await waitFor(() => expect(listCalls().some((c) => c.search.includes('type=page_layout'))).toBe(true))
-    const types = screen.getByRole('group', { name: 'Filter by type' })
-    expect(within(types).getAllByRole('button').map((b) => b.textContent))
-      .toEqual(['All', ...LISTED_ITEM_TYPES.filter((t) => !TOOL_ITEM_TYPES.includes(t.key)).map((t) => t.label)])   // an example note is never a chip (R-P3b-2); wave 11 off, no tool chips (W11-R17)
-    expect(within(types).getByRole('button', { name: 'Page layouts' })).toHaveAttribute('aria-pressed', 'true')
-    // the trading-style row shows for page layouts too
-    expect(screen.getByRole('group', { name: 'Filter by trading style' })).toBeInTheDocument()
+    expect(libraryFilterOffers('Type'))
+      .toEqual(['All types', ...LISTED_ITEM_TYPES.filter((t) => !TOOL_ITEM_TYPES.includes(t.key)).map((t) => t.label)])   // an example note is never a type of its own (R-P3b-2); wave 11 off, no tool types (W11-R17)
+    expect(libraryFiltered('Type')).toBe('Page layouts')
+    // a trading style can be picked for page layouts too
+    expect(libraryFilterOffers()).toContain('Trading style')
   })
 
   it('initialType page_layout is accepted at mount, and resets to All when sharing is off (X11)', async () => {
     renderGallery({ initialType: 'page_layout' })
     await screen.findByRole('heading', { name: ROW.title })
     expect(listCalls()[0].search).toContain('type=page_layout')
-    expect(within(screen.getByRole('group', { name: 'Filter by type' })).getByRole('button', { name: 'Page layouts' }))
-      .toHaveAttribute('aria-pressed', 'true')
+    expect(libraryFiltered('Type')).toBe('Page layouts')
   })
 
-  it('a stale tab opened at Page layouts with sharing off falls back to All, never a dead 400 screen', async () => {
+  it('a stale tab opened at Page layouts with sharing off falls back to every type, never a dead 400 screen', async () => {
     server.sharing = false
     renderGallery({ initialType: 'page_layout' })
     await screen.findByRole('heading', { name: OUTLINES[0].title })
-    const types = screen.getByRole('group', { name: 'Filter by type' })
-    expect(within(types).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(types).queryByRole('button', { name: 'Page layouts' })).not.toBeInTheDocument()
+    expect(libraryFiltered('Type')).toBe('Type')                              // nothing chosen
+    expect(libraryFilterOffers('Type')).not.toContain('Page layouts')
     expect(listCalls()[0].search).toContain('type=page_layout')               // control: it did start there
     expect(screen.queryByText("Couldn't load the Template library.")).not.toBeInTheDocument()
   })
 
-  it('choosing the chip sends library_viewed {type: page_layout, view: browse}', async () => {
+  it('choosing the type sends library_viewed {type: page_layout, view: browse}', async () => {
     await openLayouts()
     await waitFor(() => expect(sentEvents('library_viewed')).toEqual([
       { type: 'all', view: 'browse' }, { type: 'page_layout', view: 'browse' }]))
@@ -223,24 +221,45 @@ describe('1. the Page layouts chip is gated on capabilities.layoutSharing (P4b-R
 })
 
 describe('2. a layout card', () => {
-  it('shows the title, the Trade page badge, Used by N, and no Helpful toggle on your own', async () => {
-    server.rows = [{ ...ROW, usedBy: 3 }]
-    await openLayouts()
+  /** What there is to know about the item is in its preview, not on its card. */
+  const facts = async (user) => {
+    await user.click(within(layoutCard()).getByRole('button', { name: `Preview ${ROW.title}` }))
+    const dialog = await screen.findByRole('dialog', { name: ROW.title })
+    const words = dialog.querySelector('[data-library-facts]').textContent
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    return words
+  }
+
+  it('says its page and one line, with Preview and Use; its use, its style and its author are in the preview', async () => {
+    server.rows = [{ ...ROW, usedBy: 3, helpfulCount: 2 }]
+    const user = await openLayouts()
     const card = layoutCard()
     expect(within(card).getByText('Trade page')).toBeInTheDocument()
-    expect(within(card).getByText('Used by 3', { exact: false })).toBeInTheDocument()
-    expect(within(card).getByText(`${ROW.helpfulCount} found this helpful`)).toBeInTheDocument()
-    expect(within(card).getByText(new RegExp('· Swing'))).toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: `Helpful: ${ROW.title}` })).toHaveAttribute('aria-pressed', 'false')
-    expect(within(card).getByRole('button', { name: `See what ${ROW.author} shared` })).toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: `Add ${ROW.title} to my templates` })).not.toBeInTheDocument()  // X8
+    expect(within(card).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
+      .toEqual([`Options for ${ROW.title}`, `Preview ${ROW.title}`, `Use ${ROW.title}`])
+    const said = await facts(user)
+    for (const words of [`by ${ROW.author}`, 'Swing', 'Used by 3 traders', '2 found this helpful']) {
+      expect(said).toContain(words)
+      expect(card).not.toHaveTextContent(words)
+    }
+    const menu = openOptions(ROW.title)
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Helpful' })).toHaveAttribute('aria-checked', 'false')
+    expect(optionsOffered(ROW.title)).toEqual([`More from ${ROW.author}`, 'Report'])      // no copy to keep (X8)
   })
 
-  it('on your own item: no Helpful, no Report', async () => {
+  it('a layout nobody uses yet reads "New", never "Used by 0 · 0 found this helpful"', async () => {
+    server.rows = [{ ...ROW, usedBy: 0, helpfulCount: 0 }]
+    const user = await openLayouts()
+    const said = await facts(user)
+    expect(said).toContain('New')
+    expect(said).not.toMatch(/Used by|found this helpful/)
+  })
+
+  it('on your own item: no "…" (no Helpful, no Report)', async () => {
     server.rows = [{ ...ROW, mine: true }]
     await openLayouts()
-    expect(within(layoutCard()).queryByRole('button', { name: `Helpful: ${ROW.title}` })).not.toBeInTheDocument()
-    expect(within(layoutCard()).queryByRole('button', { name: `Report ${ROW.title}` })).not.toBeInTheDocument()
+    expect(within(layoutCard()).queryByRole('button', { name: `Options for ${ROW.title}` })).not.toBeInTheDocument()
+    expect(within(layoutCard()).getByRole('button', { name: `Use ${ROW.title}` })).toBeInTheDocument()   // control
   })
 })
 
@@ -248,7 +267,7 @@ describe('3. Preview', () => {
   it('reads the item in full and shows Shared and Yours now by label', async () => {
     const user = await openLayouts()
     await user.click(within(layoutCard()).getByRole('button', { name: `Preview ${ROW.title}` }))
-    const dialog = await screen.findByRole('dialog', { name: `Preview: ${ROW.title}` })
+    const dialog = await screen.findByRole('dialog', { name: ROW.title })
     await waitFor(() => expect(calls.some((c) => c.path === `/api/j2/template-gallery/${ITEM.id}` && c.method === 'GET')).toBe(true))
     const shared = await within(dialog).findByRole('list', { name: 'Shared, trade page' })
     const yours = within(dialog).getByRole('list', { name: 'Yours now, trade page' })
@@ -257,23 +276,22 @@ describe('3. Preview', () => {
       .toEqual([`${label('story')}Shown`, `${label('chart')}Hidden`, `${label('outcome')}Shown`])
     expect(within(yours).getAllByRole('listitem').map((li) => li.textContent))
       .toEqual(PANELS.trade.map((p) => `${p.label}Shown`))
-    expect(within(dialog).queryByRole('group', { name: 'Phase' })).not.toBeInTheDocument()     // no phases on the trade page
+    expect(within(dialog).queryByRole('button', { name: /^Phase/ })).not.toBeInTheDocument()     // no phases on the trade page
   })
 
-  it('for Today: a phase tab row, and a phase the layout has no list for says so', async () => {
+  it('for Today: one choice picks the phase, and a phase the layout has no list for says so', async () => {
     server.rows = [TODAY_ROW]
     const user = renderGallery({ initialType: 'page_layout' })
     const card = (await screen.findByRole('heading', { name: TODAY_ROW.title })).closest('[data-library-layout]')
     await user.click(within(card).getByRole('button', { name: `Preview ${TODAY_ROW.title}` }))
-    const dialog = await screen.findByRole('dialog', { name: `Preview: ${TODAY_ROW.title}` })
-    const tabs = await within(dialog).findByRole('group', { name: 'Phase' })
-    expect(within(tabs).getAllByRole('button').map((b) => b.textContent)).toEqual(['Premarket', 'Market', 'After close'])
-    expect(within(tabs).getByRole('button', { name: 'Market' })).toHaveAttribute('aria-pressed', 'true')
+    const dialog = await screen.findByRole('dialog', { name: TODAY_ROW.title })
+    await within(dialog).findByRole('button', { name: 'Phase: Market' })
+    expect(choicesOf('Phase', within(dialog))).toEqual(['Premarket', 'Market', 'After close'])
     const shared = within(dialog).getByRole('list', { name: 'Shared, Market' })
     expect(within(shared).getAllByRole('listitem').slice(0, 2).map((li) => li.textContent))
       .toEqual(['Market regimeShown', "Today's noteShown"])
-    await user.click(within(tabs).getByRole('button', { name: 'After close' }))
-    expect(within(tabs).getByRole('button', { name: 'After close' })).toHaveAttribute('aria-pressed', 'true')
+    choose('Phase', 'After close', within(dialog))
+    expect(chosen('Phase', within(dialog))).toBe('After close')
     expect(within(dialog).getByText("This layout doesn't change After close.")).toBeInTheDocument()
     expect(within(dialog).queryByRole('list', { name: /Shared/ })).not.toBeInTheDocument()
   })
@@ -282,13 +300,13 @@ describe('3. Preview', () => {
     server.itemPayload = null
     const user = await openLayouts()
     await user.click(within(layoutCard()).getByRole('button', { name: `Preview ${ROW.title}` }))
-    const dialog = await screen.findByRole('dialog', { name: `Preview: ${ROW.title}` })
+    const dialog = await screen.findByRole('dialog', { name: ROW.title })
     expect(await within(dialog).findByText(LAYOUT_UNSUPPORTED_SENTENCE)).toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: 'Use this layout' })).not.toBeInTheDocument()
     expect(within(dialog).queryByRole('list')).not.toBeInTheDocument()
     // the card's own Use reads the item, finds no payload, and opens nothing
-    await user.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1))
-    await user.click(within(layoutCard()).getByRole('button', { name: `Use this layout: ${ROW.title}` }))
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await user.click(within(layoutCard()).getByRole('button', { name: `Use ${ROW.title}` }))
     expect(await screen.findByText(LAYOUT_UNSUPPORTED_SENTENCE)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Use this layout for the trade page?' })).not.toBeInTheDocument()
     expect(adoptPosts()).toHaveLength(0)
@@ -296,16 +314,19 @@ describe('3. Preview', () => {
   })
 })
 
+/** A row of "What changes", part by part: its name, then Now and After with what is shown. */
+const rowWords = (li) => [...li.querySelectorAll('span, dt, dd')].map((el) => el.textContent)
+
 describe('4. adopt replaces only the shared phases, and Undo restores them', () => {
   it('confirm shows what changes; Use posts {version}, writes trade only, and Undo puts the old list back exactly', async () => {
     const { user, dialog } = await openConfirm()
     expect(within(dialog).getByText('Your current trade page layout is replaced for the parts listed below. Nothing else changes.')).toBeInTheDocument()
     expect(within(dialog).getByText(STANDING_LINE)).toBeInTheDocument()
     const rows = within(within(dialog).getByRole('list', { name: 'What changes' })).getAllByRole('listitem')
-    expect(rows.map((r) => r.textContent)).toEqual([
-      `The trade page: now ${PANELS.trade.map((p) => p.label).join(', ')} · after The story, Outcome`])
+    expect(rows.map(rowWords)).toEqual([
+      ['The trade page', 'Now', PANELS.trade.map((p) => p.label).join(', '), 'After', 'Notes and tags, Result']])
     await user.click(within(dialog).getByRole('button', { name: 'Use this layout' }))
-    const toast = `The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`
+    const toast = `The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`
     expect(await screen.findByText(toast)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Use this layout for the trade page?' })).not.toBeInTheDocument()
 
@@ -334,7 +355,7 @@ describe('4. adopt replaces only the shared phases, and Undo restores them', () 
     server.prefStatus = [200, 400]
     const { user, dialog } = await openConfirm()
     await user.click(within(dialog).getByRole('button', { name: 'Use this layout' }))
-    await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)
+    await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)
     await user.click(screen.getByRole('button', { name: 'Undo' }))
     expect(await screen.findByText("Couldn't put your previous layout back. Open Customize to change it.")).toBeInTheDocument()
   })
@@ -361,7 +382,7 @@ describe('6. a failed preference write', () => {
     expect(CHANGE_FAILED).toBe("Couldn't change your layout. Nothing was changed.")
     expect(prefPosts()).toHaveLength(1)
     await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)).toBeInTheDocument()
+    expect(await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)).toBeInTheDocument()
     expect(prefPosts()).toHaveLength(2)
     expect(adoptPosts()).toHaveLength(1)                                                      // no second adopt POST
   })
@@ -382,29 +403,25 @@ describe('7. adopt is refused while the member’s layout could not be read', ()
 })
 
 describe('8. names and tab order', () => {
-  it('every new control has an accessible name; the preview tabs run the phase tabs, then the actions', async () => {
+  it('every control has an accessible name; the preview runs the phase, the lists, then the action', async () => {
     server.rows = [TODAY_ROW]
     const user = renderGallery({ initialType: 'page_layout' })
     const card = (await screen.findByRole('heading', { name: TODAY_ROW.title })).closest('[data-library-layout]')
     for (const b of within(card).getAllByRole('button')) expect(b).toHaveAccessibleName()
     expect(within(card).getByText('Today')).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: `Preview ${TODAY_ROW.title}` }))
-    const dialog = await screen.findByRole('dialog', { name: `Preview: ${TODAY_ROW.title}` })
-    const tabs = await within(dialog).findByRole('group', { name: 'Phase' })
+    const dialog = await screen.findByRole('dialog', { name: TODAY_ROW.title })
+    await within(dialog).findByRole('button', { name: /^Phase/ })
     for (const b of within(dialog).getAllByRole('button')) expect(b).toHaveAccessibleName()
-    const tabButtons = within(tabs).getAllByRole('button')
+    const phase = choiceBtn('Phase', within(dialog))
     const lists = within(dialog).getAllByRole('list')
     const use = within(dialog).getByRole('button', { name: 'Use this layout' })
-    // DOM (= tab) order: the tabs, then the lists, then the actions
+    // DOM (= tab) order: the phase, then the lists, then the action
     const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(before(tabButtons.at(-1), lists[0])).toBe(true)
+    expect(before(phase, lists[0])).toBe(true)
     expect(before(lists.at(-1), use)).toBe(true)
-    // and the keyboard walks it that way: from the first tab, Tab reaches the next tabs, then Use, then Close
-    tabButtons[0].focus()
-    await user.tab()
-    expect(tabButtons[1]).toHaveFocus()
-    await user.tab()
-    expect(tabButtons[2]).toHaveFocus()
+    // and the keyboard walks it that way
+    phase.focus()
     await user.tab()
     expect(use).toHaveFocus()
     // and the confirm's controls are named too
@@ -412,9 +429,9 @@ describe('8. names and tab order', () => {
     const confirm = await screen.findByRole('dialog', { name: 'Use this layout for Today?' })
     for (const b of within(confirm).getAllByRole('button')) expect(b).toHaveAccessibleName()
     const rows = within(within(confirm).getByRole('list', { name: 'What changes' })).getAllByRole('listitem')
-    expect(rows.map((r) => r.textContent)).toEqual([
-      'Premarket: now Coach notes, This week, Goal progress, Quick actions · after Checklist for today',
-      "Market: now Market regime, Coach notes, This week, Goal progress, Quick actions · after Market regime, Today's note",
+    expect(rows.map(rowWords)).toEqual([
+      ['Premarket', 'Now', 'What stands out, This week, Goals, Quick actions', 'After', "Today's checklist"],
+      ['Market', 'Now', 'Market regime, What stands out, This week, Goals, Quick actions', 'After', "Market regime, Today's note"],
     ])
   })
 })
@@ -424,7 +441,7 @@ describe('review I-1: Undo never writes defaults after a failed preferences read
   it('a 502 on the preferences read before Undo: no preference POST, and the failure sentence renders', async () => {
     const { user, dialog } = await openConfirm()
     await user.click(within(dialog).getByRole('button', { name: 'Use this layout' }))
-    await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)
+    await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)
     expect(prefPosts()).toHaveLength(1)
     // The sheet is gone, so no preferences hook is mounted here to revalidate. Put the cache where a failed read leaves
     // it: the hook's fetcher answers `{}` on a non-ok read (usePreferences.js), and that is what Undo then merges onto.
@@ -451,7 +468,7 @@ describe('review I-1: Undo never writes defaults after a failed preferences read
   it('Undo pressed twice runs once', async () => {
     const { user, dialog } = await openConfirm()
     await user.click(within(dialog).getByRole('button', { name: 'Use this layout' }))
-    await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)
+    await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)
     const undo = screen.getByRole('button', { name: 'Undo' })
     act(() => { undo.click(); undo.click() })
     await screen.findByText('Your previous trade page layout is back.')
@@ -488,7 +505,7 @@ describe('review I-3: Try again keeps the real previous layout for Undo', () => 
     server.holdGet.resolve()
     server.holdGet = null
     await user.click(await within(dialog).findByRole('button', { name: 'Try again' }))
-    await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)
+    await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)
     await user.click(screen.getByRole('button', { name: 'Undo' }))
     await screen.findByText('Your previous trade page layout is back.')
     const restored = JSON.parse(prefPosts().at(-1).body.value)
@@ -534,7 +551,7 @@ describe('review N-2: a read that fails during the adopt is said, and can be ret
     await act(async () => { await mutateRef.current('/api/auth/preferences') })
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeEnabled())
     await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)).toBeInTheDocument()
+    expect(await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)).toBeInTheDocument()
     expect(prefPosts()).toHaveLength(1)
     expect(adoptPosts()).toHaveLength(1)
   })
@@ -553,12 +570,12 @@ describe('review: a failed write AND a failed re-read never leave the unsaved la
     render(
       <MemoryRouter>
         <SWRConfig value={{ dedupingInterval: 0 }}>
-          <TemplateGallery onBack={vi.fn()} initialType="page_layout" />
+          <TemplateGallery initialType="page_layout" />
         </SWRConfig>
       </MemoryRouter>,
     )
     await screen.findByRole('heading', { name: ROW.title })
-    await user.click(within(layoutCard()).getByRole('button', { name: `Use this layout: ${ROW.title}` }))
+    await user.click(within(layoutCard()).getByRole('button', { name: `Use ${ROW.title}` }))
     let dialog = await screen.findByRole('dialog', { name: 'Use this layout for the trade page?' })
     await within(dialog).findByRole('list', { name: 'What changes' })
     server.failNextGet = true                         // the re-read after the failed write fails too
@@ -567,10 +584,10 @@ describe('review: a failed write AND a failed re-read never leave the unsaved la
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Use this layout for the trade page?' })).not.toBeInTheDocument())
     // a fresh adopt: what it captures as "previous" must be the member's layout, not the unsaved one
-    await user.click(within(layoutCard()).getByRole('button', { name: `Use this layout: ${ROW.title}` }))
+    await user.click(within(layoutCard()).getByRole('button', { name: `Use ${ROW.title}` }))
     dialog = await screen.findByRole('dialog', { name: 'Use this layout for the trade page?' })
     await user.click(within(dialog).getByRole('button', { name: 'Use this layout' }))
-    await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)
+    await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)
     await user.click(screen.getByRole('button', { name: 'Undo' }))
     await screen.findByText('Your previous trade page layout is back.')
     const restored = JSON.parse(prefPosts().at(-1).body.value)
@@ -601,12 +618,12 @@ describe('T7-R4: the put-back after a double failure, and the bounded re-read', 
       <MemoryRouter>
         <SWRConfig value={{ dedupingInterval: 0 }}>
           <Probe />
-          <TemplateGallery onBack={vi.fn()} initialType="page_layout" />
+          <TemplateGallery initialType="page_layout" />
         </SWRConfig>
       </MemoryRouter>,
     )
     await screen.findByRole('heading', { name: ROW.title })
-    await user.click(within(layoutCard()).getByRole('button', { name: `Use this layout: ${ROW.title}` }))
+    await user.click(within(layoutCard()).getByRole('button', { name: `Use ${ROW.title}` }))
     const dialog = await screen.findByRole('dialog', { name: 'Use this layout for the trade page?' })
     await within(dialog).findByRole('list', { name: 'What changes' })
     return { user, dialog }
@@ -653,7 +670,7 @@ describe('T7-R4: the put-back after a double failure, and the bounded re-read', 
     server.holdGet.resolve()                          // the late answer (the pre-adopt server value) arrives
     server.holdGet = null
     await user.click(await within(dialog).findByRole('button', { name: 'Try again' }))
-    await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)
+    await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)
     await settle()
     expect((await cachedLayout()).trade.slice(0, 3)).toEqual(ADOPT.body.layout.lists.trade)   // the adopted layout stands
     expect(adoptPosts()).toHaveLength(1)
@@ -670,7 +687,7 @@ describe('T7-R4: the put-back after a double failure, and the bounded re-read', 
     expect(within(dialog).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     await act(async () => { vi.advanceTimersByTime(REFRESH_TIMEOUT_MS + 100) })
     await user.click(await within(dialog).findByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText(`The trade page now uses "${ROW.title}". ${ADOPT.body.credit}.`)).toBeInTheDocument()
+    expect(await screen.findByText(`The trade page now uses “${ROW.title}”. ${ADOPT.body.credit}.`)).toBeInTheDocument()
     expect(adoptPosts()).toHaveLength(1)
   })
 
@@ -691,26 +708,22 @@ describe('T7-R4: the put-back after a double failure, and the bounded re-read', 
   })
 })
 
-// P4b final I-M1: a layout card carries the admin pair every library card carries (GalleryAdminActions, the one copy),
+// P4b final I-M1: a layout's "…" carries the admin pair every library item carries (GalleryAdminActions, the one copy),
 // and only for an admin. Asserted by RENDERED TEXT and by the PATCH the click sends, never by a prop.
-describe('I-M1: an admin features or hides a shared layout from its card; a member never sees the controls', () => {
+describe('I-M1: an admin features or hides a shared layout from its "…"; a member never sees the rows', () => {
   const adminPatches = () => calls.filter((c) => c.path.startsWith('/api/j2/template-gallery/admin/items/') && c.method === 'PATCH')
 
-  it('a member sees no Feature, Unfeature or Hide on a layout card', async () => {
+  it('a member sees no admin row', async () => {
     await openLayouts()
-    const card = layoutCard()
-    expect(within(card).getByRole('button', { name: `Use this layout: ${ROW.title}` })).toBeInTheDocument()   // control
-    expect(within(card).queryByRole('button', { name: `Feature ${ROW.title}` })).toBeNull()
-    expect(within(card).queryByRole('button', { name: `Unfeature ${ROW.title}` })).toBeNull()
-    expect(within(card).queryByRole('button', { name: `Hide ${ROW.title}` })).toBeNull()
+    expect(optionsOffered(ROW.title)).toEqual([`More from ${ROW.author}`, 'Report'])
   })
 
   it('an admin hides a layout: the PATCH names this layout and "hide", and the sentence says where it went', async () => {
     server.admin = true
-    const user = await openLayouts()
-    const card = layoutCard()
-    expect(within(card).getByRole('button', { name: `${ROW.featured ? 'Unfeature' : 'Feature'} ${ROW.title}` })).toBeInTheDocument()
-    await user.click(within(card).getByRole('button', { name: `Hide ${ROW.title}` }))
+    await openLayouts()
+    expect(optionsOffered(ROW.title)).toContain(ROW.featured ? 'Remove from UCT picks' : 'Make it a UCT pick')
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    pressOption(ROW.title, 'Hide from the library')
     expect(await screen.findByText(`Hid “${ROW.title}”. It is still in the Review queue.`)).toBeInTheDocument()
     expect(adminPatches()).toHaveLength(1)
     expect(adminPatches()[0].path).toBe(`/api/j2/template-gallery/admin/items/${ROW.id}`)
@@ -720,35 +733,9 @@ describe('I-M1: an admin features or hides a shared layout from its card; a memb
   it('an admin features a layout: the PATCH says feature, and the sentence says it is a UCT pick', async () => {
     server.admin = true
     server.rows = [{ ...ROW, featured: false }]
-    const user = await openLayouts()
-    await user.click(within(layoutCard()).getByRole('button', { name: `Feature ${ROW.title}` }))
+    await openLayouts()
+    pressOption(ROW.title, 'Make it a UCT pick')
     expect(await screen.findByText(`“${ROW.title}” is now a UCT pick.`)).toBeInTheDocument()
     expect(adminPatches().map((c) => c.body.action)).toEqual(['feature'])
-  })
-})
-
-// Task 11.16 fix round 1 (m-2): under wave 11 a layout card shows no zero either: "New" for an unused layout, the
-// Helpful count from 1 up, through the same words as every other library card. Off: "Used by N" as before (above).
-describe('Task 11.16 -- the layout card under wave 11', () => {
-  const w11 = () => {
-    __resetNotebookFlags()
-    latchNotebookFlags({ notebook_template_gallery_enabled: true, notebook_style_library_enabled: true, notebook_widgets_w11_enabled: true })
-  }
-  it('an unused layout with no Helpful reads "New", never "Used by 0 · 0 found this helpful"', async () => {
-    w11()
-    server.rows = [{ ...ROW, usedBy: 0, helpfulCount: 0 }]
-    await openLayouts()
-    const card = layoutCard()
-    expect(within(card).getByText('New', { exact: false })).toBeInTheDocument()
-    expect(card.textContent).not.toMatch(/Used by 0|\b0 found this helpful/)
-    expect(card.querySelector('[data-helpful-count]')).toBeNull()
-  })
-  it('a used, helpful layout reads "Used by 3 traders · 2 found this helpful"', async () => {
-    w11()
-    server.rows = [{ ...ROW, usedBy: 3, helpfulCount: 2 }]
-    await openLayouts()
-    const card = layoutCard()
-    expect(within(card).getByText('Used by 3 traders', { exact: false })).toBeInTheDocument()
-    expect(card.querySelector('[data-helpful-count]').textContent).toBe('2 found this helpful')
   })
 })

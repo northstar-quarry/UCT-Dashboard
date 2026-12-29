@@ -91,7 +91,7 @@ describe('WidgetEmbedView -> the fifteen snapshot embeds', () => {
     it(`${kind} mounts its own embed with editable and onUpdateParams`, async () => {
       const { attrs } = widgetEmbedNode(kind, PAYLOADS[kind])
       render(<WidgetEmbedView node={{ attrs }} selected={false} editor={editor()} updateAttributes={vi.fn()} />)
-      await screen.findByTestId(`${kind}-stub`)
+      await screen.findByTestId(`${kind}-stub`, {}, { timeout: 5000 })   // the first one also waits for the cards' chunk
       const props = last(kind)
       expect(props.attrs.params.asOf).toBe('2026-10-20T13:14:00Z')
       expect(props.editable).toBe(true)

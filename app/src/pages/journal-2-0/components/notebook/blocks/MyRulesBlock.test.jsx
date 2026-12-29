@@ -38,11 +38,11 @@ describe('MyRulesBlock', () => {
     expect(screen.getByText('Wait 15 minutes')).toBeTruthy()
     expect(screen.getByText('v2 · changed Oct 2')).toBeTruthy()
   })
-  it('the before-entry switch saves the rule, never the note', async () => {
+  it('the before-entry tick saves the rule, never the note', async () => {
     const setParams = vi.fn()
     globalThis.fetch = answer(200, { ...WAIT, beforeEntry: true })
     render(<MyRulesBlock params={{}} setParams={setParams} editable />)
-    const sw = screen.getByRole('switch', { name: "Check 'Wait 15 minutes' before entry" })
+    const sw = screen.getByRole('checkbox', { name: "Check 'Wait 15 minutes' before entry" })
     expect(sw.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(sw)
     await waitFor(() => expect(mutate).toHaveBeenCalled())
@@ -50,10 +50,10 @@ describe('MyRulesBlock', () => {
     expect(putBody()).toEqual({ beforeEntry: true })
     expect(setParams).not.toHaveBeenCalled()
   })
-  it('a rule already checked before entry shows the switch on, and switching it off sends false', async () => {
+  it('a rule already checked before entry shows the tick on, and taking it off sends false', async () => {
     RULES = [{ ...WAIT, beforeEntry: true }]
     render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
-    const sw = screen.getByRole('switch', { name: "Check 'Wait 15 minutes' before entry" })
+    const sw = screen.getByRole('checkbox', { name: "Check 'Wait 15 minutes' before entry" })
     expect(sw.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(sw)
     await waitFor(() => expect(mutate).toHaveBeenCalled())
@@ -106,7 +106,7 @@ describe('MyRulesBlock', () => {
   it('the 404 sentence outlives the rule\'s row: once the re-read drops the rule, it still shows', async () => {
     globalThis.fetch = answer(404, { detail: 'rule_dismissed' })
     const { rerender } = render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
-    fireEvent.click(screen.getByRole('switch', { name: "Check 'Wait 15 minutes' before entry" }))
+    fireEvent.click(screen.getByRole('checkbox', { name: "Check 'Wait 15 minutes' before entry" }))
     expect(await screen.findByText("This rule was dismissed, so it can't be edited.")).toBeTruthy()
     RULES = []
     rerender(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
@@ -116,7 +116,7 @@ describe('MyRulesBlock', () => {
   it('m2: a 404 that is not a dismissal says the rule is not available, never "dismissed"', async () => {
     globalThis.fetch = answer(404, { detail: 'Not found' })
     render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
-    fireEvent.click(screen.getByRole('switch', { name: "Check 'Wait 15 minutes' before entry" }))
+    fireEvent.click(screen.getByRole('checkbox', { name: "Check 'Wait 15 minutes' before entry" }))
     expect(await screen.findByText("This rule isn't available to edit.")).toBeTruthy()
     expect(screen.queryByText(/dismissed/)).toBeNull()
     expect(mutate).toHaveBeenCalled()
@@ -138,14 +138,14 @@ describe('MyRulesBlock', () => {
     expect(screen.queryByRole('form')).toBeNull()
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
-  it('a reader\'s view: the rules and their lines show; no Edit, and the switch cannot be moved', () => {
+  it('a reader\'s view: the rules and their lines show; no Edit, and the tick cannot be moved', () => {
     render(<MyRulesBlock params={{}} setParams={vi.fn()} editable={false} />)
     expect(screen.getByText('Wait 15 minutes')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull()
-    expect(screen.getByRole('switch', { name: "Check 'Wait 15 minutes' before entry" }).disabled).toBe(true)
+    expect(screen.getByRole('checkbox', { name: "Check 'Wait 15 minutes' before entry" }).disabled).toBe(true)
     // CONTROL: the same rule in an editable note can be moved
     render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
-    expect(screen.getAllByRole('switch').some((s) => !s.disabled)).toBe(true)
+    expect(screen.getAllByRole('checkbox').some((s) => !s.disabled)).toBe(true)
   })
   it('loading says so, and a failed read offers Try again, which re-reads', () => {
     RULES_RET = { isLoading: true, rules: [] }
@@ -168,14 +168,14 @@ describe('MyRulesBlock', () => {
     render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
     expect(screen.getByText(line)).toBeTruthy()
     expect(screen.queryByText(/You have no rules yet/)).toBeNull()
-    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
   })
   it('"All rules" (the block\'s one setting) lists dismissed rules after, marked and read-only', () => {
     render(<MyRulesBlock params={{ which: 'all' }} setParams={vi.fn()} editable />)
     const items = screen.getAllByRole('listitem')
     expect(items.map((li) => li.querySelector('[data-rule-label]').textContent)).toEqual(['Wait 15 minutes', 'No trades in the first minute'])
     expect(within(items[1]).getByText('Dismissed · v1 · made Sep 1')).toBeTruthy()
-    expect(within(items[1]).queryByRole('switch')).toBeNull()
+    expect(within(items[1]).queryByRole('checkbox')).toBeNull()
     expect(within(items[1]).queryByRole('button')).toBeNull()
     // CONTROL: the default lists the active rule only
     render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)

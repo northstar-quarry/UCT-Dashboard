@@ -1,25 +1,26 @@
 // The template picker on a touch screen, and its outline (WebKit + axe walk, 2026-10-27):
 //   4. the search box's "Up and Down choose a template. Enter opens it." and the live line's "Enter opens Blank
 //      note." are keyboard words a VoiceOver/TalkBack member cannot act on. On a coarse pointer the hint is not
-//      drawn and the live line says how many templates the search or chip left ("3 templates.");
+//      drawn and the live line says how many matches the search left ("3 matches.");
 //   5. the built-in family labels ("Around a trade") and "Your templates" are h3 headings, peers of the Template
 //      library's h3, so heading navigation reaches them. The keyboard half is the control: unchanged.
 //
-// Review fix (D1/D2): the count is DERIVED from what each section shows -- built-ins + the member's own + the
-// Template library's -- with all three present here (the library from the server's REAL contract answer, the
-// member's list from a fake that resolves when the test says). Every expected number below is computed from those
+// Review fix (D1/D2): the count is DERIVED from what each list shows -- built-ins + the member's own + UCT's official
+// templates (+ the setup page's row, one of the other ways to start) -- with all of them present here (the official
+// ones from the server's REAL contract answer, the member's list from a fake that resolves when the test says). Every expected number below is computed from those
 // DATA (the catalog, the fixture rows, the member list), never by counting the cards the picker drew, and every
 // value the live line ever held is recorded, so a transient wrong number is caught as well as a wrong final one.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, within, cleanup, act } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import TemplatePicker from './TemplatePicker'
 import { loadTemplates } from '../../lib/templatesLoader'
 import { FAMILIES, templatesByFamily } from '../../lib/notebookTemplates'
 import { LIBRARY_GROUPS } from '../../lib/templateLibrary'
-import { libraryRows, libraryMatches, libraryInCategory } from './library/TemplateLibrarySection'
+import { libraryRows, libraryMatches } from './library/TemplateLibrarySection'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
+import { pressOption } from '../../tabs/__tests__/menuDoors'
 import LIBRARY_FIXTURE from '../../__fixtures__/contract/template-gallery.library.json'
 
 const coarse = vi.hoisted(() => ({ on: false }))
@@ -28,8 +29,8 @@ vi.mock('../../../../hooks/useBreakpoint', async (orig) => ({
 }))
 
 // The touch live line's words (TemplatePicker's own `touchMatchWords`, kept private so the module exports only
-// what it already did): "1 template." / "<n> templates."
-const touchMatchWords = (n) => (n === 1 ? '1 template.' : `${n} templates.`)
+// what it already did): "1 match." / "<n> matches."
+const touchMatchWords = (n) => (n === 1 ? '1 match.' : `${n} matches.`)
 
 // The member's own templates: one shares a word with nothing built-in or in the library ("Zebra"), so a search can
 // match ONLY the member's (N3).
@@ -38,6 +39,9 @@ const MEMBER = [
   { id: 'm2', name: 'My gap plan', title: 'My gap plan' },
 ]
 const ONLY_MEMBER = 'zebra'
+// A search every list answers (each addend below is above 0), and another one that does too, with other numbers.
+const Q = 'plan'
+const Q2 = 'review'
 
 let releaseMembers                     // resolves the member list when a test says so
 let memberGate
@@ -70,15 +74,12 @@ afterEach(() => { cleanup(); coarse.on = false; __resetNotebookFlags() })
 /* ---- the oracle: what each section should show, from DATA ---- */
 const LIB_ROWS = libraryRows(LIBRARY_FIXTURE.body)
 const GROUP_KEYS = new Set(LIBRARY_GROUPS.map((g) => g.key))
-const builtInExpected = (q, cat) => FAMILIES
-  .filter((f) => cat === 'all' || cat === f.key)
-  .reduce((n, f) => n + templatesByFamily(f.key).filter((t) => !q
-    || [t.label, t.description, t.when, ...(t.tags || [])].join(' ').toLowerCase().includes(q)).length, 0)
-const libraryExpected = (q, cat) => (cat === 'member' ? 0
-  : LIB_ROWS.filter((r) => GROUP_KEYS.has(r.group) && libraryMatches(r, q) && libraryInCategory(r, cat)).length)
-const memberExpected = (q, cat) => (cat === 'all' || cat === 'member'
-  ? MEMBER.filter((t) => !q || t.name.toLowerCase().includes(q)).length : 0)
-const expected = (q, cat) => builtInExpected(q, cat) + libraryExpected(q, cat) + memberExpected(q, cat)
+const builtInExpected = (q) => FAMILIES
+  .reduce((n, f) => n + templatesByFamily(f.key).filter((t) => [t.label, t.description, t.when, ...(t.tags || [])]
+    .join(' ').toLowerCase().includes(q)).length, 0)
+const libraryExpected = (q) => LIB_ROWS.filter((r) => GROUP_KEYS.has(r.group) && libraryMatches(r, q)).length
+const memberExpected = (q) => MEMBER.filter((t) => t.name.toLowerCase().includes(q)).length
+const expected = (q) => builtInExpected(q) + libraryExpected(q) + memberExpected(q)
 
 /* ---- the DOM side ---- */
 const liveEl = () => document.querySelector('[data-template-search-status]')
@@ -86,8 +87,7 @@ const box = () => screen.getByRole('searchbox', { name: 'Search templates' })
 const settle = (ms = 120) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 /** Waits until the live line says `text` (the settle is a timer; a loaded run needs more than one tick). */
 const says = (text) => vi.waitFor(() => expect(liveEl().textContent).toBe(text), { timeout: 4000 })
-const chip = (label) => within(screen.getByRole('group', { name: 'Filter templates by category' }))
-  .getByRole('button', { name: label })
+const search = (text) => fireEvent.change(box(), { target: { value: text } })
 
 /** Every text the live line ever held, in order, including one replaced within the same task: built from each
  *  mutation's OLD value (a MutationObserver callback runs after the task, when the text is already the last one). */
@@ -134,7 +134,7 @@ async function mount({ members = true, library = true } = {}) {
 }
 
 describe('4. touch: no keyboard words, a count instead', () => {
-  it('the key hint is not drawn and not described; the live line is silent until the member filters', async () => {
+  it('the key hint is not drawn and not described; the live line is silent until the member searches', async () => {
     coarse.on = true
     await mount()
     expect(screen.queryByText(/Up and Down choose a template/)).toBeNull()
@@ -146,48 +146,38 @@ describe('4. touch: no keyboard words, a count instead', () => {
   it('the count is built-ins + the member\'s own + the library\'s, each addend non-zero, and never a passing wrong number', async () => {
     coarse.on = true
     await mount()
-    // Non-vacuity: every addend is present on the filters used below.
-    expect(builtInExpected('', 'all')).toBeGreaterThan(0)
-    expect(libraryExpected('', 'all')).toBeGreaterThan(0)
-    expect(memberExpected('', 'all')).toBe(MEMBER.length)
+    // Non-vacuity: every addend is present in both searches, and the two numbers differ.
+    for (const q of [Q, Q2]) for (const part of [builtInExpected, libraryExpected, memberExpected]) expect(part(q)).toBeGreaterThan(0)
+    expect(expected(Q)).not.toBe(expected(Q2))
     const rec = recordLive()
-    fireEvent.click(chip('All'))
-    await says(touchMatchWords(expected('', 'all')))
-    // A search that changes all three addends at once ("plan": built-in plans, library plans, "My gap plan").
-    fireEvent.change(box(), { target: { value: 'plan' } })
-    expect(builtInExpected('plan', 'all')).toBeGreaterThan(0)
-    expect(libraryExpected('plan', 'all')).toBeGreaterThan(0)
-    expect(memberExpected('plan', 'all')).toBe(1)
-    await says(touchMatchWords(expected('plan', 'all')))
-    // A family chip: the library rows it keeps, and no member templates.
-    fireEvent.change(box(), { target: { value: '' } })
-    fireEvent.click(chip('Around a trade'))
-    expect(libraryExpected('', 'trades')).toBeGreaterThan(0)
-    await says(touchMatchWords(expected('', 'trades')))
+    search(Q)
+    await says(touchMatchWords(expected(Q)))
+    // A search that changes all three addends at once.
+    search(Q2)
+    await says(touchMatchWords(expected(Q2)))
+    // Cleared, there is nothing to count.
+    search('')
+    await says('')
     await settle()
     // Every non-empty thing the line ever said was one of the right answers, in order: nothing transient.
-    expect(rec.stop()).toEqual([
-      touchMatchWords(expected('', 'all')),
-      touchMatchWords(expected('plan', 'all')),
-      touchMatchWords(expected('', 'trades')),
-    ])
+    expect(rec.stop()).toEqual([touchMatchWords(expected(Q)), touchMatchWords(expected(Q2))])
   })
 
-  it('a chip tapped BEFORE the member\'s list loads waits for it, then says the full count (D1: not a stale one)', async () => {
+  it('a search typed BEFORE the member\'s list loads waits for it, then says the full count (D1: not a stale one)', async () => {
     coarse.on = true
     await mount({ members: false })
     const rec = recordLive()
-    fireEvent.click(chip('All'))
+    search(Q)
     await settle()
     releaseMembers()
-    await screen.findByRole('button', { name: MEMBER[0].name })
-    await says(touchMatchWords(expected('', 'all')))
+    await screen.findByRole('button', { name: MEMBER[1].name })
+    await says(touchMatchWords(expected(Q)))
     await settle()
-    expect(rec.stop()).toEqual([touchMatchWords(expected('', 'all'))])   // the short count never spoken
+    expect(rec.stop()).toEqual([touchMatchWords(expected(Q))])   // the short count never spoken
   })
 
   describe('the library answering late', () => {
-    it('a chip tapped BEFORE the Template library answers waits for it, then says the full count', async () => {
+    it('a search typed BEFORE the Template library answers waits for it, then says the full count', async () => {
       coarse.on = true
       // Re-gate this test's library before mounting: the fetch reads `libraryGate` when it is called.
       libraryGate = new Promise((r) => { releaseLibrary = r })
@@ -195,27 +185,27 @@ describe('4. touch: no keyboard words, a count instead', () => {
       await mount({ library: false })
       await screen.findByRole('button', { name: MEMBER[0].name })
       const rec = recordLive()
-      fireEvent.click(chip('All'))
+      search(Q)
       await settle(200)
       releaseLibrary()
-      await screen.findByText(LIB_ROWS[0].title)
-      await says(touchMatchWords(expected('', 'all')))
+      await screen.findByText(LIB_ROWS.find((r) => libraryMatches(r, Q)).title)
+      await says(touchMatchWords(expected(Q)))
       await settle()
-      expect(rec.stop()).toEqual([touchMatchWords(expected('', 'all'))])   // never builtIn + member alone
+      expect(rec.stop()).toEqual([touchMatchWords(expected(Q))])   // never builtIn + member alone
     })
   })
 
-  // Follow-up C fix round 1 (2c): this picker is mounted with no door to the manager, so it keeps its own Rename (the
-  // fallback), and the original rail holds again: a member template being renamed (a form, not a card) still counts.
-  it('a member template being renamed (a form, not a card) still counts', async () => {
+  // Follow-up C fix round 1 (2c): this window is mounted with no door to the manager, so it keeps its own Rename (the
+  // fallback): a member template being renamed (a form, not a row) still counts.
+  it('a member template being renamed (a form, not a row) still counts', async () => {
     coarse.on = true
     await mount()
-    fireEvent.click(chip('Your templates'))
-    await says(touchMatchWords(MEMBER.length))
-    fireEvent.click(screen.getByRole('button', { name: `Rename ${MEMBER[0].name}` }))
+    search(ONLY_MEMBER)
+    await says(touchMatchWords(1))
+    pressOption(MEMBER[0].name, 'Rename')
     expect(screen.getByRole('textbox', { name: `New name for ${MEMBER[0].name}` })).toBeInTheDocument()
-    fireEvent.click(chip('All'))
-    await says(touchMatchWords(expected('', 'all')))
+    search(Q2)
+    await says(touchMatchWords(expected(Q2)))
   })
 
   it('CONTROL: a fine pointer keeps the key hint, its description and "Enter opens ..." exactly as before', async () => {
@@ -232,30 +222,30 @@ describe('a section that is off or failed counts as a known 0', () => {
   // Inside the cap (CONFIG_TIMEOUT_MS = 3000): the line must speak because the addend is KNOWN, not because it gave up.
   const promptly = (text) => vi.waitFor(() => expect(liveEl().textContent).toBe(text), { timeout: 1500 })
 
-  it('wave 11 off (no Template library): "All" says built-ins + the member\'s own', async () => {
+  it('wave 11 off (no Template library): a search says built-ins + the member\'s own', async () => {
     coarse.on = true
     serve.w11 = false
     await mount()
     expect(document.querySelector('[data-template-library]')).toBeNull()        // non-vacuity: the section is absent
-    fireEvent.click(chip('All'))
-    await promptly(touchMatchWords(builtInExpected('', 'all') + memberExpected('', 'all')))
+    search(Q)
+    await promptly(touchMatchWords(builtInExpected(Q) + memberExpected(Q)))
   })
 
-  it('the library answering 500: "All" says built-ins + the member\'s own', async () => {
+  it('the library answering 500: a search says built-ins + the member\'s own', async () => {
     coarse.on = true
     serve.library = 500
     await mount()
     await vi.waitFor(() => expect(document.querySelector('[data-template-library] [data-refusal]')).not.toBeNull())
-    fireEvent.click(chip('All'))
-    await promptly(touchMatchWords(builtInExpected('', 'all') + memberExpected('', 'all')))
+    search(Q)
+    await promptly(touchMatchWords(builtInExpected(Q) + memberExpected(Q)))
   })
 
-  it('the member list answering 500: "All" says built-ins + the library\'s', async () => {
+  it('the member list answering 500: a search says built-ins + the library\'s', async () => {
     coarse.on = true
     serve.members = 500
     await mount()
-    fireEvent.click(chip('All'))
-    await promptly(touchMatchWords(builtInExpected('', 'all') + libraryExpected('', 'all')))
+    search(Q)
+    await promptly(touchMatchWords(builtInExpected(Q) + libraryExpected(Q)))
   })
 })
 
@@ -266,7 +256,7 @@ describe('a hung request: the line speaks what is known after the cap', () => {
     coarse.on = true
     await mount({ members: false })                    // the member list is never released (hung)
     vi.useFakeTimers()
-    fireEvent.click(chip('All'))
+    search(Q)
     // Two separate acts under the cap: anything the cap's timer set off inside the first (the 60 ms settle starts when
     // that act ends) has the second act to land in, so a cap shorter than 3 s cannot pass as "still waiting".
     await act(async () => { vi.advanceTimersByTime(2899) })
@@ -275,11 +265,11 @@ describe('a hung request: the line speaks what is known after the cap', () => {
     expect(liveEl().textContent).toBe('')                // t = 2999 ms: still under the cap
     await act(async () => { vi.advanceTimersByTime(2) })     // t = 3001: gave up waiting
     await act(async () => { vi.advanceTimersByTime(70) })    // + the 60 ms settle
-    expect(liveEl().textContent).toBe(touchMatchWords(builtInExpected('', 'all') + libraryExpected('', 'all')))
+    expect(liveEl().textContent).toBe(touchMatchWords(builtInExpected(Q) + libraryExpected(Q)))
     vi.useRealTimers()
     releaseMembers()
-    await screen.findByRole('button', { name: MEMBER[0].name })
-    await says(touchMatchWords(expected('', 'all')))
+    await screen.findByRole('button', { name: MEMBER[1].name })
+    await says(touchMatchWords(expected(Q)))
   })
 })
 
@@ -291,7 +281,7 @@ describe('a hung member list and a zero-match search', () => {
     coarse.on = true
     await mount({ members: false })
     const query = 'qqq no such template anywhere'
-    expect(builtInExpected(query, 'all') + libraryExpected(query, 'all')).toBe(0)        // non-vacuity
+    expect(builtInExpected(query) + libraryExpected(query)).toBe(0)        // non-vacuity
     vi.useFakeTimers()
     fireEvent.change(box(), { target: { value: query } })
     await act(async () => { vi.advanceTimersByTime(2899) })
@@ -325,7 +315,7 @@ describe('N3: "No templates match" counts the member\'s own matches too', () => 
   it('a search matching only the member\'s templates shows them and no "No templates match"', async () => {
     coarse.on = true
     await mount()
-    expect(builtInExpected(ONLY_MEMBER, 'all') + libraryExpected(ONLY_MEMBER, 'all')).toBe(0)   // non-vacuity
+    expect(builtInExpected(ONLY_MEMBER) + libraryExpected(ONLY_MEMBER)).toBe(0)   // non-vacuity
     fireEvent.change(box(), { target: { value: ONLY_MEMBER } })
     await says(touchMatchWords(1))
     expect(screen.getByRole('button', { name: MEMBER[0].name })).toBeInTheDocument()

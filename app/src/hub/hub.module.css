@@ -612,43 +612,61 @@
   outline: var(--focus-ring);
 }
 
+/* The sheet's rows are one quiet card with a line between two rows, as in every other sheet of the app
+   (docs/uct-signature-style.md): a box around each of eight rows is eight boxes. */
 .actionList {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   list-style: none;
+  border-radius: 10px;
+  background: var(--set-card);
+  overflow: hidden;
 }
 
 .actionListItem {
   display: block;
 }
 
+.actionListItem + .actionListItem {
+  border-top: 1px solid var(--set-line);
+}
+
 .actionListButton {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   min-height: var(--tap-min);
   padding: 8px 12px;
-  border-radius: var(--radius-lg);
-  background: var(--hub-glass-tint);
-  border: var(--hub-rim-width) solid var(--hub-rim);
-  color: var(--text);
+  border: 0;
+  background: none;
+  color: var(--set-text);
   font-size: var(--text-md);
+  font-weight: 500;
   text-align: left;
 }
 
+.actionListButton svg {
+  flex: none;
+  color: var(--set-dim);
+}
+
+.actionListButton:hover:not([aria-disabled='true']) {
+  background: var(--set-raised);
+}
+
 .actionListButton:focus-visible {
-  outline: var(--focus-ring);
+  outline: 2px solid var(--set-ring);
+  outline-offset: -2px;
 }
 
 .actionListButton[aria-disabled='true'] {
-  opacity: 0.5;
+  color: var(--set-faint);
 }
 
 .actionReason {
   margin-left: auto;
-  color: var(--text-muted);
+  color: var(--set-faint);
   font-size: var(--text-xs);
 }
 
@@ -761,11 +779,24 @@
 /* ── Confirm sheet (Phase 3) ──────────────────────────────────────────────
    The sheet is the only write path, and the steppers are the EQUAL path to the
    gesture (WCAG 2.5.1) — so they get a full 44px target, not a compact one. */
+/* The three commit sheets (HubConfirmSheet, StopConfirmSheet, PlanTradeSheet) wear the app's window style
+   (docs/uct-signature-style.md): names in sentence case, soft fields and buttons, one main button. */
 .confirmBody {
+  margin-bottom: 16px;
+  color: var(--set-text);
   font-size: 14px;
   line-height: 1.5;
-  color: var(--text);
-  margin-bottom: 14px;
+}
+
+/* a summary in lines: what it is about first, its numbers under it */
+.confirmBody p {
+  color: var(--set-dim);
+}
+
+.confirmBody p:first-child {
+  color: var(--set-bright);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 /* ── The commit sheet's VISIBLE escalation (iOS has no navigator.vibrate) ──
@@ -783,11 +814,9 @@
   gap: 8px;
   margin-bottom: 14px;
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: var(--hub-rim-width) solid var(--warn-border);
-  border-left-width: 3px;
+  border-radius: 9px;
   background: var(--warn-bg);
-  color: var(--text-bright);
+  color: var(--set-bright);
   font-size: var(--text-md);
   line-height: 1.45;
 }
@@ -798,17 +827,37 @@
 }
 
 .confirmField {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
   margin-bottom: 14px;
 }
 
 .confirmField label {
-  font-size: 12px;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--set-dim);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* a payload names its field as its key ("ticker"): the first letter is a capital on the screen */
+.confirmField label::first-letter {
+  text-transform: capitalize;
+}
+
+.confirmField > :is(input, select, .confirmStepper) {
+  grid-column: 1 / -1;
+}
+
+/* What was typed, as this stock's prices are written: beside the name, and only when it reads differently. */
+.confirmEcho {
+  grid-area: 1 / 2;
+  color: var(--set-faint);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirmEcho[data-same] {
+  display: none;
 }
 
 .confirmStepper {
@@ -820,50 +869,113 @@
 .confirmStepper button {
   min-width: var(--tap-min);
   min-height: var(--tap-min);
-  font-size: 20px;
+  font-size: 18px;
   line-height: 1;
-  color: var(--text);
-  background: var(--hub-glass-tint);
-  border: var(--hub-rim-width) solid var(--hub-rim);
-  border-radius: var(--radius-sm);
+  color: var(--set-text);
+  background: var(--set-soft);
+  border: 0;
+  border-radius: 7px;
   cursor: pointer;
+}
+
+.confirmStepper button:hover {
+  background: var(--set-soft-hi);
+  color: var(--set-bright);
+}
+
+/* One box for every field, the choose-one field (R-19) with it. 16px or iOS Safari zooms the page on focus, and
+   `--tap-min` keeps it a real touch target. A number is typed or stepped with − and +: the browser's own arrows are gone. */
+.confirmField input,
+.confirmSelect {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 0 12px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--set-bright);
+  background: var(--set-well);
+  border: 1px solid var(--set-edge);
+  border-radius: 7px;
+}
+
+.confirmSelect {
+  padding-right: 34px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--set-chevron);
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+}
+
+.confirmField input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirmField input[type='number']::-webkit-inner-spin-button,
+.confirmField input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.confirmField input::placeholder {
+  color: var(--set-faint);
 }
 
 .confirmStepper input {
   flex: 1 1 auto;
-  min-height: var(--tap-min);
-  padding: 0 10px;
-  font-size: 16px; /* 16px or iOS Safari zooms the page on focus */
-  color: var(--text);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  text-align: center;
 }
 
-/* R-19 — the choose-one field. Same box as `.confirmStepper input`, minus the ± buttons it has
-   no meaning for. 16px or iOS Safari zooms the page on focus, and `--tap-min` keeps it a real
-   touch target. */
-.confirmSelect {
-  width: 100%;
-  min-height: var(--tap-min);
-  padding: 0 10px;
-  font-size: 16px;
-  color: var(--text);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+/* "Cancel" beside the one main button: two halves of one row. */
+.confirmFoot {
+  display: flex;
+  gap: 8px;
 }
 
-.confirmPrimary {
+.confirmPrimary,
+.confirmCancel {
+  flex: 1 1 0;
   width: 100%;
   min-height: var(--tap-min);
-  font-size: 15px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--bg);
-  background: var(--ut-gold);
+  color: var(--set-bright);
+  background: var(--set-soft-top);
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 7px;
   cursor: pointer;
+}
+
+.confirmPrimary:hover:not(:disabled) {
+  background: var(--set-soft-top-hi);
+}
+
+.confirmPrimary:disabled {
+  color: var(--set-faint);
+  background: var(--set-soft);
+  cursor: default;
+}
+
+.confirmCancel {
+  font-weight: 500;
+  color: var(--set-dim);
+  background: none;
+}
+
+.confirmCancel:hover {
+  color: var(--set-bright);
+  background: var(--set-soft);
+}
+
+:is(.confirmStepper, .confirmField, .confirmFoot) :is(button, input, select):focus-visible,
+.confirmPrimary:focus-visible {
+  outline: 2px solid var(--set-ring);
+  outline-offset: -1px;
 }
 
 /* ── §C2 no-drag scrub — a native range inside the Peek sheet ──────────── */
@@ -879,10 +991,8 @@
 }
 
 .scrubRangeLabel {
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  color: var(--set-dim);
   flex: 0 0 auto;
 }
 
@@ -895,14 +1005,16 @@
   accent-color: var(--hub-rim);
 }
 
+/* The same width whatever it says: it names the note or the timeframe the thumb is on, and a text that grows and shrinks
+   moves the slider under the finger that holds it. */
 .scrubRangeValue {
-  flex: 0 0 auto;
-  max-width: 45%;
+  flex: 0 0 42%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: right;
   font-size: var(--text-sm);
-  color: var(--text-muted);
+  color: var(--set-dim);
 }
 
 /* ─── W2 / R2 — the admin-preview REPORT affordance ──────────────────────────────────────────────

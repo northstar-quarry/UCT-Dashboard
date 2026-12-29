@@ -88,8 +88,8 @@ describe('the find bar, warm', () => {
     act(() => { fireEvent.keyDown(note, { key: 'f', ctrlKey: true }) })
     const field = screen.getByRole('searchbox', { name: 'Find in note' })
     expect(document.activeElement).toBe(field)
-    // The real bar (its Match case control), not the stand-in.
-    expect(screen.getByRole('button', { name: 'Match case' })).toBeInTheDocument()
+    // The real bar (its options), not the stand-in.
+    expect(screen.getByRole('button', { name: 'Find options' })).toBeInTheDocument()
     expect(document.querySelector('[data-find-stand-in]')).toBeNull()
   })
 })
@@ -117,7 +117,7 @@ describe('the find bar, cold', () => {
     expect(document.activeElement).toBe(field)
     expect(field.value).toBe('buy')
     expect(field.selectionStart).toBe(3) // the next letter lands after the ones typed
-    expect(screen.getByText('1/2')).toBeInTheDocument() // the handed text ran as the query
+    expect(screen.getByText('1 of 2')).toBeInTheDocument() // the handed text ran as the query
   })
 
   it('(b) Esc on the stand-in closes it, the page does not see the Escape, and focus is back in the editor', async () => {
@@ -155,7 +155,7 @@ describe('the find bar, failed', () => {
     // Try again, now that the chunk can be fetched: the real bar arrives.
     editorToolLoaders.findBar = REAL.findBar
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Match case' })).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Find options' })).toBeInTheDocument())
   })
 })
 
@@ -186,7 +186,7 @@ describe('the find bar, Try again (final fix B2 + C5)', () => {
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Find in note' }))
     await act(async () => { resolve(RealBar) })
-    expect(screen.getByRole('button', { name: 'Match case' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Find options' })).toBeInTheDocument()
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Find in note' }))
   })
 })

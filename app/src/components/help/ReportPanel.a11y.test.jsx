@@ -383,7 +383,7 @@ describe('the stylesheet', () => {
     })
 
     it('the keyboard focus ring is still there, outside the edge', () => {
-      expect(cssNoComments).toMatch(/\.text:focus-visible \{ outline: 2px solid rgba\(248, 247, 243, 0\.45\); outline-offset: 1px; \}/)
+      expect(cssNoComments).toMatch(/\.text:focus-visible \{ outline: 2px solid var\(--pick-ring, rgba\(248, 247, 243, 0\.45\)\); outline-offset: 1px; \}/)
     })
   })
 

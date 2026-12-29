@@ -241,8 +241,9 @@ export const BASELINE = new Map([
 
 /** Grids already moved onto the seed. They must import it and hand-roll nothing. */
 export const MIGRATED = [
-  'app/src/pages/journal-2-0/components/TradesTable.jsx',
-  'app/src/pages/journal-2-0/components/PositionsTable.jsx',
+  // 2026-12-28: the trade log and the open book's table share one hook, and so does their list on a phone
+  'app/src/pages/journal-2-0/lib/useBookRows.js',
+  'app/src/pages/journal-2-0/components/BookTable.jsx',
   // 2026-09-30, FB-S10-01's named first consumer; parity in screenerGrid.seedParity.test.jsx
   'app/src/pages/screener/shell/VirtualResults.jsx',
   'app/src/pages/screener/shell/liveSort.js',

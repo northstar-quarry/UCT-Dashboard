@@ -194,7 +194,7 @@
   font-weight: 700;
   letter-spacing: 0.5px;
   color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--ut-gold) 45%, transparent);
   border-radius: var(--radius-pill);
   cursor: pointer;
@@ -393,6 +393,7 @@
   user-select: none;
   -webkit-user-select: none;
 }
+.sectionLabelRow { display: flex; align-items: center; justify-content: space-between; }
 
 .row {
   display: flex;
@@ -451,7 +452,7 @@
 .tfCellActive {
   color: var(--ut-gold);
   border-color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
 }
 
 /* ── Chart-type sheet ──────────────────────────────────────────────────── */
@@ -787,7 +788,7 @@
   padding: 0 22px;
   border: 1px solid var(--ut-gold);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
   color: var(--ut-gold);
   font-size: 14px;
   font-weight: 600;
@@ -858,7 +859,7 @@
   padding: 0 4px;
   border-radius: 8px;
   background: var(--ut-gold);
-  color: #14161c;
+  color: var(--bg);
   font-size: 10px;
   font-weight: 700;
   line-height: 15px;
@@ -1029,7 +1030,7 @@
 .segBtnOn {
   color: var(--ut-gold);
   border-color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
 }
 
 /* Enum inputs (wave 10): wrap-friendly option chips — 3 line styles or the
@@ -1070,7 +1071,7 @@
 .chipPresetOn {
   color: var(--ut-gold);
   border-color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
 }
 
 /* ⭐ A5b (UCT RS Phase 2a visual): a chip's VISUAL height stays 38px and its HIT
@@ -1356,7 +1357,7 @@
   min-height: var(--tap-min, 44px);
   border-radius: 10px;
   border: 1px solid var(--ut-gold, #c9a84c);
-  background: color-mix(in srgb, var(--ut-gold, #c9a84c) 14%, transparent);
+  background: color-mix(in srgb, var(--ut-gold, #c9a84c) 10%, transparent);
   color: var(--ut-gold, #c9a84c);
   font-size: 14px;
   cursor: pointer;
@@ -1383,7 +1384,7 @@
 .symChipActive {
   color: var(--ut-gold);
   border-color: color-mix(in srgb, var(--ut-gold) 50%, transparent);
-  background: color-mix(in srgb, var(--ut-gold) 12%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
 }
 
 .resultTags { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
@@ -1396,14 +1397,15 @@
 .symBadge {
   padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
   letter-spacing: 0.4px; text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.08); color: var(--text-dim);
+  background: color-mix(in srgb, var(--text-bright) 8%, transparent); color: var(--text-muted);
 }
-.symBadge_etf   { background: rgba(88, 166, 255, 0.16); color: #7ab7ff; }
-.symBadge_index { background: rgba(190, 140, 255, 0.16); color: #c39bff; }
-.symBadge_breadth { background: color-mix(in srgb, var(--ut-gold) 18%, transparent); color: var(--ut-gold); }
+/* named colours, not fixed ones: these stood pale on white in the light themes */
+.symBadge_etf   { background: color-mix(in srgb, var(--set-blue) 10%, transparent); color: var(--set-blue); }
+.symBadge_index { background: color-mix(in srgb, var(--set-violet) 10%, transparent); color: var(--set-violet); }
+.symBadge_breadth { background: color-mix(in srgb, var(--ut-gold) 10%, transparent); color: var(--ut-gold); }
 /* ⛔ THE ONE BADGE THAT CHANGES WHETHER YOU SHOULD TAP THE ROW AT ALL. */
-.symBadge_delisted { background: rgba(255, 91, 91, 0.16); color: #ff8b8b; }
-.resultRowDelisted .resultTicker, .resultRowDelisted .resultName { opacity: 0.62; }
+.symBadge_delisted { background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error-ink); }
+.resultRowDelisted .resultTicker, .resultRowDelisted .resultName { color: var(--text-muted); }
 
 /* ── Range tabs (Lane C, top-tier audit #7) ───────────────────────────────
    1D 1W 1M 3M YTD 1Y 5Y All under the chart, Robinhood's row. Eight equal
@@ -1446,7 +1448,7 @@
 }
 .rangeTabActive {
   color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 14%, transparent);
+  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
 }
 @media (pointer: coarse) {
   .rangeTab { transition: transform 90ms ease, background-color 90ms ease; }
@@ -1493,3 +1495,36 @@
 }
 .sessLabel { font-family: var(--font-sans, inherit); letter-spacing: 0.01em; }
 .sessPrice { color: var(--text); }
+
+/* ── In the Journal ───────────────────────────────────────────────────────
+   One card on a page of the Journal, and the sheets it opens there: the page's own quiet look. What is chosen is bright on a
+   soft ground (as `.chipOptOn` above); gold stays for what the Journal keeps it for. */
+[data-chart-embedded] .stripTf,
+[data-chart-embedded] .rangeTabActive {
+  color: var(--text-bright);
+  background: color-mix(in srgb, var(--text-bright) 9%, transparent);
+  border-color: transparent;
+}
+[data-chart-embedded] .stripTf { min-width: 48px; font: 600 14px var(--font-sans); letter-spacing: 0; }
+[data-chart-embedded] .stripTf:active { background: color-mix(in srgb, var(--text-bright) 14%, transparent); }
+[data-chart-embedded] .rangeTab { font-family: var(--font-sans); letter-spacing: 0; }
+[data-chart-embedded] .tbBadge { background: var(--text-muted); }
+:global(html[data-journal-page]) :is(.tfCellActive, .typeCellActive, .symChipActive, .segBtnOn, .chipPresetOn) {
+  color: var(--text-bright);
+  border-color: var(--text-muted);
+  background: var(--bg-hover);
+}
+:global(html[data-journal-page]) :is(.resultTicker, .cancelBtn, .screenBack) { color: var(--text-bright); }
+/* It stands in a sheet with room at its sides: a ground of its own ended short of the edges. */
+:global(html[data-journal-page]) .searchHead { background: var(--bg); border-bottom-color: transparent; }
+:global(html[data-journal-page]) .resultRowDelisted .resultTicker { color: var(--text-muted); }
+:global(html[data-journal-page]) :is(.sectionLabel, .groupHead, .symBadge, .resultExch, .resultTicker, .searchInput) { text-transform: none; letter-spacing: 0; }
+:global(html[data-journal-page]) :is(.resultTicker, .searchInput) { font-family: var(--font-sans); }
+:global(html[data-journal-page]) :is(.symBadge, .resultExch) { font-size: 11px; font-weight: 600; }
+/* On is the page's brightest ink with the knob cut out of it, off is quiet: told apart by light, in every theme. */
+:global(html[data-journal-page]) .switchOn { background: var(--text-bright); }
+:global(html[data-journal-page]) .switchOn .knob { background: var(--bg-elevated); box-shadow: none; }
+:global(html[data-journal-page]) .stepInput { border-color: var(--field-edge); }
+:global(html[data-journal-page]) :is(.alertInput:focus, .textInput:focus-visible, .stepInput:focus-visible) { border-color: var(--text-muted); }
+:global(html[data-journal-page]) .tbBtn:focus-visible { outline-color: var(--set-ring); }
+:global(html[data-journal-page]) .emptyBtn { background: var(--set-soft-top); border-color: transparent; color: var(--text-bright); }

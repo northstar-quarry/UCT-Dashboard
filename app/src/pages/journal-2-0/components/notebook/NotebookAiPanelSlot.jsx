@@ -6,6 +6,7 @@
 // never reloads the page (the list, its filters and scroll stay as they are).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RELOAD_TO_RECOVER, heldModule, pageReload, useHeldModule } from '../../lib/heldModule'
+import { PlainButton } from '../formParts'
 import styles from './NotebookAiPanel.module.css'
 
 // A property, so a rail can hold or fail the fetch (jsdom cannot fetch a chunk).
@@ -16,7 +17,8 @@ export const warmAiPanel = () => { aiPanelModule.warm() }
 export const ASK_UNAVAILABLE = 'Ask could not be loaded.'
 export const ASK_LOADING = 'Loading Ask…'
 
-export default function NotebookAiPanelSlot(props) {
+/** @param open  false: closed, but it keeps what it holds */
+export default function NotebookAiPanelSlot({ open = true, ...props }) {
   const { status, Component } = useHeldModule(aiPanelModule)
   useEffect(() => { aiPanelModule.warm() }, [])
   const statusRef = useRef(null)
@@ -33,7 +35,8 @@ export default function NotebookAiPanelSlot(props) {
     setStale(true)
     retryRef.current?.focus()
   }, [failed])
-  if (Component) return <Component {...props} />
+  if (Component) return <Component open={open} {...props} />
+  if (!open) return null
   const retry = () => {
     retryingRef.current = true
     statusRef.current?.focus()
@@ -44,22 +47,18 @@ export default function NotebookAiPanelSlot(props) {
   return (
     <section id={props.id} className={styles.section} aria-label="Ask your Notebook" data-notebook-ai-panel=""
       aria-busy={failed ? undefined : 'true'}>
-      <p ref={statusRef} tabIndex={-1} role={failed ? 'alert' : 'status'}>
-        {failed ? (stale ? `${ASK_UNAVAILABLE} ${RELOAD_TO_RECOVER}` : ASK_UNAVAILABLE) : ASK_LOADING}
-      </p>
-      {failed && (
-        <div>
-          <button ref={retryRef} type="button" className="btn btn-secondary btn-sm" onClick={retry}>Try again</button>
-          {stale && (
-            <>
-              {' '}
-              <button type="button" className="btn btn-secondary btn-sm" onClick={pageReload.run}>Reload</button>
-            </>
-          )}
-          {' '}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => props.onClose?.()}>Close</button>
-        </div>
-      )}
+      <div className={styles.waiting}>
+        <p ref={statusRef} tabIndex={-1} role={failed ? 'alert' : 'status'}>
+          {failed ? (stale ? `${ASK_UNAVAILABLE} ${RELOAD_TO_RECOVER}` : ASK_UNAVAILABLE) : ASK_LOADING}
+        </p>
+        {failed && (
+          <>
+            <PlainButton ref={retryRef} onClick={retry}>Try again</PlainButton>
+            {stale && <PlainButton onClick={pageReload.run}>Reload</PlainButton>}
+            <PlainButton onClick={() => props.onClose?.()}>Close</PlainButton>
+          </>
+        )}
+      </div>
     </section>
   )
 }

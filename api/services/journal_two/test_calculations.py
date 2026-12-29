@@ -168,3 +168,11 @@ def test_result_enabled_percent():
         breakeven_range={"enabled": True, "unit": "%", "value": 0.1},
     )
     assert r == "BE"
+
+
+@pytest.mark.parametrize("side, entry, exit_price, stop", [
+    ("Short", 50.0, 45.0, 0.0), ("Long", 50.0, 55.0, 0.0),      # logged without a stop, which is stored as 0
+    ("Long", 126.0049, 130.0, 126.005),                          # a broker's placeholder, a rounding-hair away after a later sync
+])
+def test_without_a_stop_there_is_no_r(side, entry, exit_price, stop):
+    assert trade_r_multiple(side, entry, exit_price, stop) is None

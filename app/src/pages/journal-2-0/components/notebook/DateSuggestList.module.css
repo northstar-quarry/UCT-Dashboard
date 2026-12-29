@@ -1,79 +1,45 @@
-/* P0.9 -- the `@` date list (DateSuggestList.jsx). Same surface as the emoji and slash menus. */
-.popupWrap {
-  pointer-events: auto;
-}
+/* P0.9 -- the `@` date list (DateSuggestList.jsx). */
+.popupWrap { pointer-events: auto; }
 .menu {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 4px;
-  min-width: 240px;
+  width: 280px;
+  max-width: calc(100vw - 16px);
   max-height: 360px;
   overflow-y: auto;
-  box-shadow: var(--shadow-popover);
-  display: flex;
-  flex-direction: column;
-}
-.list {
-  display: flex;
-  flex-direction: column;
-}
-.item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  color: var(--text-bright);
-  font: inherit;
-}
-.item:hover, .itemActive {
-  background: var(--bg-hover);
-}
-.label {
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-.desc {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.hint {
-  padding: 6px 10px 4px;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.pick {
-  padding: 6px 6px 4px;
-  border-top: 1px solid var(--border);
-  margin-top: 4px;
-}
-.dateInput {
-  width: 100%;
   box-sizing: border-box;
-  background: var(--bg-hover);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-md);
-  color: var(--text-bright);
-  font: inherit;
-  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-lg);
+  background: var(--set-raised);
+  box-shadow: var(--set-shadow);
+  color: var(--set-text);
+  font-family: var(--font-sans);
 }
-.dateInput:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+.list { display: flex; flex-direction: column; }
+.item {
+  display: flex; align-items: center; flex: none; min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: inherit;
+  font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer;
+  justify-content: space-between; gap: 12px;
+}
+.item:hover,
+.itemActive { background: var(--set-soft); color: var(--set-bright); }
+.label { font-weight: 500; white-space: nowrap; }
+.desc { overflow: hidden; color: var(--set-faint); font-size: var(--text-base); text-overflow: ellipsis; white-space: nowrap; }
+.hint { padding: 4px 8px 2px; color: var(--set-faint); font-size: var(--text-base); }
+.pick { margin-top: 4px; padding: 4px 4px 0; border-top: 1px solid var(--set-line); }
+.dateInput {
+  box-sizing: border-box; width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--field-edge); border-radius: var(--radius-md); background: var(--set-well);
+  color: var(--set-text); font: inherit; font-size: var(--text-md);
+}
+.dateInput:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
+/* The hint is about keys. */
+@media (hover: none) {
+  .hint { display: none; }
 }
 
-/* Touch tier: finger-height rows and a finger-height date field. */
+/* Touch tier: finger-height rows. */
 @media (max-width: 1024px) {
-  .item {
-    min-height: var(--tap-min);
-    justify-content: center;
-  }
-  .dateInput {
-    min-height: var(--tap-min);
-  }
+  .item { min-height: var(--tap-min); font-size: var(--text-lg); }
+  .dateInput { height: var(--tap-min); font-size: var(--text-typed); }
 }

@@ -18,7 +18,7 @@
  * settling: METADATA_ONLY settles; anything else records the landing only, and
  * the next save 409s into the reconcile, which merges or forks.
  */
-import { render, screen, act, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, act, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createFakeIndexedDbFactory, settleIdb } from '../../lib/offline/__fixtures__/fakeIndexedDb'
@@ -28,6 +28,7 @@ import { dbNameFor } from '../../lib/offline/notebookDb'
 import { drainOutbox } from '../../lib/offline/outboxDrain'
 import { landedKeyFor } from '../../lib/offline/inFlight'
 import { mergeTagDelta, sameTagList } from '../../lib/tagDelta'
+import { noteOptions } from '../../lib/testing/note.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -221,8 +222,7 @@ describe('"Make this a thesis" settles like every other metadata door', () => {
     NOTE = { ...baseNote(), tags: [] }
     server = { ...NOTE }
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(await screen.findByRole('button', { name: /Make this a thesis/ }))
+    fireEvent.click(await within(noteOptions()).findByRole('button', { name: 'Make this a thesis' }))
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith({ properties: { 'builtin:note_kind': 'thesis' } }))
     await act(async () => { await settleIdb(8) })
     // The landing is recorded AND the durable copy moved onto the door's revision -- the same

@@ -22,6 +22,7 @@ import argparse
 import json
 import pathlib
 import sys
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 OUT_DIR = pathlib.Path(__file__).parent / "capture_phone_out"
 
@@ -116,7 +117,7 @@ def main() -> int:
 
         for state, prep in (
             ("thought", lambda: None),
-            ("source", lambda: page.get_by_role("button", name="Capture a source").click()),
+            ("source", lambda: page.get_by_role("tab", name=doors.FROM_THE_WEB, exact=True).click()),
         ):
             page.keyboard.press("Control+Shift+KeyY")
             page.wait_for_timeout(600)
