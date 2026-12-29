@@ -70,6 +70,8 @@ def test_dry_is_the_default_writes_nothing_and_each_mode_asks_once(env):
     was, reads = seed(), []
     out = run(reads=reads)
     assert (out["mode"], out["rows"], out["written"]) == ("dry", len(STRETCH), 0) and held("OLDX") == was
+    # what a GO is read from: how many sessions the vendor's own bar confirmed, how many differ, tickers it holds none of
+    assert out["vendor"] == [sum(t >= FIRST_VENDOR for t in STRETCH), 0, 0] and out["ledger"] == 0
     assert run(reads=reads) is None and reads == ["OLDX"]
     env.setenv(ds.ENV, "1")
     assert run(reads=reads)["written"] == len(STRETCH) and reads == ["OLDX"] * 2

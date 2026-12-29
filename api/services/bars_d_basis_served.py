@@ -293,8 +293,12 @@ def _say(how: str, night: int, st: dict, tonight: Dict[str, str], facts: Dict[st
     by: Dict[str, int] = {}
     for w in tonight.values():
         by[w] = by.get(w, 0) + 1
+    ok = [facts.get(s) or {} for s, w in tonight.items() if w == "ok"]
+    # "vendor": sessions of the ok tickers held against the vendor's own bar, how many differ, ok tickers it holds none of
     res = {"mode": how, "night": int(night), "ended": ended, "tickers": by, "list": st["key"][1],
-           "rows": sum(facts.get(s, {}).get("rows", 0) for s, w in tonight.items() if w == "ok"), "written": st["written"],
+           "rows": sum(f.get("rows", 0) for f in ok), "written": st["written"], "ledger": sum(f.get("ledger", 0) for f in ok),
+           "vendor": [sum(f.get("vendor", 0) for f in ok), sum(f.get("vendor_off", 0) for f in ok),
+                      sum(1 for f in ok if not f.get("vendor"))],
            "refused": {s: [w, facts.get(s) or {}] for s, w in sorted(tonight.items()) if w not in ("ok", "clean")},
            "seconds": round(took, 1)}
     _log.warning("[%s]%s %s", TAG, "" if how == "on" else f" ({how})", json.dumps(res, sort_keys=True))
