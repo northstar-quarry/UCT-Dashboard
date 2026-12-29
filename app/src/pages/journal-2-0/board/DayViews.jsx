@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { tableModelOf, measuresOf, cellSpeech, periodText, spansYears } from '../components/notebook/widgets/builtViews/builtModel'
 import { useCellGroup, drillFor } from '../components/notebook/widgets/builtViews/cellGroup'
-import { useChartWidth, niceTicks, axisText, axisPicks, textW, clamp } from '../components/notebook/widgets/builtViews/svg'
+import { useChartWidth, niceTicks, axisText, axisNames, textW, clamp } from '../components/notebook/widgets/builtViews/svg'
 import { columnsOf, weeksOf, valueOf, stepOf, WEEKDAYS } from './dayMath'
 import s from './Board.module.css'
 
@@ -64,9 +64,8 @@ export function ColumnsView({ params, onDrill }) {
         )}
       </div>
       <div className={s.colsDays} aria-hidden="true">
-        {axisPicks(columns.length, width - gutter, 70).map((i, n, all) => (
-          <span key={i} data-side={columns.length <= 14 ? undefined : n === all.length - 1 ? 'end' : i === 0 ? 'start' : undefined}
-            style={{ left: columns.length <= 14 ? `${mid(i)}%` : n === all.length - 1 ? '100%' : i === 0 ? 0 : `${mid(i)}%` }}>{shown(columns[i].row.label)}</span>
+        {axisNames(columns.map(c => shown(c.row.label)), columns.map((_, i) => (i + 0.5) * slot), 0, width - gutter, 70).map(({ i, x, side }) => (
+          <span key={i} data-side={side || undefined} style={{ left: Math.round(x) }}>{shown(columns[i].row.label)}</span>
         ))}
       </div>
     </div>

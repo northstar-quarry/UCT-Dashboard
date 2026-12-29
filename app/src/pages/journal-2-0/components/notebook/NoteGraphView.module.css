@@ -59,7 +59,7 @@
 .table thead th {
   position: sticky;
   top: 0;
-  background: var(--set-panel);
+  background: var(--nb-ground, var(--set-panel));
   color: var(--set-faint);
   font-size: var(--text-sm);
   font-weight: 600;

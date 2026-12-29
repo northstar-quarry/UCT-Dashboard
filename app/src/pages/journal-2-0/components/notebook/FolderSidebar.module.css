@@ -621,7 +621,7 @@
   margin: 0;
   padding: 8px;
   border-radius: var(--radius-md);
-  background: linear-gradient(var(--set-soft), var(--set-soft)), var(--set-panel);
+  background: linear-gradient(var(--set-soft), var(--set-soft)), var(--nb-ground, var(--set-panel));
 }
 
 /* Lane KEYS round 4: a tree is ONE Tab stop and the focused thing is the ROW (role="treeitem"), not a button inside

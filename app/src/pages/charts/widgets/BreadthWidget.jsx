@@ -533,15 +533,15 @@ export default function BreadthWidget({
         </div>
       )}
 
-      {/* Footer: last-updated + refresh (mirrors the Scanner widget). */}
-      <div className={styles.footer} data-chrome="footer">
+      {/* Footer: last-updated + refresh (mirrors the Scanner widget). A Journal card with nothing on it has none. */}
+      {(!card || currentRow) && <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         {!readOnly && !card && (
         <button type="button" className={styles.footerRefresh} onClick={refreshAll} title="Refresh" aria-label="Refresh">
           <UIcon name="refresh" size={12} gold={false} className={spinning ? styles.footerRefreshSpin : undefined} />
         </button>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

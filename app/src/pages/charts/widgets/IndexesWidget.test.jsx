@@ -288,3 +288,20 @@ test('a CoinGecko Bitcoin change says 24h; any other source shows the change as 
   expect(screen.getByText('+1.55%')).toBeInTheDocument()
   expect(screen.queryByText(/24h/)).toBeNull()
 })
+
+// On a Journal card the foot belongs to the readings: with none, "Live" stood alone under "No index readings yet." (2026-12-29).
+test('a Journal card with no reading says so once, and has no "Live" under it', () => {
+  mockData.mockReturnValue({ etfs: {}, futures: {} })
+  const { unmount, container } = render(<IndexesWidget card opts={{ hiddenSymbols: INDEX_SYMBOLS.map((s) => s.sym) }} onOptsChange={() => {}} />)
+  expect(screen.getByText(/No index is chosen/)).toBeInTheDocument()
+  expect(container.querySelector('[data-chrome="footer"]')).toBeNull()
+  unmount()
+  // CONTROL: the same card with readings, and the Charts widget without one, keep it.
+  mockData.mockReturnValue(SNAPSHOT)
+  const full = render(<IndexesWidget card opts={{}} onOptsChange={() => {}} />)
+  expect(screen.getByText('Updated 1:26 PM ET')).toBeInTheDocument()
+  full.unmount()
+  mockData.mockReturnValue({ etfs: {}, futures: {} })
+  render(<Wrap initialOpts={{ hiddenSymbols: INDEX_SYMBOLS.map((s) => s.sym) }} />)
+  expect(screen.getByText('Live')).toBeInTheDocument()
+})

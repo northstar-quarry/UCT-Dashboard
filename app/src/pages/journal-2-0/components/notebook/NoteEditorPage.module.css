@@ -3,6 +3,8 @@
   flex-direction: column;
   min-height: 70vh;
 }
+/* On a board as high as its words: the card scrolled past the end of a short note. */
+@media (min-width: 641px) { :global([data-jboard-part]) .page { min-height: 0; } }
 /* One sticky chrome unit: the header line + the editor toolbar row stack and
    stick TOGETHER (two independent sticky bars at top:0 would overlap; a fixed
    second offset breaks the moment the header wraps). */
@@ -10,7 +12,7 @@
   position: sticky;
   top: 0;
   z-index: 40; /* above in-content embed controls (draw-mode Done = 30) */
-  background: var(--bg);
+  background: var(--nb-ground, var(--bg));
 }
 /* Wave 13 lane 13Q-3: "Skip to editor toolbar" -- same H14-safe recipe as the app shell's own
    skip link and NotebookTab.jsx's "Skip to note" (NotebookTab.module.css .skipLink): invisible
@@ -58,7 +60,7 @@
      open, so this bar's top sits at the same y as the sidebar toolbar's). */
   min-height: 47px;
   padding: 4px 12px;
-  background: var(--bg);
+  background: var(--nb-ground, var(--bg));
 }
 .headerTitle {
   flex: 1;
@@ -156,7 +158,7 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   border-bottom: 1px solid var(--set-line);
-  background: var(--bg);
+  background: var(--nb-ground, var(--bg));
 }
 .toolbarRow::-webkit-scrollbar { display: none; }
 .toolbarRow > * { flex-shrink: 0; }
@@ -209,12 +211,21 @@
   right: 0;
   margin-left: 4px;
   padding: 0 8px;
-  background: var(--bg);
+  background: var(--nb-ground, var(--bg));
   color: var(--set-text);
 }
 /* Its own ground stays under the wash: tools slide past behind it. */
-.insertBtn:hover:not(:disabled) { background: linear-gradient(var(--set-soft), var(--set-soft)) var(--bg); }
-.insertBtn.toolBtnActive { background: linear-gradient(var(--set-selected), var(--set-selected)) var(--bg); }
+.insertBtn:hover:not(:disabled) { background: linear-gradient(var(--set-soft), var(--set-soft)) var(--nb-ground, var(--bg)); }
+.insertBtn.toolBtnActive { background: linear-gradient(var(--set-selected), var(--set-selected)) var(--nb-ground, var(--bg)); }
+/* A card's own colour may be a gradient, on which a flat ground is a box. At rest the bar has none; it takes the card's
+   once the note goes under it, and Insert once tools do (a line that has room for all of them never scrolls). */
+@supports (animation-timeline: scroll()) {
+  :global([data-own-colours]) :is(.chrome, .header, .toolbarRow, .insertBtn) { background-color: transparent; }
+  :global([data-own-colours]) .chrome { animation: noteGround linear both; animation-timeline: scroll(nearest block); animation-range: 0 2px; }
+  :global([data-own-colours]) .insertBtn { animation: toolGround linear both; animation-timeline: scroll(nearest inline); }
+}
+@keyframes noteGround { to { background-color: var(--nb-ground, var(--bg)); } }
+@keyframes toolGround { from, to { background-color: var(--nb-ground, var(--bg)); } }
 /* Undo, Redo and the camera are the touch tier's: a keyboard has Ctrl+Z, a desktop no camera to point at a page. */
 .toolGroup.touchTools,
 .toolBtn.touchTools { display: none; }
@@ -701,7 +712,7 @@
   .touchTools + .toolGroup { border-left: 1px solid var(--set-line); }
   /* Here the line rarely fits: Insert stands at its end, a hairline off the tools that slide under it. */
   .insertBtn { margin-left: auto; padding: 0 12px; border-radius: 0; box-shadow: inset 1px 0 0 var(--set-line); }
-  .insertBtn:hover:not(:disabled) { background: var(--bg); }
+  .insertBtn:hover:not(:disabled) { background: var(--nb-ground, var(--bg)); }
 }
 
 /* Wave 11 lane 11D: a trade-plan canvas note. The board renders in place of the

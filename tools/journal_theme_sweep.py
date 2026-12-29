@@ -13,6 +13,10 @@ WHAT IT READS, per screen, theme and size:
   cut         a word cut off with no ellipsis and nothing to scroll
   covered     a word with another element drawn over it
   wide        a page that scrolls sideways
+  broken      a piece that says it stopped working, a raw "undefined" or "NaN", a script error (a card that broke is a quiet line in
+              good colours: every other check here called it clean, 2026-12-29)
+  through     a list that shows round its own pinned row once it is scrolled: in a strip above the headings (a scroller's padding is
+              not covered by what is pinned in it), or through headings without a ground
 The background is the most common colour among the pixels of the word's own box in the screenshot, so a gradient, a canvas,
 an overlay or a transparent stack is measured as it is drawn, never as the stylesheet says.
 
@@ -36,6 +40,8 @@ import time
 from collections import Counter, defaultdict
 
 LOCAL = re.compile(r"^http://(127\.0\.0\.1|localhost|\[::1\]):\d+$")
+# components/Guard.jsx's sentence ("Market breadth stopped working."), not a Help question that ends in the same words
+BROKEN = re.compile(r"stopped working[.,]|\bundefined\b|\bNaN\b|\[object ")
 MAIN_LOOKS = ["oled", "dark", "light", "uct:navy", "uct:cream", "uct:forest", "uct:ember", "uct:sunlight"]
 # `|chart=white`: the member's own chart is a light one (Chart settings), whatever the app wears. Its title row, its loading block and
 # every panel over it then stand on white in a dark app: that is where words went missing on 2026-12-29.
@@ -109,6 +115,39 @@ COLLECT = r"""
     if (row.bg || row.bd || row.col || row.gr) out.paint.push(row) }
   const d = document.scrollingElement || document.documentElement; out.wide = Math.max(0, d.scrollWidth - innerWidth)
   return out
+}
+"""
+
+# Each pinned row is scrolled to, looked at and put back: at rest nothing is wrong with it.
+PINNED = r"""
+async () => {
+  const out = [], frame = () => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f)))   // a ground that comes with the scroll is there a frame later
+  const nice = e => e.tagName.toLowerCase() + '.' + ((e.className?.baseVal ?? e.className) || '').toString().split(' ')[0].replace(/^_|_[A-Za-z0-9-]{4,7}(_\d+)?$/g, '')
+  const scrolls = e => /auto|scroll|overlay/.test(getComputedStyle(e).overflowY)
+  const says = e => e && ([...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || /^(svg|path|img|canvas|input|button)$/i.test(e.tagName))
+  for (const el of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(el); if (cs.position !== 'sticky' || (cs.top === 'auto' && cs.bottom === 'auto')) continue
+    let s = el.parentElement; while (s && !scrolls(s)) s = s.parentElement
+    if (!s || s.scrollHeight < s.clientHeight + 12 || el.getBoundingClientRect().width < 20) continue
+    const was = s.scrollTop, up = cs.top !== 'auto', b = s.getBoundingClientRect(), t = s === document.scrollingElement ? 0 : b.top + s.clientTop, foot = t + s.clientHeight
+    // up to where it is held, and half a row on: a row then lies under it
+    s.scrollTop = 0; const far = el.getBoundingClientRect().top - t; s.scrollTop = up ? Math.max(0, far) + 34 : Math.max(0, (s.scrollHeight - s.clientHeight) / 2); await frame()
+    const r = el.getBoundingClientRect(), gap = up ? r.top - t : foot - r.bottom
+    const at = (parseFloat(up ? cs.top : cs.bottom) || 0) + parseFloat(getComputedStyle(s)[up ? 'paddingTop' : 'paddingBottom']), held = s.scrollTop > 0 && gap < at + 1.5   // a list too short to bring it there never pins it
+    if (held && r.height > 4) {
+      const strip = new Set()
+      if (gap > 0.6) for (let y = (up ? t : r.bottom) + 0.5; y < (up ? r.top : foot); y += 1) for (let i = 1; i < 16; i++) {
+        const e = document.elementFromPoint(r.left + r.width * i / 16, y); if (e && s.contains(e) && e !== s && !el.contains(e) && !e.contains(el) && getComputedStyle(e).position !== 'sticky' && says(e)) strip.add(nice(e)) }
+      if (strip.size) out.push({ row: nice(el), list: nice(s), how: `${Math.round(gap * 10) / 10}px ${up ? 'above' : 'below'} it`, what: [...strip].slice(0, 3).join(', ') })
+      // its own ground, or that of a child as large as itself
+      const solid = n => { const m = getComputedStyle(n).backgroundColor.match(/[\d.]+/g) || []; return getComputedStyle(n).backgroundColor.startsWith('color(') ? m.length < 5 || +m[m.length - 1] > 0.97 : m.length < 4 ? m.length > 0 : +m[3] > 0.97 }
+      const full = solid(el) || /gradient|url/.test(getComputedStyle(el).backgroundImage) && el.tagName !== 'TH' || [...el.children].some(c => { const q = c.getBoundingClientRect(); return q.width > r.width - 4 && q.height > r.height - 4 && solid(c) })
+      const under = []; for (let i = 1; i < 12; i++) under.push(...document.elementsFromPoint(r.left + r.width * i / 12, r.top + r.height / 2).filter(e => s.contains(e) && !el.contains(e) && !e.contains(el) && getComputedStyle(e).position !== 'sticky' && says(e)))
+      if (!full && under.length && r.height < 200) out.push({ row: nice(el), list: nice(s), how: 'no ground of its own', what: [...new Set(under.map(nice))].slice(0, 3).join(', ') })
+    }
+    s.scrollTop = was
+  }
+  return [...new Map(out.map(o => [JSON.stringify(o), o])).values()]
 }
 """
 
@@ -276,6 +315,12 @@ async def do_step(pg, st):
         await loc.click(timeout=6000, force=bool(st.get("force")))
 
 
+def broken(words: str, errors=()) -> list[str]:
+    """The lines of a page that say something broke, then its script errors (a ResizeObserver's own notice is not one)."""
+    said = [ln.strip()[:120] for ln in words.split("\n") if BROKEN.search(ln)]
+    return list(dict.fromkeys(said + [e.split("\n")[0][:120] for e in errors if "ResizeObserver" not in e]))
+
+
 def make_prefs_route(look):
     async def route(r):
         if r.request.method != "GET":
@@ -346,6 +391,8 @@ async def sweep(args) -> dict:
                 await ctx.route(re.compile(r"/api/auth/preferences(\?.*)?$"), make_prefs_route(group[0]))
                 await ctx.route(re.compile(r"/api/live-prices\?"), live_prices)
                 pg = await ctx.new_page()
+                errors: list[str] = []
+                pg.on("pageerror", lambda e: errors.append(str(e)))
                 try:
                     await pg.goto(args.base + sf["url"], wait_until="domcontentloaded", timeout=30000)
                     await settle(pg)
@@ -371,6 +418,8 @@ async def sweep(args) -> dict:
                                 bad.append({"kind": "cut", "text": t["t"], "path": t["p"], "by": t["cut"], "at": [round(t["x"]), round(t["y"])]})
                             if t["cover"] and not t["fade"]:
                                 bad.append({"kind": "covered", "text": t["t"], "path": t["p"], "by": t["cover"], "at": [round(t["x"]), round(t["y"])]})
+                        for line in broken(await pg.evaluate("document.body.innerText"), errors):
+                            bad.append({"kind": "broken", "by": "the page", "text": line, "path": "page"})
                         if got["wide"] > 1:
                             bad.append({"kind": "wide", "by": got["wide"], "text": "", "path": "page"})
                         if args.pictures == "all" or (args.pictures == "bad" and bad):
@@ -382,6 +431,8 @@ async def sweep(args) -> dict:
                         elif lk["base"] == "light" and lk["id"] is None and dark:
                             for kind, path, val in set(stuck(dark, got["paint"])):
                                 stuck_rows.append({"surface": sf["id"], "w": w, "kind": kind, "path": path, "value": val})
+                    for o in await pg.evaluate(PINNED):
+                        rows.append({"surface": sf["id"], "look": group[0]["name"], "w": w, "kind": "through", "text": o["what"], "path": f"{o['list']} > {o['row']}", "by": o["how"]})
                 except Exception as e:  # noqa: BLE001 -- one screen that will not open is reported, the rest go on
                     failed.append({"surface": sf["id"], "w": w, "why": str(e).split("\n")[0][:200]})
                     try:
@@ -398,7 +449,7 @@ async def sweep(args) -> dict:
 def report(res, top=14) -> str:
     L = []
     c = Counter(r["kind"] for r in res["rows"])
-    L.append(f"{res['screens']} screens x {len(res['looks'])} looks x {res['sizes']}: unreadable {c['unreadable']}, cut {c['cut']}, covered {c['covered']}, wide {c['wide']}, stuck colours {len(set((s['kind'], s['path'], str(s['value'])) for s in res['stuck']))}, would not open {len(res['failed'])}")
+    L.append(f"{res['screens']} screens x {len(res['looks'])} looks x {res['sizes']}: unreadable {c['unreadable']}, cut {c['cut']}, covered {c['covered']}, wide {c['wide']}, broken {c['broken']}, through {c['through']}, stuck colours {len(set((s['kind'], s['path'], str(s['value'])) for s in res['stuck']))}, would not open {len(res['failed'])}")
     per = Counter((r["look"]) for r in res["rows"] if r["kind"] == "unreadable")
     L.append("unreadable by look: " + ", ".join(f"{k} {v}" for k, v in per.most_common()))
     L.append("unreadable by screen: " + ", ".join(f"{k} {v}" for k, v in Counter(r["surface"] for r in res["rows"] if r["kind"] == "unreadable").most_common(20)))
@@ -409,7 +460,7 @@ def report(res, top=14) -> str:
     for k, rs in sorted(g.items(), key=lambda kv: -len(kv[1]))[:top]:
         w = min(rs, key=lambda r: r["ratio"])
         L.append(f"  {len(rs):4d}  worst {w['ratio']}:1  {k}  e.g. '{w['text']}' {w['ink']} on {w['bg']} [{w['look']}, {w['surface']}]")
-    for kind in ("cut", "covered", "wide"):
+    for kind in ("broken", "through", "cut", "covered", "wide"):
         seen = {}
         for r in res["rows"]:
             if r["kind"] == kind:
@@ -445,7 +496,16 @@ def self_check() -> int:
     expect("the same grey card in both themes is stuck", stuck([{**row, "bg": [26, 27, 31, 1]}], [{**row, "bg": [26, 27, 31, 1]}]), True)
     expect("a card that follows the theme is not", stuck([{**row, "bg": [26, 27, 31, 1]}], [{**row, "bg": [255, 255, 255, 1]}]), False)
     expect("a real colour (a red line) may stay", stuck([{**row, "bg": [232, 60, 60, 1]}], [{**row, "bg": [232, 60, 60, 1]}]), False)
+    expect("a card that stopped working is said", broken("Goals\nMarket breadth stopped working.\nTry again"), True)
+    expect("a raw undefined is said", broken("undefined actions"), True)
+    expect("a script error is said", broken("Goals", ["Maximum update depth exceeded"]), True)
+    expect("a Help question in the same words is not", broken("Compass voice or read-aloud stopped working"), False)
+    expect("a browser's own resize notice is not", broken("Goals", ["ResizeObserver loop completed with undelivered notifications."]), False)
     expect("a word that fades to its new colour is read in the new one", asyncio.run(_reads_through_a_fade()), True)
+    strip, bare, good = asyncio.run(_sees_past_a_pinned_row())
+    expect("a list that shows in its scroller's padding, above the pinned headings", strip, True)
+    expect("a list that shows through pinned headings without a ground", bare, True)
+    expect("a pinned row that covers both is not", good, False)
     return 0 if ok else 1
 
 
@@ -462,6 +522,21 @@ async def _reads_through_a_fade() -> bool:
         now = await pg.evaluate("getComputedStyle(document.querySelector('p')).color")
         await browser.close()
     return now == "rgb(9, 9, 9)"
+
+
+async def _sees_past_a_pinned_row() -> list[bool]:
+    """Three short lists with a pinned heading: 6px of padding above it, no ground of its own, and one that is right."""
+    from playwright.async_api import async_playwright
+    rows = "".join(f"<p style='margin:0;height:20px'>row {i} says a good deal</p>" for i in range(30))
+    got = []
+    async with async_playwright() as p:
+        browser = await p.chromium.launch()
+        pg = await browser.new_page()
+        for pad, head in (("6px 0 0", "top:0;background:#fff"), ("0", "top:0"), ("6px 0 0", "top:-6px;background:#fff")):
+            await pg.set_content(f"<div style='height:120px;overflow:auto;padding:{pad}'><div style='position:sticky;height:20px;{head}'>Name</div>{rows}</div>")
+            got.append(bool(await pg.evaluate(PINNED)))
+        await browser.close()
+    return got
 
 
 def main() -> int:

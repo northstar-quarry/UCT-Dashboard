@@ -182,7 +182,7 @@ describe('the format bar is one sliding line at every width (NoteEditorPage.modu
     expect(lastDecl(rules, '.insertBtn', 'right')).toBe('0')
     const grounds = rules.filter((r) => /\.insertBtn/.test(r.selector) && r.decls.has('background')).map((r) => r.decls.get('background'))
     expect(grounds.length).toBeGreaterThan(2)
-    for (const g of grounds) expect(g).toMatch(/var\(--bg\)$/)   // a wash alone would let the tools show through
+    for (const g of grounds) expect(g).toMatch(/var\(--nb-ground, var\(--bg\)\)$/)   // the page's, or its card's: a wash alone would let the tools show through
   })
 
   it('on a phone it stays at the top while the note scrolls under it', () => {

@@ -6,6 +6,14 @@
   background: var(--widget-canvas, #17181a);
   border-radius: var(--radius-sm);
   overflow: hidden;
+  /* The ink of a sentence written on the chart (no data, a load that failed, a note on its history): the chart's own, between its
+     quiet and its strong one. The page's was dark on a dark chart in a light app, and light on a white one (2026-12-29). */
+  --chart-note-ink: color-mix(in srgb, var(--chart-panel-text) 55%, var(--chart-panel-text-strong));
+}
+/* The ground is the canvas's own colour (`--chart-panel-bg` is that at 88%): where the canvas is not drawn, a white chart was a dark
+   block. */
+@supports (color: rgb(from white r g b)) {
+  .wrapper { background: rgb(from var(--chart-panel-bg, var(--widget-canvas, #17181a)) r g b / 1); }
 }
 /* Under a title row (ChartPane OwnHeadScope: every pane off the /charts board) the frame meets it square: its round corners showed
    the page behind it, a dark speck at each end of the row's line under a light chart. */
@@ -469,8 +477,13 @@
   gap: 10px;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--chart-note-ink, var(--text-muted));
   z-index: 2;
+}
+/* What stands in it (the button, "Report this") is on the chart as well, and reads these names. */
+.error > * {
+  --text-muted: var(--chart-note-ink); --text: var(--chart-panel-text-strong); --text-bright: var(--chart-panel-text-strong);
+  --bg-elevated: var(--chart-toolbar-bg); --bg-hover: var(--chart-toolbar-bg-hover); --border: var(--chart-panel-border); --border-accent: var(--chart-panel-border);
 }
 
 .retryBtn {
@@ -582,6 +595,14 @@
 .legendDown {
   color: var(--loss);
   font-weight: 500;
+}
+/* Up and down are the page's colours: on a canvas of the other kind they are moved until they read, by the band the legend's
+   values keep to (chart/legendInk.js). It is 0.95 on a dark canvas and 0.28 on a light one (0.85 and 0.19 in a light app), which
+   makes the limits here 0.66 and up on a dark canvas and 0.53 and down on a light one: where the two are of one kind they stay as
+   they are. */
+@supports (color: oklch(from red l c h)) {
+  .legendUp { color: oklch(from var(--ut-green-bright) clamp(0.38 * var(--legend-val-lmin, 0) + 0.3, l, 0.33 * var(--legend-val-lmax, 1) + 0.439) c h); }
+  .legendDown { color: oklch(from var(--loss) clamp(0.38 * var(--legend-val-lmin, 0) + 0.3, l, 0.33 * var(--legend-val-lmax, 1) + 0.439) c h); }
 }
 
 /* ── TSDR — Sunrise: legend box + chart chrome on the bright canvas ─────────── */
@@ -1121,8 +1142,8 @@
   bottom: 34px;
   z-index: 100;
   font-size: 11px;
-  color: var(--text-muted);
-  background: rgba(0, 0, 0, 0.35);
+  color: var(--chart-note-ink, var(--text-muted));
+  background: var(--chart-panel-bg, rgba(0, 0, 0, 0.35));
   border-radius: var(--radius-sm);
   padding: 2px 8px;
   pointer-events: none;
@@ -1133,8 +1154,8 @@
   left: 12px;
   z-index: 100;
   background: rgba(220, 187, 94, 0.18);
-  border: 1px solid var(--ut-gold, #dcbb5e);
-  color: var(--ut-gold, #dcbb5e);
+  border: 1px solid var(--chart-cmd-icon-active, var(--ut-gold, #dcbb5e));   /* the gold that reads on this canvas */
+  color: var(--chart-cmd-icon-active, var(--ut-gold, #dcbb5e));
   font-family: var(--font-mono, 'IBM Plex Mono', monospace);
   font-size: 11px;
   font-weight: 600;

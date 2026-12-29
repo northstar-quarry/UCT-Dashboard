@@ -195,10 +195,11 @@ export default function IndexesWidget({
         </div>
       )}
 
-      <div className={styles.footer} data-chrome="footer">
+      {/* A Journal card with nothing on it has no foot: "Live" stood alone under "No index readings yet." */}
+      {(!card || rows.length > 0) && <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         <CoinGeckoCredit source={rows.some((r) => r.source === COINGECKO_SOURCE) ? COINGECKO_SOURCE : null} className={styles.footerCredit} />
-      </div>
+      </div>}
     </div>
   )
 }

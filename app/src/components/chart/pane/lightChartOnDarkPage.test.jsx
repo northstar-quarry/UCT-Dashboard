@@ -75,7 +75,7 @@ describe('the frame under that row', () => {
 
   it('waits for its bars on the colour they will be drawn on, with a band that shows on white', () => {
     const css = read('components/chart/ChartSkeleton.module.css')
-    expect(css).toMatch(/background: rgb\(from var\(--chart-panel-bg, var\(--widget-canvas, #17181a\)\) r g b\);/)
+    expect(css).toMatch(/background: rgb\(from var\(--chart-panel-bg, var\(--widget-canvas, #17181a\)\) r g b \/ 1\);/)   // `/ 1`: the colour itself, not its 88%
     expect(css).toMatch(/var\(--chart-panel-hover, rgba\(255, 255, 255, 0\.05\)\) 50%/)
     // the names are the ones the chart's frame sets, round the skeleton
     const chart = readFileSync(join(globalThis.process.cwd(), 'src/components/StockChart.jsx'), 'utf8')

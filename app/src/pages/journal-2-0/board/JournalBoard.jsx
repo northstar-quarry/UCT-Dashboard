@@ -108,6 +108,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
   // A chart draws the title row itself, with this widget's controls in it, once it is on screen (JournalChart.jsx).
   const [chartUp, setChartUp] = useState(false)
   const [partItems, setPartItems] = useState(null)       // what the piece inside adds to the card's menu (lib/cardMenu.js)
+  const keepOpts = useCallback(next => api.setWidget(w.id, { opts: next || {} }), [api, w.id])
   // On every touch screen it is the chart Charts itself has there: the other one's row of drawing tools lay over the day's prices and
   // under the chart's own "⋯" on a tablet.
   const byFinger = useIsTouch() || phone
@@ -175,7 +176,7 @@ function WidgetFrame({ w, card, failure = null, hush = false, view, edit, movabl
               <span><button type="button" className={s.quiet} onClick={() => onPop(w.id)}>Open it again</button>
                 <button type="button" className={s.quiet} onClick={() => onUnpop(w.id)}>Keep it here</button></span></div>
           : def?.part
-          ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={isChart ? byFinger : phone} filters={partFilters} opts={w.opts || null} onOptsChange={next => api.setWidget(w.id, { opts: next || {} })} />
+          ? <PartWidget part={def.part} id={w.id} chrome={chartChrome} phone={isChart ? byFinger : phone} filters={partFilters} opts={w.opts || null} onOptsChange={keepOpts} />
           : def?.strip
           ? <ResultsStrip widget={w} card={card} failure={failure} hush={hush} asked={view.scope || null} drillable={!edit && drill && w.opts?.drill !== false} />
           : def

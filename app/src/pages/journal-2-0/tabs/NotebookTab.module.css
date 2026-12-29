@@ -5,11 +5,18 @@
      (--text-lg, body UI). The note body sets its own 17 px reading size and is unchanged. */
   font-size: var(--text-lg);
   min-height: 70vh;
+  /* What the Notebook lies on: the page, or on a board its card. What stays in place while the rest slides under it is
+     painted in it. */
+  --nb-ground: var(--bg);
   position: relative;
   /* Height is set in JS to fill the viewport below the journal chrome; overflow
      hidden so the sidebar and notes scroll INTERNALLY instead of the page. */
   overflow: hidden;
 }
+:global([data-jboard-part]) .wrap { --nb-ground: var(--jb-top, var(--jb-ground, var(--bg))); }
+/* The card is the frame, however low it is: with the page's 70% of the screen kept, the card scrolled round the Notebook
+   and took the note's bar away with it. */
+@media (min-width: 641px) { :global([data-jboard-part]) .wrap { min-height: 0; } }
 /* A second button of the Notebook is the soft one, without the shared one's frame. */
 .wrap :global(.btn-secondary) { border-color: transparent; background: var(--set-soft); color: var(--set-text); }
 .wrap :global(.btn-secondary:hover:not(:disabled)) { background: var(--set-soft-hi); color: var(--set-bright); }
@@ -165,9 +172,14 @@
   flex-wrap: wrap;
   margin: 0 calc(-1 * (var(--space-xl) + var(--space-xs))) 8px;
   padding: 8px calc(var(--space-xl) + var(--space-xs));
-  background: var(--bg);
+  background: var(--nb-ground);
   border-bottom: 1px solid var(--set-line);
 }
+/* A card's own colour may be a gradient, on which a flat ground is a box: none at rest, the card's once notes go under it. */
+@supports (animation-timeline: scroll()) {
+  :global([data-own-colours]) .toolbar { background-color: transparent; animation: listGround linear both; animation-timeline: scroll(nearest block); animation-range: 0 2px; }
+}
+@keyframes listGround { to { background-color: var(--nb-ground); } }
 .wrap.collapsed .toolbar { margin-left: calc(-1 * (var(--space-3xl) + var(--space-xs))); padding-left: calc(var(--space-3xl) + var(--space-xs)); }
 /* The name gives way first: the row wraps only when 64 px of it are too many. */
 .listTitle {

@@ -106,7 +106,7 @@
     border-width: 0 0 1px;
     border-color: var(--set-line);
     border-radius: 0;
-    background: var(--bg);
+    background: var(--nb-ground, var(--bg));
     box-shadow: none;
   }
   .row { gap: 0; }

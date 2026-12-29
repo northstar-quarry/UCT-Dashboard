@@ -157,7 +157,8 @@
 .wBtn[data-open] { background: color-mix(in srgb, var(--set-bright) 10%, transparent); color: var(--set-bright); }
 .wBtn:hover { opacity: 1; background: color-mix(in srgb, var(--set-bright) 8%, transparent); color: var(--set-bright); }
 .wBtn[aria-label^='Remove']:hover { color: var(--set-bad); background: var(--set-bad-soft); }
-.wBody { flex: 1; min-height: 0; overflow: auto; padding: 2px 14px 14px; scrollbar-width: thin; scrollbar-color: var(--set-edge) transparent; }
+/* `--jb-pad-top`: a row pinned in here is held below this padding, and covers it (BookTable.module.css). */
+.wBody { --jb-pad-top: 2px; flex: 1; min-height: 0; overflow: auto; padding: var(--jb-pad-top) 14px 14px; scrollbar-width: thin; scrollbar-color: var(--set-edge) transparent; }
 /* A card with more below fades at its foot instead of cutting a row in half; at the end of it, or with nothing more, it
    does not (a scroll timeline with nothing to scroll is not running, so nothing is masked). */
 @supports (animation-timeline: scroll(self)) {
@@ -454,7 +455,7 @@
 .w[data-head='off'] .wBar > .wGrip { position: static; display: inline-flex; align-items: center; height: 26px; padding: 0 8px; border-radius: 6px; background: var(--set-card); pointer-events: auto; opacity: 0; }
 .w[data-head='off']:hover .wBar > .wGrip, .w[data-head='off']:focus-within .wBar > .wGrip { opacity: 1; }
 .w[data-head='off'] .wBtn:hover { background: var(--set-raised); }
-.w[data-head='off'] .wBody { padding-top: 14px; }
+.w[data-head='off'] .wBody { --jb-pad-top: 14px; }
 .w[data-card='filled'] { background: var(--jb-card, var(--set-card)); border-color: var(--set-line); }
 .w[data-card='outlined'] { background: transparent; border-color: var(--set-edge); box-shadow: none; }
 .w[data-card='bare'], .w[data-card='bare']:hover { background: transparent; border-color: transparent; box-shadow: none; }

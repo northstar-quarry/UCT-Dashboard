@@ -28,7 +28,7 @@
   100% { background-position: -200% 0; }
 }
 @supports (color: rgb(from white r g b)) {
-  .skeleton { background: rgb(from var(--chart-panel-bg, var(--widget-canvas, #17181a)) r g b); }
+  .skeleton { background: rgb(from var(--chart-panel-bg, var(--widget-canvas, #17181a)) r g b / 1); }   /* `/ 1`: else its 88% stays, and white is grey */
 }
 @media (prefers-reduced-motion: reduce) {
   .shimmer { animation: none; background: none; }   /* standing still, the band is a grey smear at the right edge */

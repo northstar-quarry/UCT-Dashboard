@@ -173,3 +173,16 @@ test('legacy single textColor migrates into headerColor + valueColor', () => {
   expect(d.headerColor).toBe('')
   expect(d.valueColor).toBe('')
 })
+
+test('a Journal card without a reading says so once, and has no "Live" under it', () => {
+  mockData.mockReturnValue({ rows: [] })
+  const card = () => <MemoryRouter><BreadthWidget card opts={{}} onOptsChange={() => {}} /></MemoryRouter>
+  const { unmount, container } = render(card())
+  expect(screen.getByText('No breadth data yet.')).toBeInTheDocument()
+  expect(container.querySelector('[data-chrome="footer"]')).toBeNull()
+  unmount()
+  // CONTROL: with readings it stands there
+  mockData.mockReturnValue(ROWS)
+  const full = render(card())
+  expect(full.container.querySelector('[data-chrome="footer"]')).not.toBeNull()
+})

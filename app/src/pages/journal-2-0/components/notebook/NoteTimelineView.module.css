@@ -16,7 +16,7 @@
   padding: 8px 12px 8px 0;
   overflow: hidden;
   border-bottom: 1px solid var(--set-line);
-  background: var(--set-panel);
+  background: var(--nb-ground, var(--set-panel));
   color: var(--set-text);
   font-weight: 600;
   text-align: left;

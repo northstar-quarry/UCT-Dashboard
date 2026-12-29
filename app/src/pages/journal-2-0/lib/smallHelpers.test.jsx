@@ -70,10 +70,12 @@ describe('"Log trade" offers what the member trades', () => {
 
 describe("a piece's own rows in the menu of its card", () => {
   it('are handed over, and taken back when the piece goes', () => {
-    const put = vi.fn(), items = [{ label: 'Table' }]
+    const put = vi.fn(), run = vi.fn(), items = [{ label: 'Table', icon: 'columns', run }]
     const { result, unmount } = renderHook(() => useCardMenu(items), { wrapper: ({ children }) => <CardMenuContext.Provider value={put}>{children}</CardMenuContext.Provider> })
     expect(result.current).toBe(true)
-    expect(put).toHaveBeenLastCalledWith(items)
+    expect(put.mock.lastCall[0]).toEqual([{ label: 'Table', icon: 'columns', run: expect.any(Function) }])
+    put.mock.lastCall[0][0].run('the button')
+    expect(run.mock.calls).toEqual([['the button']])
     unmount()
     expect(put).toHaveBeenLastCalledWith(null)
   })
