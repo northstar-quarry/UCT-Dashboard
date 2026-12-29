@@ -48,7 +48,7 @@ import { rowFact, factColumns } from './rowFact'
 import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
 import usePinnedScreens from './usePinnedScreens'
-import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortLabelOf, rankedBy, steadyOf } from './rsScreens'
+import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortOf, sortLabelOf, rankLabelOf, rankedBy, steadyOf } from './rsScreens'
 import { rowConfigOf, rowColumns, ratingsAsOf, sectorShare, rowFacts, setupWords } from './rsRows'
 import { marketLineOf, readMarketHidden, writeMarketHidden } from './rsMarket'
 import RsAlertToggle from './RsAlertToggle'
@@ -145,7 +145,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
-  const askGroups = inGroups(s.sort, s.rank)
+  const askGroups = inGroups(sortOf(s))
   const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters, s.rank), ...factColumns(rowFact(s.filters)), ...(askGroups ? [...GROUP_FIELDS, askGroups] : []), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, s.rank, askGroups, rsCols, tableKeys])
   const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
   const partKey = part ? JSON.stringify(part) : ''
@@ -247,7 +247,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const rsPlaceShown = placeOverride(rsControls, { filters: shown.filters, sort: shown.baseSpec?.sort || s.sort, rank: shown.rank })
   const rsRowShown = useMemo(() => rowConfigOf(rsStarter, rsPlaceShown), [rsStarter, rsPlaceShown])
   // Rows in the order of the groups they belong to stand under their names (ResultList.jsx, itsGroup.js).
-  const byGroup = inGroups(shown.baseSpec?.sort, shown.rank)
+  const byGroup = inGroups(sortOf({ sort: shown.baseSpec?.sort, rank: shown.rank }))
   // S2: a ranked screen lists at most its top_n; every count shown for the list says so.
   const shownTotal = capToTopN(total, shown)
   const hasMore = shownTotal != null && rows.length < shownTotal && !exhausted && !pending
@@ -264,7 +264,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const { prices = {} } = useRealtimePrices(liveTickers) || {}
   useEffect(() => { if (warm && rows.length) prefetchBars(rows.slice(0, 30).map(r => r.ticker), 'D') }, [rows, warm])
   const [liveSortOn, setLiveSortOn] = useState(false)
-  const liveSortEligible = LIVE_SORTABLE.has(s.sort?.key)
+  const liveSortEligible = LIVE_SORTABLE.has(sortOf(s)?.key)
   const displayRows = useMemo(() => (liveSortOn && liveSortEligible ? sortRowsLive(rows, s.sort, prices) : rows),
     [liveSortOn, liveSortEligible, rows, s.sort, prices])
 
@@ -737,7 +737,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const poolKey = JSON.stringify(poolOf(s.baseSpec))
   const pool = useMemo(() => JSON.parse(poolKey), [poolKey])
   const lists = useMemo(() => poolOptions(meta), [meta])
-  const sortKey = s.sort?.key
+  const order = sortOf(s), sortKey = order?.key // null: the list's ranking orders it
   // Structures the rows on screen were screened for: read from the ANSWERED filters, so a
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
   const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), fact: rowFact(shown.filters, meta?.filters) }),
@@ -747,7 +747,13 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A ranked screen is "Your ranking" and a sorted one names its column, unless the open starter
   // names its own order and the working spec still carries it (unit U7: UCT RS Leaders reads
   // "RS Rating"; unit U12: from its plain sort, now that the server keeps the list).
-  const sortLabel = sortLabelOf(rsStarter, { sort: s.sort, rank: s.rank }) || rankedBy(rsStarter, s.rank, colLabel) || (s.rank ? 'Your ranking' : `${colLabel(sortKey) || 'Default'} ${sortArrow}`)
+  const ranking = s.rank && (rankLabelOf(rsStarter, s.rank) || rankedBy(rsStarter, s.rank, colLabel) || 'Your ranking')
+  const sortLabel = ranking && !order ? ranking : sortLabelOf(rsStarter, s) || `${colLabel(sortKey) || 'Default'} ${sortArrow}`
+  // The order the list came with stands first in the menu, so there is a way back to it after a press on a heading: many
+  // go by a number that is none of their columns ("On several lists").
+  const came = current?.spec?.sort
+  const own = ranking ? { label: ranking, hint: order ? undefined : '↓' }
+    : came?.key ? { label: sortLabelOf(rsStarter, { sort: came }) || colLabel(came.key), sort: came, hint: came.key === sortKey ? sortArrow : undefined } : null
   // The sortable set is the view's columns from meta (the server sorts by any snapshot column),
   // restricted to NUMERIC ones: a text column sorts alphabetically, so "Structure ↓" ran Z→A.
   // A column is numeric when meta carries a range filter over it — the type is the server's,
@@ -758,11 +764,12 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     <Menu label={`Sort: ${sortLabel}`} trigger={<>Sort <span className={styles.listHeadValue}>{sortLabel}</span><Down /></>}
       triggerClassName={`${styles.linkBtn} ${styles.choice}`} width={240} testId="focus-sort-menu">
       <MenuHeading>Sort by</MenuHeading>
-      {sortKeys.map(k => (
-        <MenuItem key={k} hint={!s.rank && k === sortKey ? sortArrow : undefined}
-          onSelect={() => ed.setSort({ key: k, dir: k === sortKey && !s.rank ? s.sort.dir : firstWay(k) })}>{colLabel(k)}</MenuItem>
+      {own && <MenuItem hint={own.hint} onSelect={() => ed.setSort(own.sort || null)}>{own.label}</MenuItem>}
+      {sortKeys.filter(k => k !== own?.sort?.key && colLabel(k) !== own?.label).map(k => (
+        <MenuItem key={k} hint={k === sortKey ? sortArrow : undefined}
+          onSelect={() => ed.setSort({ key: k, dir: k === sortKey ? s.sort.dir : firstWay(k) })}>{colLabel(k)}</MenuItem>
       ))}
-      {!s.rank && (
+      {order && (
         <MenuItem onSelect={() => ed.setSort(nextSort({ key: sortKey, dir: s.sort?.dir }, sortKey))}
           hint={s.sort?.dir === 'asc' ? '↓' : '↑'}>Reverse order</MenuItem>
       )}

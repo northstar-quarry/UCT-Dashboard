@@ -80,6 +80,8 @@ describe('the list head still names the order', () => {
     expect(sortLabelOf(RANKED, { rank: own })).toBe('UCT score')
     expect(sortLabelOf(RANKED, { rank: JSON.parse(JSON.stringify(own)) })).toBe('UCT score')
     expect(sortLabelOf(RANKED, { rank: { ...own, top_n: 20 } })).toBeNull()
+    expect(sortLabelOf(RANKED, { rank: own, sort: { key: 'price', dir: 'desc' } })).toBe('UCT score') // left over: the rank orders it
+    expect(sortLabelOf(RANKED, { rank: own, sort: { key: 'price', dir: 'desc', in_rank: true } })).toBeNull()
     expect(sortLabelOf(RANKED, { rank: null, sort: { key: 'rs_rank', dir: 'desc' } })).toBeNull()
   })
 

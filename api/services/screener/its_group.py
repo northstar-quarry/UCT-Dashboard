@@ -127,6 +127,16 @@ def now(conn, overlay) -> dict:
     return _kept.now(conn, overlay)
 
 
+def names() -> list[str]:
+    """The groups there are now, for whoever has to name one. None before the first night's rows."""
+    from . import query, snapshot_db
+    try:
+        with snapshot_db.connect() as conn:
+            return sorted(now(conn, query._overlay(conn, None))["groups"])
+    except Exception:  # noqa: BLE001 - no snapshot yet, as `filters.field_options`
+        return []
+
+
 def passing(conn, overlay, rule) -> tuple[bool, list[str]]:
     """`(True, the stocks that pass)` for one rule of a screen: one without a group passes none, except that it is outside every
     group a member leaves out (`(False, the stocks that fail)`)."""
