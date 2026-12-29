@@ -1,0 +1,220 @@
+"""The nightly base is unpacked only where it is wanted and only where it fits (`data_sync`, its WHY: 2026-12-29).
+
+To fold the worker's nightly base a store unpacks a whole second bars.db beside its own: on bars-api 33 GB beside 36, on a
+volume of 78, with no look at the free space. A full volume fails every write of the live store.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from api.services import chart_health_alerts
+from api.services import data_sync as ds
+from tests.test_data_sync_bounded_reads import _StrictBody, _local_rows, _seed_db, _tar_gz_of
+
+GB = 1 << 30
+PAD = 64 * 1024                                         # the second file of `_tar_gz_of`'s tarballs, larger than bars.db
+BASE, DELTA = "1798530407", "1798536130"
+OLD = ("AAPL", "D", 100, 1.0)
+FROM_BASE = ("AAPL", "D", 200, 2.0)
+FROM_DELTA = ("AAPL", "5", 300, 3.0)
+
+
+class _Body(_StrictBody):
+    closed = 0
+
+    def close(self):
+        self.closed += 1
+
+
+class _S3:
+    def __init__(self, objs):
+        self.objs, self.got = objs, []
+
+    def get_object(self, Bucket, Key):
+        body = _Body(self.objs[Key])
+        self.got.append((Key, body))
+        return {"Body": body, "ContentLength": len(self.objs[Key])}
+
+    def keys(self):
+        return [k for k, _ in self.got]
+
+
+@pytest.fixture
+def pod(tmp_path, monkeypatch):
+    for name in ("DATA_SYNC_FOLD_BASE", "DATA_SYNC_KEEP_FREE_GB"):
+        monkeypatch.delenv(name, raising=False)
+    src, home, scratch = (tmp_path / n for n in ("src", "home", "scratch"))
+    for d in (src, home, scratch):
+        d.mkdir()
+    _seed_db(str(src / "bars.db"), [("AAPL", "D", 100, 1, 1, 1, 1, 10), ("AAPL", "D", 200, 2, 2, 2, 2, 20)])
+    _seed_db(str(src / "delta.db"), [("AAPL", "5", 300, 3, 3, 3, 3, 30)])
+    _seed_db(str(home / "bars.db"), [("AAPL", "D", 100, 1, 1, 1, 1, 10)])
+    base = _tar_gz_of(str(src / "bars.db"), "bars.db")
+    s3 = _S3({f"snapshots/{BASE}.tar.gz": base, "snapshots/1798616800.tar.gz": base,
+              f"deltas/{DELTA}.tar.gz": _tar_gz_of(str(src / "delta.db"), "delta.db")})
+    disk = SimpleNamespace(total=78 * GB, used=0, free=40 * GB)
+    alerts = []
+    monkeypatch.setattr(ds, "_DATA_DIR", str(home))
+    monkeypatch.setattr(ds, "_client", lambda: s3)
+    monkeypatch.setattr(ds, "_bucket", lambda: "b")
+    monkeypatch.setattr(ds, "get_latest_snapshot_ts", lambda: BASE)
+    monkeypatch.setattr(ds, "_list_remote_deltas", lambda: [DELTA])
+    monkeypatch.setattr(ds, "_STREAM_READ_BYTES", 512)
+    monkeypatch.setattr(ds, "_adopt_logged", set())
+    monkeypatch.setattr(ds.tempfile, "tempdir", str(scratch))
+    monkeypatch.setattr(ds.shutil, "disk_usage", lambda path: disk)
+    monkeypatch.setattr(chart_health_alerts, "emit", lambda *a, **k: alerts.append(a) or True)
+    return SimpleNamespace(home=home, scratch=scratch, s3=s3, disk=disk, alerts=alerts, base=base,
+                           size=os.path.getsize(src / "bars.db"))
+
+
+def _files(folder):
+    return [f for _, _, names in os.walk(folder) for f in names]
+
+
+def _refused_ago(pod, seconds, ts=BASE):
+    (pod.home / ds._NO_ROOM_MARKER).write_text(f"{ts}\n{int(time.time()) - seconds}\n")
+
+
+def _delta_built_ago(seconds):
+    ds._write_marker(ds._LAST_DELTA_MARKER, str(int(time.time()) - seconds))
+
+
+# ── the room ────────────────────────────────────────────────────────────────
+
+def test_a_base_that_just_fits_is_folded_as_before(pod):
+    assert pod.size < PAD
+    pod.disk.free = 6 * GB + PAD                                              # its largest file leaves exactly 6 GB
+    assert ds.merge_snapshot(BASE) is True
+    assert _local_rows(pod.home) == [OLD, FROM_BASE]
+    assert ds.get_local_sync_state()["snapshot_ts"] == BASE and pod.alerts == [] and _files(pod.scratch) == []
+
+
+def test_a_base_that_would_leave_too_little_is_not_begun(pod, monkeypatch, caplog):
+    written, refuse = [], ds._refuse_base
+    monkeypatch.setattr(ds, "_refuse_base", lambda ts, e: written.append(_files(pod.scratch)) or refuse(ts, e))
+    pod.disk.free = 6 * GB + pod.size - 1
+    with caplog.at_level(logging.WARNING, logger=ds.logger.name):
+        assert ds.merge_snapshot(BASE) is False
+    assert written == [[]]                                                    # not a byte of its bars.db was written
+    (key, body), = pod.s3.got
+    assert body.closed == 1 and sum(body.requests) < 16384 < len(pod.base)     # and the rest was never downloaded
+    assert _local_rows(pod.home) == [OLD] and ds.get_local_sync_state()["snapshot_ts"] is None
+    assert os.listdir(pod.scratch) == []
+    (alert, severity, text, numbers), = pod.alerts
+    assert (alert, severity) == ("base_no_room", "critical")                  # only a critical alert reaches a person
+    assert numbers == {"base": BASE, "bytes": pod.size, "free": pod.disk.free, "keep_free": 6 * GB}
+    said, = [r.getMessage() for r in caplog.records]
+    assert "bars.db takes 0.0 GB, 6.0 GB are free and 6.0 GB must stay free" in said and text.endswith(said[12:])
+
+
+def test_every_file_of_the_base_is_weighed(pod):
+    pod.disk.free = 6 * GB + PAD - 1                                          # bars.db fits, the file after it does not
+    assert ds.merge_snapshot(BASE) is False
+    assert pod.alerts[0][3]["bytes"] == PAD and _local_rows(pod.home) == [OLD] and os.listdir(pod.scratch) == []
+
+
+def test_a_refused_base_is_left_alone_for_six_hours_and_a_new_one_is_not(pod):
+    pod.disk.free = 0
+    assert ds.merge_snapshot(BASE) is False and len(pod.s3.got) == 1
+    pod.disk.free = 40 * GB
+    assert ds.merge_snapshot(BASE) is False and len(pod.s3.got) == 1          # not even asked for
+    _refused_ago(pod, 6 * 3600 - 60)
+    assert ds.merge_snapshot(BASE) is False and len(pod.s3.got) == 1
+    _refused_ago(pod, 6 * 3600 + 1)
+    assert ds.merge_snapshot(BASE) is True
+    _refused_ago(pod, 60)
+    assert ds.merge_snapshot("1798616800") is True                            # the next night's
+
+
+@pytest.mark.parametrize("text", ["", BASE, f"{BASE}\n", f"{BASE}\nsoon\n"])
+def test_a_marker_cut_short_refuses_nothing(pod, text):
+    (pod.home / ds._NO_ROOM_MARKER).write_text(text)                          # what a full volume leaves of a write
+    assert ds.merge_snapshot(BASE) is True
+
+
+@pytest.mark.parametrize("raw,keep", [
+    (None, 6 * GB), ("", 6 * GB), ("10", 10 * GB), (" 0.5 ", GB // 2), ("0", 0), ("-3", 0), ("six", 6 * GB),
+    ("inf", 6 * GB), ("nan", 6 * GB), ("off", None), (" OFF ", None),
+])
+def test_the_reserve_as_it_is_stored(pod, monkeypatch, raw, keep):
+    if raw is not None:
+        monkeypatch.setenv("DATA_SYNC_KEEP_FREE_GB", raw)
+    assert ds.base_keep_free() == keep
+
+
+def test_the_stored_reserve_is_the_one_used(pod, monkeypatch):
+    monkeypatch.setenv("DATA_SYNC_KEEP_FREE_GB", "45")
+    assert ds.merge_snapshot(BASE) is False and pod.alerts[0][3]["keep_free"] == 45 * GB
+
+
+def test_off_is_the_fold_without_a_check(pod, monkeypatch):
+    monkeypatch.setenv("DATA_SYNC_KEEP_FREE_GB", "off")
+    pod.disk.free = 0
+    _refused_ago(pod, 60)
+    assert ds.merge_snapshot(BASE) is True and pod.alerts == []
+
+
+def test_a_store_without_bars_is_installed_whatever_is_free(pod):
+    os.remove(pod.home / "bars.db")
+    pod.disk.free = 0                                                         # nothing to protect: as before
+    assert ds.merge_snapshot(BASE) is True and _local_rows(pod.home) == [OLD, FROM_BASE]
+
+
+# ── the deltas go on ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("alert", ["sent", "raises"])
+def test_the_deltas_go_on_behind_a_refused_base(pod, monkeypatch, alert):
+    if alert == "raises":
+        monkeypatch.setattr(chart_health_alerts, "emit", lambda *a, **k: 1 / 0)
+    pod.disk.free = 0
+    assert ds.sync_with_deltas() == DELTA
+    assert _local_rows(pod.home) == [FROM_DELTA, OLD]
+    assert pod.s3.keys() == [f"snapshots/{BASE}.tar.gz", f"deltas/{DELTA}.tar.gz"]
+    assert ds.sync_with_deltas() is None and len(pod.s3.got) == 2             # the next pull asks for neither again
+
+
+@pytest.mark.parametrize("web", [False, True])
+def test_a_store_told_so_takes_the_deltas_alone(pod, monkeypatch, caplog, web):
+    monkeypatch.setenv("DATA_SYNC_FOLD_BASE", "0")
+    monkeypatch.setattr(ds, "base_can_wait", lambda now=None: False)          # the night: the base's turn
+    monkeypatch.setattr(ds, "apply_newest_delta", lambda: None)
+    ds._write_marker(ds._LAST_DELTA_MARKER, str(int(BASE) - 60))
+    monkeypatch.setattr(ds, "_delta_is_recent", lambda at: True)
+    with caplog.at_level(logging.INFO, logger=ds.logger.name):
+        assert ds.sync_with_deltas(base_waits=web) == DELTA
+        ds.sync_with_deltas(base_waits=web)
+    assert pod.s3.keys() == [f"deltas/{DELTA}.tar.gz"] and _local_rows(pod.home) == [FROM_DELTA, OLD]
+    assert len([r for r in caplog.records if "is not folded here" in r.getMessage()]) == 1
+
+
+@pytest.mark.parametrize("raw,alone", [("0", True), (" 0 ", True), (None, False), ("", False), ("1", False), ("no", False)])
+def test_only_a_stored_0_leaves_the_base_out(pod, monkeypatch, raw, alone):
+    if raw is not None:
+        monkeypatch.setenv("DATA_SYNC_FOLD_BASE", raw)
+    _delta_built_ago(3600)
+    assert ds.deltas_alone() is alone
+
+
+def test_without_a_recent_delta_the_base_is_folded_after_all(pod, monkeypatch):
+    monkeypatch.setenv("DATA_SYNC_FOLD_BASE", "0")
+    assert ds.deltas_alone() is False                                         # no delta on record
+    _delta_built_ago(ds.BASE_WAIT_MAX_DELTA_AGE_S + 60)
+    assert ds.deltas_alone() is False
+    assert ds.sync_with_deltas() is not None and pod.s3.keys()[0] == f"snapshots/{BASE}.tar.gz"
+    assert FROM_BASE in _local_rows(pod.home)
+    _delta_built_ago(ds.BASE_WAIT_MAX_DELTA_AGE_S - 60)
+    assert ds.deltas_alone() is True
+
+
+def test_a_new_store_still_installs_the_base(pod, monkeypatch):
+    monkeypatch.setenv("DATA_SYNC_FOLD_BASE", "0")
+    _delta_built_ago(3600)
+    os.remove(pod.home / "bars.db")
+    ds.sync_with_deltas()
+    assert pod.s3.keys()[0] == f"snapshots/{BASE}.tar.gz" and FROM_BASE in _local_rows(pod.home)
