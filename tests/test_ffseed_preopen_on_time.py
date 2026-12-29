@@ -322,6 +322,17 @@ def test_the_regular_sessions_1m_pass_and_a_night_without_the_re_read_keep_their
     assert ffseed._wait_s(1800) == 601.0
 
 
+def test_a_regular_session_a_missed_night_still_owes_is_read_in_the_morning_as_before(monkeypatch):
+    """The worker was down all night: at 05:00 ET on Friday, Thursday's regular minutes are still to be read. No hour
+    bounds that pass (the night is over): it never gives way to an open that has been."""
+    seen = []
+    n = Night(monkeypatch, THU, utc(FRI, "10:00:00"), left=10, read_s=0.4)
+    onemin._write_pass_marker("2026-12-16")
+    monkeypatch.setattr(onemin, "run_pass", lambda asof, **k: seen.append((asof, k)) or {})
+    ffseed.tick(n.now())
+    assert [asof for asof, _k in seen] == [THU] and "deadline" not in seen[0][1]
+
+
 def test_a_night_whose_build_is_not_out_waits_for_nothing(monkeypatch):
     n = Night(monkeypatch, THU, utc(FRI, "06:20:00"), left=10, read_s=0.4)
     monkeypatch.setattr(ffseed, "_read_marker", lambda: "20261216")
