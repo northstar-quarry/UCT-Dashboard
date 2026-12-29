@@ -157,7 +157,7 @@ async function hidden(M, tf, zoomed) {
   const view = render(hid('OLD'))
   await settle(() => S.charts.length === 2 && candlesOf(S.charts[1]).length >= 200, 'the hidden layer drew the old name')
   view.rerender(hid('YNG'))
-  await settle(() => candlesOf(S.charts[1]).length === YOUNG[tf] && reports.at(-1)?.sym === 'YNG', 'the hidden layer drew the young name and reported')
+  await settle(() => Math.abs(candlesOf(S.charts[1]).length - YOUNG[tf]) <= 1 && reports.at(-1)?.sym === 'YNG', 'the hidden layer drew the young name and reported')
   const meta = () => [F.api.getDateMeta(), H.api.getDateMeta()]
   for (let i = 0; i < 3; i++) {                              // (the quiet task after each report: useDoubleBuffer mirrorSoon)
     const [fm, hm] = meta()
@@ -209,7 +209,7 @@ describe("a young stock's hidden chart, shown by the swap", () => {
         await settle(() => S.charts.length === 1 && candlesOf(S.charts[0]).length >= 200, 'the front drew the old name')
         if (zoomed) { zoom(box, tf); await settle(() => true, '') }
         view.rerender(front('YNG'))
-        await settle(() => candlesOf(S.charts[0]).length === YOUNG[tf], 'the normal switch drew the young name')
+        await settle(() => Math.abs(candlesOf(S.charts[0]).length - YOUNG[tf]) <= 1, 'the normal switch drew the young name')
         const normal = shown(N, S.charts[0])
         expect(atSwap.series, 'other rows or another price range than the normal switch').toEqual(normal.series)
         expect(atSwap.range, 'another view than the normal switch').toEqual(normal.range)

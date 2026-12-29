@@ -44,7 +44,7 @@ const INTRADAY = new Set(['1', '5', '15', '30', '60'])   // (the native ones: a 
 
 /** (2026-12-29) A native INTRADAY chart at the present whose held rows reach the oldest row its series has: the proof the normal
  *  switch paints a short intraday set on, lake due or not (useSymbolHandoff paintsWholeWhy). Never `shadowWhole` for this: a lake
- *  load that FAILED is not due either. */
+ *  load that settled without bringing the whole series is not due any more, and proves nothing. */
 export function intradayWhole(report) {
   try {
     if (!report || !report.sym || report.cutoff || report.anchor || !INTRADAY.has(String(report.tf))) return false

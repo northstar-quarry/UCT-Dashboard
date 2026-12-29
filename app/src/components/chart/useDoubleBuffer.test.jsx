@@ -724,7 +724,7 @@ describe('useDoubleBuffer', () => {
     expect(front(h), JSON.stringify(whys())).toBe(1)
   })
 
-  it('H23g CONTROL intraday: nothing due and the server answered, but no proof of the whole series (a lake load that failed): refused', async () => {
+  it('H23g CONTROL intraday: nothing due and the server answered, but no proof of the whole series (a lake load that settled without it): refused', async () => {
     held.deep = false
     try {
       const h = await young('60')

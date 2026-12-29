@@ -9,9 +9,11 @@
 //   S4 CONTROL the deep history failed / answered partial: not due any more, and not proved
 //   S5 CONTROL a saved copy deeper than one cover page: nothing is "due", its history is still out: not proved
 //   S6 the deep join itself: historyComplete, as before, and nothing here contradicts it
-//   S7 a young intraday name whose answer states its first row: proved; a saved copy whose lake load failed: not, although
-//      `shadowWhole` says nothing more is coming
+//   S7 a young intraday name whose answer states its first row: proved, although its lake load failed and is still due.
+//      CONTROL no statement: not proved, the load failed or settled without the whole series (`shadowWhole` then says that
+//      nothing more is coming)
 //   S8 the 35 rows drawn, then 60 older ones join before the press: the swap's bars check refuses the drawing
+// Each at three clocks (CLOCKS): a Friday before the open, in its session, and the Saturday after it. No proof reads the clock.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from '../../data/barStore/index'
 import { createPrefetch } from '../../data/barStore/prefetch'
@@ -31,13 +33,20 @@ vi.mock('../../data/barStore/prefetch', async (orig) => ({
 }))
 const { wholeWithoutJoin, shadowWhole } = await import('./shadowWhole')
 
-const NOW = Date.UTC(2026, 10, 21, 17, 0)                 // Sat 2026-11-21 12:00 ET: nothing forms
 const unix = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000
 const bar = (t) => ({ t, o: 100, h: 101, l: 99, c: 100, v: 10 })
+const etAt = (iso, hh, mm) => unix(iso) + (hh + 5) * 3600 + mm * 60
+// `closed`: the newest closed day / week / month at that clock; `last`: the newest closed 5-minute bar (Eastern Standard Time)
+const CLOCKS = [
+  ['a Friday before the open', { now: Date.UTC(2026, 10, 20, 13, 0), closed: { D: '2026-11-19', W: '2026-11-13', M: '2026-10-01' }, last: etAt('2026-11-19', 15, 55) }],
+  ['a Friday in the session', { now: Date.UTC(2026, 10, 20, 16, 0), closed: { D: '2026-11-19', W: '2026-11-13', M: '2026-10-01' }, last: etAt('2026-11-20', 10, 50) }],
+  ['a Saturday', { now: Date.UTC(2026, 10, 21, 17, 0), closed: { D: '2026-11-20', W: '2026-11-20', M: '2026-10-01' }, last: etAt('2026-11-20', 15, 55) }],
+]
+let C = CLOCKS[2][1]
 /** `n` periods of `tf` ending at the last closed one, oldest first ('YYYY-MM-DD') */
 function periods(tf, n) {
   const out = []
-  const d = new Date(tf === 'M' ? '2026-11-01T00:00:00Z' : '2026-11-20T00:00:00Z')
+  const d = new Date(`${C.closed[tf]}T00:00:00Z`)
   while (out.length < n) {
     if (tf !== 'D' || d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10))
     if (tf === 'M') d.setUTCMonth(d.getUTCMonth() - 1)
@@ -50,11 +59,11 @@ const never = () => new Promise(() => {})
 
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
-beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW); localStorage.setItem('uct.barsHistory.enabled', '1') })
+beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); localStorage.setItem('uct.barsHistory.enabled', '1') })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('uct.barsHistory.enabled') })
 
 /** A page over a server that holds `days` of YNG: `state` the first row its answer names, `history` its deep read. */
-function page({ tf = 'M', rows = periods(tf, COUNT[tf] || 35), state = null, history = never, device = null, saved = null, serve = null, lake = null } = {}) {
+function page({ tf = 'M', rows = COUNT[tf] ? periods(tf, COUNT[tf]) : [], state = null, history = never, device = null, saved = null, serve = null, lake = null } = {}) {
   const calls = []
   const request = vi.fn(async (u) => {
     const url = String(u)
@@ -83,11 +92,12 @@ async function ask(w, tf) {
   return off
 }
 
-describe("a short chart that is the symbol's whole chart, proved as the normal switch proves it", () => {
+describe.each(CLOCKS)("%s: a short chart that is the symbol's whole chart, proved as the normal switch proves it", (_name, clock) => {
+  beforeEach(() => { C = clock; vi.setSystemTime(C.now) })
   for (const tf of ['M', 'W', 'D']) {
     it(`S1 ${tf}: a device copy that is the whole series`, async () => {
       const rows = periods(tf, COUNT[tf]).map((d) => bar(unix(d)))
-      const through = unix('2026-11-21')
+      const through = unix(C.closed.D) + 86_400
       const hit = (s, t) => (s === 'YNG' && t === tf ? { rows, through, savedAt: through * 1000, wholeFrom: rows[0].t } : null)
       const w = page({ tf, serve: never, device: { peek: (s, t) => hit(s, t), read: async (s, t) => hit(s, t) } })
       await W.pf.deviceWarm('YNG', tf)
@@ -136,7 +146,7 @@ describe("a short chart that is the symbol's whole chart, proved as the normal s
     const s = { bars: rows, sym: 'YNG', tf: 'D' }
     let meta = null
     try { meta = encodeMeta(s) } catch { meta = null }
-    const w = page({ tf: 'D', saved: { bars: rows, savedAt: NOW - 60_000, meta }, serve: never })
+    const w = page({ tf: 'D', saved: { bars: rows, savedAt: C.now - 60_000, meta }, serve: never })
     const off = await ask(w, 'D')
     expect(w.report().bars.length, 'NON-VACUITY: the saved copy landed').toBeGreaterThan(dateCoverMaxFor('D'))
     expect(W.pf.deepPending('YNG', 'D')).toBe(false)
@@ -172,12 +182,11 @@ describe("a short chart that is the symbol's whole chart, proved as the normal s
   })
 })
 
-describe('intraday: the proof is the series\' first row, never "nothing more is due"', () => {
-  const et = (iso, hh, mm) => unix(iso) + (hh + 5) * 3600 + mm * 60
-  const LAST = et('2026-11-20', 15, 55)
+describe.each(CLOCKS)('%s, intraday: the proof is the series\' first row, never "nothing more is due"', (_name, clock) => {
+  beforeEach(() => { C = clock; vi.setSystemTime(C.now) })
   const rth = (n) => {
     const out = []
-    for (let t = LAST; out.length < n; t -= 300) {
+    for (let t = C.last; out.length < n; t -= 300) {
       const d = new Date((t - 5 * 3600) * 1000), m = d.getUTCHours() * 60 + d.getUTCMinutes()
       if (d.getUTCDay() % 6 && m >= 570 && m <= 955) out.push(bar(t))
     }
@@ -185,19 +194,24 @@ describe('intraday: the proof is the series\' first row, never "nothing more is 
   }
   const full = (rows, extra = {}) => ({
     ticker: 'YNG', tf: '5', bars: rows, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: 'b1:YNG:5:eth-clock',
-    series_rev: 7000, history_rev: 7, verified_through: LAST + 300, complete_through: LAST + 300, tail_status: 'current', developing: null, ...extra,
+    series_rev: 7000, history_rev: 7, verified_through: C.last + 300, complete_through: C.last + 300, tail_status: 'current', developing: null, ...extra,
   })
-  const lakeDown = async () => { throw new Error('lake down') }
-  for (const [name, stated] of [['S7 the answer states its first row (40 rows)', true], ['S7 CONTROL: it states none, and the lake load failed', false]]) {
-    it(`${name}: ${stated ? 'proved' : 'not proved, although nothing more is due'}`, async () => {
+  const down = async () => { throw new Error('lake down') }
+  const settled = async () => ({ bars: [], complete: false })
+  for (const [name, stated, lake, nothingDue] of [
+    ['S7 the answer states its first row (40 rows), the lake load failed: proved', true, down, false],
+    ['S7 CONTROL no statement, the lake load failed: not proved', false, down, false],
+    ['S7 CONTROL no statement, the lake load settled without the whole series: nothing more is due, and not proved', false, settled, true],
+  ]) {
+    it(name, async () => {
       const rows = rth(40)
-      const w = page({ tf: '5', serve: async (url) => (/[?&]to=/.test(url) ? never() : full(rows, stated ? { series_from: rows[0].t } : {})), lake: lakeDown })
+      const w = page({ tf: '5', serve: async (url) => (/[?&]to=/.test(url) ? never() : full(rows, stated ? { series_from: rows[0].t } : {})), lake })
       const off = w.store.subscribe(w.key, () => {}, { priority: 'visible' })
       await run(600)
       await w.store.network.lakeSeed?.(w.key)
       await run(100)
       expect(w.report().bars.length, 'NON-VACUITY: the answer landed').toBe(40)
-      expect(shadowWhole(w.report()), 'NON-VACUITY: nothing more is due').toBe(true)
+      expect(shadowWhole(w.report()), "NON-VACUITY: what the swap's own exemption says").toBe(nothingDue)
       expect(wholeWithoutJoin(w.report())).toBe(stated)
       off()
     })
