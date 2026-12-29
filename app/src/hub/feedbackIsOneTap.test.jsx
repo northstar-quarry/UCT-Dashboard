@@ -52,6 +52,8 @@ vi.mock('../hooks/usePreferences', () => ({
   },
 }))
 const { default: HubRoot } = await import('./HubRoot.jsx')
+// The page's mode comes from the provider, as in Layout: without it the hub is on a page that has none (HubActionsButton.jsx).
+const { HubProvider } = await import('./HubContext.jsx')
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const scan = modes.find((m) => m.id === 'scan')
@@ -85,7 +87,7 @@ function renderHub({ handedness = 'right', coachMarkSeen = true } = {}) {
   return render(
     <MemoryRouter initialEntries={['/dashboard']}>
       <AuthContext.Provider value={{ user: { role: 'admin' }, plan: 'pro', trial: null, isPaid: true }}>
-        <HubRoot />
+        <HubProvider><HubRoot /></HubProvider>
       </AuthContext.Provider>
     </MemoryRouter>,
   )

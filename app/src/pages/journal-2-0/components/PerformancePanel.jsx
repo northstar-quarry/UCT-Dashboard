@@ -1,210 +1,134 @@
 /**
- * Broker performance panel — cash-flow-adjusted returns for a broker account.
- * User-selectable headline metric (TWR / Money-Weighted / Simple / $ P&L) +
- * summary line items + equity curve with deposit/withdrawal markers + the
- * secondary-transactions list. Mounted in AnalyticsTab for broker accounts.
+ * Account balance: a connected account with its return, freed from deposits and withdrawals. The member chooses how the
+ * return is counted and over which time; a triangle on the line is money in or out; what the broker booked (deposits,
+ * dividends, fees) is folded away under it. `menu`: the choice of line, from the equity chart this is part of.
  */
-
-import { useState } from 'react'
-import ReactECharts from 'echarts-for-react'
-import { CHART_FONT_FAMILY } from '../../../utils/chartFont'
-import { money, moneySigned, effectiveBrokerCash } from '../../../lib/journal-2-0'
+import { useMemo, useState } from 'react'
+import { dateWord, effectiveBrokerCash, money, moneySigned } from '../../../lib/journal-2-0'
+import { withAlpha } from '../../../lib/theme'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
+import UIcon from '../../../components/ui/UIcon'
+import Waiting from '../board/Waiting'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
+import tagWords from '../lib/tagWords'
+import Chart from './analytics/Chart'
+import { lineAxis, tipLines, tipMoney, useKit } from './analytics/charts'
+import { plural } from './analytics/partWords'
+import { Figure, Figures, Nothing, Part, StatTable } from './analytics/parts'
+import s from './analytics/parts.module.css'
 import LoadFailed from './LoadFailed'
 
-const METRICS = [
-  { key: 'twr', label: 'Time-Weighted', field: 'timeWeighted', kind: 'pct' },
-  { key: 'mwr', label: 'Money-Weighted', field: 'moneyWeighted', kind: 'pct' },
-  { key: 'simple', label: 'Simple', field: 'simple', kind: 'pct' },
-  { key: 'dollar', label: '$ P&L', field: 'dollarPnl', kind: 'money' },
-]
-const PERIODS = ['1W', '1M', '3M', 'YTD', '1Y', 'ALL']
+const METRICS = {
+  twr: { label: 'Time-weighted', field: 'timeWeighted' },
+  mwr: { label: 'Money-weighted', field: 'moneyWeighted' },
+  simple: { label: 'Simple', field: 'simple' },
+  dollar: { label: 'In dollars', field: 'dollarPnl', money: true },
+}
+const PERIODS = [['1W', '1 week'], ['1M', '1 month'], ['3M', '3 months'], ['YTD', 'This year'], ['1Y', '1 year'], ['ALL', 'All time']]
+const options = (pairs) => pairs.map(([value, label]) => ({ value, label }))
 const PREF_KEY = 'j2_perf_metric'
 const TX_PREF_KEY = 'j2_perf_tx_open'
+const read = (key) => { try { return window.localStorage.getItem(key) } catch { return null } }
+const keep = (key, value) => { try { window.localStorage.setItem(key, value) } catch { /* it holds until the page is left */ } }
 
-const GOLD = 'var(--ut-gold, #c9a84c)'
-const GREEN = 'var(--color-success, #4ade80)'
-const RED = 'var(--color-danger, #f87171)'
+const share = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`)
 
-function fmtPct(v) {
-  if (v == null) return '—'
-  return `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
-}
+const FLOWS = [
+  { key: 'type', label: 'What', cell: (f) => tagWords(f.type) },
+  { key: 'date', label: 'Date', cell: (f) => dateWord(f.date) },
+  { key: 'amount', label: 'Amount', main: true, money: true, sign: (f) => f.amount, cell: (f) => moneySigned(f.amount) },   // privacy: a money column (StatTable)
+]
 
-function Stat({ label, value, tone, isPrivate }) {
-  const color = tone === 'pos' ? GREEN : tone === 'neg' ? RED : 'var(--text-bright)'
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</span>
-      <span style={{ fontSize: 14, fontWeight: 600, color }} data-private={isPrivate || undefined}>{value}</span>
-    </div>
-  )
-}
-
-export default function PerformancePanel({ accountId, account }) {
-  const [metric, setMetric] = useState(() => localStorage.getItem(PREF_KEY) || 'twr')
+export default function PerformancePanel({ accountId, account, menu = null }) {
+  const kit = useKit()
+  const { ink } = kit
+  const [metric, setMetric] = useState(() => (METRICS[read(PREF_KEY)] ? read(PREF_KEY) : 'twr'))
   const [period, setPeriod] = useState('ALL')
-  const [showTx, setShowTx] = useState(() => localStorage.getItem(TX_PREF_KEY) === '1')
+  const [open, setOpen] = useState(() => read(TX_PREF_KEY) === '1')
   const { data, isLoading, error, refresh } = useJ2BrokerPerformance(accountId, period)
+  const active = METRICS[metric]
+  const flows = useMemo(() => data?.flows || [], [data])
 
-  const pickMetric = (k) => {
-    setMetric(k)
-    try { localStorage.setItem(PREF_KEY, k) } catch { /* ignore */ }
-  }
-  const toggleTx = () => {
-    setShowTx((v) => {
-      const next = !v
-      try { localStorage.setItem(TX_PREF_KEY, next ? '1' : '0') } catch { /* ignore */ }
-      return next
-    })
-  }
-  const active = METRICS.find((m) => m.key === metric) || METRICS[0]
+  const option = useMemo(() => {
+    const line = data?.equitySeries || []
+    const at = Object.fromEntries(line.map((p) => [p.date, p.value]))
+    const moved = flows.filter((f) => f.isExternal && at[f.date] != null)
+    return {
+      ...kit.base,
+      tooltip: {
+        ...kit.base.tooltip,
+        formatter: (params) => {
+          const p = line[params[0].dataIndex]
+          return tipLines(dateWord(p.date), `Balance ${tipMoney(p.value)}`, ...moved.filter((f) => f.date === p.date).map((f) => `${tagWords(f.type)} ${tipMoney(f.amount, { signed: true })}`))
+        },
+      },
+      xAxis: lineAxis(kit, line.map((p) => p.date), (d) => dateWord(d)),
+      yAxis: { ...kit.money, scale: true },
+      series: [{
+        type: 'line', symbol: 'none', data: line.map((p) => p.value), itemStyle: { color: ink.bright },
+        lineStyle: { color: ink.bright, width: 2 }, areaStyle: { color: withAlpha(ink.bright, 0.07) },
+        markPoint: {
+          symbol: 'triangle', symbolSize: 9, label: { show: false }, itemStyle: { color: ink.text },
+          data: moved.map((f) => ({ xAxis: f.date, yAxis: at[f.date], symbolRotate: f.amount >= 0 ? 0 : 180, symbolOffset: [0, f.amount >= 0 ? 10 : -10] })),
+        },
+      }],
+    }
+  }, [data, flows, kit, ink])
 
-  if (error && !data) return <LoadFailed what="your account performance" error={error} onRetry={refresh} />
-  if (isLoading || !data) return <div style={{ opacity: 0.6, padding: 16 }}>Loading performance…</div>
-
-  const headVal = data[active.field]
-  const headline = active.kind === 'money' ? /* privacy: headline renders in a data-private element */ moneySigned(headVal) : fmtPct(headVal)
-  const headColor = (headVal ?? 0) >= 0 ? GREEN : RED
-
-  const series = data.equitySeries || []
-  const flowMarks = (data.flows || []).filter((f) => f.isExternal).map((f) => ({
-    xAxis: f.date,
-    yAxis: (series.find((p) => p.date === f.date) || {}).value ?? null,
-    symbol: 'triangle',
-    symbolRotate: f.amount >= 0 ? 0 : 180,
-    itemStyle: { color: f.amount >= 0 ? GREEN : RED },
-  }))
-  // Fill-derived live cash when the backend serves it; sync-stale otherwise.
-  const brokerCash = effectiveBrokerCash(account)
-
-  const option = {
-    grid: { left: 56, right: 16, top: 16, bottom: 28 },
-    textStyle: { fontFamily: CHART_FONT_FAMILY },
-    xAxis: { type: 'category', data: series.map((p) => p.date), boundaryGap: false },
-    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v) => /* privacy: chart axis; the chart is blurred (data-private-chart) */ money(v) } },
-    tooltip: { trigger: 'axis', valueFormatter: (v) => /* privacy: chart tooltip; the chart is blurred, pointer-events off */ money(v) },
-    series: [{
-      type: 'line', smooth: true, showSymbol: false,
-      data: series.map((p) => p.value),
-      lineStyle: { color: GOLD },
-      areaStyle: { opacity: 0.08, color: GOLD },
-      markPoint: { data: flowMarks, symbolSize: 13 },
-    }],
+  const right = (
+    <>
+      {menu}
+      <ChoiceMenu ariaLabel="Return" value={metric} options={options(Object.entries(METRICS).map(([k, m]) => [k, m.label]))} onChange={(k) => { setMetric(k); keep(PREF_KEY, k) }} />
+      <ChoiceMenu ariaLabel="Period" value={period} options={options(PERIODS)} onChange={setPeriod} />
+    </>
+  )
+  const help = 'Cash and open positions together, marked to the market. A triangle on the line is a deposit or a withdrawal; neither counts as a result.'
+  if (!data) {
+    return (
+      <Part title="Equity" help={help} right={right}>
+        {error ? <LoadFailed what="your account balance" error={error} onRetry={refresh} /> : isLoading ? <div className={s.toCome}><Waiting kind="chart" /></div> : null}
+      </Part>
+    )
   }
 
-  const btn = (activeIt) => ({
-    padding: '4px 10px', fontSize: 12, fontWeight: 600, borderRadius: 6, cursor: 'pointer',
-    border: `1px solid ${activeIt ? 'transparent' : 'var(--border, #333)'}`,
-    background: activeIt ? 'color-mix(in srgb, var(--text) 14%, transparent)' : 'transparent',
-    boxShadow: activeIt ? 'inset 0 -2px 0 var(--ut-gold)' : 'none',
-    color: activeIt ? 'var(--text-bright)' : 'var(--text-muted)',
-  })
-
+  const value = data[active.field]
+  // The cash after today's fills when the server knows it, else the broker's last word.
+  const cash = effectiveBrokerCash(account)
+  const from = PERIODS.find(([k]) => k === period)[1].toLowerCase()
+  const reported = (data.equitySeries || []).length > 0
+  const now = account?.brokerBuyingPower != null || cash != null      // what the account has today, whatever the period holds
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 16,
-                  border: '1px solid var(--border, #333)', borderRadius: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-        <strong style={{ fontSize: 14 }}>
-          Performance
-          {data.estimated && (
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>
-              {' '}· includes estimated history
-            </span>
-          )}
-        </strong>
-        <div style={{ display: 'flex', gap: 4 }}>
-          {PERIODS.map((p) => (
-            <button key={p} type="button" onClick={() => setPeriod(p)} style={btn(period === p)}>{p}</button>
-          ))}
-        </div>
-      </div>
+    <Part title="Equity" help={help} hint={data.estimated ? 'Some of the history is estimated' : null} right={right}>
+      <LoadFailed what="your account balance" error={error} onRetry={refresh} stale />
+      {!reported && <Nothing>Your broker has not reported a value in this period.</Nothing>}
+      {(reported || now) && <Figures>
+        {reported && (active.money
+          ? <Figure label={`Result, ${from}`} value={moneySigned(value)} sign={value} money lead />
+          : <Figure label={`Return, ${from}`} value={share(value)} sign={value} lead />)}
+        {reported && !active.money && <Figure label="Result" value={moneySigned(data.dollarPnl)} sign={data.dollarPnl} money />}
+        {account?.brokerBuyingPower != null && <Figure label="Buying power" value={money(account.brokerBuyingPower)} money />}
+        {now && <Figure label="Margin used" value={money(cash < 0 ? -cash : 0)} money />}
+      </Figures>}
+      {reported && <div className={s.under}><Chart option={option} money height={270} label="Account balance" /></div>}
 
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {METRICS.map((m) => (
-          <button key={m.key} type="button" onClick={() => pickMetric(m.key)}
-                  aria-pressed={metric === m.key} style={btn(metric === m.key)}>
-            {m.label}
-          </button>
-        ))}
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-        <span style={{ fontSize: 30, fontWeight: 700, color: headColor }} data-private={active.kind === 'money' || undefined}>{headline}</span>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{active.label} · {period}</span>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 12 }}>
-        <Stat isPrivate label="$ P&L" value={moneySigned(data.dollarPnl)} tone={data.dollarPnl >= 0 ? 'pos' : 'neg'} />
-        <Stat isPrivate label="Net deposits" value={money(data.netDeposits)} />
-        <Stat isPrivate label="Net withdrawals" value={money(Math.abs(data.netWithdrawals || 0))} />
-        <Stat isPrivate label="Dividends" value={money(data.dividends)} />
-        <Stat isPrivate label="Interest" value={moneySigned(data.interest)} tone={data.interest < 0 ? 'neg' : undefined} />
-        <Stat isPrivate label="Fees" value={moneySigned(data.fees)} tone={data.fees < 0 ? 'neg' : undefined} />
-      </div>
-
-      {account && (account.brokerBuyingPower != null || brokerCash != null) && (
-        <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap',
-                      paddingTop: 4, borderTop: '1px solid var(--border, #2a2a2a)' }}>
-          {account.brokerBuyingPower != null && (
-            <Stat isPrivate label="Buying power" value={money(account.brokerBuyingPower)} />
-          )}
-          <Stat isPrivate
-            label="Margin used"
-            value={money(brokerCash < 0 ? -brokerCash : 0)}
-            tone={brokerCash < 0 ? 'neg' : undefined}
-          />
+      <button type="button" className={s.quiet} aria-expanded={open} onClick={() => { setOpen(!open); keep(TX_PREF_KEY, open ? '0' : '1') }}>
+        <UIcon name={open ? 'chevronDown' : 'chevronRight'} size={12} gold={false} />
+        Deposits, dividends and fees
+      </button>
+      {open && (
+        <div className={s.under}>
+          <Figures>
+            <Figure label="Net deposits" value={money(data.netDeposits)} money />
+            <Figure label="Net withdrawals" value={money(Math.abs(data.netWithdrawals || 0))} money />
+            <Figure label="Dividends" value={money(data.dividends)} money />
+            <Figure label="Interest" value={moneySigned(data.interest)} sign={data.interest} money />
+            <Figure label="Fees" value={moneySigned(data.fees)} sign={data.fees} money />
+          </Figures>
+          {flows.length > 0
+            ? <div className={s.under}><StatTable label={plural(flows.length, 'transaction')} columns={FLOWS} rows={flows.map((f, i) => ({ ...f, i }))} keyOf={(f) => f.i} /></div>
+            : <p className={s.foot}>No money moved in or out in this period.</p>}
         </div>
       )}
-
-      <div data-private-chart><ReactECharts option={option} style={{ height: 240 }} /></div>
-
-      <div>
-        {(data.flows || []).length === 0 ? (
-          <>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Transactions</div>
-            <div style={{ fontSize: 12, opacity: 0.6 }}>No cash flows in this period.</div>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={toggleTx}
-              aria-expanded={showTx}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6, width: '100%',
-                background: 'transparent', border: 'none', padding: '2px 0', cursor: 'pointer',
-                fontSize: 12, color: 'var(--text-muted)', textAlign: 'left',
-              }}
-            >
-              <svg
-                width="12" height="12" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" strokeWidth="2.5"
-                style={{ transform: showTx ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }}
-                aria-hidden="true"
-              >
-                <polyline points="9 6 15 12 9 18" />
-              </svg>
-              <span>Transactions ({data.flows.length})</span>
-            </button>
-            {showTx && (
-              <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse', marginTop: 6 }}>
-                <tbody>
-                  {data.flows.map((f, i) => (
-                    <tr key={i} style={{ borderTop: '1px solid var(--border, #2a2a2a)' }}>
-                      <td style={{ padding: '5px 8px', color: 'var(--text-muted)' }}>{f.date}</td>
-                      <td style={{ padding: '5px 8px', textTransform: 'capitalize' }}>{f.type}</td>
-                      <td data-private style={{ padding: '5px 8px', textAlign: 'right', color: f.amount >= 0 ? GREEN : RED }}>
-                        {moneySigned(f.amount)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+    </Part>
   )
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,15 +44,28 @@ describe('InboundEmailCard', () => {
         : json(200, { address: ADDR, createdAt: 'x', rotatedAt: null })))
     renderCard()
     expect(await screen.findByRole('textbox', { name: 'Your Notebook email address' })).toHaveValue(ADDR)
-    fireEvent.click(screen.getByRole('button', { name: 'Make a new address…' }))
-    expect(screen.getByText(/Your current address will stop working immediately/)).toBeInTheDocument()
-    // backing out changes nothing
-    fireEvent.click(screen.getByRole('button', { name: 'Keep this one' }))
-    expect(global.fetch).not.toHaveBeenCalledWith(URL, expect.objectContaining({ method: 'POST' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Make a new address…' }))
     fireEvent.click(screen.getByRole('button', { name: 'Make a new address' }))
+    let ask = await screen.findByRole('dialog', { name: 'Make a new address?' })
+    expect(within(ask).getByText(/Your current address will stop working immediately/)).toBeInTheDocument()
+    // backing out changes nothing
+    fireEvent.click(within(ask).getByRole('button', { name: 'Keep this one' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(global.fetch).not.toHaveBeenCalledWith(URL, expect.objectContaining({ method: 'POST' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new address' }))
+    ask = await screen.findByRole('dialog', { name: 'Make a new address?' })
+    fireEvent.click(within(ask).getByRole('button', { name: 'Make a new address' }))
     expect(await screen.findByText('New address made. The old one no longer works.')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Your Notebook email address' })).toHaveValue(NEW)
+  })
+
+  it('a new address that could not be made says that the old one still works', async () => {
+    global.fetch = vi.fn(async (url, init = {}) => (init.method === 'POST' ? json(500, { detail: 'boom' }) : json(200, { address: ADDR })))
+    renderCard()
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a new address' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Make a new address?' })).getByRole('button', { name: 'Make a new address' }))
+    expect(await screen.findByText('Could not make a new address. Yours still works. Try again.')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Your Notebook email address' })).toHaveValue(ADDR)
+    expect(screen.queryByText(/boom/)).toBeNull()
   })
 
   // ⛔ Wave 7 whole-branch fix (frontend M-1 / backend M-10): the address is minted on INTENT,
@@ -68,12 +81,12 @@ describe('InboundEmailCard', () => {
     renderCard()
     const create = await screen.findByRole('button', { name: 'Create my address' })
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Make a new address…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make a new address' })).not.toBeInTheDocument()
     expect(global.fetch).not.toHaveBeenCalledWith(URL, expect.objectContaining({ method: 'POST' }))
     fireEvent.click(create)
     expect(await screen.findByRole('textbox', { name: 'Your Notebook email address' })).toHaveValue(ADDR)
     expect(screen.queryByRole('button', { name: 'Create my address' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Make a new address…' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Make a new address' })).toBeInTheDocument()
     expect(global.fetch.mock.calls.filter(([, i]) => i?.method === 'POST')).toHaveLength(1)
   })
 
@@ -189,17 +202,15 @@ describe('InboundEmailCard', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
-  it('styles itself from its OWN stylesheet, which defines every class it uses', () => {
-    // Fix round 1, M-13: it borrowed PersonalApiCard.module.css, so a style
-    // change to one card moved the other.
-    const src = fs.readFileSync(path.join(HERE, 'InboundEmailCard.jsx'), 'utf8')
-    expect(src).toMatch(/from '\.\/InboundEmailCard\.module\.css'/)
-    expect(src).not.toMatch(/PersonalApiCard\.module\.css/)
-    const css = fs.readFileSync(path.join(HERE, 'InboundEmailCard.module.css'), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-    const used = [...new Set([...src.matchAll(/styles\.([A-Za-z0-9_]+)/g)].map(m => m[1]))]
-    expect(used.length).toBeGreaterThan(3)          // control: the scan found the classes
-    const missing = used.filter(c => !new RegExp(`\\.${c}\\b`).test(css))
-    expect(missing).toEqual([])
-  })
+  // The cards of Settings, Connections share one stylesheet, so they cannot drift apart; a class it does not define would
+  // leave a part of a card without any style and nothing would say so.
+  it.each(['InboundEmailCard', 'PersonalApiCard', 'SharingCard', 'BrowserCaptureCard', 'JournalStylesCard', 'BrokerConnectionsCard', 'connectors/ConnectedAppsCard', 'connectors/CopyRow'])(
+    '%s takes its look from connections.module.css, which defines every class it uses', (file) => {
+      const src = fs.readFileSync(path.join(HERE, `${file}.jsx`), 'utf8')
+      expect(src).toMatch(/import c from '\.\/(connectors\/)?connections\.module\.css'/)
+      const css = fs.readFileSync(path.join(HERE, 'connectors/connections.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+      const used = [...new Set([...src.matchAll(/\bc\.([A-Za-z0-9_]+)/g)].map(m => m[1]))]
+      expect(used.length).toBeGreaterThan(1)          // control: the scan found the classes
+      expect(used.filter(x => !new RegExp(`\\.${x}\\b`).test(css))).toEqual([])
+    })
 })

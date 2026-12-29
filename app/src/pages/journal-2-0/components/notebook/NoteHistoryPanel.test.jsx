@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import NoteHistoryPanel from './NoteHistoryPanel'
 import { useJ2NoteVersions, useJ2NoteVersion, restoreNoteVersion } from '../../hooks/useJ2NoteVersions'
 
@@ -80,6 +80,28 @@ describe('NoteHistoryPanel', () => {
     expect(screen.getByText(/couldn't load history/i)).toBeTruthy()
   })
 
+  it('a failed fetch can be asked for again', () => {
+    const refresh = vi.fn()
+    useJ2NoteVersions.mockReturnValue({ versions: [], isLoading: false, error: new Error('boom'), refresh })
+    useJ2NoteVersion.mockReturnValue({ version: null, isLoading: false })
+    render(<NoteHistoryPanel open noteId="n1" currentNote={CURRENT} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/boom/)).toBeNull()
+  })
+
+  it('a row names the note only where it was called something else then', () => {
+    useJ2NoteVersions.mockReturnValue(versionsList([
+      { id: 'v2', title: 'NVDA thesis', subtitle: null, createdAt: '2026-09-06T11:00:00Z' },
+      { id: 'v1', title: 'Its first name', subtitle: null, createdAt: '2026-09-05T11:00:00Z' },
+    ]))
+    useJ2NoteVersion.mockReturnValue({ version: null, isLoading: false })
+    render(<NoteHistoryPanel open noteId="n1" currentNote={{ ...CURRENT, title: 'NVDA thesis' }} onClose={() => {}} />)
+    const rows = within(screen.getByRole('list', { name: 'Earlier versions' })).getAllByRole('button')
+    expect(rows[0]).not.toHaveTextContent('NVDA thesis')
+    expect(rows[1]).toHaveTextContent('Its first name')
+  })
+
   it('lists versions newest-first and selects the newest by default, showing its preview', () => {
     useJ2NoteVersions.mockReturnValue(versionsList([
       { id: 'v2', title: 'Newer', subtitle: null, createdAt: '2026-09-06T11:00:00Z' },
@@ -106,10 +128,33 @@ describe('NoteHistoryPanel', () => {
       isLoading: false,
     })
     render(<NoteHistoryPanel open noteId="n1" currentNote={{ ...CURRENT, bodyPlain: 'new text here' }} onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: /what changed/i }))
+    fireEvent.click(screen.getByRole('tab', { name: 'What changed' }))
     const diff = screen.getByTestId('history-diff')
-    expect(diff.querySelector('del')).toBeTruthy()
-    expect(diff.querySelector('ins')).toBeTruthy()
+    const text = screen.getByText((_, el) => el.matches('p') && /text here$/.test(el.textContent), { selector: 'p' })
+    expect([...text.querySelectorAll('del')].map((d) => d.textContent.trim())).toEqual(['old'])
+    expect([...text.querySelectorAll('ins')].map((d) => d.textContent.trim())).toEqual(['new'])
+    // What each mark means is said in words above the text.
+    expect(diff).toHaveTextContent('Since then this was taken out and this was added.')
+  })
+
+  it('a long stretch without a change is shortened until the member asks for the whole note', () => {
+    const same = 'The market opened quietly and nothing in this long paragraph was edited at all. '.repeat(12)
+    useJ2NoteVersions.mockReturnValue(versionsList([
+      { id: 'v1', title: 'Older', subtitle: null, createdAt: '2026-09-05T11:00:00Z' },
+    ]))
+    useJ2NoteVersion.mockReturnValue({
+      version: { id: 'v1', title: 'Older', subtitle: null, bodyJson: { type: 'doc' }, bodyPlain: `${same}old end` },
+      isLoading: false,
+    })
+    render(<NoteHistoryPanel open noteId="n1" currentNote={{ ...CURRENT, bodyPlain: `${same}new end` }} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'What changed' }))
+    const diff = screen.getByTestId('history-diff')
+    expect(diff.textContent.length).toBeLessThan(same.length)
+    expect(diff.querySelector('p del').textContent.trim()).toBe('old')
+    fireEvent.click(screen.getByRole('button', { name: 'Show the whole note' }))
+    expect(diff.textContent.length).toBeGreaterThan(same.length)
+    fireEvent.click(screen.getByRole('button', { name: 'Only what changed' }))
+    expect(diff.textContent.length).toBeLessThan(same.length)
   })
 
   it('reports no text changes when the version matches the current note', () => {
@@ -121,7 +166,7 @@ describe('NoteHistoryPanel', () => {
       isLoading: false,
     })
     render(<NoteHistoryPanel open noteId="n1" currentNote={{ ...CURRENT, bodyPlain: 'identical text' }} onClose={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: /what changed/i }))
+    fireEvent.click(screen.getByRole('tab', { name: 'What changed' }))
     expect(screen.getByText(/no text changes/i)).toBeTruthy()
   })
 

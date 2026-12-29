@@ -2,7 +2,7 @@
 // S7 (audit 2026-11-05, one vocabulary): the copy these rails pin was renamed (styles -> templates, Adopt -> Use,
 // Community styles/gallery -> Template library, Active setups -> Setups); the rails follow the new words.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 
 /**
@@ -23,16 +23,20 @@ import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/note
 import { BUILTIN_NOTE_KINDS } from '../../lib/noteKinds'
 import { MAX_STYLE_NAME_CHARS } from '../../lib/journalStyles'
 import { contractBody } from '../../__fixtures__/contract'
+import { choices, choose, chosen } from '../../lib/testing/card.testkit'
 
 const LIST = { kinds: BUILTIN_NOTE_KINDS.map((k) => ({ ...k, builtin: true })), styles: [], blockKinds: [] }
 const NOTE = { id: 'n1', title: 'NVDA plan', kindId: 'trade_plan' }
-// Notebook simplify, Task 4: ONE "Save as template" entry; its form offers Plain (the default) or "Keep live blocks",
-// and choosing the second is this door. `openBlocks` is that walk: open the entry, choose "Keep live blocks".
+// Notebook simplify, Task 4: ONE "Save as template" entry; its form copies the text, or "Keep live blocks" is ticked,
+// and the tick is this door. `openBlocks` is that walk: open the entry, tick "Keep live blocks".
 const BTN = { name: 'Keep live blocks' }
 async function openBlocks() {
   fireEvent.click(screen.getByRole('button', { name: 'Save as template' }))
-  fireEvent.click(await screen.findByRole('button', BTN, { timeout: 5000 }))
+  fireEvent.click(await screen.findByRole('checkbox', BTN, { timeout: 5000 }))
 }
+/** The "Note type" field, once the list of kinds is there; `kindName('thesis')` is what it calls one. */
+const kindName = (id) => BUILTIN_NOTE_KINDS.find((k) => k.id === id).name
+const kindIs = (words) => waitFor(() => expect(chosen('Note type')).toBe(words))
 
 function renderMenu(props = {}) {
   return render(
@@ -59,8 +63,7 @@ describe('Save this note\'s setup as a style', () => {
     await openBlocks()
     const name = await screen.findByRole('textbox', { name: 'Template name' })
     expect(name).toHaveValue('NVDA plan')
-    const kind = await screen.findByRole('combobox', { name: 'Note type' })
-    await waitFor(() => expect(kind).toHaveValue('trade_plan'))
+    await kindIs(kindName('trade_plan'))
     fireEvent.change(name, { target: { value: 'My trade plan' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     expect(await screen.findByText('Saved as the template “My trade plan”.')).toBeInTheDocument()
@@ -76,34 +79,33 @@ describe('Save this note\'s setup as a style', () => {
     const save = async (note) => {
       renderMenu({ note })
       await openBlocks()
-      const kind = await screen.findByRole('combobox', { name: 'Note type' })
-      await waitFor(() => expect(kind.querySelectorAll('option').length).toBeGreaterThan(1))
-      return kind
+      await screen.findByRole('button', { name: /^Note type: / })
+      await waitFor(() => expect(choices('Note type').length).toBeGreaterThan(1))
     }
 
     it('the property wins over a stale column, and an unchanged default sends no kindId', async () => {
-      const kind = await save({ ...NOTE, kindId: 'trade_plan', propertiesJson: { 'builtin:note_kind': 'earnings' } })
-      expect(kind).toHaveValue('earnings')
+      await save({ ...NOTE, kindId: 'trade_plan', propertiesJson: { 'builtin:note_kind': 'earnings' } })
+      expect(chosen('Note type')).toBe(kindName('earnings'))
       fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
       await screen.findByText(/^Saved as the template/)
       expect(createJournalStyle).toHaveBeenCalledWith({ fromNoteId: 'n1', name: 'NVDA plan' }, { via: 'from_note' })
     })
 
     it('a kind the member picks instead IS sent', async () => {
-      const kind = await save({ ...NOTE, kindId: null, propertiesJson: { 'builtin:note_kind': 'earnings' } })
-      fireEvent.change(kind, { target: { value: 'thesis' } })
+      await save({ ...NOTE, kindId: null, propertiesJson: { 'builtin:note_kind': 'earnings' } })
+      choose('Note type', kindName('thesis'))
       fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
       await screen.findByText(/^Saved as the template/)
       expect(createJournalStyle).toHaveBeenCalledWith({ fromNoteId: 'n1', name: 'NVDA plan', kindId: 'thesis' }, { via: 'from_note' })
     })
 
     it('with no kind at all nothing is guessed: Save waits for a choice, then sends it', async () => {
-      const kind = await save({ id: 'n1', title: 'NVDA plan' })
-      expect(kind).toHaveValue('')
+      await save({ id: 'n1', title: 'NVDA plan' })
       // Simplify pass 2 (A4): the empty choice is worded with the field's own name.
-      expect(within(kind).getByRole('option', { name: 'Choose a note type' })).toHaveValue('')
+      expect(chosen('Note type')).toBe('Choose a note type')
+      expect(choices('Note type')).toEqual(['Choose a note type', ...BUILTIN_NOTE_KINDS.map((k) => k.name)])
       expect(screen.getByRole('button', { name: 'Save template' })).toBeDisabled()
-      fireEvent.change(kind, { target: { value: 'daily_prep' } })
+      choose('Note type', kindName('daily_prep'))
       expect(screen.getByRole('button', { name: 'Save template' })).not.toBeDisabled()
       fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
       await screen.findByText(/^Saved as the template/)
@@ -111,8 +113,8 @@ describe('Save this note\'s setup as a style', () => {
     })
 
     it('a default kind this app does not know is treated as none', async () => {
-      const kind = await save({ ...NOTE, kindId: 'gone_kind', propertiesJson: {} })
-      expect(kind).toHaveValue('')
+      await save({ ...NOTE, kindId: 'gone_kind', propertiesJson: {} })
+      expect(chosen('Note type')).toBe('Choose a note type')
       expect(screen.getByRole('button', { name: 'Save template' })).toBeDisabled()
     })
   })
@@ -219,7 +221,7 @@ describe('Save this note\'s setup as a style', () => {
     renderMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Save as template' }))
     expect(screen.getByRole('textbox', { name: 'Template name' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', BTN)).toBeNull()
+    expect(screen.queryByRole('checkbox', BTN)).toBeNull()
     expect(fetchJournalStyles).not.toHaveBeenCalled()
   })
 })

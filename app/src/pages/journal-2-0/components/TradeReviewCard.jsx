@@ -1,27 +1,31 @@
 /**
- * TradeReviewCard — Compass's post-mortem for one specific trade.
+ * What Compass wrote about one closed trade: the text, whether it helped, and in the "…" what else can be done with it
+ * (compass/CoachPiece.jsx). The page it stands on names it and says what failed (hooks/useTradeReview.js).
  *
  * Props:
  *   review: null | { id, body, feedback, created_at }
- *   isLoading: bool
- *   onFeedback?(value: 'helpful'|'unhelpful'): void
- *   onRegenerate?(): void
- *   onForget?(): void
+ *   fresh: it was written just now; only then is it read aloud, for a member who asked for that
+ *   isLoading: bool — a first review is being written, or this one again
+ *   onFeedback?(value: 'helpful'|'unhelpful'), onRegenerate?(), onForget?(): may answer a promise
  */
 import { useEffect, useRef, useContext } from 'react'
 import { VoiceContext } from '../../../context/VoiceContext'
-import UIcon from '../../../components/ui/UIcon'
-import { formatETFull } from '../../../utils/timeAgo'
+import Waiting from '../board/Waiting'
+import { CardMenuContext } from '../lib/cardMenu'
+import { plainWords } from '../lib/coachMarkdown'
+import CoachPiece from './compass/CoachPiece'
+import p from './analytics/parts.module.css'
 
+const NO_DRAFTS = { items: [], drafting: false, failed: null }
 
-export default function TradeReviewCard({ review, isLoading, onFeedback, onRegenerate, onForget }) {
+export default function TradeReviewCard({ review, fresh = false, isLoading, onFeedback, onRegenerate, onForget }) {
   // P5-J: when a fresh review lands AND proactive_speak is ON, speak it
   // through Compass. Localstorage-gated per review_id so revisits to
   // an already-heard review don't replay.
   const voice = useContext(VoiceContext)
   const spokenForRef = useRef(null)
   useEffect(() => {
-    if (!voice) return
+    if (!voice || !fresh) return
     if (!review?.id || !review?.body) return
     if (spokenForRef.current === review.id) return
     const lsKey = `compass.tradereview_spoken.${review.id}`
@@ -50,7 +54,7 @@ export default function TradeReviewCard({ review, isLoading, onFeedback, onRegen
             && voice.status !== 'idle'
             && voice.status !== 'error') return
 
-        const text = `Trade post-mortem. ${(review.body || '').slice(0, 2500)}`
+        const text = `Trade review. ${plainWords(review.body || '').slice(0, 2500)}`
         const ttsResp = await fetch('/api/voice/tts', {
           method: 'POST',
           credentials: 'include',
@@ -64,82 +68,26 @@ export default function TradeReviewCard({ review, isLoading, onFeedback, onRegen
         await voice.playWhenCurrent(_playGen, {
           url,
           trackId: `compass-tradereview-${review.id}`,
-          trackLabel: 'Compass — Trade post-mortem',
+          trackLabel: 'Compass: trade review',
         })
         try { localStorage.setItem(lsKey, '1') } catch { /* ignore */ }
       } catch { /* swallow */ }
     }
     run()
     return () => { cancelled = true }
-  }, [review?.id, review?.body, voice])
+  }, [review?.id, review?.body, voice, fresh])
 
-  if (isLoading) {
-    return (
-      <div style={cardStyle()}>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          <UIcon name="compass" size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Compass is writing the post-mortem…
-        </div>
-      </div>
-    )
+  if (!review) {
+    if (!isLoading) return null
+    return <div><p className={p.text}>Compass is writing the review…</p><Waiting kind="list" n={3} /></div>
   }
-  if (!review) return null
-  const fb = review.feedback
   return (
-    <article style={cardStyle()}>
-      <header style={{
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-        gap: 10, marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)',
-      }}>
-        <div style={{ fontSize: 11, color: 'var(--text-bright)' }}>
-          <UIcon name="compass" size={11} style={{ verticalAlign: '-2px', marginRight: 4 }} />Compass review
-          {review.created_at && (
-            <span style={{ color: 'var(--text-muted)', marginLeft: 6 }}>
-              · {formatETFull(review.created_at)}
-            </span>
-          )}
-        </div>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button type="button" aria-label="helpful"
-            onClick={() => onFeedback && onFeedback('helpful')}
-            style={chipStyle(fb === 'helpful', '#22c55e')}><UIcon name="thumbsUp" size={13} /></button>
-          <button type="button" aria-label="thumbs down"
-            onClick={() => onFeedback && onFeedback('unhelpful')}
-            style={chipStyle(fb === 'unhelpful', '#ef4444')}><UIcon name="thumbsDown" size={13} /></button>
-          <button type="button" onClick={() => onRegenerate && onRegenerate()} style={ghostBtn()}>Regen</button>
-          <button type="button" onClick={() => onForget && onForget()} style={ghostBtn()}>Forget</button>
-        </div>
-      </header>
-      <div style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-bright)', whiteSpace: 'pre-wrap' }}>
-        {review.body}
-      </div>
-    </article>
+    // A trade's window can be opened from a board's card: the "…" of that card is not this review's.
+    <CardMenuContext.Provider value={null}>
+      <CoachPiece
+        id={review.id} name="review" writtenAt={review.created_at} text={review.body} about="my review of this trade" drafts={NO_DRAFTS}
+        feedback={review.feedback} onFeedback={(v) => onFeedback?.(v)} onRegenerate={() => onRegenerate?.()} onForget={() => onForget?.()}
+      />
+    </CardMenuContext.Provider>
   )
-}
-
-function cardStyle() {
-  return {
-    background: 'var(--bg-elevated)',
-    border: '1px solid var(--border)',
-    borderRadius: 8,
-    padding: '10px 14px',
-    margin: '8px 0',
-  }
-}
-
-function chipStyle(active, color) {
-  return {
-    padding: '3px 8px', fontSize: 11,
-    background: active ? color : 'transparent',
-    color: active ? '#000' : 'var(--text-bright)',
-    border: `1px solid ${active ? color : 'var(--border)'}`,
-    borderRadius: 999, cursor: 'pointer',
-  }
-}
-
-function ghostBtn() {
-  return {
-    padding: '3px 8px', fontSize: 11,
-    background: 'transparent', color: 'var(--text-muted)',
-    border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer',
-  }
 }

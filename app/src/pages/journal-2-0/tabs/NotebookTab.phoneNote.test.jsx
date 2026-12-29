@@ -16,6 +16,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { cssPx } from '../lib/testing/cssPx'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 
@@ -441,6 +442,13 @@ describe('D-1 -- the phone rule (structural; d2_phone_measure.py is the verdict)
     expect(declaresProp(phone, HIDE, 'display', /^none$/)).toBe(true)
   })
 
+  it('at 390 px the list steps aside while the panel searches; not with a note open, and not where they stand side by side', () => {
+    const SEARCHING = '.wrap[data-panel-search]:not([data-note-open]) .main'
+    expect(declaresProp(phone, SEARCHING, 'display', /^none$/)).toBe(true)
+    expect(declaresProp(tablet, SEARCHING, 'display', /^none$/)).toBe(false)
+    expect(declaresProp(baseRules(CSS), SEARCHING, 'display', /^none$/)).toBe(false)
+  })
+
   it('at 390 px the back control shows, at a finger-sized height', () => {
     expect(declaresProp(phone, '.phoneBack', 'display', /^inline-flex$/)).toBe(true)
     // the finger floor is declared for every width (tapFloor.test.js), so the phone gets it too
@@ -504,13 +512,22 @@ describe('D-7 -- the phone rule (structural)', () => {
     expect(declaresProp(phone, '.sidebarToggle', 'display', /^none$/)).toBe(false)
   })
 
-  it('the toggle is a real 44px finger target at every width (base rule, never phone-only)', () => {
-    expect(declaresProp(base, '.sidebarToggle', 'width', /tap-min/)).toBe(true)
-    expect(declaresProp(base, '.sidebarToggle', 'height', /tap-min/)).toBe(true)
+  it('the toggle is a real 44px finger target on the whole touch tier (tablet too, never phone-only); a quiet 28px with a mouse', () => {
+    for (const w of [390, 820, 1024]) {
+      const touch = mediaBodiesAt(CSS, w).join('\n')
+      expect(declaresProp(touch, '.sidebarToggle', 'min-width', /tap-min/), `${w} width`).toBe(true)
+      expect(declaresProp(touch, '.sidebarToggle', 'min-height', /tap-min/), `${w} height`).toBe(true)
+    }
+    expect(declaresProp(base, '.sidebarToggle', 'width', /^28px$/)).toBe(true)
+    expect(declaresProp(base, '.sidebarToggle', 'height', /^28px$/)).toBe(true)
   })
 
-  it('the collapsed main column keeps clear of the FLOATING toggle on desktop', () => {
-    expect(declaresProp(base, '.wrap.collapsed .main', 'padding-left', /^62px$/)).toBe(true)
+  it('the collapsed main column keeps clear of the FLOATING toggle, by its size: 12 + 28 on desktop, 8 + 44 on a tablet', () => {
+    expect(declaresProp(base, '.sidebarToggle', 'left', /^12px$/)).toBe(true)
+    expect(declaresProp(base, '.wrap.collapsed .main', 'padding-left', { test: (v) => cssPx(v) === 52 })).toBe(true)
+    const tablet = mediaBodiesAt(CSS, 820).join('\n')
+    expect(declaresProp(tablet, '.sidebarToggle', 'left', /^8px$/)).toBe(true)
+    expect(declaresProp(tablet, '.wrap.collapsed .main', 'padding-left', /^60px$/)).toBe(true)
   })
 
   // Phone pass 2026-10-10: on a phone the toggle is a labelled button IN THE PAGE FLOW (static),

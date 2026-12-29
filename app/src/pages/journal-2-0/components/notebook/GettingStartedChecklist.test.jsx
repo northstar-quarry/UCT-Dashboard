@@ -79,7 +79,7 @@ function renderList(props = {}) {
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <MemoryRouter>
         <Subject hasAnyNotes={props.hasAnyNotes ?? false}
-          onCreateNote={onCreateNote} onAddSample={onAddSample} />
+          onCreateNote={onCreateNote} onAddSample={onAddSample} onImport={props.onImport ?? null} />
       </MemoryRouter>
     </SWRConfig>,
   )
@@ -101,6 +101,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** The one uncounted step says so in its own name (jsdom joins the two words; a browser puts a space there). */
+const SAMPLE_STEP = /^Open the sample notebook\s?Optional$/
+
 describe('when it shows', () => {
   it('first run: the title, the progress line and one action per step', async () => {
     renderList()
@@ -109,9 +112,8 @@ describe('when it shows', () => {
     expect(screen.getByRole('button', { name: 'Write your first note' })).toBeInTheDocument()
     // Final fix (C2): the template step opens the New note sheet (`#templates`), never the bare list it is drawn on.
     expect(screen.getByRole('link', { name: 'Start a note from a template' })).toHaveAttribute('href', '/journal/notebook?view=all#templates')
-    expect(screen.getByRole('button', { name: 'Open the sample notebook' })).toBeInTheDocument()
     // Final fix (A4): four steps over "0 of 3 done": the uncounted one says it is optional, and only that one.
-    expect(screen.getByRole('button', { name: 'Open the sample notebook' }).closest('li')).toHaveTextContent('Optional')
+    expect(screen.getByRole('button', { name: SAMPLE_STEP })).toBeInTheDocument()
     expect(screen.getAllByText('Optional')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Take the Notebook basics tour' })).toBeInTheDocument()
     // The dark capability's tour is not offered.
@@ -216,12 +218,25 @@ describe('a click opens the door; only the real action ticks the step', () => {
     let finish
     const onAddSample = vi.fn(() => new Promise((r) => { finish = r }))
     renderList({ onAddSample })
-    fireEvent.click(await screen.findByRole('button', { name: 'Open the sample notebook' }))
+    fireEvent.click(await screen.findByRole('button', { name: SAMPLE_STEP }))
     expect(onAddSample).toHaveBeenCalledTimes(1)
     expect(await screen.findByRole('button', { name: 'Adding the sample…' })).toBeDisabled()
     await act(async () => { finish() })
-    expect(await screen.findByRole('button', { name: 'Open the sample notebook' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: SAMPLE_STEP })).toBeEnabled()
     expect(prefWrites()).toEqual([])
+  })
+
+  it('"Import notes" under the steps opens the Notebook\'s own import; a list without that door does not name it', async () => {
+    const onImport = vi.fn()
+    const { unmount } = renderList({ onImport })
+    fireEvent.click(await screen.findByRole('button', { name: 'Import notes' }))
+    expect(onImport).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Your notes are in another app?', { exact: false })).toBeInTheDocument()
+    expect(prefWrites()).toEqual([])
+    unmount()
+    renderList()
+    await screen.findByRole('heading', { name: 'Get started' })
+    expect(screen.queryByText(/another app/)).toBeNull()
   })
 
   it('"Take the Notebook basics tour" opens the base tour through its own door', async () => {
@@ -344,9 +359,23 @@ describe('closing it -- ONE preference key, and D4', () => {
 })
 
 describe('the first-run stage: no surface stacks on another', () => {
-  it('the list never claims the stage (it would hold the Compass card back for good)', async () => {
+  it('the list holds the stage while it is on screen, and lets go when it is hidden (the Compass card waits for that)', async () => {
     renderList()
     await screen.findByRole('heading', { name: 'Get started' })
+    expect(isFirstRunStageHeld()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the get started list' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Get started' })).toBeNull())
+    expect(isFirstRunStageHeld()).toBe(false)
+  })
+
+  it('it lets go when the member leaves the page, and a list that never shows never claims it', async () => {
+    const { unmount } = renderList()
+    await screen.findByRole('heading', { name: 'Get started' })
+    unmount()
+    expect(isFirstRunStageHeld()).toBe(false)
+    server.prefs = { notebook_getting_started: JSON.stringify({ v: 1, state: 'dismissed', at: 'x' }) }
+    renderList()
+    await settle(40)
     expect(isFirstRunStageHeld()).toBe(false)
   })
 
@@ -386,7 +415,7 @@ describe('keyboard reach', () => {
     expect(order).toEqual([
       'Write your first note',
       'Start a note from a template',
-      'Open the sample notebook',
+      expect.stringMatching(SAMPLE_STEP),
       'Take the Notebook basics tour',
     ])
     await user.keyboard('{Home}')

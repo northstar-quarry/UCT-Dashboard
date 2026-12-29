@@ -7,6 +7,7 @@ import { render, screen, waitFor, act, fireEvent, cleanup } from '@testing-libra
 import { useRef, useState } from 'react'
 import { installFetch, Providers } from '../../a11y/fixtures'
 import NoteEditorPage, { useAutoGrow } from './NoteEditorPage'
+import { noteOption, optionGroups } from '../../lib/testing/note.testkit'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) {
@@ -88,16 +89,16 @@ describe('an open note offers the "Journal tools" door', () => {
     expect(journalToolsDoorMounted()).toBe(false)
   })
 
-  it('opened on a phone, the note ⋯ carries "Journal tools" after Find and Outline, and it opens the tools', async () => {
+  it('opened on a phone, the note\'s options carry "Trade journal tools" last among the tools, and it opens them', async () => {
     const { OPEN_JOURNAL_TOOLS_EVENT } = await import('../../lib/journalToolsDoor')
     const { MQ } = await import('../../../../styles/breakpoints')
     const real = window.matchMedia
     window.matchMedia = (q) => ({ matches: q === MQ.phone, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
     try {
       await renderEditor()
-      fireEvent.click(screen.getByRole('button', { name: /more note actions/i }))
       // Simplify pass 2 (A9): the row reads "Trade journal tools", the same words as the list's ⋯ row.
-      const item = await screen.findByRole('button', { name: /^Trade journal tools$/ })
+      expect(optionGroups().find((g) => g.name === 'Tools').rows.at(-1)).toBe('Trade journal tools')
+      const item = noteOption('Trade journal tools')
       expect(item).toHaveAttribute('data-journal-tools-door')
       let opened = 0
       const on = () => { opened += 1 }

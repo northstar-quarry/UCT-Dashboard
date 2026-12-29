@@ -63,7 +63,7 @@ describe('a day that was not read', () => {
   it('still loading: no box yet, and it says it is loading', async () => {
     answer = () => new Promise(() => {})
     open()
-    expect(await screen.findByRole('status', { name: "Loading this day's notes" })).toBeInTheDocument()
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading')
     expect(boxes()).toHaveLength(0)
   })
 

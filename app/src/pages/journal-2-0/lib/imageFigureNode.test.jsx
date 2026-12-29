@@ -3,18 +3,20 @@
 // find/replace, the word count and citation text, the paste rules of a title,
 // and the image's own bar through the React node view.
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import { Editor, generateJSON } from '@tiptap/core'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { closeHistory } from '@tiptap/pm/history'
 import { buildExtensions } from './tiptap'
 import {
-  addImageCaption, removeImageCaption, setImageAlign, deleteSelectedFigureImage,
+  addImageCaption, removeImageCaption, removeImage, setImageAlign, deleteSelectedFigureImage,
 } from './imageFigureNode'
 import { findMatchesInDoc } from './noteFind'
 import { noteStats } from './noteStats'
 import { citationText } from './askCitation'
+import { menuButton, menuRow, pressRow, rowNames } from './testing/card.testkit'
 
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => []
 if (!Range.prototype.getBoundingClientRect) Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -265,26 +267,63 @@ async function mountReact(content) {
 }
 const selectImage = (ed) => act(() => { ed.view.dispatch(ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, posOf(ed, 'image')))) })
 
-describe('the image\'s own bar (node view)', () => {
-  it('appears while the image is selected; aligns it; adds, then removes, a caption', async () => {
+describe('the image\'s own "…" (node view)', () => {
+  const IMAGE = { name: 'Options for this image' }
+  it('is there; aligns the image; adds, then removes, a caption', async () => {
     const ed = await mountReact([P('Before.'), IMG(), P('After.')])
+    // One button, and no bar of words over the picture.
     expect(screen.queryByRole('toolbar', { name: 'Image' })).toBeNull()
+    expect(menuButton(IMAGE)).toHaveAttribute('aria-haspopup', 'menu')
     selectImage(ed)
-    const bar = await screen.findByRole('toolbar', { name: 'Image' })
-    fireEvent.click(screen.getByRole('button', { name: 'Center the image' }))
+    expect(menuRow('Center the image', IMAGE)).toHaveAttribute('aria-checked', 'false')
+    pressRow('Center the image', IMAGE)
     expect(ed.state.doc.nodeAt(posOf(ed, 'image')).attrs.align).toBe('center')
     expect(document.querySelector('[data-uct-image]').getAttribute('data-align')).toBe('center')
     selectImage(ed)
-    expect(screen.getByRole('button', { name: 'Center the image' }).getAttribute('aria-pressed')).toBe('true')
+    expect(menuRow('Center the image', IMAGE)).toHaveAttribute('aria-checked', 'true')
     // a second press returns it to the default place
-    fireEvent.click(screen.getByRole('button', { name: 'Center the image' }))
+    pressRow('Center the image', IMAGE)
     expect(ed.state.doc.nodeAt(posOf(ed, 'image')).attrs.align).toBe(null)
     selectImage(ed)
-    fireEvent.click(screen.getByRole('button', { name: 'Add caption' }))
+    pressRow('Add caption', IMAGE)
     expect(top(ed)).toEqual(['paragraph:Before.', 'imageFigure:', 'paragraph:After.'])
     selectImage(ed)
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove caption' }))
+    await waitFor(() => expect(rowNames(IMAGE)).toContain('Remove caption'))
+    pressRow('Remove caption', IMAGE)
     expect(top(ed)).toEqual(['paragraph:Before.', 'image:', 'paragraph:After.'])
-    expect(bar).toBeTruthy()
+  })
+
+  it('Remove takes the picture out, keeps the words of its caption, and one undo brings both back', async () => {
+    const ed = await mountReact([P('Before.'), IMG(), P('After.')])
+    expect(rowNames(IMAGE).at(-1)).toBe('Remove')
+    pressRow('Remove', IMAGE)
+    expect(top(ed)).toEqual(['paragraph:Before.', 'paragraph:After.'])
+    act(() => { ed.commands.undo() })
+    expect(top(ed)).toEqual(['paragraph:Before.', 'image:', 'paragraph:After.'])
+    pressRow('Add caption', IMAGE)
+    act(() => { ed.commands.insertContent('The base') })
+    await waitFor(() => expect(rowNames(IMAGE)).toContain('Remove caption'))
+    act(() => { ed.view.dispatch(closeHistory(ed.state.tr)) })   // a moment passes after the typing
+    pressRow('Remove', IMAGE)
+    expect(top(ed)).toEqual(['paragraph:Before.', 'paragraph:The base', 'paragraph:After.'])
+    act(() => { ed.commands.undo() })
+    expect(top(ed)).toEqual(['paragraph:Before.', 'imageFigure:The base', 'paragraph:After.'])
+  })
+
+  it('a note that was only a picture is left with an empty line to write on', async () => {
+    const ed = mount([IMG()])
+    act(() => { expect(removeImage(ed, posOf(ed, 'image'))).toBe(true) })
+    expect(top(ed)).toEqual(['paragraph:'])
+  })
+
+  it('a picture with a caption keeps its place at the right, and says so in its menu', async () => {
+    const ed = await mountReact([P('Before.'), IMG(), P('After.')])
+    selectImage(ed)
+    const right = rowNames(IMAGE).find((n) => /right/i.test(n))
+    pressRow(right, IMAGE)
+    selectImage(ed)
+    pressRow('Add caption', IMAGE)
+    expect(ed.state.doc.nodeAt(posOf(ed, 'image')).attrs.align).toBe('right')
+    await waitFor(() => expect(menuRow(right, IMAGE)).toHaveAttribute('aria-checked', 'true'))
   })
 })

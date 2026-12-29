@@ -1,5 +1,6 @@
 /** Journal 2.0 — option strategies fetch hook (SWR). Account-scoped. */
 
+import { useMemo } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
 
@@ -9,10 +10,14 @@ const fetcher = (url) =>
     return r.json()
   })
 
+const NONE = []
+
 /**
  * Hook for fetching option strategies.
  * @param {object} [opts]
- * @param {'open'|'closed'|'expired'|'assigned'|'rolled'} [opts.status] - filter by status
+ * @param {'open'|'ended'|'closed'|'expired'|'assigned'|'rolled'} [opts.status] - filter by status. ⛔ 'closed' is only what was sold or
+ *   bought back; 'ended' is every one that is over, however it ended. The trade log asked for 'closed', so an option that expired was in
+ *   the calendar's day and not in the log (2026-12-28).
  * @param {string}  [opts.dateFrom] - YYYY-MM-DD inclusive
  * @param {string}  [opts.dateTo]   - YYYY-MM-DD inclusive
  */
@@ -20,7 +25,8 @@ export default function useJ2OptionStrategies(opts = {}) {
   const { accountId } = useJ2SelectedAccount()
   const params = new URLSearchParams()
   if (accountId) params.set('account_id', accountId)
-  if (opts.status) params.set('status', opts.status)
+  const ended = opts.status === 'ended'      // the server knows each way of ending by itself, not all of them together
+  if (opts.status && !ended) params.set('status', opts.status)
   if (opts.dateFrom) params.set('date_from', opts.dateFrom)
   if (opts.dateTo) params.set('date_to', opts.dateTo)
   const qs = params.toString()
@@ -35,8 +41,11 @@ export default function useJ2OptionStrategies(opts = {}) {
     shouldRetryOnError: false,
   })
 
+  const all = data?.strategies ?? NONE
+  const strategies = useMemo(() => (ended ? all.filter((s) => s.status !== 'open') : all), [ended, all])
+
   return {
-    strategies: data?.strategies ?? [],
+    strategies,
     isLoading,
     error,
     // the read failed and there is nothing to show (an earlier good read stays on screen through a failed refresh)

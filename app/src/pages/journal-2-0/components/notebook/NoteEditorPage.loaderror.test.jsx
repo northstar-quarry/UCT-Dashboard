@@ -66,9 +66,9 @@ describe('NoteEditorPage — note-load error state (P0-2 fix)', () => {
     expect(screen.queryByText(/HTTP 500/)).not.toBeInTheDocument()
   })
 
-  it('reassures the member their work is safe -- this is a connection problem, not data loss', async () => {
+  it('reassures the member their work is safe, and says what to do', async () => {
     await renderEditor()
-    expect(screen.getByText(/connection problem/i)).toBeInTheDocument()
+    expect(screen.getByText('Nothing in it was changed or lost. Check your connection and try again.')).toBeInTheDocument()
   })
 
   it('offers a retry action wired to refresh()', async () => {
@@ -86,12 +86,12 @@ describe('NoteEditorPage — note-load error state (P0-2 fix)', () => {
 
   it('offers safe back-navigation when showBack is true', async () => {
     await renderEditor({ showBack: true })
-    expect(screen.getByRole('button', { name: /notebook/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to your notes' })).toBeInTheDocument()
   })
 
   it('omits the back button when showBack is false (matches the real editor header\'s own convention)', async () => {
     await renderEditor({ showBack: false })
-    expect(screen.queryByRole('button', { name: /notebook/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Back to your notes' })).not.toBeInTheDocument()
     // Still never an infinite hang even without a back button -- the retry
     // action alone is enough, and NotebookTab's own persistent folder
     // sidebar (outside this component) remains the safe way out.

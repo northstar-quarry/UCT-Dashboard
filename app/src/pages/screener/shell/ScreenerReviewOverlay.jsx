@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import StockChart from '../../../components/StockChart'
-import useOwnChartLook from '../../../components/chart/pane/useOwnChartLook'
 import Sheet from '../../../components/mobile/Sheet'
 import UIcon from '../../../components/ui/UIcon'
+import ReviewChart from './ReviewChart'
 import styles from './ScannerShell.module.css'
 
 // ── ScreenerReviewOverlay — flip through the screened charts WITHOUT leaving ──
@@ -19,14 +18,13 @@ import styles from './ScannerShell.module.css'
 // Keyboard: Space / ↓ / → / j = next · ↑ / ← / k = prev · Esc = close (Sheet
 // owns Escape). Keys are ignored while focus is in a text field.
 //
-// ⭐ ONE StockChart instance, `sym` swapped per step (no `key`), so flipping is
-// instant — StockChart updates in place on a ticker change rather than
-// re-mounting. `backgroundWarm={false}` keeps a fast flip from firing the
-// all-timeframe warm chain (the same rule GridChartCell / ReviewFeedCard hold).
+// ⭐ The chart stays mounted across the steps (no `key`), and the next one is
+// drawn ahead of its key (ReviewChart.jsx). `backgroundWarm={false}` there keeps
+// a fast flip from firing the all-timeframe warm chain (the same rule
+// GridChartCell / ReviewFeedCard hold).
 export default function ScreenerReviewOverlay({ symbols = [], open, onClose, startIndex = 0 }) {
   const n = symbols.length
   const [i, setI] = useState(startIndex)
-  const ownLook = useOwnChartLook()
   // Re-anchor whenever the overlay (re)opens or the list changes under it.
   useEffect(() => {
     if (open) setI(Math.min(Math.max(startIndex, 0), Math.max(n - 1, 0)))
@@ -74,14 +72,7 @@ export default function ScreenerReviewOverlay({ symbols = [], open, onClose, sta
           </button>
         </div>
         <div className={styles.reviewChart}>
-          {/* (owner 2026-12-19) the member's main chart: look, indicators, settings (useOwnChartLook) */}
-          <StockChart {...ownLook.look} sym={sym} tf="D"
-            showDrawingTools={false} showSavedDrawings
-            hideReplay hidePatterns hideCompare hideCountdown disablePatterns
-            backgroundWarm={false} liveUpdates volumeSeparatePane
-            settingsOverride={ownLook.settingsOverride}
-            onSettingsPersist={ownLook.onSettingsPersist}
-            viewLockKey={null} />
+          <ReviewChart symbols={symbols} index={idx} />
         </div>
       </div>
     </Sheet>

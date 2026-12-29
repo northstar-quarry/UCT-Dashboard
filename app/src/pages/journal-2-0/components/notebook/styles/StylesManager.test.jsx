@@ -17,6 +17,7 @@ import { contract, contractBody } from '../../../__fixtures__/contract'
 import { __resetOfferApplied } from './offerApplied'
 import { friendlyError } from './styleErrors'
 import { FOCUSABLE_SELECTOR, isHiddenForFocus } from '../../../../../components/mobile/useFocusTrap'
+import { choicesOf, choose, chosen, optionsOffered, pressOption } from '../../../tabs/__tests__/menuDoors'
 
 const setPref = vi.fn()
 let prefsNow = {}
@@ -107,6 +108,7 @@ function installFetch(extra = []) {
     const hit = table.find(([m, re]) => m === method && re.test(path))
     let out = hit ? hit[2] : [404, { detail: 'Not found' }]
     if (typeof out === 'function') out = out(body)
+    if (typeof out?.then === 'function') return out.then((o) => ({ ok: true, status: 200, json: () => Promise.resolve(o) }))
     if (out === NETWORK) return Promise.reject(new TypeError('Failed to fetch'))
     if (out === CODE_BUG) return Promise.reject(new TypeError('Cannot read properties of undefined'))
     const [status, payload] = Array.isArray(out) && typeof out[0] === 'number' ? out : [200, out]
@@ -162,26 +164,49 @@ const edit = async (name = NAME) => {
   fireEvent.click(await screen.findByRole('button', { name: `Edit ${name}` }))
   return screen.findByRole('form', { name: `Edit template ${name}` })
 }
+/** One action of a row's "…" (a template's, a note type's), once the list is there. */
+const rowDoes = async (name, action) => {
+  await screen.findByRole('button', { name: `Options for ${name}` })
+  pressOption(name, action)
+}
+const del = () => rowDoes(NAME, 'Delete')
+const delKind = () => rowDoes(KIND_NAME, 'Delete')
+/** The list has arrived: the built-in templates are the last part of it. */
+const listed = () => screen.findByRole('heading', { name: 'Built-in templates', level: 3 })
+const sectionOf = async (name) => (await screen.findByRole('heading', { name, level: 3 })).closest('section')
+const goBack = () => fireEvent.click(screen.getByRole('button', { name: 'Back to your templates' }))
+const CHART_BLOCK = 'Chart of the note’s ticker'
 // Follow-up C: the Undo line names the template (and, with wave 11 on, says where it went).
 const DELETED_LINE = () => `Deleted “${NAME}”.`
 const alertText = async () => (await screen.findByRole('alert')).textContent
 
 describe('the Styles manager', () => {
-  it('lists styles under their kind with the Default badge and the version', async () => {
+  it('lists the member\'s own templates, then the built-in ones; a row says its note type and the default', async () => {
     open()
     await screen.findByRole('heading', { name: 'Manage templates' })
-    const trade = (await screen.findByRole('heading', { name: 'Trade plan', level: 3 })).closest('section')
-    const row = within(trade).getByText(NAME).closest('li')
-    expect(within(row).getByText('Default')).toBeInTheDocument()
-    expect(within(row).getByText(`v${MEMBER.version}`)).toBeInTheDocument()
-    // the built-in offers "Duplicate to edit", never Edit or Delete
-    const builtin = within(trade).getByText('Trade plan', { selector: 'span' }).closest('li')
-    expect(within(builtin).getByRole('button', { name: 'Duplicate Trade plan to edit' })).toBeInTheDocument()
-    expect(within(builtin).queryByRole('button', { name: /^Delete/ })).toBeNull()
-    expect(within(builtin).queryByRole('button', { name: /^Edit/ })).toBeNull()
+    const mine = await sectionOf('Your templates')
+    const row = within(mine).getByText(NAME).closest('li')
+    expect(within(row).getByRole('button', { name: `Edit ${NAME}` })).toHaveAccessibleDescription(/^Default for Trade plan/)
+    expect(row).not.toHaveTextContent(/\bv\d/)                                   // a version number tells a member nothing
+    const shipped = await sectionOf('Built-in templates')
+    expect(within(shipped).queryByText(NAME)).toBeNull()
+    expect(mine.compareDocumentPosition(shipped) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // the built-in is shown by a press and offers "Duplicate to edit", never Edit or Delete
+    const builtin = within(shipped).getByText('Trade plan', { selector: '[data-template-name]' }).closest('li')
+    expect(within(builtin).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Show Trade plan', 'Options for Trade plan'])
+    expect(optionsOffered('Trade plan')).toEqual(['Duplicate to edit', 'Set as default'])
     // the default row needs no "Set as default"
-    expect(within(row).queryByRole('button', { name: /as default/ })).toBeNull()
-    expect(within(builtin).getByRole('button', { name: 'Set Trade plan as default' })).toBeInTheDocument()
+    expect(optionsOffered(NAME)).toEqual(['Duplicate', 'Delete'])
+  })
+
+  it('a press on a built-in template shows it, and changes nothing', async () => {
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Trade plan' }))
+    expect(await screen.findByRole('dialog', { name: 'Trade plan' })).toBeInTheDocument()
+    await waitFor(() => expect(called('POST', /preview$/)).toHaveLength(1))
+    expect(called('POST', /preview$/)[0].body).toEqual({ styleId: 'builtin:trade_plan' })
+    expect(calls.filter((c) => c.method !== 'GET' && !/preview$|telemetry$/.test(c.path))).toEqual([])
+    expect(screen.queryByRole('form', { name: /template/ })).toBeNull()
   })
 
   // NVDA row 28 (2026-10-14, production, NVDA 2026.2): with focus on the Sheet panel itself, NVDA spoke
@@ -237,7 +262,7 @@ describe('the Styles manager', () => {
     )
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete ${NAME}` }))
+    await del()
     await screen.findByText(DELETED_LINE())
     await waitFor(() => expect(screen.queryByText(NAME)).toBeNull())
     expect(called('DELETE', MEMBER_END)).toHaveLength(1)
@@ -247,18 +272,18 @@ describe('the Styles manager', () => {
     fireEvent.click(undo)
     await waitFor(() => expect(called('POST', RESTORE_END)).toHaveLength(1))
     await screen.findByText('Template restored.')
-    // the row is back, with its Default badge, and focus is on it (not on <body>)
+    // the row is back, still the default, and focus is on it (not on <body>)
     const row = (await screen.findByText(NAME)).closest('li')
-    expect(within(row).getByText('Default')).toBeInTheDocument()
+    expect(row).toHaveTextContent('Default for Trade plan')
     await waitFor(() => expect(row.contains(document.activeElement)).toBe(true))
     expect(screen.queryByText(DELETED_LINE())).toBeNull()
   })
 
   it('the Undo line ends at the next action', async () => {
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete ${NAME}` }))
+    await del()
     await screen.findByText(DELETED_LINE())
-    fireEvent.click(await screen.findByRole('button', { name: 'Set Trade plan as default' }))
+    await rowDoes('Trade plan', 'Set as default')
     await waitFor(() => expect(screen.queryByText(DELETED_LINE())).toBeNull())
   })
 
@@ -276,7 +301,7 @@ describe('the Styles manager', () => {
     const list = await screen.findByRole('list', { name: 'Blocks in this template' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows.map((li) => li.textContent.replace(/\s+/g, ' ').trim())).toEqual([
-      'Widget', 'Routine · For the next trading day', 'Tracker · For the trading week',
+      'Widget', 'Routine For the next trading day', 'Tracker For the trading week',
     ].map((t) => expect.stringContaining(t)))
     expect(within(list).queryByText(/newer version/)).toBeNull()
     expect(within(rows[0]).getByRole('checkbox', { name: 'Use Widget' })).not.toBeDisabled()
@@ -375,7 +400,7 @@ describe('the Styles manager', () => {
     const future = within(list).getByText('A block from a newer version').closest('li')
     expect(within(future).getByRole('checkbox', { name: 'Use A block from a newer version' })).toBeDisabled()
 
-    fireEvent.change(screen.getByLabelText('Add a block'), { target: { value: 'chart' } })
+    choose('Add a block', CHART_BLOCK)
     const order = () => within(list).getAllByRole('listitem').map((li) => (li.textContent.includes('newer version') ? 'future' : 'chart'))
     expect(order()).toEqual(['future', 'chart'])
     // the first row can't move up, the last can't move down
@@ -401,7 +426,7 @@ describe('the Styles manager', () => {
       open()
       await edit()
       await screen.findByRole('list', { name: 'Blocks in this template' })
-      fireEvent.change(screen.getByLabelText('Add a block'), { target: { value: 'chart' } })          // [future, chart]
+      choose('Add a block', CHART_BLOCK)          // [future, chart]
     }
     const chartUp = () => screen.getByRole('button', { name: 'Move Chart of the note’s ticker up' })
     const chartDown = () => screen.getByRole('button', { name: 'Move Chart of the note’s ticker down' })
@@ -436,7 +461,7 @@ describe('the Styles manager', () => {
       open()
       await edit()
       await screen.findByRole('list', { name: 'Blocks in this template' })
-      fireEvent.change(screen.getByLabelText('Add a block'), { target: { value: 'chart' } })          // [a, b, chart]
+      choose('Add a block', CHART_BLOCK)          // [a, b, chart]
       fireEvent.click(chartUp())                                                                       // [a, chart, b]
       expect(chartUp()).not.toBeDisabled()
       expect(document.activeElement).toBe(chartUp())
@@ -483,20 +508,20 @@ describe('the Styles manager', () => {
     open()
     fireEvent.click(await screen.findByRole('button', { name: /New template/ }))
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Swing plan' } })
-    fireEvent.change(screen.getByLabelText('Note type'), { target: { value: 'thesis' } })
-    fireEvent.change(screen.getByLabelText('Add a block'), { target: { value: 'chart' } })
+    choose('Note type', 'Thesis')
+    choose('Add a block', CHART_BLOCK)
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     await waitFor(() => expect(called('POST', /journal-styles$/)).toHaveLength(1))
     const sent = called('POST', /journal-styles$/)[0].body
     expect(sent).toMatchObject({ name: 'Swing plan', kindId: 'thesis', outlineTemplateId: null, outlineBodyJson: null })
     expect(sent.blocks).toEqual([{ block: 'chart', enabled: true, settings: { tf: 'D' } }])
-    await screen.findByText('Saved Swing plan.')
+    await screen.findByText('Saved “Swing plan”.')
     // P5 Task 6: the style editor's create counts as style_created from the editor, and nothing else rides along.
     expect(called('POST', /^\/api\/j2\/telemetry$/).map((c) => c.body)).toEqual([{ event: 'style_created', props: { via: 'editor' } }])
   })
 
   it('P2 Tier 3 (R-T3-1): the mood check-in is offered in Add a block only while Tier 3 is on', async () => {
-    const offered = () => [...screen.getByLabelText('Add a block').options].map((o) => o.textContent)
+    const offered = () => choicesOf('Add a block')
     open()
     fireEvent.click(await screen.findByRole('button', { name: /New template/ }))
     await screen.findByLabelText('Name')
@@ -509,7 +534,7 @@ describe('the Styles manager', () => {
     fireEvent.click(await screen.findByRole('button', { name: /New template/ }))
     await screen.findByLabelText('Name')
     expect(offered()).toContain('Mood and focus check-in')
-    fireEvent.change(screen.getByLabelText('Add a block'), { target: { value: 'moodCheckIn' } })
+    choose('Add a block', 'Mood and focus check-in')
     expect(offered()).not.toContain('Mood and focus check-in')               // added: no longer addable
   })
 
@@ -522,13 +547,14 @@ describe('the Styles manager', () => {
     expect(called('POST', /journal-styles$/)).toHaveLength(0)
   })
 
-  it('property defaults: a select per user-set select property, Leave empty first, never Note type', async () => {
+  it('property defaults: a choice per user-set select property, Leave empty first, never Note type', async () => {
     open()
     await edit()
-    const sel = await screen.findByLabelText('Thesis status')
-    expect(within(sel).getAllByRole('option')[0]).toHaveTextContent('Leave empty')
-    expect(screen.queryByLabelText('Ticker')).toBeNull()
-    fireEvent.change(sel, { target: { value: 'watching' } })
+    await screen.findByRole('button', { name: 'Thesis status: Leave empty' })
+    expect(choicesOf('Thesis status')).toEqual(['Leave empty', 'Watching'])
+    expect(screen.queryByRole('button', { name: /^Ticker: / })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^Note type: / })).toHaveLength(1)        // the template's own, at the top
+    choose('Thesis status', 'Watching')
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     await waitFor(() => expect(called('PUT', MEMBER_END)).toHaveLength(1))
     // the member's other captured default (the real style carries one) is kept, the chosen one is added
@@ -548,7 +574,7 @@ describe('the Styles manager', () => {
 
   it('Duplicate to edit makes a member copy of a built-in and opens it', async () => {
     open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate Trade plan to edit' }))
+    await rowDoes('Trade plan', 'Duplicate to edit')
     await waitFor(() => expect(called('POST', /journal-styles$/)).toHaveLength(1))
     expect(called('POST', /journal-styles$/)[0].body).toMatchObject({ name: 'Trade plan copy', kindId: 'trade_plan' })
     await screen.findByRole('form', { name: 'Edit template Trade plan copy' })
@@ -562,7 +588,7 @@ describe('the Styles manager', () => {
       ['GET', MEMBER_URL, withMember({ name: long })])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Duplicate ${long}` }))
+    await rowDoes(long, 'Duplicate')
     await waitFor(() => expect(called('POST', /journal-styles$/)).toHaveLength(1))
     const sent = called('POST', /journal-styles$/)[0].body.name
     expect(sent.length).toBeLessThanOrEqual(80)
@@ -571,7 +597,7 @@ describe('the Styles manager', () => {
 
   it('Set as default calls the server', async () => {
     open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Set Trade plan as default' }))
+    await rowDoes('Trade plan', 'Set as default')
     await waitFor(() => expect(called('POST', /builtin%3Atrade_plan\/default$/)).toHaveLength(1))
   })
 })
@@ -618,7 +644,8 @@ describe('the outline is never rewritten behind the member’s back (data loss)'
 
   it('choosing "No outline" on a rich outline is a deliberate change and clears it', async () => {
     rich(); open(); await edit()
-    fireEvent.click(await screen.findByRole('radio', { name: 'No outline' }))
+    expect(chosen('Outline')).toBe('Write it here')
+    choose('Outline', 'No outline')
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     await waitFor(() => expect(called('PUT', MEMBER_END)).toHaveLength(1))
     expect(put()).toMatchObject({ outlineBodyJson: null, outlineTemplateId: null })
@@ -648,8 +675,8 @@ describe('the outline is never rewritten behind the member’s back (data loss)'
 
   it('the outline picker: a textarea outline is saved as a doc; a built-in outline can be copied in', async () => {
     open(); await edit()
-    fireEvent.click(await screen.findByRole('radio', { name: 'Write it here' }))
-    fireEvent.change(screen.getByLabelText('Start from a built-in outline'), { target: { value: 'daily-prep' } })
+    choose('Outline', 'Write it here')
+    choose('Start from a built-in outline', 'Daily Game Plan')
     expect(screen.getByLabelText('Outline text').value).toMatch(/^## /m)
     fireEvent.change(screen.getByLabelText('Outline text'), { target: { value: '## Setup\n{{block:chart}}\n## ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
@@ -661,7 +688,7 @@ describe('the outline is never rewritten behind the member’s back (data loss)'
 
   it('"One of my templates" with none chosen blocks Save with a sentence', async () => {
     open(); await edit()
-    fireEvent.click(await screen.findByRole('radio', { name: 'One of my templates' }))
+    choose('Outline', 'One of my templates')
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
     expect(await alertText()).toBe('Choose one of your templates, or pick another outline option.')
     expect(called('PUT', MEMBER_END)).toHaveLength(0)
@@ -699,10 +726,10 @@ describe('where the member is looking (phone and keyboard)', () => {
     open()
     await edit()
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
-    await screen.findByText(`Saved ${NAME}.`)
+    await screen.findByText(`Saved “${NAME}”.`)
     const opener = screen.getByRole('button', { name: `Edit ${NAME}` })
     await waitFor(() => expect(document.activeElement).toBe(opener))
-    expect(screen.getByText(`Saved ${NAME}.`).closest('[role="status"]')).not.toBeNull()
+    expect(screen.getByText(`Saved “${NAME}”.`).closest('[role="status"]')).not.toBeNull()
   })
 
   it('after Cancel, focus returns to the opener too', async () => {
@@ -743,7 +770,7 @@ describe('when the connection or the server fails', () => {
     routes.unshift(['DELETE', MEMBER_URL, NETWORK])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete ${NAME}` }))
+    await del()
     expect(await alertText()).toBe(OFFLINE)
   })
 
@@ -751,7 +778,7 @@ describe('when the connection or the server fails', () => {
     routes.unshift(['DELETE', MEMBER_URL, NO_BODY])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete ${NAME}` }))
+    await del()
     expect(await alertText()).toBe(SERVER_SIDE)
   })
 
@@ -761,7 +788,7 @@ describe('when the connection or the server fails', () => {
       routes.unshift(['DELETE', MEMBER_URL, NO_BODY])
       installFetch()
       open()
-      fireEvent.click(await screen.findByRole('button', { name: `Delete ${NAME}` }))
+      await del()
       expect(await alertText()).toBe(OFFLINE)
     } finally {
       Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
@@ -787,8 +814,10 @@ describe('when the connection or the server fails', () => {
     routes.unshift(['GET', /^\/api\/j2\/journal-styles$/, NETWORK])
     installFetch()
     open()
-    expect(await alertText()).toContain(OFFLINE)
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't reach the server to load your templates.")).toBeInTheDocument()
+    expect(called('GET', /journal-styles$/)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(called('GET', /journal-styles$/)).toHaveLength(2))
   })
 })
 
@@ -797,21 +826,31 @@ describe('kinds of note', () => {
     routes.unshift(['POST', /^\/api\/j2\/note-kinds$/, (b) => ({ kind: { ...OWN_KIND, name: b.name, icon: b.icon } })])
     installFetch()
     open()
-    const name = await screen.findByLabelText('New note type name')
+    // one line until it is asked for: the form is behind the button
+    const add = await screen.findByRole('button', { name: 'Add a note type' })
+    expect(screen.queryByLabelText('New note type name')).toBeNull()
+    fireEvent.click(add)
+    const name = screen.getByLabelText('New note type name')
+    expect(name).toHaveFocus()
     expect(name).toHaveAttribute('maxlength', '40')
     fireEvent.change(name, { target: { value: 'Earnings plays' } })
-    fireEvent.change(screen.getByLabelText('Icon'), { target: { value: 'bolt' } })
+    // the pictures, each by a plain name, never the code's own
+    const pictures = within(screen.getByRole('radiogroup', { name: 'Picture' })).getAllByRole('radio')
+    expect(pictures.map((r) => r.getAttribute('aria-label')).filter((n) => /[-_]|^[a-z]/.test(n))).toEqual([])
+    fireEvent.click(screen.getByRole('radio', { name: 'Lightning' }))
+    expect(screen.getByRole('radio', { name: 'Lightning' })).toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: 'Add note type' }))
     await waitFor(() => expect(called('POST', /note-kinds$/)).toHaveLength(1))
     expect(called('POST', /note-kinds$/)[0].body).toEqual({ name: 'Earnings plays', icon: 'bolt' })
     await screen.findByText('Note type added.')
+    expect(screen.queryByLabelText('New note type name')).toBeNull()                       // the form is put away
   })
 
   it('renames an own kind', async () => {
     routes.unshift(['PUT', OWN_KIND_URL, (b) => ({ kind: { ...contractBody('note-kinds.update').kind, ...b } })])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Rename ${KIND_NAME}` }))
+    await rowDoes(KIND_NAME, 'Rename')
     const input = screen.getByLabelText(`New name for ${KIND_NAME}`)
     expect(input).toHaveAttribute('maxlength', '40')
     fireEvent.change(input, { target: { value: 'My setups' } })
@@ -827,13 +866,13 @@ describe('kinds of note', () => {
     routes.unshift(['DELETE', OWN_KIND_URL, kindDeleted(0)])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
-    expect(await screen.findByText(`Delete the note type ${KIND_NAME}? Templates you deleted that used it are removed permanently.`)).toBeInTheDocument()
+    await delKind()
+    expect(await screen.findByText(`Delete the note type “${KIND_NAME}”? Templates you deleted that used it are removed permanently.`)).toBeInTheDocument()
     expect(called('DELETE', /note-kinds/)).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: `Keep note type ${KIND_NAME}` }))
     expect(called('DELETE', /note-kinds/)).toHaveLength(0)
-    expect(screen.queryByText(/Styles you deleted that used it/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: `Delete note type ${KIND_NAME}` }))
+    expect(screen.queryByText(/Templates you deleted that used it/)).toBeNull()
+    await delKind()
     fireEvent.click(await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` }))
     await waitFor(() => expect(called('DELETE', OWN_KIND_END)).toHaveLength(1))
     expect(confirmSpy).not.toHaveBeenCalled()                    // never window.confirm
@@ -845,7 +884,7 @@ describe('kinds of note', () => {
     routes.unshift(['DELETE', OWN_KIND_URL, [IN_USE._contract.status, IN_USE.body]])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
+    await delKind()
     fireEvent.click(await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` }))
     expect(await alertText()).toBe(sentence)
   })
@@ -854,7 +893,7 @@ describe('kinds of note', () => {
     routes.unshift(['DELETE', OWN_KIND_URL, kindDeleted(2)])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
+    await delKind()
     fireEvent.click(await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` }))
     await screen.findByText(/Note type deleted. 2 templates you had deleted for it were removed for good\./)
   })
@@ -864,7 +903,7 @@ describe('kinds of note', () => {
     routes.unshift(['DELETE', OWN_KIND_URL, KIND_DELETED])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
+    await delKind()
     fireEvent.click(await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` }))
     await screen.findByText('Note type deleted. 1 template you had deleted for it was removed for good.')
   })
@@ -874,7 +913,7 @@ describe('kinds of note', () => {
     routes.unshift(['DELETE', OWN_KIND_URL, KIND_DELETED_W11])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
+    await delKind()
     fireEvent.click(await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` }))
     await screen.findByText('Note type deleted.')
     expect(screen.queryByText(/removed for good/)).toBeNull()
@@ -882,9 +921,10 @@ describe('kinds of note', () => {
 
   it('built-in kinds have no Rename or Delete', async () => {
     open()
-    await screen.findByRole('heading', { name: 'Your note types' })
-    expect(screen.queryByRole('button', { name: 'Rename Trade plan' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Delete note type Trade plan' })).toBeNull()
+    const kinds = await sectionOf('Your note types')
+    expect(within(kinds).getAllByRole('listitem')).toHaveLength(1)                          // the member's own, and only it
+    expect(within(kinds).getByRole('button', { name: `Options for ${KIND_NAME}` })).toBeInTheDocument()
+    expect(within(kinds).queryByText('Trade plan')).toBeNull()
   })
 })
 
@@ -938,7 +978,7 @@ describe('the Research type mapping offer', () => {
     installFetch()
     prefsNow = { notebook_kind_mapping: 'dismissed' }
     open()
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
+    await listed()
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(screen.queryByText(/with a Research type/)).toBeNull()
   })
@@ -965,7 +1005,7 @@ describe('round 3: the applied offer outlives the Notebook route', () => {
     installFetch()
   }
   const noOffer = async () => {
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
+    await listed()
     await waitFor(() => expect(called('GET', /mapping-offer$/).length).toBeGreaterThan(0))
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(screen.queryByRole('button', { name: 'Set note types' })).toBeNull()
@@ -1026,41 +1066,41 @@ describe('round 3: unsaved editor changes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await screen.findByText(PROMPT)
     fireEvent.click(screen.getByRole('button', { name: 'Save template' }))
-    await screen.findByText('Saved Half done.')
+    await screen.findByText('Saved “Half done”.')
     expect(screen.queryByText(PROMPT)).toBeNull()
   })
 
-  it('opening another style over a dirty editor asks first; nothing is created until the answer', async () => {
+  it('the editor takes the list\'s place: nothing else can be opened, made or deleted over it', async () => {
+    open()
+    await edit()
+    expect(screen.queryByRole('button', { name: /^Options for|^Edit |^Show |New template/ })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Built-in templates' })).toBeNull()
+    goBack()
+    await listed()
+    expect(screen.getByRole('button', { name: `Options for ${NAME}` })).toBeInTheDocument()
+  })
+
+  it('the way back asks first over a dirty editor; nothing is saved until the answer', async () => {
     open()
     await edit()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Half done' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Trade plan to edit' }))
+    goBack()
     await screen.findByText(PROMPT)
-    expect(called('POST', /journal-styles$/)).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
     expect(screen.getByLabelText('Name').value).toBe('Half done')
-    expect(called('POST', /journal-styles$/)).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Trade plan to edit' }))
+    goBack()
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
-    await screen.findByRole('form', { name: 'Edit template Trade plan copy' })
-    expect(called('POST', /journal-styles$/)).toHaveLength(1)
+    await listed()
+    expect(screen.queryByRole('form', { name: /template/ })).toBeNull()
+    expect(called('PUT', MEMBER_END)).toHaveLength(0)
+    await waitFor(() => expect(screen.getByRole('button', { name: `Edit ${NAME}` })).toHaveFocus())
   })
 
-  it('New template over a dirty editor asks too; Discard goes where the member asked', async () => {
+  it('with nothing changed, the way back asks nothing', async () => {
     open()
     await edit()
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Half done' } })
-    fireEvent.click(screen.getByRole('button', { name: /New template/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
-    await screen.findByRole('form', { name: 'New template' })
-    expect(screen.getByLabelText('Name').value).toBe('')
-  })
-
-  it('with nothing changed, opening another style just opens it', async () => {
-    open()
-    await edit()
-    fireEvent.click(screen.getByRole('button', { name: /New template/ }))
-    await screen.findByRole('form', { name: 'New template' })
+    goBack()
+    await listed()
     expect(screen.queryByText(PROMPT)).toBeNull()
   })
 })
@@ -1071,7 +1111,7 @@ describe('round 3: "offline" only for a real network failure', () => {
     routes.unshift(['DELETE', MEMBER_URL, CODE_BUG])
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete ${NAME}` }))
+    await del()
     expect(await alertText()).toBe(SERVER_SIDE)
     expect(spy).toHaveBeenCalled()
     spy.mockRestore()
@@ -1091,17 +1131,17 @@ describe('round 3: the kind-delete confirm keeps focus', () => {
     installFetch()
   }
 
-  it('opening the confirm focuses its first button; Keep returns focus to that kind’s Delete', async () => {
+  it('the question puts the keyboard on the safe answer; Keep returns it to that kind’s "…"', async () => {
     kindRoutes(TWO)
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
-    const yes = await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` })
-    await waitFor(() => expect(document.activeElement).toBe(yes))
-    fireEvent.click(screen.getByRole('button', { name: `Keep note type ${KIND_NAME}` }))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `Delete note type ${KIND_NAME}` })))
+    await delKind()
+    const keep = await screen.findByRole('button', { name: `Keep note type ${KIND_NAME}` })
+    await waitFor(() => expect(document.activeElement).toBe(keep))
+    fireEvent.click(keep)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `Options for ${KIND_NAME}` })))
   })
 
-  it('after a delete, focus goes to the next kind row (its first button)', async () => {
+  it('after a delete, focus goes to the next kind row (its "…")', async () => {
     let gone = false
     routes.unshift(
       ['GET', /^\/api\/j2\/journal-styles$/, () => (gone ? { ...TWO, kinds: TWO.kinds.filter((k) => k.id !== OWN_KIND.id) } : TWO)],
@@ -1109,12 +1149,12 @@ describe('round 3: the kind-delete confirm keeps focus', () => {
     )
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
+    await delKind()
     fireEvent.click(await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` }))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `Rename ${OTHER_OWN_KIND.name}` })))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `Options for ${OTHER_OWN_KIND.name}` })))
   })
 
-  it('deleting the last own kind sends focus to the add-kind field', async () => {
+  it('deleting the last own kind sends focus to "Add a note type"', async () => {
     let gone = false
     routes.unshift(
       ['GET', /^\/api\/j2\/journal-styles$/, () => (gone ? { ...LIST, kinds: LIST.kinds.filter((k) => k.id !== OWN_KIND.id) } : LIST)],
@@ -1122,19 +1162,19 @@ describe('round 3: the kind-delete confirm keeps focus', () => {
     )
     installFetch()
     open()
-    fireEvent.click(await screen.findByRole('button', { name: `Delete note type ${KIND_NAME}` }))
+    await delKind()
     fireEvent.click(await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` }))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('New note type name')))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add a note type' })))
   })
 })
 
 describe('round 3: the status bar leaves no gap when it has nothing to say', () => {
   it('is marked empty until there is something to say, then is not', async () => {
     open()
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
+    await listed()
     const bar = screen.getByRole('status').parentElement
     expect(bar).toHaveAttribute('data-empty')
-    fireEvent.click(screen.getByRole('button', { name: `Delete ${NAME}` }))
+    await del()
     await screen.findByText(DELETED_LINE())
     expect(bar).not.toHaveAttribute('data-empty')
   })
@@ -1143,40 +1183,43 @@ describe('round 3: the status bar leaves no gap when it has nothing to say', () 
 describe('round 4: Discard really discards, even when the same editor is reopened', () => {
   const PROMPT = 'Discard your unsaved changes to this template?'
 
-  it('Edit A over a dirty A: Discard shows the stored values, nothing is dirty, Close asks nothing', async () => {
+  it('Edit A again after a dirty A: the stored values, nothing is dirty, Close asks nothing', async () => {
     const onClose = vi.fn()
     open({ onClose })
     await edit()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Typed over it' } })
-    fireEvent.click(screen.getByRole('button', { name: `Edit ${NAME}` }))
+    goBack()
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
-    await waitFor(() => expect(screen.getByLabelText('Name').value).toBe(NAME))
+    await edit()
+    expect(screen.getByLabelText('Name').value).toBe(NAME)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByText(PROMPT)).toBeNull()
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('New template over a dirty New style: Discard gives a blank form again', async () => {
+  it('New template again after a dirty new one: a blank form', async () => {
     open()
     fireEvent.click(await screen.findByRole('button', { name: /New template/ }))
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Half a draft' } })
-    fireEvent.click(screen.getByRole('button', { name: /New template/ }))
+    goBack()
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
-    await waitFor(() => expect(screen.getByLabelText('Name').value).toBe(''))
+    fireEvent.click(await screen.findByRole('button', { name: /New template/ }))
+    expect((await screen.findByLabelText('Name')).value).toBe('')
   })
 })
 
-describe('round 4: deleting the open style', () => {
-  it('clears a discard prompt that was waiting on it', async () => {
+describe('round 4: a second press on Delete', () => {
+  it('sends one delete, however fast the presses come', async () => {
+    let release
+    const gate = new Promise((r) => { release = r })
+    routes.unshift(['DELETE', MEMBER_URL, async () => { await gate; return DELETED }])
+    installFetch()
     open()
-    await edit()
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Half done' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    await screen.findByText('Discard your unsaved changes to this template?')
-    fireEvent.click(screen.getByRole('button', { name: `Delete ${NAME}` }))
+    await del()
+    await del()
+    release()
     await screen.findByText(DELETED_LINE())
-    expect(screen.queryByText('Discard your unsaved changes to this template?')).toBeNull()
-    expect(screen.queryByRole('form', { name: /Edit template/ })).toBeNull()
+    expect(called('DELETE', MEMBER_END)).toHaveLength(1)
   })
 })
 
@@ -1186,7 +1229,7 @@ describe('round 4: a bug of ours is logged once, not on every render', () => {
     routes.unshift(['GET', /^\/api\/j2\/journal-styles$/, CODE_BUG])
     installFetch()
     const view = open()
-    expect(await alertText()).toContain(SERVER_SIDE)
+    expect(await screen.findByText(/^Couldn't .*load your templates\.$/)).toBeInTheDocument()
     for (let i = 0; i < 3; i += 1) view.rerender(tree())
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(spy.mock.calls.filter(([m]) => String(m).includes('journal styles'))).toHaveLength(1)

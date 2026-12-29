@@ -1,8 +1,7 @@
-// Wave 10 lane DR-C (design finding D-4): the gallery's search box, category
-// chips, and the "Preview before you use it" flow -- for both a built-in
-// template and a member's own. None of this replaces the existing card
-// click/Enter/Space behaviour (TemplatePicker.gallery.test.jsx covers that,
-// unmodified, on the default unfiltered view); this file covers what's NEW.
+// Wave 10 lane DR-C (design finding D-4): the New note window's search field, its
+// groups, and the "Preview before you use it" flow -- for both a ready-made
+// template and a member's own. The rows' own click/Enter/Space behaviour is in
+// TemplatePicker.gallery.test.jsx, on the unfiltered window.
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest'
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
@@ -30,7 +29,7 @@ function renderPicker(props = {}) {
 const search = () => screen.getByRole('searchbox', { name: 'Search templates' })
 const allCardKeys = () => [...document.querySelectorAll('[data-template-key]')].map((el) => el.getAttribute('data-template-key'))
 
-describe('D-4 -- the search box filters the built-in catalog', () => {
+describe('D-4 -- the search field filters the ready-made templates', () => {
   it('typing a word from a description narrows to the templates that match it, by name', () => {
     renderPicker()
     const target = getTemplate('options-trade-plan')
@@ -48,9 +47,7 @@ describe('D-4 -- the search box filters the built-in catalog', () => {
   it('Blank note stays offered even while a search is narrow', () => {
     renderPicker()
     fireEvent.change(search(), { target: { value: 'mistake log' } })
-    // the card's accessible name also carries its description span, so this is
-    // a prefix match (same convention TemplatePicker.gallery.test.jsx uses).
-    expect(screen.getByRole('button', { name: /^Blank note/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Blank note' })).toBeInTheDocument()
   })
 
   it('a query matching nothing says so, and shows no cards (non-vacuity: the catalog really has no such word)', () => {
@@ -71,7 +68,7 @@ describe('D-4 -- the search box filters the built-in catalog', () => {
     expect(allCardKeys().length).toBe(TEMPLATES.length)
   })
 
-  it('also filters "Your templates" by name, leaving the daily line and Manage untouched', async () => {
+  it('also filters "Your templates" by name; Manage waits while it does', async () => {
     global.fetch = vi.fn(async () => ({
       ok: true,
       json: async () => ({ templates: [
@@ -84,46 +81,84 @@ describe('D-4 -- the search box filters the built-in catalog', () => {
     fireEvent.change(search(), { target: { value: 'risk' } })
     expect(screen.queryByRole('button', { name: 'Morning plan' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Risk audit' })).toBeInTheDocument()
-    // the daily line (follow-up C: the control moved to Manage templates; the picker keeps its link) stays, search
-    // or not, and so does Manage
-    expect(screen.getByText(/^Daily notes start from: A blank page\./)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Change what daily notes start from' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Manage your plain templates' })).toBeNull()
+    // none of them: the whole group is left out, its heading too
+    fireEvent.change(search(), { target: { value: 'mistake log' } })
+    expect(screen.queryByRole('heading', { name: 'Your templates' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByRole('button', { name: 'Morning plan' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Manage your plain templates' })).toBeInTheDocument()
   })
 })
 
-describe('D-4 -- category chips browse by family', () => {
-  it('every family from the catalog has a chip, plus All', () => {
+describe('D-4 -- the ready-made templates stand in their families', () => {
+  const families = () => FAMILIES.map((f) => f.label).filter((label) => screen.queryByRole('group', { name: label }))
+
+  it('every family from the catalog is a group, and a search keeps only those it finds something in', () => {
     renderPicker()
-    const group = screen.getByRole('group', { name: 'Filter templates by category' })
-    expect(within(group).getByRole('button', { name: 'All' })).toBeInTheDocument()
-    for (const fam of FAMILIES) expect(within(group).getByRole('button', { name: fam.label })).toBeInTheDocument()
+    expect(families()).toEqual(FAMILIES.map((f) => f.label))
+    fireEvent.change(search(), { target: { value: 'tilt' } })
+    const holding = new Set(TEMPLATES.filter((t) => [t.label, t.description, t.when, ...(t.tags || [])].join(' ').toLowerCase().includes('tilt'))
+      .map((t) => FAMILIES.find((f) => f.key === t.family).label))
+    expect(holding.size).toBeGreaterThan(0)
+    expect(holding.size).toBeLessThan(FAMILIES.length)                       // non-vacuity: the search drops some
+    expect(families()).toEqual(FAMILIES.map((f) => f.label).filter((l) => holding.has(l)))
   })
 
-  it('picking a family shows only that family\'s cards', () => {
-    renderPicker()
-    const mind = FAMILIES.find((f) => f.key === 'mind')
-    fireEvent.click(screen.getByRole('button', { name: mind.label }))
-    const mindKeys = TEMPLATES.filter((t) => t.family === 'mind').map((t) => t.key)
-    expect(allCardKeys().sort()).toEqual(mindKeys.sort())
-    expect(screen.getByRole('button', { name: mind.label })).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  it('"All" restores every family', () => {
-    renderPicker()
-    const mind = FAMILIES.find((f) => f.key === 'mind')
-    fireEvent.click(screen.getByRole('button', { name: mind.label }))
-    fireEvent.click(screen.getByRole('button', { name: 'All' }))
-    expect(allCardKeys().length).toBe(TEMPLATES.length)
-  })
-
-  it('"Your templates" narrows to the member section alone', async () => {
-    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ templates: [{ id: 't1', name: 'Morning plan', title: '', createdAt: '1' }] }) }))
-    renderPicker({ onPickMember: vi.fn() })
-    await screen.findByRole('button', { name: 'Morning plan' })
-    fireEvent.click(screen.getByRole('button', { name: 'Your templates' }))
+  it('with the note types above them they wait behind one row; that row or a search opens them', () => {
+    const Kinds = () => <p>note types</p>
+    renderPicker({ kindSection: <Kinds /> })
+    const fold = () => screen.getByRole('button', { name: 'Ready-made templates' })
+    expect(fold()).toHaveAttribute('aria-expanded', 'false')
+    expect(fold()).toHaveTextContent(String(TEMPLATES.length))
     expect(allCardKeys()).toEqual([])
-    expect(screen.getByRole('button', { name: 'Morning plan' })).toBeInTheDocument()
+    fireEvent.click(fold())
+    expect(fold()).toHaveAttribute('aria-expanded', 'true')
+    expect(allCardKeys()).toHaveLength(TEMPLATES.length)
+    fireEvent.click(fold())
+    expect(allCardKeys()).toEqual([])
+    fireEvent.change(search(), { target: { value: 'mistake log' } })
+    expect(allCardKeys()).toEqual(['mistake-log'])
+    expect(screen.queryByRole('button', { name: 'Ready-made templates' })).toBeNull()
+  })
+})
+
+describe('the other ways to start', () => {
+  const doors = () => ({ onVoice: vi.fn(), onCanvas: vi.fn(), onImport: vi.fn(), onReview: vi.fn() })
+  const ways = () => screen.queryByRole('region', { name: 'Other ways to start' })
+  const names = () => within(ways()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+
+  it('are one group of rows, only those the host has a door for', () => {
+    renderPicker({ starts: doors() })
+    expect(names()).toEqual(['Voice note', 'Trade-plan canvas', 'Import notes', 'Draft a review', 'Document a setup'])
+  })
+
+  it('without a door only the setup page is left', () => {
+    renderPicker()
+    expect(names()).toEqual(['Document a setup'])
+  })
+
+  it('Draft a review opens its three periods under it, and one of them runs the host\'s door', () => {
+    const starts = doors()
+    renderPicker({ starts })
+    const row = screen.getByRole('button', { name: 'Draft a review' })
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+    expect(names()).toHaveLength(5)
+    fireEvent.click(row)
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    const periods = names().slice(4, -1)
+    expect(periods).toHaveLength(3)
+    fireEvent.click(screen.getByRole('button', { name: periods[1] }))
+    expect(starts.onReview).toHaveBeenCalledTimes(1)
+    expect(starts.onReview).toHaveBeenCalledWith('weekly')
+  })
+
+  it('a search finds them by their words, and leaves the group out when it finds none', () => {
+    renderPicker({ starts: doors() })
+    fireEvent.change(search(), { target: { value: 'obsidian' } })
+    expect(names()).toEqual(['Import notes'])
+    fireEvent.change(search(), { target: { value: 'mistake log' } })
+    expect(ways()).toBeNull()
   })
 })
 
@@ -139,7 +174,7 @@ describe('D-4 -- preview a built-in template before using it', () => {
     expect(dialog.textContent).not.toContain('{"type"')
   })
 
-  it('"Use this template" hands onPick the SAME catalog object the card itself would, then closes', async () => {
+  it('"Use" hands onPick the SAME catalog object the row itself would, then closes', async () => {
     const { onPick } = renderPicker()
     const tpl = getTemplate('weekly-review')
     fireEvent.click(screen.getByRole('button', { name: `Preview ${tpl.label}` }))
@@ -162,12 +197,11 @@ describe('D-4 -- preview a built-in template before using it', () => {
     expect(document.activeElement).toBe(opener)
   })
 
-  it('Cancel closes without ever calling onPick', async () => {
+  it('its × closes without ever calling onPick', async () => {
     const { onPick } = renderPicker()
     const tpl = getTemplate('risk-checklist')
     fireEvent.click(screen.getByRole('button', { name: `Preview ${tpl.label}` }))
-    await screen.findByRole('dialog', { name: tpl.label })
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: tpl.label })).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(onPick).not.toHaveBeenCalled()
   })
@@ -204,7 +238,7 @@ describe('D-4 -- preview a member template before using it', () => {
     expect(global.fetch).toHaveBeenCalledWith('/api/j2/note-templates/t1', expect.anything())
   })
 
-  it('"Use this template" calls the picker\'s own onPickMember with the summary (same door as the card)', async () => {
+  it('"Use" calls the window\'s own onPickMember with the summary (same door as the row)', async () => {
     const onPickMember = vi.fn()
     renderPicker({ onPickMember })
     await screen.findByRole('button', { name: 'Morning plan' })
@@ -215,7 +249,7 @@ describe('D-4 -- preview a member template before using it', () => {
     expect(onPickMember).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', name: 'Morning plan' }))
   })
 
-  it('a failed read says so, in words, and disables "Use this template"', async () => {
+  it('a failed read says so, in our own words, and disables "Use"', async () => {
     global.fetch = vi.fn(async (url) => {
       const u = String(url)
       if (u === '/api/j2/note-templates') return { ok: true, json: async () => ({ templates }) }
@@ -225,7 +259,8 @@ describe('D-4 -- preview a member template before using it', () => {
     await screen.findByRole('button', { name: 'Morning plan' })
     fireEvent.click(screen.getByRole('button', { name: 'Preview Morning plan' }))
     const dialog = await screen.findByRole('dialog', { name: 'Morning plan' })
-    await within(dialog).findByRole('alert')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent("Couldn't load this template.")
+    expect(dialog).not.toHaveTextContent(/500|request failed/)
     expect(within(dialog).getByRole('button', { name: 'Use' })).toBeDisabled()
   })
 })

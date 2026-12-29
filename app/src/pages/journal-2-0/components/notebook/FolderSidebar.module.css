@@ -1,11 +1,13 @@
+/* The Notebook's folder panel. Every row is one full line with the same three parts: a 20 px gutter (the arrow or
+   the row's small picture), the name, and the number or the "…" at the end. All names start at one edge. */
 .sidebar {
   width: 100%;
   height: 100%;
-  padding: 16px 12px;
+  padding: 12px 8px 24px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 /* Wave 13 lane 13Q-3: "Skip to folder navigation" -- same H14-safe recipe as every other skip
    link in this feature (NotebookTab.module.css .skipLink, Layout.module.css .skipLink):
@@ -19,11 +21,11 @@
   top: 8px;
   left: 8px;
   z-index: 50;
-  padding: 8px 14px;
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-elevated);
-  color: var(--text-bright);
-  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--set-raised);
+  color: var(--set-bright);
+  font-size: var(--text-md);
   font-weight: 600;
   text-decoration: none;
   transform: translateY(-200%);
@@ -34,7 +36,7 @@
   transform: none;
   opacity: 1;
   pointer-events: auto;
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
 }
 @media (max-width: 1024px) {
@@ -42,61 +44,66 @@
     min-height: var(--tap-min);
   }
 }
-.section { display: flex; flex-direction: column; gap: 2px; }
-/* Notebook simplify, Task 2: the "More" and "Tags" folds. The button is the fold's label (the old Tags
-   heading's type) with a chevron; closed, the fold draws no rows at all. A fold held open (its row is the
-   list on screen) says so with aria-disabled and does nothing when pressed. */
+.section { display: flex; flex-direction: column; }
+.foldBody { display: flex; flex-direction: column; gap: 2px; }
+
+/* A fold's head: its label is the button, with the arrow in the gutter; one small action may stand at its end. A fold
+   held open (its row is the list on screen) says so with aria-disabled and does nothing when pressed. */
+.foldHead { display: flex; align-items: center; min-height: 28px; }
 .foldBtn {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 4px 8px 4px 4px;
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 8px 0 0;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--set-faint);
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-sm);
+  font-weight: 600;
   letter-spacing: normal;
   text-align: left;
   text-transform: none;
   transition: color var(--duration-fast) var(--ease-out);
 }
-.foldBtn:hover { color: var(--text-bright); }
+.foldBtn:hover { color: var(--set-bright); }
 .foldBtn[aria-disabled='true'] { cursor: default; }
-.foldBtn[aria-disabled='true']:hover { color: var(--text-muted); }
-.foldBody { display: flex; flex-direction: column; gap: 2px; }
-/* Wave B: Favorites/Recents section header — same type as the folds' labels,
-   inline with its leading UIcon, sitting beside a .disclosureBtn. */
-.sectionHeaderLabel {
+.foldBtn[aria-disabled='true']:hover { color: var(--set-faint); }
+.foldAction,
+.rowOptions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  text-transform: none;
-  letter-spacing: normal;
-  color: var(--text-muted);
-  padding: 3px 0;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--set-faint);
+  cursor: pointer;
 }
+.foldAction { margin-right: 4px; }
+.foldAction:hover,
+.rowOptions:hover { color: var(--set-bright); background: var(--set-soft-hi); }
 
-/* ── Header toolbar: collapse + Folders/Search mode switch ─────────────────── */
+/* ── Header: hide the panel, and what it shows (folders or search) ─────────── */
 .sbHeader {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: -16px -12px 0; /* span the panel's top + side edges */
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--border);
+  gap: 4px;
+  margin: -12px -8px 0; /* span the panel's top and side edges */
+  padding: 8px;
+  border-bottom: 1px solid var(--set-line);
 }
-.sbHeaderModes {
-  display: flex;
-  gap: 2px;
-  margin-left: 4px;
-  padding-left: 6px;
-  border-left: 1px solid var(--border);
-}
+.sbHeaderModes { display: flex; gap: 2px; margin-left: auto; }
 .sbHeaderBtn {
   width: 28px;
   height: 28px;
@@ -105,36 +112,38 @@
   justify-content: center;
   padding: 0;
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   border-radius: var(--radius-md);
-  color: var(--text-muted);
+  color: var(--set-faint);
   cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+  transition: color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
-.sbHeaderBtn:hover { color: var(--text-bright); background: var(--bg-hover); }
-.sbHeaderBtnActive { color: var(--text-bright); background: color-mix(in srgb, var(--text) 14%, transparent); box-shadow: inset 0 -2px 0 var(--ut-gold); }
+.sbHeaderBtn:hover { color: var(--set-bright); background: var(--set-soft); }
+.sbHeaderBtnActive { color: var(--set-bright); background: var(--set-soft-hi); }
 
 /* ── Search view (replaces the tree when Search mode is active) ────────────── */
 .searchView { display: flex; flex-direction: column; gap: 8px; }
 .searchInputWrap { position: relative; display: flex; align-items: center; }
 .searchInputIcon {
   position: absolute;
-  left: 9px;
+  left: 8px;
   display: inline-flex;
-  color: var(--text-muted);
+  color: var(--set-faint);
   pointer-events: none;
 }
 .searchInputIcon svg { width: 14px; height: 14px; }
 .searchInput {
   width: 100%;
-  padding: 8px 28px 8px 30px;
-  background: var(--bg-surface);
+  min-height: 32px;
+  padding: 4px calc(var(--space-xl) + var(--space-xs));
+  background: var(--set-well);
   border: 1px solid var(--field-edge);
-  border-radius: 7px;
-  color: var(--text-bright);
-  font-size: 13px;
+  border-radius: var(--radius-md);
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-md);
 }
-.searchInput:focus { outline: none; border-color: var(--ut-gold); }
+.searchInput:focus { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .searchClear {
   position: absolute;
   right: 34px;
@@ -143,15 +152,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   background: transparent;
   border: none;
-  color: var(--text-muted);
+  color: var(--set-faint);
   cursor: pointer;
   border-radius: var(--radius-sm);
-  font-size: 16px;
-  line-height: 1;
 }
-.searchClear:hover { color: var(--text-bright); }
+.searchClear:hover { color: var(--set-bright); }
 /* Wave 4 Slice 1/3: filter toggle + panel. Collapsed by default.
    Wave 10 follow-up F5: 24 px, not 22 (axe target-size, WCAG 2.5.8, in all three
    themes). And the clear (x) no longer shares its spot: both sat at `right: 6px`, so
@@ -165,14 +173,26 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   background: transparent;
   border: none;
-  color: var(--text-muted);
+  color: var(--set-faint);
   cursor: pointer;
   border-radius: var(--radius-sm);
 }
-.searchFilterToggle:hover { color: var(--text-bright); }
-.searchFilterToggleActive { color: var(--ut-gold); }
+.searchFilterToggle:hover,
+.searchFilterToggle[aria-expanded='true'] { color: var(--set-bright); }
+/* a small dot says a filter is on */
+.searchFilterToggleActive::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--ut-gold);
+}
 /* .searchInput's right padding makes room for BOTH the clear (×) button and
    this toggle, whichever combination is visible at once. Its floor is not this
    comment's arithmetic: targetFloors.test.js ("the input keeps its text clear of
@@ -180,107 +200,111 @@
    if either moves past this value, which is that floor (58) plus 4 px of air. */
 .searchInput { padding-right: 62px; }
 .searchFilters {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 8px;
-  align-items: flex-end;
-  padding: 8px 4px 4px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 4px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--set-line);
 }
 .searchFilterField {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 11px;
-  color: var(--text-muted);
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-base);
+  color: var(--set-dim);
 }
-.searchFilterField input, .searchFilterField select {
-  background: var(--bg-surface);
+.searchFilterField input {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  background: var(--set-well);
   border: 1px solid var(--field-edge);
-  border-radius: 6px;
-  color: var(--text-bright);
-  font-size: 12px;
-  padding: 4px 6px;
-  width: 118px;
+  border-radius: var(--radius-md);
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-base);
 }
-.searchFilterField select { cursor: pointer; }
-.searchFilterField input:focus, .searchFilterField select:focus {
-  outline: none; border-color: var(--ut-gold);
-}
+.searchFilterField input:focus { outline: 2px solid var(--set-ring); outline-offset: -1px; }
+.searchFilterField .searchFilterChoice { width: 100%; justify-content: space-between; }
 .searchFilterClear {
+  justify-self: start;
+  min-height: 24px;
+  padding: 0 8px;
+  margin-left: calc(var(--space-3xl) + var(--space-xs));
   background: transparent;
   border: none;
-  color: var(--text-muted);
-  font-size: 11px;
+  border-radius: var(--radius-md);
+  color: var(--set-dim);
+  font: inherit;
+  font-size: var(--text-base);
   cursor: pointer;
-  padding: 4px 2px;
-  text-decoration: underline;
 }
-.searchFilterClear:hover { color: var(--text-bright); }
+.searchFilterClear:hover { color: var(--set-bright); background: var(--set-soft); }
 .searchCount {
-  font-size: 11px;
+  font-size: var(--text-sm);
   text-transform: none;
   letter-spacing: normal;
-  color: var(--text-muted);
-  padding: 2px 4px 4px;
+  color: var(--set-faint);
+  padding: 4px 8px;
 }
 .searchResults { display: flex; flex-direction: column; gap: 2px; }
 /* Wave 10 (R-5): the fused "Best matches" list sits above the sections and is
    set off from them; each row's first line says what kind of hit it is. */
 .bestMatches {
-  padding-bottom: 6px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--set-line);
 }
 .bestKind {
-  font-size: 9px;
-  line-height: 12px;
+  font-size: var(--text-sm);
+  line-height: 16px;
   letter-spacing: normal;
   text-transform: none;
-  color: var(--text-muted);
+  color: var(--set-faint);
 }
 .searchLoadMoreBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 6px;
-  background: transparent;
-  color: var(--text-bright);
-  border: 1px solid var(--border);
-  padding: 6px 12px;
+  align-self: center;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: none;
   border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--set-dim);
   cursor: pointer;
-  font-size: 12px;
+  font: inherit;
+  font-size: var(--text-base);
   font-weight: 600;
   /* Base-rule floor (not scoped to a phone-only media query) — this repo's
      `tapFloor.test.js` fails a finger target declared only under 640px; the
      touch tier here is <=1024px, not <=640px. */
   min-height: var(--tap-min, 44px);
 }
-.searchLoadMoreBtn:hover { background: var(--bg-hover); border-color: var(--border-accent); }
-.searchLoadMoreBtn:disabled { opacity: 0.6; cursor: default; }
+.searchLoadMoreBtn:hover:not(:disabled) { color: var(--set-bright); background: var(--set-soft); }
+.searchLoadMoreBtn:disabled { color: var(--set-faint); cursor: default; }
 .searchResultRow {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   width: 100%;
   text-align: left;
-  padding: 7px 10px;
+  padding: 4px 8px;
   border: none;
   background: transparent;
-  color: var(--text-bright);
+  color: var(--set-text);
+  font: inherit;
   border-radius: var(--radius-md);
   cursor: pointer;
 }
-.searchResultRow:hover { background: var(--bg-hover); }
-.searchResultRow .noteIcon { margin-top: 2px; opacity: 0.75; flex: 0 0 auto; }
-.searchResultBody { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-.searchResultTitle { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.searchResultRow:hover { background: var(--set-soft); color: var(--set-bright); }
+.searchResultRow.rowActive { background: var(--set-soft-hi); }
+.searchResultRow > svg { flex: 0 0 auto; margin-top: 2px; color: var(--set-faint); }
+.searchResultBody { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.searchResultTitle { font-size: var(--text-md); font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .searchResultSnippet {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 16px;
+  color: var(--set-faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -288,37 +312,36 @@
 /* Wave P2 §21: the scanned-text chip.
    ⛔ QUIET ON PURPOSE. It is a provenance note, not a warning badge — the hit
    is a perfectly good result and must not read as degraded. Muted, small,
-   no colour of its own beyond the border, and it never takes width from the
-   title: `flex: 0 0 auto` inside a row whose title already ellipsises. */
+   no colour of its own, and it never takes width from the title:
+   `flex: 0 0 auto` inside a row whose title already ellipsises. */
 .scannedChip {
   flex: 0 0 auto;
-  margin-left: 6px;
+  margin-left: 4px;
   padding: 0 4px;
-  font-size: 9px;
-  line-height: 14px;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 16px;
   letter-spacing: normal;
   text-transform: none;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  vertical-align: 1px;
+  color: var(--set-dim);
+  background: var(--set-soft);
+  border-radius: var(--radius-sm);
 }
 /* Wave 4 Slice 2: the query-aware match highlight -- the "why this result"
    explanation itself, per the design doc's own framing. */
 .searchResultSnippet mark, .searchResultTitle mark {
-  background: rgba(220, 187, 94, 0.22);
-  color: var(--ut-gold);
-  border-radius: 2px;
-  padding: 0 1px;
+  background: transparent;
+  color: var(--set-bright);
+  font-weight: 700;
 }
 /* Wave O6: the decision line on a thesis-review result -- the outcome the
    member chose and when. Distinct from .searchResultSnippet above because it
    is NOT an excerpt of their prose: it is the structured record beside it, and
    styling the two identically would read as more of the same sentence. */
 .searchResultMeta {
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--set-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -326,408 +349,290 @@
 /* Wave 4 Slice 2: the tag/ticker-only match explanation -- shown ONLY when
    there is no snippet to render (never both at once). */
 .searchResultReason {
-  font-size: 11px;
-  color: var(--text-muted);
-  opacity: 0.85;
+  font-size: var(--text-sm);
+  line-height: 16px;
+  color: var(--set-faint);
 }
 .searchHint, .searchEmpty {
-  font-size: 12px;
-  color: var(--text-muted);
-  padding: 12px 6px;
+  font-size: var(--text-base);
+  color: var(--set-faint);
+  padding: 8px;
   line-height: 1.5;
 }
 /* Audit 2026-11-05, spec S4 (B18): the meaning index's "{n} are waiting" line under an empty search. */
 .searchEmptyHint {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
 }
-.row {
+/* One line of the panel. The line carries the fill, so the arrow, the name and the "…" read as one thing. */
+.rowWrap {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 6px 10px;
-  border: none;
-  background: transparent;
-  color: var(--text-bright);
-  cursor: pointer;
+  min-height: 28px;
   border-radius: var(--radius-md);
-  font-size: 13px;
-  text-align: left;
-  /* VIS-6 (issue 23): the sidebar rows (All notes, Today, each folder) had no transition at all. */
-  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
-.row:hover { background: var(--bg-hover); }
-.rowActive { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text-bright); box-shadow: inset 2px 0 0 var(--ut-gold); }
-.count { font-size: 11px; color: var(--text-muted); }
-.addBtn {
-  margin-top: 4px;
-  background: transparent;
-  border: 1px dashed var(--border);
-  color: var(--text-muted);
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-size: 12px;
-  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-}
-.addBtn:hover { border-color: var(--border-accent); color: var(--text-bright); }
-.editInput {
-  width: 100%;
-  background: var(--bg-surface);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-md);
-  padding: 5px 8px;
-  color: var(--text-bright);
-  font-size: 13px;
-}
-.folderItem { display: flex; flex-direction: column; }
-.rowWrap { display: flex; align-items: center; gap: 2px; }
-.rowWrap .row { flex: 1; min-width: 0; }
-/* Wave 8 (8A, browser check): 24px, not 18 -- WCAG 2.2 target size (2.5.8).
-   axe in a real browser measured the 18px chevron with 22px of safe space to
-   its neighbours; jsdom has no boxes and could not. The spacer follows the
-   control so leaf rows stay aligned (see the touch-tier note below), and the
-   indent guide's offset in FolderSidebar.jsx moved by the same 3px. */
-.disclosureBtn,
-.disclosureSpacer {
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.disclosureBtn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-radius: 3px;
-  padding: 0;
-}
-.disclosureBtn:hover { color: var(--text-bright); background: var(--bg-hover); }
-.chevron { transform: rotate(-90deg); transition: transform var(--duration-fast) var(--ease-out); }
-.chevronOpen { transform: rotate(0deg); }
-.childrenList { display: flex; flex-direction: column; gap: 2px; position: relative; }
-/* Obsidian-style vertical indent guide: a faint line down the left of an
-   expanded folder's children, positioned at this level's indent. */
-.childrenList::before {
+.rowWrap:hover,
+.rowWrap[data-menu-open] { background: var(--set-soft); }
+.lineActive,
+.lineActive:hover { background: var(--set-soft-hi); }
+/* gold says "here": a short straight bar at the start of the line */
+.lineActive::before {
   content: '';
   position: absolute;
-  left: var(--guide-x, 10px);
-  top: 0;
-  bottom: 2px;
-  width: 1px;
-  background: var(--border);
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--ut-gold);
 }
+.row,
 .noteRow {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  padding: 5px 10px;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px 0 0;
   border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
   border-radius: var(--radius-md);
-  font-size: 12px;
+  background: transparent;
+  color: var(--set-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease-out);
+}
+/* A note's button is its whole line, the empty start of it included: a press there opens the note, and the joystick's marker
+   goes round the line, not through it. */
+.noteRow { flex: 1; min-width: 0; gap: 0; color: var(--set-dim); font-weight: 400; }
+.row:hover,
+.noteRow:hover,
+.rowActive { color: var(--set-bright); }
+.rowWrap .row { flex: 1; min-width: 0; }
+.rowName,
+.noteTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { flex: 0 0 auto; font-size: var(--text-sm); font-weight: 400; color: var(--set-faint); font-variant-numeric: tabular-nums; }
+/* A row's "…" stands where its number stands: it takes the number's place on hover and while the row holds the
+   keyboard; on touch, where nothing hovers, both are drawn side by side. */
+.rowOptions {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.rowWrap:hover > .rowOptions,
+.rowWrap:focus-within > .rowOptions,
+.rowWrap[data-menu-open] > .rowOptions,
+.folderItem[role='treeitem']:focus-visible > .folderRow > .rowOptions,
+.rowOptions:focus-visible { opacity: 1; }
+.hasOptions:hover .row,
+.hasOptions:focus-within .row,
+.hasOptions[data-menu-open] .row { padding-right: 32px; }
+.hasOptions:hover .count,
+.hasOptions:focus-within .count,
+.hasOptions[data-menu-open] .count { visibility: hidden; }
+.addBtn {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px 0 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--set-dim);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-md);
   text-align: left;
 }
-.noteRow:hover { background: var(--bg-hover); color: var(--text-bright); }
-/* Wave B: search-results loading skeleton, replacing the plain "Searching…"
-   text on the one high-frequency structural load in this panel. */
-.searchResultsSkeleton { display: flex; flex-direction: column; gap: 12px; padding: 8px 10px; }
-.searchResultSkeletonRow { display: flex; flex-direction: column; gap: 6px; }
-.noteIcon { flex: 0 0 auto; opacity: 0.75; }
-.noteTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actions { display: flex; gap: 4px; opacity: 0; transition: opacity var(--duration-fast) var(--ease-out); margin-left: auto; }
-.row:hover .actions { opacity: 1; }
-/* ⚰️ `.viewRow` (the saved-view rows' hover/focus reveal) left with the rows: Notebook simplify Task 2 moved
-   the saved views into the View menu (SavedViewsMenuGroup.module.css). */
-/* Wave 8 (8A, A2): a FOLDER row's Rename / Add subfolder / Delete are real
-   buttons beside the row button now (they were spans nested inside it), so
-   the row wrapper reveals them -- on hover and on keyboard focus. */
-.folderRow:hover .actions,
-.folderRow:focus-within .actions { opacity: 1; }
-.iconBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 6px;
-  /* Wave 10 follow-up F5 (D-6): a folder row's Rename / Add subfolder / Delete /
-     Publish measured 20-23 px wide at 1200 -- under WCAG 2.5.8's 24. A floor only;
-     the touch tier's 44 px rules below come later and win there. */
-  min-width: 24px;
-  min-height: 24px;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-radius: var(--radius-sm); /* VIS-6: 3 px snapped to the 4 px token */
-  transition: color var(--duration-fast) var(--ease-out);
-  /* a <button> as well as a <span>: no native chrome */
-  border: none;
-  background: transparent;
-  font: inherit;
-}
-.iconBtn:hover { color: var(--danger-ink); }
-.iconBtnAdd:hover { color: var(--text-bright); }
-.addForm { display: flex; padding: 0 6px; }
-.tagFilterInput {
-  width: 100%;
-  margin: 0 0 4px;
-  padding: 6px 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--field-edge);
-  border-radius: 7px;
-  color: var(--text-bright);
-  font-size: 12px;
-}
-.tagFilterInput:focus { outline: none; border-color: var(--ut-gold); }
-
-/* Wave 6 fix round 1, I4 — the tag tree's rename affordance (item 8, client
-   side). `.renameTagBtn` mirrors `.iconBtn`'s look; the panel is its own
-   small block below the row, since it carries a preview sentence + input +
-   two buttons, not a single swapped label the way a folder rename does. */
-.renameTagBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 4px;
-  margin-left: 2px;
-  /* Wave 10 follow-up F5 (D-6): the pencil measured 20x12 at 1200 -- under WCAG
-     2.5.8's 24. A floor only: the row beside it is ~28 px tall, so a 24 px button
-     fits inside it and nothing moves (the button draws no box of its own). The
-     touch tier's 44 px rule below comes later and wins there. */
-  min-width: 24px;
-  min-height: 24px;
-  color: var(--text-muted);
-  cursor: pointer;
-  border: none;
-  background: transparent;
-  border-radius: 3px;
-  flex: 0 0 auto;
-}
-.renameTagBtn:hover { color: var(--text-bright); }
-/* Notebook simplify, Task 2: the pencil was on every tag row all the time. It shows on the row's hover and
-   whenever the row holds keyboard focus (the tag list's Right arrow lands on it, so it is never an invisible
-   Tab stop); on touch, which has no hover, it is always shown (the touch tier and `hover: none` below). */
-.renameTagBtn { opacity: 0; transition: opacity var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out); }
-.rowWrap:hover > .renameTagBtn,
-.rowWrap:focus-within > .renameTagBtn,
-.renameTagBtn:focus-visible { opacity: 1; }
-.tagRenamePanel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 4px 10px 10px;
-}
-.tagRenamePreview {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.4;
-}
+.addBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+.emptyLine { margin: 0; padding: 4px 8px 4px calc(var(--space-xl) + var(--space-xs)); color: var(--set-faint); font-size: var(--text-base); line-height: 1.4; }
+.editInput,
+.tagFilterInput,
 .tagRenameInput {
   width: 100%;
-  padding: 6px 10px;
-  background: var(--bg-surface);
+  min-height: 28px;
+  padding: 4px 8px;
+  background: var(--set-well);
   border: 1px solid var(--field-edge);
-  border-radius: 7px;
-  color: var(--text-bright);
-  font-size: 12px;
-}
-/* Wave 8 (8A): the field is gold-bordered at rest, so the border cannot
-   also be the focus cue -- a ring outside it is. */
-.tagRenameInput:focus { outline: none; box-shadow: 0 0 0 2px var(--ut-gold); }
-.tagRenameActionBtn {
-  align-self: flex-start;
-  margin-right: 6px;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 4px 10px;
   border-radius: var(--radius-md);
+  color: var(--set-bright);
+  font: inherit;
+  font-size: var(--text-md);
+}
+.tagFilterInput { margin: 0 0 4px; }
+.editInput:focus,
+.tagFilterInput:focus,
+.tagRenameInput:focus { outline: 2px solid var(--set-ring); outline-offset: -1px; }
+.folderItem { display: flex; flex-direction: column; }
+/* The gutter: 20 px for the arrow, a row's picture, or nothing, with 4 px on each side. The arrow's own box takes 2 px
+   of that air on each side, so its target is 24 x 24 (WCAG 2.5.8) while the names stay on one edge. */
+.disclosureBtn,
+.disclosureSpacer {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 24px;
+  margin: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--set-faint);
+}
+.disclosureBtn {
+  width: 24px;
+  margin: 0 2px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 12px;
 }
-.tagRenameActionBtn:hover:not(:disabled) { border-color: var(--border-accent); color: var(--text-bright); }
-.tagRenameActionBtn:disabled { opacity: 0.5; cursor: default; }
+.disclosureBtn:hover { color: var(--set-bright); background: var(--set-soft-hi); }
+.rowActive ~ .rowOptions { color: var(--set-dim); }
+.chevron { transform: rotate(-90deg); transition: transform var(--duration-fast) var(--ease-out); }
+.chevronOpen { transform: rotate(0deg); }
+.childrenList { display: flex; flex-direction: column; gap: 2px; position: relative; margin-top: 2px; }
+/* a faint line down an open folder's contents, under its own arrow */
+.childrenList::before {
+  content: '';
+  position: absolute;
+  left: var(--guide-x, 14px);
+  top: 0;
+  bottom: 2px;
+  width: 1px;
+  background: var(--set-line);
+}
+.noteIcon { flex: 0 0 auto; color: var(--set-faint); }
+/* Wave B: search-results loading skeleton, replacing the plain "Searching…"
+   text on the one high-frequency structural load in this panel. */
+.searchResultsSkeleton { display: flex; flex-direction: column; gap: 12px; padding: 8px; }
+.searchResultSkeletonRow { display: flex; flex-direction: column; gap: 4px; }
+.addForm { display: flex; padding: 2px 4px 2px calc(var(--space-xl) + var(--space-xs)); }
 
-/* Touch: no hover to reveal row actions, so keep them always visible and
- * give every control a 44px tap target. Desktop (≥1025px) is untouched. */
+/* Renaming a tag opens a small block under its row: whom it touches, the new name, and the two buttons. */
+.tagRenamePanel { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 12px calc(var(--space-xl) + var(--space-xs)); }
+.tagRenamePreview { font-size: var(--text-base); color: var(--set-dim); line-height: 1.4; }
+.tagRenameEnd { display: flex; gap: 4px; }
+.tagRenameActionBtn {
+  min-height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--set-soft);
+  color: var(--set-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.tagRenameCancel { background: none; color: var(--set-dim); }
+.tagRenameActionBtn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+.tagRenameActionBtn:disabled { color: var(--set-faint); cursor: default; }
+
+/* Touch: nothing hovers, so a row's "…" is always drawn, beside the number instead of over it. */
 @media (hover: none) {
-  .actions { opacity: 1; }
-  .renameTagBtn { opacity: 1; }
+  .rowOptions { position: static; transform: none; opacity: 1; }
+  .hasOptions:hover .row,
+  .hasOptions:focus-within .row,
+  .hasOptions[data-menu-open] .row { padding-right: 8px; }
+  .hasOptions:hover .count,
+  .hasOptions:focus-within .count,
+  .hasOptions[data-menu-open] .count { visibility: inherit; }
 }
-@media (max-width: 640px) {
-  /* Wave 10 lane DR-F (design finding D-7): this used to be hidden here because
-   * phones kept the panel always-open and there was nothing for it to do. That
-   * is no longer true — a content-first view mode collapses the panel
-   * (NotebookTab.jsx), and once it is reopened (the floating `.sidebarToggle`),
-   * this is how the member closes it again, the same "Hide folders panel"
-   * button desktop already has. Its 44px floor already lives in the shared
-   * touch-tier block below (`.sbHeaderBtn`, <=1024px), so no new declaration
-   * is needed here. The Folders/Search mode switch (inside .sbHeaderModes)
-   * stays unaffected either way. 16px search input avoids the iOS focus-zoom. */
-  .sbHeaderModes { border-left: none; padding-left: 0; margin-left: 0; }
-  .searchInput { font-size: 16px; min-height: var(--tap-min, 44px); }
-  .searchResultRow { min-height: var(--tap-min, 44px); }
-  .row { min-height: var(--tap-min, 44px); font-size: 16px; }
-  .noteRow { min-height: var(--tap-min, 44px); font-size: 14px; }
-  .addBtn { min-height: var(--tap-min, 44px); font-size: 14px; }
-  .editInput { font-size: 16px; min-height: var(--tap-min, 44px); }
-  .tagFilterInput { font-size: 16px; min-height: var(--tap-min, 44px); }
-  .iconBtn { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); padding: 0; }
-  /* N-e (wave 6 fix round 3 re-review): `.disclosureSpacer` widening to the
-   * SAME floor as `.disclosureBtn` here is INTENTIONAL, not a side effect of
-   * floor-everything-with-this-class-name. Every row in this panel — folder,
-   * note, saved view, and flat/filtered tag rows alike (`TagRenameableRow`
-   * with `disclosure={null}`) — opens with either a real chevron
-   * (`.disclosureBtn`) or this invisible placeholder, and both share ONE
-   * fixed width so a leaf row's icon/label lines up with a sibling row's
-   * that DOES have a chevron, at the same depth, anywhere in this column
-   * (a folder with children beside a leaf note; a nested tag parent beside
-   * a leaf tag). A flat or filtered tag list never shows a chevron of its
-   * own, but it renders in the same column as rows that do, so leaving its
-   * spacer at 18px while `.disclosureBtn` grew to 44px would shift every
-   * flat/filtered tag's label 26px left of a folder or nested-tag row at
-   * the same depth. The floor is on the CONTROL (`.disclosureBtn`); the
-   * spacer only follows it to keep that one column's alignment true. */
-  .disclosureBtn,
-  .disclosureSpacer { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
-  /* M7 (wave 6 fix round 2): the tag-rename controls (I4) shipped with no
-   * touch-size floor at all — a ~20px pencil and 12px input on a phone or
-   * tablet, and iOS focus-zooms on any input under 16px. Same treatment as
-   * `.iconBtn`/`.tagFilterInput` above. */
-  .renameTagBtn { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); padding: 0; }
-  .tagRenameActionBtn { min-height: var(--tap-min, 44px); }
-  .tagRenameInput { font-size: 16px; min-height: var(--tap-min, 44px); }
-}
-
-/* TOUCH TIER (<=1024px) -- generated ------------------------------------------
-   These selectors are declared finger targets by the PHONE block(s)
-   in this file and nowhere else, so the TABLET tier (641-1024) -- which
-   breakpoints.css calls TOUCH -- sat under the 44px `--tap-min` floor.
-   Only the finger-target declarations are repeated here; the phone
-   LAYOUT (padding, font-size, flex, overflow) deliberately does not
-   travel. Rail: app/src/styles/tapFloor.test.js. */
+/* The touch tier (<=1024px): every target is a finger's size, and a field's text is 16 px so that iOS does not zoom.
+   Rails: app/src/styles/tapFloor.test.js, a11y/targetFloors.test.js. */
 @media (max-width: 1024px) {
-  /* Named by tools/mobile_audit.py at phone/phone390/tablet: "Hide folders
-     panel", "Show folders" and "Search notes" all measured 28x28.
-     .sbHeaderBtn was missed, and its fixed 28px width/height wins over
-     nothing. These three are the Notebook's own panel switch on a phone --
-     the most-tapped controls in the file.
-
-     ⚰️ This block used to claim it "already raised every other interactive
-     element in the sidebar to --tap-min". It had not: .starterViewsBtn
-     measured 236x24 at a real 820px viewport on 2026-09-20 (it has since moved to the View menu). A comment
-     asserting completeness over a list nobody derived is how the next miss
-     stays invisible -- so the sentence is gone rather than extended, and the
-     standing check is a measurement (an owned-browser probe at 390/820),
-     never this paragraph. */
-  .sbHeaderBtn {
+  .rowOptions {
+    position: static;
+    transform: none;
+    opacity: 1;
+    width: var(--tap-min, 44px);
     min-width: var(--tap-min, 44px);
     min-height: var(--tap-min, 44px);
   }
-  .searchInput {
+  .hasOptions:hover .row,
+  .hasOptions:focus-within .row,
+  .hasOptions[data-menu-open] .row { padding-right: 8px; }
+  .hasOptions:hover .count,
+  .hasOptions:focus-within .count,
+  .hasOptions[data-menu-open] .count { visibility: inherit; }
+  .sbHeader { padding-block: 4px; }
+  .sbHeaderBtn,
+  .foldAction {
+    width: var(--tap-min, 44px);
+    min-width: var(--tap-min, 44px);
     min-height: var(--tap-min, 44px);
   }
-  .searchResultRow {
-    min-height: var(--tap-min, 44px);
-  }
-  /* Wave 10 lane K2 (keyboard walk row S6-02, WCAG 2.5.8): at 820 px a folder row's own
-     button -- the folder's NAME, the thing a member taps -- measured 20x44: the chevron and
-     the four 44 px row actions (Rename, Add subfolder, Delete, Publish) took the line and the
-     name button shrank to what was left. The name keeps a 44 px floor, and when the line is
-     too short the actions wrap under it instead of squeezing it. Rail: a11y/targetFloors.test.js. */
-  .folderRow { flex-wrap: wrap; }
+  .foldAction { margin-right: 0; }
+  .searchResultRow { min-height: var(--tap-min, 44px); }
+  .row { min-height: var(--tap-min, 44px); }
   .rowWrap .row { min-width: var(--tap-min, 44px); }
-  .row {
-    min-height: var(--tap-min, 44px);
-  }
-  .noteRow {
-    min-height: var(--tap-min, 44px);
-  }
-  .addBtn {
-    min-height: var(--tap-min, 44px);
-  }
-  /* Task 2: the fold buttons are finger targets too. (`.starterViewsBtn`, measured 236x24 at 820px, left
-     with the saved views for the View menu.) */
-  .foldBtn {
-    min-height: var(--tap-min, 44px);
-  }
-  .editInput {
-    min-height: var(--tap-min, 44px);
-  }
-  .tagFilterInput {
-    min-height: var(--tap-min, 44px);
-  }
-  .iconBtn {
-    min-width: var(--tap-min, 44px);
-    min-height: var(--tap-min, 44px);
-  }
-  /* N-e (wave 6 fix round 3 re-review): tablet half of the SAME intentional
-   * pairing explained above the phone block's `.disclosureBtn,
-   * .disclosureSpacer` rule — the spacer tracks the button's floor so a
-   * flat/filtered tag row's (or note/view leaf row's) label stays aligned
-   * with a chevron row at the same depth, not a side effect to remove. */
+  .noteRow { min-height: var(--tap-min, 44px); }
+  .addBtn { min-height: var(--tap-min, 44px); }
+  .foldBtn { min-height: var(--tap-min, 44px); }
+  .searchInput { min-height: var(--tap-min, 44px); padding-right: calc(2 * var(--tap-min)); font-size: 16px; }
+  .searchClear,
+  .searchFilterToggle { width: var(--tap-min, 44px); height: var(--tap-min, 44px); min-height: var(--tap-min, 44px); }
+  .searchClear { right: var(--tap-min, 44px); }
+  .searchFilterToggle { right: 0; }
+  .searchFilterToggleActive::after { top: 10px; right: 10px; }
+  .editInput { min-height: var(--tap-min, 44px); font-size: 16px; }
+  .tagFilterInput { min-height: var(--tap-min, 44px); font-size: 16px; }
+  .tagRenameInput { min-height: var(--tap-min, 44px); font-size: 16px; }
+  .tagRenameActionBtn { min-height: var(--tap-min, 44px); }
+  /* The arrow grows to a finger's size and the empty gutter grows with it, so every name still starts at one edge. */
   .disclosureBtn,
   .disclosureSpacer {
+    width: var(--tap-min, 44px);
     min-width: var(--tap-min, 44px);
     min-height: var(--tap-min, 44px);
+    margin: 0;
   }
-  /* M7 (wave 6 fix round 2) — tablet half of the same floor above.
-     M7 (remainder, wave 6 fix round 3): the round-2 pass repeated the
-     min-height floor here but not the phone block's `font-size: 16px` — so
-     a tablet fell back to the base 12px and re-triggered iOS Safari's
-     focus-zoom on this input. The brief's own rule is 16px on the WHOLE
-     touch tier (<=1024px), not just <=640px, so it is repeated here too. */
-  .renameTagBtn {
-    min-width: var(--tap-min, 44px);
-    min-height: var(--tap-min, 44px);
-    /* Task 2: always shown on the touch tier, where nothing hovers. */
-    opacity: 1;
-  }
-  .tagRenameActionBtn {
-    min-height: var(--tap-min, 44px);
-  }
-  .tagRenameInput {
-    font-size: 16px;
-    min-height: var(--tap-min, 44px);
-  }
-  /* Wave 4's date/sector/theme search filters — reachable only via
-     `showFilters` (never rendered by a static page load, so the audit tool's
-     own probe never saw them). Driving the real panel at 390px measured
-     26-31px tall date inputs and selects, both well under the floor. */
+  .emptyLine,
+  .addForm,
+  .tagRenamePanel { padding-left: var(--tap-min); }
+  /* the search view's date, sector and theme fields */
   .searchFilterField input,
-  .searchFilterField select {
-    min-height: var(--tap-min, 44px);
-  }
+  .searchFilterField .searchFilterChoice { min-height: var(--tap-min, 44px); }
+  .searchFilterField input { font-size: 16px; }
+  .searchFilterClear { min-height: var(--tap-min, 44px); }
+}
+@media (max-width: 640px) {
+  /* The page scrolls the panel here, not the panel itself. */
+  .sidebar { overflow: visible; }
+  .row { font-size: var(--text-lg); }
+  .noteRow { font-size: var(--text-lg); }
+  .addBtn { font-size: var(--text-lg); }
 }
 
-/* A failed folder mutation, said in the member's language — replaces a native
-   alert() that carried the raw exception (railed: rawErrorSurface.test.js). */
-.folderError {
-  margin: 6px 8px;
-  padding: 7px 10px;
-  border: 1px solid var(--loss-border);
-  border-radius: 6px;
-  background: var(--loss-bg);
-  font-size: 12px;
-  line-height: 1.4;
+/* The word Delete in a row's menu. */
+.bad { color: var(--set-bad); }
+
+/* A folder action that failed, in the member's words (railed: rawErrorSurface.test.js) and in sight wherever the panel
+   is scrolled. */
+.sidebar > .folderError {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(var(--set-soft), var(--set-soft)), var(--nb-ground, var(--set-panel));
 }
 
-/* Lane KEYS round 4: the folder tree is ONE Tab stop and the focused thing is the ROW
-   (role="treeitem"), not a button inside it. A folder's treeitem also holds its children, so
-   the ring is drawn on its own line only, and its actions show as they do on hover. */
-/* A folder's treeitem holds its children too, so a ring round it would wrap the whole open
-   folder. Its focus mark is a gold bar down its left edge (the folder and what is in it), and
-   the ring itself is drawn on the folder's own line by the rule below. */
-.folderItem[role='treeitem']:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--ut-gold); }
+/* Lane KEYS round 4: a tree is ONE Tab stop and the focused thing is the ROW (role="treeitem"), not a button inside
+   it. A folder's treeitem holds its children too, so a ring round it would wrap the whole open folder: its mark is a
+   bar down its left edge, and the ring itself is drawn on the folder's own line. */
+.folderItem[role='treeitem']:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--set-ring); }
 .rowWrap[role='treeitem']:focus-visible,
 .folderItem[role='treeitem']:focus-visible > .folderRow {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
   border-radius: 6px;
 }
-.folderItem[role='treeitem']:focus-visible > .folderRow .actions { opacity: 1; }

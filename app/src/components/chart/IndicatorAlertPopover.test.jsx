@@ -427,9 +427,9 @@ describe('a setting is named as the settings panel names it', () => {
     expect(screen.getByText('Length')).toBeTruthy()
     expect(screen.queryByText('length')).toBeNull()
     expect(screen.queryByLabelText('length input')).toBeNull()
-    // a setting the catalog serves no name for says its key, as before
+    // a setting the catalog serves no name for says its key, written as a word (alertFormWords.inputWord)
     expect(screen.getByLabelText('bare input').value).toBe('2')
-    expect(screen.getByText('bare')).toBeTruthy()
+    expect(screen.getByText('Bare')).toBeTruthy()
 
     fireEvent.change(length, { target: { value: '50' } })
     fireEvent.change(screen.getByLabelText('Threshold'), { target: { value: '100' } })

@@ -31,6 +31,7 @@ from api.services.cache import TTLCache
 # nothing but `tool_errors`, so this module can read it at import. Their BUILDERS come from `shelf_kinds`, which
 # imports the builder modules, which import this module: that one is read on first use (`_builders`).
 from api.services.journal_two import shelf_kind_names as _dedicated
+from api.services.journal_two.option_names import option_face
 
 _log = logging.getLogger(__name__)
 
@@ -823,76 +824,18 @@ def _account_size(user_id: str) -> float | None:
         return None
 
 
-_OPT_SINGLE_LEG = frozenset({"long_call", "long_put", "short_call", "short_put"})
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
-
-def _js_number(v: Any) -> str:
-    """A number the way the client's template literal prints it: 110 -> '110', 110.5 -> '110.5'."""
-    f = _num(v)
-    if f is None:
-        return str(v)
-    return str(int(f)) if f == int(f) else repr(f)
-
-
-def _exp_short(exp: Any) -> str:
-    """'2026-10-16' -> 'Oct 16' (the table's `toLocaleString` month and day), '' when unreadable."""
-    try:
-        d = date.fromisoformat(str(exp)[:10])
-    except (TypeError, ValueError):
-        return ""
-    return f"{_MONTHS[d.month - 1]} {d.day}"
-
-
-def _strategy_label(s: dict) -> str:
-    """optionCalcs.js `buildStrategyLabel`, the multi-leg label the Open Positions table shows."""
-    legs = [l for l in (s.get("legs") or []) if isinstance(l, dict)]
-    underlying = str(s.get("underlying") or "")
-    kind = str(s.get("strategyType") or "")
-    exps = [str(l.get("expiration")) for l in legs if l.get("expiration")]
-    exp_code = _exp_short(min(exps)) if exps else ""
-    strikes = "/".join(_js_number(x) for x in sorted(_num(l.get("strike")) or 0.0 for l in legs))
-    if len(legs) == 1:
-        leg = legs[0]
-        cp = "C" if leg.get("contractType") == "call" else "P"
-        word = "Long" if leg.get("side") == "buy" else "Short"
-        return f"{underlying} {_js_number(leg.get('strike'))}{cp} {word} {exp_code}".strip()
-    if kind.startswith("vertical_"):
-        cp = "Call" if kind.endswith("_call") else "Put"
-        spread = "Debit Spread" if "debit" in kind else "Credit Spread"
-        return f"{underlying} {strikes} {cp} {spread} {exp_code}".strip()
-    if kind in ("iron_condor", "iron_butterfly"):
-        name = "Iron Condor" if kind == "iron_condor" else "Iron Butterfly"
-        return f"{underlying} {strikes} {name} {exp_code}".strip()
-    pretty = re.sub(r"\b\w", lambda m: m.group(0).upper(), kind.replace("_", " "))
-    return f"{underlying} {pretty} {exp_code}".strip()
-
-
 def _option_row(s: dict, account: float | None) -> dict:
-    """One OPEN option strategy as the Open Positions table shows it (OpenPositionsTab `optionToRow`): the
-    compact "CRWV Oct 16 $110C" + "Long Call" for a single leg, `buildStrategyLabel` + Long/Short for a
-    multi-leg one. Open P&L is the stored broker value less the net entry; size % is the value's share of
+    """One OPEN option strategy as the open book shows it (OpenPositionsTab `optionToRow`), named by the one rule for
+    option trades (`option_names.option_face`). Open P&L is the stored broker value less the net entry; size % is the value's share of
     the account. ⚠️ The table prefers a live option mark when its marks feed has one; this server read has
     only the stored broker value, so `priceBasis` counts every option row as a broker mark."""
-    legs = [l for l in (s.get("legs") or []) if isinstance(l, dict)]
-    leg = legs[0] if legs else {}
-    kind = str(s.get("strategyType") or "")
-    underlying = str(s.get("underlying") or "").upper()
-    if kind in _OPT_SINGLE_LEG:
-        is_long, is_call = kind.startswith("long_"), kind.endswith("call")
-        side = f"{'Long' if is_long else 'Short'} {'Call' if is_call else 'Put'}"
-        when = _exp_short(leg.get("expiration"))
-        symbol = f"{underlying}{' ' + when if when else ''} ${_js_number(leg.get('strike'))}{'C' if is_call else 'P'}"
-    else:
-        net = _num(s.get("netEntry")) or 0.0
-        side = "Short" if net < 0 else "Long"           # classifyDebitCredit: only a credit is short
-        symbol = _strategy_label(s)
+    face = option_face(s)
     value = _num(s.get("brokerCurrentValue"))
     net_entry = _num(s.get("netEntry"))
     return {
         "positionId": None,
-        "symbol": symbol,
-        "side": side,
+        "symbol": face["symbol"],
+        "side": face["side"],
         "kind": "option",
         "sizePct": round(abs(value) / account * 100, 2) if value is not None and account else None,
         "openPnl": round(value - net_entry, 2) if None not in (value, net_entry) else None,

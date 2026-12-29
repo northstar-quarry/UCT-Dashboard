@@ -6,8 +6,8 @@
 // state it is about rendered before axe runs, so an empty screen can never pass as a clean one:
 //   * fingerprint-panel   -- a frozen fingerprint, every field expanded (values, sources, a
 //                            labelled missing value), the setup picker and a suggestion;
-//   * visual-playbook     -- the sheet open: filters (regime placeholder included), the slice
-//                            stats revealed, and a card;
+//   * visual-playbook     -- the window open: both rows of filters (no market regime, which cannot be
+//                            used here), the slice stats revealed, and a card;
 //   * trade-before-after  -- both frozen charts captioned, plan line and the plan chart image.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, act, fireEvent } from '@testing-library/react'
@@ -73,7 +73,7 @@ describe('a11y: the fingerprint and the visual playbook (wave 13, lane 13I-2)', 
     await screen.findByTestId('tag-suggestion')
     fireEvent.click(screen.getByRole('button', { name: /Show all fields/ }))
     expect(screen.getByText(/Not available: no flat base ends at this day/)).toBeTruthy()
-    expect(screen.getByLabelText('Setup')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Setup: / })).toBeTruthy()
     await settle()
   })
 
@@ -81,12 +81,16 @@ describe('a11y: the fingerprint and the visual playbook (wave 13, lane 13I-2)', 
     render(<Providers><VisualPlaybook open onClose={() => {}} initialSetup="VCP" /></Providers>)
     await screen.findByTestId('playbook-card')
     fireEvent.click(screen.getByRole('button', { name: 'Show the numbers anyway' }))
-    expect(screen.getByLabelText(/Market regime/).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    screen.getByRole('button', { name: 'Timeframe: Any' })
+    expect(screen.getAllByRole('spinbutton').length).toBe(4)
+    expect(screen.queryByText(/Market regime/)).toBeNull()
     await settle()
   })
 
   axeSurface('trade-before-after', async () => {
     render(<Providers route="/journal/trade/t1"><TradeBeforeAfter tradeId="t1" /></Providers>)
+    fireEvent.click(screen.getByRole('button', { name: 'Before and after' }))   // folded until asked for
     expect((await screen.findAllByTestId('pane')).length).toBe(2)
     expect(screen.getByAltText(/The chart in the plan note/)).toBeTruthy()
     await settle()

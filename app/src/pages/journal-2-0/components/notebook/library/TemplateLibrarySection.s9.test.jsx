@@ -8,10 +8,12 @@
 //   * the member's own routine is used when the server found one, ticked or not;
 //   * a choice the server cannot answer opens Customize first instead of guessing;
 //   * "Customize first" opens the adoption sheet, titled "Customize", with the template's name.
+// The press is the template's row; the weekday tick and "Customize first" are in its preview.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within, cleanup, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TemplateLibrarySection, { SECTION_TITLE } from './TemplateLibrarySection'
+import { DATA_HEADING } from './TemplateDetailSheet'
 import { CUSTOMIZE_LABEL, START_LABEL, USE_LABEL } from './libraryUse'
 import { CUSTOMIZE_FIRST, START_EVERY_WEEKDAY, templateNoteTitle, questionChoice } from './oneStepUse'
 import { TITLE as CUSTOMIZE_TITLE } from './AdoptSheet'
@@ -63,15 +65,24 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 async function mount(props = {}) {
   render(<TemplateLibrarySection {...props} />)
   await screen.findByRole('heading', { name: SECTION_TITLE })
-  await waitFor(() => expect(document.querySelector('[data-library-card="g-open"]')).not.toBeNull())
+  await waitFor(() => expect(document.querySelector('[data-library-row="g-open"]')).not.toBeNull())
 }
+const useRow = () => screen.getByRole('button', { name: 'Pre-market plan, from the Template library' })
+/** The template's preview, its answer with the member's data on screen. */
+async function openPreview(user) {
+  await user.click(screen.getByRole('button', { name: 'Preview Pre-market plan, from the Template library' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Pre-market plan' })
+  await within(dialog).findByRole('heading', { name: DATA_HEADING })
+  return dialog
+}
+const TOOL = { slot: 'routine_a', kind: 'routine', name: 'Night-before prep', items: ['Check news'], forDayLabel: 'For Friday, November 6' }
 const writes = () => calls.filter((c) => c.method === 'POST' && !c.path.endsWith('/preview-mine'))
 
 describe('one-step Use (S9)', () => {
   it('Use makes exactly one note, titled, with no routine and no second sheet, and lands it', async () => {
     const landNote = vi.fn()
     await mount({ landNote })
-    await userEvent.setup().click(screen.getByRole('button', { name: `${USE_LABEL} Pre-market plan` }))
+    await userEvent.setup().click(useRow())
     await waitFor(() => expect(landNote).toHaveBeenCalledTimes(1))
     expect(landNote).toHaveBeenCalledWith(NOTE)
     // ONE write: the use. No adopt (a copy of its own), no adopt-tool, no second sheet.
@@ -82,21 +93,46 @@ describe('one-step Use (S9)', () => {
     expect(openAdoptSheet).not.toHaveBeenCalled()
   })
 
-  it('the checkbox is unticked by default; ticked, the Use starts the routine (create)', async () => {
-    await mount({ landNote: vi.fn() })
-    const box = screen.getByRole('checkbox', { name: START_LABEL })
-    expect(box.checked).toBe(false)
+  it('the weekday tick is in the preview, unticked by default; ticked, the Use starts the routine (create)', async () => {
+    preview = { ...preview, tools: [TOOL] }
+    const landNote = vi.fn()
+    await mount({ landNote })
+    expect(screen.queryByRole('checkbox')).toBeNull()                     // the list itself asks nothing
     const user = userEvent.setup()
+    const dialog = await openPreview(user)
+    const box = await within(dialog).findByRole('checkbox', { name: START_LABEL })
+    expect(box.checked).toBe(false)
     await user.click(box)
-    await user.click(screen.getByRole('button', { name: `${USE_LABEL} Pre-market plan` }))
+    await user.click(within(dialog).getByRole('button', { name: USE_LABEL }))
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0].body.choices).toEqual({ routine_a: { create: true } })
+    // The note lands once the preview has let go of the page.
+    await waitFor(() => expect(landNote).toHaveBeenCalledTimes(1))
+    expect(landNote.mock.calls[0][0]).toEqual(NOTE)
+    expect(screen.queryByRole('dialog', { name: 'Pre-market plan' })).toBeNull()
+  })
+
+  it('CONTROL: left unticked, a Use from the preview makes no routine; a template without one has no tick', async () => {
+    preview = { ...preview, tools: [TOOL] }
+    await mount({ landNote: vi.fn() })
+    const user = userEvent.setup()
+    let dialog = await openPreview(user)
+    await within(dialog).findByRole('checkbox', { name: START_LABEL })
+    await user.click(within(dialog).getByRole('button', { name: USE_LABEL }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(writes()[0].body.choices).toEqual({ routine_a: { skip: true } })
+    cleanup()
+    preview = { ...preview, tools: [], questions: [] }
+    await mount({ landNote: vi.fn() })
+    dialog = await openPreview(user)
+    await waitFor(() => expect(within(dialog).queryByText('Getting your preview ready…')).toBeNull())
+    expect(within(dialog).queryByRole('checkbox')).toBeNull()
   })
 
   it("the member's own routine is used when the server found one, ticked or not", async () => {
     preview = { ...preview, questions: [{ slot: 'routine_a', kind: 'routine', use: { id: 'r-9', name: 'Mine' } }] }
     await mount({ landNote: vi.fn() })
-    await userEvent.setup().click(screen.getByRole('button', { name: `${USE_LABEL} Pre-market plan` }))
+    await userEvent.setup().click(useRow())
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0].body.choices).toEqual({ routine_a: { use: 'r-9' } })
     expect(questionChoice({ use: { id: 'r-9' } }, true)).toEqual({ use: 'r-9' })
@@ -105,7 +141,7 @@ describe('one-step Use (S9)', () => {
   it('the server\'s first answers are sent as they came', async () => {
     preview = { ...preview, slots: [{ id: 'p1', label: 'Setup', type: 'setup', value: 'Flag' }] }
     await mount({ landNote: vi.fn() })
-    await userEvent.setup().click(screen.getByRole('button', { name: `${USE_LABEL} Pre-market plan` }))
+    await userEvent.setup().click(useRow())
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0].body.answers).toEqual({ p1: 'Flag' })
   })
@@ -113,7 +149,7 @@ describe('one-step Use (S9)', () => {
   it('a choice the server cannot answer opens Customize first instead of guessing (nothing written)', async () => {
     preview = { ...preview, slots: [{ id: 'p1', label: 'Setup', type: 'setup', value: null, any: false }] }
     await mount({ landNote: vi.fn() })
-    await userEvent.setup().click(screen.getByRole('button', { name: `${USE_LABEL} Pre-market plan` }))
+    await userEvent.setup().click(useRow())
     await waitFor(() => expect(openAdoptSheet).toHaveBeenCalledTimes(1))
     expect(writes()).toEqual([])
     expect(openAdoptSheet.mock.calls[0][0]).toMatchObject({ galleryId: 'g-open', kind: 'template', name: 'Pre-market plan' })
@@ -121,10 +157,11 @@ describe('one-step Use (S9)', () => {
 
   it('"Customize first" opens the adoption sheet for the template, and writes nothing', async () => {
     await mount({ landNote: vi.fn() })
-    const c = within(document.querySelector('[data-library-card="g-open"]'))
-    await userEvent.setup().click(c.getByRole('button', { name: `${CUSTOMIZE_LABEL}: Pre-market plan` }))
+    const user = userEvent.setup()
+    const dialog = await openPreview(user)
+    await user.click(within(dialog).getByRole('button', { name: CUSTOMIZE_LABEL }))
     await waitFor(() => expect(openAdoptSheet).toHaveBeenCalledTimes(1))
-    expect(calls.filter((x) => x.method === 'POST')).toEqual([])
+    expect(writes()).toEqual([])
     expect(CUSTOMIZE_TITLE).toBe('Customize')
   })
 
@@ -132,7 +169,7 @@ describe('one-step Use (S9)', () => {
     const landNote = vi.fn()
     await mount({ landNote })
     const user = userEvent.setup()
-    const use = screen.getByRole('button', { name: `${USE_LABEL} Pre-market plan` })
+    const use = useRow()
     // Fix round 2: the first Use is held IN FLIGHT while the second press lands, so the rail tests a double press and
     // not two presses that happen to run one after the other on a slow machine.
     let release

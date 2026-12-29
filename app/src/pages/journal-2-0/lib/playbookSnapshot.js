@@ -32,7 +32,7 @@ const bullets = (items) => ({
   content: items.map((s) => ({ type: 'listItem', content: [para(s)] })),
 })
 
-const HEAD = ['Setup', 'Trades', 'Win rate', 'Avg R', 'Expectancy', 'Profit factor', 'Total P&L']
+const HEAD = ['Setup', 'Trades', 'Win rate', 'Average R', 'Expectancy', 'Profit factor', 'P&L']
 
 /** The snapshot's body. Pure: the payload in, a TipTap doc out. */
 export function buildSnapshotDoc(payload) {

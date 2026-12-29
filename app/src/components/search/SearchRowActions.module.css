@@ -34,13 +34,17 @@
 .inp { width: 90px; }
 .set {
   font: inherit; font-weight: 600;
-  color: #111214;
+  color: var(--bg);      /* light on a light theme's dark gold, dark on the gold of the dark ones */
   background: var(--ut-gold, #c9a84c);
   border: none; border-radius: 6px;
   padding: 5px 12px;
   cursor: pointer;
 }
 .set:disabled { opacity: 0.6; cursor: default; }
+/* In the Journal: the quiet button, the quiet ring. */
+:global([data-menus='theme']) .set { background: var(--set-soft-top); color: var(--set-bright); }
+:global([data-menus='theme']) .set:hover { background: var(--set-soft-top-hi); }
+:global([data-menus='theme']) .act:focus-visible { outline-color: var(--set-ring); }
 .msg { flex: 1 0 100%; color: var(--menu-text, #e6e6e8); }
 @media (max-width: 640px) {
   .sel, .inp { font-size: 16px; } /* no iOS zoom on focus */

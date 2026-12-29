@@ -1,88 +1,70 @@
+/* The cover of a note (HeroImagePicker.jsx): a picture across the note with its own "…" at the corner. */
 .wrap { width: 100%; margin-bottom: 16px; }
 .empty {
   width: 100%;
-  aspect-ratio: 16/6;
-  border: 2px dashed var(--border);
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  border-radius: 10px;
+  min-height: 96px;
+  border: 1px dashed var(--field-edge);
+  background: transparent;
+  color: var(--set-dim);
+  border-radius: var(--radius-lg);
   cursor: pointer;
-  font-size: 14px;
-  transition: border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+  font: 500 var(--text-md) var(--font-sans, inherit);
 }
-.empty:hover { border-color: var(--border-accent); color: var(--text-bright); }
-.empty:focus {
-  outline: none;
-  border-color: var(--ut-gold);
-  color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(220, 187, 94, 0.18);
-}
-.empty.dragOver {
-  border-color: var(--ut-gold);
-  border-style: solid;
-  background: rgba(220, 187, 94, 0.08);
-  color: var(--accent);
-}
+.empty:hover:not(:disabled),
+.empty.dragOver { background: var(--set-soft); color: var(--set-bright); }
+.empty:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .filled {
   position: relative;
   width: 100%;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  transition: box-shadow var(--duration-fast) var(--ease-out);
 }
-/* Wave 8 (8A): the outline is removed only in the rule that draws the ring
-   in its place, and the ring is the gold token -- the old 50% gold measured
-   1.3:1 on the light theme. */
-.filled:focus {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--ut-gold);
-}
-.filled.dragOver {
-  box-shadow: 0 0 0 3px var(--ut-gold);
-}
+.filled:focus-visible,
+.filled.dragOver { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .filled img {
   width: 100%;
   display: block;
   max-height: 360px;
   object-fit: cover;
 }
-.overlay {
-  position: absolute;
-  top: 8px; right: 8px;
-  display: flex; gap: 6px;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-.filled:hover .overlay, .filled:focus .overlay { opacity: 1; }
-.iconBtn {
-  width: 32px; height: 32px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(0, 0, 0, 0.7);
-  /* Wave 8 (8A, A5): over a PHOTO, under a dark scrim -- the ink must be light in
-     every theme. --text-bright is near-black on the light theme (2.2:1 here). */
-  color: var(--menu-text);
+/* It shows when the picture is pointed at or reached by the keyboard, always on touch. It lies on a picture of any colour, so it
+   has a ground of its own. */
+.overlay { position: absolute; top: 8px; right: 8px; opacity: 0; }
+.filled:hover .overlay,
+.filled:focus .overlay,
+.overlay:focus-within,
+.overlay:has([data-open]) { opacity: 1; }
+.menuBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--set-outline);
+  border-radius: var(--radius-md);
+  background: var(--set-raised);
+  color: var(--set-text);
   cursor: pointer;
-  font-size: 16px;
 }
-/* Touch: no hover to surface Replace/Remove, so keep the overlay visible and
- * give the buttons a 44px tap target. Desktop (≥1025px) unchanged. */
-@media (hover: none) {
+.menuBtn:hover,
+.menuBtn[data-open] { background: linear-gradient(var(--set-soft-hi), var(--set-soft-hi)) var(--set-raised); color: var(--set-bright); }
+.menuBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+@media (hover: none), (max-width: 1024px) {
   .overlay { opacity: 1; }
-  .iconBtn { width: 44px; height: 44px; }
+  .menuBtn { width: var(--tap-min); height: var(--tap-min); }
 }
+/* Words over the picture: the page's own ground nearly covers it, so they read on a photo of any colour. */
 .dropHint {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Wave 8 (8A, A5): a scrim dark enough for the hint over a WHITE photo too, in
-     a gold that does not turn brown on the light theme (--accent read 1.2:1). */
-  background: rgba(0, 0, 0, 0.72);
-  color: var(--menu-accent);
-  font-size: 16px;
+  background: color-mix(in srgb, var(--set-panel) 88%, transparent);
+  color: var(--set-bright);
+  font-size: var(--text-md);
   font-weight: 600;
   pointer-events: none;
 }
-.error { color: var(--error-ink); font-size: 12px; margin-top: 6px; }
+.error { margin-top: 8px; color: var(--set-bad); font-size: var(--text-md); }

@@ -1,55 +1,23 @@
-/**
- * ExpiredBanner — top-of-tab alert showing strategies whose legs have
- * expired but which are still marked status='open'. Offers one-click
- * "Mark all expired" for all detected.
- */
-
+/** Options that are past their last day and still counted as open: one line, with the one thing to do about it. */
 import { computeDaysToExpiration } from '../../lib/optionCalcs'
 import UIcon from '../../../../components/ui/UIcon'
-import styles from './ExpiredBanner.module.css'
+import p from '../pageParts.module.css'
+import s from './ExpiredBanner.module.css'
 
-export default function ExpiredBanner({ strategies, onMarkAll, onDismiss }) {
-  if (!strategies || strategies.length === 0) return null
-  const expired = strategies.filter((s) => {
-    if (s.status !== 'open') return false
-    const dte = computeDaysToExpiration(s.legs)
-    return dte != null && dte < 0
-  })
-  if (expired.length === 0) return null
+const NAMED = 5
 
+export default function ExpiredBanner({ strategies = [], onMarkAll, onDismiss }) {
+  const expired = strategies.filter((o) => o.status === 'open' && (computeDaysToExpiration(o.legs) ?? 0) < 0)
+  if (!expired.length) return null
+  const names = [...new Set(expired.map((o) => o.underlying))]
   return (
-    <div className={styles.wrap} role="alert">
-      <div className={styles.icon} aria-hidden="true"><UIcon name="warning" size={20} /></div>
-      <div className={styles.body}>
-        <div className={styles.title}>
-          {expired.length} option {expired.length === 1 ? 'strategy has' : 'strategies have'} expired
-        </div>
-        <div className={styles.sub}>
-          {expired.slice(0, 5).map((s) => s.underlying).join(', ')}
-          {expired.length > 5 && ` + ${expired.length - 5} more`}
-          {' '}— mark them closed to lock in P&L.
-        </div>
-      </div>
-      <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.markAllBtn}
-          onClick={() => onMarkAll?.(expired)}
-        >
-          Mark all expired
-        </button>
-        {onDismiss && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onDismiss}
-            aria-label="Dismiss"
-            title="Hide for this session"
-          >
-            ×
-          </button>
-        )}
-      </div>
+    <div className={s.line} role="alert">
+      <span className={s.icon}><UIcon name="warning" size={15} gold={false} /></span>
+      <span className={s.words}>
+        {expired.length === 1 ? 'An option has expired' : `${expired.length} options have expired`}: {names.slice(0, NAMED).join(', ')}{names.length > NAMED ? ` and ${names.length - NAMED} more` : ''}.
+      </span>
+      <button type="button" className={p.btn} onClick={() => onMarkAll(expired)}>Close as expired</button>
+      <button type="button" className={s.shut} aria-label="Dismiss" title="Not now" onClick={onDismiss}><UIcon name="x" size={14} gold={false} /></button>
     </div>
   )
 }

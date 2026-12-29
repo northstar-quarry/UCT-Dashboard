@@ -52,6 +52,7 @@
  * the server, and no fork. `lesson_rail_the_sentence_not_just_the_guard`.
  */
 import React from 'react'
+import { flushSync } from 'react-dom'
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -63,6 +64,7 @@ import { OFFLINE_FLAG_KEY } from '../../lib/offline/offlineFlag'
 import { dbNameFor } from '../../lib/offline/notebookDb'
 import { useOutboxDrain } from '../../lib/offline/useOutboxDrain'
 import { mergeTagDelta, sameTagList } from '../../lib/tagDelta'
+import { choiceButton } from '../../lib/testing/card.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -253,7 +255,12 @@ async function settle(ms = 1200, n = 8) {
 
 /** The three metadata doors, driven through the DOM the member actually uses. */
 const doors = {
-  folder: () => fireEvent.change(screen.getByDisplayValue('Unfiled'), { target: { value: 'f1' } }),
+  // Two presses: open the list of folders, take one. Every caller fires a door inside its own act(), which would draw the
+  // list only after the second press.
+  folder: () => {
+    flushSync(() => { fireEvent.click(choiceButton('Folder')) })
+    fireEvent.click(screen.getByRole('option', { name: 'Ideas' }))
+  },
   // Notebook UX pass (2026-10-10): the ONE Ticker field lives in the note's details (labelled
   // "Ticker", placeholder "e.g. NVDA") -- the same input on the same door, found by its name.
   ticker: () => fireEvent.blur(screen.getByLabelText('Ticker'), { target: { value: 'NVDA' } }),

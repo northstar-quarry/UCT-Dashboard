@@ -30,10 +30,10 @@ describe('MyEarningsReactionsEmbed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('each unknown is n/a with its own reason, never 0', () => {
+  it('each unknown is a dash with its own reason, never 0', () => {
     render(<MyEarningsReactionsEmbed attrs={attrsOf()} />)
     const nflx = screen.getByText('NFLX').closest('tr')
-    const nas = within(nflx).getAllByText('n/a')
+    const nas = within(nflx).getAllByText('—')
     expect(nas).toHaveLength(4)
     for (const n of nas) expect(n.getAttribute('title')).toMatch(/\w/)
     expect(within(nflx).getByText('$5.10')).toBeInTheDocument()

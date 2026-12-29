@@ -312,6 +312,28 @@ describe('VoiceContext — stop() is authoritative', () => {
     expect(el.hasAttribute('src')).toBe(false)
   })
 
+  it('a sentence read aloud after a talk is heard: the talk\'s stream lets go of the player first', async () => {
+    // A stream on the element wins over an address, and the one of a finished talk is silent (2026-12-28).
+    const talk = { id: 'the talk' }
+    function Ctl() {
+      const voice = useVoice()
+      return (
+        <>
+          <button onClick={() => voice.playStream({ stream: talk })}>talk</button>
+          <button onClick={() => voice.playUrl({ url: '/api/voice/tts/stream?token=B', trackId: 't', trackLabel: 'T' })}>read</button>
+        </>
+      )
+    }
+    const { container } = render(<VoiceProvider><AudioPlayerBar /><Ctl /></VoiceProvider>)
+    const el = container.querySelector('audio')
+    Object.defineProperty(el, 'srcObject', { value: null, writable: true })      // jsdom has none
+    fireEvent.click(screen.getByText('talk'))
+    expect(el.srcObject).toBe(talk)
+    fireEvent.click(screen.getByText('read'))
+    await waitFor(() => expect(el.getAttribute('src')).toBe('/api/voice/tts/stream?token=B'))
+    expect(el.srcObject).toBeNull()
+  })
+
   it('halts a voice <audio> even when the ref was detached', async () => {
     // Defense in depth: haltAudioEl() used to silently no-op when the ref was
     // null, while the state still went idle and hid the bar — stranding audio

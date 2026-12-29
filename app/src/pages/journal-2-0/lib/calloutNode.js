@@ -144,10 +144,11 @@ function calloutView({ node: initial, editor, getPos }) {
     close(true)
   }
 
-  const open = () => {
+  const open = (byKey) => {
     if (menu || !editor.isEditable) return
     const el = document.createElement('div')
     el.className = 'uctCalloutMenu'
+    el.tabIndex = -1
     el.setAttribute('role', 'group')
     el.setAttribute('aria-label', CALLOUT_STYLE_LABEL)
     const icons = []
@@ -162,7 +163,13 @@ function calloutView({ node: initial, editor, getPos }) {
       holder.className = 'uctCalloutOptionIcon'
       btn.appendChild(holder)
       btn.appendChild(document.createTextNode(CALLOUT_VARIANT_LABELS[variant]))
-      icons.push(mountUIcon(holder, CALLOUT_VARIANT_ICONS[variant], { size: 14 }))
+      icons.push(mountUIcon(holder, CALLOUT_VARIANT_ICONS[variant], { size: 16 }))
+      if (variant === current) {
+        const tick = document.createElement('span')
+        tick.className = 'uctCalloutTick'
+        btn.appendChild(tick)
+        icons.push(mountUIcon(tick, 'check', { size: 16, strokeWidth: 2.4 }))
+      }
       btn.addEventListener('mousedown', (e) => e.preventDefault())
       btn.addEventListener('click', () => choose(variant))
       el.appendChild(btn)
@@ -177,21 +184,22 @@ function calloutView({ node: initial, editor, getPos }) {
       if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return
       const all = [...el.querySelectorAll('button')]
       const i = all.indexOf(document.activeElement)
-      if (i < 0) return
       e.preventDefault()
       const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1
-      all[(i + step + all.length) % all.length].focus()
+      if (i < 0) all[step > 0 ? 0 : all.length - 1].focus()
+      else all[(i + step + all.length) % all.length].focus()
     })
     iconBox.appendChild(el)
     menu = { el, icons }
     pick.setAttribute('aria-expanded', 'true')
     document.addEventListener('mousedown', onOutside, true)
-    const first = el.querySelector('[aria-pressed="true"]') || el.querySelector('button')
-    if (first) first.focus()
+    // Opened with the pointer, no row is marked as the keyboard's until an arrow is pressed.
+    if (byKey) (el.querySelector('[aria-pressed="true"]') || el.querySelector('button')).focus()
+    else el.focus()
   }
 
   pick.addEventListener('mousedown', (e) => e.preventDefault())
-  pick.addEventListener('click', () => (menu ? close(true) : open()))
+  pick.addEventListener('click', (e) => (menu ? close(true) : open(e.detail === 0)))
 
   paint()
 

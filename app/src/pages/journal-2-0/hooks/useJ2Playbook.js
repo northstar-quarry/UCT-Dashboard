@@ -11,8 +11,8 @@
  * When the active account is the "all accounts" aggregate (`useJ2SelectedAccount`
  * yields `null` / the `'_all_'` sentinel), there is no single account to key the
  * path on — so we SKIP the fetch (null SWR key) and return
- * `{stats: [], allAccounts: true}`. PlaybookSection then shows a friendly
- * "select one account" note instead of a misleading empty playbook.
+ * `{stats: [], allAccounts: true}`. PlaybookSection then shows what the page's
+ * own analytics answer says per setup, and which figures need one account.
  *
  * ── Querystring (encode-once) ────────────────────────────────────────────────
  * Built with `URLSearchParams`, which encodes each value EXACTLY ONCE — the A6
@@ -24,7 +24,7 @@
  *
  * @param {Object} [apiParams] snake_case scope params (`date_from`/`date_to`/
  *   `symbol`/`sides`/`setups`/`tags`/`account_id`).
- * @returns {{stats: Array, isLoading: boolean, error: any, allAccounts: boolean}}
+ * @returns {{stats: Array, isLoading: boolean, error: any, allAccounts: boolean, refresh: () => void}}
  */
 
 import { useMemo } from 'react'
@@ -62,7 +62,7 @@ export default function useJ2Playbook(apiParams) {
     return `/api/j2/accounts/${concreteId}/playbook${qs ? `?${qs}` : ''}`
   }, [concreteId, apiParams])
 
-  const { data, error, isLoading } = useSWR(url, fetcher, {
+  const { data, error, isLoading, mutate } = useSWR(url, fetcher, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   })
@@ -72,5 +72,6 @@ export default function useJ2Playbook(apiParams) {
     isLoading: !!url && isLoading,
     error,
     allAccounts,
+    refresh: () => mutate(),
   }
 }

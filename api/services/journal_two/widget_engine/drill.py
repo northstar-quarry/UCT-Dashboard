@@ -8,7 +8,9 @@ and keeps the rows the cell stands for:
 * `{}`                 -- every row the widget read;
 * `{label}`            -- the split's group whose label is `label` (`aggregate` labels a group
                           `_clip(str(key), 60)`, so a long or hostile member text is found by its clipped
-                          label); with no split, the list label (the symbol, or the day).
+                          label); with no split, the list label (the symbol, or the day). A list's row sends
+                          its second label too (a trade's day), and that has to match as well: a row of
+                          "Recent trades" is one trade, not every trade in its symbol.
                           Two keys whose first 59 characters agree clip to the same label, so they
                           share one bar AND one drill: the drill lists the rows of both;
 * `{label, label2}`    -- a two-way split's cell (the `then` field's label too);
@@ -35,7 +37,8 @@ Rules it keeps:
 * `live` is True when `snapshot_count` was given and the live count differs from it; `note` then says
   "Live data; the snapshot was taken on <Mon D>" (the day from `snapshot_at`, else the sentence without
   a day). A foreign or deleted `accountId` reads all accounts and `note` leads with
-  `run.S_ACCOUNT_GONE`, as `/run` says it; both sentences are joined with a space.
+  `run.S_ACCOUNT_GONE`, as `/run` says it. Behind a figure of closed trades it ends with `NOTE_SHARES_ONLY`
+  when the member finished option trades in the same days. The sentences are joined with a space.
 * It runs under `run.admit(user_id, "drill")` and `run.deadline(conn)`: a full gate is `EngineBusy`, a
   slow read `EngineTooLong`. It is never cached and never counted against the daily run cap (the router
   counts it against the per-minute `notebook-widgets` scope).
@@ -62,6 +65,8 @@ LABEL_MAX = waggregate.LABEL_MAX
 S_BAD_CELL = "That part of the widget can't be opened."
 NOTE_LIVE = "Live data; the snapshot was taken on {day}"
 NOTE_LIVE_NO_DAY = "Live data; the snapshot was taken earlier"
+#: Behind a figure of closed trades, for a member who finished option trades in the same days.
+NOTE_SHARES_ONLY = "Option trades are not counted here."
 
 _CELL_KEYS = frozenset({"label", "label2", "d", "x", "y"})
 
@@ -144,17 +149,18 @@ def _rolling_hits(rows: list[dict], plan: dict, src: Any, cell: dict, fields: di
     return list(reversed(win))
 
 
-def _matches(row: dict, plan: dict, src: Any, cell: dict, fields: dict) -> bool:
+def _matches(row: dict, plan: dict, src: Any, cell: dict, fields: dict, *, word: Any = str) -> bool:
+    """Whether a row stands behind `cell`. `word` is what a label is compared as: itself, or without its capitals."""
     if not cell:
         return True
     split = plan.get("split")
     if not split:
-        label_key, _ = src.list_labels
-        return nw._clip(str(row.get(label_key) or ""), LABEL_MAX) == cell["label"]
-    if cell["label"] not in _labels(fields[split["by"]], row):
+        said = [nw._clip(str(row.get(k) or ""), LABEL_MAX) for k in src.list_labels]
+        return word(said[0]) == word(cell["label"]) and word(cell.get("label2", said[1])) == word(said[1])
+    if word(cell["label"]) not in map(word, _labels(fields[split["by"]], row)):
         return False
     if split.get("then") and "label2" in cell:
-        return cell["label2"] in _labels(fields[split["then"]], row)
+        return word(cell["label2"]) in map(word, _labels(fields[split["then"]], row))
     return True
 
 
@@ -270,6 +276,7 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                 fields = waggregate.plan_fields_on(sc.rows, merged, src,
                                                    check=wcompile.check_deadline)
                 rows = waggregate.apply_filters(sc.rows, merged, src, fields=fields)
+                shares_only = src.key == "closed_trades" and wsources.options_closed(conn, user_id, acc, rng)
                 table = _OWN_TABLE.get(src.key)
                 if table is not None:
                     mine = _owned_ids(conn, user_id, table, [r.get("_tid") for r in rows])
@@ -280,6 +287,9 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                     hits = _rolling_hits(rows, merged, src, want, fields)
                 else:
                     hits = [r for r in rows if _matches(r, merged, src, want, fields)]
+                    if not hits and src.key == "options_strategies" and "label" in want:
+                        # kept in a note while strategies were called "Long Call"; the rows say "Long call" (option_names.py)
+                        hits = [r for r in rows if _matches(r, merged, src, want, fields, word=str.casefold)]
                 if src.key == "notes":
                     # the titles of the rows shown, and of no other note (never read to measure)
                     shown = [r for r in hits[:MAX_ROWS] if "title" not in r]
@@ -288,6 +298,10 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
                         r["title"] = titles.get(r["_tid"], "")
 
     count = sum(1 for r in hits if not r.get("flagged"))
+    if src.key == "trading_days":
+        # Every figure about days counts the days with a trade (measures.py), so those are the days behind it; the
+        # sessions without one were read too, and `count` (what the widget says it read) still has them.
+        hits = [r for r in hits if nw._num(r.get("trade_count"))]
     shape = _SHAPE[src.key]
     out_rows = [shape(r) for r in hits[:MAX_ROWS]]
     live = isinstance(snapshot_count, int) and not isinstance(snapshot_count, bool) \
@@ -298,6 +312,8 @@ def drill(user_id: str, plan: dict, settings: Any, cell: Any, *, snapshot_count:
     if live:
         day = _mon_d(snapshot_at) if snapshot_at else None
         notes.append(NOTE_LIVE.format(day=day) if day else NOTE_LIVE_NO_DAY)
+    if shares_only:
+        notes.append(NOTE_SHARES_ONLY)
     note = " ".join(notes) or None
     return {"rows": out_rows, "more": max(0, len(hits) - MAX_ROWS), "count": count,
             "live": live, "note": note}

@@ -1,7 +1,7 @@
-// W14-Q2 round 2: on a phone the image/docx tour showed 1 of 3 (Scan is inside Format; the
-// sidebar search is hidden while a note is open). Two phone-only "do this" steps lead there.
-// Their anchors must be phone-only, read from the stylesheets (display: none outside the
-// phone block), so a tablet or desktop still sees exactly the steps it saw before.
+// W14-Q2 round 2: on a phone the image/docx tour showed 1 of 3 (the camera stood out of sight; the folders panel's
+// search is hidden while a note is open). Two phone-only steps lead there.
+// Their anchors must be phone-only, read from the stylesheets (no box outside the phone block),
+// so a tablet or desktop still sees exactly the steps it saw before.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -20,12 +20,12 @@ const baseRule = (text, cls) => {
 describe('image-docx-import reaches Scan and search on a phone', () => {
   const ids = STEPS.map((s) => s.id)
 
-  it('Format waits for Scan, and Back to notes waits for search', () => {
-    const format = STEPS.find((s) => s.id === 'format')
+  it('the sliding half of the tool line comes before Scan, and Back to notes waits for search', () => {
+    const slide = STEPS.find((s) => s.id === 'slide')
     const back = STEPS.find((s) => s.id === 'back')
-    expect(format).toMatchObject({ anchor: 'note-format', waitFor: 'note-scan' })
+    expect(slide).toEqual({ id: 'slide', anchor: 'note-format', file: 'components/notebook/NoteEditorPage.jsx' })   // nothing to wait for: it is in view once slid
     expect(back).toMatchObject({ anchor: 'note-phone-back', waitFor: 'search' })
-    expect(ids.indexOf('format')).toBe(ids.indexOf('scan') - 1)
+    expect(ids.indexOf('slide')).toBe(ids.indexOf('scan') - 1)
     expect(ids.indexOf('back')).toBe(ids.indexOf('find') - 1)
   })
 
@@ -35,9 +35,13 @@ describe('image-docx-import reaches Scan and search on a phone', () => {
       .toEqual(['note-toolbar', 'note-scan', 'search'])
   })
 
-  it('both new anchors are hidden outside the phone block (read from the stylesheets)', () => {
-    expect(baseRule(css('components/notebook/NoteEditorPage.module.css'), 'formatToggle')).toMatch(/display:\s*none/)
+  it('both anchors have no box outside the phone block, and one inside it (read from the stylesheets)', () => {
+    const editor = css('components/notebook/NoteEditorPage.module.css')
+    expect(baseRule(editor, 'farTools')).toMatch(/display:\s*contents/)          // no box of its own: the tour skips it
     expect(baseRule(css('tabs/NotebookTab.module.css'), 'phoneBack')).toMatch(/display:\s*none/)
+    const phone = /@media \(max-width: 640px\) \{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g
+    const inPhone = [...editor.matchAll(phone)].map((m) => m[1]).join('\n')
+    expect(inPhone).toMatch(/\.farTools\s*\{[^}]*display:\s*inline-flex/)
   })
 
   it('control: every step has its copy', () => {

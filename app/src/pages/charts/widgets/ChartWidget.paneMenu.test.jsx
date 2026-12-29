@@ -1,9 +1,10 @@
-import { render, screen, act, fireEvent } from '@testing-library/react'
+import { render, renderHook, screen, act, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { test, expect, vi, beforeEach } from 'vitest'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { HostWidgetsContext } from '../hostWidgets'
+import useToolbarMenuDismiss from '../useToolbarMenuDismiss'
 
 // ─── B9 (2026-11-07) — right-click inside an indicator pane ─────────────────
 //
@@ -115,6 +116,51 @@ test('"Add widget" offers the page\'s own widgets, and is not there on a page th
   unmount()
   render(<Wrap floatNewWidget={null} />)
   expect(ids(open())).not.toContain('add-widget')
+})
+
+test('Escape closes the menu and goes no further; with a window open over it the key is that window\'s', () => {
+  const page = vi.fn()
+  document.addEventListener('keydown', page)
+  render(<Wrap />)
+  open()
+  const menu = () => document.querySelector('[data-guide="chart.contextMenu"]')
+  const press = () => fireEvent.keyDown(document.body, { key: 'Escape' })
+  const over = document.body.appendChild(document.createElement('div'))
+  over.setAttribute('aria-modal', 'true')
+  press()
+  expect([!!menu(), page.mock.calls.length]).toEqual([true, 1])
+  over.remove()
+  press()
+  expect([!!menu(), page.mock.calls.length]).toEqual([false, 1])
+  press()
+  expect(page, 'closed: the key is the page\'s again').toHaveBeenCalledTimes(2)
+  document.removeEventListener('keydown', page)
+})
+
+test('one press closes the menu alone: a menu that was open behind it stays for the next press', () => {
+  const closeBehind = vi.fn()
+  const { unmount } = renderHook(() => useToolbarMenuDismiss(true, closeBehind, 'toolbarMenu'))   // bound first, so it hears the key first
+  render(<Wrap />)
+  open()
+  const press = () => fireEvent.keyDown(document.body, { key: 'Escape' })
+  press()
+  expect([!!document.querySelector('[data-guide="chart.contextMenu"]'), closeBehind.mock.calls.length]).toEqual([false, 0])
+  press()
+  expect(closeBehind).toHaveBeenCalledTimes(1)
+  unmount()
+})
+
+test('in a window of its own the menu stays inside that window, whatever the size of the page behind it', () => {
+  const frame = document.body.appendChild(document.createElement('iframe'))
+  const there = frame.contentWindow
+  for (const [name, value] of [['innerWidth', 480], ['innerHeight', 500]]) Object.defineProperty(there, name, { value, configurable: true })
+  vi.spyOn(there.HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 236, height: 380 })
+  const { unmount } = render(<Wrap />, { container: there.document.body.appendChild(there.document.createElement('div')) })
+  open({ clientX: 400, clientY: 450 })
+  const { left, top } = there.document.querySelector('[data-guide="chart.contextMenu"]').style
+  expect([left, top]).toEqual(['236px', '112px'])
+  unmount()
+  frame.remove()
 })
 
 test('an indicator pane leads the menu with its rows, then a rule, then the chart menu', () => {

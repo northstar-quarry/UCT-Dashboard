@@ -23,6 +23,8 @@ import { SWRConfig } from 'swr'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { NOTE_DETAILS_PREF_KEY } from './NoteDetailsLine'
 import { publishRegistryTourWanted, __resetRegistryTourControl } from './onboarding/tourRegistryControl'
+import { choices, choose } from '../../lib/testing/card.testkit'
+import { noteOption, noteOptions } from '../../lib/testing/note.testkit'
 
 Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
@@ -161,8 +163,9 @@ describe('body first: the details fold behind one line under the title', () => {
     expect(await screen.findByRole('button', { name: /Add property/ })).toBeTruthy()
     expect(await screen.findByRole('button', { name: /Add evidence/ })).toBeTruthy()
     expect(await screen.findByRole('button', { name: /Review thesis/ })).toBeTruthy()
-    expect(screen.getByText('This thesis has not been reviewed yet.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Changelog/ })).toBeTruthy()
+    expect(screen.getByText('Not reviewed yet')).toBeTruthy()
+    expect(within(region()).getByText('Changes')).toBeTruthy()
+    expect(within(region()).getByText('None yet')).toBeTruthy()          // the thesis has no changes on file
     // aria-controls names both things it shows: the subtitle and the region.
     const controls = toggle().getAttribute('aria-controls').split(' ')
     expect(controls).toHaveLength(2)
@@ -181,7 +184,7 @@ describe('body first: the details fold behind one line under the title', () => {
     await renderEditor()
     fireEvent.click(toggle())
     fireEvent.click(await screen.findByRole('button', { name: /Add property/ }))
-    fireEvent.click(screen.getByRole('button', { name: '+ New property…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New property' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Property name' }), { target: { value: 'Half typ' } })
     fireEvent.click(toggle())
     expect(region().hidden).toBe(true)
@@ -272,7 +275,7 @@ describe('keyboard order: title, then the details toggle, then the body', () => 
     const between = stops.slice(stops.indexOf(title) + 1, stops.indexOf(body))
     expect(stops.indexOf(title)).toBeGreaterThanOrEqual(0)
     expect(stops.indexOf(body)).toBeGreaterThan(stops.indexOf(title))
-    expect(between).toEqual([screen.getByRole('combobox', { name: 'Folder' }), toggle()])
+    expect(between).toEqual([screen.getByRole('button', { name: 'Folder: Unfiled' }), toggle()])
   })
 })
 
@@ -323,9 +326,7 @@ describe('S2: thesis controls only on request', () => {
     NOTE = { ...bareNote(), ticker: 'NVDA' }
     withSummary([VERDICT])
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    const item = await screen.findByRole('button', { name: /Make this a thesis/ })
-    fireEvent.click(item)
+    fireEvent.click(noteOption('Make this a thesis'))
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith({ properties: { 'builtin:note_kind': 'thesis' } }))
   })
 
@@ -334,9 +335,8 @@ describe('S2: thesis controls only on request', () => {
     await renderEditor()
     await waitFor(() => expect(global.fetch.mock.calls.map(([u]) => String(u))).toContain('/api/j2/notes/n1/thesis-summary'))
     await new Promise((r) => setTimeout(r, 20))
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    await screen.findByRole('button', { name: 'Duplicate note' })
-    expect(screen.queryByRole('button', { name: /Make this a thesis/ })).toBeNull()
+    expect(noteOption('Duplicate note')).toBeTruthy()
+    expect(within(noteOptions()).queryByRole('button', { name: /thesis/i })).toBeNull()
   })
 })
 
@@ -419,7 +419,7 @@ describe('S5 (B4): the editor speaks of an image only when its body holds it', (
     docs([snap('a.png')])
     await renderEditor()
     const region = await screen.findByRole('status', { name: 'Attachment text status' })
-    expect(region).toHaveTextContent('Image has no readable text, so Search and Ask cannot use it.')
+    expect(region).toHaveTextContent('Image has no readable text, so search and AI cannot use it.')
   })
 })
 
@@ -428,7 +428,8 @@ describe('S6: a move from the editor revalidates the note views', () => {
   it('changing the folder calls invalidateNoteViews once the move is settled', async () => {
     invalidateSpy.mockClear()
     await renderEditor()
-    fireEvent.change(screen.getAllByRole('combobox', { name: 'Folder' })[0], { target: { value: 'f9' } })
+    expect(choices('Folder')).toEqual(['Unfiled', 'Swing ideas'])
+    choose('Folder', 'Swing ideas')
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith({ folderId: 'f9' }))
     await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith())
   })
@@ -444,8 +445,7 @@ describe('S6: Duplicate revalidates through the one helper', () => {
       ? { ok: true, status: 200, json: async () => ({ note: { id: 'n2', title: 'Copy of A plain note' } }) }
       : base(url, init)))
     await renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: 'More note actions' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate note' }))
+    fireEvent.click(noteOption('Duplicate note'))
     await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ tags: true }))
   })
 })

@@ -20,7 +20,8 @@ import { OUTSIDE_POPULATION_SURFACES } from './notebookSurfaces'
 import { J2_DIR } from './population'
 import PlanGradeCard from '../components/trade/PlanGradeCard'
 import DisciplineRecord from '../components/insights/DisciplineRecord'
-import TradesTable, { buildTradesColumns } from '../components/TradesTable'
+import TradesTable from '../components/TradesTable'
+import { TRADE_COLUMNS } from '../lib/tradeLog'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
@@ -54,7 +55,7 @@ const RECORD = {
 describe('a11y: plan vs execution grading (wave 13, lane 13A)', () => {
   beforeEach(() => {
     latchNotebookFlags({ notebook_plan_grading_enabled: true })
-    global.fetch = vi.fn((url) => {
+    globalThis.fetch = vi.fn((url) => {
       const u = String(url)
       if (u.startsWith('/api/j2/plan-grades/trades/')) return json(GRADE)
       if (u.startsWith('/api/j2/plan-grades/discipline')) return json(RECORD)
@@ -76,8 +77,8 @@ describe('a11y: plan vs execution grading (wave 13, lane 13A)', () => {
   axeSurface('discipline-record', async () => {
     render(<Providers route="/journal?j2tab=analytics&ins=discipline"><DisciplineRecord accountId="acct" /></Providers>)
     await screen.findByText('Discipline record')
-    expect(screen.getAllByText('too few to judge').length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/thin sample/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Too few to judge').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/^Thin sample, likely /).length).toBeGreaterThan(0)
     await settle()
   })
 
@@ -85,7 +86,7 @@ describe('a11y: plan vs execution grading (wave 13, lane 13A)', () => {
     const trade = { id: 'a', symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 10, entryDate: '2026-09-10T00:00:00Z',
       exitPrice: 11, exitDate: '2026-09-11T00:00:00Z', originalStop: 9, setup: null, pnlDollar: 10, pnlPercent: 0.1,
       rMultiple: 1, holdDays: 1, result: 'Win', source: 'broker' }
-    render(<Providers route="/journal?j2tab=journal"><TradesTable trades={[trade]} visibleColumns={buildTradesColumns().filter((c) => !c.hiddenByDefault)} /></Providers>)
+    render(<Providers route="/journal?j2tab=journal"><TradesTable trades={[trade]} hrefOf={(t) => `/journal-2-0/trade/${t.id}`} columns={TRADE_COLUMNS.filter((c) => !c.hiddenByDefault)} /></Providers>)
     await screen.findByTestId('unplanned-chip')
     await settle()
   })

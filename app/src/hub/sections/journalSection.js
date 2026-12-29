@@ -647,7 +647,8 @@ export default function useJournalHubSection({
     listAdapter,
   }), [fan, stopCtx, item, next, prev, onScrub, onScrubCommit, readout, listAdapter])
 
-  useHubMode(config)
+  // With nothing held there is nothing these actions could act on: a chart on the same board offers its own instead.
+  useHubMode(count > 0 ? config : null)
 
   // ── the write, and the only place it happens ─────────────────────────────
   const confirmStop = useCallback(async (price) => {

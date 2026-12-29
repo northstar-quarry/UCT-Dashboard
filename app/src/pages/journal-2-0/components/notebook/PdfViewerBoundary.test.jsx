@@ -49,7 +49,7 @@ describe('⛔ a viewer that dies at module evaluation', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pdf-preview-unavailable')).toBeInTheDocument()
     })
-    expect(screen.getByText(/PDF preview isn’t available on this browser/)).toBeInTheDocument()
+    expect(screen.getByText('This browser cannot show a PDF here. Open it in a new tab, or download it.')).toBeInTheDocument()
 
     // The page around it survived, and the route boundary never fired.
     expect(screen.getByTestId('notebook-page')).toBeInTheDocument()

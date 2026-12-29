@@ -13,8 +13,10 @@ vi.mock('../../hooks/useNoteExcerpts', () => ({
 }))
 
 import TweetCard from './TweetCard'
+import { CARD_MENU } from './CardMenu'
 import { DocumentExcerpt } from '../../lib/documentExcerptNode'
 import { priceLineParts, setPendingFocus, consumePendingFocus } from '../../lib/tweetImportHelpers'
+import { pressRow } from '../../lib/testing/card.testkit'
 
 // Fri Nov 6 2026, 3:47 PM in New York (EST, so 20:47 UTC).
 const POSTED_AT = Date.UTC(2026, 10, 6, 20, 47) / 1000
@@ -70,10 +72,10 @@ afterEach(async () => {
 const snapshotCalls = () => requests.filter((r) => r.url.startsWith('/api/snapshot/'))
 const patches = () => requests.filter((r) => r.method === 'PATCH')
 
-function renderCard(excerpt = tweetExcerpt(), deleteNode = vi.fn()) {
+function renderCard(excerpt = tweetExcerpt()) {
   return render(
     <SWRConfig value={{ provider: () => new Map() }}>
-      <TweetCard excerpt={excerpt} deleteNode={deleteNode} noteId="n1" />
+      <TweetCard excerpt={excerpt} noteId="n1" />
     </SWRConfig>,
   )
 }
@@ -298,18 +300,11 @@ describe('TweetCard', () => {
     expect(take().tagName).toBe('TEXTAREA')
   })
 
-  it('remove takes the card out of the note', () => {
-    const deleteNode = vi.fn()
-    renderCard(tweetExcerpt(), deleteNode)
-    fireEvent.click(screen.getByRole('button', { name: 'Remove from note' }))
-    expect(deleteNode).toHaveBeenCalledTimes(1)
-  })
-
   it('two cards on one ticker share one snapshot request', async () => {
     render(
       <SWRConfig value={{ provider: () => new Map() }}>
-        <TweetCard excerpt={tweetExcerpt({ id: 'ex1' })} deleteNode={vi.fn()} noteId="n1" />
-        <TweetCard excerpt={tweetExcerpt({ id: 'ex2' })} deleteNode={vi.fn()} noteId="n1" />
+        <TweetCard excerpt={tweetExcerpt({ id: 'ex1' })} noteId="n1" />
+        <TweetCard excerpt={tweetExcerpt({ id: 'ex2' })} noteId="n1" />
       </SWRConfig>,
     )
     await waitFor(() => expect(screen.getAllByText(/Now/)).toHaveLength(2))
@@ -335,8 +330,9 @@ describe('TweetCard', () => {
 
 describe('TweetCard inside a real editor', () => {
   let editor
-  function Harness() {
+  function Harness({ locked = false }) {
     editor = useEditor({
+      editable: !locked,
       extensions: [Document, Paragraph, Text, DocumentExcerpt],
       content: {
         type: 'doc',
@@ -381,6 +377,20 @@ describe('TweetCard inside a real editor', () => {
       Object.assign(Range.prototype, original)
     }
     expect(editor.getJSON()).not.toEqual(doc)
+  })
+
+  it('"Remove" in the card\'s options takes the card out of the note; a locked note offers no options', async () => {
+    hookExcerpts = [tweetExcerpt()]
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}><Harness /></SWRConfig>)
+    await screen.findByLabelText('My take')
+    pressRow('Remove')
+    expect(editor.getJSON().content.map((n) => n.type)).not.toContain('documentExcerpt')
+    expect(editor.getText()).toContain('Before the card')
+    view.unmount()
+
+    render(<SWRConfig value={{ provider: () => new Map() }}><Harness locked /></SWRConfig>)
+    await screen.findByText('Alder Street Desk')
+    expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()
   })
 
   const docFor = (excerptId) => ({

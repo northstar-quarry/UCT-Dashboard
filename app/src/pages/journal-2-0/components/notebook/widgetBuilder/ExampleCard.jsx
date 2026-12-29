@@ -1,11 +1,12 @@
 import { memo, useCallback, useId } from 'react'
 import MiniPreview, { Glyph } from './miniPreview'
+import p from '../library/parts.module.css'
 import styles from './ExamplesGallery.module.css'
 
 /** Wave 10 (Task 10.21): the card's second button, which puts the widget in the note as it is. */
 export const ADD_TO_NOTE = 'Add to note'
 
-/** The ribbon a card carries while the member is on the bundled sample book (spec 5.2 step 1). */
+/** What a card says while the member is on the bundled sample book (spec 5.2 step 1). */
 export const SAMPLE_RIBBON = 'Sample data'
 
 /** Wave 10 (W10-R6): what a card over these reads is never the sample book, so it never carries the ribbon. */
@@ -23,7 +24,7 @@ const NEVER_SAMPLE = new Set(['options_strategies', 'notes'])
  *   * `static`: the view's bare shape. A card whose numbers could not be had never says why ("busy" is never shown
  *     on a card); the live preview, once it is opened, has the full story.
  * On sample data, "Sample data" sits beside the range label (never on a card over Options strategies or Notes).
- * Wave 10 (Task 10.21): `onAdd`, when given, is a second button below the card, "Add to note".
+ * Wave 10 (Task 10.21): `onAdd`, when given, is a second button in the card's foot, "Add to note".
  */
 function ExampleCard({ example, card, sample, motion, onOpen, observe, onAdd }) {
   const nameId = useId()
@@ -61,12 +62,12 @@ function ExampleCard({ example, card, sample, motion, onOpen, observe, onAdd }) 
         <span className={styles.cardName} id={nameId}>{example.name}</span>
         <span className={styles.cardDesc} id={descId}>{example.description}</span>
         <span className={styles.cardMeta} id={metaId}>
-          {rangeLabel && <span className={styles.cardRange}>{rangeLabel}</span>}
-          {ribbon && <span className={styles.ribbon}>{SAMPLE_RIBBON}</span>}
+          {rangeLabel && <span>{rangeLabel[0].toUpperCase() + rangeLabel.slice(1)}</span>}
+          {ribbon && <span>{SAMPLE_RIBBON}</span>}
         </span>
       </button>
       {onAdd && (
-        <button type="button" className={styles.btn} aria-label={`${ADD_TO_NOTE}, ${example.name}`}
+        <button type="button" className={`${p.btn} ${styles.add}`} aria-label={`${ADD_TO_NOTE}, ${example.name}`}
           onClick={() => onAdd(example)} data-testid={`example-add-${example.id}`}>{ADD_TO_NOTE}</button>
       )}
     </li>

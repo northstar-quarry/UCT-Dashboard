@@ -1,5 +1,5 @@
 // Notebook widgets wave 10 (Task 10.21, spec section 8): the ready-made widgets in the / menu, dark behind wave 10.
-// A bare `/` lists at most eight under "Widgets" (the member's most used, then the defaults, in spec order), then
+// A bare `/` lists at most eight at the end of "My trading" (the member's most used, then the defaults, in spec order), then
 // "All widgets…"; typed, every shelf and dedicated card is searched with the menu's blocks, a name match above a
 // keyword match. The synonyms are the shelf's (read from its revision files) and WIDGET_KINDS'; none is typed here
 // except as the query a member would type.
@@ -119,20 +119,17 @@ describe('a bare / (spec 8)', () => {
       'My open positions and risk', 'Weekly scorecard', ALL_WIDGETS,
     ])
     expect(DEFAULTS).toHaveLength(BARE_MAX)
-    // S8: the moment labels gave way to M3's five sections; the group tag is what says the rows are there.
-    expect(labelsOf(items)).toContain('Live data')
-    expect(items.filter((i) => i.group === 'widgets').every((i) => i.section === 'live')).toBe(true)
+    // They close "My trading", in one piece.
+    const mine = items.filter((i) => i.section === 'trading')
+    expect(mine.slice(-(BARE_MAX + 1)).map((i) => i.group)).toEqual(Array(BARE_MAX + 1).fill('widgets'))
+    expect(labelsOf(items)).toContain('My trading')
     // One card per idea: a phase 1 default is listed in Widgets and nowhere else.
     for (const t of ['My setup edge', 'My open positions and risk', 'Risk left today']) {
       expect(titles(items).filter((x) => x === t), t).toHaveLength(1)
     }
     expect(group(items, 'review')).not.toContain('My setup edge')
-    // The group sits once, inside Live data (S8: it sat after Reviewing and before Mine), and Mine stays last.
-    const order = items.map((i) => i.group).filter((g, i, a) => g !== a[i - 1])
-    expect(order.filter((g) => g === 'widgets')).toHaveLength(1)
     const sections = items.map((i) => i.section).filter((g, i, a) => g !== a[i - 1])
-    expect(sections.indexOf('live')).toBeLessThan(sections.indexOf('embeds'))
-    expect(items.findLast((i) => i.group === 'tools').section).toBe('embeds')
+    expect(sections).toEqual(['text', 'lists', 'media', 'charts', 'trading', 'market', 'tools'])
   })
 
   it('most_used_first_then_the_defaults_eight_at_most', async () => {
@@ -322,7 +319,9 @@ describe('a typed query that finds the firm example and the member widget of one
   })
 
   it('CONTROL: an item with no mark renders its title alone', () => {
-    const { getByRole } = render(<SlashList items={[{ title: 'Heading 1', description: 'Big' }]} command={() => {}} />)
-    expect(getByRole('option', { name: 'Heading 1 Big' })).toBeTruthy()
+    const { getByRole } = render(<SlashList items={[{ title: 'Heading 1', description: 'Large' }]} command={() => {}} />)
+    const row = getByRole('option')
+    expect(row.firstElementChild.textContent).toBe('Heading 1')
+    expect(row).toHaveTextContent(/^Heading 1\s*Large$/)
   })
 })

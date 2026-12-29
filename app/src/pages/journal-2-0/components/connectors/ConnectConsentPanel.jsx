@@ -1,44 +1,42 @@
 /**
- * ConnectConsentPanel — shared consent gate for the OAuth connect flows
- * (notion/evernote), used by both ConnectedAppsCard (Settings) and
- * ConnectTilesCompact (ImportWizard drop step) so there is one copy of the
- * consent copy + checkbox + Continue/Cancel controls, not two.
+ * ConnectConsentPanel — what a member agrees to before an app's own sign-in opens (Notion, Evernote). Nothing leaves for the
+ * app until the box is ticked and Continue is pressed.
  *
- * Fix-round 1, finding #1: spec §8 requires "Paid-plan gate mirrors broker
- * connect; consent checkbox required" — this mirrors BrokerConnectionsCard's
- * consent panel (checklist + required checkbox before the connect POST
- * fires) for the OAuth half of note connectors. The token half (roam/craft)
- * gets its own checkbox inline in ConnectTokenModal.
+ * `notes` (string[]): facts about the app that belong in front of the box (Evernote's paid plan, its beta, the `.enex` import).
+ * `offer`: another way in, under them. `onConfirm`: opens the sign-in; what it throws is said here.
  */
-import styles from './ConnectConsentPanel.module.css'
+import { useState } from 'react'
+import { CancelButton, FormWindow, MainButton } from '../formParts'
+import f from '../formParts.module.css'
+import { iAuthorize, oneWay, refused } from './connectorWords'
+import c from './connections.module.css'
 
-// `notes` (optional, string[]): provider facts the member must read before consenting (Evernote's
-// paid-plan rule, beta, `.enex` adoption), rendered as a list above the checkbox. Absent or empty: no list.
-export default function ConnectConsentPanel({ providerLabel, checked, onCheck, onConfirm, onCancel, busy, notes }) {
+export default function ConnectConsentPanel({ providerLabel, notes, offer = null, onConfirm, onClose }) {
+  const [agreed, setAgreed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+
+  const go = async () => {
+    setBusy(true)
+    setProblem('')
+    try {
+      await onConfirm()   // the browser is on its way to the app now
+    } catch (err) {
+      setProblem(refused(err, providerLabel, `${providerLabel} could not be opened. Try again.`))
+      setBusy(false)
+    }
+  }
+
   return (
-    <div className={styles.consent} role="group" aria-label={`Consent to connect ${providerLabel}`}>
-      <p className={styles.consentLead}>
-        We pull your {providerLabel} notes (and attachments where supported) into the Notebook —
-        one-way, nothing is ever written back to {providerLabel}. Disconnect anytime; imported notes stay.
-      </p>
-      {Array.isArray(notes) && notes.length > 0 && (
-        <ul className={styles.notes}>
-          {/* Keyed by position (review M6): the list is static per render, and two equal notes must both show. */}
-          {notes.map((n, i) => <li key={i}>{n}</li>)}
-        </ul>
-      )}
-      <label className={styles.consentCheck}>
-        <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} />
-        I authorize UCT Intelligence to access my {providerLabel} account to import my notes.
+    <FormWindow title={`Connect ${providerLabel}`} onClose={onClose} problem={problem}
+      foot={<><CancelButton onClick={onClose} /><MainButton disabled={!agreed || busy} onClick={go}>{busy ? 'Opening…' : 'Continue'}</MainButton></>}>
+      <p className={c.words}>{oneWay(providerLabel)}</p>
+      {notes?.length > 0 && <ul className={c.points}>{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+      {offer}
+      <label className={f.tick}>
+        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+        <span className={f.tickWords}>{iAuthorize(providerLabel)}</span>
       </label>
-      <div className={styles.row}>
-        <button type="button" className="btn btn-primary" disabled={!checked || busy} onClick={onConfirm}>
-          {busy ? 'Opening…' : 'Continue'}
-        </button>
-        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </div>
+    </FormWindow>
   )
 }

@@ -18,7 +18,6 @@ const NOT_YET = new Map([
   ['pages/optionsFlow/', 'partner-owned (flow files)'],
   ['pages/charts/widgets/', 'widgets lane in flight'],
   ['components/mobile/StockPage', 'stock page context lane in flight'],
-  ['AlertBell', 'rich notifications lane in flight'],
   ['otification', 'rich notifications lane in flight'],
 ])
 

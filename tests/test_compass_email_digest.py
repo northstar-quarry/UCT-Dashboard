@@ -97,7 +97,7 @@ def test_follow_up_b_5b_open_compass_opens_the_compass_tab_not_journal_today():
                                   stats={"trade_count": 0, "win_rate": 0, "avg_r": 0, "post_mortems": 0,
                                          "interventions": 0}, base_url="https://example.test")
     hrefs = re.findall(r'href="([^"]+)"', html)
-    assert "https://example.test/journal/compass" in hrefs
+    assert "https://example.test/journal/compass?part=week" in hrefs      # the review it is about
     assert "https://example.test/journal" not in hrefs
 
 

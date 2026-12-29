@@ -213,6 +213,23 @@ def test_limit_param_caps_rows(db_conn):
     assert len(got) == 5
 
 
+def test_one_traders_trades_are_all_theirs_however_much_the_others_trade(db_conn):
+    """The list of everybody is cut at `limit`: a trader's page read from it showed a part of the trader's trades."""
+    from api.services.journal_two.community import list_shared_trades
+    for user in ("busy", "calm", "shy"):
+        _add_user(db_conn, user, f"{user}@x.com")
+        _set_sharing(db_conn, user, user != "shy")
+    for day in range(10, 20):
+        _add_trade(db_conn, "busy", symbol="SPY", entry_date=f"2026-04-{day}T00:00:00Z")
+    _add_trade(db_conn, "calm", symbol="AMD", entry_date="2026-01-05T00:00:00Z")
+    _add_trade(db_conn, "shy", symbol="TSLA")
+
+    assert not any(t["traderId"] == "calm" for t in list_shared_trades(limit=10, conn=db_conn))
+    assert [t["symbol"] for t in list_shared_trades(limit=10, trader_id="calm", conn=db_conn)] == ["AMD"]
+    # asking by name opens nothing that is not shared
+    assert list_shared_trades(trader_id="shy", conn=db_conn) == []
+
+
 def test_multiple_users_share_and_appear_together(db_conn):
     from api.services.journal_two import community as svc
 
@@ -447,3 +464,99 @@ def test_shared_positions_email_never_leaks(db_conn):
 
     got = svc.list_shared_open_positions(conn=db_conn)
     assert "alice@example.com" not in json.dumps(got)
+
+
+# ═══════════════ Whose rows are shared: each account's own switch ════════════
+# The settings window writes the account's switch; j2_settings.shareJournalData is from before there were accounts.
+# (The rows of the tests above have no account, as before accounts: the older switch alone decides for those.)
+
+
+def _account(conn, user_id, name="Default"):
+    from api.services.journal_two import accounts
+    return accounts.create_account(user_id, {"name": name, "color": "blue", "startingBalance": 10000}, conn=conn)["id"]
+
+
+def _in_account(conn, user_id, account_id, symbol):
+    """One closed trade and one open position of this account."""
+    conn.execute("UPDATE j2_trades SET account_id = ? WHERE id = ?", (account_id, _add_trade(conn, user_id, symbol=symbol)))
+    conn.execute("UPDATE j2_positions SET account_id = ? WHERE id = ?", (account_id, _add_position(conn, user_id, symbol=symbol)))
+    conn.commit()
+
+
+def _press(conn, user_id, account_id, on):
+    """What the settings window does: read the settings, change the one switch, save them all."""
+    from api.services.journal_two import accounts
+    now = accounts.get_account_settings(user_id, account_id, conn=conn)
+    return accounts.upsert_account_settings(user_id, account_id, {**now, "shareJournalData": on}, conn=conn)["shareJournalData"]
+
+
+def _seen(conn):
+    """(symbols of the trades, symbols of the positions, trades counted per trader)"""
+    from api.services.journal_two import community as svc
+    return (sorted(t["symbol"] for t in svc.list_shared_trades(conn=conn)),
+            sorted(p["symbol"] for p in svc.list_shared_open_positions(conn=conn)),
+            [t["tradeCount"] for t in svc.list_trader_summaries(conn=conn)])
+
+
+def test_the_switch_of_an_account_shares_that_account_and_turning_it_off_ends_it(db_conn):
+    _add_user(db_conn, "alice", "alice@x.com", display_name="Alice")
+    mine, other = _account(db_conn, "alice"), _account(db_conn, "alice", "IRA")
+    _in_account(db_conn, "alice", mine, "NVDA")
+    _in_account(db_conn, "alice", other, "AAPL")
+    assert _seen(db_conn) == ([], [], [])
+
+    assert _press(db_conn, "alice", mine, True) is True
+    assert _seen(db_conn) == (["NVDA"], ["NVDA"], [1])
+    assert _press(db_conn, "alice", other, True) is True
+    assert _seen(db_conn) == (["AAPL", "NVDA"], ["AAPL", "NVDA"], [2])
+
+    assert _press(db_conn, "alice", mine, False) is False
+    assert _seen(db_conn) == (["AAPL"], ["AAPL"], [1])
+    assert _press(db_conn, "alice", other, False) is False
+    assert _seen(db_conn) == ([], [], [])
+
+
+def test_a_member_who_shared_before_accounts_can_stop(db_conn):
+    """The older switch stays as it was; the account's own is the one the member presses."""
+    from api.services.journal_two import accounts
+    _add_user(db_conn, "alice", "alice@x.com", display_name="Alice")
+    _set_sharing(db_conn, "alice", True)
+    acc = accounts.get_or_migrate_default_account("alice", conn=db_conn)["id"]      # carries the older switch over
+    _in_account(db_conn, "alice", acc, "NVDA")
+    assert _seen(db_conn) == (["NVDA"], ["NVDA"], [1])
+    assert _press(db_conn, "alice", acc, False) is False
+    assert _seen(db_conn) == ([], [], [])
+
+
+def test_a_switch_left_on_while_nothing_read_it_shares_nothing_until_it_is_pressed(db_conn):
+    from api.services.journal_two import accounts
+    _add_user(db_conn, "alice", "alice@x.com", display_name="Alice")
+    mine, other = _account(db_conn, "alice"), _account(db_conn, "alice", "IRA")
+    _in_account(db_conn, "alice", mine, "NVDA")
+    _in_account(db_conn, "alice", other, "AAPL")
+    db_conn.execute("UPDATE j2_accounts SET share_journal_data = 1 WHERE user_id = 'alice'")
+    db_conn.commit()
+
+    assert _seen(db_conn) == ([], [], [])
+    now = accounts.get_account_settings("alice", mine, conn=db_conn)
+    assert now["shareJournalData"] is False                                          # the window says what is true
+    accounts.upsert_account_settings("alice", mine, now, conn=db_conn)               # another setting saved
+    assert _seen(db_conn) == ([], [], [])
+
+    assert _press(db_conn, "alice", mine, True) is True
+    assert _seen(db_conn) == (["NVDA"], ["NVDA"], [1])                               # the other one was never pressed
+    assert accounts.get_account_settings("alice", other, conn=db_conn)["shareJournalData"] is False
+
+
+def test_badges_count_only_the_shared_trades(db_conn):
+    from api.services import community_badges
+    _add_user(db_conn, "alice", "alice@x.com", display_name="Alice")
+    mine, other = _account(db_conn, "alice"), _account(db_conn, "alice", "IRA")
+    for symbol in ("A", "B", "C"):
+        _in_account(db_conn, "alice", other, symbol)                                 # three wins in a row, not shared
+    _in_account(db_conn, "alice", mine, "NVDA")
+    assert community_badges._compute() == {}
+    _press(db_conn, "alice", mine, True)
+    assert community_badges._compute() == {}
+    _press(db_conn, "alice", other, True)
+    assert community_badges._compute() == {"alice": ["hot_hand"]}

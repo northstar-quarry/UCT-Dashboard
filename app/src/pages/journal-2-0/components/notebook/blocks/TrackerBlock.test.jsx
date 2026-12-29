@@ -11,6 +11,8 @@ import { TOOL_COPY } from '../../../lib/blocks/toolsApi'
 import { CAVEAT, FAILED, PNL_FIRST, TRACKER_FLIP } from './VsPnlPanel'
 import { contrast } from '../../../../../styles/__tests__/contrastMath'
 import { themeVars, resolveVars, parseColor, THEMES } from '../../../a11y/cssAudit'
+import { CardHost, closeMenu, menuButton, menuRow, pressRow, rowNames } from '../../../lib/testing/card.testkit'
+import { pxOf } from '../../../lib/testing/cssPx'
 
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 const setOnline = (v) => Object.defineProperty(globalThis.navigator, 'onLine', { value: v, configurable: true })
@@ -106,12 +108,12 @@ const PNL_LEAD = 'Sleep under 6h: avg day −$210 (9 days); 6h-8h: +$95 (22 days
 const editorWith = (noteDay) => ({ storage: { uctJournalWidgets: noteDay ? { noteDay } : {} } })
 function mount(props = {}) {
   const setParams = props.setParams || vi.fn(() => true)
-  const utils = render(<TrackerBlock params={PARAMS} setParams={setParams} editable editor={editorWith('2026-10-27')} {...props} />)
+  const utils = render(<TrackerBlock params={PARAMS} setParams={setParams} editable editor={editorWith('2026-10-27')} {...props} />, { wrapper: CardHost })
   return { ...utils, setParams }
 }
-const dayLine = () => screen.getByText(/^For /).closest('p')
+/** The day this block is for, and its value: at the right of the card's title. */
+const dayLine = () => screen.getByTestId('card-facts')
 const input = () => screen.queryByRole('textbox')
-const menuRow = (label) => screen.getByText(label).closest('button')
 const pressed = (name) => screen.getByRole('button', { name }).getAttribute('aria-pressed')
 async function typeEnter(text) {
   const box = input()
@@ -231,7 +233,7 @@ describe('TrackerBlock', () => {
     expect(srv.st.values['2026-10-27']).toBe(80)                         // nothing stored
     expect(within(dayLine()).getByText('80')).toBeTruthy()               // nothing kept on screen
     expect(input().value).toBe('80')
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()   // a bad value is not retried
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()   // a bad value is not retried
     // The sentence is beside the control: the box names it, and the live region holding it follows the box.
     const live = container.querySelector('[data-tracker-live]')
     expect(input().getAttribute('aria-invalid')).toBe('true')
@@ -264,7 +266,7 @@ describe('TrackerBlock', () => {
     expect(DURATION_HINT).toBe('Enter a time like 1:30.')
     expect(srv.puts()).toHaveLength(0)
     expect(input().getAttribute('aria-invalid')).toBe('true')
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.queryByText('Enter a number.')).toBeNull()
     await typeEnter('90')                                                // whole minutes
     await waitFor(() => expect(srv.puts()).toHaveLength(1))
@@ -307,9 +309,10 @@ describe('TrackerBlock', () => {
     expect(srv.reads()).toHaveLength(1)
     // The table: the SAME 30 points, the gap written as "No data".
     expect(container.querySelector('table')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Show as table' }).getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'Show as table' }))
-    expect(screen.getByRole('button', { name: 'Hide table' }).getAttribute('aria-expanded')).toBe('true')   // M-2
+    expect(menuRow('Show as table')).toHaveAttribute('aria-checked', 'false')
+    pressRow('Show as table')
+    expect(menuRow('Show as table')).toHaveAttribute('aria-checked', 'true')                                // M-2
+    closeMenu()
     const table = screen.getByRole('table')
     expect(within(table).getAllByRole('rowheader')).toHaveLength(30)                                       // M-2: the day heads its row
     expect(within(table).getByText('Sleep, as a table')).toBeTruthy()
@@ -319,7 +322,7 @@ describe('TrackerBlock', () => {
     const gap = rows.find((r) => r.textContent.startsWith('Mon Sep 21'))
     expect(gap.textContent).toBe('Mon Sep 21No data')
     expect(rows.at(-1).textContent).toBe('Mon Oct 5' + '7h 14m')
-    fireEvent.click(screen.getByRole('button', { name: 'Hide table' }))
+    pressRow('Show as table')
     expect(container.querySelector('table')).toBeNull()
   })
 
@@ -359,7 +362,7 @@ describe('TrackerBlock', () => {
     const { container } = mount({ params: { ...PARAMS, trackerId: 'checkin:mood' } })
     await waitFor(() => expect(screen.getByText(CHECKIN_LINE)).toBeTruthy())
     expect(CHECKIN_LINE).toBe('Mood and focus come from your check-ins.')
-    expect(within(dayLine()).getByText('3')).toBeTruthy()
+    expect(await within(dayLine()).findByText('3')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^[1-5]$/ })).toBeNull()      // no log controls
     expect(input()).toBeNull()
     expect(screen.getByText('Average 3.5 from 2 entries')).toBeTruthy()
@@ -396,7 +399,7 @@ describe('TrackerBlock', () => {
     await waitFor(() => expect(screen.getByText("Can't load this tracker right now.")).toBeTruthy())
     expect(textOf(r.container)).not.toMatch(/\b0\b/)
     srv.st.readStatus = 200
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(input()).toBeTruthy())
     r.unmount()
     // log failure: rolled back visibly, Retry resends the same value.
@@ -404,11 +407,11 @@ describe('TrackerBlock', () => {
     u = mount()
     await waitFor(() => expect(screen.getByRole('button', { name: '2' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: '2' }))
-    await waitFor(() => expect(screen.getByText("Didn't save. Retry?")).toBeTruthy())
+    await waitFor(() => expect(screen.getByText("That did not save.")).toBeTruthy())
     expect(pressed('2')).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(pressed('2')).toBe('true'))
-    await waitFor(() => expect(screen.queryByText("Didn't save. Retry?")).toBeNull())
+    await waitFor(() => expect(screen.queryByText("That did not save.")).toBeNull())
     expect(srv.puts().map((c) => c.body)).toEqual([{ value: 2 }, { value: 2 }])
     u.unmount()
     // outside the window (a past day): read-only, the sentence.
@@ -423,8 +426,7 @@ describe('TrackerBlock', () => {
     await waitFor(() => expect(screen.getByText('Archived tracker, history only')).toBeTruthy())
     expect(input()).toBeNull()
     expect(screen.queryByText(TOOL_COPY.window)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow('Restore'))
+    pressRow('Restore this tracker')
     await waitFor(() => expect(input()).toBeTruthy())
     expect(srv.calls.some((c) => c.method === 'POST' && c.url === '/api/j2/trackers/t1/unarchive')).toBe(true)
     expect(screen.queryByText('Archived tracker, history only')).toBeNull()
@@ -472,8 +474,8 @@ describe('TrackerBlock', () => {
     const { reads } = serve({ kind: 'scale', name: 'Mood' })
     render(
       <>
-        <div data-testid="a"><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
-        <div data-testid="b"><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
+        <div data-testid="a"><CardHost><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
+        <div data-testid="b"><CardHost><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
       </>,
     )
     await waitFor(() => expect(screen.getAllByRole('button', { name: '5' })).toHaveLength(2))
@@ -508,16 +510,15 @@ describe('TrackerBlock', () => {
     await typeEnter('7:00')
     await waitFor(() => expect(screen.getByText('Latest 7h (Mon Oct 26)')).toBeTruthy())
     expect(setParams).not.toHaveBeenCalled()                          // ⛔ a read and a log never write the note
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow('Follow today'))
+    pressRow('Follow today')
     await waitFor(() => expect(setParams).toHaveBeenCalledTimes(1))
     expect(setParams.mock.calls[0]).toEqual([{ bind: 'today', day: '' }, { searchText: '[tracker: Sleep · For Wed Oct 28]' }])
     unmount()
     const set2 = vi.fn()
     mount({ params: { trackerId: 't1', day: '', bind: 'today', display: 'chart' }, setParams: set2, editor: editorWith('2026-10-26') })
     await waitFor(() => expect(input()).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow("Use this note's day"))
+    expect(menuRow('Follow today')).toHaveAttribute('aria-checked', 'true')
+    pressRow('Follow today')                                          // off: back to the note's own day
     expect(set2).toHaveBeenCalledTimes(1)
     expect(set2.mock.calls[0]).toEqual([{ bind: 'note-day', day: '2026-10-26' }, { searchText: '[tracker: Sleep · For Mon Oct 26]' }])
   })
@@ -528,15 +529,17 @@ describe('TrackerBlock', () => {
     const { container, unmount } = mount({ params: { ...PARAMS, display: 'pnl' }, setParams })
     await waitFor(() => expect(screen.getByText(PNL_LEAD)).toBeTruthy())
     expect(container.querySelector('[data-tracker-chart] svg')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow('Show the chart first'))
+    expect(menuRow(PNL_FIRST)).toHaveAttribute('aria-checked', 'true')
+    pressRow(PNL_FIRST)                                               // off: the chart comes first again
     expect(setParams.mock.calls).toEqual([[{ display: 'chart' }, { searchText: '[tracker: Sleep · For Tue Oct 27]' }]])
     unmount()
     const set2 = vi.fn()
     mount({ setParams: set2 })
     await waitFor(() => expect(input()).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow(PNL_FIRST))
+    expect(rowNames()).not.toContain(PNL_FIRST)                       // it comes with the comparison
+    pressRow(TRACKER_FLIP)
+    await waitFor(() => expect(screen.getByText(PNL_LEAD)).toBeTruthy())
+    pressRow(PNL_FIRST)
     expect(set2.mock.calls).toEqual([[{ display: 'pnl' }, { searchText: '[tracker: Sleep · For Tue Oct 27]' }]])
   })
 
@@ -566,10 +569,10 @@ describe('TrackerBlock', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '4' })).toBeTruthy())
     screen.getByRole('button', { name: '4' }).focus()
     fireEvent.click(screen.getByRole('button', { name: '4' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '4' }))
-    screen.getByRole('button', { name: 'Retry' }).focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    screen.getByRole('button', { name: 'Try again' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(pressed('4')).toBe('true'))
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '4' }))
     u.unmount()
@@ -577,45 +580,33 @@ describe('TrackerBlock', () => {
     u = mount()
     await waitFor(() => expect(screen.getByText(TOOL_COPY.readFailedTracker)).toBeTruthy())
     srv.st.readStatus = 200
-    screen.getByRole('button', { name: 'Retry' }).focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    screen.getByRole('button', { name: 'Try again' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(input()).toBeTruthy())
     await waitFor(() => expect(document.activeElement).toBe(input()))
   })
 
-  it('the ⋯ button says what opens: a menu on a fine pointer, a dialog on touch', async () => {
-    serve()
-    let u = mount()
-    await waitFor(() => expect(input()).toBeTruthy())
-    expect(screen.getByRole('button', { name: 'Tracker options' }).getAttribute('aria-haspopup')).toBe('menu')
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    expect(screen.getByRole('menu')).toBeTruthy()
-    u.unmount()
-    const mm = window.matchMedia
-    window.matchMedia = (q) => ({ matches: true, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false } })
-    try {
-      serve()
-      u = mount()
-      await waitFor(() => expect(input()).toBeTruthy())
-      const b = screen.getByRole('button', { name: 'Tracker options' })
-      expect(b.getAttribute('aria-haspopup')).toBe('dialog')
-      fireEvent.click(b)
-      await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy())
-      expect(screen.queryByRole('menu')).toBeNull()
-    } finally {
-      window.matchMedia = mm
-    }
+  it('one "…" on the card holds everything besides logging, and the block draws no other button', async () => {
+    serve({ values: { '2026-10-27': 420 } })
+    const { container } = mount()
+    await waitFor(() => expect(container.querySelector('[data-tracker-chart] svg')).toBeTruthy())
+    expect(menuButton()).toHaveAttribute('aria-haspopup', 'menu')
+    expect(rowNames()).toEqual([TRACKER_FLIP, 'Show as table', 'Follow today', 'Edit tracker', 'Manage trackers'])
+    for (const tick of [TRACKER_FLIP, 'Show as table', 'Follow today']) expect(menuRow(tick), tick).toHaveAttribute('role', 'menuitemcheckbox')
+    expect(container.querySelectorAll('[data-tracker-block] button')).toHaveLength(0)
   })
 
-  it('a reader (editable false): the value and lines, no controls and no menu', async () => {
+  it('a reader (editable false): the value and lines, no controls, and a menu with the two views it can change', async () => {
     serve({ values: { '2026-10-27': 420 } })
     const setParams = vi.fn()
     mount({ editable: false, setParams })
     await waitFor(() => expect(screen.getByText('Latest 7h (Tue Oct 27)')).toBeTruthy())
     expect(input()).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Tracker options' })).toBeNull()
-    // No WRITE control: the vs P&L flip (a view, 9.15 I-1) and the chart's own table toggle are the only buttons.
-    expect(screen.queryAllByRole('button').filter((b) => !b.hasAttribute('data-pnl-flip') && !/table$/.test(b.textContent))).toEqual([])
+    // No WRITE control: the vs P&L flip (a view, 9.15 I-1) and the chart's own table toggle are the only rows.
+    expect(await screen.findAllByRole('button')).toHaveLength(1)
+    expect(rowNames()).toEqual([TRACKER_FLIP, 'Show as table'])
+    pressRow('Show as table')
+    expect(screen.getByRole('table')).toBeTruthy()
     expect(setParams).not.toHaveBeenCalled()
   })
 
@@ -634,38 +625,47 @@ describe('TrackerBlock', () => {
       .toMatch(/useChartWidth\(/)                                          // the shared measure, not a new observer
   })
 
-  it('the input is 16px on touch (no iOS zoom), every control holds the 44px floor, and no text uses --gain/--loss', () => {
-    const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/blocks/TrackerBlock.module.css'), 'utf8')
+  it('the input is 16px on touch (no iOS zoom), every control holds the 44px floor, and no text uses --gain/--loss', async () => {
+    const read = (f) => readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/blocks', f), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
-    const touch = /@media \(max-width: 1024px\)\s*\{([\s\S]*?)\}\s*\}/.exec(css)
+    // What the block draws carries the classes the touch rules name.
+    serve({ kind: 'number', name: 'Weight', values: {} })
+    const u = mount()
+    await waitFor(() => expect(input()).toBeTruthy())
+    expect(input().className).toMatch(/input/)
+    u.unmount()
+    serve({ kind: 'scale', name: 'Mood' })
+    mount()
+    await waitFor(() => expect(screen.getByRole('button', { name: '3' }).className).toMatch(/btn/))
+    const touch = /@media \(max-width: 1024px\)\s*\{([\s\S]*?\})\s*\}/.exec(read('Blocks.module.css'))
     expect(touch, 'a touch block').toBeTruthy()
-    expect(touch[1]).toMatch(/\.input\s*\{[^}]*font-size:\s*16px/)
-    for (const cls of ['tap', 'input', 'choice']) {
-      const rule = new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`).exec(css)
-      expect(rule, cls).toBeTruthy()
-      expect(rule[1], cls).toMatch(/min-(height|width):\s*var\(--tap-min\)/)
-    }
+    expect(pxOf(/\.input\s*\{([^}]*)\}/.exec(touch[1])[1], 'font-size')).toBe(16)
+    const floor = /([^{}]*)\{\s*min-height:\s*var\(--tap-min\);?\s*\}/.exec(touch[1])
+    expect(floor, 'a 44px floor').toBeTruthy()
+    for (const cls of ['btn', 'input', 'tap']) expect(floor[1].split(',').map((x) => x.trim()), cls).toContain(`.${cls}`)
+    expect(touch[1]).toMatch(/\.btn[^{}]*\{\s*min-width:\s*var\(--tap-min\)/)
+    const css = read('TrackerBlock.module.css')
     expect(css).not.toMatch(/var\(--(gain|loss)\b/)
     expect(css).not.toMatch(/line-through/)
   })
 
-  it("the chart's line and dots pass 3:1 on --bg-elevated in every theme (the graphic bar), its labels 4.5:1", () => {
+  it("the chart's line and dots pass 3:1 on the card in every theme (the graphic bar), its quiet words 4.5:1", () => {
     const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/notebook/blocks/TrackerBlock.module.css'), 'utf8')
     const ink = (sel, prop) => new RegExp(`\\.${sel}\\s*\\{[^}]*${prop}:\\s*([^;]+);`).exec(css)?.[1]?.trim()
-    const pairs = [[ink('chartLine', 'stroke'), 3], [ink('chartDot', 'fill'), 3], [ink('caption', 'color'), 4.5], [ink('line', 'color'), 4.5]]
+    const pairs = [[ink('chartLine', 'stroke'), 3], [ink('chartDot', 'fill'), 3], [ink('unit', 'color'), 4.5], [ink('feedback', 'color'), 4.5]]
     const vars = themeVars()
     expect(THEMES.length).toBe(3)                                          // dark, oled, light
     for (const [value, bar] of pairs) {
       expect(value, 'the rule was read').toMatch(/^var\(--/)
       for (const theme of THEMES) {
-        const on = parseColor(resolveVars('var(--bg-elevated)', vars[theme])).rgb
+        const on = parseColor(resolveVars('var(--set-card)', vars[theme])).rgb
         const fg = parseColor(resolveVars(value, vars[theme])).rgb
-        expect(contrast(fg, on), `${value} on --bg-elevated @${theme}`).toBeGreaterThanOrEqual(bar)
+        expect(contrast(fg, on), `${value} on --set-card @${theme}`).toBeGreaterThanOrEqual(bar)
       }
     }
     // control: a colour that fails is seen failing
     const dark = vars.dark
-    expect(contrast(parseColor(resolveVars('var(--border)', dark)).rgb, parseColor(resolveVars('var(--bg-elevated)', dark)).rgb)).toBeLessThan(3)
+    expect(contrast(parseColor(resolveVars('var(--border)', dark)).rgb, parseColor(resolveVars('var(--set-card)', dark)).rgb)).toBeLessThan(3)
   })
 })
 
@@ -676,8 +676,8 @@ describe('TrackerBlock, fix round 1', () => {
     const srv = serve({ values: { '2026-10-26': 420 } })
     render(
       <>
-        <div data-testid="today"><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
-        <div data-testid="later"><TrackerBlock params={{ ...PARAMS, day: '2026-10-28' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
+        <div data-testid="today"><CardHost><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
+        <div data-testid="later"><CardHost><TrackerBlock params={{ ...PARAMS, day: '2026-10-28' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
       </>,
     )
     const later = screen.getByTestId('later')
@@ -698,8 +698,8 @@ describe('TrackerBlock, fix round 1', () => {
     const srv = serve({ values: { '2026-10-22': 420 } })
     render(
       <>
-        <div data-testid="past"><TrackerBlock params={{ ...PARAMS, day: '2026-10-23' }} setParams={vi.fn()} editable editor={editorWith('2026-10-23')} /></div>
-        <div data-testid="now"><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
+        <div data-testid="past"><CardHost><TrackerBlock params={{ ...PARAMS, day: '2026-10-23' }} setParams={vi.fn()} editable editor={editorWith('2026-10-23')} /></CardHost></div>
+        <div data-testid="now"><CardHost><TrackerBlock params={PARAMS} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
       </>,
     )
     const past = screen.getByTestId('past'), now = screen.getByTestId('now')
@@ -715,21 +715,20 @@ describe('TrackerBlock, fix round 1', () => {
     expect(srv.reads().length).toBe(4)                                       // two days, read twice: never more
   })
 
-  it('I-3: a log fails while following today, the member picks "Use this note\'s day": the Retry is gone and nothing is written there', async () => {
+  it('I-3: a log fails while following today, the member stops following it: the Retry is gone and nothing is written there', async () => {
     const srv = serve({ kind: 'scale', name: 'Mood', today: '2026-10-28', logStatus: [500] })
     function Host() {
       const [params, setP] = useState({ trackerId: 't1', day: '', bind: 'today', display: 'chart' })
       return <TrackerBlock params={params} setParams={(patch) => { setP((x) => ({ ...x, ...patch })); return true }} editable editor={editorWith('2026-10-26')} />
     }
-    render(<Host />)
+    render(<Host />, { wrapper: CardHost })
     await waitFor(() => expect(screen.getByText('For Wed Oct 28')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: '4' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow("Use this note's day"))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
+    pressRow('Follow today')
     await waitFor(() => expect(screen.getByText('For Mon Oct 26')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(screen.queryByText("Didn't save. Retry?")).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText("That did not save.")).toBeNull()
     expect(pressed('4')).toBe('false')
     await settle()
     expect(srv.puts().map((c) => c.url)).toEqual(['/api/j2/trackers/t1/days/2026-10-28'])   // never the note's day
@@ -741,10 +740,10 @@ describe('TrackerBlock, fix round 1', () => {
     const { rerender } = mount()
     await waitFor(() => expect(screen.getByRole('button', { name: '4' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: '4' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
     rerender(<TrackerBlock params={{ ...PARAMS, day: '2026-10-26' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} />)
     await waitFor(() => expect(screen.getByText('For Mon Oct 26')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(srv.puts().map((c) => c.url)).toEqual(['/api/j2/trackers/t1/days/2026-10-27'])
   })
 
@@ -762,8 +761,8 @@ describe('TrackerBlock, fix round 1', () => {
     rerender(<TrackerBlock params={{ ...PARAMS, day: '2026-10-26' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} />)
     await waitFor(() => expect(screen.getByText('For Mon Oct 26')).toBeTruthy())
     await act(async () => { answer(); await new Promise((r) => setTimeout(r, 20)) })
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(screen.queryByText("Didn't save. Retry?")).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText("That did not save.")).toBeNull()
     expect(srv.puts()).toHaveLength(0)                                   // control: the gated PUT never reached the fake
   })
 
@@ -773,11 +772,11 @@ describe('TrackerBlock, fix round 1', () => {
     mount({ setParams })
     await waitFor(() => expect(screen.getByRole('button', { name: '4' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: '4' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow(PNL_FIRST))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
+    pressRow(TRACKER_FLIP)
+    pressRow(PNL_FIRST)
     expect(setParams).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('I-4: a missed session breaks the line, and the text alternative counts the days with no value', async () => {
@@ -867,8 +866,8 @@ describe('TrackerBlock, fix round 1', () => {
     const pnlCalls = () => globalThis.fetch.mock.calls.filter(([u]) => /vs-pnl$/.test(u)).length
     render(
       <>
-        <div data-testid="p"><TrackerBlock params={{ ...PARAMS, display: 'pnl' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></div>
-        <div data-testid="c"><TrackerBlock params={{ ...PARAMS, day: '2026-10-26' }} setParams={vi.fn()} editable editor={editorWith('2026-10-26')} /></div>
+        <div data-testid="p"><CardHost><TrackerBlock params={{ ...PARAMS, display: 'pnl' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} /></CardHost></div>
+        <div data-testid="c"><CardHost><TrackerBlock params={{ ...PARAMS, day: '2026-10-26' }} setParams={vi.fn()} editable editor={editorWith('2026-10-26')} /></CardHost></div>
       </>,
     )
     const p = screen.getByTestId('p')
@@ -916,23 +915,24 @@ describe('TrackerBlock, fix round 2 (MIN-2: the vs P&L read follows only an appl
 
 describe('TrackerBlock, Task 9.15 (vs P&L: the shared panel)', () => {
   const pnlGets = () => globalThis.fetch.mock.calls.filter(([u]) => /\/vs-pnl$/.test(u)).length
-  const flip = () => screen.getByRole('button', { name: TRACKER_FLIP })
+  const flip = () => pressRow(TRACKER_FLIP)
+  const flipped = () => menuRow(TRACKER_FLIP).getAttribute('aria-checked')
 
   it('flip_fetches_once_and_writes_no_note', async () => {
     const srv = serve({ values: { '2026-10-26': 400, '2026-10-27': 420 } })
     const { setParams, container } = mount()
     await waitFor(() => expect(container.querySelector('[data-tracker-chart] svg')).toBeTruthy())
     expect(pnlGets()).toBe(0)                                                // lazy: nothing until the first flip
-    expect(flip().getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(flip())
+    expect(flipped()).toBe('false')
+    flip()
     await waitFor(() => expect(screen.getByText(PNL_LEAD)).toBeTruthy())
     expect(container.querySelector('[data-tracker-chart]')).toBeNull()       // the panel takes the chart's place
     expect(input()).toBeTruthy()                                             // the log control stays
     expect(screen.getByText('Average 6h 50m from 2 entries')).toBeTruthy()
-    expect(flip().getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(flip())
+    expect(flipped()).toBe('true')
+    flip()
     await waitFor(() => expect(container.querySelector('[data-tracker-chart] svg')).toBeTruthy())
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(container.querySelector('[data-vs-pnl]').hasAttribute('hidden')).toBe(false))
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     expect(pnlGets()).toBe(1)
@@ -946,10 +946,10 @@ describe('TrackerBlock, Task 9.15 (vs P&L: the shared panel)', () => {
     const { container, rerender } = mount({ params: { ...PARAMS, display: 'pnl' } })
     await waitFor(() => expect(screen.getByText(PNL_LEAD)).toBeTruthy())
     expect(container.querySelector('[data-tracker-chart]')).toBeNull()
-    expect(flip().getAttribute('aria-pressed')).toBe('true')
+    expect(flipped()).toBe('true')
     expect([...container.querySelector('[data-vs-pnl]').children].at(-1).textContent).toBe(CAVEAT)
     // A flip is the member's own view: the params are untouched, and a display the note changes to wins over it.
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(container.querySelector('[data-tracker-chart] svg')).toBeTruthy())
     rerender(<TrackerBlock params={{ ...PARAMS, display: 'chart' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} />)
     rerender(<TrackerBlock params={{ ...PARAMS, display: 'pnl' }} setParams={vi.fn()} editable editor={editorWith('2026-10-27')} />)
@@ -961,7 +961,7 @@ describe('TrackerBlock, Task 9.15 (vs P&L: the shared panel)', () => {
     serve({ values: {} })
     const { container, unmount } = mount()
     await waitFor(() => expect(screen.getByText(EMPTY_LINE)).toBeTruthy())
-    fireEvent.click(flip())
+    flip()
     await waitFor(() => expect(screen.getByText(PNL_LEAD)).toBeTruthy())
     expect(screen.queryByText(EMPTY_LINE)).toBeNull()
     expect(container.querySelectorAll('[role="status"], [aria-live]')).toHaveLength(1)   // still ONE live region
@@ -970,7 +970,7 @@ describe('TrackerBlock, Task 9.15 (vs P&L: the shared panel)', () => {
     const setParams = vi.fn()
     const r = mount({ editable: false, setParams, params: { ...PARAMS, display: 'pnl' } })
     await waitFor(() => expect(screen.getByText(PNL_LEAD)).toBeTruthy())
-    fireEvent.click(flip())                                                  // I-1: a reader flips back to the chart
+    flip()                                                  // I-1: a reader flips back to the chart
     await waitFor(() => expect(r.container.querySelector('[data-tracker-chart] svg')).toBeTruthy())
     await act(async () => { await new Promise((res) => setTimeout(res, 20)) })
     expect(setParams).not.toHaveBeenCalled()
@@ -985,25 +985,23 @@ describe('TrackerBlock, Edit tracker (W9-R47)', () => {
     serve({ editorReadable: true })
     mount()
     await waitFor(() => expect(input()).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Tracker options' }))
-    fireEvent.click(menuRow('Edit tracker'))
+    pressRow('Edit tracker')
     expect(await screen.findByRole('heading', { name: 'Edit tracker' })).toBeTruthy()
     expect((await screen.findByRole('textbox', { name: 'Name' })).value).toBe('Sleep')
-    expect(screen.getByRole('radio', { name: 'Duration' }).checked).toBe(true)
+    expect(within(screen.getByRole('group', { name: 'Type' })).getByText('Duration')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit tracker' })).toBeNull())
   })
 
-  it('a reader gets no menu at all, and a check-in tracker gets no Edit tracker row', async () => {
+  it('a reader gets no row that writes, and a check-in tracker gets no Edit tracker row', async () => {
     serve()
     const { unmount } = mount({ editable: false })
-    await waitFor(() => expect(screen.queryByText(/^For /)).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Tracker options' })).toBeNull()
+    await waitFor(() => expect(dayLine().textContent).toMatch(/^For /))
+    expect(rowNames()).toEqual([TRACKER_FLIP])
     unmount()
     serve({ id: 'checkin:mood', name: 'Check-in mood', kind: 'scale', readOnly: true, values: { '2026-10-27': 3 } })
     mount({ params: { ...PARAMS, trackerId: 'checkin:mood' } })
-    fireEvent.click(await screen.findByRole('button', { name: 'Tracker options' }))
-    expect(screen.queryByText('Edit tracker')).toBeNull()
-    expect(screen.getByText('Manage…')).toBeTruthy()
+    await waitFor(() => expect(dayLine().textContent).toMatch(/^For /))
+    expect(rowNames()).toEqual([TRACKER_FLIP, 'Show as table', 'Follow today', 'Manage trackers'])
   })
 })

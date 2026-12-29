@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Sheet from '../mobile/Sheet'
 import { __resetSheetHistory } from '../mobile/useSheetHistory'
 import ReportFrame from './ReportFrame'
 import { flip, narrow, restoreWindow, wide } from './testing/reportWindow'
@@ -189,6 +190,41 @@ describe('1024 or narrower: the app\'s Sheet', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+// Every window of the Journal wears the member's theme (components/chart/menusOf.js); this one is graphite everywhere else.
+describe('the theme of the page that opened it', () => {
+  afterEach(() => document.documentElement.removeAttribute('data-journal-page'))
+  const inJournal = () => document.documentElement.setAttribute('data-journal-page', '')
+  const marked = () => [...document.querySelectorAll('[data-menus="theme"]')]
+  it('the card: marked when the Journal opened it, not elsewhere', () => {
+    inJournal()
+    render(<Page startOpen />)
+    expect(marked()).toEqual([dialog()])
+    cleanup()
+    document.documentElement.removeAttribute('data-journal-page')
+    render(<Page startOpen />)
+    expect(marked()).toEqual([])
+    expect(dialog().hasAttribute('data-menus')).toBe(false)
+  })
+  it('it is read as it opens: it stays what it was when the member goes on to another page', () => {
+    inJournal()
+    const { rerender } = render(<Page startOpen />)
+    document.documentElement.removeAttribute('data-journal-page')
+    rerender(<Page startOpen />)
+    expect(marked()).toEqual([dialog()])
+  })
+  it('the sheet of a narrow window, and a window that opens from inside it', () => {
+    narrow()
+    inJournal()
+    render(
+      <ReportFrame title="Report a problem" onClose={() => {}}>
+        <Sheet open onClose={() => {}} title="Picture" ariaLabel="Picture"><p>the picture</p></Sheet>
+      </ReportFrame>,
+    )
+    expect(scrims()).toHaveLength(2)
+    for (const layer of scrims()) expect(layer).toHaveAttribute('data-menus', 'theme')
   })
 })
 

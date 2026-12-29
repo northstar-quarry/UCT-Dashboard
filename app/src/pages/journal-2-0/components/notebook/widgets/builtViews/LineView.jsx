@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
 import { tableModelOf, measuresOf, fmtValue, cellSpeech, SMALL_SAMPLE, w10Of, runningSpeech, DRAWDOWN_LEGEND, periodText, spansYears, unitWord } from './builtModel'
 import { useCellGroup, drillFor } from './cellGroup'
-import { useChartWidth, useHitFloor, scale, textW, clamp, svgId, DASHES, trackInputKind, lastInputWasKey, niceTicks, axisText, axisPicks } from './svg'
+import { useChartWidth, useHitFloor, scale, textW, clamp, svgId, DASHES, trackInputKind, lastInputWasKey, niceTicks, axisText, axisNames } from './svg'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 
@@ -351,9 +351,8 @@ export default function LineView({ params, onDrill, width: forced, height: tall,
               if (!drill || (touch && sel !== i)) return
               drill(opener())
             }} />
-          {solo && axisPicks(rows.length, width - padR).map((i, n, all) => (
-            <text key={`x${i}`} x={xs[i]} y={H - 6} className={styles.tick} data-day=""
-              textAnchor={rows.length === 1 ? 'middle' : i === 0 ? 'start' : n === all.length - 1 ? 'end' : 'middle'}>{shown(rows[i])}</text>
+          {solo && axisNames(rows.map(shown), xs, xs[0], xs[xs.length - 1]).map(({ i, x, side }) => (
+            <text key={`x${i}`} x={x} y={H - 6} className={styles.tick} data-day="" textAnchor={side || 'middle'}>{shown(rows[i])}</text>
           ))}
           {!solo && <text x={xs[0]} y={H - 8} className={styles.tick} textAnchor={rows.length > 1 ? 'start' : 'middle'}>{shown(rows[0])}</text>}
           {!solo && rows.length > 1 && (

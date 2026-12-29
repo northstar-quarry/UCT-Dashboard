@@ -11,13 +11,14 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { latchNotebookFlags, __resetNotebookFlags } from './offline/notebookFlags'
+import { TRADE_COLUMNS } from './tradeLog'
 
 let playbookState
 vi.mock('../hooks/useScope', () => ({ default: () => ({ apiParams: {}, setFacet: vi.fn() }) }))
 vi.mock('../hooks/useJ2Playbook', () => ({ default: () => playbookState }))
 vi.mock('../featureFlags', () => ({ useFeatureFlag: () => true }))
 
-import TradesTable, { buildTradesColumns } from '../components/TradesTable'
+import TradesTable from '../components/TradesTable'
 import PlaybookSection from '../components/insights/PlaybookSection'
 import MyPlaybook from '../components/insights/MyPlaybook'
 
@@ -30,7 +31,7 @@ function nextStopAfter(el) {
 const landing = () => document.body.querySelector('[data-route-landing]')
 
 const json = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) })
-beforeEach(() => { global.fetch = vi.fn(() => json({})) })
+beforeEach(() => { globalThis.fetch = vi.fn(() => json({})) })
 afterEach(() => { __resetNotebookFlags(); vi.restoreAllMocks() })
 
 describe('pages that mark their own landing', () => {
@@ -43,8 +44,8 @@ describe('pages that mark their own landing', () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
         <MemoryRouter>
-          <TradesTable trades={[trade('a', 'AAA'), trade('b', 'BBB')]} onRowAction={() => {}}
-            visibleColumns={buildTradesColumns().filter((c) => !c.hiddenByDefault)} />
+          <TradesTable trades={[trade('a', 'AAA'), trade('b', 'BBB')]} hrefOf={(t) => `/journal-2-0/trade/${t.id}`}
+            columns={TRADE_COLUMNS.filter((c) => !c.hiddenByDefault)} />
         </MemoryRouter>
       </SWRConfig>,
     )
@@ -74,7 +75,7 @@ describe('pages that mark their own landing', () => {
     expect(landing()).toBeNull()
   })
 
-  it('My Playbook: the landing sits in front of the cards, after the note about untagged trades', async () => {
+  it('My Playbook: the landing sits in front of the cards, after the heading and what explains it', async () => {
     latchNotebookFlags({ notebook_playbook_enabled: true })
     const setup = (name) => ({
       setup: name, tradeCount: 25, winCount: 10, lossCount: 15, beCount: 0, winRate: 0.4,
@@ -90,7 +91,7 @@ describe('pages that mark their own landing', () => {
       sample: { tooFewBelow: 10, normalFrom: 25, rangeZ: 1.96, wording: {} },
       setups: [setup('Pullback')], notesBySetup: { Pullback: [] }, patterns: null,
     }
-    global.fetch = vi.fn((url) => (String(url).startsWith('/api/j2/my-playbook') ? json(payload) : json({})))
+    globalThis.fetch = vi.fn((url) => (String(url).startsWith('/api/j2/my-playbook') ? json(payload) : json({})))
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
         <MemoryRouter initialEntries={['/journal-2-0/playbook']}>
@@ -105,9 +106,11 @@ describe('pages that mark their own landing', () => {
     })
     const el = landing()
     expect(el).toBeTruthy()
-    // NON-VACUITY: the "Tag them" link is a real stop and it is BEFORE the landing.
-    const tagLink = screen.getByRole('link', { name: /Tag them/ })
-    expect(tagLink.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // NON-VACUITY: the "?" of the page is a real stop and it is BEFORE the landing; what has no setup is said after the cards.
+    const about = screen.getByRole('button', { name: 'About my Playbook' })
+    expect(about.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const untagged = screen.getByRole('link', { name: 'Give them a setup' })
+    expect(card.compareDocumentPosition(untagged) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(card.contains(nextStopAfter(el))).toBe(true)
   })
 })

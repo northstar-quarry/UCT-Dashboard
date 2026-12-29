@@ -6,9 +6,12 @@
 // show the captured figures, none of the revised ones, and must not ask at all.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import CotEmbed, { cotHref } from './CotEmbed'
+import { CARD_MENU } from './CardMenu'
 import { buildWidgetEmbedAttrs, resolveEmbedRender } from '../../lib/widgetEmbedCore'
 import { sendCaptureToJournal } from '../../lib/sendToJournal'
+import { CardHost, pressRow } from '../../lib/testing/card.testkit'
 
 const CAPTURE = {
   market: 'ES', marketName: 'E-mini S&P 500', reportDate: '2026-09-22',
@@ -47,14 +50,15 @@ describe('CotEmbed — a frozen report week that never re-fetches', () => {
     await settle()
 
     expect(screen.getByText('E-mini S&P 500 (ES)')).toBeInTheDocument()
-    expect(screen.getByTestId('cot-embed-week')).toHaveTextContent('Report week Sep 22, 2026, captured Sep 26, 2026')
+    expect(screen.getByTestId('cot-embed-week')).toHaveTextContent('COT, week of Sep 22, 2026')
+    expect(screen.getByTestId('cot-embed-week').title).toBe('Saved Sep 26, 2026, 5:05 PM ET')
     expect(screen.getByTestId('cot-embed-bias')).toHaveTextContent('Contrarian Bearish')
     expect(screen.getByTestId('cot-embed-crowding')).toHaveTextContent('Crowded long')
     // Net · WoW · 3Y index — the rail's own formatting of the captured numbers.
     expect(screen.getByTestId('cot-embed-commercials')).toHaveTextContent('Commercials(120,000)▲ 5K12')
-    expect(screen.getByTestId('cot-embed-largeSpecs')).toHaveTextContent('Large Specs150,000▼ 2K88')
-    expect(screen.getByTestId('cot-embed-smallSpecs')).toHaveTextContent('Small Specs(30,000)▼ 3K40')
-    expect(screen.getByTestId('cot-embed-oi')).toHaveTextContent('Open Interest2,100,000▲ 12K55')
+    expect(screen.getByTestId('cot-embed-largeSpecs')).toHaveTextContent('Large specs150,000▼ 2K88')
+    expect(screen.getByTestId('cot-embed-smallSpecs')).toHaveTextContent('Small specs(30,000)▼ 3K40')
+    expect(screen.getByTestId('cot-embed-oi')).toHaveTextContent('Open interest2,100,000▲ 12K55')
 
     // ⛔ None of the revised figures reached the screen…
     for (const v of ['777,777', '(777,777)', '666,666', '555,555', '4,444,444']) {
@@ -65,13 +69,18 @@ describe('CotEmbed — a frozen report week that never re-fetches', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('"Current COT for ES" opens the COT tab on that market — today’s report, said so', () => {
-    render(<CotEmbed attrs={attrsOf(CAPTURE)} />)
-    const link = screen.getByTestId('cot-embed-current')
-    expect(link).toHaveTextContent('Current COT for ES')
-    expect(link.getAttribute('href')).toBe('/breadth?tab=cot&cot=ES')
-    expect(link.closest('p')).toHaveTextContent('the latest report, not this week')
+  it('"Open the latest COT report for ES" in the card\'s options opens the COT tab on that market', () => {
+    const Where = () => <output>{useLocation().pathname + useLocation().search}</output>
+    render(<MemoryRouter><CardHost><CotEmbed attrs={attrsOf(CAPTURE)} /></CardHost><Where /></MemoryRouter>)
+    pressRow('Open the latest COT report for ES')
+    expect(screen.getByRole('status')).toHaveTextContent('/breadth?tab=cot&cot=ES')
+    expect(cotHref('ES')).toBe('/breadth?tab=cot&cot=ES')
     expect(cotHref('ES&x=1')).toBeNull()
+  })
+
+  it('a market that cannot be named in an address has no such row, and so no options at all', () => {
+    render(<CardHost><CotEmbed attrs={attrsOf({ ...CAPTURE, market: 'ES&x=1' })} /></CardHost>)
+    expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()
   })
 })
 

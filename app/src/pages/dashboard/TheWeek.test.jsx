@@ -204,7 +204,7 @@ describe('TheWeek', () => {
       expect(screen.getByText('Week of 2026-08-24')).toBeTruthy()
       expect(screen.getByText(/sized up on two A-grade setups/)).toBeTruthy()
       expect(screen.getByText('Open in Compass →').getAttribute('href'))
-        .toBe('/journal?j2tab=compass')
+        .toBe('/journal?j2tab=compass&part=week')
     })
 
     test('shows the SUMMARY, never the full review body', () => {

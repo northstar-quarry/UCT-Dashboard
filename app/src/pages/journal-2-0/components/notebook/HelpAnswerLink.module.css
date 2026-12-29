@@ -4,18 +4,19 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--border-accent);
+  width: 20px;
+  height: 20px;
+  border: 0;
   border-radius: 50%;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 700;
+  background: var(--set-soft);
+  color: var(--set-dim);
+  font-size: var(--text-base);
+  font-weight: 600;
   line-height: 1;
   text-decoration: none;
 }
-.link:hover { background: var(--bg-hover); color: var(--text-bright); }
+.link:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 @media (max-width: 1024px) {
   /* A 44px target that does not push the lines of the sentence it ends apart. */
-  .link { min-width: var(--tap-min); min-height: var(--tap-min); margin: -12px -8px; border-color: transparent; }
+  .link { min-width: var(--tap-min); min-height: var(--tap-min); margin: -12px -8px; background: none; }
 }

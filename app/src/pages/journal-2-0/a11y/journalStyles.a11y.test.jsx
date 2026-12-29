@@ -11,6 +11,7 @@ import { axeSurface } from './surface'
 import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
 import StylesManager from '../components/notebook/styles/StylesManager'
 import JournalStylesCard from '../components/JournalStylesCard'
+import { choiceBtn, openOptions, pressOption } from '../tabs/__tests__/menuDoors'
 
 vi.mock('../../../hooks/usePreferences', () => ({
   default: () => ({ prefs: {}, setPref: () => {}, setPrefMerged: () => {}, loading: false }),
@@ -54,8 +55,9 @@ describe('journal styles surfaces (P1, lane C)', () => {
     installFetch(ROUTES())
     render(<Providers><StylesManager open onClose={() => {}} /></Providers>)
     await screen.findByRole('heading', { name: 'Manage templates' })
-    await screen.findByRole('heading', { name: 'Trade plan', level: 3 })
-    screen.getByRole('button', { name: 'Delete My plan' })
+    await screen.findByRole('heading', { name: 'Built-in templates', level: 3 })
+    screen.getByRole('button', { name: 'Edit My plan' })
+    screen.getByRole('button', { name: 'Options for My plan' })
   })
 
   axeSurface('styles-manager-editor', async () => {
@@ -77,8 +79,9 @@ describe('journal styles surfaces (P1, lane C)', () => {
   axeSurface('styles-manager-kind-confirm', async () => {
     installFetch(ROUTES())
     render(<Providers><StylesManager open onClose={() => {}} /></Providers>)
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete note type Setups I trade' }))
-    await screen.findByText('Delete the note type Setups I trade? Templates you deleted that used it are removed permanently.')
+    await screen.findByRole('button', { name: 'Options for Setups I trade' })
+    pressOption('Setups I trade', 'Delete')
+    await screen.findByText('Delete the note type “Setups I trade”? Templates you deleted that used it are removed permanently.')
     screen.getByRole('button', { name: 'Yes, delete note type Setups I trade' })
   })
 
@@ -92,21 +95,21 @@ describe('journal styles surfaces (P1, lane C)', () => {
     await screen.findByText('Discard your unsaved changes to this template?')
   })
 
-  // Follow-up C (one room for templates): the manager with wave 11 on, in each view (a real tablist), and with its
-  // Plain templates group populated and empty.
-  describe('with wave 11 on (the views)', () => {
+  // Follow-up C (one room for templates): the manager with wave 11 on, in each of its lists, and with its plain
+  // templates listed and with none.
+  describe('with wave 11 on (the lists)', () => {
     const ARCHIVED = { ...base, id: 's_old', name: 'Old plan', kindId: 'trade_plan', builtin: false, isDefault: false, version: 2,
       blocks: [], usedIn: 2, credit: null, fromLibrary: false, archivedAt: '2025-01-10T17:00:00Z', updatedAt: '2025-01-09T17:00:00Z' }
     const DELETED = { ...ARCHIVED, id: 's_gone', name: 'Gone plan', usedIn: 0, deletedAt: '2025-01-20T17:00:00Z' }
     const PLAIN = [{ id: 't1', name: 'Morning plan', title: 'Plan', createdAt: '2' }, { id: 't2', name: 'Weekly wrap', title: '', createdAt: '1' }]
-    const viewRoutes = (plain = PLAIN) => [
+    const viewRoutes = (plain = PLAIN, styles = LIST.styles) => [
       [/\/used-in$/, { notes: [] }],
       [/^\/api\/j2\/journal-styles$/, (url) => {
         const view = new URL(url, 'http://x').searchParams.get('view')
         if (view === 'archived') return { kinds: LIST.kinds, styles: [ARCHIVED] }
         if (view === 'deleted') return { kinds: LIST.kinds, styles: [DELETED] }
         if (view === 'live') return { kinds: LIST.kinds, styles: [{ ...LIST.styles[1], usedIn: 3 }] }
-        return LIST
+        return { ...LIST, styles }
       }],
       [/^\/api\/j2\/note-templates$/, { templates: plain }],
       ...ROUTES(),
@@ -119,9 +122,11 @@ describe('journal styles surfaces (P1, lane C)', () => {
     axeSurface('styles-manager-active-views', async () => {
       installFetch(viewRoutes())
       render(<Providers><StylesManager open onClose={() => {}} /></Providers>)
-      await screen.findByRole('tablist', { name: 'Show' })
-      await screen.findByRole('button', { name: 'Archive My plan' })
-      await screen.findByRole('button', { name: 'Used in 3 notes: list the notes made with My plan' })
+      await screen.findByRole('button', { name: 'Show: Active' })
+      await screen.findByText(/Used in 3 notes/)
+      openOptions('My plan')
+      screen.getByRole('menuitem', { name: 'Used in 3 notes' })
+      screen.getByRole('menuitem', { name: 'Archive' })
     })
 
     axeSurface('styles-manager-archived', async () => {
@@ -141,15 +146,15 @@ describe('journal styles surfaces (P1, lane C)', () => {
     axeSurface('styles-manager-plain', async () => {
       installFetch(viewRoutes())
       render(<Providers><StylesManager open onClose={() => {}} onUsePlain={() => {}} show="plain" showKey={1} /></Providers>)
-      await screen.findByRole('heading', { name: 'Plain templates' })
-      await screen.findByRole('combobox', { name: 'Daily notes start from' })
-      screen.getByRole('button', { name: 'Rename Morning plan' })
+      await screen.findByRole('button', { name: 'Options for Morning plan' })
+      screen.getByRole('group', { name: 'Plain templates' })
+      choiceBtn('Daily notes start from')
     })
 
     axeSurface('styles-manager-plain-empty', async () => {
-      installFetch(viewRoutes([]))
+      installFetch(viewRoutes([], LIST.styles.filter((s) => s.builtin)))
       render(<Providers><StylesManager open onClose={() => {}} /></Providers>)
-      await screen.findByText("No plain templates yet. Open a note's More menu and choose Save as template.")
+      await screen.findByText("None of your own yet. Make one here, or open a note's options and choose Save as template.")
     })
   })
 

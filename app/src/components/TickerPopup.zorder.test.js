@@ -11,8 +11,9 @@
 //     TickerPopup's own modal), on BOTH its render paths: the desktop popover
 //     (`.menu`) and the touch bottom-sheet (Sheet's backdrop, elevated per-
 //     instance via the `zIndex` prop — see ChartContextMenu.jsx).
-//   - ModalShell's backdrop (AddPositionModal / PortfolioSettingsModal — both
-//     documented as "stacks above TickerPopup's overlay").
+//   - the window every form of the Journal opens in (FormWindow in
+//     formParts.jsx: AddPositionModal, PortfolioSettingsModal), which gives its
+//     Sheet a `zIndex` of its own.
 //   - ColorPicker's portaled swatch popup — reachable inside TickerPopup via
 //     ChartToolbar (candle/volume/background/grid/crosshair/watermark colors)
 //     at ChartPane's default density, which is what TickerPopup uses.
@@ -78,6 +79,12 @@ function rawJsConst(rel, constName) {
   return m ? m[1] : null
 }
 
+/** The `zIndex={…}` a component gives its Sheet, as written. */
+function rawJsxZIndex(rel) {
+  const m = stripComments(read(rel)).match(/\bzIndex=\{([0-9]+)\}/)
+  return m ? m[1] : null
+}
+
 /** Resolve a literal z-index (this rail only deals in literals, not tokens). */
 function resolveZ(raw) {
   if (raw == null) return null
@@ -88,16 +95,14 @@ function resolveZ(raw) {
 const VIDEO_HOST_RAW = rawZIndex('components/video/GlobalVideoLayer.module.css', '.host')
 const POPUP_OVERLAY_RAW = rawZIndex('components/TickerPopup.module.css', '.overlay')
 const CTX_MENU_RAW = rawZIndex('components/chart/ChartContextMenu.module.css', '.menu')
-const MODAL_SHELL_RAW = rawZIndex('pages/journal-2-0/components/ModalShell.module.css', '.backdrop')
-const PORTFOLIO_MODAL_RAW = rawZIndex('pages/journal-2-0/components/PortfolioSettingsModal.module.css', '.backdrop')
+const FORM_WINDOW_RAW = rawJsxZIndex('pages/journal-2-0/components/formParts.jsx')
 const COLOR_PICKER_RAW = rawZIndex('components/chart/ColorPicker.module.css', '.popup')
 const TOUCH_SHEET_RAW = rawJsConst('components/chart/ChartContextMenu.jsx', 'TOUCH_SHEET_Z_INDEX')
 
 const videoHost = resolveZ(VIDEO_HOST_RAW)
 const popupOverlay = resolveZ(POPUP_OVERLAY_RAW)
 const ctxMenu = resolveZ(CTX_MENU_RAW)
-const modalShell = resolveZ(MODAL_SHELL_RAW)
-const portfolioModal = resolveZ(PORTFOLIO_MODAL_RAW)
+const formWindow = resolveZ(FORM_WINDOW_RAW)
 const colorPicker = resolveZ(COLOR_PICKER_RAW)
 const touchSheet = resolveZ(TOUCH_SHEET_RAW)
 
@@ -108,15 +113,13 @@ describe('CONTROL — the probes actually resolved something', () => {
     expect(VIDEO_HOST_RAW, 'GlobalVideoLayer .host has no z-index').not.toBeNull()
     expect(POPUP_OVERLAY_RAW, 'TickerPopup .overlay has no z-index').not.toBeNull()
     expect(CTX_MENU_RAW, 'ChartContextMenu .menu has no z-index').not.toBeNull()
-    expect(MODAL_SHELL_RAW, 'ModalShell .backdrop has no z-index').not.toBeNull()
-    expect(PORTFOLIO_MODAL_RAW, 'PortfolioSettingsModal .backdrop has no z-index').not.toBeNull()
+    expect(FORM_WINDOW_RAW, 'FormWindow (formParts.jsx) has no zIndex').not.toBeNull()
     expect(COLOR_PICKER_RAW, 'ColorPicker .popup has no z-index').not.toBeNull()
     expect(TOUCH_SHEET_RAW, 'ChartContextMenu.jsx has no TOUCH_SHEET_Z_INDEX const').not.toBeNull()
     expect(videoHost, `unresolvable: ${VIDEO_HOST_RAW}`).toEqual(expect.any(Number))
     expect(popupOverlay, `unresolvable: ${POPUP_OVERLAY_RAW}`).toEqual(expect.any(Number))
     expect(ctxMenu, `unresolvable: ${CTX_MENU_RAW}`).toEqual(expect.any(Number))
-    expect(modalShell, `unresolvable: ${MODAL_SHELL_RAW}`).toEqual(expect.any(Number))
-    expect(portfolioModal, `unresolvable: ${PORTFOLIO_MODAL_RAW}`).toEqual(expect.any(Number))
+    expect(formWindow, `unresolvable: ${FORM_WINDOW_RAW}`).toEqual(expect.any(Number))
     expect(colorPicker, `unresolvable: ${COLOR_PICKER_RAW}`).toEqual(expect.any(Number))
     expect(touchSheet, `unresolvable: ${TOUCH_SHEET_RAW}`).toEqual(expect.any(Number))
   })
@@ -131,12 +134,8 @@ describe('the from-popup chain stacks in the order a user opens it', () => {
     expect(popupOverlay).toBeLessThan(ctxMenu)
   })
 
-  test('ChartContextMenu < ModalShell backdrop — "+ Add to Portfolio" opens a real, clickable modal above everything that led to it', () => {
-    expect(ctxMenu).toBeLessThan(modalShell)
-  })
-
-  test('PortfolioSettingsModal matches ModalShell\'s rung (its comment documents the same contract)', () => {
-    expect(portfolioModal).toBe(modalShell)
+  test('ChartContextMenu < the Journal\'s form window — "Log open position…" opens a form above everything that led to it', () => {
+    expect(ctxMenu).toBeLessThan(formWindow)
   })
 
   test('TickerPopup overlay < ColorPicker popup — a swatch opened from ChartToolbar inside the popup must not paint behind the popup\'s own backdrop', () => {

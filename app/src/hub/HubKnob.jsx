@@ -25,7 +25,8 @@ import { PAD_PX, KNOB_PX, EDGE_OFFSET_PX, BOTTOM_OFFSET_PX } from './constants'
  *   regardless. Not device-verified in this build — flagged in the report.
  *
  * @param {object} props
- * @param {string} props.mode Current mode label, e.g. "Scan" — becomes the accessible name ("Scan mode").
+ * @param {string} [props.mode] Current mode label, e.g. "Scan" — becomes the accessible name ("Joystick, Scan"; "Joystick" on a page
+ *   without a mode).
  * @param {string} props.modeColor A `--hub-mode-*` token NAME (e.g. "--hub-mode-scan") for the resting dot.
  * @param {string|null} [props.targetColor] A `--hub-*` token name for the currently targeted action; overrides modeColor.
  * @param {{x:number,y:number}} [props.offset] Current drag translate offset, px (screen coords, y down).
@@ -92,7 +93,7 @@ const HubKnob = forwardRef(function HubKnob({
          * noun, so a member who lands here from a closing sheet is told WHAT they have landed on
          * and not only which mode it is in. The old name read as a heading for the page.
          */
-        aria-label={`Joystick, ${mode}`}
+        aria-label={mode ? `Joystick, ${mode}` : 'Joystick'}
         className={`${styles.knobFace} ${dragging ? styles.knobDragging : ''}`.trim()}
         style={{
           width: KNOB_PX,

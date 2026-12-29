@@ -1,4 +1,4 @@
-/** Journal 2.0 — community trades feed. SWR-backed, auth-guarded. */
+/** Journal 2.0 — the shared closed trades of one trader, newest first. SWR-backed, auth-guarded. */
 
 import useSWR from 'swr'
 
@@ -8,9 +8,9 @@ const fetcher = (url) =>
     return r.json()
   })
 
-export default function useJ2CommunityTrades() {
+export default function useJ2CommunityTrades(traderId) {
   const { data, error, isLoading, mutate } = useSWR(
-    '/api/j2/community/trades',
+    `/api/j2/community/trades?trader=${encodeURIComponent(traderId)}`,
     fetcher,
     { refreshInterval: 30_000, revalidateOnFocus: false, shouldRetryOnError: false },
   )

@@ -205,7 +205,10 @@ export default function GenericTourEngine({
   // member's seen-state is known). Location is read at that moment only.
   const startedRef = useRef(false)
   const aliveRef = useRef(true)
-  useEffect(() => () => { aliveRef.current = false }, [])
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   useEffect(() => {
     if (!content || startedRef.current) return
     if (passive && prefsLoading) return
@@ -569,7 +572,8 @@ export default function GenericTourEngine({
         </button>
         <span className={styles.nav}>
           {!step.noBack && (
-            <button type="button" className="btn btn-secondary" onClick={goBack} disabled={isFirst || moving}>
+            <button type="button" className="btn btn-secondary" onClick={goBack} disabled={isFirst || moving}
+              data-first={isFirst || undefined}>
               Back
             </button>
           )}

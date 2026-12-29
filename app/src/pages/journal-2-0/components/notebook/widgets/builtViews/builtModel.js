@@ -5,6 +5,7 @@
 // grouped with `Map` elsewhere, never plain objects, so a label like "__proto__" is an ordinary string here.
 import { money, moneySigned, percent, rMultiple } from '../../../../../../lib/journal-2-0/format'
 import { PRIVACY_MASK } from '../../../../../../lib/privacyMode'
+import tagWords from '../../../../lib/tagWords'
 
 export const SLOTS = 3
 
@@ -142,6 +143,7 @@ export function fmtValue(v, fmt) {
     case 'r': return Math.abs(v) < 0.05 ? '0.0R' : rMultiple(v)      // never "+0.0R", which reads as a gain
     case 'count': return String(Math.round(v))
     case 'signed_count': return v > 0 ? `+${Math.round(v)}` : String(Math.round(v))
+    case 'streak': { const n = Math.abs(Math.round(v)); return n === 0 ? 'None' : `${n} ${v > 0 ? (n === 1 ? 'win' : 'wins') : (n === 1 ? 'loss' : 'losses')}` }
     case 'days': return `${v.toFixed(1)} days`
     default: return v.toLocaleString('en-US', { maximumFractionDigits: 2 })
   }
@@ -437,25 +439,36 @@ export function periodText(label, withYear = false) {
   if (d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return label
   return withYear ? `${MONTHS[mo - 1]} ${d}, ${y}` : `${MONTHS[mo - 1]} ${d}`
 }
+const yearOf = v => (/^(\d{4})-\d{2}/.exec(typeof v === 'string' ? v : '') || [])[1] || ''
 /** Whether a run of period labels spans more than one year (then each shows its year). */
-export const spansYears = labels => new Set(labels.map(l => (/^(\d{4})-\d{2}/.exec(typeof l === 'string' ? l : '') || [])[1]).filter(Boolean)).size > 1
+export const spansYears = labels => new Set(labels.map(yearOf).filter(Boolean)).size > 1
+/** A day in a list: its year is said when it is not the year the answer was made in (`asOf`, the payload's own time). */
+export const dayLabel = (label, asOf) => periodText(label, yearOf(asOf) !== '' && yearOf(label) !== yearOf(asOf))
 
 /** An options strategy's name in sentence case, as every other name on a board ("Long call", "Call debit spread"). */
 const STRATEGY = /^(?:(?:Long|Short) (?:Call|Put)|(?:Call|Put) (?:Debit|Credit) Spread|Iron (?:Condor|Butterfly)|(?:Call|Put) Butterfly)$/
 export const strategyWords = v => (typeof v === 'string' && STRATEGY.test(v) ? v[0] + v.slice(1).toLowerCase() : v)
 
-/** A table model as a board shows it: a row named for a day or a month reads short ("Oct 23", "Oct 2026"), in its
- *  label, its second label and its first cell. Display only: each row keeps its own `drill`, so the trades behind
- *  it are found by what the server named, never by this text. Rows that are not periods are returned as they are. */
-export function boardModel(model) {
-  const labels = model.rows.flatMap(r => [r.label, r.label2])
-  const years = spansYears(labels)
-  const short = v => strategyWords(periodText(v, years))
+/** Splits by something the member tagged: their rows are codes ("fomo", "early_exit"), and read as words ("FOMO", "Early exit"). */
+const TAGGED = new Set(['emotion', 'mood', 'mistake'])
+/** Names that only repeat what they are split by: under "Trading plan" a row reads "Linked", not four lines of it. */
+const SAID = Object.freeze({ plan_linked: Object.freeze({ 'Linked to a trading plan': 'Linked', 'No trading plan linked': 'None linked' }) })
+/** One name of a split by `by`, as a board writes it. */
+export const splitWords = (v, by) => (typeof v === 'string' && TAGGED.has(by) ? tagWords(v) : SAID[by]?.[v] || strategyWords(v))
+
+/** A table model as a board shows it: a row named for a day or a month reads short ("Oct 23", "Oct 2026"), one named for
+ *  a tag reads as words, in its label, its second label and its first cell. Display only: each row keeps its own `drill`,
+ *  so the trades behind it are found by what the server named, never by this text. Any other row is returned as it is.
+ *  `params`: the payload the model is of (what its rows are split by, and when it was made). */
+export function boardModel(model, params = null) {
+  const years = !params?.asOf && spansYears(model.rows.flatMap(r => [r.label, r.label2]))
+  const split = params?.def?.split
+  const day = v => (params?.asOf ? dayLabel(v, params.asOf) : periodText(v, years))
   return {
     ...model,
     rows: model.rows.map((r) => {
-      const label = short(r.label)
-      const label2 = short(r.label2)
+      const label = splitWords(day(r.label), split?.by)
+      const label2 = splitWords(day(r.label2), split?.then)
       if (label === r.label && label2 === r.label2 && ![...r.cells, ...(r.values || [])].some(c => tooFew(c) !== c)) return r
       // tableModelOf gives every row its cells; the first one is the row's own name
       return { ...r, label, label2, values: r.values?.map(tooFew), cells: r.cells.map((c, i) => (i === 0 && c.text === r.label ? { ...c, text: label } : tooFew(c))) }
@@ -546,5 +559,10 @@ export function boardTable(raw, p) {
     const from = told.has(i) && !c.hidden ? fromText(r.values[told.get(i)], ms[told.get(i)]) : ''
     return from ? { ...bare, full: `${c.text}, ${from}` } : bare
   }
-  return { ...model, columns: cut(model.columns), rows: model.rows.map(r => ({ ...r, cells: cut(r.cells.map((c, i) => cellFor(r, c, i))) })) }
+  // the columns whose figures rest on a count the table does not show
+  const untold = order.flatMap((i, to) => (!known || told.has(i) ? [to] : []))
+  return { ...model, untold, columns: cut(model.columns), rows: model.rows.map(r => ({ ...r, cells: cut(r.cells.map((c, i) => cellFor(r, c, i))) })) }
 }
+/** Has a board's table a faded figure whose own count stands nowhere in it? Where the count is beside it ("Trades 7"),
+ *  it explains the figure itself, and the line that says what fading means is not needed. */
+export const anyUntoldSmall = (model, p) => { const t = boardTable(model, p); return t.rows.some(r => t.untold.some(i => r.cells[i]?.small)) }

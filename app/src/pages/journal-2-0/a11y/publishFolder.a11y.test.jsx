@@ -4,8 +4,8 @@
 // rail asks axe-core; frozen exclusions, ruling D-A5).
 //   · D2 — the sidebar's Publish-folder confirmation (PublishFolderSheet.jsx), in each state a
 //     member reaches: the confirmation, the page just published, and a folder already live.
-//   · D1 — the bulk bar with its Export panel OPEN (the closed bar is `bulk-action-bar`, in
-//     dialogs.a11y.test.jsx; the four format buttons exist only once the panel opens).
+//   · D1 — the bulk bar's "…" with its Export formats OPEN (the closed bar is `bulk-action-bar`, in
+//     dialogs.a11y.test.jsx; the four formats exist only once that second view opens).
 // Each recipe proves the state it is about rendered before axe runs, so an empty or wrong screen
 // can never pass as a clean one. Lives in a11y/ because that is where the coverage rail reads
 // registered ids from (surfaceCoverage.test.js).
@@ -15,6 +15,7 @@ import { installFetch, Providers } from './fixtures'
 import { axeSurface } from './surface'
 import PublishFolderSheet from '../components/notebook/PublishFolderSheet'
 import BulkActionBar from '../components/notebook/BulkActionBar'
+import { pressBulk } from '../tabs/__tests__/menuDoors'
 
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const FOLDER = { id: 'f1', name: 'Theses' }
@@ -34,14 +35,14 @@ describe('lane 9D surfaces', () => {
 
   axeSurface('publish-folder-sheet', async () => {
     sheet()
-    const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Theses"' })
+    const dialog = await screen.findByRole('dialog', { name: 'Publish “Theses”' })
     await within(dialog).findByRole('button', { name: 'Publish' })
     await settle()
   })
 
   axeSurface('publish-folder-sheet-published', async () => {
     sheet()
-    const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Theses"' })
+    const dialog = await screen.findByRole('dialog', { name: 'Publish “Theses”' })
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Publish' }))
     await within(dialog).findByRole('textbox', { name: 'Published folder address, Theses' })
     await settle()
@@ -50,7 +51,7 @@ describe('lane 9D surfaces', () => {
   axeSurface('publish-folder-sheet-live', async () => {
     livePubs = [{ slug: 'slugLive', kind: 'folder', targetId: 'f1', state: 'active' }]
     sheet()
-    const dialog = await screen.findByRole('dialog', { name: 'Publish folder "Theses"' })
+    const dialog = await screen.findByRole('dialog', { name: 'Publish “Theses”' })
     await within(dialog).findByText('This folder is already published. Anyone with its address can read it.')
     await settle()
   })
@@ -67,9 +68,9 @@ describe('lane 9D surfaces', () => {
         />
       </Providers>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Export selected' }))
-    const panel = screen.getByRole('group', { name: 'Export the selected notes as' })
-    within(panel).getByRole('button', { name: 'Word (.docx)' })
+    pressBulk('Export as')
+    const formats = screen.getByRole('group', { name: 'Export the selected notes as' })
+    within(formats).getByRole('menuitem', { name: 'Word (.docx)' })
     await settle()
   })
 })

@@ -106,13 +106,11 @@ const DateSuggestList = forwardRef(function DateSuggestList(props, ref) {
             }}
           >
             <span className={styles.label} data-label>{item.label}</span>
-            <span className={styles.desc}>
-              {item.picker ? 'Choose from a calendar' : dateMentionLongLabel(item.date)}
-            </span>
+            {!item.picker && <span className={styles.desc}>{dateMentionLongLabel(item.date)}</span>}
           </button>
         ))}
       </div>
-      <div className={styles.hint}>Press the down arrow to choose, or Tab for the first</div>
+      <div className={styles.hint}>Down arrow to choose, Tab for the first</div>
       {picking ? (
         <div className={styles.pick}>
           <input

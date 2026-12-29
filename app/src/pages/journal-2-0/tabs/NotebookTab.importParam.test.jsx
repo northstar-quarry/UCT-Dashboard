@@ -55,7 +55,7 @@ describe('?import=evernote on the Notebook tab', () => {
 
   it('opens nothing for any other import value, and leaves the URL alone', async () => {
     await show('/journal/notebook?view=all&import=notion')
-    expect(toolbarOffers('Import')).toBe(true)   // control: the list rendered
+    expect(toolbarOffers('Export')).toBe(true)   // control: the list rendered
     expect(screen.queryByRole('heading', { name: 'Import wizard' })).toBeNull()
     expect(screen.getByTestId('where').textContent).toBe('?view=all&import=notion')
   })

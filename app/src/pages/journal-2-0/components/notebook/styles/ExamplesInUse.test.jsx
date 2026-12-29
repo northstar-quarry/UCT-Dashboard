@@ -9,7 +9,7 @@
 // tools/notebook_contract_fixtures.py), re-pointed at the listed style's id (the list was recorded in another
 // builder); the style item with none is `template-gallery.styles.item`. No example is typed here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SWRConfig } from 'swr'
 import { MemoryRouter } from 'react-router-dom'
@@ -20,6 +20,8 @@ import { contract, contractBody } from '../../../__fixtures__/contract'
 import {
   EXAMPLE_REV_PENDING, exampleImagePrefix, styleExamples, withHeldImages,
 } from '../../../lib/styleLibrary'
+import { REPORT_REASONS } from '../../../lib/templateGallery'
+import { choose } from '../../../tabs/__tests__/menuDoors'
 import TemplateGallery from '../TemplateGallery'
 import ExamplesInUse, { IN_USE_HEADING, REPORT_EXAMPLE_LABEL } from './ExamplesInUse'
 
@@ -165,21 +167,18 @@ describe('P3b-F-R8: Report on an In use card', () => {
     const [card] = within(section).getAllByRole('listitem')
     const [e] = EXAMPLES
     const button = within(card).getByRole('button', { name: `Report ${e.title}` })
-    expect(button).toHaveTextContent(REPORT_EXAMPLE_LABEL)
-    expect(button.querySelector('svg')).not.toBeNull()                                 // a UIcon, never an emoji
-    expect(button.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
-    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).toHaveTextContent(new RegExp(`^${REPORT_EXAMPLE_LABEL}$`))
     await user.click(button)
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    const form = within(card).getByRole('form', { name: `Report ${e.title}` })      // the gallery's ReportForm
-    await user.selectOptions(within(form).getByLabelText('Why are you reporting it?'), 'broken')
+    const report = await screen.findByRole('dialog', { name: `Report “${e.title}”` })
+    const form = within(report).getByRole('form', { name: `Report ${e.title}` })      // the gallery's ReportForm
+    choose('Why are you reporting it?', REPORT_REASONS.find((r) => r.key === 'broken').label, within(form))
     await user.type(within(form).getByLabelText(/Anything a moderator should know/), 'An account number shows.')
     await user.click(within(form).getByRole('button', { name: 'Send report' }))
     expect(await within(card).findByText(`Thanks. A moderator will review “${e.title}”.`)).toHaveAttribute('role', 'status')
     expect(reports).toEqual([{ id: e.id, body: { reason: 'broken', note: 'An account number shows.' } }])
     expect(e.id).not.toBe(STYLE.id)                                                     // the example's, not the style's
-    expect(within(card).queryByRole('form')).toBeNull()
-    expect(button).toHaveFocus()                                                         // focus back on Report
+    expect(screen.queryByRole('dialog', { name: `Report “${e.title}”` })).toBeNull()
+    await waitFor(() => expect(button).toHaveFocus())                                    // focus back on Report
   })
 
   it('the style\'s own author gets no Report on its examples (they are theirs)', async () => {
@@ -190,12 +189,15 @@ describe('P3b-F-R8: Report on an In use card', () => {
     expect(within(section).queryAllByRole('button')).toHaveLength(0)
   })
 
-  it('the control is a full touch target, coloured from tokens', () => {
-    const css = readRepo('app/src/pages/journal-2-0/components/notebook/TemplateGallery.module.css')
-    const rule = /\.inUseReport \{([^}]*)\}/.exec(css)?.[1] || ''
-    expect(rule).toMatch(/min-height: var\(--tap-min, 44px\)/)
-    expect(rule).toMatch(/min-width: var\(--tap-min, 44px\)/)
-    expect(rule).not.toMatch(/#[0-9a-f]{3,8}\b|rgb/i)                                   // no colour literal of its own
+  it('the control is one of the library\'s own buttons: a full touch target, coloured from tokens', () => {
+    expect(readRepo('app/src/pages/journal-2-0/components/notebook/styles/ExamplesInUse.jsx'))
+      .toMatch(/className=\{`\$\{p\.btn\} \$\{p\.ghost\}`\}/)
+    const css = readRepo('app/src/pages/journal-2-0/components/notebook/library/parts.module.css').replace(/\r\n/g, '\n')
+    const touch = [...css.matchAll(/@media \(max-width: 1024px\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n')
+    const floor = (prop) => [...touch.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .some(([, sel, body]) => sel.split(',').some((one) => one.trim() === '.btn') && new RegExp(`${prop}: var\\(--tap-min\\)`).test(body))
+    expect([floor('min-height'), floor('min-width')]).toEqual([true, true])
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb/i)                                     // no colour literal of its own
   })
 })
 

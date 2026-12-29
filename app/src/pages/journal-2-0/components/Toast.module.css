@@ -1,27 +1,40 @@
+/* One place for the Journal's messages: the foot of the page, in the middle, clear of the Compass button and of the phone's
+   tab bar, and above the Journal's windows (8800), which cover the foot of a phone. */
 .toast {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
-  z-index: 1500;
+  bottom: calc(24px + var(--m-float-base, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9600;
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 12px 14px 12px 16px;
-  min-width: 260px;
-  max-width: 440px;
+  width: max-content;
+  min-width: min(260px, calc(100vw - 24px));
+  max-width: min(440px, calc(100vw - 24px));
   background: var(--bg-elevated);
   border: 1px solid var(--border-accent);
   border-left: 3px solid var(--field-edge);
   border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--set-shadow-card);
   color: var(--text-bright);
   font-family: var(--font-sans);
   font-size: 13px;
   animation: slideIn 200ms ease-out;
 }
 
+/* While the joystick is out (HubRoot writes `data-hub-engaged` on <html>) it holds the foot of a phone. A message lay on it and on
+   the button of its list: it stands above them, where the joystick's own messages stand, and covers its first-use hint whole. */
+@media (max-width: 640px) {
+  :global(html[data-hub-engaged]) .toast {
+    bottom: calc(var(--m-hub-base, env(safe-area-inset-bottom)) + 68px + 84px + 8px);
+    width: calc(100vw - 24px);
+  }
+}
+
 .tone_success {
-  border-left-color: var(--gain);
+  border-left-color: var(--set-good);
 }
 
 .tone_error {
@@ -39,14 +52,18 @@
 }
 
 .dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   background: none;
   border: none;
+  border-radius: 6px;
   color: var(--text-muted);
-  font-size: 18px;
-  line-height: 1;
   cursor: pointer;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
 }
 
 .dismiss:hover {
@@ -57,9 +74,6 @@
 /* W11-R81 PD-3: on the touch tier (styles/breakpoints.css) the Dismiss measured 23x22 px; it holds the floor both ways. */
 @media (max-width: 1024px) {
   .dismiss {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     min-width: var(--tap-min);
     min-height: var(--tap-min);
   }
@@ -68,10 +82,10 @@
 @keyframes slideIn {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translate(-50%, 16px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
 }

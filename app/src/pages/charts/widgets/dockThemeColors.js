@@ -20,6 +20,9 @@
  * side keeps its lead, and the gap survives.
  */
 
+import { ensureContrast } from '../../../lib/theme'
+import { isDarkCanvas } from '../../../components/chart/pane/headerChrome'
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 
 /** '#rgb' | '#rrggbb' -> {h,s,l} (0..1 for s/l, 0..360 for h), or null. */
@@ -92,6 +95,19 @@ export function dockColorsFromSettings(settings) {
   const downText = liftForText(down)
   if (!upText || !downText) return null       // unparseable -> keep the CSS defaults
   return { up, down, upText, downText }
+}
+
+/** The up/down inks of what stands on the chart's own background (the panel, the strip, the rail), readable on it in any
+ *  app theme: the chart's own pair, else the member's (`page`: the page's --success-ink, --danger-ink and --error-ink as they are now).
+ *  A light background darkens them, a dark one lifts them. Without this a light page's dark green stood on a dark chart.
+ *  `--dock-bad` is the red of what went wrong: never the pair, which a member may have the other way round. */
+const READS = 5   // a little over 4.5:1, for a row under the pointer, which is a shade off the background
+export function dockInkVars(settings, canvas, page) {
+  const own = dockColorsFromSettings(settings), dark = isDarkCanvas(canvas)
+  const up = ensureContrast(own ? (dark ? own.upText : own.up) : page?.up, canvas, READS)
+  const down = ensureContrast(own ? (dark ? own.downText : own.down) : page?.down, canvas, READS)
+  if (!up || !down) return null
+  return { '--dock-up-text': up, '--dock-down-text': down, '--gain': up, '--loss': down, '--dock-bad': ensureContrast(page?.bad, canvas, READS) }
 }
 
 /** Inline style object for the dock root, or null to inherit the defaults. */

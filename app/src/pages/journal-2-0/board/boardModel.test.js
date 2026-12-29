@@ -125,6 +125,23 @@ describe('widgets on the open board', () => {
   })
 })
 
+describe('a widget turned into another of its kind', () => {
+  const KINDS = { small: { w: 3, h: 2, minW: 2, minH: 2 }, tall: { w: 4, h: 4, minW: 3, minH: 4 } }
+  const board = () => ({ ...fresh(), boards: [{ ...fresh().boards[0], widgets: [
+    { id: 'w-a', type: 'small', x: 0, y: 0, w: 2, h: 2, title: 'Mine', opts: { range: 'ytd' } }, { id: 'w-b', type: 'small', x: 0, y: 2, w: 3, h: 2 }] }] })
+  const at = (s, id) => m.currentBoard(s).widgets.find(w => w.id === id)
+  it('keeps its place, its name and its settings, and has the room it needs', () => {
+    const s = m.setWidget(board(), 'w-a', { type: 'tall' }, KINDS)
+    expect(at(s, 'w-a')).toEqual({ id: 'w-a', type: 'tall', x: 0, y: 0, w: 3, h: 4, title: 'Mine', opts: { range: 'ytd' } })
+    expect(at(s, 'w-b')).toMatchObject({ x: 0, y: 4 })                     // what it grew over stands under it
+  })
+  it('is only ever turned into a widget there is', () => {
+    const s = board()
+    expect(m.setWidget(s, 'w-a', { type: 'from-the-future' }, KINDS)).toBe(s)
+    expect(m.setWidget(s, 'w-a', { type: 'constructor' }, KINDS)).toBe(s)
+  })
+})
+
 describe('a drag or a resize', () => {
   const start = () => m.sanitize({ boards: [{ id: 'b-1', name: 'A', widgets: [W(1, 'chart', 0, 0, 6, 5), W(2, 'chart', 6, 0, 6, 5), W(3, 'table', 0, 5, 12, 6)] }] }, CTX)
   const items = s => m.currentBoard(s).widgets.map(w => ({ i: w.id, x: w.x, y: w.y, w: w.w, h: w.h }))
@@ -238,9 +255,9 @@ describe('the list of boards', () => {
   })
   it('keeps the workspace settings flat and reports no change as no change', () => {
     let s = m.setSetting(fresh(), 'minSample', 5)
-    expect(s.settings).toEqual({ sections: 1, minSample: 5 })
+    expect(s.settings).toEqual({ ...fresh().settings, minSample: 5 })
     expect(m.setSetting(s, 'minSample', 5)).toBe(s)
-    expect(m.setSetting(s, 'minSample', undefined).settings).toEqual({ sections: 1 })
+    expect(m.setSetting(s, 'minSample', undefined).settings).toEqual(fresh().settings)
     expect(m.setSetting(s, 'deep', { a: 1 })).toBe(s)
   })
 })

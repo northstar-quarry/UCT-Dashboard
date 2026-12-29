@@ -1,4 +1,5 @@
 import { saveFile } from '../../../lib/saveFile'
+import { drawCards } from './drawCards'
 // Note export (post-v1 round 2) — the two self-serve doors:
 // - PNG: rasterize the note column with modern-screenshot (the same engine
 //   the embed self-archive trusts), skipping editor chrome via the
@@ -6,7 +7,7 @@ import { saveFile } from '../../../lib/saveFile'
 // - Print/PDF: a body class + window.print(); the print CSS (in
 //   NoteEditorPage.module.css, [data-print-root] recipe) isolates the note
 //   column so the browser's Save-as-PDF is the PDF exporter — no new deps,
-//   no server round-trip.
+//   no server round-trip. The column wears the light colours meanwhile (`onPaper`).
 //
 // ⛔ PNG has a browser canvas ceiling a long note can exceed. A 2,000-
 // paragraph note renders a note column roughly 1,732 × 164,000 CSS px; at
@@ -192,8 +193,9 @@ export function pickSafeScale(elementWidthPx, elementHeightPx, probeFn) {
   if (!(elementWidthPx > 0) || !(elementHeightPx > 0)) return SCALE_CANDIDATES[0]
   const probe = typeof probeFn === 'function' ? probeFn : canvasCanRender
   for (const scale of SCALE_CANDIDATES) {
-    const w = elementWidthPx * scale
-    const h = elementHeightPx * scale
+    // whole pixels, as a canvas has: the corner of a note 5910.98 px high was looked for past its last row, and read as empty
+    const w = Math.floor(elementWidthPx * scale)
+    const h = Math.floor(elementHeightPx * scale)
     if (w > HARD_MAX_CANVAS_DIM_PX || h > HARD_MAX_CANVAS_DIM_PX) continue // no engine allows this regardless of the probe
     if (probe(w, h)) return scale
   }
@@ -210,7 +212,7 @@ export function pickSafeScale(elementWidthPx, elementHeightPx, probeFn) {
  *  format on the Export menu is built server-side from the stored note,
  *  not a screenshot. */
 export const TOO_LONG_FOR_PNG_MESSAGE =
-  "This note is too long for one PNG image. Nothing was downloaded — try Print (Save as PDF), or export it as Markdown, Web page, JSON or Word from the Export menu."
+  'This note is too long for one picture, so nothing was saved. Print it or save it as a PDF instead, or export it in another format.'
 
 const MIN_PLAUSIBLE_PNG_BYTES = 1024
 const MIN_NONTRIVIAL_CANVAS_AREA_PX = 4096 // ~64×64px
@@ -230,7 +232,17 @@ export function safeFileName(title, ext) {
   return `${base || 'note'}.${ext}`
 }
 
-/** Rasterize `el` (the note column) to a PNG download. Resolves
+/** The colour `el` lies on: the nearest ground behind it that is not see-through. */
+export function groundOf(el) {
+  for (let node = el; node; node = node.parentElement) {
+    const c = getComputedStyle(node).backgroundColor || 'transparent'
+    const alpha = c === 'transparent' ? 0 : c.startsWith('rgba') ? Number(c.slice(c.lastIndexOf(',') + 1, -1)) : c.includes('/') ? parseFloat(c.slice(c.lastIndexOf('/') + 1)) : 1
+    if (alpha >= 1) return c
+  }
+  return 'Canvas'
+}
+
+/** Rasterize `el` (the note column) to a PNG download, in the colours it has on the screen. Resolves
  *  `{ ok: true }` when a file was handed to the browser, or
  *  `{ ok: false, reason? }` when nothing was downloaded. `reason`, when
  *  present, is TOO_LONG_FOR_PNG_MESSAGE — the member-facing sentence; its
@@ -239,6 +251,7 @@ export function safeFileName(title, ext) {
  *  decision without a real canvas backend. */
 export async function exportNoteAsPng(el, title, probeFn) {
   if (!el) return { ok: false }
+  await drawCards(el)
 
   const rect = el.getBoundingClientRect()
   const width = rect.width || el.offsetWidth || 0
@@ -254,10 +267,14 @@ export async function exportNoteAsPng(el, title, probeFn) {
   const blob = await domToBlob(el, {
     type: 'image/png',
     scale,
-    backgroundColor: '#0c0d10',
+    backgroundColor: groundOf(el),
     // Chrome that isn't the document: formatting toolbar, inbox tray, empty
     // hero picker. filter=false EXCLUDES the node.
     filter: (node) => !(node instanceof Element && node.hasAttribute('data-export-exclude')),
+    // a list that scrolls on the screen is cut at the same place in the picture, without its scroll bars
+    onCloneEachNode: (copy) => {
+      for (const side of ['overflow-x', 'overflow-y']) if (/auto|scroll/.test(copy.style?.getPropertyValue(side) || '')) copy.style.setProperty(side, 'hidden')
+    },
   })
 
   if (blobLooksLikeFailedRender(blob, Math.floor(width * scale), Math.floor(height * scale))) {
@@ -276,12 +293,92 @@ export async function exportNoteAsPng(el, title, probeFn) {
   return { ok: true }
 }
 
-/** Print the note (→ the browser's Save as PDF). The body class scopes the
- *  print stylesheet; afterprint cleans it up. */
-export function printNote() {
+// ---------------------------------------------------------------------------
+// Paper
+//
+// A printed note is dark ink on white paper, whatever the member's theme: for the time of the print its column wears the light
+// theme (styles/tokens.css and signature.css declare their names again on any element marked so). A card with a price chart in it
+// keeps the colours of the screen, its ground included: the chart is a picture, drawn in those.
+const LIGHT_NAMES = /(^|,\s*)(\[data-theme=["']?light["']?\]|\.uct-sig)\s*(,|$)/
+
+/** Every colour name the light theme declares. */
+function lightNames() {
+  const names = new Set()
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules = []
+    try { rules = Array.from(sheet.cssRules) } catch { /* another site's stylesheet cannot be read */ }
+    for (const rule of rules) {
+      if (LIGHT_NAMES.test(rule.selectorText || '')) for (const name of Array.from(rule.style)) if (name.startsWith('--')) names.add(name)
+    }
+  }
+  return [...names]
+}
+
+/** The member's own colours for a gain and a loss, as the light theme has them. They hang on <html>, so it is light for the time
+ *  of one reading: nothing is drawn in between. */
+const PAIR = ['--gain', '--gain-bg', '--gain-border', '--loss', '--loss-bg', '--loss-border', '--success-ink', '--danger-ink', '--on-gain', '--on-loss']
+function lightPair() {
+  const html = document.documentElement
+  if (!html.hasAttribute('data-updown')) return []
+  const theme = html.getAttribute('data-theme')
+  html.setAttribute('data-theme', 'light')
+  const now = getComputedStyle(html)
+  const pair = PAIR.map((name) => [name, now.getPropertyValue(name)])
+  if (theme == null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', theme)
+  return pair
+}
+
+const PAPER_WIDTH = 700 // what an A4 sheet or a US letter leaves between a browser's own margins, in CSS pixels
+
+/** Puts the note on white paper. Returns the function that takes it off again. */
+export function onPaper(root) {
+  const names = lightNames()
+  // A card's charts are drawn for its width on the screen and cannot be drawn again for the paper's: it keeps that width and is made
+  // smaller as a whole, and so is a trade plan's board. A card with a chart on a <canvas> also keeps its colours.
+  const PIECES = '[data-widget-embed-view], [data-trade-canvas]'
+  const all = Array.from(root.querySelectorAll(PIECES)).filter((el) => !el.parentElement.closest(PIECES))
+  const small = PAPER_WIDTH / Math.max(PAPER_WIDTH, ...all.map((card) => card.offsetWidth))
+  const cards = all.map((card) => {
+    const now = getComputedStyle(card)
+    return {
+      card, style: card.getAttribute('style'),
+      put: [
+        ...(small < 1 ? [['width', `${card.offsetWidth}px`], ['max-width', 'none'], ['zoom', String(small)]] : []),
+        ...(card.matches('[data-widget-embed-view]') && card.querySelector('canvas') ? [...names.map((name) => [name, now.getPropertyValue(name)]), ['color', now.color], ['background-color', groundOf(card)]] : []),
+      ],
+    }
+  })
+  const was = ['style', 'class', 'data-theme', 'data-menus'].map((name) => [name, root.getAttribute(name)])
+  const pair = lightPair()
+  root.setAttribute('data-theme', 'light')
+  root.setAttribute('data-menus', 'theme')
+  root.classList.add('uct-sig')
+  root.style.setProperty('--paper-width', `${PAPER_WIDTH}px`)
+  for (const [name, value] of pair) root.style.setProperty(name, value)
+  for (const { card, put } of cards) for (const [name, value] of put) card.style.setProperty(name, value)
+  const back = (el, name, value) => (value == null ? el.removeAttribute(name) : el.setAttribute(name, value))
+  return () => {
+    for (const [name, value] of was) back(root, name, value)
+    for (const { card, style } of cards) back(card, 'style', style)
+  }
+}
+
+/** Print the note in `root` (→ the browser's Save as PDF). The body class and the mark on the note scope the
+ *  print stylesheet (two notes can be open side by side); afterprint cleans both up. */
+export async function printNote(root = document.querySelector('[data-print-root]')) {
+  if (root) await drawCards(root)
+  const takeOff = root ? onPaper(root) : null
+  // Everything that holds the note, up to the page itself.
+  const around = []
+  for (let el = root?.parentElement; el; el = el.parentElement) around.push(el)
+  root?.setAttribute('data-printing', '')
+  around.forEach((el) => el.setAttribute('data-print-around', ''))
   document.body.classList.add('uct-print-note')
   const off = () => {
     document.body.classList.remove('uct-print-note')
+    root?.removeAttribute('data-printing')
+    around.forEach((el) => el.removeAttribute('data-print-around'))
+    takeOff?.()
     window.removeEventListener('afterprint', off)
   }
   window.addEventListener('afterprint', off)

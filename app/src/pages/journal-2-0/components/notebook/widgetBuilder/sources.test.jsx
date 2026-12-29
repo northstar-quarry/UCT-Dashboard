@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import WidgetBuilderSheet, { PREVIEW_DEBOUNCE_MS } from './WidgetBuilderSheet'
 import {
   VOCAB_FIELDS, ID_NAMED_FIELDS, indexCatalog, filterSentence, propertyFieldFor, NAMES_FAILED,
-  NAME_WORDS,
+  NAME_WORDS, opLabel,
 } from './builderCatalog'
 import { cleanup } from '@testing-library/react'
 import { measureLabel, measureId } from './formulaFields'
@@ -23,6 +23,10 @@ import {
   W10_CATALOG, W10_CATALOG_NO_KINDS, sourceRow, PROPERTIES, PROPERTY_DEFS, STRATEGIES, FOLDERS, KINDS, NOTE_TAGS,
   UNDERLYINGS, P_CONV, P_GRADE, P_DONE, P_RISK, P_WHY, OPT_A, w10With,
 } from './__fixtures__/w10Catalog'
+import {
+  goBack, openFields, openRanges, openSources, pickSource, source, sourcesOffered, startFilter,
+} from './__tests__/builderDoors'
+import { choicesOf, choose } from '../../../tabs/__tests__/menuDoors'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -85,48 +89,53 @@ async function openBuilder() {
 
 async function onSource(label) {
   const utils = await openBuilder()
-  fireEvent.click(screen.getByRole('radio', { name: label }))
+  pickSource(label)
   await flush(PREVIEW_DEBOUNCE_MS)
   return utils
 }
 
-/** + Filter -> Property -> <name>: the second step's heading is the property's name. */
+/** Add a filter -> Property -> <name>: the second step's heading is the property's name. */
 async function pickProperty(name) {
-  fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Property' }))
+  startFilter('Property')
   await flush()
   expect(screen.getByRole('heading', { name: 'Which property' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }))
+  fireEvent.click(screen.getByRole('button', { name }))
   await flush()
   expect(screen.getByRole('heading', { name })).toBeInTheDocument()
 }
 
+/** What "Comparison" offers for a property of a type: the SERVER's comparisons for it, within the field's own, in the
+ *  builder's words ("Conviction is at least"). */
+const comparisonsOf = (name, type, field = PROP_FIELD) =>
+  field.propertyTypes[type].ops.filter((o) => field.ops.includes(o)).map((o) => `${name} ${opLabel(o, type)}`)
+
 describe('Options strategies and Notes in the builder (Task 10.17)', () => {
-  it('two_new_tiles_only_when_catalog_lists_them', async () => {
-    // Wave 10 off: the catalog lists neither source, so neither tile is there.
+  it('two_new_sources_only_when_catalog_lists_them', async () => {
+    // Wave 10 off: the catalog lists neither source, so neither row is there.
     catalog = CATALOG
     const first = render(<WidgetBuilderSheet uid="u1" onClose={vi.fn()} />)
     await flush()
     await flush(PREVIEW_DEBOUNCE_MS)
-    expect(screen.getByRole('radio', { name: 'Closed trades' })).toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Options strategies' })).toBeNull()
-    expect(screen.queryByRole('radio', { name: 'Notes' })).toBeNull()
+    const offered = sourcesOffered()
+    expect(offered).toContain('Closed trades')
+    expect(offered).not.toContain('Options strategies')
+    expect(offered).not.toContain('Notes')
     first.unmount()
     __resetBuiltCaches()
 
-    // Wave 10 on: both, each described by the server's own line, in the catalog's order, in one radio group.
+    // Wave 10 on: both, each described by the server's own line, in the catalog's order, in one list.
     catalog = W10_CATALOG
     await openBuilder()
-    const group = screen.getByRole('radiogroup', { name: 'What to look at' })
-    const options = within(group).getByRole('radio', { name: 'Options strategies' })
-    const notes = within(group).getByRole('radio', { name: 'Notes' })
+    expect(sourcesOffered()).toEqual(W10_CATALOG.sources.map((s) => s.label))
+    const list = openSources()
+    const options = list.getByRole('button', { name: 'Options strategies' })
+    const notes = list.getByRole('button', { name: 'Notes' })
     expect(options).toHaveAccessibleDescription(OPTIONS.description)
     expect(notes).toHaveAccessibleDescription(NOTES.description)
-    expect(within(group).getAllByRole('radio').map((r) => r.getAttribute('aria-label')))
-      .toEqual(W10_CATALOG.sources.map((s) => s.label))
     fireEvent.click(notes)
     await flush(PREVIEW_DEBOUNCE_MS)
-    expect(notes).toHaveAttribute('aria-checked', 'true')
+    expect(source()).toBe('Notes')
+    expect(screen.getByText(NOTES.description)).toBeInTheDocument()
     // A new Notes widget starts with the catalog's first Notes measure (never a property sum with no property).
     expect(lastPlan()).toMatchObject({ source: 'notes', measures: [{ key: NOTES.measures[0] }] })
     expect(NOTES.measures[0]).not.toBe('property_sum')
@@ -149,17 +158,15 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     // Note kind is offered only while the catalog lists it (W10-R62): built from the catalog, never assumed.
     catalog = W10_CATALOG_NO_KINDS
     await onSource('Notes')
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    const fields = screen.getByRole('list', { name: 'Fields' })
-    expect(within(fields).getByRole('button', { name: 'Folder' })).toBeInTheDocument()
-    expect(within(fields).queryByRole('button', { name: 'Note type' })).toBeNull()
-    expect(within(fields).queryByRole('button', { name: 'Note kind' })).toBeNull()
+    const fields = openFields()
+    expect(fields.getByRole('button', { name: 'Folder' })).toBeInTheDocument()
+    expect(fields.queryByRole('button', { name: 'Note type' })).toBeNull()
+    expect(fields.queryByRole('button', { name: 'Note kind' })).toBeNull()
   })
 
   it('strategy_folder_kind_by_name_tag_from_note_tags', async () => {
     await onSource('Options strategies')
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Strategy' }))
+    startFilter('Strategy')
     await flush()
     fireEvent.click(screen.getByRole('button', { name: 'Iron condor' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
@@ -168,20 +175,19 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     expect(lastPlan().filters).toEqual([{ field: 'strategy', op: 'in', values: ['iron_condor'], overridable: false }])
     expect(screen.getByRole('button', { name: 'Strategy is Iron condor' })).toBeInTheDocument()
     // Underlying lists the member's own underlyings.
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Underlying' }))
+    startFilter('Underlying')
     await flush()
     expect(screen.getByRole('button', { name: 'SPY' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to the widget' }))
+    goBack()
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Notes' }))
+    pickSource('Notes')
     await flush(PREVIEW_DEBOUNCE_MS)
     // Simplify pass 2 (Task 1 fix round 1): the member reads "Note type" (the catalog itself says so since follow-up B, 5a).
     for (const [field, pick, chip] of [['Folder', 'Playbook', 'Folder is Playbook'], ['Note type', 'Post-mortem', 'Note type is Post-mortem'],
       ['Tag', 'psychology', 'Tag includes psychology']]) {
-      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-      expect(within(screen.getByRole('list', { name: 'Fields' })).queryByRole('button', { name: 'Note kind' })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: field }))
+      const fields = openFields()
+      expect(fields.queryByRole('button', { name: 'Note kind' })).toBeNull()
+      fireEvent.click(fields.getByRole('button', { name: field }))
       await flush()
       fireEvent.click(screen.getByRole('button', { name: pick }))
       fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
@@ -200,21 +206,20 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
   it('property_chip_two_steps_typed_values', async () => {
     await onSource('Notes')
     // Step one lists the member's properties by name, only those a filter can ask (a relation is not one).
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Property' }))
+    startFilter('Property')
     await flush()
     const list = screen.getByRole('list', { name: 'Properties' })
-    expect(within(list).getAllByRole('button').map((b) => b.querySelector('span').textContent))
+    expect(within(list).getAllByRole('button').map((b) => b.getAttribute('aria-label')))
       .toEqual(['Conviction', 'Grade', 'Reviewed', 'Risk taken', 'Why'])
     // Step two: a number property takes a number, with the number comparisons.
-    fireEvent.click(within(list).getByRole('button', { name: /^Conviction/ }))
+    fireEvent.click(within(list).getByRole('button', { name: 'Conviction' }))
     await flush()
     expect(screen.getByRole('heading', { name: 'Conviction' })).toBeInTheDocument()
-    const cmp = screen.getByLabelText('Comparison')
     // The comparisons are the SERVER's for a number property (the field's served `propertyTypes`), within its ops.
-    expect([...cmp.options].map((o) => o.value))
-      .toEqual(PROP_FIELD.propertyTypes.number.ops.filter((o) => PROP_FIELD.ops.includes(o)))
-    fireEvent.change(cmp, { target: { value: 'gte' } })
+    const numbers = comparisonsOf('Conviction', 'number')
+    expect(numbers.length).toBeGreaterThan(3)
+    expect(choicesOf('Comparison')).toEqual(numbers)
+    choose('Comparison', 'Conviction is at least')
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: '3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
     await flush(PREVIEW_DEBOUNCE_MS)
@@ -223,7 +228,7 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
 
     // A select property picks from its own options by label; the option's id goes on the wire.
     await pickProperty('Grade')
-    expect(screen.queryByLabelText('Comparison')).toBeNull()       // one comparison: "is"
+    expect(screen.queryByRole('button', { name: /^Comparison/ })).toBeNull()       // one comparison: "is"
     fireEvent.click(screen.getByRole('button', { name: 'A+' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
     await flush(PREVIEW_DEBOUNCE_MS)
@@ -246,7 +251,7 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     expect(screen.getByLabelText('Value')).toHaveValue(3)
     fireEvent.click(screen.getByRole('button', { name: 'Change property' }))
     expect(screen.getByRole('heading', { name: 'Which property' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /^Risk taken/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Risk taken' }))
     await flush()
     expect(screen.getByLabelText('Value')).toHaveValue(null)
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: '200' } })
@@ -265,7 +270,7 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     }
     // The same property twice is allowed too (a range by two comparisons).
     await pickProperty('Conviction')
-    fireEvent.change(screen.getByLabelText('Comparison'), { target: { value: 'lt' } })
+    choose('Comparison', 'Conviction is under')
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: '5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
     await flush(PREVIEW_DEBOUNCE_MS)
@@ -285,7 +290,7 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
   it('sum_of_property_picks_number_only', async () => {
     await onSource('Notes')
     fireEvent.click(screen.getByRole('button', { name: 'Notes. Change measures' }))
-    const sum = screen.getByRole('button', { name: /^Sum of a property/ })
+    const sum = screen.getByRole('button', { name: 'Sum of a property' })
     fireEvent.click(sum)
     await flush()
     // Only the member's NUMBER properties are offered.
@@ -301,21 +306,20 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     fireEvent.click(within(list).getByRole('button', { name: 'Conviction' }))
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(lastPlan().measures).toEqual([{ key: 'notes' }, { key: 'property_sum', prop: P_RISK }])
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-    // The chip names the property it adds up.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the measures' }))
+    goBack()
+    // The row names the property it adds up.
     expect(screen.getByRole('button', { name: 'Sum of a property: Risk taken. Change measures' })).toBeInTheDocument()
   })
 
   it('options_last_n_trades_disabled_with_reason', async () => {
     await onSource('Options strategies')
-    fireEvent.click(screen.getByRole('button', { name: /^Date range:/ }))
+    const ranges = openRanges()
     const reason = W10_CATALOG.reasons.unknown_range
     // The ranges the server refuses for this source (its own `refusedRanges`), aria-disabled with ITS sentence.
     expect(OPTIONS.refusedRanges.length).toBeGreaterThan(0)
-    const ranges = screen.getByRole('list', { name: 'Date ranges' })
     for (const r of W10_CATALOG.ranges) {
-      const btn = within(ranges).getByRole('button', { name: new RegExp(`^${r.label}$`, 'i') })
+      const btn = ranges.getByRole('button', { name: new RegExp(`^${r.label}$`, 'i') })
       if (OPTIONS.refusedRanges.includes(r.token)) {
         expect(btn).toHaveAttribute('aria-disabled', 'true')
         expect(btn).toHaveAccessibleDescription(reason)
@@ -323,7 +327,7 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     }
     // Clicking a refused one picks nothing.
     const refused = W10_CATALOG.ranges.find((r) => r.token === OPTIONS.refusedRanges[0])
-    fireEvent.click(within(ranges).getByRole('button', { name: new RegExp(`^${refused.label}$`, 'i') }))
+    fireEvent.click(ranges.getByRole('button', { name: new RegExp(`^${refused.label}$`, 'i') }))
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(lastPlan().range.token).not.toBe(refused.token)
   })
@@ -373,15 +377,13 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
   it('a_server_property_type_removed_is_not_offered', async () => {
     catalog = w10With((notes) => { delete notes.fields.find((f) => f.key === 'property').propertyTypes.checkbox })
     await onSource('Notes')
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Property' }))
+    startFilter('Property')
     await flush()
     const list = screen.getByRole('list', { name: 'Properties' })
-    expect(within(list).queryByRole('button', { name: /^Reviewed/ })).toBeNull()
-    expect(within(list).getByRole('button', { name: /^Conviction/ })).toBeInTheDocument()
+    expect(within(list).queryByRole('button', { name: 'Reviewed' })).toBeNull()
     // and the type's words are the server's
-    expect(within(list).getByRole('button', { name: /^Conviction/ }).textContent)
-      .toBe(`Conviction${PROP_FIELD.propertyTypes.number.label}`)
+    expect(within(list).getByRole('button', { name: 'Conviction' }))
+      .toHaveAccessibleDescription(PROP_FIELD.propertyTypes.number.label)
   })
 
   it('a_server_comparison_removed_is_not_offered_from_either_list', async () => {
@@ -392,9 +394,9 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     })
     await onSource('Notes')
     await pickProperty('Conviction')
-    let ops = [...screen.getByLabelText('Comparison').options].map((o) => o.value)
-    expect(ops).not.toContain('between')
-    expect(ops).toContain('gte')
+    let ops = choicesOf('Comparison')
+    expect(ops).not.toContain('Conviction is between')
+    expect(ops).toContain('Conviction is at least')
     cleanupAll()
     // ... or from the catalog field's ops (fix 1, m-1): the type's list never widens what the field offers.
     catalog = w10With((notes) => {
@@ -403,16 +405,16 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     })
     await onSource('Notes')
     await pickProperty('Conviction')
-    ops = [...screen.getByLabelText('Comparison').options].map((o) => o.value)
-    expect(ops).not.toContain('gte')
-    expect(ops).toContain('between')
+    ops = choicesOf('Comparison')
+    expect(ops).not.toContain('Conviction is at least')
+    expect(ops).toContain('Conviction is between')
   })
 
   it('the_types_a_sum_adds_up_are_the_servers', async () => {
     catalog = w10With((notes, cat) => { cat.measures.find((m) => m.key === 'property_sum').prop.types = ['checkbox'] })
     await onSource('Notes')
     fireEvent.click(screen.getByRole('button', { name: 'Notes. Change measures' }))
-    fireEvent.click(screen.getByRole('button', { name: /^Sum of a property/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sum of a property' }))
     await flush()
     const list = screen.getByRole('list', { name: 'Properties to add up' })
     expect(within(list).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reviewed'])
@@ -421,7 +423,7 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     catalog = w10With((notes, cat) => { delete cat.measures.find((m) => m.key === 'property_sum').prop })
     await onSource('Notes')
     fireEvent.click(screen.getByRole('button', { name: 'Notes. Change measures' }))
-    fireEvent.click(screen.getByRole('button', { name: /^Sum of a property/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sum of a property' }))
     await flush(PREVIEW_DEBOUNCE_MS)
     expect(screen.queryByRole('list', { name: 'Properties to add up' })).toBeNull()
     expect(lastPlan().measures).toEqual([{ key: 'notes' }, { key: 'property_sum' }])
@@ -431,11 +433,12 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     await onSource('Notes')
     await pickProperty('Why')
     // its comparisons are the server's for text; its value is typed, never a list of the member's property names
-    expect([...screen.getByLabelText('Comparison').options].map((o) => o.value))
-      .toEqual(PROP_FIELD.propertyTypes.text.ops.filter((o) => PROP_FIELD.ops.includes(o)))
+    const words = comparisonsOf('Why', 'text')
+    expect(words.length).toBeGreaterThan(1)
+    expect(choicesOf('Comparison')).toEqual(words)
     // under every comparison ("contains" and "is" alike), never a list of the member's property names
-    for (const op of [...PROP_FIELD.propertyTypes.text.ops].reverse()) {
-      fireEvent.change(screen.getByLabelText('Comparison'), { target: { value: op } })
+    for (const word of [...words].reverse()) {
+      choose('Comparison', word)
       await flush()
       expect(screen.queryByRole('list', { name: 'Why values' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Conviction' })).toBeNull()
@@ -451,11 +454,10 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
   // ── fix 1, I-3: focus never falls to the page ──
   it('focus_moves_to_the_next_control_at_every_property_step', async () => {
     await onSource('Notes')
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Property' }))
+    startFilter('Property')
     await flush()
     // picking a property: focus lands on its step's heading
-    const conv = screen.getByRole('button', { name: /^Conviction/ })
+    const conv = screen.getByRole('button', { name: 'Conviction' })
     conv.focus()
     fireEvent.click(conv)
     await flush()
@@ -466,28 +468,24 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     change.focus()
     fireEvent.click(change)
     await flush()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Conviction/ }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Conviction' }))
     // the measure picker: opening "Sum of a property" puts focus on its heading; leaving it, back on it
-    fireEvent.click(screen.getByRole('button', { name: 'Back to the widget' }))
+    goBack()
     fireEvent.click(screen.getByRole('button', { name: 'Notes. Change measures' }))
-    const sum = screen.getByRole('button', { name: /^Sum of a property/ })
+    const sum = screen.getByRole('button', { name: 'Sum of a property' })
     sum.focus()
     fireEvent.click(sum)
     await flush()
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Sum of a property' }))
-    const back = screen.getByRole('button', { name: 'Back to the widget' })
+    // Back is named for where it leads: the measures, not the widget
+    expect(screen.queryByRole('button', { name: 'Back to the widget' })).toBeNull()
+    const back = screen.getByRole('button', { name: 'Back to the measures' })
     back.focus()
     fireEvent.click(back)
     await flush()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sum of a property/ }))
-    // Done inside the property list does the same
-    fireEvent.click(screen.getByRole('button', { name: /^Sum of a property/ }))
-    await flush()
-    const done = screen.getByRole('button', { name: 'Done' })
-    done.focus()
-    fireEvent.click(done)
-    await flush()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sum of a property/ }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sum of a property' }))
+    goBack()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Notes. Change measures' }))
   })
 
   it('editing_a_property_chip_keeps_focus_through_its_load', async () => {
@@ -510,8 +508,7 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     route('GET', (u) => u.endsWith('/vocabulary?field=property'), () => (replies.shift() === false
       ? refusal(500, 'failed') : answer({ field: 'property', values: PROPERTIES })))
     await onSource('Notes')
-    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Property' }))
+    startFilter('Property')
     await flush()
     let retry = screen.getByRole('button', { name: 'Try again' })
     retry.focus()
@@ -520,9 +517,9 @@ describe('Options strategies and Notes in the builder (Task 10.17)', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Which property' }))
     await flush()
     // the measure picker's property list, the same
-    fireEvent.click(screen.getByRole('button', { name: 'Back to the widget' }))
+    goBack()
     fireEvent.click(screen.getByRole('button', { name: 'Notes. Change measures' }))
-    fireEvent.click(screen.getByRole('button', { name: /^Sum of a property/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sum of a property' }))
     await flush()
     retry = screen.getByRole('button', { name: 'Try again' })
     retry.focus()

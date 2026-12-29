@@ -55,6 +55,7 @@ NOTE_TITLE = f"{SYMBOL}: what people are saying"
 ET = ZoneInfo("America/New_York")
 
 NOT_A_LINK = "That doesn't look like a link to a post on X."
+FIND_OR_LINK = "Paste a link to a post on X, or search"      # ImportTweetSheet.jsx: one field finds a post in the list or takes a link
 NOT_FOUND = "That post could not be found. It may be deleted or private."
 POST_GONE = "This post is no longer on X."
 INTRO_SEL = '[role="dialog"][aria-label="Welcome"]'
@@ -770,10 +771,10 @@ class Smoke:
         dlg.get_by_role("button", name="Headlines").click()
         page.wait_for_timeout(400)
 
-        dlg.get_by_placeholder("Search name or words").fill("supplier checks")
+        dlg.get_by_label(FIND_OR_LINK).fill("supplier checks")
         page.wait_for_timeout(400)
         r.check(2, "search narrows to the matching post", rows(dlg).count() == 1, f"rows={rows(dlg).count()}")
-        dlg.get_by_placeholder("Search name or words").fill("")
+        dlg.get_by_label(FIND_OR_LINK).fill("")
         page.wait_for_timeout(300)
 
     def step3(self) -> None:
@@ -1005,7 +1006,7 @@ class Smoke:
         dlg = dialog(page)
         dlg.wait_for(timeout=15000)
         wait_rows(dlg)
-        link_input = dlg.get_by_label("Link to a post on X")
+        link_input = dlg.get_by_label(FIND_OR_LINK)
 
         link_input.fill(f"https://x.com/harbor_watch/status/{LINK_OK}")
         group = dlg.get_by_role("group", name="From your link")
@@ -1023,7 +1024,7 @@ class Smoke:
         toolbar.first.click()
         dlg = dialog(page)
         dlg.wait_for(timeout=15000)
-        link_input = dlg.get_by_label("Link to a post on X")
+        link_input = dlg.get_by_label(FIND_OR_LINK)
         link_input.fill("https://example.com/not-a-post")
         err = dlg.locator('[role="alert"]')
         err.first.wait_for(timeout=8000)

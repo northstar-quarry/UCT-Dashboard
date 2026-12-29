@@ -56,7 +56,6 @@ describe('a11y: the Entry-context card and WhyPrompt (wave 13, lane 13E-2)', () 
     // The voice flag is armed for this recipe, so WhyPrompt's dictation control must render the
     // real (supported) mic button, not its disabled "not supported" fallback — same stub
     // VoiceInputButton.test.jsx installs.
-    try { localStorage.setItem('voice.dictation.hintSeen', '1') } catch { /* ignore */ }
     class MockMediaRecorder {}
     MockMediaRecorder.isTypeSupported = () => true
     global.MediaRecorder = MockMediaRecorder

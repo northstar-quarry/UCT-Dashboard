@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, within, act } from '@testing-library/react'
 
-import CheckInOutcomes, { EMPTY_TEXT, TOO_FEW_TEXT } from './CheckInOutcomes'
+import CheckInOutcomes, { EMPTY_TEXT } from './CheckInOutcomes'
 import PsychologySection from './PsychologySection'
 import { TIER3_FLAG } from '../../lib/tier3Flag'
 import { rateStat, wordStat } from '../../lib/sampleSize'
@@ -29,8 +29,16 @@ const checkIns = {
     level(5, 'Locked in', 1, 0, null, null, 0),
   ],
 }
+const TITLE = 'Days with a check-in'
+const TOO_FEW = 'Too few to judge'
 
-const rowFor = (word) => screen.getByRole('rowheader', { name: new RegExp(`^${word}`) }).closest('tr')
+const rowFor = (word) => screen.queryByRole('rowheader', { name: new RegExp(`^${word}`) })?.closest('tr') ?? null
+const cell = (row, label) => [...row.querySelectorAll('td')].find((td) => td.dataset.label === label).textContent
+const words = () => screen.getAllByRole('rowheader').map((h) => h.firstChild.textContent)
+const by = (from, to) => {
+  fireEvent.click(screen.getByRole('button', { name: `Check-in: ${from}` }))
+  fireEvent.click(screen.getByRole('option', { name: to }))
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -51,10 +59,10 @@ describe('CheckInOutcomes — the Tier 3 switch', () => {
   it('with the switch off, the view is absent from the psychology section', async () => {
     render(<PsychologySection analytics={{ psychology }} />)
     // Something else in the section rendered, so an absent view is the gate and not a blank page.
-    expect(screen.getByText(/tag your last 20 trades/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Feelings and mistakes' })).toBeInTheDocument()
     // The same settle the switch-on test proves is enough for the lazy view to mount.
     await settleLazy()
-    expect(screen.queryByText('By check-in')).not.toBeInTheDocument()
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument()
     expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument()
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
@@ -64,90 +72,85 @@ describe('CheckInOutcomes — the Tier 3 switch', () => {
     render(<PsychologySection analytics={{ psychology }} />)
     await settleLazy()
     // getBy, not findBy: this is the control that the off test's settle is long enough.
-    expect(screen.getByText('By check-in')).toBeInTheDocument()
-    // Review M5: on an untagged book the header must not say everything needs tags, because the
-    // check-in view below it needs none.
-    expect(screen.queryByText(/everything here needs tags/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/the emotion and mistake panels need tags/i)).toBeInTheDocument()
-    expect(screen.getByText(/tag your last 20 trades/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument()
+    // The check-ins need no tags: what asks for tags is the part about feelings and mistakes, and only that.
+    expect(screen.getByRole('button', { name: 'Tag my last 20 trades' }).closest('section')).toContainElement(screen.getByRole('heading', { name: 'Feelings and mistakes' }))
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 })
 
 describe('CheckInOutcomes — the table', () => {
-  it('renders one row per level from the payload, on the Mood tab first', () => {
+  it('has one row for each level the member has had, mood first', () => {
     render(<CheckInOutcomes checkIns={checkIns} />)
-    expect(screen.getByRole('tab', { name: 'Mood' })).toHaveAttribute('aria-selected', 'true')
-    for (const w of ['Rough', 'Low', 'Okay', 'Good', 'Great']) expect(rowFor(w)).toBeInTheDocument()
-    const good = within(rowFor('Good'))
-    expect(good.getByText('4')).toBeInTheDocument()          // days
-    expect(good.getByText('12')).toBeInTheDocument()         // trades
-    expect(good.getByText('75%')).toBeInTheDocument()
-    expect(good.getByText('+$88.25')).toBeInTheDocument()
-    expect(within(rowFor('Rough')).getByText('-$42.50')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'Results by mood' })).toBeInTheDocument()
+    expect(words()).toEqual(['Rough', 'Okay', 'Good', 'Great'])        // no day was "Low"
+    const good = rowFor('Good')
+    expect(cell(good, 'Days')).toBe('4')
+    expect(cell(good, 'Trades')).toBe('12')
+    expect(cell(good, 'Win rate')).toContain('75% (9 of 12)')
+    expect(cell(good, 'Average result')).toBe('+$88.25')
+    expect(within(good).getByText('+$88.25').closest('[data-private]')).not.toBeNull()
+    expect(cell(rowFor('Rough'), 'Average result')).toBe('-$42.50')
+    expect(screen.getByText('9 days, 31 trades')).toBeInTheDocument()
   })
 
-  it('greys a row under 10 trades with "Too few trades", and leaves a 10+ row plain', () => {
+  it('a row under 10 wins and losses says so and has a count instead of a rate; a 10+ row does not', () => {
     render(<CheckInOutcomes checkIns={checkIns} />)
-    for (const w of ['Rough', 'Low', 'Okay', 'Great']) {          // 3, 0, 9, 7 trades
-      const row = rowFor(w)
-      expect(within(row).getByText(TOO_FEW_TEXT)).toBeInTheDocument()
-      expect(row.className).toMatch(/rowThin/)
+    for (const w of ['Rough', 'Okay', 'Great']) {                      // 3, 8, 7 decided trades
+      expect(within(rowFor(w)).getByText(TOO_FEW)).toBeInTheDocument()
+      expect(rowFor(w)).toHaveAttribute('data-few')
+      expect(cell(rowFor(w), 'Win rate')).not.toContain('%')
     }
-    const good = rowFor('Good')                                     // 12 trades: the edge above 10
-    expect(within(good).queryByText(TOO_FEW_TEXT)).not.toBeInTheDocument()
-    expect(good.className).not.toMatch(/rowThin/)
-    expect(TOO_FEW_TEXT).toBe('Too few trades')
+    expect(cell(rowFor('Great'), 'Win rate')).toBe('7 of 7')
+    const good = rowFor('Good')                                        // 12: the edge above 10
+    expect(within(good).queryByText(TOO_FEW)).not.toBeInTheDocument()
+    expect(good).not.toHaveAttribute('data-few')
   })
 
-  it('bands on the decisive count, not the trade count: 12 trades of 11 breakevens + 1 win is greyed', () => {
-    const lopsided = {
-      ...checkIns,
-      mood: checkIns.mood.map((r) => (r.level === 3 ? level(3, 'Okay', 1, 12, 3.33, 1.0, 1) : r)),
-    }
+  it('bands on the decisive count, not the trade count: 12 trades of 11 break-evens + 1 win are too few', () => {
+    const lopsided = { ...checkIns, mood: checkIns.mood.map((r) => (r.level === 3 ? level(3, 'Okay', 1, 12, 3.33, 1.0, 1) : r)) }
     render(<CheckInOutcomes checkIns={lopsided} />)
     const okay = rowFor('Okay')
-    expect(within(okay).getByText(TOO_FEW_TEXT)).toBeInTheDocument()
-    expect(okay.className).toMatch(/rowThin/)
-    expect(within(okay).getByText('12')).toBeInTheDocument()      // the trades column is still tradeCount
-    expect(within(okay).getByText('100%')).toBeInTheDocument()
+    expect(within(okay).getByText(TOO_FEW)).toBeInTheDocument()
+    expect(cell(okay, 'Trades')).toBe('12')                            // the trades column is still tradeCount
+    expect(cell(okay, 'Win rate')).toBe('1 of 1')
   })
 
-  it('a thin row (10-24 decisive) shows its 95% range from sampleSize.js', () => {
+  it('a thin row (10-24 decided) shows its 95% range from sampleSize.js', () => {
     render(<CheckInOutcomes checkIns={checkIns} />)
-    const good = within(rowFor('Good'))                                // 9 wins of 12 decisive
-    const expected = wordStat(rateStat(9, 12), (v) => `${(v * 100).toFixed(0)}%`).rangeText
+    const expected = wordStat(rateStat(9, 12), (v) => `${(v * 100).toFixed(0)}%`).rangeText   // 9 wins of 12
     expect(expected).toBe('47% to 91%')                                // Wilson 9/12: [0.468, 0.911]
-    expect(good.getByText(expected)).toBeInTheDocument()
-    expect(good.getByText('thin sample')).toBeInTheDocument()
-    // A too-few row carries no range, and a normal one would not either.
-    expect(within(rowFor('Great')).queryByText(/ to /)).not.toBeInTheDocument()
+    expect(cell(rowFor('Good'), 'Win rate')).toContain(`likely ${expected}`)
+    // A too-few row carries no range.
+    expect(cell(rowFor('Great'), 'Win rate')).not.toContain('likely')
   })
 
-  it('shows a level with no trades as dashes, never as 0% or $0', () => {
+  it('a day with a check-in and no trades has dashes, never 0% or $0, and is not called too few', () => {
     render(<CheckInOutcomes checkIns={checkIns} />)
-    const low = within(rowFor('Low'))
-    expect(low.getAllByText('—')).toHaveLength(2)
-    expect(low.queryByText('0%')).not.toBeInTheDocument()
-    expect(low.queryByText('$0')).not.toBeInTheDocument()
+    by('By mood', 'By focus')
+    const locked = rowFor('Locked in')
+    expect(cell(locked, 'Average result')).toBe('—')
+    expect(cell(locked, 'Win rate')).toBe('—')
+    expect(cell(locked, 'Days')).toBe('1')
+    expect(within(locked).queryByText(TOO_FEW)).toBeNull()
   })
 
-  it('switches to the Focus tab by click and by arrow key', () => {
+  it('the menu shows the focus instead, and the mood again', () => {
     render(<CheckInOutcomes checkIns={checkIns} />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Focus' }))
-    expect(screen.getByRole('tab', { name: 'Focus' })).toHaveAttribute('aria-selected', 'true')
-    expect(rowFor('Locked in')).toBeInTheDocument()
-    expect(screen.queryByRole('rowheader', { name: /^Good/ })).not.toBeInTheDocument()
-    // Focus 4 has 19 trades: plain. Focus 3 has 10: plain too (10 is not under 10).
-    expect(within(rowFor('Steady')).queryByText(TOO_FEW_TEXT)).not.toBeInTheDocument()
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Focus' }), { key: 'ArrowRight' })
-    expect(screen.getByRole('tab', { name: 'Mood' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('tab', { name: 'Mood' })).toHaveFocus()
+    by('By mood', 'By focus')
+    expect(screen.getByRole('table', { name: 'Results by focus' })).toBeInTheDocument()
+    expect(words()).toEqual(['Distracted', 'Steady', 'Focused', 'Locked in'])
+    // Steady stands on 10 decided trades: 10 is not under 10.
+    expect(within(rowFor('Steady')).queryByText(TOO_FEW)).not.toBeInTheDocument()
+    by('By focus', 'By mood')
+    expect(rowFor('Good')).toBeInTheDocument()
   })
 
   it('says how many trades have no trading day', () => {
-    render(<CheckInOutcomes checkIns={checkIns} />)
-    expect(screen.getByText(/2 trades have no trading day/)).toBeInTheDocument()
+    const { rerender } = render(<CheckInOutcomes checkIns={checkIns} />)
+    expect(screen.getByText('2 trades have no trading day, so they are left out.')).toBeInTheDocument()
+    rerender(<CheckInOutcomes checkIns={{ ...checkIns, unjoined: 0 }} />)
+    expect(screen.queryByText(/no trading day/)).toBeNull()
   })
 
   it('renders no emoji', () => {
@@ -157,18 +160,11 @@ describe('CheckInOutcomes — the table', () => {
 })
 
 describe('CheckInOutcomes — the empty state', () => {
-  it('renders the empty-state sentence when checkInDays is 0', () => {
-    render(<CheckInOutcomes checkIns={{ ...checkIns, checkInDays: 0 }} />)
+  it.each([['no check-in yet', { ...checkIns, checkInDays: 0 }], ['the part is missing', undefined]])('%s: one sentence that says how to start, no table and no menu', (_, data) => {
+    render(<CheckInOutcomes checkIns={data} />)
     expect(screen.getByText(EMPTY_TEXT)).toBeInTheDocument()
-    expect(EMPTY_TEXT).toBe(
-      'Add a check-in block to your daily note to see how mood and focus line up with your trading.',
-    )
+    expect(EMPTY_TEXT).toBe('Add a check-in block to your daily note to see how mood and focus line up with your trading.')
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
-  })
-
-  it('renders the empty state, not a crash, when the slice is missing', () => {
-    render(<CheckInOutcomes checkIns={undefined} />)
-    expect(screen.getByText(EMPTY_TEXT)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Check-in/ })).not.toBeInTheDocument()
   })
 })

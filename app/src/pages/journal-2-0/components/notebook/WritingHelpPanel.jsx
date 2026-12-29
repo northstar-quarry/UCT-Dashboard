@@ -1,140 +1,165 @@
 import { useEffect, useRef, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
+import { createPortal } from 'react-dom'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { INSIDE_ANSWER_SENTENCE, draftParagraphs } from '../../lib/writingHelp'
 import {
   WRITING_HELP_CHOICES, WRITING_HELP_LANGUAGES, streamWritingHelp,
 } from '../../lib/writingHelpStream'
 import styles from './WritingHelpPanel.module.css'
 
+const CHOICES = WRITING_HELP_CHOICES.map((c) => ({ value: c.id, label: c.label }))
+const LANGUAGES = WRITING_HELP_LANGUAGES.map(([value, label]) => ({ value, label }))
+
+/** How much of the note is selected right now, in characters (0: nothing, so the whole note). */
+function selectedLength(editor) {
+  if (!editor || editor.isDestroyed) return 0
+  const { selection: s, doc } = editor.state
+  return s.empty || s.node ? 0 : doc.textBetween(s.from, s.to, '\n\n', ' ').trim().length
+}
+
 /**
- * Wave 7 lane H (H2) — the writing-help PREVIEW. Lazy-loaded by
- * NoteEditorPage: a note opens without it.
+ * Wave 7 lane H (H2) — writing help: one part of the note's AI window (NoteAiPanel.jsx).
  *
  * ⛔⛔ THE DRAFT LIVES HERE, NEVER IN THE NOTE (ruling D-H1). It streams into
- * this panel's state; Accept is the one moment anything reaches the document
- * (`onAccept`, which inserts ONE labelled `askInsert` block); Discard closes
- * the panel and removes nothing, because nothing was ever added.
+ * this part's state; Accept is the one moment anything reaches the document
+ * (`onAccept`, which inserts ONE labelled `askInsert` block); Discard drops the
+ * draft and removes nothing from the note, because nothing was ever added.
  *
- * ⛔ Every refusal is a sentence rendered in the panel — the daily limit
+ * ⛔ Every refusal is a sentence rendered here — the daily limit
  * ("You've used today's writing help — it resets at midnight ET"), a paid-plan
  * refusal, a failure mid-stream. A click that seems to do nothing is the
  * defect this file must never have.
  *
  * Props:
- *   noteId, request — `{ scope, text, range, originalText }`, captured when opened
+ *   slot — the element of the open window to draw into, or null while another part shows
+ *   editor — the note's editor: what is selected in it is what the draft is written from
+ *   capture() — `{ scope, text, range, originalText, insideAnswer }` (lib/writingHelp.js), read when it is asked to write
  *   onAccept(draft) — inserts; returns `{ ok, replaced }` / `{ ok: false, reason }`
- *   onClose()
+ *   onDone() — after an accepted draft
  */
-export default function WritingHelpPanel({ noteId, request, onAccept, onClose, returnFocusTo }) {
-  const [choiceId, setChoiceId] = useState(WRITING_HELP_CHOICES[0].id)
-  const [lang, setLang] = useState(WRITING_HELP_LANGUAGES[0][0])
+export default function WritingHelp({ slot, editor, noteId, capture, onAccept, onDone }) {
+  const [choiceId, setChoiceId] = useState(CHOICES[0].value)
+  const [lang, setLang] = useState(LANGUAGES[0].value)
   const [status, setStatus] = useState('idle')   // idle | writing | ready | error
   const [draft, setDraft] = useState('')
   const [meta, setMeta] = useState(null)
   const [error, setError] = useState('')
+  const [picked, setPicked] = useState(() => selectedLength(editor))
+  // What the draft is written from: the passage's words and its place in the note, and for the line above how many
+  // characters that was (0: the whole note; null: nothing asked for).
+  const askedRef = useRef(null)
+  const [asked, setAsked] = useState(null)
   const abortRef = useRef(null)
   useEffect(() => () => abortRef.current?.abort(), [])
+  // The window is not modal: the member may select other words while it is open, and the line follows.
+  useEffect(() => {
+    if (!slot || !editor || editor.isDestroyed) return undefined
+    const read = () => setPicked(selectedLength(editor))
+    read()
+    editor.on('selectionUpdate', read)
+    return () => { editor.off('selectionUpdate', read) }
+  }, [slot, editor])
+  // The note stays open to typing while a draft is written and while it waits, so the passage moves: its place moves along.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return undefined
+    const follow = ({ transaction, appendedTransactions = [] }) => {
+      const held = askedRef.current
+      if (held?.scope !== 'selection') return
+      let { from, to } = held.range
+      for (const { mapping } of [transaction, ...appendedTransactions]) {
+        from = mapping.map(from, 1)
+        to = Math.max(from, mapping.map(to, -1))
+      }
+      askedRef.current = { ...held, range: { from, to } }
+    }
+    editor.on('transaction', follow)
+    return () => { editor.off('transaction', follow) }
+  }, [editor])
+
+  /** "Try again": the same passage (or the whole note), in the words it holds by now. */
+  const askedAgain = () => {
+    const held = askedRef.current
+    if (!held || !editor || editor.isDestroyed) return held
+    const { doc } = editor.state
+    const passage = held.scope === 'selection'
+    const text = doc.textBetween(passage ? held.range.from : 0, passage ? held.range.to : doc.content.size, '\n\n', ' ')
+    return text.trim() ? { ...held, text, originalText: passage ? text : null } : held
+  }
 
   const choice = WRITING_HELP_CHOICES.find((c) => c.id === choiceId) || WRITING_HELP_CHOICES[0]
-  const selection = request?.scope === 'selection'
 
-  const write = async () => {
+  const fail = (sentence) => { askedRef.current = null; setAsked(null); setStatus('error'); setError(sentence) }
+  const write = async (again) => {
+    const req = (again === true && askedAgain()) || capture()
+    if (!req) return
+    // ⛔ D-H7: inside an Ask answer nothing could be placed, so nothing is asked for and none of the day's use is spent.
+    if (req.insideAnswer) { fail(INSIDE_ANSWER_SENTENCE); setDraft(''); return }
+    askedRef.current = req
+    setAsked(req.scope === 'selection' ? req.text.trim().length : 0)
     abortRef.current?.abort()
     const ac = new AbortController()
     abortRef.current = ac
     setStatus('writing'); setDraft(''); setError(''); setMeta(null)
     const res = await streamWritingHelp({
-      noteId, choice, lang, scope: request.scope, text: request.text, signal: ac.signal,
+      noteId, choice, lang, scope: req.scope, text: req.text, signal: ac.signal,
       onStart: setMeta, onDelta: setDraft,
     })
     if (ac.signal.aborted || res.aborted) return
-    if (!res.ok) { setStatus('error'); setError(res.error); return }
+    if (!res.ok) { fail(res.error); return }
     setDraft(res.text)
     setMeta({ model: res.model, action: res.action, instruction: res.instruction })
     setStatus('ready')
   }
-  const stop = () => { abortRef.current?.abort(); setStatus('idle') }
-  const discard = () => { abortRef.current?.abort(); onClose() }
+  const clear = () => {
+    abortRef.current?.abort()
+    askedRef.current = null
+    setAsked(null); setStatus('idle'); setDraft(''); setError(''); setMeta(null)
+  }
   const accept = () => {
+    const req = askedRef.current
     const res = onAccept({
       draft, action: meta?.action || choice.action, model: meta?.model || null,
-      instruction: meta?.instruction || choice.label, scope: request.scope,
-      range: request.range, originalText: request.originalText,
+      instruction: meta?.instruction || choice.label, scope: req.scope,
+      range: req.range, originalText: req.originalText,
     })
-    if (res?.ok) { onClose(); return }
-    setStatus('error')
-    setError(INSIDE_ANSWER_SENTENCE)
+    if (res?.ok) { clear(); onDone(); return }
+    setError(INSIDE_ANSWER_SENTENCE)   // the draft stays, to be accepted once the cursor stands elsewhere
   }
 
+  if (!slot) return null
   const writing = status === 'writing'
-  const footer = (
-    <div className={styles.actions}>
-      {status === 'ready' && (
-        <>
-          <button type="button" className={styles.primary} onClick={accept}>Accept</button>
-          <button type="button" className={styles.secondary} onClick={write}>Try again</button>
-          <button type="button" className={styles.secondary} onClick={discard}>Discard</button>
-        </>
-      )}
-      {writing && <button type="button" className={styles.secondary} onClick={stop}>Stop</button>}
-      {(status === 'idle' || status === 'error') && (
-        <>
-          <button type="button" className={styles.primary} onClick={write}>Write it</button>
-          {/* S5 (B16): one word for leaving, before a draft and after it. */}
-          <button type="button" className={styles.secondary} onClick={discard}>Discard</button>
-        </>
-      )}
-    </div>
-  )
-
-  return (
-    <Sheet open onClose={discard} title="Writing help" labelledByTitle footer={footer} maxWidth={560} returnFocusTo={returnFocusTo}>
-      <p className={styles.scope}>
-        {selection
-          ? `Working on your selection · ${request.text.length.toLocaleString('en-US')} characters`
-          : 'Working on the whole note'}
+  const ready = status === 'ready'
+  const from = asked ?? picked
+  return createPortal(
+    <div className={styles.wrap}>
+      <p className={styles.scope} data-testid="writing-scope">
+        {`${ready ? 'Written from' : 'Works on'} ${from > 0 ? `what you selected (${from.toLocaleString('en-US')} characters)` : 'the whole note'}.`}
+        {asked == null && from === 0 && ' Select some words to work on just those.'}
       </p>
-      <div className={styles.choices} role="group" aria-label="What should Compass do?">
-        {WRITING_HELP_CHOICES.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={`${styles.choice} ${c.id === choiceId ? styles.choiceOn : ''}`}
-            aria-pressed={c.id === choiceId}
-            disabled={writing}
-            onClick={() => setChoiceId(c.id)}
-          >
-            {c.label}
-          </button>
-        ))}
+      <div className={styles.ask}>
+        <ChoiceMenu ariaLabel="What to do" value={choiceId} options={CHOICES} onChange={setChoiceId} disabled={writing} />
+        {choice.action === 'translate' && (
+          <ChoiceMenu ariaLabel="Language to translate into" value={lang} options={LANGUAGES} onChange={setLang} disabled={writing} />
+        )}
+        {!ready && (writing
+          ? <button type="button" className={styles.secondary} onClick={clear}>Stop</button>
+          : <button type="button" className={styles.primary} onClick={write} data-ai-first="">Write it</button>)}
       </div>
-      {choice.action === 'translate' && (
-        <label className={styles.lang}>
-          <span>Into</span>
-          <select value={lang} disabled={writing} onChange={(e) => setLang(e.target.value)}
-                  aria-label="Language to translate into">
-            {WRITING_HELP_LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-          </select>
-        </label>
-      )}
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <div
-        className={styles.preview}
-        role="region"
-        aria-label="Draft preview"
-        aria-live="polite"
-        aria-busy={writing}
-      >
-        {draft
-          ? draftParagraphs(draft).map((p, i) => <p key={i}>{p}</p>)
-          : <p className={styles.placeholder}>{writing ? 'Writing…' : 'The draft appears here.'}</p>}
+      <div className={styles.preview} role="region" aria-label="Draft preview" aria-live="polite" aria-busy={writing}
+        hidden={!draft && !writing}>
+        {draft ? draftParagraphs(draft).map((p, i) => <p key={i}>{p}</p>) : <p className={styles.wait}>Writing…</p>}
       </div>
-      <p className={styles.fine}>
-        Nothing is added to your note until you choose Accept.
-        {/* ⛔ Audit 2026-11-05, S5 (B16): never the raw model id ("Written by claude-sonnet-5.").
-            The inserted block still records its model (askInsert's `model` attr) for the record. */}
-        {meta?.model ? ' Drafted by AI.' : ''}
-      </p>
-    </Sheet>
+      {ready && (
+        <div className={styles.actions}>
+          <button type="button" className={styles.primary} onClick={accept}>Accept</button>
+          <button type="button" className={styles.secondary} onClick={() => write(true)}>Try again</button>
+          <button type="button" className={styles.secondary} onClick={clear}>Discard</button>
+          {/* ⛔ Audit 2026-11-05, S5 (B16): never the raw model id. The inserted block still records its model. */}
+          <span className={styles.fine}>Drafted by AI. Your note changes only when you accept.</span>
+        </div>
+      )}
+    </div>,
+    slot,
   )
 }

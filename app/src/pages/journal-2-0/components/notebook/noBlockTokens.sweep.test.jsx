@@ -60,7 +60,7 @@ const walk = (dir, out = []) => {
 const COMPOSED = {
   'pages/journal-2-0/components/notebook/TemplatePreview.jsx': 'defines DocBody / TemplatePreview',
   'pages/journal-2-0/components/notebook/TemplatePicker.jsx': 'renders the previews MemberTemplates and the built-in catalog hand it (MemberTemplates names its blocks; the catalog holds none)',
-  'pages/journal-2-0/components/notebook/styles/KindSection.jsx': "the journal-styles preview: the server's composed body, embeds labelled",
+  'pages/journal-2-0/components/notebook/styles/StylePreview.jsx': "the journal-styles preview (the New note window's, the template manager's): the server's composed body, embeds labelled",
   'pages/journal-2-0/components/notebook/styles/StyleEditor.jsx': "the style's preview: the server's composed body",
   'pages/journal-2-0/components/notebook/styles/ExamplePreviewSheet.jsx': 'an example note: a composed, reduced body',
   'pages/journal-2-0/components/notebook/styles/ExamplesInUse.jsx': 'an example note: a composed, reduced body',
@@ -135,10 +135,10 @@ describe('the outline-preview doors, from the real recorded outline (renders)', 
     for (const id of ['prepLevels', 'prepEarnings', 'routine_a']) expect(raw).toContain(`{{block:${id}}}`)
   })
 
-  it("the community gallery's outline preview", async () => {
+  it("the Template library's outline preview", async () => {
     routes[`GET /api/j2/template-gallery/${OUTLINE_ROW.id}`] = { template: { ...OUTLINE_ROW, bodyJson: OFFICIAL.bodyJson } }
     const user = userEvent.setup()
-    render(swr(<TemplateGallery onBack={() => {}} onUseNow={() => {}} />))
+    render(swr(<TemplateGallery onUseNow={() => {}} />))
     await user.click((await screen.findAllByRole('button', { name: `Preview ${OUTLINE_ROW.title}` }))[0])
     const sheet = await screen.findByRole('dialog', { name: OUTLINE_ROW.title })
     for (const n of NAMES) expect(await within(sheet).findByText(n)).toBeInTheDocument()

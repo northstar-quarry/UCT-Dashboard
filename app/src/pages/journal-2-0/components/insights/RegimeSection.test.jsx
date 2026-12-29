@@ -1,112 +1,87 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
-
-// RegimeSection is presentational — it reads `analytics.regime` and uses only
-// local state (the popover toggle). No router, no hooks to mock.
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import RegimeSection from './RegimeSection'
 
 const analytics = {
   regime: {
     byRegime: [
-      // confident (n >= 10): win rate renders un-dimmed
       { regime: 'green', tradeCount: 24, winRate: 0.65, avgR: 0.9, expectancy: 88.5 },
-      // thin sample (n < 10): win rate must be grayed
       { regime: 'red', tradeCount: 5, winRate: 0.4, avgR: -0.3, expectancy: -40 },
     ],
     unknownCount: 7,
   },
 }
-
-function renderSection(data = analytics) {
-  return render(<RegimeSection analytics={data} />)
-}
+const open = (data = analytics) => render(<RegimeSection analytics={data} />)
+const rowOf = (name) => screen.getByRole('rowheader', { name: new RegExp(`^${name}`) }).closest('tr')
+const cell = (row, label) => [...row.querySelectorAll('td')].find((td) => td.dataset.label === label)
+const help = () => { fireEvent.click(screen.getByRole('button', { name: 'About results by market backdrop' })); return screen.getByRole('note') }
 
 describe('RegimeSection', () => {
-  it('renders a row per regime from analytics.regime.byRegime', () => {
-    renderSection()
-    expect(screen.getByText('Green')).toBeInTheDocument()
-    expect(screen.getByText('Red')).toBeInTheDocument()
-    // Each row exposes the confidence-shaded win-rate stat.
-    expect(screen.getAllByText('Win rate').length).toBe(2)
-    // Values render.
-    expect(screen.getByText('65%')).toBeInTheDocument()
-    expect(screen.getByText('40%')).toBeInTheDocument()
+  it('has a row to a backdrop, with the result a trade, the trades and the rates', () => {
+    open()
+    const row = rowOf('Green')
+    expect(cell(row, 'Expectancy').textContent).toBe('+$88.50')
+    expect(cell(row, 'Expectancy').querySelector('[data-private]')).not.toBeNull()
+    expect(cell(row, 'Trades').textContent).toBe('24')
+    expect(cell(row, 'Win rate').textContent).toBe('65%')
+    expect(cell(row, 'Average R').textContent).toBe('+0.90R')
+    expect(cell(rowOf('Red'), 'Expectancy').textContent).toBe('-$40.00')
   })
 
-  // O8: one word for the regime. The bucket key stays `amber`; the member reads Yellow (regimeWords.js).
-  it('O8: the amber bucket reads Yellow in its row and in the help list, and an id the map does not hold reads Unknown', () => {
-    const data = { regime: { byRegime: [
+  // O8: one word for the backdrop. The bucket key stays `amber`; the member reads Yellow (regimeWords.js).
+  it('O8: the amber bucket reads Yellow in its row and in the help, and an id the map does not hold reads Unknown', () => {
+    const { container } = open({ regime: { byRegime: [
       { regime: 'amber', tradeCount: 12, winRate: 0.5, avgR: 0.1, expectancy: 10 },
       { regime: 'constructor', tradeCount: 3, winRate: 0.3, avgR: -0.1, expectancy: -5 },
-    ], unknownCount: 0 } }
-    const { container } = renderSection(data)
-    expect(screen.getByText('Yellow')).toBeInTheDocument()
-    expect(screen.getByText('Unknown')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /what is exposure backdrop/i }))
-    expect(screen.getAllByText('Yellow').length).toBe(2)               // the row and the help list
-    expect(container.textContent).not.toMatch(/amber|constructor|undefined|function/i)
+    ], unknownCount: 0 } })
+    expect(rowOf('Yellow')).toBeInTheDocument()
+    expect(rowOf('Unknown')).toBeInTheDocument()
+    const box = help()
+    expect(within(box).getByText('Yellow')).toBeInTheDocument()
+    expect(`${container.textContent} ${box.textContent}`).not.toMatch(/amber|constructor|undefined|function/i)
   })
 
-  it('grays a bucket with n<10 and leaves a confident one un-dimmed', () => {
-    renderSection()
-    // n=24 green → confident, NOT dimmed.
-    expect(screen.getByText('65%').className).not.toMatch(/dim/)
-    // n=5 red → the same value, but grayed as a low-confidence estimate.
-    expect(screen.getByText('40%').className).toMatch(/dim/)
+  it('says it where a backdrop has too few trades to judge, and only there', () => {
+    open()
+    expect(within(rowOf('Red')).getByText('Too few to judge')).toBeInTheDocument()
+    expect(within(rowOf('Green')).queryByText('Too few to judge')).toBeNull()
   })
 
-  it('shows the unknown-bucket footnote when unknownCount > 0', () => {
-    renderSection()
-    expect(screen.getByText(/without an exposure backdrop tag/i)).toBeInTheDocument()
-    expect(screen.getByText(/7 trades without an exposure backdrop tag/i)).toBeInTheDocument()
+  it('counts the trades without a backdrop out loud, and says nothing where there are none', () => {
+    open().unmount()
+    const { rerender } = open()
+    expect(screen.getByText('7 trades have no backdrop, imported or logged before it was kept, and are not in any row.')).toBeInTheDocument()
+    rerender(<RegimeSection analytics={{ regime: { ...analytics.regime, unknownCount: 1 } }} />)
+    expect(screen.getByText('1 trade has no backdrop, imported or logged before it was kept, and is not in any row.')).toBeInTheDocument()
+    rerender(<RegimeSection analytics={{ regime: { ...analytics.regime, unknownCount: 0 } }} />)
+    expect(screen.queryByText(/no backdrop/)).toBeNull()
   })
 
-  it('hides the unknown footnote when unknownCount is 0', () => {
-    renderSection({ regime: { byRegime: analytics.regime.byRegime, unknownCount: 0 } })
-    expect(screen.queryByText(/without an exposure backdrop tag/i)).not.toBeInTheDocument()
+  it.each([['an empty list', { regime: { byRegime: [], unknownCount: 0 } }], ['no list at all', {}]])('%s: one line, no table', (_, data) => {
+    open(data)
+    expect(screen.getByText(/^No trades with a market backdrop yet\./)).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
   })
 
-  it('empty byRegime → an honest empty message, not a bare blank', () => {
-    renderSection({ regime: { byRegime: [], unknownCount: 0 } })
-    expect(screen.getByText(/Not enough trades with an exposure backdrop yet/i)).toBeInTheDocument()
-    // No regime rows rendered.
-    expect(screen.queryByText('Win rate')).not.toBeInTheDocument()
+  it('what a backdrop is stands behind the "?"', () => {
+    open()
+    expect(screen.queryByText(/How friendly the market was/)).toBeNull()
+    expect(within(help()).getByText('How friendly the market was on the day you entered.')).toBeInTheDocument()
+    expect(within(screen.getByRole('note')).getAllByRole('listitem')).toHaveLength(4)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(screen.queryByRole('note')).toBeNull()
   })
 
-  it('exposes a "What is exposure backdrop?" control that reveals the explanation', () => {
-    renderSection()
-    const btn = screen.getByRole('button', { name: /what is exposure backdrop/i })
-    expect(btn).toBeInTheDocument()
-    // Explanation hidden until opened.
-    expect(screen.queryByText(/how friendly market/i)).not.toBeInTheDocument()
-    fireEvent.click(btn)
-    expect(screen.getByText(/how friendly market/i)).toBeInTheDocument()
-  })
-
-  it('is resilient to a missing regime slice (renders the empty state)', () => {
-    renderSection({})
-    expect(screen.getByText(/Not enough trades with an exposure backdrop yet/i)).toBeInTheDocument()
+  // PACKET-W CP1 (fingerprint 425778f2c): the word "regime" is retired from every rendered string. The bucket keys and
+  // the `regime`/`byRegime` field names are untouched, but a member never reads the bare word.
+  it.each([['with rows', analytics], ['empty', { regime: { byRegime: [], unknownCount: 0 } }]])('never says "regime" to the member, %s', (_, data) => {
+    open(data)
+    help()
+    expect(document.body.textContent).not.toMatch(/\bregimes?\b/i)
   })
 
   it('renders no emoji (all iconography via UIcon)', () => {
-    const { container } = renderSection()
+    const { container } = open()
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
-  })
-
-  // PACKET-W CP1 (fingerprint 425778f2c): the word "regime" is retired from
-  // every rendered string -- the bucket keys (green/amber/orange/red) and the
-  // `regime`/`byRegime` field names are untouched, but a member reading the
-  // screen should never see the bare word. Header, help toggle, help body
-  // (opened), empty state and footnote are all covered.
-  it('never renders the bare word "regime" anywhere a member reads', () => {
-    const { container } = renderSection()
-    const helpBtn = screen.getByRole('button', { name: /what is exposure backdrop/i })
-    fireEvent.click(helpBtn)
-    expect(container.textContent).not.toMatch(/\bregimes?\b/i)
-  })
-
-  it('never renders "regime" in the empty state either', () => {
-    const { container } = renderSection({ regime: { byRegime: [], unknownCount: 0 } })
-    expect(container.textContent).not.toMatch(/\bregimes?\b/i)
   })
 })

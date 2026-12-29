@@ -1,0 +1,31 @@
+/* The card Today opens with (the page without boards), on the parts every page has (components/pageParts.module.css). */
+
+/* A title or figures, and across from them what can be done. */
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 8px; }
+.head > h2 { margin: 0; }
+.head > div:first-child { flex: 1 1 200px; }
+.main { background: var(--set-soft-top); color: var(--set-bright); font-weight: 600; }
+.main:hover:not(:disabled) { background: var(--set-soft-top-hi); }
+.head a, .way a { text-decoration: none; }
+
+/* A row: what it is over what it does, and its button. */
+.way { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 0; }
+.way:last-child { padding-bottom: 0; }
+.way > span { flex: 1 1 220px; min-width: 0; color: var(--set-dim); font-size: 12.5px; line-height: 1.5; }
+.way b { display: block; color: var(--set-text); font-size: 13px; font-weight: 600; }
+
+/* The three ways in one line, and its close button. On a phone the buttons have a line of their own. */
+.short.short { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 8px 6px 16px; }
+.short > h2 { flex: 1 1 180px; margin: 0; }
+.short a { text-decoration: none; }
+
+.fact { padding: 8px 0; color: var(--set-text); font-size: 13px; line-height: 1.5; }
+.fact:last-child { padding-bottom: 0; }
+.fact b { color: var(--set-bright); font-weight: 600; }
+.foot { margin-top: 10px; }
+
+@media (max-width: 640px) {
+  .short > h2 { flex-basis: 0; }
+  .short > div { order: 1; flex: 1 0 100%; padding: 0 6px 6px 0; box-sizing: border-box; }
+  .short > div > * { flex-grow: 1; }
+}

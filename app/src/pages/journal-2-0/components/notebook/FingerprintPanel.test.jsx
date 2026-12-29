@@ -11,6 +11,7 @@ import { SWRConfig } from 'swr'
 import FingerprintPanel, { FREEZE_RETRY_MS, embedKeyFor } from './FingerprintPanel'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { NOTEBOOK_DOORS, openNotebookDoor } from '../../lib/notebookDoors'
+import { TOUR_REVEAL_EVENT } from './onboarding/tourAnchorVisibility'
 
 const cell = (value, missing = null) => ({ value, source: 'screener_row', missing })
 const FP = {
@@ -40,7 +41,13 @@ function renderPanel(props) {
   )
 }
 
-const noteWrites = () => global.fetch.mock.calls.filter(([url, init]) =>
+const DAY = /as of Sep 30, 2026/
+const openPanel = async () => {
+  await screen.findByText(DAY)
+  fireEvent.click(screen.getByRole('button', { name: 'Technical fingerprint' }))
+}
+
+const noteWrites = () => globalThis.fetch.mock.calls.filter(([url, init]) =>
   String(url).startsWith('/api/j2/notes') && (init?.method || 'GET') !== 'GET')
 
 describe('FingerprintPanel', () => {
@@ -49,16 +56,16 @@ describe('FingerprintPanel', () => {
 
   it('renders nothing and fetches nothing while the fingerprint gate is off', () => {
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: false })
-    global.fetch = vi.fn(() => respond(200, {}))
+    globalThis.fetch = vi.fn(() => respond(200, {}))
     const { container } = renderPanel({ attrs: ATTRS, updateAttributes: vi.fn(), editor: editorWith() })
     expect(container.innerHTML).toBe('')
-    expect(global.fetch.mock.calls.filter(([u]) => String(u).includes('/freeze'))).toEqual([])
+    expect(globalThis.fetch.mock.calls.filter(([u]) => String(u).includes('/freeze'))).toEqual([])
   })
 
   it('freezes after the save lands, and writes the result ONLY through updateAttributes', async () => {
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true })
     let freezeCalls = 0
-    global.fetch = vi.fn((url) => {
+    globalThis.fetch = vi.fn((url) => {
       const u = String(url)
       if (u.endsWith('/meta')) return respond(200, META)
       if (u.includes('/freeze')) {
@@ -74,7 +81,7 @@ describe('FingerprintPanel', () => {
     expect(updateAttributes).not.toHaveBeenCalled()
     await act(async () => { await vi.advanceTimersByTimeAsync(FREEZE_RETRY_MS[0] + 50) })
     expect(freezeCalls).toBe(2)
-    const [url, init] = global.fetch.mock.calls.find(([u]) => String(u).includes('/freeze'))
+    const [url, init] = globalThis.fetch.mock.calls.find(([u]) => String(u).includes('/freeze'))
     expect(url).toBe(`/api/j2/notebook-fingerprint/blocks/n-1/${embedKeyFor(ATTRS)}/freeze`)
     expect(init.method).toBe('POST')
     expect(updateAttributes).toHaveBeenCalledTimes(1)
@@ -84,24 +91,47 @@ describe('FingerprintPanel', () => {
 
   it('an attr that already carries a fingerprint is shown and never re-frozen', async () => {
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true })
-    global.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
+    globalThis.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
     const updateAttributes = vi.fn()
     renderPanel({ attrs: { ...ATTRS, ta: { v: 1, fingerprint: FP } }, updateAttributes, editor: editorWith() })
-    expect(await screen.findByText(/as of 2026-09-30/)).toBeTruthy()
+    await openPanel()
     await act(async () => { await vi.advanceTimersByTimeAsync(20000) })
-    expect(global.fetch.mock.calls.filter(([u]) => String(u).includes('/freeze'))).toEqual([])
+    expect(globalThis.fetch.mock.calls.filter(([u]) => String(u).includes('/freeze'))).toEqual([])
     expect(updateAttributes).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /Show all fields/ }))
     expect(screen.getByText(/Not available: no flat base ends at this day/)).toBeTruthy()
+    // Fields with the same reason share one line, so an old chart does not list a dozen empty rows.
+    const lines = [...document.querySelectorAll('[data-fp-missing]')].map((p) => p.textContent)
+    expect(new Set(lines.map((l) => l.split('.')[0])).size).toBe(lines.length)
+    expect([...document.querySelectorAll('[data-fp-field]')].map((r) => r.dataset.fpField)).not.toContain('base_length_bars')
+  })
+
+  it('is one closed line under the chart until the member, or a walkthrough, opens it', async () => {
+    latchNotebookFlags({ notebook_ta_fingerprint_enabled: true })
+    globalThis.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
+    renderPanel({ attrs: { ...ATTRS, ta: { v: 1, fingerprint: FP, setupTag: 'VCP' } }, updateAttributes: vi.fn(), editor: editorWith() })
+    const fold = screen.getByRole('button', { name: 'Technical fingerprint' })
+    const body = document.getElementById(fold.getAttribute('aria-controls'))
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(body.className).toContain('shut')
+    expect(screen.getByText('VCP · as of Sep 30, 2026')).toBeTruthy()          // the line says what it holds
+    fireEvent.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
+    expect(body.className).not.toContain('shut')
+    fireEvent.click(fold)
+    act(() => { window.dispatchEvent(new CustomEvent(TOUR_REVEAL_EVENT, { detail: { region: 'fingerprint', anchor: 'fp-summary' } })) })
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('a confirmed detection is only SUGGESTED; the tag changes on the member\'s click', async () => {
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true, notebook_visual_playbook_enabled: true })
-    global.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
+    globalThis.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
     const updateAttributes = vi.fn()
     renderPanel({ attrs: { ...ATTRS, ta: { v: 1, fingerprint: FP } }, updateAttributes, editor: editorWith() })
     const suggestion = await screen.findByTestId('tag-suggestion')
-    expect(suggestion.textContent).toMatch(/confirmed VCP \(81% confidence, 2026-09-29\)\. Suggested tag — not applied\./)
+    expect(suggestion.textContent).toMatch(/^The pattern engine confirmed VCP here, 81% confidence, Sep 29, 2026\./)
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveAccessibleName('Setup: No setup')
+    expect(screen.getByText('VCP suggested · as of Sep 30, 2026')).toBeTruthy()   // said on the closed line too
     await act(async () => { await vi.advanceTimersByTimeAsync(20000) })
     expect(updateAttributes).not.toHaveBeenCalled()      // shown for 20 s and still not applied
     fireEvent.click(screen.getByRole('button', { name: 'Use “VCP”' }))
@@ -111,16 +141,16 @@ describe('FingerprintPanel', () => {
 
   it('with the visual playbook gate off there is no suggestion at all', async () => {
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true, notebook_visual_playbook_enabled: false })
-    global.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
+    globalThis.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
     renderPanel({ attrs: { ...ATTRS, ta: { v: 1, fingerprint: FP } }, updateAttributes: vi.fn(), editor: editorWith() })
-    await screen.findByText(/as of 2026-09-30/)
+    await screen.findByText(DAY)
     expect(screen.queryByTestId('tag-suggestion')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Visual playbook' })).toBeNull()
   })
 
   it('Plan this setup creates a NEW note whose checklist carries the fingerprint evidence', async () => {
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true })
-    global.fetch = vi.fn((url, init) => {
+    globalThis.fetch = vi.fn((url, init) => {
       const u = String(url)
       if (u.endsWith('/meta')) return respond(200, META)
       if (u === '/api/j2/notes' && init?.method === 'POST') return respond(200, { note: { id: 'new-plan' } })
@@ -130,22 +160,23 @@ describe('FingerprintPanel', () => {
     renderPanel({ attrs: { ...ATTRS, ta: { v: 1, fingerprint: FP, setupTag: 'VCP' } }, updateAttributes, editor: editorWith() })
     fireEvent.click(await screen.findByRole('button', { name: /Plan this setup \(Base Breakout Plan\)/ }))
     await screen.findByText(/with the checklist marked from this fingerprint/)
-    const create = global.fetch.mock.calls.find(([u, i]) => u === '/api/j2/notes' && i?.method === 'POST')
+    const create = globalThis.fetch.mock.calls.find(([u, i]) => u === '/api/j2/notes' && i?.method === 'POST')
     const body = JSON.parse(create[1].body)
     const text = JSON.stringify(body.bodyJson)
     expect(text).toContain('"Volume dries up in the tightest part of the base"},{"type":"text","marks":[{"type":"italic"}],"text":" — Fingerprint as of 2026-09-30: Yes. Volume dry-up 3-week low."')
     expect(text).toContain('" — Fingerprint as of 2026-09-30: Yes. RS line up, RS rank 94."')
     expect(body.ticker).toBe('NVDA')
     expect(updateAttributes).not.toHaveBeenCalled()      // it creates; it never edits this note
-    expect(global.fetch.mock.calls.filter(([u, i]) => String(u).startsWith('/api/j2/notes/') && i?.method)).toEqual([])
+    expect(globalThis.fetch.mock.calls.filter(([u, i]) => String(u).startsWith('/api/j2/notes/') && i?.method)).toEqual([])
   })
 
   it('a reader (not editable) never freezes and gets no picker', async () => {
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true })
-    global.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
+    globalThis.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META) : respond(200, {})))
     renderPanel({ attrs: ATTRS, updateAttributes: vi.fn(), editor: editorWith('n-1', false) })
     await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
-    expect(global.fetch.mock.calls.filter(([u]) => String(u).includes('/freeze'))).toEqual([])
+    expect(globalThis.fetch.mock.calls.filter(([u]) => String(u).includes('/freeze'))).toEqual([])
+    expect(screen.queryByRole('button', { name: /^Setup/ })).toBeNull()
     expect(screen.queryByRole('combobox')).toBeNull()
   })
 })
@@ -157,7 +188,7 @@ describe('FingerprintPanel: the palette door opens the visual playbook (lane KEY
   afterEach(() => { __resetNotebookFlags(); vi.restoreAllMocks() })
   const tagged = (embedId, setupTag) => ({ ...ATTRS, embedId, ta: { v: 1, fingerprint: FP, ...(setupTag ? { setupTag } : {}) } })
   const serveAll = () => {
-    global.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META)
+    globalThis.fetch = vi.fn((url) => (String(url).endsWith('/meta') ? respond(200, META)
       : respond(200, { cards: [], facets: { setups: {}, timeframes: {} }, stats: null })))
   }
 
@@ -165,7 +196,7 @@ describe('FingerprintPanel: the palette door opens the visual playbook (lane KEY
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true, notebook_visual_playbook_enabled: true })
     serveAll()
     renderPanel({ attrs: tagged('e-1', 'VCP'), updateAttributes: vi.fn(), editor: editorWith() })
-    await screen.findByText(/as of 2026-09-30/)
+    await screen.findByText(DAY)
     expect(screen.queryByRole('dialog', { name: 'Visual playbook' })).toBeNull()
     let took
     act(() => { took = openNotebookDoor(NOTEBOOK_DOORS.VISUAL_PLAYBOOK) })
@@ -182,11 +213,11 @@ describe('FingerprintPanel: the palette door opens the visual playbook (lane KEY
         <FingerprintPanel attrs={tagged('e-2', 'VCP')} updateAttributes={vi.fn()} editor={editorWith()} />
       </SWRConfig>,
     )
-    await screen.findAllByText(/as of 2026-09-30/)
+    await screen.findAllByText(DAY)
     act(() => { openNotebookDoor(NOTEBOOK_DOORS.VISUAL_PLAYBOOK) })
     await screen.findByRole('dialog', { name: 'Visual playbook' })
     expect(screen.getAllByRole('dialog', { name: 'Visual playbook' })).toHaveLength(1)
-    const from = String(global.fetch.mock.calls.map(([u]) => String(u)).find((u) => u.includes('visual-playbook/cards')))
+    const from = String(globalThis.fetch.mock.calls.map(([u]) => String(u)).find((u) => u.includes('visual-playbook/cards')))
     expect(from).toBeTruthy()
   })
 
@@ -194,7 +225,7 @@ describe('FingerprintPanel: the palette door opens the visual playbook (lane KEY
     latchNotebookFlags({ notebook_ta_fingerprint_enabled: true, notebook_visual_playbook_enabled: false })
     serveAll()
     renderPanel({ attrs: tagged('e-1', 'VCP'), updateAttributes: vi.fn(), editor: editorWith() })
-    await screen.findByText(/as of 2026-09-30/)
+    await screen.findByText(DAY)
     let took
     act(() => { took = openNotebookDoor(NOTEBOOK_DOORS.VISUAL_PLAYBOOK) })
     expect(took).toBe(false)

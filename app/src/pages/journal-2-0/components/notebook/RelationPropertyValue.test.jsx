@@ -4,8 +4,8 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 /**
  * Wave 6 (lane E, item 5) — a relation's value: chips that open the notes it
  * links, a picker over the quick switcher's search, and ⛔ a deleted or trashed
- * target rendered as "missing note", never as a crash. Also: the wired path
- * through the note's Properties section, and "Related from" on the target.
+ * target rendered as "Missing note", never as a crash. Also: the wired path
+ * through the note's Properties section, and "Related" in the target's Links.
  */
 const navSpy = vi.fn()
 vi.mock('react-router-dom', async (importOriginal) => ({
@@ -33,7 +33,7 @@ beforeEach(() => {
   _resetNoteLinkTargetsBatchForTests()
   switcherCalls = []
   relatedResult = { count: 0, notes: [], isLoading: false, error: null }
-  global.fetch = vi.fn(async (url) => {
+  globalThis.fetch = vi.fn(async (url) => {
     const u = String(url)
     if (u.startsWith('/api/j2/notes/link-targets')) {
       return { ok: true, json: async () => ({ targets: {
@@ -53,14 +53,22 @@ beforeEach(() => {
 })
 
 describe('the chips', () => {
-  it('open the linked note; a trashed or deleted target reads "missing note" and does not crash', async () => {
+  it('open the linked note; a trashed or deleted target reads "Missing note" and does not crash', async () => {
     const onChange = vi.fn()
     render(<RelationPropertyValue value={['live', 'binned', 'gone']} onChange={onChange} labelId="l" />)
     const open = await screen.findByRole('button', { name: 'NVDA thesis' })
-    expect(screen.getAllByRole('button', { name: 'missing note' })).toHaveLength(2)
-    screen.getAllByRole('button', { name: 'missing note' }).forEach((b) => expect(b).toBeDisabled())
+    expect(screen.getAllByRole('button', { name: 'Missing note' })).toHaveLength(2)
+    screen.getAllByRole('button', { name: 'Missing note' }).forEach((b) => expect(b).toBeDisabled())
     fireEvent.click(open)
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=live')
+  })
+
+  it('a title that could not be looked up is no missing note: it opens', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 502, json: async () => ({}) }))
+    render(<RelationPropertyValue value={['live']} onChange={vi.fn()} labelId="l" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Linked note' }))
+    expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=live')
+    expect(screen.queryByText('Missing note')).toBeNull()
   })
 
   it('a missing note can still be unlinked, and unlinking the last clears the property', async () => {
@@ -91,8 +99,8 @@ describe('the picker', () => {
 
 describe('wave 10 F6: the picker says why a note found by its TEXT is listed', () => {
   it('a text match carries the cue in its visible text and its name; a title match carries none', async () => {
-    const base = global.fetch
-    global.fetch = vi.fn(async (url) => {
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url) => {
       const u = String(url)
       if (u.startsWith('/api/j2/notes/switcher')) {
         return { ok: true, json: async () => ({ notes: [
@@ -116,8 +124,8 @@ describe('wave 10 F6: the picker says why a note found by its TEXT is listed', (
   })
 
   it('fix round 2 (I-1): only a text match exists -> it is the shown Enter target, named with its reason, and Enter links it', async () => {
-    const base = global.fetch
-    global.fetch = vi.fn(async (url) => {
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url) => {
       const u = String(url)
       if (u.startsWith('/api/j2/notes/switcher')) {
         return { ok: true, json: async () => ({ notes: [{ id: 'dc', title: 'Weekly plan', matched: 'text' }] }) }
@@ -150,7 +158,7 @@ describe('wired', () => {
     expect(screen.queryByText('live')).not.toBeInTheDocument()
   })
 
-  it('the target note lists what is Related from it, with the relation’s name, and opens it', () => {
+  it('the target note’s Links list what is related to it, with the relation’s name, and open it', () => {
     relatedResult = {
       count: 2, isLoading: false, error: null,
       notes: [
@@ -159,19 +167,20 @@ describe('wired', () => {
       ],
     }
     render(<NoteBacklinksSection noteId="t" />)
-    fireEvent.click(screen.getByText('Related from (2)'))
-    expect(screen.getByText('Peers · Supply chain')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Links/ }))
+    expect(screen.getByRole('button', { name: /^Links/ })).toHaveTextContent('Related 2')
+    expect(within(screen.getByRole('region', { name: 'Related' })).getByText('Peers · Supply chain')).toBeInTheDocument()
     fireEvent.click(screen.getByText('B thesis'))
     expect(navSpy).toHaveBeenCalledWith('/journal/notebook?note=b')
   })
 
-  it('shows no Related from at zero', () => {
+  it('shows no Links at zero', () => {
     const { container } = render(<NoteBacklinksSection noteId="t" />)
     expect(container).toBeEmptyDOMElement()
   })
 })
 
-// Wave 6 (lane E, item 7): a chip and a "Related from" row open their note the
+// Wave 6 (lane E, item 7): a chip and a row of the Links open their note the
 // Notebook's one way — beside on Ctrl/Cmd+click, in their own pane when split.
 describe('split view', () => {
   const inPane = (ui, split, pane) => (
@@ -193,14 +202,14 @@ describe('split view', () => {
     expect(navSpy).not.toHaveBeenCalled()
   })
 
-  it('a Related from row opens in its own pane', () => {
+  it('a related note opens in its own pane', () => {
     // CollapsibleSection remembers open/closed in localStorage by id, and the
     // wired test above opened this one.
     window.localStorage.clear()
     relatedResult = { count: 1, isLoading: false, error: null, notes: [{ id: 'b', title: 'B thesis', properties: ['Peers'] }] }
     const open = vi.fn()
     render(inPane(<NoteBacklinksSection noteId="t" />, { canSplit: true, openToSide: vi.fn() }, { pane: 'main', open }))
-    fireEvent.click(screen.getByText('Related from (1)'))
+    fireEvent.click(screen.getByRole('button', { name: /^Links/ }))
     fireEvent.click(screen.getByText('B thesis'))
     expect(open).toHaveBeenCalledWith('b')
     expect(navSpy).not.toHaveBeenCalled()

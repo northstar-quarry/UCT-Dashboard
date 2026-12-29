@@ -1,4 +1,4 @@
-// P4a -- the Customize editor for Today and the trade page. A Sheet over ONE preference blob
+// P4a -- the Customize editor for Today and the trade page. A window over ONE preference blob
 // (`journal_page_layout`): which panels a page shows and in what order. The model is lib/pageLayouts.js (pure
 // functions); this file is the screen over it.
 //
@@ -22,13 +22,13 @@
 //    Focus stays on the pressed button, or on the row's other move button when the press just disabled it.
 // ⛔ Nothing eager may import this file: it is opened through PageLayoutEditorSlot's lazy import.
 // P4b Task 8: sharing. The editor reads the member's own shared layouts (useLayoutSharingStatus). While layout
-//    sharing is off (a 404) or the read failed, nothing new renders. On an answer it adds, above the footer
-//    actions, a status line, "Share this layout" (disabled while the draft differs from the saved layout: the
-//    server shares what is SAVED, never this draft), and "Find shared layouts" (the page closes this editor and
-//    opens the library). Share opens ShareLayoutForm inside this sheet's body, never a second sheet. The client
+//    sharing is off (a 404) or the read failed, nothing new renders. On an answer it adds a status line under the
+//    list and, in the window's "…", "Share this layout" (off while the draft differs from the saved layout: the
+//    server shares what is SAVED, never this draft) and "Find shared layouts" (the page closes this editor and
+//    opens the library). Share opens ShareLayoutForm inside this window's body, never a second one. The client
 //    sends a page name and the form's fields only, never a list, and writes no note.
-import { useEffect, useId, useRef, useState } from 'react'
-import Sheet from '../../../../components/mobile/Sheet'
+import { useEffect, useRef, useState } from 'react'
+import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import UIcon from '../../../../components/ui/UIcon'
 import usePreferences, { refreshPreferences } from '../../../../hooks/usePreferences'
 import {
@@ -36,7 +36,11 @@ import {
   replaceLists,
 } from '../../lib/pageLayouts'
 import { useLayoutSharingStatus } from '../../lib/styleLibrary'
+import { TOOLBAR_ICON } from '../../lib/notebookIcons'
+import MoreMenu from '../notebook/library/MoreMenu'
+import Window from '../notebook/library/Window'
 import ShareLayoutForm from './ShareLayoutForm'
+import p from '../notebook/library/parts.module.css'
 import styles from './PageLayoutEditor.module.css'
 import { useReloadHold } from '../../../../lib/useReloadHold'
 
@@ -45,14 +49,15 @@ export const SAVE_FAILED = "Couldn't save your layout. Nothing was changed."
 export { LOAD_FAILED }
 const TITLES = { today: 'Customize Today', trade: 'Customize trade page' }
 const PAGE_WORDS = { today: 'Today', trade: 'The trade page' }
-export const SAVE_FIRST_HINT = 'Save your changes first, then share.'
+export const SHARE_LABEL = 'Share this layout'
+export const SAVE_FIRST_LABEL = 'Share this layout (save your changes first)'
 
 /** The status line for one page's shared layout (`status.shared[page]`), or '' when it is not shared. */
 export function sharingStatusLine(shared) {
   if (!shared || typeof shared !== 'object') return ''
   if (shared.status === 'pending') return 'Shared, waiting for review.'
   if (shared.status === 'approved') {
-    return shared.hasRevision ? 'Listed. Your update is waiting for review.' : `Listed. Version ${shared.version}.`
+    return `Shared in the Template library.${shared.hasRevision ? ' Your update is waiting for review.' : ''}`
   }
   return ''
 }
@@ -84,10 +89,9 @@ function Editor({ page, initialPhase, onClose, onSaved, saved, setPrefMerged, re
   const rowRefs = useRef({})
   const pendingFocus = useRef(null)
   const savingRef = useRef(false)               // read by the dismiss paths, which can fire between a press and a render
-  const uid = useId()
-  const [sharing, setSharing] = useState(false)     // ShareLayoutForm in this sheet's body
+  const [sharing, setSharing] = useState(false)     // ShareLayoutForm in this window's body
   const [shareNote, setShareNote] = useState('')    // what the last share said
-  const shareBtnRef = useRef(null)
+  const optionsRef = useRef(null)
   const { status: sharingStatus, refresh: refreshSharing } = useLayoutSharingStatus()
   // An answer that carries `shared` is the switch on; a 404 (off), an error, or anything else renders nothing new.
   const shareable = Boolean(sharingStatus?.shared && typeof sharingStatus.shared === 'object')
@@ -153,16 +157,6 @@ function Editor({ page, initialPhase, onClose, onSaved, saved, setPrefMerged, re
     refreshPreferences()
   }
 
-  const tabs = page === 'today' && (
-    <div className={styles.tabs}>
-      {PHASES.map((ph) => (
-        <button key={ph} type="button" className={styles.tab} aria-pressed={ph === phase} onClick={() => setPhase(ph)}>
-          {PHASE_LABELS[ph]}
-        </button>
-      ))}
-    </div>
-  )
-
   const openShare = () => { if (unsaved || savingRef.current) return; setShareNote(''); setSharing(true) }
   // P4b-T8 m3: while a share is in flight Cancel is disabled, and Escape, the close button and a drag are refused
   //    the same way (the dismiss guard above, for a share). The answer then closes the form through `shared`.
@@ -171,7 +165,7 @@ function Editor({ page, initialPhase, onClose, onSaved, saved, setPrefMerged, re
   const closeShare = () => {
     shareBusyRef.current = false
     setSharing(false)
-    requestAnimationFrame(() => shareBtnRef.current?.focus())
+    requestAnimationFrame(() => optionsRef.current?.focus())
   }
   const shared = (sentence) => {
     setShareNote(sentence)
@@ -180,83 +174,74 @@ function Editor({ page, initialPhase, onClose, onSaved, saved, setPrefMerged, re
   }
 
   const statusLine = sharingStatusLine(existing)
-  const sharingRow = shareable && (
-    <div className={styles.share}>
-      {statusLine && <p className={styles.shareStatus} data-layout-share-status="">{statusLine}</p>}
-      {shareNote && <p className={styles.shareStatus} role="status">{shareNote}</p>}
-      <div className={styles.actions}>
-        <button type="button" ref={shareBtnRef} className={styles.btn} onClick={openShare} disabled={unsaved || saving}
-          aria-describedby={unsaved ? `${uid}-save-first` : undefined}>
-          Share this layout
-        </button>
-        {onFindLayouts && (
-          <button type="button" className={styles.btn} onClick={() => { if (!savingRef.current) onFindLayouts() }} disabled={saving}>
-            Find shared layouts
-          </button>
-        )}
-      </div>
-      {unsaved && <p className={styles.hint} id={`${uid}-save-first`}>{SAVE_FIRST_HINT}</p>}
-    </div>
-  )
+  const options = [
+    shareable && { key: 'share', label: unsaved ? SAVE_FIRST_LABEL : SHARE_LABEL, disabled: unsaved || saving, run: openShare },
+    shareable && onFindLayouts && {
+      key: 'find', label: 'Find shared layouts', disabled: saving, run: () => { if (!savingRef.current) onFindLayouts() },
+    },
+    { key: 'reset', label: 'Reset to default', disabled: saving, run: reset },
+  ]
 
   const footer = sharing ? null : (
-    <div className={styles.footer}>
-      {readFailed && <p role="alert" className={styles.error}>{LOAD_FAILED}</p>}
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      {sharingRow}
-      <div className={styles.actions}>
-        <button type="button" className={styles.btn} onClick={reset} disabled={saving}>Reset to default</button>
-        <span className={styles.spacer} />
-        <button type="button" className={styles.btn} onClick={dismiss} disabled={saving}>Cancel</button>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={save} disabled={saving || readFailed}>
-          {saving ? 'Saving…' : 'Save'}
-        </button>
-      </div>
-    </div>
+    <>
+      {readFailed && <p role="alert" className={`${p.error} ${styles.said}`}>{LOAD_FAILED}</p>}
+      {error && <p role="alert" className={`${p.error} ${styles.said}`}>{error}</p>}
+      <button type="button" className={p.btn} onClick={dismiss} disabled={saving}>Cancel</button>
+      <button type="button" className={`${p.btn} ${p.main}`} onClick={save} disabled={saving || readFailed}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+    </>
   )
 
   return (
-    <Sheet open onClose={sharing ? escapeShare : dismiss} title={TITLES[page]} footer={footer} dismissOnBackdrop={false} maxWidth={520} labelledByTitle>
+    <Window open onClose={sharing ? escapeShare : dismiss} title={sharing ? SHARE_LABEL : TITLES[page]} footer={footer}
+      dismissOnBackdrop={false} maxWidth={440}>
       {sharing ? (
         <ShareLayoutForm page={page} existing={existing} onDone={shared} onCancel={closeShare}
           onBusy={(b) => { shareBusyRef.current = b }} />
       ) : (
-      <div className={styles.editor}>
-        {tabs}
-        <p className={styles.hint}>
-          {page === 'today'
-            ? `Choose which panels Today shows ${phase === 'market' ? 'while the market is open' : phase === 'premarket' ? 'before the open' : 'after the close'}, and in what order.`
-            : 'Choose which sections the trade page shows, and in what order.'}
-        </p>
-        <ol className={styles.rows} aria-label={`${PAGE_WORDS[page]} panels${page === 'today' ? `, ${PHASE_LABELS[phase]}` : ''}`}>
-          {rows.map((row, i) => (
-            <li
-              key={row.id}
-              ref={(el) => { if (el) rowRefs.current[row.id] = el; else delete rowRefs.current[row.id] }}
-              tabIndex={-1}
-              className={styles.row}
-            >
-              <label className={styles.show}>
-                <input type="checkbox" checked={row.shown} aria-label={`Show ${row.label}`} onChange={() => toggle(row)} />
-                <span>{row.label}</span>
-              </label>
-              <span className={styles.moves}>
-                <button type="button" className={styles.iconBtn} aria-label={`Move ${row.label} up`} title="Move up" data-move="up"
+        <div className={p.stack}>
+          <div className={styles.head}>
+            {page === 'today' && (
+              <ChoiceMenu value={phase} ariaLabel="Phase" onChange={setPhase}
+                options={PHASES.map((ph) => ({ value: ph, label: PHASE_LABELS[ph] }))} />
+            )}
+            <p className={p.note}>
+              {page === 'today'
+                ? `What Today shows ${phase === 'market' ? 'while the market is open' : phase === 'premarket' ? 'before the open' : 'after the close'}, and in what order.`
+                : 'What the trade page shows, and in what order.'}
+            </p>
+            <MoreMenu name="this layout" items={options} btnRef={optionsRef} className={styles.options} />
+          </div>
+          <ol className={p.list} aria-label={`${PAGE_WORDS[page]} panels${page === 'today' ? `, ${PHASE_LABELS[phase]}` : ''}`}>
+            {rows.map((row, i) => (
+              <li
+                key={row.id}
+                ref={(el) => { if (el) rowRefs.current[row.id] = el; else delete rowRefs.current[row.id] }}
+                tabIndex={-1}
+                className={styles.row}
+              >
+                <label className={`${p.tick} ${styles.show}`}>
+                  <input type="checkbox" checked={row.shown} aria-label={`Show ${row.label}`} onChange={() => toggle(row)} />
+                  <span>{row.label}</span>
+                </label>
+                <button type="button" className={`${p.btn} ${p.icon}`} aria-label={`Move ${row.label} up`} title="Move up" data-move="up"
                   disabled={i === 0} onClick={() => move(row, 'up')}>
-                  <UIcon name="chevronUp" size={16} gold={false} />
+                  <UIcon name="chevronUp" {...TOOLBAR_ICON} />
                 </button>
-                <button type="button" className={styles.iconBtn} aria-label={`Move ${row.label} down`} title="Move down" data-move="down"
+                <button type="button" className={`${p.btn} ${p.icon}`} aria-label={`Move ${row.label} down`} title="Move down" data-move="down"
                   disabled={i === rows.length - 1} onClick={() => move(row, 'down')}>
-                  <UIcon name="chevronDown" size={16} gold={false} />
+                  <UIcon name="chevronDown" {...TOOLBAR_ICON} />
                 </button>
-              </span>
-            </li>
-          ))}
-        </ol>
-        <p className={styles.srOnly} role="status" aria-live="polite">{moved}{tick % 2 ? ' ' : ''}</p>
-      </div>
+              </li>
+            ))}
+          </ol>
+          {statusLine && <p className={p.note} data-layout-share-status="">{statusLine}</p>}
+          {shareNote && <p className={p.note} role="status">{shareNote}</p>}
+          <p className="sr-only" role="status" aria-live="polite">{moved}{tick % 2 ? ' ' : ''}</p>
+        </div>
       )}
-    </Sheet>
+    </Window>
   )
 }
 
@@ -264,16 +249,16 @@ function Editor({ page, initialPhase, onClose, onSaved, saved, setPrefMerged, re
  * @param {{ page: 'today'|'trade', initialPhase?: string, onClose: () => void, onSaved?: () => void,
  *   onFindLayouts?: () => void }} props
  *   onSaved fires once, when the write was confirmed, just before onClose: the page shows "Layout saved." in
- *   its OWN toast host, which outlives this sheet. onFindLayouts (P4b): the page closes this editor and opens the
- *   shared layouts library; without it there is no "Find shared layouts" button.
+ *   its OWN toast host, which outlives this window. onFindLayouts (P4b): the page closes this editor and opens the
+ *   shared layouts library; without it the "…" has no "Find shared layouts".
  */
 export default function PageLayoutEditor({ page, initialPhase, onClose, onSaved, onFindLayouts }) {
   const { prefs, setPrefMerged, loading, readFailed } = usePreferences()
   if (loading) {
     return (
-      <Sheet open onClose={onClose} title={TITLES[page]} dismissOnBackdrop={false} maxWidth={520} labelledByTitle>
-        <p className={styles.hint} role="status">Loading your layout…</p>
-      </Sheet>
+      <Window open onClose={onClose} title={TITLES[page]} dismissOnBackdrop={false} maxWidth={440}>
+        <p className={p.note} role="status">Loading your layout…</p>
+      </Window>
     )
   }
   return (

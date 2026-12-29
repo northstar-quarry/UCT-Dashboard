@@ -21,26 +21,26 @@ export const PHASE_LABELS = Object.freeze({ premarket: 'Premarket', market: 'Mar
 
 export const PANELS = Object.freeze({
   today: Object.freeze([
-    { id: 'coachStrip', label: 'Coach notes', defaultShown: true },
+    { id: 'coachStrip', label: 'What stands out', defaultShown: true },
     { id: 'weekStrip', label: 'This week', defaultShown: true },
-    { id: 'goalProgress', label: 'Goal progress', defaultShown: true },
+    { id: 'goalProgress', label: 'Goals', defaultShown: true },
     { id: 'quickActions', label: 'Quick actions', defaultShown: true },
-    { id: 'checklistToday', label: 'Checklist for today', defaultShown: false },
+    { id: 'checklistToday', label: "Today's checklist", defaultShown: false },
     { id: 'myRules', label: 'My rules', defaultShown: false },
     { id: 'regime', label: 'Market regime', defaultShown: false },
     { id: 'todayNote', label: "Today's note", defaultShown: false },
     { id: 'notices', label: 'Notices', defaultShown: false },
   ]),
   trade: Object.freeze([
-    { id: 'linkedNotes', label: 'Linked notes', defaultShown: true },
-    { id: 'entryContext', label: 'Market at entry', defaultShown: true },
-    { id: 'planGrade', label: 'Plan vs execution', defaultShown: true },
-    { id: 'outcome', label: 'Outcome', defaultShown: true },
+    { id: 'outcome', label: 'Result', defaultShown: true },
     { id: 'chart', label: 'Chart', defaultShown: true },
-    { id: 'beforeAfter', label: 'Before and after', defaultShown: true },
-    { id: 'story', label: 'The story', defaultShown: true },
+    { id: 'planGrade', label: 'Plan vs execution', defaultShown: true },
+    { id: 'story', label: 'Notes and tags', defaultShown: true },
+    { id: 'linkedNotes', label: 'Linked notes', defaultShown: true },
     { id: 'executions', label: 'Executions', defaultShown: true },
+    { id: 'beforeAfter', label: 'Before and after', defaultShown: true },
     { id: 'review', label: 'Compass review', defaultShown: true },
+    { id: 'entryContext', label: 'Market at entry', defaultShown: true },
   ]),
 })
 

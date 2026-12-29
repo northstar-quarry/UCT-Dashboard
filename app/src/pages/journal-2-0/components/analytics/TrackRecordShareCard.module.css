@@ -1,75 +1,10 @@
-.wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.row input {
+  flex: 1 1 260px; min-width: 0; max-width: 520px; height: 28px; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--field-edge); border-radius: 7px;
+  background: var(--set-well); color: var(--set-text); font: inherit; font-size: 12.5px;
 }
-
-.blurb {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-muted, #8a8a8a);
-  line-height: 1.5;
+.row input:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+@media (max-width: 1024px) {
+  .row input { flex-basis: 100%; max-width: none; height: var(--tap-min, 44px); font-size: 16px; }
 }
-
-.linkRow {
-  display: flex;
-  gap: 8px;
-}
-
-.linkInput {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 12px;
-  border: 1px solid var(--border, #2a2a2e);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2, #16161a);
-  color: var(--accent);
-  font-size: 12.5px;
-  font-family: var(--font-mono, monospace);
-}
-
-.actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.primaryBtn {
-  align-self: flex-start;
-  padding: 8px 18px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text-bright);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn {
-  padding: 6px 14px;
-  border: 1px solid var(--border, #2a2a2e);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1, #101013);
-  color: var(--text, #e8e6e1);
-  font-size: 12.5px;
-  cursor: pointer;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-}
-
-.btn:hover { border-color: var(--border-accent); color: var(--text-bright); }
-.btn:disabled, .primaryBtn:disabled, .dangerBtn:disabled { opacity: 0.5; cursor: default; }
-
-.dangerBtn {
-  padding: 6px 14px;
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--error);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.dangerBtn:hover { border-color: #ef4444; color: var(--error); }

@@ -51,6 +51,46 @@ const BAR = 3
  */
 export const OTHER_LANES = Object.freeze({})
 
+/**
+ * A rule that hides the ring on the element itself because the ring is somewhere else, or because there is no control to
+ * ring. Every entry is CHECKED, not believed (`elsewhere` below):
+ *   drawnBy -- the rule in the same stylesheet that shows the focus round the whole field (the dollar sign or the
+ *              magnifier included); its colour is measured like any other replacement;
+ *   panelOf -- the class is a window's own panel, which takes the focus when it opens (`tabIndex={-1}`) and is no
+ *              control: nothing happens on it, and Tab goes on to the first one.
+ */
+export const RING_ELSEWHERE = Object.freeze({
+  'components/formParts.module.css|.moneyInput:focus-visible': { drawnBy: '.money:focus-within' },
+  'components/notebook/WidgetPalette.module.css|.search input': { drawnBy: '.head:has(input:focus-visible)' },
+  'components/notebook/widgets/TickerCardPopover.module.css|.body': { panelOf: 'components/notebook/widgets/TickerCardPopover.jsx' },
+})
+const SHOWS_FOCUS = new Set(['outline', 'box-shadow', 'border', 'border-color', 'border-bottom-color'])
+
+/** null when the entry is true, else what is wrong with it. */
+export function elsewhere(entry, rules, vars, readSource = (f) => readFileSync(join(J2_DIR, f), 'utf8')) {
+  if (entry.panelOf) {
+    const cls = entry.selector.slice(1)
+    const el = new RegExp(`<[a-z]+[^>]*className=\\{styles\\.${cls}\\}[^>]*>`).exec(readSource(entry.panelOf))?.[0]
+    if (!el) return `no element with styles.${cls} in ${entry.panelOf}`
+    return /tabIndex=\{-1\}/.test(el) && !/onClick|role="button"/.test(el) ? null : `${el} is a control or a Tab stop`
+  }
+  const parts = (r) => r.selector.split(',').map((s) => s.trim())
+  const shown = rules.filter((r) => parts(r).includes(entry.drawnBy)).flatMap(declarations).filter((d) => SHOWS_FOCUS.has(d.prop) && !SUPPRESS.test(d.value))
+  if (!shown.length) return `"${entry.drawnBy}" shows nothing in the same stylesheet`
+  for (const theme of THEMES) {
+    const v = vars[theme]
+    for (const s of SURFACES) {
+      const surface = opaque(parseColor(colorsIn(resolveVars(`var(${s})`, v))[0]), parseColor(resolveVars('var(--bg)', v)).rgb)
+      const best = Math.max(...shown.map((d) => {
+        const colour = colorsIn(resolveVars(d.value, v)).map(parseColor).find((c) => c.alpha > 0)
+        return colour ? contrast(opaque(colour, surface), surface) : 0
+      }))
+      if (best < BAR) return `"${entry.drawnBy}" reaches ${best.toFixed(2)}:1 in ${theme} on ${s}`
+    }
+  }
+  return null
+}
+
 const scopedToMouse = (selector) => selector.split(',').every((p) => /:focus:not\(:focus-visible\)/.test(p))
 
 /** Every outline-suppressing rule in one stylesheet, judged. */
@@ -63,6 +103,12 @@ function audit(rel, vars = themeVars()) {
     if (!kill) continue
     const at = `${rel}:${kill.line}`
     if (scopedToMouse(r.selector)) { findings.push({ at, ok: true, how: 'scoped to :focus:not(:focus-visible)' }); continue }
+    const known = RING_ELSEWHERE[`${rel}|${r.selector}`]
+    if (known) {
+      const wrong = elsewhere({ ...known, selector: r.selector }, parseRules(css), vars)
+      findings.push(wrong ? { at, ok: false, why: `"${r.selector}": ${wrong}` } : { at, ok: true, how: `shown elsewhere: ${known.drawnBy || known.panelOf}` })
+      continue
+    }
     const replacements = decls.filter((d) => REPLACEMENT_PROPS.has(d.prop))
     if (!replacements.length) {
       findings.push({ at, ok: false, why: `"${r.selector}" sets outline: ${kill.value} with no box-shadow, border-color or background in the same rule` })
@@ -144,6 +190,28 @@ describe('Notebook stylesheets never hide focus without a visible replacement', 
     }
     expect(checked, 'the walk found no suppression at all -- the parser is broken').toBeGreaterThan(10)
     expect(failures, failures.join('\n')).toEqual([])
+  })
+
+  it('CONTROL: an entry of RING_ELSEWHERE is refused when its ring is not there, too faint, or its panel is a control', () => {
+    const vars = themeVars()
+    const field = (css) => elsewhere({ drawnBy: '.wrap:focus-within', selector: '.x' }, parseRules(css), vars)
+    expect(field('.wrap:focus-within { outline: 2px solid var(--set-ring); }')).toBeNull()
+    expect(field('.other:focus-within { outline: 2px solid var(--set-ring); }')).toMatch(/shows nothing/)
+    expect(field('.wrap:focus-within { outline: none; }')).toMatch(/shows nothing/)
+    expect(field('.wrap:focus-within { outline: 2px solid var(--set-line); }')).toMatch(/reaches [\d.]+:1/)
+    const panel = (jsx) => elsewhere({ panelOf: 'X.jsx', selector: '.body' }, [], vars, () => jsx)
+    expect(panel('<div className={styles.body} data-autofocus="" tabIndex={-1}>')).toBeNull()
+    expect(panel('<div className={styles.body} tabIndex={0}>')).toMatch(/Tab stop/)
+    expect(panel('<div className={styles.body} tabIndex={-1} onClick={go}>')).toMatch(/control/)
+    expect(panel('<div className={styles.other} tabIndex={-1}>')).toMatch(/no element/)
+  })
+
+  it('every entry of RING_ELSEWHERE still names a rule that hides a ring (a fixed one leaves the table)', () => {
+    for (const key of Object.keys(RING_ELSEWHERE)) {
+      const [f, selector] = key.split('|')
+      const rule = parseRules(readFileSync(join(J2_DIR, f), 'utf8')).find((r) => r.selector === selector && declarations(r).some((d) => d.prop === 'outline' && SUPPRESS.test(d.value)))
+      expect(rule, key).toBeTruthy()
+    }
   })
 
   // ⚠️ An OTHER_LANES entry that passes now is REPORTED, never failed: the other

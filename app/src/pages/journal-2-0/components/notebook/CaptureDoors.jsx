@@ -1,4 +1,4 @@
-// P0.8: "Capture from anywhere" -- the three ways in that live in Settings, pointed at from
+// P0.8: "Save to Notebook from anywhere" -- the three ways in that live in Settings, pointed at from
 // inside the Notebook (under the import dropzone, and on the first-run welcome).
 //
 // ⛔ A DOOR SHOWS EXACTLY WHEN ITS SETTINGS CARD WOULD RENDER, because it asks the card's own
@@ -31,25 +31,25 @@ export default function CaptureDoors({ compact = false }) {
   const email = live(emailGate)
   const shortcut = live(apiGate)
   return (
-    <section className={compact ? styles.compact : styles.box} aria-labelledby={headingId}>
-      <h3 id={headingId} className={styles.heading}>Capture from anywhere</h3>
+    <section className={`${styles.doors} ${compact ? styles.compact : ''}`} aria-labelledby={headingId}>
+      <h3 id={headingId} className={styles.heading}>Save to Notebook from anywhere</h3>
       <ul className={styles.list}>
         {email && (
           <li className={styles.item}>
             <ConnectionsLink className={styles.door}>Email to Notebook</ConnectionsLink>
-            <span className={styles.what}>: forward an email and it becomes a note.</span>
+            <span className={styles.what}>Forward an email and it becomes a note.</span>
           </li>
         )}
         <li className={styles.item}>
           <a className={styles.door} href={CAPTURE_INSTALL_URL} target="_blank" rel="noopener noreferrer">
             Browser extension<span className={styles.srOnly}> (opens in a new tab)</span>
           </a>
-          <span className={styles.what}>: save a web page or a selection in one click.</span>
+          <span className={styles.what}>Save a web page or a selection in one click.</span>
         </li>
         {shortcut && (
           <li className={styles.item}>
             <button type="button" className={styles.door} onClick={() => setHowTo(true)}>iPhone Shortcut</button>
-            <span className={styles.what}>: send text from your phone.</span>
+            <span className={styles.what}>Send text from your phone.</span>
           </li>
         )}
       </ul>
