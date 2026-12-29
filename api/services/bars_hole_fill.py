@@ -33,7 +33,10 @@ over 7 days between them (a read's cut is the stretch of one gap). It asks nothi
   * `no_floor` / `before_floor`: the series' current company is not known to begin on or before `older`. The floor is
     the worker's own rule (`ffseed_intraday.span_floor_ts`, review of #6116; `floor_ts`): the first day of the symbol's SERVED daily
     (the daily serve path's listing cutoff), never before its current run (`bars_symbol_since`) or company
-    (`bars_series_start`). An earlier company's rows under a reused symbol stay behind the cut, as they are today;
+    (`bars_series_start`), nor before the end of a silent stretch of that daily (21 days or more) that nothing has
+    judged since (`bars_series_start.unjudged_from`; review of the weekend's order, L1: without a listing day on file
+    the cutoff cannot see a change of company inside a stretch of under 150 days). An earlier company's rows under a
+    reused symbol stay behind the cut, as they are today;
   * `stale_daily`: the store's daily does not reach the day of the stretch's newest row, so it cannot say which days
     of the stretch traded (the hole rule below reads it);
   * `split_pending` / `split_near` (review of #6725, R1): the symbol's split is not settled (the split check has not
@@ -345,7 +348,9 @@ def floor_ts(ticker: str) -> Optional[int]:
     """00:00 ET of the first day a proof of `ticker` may begin (the worker's own rule, `ffseed_intraday.span_floor_ts`):
     the first day of its SERVED daily (the daily serve path's read of the newest DAILY_READ rows: its listing cutoff
     drops an earlier company's days), never before its current run (`bars_symbol_since`) or company
-    (`bars_series_start`). None: no served daily, or anything unreadable (a proof that cannot be bounded is not made)."""
+    (`bars_series_start`), nor before the end of a silent stretch of it that nothing has judged since
+    (`bars_series_start.unjudged_from`). None: no served daily, or anything unreadable (a proof that cannot be bounded
+    is not made)."""
     try:
         from zoneinfo import ZoneInfo
         from api.services import bars_fetch as bf, bars_sanitize, bars_series_start, bars_symbol_since
@@ -357,13 +362,15 @@ def floor_ts(ticker: str) -> Optional[int]:
             bars = bf._fmt_sqlite_bars(rows, "D", t)
         if not bars:
             return None
-        lo = date.fromisoformat(str(bars[0]["t"])[:10])
+        days = [date.fromisoformat(str(b["t"])[:10]) for b in bars]
+        lo = days[0]
         d = bars_symbol_since.since_of(t)
         if d:
             lo = max(lo, date.fromisoformat(str(d)[:10]))
         hit = bars_series_start.start_of(t)
         if hit:
             lo = max(lo, date.fromisoformat(str(hit[0])[:10]))
+        lo = bars_series_start.unjudged_from(t, [d for d in days if d >= lo]) or lo
         return int(datetime(lo.year, lo.month, lo.day, tzinfo=ZoneInfo("America/New_York")).timestamp())
     except Exception:                      # noqa: BLE001 - no bound, no proof
         return None

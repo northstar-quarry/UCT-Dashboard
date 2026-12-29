@@ -704,21 +704,25 @@ def span_asks_per_night() -> int:
 
 
 def span_floor_ts(sym: str) -> Optional[int]:
-    """00:00 ET of the first day a span of `sym` may begin, or None (no span): the first day of its SERVED daily
-    (`ffseed_onemin_depth.daily_start`: the daily serve path's listing cutoff drops an earlier company's days), and never
-    before its current run (`bars_symbol_since.since_of`) or its current company's first day (`bars_series_start`).
-    Any of them unreadable: None (a span that cannot be bounded is not noted)."""
+    """00:00 ET of the first day a span of `sym` may begin, or None (no span): the first day of its SERVED daily (the
+    newest `ffseed_onemin_depth.DAILY_READ` rows; the daily serve path's listing cutoff drops an earlier company's days),
+    and never before its current run (`bars_symbol_since.since_of`), its current company's first day
+    (`bars_series_start`) or the end of a silent stretch of that daily that nothing has judged since
+    (`bars_series_start.unjudged_from`). Any of them unreadable: None (a span that cannot be bounded is not noted)."""
     try:
         from api.services import bars_series_start, bars_symbol_since, ffseed_onemin_depth
-        lo = ffseed_onemin_depth.daily_start(sym)
-        if lo is None:
+        bars, _n = ffseed.store_read(sym, "D", ffseed_onemin_depth.DAILY_READ)
+        if not bars:
             return None
+        days = [date.fromisoformat(str(b["t"])[:10]) for b in bars]
+        lo = days[0]
         d = bars_symbol_since.since_of(sym)
         if d:
             lo = max(lo, date.fromisoformat(str(d)[:10]))
         hit = bars_series_start.start_of(sym)
         if hit:
             lo = max(lo, date.fromisoformat(str(hit[0])[:10]))
+        lo = bars_series_start.unjudged_from(sym, [d for d in days if d >= lo]) or lo
         return day_bounds(lo)[0]
     except Exception:  # noqa: BLE001 - no bound, no span
         return None

@@ -25,6 +25,7 @@ After the review of #6725:
   S   a split not settled, or declared on or after the stretch's older day: never read
   A   the answer must hold the store's rows at both ends, on the store's price basis: else nothing is written
   W   the floor and the hole rule are the worker's own (ffseed_intraday), written out here and pinned equal
+  Q   a silent stretch of the daily that nothing has judged since it ended may hide another company: never read across
   U   every write is logged by run BEFORE it is made, and `undo` takes exactly that run back (a killed fill too)
 """
 from __future__ import annotations
@@ -933,6 +934,12 @@ def test_W1_the_floor_is_the_workers_own(armed, monkeypatch):
     monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: None)
     monkeypatch.setattr(bars_series_start, "start_of", lambda s: None)
     assert hf._et_date(hf.floor_ts("LONG")).strftime("%Y%m%d") > str(first_long), "the read's reach, not the first day"
+    judged = {}                                           # GAPD's daily is silent from 2025-02-28 to 2025-05-01 (Q)
+    for made in ("2025-04-30", "2025-05-01"):
+        monkeypatch.setattr(bars_series_start, "_doc", lambda d=made: {"generated": d})
+        judged[made] = hf.floor_ts("GAPD")
+        assert judged[made] == fi.span_floor_ts("GAPD"), made
+    assert [str(hf._et_date(judged[k])) for k in sorted(judged)] == ["2025-05-01", "2024-06-03"]
 
 
 def test_W2_the_hole_rule_is_the_workers_own(armed, monkeypatch):
@@ -965,3 +972,94 @@ def test_W2_the_hole_rule_is_the_workers_own(armed, monkeypatch):
         else:
             monkeypatch.setenv("FFSEED_THIN_DAY_SHARES", value)
         assert hf.thin_day_shares() == fi.thin_day_shares(), value
+
+
+# ---- Q: a silent stretch of the daily that nothing has judged since it ended ---------------------------------------------
+
+def _answers(monkeypatch, **of):
+    """The saved listing answers: {ticker: (the listing day it names or None, the day it was taken)}."""
+    from api.services import split_known
+
+    def known(ticker):
+        if ticker not in of:
+            return {"listed": [], "meta": None, "at": 0.0}
+        ipo, day = of[ticker]
+        return {"listed": [], "meta": {"ipo": ipo, "splits": [], "spinoffs": []}, "at": float(_et(day, 12, 0))}
+    monkeypatch.setattr(split_known, "known", known)
+
+
+def _table_made(monkeypatch, day):
+    """The reused-symbol table as if made on `day` (None: unreadable); the real one is newer than every row here."""
+    from api.services import bars_series_start
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"generated": day} if day else {})
+
+
+def test_Q0_what_has_judged_a_silent_stretch(monkeypatch):
+    """`bars_series_start.judged_by`: the later of the day the reused-symbol table was made and the day of the saved
+    listing answer, while the daily's cutoff reads a listing day."""
+    from api.services import bars_sanitize, bars_series_start
+    assert bars_series_start.SILENT_DAYS == bars_sanitize._GAP_MIN_DAYS
+    made, later, early = _dt.date(2025, 4, 30), _dt.date(2025, 5, 2), _dt.date(2025, 4, 1)
+    _table_made(monkeypatch, "2025-04-30")
+    _answers(monkeypatch, QJA=("2020-01-02", later), QJB=("2020-01-02", early), QJC=(None, later), QJE=("2020-01-02", later))
+    # a failed ask leaves the cutoff without the listing day for a while, whatever the file holds
+    bars_sanitize._META_CACHE.set(bars_sanitize._META_KEY.format("QJE"), {"ipo": None, "splits": []}, ttl=600)
+    want = {"QJA": later, "QJB": made, "QJC": made, "QJD": made, "QJE": made}
+    assert {t: bars_series_start.judged_by(t) for t in want} == want
+    _table_made(monkeypatch, None)
+    assert bars_series_start.judged_by("QJD") is None and bars_series_start.judged_by("QJA") == later
+
+
+def test_Q1_the_newest_silent_stretch_that_ended_after_that_day(monkeypatch):
+    from api.services import bars_series_start as ss
+    D = _dt.date
+    days = [D(2025, 1, 2), D(2025, 1, 23), D(2025, 1, 24), D(2025, 2, 13), D(2025, 4, 1), D(2025, 4, 2)]
+    by = {}                                               # silent: the 21 days to 01-23 and the 47 to 04-01; not the 20
+    monkeypatch.setattr(ss, "judged_by", lambda ticker: by["day"])
+    for by["day"], whole, first in ((None, D(2025, 4, 1), D(2025, 1, 23)), (D(2025, 1, 22), D(2025, 4, 1), D(2025, 1, 23)),
+                                    (D(2025, 1, 23), D(2025, 4, 1), None), (D(2025, 3, 31), D(2025, 4, 1), None),
+                                    (D(2025, 4, 1), None, None)):
+        assert (ss.unjudged_from("ANY", days), ss.unjudged_from("ANY", days[:4])) == (whole, first), by
+    by["day"] = None
+    assert [ss.unjudged_from("ANY", d) for d in ([], days[:1], days[2:4])] == [None, None, None]
+
+
+def test_Q2_nothing_is_read_filled_or_proved_across_a_stretch_nothing_has_judged(armed, monkeypatch):
+    """L1 of the review of the weekend's order. The daily is silent from 2025-02-28 to 2025-05-01: 62 days, too short for
+    the cutoff to call it another company without the listing day. The reused-symbol table was made before trading came
+    back and no listing answer was taken since: whoever trades from May on may be another company, and joining the
+    two would draw one chart of both. Judged since, by either, the same stretch is read, filled and proved."""
+    vendor = _Vendor(_gap_rows())
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    back = _dt.date(2025, 5, 1)
+    _answers(monkeypatch, QOLD=("2020-01-02", back - _dt.timedelta(days=1)), QNON=(None, back), QNEW=("2020-01-02", back))
+    _table_made(monkeypatch, "2025-04-30")
+    for t in ("QBAR", "QOLD", "QNON"):                    # no answer; one from before it came back; one with no listing day
+        old, new = _held(t, quiet=(GAP,))
+        before = _stored(t)
+        assert str(hf._et_date(hf.floor_ts(t))) == "2025-05-01", t
+        out = hf.run_job(t, "60", old[-1]["t"], new[0]["t"])
+        assert (out["why"], out["rounds"], out["proved"], out["new_rows"]) == ("before_floor", 0, 0, 0), t
+        assert vendor.asks == [] and _stored(t) == before and bars_fetch.proven_spans(t, "60") == [] and _cut(t) == len(new), t
+    assert _logged("hole_fill_rows") == [] and _logged("hole_fill_spans") == []
+    old, new = _held("QNEW", quiet=(GAP,))
+    out = hf.run_job("QNEW", "60", old[-1]["t"], new[0]["t"])
+    assert (out["why"], out["proved"], out["new_rows"]) == ("", 1, len(_gap_rows())) and len(vendor.asks) == 1
+    _table_made(monkeypatch, "2025-05-01")                # the table's plan has asked the vendor who held it before
+    old, new = _held("QTAB", quiet=(GAP,))
+    assert hf.run_job("QTAB", "60", old[-1]["t"], new[0]["t"])["proved"] == 1
+    assert _cut("QTAB") == len(old) + len(_gap_rows()) + len(new)
+
+
+def test_Q3_a_gap_after_the_stretch_is_worked_as_before(armed, monkeypatch):
+    """The floor moves to the day trading came back, no further: the current company's own quiet weeks are proved."""
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    _table_made(monkeypatch, "2025-04-30")
+    _answers(monkeypatch)
+    quiet = (_dt.date(2025, 6, 2), _dt.date(2025, 6, 13))
+    rows = [b for d in _days(_dt.date(2025, 5, 1), _dt.date(2025, 6, 30)) if not quiet[0] <= d <= quiet[1] for b in _h60_day(d)]
+    bars_sqlite.put_bars("QOWN", "60", rows)
+    _daily("QOWN", quiet=(GAP, quiet))
+    older, newer = _et(_dt.date(2025, 5, 30), 15, 30), _et(_dt.date(2025, 6, 16), 9, 30)
+    assert {older, newer} <= {b["t"] for b in rows} and _cut("QOWN") < len(rows)
+    assert hf.run_job("QOWN", "60", older, newer)["proved"] == 1 and _cut("QOWN") == len(rows)

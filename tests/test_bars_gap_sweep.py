@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from api.services import bars_api_roles, bars_fetch, bars_gap_sweep as gs, bars_hole_fill as hf, bars_regrain
-from api.services import bars_sqlite, data_sync
+from api.services import bars_series_start, bars_sqlite, data_sync
 from api.services import feature_flag_index as ffi
 from tests.test_bars_hole_fill import (AFTER_MARCH, _Vendor, _at, _cut, _daily, _gap_rows, _held, _logged,
                                        _no_real_tables, _split_store, _stored)
@@ -724,3 +724,190 @@ def test_it_rests_in_proportion_to_the_processor_time_a_batch_took(armed, monkey
         return t[0]
     _sweep("dry", sleep=slept.append, cpu=cpu)
     assert slept == [gs.REST * 0.5, gs.REST * 0.5], "after each batch, REST times what it took"
+
+
+# ---- stages: the timeframes a pass takes and the vendor reads of each (BARS_GAP_SWEEP_TFS) ---------------------------------
+
+ALL = "1,15,60,30,5"
+STAGE = "1:100,15:50,60:50,30:50,5:50"
+
+
+def _held_in(ticker, *tfs):
+    """`_held` (60m), and the same rows under other timeframes: cut at the same place in each."""
+    old, new = _held(ticker)
+    for tf in tfs:
+        bars_sqlite.put_bars(ticker, tf, old + new)
+    return old, new
+
+
+@pytest.mark.parametrize("raw, want", [
+    (None, ALL), ("", ALL), ("  ", ALL), (STAGE, STAGE), (" 60 : 7 , 1 ", "60:7,1"), ("5", "5"),
+    ("2", None), ("15m", None), ("1;15", None), ("1:0", None), ("1:-5", None), ("1:x", None), ("1:1.5", None), ("1:", None),
+    ("1,", None), (",", None), ("1,1", None), ("1:5,15,1:6", None), ("1:5:6", None), ("all", None)])
+def test_the_list_of_timeframes_is_read_exactly_or_not_at_all(monkeypatch, raw, want):
+    if raw is None:
+        monkeypatch.delenv("BARS_GAP_SWEEP_TFS", raising=False)
+    else:
+        monkeypatch.setenv("BARS_GAP_SWEEP_TFS", raw)
+    got = gs.tf_plan()
+    assert (None if got is None else gs.order_text(got)) == want
+
+
+def test_a_list_that_cannot_be_read_runs_nothing_and_is_said_once(armed, monkeypatch, caplog):
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _never)
+    monkeypatch.setattr(gs, "_said_list", {})
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "1:100,15m:50")
+    _held("CUTA")
+    for value, m in (("dry", "dry"), ("1", "on")):
+        monkeypatch.setenv("BARS_GAP_SWEEP", value)
+        assert gs.due(SAT) is None and gs.step(SAT) is None and _sweep(m) == {} == gs.load_state(), value
+    said = [r.getMessage() for r in caplog.records if "BARS_GAP_SWEEP_TFS" in r.getMessage()]
+    assert len(said) == 1 and "'1:100,15m:50' cannot be read" in said[0]
+    monkeypatch.setenv("BARS_GAP_SWEEP", "undo")
+    assert gs.due(SAT) == "undo", "an undo does not wait for a readable list"
+
+
+def test_each_timeframe_stops_at_its_own_number_of_reads_and_the_stage_is_done(armed, monkeypatch, caplog):
+    vendor = _Vendor(clean=True)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    for t in ("AAA", "BBB", "CCC", "DDD"):
+        _held_in(t, "15", "30", "5")
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "15:2,60:1,30")
+    st = _sweep()
+    assert [(a[1], a[0]) for a in vendor.asks] == [("15", "AAA"), ("15", "BBB"), ("60", "AAA"), ("30", "AAA"), ("30", "BBB"),
+                                                   ("30", "CCC"), ("30", "DDD")]
+    assert st["done"] is True and st["stopped"] == "" and st["full"] == ["15", "60"] and st["order"] == "15:2,60:1,30"
+    assert {tf: (c["series"], c["reads"], c["proved"]) for tf, c in st["tfs"].items()} == {
+        "15": (2, 2, 2), "60": (1, 1, 1), "30": (4, 4, 4)}, "5m is not in the list; what a limit left is not counted"
+    line = [r.getMessage() for r in caplog.records if "[gap-sweep] 1 run=1" in r.getMessage()][-1]
+    said = json.loads(line[line.index("{"):])
+    assert " done: " in line and (said["order"], said["full"]) == ("15:2,60:1,30", ["15", "60"])
+    assert gs.due(SAT) is None and gs.due(SAT + _dt.timedelta(days=1)) is None, "the next day it does not go on by itself"
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "stage-2")
+    assert gs.due(SAT) == "on"
+    vendor.asks.clear()
+    st = _sweep()
+    assert [(a[1], a[0]) for a in vendor.asks] == [("15", "CCC"), ("15", "DDD"), ("60", "BBB")], "the next stage: what is left"
+    assert st["done"] is True and st["full"] == ["15", "60"]
+
+
+def test_a_series_begun_is_finished_and_the_next_is_not_begun(armed, monkeypatch):
+    groups = _weeks("AAA", *WEEKS)
+    _weeks("BBB", *WEEKS)
+    monkeypatch.setattr(gs, "STRETCH_ROWS", 0)                # (each stretch one gap here: four reads a series)
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60:2")
+    vendor = _Vendor(clean=True)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    st = _sweep()
+    c = _c60(st)
+    assert [a[0] for a in vendor.asks] == ["AAA"] * 4 and (c["series"], c["reads"], c["proved"]) == (1, 4, 1)
+    assert _cut("AAA") == sum(len(g) for g in groups), "whole: a limit never leaves a series half proved"
+    assert st["done"] is True and st["full"] == ["60"]
+
+
+def test_a_read_that_failed_counts_in_the_timeframes_limit(armed, monkeypatch):
+    for t in ("AAA", "BBB", "CCC"):
+        _held(t)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60:2")
+    ran = []
+
+    def job(sym, tf, older, newer, n, run):
+        ran.append(sym)
+        if sym == "AAA":
+            raise RuntimeError("vendor 503")
+        return hf.run_job(sym, tf, older, newer, n, run=run)
+    st = _sweep(job=job)
+    c = _c60(st)
+    assert ran == ["AAA", "BBB"] and (c["failed"], c["proved"]) == (1, 1) and st["done"] is True and st["full"] == ["60"]
+
+
+def test_dry_counts_every_series_of_the_listed_timeframes_whatever_their_limits(armed, monkeypatch):
+    monkeypatch.setenv("BARS_GAP_SWEEP", "dry")
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60:1")
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _never)
+    for t in ("AAA", "BBB", "CCC"):
+        _held_in(t, "15")
+    st = _sweep("dry")
+    assert set(st["tfs"]) == {"60"} and (_c60(st)["series"], _c60(st)["reads"]) == (3, 3)
+    assert st["done"] is True and st["full"] == []
+
+
+def test_the_list_is_part_of_the_pass_and_a_record_without_one_is_a_pass_over_all(armed, monkeypatch):
+    vendor = _Vendor(clean=True)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    for t in ("AAA", "BBB", "CCC"):
+        _held(t)
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60:1")
+    assert _sweep()["done"] is True and gs.due(SAT) is None
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60:2")
+    assert gs.due(SAT) == "on", "another list under the same token: another pass, from the start"
+    st = _sweep()
+    assert [a[0] for a in vendor.asks] == ["AAA", "BBB", "CCC"] and (_c60(st)["series"], _c60(st)["reads"]) == (3, 2)
+    monkeypatch.delenv("BARS_GAP_SWEEP_TFS")
+    assert gs.due(SAT) == "on"
+    st = _sweep()
+    assert st["done"] is True and st["order"] == ALL and gs.due(SAT) is None
+    before = {k: v for k, v in gs.load_state().items() if k not in ("order", "full")}      # written before 2026-12-29
+    gs.save_state(before)
+    assert gs.due(SAT) is None
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60")
+    assert gs.due(SAT) == "on"
+
+
+def test_a_row_of_failures_over_two_timeframes_is_taken_back_in_the_lists_own_order(armed, monkeypatch):
+    """60m before 15m here, as TFS never has them: the counts put back are those of the timeframe the row began in, and
+    the later ones are dropped."""
+    monkeypatch.setattr(gs, "BREAKER", 3)
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60,15")
+    for t in ("AAA", "BBB"):
+        _held_in(t, "15")
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    down = [True]
+
+    def job(sym, tf, older, newer, n, run):
+        if down[0] and (tf, sym) != ("60", "AAA"):
+            raise RuntimeError("vendor 503")
+        return hf.run_job(sym, tf, older, newer, n, run=run)
+    st = _sweep(job=job)
+    assert st["done"] is False and st["next"] == [0, "AAA"] and "3 jobs failed in a row" in st["stopped"]
+    assert set(st["tfs"]) == {"60"} and (_c60(st)["series"], _c60(st)["proved"], _c60(st)["failed"]) == (1, 1, 0)
+    down[0] = False
+    st = _sweep(job=job)
+    assert st["done"] is True and {tf: (c["series"], c["proved"], c["failed"]) for tf, c in st["tfs"].items()} == {
+        "60": (2, 2, 0), "15": (2, 2, 0)}
+
+
+def test_an_undone_token_never_writes_again(armed, monkeypatch):
+    """An undo runs once a token: what the token wrote after it, no undo would take back. Another list or a dry pass in
+    between starts a new pass under a token, so the token itself is refused."""
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "one")
+    _held("CUTA")
+    assert _sweep()["done"] is True
+    monkeypatch.setenv("BARS_GAP_SWEEP", "undo")
+    assert gs.step(SAT)["undone"] == "one"
+    monkeypatch.setenv("BARS_GAP_SWEEP_TFS", "60:5")
+    monkeypatch.setenv("BARS_GAP_SWEEP", "dry")
+    assert gs.due(SAT) == "dry" and _sweep("dry")["undone"] == "one"
+    monkeypatch.setenv("BARS_GAP_SWEEP", "1")
+    assert gs.due(SAT) is None
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "two")
+    assert gs.due(SAT) == "on"
+
+
+def test_a_stretch_the_company_is_not_known_across_is_counted_and_never_read(armed, monkeypatch):
+    """L1 of the review of the weekend's order: the daily is silent from 2025-02-28 to 2025-05-01, and the reused-symbol
+    table (the only judge: no listing answer is on file) was made before trading came back."""
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _never)
+    _held("CUTA")
+    made = ["2025-04-30"]
+    monkeypatch.setattr(bars_series_start, "_doc", lambda: {"generated": made[0]})
+    for m in ("dry", "on"):
+        monkeypatch.setenv("BARS_GAP_SWEEP", {"on": "1"}.get(m, m))
+        c = _c60(_sweep(m))
+        assert (c["cut"], c["provable"], c["reads"], c["refused"]) == (1, 0, 0, {"before_floor": 1}), m
+    made[0] = "2025-05-01"
+    monkeypatch.setenv("BARS_GAP_SWEEP", "dry")
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "two")
+    assert _c60(_sweep("dry"))["provable"] == 1
