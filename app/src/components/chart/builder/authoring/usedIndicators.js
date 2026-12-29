@@ -22,6 +22,21 @@ export function askedOf(metaUses) {
     .map((u) => ({ alias: String(u.alias || u.name), name: u.name, ...(typeof u.output === 'string' && u.output ? { output: u.output } : {}) }))
 }
 
+export const USABLE_ROUTE = '/api/user-definitions/uses/usable'
+/**
+ * The member's saved indicators, each with whether a program can use it: `{ok: true, indicators: [{def_id, name,
+ * version, usable, why}]}` (the check's own answer, name by name), or `{ok: false}` when the list could not be read.
+ */
+export async function listUsableIndicators() {
+  try {
+    const r = await fetch(USABLE_ROUTE, { credentials: 'include' })
+    const body = r.ok ? await r.json() : null
+    return body && Array.isArray(body.indicators) ? { ok: true, indicators: body.indicators } : { ok: false }
+  } catch {
+    return { ok: false }
+  }
+}
+
 /** Forget every held answer (a saved indicator changed, a test). */
 export function forgetResolvedUses() { _held.clear() }
 

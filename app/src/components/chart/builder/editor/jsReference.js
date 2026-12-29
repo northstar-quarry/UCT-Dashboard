@@ -126,6 +126,66 @@ export function declareData(source, id) {
   return { at, insert: !held ? `'${id}'` : held.endsWith(',') ? ` '${id}'` : `, '${id}'` }
 }
 
+/** `name` as a JavaScript string in the program's text. */
+const jsString = (name) => `'${String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+
+export const SAVED_GROUP = 'saved'
+/**
+ * ⭐⭐ (2026-12-29) THE MEMBER'S OWN SAVED INDICATORS, as the group a program's author reads: one that can be used is a
+ * row that puts `bar.use('Name')` in the program (and lists the name in `uses`); one that cannot is listed with the
+ * check's own sentence, so "why is mine not here" is answered where the member looks. `indicators` is the server's
+ * list (`GET /api/user-definitions/uses/usable`: each answer is the check's own, `definition_uses.usable_for_script`).
+ */
+export function savedGroup(indicators) {
+  const list = (Array.isArray(indicators) ? indicators : []).filter((x) => x && typeof x.name === 'string' && x.name)
+  const rows = list.map((x) => {
+    const read = `bar.use(${jsString(x.name)})`
+    return Object.freeze(x.usable
+      ? { id: String(x.def_id), name: x.name, label: read, insert: read, use: x.name, detail: `version ${x.version}`,
+          note: 'Its main output on each bar, as the indicator is when you press Apply.', words: `${x.name} saved indicator my own formula` }
+      : { id: String(x.def_id), name: x.name, label: x.name, insert: '', disabled: true, detail: 'cannot be used here',
+          note: String(x.why || 'It cannot be used inside a program.'), words: `${x.name} saved indicator my own` })
+  })
+  const usable = rows.filter((r) => !r.disabled).length
+  return {
+    key: SAVED_GROUP, title: 'Your saved indicators', rows,
+    about: usable
+      ? 'Read one with bar.use(name); pressing one also lists it in uses: [ ]. The program keeps a copy of it as it is when you press Apply.'
+      : 'A program can read a formula indicator you have saved, with bar.use(name). You have none it can use yet.',
+  }
+}
+
+const USES_LIST = /\buses\s*:\s*\[([^\]]*)\]/
+const USES_MAP = /\buses\s*:\s*\{/
+const DECLARATION = /\bindicator\s*\(\s*\{/
+/**
+ * Where to list the saved indicator `name` in a program's `uses`, as one text change `{at, insert}`: at the end of its
+ * `uses: [...]` list; as one more entry of its `uses: {...}` map (read by its own name); or, when the program
+ * declares none, a new `uses: ['Name'],` line at the top of the declaration. Null when it is already listed, or the
+ * text holds no `indicator({` to add it to.
+ */
+export function declareUse(source, name) {
+  const text = String(source || '')
+  const lit = jsString(name)
+  const list = USES_LIST.exec(text)
+  if (list) {
+    if (list[1].includes(lit) || list[1].includes(JSON.stringify(String(name)))) return null
+    const held = list[1].trim()
+    return { at: list.index + list[0].length - 1, insert: !held ? lit : held.endsWith(',') ? ` ${lit}` : `, ${lit}` }
+  }
+  const map = USES_MAP.exec(text)
+  if (map) {
+    const at = map.index + map[0].length
+    const end = text.indexOf('}', at)
+    const body = end < 0 ? text.slice(at) : text.slice(at, end)
+    if (body.includes(`${lit}:`) || body.includes(`${lit} :`)) return null
+    return { at, insert: ` ${lit}: ${lit},` }
+  }
+  const open = DECLARATION.exec(text)
+  if (!open) return null
+  return { at: open.index + open[0].length, insert: `\n  uses: [${lit}],` }
+}
+
 /** The reference, in the order a member meets it: `[{key, title, about, rows: [{name, label, insert, detail, note}]}]`. */
 export function referenceGroups() {
   const members = barMembers()
