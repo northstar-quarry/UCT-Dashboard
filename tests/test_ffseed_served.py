@@ -1909,14 +1909,15 @@ def test_H12_the_pre_open_pass_holds_time_for_the_step_and_hands_it_a_deadline(c
     import types
     clock = [1_000_000.0 - pre.OPEN_MARGIN_S - pre.MAIN_PUBLISH_S - 480 - 240]
     monkeypatch.setattr(pre, "time", types.SimpleNamespace(time=lambda: clock[0]))
+    monkeypatch.setattr(pre, "note_publish", lambda *a: None)     # (a measured build would be the next call's reserve)
     pre._publish_main(ASOF, 480)
-    assert seen[-1] == {"asof": ASOF, "wm_reserve_s": 480, "served_room_s": 240.0}
+    assert seen[-1] == {"asof": ASOF, "wm_reserve_s": 480, "served_room_s": 240.0, "waits": {}}
     clock[0] = 1_000_000.0 - 60                                  # late: no room at all, never a negative one
     pre._publish_main(ASOF, 480)
     assert seen[-1]["served_room_s"] == 0.0
     monkeypatch.setenv("FFSEED_SERVED", "0")
     pre._publish_main(ASOF, 480)
-    assert seen[-1] == {"asof": ASOF, "wm_reserve_s": 480}, "off: the call every pass made"
+    assert seen[-1] == {"asof": ASOF, "wm_reserve_s": 480, "waits": {}}, "off: the call every pass made"
 
 
 def test_H13_the_publish_path_hands_the_room_to_the_step_and_to_nothing_else(monkeypatch):
@@ -2026,6 +2027,6 @@ def test_B1_the_check_of_one_pack_comes_out_of_the_budget_the_next_pack_waits_wi
     # 15m: 3 s of reads, then 3 s of its check: 6 of the 8 are spent before the 5m pack's turn
     assert first["waited_s"] == 3.0 and first["check"]["same"] == 3 and first["replaced"] == 3
     assert second["waited_s"] == 2.0 and second["kept"] == {"unread": 1} and second["replaced"] == 2
-    assert run._budget_left == 0.0 and run._waited == 5.0
+    assert run._budget_left == 0.0 and run._waited == 5.0 and run.spent_s == 8.0
     done = json.loads(next(r.getMessage() for r in caplog.records if " done: " in r.getMessage()).split(" done: ", 1)[1])
     assert done["waited_s"] == 5.0 and done["spent_s"] == 8.0 and done["budget_s"] == 8.0

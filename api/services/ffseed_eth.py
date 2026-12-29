@@ -630,6 +630,7 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. `ext` (THE EXT PACKS, only
     with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`, when no row of an
     ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO)."""
+    began = time.monotonic()
     base = _held()
     m, packs = build(asof)
     if not packs:
@@ -642,7 +643,7 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
     # (ONE SOURCE, 2026-12-29) the packs FFSEED_SERVED_PACKS names carry the server's rows (`_served_step`); off, dry or
     # on any doubt, these very packs.
-    _served_step(asof, m, packs, ext, main)
+    began += _served_step(asof, m, packs, ext, main)            # (its seconds are no part of this publish's own length)
     # THE DELTA CLOCK STARTS HERE, WITH THE UPLOADS (see DELTA_UNTIL_S): after the reads and after that step, so neither
     # can use the window up; and no delta is begun too near the quiet gap's end (`delta_room`).
     t0 = time.monotonic()
@@ -656,13 +657,20 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
                 # build and the pre-open republish, or last night's two) takes the held build's own delta first, then
                 # this one (engine.js `_chainStep`), instead of the whole pack.
                 ffseed.chain_published(tf, entry, base)
+    took = {"eth": time.monotonic() - began}
     if ext_enabled():
         packs = None                                # (the main packs are uploaded: their bytes are not needed again)
+        began = time.monotonic()
         x = ext_section(asof, m, base, carry=ext == "carry")
         if x:
             m["ext"] = x
+            if any(e.get("build") == m["build"] for e in x.values()):
+                took["ext"] = time.monotonic() - began       # (built, not carried)
     if not _put(MANIFEST_KEY, json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii"), "application/json"):
         raise ffseed.SeedBuildError("extended-hours manifest upload failed")
+    from api.services import ffseed_preopen
+    for part, secs in took.items():                 # (2026-12-29) what the pre-open pass holds for its own (THE PUBLISHES' CLOCK)
+        ffseed_preopen.note_publish(part, secs, m["build"])
     try:
         prune(m["build"], keep=_builds_of(m))
     except Exception:  # noqa: BLE001
