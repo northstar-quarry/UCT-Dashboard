@@ -36,8 +36,9 @@ const rows = (last, c, n = N) => Array.from({ length: n }, (_, i) => ({ t: dayUn
 const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const TUE = '2026-12-08', WED = '2026-12-09', THU = '2026-12-10'
 
-/** The device's D copy of a pack as of Wednesday: it ends on Tuesday; `dayOk` its word (source.js `_hit`). */
-function world({ dayOk = null, answerClose = ANSWER, n = N } = {}) {
+/** The device's D copy of a pack as of Wednesday: it ends on Tuesday; `dayOk` its word (source.js `_hit`). `held`: the device read
+ *  it a moment ago, so the store's first look finds it in its own task (a copy of over 2,000 rows is built in later tasks). */
+function world({ dayOk = null, answerClose = ANSWER, n = N, held = false } = {}) {
   const through = dayUnix(WED) + DAY
   const pending = []
   const request = vi.fn((url) => new Promise((resolve, reject) => pending.push({ url, resolve, reject })))
@@ -46,7 +47,7 @@ function world({ dayOk = null, answerClose = ANSWER, n = N } = {}) {
     const r = rows(TUE, GOOD, n)
     return { n, rows: r, through, savedAt: through * 1000, lastT: r[n - 1].t, dayOk }
   }
-  const dev = { packsHere: () => true, peek: vi.fn(() => null), read: vi.fn((s, tf) => new Promise((r) => setTimeout(() => r(hit(tf)), 5))) }
+  const dev = { packsHere: () => true, peek: vi.fn((s, tf) => (held ? hit(tf) : null)), read: vi.fn((s, tf) => new Promise((r) => setTimeout(() => r(hit(tf)), 5))) }
   const store = createBarStore({
     request, device: dev, history: null, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => false,
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
@@ -146,7 +147,7 @@ describe('a daily copy that ends before the last session', () => {
       expect(w.store.peek(w.key)?.deviceRows, 'NON-VACUITY: the device copy is held').toBe(true)
       return [got, w.request.mock.calls.length > 0]
     }
-    expect(await typed(world({ dayOk: WED, n: whole }))).toEqual(['cache', false])
-    expect(await typed(world({ n: whole }))).toEqual(['waiting', true])
+    expect(await typed(world({ dayOk: WED, n: whole, held: true }))).toEqual(['cache', false])
+    expect(await typed(world({ n: whole, held: true }))).toEqual(['waiting', true])
   })
 })
