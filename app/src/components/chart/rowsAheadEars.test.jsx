@@ -54,30 +54,31 @@ const pointer = (type, sym, pointerType = 'mouse') => {
   for (const [k, v] of [['pointerType', pointerType], ['button', 0], ['clientX', 40], ['clientY', 40]]) if (e[k] !== v) Object.defineProperty(e, k, { value: v })
   act(() => { fireEvent(el, e) })
 }
+/** What must come, comes: the chart's code is loaded by the first ask, and that takes as long as it takes. */
+const soon = async (read, want) => { for (let i = 0; JSON.stringify(read()) !== JSON.stringify(want) && i < 100; i++) await wait(50); expect(read()).toEqual(want) }
 const rest = async sym => { pointer('pointerOver', sym); await wait(REST + 60) }
 
 describe('a list whose rows open a chart', () => {
   test('Q1 a trade: its days, for the row rested on or pressed', async () => {
     await open()
     pointer('pointerOver', 'AMD'); await wait(20); pointer('pointerOver', 'ARM'); await wait(20); pointer('pointerOver', 'NVDA')
-    await wait(REST + 60)
-    expect(st.asked, 'two crossed, and an option').toEqual([])
+    await wait(REST + 500)
+    expect([st.asked, st.code], 'two crossed, and an option').toEqual([[], 0])
     await rest('AMD')
-    expect([st.asked, st.code]).toEqual([['AMD D'], 1])
-    pointer('pointerDown', 'ARM'); await wait(30)
-    expect(st.asked).toEqual(['AMD D', 'ARM D'])
+    await soon(() => [st.asked, st.code], [['AMD D'], 1])
+    pointer('pointerDown', 'ARM')
+    await soon(() => st.asked, ['AMD D', 'ARM D'])
   })
   test('Q2 a holding, the same', async () => {
     await open('holdings')
     await rest('ARM')
-    expect(st.asked).toEqual(['ARM D'])
+    await soon(() => st.asked, ['ARM D'])
   })
   test('Q3 the code, once the list has been up a while', async () => {
     await open()
     await wait(AFTER - 600)
     expect(st.code).toBe(0)
-    await wait(1200)
-    expect([st.code, st.asked]).toEqual([1, []])
+    await soon(() => [st.code, st.asked], [1, []])
   }, 20_000)
   test.each([['its switch not touched', () => localStorage.clear(), 0], ["the server's kill", () => { st.killed = true }, 1], ['no mouse', () => mouse(false), 1]])('Q4 %s: nothing', async (_n, set, ears) => {
     set()
