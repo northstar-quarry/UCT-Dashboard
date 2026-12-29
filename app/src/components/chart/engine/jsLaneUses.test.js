@@ -21,7 +21,7 @@ import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, MAX
   isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS, usesOfUse, MAX_USE_DEPTH } from './jsLane/scriptUses.js'
 import { symTickersOf } from './otherSymbols.js'
 import { HOST_PENDING_KEY } from './hostLaneAsync.js'
-import { resolveUses, forgetResolvedUses, askedOf, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
+import { resolveUses, forgetResolvedUses, askedOf, heldUsableIndicators, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
 import { validateDefinition } from './defSchema'
 import { columnErrors } from './astColumns.js'
 import './jsLane/install.js'
@@ -530,5 +530,35 @@ describe('U11 a used program whose symbol is a setting is read at the choice it 
     const wrong = scriptSupplyFor(defOf(OVER, [{ ...COPY, tree_hash: 'js1:bench-w', reads: { symbols: ['QQQ'] } }]), BARS, {}, ctxWith(store()), shipped.computeFor)
     expect(wrong.data).toBeUndefined()
     expect(wrong.refused.message).toMatch(/^This indicator uses Against a benchmark: the script declares SPY, which this indicator was not saved with/)
+  })
+})
+
+describe('U12 the list of saved indicators the editor completes from', () => {
+  afterEach(() => forgetResolvedUses())
+  const LIST = [{ def_id: 'u_a', name: 'Slow average', version: 6, usable: true }]
+
+  it('is asked once and held: every keystroke inside the quotes reads the same answer', async () => {
+    const load = vi.fn(async () => ({ ok: true, indicators: LIST }))
+    expect(await heldUsableIndicators({ now: 1000, load })).toBe(LIST)
+    expect(await heldUsableIndicators({ now: 1500, load })).toBe(LIST)
+    expect(await heldUsableIndicators({ now: 20999, load })).toBe(LIST)
+    expect(load).toHaveBeenCalledTimes(1)
+    await heldUsableIndicators({ now: 21000, load })                       // and asked again after a while
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('a list that could not be read is an empty one, and is asked for again the next time', async () => {
+    const load = vi.fn(async () => ({ ok: false }))
+    expect(await heldUsableIndicators({ now: 1000, load })).toEqual([])
+    expect(await heldUsableIndicators({ now: 1001, load })).toEqual([])
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('a saved indicator that changed forgets it', async () => {
+    const load = vi.fn(async () => ({ ok: true, indicators: LIST }))
+    await heldUsableIndicators({ now: 1000, load })
+    forgetResolvedUses()
+    await heldUsableIndicators({ now: 1001, load })
+    expect(load).toHaveBeenCalledTimes(2)
   })
 })
