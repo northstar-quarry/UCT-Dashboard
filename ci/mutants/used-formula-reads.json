@@ -6,8 +6,8 @@
       "id": "UFR-1",
       "mutant": "a formula's copy carries no list of the symbols it reads",
       "file": "api/services/definition_uses.py",
-      "from": "COPY_TREE: tree, **({COPY_READS: {\"symbols\": symbols}} if symbols else {})}",
-      "to": "COPY_TREE: tree}",
+      "from": "COPY_TREE: tree, **({COPY_READS: {\"symbols\": symbols}} if symbols else {}),",
+      "to": "COPY_TREE: tree,",
       "rail": "tests/test_script_uses.py",
       "expectRed": "copied_with_the_symbols_it_reads"
     },

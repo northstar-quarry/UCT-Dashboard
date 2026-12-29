@@ -101,7 +101,7 @@ def test_a_name_resolves_to_a_pinned_copy_of_the_members_own_indicator(store):
     assert got["refused"] == []
     (use,) = got["uses"]
     assert use == {"alias": "avg", "def_id": SLOW, "version": 1, "output": "value", "name": "Slow average",
-                   "tree_hash": ud.ast_hash(SMA3), "tree": SMA3}
+                   "tree_hash": ud.ast_hash(SMA3), "tree": SMA3, "semantics": 2}
     assert use["tree"] == du.source_tree(ud.get(USER, SLOW), "value")       # the copy H4 makes, from the one function
 
 
@@ -269,7 +269,7 @@ def test_a_programs_pin_is_told_and_updated_as_a_formulas_is(store):
     use = pins([{"alias": "avg", "name": "Slow average"}])["uses"][0]
     ud.save(USER, PROG, program([use]))
     row = ud.get(USER, PROG)
-    assert du.uses_of(row["definition"]) == [{k: v for k, v in use.items() if k != "tree"}]
+    assert du.uses_of(row["definition"]) == [{k: v for k, v in use.items() if k not in ("tree", "semantics")}]
     assert [s["state"] for s in du.status_for(USER, row)] == [du.STATE_CURRENT]
     with pytest.raises(du.UseRefused, match="nothing to update"):
         du.update(USER, PROG)
@@ -283,7 +283,7 @@ def test_a_programs_pin_is_told_and_updated_as_a_formulas_is(store):
     updated = du.update(USER, PROG)
     held = updated["definition"]["compute"]["uses"]
     assert held == [{"alias": "avg", "def_id": SLOW, "version": 2, "output": "value", "name": "Slow average",
-                     "tree_hash": ud.ast_hash(SMA5), "tree": SMA5}]
+                     "tree_hash": ud.ast_hash(SMA5), "tree": SMA5, "semantics": 2}]
     assert updated["version"] == 2 and updated["definition"]["compute"]["source"] == SOURCE
     assert [s["state"] for s in du.status_for(USER, updated)] == [du.STATE_CURRENT]
 
@@ -953,8 +953,8 @@ def test_a_formula_that_reads_another_symbol_is_copied_with_the_symbols_it_reads
     ud.save(USER, REL, formula(REL, "Versus SPY", VERSUS_SPY))
     (use,) = pins([{"alias": "rel", "name": "Versus SPY"}])["uses"]
     assert use == {"alias": "rel", "def_id": REL, "version": 1, "output": "value", "name": "Versus SPY",
-                   "tree_hash": ud.ast_hash(VERSUS_SPY), "tree": VERSUS_SPY, "reads": {"symbols": ["SPY"]}}
-    assert use == rel_use()
+                   "tree_hash": ud.ast_hash(VERSUS_SPY), "tree": VERSUS_SPY, "reads": {"symbols": ["SPY"]}, "semantics": 2}
+    assert use == rel_use(semantics=2)
     by = {e["name"]: e for e in du.usable_for_script(USER)}
     assert by["Versus SPY"]["usable"] is True and by["Versus SPY"]["why"] is None
     # each symbol once, upper-cased (the formula lane upper-cases a sym before it looks its bars up), sorted
@@ -1048,3 +1048,86 @@ def test_a_new_version_that_reads_another_symbol_reaches_the_program_through_its
     assert after["uses"][0]["reads"] == {"symbols": ["SPY"]} and after["uses"][0]["tree"] == VERSUS_SPY
     assert after["symbols"] == ["AAPL", "SPY"]                              # listed, so it is fetched
     sd.validate(ud.get(USER, PROG)["definition"])
+
+
+# ─── S14 a formula's copy is computed under the comparison rule its SOURCE is computed under ────────────────────────
+
+ABOVE = {"type": "op", "name": ">", "args": [CLOSE, SMA3]}
+ASKS = ("indicator({ name: 'Above my average', uses: { avg: 'Slow average' }, outputs: { gap: {}, avg: {} }, "
+        "compute(bar) { const a = bar.use('avg'); return { gap: a === null ? -1 : a, avg: a } } })")
+
+
+def above_use(**over):
+    return good_use(tree=copy.deepcopy(ABOVE), tree_hash=ud.ast_hash(ABOVE), **over)
+
+
+def test_the_copy_says_which_comparison_rule_its_source_is_computed_under(store):
+    from api.services import ast_interpret as ai
+    two = formula(SLOW, "Slow average", ABOVE)
+    two["meta"]["semantics"] = 2
+    assert du.copy_for_script({"def_id": SLOW, "version": 1, "definition": two}, None)["semantics"] == 2
+    one = formula(SLOW, "Slow average", ABOVE)                               # no stamp: the older rule
+    assert du.copy_for_script({"def_id": SLOW, "version": 1, "definition": one}, None)["semantics"] == 1
+    pine = formula(SLOW, "Slow average", ABOVE)
+    pine["meta"].update({"semantics": 2, "recurrenceOrigin": "pine"})        # a Pine translation keeps Pine's rule
+    assert ai.semantics_for(pine) == 1
+    assert du.copy_for_script({"def_id": SLOW, "version": 1, "definition": pine}, None)["semantics"] == 1
+    # the store's own decision for a formula saved now is what the copy of it says
+    (use,) = pins([{"alias": "avg", "name": "Slow average"}])["uses"]
+    assert use["semantics"] == ai.semantics_for(ud.get(USER, SLOW)["definition"]) == 2
+    # and a program's copy says none: its text is its own rule
+    assert "semantics" not in du.copy_for_script({"def_id": BASE, "version": 1, "definition": base_program()}, None)
+
+
+def test_the_rule_a_copy_is_computed_under_is_what_it_says_and_two_when_it_says_none():
+    assert du.semantics_of_copy(above_use(semantics=1)) == 1
+    assert du.semantics_of_copy(above_use(semantics=2)) == 2
+    assert du.semantics_of_copy(above_use()) == 2                             # a copy stored before the copy said
+    assert du.semantics_of_copy(above_use(semantics=True)) == 2
+
+
+def test_a_server_run_compares_a_bar_with_no_value_as_the_source_does():
+    def column(use):
+        fns = aus._script_data_fns(PROG, program([use]))
+        return aus._script_data_supply(fns, BARS, "D", "AAPL")["use:avg"]
+    # bars 0 and 1 have no three-bar average yet: unknown under 2 (the program reads null), false under 1 (it reads 0)
+    two, one, old = column(above_use(semantics=2)), column(above_use(semantics=1)), column(above_use())
+    assert two[:2] == [None, None] and one[:2] == [0, 0]
+    assert old == two                                                          # what the server always computed
+    assert two[2:] == one[2:] and set(two[2:]) <= {0, 1, 0.0, 1.0}             # CONTROL: where there is a value they agree
+    # and each is the saved formula's own column under that rule, bar for bar
+    for semantics, got in ((2, two), (1, one)):
+        doc = formula(SLOW, "Slow average", ABOVE)
+        if semantics == 2:
+            doc["meta"]["semantics"] = 2
+        own = aus.call_series(aus._make_value_fn(SLOW, "value", doc).column, BARS, {}, tf="D", sym="AAPL")
+        assert [None if v is None or v != v else v for v in own] == got
+
+
+def test_a_program_reads_what_the_rule_gives_it():
+    pytest.importorskip("quickjs")
+    def gap(use):
+        return aus.call_series(aus._make_script_value_fn(PROG, "gap", program([use], source=ASKS)).column, BARS, {}, tf="D", sym="AAPL")
+    assert gap(above_use(semantics=2))[:2] == [-1, -1]                         # null on the bar: the program's own branch
+    assert gap(above_use(semantics=1))[:2] == [0, 0]
+
+
+@pytest.mark.parametrize("use,ok", [
+    (above_use(semantics=1), True), (above_use(semantics=2), True), (above_use(), True),
+    (above_use(semantics=3), False), (above_use(semantics=True), False), (above_use(semantics="2"), False),
+    (above_use(semantics=None), False),
+], ids=["one", "two", "none", "three", "bool", "text", "null"])
+def test_the_store_takes_a_formulas_copy_with_rule_one_or_two_or_none(use, ok):
+    if ok:
+        du.check_script_uses(program([use]))
+        return
+    with pytest.raises(ValueError) as exc:
+        du.check_script_uses(program([use]))
+    assert "'avg' carries a comparison rule a copy cannot hold" in str(exc.value)
+
+
+def test_a_programs_copy_carries_no_comparison_rule():
+    du.check_script_uses(program([program_use()], source=OVER))                # CONTROL
+    with pytest.raises(ValueError) as exc:
+        du.check_script_uses(program([program_use(semantics=2)], source=OVER))
+    assert "'base' carries a comparison rule a copy cannot hold" in str(exc.value)
