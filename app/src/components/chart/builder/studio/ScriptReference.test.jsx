@@ -104,10 +104,19 @@ describe('your saved indicators in the reference', () => {
     { def_id: 'u_a', name: 'Slow average', version: 3, usable: true, why: null },
     { def_id: 'u_c', name: 'RS rating', version: 2, usable: false, why: "RS rating is a script indicator; only a formula's output can be used inside another indicator" },
   ]
+  // ⛔ the test DOM fires `toggle` ITSELF when `open` is added or removed, one task later (jsdom,
+  // `HTMLDetailsElement`). ⚰️ This helper also fired one by hand, so a first open was two events whose order against the
+  // list's answer depended on the machine's load: the list was read twice or three times, at random. An open here is
+  // the member's own: closed first if it stands open, then opened, each given its task.
+  const tick = () => new Promise((r) => setTimeout(r, 0))
   const open = async () => {
     const box = screen.getByTestId('create-indicator-js-reference')
-    box.open = true
-    await act(async () => { fireEvent(box, new Event('toggle')); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => {
+      if (box.open) { box.open = false; await tick() }
+      box.open = true
+      await tick()
+      await tick()
+    })
     return box
   }
   const savedShown = () => groupsShown().find((g) => g.getAttribute('data-group') === 'saved')
