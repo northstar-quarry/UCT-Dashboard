@@ -282,7 +282,8 @@ export function createLiveFeed({
    * session (`answerDue` is the store's word that a request is on its way). An error is an answer too; a delta REFUSED for a
    * new history is not (it landed no row: the full read it asks for at once is). And a chart on screen (`want`), or one a
    * press waits for (`pressed`), waits ANSWER_FIRST_MS at most, whatever the network does: then everything lands as it comes,
-   * as it always did. A hidden one nobody asked for waits for its answer, so it is whole when it is shown.
+   * as it always did. A hidden one nobody asked for waits for its answer, so it is whole when it is shown. So does one not
+   * opened yet (`early`): its tail is asked beside it (prefetch.tailAhead).
    */
   function _answerFirst(key, session, a) {
     if (pushOnly.has(key) && isStreamLive(key, session)) return
@@ -363,10 +364,10 @@ export function createLiveFeed({
     registry.dispatch(key, { type: ACTION.TICK_FALLBACK, key, event }, { streamLive: live })
   }
 
-  function _attach(key, session, answerDue) {
+  function _attach(key, session, answerDue, early = false) {
     const p = parseKey(key)
     const off = []
-    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), later: null }
+    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), later: null, opened: null }
     if (!p || p.window) return a   // a replay slice has no live edge
     if (answerDue && typeof onAnswered === 'function' && liveSoonOn()) _answerFirst(key, session, a)   // (off: exactly as before)
     const sTf = streamTf(p)
@@ -391,10 +392,12 @@ export function createLiveFeed({
       if (d0 && d0.src === DEV_SRC.SERVER) rebase(d0)
     }
     // ⛔ THE PUSH FEED IS DARK UNLESS ITS BUILD GATE IS ON (barsStreamManager does not gate itself).
+    let unsub = null
     if (pushEnabled() && (isIntradayTf(p.tf) || isDateTf(p.tf))) {
-      off.push(stream.subscribe(p.sym, sTf, {
+      unsub = stream.subscribe(p.sym, sTf, {
         session: sSess,
         soon: liveSoonOn(),   // (2026-12-29) a chart's candle: its pair never waits for the other charts' changes to settle
+        ...(early ? { early: true } : {}),
         onBar: (data) => {
           const b = data?.bar
           const t = finite(data?.t_s) ? data.t_s : Math.floor(tMs(b?.t) / 1000)
@@ -405,10 +408,12 @@ export function createLiveFeed({
             if (frame) registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: p.sym, ...frame } })
           }
           if (a.later && (isDateTf(p.tf) || _isLater(key, t))) _keep(a.later, { t, final: data?.final === true || b?.final === true, land })
-          else land()
+          // (not opened yet, and its copy has left the store meanwhile: a candle alone is not a chart)
+          else if (!a.opened || registry.peek(key)?.bars?.length) land()
         },
         onReconnect: (lastBarT, lost) => { try { onReconnect?.(key, lastBarT, lost) } catch { /* never break the pool */ } },
-      }))
+      })
+      off.push(unsub)
     }
 
     // Tick fallback: ONE source per bucket (arbitrateTick), each tick at its OWN trade time. The
@@ -434,6 +439,14 @@ export function createLiveFeed({
       // The holder is committed only once the bar took the print (it moved, or already shows it).
       if (after && (after !== before || (after.t === r.arb?.bucket && after.c === price))) a.arb = r.arb
     }
+    const fallback = () => _fallback(p, off, tick)
+    // (2026-12-29) a chart not opened yet has its push frames only: the trade feed and the price stream are a chart's
+    if (early) a.opened = () => { a.opened = null; unsub?.opened?.(); fallback() }
+    else fallback()
+    return a
+  }
+
+  function _fallback(p, off, tick) {
     if (candle?.subscribe) {
       off.push(candle.subscribe(p.sym, () => {
         const tr = candle.getLastTrade?.(p.sym)
@@ -452,7 +465,6 @@ export function createLiveFeed({
       onPrice.liveData = true
       off.push(prices.subscribe([p.sym], onPrice))
     }
-    return a
   }
 
   function _attachPushOnly(key, session) {
@@ -472,8 +484,10 @@ export function createLiveFeed({
   return {
     /** Start the live subscriptions of `key` (refcounted). Returns its detach function.
      *  `pushOnly`: a row ahead of the member (its push frames only, as an `ahead` pair; see `pushOnly` above).
-     *  `answerDue`: the key's own request goes out with this subscribe (see `_answerFirst`). */
-    attach(key, { session = 'rth', pushOnly: ahead = false, answerDue = false } = {}) {
+     *  `answerDue`: the key's own request goes out with this subscribe (see `_answerFirst`).
+     *  `early`: the chart is not opened yet (a name still being typed, a row under the pointer): its push frames only, asked at
+     *  once (lib/barsStreamManager `early`); the chart that attaches finds the stream, and what it sent, here. */
+    attach(key, { session = 'rth', pushOnly: ahead = false, answerDue = false, early = false } = {}) {
       if (ahead) {
         let b = pushOnly.get(key)
         if (!b) { b = _attachPushOnly(key, session); pushOnly.set(key, b) }
@@ -488,7 +502,11 @@ export function createLiveFeed({
         }
       }
       let a = attached.get(key)
-      if (!a) { a = _attach(key, session, answerDue); attached.set(key, a) }
+      if (!a) { a = _attach(key, session, answerDue || early, early); attached.set(key, a) } else if (a.opened && !early) {
+        a.opened()
+        // (its copy has left the store meanwhile: the chart starts as any other, its candles behind its answer)
+        if (answerDue && !a.later && typeof onAnswered === 'function' && !registry.peek(key)?.bars?.length) _answerFirst(key, session, a)
+      }
       a.refs++
       let done = false
       return () => {
@@ -500,6 +518,8 @@ export function createLiveFeed({
       }
     },
     isStreamLive,
+    /** May a chart not opened yet be on the stream (`early`)? The push feed is on, and so is the switch (liveSoonSwitch). */
+    earlyOn: () => !!pushEnabled() && liveSoonOn(),
     /** (2026-12-29) A chart ON SCREEN draws `key` from now on (subscribed shown, or its hidden layer was just shown): if no
      *  stream connection carries it yet, it goes before the hidden charts' (lib/barsStreamManager `want`). */
     want(key, session) {

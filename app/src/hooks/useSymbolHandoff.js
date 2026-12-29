@@ -553,13 +553,15 @@ function primeDeviceFor(sym, tf, sess) {
 /** ⭐ (2026-12-14) ASK THIS CHART'S SWITCH TAIL for `sym` now, ahead of its switch (handoffGroups tailGroup: a typed text
  *  that IS a ticker), on the intraday key its prepare will read (a custom timeframe's base key; its session; never a
  *  window at a date). prefetch.tailAhead decides: a copy behind the clock, in a running session. Store on only (the
- *  legacy source has no store to ask into); with or without the device store. */
-function tailAheadFor(sym, tf, sess) {
+ *  legacy source has no store to ask into); with or without the device store. `guess`: its live stream only
+ *  (prefetch.liveAhead). */
+function tailAheadFor(sym, tf, sess, guess = false) {
   if (parseRatio(sym)) return undefined   // (one name per lane: its legs' tails are asked by their own prepares)
   if (!BARSTORE || !sym || !tf || /^ECON:/i.test(String(sym)) || sess?.viewWindow) return undefined
   const base = String(fetchTf(String(tf)))
   if (!INTRADAY.has(base)) return undefined
-  try { return storePrefetch.tailAhead(sym, base, { showExtended: sess?.showExtended, lane: 'typed' }) } catch { return undefined }
+  const o = { showExtended: sess?.showExtended, lane: 'typed' }
+  try { return guess ? storePrefetch.liveAhead(sym, base, o) : storePrefetch.tailAhead(sym, base, o) } catch { return undefined }
 }
 
 /** ⭐ (2026-11-21, the cold switch) Wake `cb` on each change of the entry (sym, tf) shows, instead of polling it
@@ -657,7 +659,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       prime: (sym) => primeRef.current(sym),
       // (2026-12-17, handoffGroups.primeGroupNow) a typed name's read: at once, never behind an older text's read in flight
       primeNow: (sym) => primeDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, viewRef.current.member, viewRef.current.tf)),
-      tailAhead: (sym) => tailAheadFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf)),
+      tailAhead: (sym, guess) => tailAheadFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), guess),
       canShowNow: (sym, settleNow) => {
         const gate = decisionGateFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), settleRef.current, settleNow, viewNeed(member, viewRef.current.tf), member)
         gateRef.current = { sym, gate }

@@ -21,7 +21,7 @@ import { latestOnly } from '../../hooks/handoffGroups'
 import { BARSTORE } from './barStoreSwitch'
 import { viewNeed } from './paintLog'
 import { deviceStoreEnabled } from '../../data/deviceStore/switch'
-import { deviceWarm, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily } from '../../data/barStore/prefetch'
+import { deviceWarm, liveAhead, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily } from '../../data/barStore/prefetch'
 import { isPairShaped } from '../../lib/cryptoPairs'
 
 const NO_SEARCH = Object.freeze({ onTypedIntent: null, onTypedCandidates: null, onTypedLocal: null })
@@ -77,10 +77,14 @@ export default function useSoloSwitch(requested, tf, extRef) {
       if (id !== topRef.current) { topRef.current = id; onTypedIntent(top) }
     }
     // the keystroke's own lane: the device's copy of the top name (one worker read, no network)
-    const onTypedLocal = !deviceStoreEnabled() ? null : (list) => {
+    const onTypedLocal = !deviceStoreEnabled() ? null : (list, opts) => {
       const { sym: cur, tf: t } = live.current
       const top = (Array.isArray(list) ? list : []).map(_up).find((s) => s && s !== _up(cur))
       if (top) _quiet(() => deviceWarm(top, t, { showExtended: _extFor(top, extRef) }))
+      // (2026-12-29) ...and the likeliest name's live stream, before Enter (prefetch liveAhead; one letter is no guess: ChartPane
+      // handleTypedLocal)
+      const likely = _up(opts?.ahead) || (top?.length > 1 ? top : '')
+      if (likely) _quiet(() => liveAhead(likely, t, { showExtended: _extFor(likely, extRef) }))
     }
     return { onTypedIntent, onTypedCandidates, onTypedLocal }
   }, [onTypedIntent, extRef])

@@ -87,7 +87,7 @@ import { prepareRatioLegs } from '../ratioSource'
 import { publishTypedNext, typedNextFor, typedNextDecided } from '../neighborFrames'
 import { createTypedLocal, publishTypedLocal, typedNameable, TYPED_LOCAL_SETTLE_MS, TYPED_LINKED_WAIT_MS } from '../typedLocal'
 import { typedGateMs, typedPaceStretched, msSinceTypedText } from '../typedPace'
-import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
+import { deviceWarm as storeDeviceWarm, devicePaints as storeDevicePaints, heldPaints as storeHeldPaints, tailAhead as storeTailAhead, liveAhead as storeLiveAhead, deviceAhead as storeDeviceAhead } from '../../../data/barStore/prefetch'
 import { deviceStoreEnabled } from '../../../data/deviceStore/switch'
 import { noteOpened, SHOWN_WEIGHT } from '../../../lib/typedHistory'
 /** (2026-11-28, plan 1.4) A text told again this soon on the same chart is the same intent (handleTypedIntent). */
@@ -1410,6 +1410,7 @@ function ChartPane({
     })
   }
   const tellHostRef = useRef(null)     // (tellHost, below) the decided device-lane name's linked reads
+  const tailExactRef = useRef(null)    // (tailExact, below) ...its switch tails, and the live stream of a likely name
   // ⛔ THE NEWEST TYPED TEXT'S TOP NAME, WHICHEVER LANE TOLD IT (review of #3723, F3): the device lane and the settled-text
   // lane both stamp it, and both drop a publish whose name is not the newest. Without it an OLDER settled-text warm
   // resolving after the device lane named the newer text published the older name again (a wasted urgent draw).
@@ -1459,6 +1460,10 @@ function ChartPane({
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
       standing: typedNextFor,
     })
+    // ⭐⭐ (2026-12-29) ...and its charts go on the live stream with the key, a letter or two before Enter: a decided name with its
+    // tails, any other as the guess it is (one letter is no guess: the first key of nearly every ticker is a ticker itself)
+    const likely = ahead || (topU.length > 1 ? topU : null)
+    if (likely) tailExactRef.current?.(likely, !decided)
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
   useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])
@@ -1484,18 +1489,25 @@ function ChartPane({
   // only, in a running session; the prepare at Enter joins the request or finds its answer held). Told by the exact lanes
   // only (SymbolSearch `meta.exact`, onTypedExact), never for a completion of a half-typed text; a newer text abandons
   // the older one's tails. Nothing at a member date (a window key), nothing for the legacy source.
+  // ⭐⭐ (2026-12-29, live: a typed ticker's current candle came 67-500 ms after Enter) `guess`: the ticker the text is most likely on
+  // its way to (handleTypedLocal). No tail is asked for it: its charts go on the live stream only (prefetch.liveAhead).
   const hostTypedTailRef = useRef(onTypedTail)
   hostTypedTailRef.current = onTypedTail
   const tailTfRef = useRef(effectiveTf)
   tailTfRef.current = effectiveTf
-  const tailExact = useCallback((s) => {
+  const tailExact = useCallback((s, guess = false) => {
     if (!BARSTORE || !s) return
     const tf = tailTfRef.current
     try {
-      if (!_typedViewWindow(paintMemberRef.current, tf)) Promise.resolve(storeTailAhead(s, tf, { showExtended: extOnRef.current, lane: 'typed' })).catch(() => {})
+      if (!_typedViewWindow(paintMemberRef.current, tf)) {
+        const o = { showExtended: extOnRef.current, lane: 'typed' }
+        if (guess) storeLiveAhead(s, tf, o)
+        else Promise.resolve(storeTailAhead(s, tf, o)).catch(() => {})
+      }
     } catch { /* a warm never breaks search */ }
-    try { hostTypedTailRef.current?.(s) } catch { /* a warm never breaks search */ }
+    try { hostTypedTailRef.current?.(s, guess) } catch { /* a warm never breaks search */ }
   }, [])
+  tailExactRef.current = tailExact
   const handleTypedExact = useCallback((s) => { tellHost(s); tailExact(s) }, [tellHost, tailExact])
   // `meta.originGate` (2026-12-11, SymbolSearch): the text having held; the warm's origin asks wait for it (prefetch warmTypedSymbol)
   // `meta.exact` (2026-12-14, SymbolSearch): the text IS this ticker (not a completion): its switch tails leave now (tailExact)

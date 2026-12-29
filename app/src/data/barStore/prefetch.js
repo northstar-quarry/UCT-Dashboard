@@ -128,6 +128,10 @@ export const CANDIDATE_POOL_K = 2   // (2026-11-28, the lead's budget: at most t
 /** (2026-12-14) The switch tails asked ahead (`tailAhead`) in flight at once, every lane together: a typed exact ticker's
  *  linked charts (a board's group is 2-4 charts), a hovered row, the list's next rows. */
 export const TAIL_AHEAD_MAX = 4
+/** (2026-12-29) `liveAhead`: a name on the live stream ahead of its chart leaves it this long after it was last told... */
+export const EARLY_LIVE_MS = 5000
+/** ...and at most this many of its charts are there (a board's linked group is 2-4). */
+export const EARLY_LIVE_MAX_KEYS = 4
 /** (2026-12-14) The keys one `keepTails` call keeps warm: the shown symbol's other intraday timeframes (1, 5, 15, 30, 60). */
 export const KEEP_TAILS_MAX = 5
 /** (2026-12-14) `keepTails` asks a key's tail this long after its bucket rolled at the earliest (jittered up to
@@ -569,6 +573,7 @@ export function createPrefetch(o = {}) {
     }
   }
   const intentTimers = new Map()
+  let intentSym = null   // the row the pointer came to last
   /** The neighbour holds keeping rows ahead now (`keep`): they share NEIGHBOR_KEEP_TOTAL. */
   const keepers = new Set()
   const _keepShare = () => Math.min(NEIGHBOR_KEEP_AHEAD, Math.floor(NEIGHBOR_KEEP_TOTAL / Math.max(1, keepers.size)))
@@ -2406,6 +2411,7 @@ export function createPrefetch(o = {}) {
    */
   function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}, once = null, press = false) {
     if (!sym || !tf || viewWindow) return Promise.resolve(false)
+    if (lane) liveAhead(sym, tf, { showExtended, lane })
     const T = String(sym).trim().toUpperCase()
     // a newer name on this lane: the older names' tails are no longer wanted
     if (lane) for (const [k, e] of [...aheadTails]) if (e.lane === lane && e.sym !== T) { aheadTails.delete(k); e.ctl.abort() }
@@ -2431,6 +2437,37 @@ export function createPrefetch(o = {}) {
       return ensure(key, { until: ASK_AGAIN, priority, warm: false, local: false, signal: ctl.signal, _s0: s, session: session(showExtended), beside: true })
         .then((s1) => !ctl.signal.aborted && !!s1?.restSeen && !s1.error)
     }).catch(() => false).finally(() => { if (aheadTails.get(key) === mine) aheadTails.delete(key) })
+  }
+  /** lane -> { sym, offs: key -> release, timer }: the name each lane has on the live stream ahead of its charts (`liveAhead`) */
+  const earlyLive = new Map()
+  function _endEarly(lane) {
+    const e = earlyLive.get(lane)
+    if (!e) return
+    earlyLive.delete(lane)
+    clearTimer(e.timer)
+    for (const off of e.offs.values()) { try { off?.() } catch { /* ignore */ } }
+  }
+  /**
+   * ⭐⭐ (2026-12-29, live: a typed ticker's candle was right 67 ms after the press at p50, 308 at p90: its pair left with the hidden
+   * layer, ~80 ms before Enter, and a connection and its first price take ~150-200) THE CHART A MEMBER IS ABOUT TO OPEN GOES ON
+   * THE LIVE STREAM NOW, on the key its switch will read (the store's `watchEarly`): the ticker being typed as soon as it is
+   * the likeliest one (ChartPane handleTypedLocal), the list row the pointer rests on or presses (prefetchBarOnIntent), and
+   * whatever a lane asks the tail of (`tailAhead`). The press then finds the current candle there.
+   * ⛔ IT PAINTS NOTHING AND ASKS NO BARS. One name a lane: a newer one lets the older go, and a name nobody opened goes
+   *    EARLY_LIVE_MS after it was last told. Only while its view's session runs, only an intraday key, never a window at a date.
+   */
+  function liveAhead(sym, tf, { showExtended, lane = 'typed' } = {}) {
+    const T = String(sym || '').trim().toUpperCase()
+    if (!T || !tf) return
+    if (earlyLive.has(lane) && earlyLive.get(lane).sym !== T) _endEarly(lane)
+    const key = keyFor(T, tf, { showExtended })
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf) || !sessionRunningAt(Math.floor(now() / 1000), _viewExt(key, showExtended))) return
+    let e = earlyLive.get(lane)
+    if (!e) { e = { sym: T, offs: new Map(), timer: null }; earlyLive.set(lane, e) }
+    if (!e.offs.has(key) && e.offs.size < EARLY_LIVE_MAX_KEYS) e.offs.set(key, S().watchEarly?.(key, { session: session(showExtended) }))
+    if (e.timer != null) clearTimer(e.timer)
+    e.timer = setTimer(() => _endEarly(lane), EARLY_LIVE_MS)
   }
   /** `key`'s entry once it holds rows (any change of it: a read landing), at most `ms`, or until `signal`: as it stands then. */
   function _untilRows(key, ms, signal) {
@@ -3920,6 +3957,7 @@ export function createPrefetch(o = {}) {
     if (!sym || !tf) return
     const key = keyFor(sym, tf)
     if (!key) return
+    const T = intentSym = String(sym).trim().toUpperCase()
     const ms = Math.max(0, Number(delay) || 0)
     // ⭐⭐ (2026-12-16, the live-market sweep of 12-16: 58 of 97 late row clicks were the normal switch, their row's request
     // leaving at the click; the row's hover warm is due 120 ms after the pointer entered, the press came 60 ms after it and
@@ -3939,6 +3977,7 @@ export function createPrefetch(o = {}) {
     intentTimers.set(key, mine)
     mine.t = setTimer(() => {
       if (intentTimers.get(key) === mine) intentTimers.delete(key)
+      if (intentSym === T) liveAhead(T, tf, { lane: 'hover' })   // (never a row the pointer only crossed)
       tellSymbolWarmers([sym], tf, { priority: true })
       // the pointer rests on the row: its deep history from now too (a no-op off the lake), and its
       // whole depth joins the answer, so the click paints the whole chart at once
@@ -4431,7 +4470,7 @@ export function createPrefetch(o = {}) {
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, createNeighborHold, abortUrgentFamily, edgeWarmList,
-    releaseRefusedCopy, tailAhead, keepTails, tailWarmed,
+    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed,
     settledRows,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
@@ -4498,6 +4537,8 @@ export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf,
 export function deviceAhead(sym, tf, opts = {}) { return _f().deviceAhead(sym, tf, opts) }
 /** (2026-12-14) the switch's `since=` tail of a copy behind the clock, asked ahead of the switch (createPrefetch `tailAhead`) */
 export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, opts) }
+/** (2026-12-29) the chart a member is about to open on the live stream before the press (createPrefetch `liveAhead`) */
+export function liveAhead(sym, tf, opts = {}) { return _f().liveAhead(sym, tf, opts) }
 /** (2026-12-14) the shown symbol's other intraday timeframes' tails, kept current once per bucket roll (createPrefetch `keepTails`) */
 export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */

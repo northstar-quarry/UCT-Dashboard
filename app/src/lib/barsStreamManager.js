@@ -29,7 +29,7 @@
 
 import { registerRecoveryStream } from './recoveryRegistry'
 import { serverNow } from './serverClock'
-import { rebuildLeft, quickLeft, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
+import { rebuildLeft, quickLeft, REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS } from './streamRebuildDelay'
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 import { holdEdgeFresh } from './edgeEntitlement'
@@ -51,6 +51,8 @@ export const AHEAD_MAX_PAIRS = 4
 export const QUICK_MAX_EXTRA = 2
 /** A connection not open this long after it was asked is a server that does not answer: no quick one beside it. */
 export const QUICK_OPEN_MS = 1000
+/** How long a connection a regroup replaced may go on beside the new one (`_retire`). */
+export const RETIRE_MS = 1500
 // (review of #2721, the +6-8% bars requests) A rebuilt connection's open no longer asks a pair it CARRIED (one that had
 // delivered) to gap-backfill at once: its first frame decides. The same bucket as its last one before the rebuild proves
 // the stream covered the gap (no ask); a later bucket asks at that frame, from that last bar; no frame within
@@ -97,7 +99,7 @@ export const BARS_LIVE_STALE_MS = 120000       // engage: a bar within 2min = pu
 export const BARS_LIVE_DISENGAGE_MS = 150000
 
 let _nextId = 1
-const _subscribers = new Map()  // id -> { sym, tf, key, ahead, onBar, onReconnect, onStatus }
+const _subscribers = new Map()  // id -> { sym, tf, key, ahead, soon, early, onBar, onReconnect, onStatus }
 let _buckets = []               // [{ key, pairs:Set<string>, ahead:Set<string>, es, connected, retryDelay, reconnectTimer, lastMsg, lastEventId }]
 // 'SYM:TF' -> { everDelivered:boolean, lastBarAt:number, lastBarT:number, liveSince:number|null, rejoin?:boolean, rejoinT?:number }
 // `liveSince`: when the pair started delivering WITHOUT A BREAK (its first developing frame since the last break). A break
@@ -111,12 +113,15 @@ let _buckets = []               // [{ key, pairs:Set<string>, ahead:Set<string>,
 // later bucket breaks it (getStatus reports null until that first frame decides).
 const _keyState = new Map()
 let _lastResume = null          // the newest `event: resume` declaration, with its bucket key
+let _retiring = []                // the connections a regroup replaced that still deliver, oldest first (`_retire`)
 let _rebuildTimer = null
+let _regroupDue = false           // a change waits for its regroup (an early ask alone never causes one)
 let _lastActivityAt = -Infinity   // the last subscription change or reconnect (streamRebuildDelay.js)
 let _gathering = false            // the pending reconnect is a quiet pool's REBUILD_GATHER_MS wait
 let _timerAt = 0                  // when `_rebuildTimer` fires (Date.now ms)
 let _missAt = null                // when a chart asked for a pair no connection carries (ms): `_quick` is due from it (streamRebuildDelay.quickLeft)
 let _missShown = false            // ...and one such chart is on screen
+let _missEarly = false            // ...and one is not opened yet (`early`)
 let _quickAt = []                 // when the last quick connections opened (ms, oldest first)
 let _regroupAt = -Infinity        // when a chart on screen last regrouped a full pool ahead of the quiet (ms)
 let _frame = null                 // a due quick connection waits for the coming frame's paint: cancels that wait
@@ -306,22 +311,37 @@ function _notifyAllStatus() {
  * @param {{onBar?:(data)=>void, onReconnect?:(lastBarT)=>void, onStatus?:()=>void, session?:'rth'|'eth', soon?:boolean}} cbs
  *   session — the chart's session mode; only affects 60m (see _normSession)
  *   soon — a chart's own candle: a pair no connection carries does not wait for the pool to settle (`_quick`)
- * @returns {() => void} unsubscribe
+ *   early — (with soon) the chart a member is about to open, its name still being typed or its row under the pointer: asked at
+ *     once on a connection of its own, and the page's other pairs stay as they are. The unsubscribe's `opened()` says the
+ *     chart is open: from there it is subscribed like any other. Unsubscribed before that, its connection just closes.
+ * @returns {(() => void) & {opened: () => void}} unsubscribe
  */
-export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahead = false, soon = false } = {}) {
+export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahead = false, soon = false, early = false } = {}) {
   const id = _nextId++
-  _subscribers.set(id, { sym: String(sym).toUpperCase(), tf: String(tf), key: _pairKey(sym, tf, session), ahead: ahead === true, onBar, onReconnect, onStatus })
-  _scheduleRebuild()
-  if (soon && !ahead) _askSoon(_pairKey(sym, tf, session), false)
-  return () => {
-    const wasKey = _subscribers.get(id)?.key
-    _subscribers.delete(id)
+  const sub = { sym: String(sym).toUpperCase(), tf: String(tf), key: _pairKey(sym, tf, session), ahead: ahead === true, soon: soon === true,
+    early: early === true && soon === true && ahead !== true, onBar, onReconnect, onStatus }
+  _subscribers.set(id, sub)
+  if (!sub.early) _scheduleRebuild()
+  if (sub.soon && !sub.ahead) _askSoon(sub.key, false, sub.early)
+  const off = () => {
+    const there = _subscribers.delete(id)
+    const last = there && !_held().has(sub.key)
     // Prune per-key liveness when the LAST subscriber for a key leaves, so a later
     // resubscribe starts fresh (everDelivered=false) instead of instantly reporting
     // delivering on stale state, and _keyState can't grow unbounded (review #3).
-    if (wasKey && ![..._subscribers.values()].some(s => s.key === wasKey)) _keyState.delete(wasKey)
+    if (last) _keyState.delete(sub.key)
+    if (sub.early) {
+      if (last) { _closeIdle(); _keepWatch() }
+      if (!last || !_buckets.some(b => b.pairs.has(sub.key))) return   // (else it rides a connection others need: regrouped)
+    }
     _scheduleRebuild()
   }
+  off.opened = () => {
+    if (!sub.early || !_subscribers.has(id)) return
+    sub.early = false
+    _scheduleRebuild()
+  }
+  return off
 }
 
 /**
@@ -334,8 +354,7 @@ export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahea
 export function getStatus(sym, tf, session) {
   const key = _pairKey(sym, tf, session)
   if (_killed()) return { connected: false, healthy: false, delivering: false, liveSince: null }
-  // (a row ahead the server may have refused can sit on one connection and its chart's own pair on another: the chart's counts)
-  const bucket = _buckets.find(b => b.pairs.has(key) && !b.ahead.has(key)) || _buckets.find(b => b.pairs.has(key))
+  const bucket = _carrierOf(key)
   const connected = !!(bucket && bucket.connected)
   const healthy = connected && (Date.now() - bucket.lastMsg < BARS_WATCHDOG_MS)
   const ks = _keyState.get(key)
@@ -400,11 +419,14 @@ export function getLastResume() {
   return _lastResume
 }
 
-/** The pairs to stream: { pairs: the ordinary ones, sorted; ahead: the rows ahead no chart holds, oldest first, capped }. */
+const _held = () => new Set([..._subscribers.values()].map(s => s.key))
+
+/** The pairs to stream: { pairs: the ordinary ones, sorted; ahead: the rows ahead no chart holds, oldest first, capped }. An
+ *  early ask's pair with a connection of its own is not among them: it stays there. */
 function _union() {
   if (_killed()) return { pairs: [], ahead: [] }
   const set = new Set()
-  for (const sub of _subscribers.values()) if (!sub.ahead) set.add(sub.key)
+  for (const sub of _subscribers.values()) if (!sub.ahead && !(sub.early && _ownBucket(sub.key))) set.add(sub.key)
   const ahead = []
   for (const sub of _subscribers.values()) {
     if (sub.ahead && !set.has(sub.key) && !ahead.includes(sub.key) && ahead.length < AHEAD_MAX_PAIRS) ahead.push(sub.key)
@@ -414,6 +436,7 @@ function _union() {
 
 function _scheduleRebuild() {
   const t = Date.now()
+  _regroupDue = true
   // gather while a gather is pending, or on a quiet pool; otherwise the full debounce from this change
   _gathering = (!!_rebuildTimer && _gathering) || t - _lastActivityAt >= REBUILD_DEBOUNCE_MS
   _lastActivityAt = t
@@ -423,7 +446,8 @@ function _scheduleRebuild() {
 // deadline (a chart's own pair, `_askSoon`) re-arms it
 function _arm() {
   const t = Date.now()
-  const left = Math.min(rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS), _quickIn())
+  const left = Math.min(_regroupDue ? rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS) : Infinity, _quickIn())
+  if (left === Infinity) return
   if (_rebuildTimer) {
     if (_timerAt <= t + left) return
     clearTimeout(_rebuildTimer)
@@ -433,8 +457,10 @@ function _arm() {
 }
 function _rebuildDue() {
   _rebuildTimer = null
-  if (rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS) <= 0) { _rebuild(); return }
-  if (_quickIn() <= 0) {
+  if (_regroupDue && rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS) <= 0) { _rebuild(); return }
+  if (_quickIn() <= 0 && _missEarly && !_missShown) {
+    if (_quick()) { _rebuild(); return }   // (an early ask is no press: there is no switch for it to stand in the way of)
+  } else if (_quickIn() <= 0) {
     // ⛔ NEVER IN A PRESS'S OWN FRAME: on a slow computer the pixels of a press come 40-60 ms after it, later than the gather.
     // Due, it waits for the coming frame to be painted (utils/afterPaint: at once on a hidden page, MAX_WAIT_MS at most).
     let ran = false
@@ -447,8 +473,13 @@ function _rebuildDue() {
 
 // ── a chart's own pair, at once (streamRebuildDelay.js QUICK_*: why, and the bound) ──────────────────────────
 
-/** Does an open connection stream `key`? (A row ahead the server may have refused counts once it has delivered a frame.) */
-const _carried = (key) => _buckets.some(b => b.pairs.has(key) && (!b.ahead.has(key) || !!b.frameT?.has(key)))
+/** Does this connection stream `key`? (A row ahead the server may have refused counts once it has delivered a frame.) */
+const _carries = (b, key) => b.pairs.has(key) && (!b.ahead.has(key) || !!b.frameT?.has(key))
+const _carried = (key) => _buckets.some(b => _carries(b, key))
+/** ...and is it open? */
+const _open = (key) => _buckets.some(b => b.connected && _carries(b, key))
+/** The connection of its own that carries `key`, if any (`_quick`). */
+const _ownBucket = (key) => _buckets.find(b => b.extra && !b.reconnectTimer && b.pairs.has(key))
 
 /** Is a connection failing: waiting out its backoff, or not open QUICK_OPEN_MS after it was asked? */
 const _failing = (b) => !!b.reconnectTimer || (!b.connected && Date.now() - b.lastMsg > QUICK_OPEN_MS)
@@ -458,11 +489,13 @@ const _failing = (b) => !!b.reconnectTimer || (!b.connected && Date.now() - b.la
 const _quickIn = () => (_missAt == null || _frame || _gathering || _buckets.some(_failing) ? Infinity
   : quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : QUICK_MAX))
 
-function _askSoon(key, shown) {
+function _askSoon(key, shown, early = false) {
   if (_carried(key)) return
   // the first ask counts; but a press gathers its own board's charts, never on the tail of a hidden chart's wait
   if (_missAt == null || (shown && !_missShown)) _missAt = Date.now()
   if (shown) _missShown = true
+  // (the linked charts' early asks come in one task: nothing to gather)
+  if (early) { _missEarly = true; _missAt = Math.min(_missAt, Date.now() - REBUILD_GATHER_MS) }
   _arm()
 }
 
@@ -481,6 +514,7 @@ function _quick() {
   const shown = _missShown
   _missAt = null
   _missShown = false
+  _missEarly = false
   const union = _union()
   const missing = union.pairs.filter(k => !_carried(k))
   if (!missing.length) return false
@@ -489,13 +523,7 @@ function _quick() {
   // no room: the connections nobody holds a pair of any more (a typed prefix's, a row passed by) make some. With room they
   // stay until the regroup: a member who goes back to one finds its candle live
   if (_buckets.length + chunks.length > max) {
-    const held = new Set([..._subscribers.values()].map(s => s.key))
-    _buckets = _buckets.filter(b => {
-      if ([...b.pairs].some(k => held.has(k))) return true
-      _breakLive(b.pairs)
-      _teardownBucket(b)
-      return false
-    })
+    _closeIdle(true)
   }
   const full = _buckets.length + chunks.length > max
   // a hidden chart's waits for the quiet; so does a chart on screen when one regrouped the pool less than QUICK_WINDOW_MS ago
@@ -512,28 +540,108 @@ function _rebuild() {
   if (_rebuildTimer) { clearTimeout(_rebuildTimer); _rebuildTimer = null }
   if (_frame) { _frame(); _frame = null }   // the regroup carries what it was waiting for
   _lastActivityAt = Date.now()
+  _regroupDue = false
   _gathering = false
   _missAt = null
   _missShown = false
+  _missEarly = false
+  // the early asks' own connections stay beside the page's until their chart opens, or the ask is let go
+  const own = _killed() ? [] : [..._subscribers.values()].filter(s => s.early).map(s => _ownBucket(s.key))
   // (a quick connection whose first try failed is not kept: the regroup opens its own at once, as it always did)
   const next = _chunksOf(_union()).map(chunk => _buckets.find(b => b.key === _chunkKey(chunk) && !(b.extra && b.reconnectTimer)) || _openBucket(chunk))
   for (const b of next) b.extra = false
-  // (review of #2721, 1-A) a pair whose connection is torn down: carried on by a new connection, it notes the bucket of its
-  // last frame (decided by its first frame there: see _keyState); carried by none (it dropped off), its delivery breaks
-  const carried = new Set()
-  for (const b of next) for (const k of b.pairs) carried.add(k)
-  for (const stale of _buckets) {
-    if (next.includes(stale)) continue
-    for (const k of stale.pairs) {
-      const ks = _keyState.get(k)
-      if (!ks) continue
-      if (carried.has(k)) { ks.rejoin = true; ks.rejoinT = Number.isFinite(ks.lastBarT) ? ks.lastBarT : null } else { ks.liveSince = null; ks.rejoin = false }
-    }
-    _teardownBucket(stale)
-  }
+  for (const b of own) if (b && !next.includes(b)) next.push(b)
+  const replaced = _buckets.filter(b => !next.includes(b))
   _buckets = next
+  _retire(replaced)
   _keepWatch()
   _notifyAllStatus()
+}
+
+// ── the old connection goes on until the new one delivers (2026-12-29) ───────────────────────────────────────
+// A regroup closed the page's connections and opened the one that carries every pair, so ~0.4 s after each switch EVERY chart on
+// the page stood still for a connect and a first frame (100-250 ms on production; 0.5 s and more behind a slow answer), and an
+// early ask's connection would have been closed by the very switch it was made for. Now each connection a regroup replaces goes
+// on (`taken`: the pairs the new one delivers by now):
+//   * pair by pair: from the new connection's first frame that is as new as any the page has, the old one's running candle no
+//     longer counts; a CLOSED candle still under way on it does;
+//   * until nobody needs it, RETIRE_MS at most. Then a pair the new one has not delivered is where every pair of a regroup used
+//     to be: its first frame there decides whether the page missed one (`rejoin`, see _keyState);
+//   * never on HTTP/1 (six connections a site), nor with `soon` switched off (data/barStore/liveSoonSwitch.js): then a
+//     regroup is what it always was.
+function _retire(replaced) {
+  const may = _maxExtra() > 0 && !_killed() && [..._subscribers.values()].some(s => s.soon)
+  const held = _held()
+  const on = new Set()                          // the pairs an older connection goes on delivering
+  const old = [..._retiring, ...replaced]
+  const end = []
+  _retiring = []
+  for (const b of old.reverse()) {              // the newest first: one for each pair is enough
+    const mine = [...b.pairs].filter(k => held.has(k) && !on.has(k) && !b.taken?.has(k) && !_open(k))
+    if (!may || !mine.length || _failing(b)) { end.push(b); continue }
+    if (b.connected) for (const k of mine) on.add(k)
+    if (!b.taken) { b.taken = new Set(); b.retireTimer = setTimeout(() => _endRetired(b), RETIRE_MS) }
+    _retiring.unshift(b)
+  }
+  for (const b of end) _close(b)
+}
+
+/** `b`, a connection a regroup replaced, closes. (review of #2721, 1-A) A pair of it no open connection carries: with a new
+ *  connection on its way it notes the bucket of its last frame (its first frame there decides: see _keyState); carried by
+ *  none (it dropped off), its delivery breaks. */
+function _close(b) {
+  clearTimeout(b.retireTimer)
+  _retiring = _retiring.filter(x => x !== b)
+  _teardownBucket(b)
+  const all = [..._buckets, ..._retiring]
+  for (const k of b.pairs) {
+    const ks = _keyState.get(k)
+    if (!ks || b.taken?.has(k) || _open(k) || _retiring.some(x => x.connected && x.pairs.has(k))) continue
+    if (all.some(x => x.pairs.has(k))) { ks.rejoin = true; ks.rejoinT = Number.isFinite(ks.lastBarT) ? ks.lastBarT : null } else { ks.liveSince = null; ks.rejoin = false }
+  }
+}
+/** ...on its own (its time is up, or it failed): its charts look at their stream again. */
+function _endRetired(b) {
+  _close(b)
+  notifySoon(b, () => { for (const sub of _subscribers.values()) if (b.pairs.has(sub.key)) _notifyStatus(sub) })
+}
+/** The older connections nobody needs any more close: every pair somebody holds is delivered by a newer one, or was never
+ *  delivered by this one and is on an open one. */
+function _dropRetired() {
+  const held = _held()
+  for (const b of [..._retiring]) if (![...b.pairs].some(k => held.has(k) && !b.taken.has(k) && (b.frameT?.has(k) || !_open(k)))) _close(b)
+}
+
+/** The page's own connection delivered a frame of `key` (its bucket start `t`): from one as new as any the page has, it is the
+ *  one that counts. Returns the bucket the page held when a roll fell in between (the caller asks for the gap), else null. */
+function _takeOver(key, t, ks) {
+  const had = Number.isFinite(ks.lastBarT) ? ks.lastBarT : null
+  if (t == null || (had != null && t < had)) return null     // a closed candle sent again, or a straggler
+  let over = false
+  for (const b of _retiring) if (b.pairs.has(key) && !b.taken.has(key)) { b.taken.add(key); over = true }
+  if (!over) return null
+  _dropRetired()
+  if (had == null || t === had || ks.rejoin) return null
+  ks.liveSince = null
+  return had
+}
+
+/** The connection whose word counts for `key`: a chart's own pair's before a row ahead's (the server may have refused that one);
+ *  while it is not open yet, an older one that goes on. */
+function _carrierOf(key) {
+  const own = _buckets.find(b => b.pairs.has(key) && !b.ahead.has(key)) || _buckets.find(b => b.pairs.has(key))
+  return (!own?.connected && _retiring.find(b => b.connected && b.pairs.has(key))) || own
+}
+
+/** The connections nobody holds a pair of any more close: the quick ones, or `every` one. */
+function _closeIdle(every = false) {
+  const held = _held()
+  _buckets = _buckets.filter(b => {
+    if ((!every && !b.extra) || [...b.pairs].some(k => held.has(k))) return true
+    _breakLive(b.pairs)
+    _teardownBucket(b)
+    return false
+  })
 }
 
 /** The connections a set of pairs takes: per session (the server takes it per connection), 50 pairs each. */
@@ -622,7 +730,9 @@ function _connectBucket(bucket) {
     for (const sub of _subscribers.values()) {
       if (!bucket.pairs.has(sub.key)) continue
       const ks = _keyState.get(sub.key)
-      if (ks && ks.rejoin && Number.isFinite(ks.rejoinT)) {
+      if (_retiring.some(b => b !== bucket && b.connected && b.pairs.has(sub.key))) {
+        // (`_retire`) an older connection went on delivering it: nothing was missed
+      } else if (ks && ks.rejoin && Number.isFinite(ks.rejoinT)) {
         if (!_rejoinKick.has(sub.key)) {
           const key = sub.key
           _rejoinKick.set(key, { t: ks.rejoinT, timer: setTimeout(() => _settleRejoinKick(key, true), REJOIN_KICK_MS) })
@@ -630,6 +740,7 @@ function _connectBucket(bucket) {
       } else if (sub.onReconnect) { try { sub.onReconnect(ks ? ks.lastBarT : null, ...(lost ? [true] : [])) } catch { /* ignore */ } }
       _notifyStatus(sub)
     }
+    if (_retiring.length) _dropRetired()
   }
 
   es.addEventListener('bar', (event) => {
@@ -644,6 +755,8 @@ function _connectBucket(bucket) {
       // and stays a finite number for every reader downstream)
       const _ft = data.bar && Number.isFinite(data.bar.t) ? data.bar.t : Number.MAX_SAFE_INTEGER
       if (bucket.frameT && !(bucket.frameT.get(key) >= _ft)) bucket.frameT.set(key, _ft)
+      // (`_retire`) an older connection: a pair nobody holds is nobody's, and one the new connection delivers counts closed candles only
+      if (bucket.taken && (!_held().has(key) || (bucket.taken.has(key) && data.bar?.final !== true))) return
       // Per-key delivery state (drives `delivering`).
       const wasDelivering = !!_keyState.get(key)?.everDelivered
       const ks = _keyState.get(key) || {}
@@ -661,6 +774,7 @@ function _connectBucket(bucket) {
       // straggler (reordered delivery) — drop it so no consumer is moved backwards. An
       // older-t FINAL frame is an authoritative correction and is dispatched.
       const _t = data.bar && Number.isFinite(data.bar.t) ? data.bar.t : null
+      const _rolled = !bucket.taken && _retiring.length ? _takeOver(key, _t, ks) : null
       if (_t != null && Number.isFinite(ks.lastBarT) && _t < ks.lastBarT && data.bar.final !== true) {
         _keyState.set(key, ks)
         if (!wasDelivering) _notifyStatusForKey(key)
@@ -682,6 +796,7 @@ function _connectBucket(bucket) {
       if (_developingFrame && !Number.isFinite(ks.liveSince)) ks.liveSince = serverNow()
       _keyState.set(key, ks)
       if (_rejoinAsk != null) _settleRejoinKick(key, _rejoinAsk)
+      if (_rolled != null) _askGapBackfill(key, _rolled)
       // KEYED dispatch (see _offerDeveloping): the first developing frame of a burst at once, the rest
       // coalesced to one per animation frame, backed off by long tasks. A bucket BOUNDARY flushes the
       // PRIOR bucket's pending bar immediately so no close is coalesced away. Only subscribers for
@@ -747,6 +862,7 @@ function _connectBucket(bucket) {
     // (2026-11-29) the document is being replaced (lib/pageUnloading.js): the detach's abort, not a network error
     if (isPageUnloading()) return
     if (bucket.es !== es) return  // a rebuild/watchdog already replaced this connection
+    if (bucket.taken) { _endRetired(bucket); return }   // (an older one that went on: the new one is on its way)
     try { es.close() } catch { /* ignore */ }
     bucket.es = null
     bucket.connected = false
@@ -801,6 +917,7 @@ if (typeof document !== 'undefined') {
 
 /** Tear down and reopen every connection now, with the backoff reset. */
 export function reconnectNow() {
+  for (const b of [..._retiring]) _close(b)
   for (const bucket of _buckets) {
     _teardownBucket(bucket)
     bucket.lost = true
@@ -823,9 +940,11 @@ registerRecoveryStream({ name: 'bars', reconnectNow, isConnected })
 export function _resetForTests() {
   if (_rebuildTimer) { clearTimeout(_rebuildTimer); _rebuildTimer = null }
   _lastActivityAt = -Infinity
+  _regroupDue = false
   _gathering = false
   _missAt = null
   _missShown = false
+  _missEarly = false
   _quickAt = []
   _regroupAt = -Infinity
   if (_frame) { _frame(); _frame = null }
@@ -838,6 +957,8 @@ export function _resetForTests() {
   _lastLongTaskAt = -Infinity
   for (const p of _rejoinKick.values()) clearTimeout(p.timer)
   _rejoinKick.clear()
+  for (const b of _retiring) { clearTimeout(b.retireTimer); _teardownBucket(b) }
+  _retiring = []
   for (const b of _buckets) _teardownBucket(b)
   _buckets = []
   _subscribers.clear()
@@ -847,6 +968,7 @@ export function _resetForTests() {
 }
 
 export function _getBuckets() { return _buckets }
+export function _getRetiring() { return _retiring }
 export function _flushRebuild() { if (_rebuildTimer) { clearTimeout(_rebuildTimer); _rebuildTimer = null } _rebuild() }
 // Test hook: dispatch every developing bar still waiting for its frame right now.
 export function _flushBars() { _flushPendingBars() }

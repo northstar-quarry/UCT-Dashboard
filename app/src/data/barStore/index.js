@@ -76,6 +76,7 @@ export function createBarStore(o = {}) {
   /** key → { n, stop } for the rows ahead riding the push stream (`watchLive`), at most NEIGHBOR_LIVE_MAX_KEYS */
   const watched = new Map()
   const kept = new Map()      // (P2) key -> { n, stop }: the habitual next timeframes' keeps (keepKey)
+  const early = new Set()     // the releases of the charts about to open (`watchEarly`)
   // the history lake (per-browser switch until its edge route is live; historyFeed.js)
   // (2026-12-22) ...behind the series-start floor: no lake row keyed before a reused ticker's stated start leaves the feed
   // (seriesStart.js `withSeriesFloor`; a symbol with no statement reads the feed's own answer, untouched)
@@ -441,8 +442,28 @@ export function createBarStore(o = {}) {
         wl.stop()
       }
     },
+    /**
+     * ⭐ (2026-12-29) THE CHART A MEMBER IS ABOUT TO OPEN (prefetch `liveAhead`: its name still being typed, its row under the
+     * pointer) is on the live stream already, so the press finds its current candle (liveFeed `early`: its push frames only;
+     * no request, no polling, nothing painted). A copy the store holds stays held meanwhile; none is made. Returns the release.
+     * With the push feed or its switch off (liveFeed `earlyOn`): nothing, a no-op release.
+     */
+    watchEarly(key, { session = 'rth' } = {}) {
+      if (!key || !live.earlyOn?.()) return () => {}
+      const held = registry.has(key)
+      if (held) registry.acquire(key)
+      const off = live.attach(key, { session, early: true })
+      const stop = () => {
+        if (!early.delete(stop)) return
+        try { off() } catch { /* ignore */ }
+        if (held) registry.release(key, { soon: true })
+      }
+      early.add(stop)
+      return stop
+    },
     flush: () => persist.flush(),
     dispose() {
+      for (const stop of [...early]) stop()
       for (const wl of [...watched.values()]) wl.stop()
       watched.clear()
       for (const kp of [...kept.values()]) kp.stop()

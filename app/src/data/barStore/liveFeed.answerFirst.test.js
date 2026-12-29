@@ -20,6 +20,9 @@
 //   B9  (red first) a hidden chart waits for its answer however long it takes; shown before it, ANSWER_FIRST_MS from then
 //   B10 the switch off (liveSoonSwitch): nothing waits, exactly as before this change
 //   B11 (red first) refused for a new history, in single steps; B12 (red first) a press on a hidden chart: 1 s from the press
+// ...and a chart on the live stream before the press (prefetch.liveAhead / tailAhead: its name still being typed):
+//   E1  (red first) the press finds the running candle: it is there with the answer's first look, no connect to wait for
+//   E2  random times, timeframes, sessions, leads, answers: never a hole, never a wrong closed candle, from the first letter on
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -151,7 +154,7 @@ afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers
 
 /** `sym` was read at `visited`; at `now` a hidden chart takes it again on a busy pool (its last letter was typed), the answer
  *  takes `tail` ms. `look(ms)` is called every 10 ms until the answer, and `at(ms)` runs on. */
-async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {}, modeFor, before = () => {} }) {
+async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {}, modeFor, before = () => {}, ahead = 0, ask = 'liveAhead', aheadTail = Infinity }) {
   const sym = name(), other = name()
   vi.setSystemTime(visited)
   Stream.rtt = rtt
@@ -163,6 +166,10 @@ async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false,
   const held = w.store.peek(key).developing?.t
   vi.setSystemTime(now); before(); await w.serve(1500)
   pool.subscribe('ZZ', '5', {})(); await tick(60)              // the pool has just been busy, as it is on every board
+  if (ahead) {                                                 // (`ask`: its name is being typed, `ahead` ms before the chart takes it)
+    w.pf[ask](sym, tf, { showExtended: extended, lane: 'typed' })
+    for (let t = 0; t < ahead; t += 10) { if (t === aheadTail) await w.answer(); look(w, key, sym, t - ahead); await tick(10) }
+  }
   const t0 = Date.now()
   const off = w.store.subscribe(key, () => {}, { hidden: true, session: w.session })
   const ms = () => Date.now() - t0
@@ -276,6 +283,67 @@ describe('A a chart taken again: its answer first, then its later candles', () =
     expect(bad.slice(0, 3)).toEqual([])
     expect(early, 'NON-VACUITY: the stream came first').toBeGreaterThan(15)
     expect(late).toBeGreaterThan(0)
+  }, 60_000)
+})
+
+describe('E a chart on the live stream before the press', () => {
+  it('E1 (red first) the running candle moves from the first moment: there is no connect to wait for', async () => {
+    const first = async (ahead) => {
+      let moved = null
+      const g = await takenAgain({ tf: '5', visited: at(10, 5, 20), now: at(10, 7, 0), tail: 400, ahead, look: (w, key, _s, ms) => {
+        if (moved == null && ms >= 0 && w.store.peek(key).developing?.src === 'push') moved = ms
+      } })
+      expect(faults(g.w, g.key, '5')).toMatchObject({ missing: [], wrong: [], lacks: [] })
+      g.end(); pool._resetForTests()
+      return moved
+    }
+    expect(await first(0), 'NON-VACUITY: without it there is').toBeGreaterThan(100)
+    expect(await first(250)).toBe(0)
+  })
+
+  it('E1b (red first) on 1m, a copy a minute old and its tail asked with the name: whole and moving at the press itself', async () => {
+    const atPress = async (o) => {
+      let seen = null
+      const g = await takenAgain({ tf: '1', visited: at(10, 3, 40), now: at(10, 4, 30), tail: 60, ...o, look: (w, key, sym, ms) => {
+        if (ms === 0) seen = { ...faults(w, key, '1'), running: w.store.peek(key).developing?.t === Math.floor(secs() / 60) * 60, src: w.store.peek(key).developing?.src, shows: !!w.pf.peekDisplayable(sym, '1') }
+      } })
+      g.end(); pool._resetForTests()
+      return seen
+    }
+    expect(await atPress({}), 'NON-VACUITY: without it there is nothing to show yet').toMatchObject({ running: false, shows: false })
+    expect(await atPress({ ahead: 300, ask: 'tailAhead', aheadTail: 200 })).toMatchObject({ missing: [], wrong: [], lacks: [], running: true, src: 'push', shows: true })
+  })
+
+  it('E2 random times, leads, answers: never a hole, never a wrong closed candle, from the first letter on', async () => {
+    let seed = 20261230
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+    const pick = (a) => a[Math.floor(rnd() * a.length)]
+    const bad = []
+    let before = 0
+    for (let i = 0; i < 60; i++) {
+      const extended = rnd() < 0.5
+      const tf = pick(['1', '1', '5', '5', '15', '30', '60'])
+      const now = at(extended ? 10 + Math.floor(rnd() * 9) : 10 + Math.floor(rnd() * 5), Math.floor(rnd() * 60), pick([Math.floor(rnd() * 60), 57, 58, 59]))
+      const visited = Math.max(at(9, 36), now - pick([20, 70, 200, 900, 2700, 9000]) * 1000)
+      const ahead = 10 + Math.floor(rnd() * 300) * 10
+      const o = { tf, extended, now, visited, tail: 40 + Math.floor(rnd() * 120) * 10, rtt: 40 + Math.floor(rnd() * 200), ahead, ask: pick(['liveAhead', 'tailAhead']), aheadTail: pick([Infinity, 100, 300, 900]) }
+      const tell = (f, more) => bad.push(JSON.stringify({ i, ...o, now: hhmm(now / 1000), visited: hhmm(visited / 1000), ...more, ...f }))
+      const g = await takenAgain({ ...o, look: (w, key, sym, ms) => {
+        const f = faults(w, key, tf)
+        if (f.missing.length || f.wrong.length) tell(f, { ms })
+        else if (f.lacks.length && !(extended && tf === '60') && w.pf.peekDisplayable(sym, tf)) tell(f, { ms, displayable: true })
+        if (ms === 0 && Stream.all.some((e) => !e.closed && e.url.includes(`${sym}:${tf}`))) before++
+      } })
+      const f = faults(g.w, g.key, tf)
+      if (f.missing.length || f.wrong.length || f.lacks.length) tell(f, { with: 'the answer' })
+      await g.w.serve(700)                                     // through the regroup that comes with the quiet
+      const f2 = faults(g.w, g.key, tf)
+      if (f2.missing.length || f2.wrong.length) tell(f2, { after: 700 })
+      g.end(); pool._resetForTests()
+      if (bad.length > 5) break
+    }
+    expect(bad.slice(0, 3)).toEqual([])
+    expect(before, 'NON-VACUITY: on the stream before the chart took it').toBeGreaterThan(40)
   }, 60_000)
 })
 
