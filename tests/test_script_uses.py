@@ -325,3 +325,38 @@ def test_the_route_answers_the_members_own_copies(store):
     assert got["refused"] == [] and got["uses"][0]["tree"] == SMA3
     assert router.resolve_program_uses(router._UsesResolveBody(uses=[{"alias": "x", "name": "Nope"}]),
                                        user={"id": USER})["uses"] == []
+
+
+# ─── S8 the list the Code tab shows: every saved indicator, usable or why not, from the check itself ─────────────────
+
+def test_the_list_says_which_saved_indicators_a_program_can_use_and_why_not(store):
+    ud.save(USER, GAP, formula(GAP, "Versus SPY", {"type": "op", "name": "/", "args": [
+        CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]}]}))
+    ud.save(USER, PROG, program(source="indicator({ outputs: { gap: {}, avg: {} }, compute(bar) { return { gap: 1, avg: 1 } } })"))
+    got = du.usable_for_script(USER)
+    assert [(e["name"], e["usable"]) for e in got] == [("Slow average", True), ("Above my average", False), ("Versus SPY", False)]
+    by = {e["name"]: e for e in got}
+    assert by["Slow average"] == {"def_id": SLOW, "name": "Slow average", "version": 1, "usable": True, "why": None}
+    assert "only a formula's output can be used" in by["Above my average"]["why"]
+    assert by["Versus SPY"]["why"].startswith("Versus SPY reads SPY, another symbol or a UCT data series")
+    assert all("tree" not in e for e in got)
+
+
+def test_the_list_is_the_checks_own_answer_name_by_name(store):
+    """ONE AUTHORITY: whatever the check answers for a name alone is what the list says of it."""
+    ud.save(USER, GAP, formula(GAP, "slow average", SMA5))                  # now two share the name
+    ud.save(USER, "u_5100aa000003", formula("u_5100aa000003", "Fast", SMA5))
+    for entry in du.usable_for_script(USER):
+        alone = du.resolve_for_script(USER, [{"alias": "a", "name": entry["name"]}])
+        assert entry["usable"] is bool(alone["uses"]), entry
+        assert entry["why"] == (alone["refused"][0]["sentence"] if alone["refused"] else None), entry
+    by = {e["def_id"]: e for e in du.usable_for_script(USER)}
+    assert by["u_5100aa000003"]["usable"] is True
+    assert by[SLOW]["usable"] is False and "rename one" in by[SLOW]["why"] and "rename one" in by[GAP]["why"]
+
+
+def test_the_list_is_the_members_own_and_empty_without_any(store):
+    assert du.usable_for_script(OTHER) == []
+    from api.routers import user_definitions as router
+    assert router.usable_program_uses(user={"id": USER}) == {"indicators": du.usable_for_script(USER)}
+    assert [e["name"] for e in router.usable_program_uses(user={"id": USER})["indicators"]] == ["Slow average"]

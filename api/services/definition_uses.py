@@ -302,6 +302,33 @@ def resolve_for_script(user_id: Any, asked: Any, *, rows: Optional[List[Mapping[
     return {"uses": [] if refused else uses, "refused": refused}
 
 
+def usable_for_script(user_id: Any, *, rows: Optional[List[Mapping[str, Any]]] = None) -> List[dict]:
+    """⭐⭐ (2026-12-29) EVERY SAVED INDICATOR OF THE MEMBER, WITH WHETHER A PROGRAM CAN USE IT, for the Code tab's list.
+
+    ``[{def_id, name, version, usable, why}]``, the usable ones first, by name. ⛔ ONE AUTHORITY: each answer IS
+    `resolve_for_script`'s for that name alone, so the list can never offer an indicator the check then refuses, nor
+    withhold one it would take; ``why`` is the check's own sentence. Nothing is saved and no tree leaves here."""
+    from api.services import user_definitions as svc
+    rows = list(rows if rows is not None else svc.list_for_user(user_id))
+    out: List[dict] = []
+    for row in rows:
+        name = _name_of(row).strip()
+        try:
+            got = resolve_for_script(user_id, [{"alias": "a", "name": name}], rows=rows)
+            why = got["refused"][0]["sentence"] if got["refused"] else None
+            usable = bool(got["uses"]) and not got["refused"]
+        except Exception:  # noqa: BLE001 - a row that cannot be read is listed as not usable, never a failed list
+            usable, why = False, f"{name} could not be read"
+        try:
+            version = int(row.get("version"))
+        except (TypeError, ValueError):
+            version = 0
+        out.append({"def_id": str(row.get("def_id")), "name": name, "version": version, "usable": usable,
+                    "why": None if usable else (why or f"{name} cannot be used inside a program")})
+    out.sort(key=lambda e: (not e["usable"], e["name"].casefold(), e["def_id"]))
+    return out
+
+
 def check_script_uses(definition: Mapping[str, Any]) -> None:
     """A program's ``compute.uses`` is well formed: RAISES ``ValueError`` by name (the store's check, on every save).
 
