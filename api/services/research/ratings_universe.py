@@ -16,8 +16,8 @@ Cost discipline (this is the whole point):
 - **A read that failed never erases a figure** (2026-12-29). A refused request still left the price legs, so the row was
   stored with every company figure blank and marked fresh for 6 days. Yahoo refused the last 156 of the 2,500 tickers
   due that night, and the same ones each time they came due: Oracle, Palo Alto, Okta, Occidental and nearly every other
-  company from NW to PC showed no growth, no forward P/E and no rating built on them. Now the held figures stay and the
-  ticker is due again the next night; while Yahoo has us paused the run waits, then asks the same one again.
+  company from NW to PC showed no growth, no forward P/E and no rating built on them. Now the held figures stay (for
+  ``KEEP_FOR``) and the ticker is due again the next night; while Yahoo has us paused the run waits, then asks again.
 - **The two price legs are re-read for EVERY stored ticker each night** (2026-12-24). They came along
   with the company figures, so about once in 6 days: MSFT was scored on Dec 23 with its Dec 17 prices
   (58 on the Screener, 69 on its own card) and ranked against stocks read on other days. Local bars
@@ -53,6 +53,8 @@ FETCH_TIMEOUT = float(os.environ.get("RATINGS_PERCENTILE_FETCH_TIMEOUT", "12"))
 PATIENCE_S = float(os.environ.get("RATINGS_PERCENTILE_PATIENCE", str(12 * 60)))
 # A stored row without one statement figure is asked about again after this long (a night), behind the tickers due by age.
 BLANK_TTL = float(os.environ.get("RATINGS_PERCENTILE_BLANK_TTL", str(20 * 3600)))
+# How long figures are held for a company whose reads keep failing: a renamed or delisted one must not keep them for good.
+KEEP_FOR = float(os.environ.get("RATINGS_PERCENTILE_KEEP_FOR", str(30 * 86400)))
 # distributions older than this are considered stale (drives startup catch-up)
 STALE_AFTER = float(os.environ.get("RATINGS_PERCENTILE_STALE_AFTER", str(36 * 3600)))  # 36h
 
@@ -201,7 +203,7 @@ def run_percentile_refresh(max_per_run: int | None = None, force: bool = False) 
                 _logger.warning("ratings_universe: bulk pull failed, per-ticker fallback: %s", e)
                 bulk = {}
 
-        stored = set(ratings_db.stored_syms())
+        held = ratings_db.get_fresh_syms(KEEP_FOR)
         processed = kept = unread = 0
         waited = 0.0
         gathered: set[str] = set()
@@ -217,7 +219,7 @@ def run_percentile_refresh(max_per_run: int | None = None, force: bool = False) 
             if unread:                                    # out of patience: these stay due
                 _logger.warning("ratings_universe: Yahoo still refuses after %.0f s, %d tickers left for the next run", waited, unread)
                 break
-            if sym in stored and not _brought(m, ratings_db.COMPANY_COLUMNS if sym in blank else ratings_db.STATEMENT_COLUMNS):
+            if sym in held and not _brought(m, ratings_db.COMPANY_COLUMNS if sym in blank else ratings_db.STATEMENT_COLUMNS):
                 kept += 1                                 # what is held stays, its age too, so it is due again tomorrow
             elif _has_data(m):
                 ratings_db.upsert_metrics(sym, m)

@@ -209,6 +209,17 @@ def test_a_read_that_failed_keeps_the_held_figures_and_the_stock_stays_due(ru, m
     assert asked == ["ORCL"] and db.get_ticker_metrics("ORCL")["rev_growth"] == 15.0
 
 
+def test_figures_nobody_can_confirm_leave_after_a_month(ru, monkeypatch):
+    """A company renamed or delisted: Yahoo knows nothing under its old name, and last year's growth must not stay."""
+    db = ru.ratings_db
+    for sym, days in (("GONE", 31), ("BUSY", 29)):
+        db.upsert_metrics(sym, HELD); _age(db, sym, days * 86400)
+    out, asked = _night(ru, monkeypatch, ["BUSY", "GONE"], lambda s: {"error": "no fundamentals available"})
+    assert asked == ["BUSY", "GONE"] and (out["kept"], out["processed"]) == (1, 1)
+    assert db.get_ticker_metrics("BUSY")["rev_growth"] == 11.0 and db.get_ticker_metrics("GONE")["rev_growth"] is None
+    assert db.blank_syms() == {"GONE"}
+
+
 def test_the_run_waits_a_pause_out_and_asks_the_refused_stock_again(ru, monkeypatch, pauses):
     db, naps, refuse = ru.ratings_db, [], ["BBB"]
     for sym in ("AAA", "BBB", "CCC"):
