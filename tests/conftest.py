@@ -494,6 +494,15 @@ def _no_live_grouped_daily_read(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_screener_list(monkeypatch):
+    """The Screener's night begins with the vendor's list of every US listing and five days of the whole market, written to
+    the volume (`screener_universe.renew`). Refused for every test that runs one of its jobs; the tests of `renew` itself
+    hold the real one."""
+    from api.services.screener import screener_universe
+    monkeypatch.setattr(screener_universe, "renew", lambda: {"ok": False, "reason": "no vendor read in tests", "renewed": False})
+
+
+@pytest.fixture(autouse=True)
 def _own_daily_bars_cannot_answer(monkeypatch):
     """The earnings run-up and past-moves helpers read our own daily bars first
     and Yahoo only when those cannot answer. Off for every test (the read

@@ -24,7 +24,7 @@ vi.mock('lightweight-charts', () => {
     getPane: () => (isVolume
       ? (S.volPane == null ? null : { paneIndex: () => S.volPane, getHeight: () => S.paneHeights[S.volPane] || 0, setStretchFactor: () => {}, getSeries: () => [] })
       : { paneIndex: () => 0, getHeight: () => S.paneHeights[0], setStretchFactor: () => {}, getSeries: () => [] }),
-    priceScale: () => ({ applyOptions: () => {} }),
+    priceScale: () => ({ applyOptions: () => {}, width: () => S.axisW }),
     createPriceLine: () => ({}), removePriceLine: () => {}, setMarkers: () => {},
     attachPrimitive: () => {}, detachPrimitive: () => {}, priceToCoordinate: () => 0, coordinateToPrice: () => 0,
     priceFormatter: () => ({ format: (v) => String(v) }), data: () => [], moveToPane: () => {},
@@ -83,6 +83,7 @@ const rangeBar = () => {
   return b ? b.parentElement : null
 }
 const mount = () => render(<StockChart sym="ENPH" tf="D" barsOverride={bars} showRangeSelector volumeSeparatePane />)
+const toolbars = () => [...document.querySelectorAll('[data-chrome="chart-tools"]')]
 
 // jsdom lays nothing out, so every clientHeight is 0 and the sampler (which places nothing on a
 // zero-height chart) would never run its placement branch: give elements a height.
@@ -371,7 +372,47 @@ describe('the price-scale width is published for the hub range bar cap', () => {
   it('(red first) the wrapper does not carry it: a new width restyles two small subtrees, not the whole chart', async () => {
     const { container } = mount()
     await vi.waitFor(() => expect(rangeBar()?.style.getPropertyValue('--price-axis-w')).toBe('76px'), { timeout: 5000 })
+    await vi.waitFor(() => expect(toolbars().map((el) => el.style.getPropertyValue('--price-axis-w'))).toEqual(['76px']), { timeout: 5000 })
     expect(container.firstElementChild.style.getPropertyValue('--price-axis-w')).toBe('')
+    // ...nor does anything else above a reader: the bar, the toggle, the chart's More door and the toolbar each carry their own
+    const carriers = [...container.querySelectorAll('*')].filter((el) => el.style?.getPropertyValue('--price-axis-w'))
+    expect(carriers).toEqual(expect.arrayContaining([rangeBar(), container.querySelector('[aria-label="Price scale"]'), ...toolbars()]))
+    expect(carriers.filter((el) => carriers.some((other) => other !== el && el.contains(other)))).toEqual([])
+  })
+
+  // (2026-12-29) the drawing toolbar ends at the measured price scale (12-27) by the width written on ITSELF
+  it('(red first) the drawing toolbar carries the width of the candles\' price scale, and follows it', async () => {
+    const { container } = mount()
+    await vi.waitFor(() => expect(toolbars().map((el) => el.style.getPropertyValue('--price-axis-w'))).toEqual(['76px']), { timeout: 5000 })
+    S.axisW = 93
+    act(() => { container.querySelector('[data-chrome="chart-tools"]').parentElement.querySelector('div').dispatchEvent(new Event('pointermove', { bubbles: true })); window.dispatchEvent(new Event('resize')) })
+    await frames(3)
+    expect(toolbars().map((el) => el.style.getPropertyValue('--price-axis-w'))).toEqual(['93px'])
+  })
+
+  it('a toolbar that mounts after the width is known takes it at mount (its ref), as it inherited it before', async () => {
+    const ui = (tools) => <StockChart sym="ENPH" tf="D" barsOverride={bars} showRangeSelector volumeSeparatePane showDrawingTools={tools} />
+    const { rerender } = render(ui(true))
+    await vi.waitFor(() => expect(toolbars().map((el) => el.style.getPropertyValue('--price-axis-w'))).toEqual(['76px']), { timeout: 5000 })
+    rerender(ui(false))
+    expect(toolbars()).toEqual([])
+    rerender(ui(true))
+    expect(toolbars().map((el) => el.style.getPropertyValue('--price-axis-w')), 'the first commit drew it at its CSS fallback').toEqual(['76px'])
+  })
+
+  it('every toolbar StockChart mounts is told to it, and a new width is not inherited by the buttons inside', () => {
+    const src = readFileSync(join(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    const mounts = src.match(/<ChartToolbar\b[^>]*?>?/g) || []
+    expect(mounts.length).toBeGreaterThan(0)
+    expect((src.match(/rootRef=\{toolbarRootRef\}/g) || []).length).toBe(mounts.length)
+    const css = readFileSync(join(process.cwd(), 'src/components/chart/ChartToolbar.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const reg = /@property --price-axis-w\s*\{([^}]*)\}/.exec(css)
+    expect(reg, 'the width is registered').toBeTruthy()
+    expect(reg[1]).toMatch(/inherits:\s*false/)
+    // a registered `initial-value` would replace every reader's own fallback
+    expect(reg[1]).not.toMatch(/initial-value/)
+    const readers = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[2].includes('var(--price-axis-w')).map((m) => m[1].trim())
+    expect(readers).toEqual(['.toolbar', '.toolbar'])
   })
 
   // Every element that reads --price-axis-w must be one StockChart writes it ON (applyPriceAxisW), never one that would

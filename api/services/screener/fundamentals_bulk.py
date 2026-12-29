@@ -313,6 +313,7 @@ import logging
 import math
 import os
 import time
+from datetime import date, timedelta
 from typing import NamedTuple
 
 from . import listed_share
@@ -963,6 +964,31 @@ def _dollar_rates(failures: dict) -> dict:
             **{pair[3:]: 1.0 / price for pair, price in pairs.items() if pair.startswith("USD")}}
 
 
+def _one_time_payouts(failures: dict) -> dict:
+    """{TICKER as FMP writes it: (dollars a share, oldest first)}: what companies paid in the last twelve months and called
+    special, per share as shares are counted today. Never raises: without it a dividend yield is FMP's, as it was."""
+    from api.services import reference_corp_actions as rca
+
+    first, last = (date.today() - timedelta(days=365)).isoformat(), date.today().isoformat()
+    try:
+        paid = rca.fetch_market_dividends_strict(first, last, kind="SC")
+        splits = rca.fetch_confirmed_splits_strict(first, last) if paid else []
+    except Exception as exc:                                   # noqa: BLE001
+        _note(failures, "one_time_payouts", exc)
+        log.warning("[screener] one-time payouts unreadable: %s; a yield counts them tonight", type(exc).__name__)
+        return {}
+    out: dict = {}
+    for one in sorted(paid, key=lambda one: one["ex_dividend_date"]):
+        amount = _num(one["cash_amount"]) if one["currency"] == "USD" else None
+        if amount and amount > 0:
+            for s in splits:                                   # Piper Sandler's $5 is $1.25 since it split 4 for 1
+                if s["ticker"] == one["ticker"] and s["execution_date"] > one["ex_dividend_date"]:
+                    amount /= rca.split_ratio(s["split_from"], s["split_to"]) or 1.0
+            sym = one["ticker"].replace(".", "-")
+            out[sym] = (*out.get(sym, ()), amount)
+    return out
+
+
 def _ask_by_name(held: dict, failures: dict) -> None:
     """The rows of the companies FMP calls "not actively trading", which its bulk files leave out (`listed_share` on whom
     that is): put under `listed_share.LATE` beside what the profile says, never into a column, until our price vouches.
@@ -1061,8 +1087,9 @@ def fetch_bulk(wanted, failures: dict | None = None, force: bool = False) -> dic
     _ask_by_name(held, failures)
     if out:
         currencies, rates = _reporting_currencies(wanted, failures), _dollar_rates(failures)
+        one_time = _one_time_payouts(failures)
         for sym, row in out.items():
-            row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates)
+            row[listed_share.CARRIER] = listed_share.carried(sym, held, currencies.get(sym), rates, one_time.get(sym, ()))
         out = {t: out[t.replace(".", "-")] for t in ours if t.replace(".", "-") in out}
 
     log.info("[screener] fmp bulk fundamentals: %s/%s universe symbols answered",

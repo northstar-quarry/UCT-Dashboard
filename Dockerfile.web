@@ -135,10 +135,8 @@ ARG VITE_PINE_STRATEGY_BROKER_ENABLED=1
 # (2026-12-28, the chart-speed sprint, press design A) unset = OFF; "1" = a press brings a drawn, stale hidden chart
 # current and swaps to it (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
 ARG VITE_PRESS_FRESHEN
-# ...and "1" = a swap whose shown chart is behind the store only in the stamps a server answer leaves catches it up after
-# the paint (the same file)
-ARG VITE_PRESS_LATE_CATCHUP
-# ...and "1" = a hidden chart a list row aimed fits its header when it draws the row, not at the click (the same file)
+# ...and a hidden chart a list row aimed fits its header when it draws the row, not at the click (the same file): ON IN
+# CODE since 2026-12-29, so unset = ON; "0" = off for every browser that has not set its own key
 ARG VITE_PRESS_EARLY_FIT
 # (2026-12-28, the dates lane) unset = OFF; "1" = a held daily, weekly or monthly switch is shown when the device's whole
 # copy lands, not at the hold's 400 ms timer (the same file)
@@ -180,7 +178,6 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PINE_STRATEGY_BROKER_ENABLED=$VITE_PINE_STRATEGY_BROKER_ENABLED \
     VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
     VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
-    VITE_PRESS_LATE_CATCHUP=$VITE_PRESS_LATE_CATCHUP \
     VITE_PRESS_WHOLE_COPY=$VITE_PRESS_WHOLE_COPY \
     VITE_REACT_PROFILING=$VITE_REACT_PROFILING \
     VITE_REALTIME_BARS=$VITE_REALTIME_BARS \

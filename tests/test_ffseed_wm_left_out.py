@@ -109,14 +109,15 @@ def test_X1_the_rows_are_the_answer_of_api_bars_itself(r2, page, monkeypatch, so
         assert corrected == {"HOLE": 0, "FROZEN": 2 if source == "d" else 1}, "NON-VACUITY"
     assert st["apart"]["tried"] == 4 and st["apart"]["why"] == {} and st["apart"]["secs"] >= 0
     # the steps are the serve path's own, the overlay's and the cleaning's too: a daily without a hole, stored tails a few shares
-    # behind it, and a lone spike in an old period
-    daily = _seed("WHOLE", spoil=lambda tf, i, p: p.update(h=p["h"] * 2) if i == 3 else None)
+    # behind it, and an old period that is not stored (the cleaning builds it from the daily)
+    daily = _seed("WHOLE")
     for tf in TFS:
-        spike, last = (_resample(tf, daily)[n] for n in (3, -1))
+        gone, last = (_resample(tf, daily)[n] for n in (3, -1))
+        bs.delete_rows("WHOLE", tf, [int(gone["t"].replace("-", ""))])
         _put("WHOLE", tf, {**last, "v": last["v"] - 9})
         told = _rows(wm_served._answer("WHOLE", tf, 600))
         assert told == _rows(page("WHOLE", tf)) and told[last["t"]] == _rows([last])[last["t"]], tf
-        assert told[spike["t"]][1] < spike["h"] * 2, "NON-VACUITY: cleaned"
+        assert told[gone["t"]] == _rows([gone])[gone["t"]], "NON-VACUITY: cleaned"
 
 
 @pytest.mark.parametrize("source", ["stored", "d"])
@@ -356,6 +357,14 @@ def test_P6_a_completed_period_left_half_done(r2):  # noqa: F811
         assert {x: then[x] for x in "ohlc"} == {x: rows[i][x] for x in "ohlc"} and then["v"] < rows[i]["v"], "NON-VACUITY"
         assert said(i, then, sym, rows) == (None, "frozen"), tf
         assert said(i, {**then, "v": then["v"] + 1}, sym, rows)[1] == "ok", "a late correction"
+        # ... or the other way round: another price, and not a share
+        flat[j].update(c=flat[j - 1]["c"] + 0.05, v=0)
+        flat[j]["h"] = max(flat[j]["h"], flat[j]["c"])
+        _seed(sym, flat)
+        rows, inside = _resample(tf, flat), [b for b, k in zip(flat, at[tf]) if k == at[tf][j]]
+        then = _resample(tf, inside[:-1])[-1]
+        assert then["v"] == rows[i]["v"] and then["c"] != rows[i]["c"], "NON-VACUITY"
+        assert said(i, then, sym, rows) == (None, "frozen"), tf
 
 
 # ---- the build
@@ -471,16 +480,21 @@ def _rest(r2, **packs):  # noqa: F811
 def test_B4_a_name_the_export_states_rows_of_is_never_taken_from_here(r2, monkeypatch):  # noqa: F811
     _seed("AAA", spoil=_old)
     _thin("HOLE")
-    old = _run(r2, ["AAA", "HOLE"])
-    packs = {}
+    daily, exceptions = _seed("BBB"), wx.exceptions      # BBB: stated, but the packs' own proof refuses it
+    monkeypatch.setattr(wx, "exceptions", lambda sym, *a, older, **k: (None, "seam") if (sym, older) == ("BBB", wx.older_rows)
+                        else exceptions(sym, *a, older=older, **k))
+    old, packs = _run(r2, ["AAA", "BBB", "HOLE"]), {}
     for tf in TFS:
+        assert {"AAA", "BBB"} == set(fmt.read_trailer(r2[wm_served.KEY.format(tf=tf)])["symbols"]), "NON-VACUITY: both stated"
+        assert set(old[tf][1]["symbols"]) == {"AAA"}, "NON-VACUITY: one refused"
         pb = fmt.PackBuilder(tf, asof=WED.isoformat(), build=BUILD, depth=600)
-        pb.add_served("AAA", _resample(tf, _daily()))
-        pb.mark_series_from("AAA", 9)
+        for sym in ("AAA", "BBB"):
+            pb.add_served(sym, _resample(tf, daily))
+            pb.mark_series_from(sym, 9)
         packs[tf] = (pb.finish(), fmt.read_trailer(pb.finish()))
     monkeypatch.setenv(ENV, "1")
     monkeypatch.setattr(lw, "load", lambda *a: lw.LeftOut(WED.isoformat(), "on", packs))
-    got = _run(r2, ["AAA", "HOLE"])
+    got = _run(r2, ["AAA", "BBB", "HOLE"])
     assert {tf: got[tf][0] for tf in TFS} == {tf: old[tf][0] for tf in TFS}
 
 

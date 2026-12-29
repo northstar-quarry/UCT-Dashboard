@@ -151,8 +151,30 @@ def ext_enabled() -> bool:
 
 
 def eth_publish_s() -> int:
-    """What the extended publish needs: its own, plus building the ext packs again (`ffseed_eth.ext_room_s`) when on."""
-    return ETH_PUBLISH_S + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+    """What the extended publish needs: its own (`eth_own_s`), plus building the ext packs again
+    (`ffseed_eth.ext_room_s`) when on."""
+    return eth_own_s() + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+
+
+def eth_own_s() -> int:
+    """What the extended publish of the main symbols' packs needs: ETH_PUBLISH_S, and (ONE SOURCE) what the served
+    rows' step holds for them (`ffseed_served.preopen_reserve_s(eth=True)`: 0 unless that switch is on and names an
+    `e` pack), so the step has room before the open and the publish never loses its own to it."""
+    from api.services import ffseed_served
+    return ETH_PUBLISH_S + ffseed_served.preopen_reserve_s(eth=True)
+
+
+def served_eth_follows(changed: dict) -> bool:
+    """(ONE SOURCE, the `e` packs) Do the extended packs follow THIS pass's main republish in the same turn? Yes while
+    `ffseed_served` may put the server's rows in them (its switch not off, an `e` pack named) and the pass republishes
+    the main packs. WHY: a new main build makes `ffseed_eth.run_due` build the extended packs again (`rebuild_due`,
+    "main") on the builder loop's NEXT turn, 30 minutes later: the confirmations this pass began at 01:30 ET are gone by
+    then (`ffseed_served.confirm_end`) and the quiet gap has no room left for new ones, so every record of every `e`
+    pack would go back to the worker's rows minutes before the open, for a change that may be a single daily bar.
+    Published here, right after the main packs, the step takes those confirmations over and keeps what they prove.
+    With that switch off, or no `e` pack named: as before (only when a row of theirs changed)."""
+    from api.services import ffseed_served
+    return bool(main_enabled() and (changed or {}).get("main") and ffseed_served.mode() != "off" and ffseed_served.eth_keys())
 
 
 def at_min() -> int:
@@ -160,9 +182,20 @@ def at_min() -> int:
     return min(24 * 60 - 1, max(0, ffseed._int_env("FFSEED_PREOPEN_AT_MIN", 90)))
 
 
+def served_s() -> int:
+    """(ONE SOURCE, review H2 of #6670) What the main publish holds for the served rows' step (`ffseed_served`: its
+    wait, its check, its own work on the build's thread): 0 with FFSEED_SERVED off or the main packs' part off."""
+    if not main_enabled():
+        return 0
+    from api.services import ffseed_served
+    return ffseed_served.preopen_reserve_s()
+
+
 def reserve_s() -> int:
-    """What the publishes need before the open: the margin, the main build's, the extended build's (when on)."""
-    return OPEN_MARGIN_S + (MAIN_PUBLISH_S if main_enabled() else 0) + (eth_publish_s() if ffseed_eth.enabled() else 0)
+    """What the publishes need before the open: the margin, the main build's (and the served rows' step, when that is
+    on: `served_s`), the extended build's (when on)."""
+    return (OPEN_MARGIN_S + (MAIN_PUBLISH_S + served_s() if main_enabled() else 0)
+            + (eth_publish_s() if ffseed_eth.enabled() else 0))
 
 
 def start_ts(asof: date) -> int:
@@ -224,6 +257,24 @@ def due(now: Optional[datetime] = None) -> Optional[date]:
     if not held or str(held.get("asof") or "") != iso:
         return None                     # the session's own build is not out: the night's work is not done
     return asof
+
+
+def starts_in(now: Optional[datetime] = None, *, first: bool = False) -> Optional[float]:
+    """Seconds until the newest closed session's pass may begin: 0 when it is due now (`due`), None when none is to come
+    (off, done, out of turns, too late, its main build not out). What the builder loop makes room for: the night's 1m
+    pass stops at that hour (`ffseed._night_room`) and the loop's wait ends at it (`ffseed._wait_s`). `first`: None too
+    once a turn was spent on it (its second turn keeps the loop's usual wait: a bucket that has just failed is not
+    asked again at once)."""
+    if not enabled():
+        return None
+    now = now or datetime.fromtimestamp(time.time(), ffseed.ET)
+    asof = ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN)
+    if first and _tries(load_state(), asof.isoformat()):
+        return None
+    ahead = start_ts(asof) - now.timestamp()
+    if ahead > 0:
+        return float(ahead) if onemin._published(asof) else None
+    return 0.0 if due(now) is not None else None
 
 
 def popular(asof: date, symbols: Iterable[str]) -> List[str]:
@@ -609,11 +660,20 @@ def _publish_main(asof: date, wm_reserve_s: float = 0.0) -> dict:
     this turn still has to publish after it (the extended packs). The build names its W / M exceptions in its first
     manifest only where the night has the room for them beside that (`ffseed.wm_first_budget`, from the LAST MEASURED
     W / M step: not part of this pass's reserve); otherwise as before, W / M after both publishes (`wm_now`)."""
-    from api.services import ffseed_parallel
+    from api.services import ffseed_parallel, ffseed_served
+    # (ONE SOURCE, review H2 of #6670) THE SERVED ROWS' STEP GETS A DEADLINE. The seconds it may ADD to this build: what
+    # is left before the next session's open beyond the margin, what this turn still owes (`wm_reserve_s`: the
+    # extended packs) and this publish's own reserve. `reserve_s` held `served_s()` of it; a pass that read quickly, a
+    # weekend, a holiday leave more. The step counts every second it spends on the build's thread against it and
+    # leaves a pack the worker's rather than pass it, so the extended packs never lose their publish to it.
+    more = {}
+    if ffseed_served.mode() != "off":
+        more["served_room_s"] = max(0.0, intraday.gap_end(asof) - time.time() - OPEN_MARGIN_S - float(wm_reserve_s or 0)
+                                    - MAIN_PUBLISH_S)
     ffseed._building.set()             # (the history pre-warm waits for a build: ffseed.building)
     try:
         with ffseed_parallel.nightly_packs():
-            m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s)
+            m = ffseed.build_and_publish(asof=asof, wm_reserve_s=wm_reserve_s, **more)
     finally:
         ffseed._building.clear()
     # (2026-12-25) a HELD rebuild (`m["held_build"]`): `m` is the build devices keep and this records its refusals; the
@@ -646,6 +706,19 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     """One turn for `asof`: the reads (unless an earlier turn made them), then each publish a changed row calls for and
     no earlier turn made, the main build first. A turn is counted before its work, in this process and in the file, so
     a crash or a failed write never makes it unbounded."""
+    from api.services import ffseed_served
+    if main_enabled():
+        # (ONE SOURCE, review H2 of #6670) the records the night's packs took from the server are CONFIRMED from now on,
+        # beside this pass's own reads, so the main build this pass may publish keeps them (`ffseed_served.begin` takes
+        # the reads over). Nothing with the switch off or nothing to keep; never raises.
+        ffseed_served.confirm_begin(asof)
+    try:
+        return _run(asof, symbols)
+    finally:
+        ffseed_served.confirm_end()    # (no main build took the reads over: they stop here)
+
+
+def _run(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
     iso, st = asof.isoformat(), load_state()
     n = _tries(st, iso) + 1
     if st.get("asof") != iso:
@@ -667,14 +740,16 @@ def run(asof: date, *, symbols: Optional[Iterable[str]] = None) -> dict:
     ext_built = bool(st["changed"].get("ext"))
     # (2026-12-22) D AND ITS W / M IN ONE MANIFEST, where the night has the room for it beside every publish still owed
     # (weekends, holidays, a weekday pass that read quickly: `_publish_main`); else as before (`wm_now`)
-    eth_owed = (eth_publish_s() if ext_built else ETH_PUBLISH_S) if (
-        ffseed_eth.enabled() and (st["changed"].get("eth") or ext_built) and not pub.get("eth")) else 0
+    follows = served_eth_follows(st["changed"])        # (ONE SOURCE) the `e` packs follow the main republish, this turn
+    eth_owed = (eth_publish_s() if ext_built else eth_own_s()) if (
+        ffseed_eth.enabled() and (st["changed"].get("eth") or ext_built or follows) and not pub.get("eth")) else 0
     for part, need, publish in (
             ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof, eth_owed)),
-            ("eth", eth_publish_s() if ext_built else ETH_PUBLISH_S,
+            ("eth", eth_publish_s() if ext_built else eth_own_s(),
              lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
                                         ext="build" if ext_built else "carry"))):
-        moved = st["changed"].get(part) or (part == "eth" and ext_built)
+        moved = st["changed"].get(part) or (part == "eth" and (
+            ext_built or (follows and str(pub.get("main") or "too-late") != "too-late")))
         if not (moved and not pub.get(part)):
             continue
         if (part == "eth" and not ffseed_eth.enabled()) or (part == "main" and not main_enabled()):
@@ -701,7 +776,10 @@ def run_due(now: Optional[datetime] = None) -> Optional[dict]:
     """After a builder turn: the pass when it is due (`due`). Never raises."""
     try:
         asof = due(now)
-        return run(asof) if asof is not None else None
+        if asof is None:
+            return None
+        log.info("[ffseed-preopen] %s: begun %.1f min after its hour", asof, (time.time() - start_ts(asof)) / 60.0)
+        return run(asof)
     except Exception:  # noqa: BLE001 - the packs devices hold are untouched by a failure here
         log.exception("[ffseed-preopen] failed (devices keep the night's packs)")
         return None

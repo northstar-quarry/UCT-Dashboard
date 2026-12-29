@@ -184,8 +184,10 @@ COLUMNS = [
     "vol_down_run", "new_high_lookback", "new_low_lookback", "breakout_20d_age", "high_52w_age",
     "low_52w_age", "min_volume_3d_prior",
     # live-tier bases (`technicals.scan_primitives`): not filters, the levels `live_tier` restates the
-    # 5-day/1-month/1-year change and MINV3.1 from during the next session. NULL until the next build.
-    "live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "live_base_min_volume_3d",
+    # changes since a week, a month, 3 months, 6 months and a year ago and MINV3.1 from during the next session. NULL
+    # until the next build.
+    "live_base_close_1w", "live_base_close_1m", "live_base_close_3m", "live_base_close_6m", "live_base_close_1y",
+    "live_base_min_volume_3d",
     "live_base_prev_open", "live_base_prev_high", "live_base_prev_low",
     # ⭐ UCT RELATIVE STRENGTH, bar-derived (Phase 2a, unit 2a-05). ONE writer,
     # `rs_columns.collect_one` (the builder's `_step("bars_rs")`), from the same

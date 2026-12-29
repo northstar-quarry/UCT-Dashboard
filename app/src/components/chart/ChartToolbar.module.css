@@ -1,5 +1,10 @@
 /* app/src/components/chart/ChartToolbar.module.css — horizontal drawing toolbar */
 
+/* (2026-12-29) StockChart writes the price scale's width on each element that reads it, so nothing takes it by inheritance:
+   a new width restyles that element and not every button inside it. No `initial-value`: a reader without one still falls
+   back to its own `var(--price-axis-w, ...)`. */
+@property --price-axis-w { syntax: "*"; inherits: false; }
+
 .toolbar {
   position: absolute;
   /* Nudged right so the FIRST tool button's left edge lines up with the left edge of
@@ -15,7 +20,7 @@
      (4-digit prices + padding run ~72px+), so 64px let the right-side action icons
      overlap the axis. The .tools row scrolls if the extra reservation crowds it. */
   /* (2026-12-27) Measured, not guessed: `--price-axis-w` is the price scale's live width
-     (StockChart's pinPriceChrome), so the show/hide arrow sits just left of the axis.
+     (StockChart's pinPriceChrome writes it on this element), so the show/hide arrow sits just left of the axis.
      84px stays as the fallback before the first measure. */
   right: calc(var(--price-axis-w, 80px) + 4px);
   height: 26px;

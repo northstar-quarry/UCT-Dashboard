@@ -3,7 +3,7 @@
 // extended hours. Who reads what, who downloads, and when an extended copy is fresh.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createHash } from 'node:crypto'
-import { deviceTfOf, noteChartSession, ethPacksWanted, ethSwitchOn, onEthPacksWanted, setAccountHours, _resetExtHours, ETH_PACKS_DEFAULT } from './extHours'
+import { deviceTfOf, noteChartSession, ethPacksWanted, ethSwitchOn, onEthPacksWanted, setAccountHours, accountHoursPending, _resetExtHours, ETH_PACKS_DEFAULT } from './extHours'
 import { setViewShowExtended, holdOvernightView } from '../../utils/viewSession'
 import { deviceCopyFresh } from './fresh'
 import { createDeviceClient } from './client'
@@ -38,6 +38,19 @@ describe('the switch', () => {
     setAccountHours(true)
     setAccountHours(true)
     expect(told).toHaveBeenCalledTimes(1)
+  })
+
+  it('the account has not answered: awaited only while the switch is on, and until a yes or a no', () => {
+    _resetExtHours({ on: false })
+    expect(accountHoursPending(), 'the switch is off: nobody waits').toBe(false)
+    for (const word of [true, false]) {
+      _resetExtHours({ on: true })
+      expect(accountHoursPending()).toBe(true)
+      setAccountHours(false, false)                               // (its settings are being read, or could not be)
+      expect([accountHoursPending(), ethPacksWanted()]).toEqual([true, false])
+      setAccountHours(word)
+      expect([accountHoursPending(), ethPacksWanted()]).toEqual([false, word])
+    }
   })
 
   it('wanted: the extended chart reads both sessions, the regular one and every other key what they did', () => {
@@ -108,6 +121,53 @@ describe('what a page asks', () => {
     p.tell()
     expect(p.eth('ingest')).toEqual([false, true])
     expect(p.posted.filter((m) => m.op === 'ingest')[1].recheck).toBe(true)
+  })
+})
+
+// (2026-12-29) The account's word comes only after a chart has painted, so a page with none does not know for as long as it is
+// open. It says so on its visibility reports, and nowhere else (workerCore.ethFeed EF5-EF7: what the leader makes of it).
+describe('what a page says while the account has not answered', () => {
+  function boot(more = {}) {
+    const posted = []
+    let paint = null, beat = null
+    const c = createDeviceClient({
+      makeWorker: () => ({ postMessage: (m) => posted.push(m), terminate() {} }), manifestUrl: () => 'https://x.test/m.json',
+      afterPaint: (fn) => { paint = fn }, idle: (fn) => fn(), visible: () => true, onVisibilityChange: () => {}, setIntervalFn: (fn) => { beat = fn; return 1 },
+      clearIntervalFn: () => {}, storage: null, noteFiles: () => {}, killed: () => false, keyNow: () => 'default', ethFirst: () => null, ...more,
+    })
+    c.start()
+    const words = (op) => posted.filter((m) => m.op === op).map(({ eth, ethWait }) => ({ ...(eth !== undefined ? { eth } : {}), ...(ethWait !== undefined ? { ethWait } : {}) }))
+    return { posted, words, paint: () => paint(), beat: () => beat() }
+  }
+  it('its reports say it waits, until the account says yes or no; its ingest asks never do', () => {
+    for (const [word, then] of [[true, { eth: true }], [false, {}]]) {
+      _resetExtHours({ on: true })
+      const p = boot()                                                       // (the page's own switch and word: nothing stubbed)
+      p.paint()
+      p.beat()
+      setAccountHours(false, false)
+      p.beat()
+      expect(p.words('live')).toEqual([{}, { ethWait: true }, { ethWait: true }, { ethWait: true }])
+      setAccountHours(word)
+      p.beat()
+      expect([word, p.words('live').at(-1)]).toEqual([word, then])
+      expect(p.words('ingest')).toEqual(word ? [{}, { eth: true }] : [{}])
+    }
+  })
+  it('the ask at open says nothing, and does not look: the first look at the switch fixes its answer for the page load', () => {
+    const ethPending = vi.fn(() => true)
+    const p = boot({ ethPending })
+    expect(p.posted.filter((m) => m.op === 'live').map((m) => m.atOpen)).toEqual([true])
+    expect([p.words('live'), ethPending.mock.calls.length]).toEqual([[{}], 0])
+    p.paint()
+    expect([p.words('live'), ethPending.mock.calls.length]).toEqual([[{}, { ethWait: true }], 1])
+  })
+  it('the switch is off: not a word more than before', () => {
+    _resetExtHours({ on: false })
+    const p = boot()
+    p.paint()
+    p.beat()
+    expect(p.posted.some((m) => 'ethWait' in m || 'eth' in m)).toBe(false)
   })
 })
 

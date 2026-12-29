@@ -1752,6 +1752,8 @@ export function createPrefetch(o = {}) {
   async function prepareForDisplay(sym, tf, opts = {}) {
     const key = keyFor(sym, tf, { showExtended: opts.showExtended, window: opts.viewWindow ?? null })
     if (key) { errWhy.delete(key); settles.delete(key); olderEmpty.delete(key) }
+    // (2026-12-29) a hidden chart may hold this key, its later candles waiting for its answer: from here, 1 s at most
+    if (key) S().live?.pressed?.(key)
     let out
     const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
     try {

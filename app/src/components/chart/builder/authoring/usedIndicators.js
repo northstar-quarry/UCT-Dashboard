@@ -37,8 +37,27 @@ export async function listUsableIndicators() {
   }
 }
 
+let _usable = null               // {at, promise}: the list, asked at most once in a while
+const USABLE_HELD_MS = 20000
+/**
+ * (2026-12-29) The member's saved indicators as `listUsableIndicators` answers them (`[]` when the list could not be
+ * read), asked at most once every 20 seconds: the editor's completion asks on every keystroke inside the quotes of
+ * `bar.use('`. A list that could not be read is asked for again next time.
+ */
+export function heldUsableIndicators({ now = Date.now(), load = listUsableIndicators } = {}) {
+  if (!_usable || now - _usable.at >= USABLE_HELD_MS) {
+    const mine = { at: now }
+    mine.promise = load().then((r) => {
+      if (!r || !r.ok) { if (_usable === mine) _usable = null; return [] }
+      return r.indicators
+    })
+    _usable = mine
+  }
+  return _usable.promise
+}
+
 /** Forget every held answer (a saved indicator changed, a test). */
-export function forgetResolvedUses() { _held.clear() }
+export function forgetResolvedUses() { _held.clear(); _usable = null }
 
 /**
  * Resolve a program's declared uses. `{ok: true, uses: [pin + tree]}`, or `{ok: false, error}` with the sentence the
