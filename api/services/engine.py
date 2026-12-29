@@ -2819,7 +2819,7 @@ def _compute_news() -> list:
             ts = item.get("time_published", "")
             try:
                 dt_utc = datetime.strptime(ts[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
-                time_str = dt_utc.astimezone(timezone(timedelta(hours=-5))).strftime("%Y-%m-%d %H:%M:%S")
+                time_str = dt_utc.astimezone(_et_tz).strftime("%Y-%m-%d %H:%M:%S")
             except Exception:
                 time_str = ""
 
@@ -2901,9 +2901,9 @@ def _compute_news() -> list:
                         continue
                     tp = rss.get("time_published", "")
                     try:
-                        from datetime import datetime as _dtt, timezone as _tz, timedelta as _td
+                        from datetime import datetime as _dtt
                         dt_utc = _dtt.fromisoformat(tp.replace("Z", "+00:00")) if tp else None
-                        time_str = dt_utc.astimezone(_tz((_td(hours=-5)))).strftime("%Y-%m-%d %H:%M:%S") if dt_utc else ""
+                        time_str = dt_utc.astimezone(_et_tz).strftime("%Y-%m-%d %H:%M:%S") if dt_utc else ""
                     except Exception:
                         time_str = ""
                     rss_items.append({
