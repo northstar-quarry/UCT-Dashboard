@@ -285,8 +285,8 @@
 /* A window with tabs keeps one height. */
 .panel[data-tabbed] { height: calc(100vh - 96px); }
 .panel[data-tabbed] > .panelBody { flex: 1; }
-/* The Charts board's look page, inside Customize (its own card styles come with it). */
-.lookPage { display: flex; flex-direction: column; gap: 10px; }
+/* The Charts board's look page, inside Customize, in this window's own rows, cards and letters (LOOK_DRESS in windows.jsx). */
+.lookPage { --look-name: 13px; --look-hint: 11.5px; --look-line: 1.6; --look-edge: 4px; display: flex; flex-direction: column; gap: 10px; }
 .colourCtl { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .panelHead { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
 .panelTitle { margin: 0; font-size: 14px; font-weight: 600; color: var(--set-bright); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -317,7 +317,9 @@
 .row:hover:not(:disabled) .rowPlus { color: var(--set-bright); }
 .card > * + * { border-top: 1px solid var(--set-line); }
 .row { transition: background 0.12s ease; }
-.row:hover:not(:disabled) { background: var(--set-raised); }
+/* A row that is pressed lights up. One that only holds a choice or a color does not: its button does. */
+.row:is(a, button):hover:not(:disabled) { background: var(--set-raised); }
+.row:is(div) { cursor: default; }
 .rowText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rowName { font-size: 13px; font-weight: 500; }
 .rowHint { color: var(--set-faint); font-size: 11.5px; }
@@ -350,11 +352,16 @@
 .row[aria-checked='true'] .tick { background: var(--set-selected); box-shadow: inset 0 0 0 1px var(--set-square-ring); color: var(--set-bright); }
 .search { width: 100%; min-height: 34px; box-sizing: border-box; border-color: var(--field-edge); }
 .panel .search:focus-visible { outline-offset: -2px; }
-/* The Charts settings page inside the Journal's window (charts/density/BoardPage): its cards are this window's cards. */
-.lookPage :is(:global([data-testid='board-looks']), div:has(> :global([data-testid='board-colors']))) { border: 0; border-radius: 9px; background: var(--set-card); }
-.lookPage div:has(> :global([data-testid='board-colors'])) { padding: 0 12px; }
-.lookPage :global([data-testid='board-looks']) { padding: 4px; }
+/* Two classes each: they stand beside the look page's own (charts/density/BoardPage.module.css), whichever file comes last. */
 .lookPage :global([data-testid='board-page']) { gap: 10px; }
+.lookPage .card { padding: 0; }
+.lookPage .card:global([data-testid='board-looks']) { padding: 4px; }
+.lookPage .card:global([data-testid='board-looks']) > * { border-top: 0; }
+.lookPage .row { justify-content: space-between; gap: 10px; min-height: 40px; padding: 8px 12px; }
+.looksLabel { display: flex; align-items: baseline; gap: 8px; margin: 6px 4px 10px; color: var(--set-rest); font-size: 11.5px; font-weight: 600; }
+.looksLabel > span { color: var(--set-faint); font-weight: 400; }
+.lookGroup { display: flex; flex-direction: column; gap: 10px; }
+.lookGroup + .lookGroup { margin-top: 16px; }
 .quiet { appearance: none; border: 0; background: none; color: var(--set-dim); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
 .quiet:hover:not(:disabled) { color: var(--set-text); }
 .panelFoot > span { display: flex; gap: 8px; }

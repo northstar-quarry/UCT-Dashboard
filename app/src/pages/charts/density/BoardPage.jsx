@@ -58,8 +58,11 @@ function SaveLook({ looks, onSave }) {
 
 // `menus`: 'theme' where the page it is on wears the member's theme (components/chart/menusOf.js).
 // `skip`: settings (boardDensity.js LOOK_SETTINGS ids) that would change nothing on the page it is on.
-// `words`: { colors, own, ownHint } where "Colors" and "Each widget its own" would say the wrong thing (the Journal, whose
-// widgets wear the app's theme until they are given another).
+// `ms`: the classes of the window it stands in (its card, row, name and section label). Chart settings' own on the Charts board,
+// the Journal's in the Journal (journal-2-0/board/windows.jsx).
+// `words`: what to say where the Charts board's words would be wrong (the Journal: its widgets wear the app's theme until they are
+// given another, and its window and tab are called Customize and Look already): { colors, own, ownHint, themeHint, looks, looksHint,
+// more, moreHint }, and for the settings one by one { groups, hints, foot } (WidgetSettingsSection.jsx).
 export default function BoardPage({ ms, menus, skip, words = null }) {
   const look = useWidgetLook()
   const ws = useWorkspace()
@@ -107,14 +110,14 @@ export default function BoardPage({ ms, menus, skip, words = null }) {
         <div className={`${ms.field} ${styles.row}`} data-testid="board-colors">
           <span className={styles.rowText}>
             <span className={ms.fieldLabel}>{words?.colors || 'Colors'}</span>
-            <span className={styles.rowHint}>{(colors === 'own' && words?.ownHint) || COLOR_HINTS[colors]}</span>
+            <span className={styles.rowHint}>{(colors === 'own' && words?.ownHint) || (colors === 'theme' && words?.themeHint) || COLOR_HINTS[colors]}</span>
           </span>
           <ChoiceMenu guide="widgetSettings.boardTheme" ariaLabel="Colors for every widget" value={colors} options={colorOptions} onChange={pickColors} />
         </div>
       </div>
 
       <section>
-        <div className={styles.label}>Look <span>size and style of every widget</span></div>
+        <div className={ms.looksLabel || styles.label}>{words?.looks || 'Look'} <span>{words?.looksHint || 'size and style of every widget'}</span></div>
         <div className={`${ms.card} ${styles.list}`} role="radiogroup" aria-label="Look" data-testid="board-looks">
           {own && (
             <LookRow v={density} name="Custom" blurb={customBlurb(density)} on
@@ -140,11 +143,11 @@ export default function BoardPage({ ms, menus, skip, words = null }) {
       <div className={styles.more}>
         <button type="button" className={styles.moreBtn} aria-expanded={customOpen} onClick={() => setCustom(c => !(c || own))}
           data-testid="board-more" disabled={own}>
-          <span>Customize</span>
-          <span className={styles.moreSub}>{own ? 'your own mix, setting by setting' : 'build your own, setting by setting'}</span>
+          <span>{words?.more || 'Customize'}</span>
+          <span className={styles.moreSub}>{own ? 'your own mix, setting by setting' : words?.moreHint || 'build your own, setting by setting'}</span>
           {!own && <UIcon name="chevronDown" size={13} gold={false} className={customOpen ? styles.chevOpen : styles.chev} />}
         </button>
-        {customOpen && <WidgetSettingsSection ms={ms} part="more" skip={skip} />}
+        {customOpen && <WidgetSettingsSection ms={ms} part="more" skip={skip} words={words} />}
       </div>
 
       {applyAll && (

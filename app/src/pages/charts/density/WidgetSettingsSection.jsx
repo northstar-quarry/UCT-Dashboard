@@ -155,8 +155,9 @@ export function ChartsOnBoardSection({ ms }) {
   )
 }
 
-// `skip`: settings that would change nothing on the page it is on, by id.
-export default function WidgetSettingsSection({ ms, part = null, skip = null }) {
+// `skip`: settings that would change nothing on the page it is on, by id. `words`: { groups, hints } by id and { foot }, where
+// the Charts board's words would be wrong (BoardPage.jsx).
+export default function WidgetSettingsSection({ ms, part = null, skip = null, words = null }) {
   const look = useWidgetLook()
   const [customOpen, setCustomOpen] = useState(null)   // null = follow the board (open on your own mix)
   if (!look) return null
@@ -208,17 +209,17 @@ export default function WidgetSettingsSection({ ms, part = null, skip = null }) 
 
       {(groupOnly ? GROUPS.filter(g => g.id === groupOnly) : ((!part && showCustom) || isMore ? LOOK_GROUPS : [])).map(g => (
         <section key={g.id} className={ms.section}>
-          <div className={ms.sectionLabel}>{g.label}</div>
+          <div className={ms.sectionLabel}>{words?.groups?.[g.id] || g.label}</div>
           <div className={ms.card}>
             {SETTINGS.filter(s => s.group === g.id && !skip?.includes(s.id)).map(s => (
-              <SettingRow key={s.id} ms={ms} s={s} value={density[s.id]} onChange={(v) => setDensity({ [s.id]: v })} />
+              <SettingRow key={s.id} ms={ms} s={words?.hints?.[s.id] ? { ...s, hint: words.hints[s.id] } : s} value={density[s.id]} onChange={(v) => setDensity({ [s.id]: v })} />
             ))}
           </div>
         </section>
       ))}
 
       <div className={styles.foot}>
-        <span>Applies to every widget on this board, on every device.</span>
+        <span>{words?.foot || 'Applies to every widget on this board, on every device.'}</span>
         {changed > 0 && (
           <button type="button" className={styles.reset} onClick={() => setDensity(lookOnly(DEFAULT_DENSITY))}>Reset to Standard</button>
         )}

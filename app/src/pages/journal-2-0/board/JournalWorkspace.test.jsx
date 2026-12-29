@@ -806,6 +806,17 @@ describe('the Journal workspace', () => {
     expect(typeof updater).toBe('function')
   })
 
+  it('offers the settings that change something on a Journal card, in its own words', () => {
+    draw()
+    customize('Look')
+    const page = within(screen.getByTestId('journal-look-page'))
+    fireEvent.click(page.getByRole('button', { name: /Setting by setting/ }))
+    expect([...document.querySelectorAll('[data-setting]')].map(e => e.dataset.setting)).toEqual(['header', 'footer', 'rows', 'text', 'numbers', 'dividers', 'stripes', 'gap', 'corners', 'borders', 'shadows'])
+    expect(page.getByText('Applies to every widget in the Journal, on every device.')).toBeTruthy()
+    // the window and the tab are called Customize and Look: nothing in them is called that again
+    expect(page.queryByText(/^(Look|Customize)$/)).toBeNull()
+  })
+
   it('a Journal with its own look reads and writes its own copy, never the Charts board', async () => {
     prefs.value = {
       [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1, lookFrom: 'own' }, boards: [{ id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }] }),

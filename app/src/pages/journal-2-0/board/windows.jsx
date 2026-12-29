@@ -17,7 +17,6 @@ import '../../charts/density/boardDensity.css'
 import BoardPage from '../../charts/density/BoardPage'
 import { WidgetLookContext } from '../../charts/density/WidgetSettingsSection'
 import { WorkspaceContext } from '../../charts/WorkspaceContext'
-import ms from '../../../components/chart/ChartSettingsModal.module.css'
 import { loadCatalog, loadWidgetList, newIdempotencyKey, onWidgetsChanged, postJson } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import FilterWindow from './FilterWindow'
@@ -94,9 +93,18 @@ function OwnLook({ widget, api, kind }) {
 // looks, Customize setting by setting), fed through its two contexts with the Journal's look (journalLook.js).
 // A UCT theme here colours every Journal widget; the page's "Match my chart" needs a chart, so it is not offered.
 const NO_CHART_WORKSPACE = Object.freeze({ applyThemeToAllWidgets: () => {} })
-// A Journal card has no small icon in its title row, so that setting would change nothing here.
-const NOT_HERE = Object.freeze(['headerIcon'])
-const THEME_WORDS = Object.freeze({ colors: 'Widget theme', own: 'Same as the app', ownHint: 'Every widget wears the app theme, unless you gave it colors of its own.' })
+// Settings of the Charts board that reach nothing on a Journal card: the small icon and the second row of a widget's header, the
+// search row, the column names and the company logos of the Charts lists.
+const NOT_HERE = Object.freeze(['headerIcon', 'subrow', 'search', 'colhead', 'logos'])
+const LOOK_DRESS = Object.freeze({ card: s.card, field: s.row, fieldLabel: s.rowName, section: s.lookGroup, sectionLabel: s.group, looksLabel: s.looksLabel })
+const LOOK_WORDS = Object.freeze({
+  colors: 'Widget theme', own: 'Same as the app', ownHint: 'Every widget wears the app theme, unless you gave it colors of its own.',
+  themeHint: 'Every widget wears this theme, unless you gave it colors of its own.',
+  looks: 'Size and style', looksHint: 'for every widget', more: 'Setting by setting', moreHint: 'build your own',
+  groups: { headers: 'Headers and footers' },
+  hints: { header: 'The row with the widget’s name', footer: 'The last line of the market widgets', rows: 'Rows in the trade log and other lists', numbers: 'Digits of equal width, in columns' },
+  foot: 'Applies to every widget in the Journal, on every device.',
+})
 export const PAIR_NAME = 'Up and down colors'
 function LookTab({ settings, api, journalLook, pair, onPair }) {
   const look = lookOf(settings)
@@ -109,12 +117,12 @@ function LookTab({ settings, api, journalLook, pair, onPair }) {
           <span className={s.rowText}><span className={s.rowName}>App theme</span><span className={s.rowHint}>The Journal wears the theme you pick for the whole app.</span></span>
           <UIcon name="chevronRight" size={14} gold={false} />
         </Link>
-        <Choice name={PAIR_NAME} hint="Gains and losses, everywhere in the app. A loss also has a minus or points down." value={pair}
+        <Choice name={PAIR_NAME} hint="Gains and losses, everywhere in the app." value={pair}
           options={UPDOWN_PALETTES.map(p => [p.id, p.label])} onChange={onPair} />
       </div>
       <p className={s.group}>Widgets</p>
       <div className={s.card}>
-        <Choice name="Look comes from" hint={look.lookFrom === 'own' ? 'Changes here change the Journal only.' : 'One look for both: a change here changes your Charts board too.'}
+        <Choice name="Look comes from" hint={look.lookFrom === 'own' ? 'Changes here change the Journal only.' : 'A change here changes your Charts board too.'}
           value={look.lookFrom} options={LOOK_FROM_OPTIONS} onChange={v => set('lookFrom', v)} />
         <Tick name="Click a number to open its trades" hint="On every widget. A widget can still turn it off for itself." checked={look.drill} onChange={on => set('drill', on)} />
       </div>
@@ -122,7 +130,7 @@ function LookTab({ settings, api, journalLook, pair, onPair }) {
         <div className={s.lookPage} data-testid="journal-look-page">
           <WorkspaceContext.Provider value={NO_CHART_WORKSPACE}>
             <WidgetLookContext.Provider value={journalLook}>
-              <BoardPage ms={ms} menus="theme" skip={NOT_HERE} words={THEME_WORDS} />
+              <BoardPage ms={LOOK_DRESS} menus="theme" skip={NOT_HERE} words={LOOK_WORDS} />
             </WidgetLookContext.Provider>
           </WorkspaceContext.Provider>
         </div>
