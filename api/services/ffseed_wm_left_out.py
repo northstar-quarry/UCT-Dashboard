@@ -145,7 +145,7 @@ def _half_done(held: tuple, days: List[tuple]) -> bool:
     """Is the server's candle `held` of a completed period only a part of it (a candle nobody finished)? `days`: the daily's
     own after each of its days; the whole one is the last. (A split-adjusted day's volume is rounded: a share a day.)"""
     own = days[-1]
-    if held[0] != own[0] or held[1] > own[1] or held[2] < own[2] or held[4] >= own[4]:
+    if held[0] != own[0] or held[1] > own[1] or held[2] < own[2]:
         return False
     return held in days or (held[:4] != own[:4] and own[4] - held[4] > len(days))
 
