@@ -111,10 +111,11 @@ export function faults(w, key, tf) {
  * later; the stream takes `rtt` to connect; `sweep`: names the pointer rested on before (ms before the ask, oldest first); the press comes
  * at R + press: the switch's own prepare, then the chart. Resolves what the switch painted first and how long it stood wrong.
  */
-export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100, sweep = [], press: pressAt = 1300, visitedAgo = 80_000, extended = false, lane = 'hover', watch = 4000 }) {
+export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100, sweep = [], press: pressAt = 1300, visitedAgo = 80_000, extended = false, lane = 'hover', watch = 4000, am = null }) {
   const sym = name(), other = name()
   vi.setSystemTime(roll - visitedAgo)
   Stream.rtt = rtt
+  if (am != null) Stream.am = am
   const w = boot({ ...V, extended })
   const key = w.key(sym, tf)
   w.store.subscribe(w.key(other, tf), () => {}, { session: w.session }); await w.run(600, 20)

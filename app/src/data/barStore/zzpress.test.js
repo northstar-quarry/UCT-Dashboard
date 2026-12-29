@@ -28,10 +28,15 @@ const save = () => { fs.mkdirSync('../remote-out', { recursive: true }); fs.writ
 
 describe('P1 a roll between the tail\'s answer and the stream\'s first frame', () => {
   const R = at(10, 5, 0)
+  // (`am`: when the vendor's own minute bar comes, ms after the roll. Until then nothing corrects the candle but an answer.)
   const CASES = {
-    'the fourth row rested on in two seconds': { ask: 250, sweep: [1200, 900, 600], press: 1300 },
-    'a stream that takes 600 ms to connect': { ask: 300, rtt: 600, press: 700 },
-    'control: connected before the roll': { ask: 400, press: 700 },
+    'A told 150 ms before the roll, 250 ms to connect; pressed at +600, the minute bar at +1200': { ask: 150, lat: 50, rtt: 250, press: 600, am: 1200 },
+    'B the fourth row rested on in two seconds; pressed at +1000, the minute bar at +1500': { ask: 250, sweep: [1200, 900, 600], press: 1000, am: 1500 },
+    'C the fourth row; the minute bar came (+400) before its stream': { ask: 250, sweep: [1200, 900, 600], press: 1000, am: 400 },
+    'D as A, a typed name': { ask: 150, lat: 50, rtt: 250, press: 600, am: 1200, lane: 'typed' },
+    'E pressed 100 ms before the roll, the stream opens after it': { ask: 400, lat: 50, rtt: 500, press: -100, am: 1200 },
+    'F as A, a slow answer (600 ms) at the press': { ask: 700, lat: 600, rtt: 800, press: 400, am: 1200 },
+    'control: connected before the roll': { ask: 400, press: 600, am: 1200 },
   }
   for (const [n, o] of Object.entries(CASES)) {
     for (const v of ['new', 'old']) {

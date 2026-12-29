@@ -95,4 +95,18 @@ describe('review: the likeliest name', () => {
     await w.server.drain(); await w.run(50)
     expect(done, 'the prepare settled').not.toBe(null)
   })
+
+  it('G5 the pointer rests on A, then on B, and A\'s warm answers late: B, the row under the pointer, stays on the stream', async () => {
+    const w = boot(), [A, B] = [w.nm(), w.nm()]
+    const subs = []
+    const plain = w.stream.subscribe
+    w.stream.subscribe = (sym, tf, cbs) => { subs.push(sym); return plain(sym, tf, cbs) }
+    const trail = []
+    const look = () => { const x = w.on().join(' '); if (trail.at(-1) !== x) trail.push(x) }
+    w.pf.prefetchBarOnIntent(A, '5'); for (let i = 0; i < 15; i++) { await w.run(10); look() }      // rested on A for 150 ms
+    w.pf.prefetchBarOnIntent(B, '5'); for (let i = 0; i < 15; i++) { await w.run(10); look() }      // ...then on B
+    for (const c of w.server.calls) if (c.q.sym === A && !c.done) c.respond()                       // A's cold read answers after 300 ms
+    for (let i = 0; i < 10; i++) { await w.run(10); look() }
+    expect({ under: w.on(), asked: subs.length }, trail.join(' -> ')).toEqual({ under: [`${B}:5`], asked: 2 })
+  })
 })
