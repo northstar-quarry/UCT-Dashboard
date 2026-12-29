@@ -10,10 +10,12 @@
 //   • WHAT A MEMBER SET on the chart and one chart keeps from ticker to ticker is the WIDGET's: `useWidgetChoice(name,
 //     init)` in place of `useState(init)`. The value is handed to the other layer when it is SET: in an input-quiet task,
 //     as a transition, never in a press and never at a swap.
+//     A PANEL THAT IS OPEN IS ONE OF THEM (the plan card, the Chart IQ switches, the screenshot box): members leave those
+//     open all day, and a press must stay as fast with them as without.
 //   • WHAT ONE CHART DROPS when the ticker or the timeframe moves (a tool in hand, a selected drawing, a one-shot pick, a
-//     popup) never crosses: `useLayerHand`. The layer a swap hides drops it, as its own ticker change would have.
-//     A PANEL THAT IS OPEN IS ONE OF THEM (the plan card, the Chart IQ switches, a pattern's panel, the screenshot box):
-//     members leave those open all day, and a press must stay as fast with them as without.
+//     popup, a pattern's panel) never crosses: `useLayerHand`. The layer a swap hides drops it, as its own ticker change
+//     would have. ⛔ A PRICE BELONGS TO ITS TICKER: shared, one stock's entry and stop stand on another stock's chart. Drop
+//     it, or keep it with its ticker and read it as empty for any other (the position calculator, StockChart `positionFor`).
 //   • ONLY WHAT THE MEMBER IS TYPING IN OR READING OVER THE CHART THIS MOMENT stays with the layer it is on: the docked
 //     Create Indicator, the date box, the keyboard help, a note not yet sent. `useLayerOpen`: no swap while it is open,
 //     refused under its own name, 'open-panel'.

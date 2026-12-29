@@ -117,6 +117,11 @@ describe('one widget, one set of choices', () => {
     expect([P.A.colour, store.behind(1)], 'the chart shown keeps the choice; the other is not shown with the old one').toEqual(['off', 'colour'])
     await quiet()
     expect([P.A.colour, P.B.colour, store.behind(1)]).toEqual(['off', 'off', null])
+    // ...and with no other value on its way to it: left as it is, that layer could never be shown again
+    h.rerender(<Two store={store} a={{ stored: 'off' }} b={{ stored: 'late' }} />)
+    expect([P.A.colour, P.B.colour, store.behind(1)]).toEqual(['off', 'late', 'colour'])
+    await quiet()
+    expect([P.A.colour, P.B.colour, store.behind(1)]).toEqual(['off', 'off', null])
   })
 
   it('U5 what is in hand never crosses; the layer a swap hides puts it down, and is not swapped to before it has', async () => {
