@@ -160,7 +160,7 @@ def test_what_the_ledger_changes_of_a_line_is_unpacked_once(store, ledger):
 
     def ask():
         sparks._CACHE.clear()
-        got = sparks.closes_for(["AAA", "BBB", "CCC"])
+        got = sparks.closes_for(["AAA", "BBB", "CCC", "NONE"])
         for t, line in got.items():                                        # the store's own answer, each time
             assert line["c"] == [b[4] for b in bars_sqlite.get_bars(t, "D", 63)], t
         return got
@@ -168,7 +168,7 @@ def test_what_the_ledger_changes_of_a_line_is_unpacked_once(store, ledger):
     assert first["AAA"]["c"][-4:] == [75.0, 77.0, 7.8, 79.0] and len(first["AAA"]["c"]) == 62 and first["BBB"]["c"][-9] == 7.1
     ledger.unpacked.clear()
     sparks._CACHE.clear()
-    assert sparks.closes_for(["AAA", "BBB", "CCC"]) == first and ledger.unpacked == []
+    assert sparks.closes_for(["AAA", "BBB", "CCC", "NONE"]) == first and ledger.unpacked == []
     # today's price goes on moving: no reason to unpack anything
     store.db.execute("UPDATE ohlcv SET c = 80.5, h = 80.5 WHERE ts = ?", (days[-1],))
     sparks._CACHE.clear()
@@ -183,25 +183,39 @@ def test_a_bar_the_ledger_drops_leaves_its_day_to_the_charts(store, ledger):
     assert sparks.closes_for(["AAA"])["AAA"]["c"][-4:] == [7.6, 77.0, 78.0, 79.0]
 
 
-@pytest.mark.parametrize("why", ["the day was written anew", "a new ledger", "a day has passed", "an old split's scale"])
-def test_and_again_when_it_may_say_another_thing(store, ledger, monkeypatch, why):
+@pytest.mark.parametrize("why, day, close", [
+    ("the day was written anew", 68, 7.9), ("a bad value came back", 50, 60.0), ("a new ledger", 68, 7.9), ("a new session", 70, 8.0),
+    ("an old split's scale", 68, 0.78)])
+def test_and_again_when_it_may_say_another_thing(store, ledger, monkeypatch, why, day, close):
     store.put("AAA", [(d, 10.0 + i) for i, d in enumerate(DAYS[:70])])
-    ledger(3, {"AAA": [_wrong(DAYS[68], 78.0, 7.8)]})
+    wrong = [_wrong(DAYS[68], 78.0, 7.8), _wrong(DAYS[50], 6.6, 60.0), _wrong(DAYS[70], 80.0, 8.0)]
+    ledger(3, {"AAA": wrong})
     assert sparks.closes_for(["AAA"])["AAA"]["c"][-2] == 7.8
     ledger.unpacked.clear()
     bars_corrections._cache.clear()                                        # other stocks have been asked for since
+
+    def write(i, c):
+        store.db.execute("UPDATE ohlcv SET o = ?1, h = ?1, l = ?1, c = ?1 WHERE ts = ?2", (c, DAYS[i]))
     if why == "the day was written anew":
-        store.db.execute("UPDATE ohlcv SET o = 7.9, h = 7.9, l = 7.9, c = 7.9 WHERE ts = ?", (DAYS[68],))
+        write(68, 7.9)
+    elif why == "a bad value came back":
+        write(50, 6.6)
     elif why == "a new ledger":
         ledger(4, {"AAA": [_wrong(DAYS[68], 78.0, 7.9)]})
-    elif why == "a day has passed":
-        sparks._DOOR["AAA"] = (3, sparks._DOOR["AAA"][1] - sparks.DOOR_S - 1, {})
+    elif why == "a new session":
+        store.put("AAA", [(DAYS[70], 80.0)])
     else:
         monkeypatch.setattr(bars_corrections, "split_scales", lambda: {"AAA": ((DAYS[0], DAYS[69], 10.0, 79.0),)})
     sparks._CACHE.clear()
-    line = sparks.closes_for(["AAA"])["AAA"]["c"]
-    assert line == [b[4] for b in bars_sqlite.get_bars("AAA", "D", 63)] and line[-2] == {"a day has passed": 7.8, "an old split's scale": 0.78}.get(why, 7.9)
-    assert ledger.unpacked and sparks.DOOR_S <= 86400                      # a stock's old scale is written down once a night
+    line, bars = sparks.closes_for(["AAA"])["AAA"]["c"], bars_sqlite.get_bars("AAA", "D", 63)
+    assert line == [b[4] for b in bars] and {b[0]: b[4] for b in bars}[DAYS[day]] == close and ledger.unpacked
+    # and is remembered then too; the newest bar, once the door has changed it, only while it stands as it was
+    for c in (None, 81.0) if why == "a new session" else (None,):
+        ledger.unpacked.clear()
+        for cache in (sparks._CACHE, bars_corrections._cache):
+            cache.clear()
+        c and write(70, c)
+        assert sparks.closes_for(["AAA"])["AAA"]["c"] == [*line[:-1], c or line[-1]] and ledger.unpacked == ["AAA"] * bool(c)
 
 
 def test_every_line_is_what_reading_the_stock_on_its_own_says(store, monkeypatch):

@@ -28,11 +28,9 @@ MAX_TICKERS = 60
 TTL_S = 600
 #: The caches are cleared rather than grown past this many symbols.
 CACHE_MAX = 6000
-#: How long what the store's read door changes of a stock is remembered.
-DOOR_S = 86400
 
 _CACHE: dict = {}
-#: {TICKER: (the ledger's version, when, {day: (the close as stored, as served, None where the door drops the bar)})}
+#: {TICKER: (what it stands on, {day: its close as the store's read door serves it, None where that drops the bar}, the newest bar)}
 _DOOR: dict = {}
 
 _NEWEST = ("SELECT json_group_array(json_array(t.value, json((SELECT json_group_array(json_array(ts, o, h, l, c, v)) FROM "
@@ -57,15 +55,17 @@ def _as_served(ticker: str, rows: list) -> list:
 
     ⛔ Not through that door on every ask. Its ledger unpacks ALL corrections of a stock, up to 10,000, for the few weeks a
     line shows, and keeps a few dozen stocks unpacked: each page of the most traded ones began anew, 0.6 to 1.3 s where a
-    page of small ones took 0.2 (2026-12-29). What it changed is remembered until its version changes; a corrected day whose
-    stored close is another one now, and a stock with a stretch on an old split's scale, go through it again."""
+    page of small ones took 0.2 (2026-12-29). What the door changed is remembered while the ledger's version, the stock's
+    stretches on an old split's scale and every stored bar but the newest are the same; the newest moves all session, and
+    counts only where the door changed it."""
+    if not rows:
+        return []
     from api.services import bars_corrections as ledger
-    version, now, hit = ledger.status()["version"], time.time(), _DOOR.get(ticker)
-    if not hit or hit[0] != version or now - hit[1] > DOOR_S or ticker in ledger.split_scales() \
-            or any(day in hit[2] and hit[2][day][0] != c for day, _o, _h, _l, c, _v in rows):
+    on, hit = (ledger.status()["version"], ledger.split_scales().get(ticker), hash(tuple(rows[:-1]))), _DOOR.get(ticker)
+    if not hit or hit[0] != on or (rows[-1] != hit[2] and rows[-1][0] in hit[1]):
         served = {r[0]: r[4] for r in ledger.apply_rows(ticker, "D", rows)}
-        hit = _DOOR[ticker] = (version, now, {r[0]: (r[4], served.get(r[0])) for r in rows if served.get(r[0]) != r[4]})
-    closes = [(r[0], hit[2].get(r[0], r[4:5])[-1]) for r in rows]
+        hit = _DOOR[ticker] = on, {r[0]: served.get(r[0]) for r in rows if served.get(r[0]) != r[4]}, rows[-1]
+    closes = [(r[0], hit[1].get(r[0], r[4])) for r in rows]
     return [{"t": day, "c": c} for day, c in closes if c is not None]
 
 
