@@ -1998,9 +1998,11 @@ def test_G22d_reads_nobody_took_over_end_with_the_quiet_gap_and_the_pass_replace
 
 
 def test_G22f_a_run_begun_at_its_own_hour_has_one_timer_once_it_is_parked(on, worker, monkeypatch):
-    _ms, _table_, held, _door_, _made = _confirmable(on, monkeypatch)
+    _ms, _table_, held, door, _made = _confirmable(on, monkeypatch)
+    now = worker(THU, 0, 30)
     monkeypatch.setattr(ffseed, "_read_published_manifest", held)
-    run = sv.confirm_tick(worker(THU, 0, 30))
+    monkeypatch.setattr(sv, "_wall", door.now)
+    run = sv.confirm_tick(now)
     first = Timer.made[-1]
     assert run._park_timer is first and first.started and not first.cancelled
     assert sv._park(run) is True
