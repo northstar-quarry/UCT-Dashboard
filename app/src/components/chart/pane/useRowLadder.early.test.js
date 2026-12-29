@@ -25,6 +25,9 @@
 //       finds nothing owed
 //   E13 a press waiting to be handled goes first: the slice is put off to the next frame and reads nothing meanwhile
 //   E14 the panes of one task share ONE slice: a pane whose turn comes after it is spent has not started
+//   E15 (the clipped header at a swap's first frame) a row that changed after its early fit with no commit of the pane
+//       (`rowMoved`: a leaf that renders by itself) is fitted again by the show, before the paint; an unchanged row
+//       costs the show nothing
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useState } from 'react'
@@ -323,4 +326,40 @@ describe('useRowLadder: a row-aimed hidden pane fits in the task that owed it', 
     expect(owedFitStats().earlyMaxMs).toBeLessThanOrEqual(EARLY_FIT_SLICE_MS + 3)
   })
 
+  // ── (2026-12-29) the clipped header at a swap's first frame ──
+  it('E15 a row that changed after its early fit with no commit of the pane is fitted again by the show; an unchanged row costs it nothing', async () => {
+    let moved = false
+    const h = mount(2)
+    retarget(h, 4, 'GOOGL', { rowMoved: () => moved })
+    await endOfTask()
+    expect(h.result.current, 'NON-VACUITY: fitted early').toBe(4)
+    expect(owedFitsPending()).toBe(0)
+    // a leaf of the row renders by itself (a quote that lands late): the row is wider now, and the pane has not committed
+    need = 6
+    moved = true
+    reads = 0
+    await act(async () => { show(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    expect(h.result.current, 'the header was shown as its early fit left it: clipped at the first frame').toBe(6)
+    expect(reads, 'the show own read and steps: levels 4, 5 clip, 6 fits').toBe(3)
+    expect([owedFitStats().earlyRefit, owedFitStats().onShow]).toEqual([1, 1])
+    // CONTROL: the same press on a row that did not change
+    hidden = true
+    moved = false
+    reads = 0
+    need = 7
+    h.rerender({ width: 800, content: 'NVDA', rowMoved: () => moved })
+    await endOfTask()
+    expect(h.result.current).toBe(7)
+    reads = 0
+    await act(async () => { show(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    expect(reads, 'the show read layout for a row that is as its early fit left it').toBe(0)
+    expect([owedFitStats().earlyRefit, owedFitStats().onShow]).toEqual([1, 1])
+    // ...and a fit the SHOW took is not checked again at the next show (only an early fit is)
+    hidden = true
+    await act(async () => { for (const cb of [...shownCbs]) cb({}) })
+    moved = true
+    reads = 0
+    await act(async () => { show(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+    expect(reads).toBe(0)
+  })
 })

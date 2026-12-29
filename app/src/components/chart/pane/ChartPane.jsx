@@ -978,6 +978,11 @@ function ChartPane({
       const last = ladderFitRef.current
       return (!!last && last.sig === sig) || ladderClipAt(chartId, sig) !== undefined
     },
+    // ⛔ (2026-12-29) ...and whether the row is still the row the last read was taken on. The row holds leaves that render
+    // by themselves and never commit this pane (ChartDayGain and its extended-hours box, ChartMarketClock): a quote
+    // landing after a hidden pane's EARLY fit changed the row and owed no fit. The signature is the row's markup, no
+    // layout; asked at the show of a pane fitted early (useRowLadder `rowMoved`), which then fits it again.
+    rowMoved: () => { const last = ladderFitRef.current; return !!last && last.sig !== ladderSigNow() },
     isClipped: () => {
       // ⭐ (2026-11-21, the switch-task trace) the layout read only when the row's text, the timeframe strip's,
       // the width or the level moved since the last read; otherwise the last answer stands (it was taken on this

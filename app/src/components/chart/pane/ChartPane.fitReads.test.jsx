@@ -266,3 +266,58 @@ for (const on of [true, false]) {
     } finally { raf.mockRestore(); __setPressEarlyFitForTests(null) }
   })
 }
+
+// ⛔ (2026-12-29, the referee's reading of part 3 alone: a swapped chart's header clipped at its first frame and whole 2.1 s
+// later) THE ROW AS IT STANDS AT THE SHOW. The header row holds leaves that render by themselves and never commit the pane
+// (ChartDayGain: "ISOLATED on purpose", its extended-hours box; ChartMarketClock). A quote that lands after a hidden pane's
+// EARLY fit changes the row and owes no fit; the show, which read the row as it stood at the show before part 3, then read
+// nothing. The show of a pane fitted early now asks whether the row is still the row its last read was taken on (the
+// markup's signature, no layout) and fits it again when it is not (useRowLadder `rowMoved`, ChartPane's ladder).
+for (const changed of [true, false]) {
+  test(`(red first) a pane fitted early, its row ${changed ? 'changed by a leaf afterwards: the show reads it again' : 'unchanged: the show reads no layout'}`, async () => {
+    __setPressEarlyFitForTests(true)
+    __resetOwedFitsForTests()
+    const slots = { identityDragClass: 'drag' }
+    const vis = createBoardVisibility({ layer: true })
+    vis.set('hidden')
+    const frames = []
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length })
+    try {
+      const tree = (sym) => (
+        <BoardVisibilityContext.Provider value={vis}>
+          <ChartPane sym={sym} tf="D" onSymbolChange={noop} onTfChange={noop} slots={slots} />
+        </BoardVisibilityContext.Provider>
+      )
+      let view
+      readsOn(() => { view = render(tree('NVDA')) })
+      vis.rowAimUntil = performance.now() + 60_000
+      __notePressForTests(Date.now())
+      READS.n = 0; READS.on = true
+      view.rerender(tree('AMD'))
+      await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve() })
+      READS.on = false
+      expect(READS.n, 'NON-VACUITY: the row-aimed pane was fitted in the task of its switch').toBeGreaterThan(0)
+      expect([owedFitStats().early, owedFitsPending()]).toEqual([1, 0])
+      const row = view.container.querySelector('[data-chrome="chart-head"]')
+      expect(row, 'NON-VACUITY: the header row').toBeTruthy()
+      if (changed) {
+        // the day gain's quote lands: its leaf renders by itself, the pane does not commit
+        const leaf = document.createElement('span')
+        leaf.textContent = '+12.34 (+5.67%)'
+        row.appendChild(leaf)
+      }
+      frames.length = 0
+      READS.n = 0; READS.on = true
+      await act(async () => { vis.set('visible'); for (let i = 0; i < 5; i++) await Promise.resolve() })
+      const inShow = READS.n
+      READS.on = false
+      if (changed) {
+        expect(inShow, 'the show kept an early fit taken on a row that has changed since: the header may be clipped at its first frame').toBeGreaterThan(0)
+        expect([owedFitStats().earlyRefit, owedFitStats().onShow]).toEqual([1, 1])
+      } else {
+        expect(inShow, 'the show read layout for a row that is as its early fit left it').toBe(0)
+        expect([owedFitStats().earlyRefit, owedFitStats().onShow]).toEqual([0, 0])
+      }
+    } finally { raf.mockRestore(); __setPressEarlyFitForTests(null) }
+  })
+}

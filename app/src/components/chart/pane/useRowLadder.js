@@ -112,8 +112,9 @@ let _owedArmed = false
 // took); `earlyKnown`: early runs whose answer was already known for the row (no layout read: they save the show nothing
 // new); `earlyMs`: what the early fits cost in all, ms; `earlyMaxMs`: THE LONGEST SLICE, ms: the longest time early fits
 // held one task (their time is in no press budget: it is counted here, and EARLY_FIT_SLICE_MS bounds it);
-// `earlyCut`: fits stopped at the end of their slice, to go on in a later task
-const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0, earlyKnown: 0, earlyMs: 0, earlyMaxMs: 0, earlyCut: 0 }
+// `earlyCut`: fits stopped at the end of their slice, to go on in a later task; `earlyRefit`: shows that found the row
+// changed since its early fit and fitted it again (the show's own read and steps)
+const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0, earlyKnown: 0, earlyMs: 0, earlyMaxMs: 0, earlyCut: 0, earlyRefit: 0 }
 // (2026-12-28) on the page for the rig, as `window.__uctHiddenFeed` is: counts only
 try { if (typeof window !== 'undefined') window.__uctOwedFits = _owedStats } catch { /* no window */ }
 // (2026-12-23) the frame-phase safety net (above): the row elements a deferred read is pending on -> their panes' runners
@@ -274,7 +275,7 @@ function _cancelOwed(job) { _owedJobs.delete(job); _owedAimed.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedStats.early = 0; _owedStats.earlyKnown = 0; _owedStats.earlyMs = 0; _owedStats.earlyMaxMs = 0; _owedStats.earlyCut = 0; _earlyNow.length = 0; _earlyFlush = false; _sliceEnds = null; _earlyLater.clear(); _earlyArmed = false; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
+export function __resetOwedFitsForTests() { _owedStats.early = 0; _owedStats.earlyKnown = 0; _owedStats.earlyMs = 0; _owedStats.earlyMaxMs = 0; _owedStats.earlyCut = 0; _owedStats.earlyRefit = 0; _earlyNow.length = 0; _earlyFlush = false; _sliceEnds = null; _earlyLater.clear(); _earlyArmed = false; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -310,8 +311,11 @@ export function __notePressForTests(at = Date.now()) { _testPress = at }
  *                  none: every commit's read is deferred
  * @param {() => boolean} [o.earlyNow]  (2026-12-28) the hidden pane's layer is one a list row aimed (its chart draws the row
  *                  whole in one task): its owed fit is taken in a microtask of the task that owed it, not at the show (above)
+ * @param {() => boolean} [o.rowMoved]  (2026-12-29) the row is not the row the last read was taken on (its content
+ *                  changed with no commit of this pane: a leaf of the row that renders by itself). Asked at the show of a
+ *                  pane fitted EARLY: true, and the show fits it again (below); none: an early fit stands
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null, fitEl = null, clipKnown = null, earlyNow = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null, fitEl = null, clipKnown = null, earlyNow = null, rowMoved = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -334,7 +338,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // content change kept the level the previous content fitted at (it may fit lower)
   const provedRef = useRef(false)
   const settle = (l) => { try { live.current.onSettled?.(l, provedRef.current || l === 0) } catch { /* a memory only */ } }
-  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow, fitEl, clipKnown, earlyNow }
+  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow, fitEl, clipKnown, earlyNow, rowMoved }
   // (hidden layer) a fit owed while the layer is hidden; the idle callback pending; whether an owed fit is running now
   const owedRef = useRef(false)
   const owedRunRef = useRef(false)
@@ -362,11 +366,12 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   const earlyQueuedRef = useRef(false)
   const goneRef = useRef(false)
   // (2026-12-29, the slices) an early fit is running now; it was cut at the end of its slice (in this run / and goes on:
-  // counted once); this pane's place in a slice (one function for its life)
+  // counted once); this pane's place in a slice (one function for its life); the pane's fit was last taken early
   const earlyRunRef = useRef(false)
   const earlyCutRef = useRef(false)
   const earlyResumeRef = useRef(false)
   const earlyFnRef = useRef(null)
+  const earlyFitRef = useRef(false)
   useEffect(() => { goneRef.current = false; return () => {
     goneRef.current = true
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
@@ -482,8 +487,9 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     try { act(read(), (fn) => flushSync(fn)) } finally {
       inFrameRef.current = false; owedRunRef.current = false
       earlyRunRef.current = false
-      // cut at the end of its slice: the same fit goes on
+      // cut at the end of its slice: the same fit goes on. Else it is done: taken early (the show checks it), or by the show
       earlyResumeRef.current = early && earlyCutRef.current
+      earlyFitRef.current = early && !earlyCutRef.current
       if (early) {
         const ms = Math.max(0, _fitClock() - t0)
         _owedStats.earlyMs = Math.round((_owedStats.earlyMs + ms) * 10) / 10
@@ -533,7 +539,21 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (typeof subscribeVisibility !== 'function') return undefined
     const runIfOwed = () => { if (owedRef.current && !isHidden()) runOwed() }
     const off = subscribeVisibility(() => {
-      if (!owedRef.current || isHidden()) return
+      if (isHidden()) return
+      // ⛔ (2026-12-29, the referee's reading of part 3 alone: a swapped chart's header clipped at its first frame, KE, and
+      // whole 2.1 s later) A FIT TAKEN EARLY IS CHECKED AGAINST THE ROW AT THE SHOW. A fit is owed by a COMMIT of the pane.
+      // The row also holds leaves that render by themselves and never commit the pane (the day gain and its extended-hours
+      // box: a quote that lands late; the market clock): their change after the early fit owed nothing, and the show,
+      // which used to read the row as it stood at the show, read nothing. Now the show asks whether the row is still the
+      // row the last read was taken on (`rowMoved`: its markup's signature, no layout); if not, the fit is owed again
+      // and the show takes it as it takes any owed fit, before the paint. An unchanged row costs the show no layout.
+      if (!owedRef.current && earlyFitRef.current && live.current.on) {
+        let moved = false
+        try { moved = live.current.rowMoved?.() === true } catch { moved = false }
+        if (moved) { owedRef.current = true; _owedStats.earlyRefit += 1 }
+      }
+      earlyFitRef.current = false
+      if (!owedRef.current) return
       let aimed = false
       try { aimed = live.current.aimedNow?.() === true } catch { aimed = false }
       if (!aimed || typeof requestAnimationFrame !== 'function') { queueMicrotask(runIfOwed); return }
