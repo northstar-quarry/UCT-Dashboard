@@ -229,6 +229,17 @@ describe('what the widgets show', () => {
     // Six figures of the list and of the whole market, though two widgets show them.
     expect(asked[0]).toHaveLength(12)
   })
+  test('a field is found by the name the page does not show, and by its words in any order', async () => {
+    open(beside([NUMBERS, { figures: [{ stat: 'count' }] }]))
+    await press('w-1', 'Add a figure')
+    const search = await screen.findByRole('combobox', { name: 'Find a field' })
+    const type = typed => { fireEvent.change(search, { target: { value: typed } }); return within(screen.getByRole('listbox')).queryAllByRole('option').map(o => o.textContent) }
+    expect(type('52w high')).toEqual(['From 52-week high'])
+    expect(type('today change')).toEqual(['Change today'])
+    expect(type('technical 52-week')).toEqual(['From 52-week high']) // the name of its group counts too
+    expect(type('zebra')).toEqual([])
+    expect(screen.getByText('Nothing matches “zebra”.')).toBeInTheDocument()
+  })
   test('figures: the list next to the market; one is changed, one added, one removed', async () => {
     open(beside([NUMBERS, { figures: [{ stat: 'count' }, { stat: 'avg', field: 'rs_rank' }, { stat: 'share', field: 'above_50sma' }] }]))
     expect(await find('w-1', /^Average RS rank: 91/)).toHaveTextContent('Market 9')
