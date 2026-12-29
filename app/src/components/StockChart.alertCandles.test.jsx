@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { mutate } from 'swr'
 import { installRecordingCanvas } from '../testing/stockChartLibraryTrace'
+import { loadWithBarStore } from '../testing/barStoreModes'
 
 const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] }))
 vi.mock('lightweight-charts', async () => (await import('../testing/stockChartLibraryTrace')).recordingLibrary(S))
@@ -75,12 +76,16 @@ beforeEach(async () => {
 })
 afterEach(() => { cleanup(); for (const sym of ['AAA', 'BTCUSD']) drawingsStore.clearAll(sym); localStorage.clear() })
 
-const { default: StockChart } = await import('./StockChart')
-const { mergeChartSettings } = await import('./chart/chartDefaults')
-const { fromChartTime, toChartTime } = await import('./chart/barTime')
-const drawingsStore = await import('./chart/drawingsStore')
-const { anchorsForDrawing } = await import('./chart/drawingAlertAnchors')
-const { _resetBoundAlertSync } = await import('./chart/useBoundDrawingAlerts')
+// (the bar store on, as members have it: the older path waits for a fetch on a timeframe made of others, handed rows or not)
+const { StockChart, mergeChartSettings, fromChartTime, toChartTime, drawingsStore, anchorsForDrawing, _resetBoundAlertSync, __barStore } = await loadWithBarStore(true, async () => ({
+  StockChart: (await import('./StockChart')).default,
+  drawingsStore: await import('./chart/drawingsStore'),
+  ...(await import('./chart/chartDefaults')),
+  ...(await import('./chart/barTime')),
+  ...(await import('./chart/drawingAlertAnchors')),
+  ...(await import('./chart/useBoundDrawingAlerts')),
+}))
+it('CONTROL the bar store is on', () => { expect(__barStore).toBe(true) })
 
 const CS = mergeChartSettings(null)
 const row = (t, i) => { const c = 105 + 3 * Math.sin(i / 9); return { t, o: c - 0.1, h: c + 0.5, l: c - 0.5, c, v: 1000 } }
@@ -135,6 +140,10 @@ it('nothing is said of a line this chart cannot place', () => {
   expect(said(day, DAYS, 'D')).toBe(true)
   expect(said(five, DAYS, 'D'), 'a five-minute line on daily candles').toBe(false)
   expect(said(day, FIVES, '5'), 'a daily line on five-minute candles').toBe(false)
+  const toCome = (p) => [p[0], { ...p[1], futureBars: 6 }]
+  expect(said(toCome(five), FIVES, '5')).toBe(true)
+  expect(said(toCome(five), DAYS, 'D'), 'nor one whose end is still to come').toBe(false)
+  expect(said(toCome(day), FIVES, '5'), 'nor the other way round').toBe(false)
   expect(said(day, [], 'D'), 'no candles yet').toBe(false)
   expect(said([five[0], { time: five[0].time, price: 103 }], FIVES, '5'), 'both ends on one candle').toBe(false)
 })
