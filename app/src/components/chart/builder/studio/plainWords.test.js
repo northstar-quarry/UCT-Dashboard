@@ -166,3 +166,20 @@ describe('a decline that offers a build', () => {
     expect(offeredBuild('')).toBe('')
   })
 })
+
+// (2026-12-19) every closing offer is one press, on a reply that built something too
+describe('offerStep', () => {
+  it('turns the reply\'s last offer question into an answer that stands on its own', async () => {
+    const { offerStep } = await import('./plainWords.js')
+    expect(offerStep('The candles are painted by trend. The EMA itself is not drawn. Want the 21-bar EMA plotted on the chart too?'))
+      .toEqual({ label: 'Yes, do that', message: 'Yes, the 21-bar EMA plotted on the chart too' })
+    expect(offerStep('Done. Want me to add an alert on the cross? Checked on AAPL daily, 260 bars.').message).toBe('Yes, add an alert on the cross')
+    expect(offerStep('Built. Should I make the length a setting?').message).toBe('Yes, make the length a setting')
+  })
+  it('is null when the reply closes on no offer', async () => {
+    const { offerStep } = await import('./plainWords.js')
+    expect(offerStep('The line is the 50-day average. Why does it lag? Because it averages 50 closes.')).toBeNull()
+    expect(offerStep('Which average should I plot?')).toBeNull()
+    expect(offerStep('')).toBeNull()
+  })
+})
