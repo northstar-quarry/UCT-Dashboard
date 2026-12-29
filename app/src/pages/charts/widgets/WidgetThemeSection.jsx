@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useDockSlot } from '../density/widgetDock'
-import ChartThemesModal from '../../../components/chart/ChartThemesModal'
+import ChartThemesDoor from '../../../components/chart/ChartThemesDoor'
 import { mapThemeToWidgetSettings, themeWithAppSurface } from '../../../components/chart/chartThemes'
 import { useWorkspace } from '../WorkspaceContext'
 import { useWidgetLook } from '../widgetLookContext'
@@ -43,7 +43,7 @@ export default function WidgetThemeSection({
   return (
     <>
       <button type="button" className={buttonClass} onClick={() => setOpen(true)}>{buttonLabel}</button>
-      <ChartThemesModal
+      <ChartThemesDoor
         open={open}
         variant="widget"
         onClose={() => setOpen(false)}

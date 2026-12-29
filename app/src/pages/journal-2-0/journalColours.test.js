@@ -37,7 +37,7 @@ const FIXED = {
   'lib/accountColors.js': "the member's own color for an account, a dot beside its name",
   'lib/tweetImportHelpers.js': 'the round picture an author without one gets, white initials on it',
   // the value a chart falls back to where there is no page to read (a test, a server render)
-  'lib/chartInk.js': 'fallbacks', 'lib/planColors.js': 'fallbacks', 'board/windows.jsx': 'fallbacks',
+  'lib/chartInk.js': 'fallbacks', 'lib/planColors.js': 'fallbacks', 'lib/tradeInk.js': 'fallbacks', 'board/windows.jsx': 'fallbacks',
   'components/notebook/BarReplay.jsx': 'fallback', 'components/notebook/NoteGraphView.jsx': 'fallbacks',
 }
 const LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b(?![\w-])|\b(?:rgba?|hsla?)\([^()]*\)/gi

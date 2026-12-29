@@ -24,7 +24,7 @@ import FilterWindow from './FilterWindow'
 import { Choice, Panel, PanelTabs, Tick } from './panelKit'
 import { groupsFor, lookOf as lookOfWidget, storedLook, kindOf, RESET_LOOK } from './widgetLook'
 import ColorPicker from '../../../components/chart/ColorPicker'
-import ChartThemesModal from '../../../components/chart/ChartThemesModal'
+import ChartThemesDoor from '../../../components/chart/ChartThemesDoor'
 import { CHART_THEME_BY_ID } from '../../../components/chart/chartThemes'
 import { layoutSettingsFor, RESET_COLOURS, colourPatch, coloursOf, layoutOf, layoutPatch, themePatch } from './widgetColours'
 import s from './Board.module.css'
@@ -83,7 +83,7 @@ function OwnLook({ widget, api, kind }) {
             onChange={v => set(layoutPatch(st.id, v === FOLLOW_BOARD ? null : v))} />
         ))}
       </div>
-      <ChartThemesModal menus="theme" open={gallery} variant="widget" onClose={() => setGallery(false)} onApply={t => set(themePatch(t))} />
+      <ChartThemesDoor menus="theme" open={gallery} variant="widget" onClose={() => setGallery(false)} onApply={t => set(themePatch(t))} />
     </>
   )
 }

@@ -86,10 +86,11 @@ describe('Board page: Colors', () => {
     expect(space.setMatchChart).toHaveBeenLastCalledWith(true)
     expect(look.setBoardTheme).toHaveBeenLastCalledWith(null)
   })
-  it('a UCT theme ends the chart match, themes every widget and is remembered', () => {
+  it('a UCT theme ends the chart match, themes every widget and is remembered', async () => {
     const { look, space } = mount({ ws: { matchChart: { on: true } } })
     pickColor(/A UCT theme/)
-    fireEvent.click(document.querySelector('[data-uct-theme-gallery] button[title^="Apply"]'))
+    const gallery = await screen.findByRole('dialog', { name: 'UCT Themes' })   // it comes with the first press
+    fireEvent.click(gallery.querySelector('button[title^="Apply"]'))
     expect(space.setMatchChart).toHaveBeenLastCalledWith(false)
     expect(space.applyThemeToAllWidgets).toHaveBeenCalledTimes(1)
     expect(look.setBoardTheme).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String), name: expect.any(String) }))

@@ -7,7 +7,7 @@
 //   · Customize — folded: every setting one by one, to build your own.
 import { useState } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
-import ChartThemesModal from '../../../components/chart/ChartThemesModal'
+import ChartThemesDoor from '../../../components/chart/ChartThemesDoor'
 import UIcon from '../../../components/ui/UIcon'
 import { useWorkspace } from '../WorkspaceContext'
 import WidgetSettingsSection, { useWidgetLook, LookPreview } from './WidgetSettingsSection'
@@ -148,7 +148,7 @@ export default function BoardPage({ ms, menus, skip, words = null }) {
       </div>
 
       {applyAll && (
-        <ChartThemesModal menus={menus} open={gallery} variant="board" onClose={() => setGallery(false)} onApply={applyTheme} />
+        <ChartThemesDoor menus={menus} open={gallery} variant="board" onClose={() => setGallery(false)} onApply={applyTheme} />
       )}
     </div>
   )

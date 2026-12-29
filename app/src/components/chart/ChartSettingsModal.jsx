@@ -4,7 +4,7 @@ import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMe
 import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
 import { CHART_DEFAULTS } from './chartDefaults'
-import ChartThemesModal from './ChartThemesModal'
+import ChartThemesDoor from './ChartThemesDoor'
 import { applyThemeToOneChart } from './chartThemes'
 import { legendModeOf, LEGEND_MODES } from './legendMode'
 import { BAR_INFO_FIELDS, barInfoFieldsOf, withBarInfoField } from './barInfoFields'
@@ -2159,7 +2159,7 @@ function ChartSettingsModal({
         </div>,
         document.body,
       )}
-      <ChartThemesModal
+      <ChartThemesDoor
         open={themesOpen}
         onClose={() => setThemesOpen(false)}
         onApply={applyTheme}
