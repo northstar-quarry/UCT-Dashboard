@@ -2046,7 +2046,8 @@ import CompanyLogo from './CompanyLogo'
 import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, urlToChartState } from './chart/chartScreenshot'
 import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
-import { RANGE_OPTS, RANGE_REST_MS, rangeWindow } from './chart/rangeOptions'
+import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
+import { rangeSpan, rangeStartMs } from './chart/rangeSpan'
 import { afterPaint } from '../utils/afterPaint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
@@ -22214,15 +22215,20 @@ function StockChartBody({
   // THE MOUSE RESTING ON A RANGE BUTTON WIDENS THE RENDER WINDOW TO THAT RANGE, the view untouched (windowedChart
   // `ensureFrom`: the same extension a pan left makes before paint). The press that follows only moves the view.
   // Nothing is fetched and nothing is framed here; a range whose history is not loaded prepares nothing.
+  /** What a range is counted by on this chart (rangeSpan): its timeframe, and today's ET day, or the day a replay stands at. */
+  const _rangeClock = () => {
+    const today = etDateLabel(serverNow() / 1000)
+    const cut = replayCutoffRef.current ? String(replayCutoffRef.current).slice(0, 10) : null
+    return { tf: resolvedTf, intraday: isIntraday, today: cut && cut < today ? cut : today }
+  }
   const prepareRange = (val) => {
     try {
       if (val === 'origin') { prepareOriginRange(); return }
       if (pendingNavRef.current) return
       const _bars = __heavy.committed.filteredBars
       if (!chartRef.current || !_bars || _bars.length < 2) return
-      const lastIdx = _bars.length - 1
-      const w = rangeWindow(_dateToMs(_bars[0].t), _dateToMs(_bars[lastIdx].t), lastIdx, val)
-      if (w) chartRef.current.window?.ensureFrom?.(w.from, w.span)
+      const w = rangeSpan(val, _bars, _rangeClock())
+      if (w) chartRef.current.window?.ensureFrom?.(w.from, w.windowBars)
     } catch { /* a chart mid-teardown: the press extends as before */ }
   }
   // ⚡ (2026-12-19) ...AND ORIGIN PREPARES ITS OWN: where the press will frame at once (the history proved whole as drawn, or the
@@ -22275,12 +22281,7 @@ function StockChartBody({
           _complete = wholeAsDrawn({ storeComplete: true, storeFirstMs: _s0 ? _dateToMs(_s0.t ?? _s0.time) : NaN, chartFirstMs: _first })
         }
       } catch { _complete = false }
-      const _last = _rows.length ? _dateToMs(_rows[_rows.length - 1].t) : NaN
-      let _cut = NaN
-      if (Number.isFinite(_last) && val !== 'origin') {
-        const d0 = new Date(_last)
-        _cut = val === 'ytd' ? Date.UTC(d0.getUTCFullYear(), 0, 1) : Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - val, d0.getUTCDate())
-      }
+      const _cut = _rows.length ? rangeStartMs(val, _rows[_rows.length - 1].t, _rangeClock()) : NaN
       const _loadedRows0 = _rows.length
       const _deepLoaded0 = isIntraday
         ? intradayDeepLoaded({ store: BARSTORE, barCount, fullTarget: _fullTarget, validating: !!isValidating, rows: _loadedRows0 })
@@ -22345,15 +22346,8 @@ function StockChartBody({
       const ts = chartRef.current?.timeScale()
       const _bars = __heavy.committed.filteredBars
       if (!ts || !_bars || _bars.length < 2) return
-      const lastMs = _dateToMs(_bars[_bars.length - 1].t)
-      if (!Number.isFinite(lastMs)) return
-      const d = new Date(lastMs)
-      const cutoffMs = val === 'ytd'
-        ? Date.UTC(d.getUTCFullYear(), 0, 1)
-        : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
-      const lastIdx = _bars.length - 1
-      const firstMs = _dateToMs(_bars[0].t)
-      if (!Number.isFinite(firstMs) || lastMs <= firstMs) return
+      const span = rangeSpan(val, _bars, _rangeClock())   // (never under MIN_RANGE_BARS: no button is dead around New Year)
+      if (!span) return
       // Anchor the LEFT edge to the cutoff DATE, not to the first bar. For a
       // short-history ticker whose IPO is INSIDE the lookback (SPCX/DRAM on 3M,
       // 6M, …) the cutoff sits before bar 0, so `from` goes negative → the bars
@@ -22378,9 +22372,7 @@ function StockChartBody({
         startNavLoad({ kind: 'range', target: val })
         return
       }
-      const msPerBar = (lastMs - firstMs) / lastIdx
-      const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
-      if (!(windowBars >= 1)) return
+      const { lastIdx, windowBars } = span
       // Anchor the newest candle at the SAME fractional position (lastCandlePos)
       // as the default/reset view — NOT a fixed bars-of-right-pad. A fixed bar pad
       // drifts the last candle left/right across ranges because bar spacing widens

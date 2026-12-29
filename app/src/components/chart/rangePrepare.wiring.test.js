@@ -26,11 +26,11 @@ describe('the range bar prepares its range before the click', () => {
   it('the click cancels what is still waiting and frames the range', () => {
     expect(bar).toMatch(/onClick=\{\(\) => \{ cancelRangeRest\(\); cancelRangePress\(\); applyRange\(val\) \}\}/)
   })
-  it('the preparation is the window extension over rangeWindow, and nothing else', () => {
+  it('the preparation is the window extension over rangeSpan, and nothing else', () => {
     const p = src.indexOf('const prepareRange = (val) => {')
     const body = src.slice(p, src.indexOf('\n  }\n', p))
-    expect(body).toMatch(/const w = rangeWindow\(/)
-    expect(body).toMatch(/if \(w\) chartRef\.current\.window\?\.ensureFrom\?\.\(w\.from, w\.span\)/)
+    expect(body).toMatch(/const w = rangeSpan\(val, _bars, _rangeClock\(\)\)/)
+    expect(body).toMatch(/if \(w\) chartRef\.current\.window\?\.ensureFrom\?\.\(w\.from, w\.windowBars\)/)
     expect(body).not.toMatch(/setVisibleLogicalRange|fetch\(|startNavLoad|applyRange/)
   })
   // (2026-12-26) Origin's preparation is the window Origin's press frames: the first bar at the centre at the view's width W
