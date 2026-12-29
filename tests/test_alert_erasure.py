@@ -453,13 +453,16 @@ _CREATE = re.compile(r"CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?
 #: ratings (`by_user`), what they asked the indicator builder and AI Search (`member_key`, `user_bucket`: a
 #: keyed hash of their id is still their row), the admin who acted (`reviewed_by`, `sender_id`, ...) and the
 #: SnapTrade user id, which IS the member's id. A new spelling belongs here the day it is first written.
+#: ⛔ `asked_by` joined on 2026-12-29: table_tests.db (the Terminal's "Test it", #6225) had kept the id of the
+#: member who asked under that spelling since 2026-12-23, and the census could not see it (nor read the
+#: module at all: `_is_a_test`).
 _MEMBER_COLUMNS = {"user_id", "member_id", "owner_id", "owner_user_id", "author_id",
                    "discord_user_id", "created_by", "subscriber_id", "viewer_id", "follower_id",
                    "referred_user_id", "referrer_user_id", "email", "user_email",
                    "owner", "by_user", "member_key", "user_bucket", "snaptrade_user_id",
                    "sender_id", "mentioned_user_id", "added_by_user_id", "admin_email", "completed_by",
                    "updated_by", "reviewed_by", "handled_by", "hidden_by", "resolved_by", "decided_by",
-                   "verified_by"}
+                   "verified_by", "asked_by"}
 
 #: Emptied by an AFTER DELETE trigger on a table the purge deletes -- fired and counted by
 #: `tests/test_account_deletion_manifest.py::test_the_tables_only_a_trigger_empties_...`.
@@ -616,13 +619,25 @@ def _added_columns(path: Path, strings: list[str]) -> dict[str, set[str]]:
     return out
 
 
+_TEST_FUNCTION = re.compile(r"^\s*(?:async\s+)?def test_\w+\(", re.M)
+
+
+def _is_a_test(path: Path) -> bool:
+    """Tests are not product schema. ⛔ A module that is only NAMED like a test is product code:
+    `api/services/table_test.py` is the Terminal's "Test it" store, and the census skipped it by its name until
+    2026-12-29. A `*_test.py` file is a test only when it holds a test function (15 of the 17 under api/ do)."""
+    if path.name.startswith("test_") or "tests" in path.parts:
+        return True
+    return path.name.endswith("_test.py") and bool(_TEST_FUNCTION.search(path.read_text(encoding="utf-8")))
+
+
 def census(root: Path = REPO / "api") -> dict[str, dict]:
     """{table: {"files": [...], "columns": member columns, "fk_users": bool}} for every table any
     module under `root` creates with a member-id column, or adds one to later (`_added_columns`). Tests are
-    not product schema."""
+    not product schema (`_is_a_test`)."""
     found: dict[str, dict] = {}
     for path in sorted(root.rglob("*.py")):
-        if path.name.startswith("test_") or path.name.endswith("_test.py") or "tests" in path.parts:
+        if _is_a_test(path):
             continue
         in_auth_db = "auth_db" in path.read_text(encoding="utf-8")
         strings = _sql_strings(path)
@@ -675,9 +690,12 @@ def test_THE_CENSUS_every_member_keyed_table_is_purged_cascaded_or_named_with_it
     # Non-vacuity, by name, on each way a table is accounted for -- and on the AST read itself:
     # `ais_saved` and `wisdom_archive_calls` are built from implicitly concatenated fragments
     # with comments between them, which a line-oriented scan of the source misses.
+    # `alert_sounds` and `table_tests` (2026-12-29): the two stores that merged with no purge; the second is
+    # seen only by its `asked_by` column.
     for name in ("j2_notes", "alert_predicates", "inbound_alert_tokens", "watchlists",
-                 "ais_saved", "wisdom_archive_calls", "study_profile"):
+                 "ais_saved", "wisdom_archive_calls", "study_profile", "alert_sounds", "table_tests"):
         assert name in found, f"the census did not see {name}"
+    assert found["table_tests"]["columns"] == {"asked_by"}, found["table_tests"]
     assert _auth_db_cascaded("watchlists", found["watchlists"])
     missing = unaccounted(found)
     assert not missing, (
@@ -707,6 +725,24 @@ def test_the_census_fails_by_name_on_an_unlisted_member_table(tmp_path):
     found = census(tmp_path / "api")
     assert set(found) == {"fresh_member_notes"}
     assert unaccounted(found) == ["fresh_member_notes (api/services/fresh_feature.py: user_id)"]
+
+
+def test_the_census_reads_a_product_module_that_is_only_named_like_a_test(tmp_path):
+    """`api/services/table_test.py` keeps who asked for a Terminal table test (`asked_by`). The census skipped
+    every `*_test.py` file by name, so it never read that module (2026-12-29)."""
+    pkg = tmp_path / "api" / "services"
+    pkg.mkdir(parents=True)
+    (pkg / "table_test.py").write_text(
+        'A = "CREATE TABLE IF NOT EXISTS named_like_a_test (key TEXT PRIMARY KEY, asked_by TEXT NOT NULL)"\n'
+        'class TestRefused(ValueError):\n    pass\n', encoding="utf-8")
+    (pkg / "store_test.py").write_text(                    # a real test of a store: its fixtures are not schema
+        'A = "CREATE TABLE IF NOT EXISTS a_fixture (id TEXT, user_id TEXT)"\n'
+        'def test_the_store():\n    pass\n', encoding="utf-8")
+    (pkg / "test_store.py").write_text(
+        'A = "CREATE TABLE IF NOT EXISTS another_fixture (id TEXT, user_id TEXT)"\n', encoding="utf-8")
+    found = census(tmp_path / "api")
+    assert {t: sorted(i["columns"]) for t, i in found.items()} == {"named_like_a_test": ["asked_by"]}
+    assert unaccounted(found) == ["named_like_a_test (api/services/table_test.py: asked_by)"]
 
 
 def test_the_census_sees_a_member_column_added_after_the_table_was_created(tmp_path):

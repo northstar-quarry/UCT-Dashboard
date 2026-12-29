@@ -550,7 +550,8 @@ def available_sessions(force: bool = False) -> list:
             except (TypeError, ValueError):
                 continue
             if at >= at_map.get(int(k), 0.0):
-                at_map[int(k)], writer[int(k)] = at, src
+                # the rebuild also lists a night's file it found and left alone, and says so: our first one, of 2026-12-04
+                at_map[int(k)], writer[int(k)] = at, (meta or {}).get("src") or src
     _AVAIL["at_map"] = at_map
     _AVAIL["kept"] = {k for k, src in writer.items() if src == "nightly"}
     try:

@@ -132,8 +132,8 @@
       "id": "PUP-15",
       "mutant": "a caller that places the data itself gets no saved indicator the program uses (a screen reads it empty)",
       "file": "api/services/alert_user_series.py",
-      "from": "                            else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)}, ticker=ticker or sym)",
-      "to": "                            else data, ticker=ticker or sym)",
+      "from": "                          else {**data, **_script_data_supply(_used_only(own), rows, tf, sym)})",
+      "to": "                          else data)",
       "rail": "tests/test_script_uses.py",
       "expectRed": "places_the_data_itself"
     },

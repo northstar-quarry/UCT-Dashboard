@@ -119,8 +119,14 @@ export default function GlobalAddPositionProvider() {
         opener: d.opener && typeof d.opener.closest === 'function' ? d.opener : null,
       })
     }
+    // ...and the chart says when its ticker moved: the menu's price, bar and drawing rows were the last one's
+    const onClose = (e) => { const { opener } = e.detail || {}; setMenu((m) => (m && m.opener === opener ? null : m)) }
     window.addEventListener('uct:chart-contextmenu', onEvt)
-    return () => window.removeEventListener('uct:chart-contextmenu', onEvt)
+    window.addEventListener('uct:chart-contextmenu-close', onClose)
+    return () => {
+      window.removeEventListener('uct:chart-contextmenu', onEvt)
+      window.removeEventListener('uct:chart-contextmenu-close', onClose)
+    }
   }, [loading, user])
 
   const handleAddFromBar = useCallback(() => {

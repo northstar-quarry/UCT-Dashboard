@@ -440,8 +440,9 @@ def test_a_day_that_cannot_be_read_is_asked_for_again(sizes, monkeypatch):
 
 
 def test_the_archive_knows_which_days_a_night_kept(tmp_path, monkeypatch):
-    index = {"nightly": {"20261204": {"at": 5.0}, "20261207": {"at": 5.0}, "20261208": {"at": 9.0}},
-             "backfill": {"20261203": {"at": 7.0}, "20261207": {"at": 8.0}, "20261208": {"at": 8.0}}}
+    # the first night is in the rebuild's index alone, as a file it left as it was: without it the lost 7th came before them all
+    index = {"nightly": {"20261207": {"at": 5.0}, "20261208": {"at": 9.0}},
+             "backfill": {"20261203": {"at": 7.0}, "20261204": {"at": 8.0, "src": "nightly"}, "20261207": {"at": 8.0}, "20261208": {"at": 8.0}}}
     monkeypatch.setattr(asof_archive, "read_index", lambda source, **kw: index[source])
     monkeypatch.setattr(asof_archive, "cache_dir", lambda: str(tmp_path))
     monkeypatch.setattr(asof_archive, "_AVAIL", {"at": 0.0, "sessions": []})

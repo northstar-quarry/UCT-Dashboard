@@ -39,12 +39,13 @@ import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor } from './useBarSnapshotBars'
 // (2026-12-21) the flip's "nothing more is coming" rule and the window a report read live in ./shadowWhole, which the
 // pane's typed device lane (pane/ChartPane `covers`) asks too: ONE rule for the lane that names and the flip that shows
-import { shadowWhole, reportWindow } from './shadowWhole'
+import { shadowWhole, wholeWithoutJoin, intradayWhole, reportWindow } from './shadowWhole'
 export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
 import { pressFreshenOn } from './pressSwitch'
+import { samePictureRefusal } from './samePicture'
 import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
@@ -458,13 +459,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     }
     let nowSeen = null   // the bars the decision read as current (byContent on the view-short path below)
     let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : (r) => (nowSeen = barsNowFor(r)), view)
+    const askedSame = d.same   // (chart/samePicture was asked; a rule below that answers instead keeps it: counted per press)
     if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: refusedBarsDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
     // the first bar) and draws exactly what the hidden chart shows. Only when (1) its history is PROVED whole (the
-    // store's historyComplete: a sealed deep join or a lake load that took every older piece; never a partial, failed or
-    // pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press (nor a timeframe press, once #3033 brings them back).
+    // store's historyComplete: a sealed deep join or a lake load that took every older piece; or, 2026-12-29, the normal
+    // switch's proofs that no join is needed, ./shadowWhole wholeWithoutJoin; never a partial, failed or pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press (nor a timeframe press, once #3033 brings them back).
     // (2) needs no second check: viewParity answers its FIRST difference and 'view-short' is its LAST check on the
     // unanchored path (blocked views, locks, the lock's frame or the zoom are all decided before it), so a 'view-short'
     // there means every other part matched (doubleBuffer.test.js pins that order).
@@ -472,7 +474,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // chart short of its frame at another timeframe is not what the switch would draw (useDoubleBuffer.tfFlip T5e)
     if (!d.flip && d.why === 'view-short' && report && !tfPress && !anch && !cut && BARSTORE) {
       try {
-        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext })) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep
@@ -490,8 +492,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       try { rows = heldRows(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), upTo: need }) || 0 } catch { rows = 0 }
       // ...unless nothing more is coming for it (review of #2934, L3: the switch's own exemption, paintsWholeNow /
       // dailyHoldNeeded): a young listing's whole history is shorter than any view, and refusing it sent every press to
-      // the normal switch for no gain
-      if (rows && rows < need && !shadowWhole(report)) d = { flip: false, why: 'shadow-short' }
+      // the normal switch for no gain (intradayWhole: the rows reach the series' first one, so the lake still
+      // due for it can bring nothing older)
+      if (rows && rows < need && !shadowWhole(report) && !intradayWhole(report)) d = { flip: false, why: 'shadow-short' }
     }
     // ⛔⛔ (2026-12-02) THE DEVICE RULE THE SWITCH ASKS RIGHT BEFORE IT SHOWS A CHART (hooks/useSymbolHandoff `refusedNow`,
     // prefetch.deviceHold). The bars proof above says the hidden chart drew the store's bars of NOW; it does not say
@@ -524,6 +527,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
             // (a press re-planned before it committed), and its chart may have rendered that other row
             : hid.some((i) => b.syms[i] === want_sym && issuedRef.current[i]?.abandoned) ? 'shadow-abandoned' : 'shadow-unreported' }
     }
+    if (askedSame && !d.same) d = { ...d, same: d.flip ? true : 'after' }
     // (diagnostics, 2026-12-02) a refusal that is about WHICH ROW a layer holds logs the rows: the front's, each hidden
     // layer's, and what each last reported (a layer re-targeted but not yet drawn reports its old row)
     // (2026-12-02) EVERY refusal that is not about the view logs them (a view refusal logs what it compared, above)
@@ -852,7 +856,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         let need = 0
         try { const n = viewNeed(member, r.tf); need = baseBarsFor(String(r.tf), n) === n ? n : 0 } catch { need = 0 }
         // ⚡ (2026-12-04) a TAIL flip (doubleBuffer barsCurrentButTail): proved current but the developing bar
-        proved = !!now && (barsCurrentFor(now, r.bars, need) ? true : (p.d.tail && barsCurrentButTail(now, r.bars, need) ? 'tail' : false))
+        // ⚡ (2026-12-29) ...or a flip that stands on the picture (chart/samePicture), caught up after the paint as a tail's is
+        proved = !!now && (barsCurrentFor(now, r.bars, need) ? true
+          : p.d.tail && (barsCurrentButTail(now, r.bars, need) || (p.d.same === true && samePictureRefusal(r, now, need) === null)) ? 'tail' : false)
       } catch { proved = false }
     }
     if (proved) handles[f].showsCurrent = proved
@@ -940,6 +946,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // and an idle callback (up to 1 s more): a pass can move its view (a history page joined in front of its rows), and a
   // press can arrive first. One layer, one `restoreView`; the front's own zooms and pans keep the debounced path, which
   // also runs after this one (a frame it finds in place is written again, as before).
+  // (the rows a press of timeframe `tf` will ask of the shown layer, as the decision counts them)
+  const needAt = (tf) => { try { const n = viewNeed(memberRef.current, tf); return baseBarsFor(String(tf), n) === n ? n : 0 } catch { return 0 } }
   const mirrorSoon = (i) => {
     const m = mirrorRef.current
     if (!m.soon) m.soon = new Map()
@@ -956,7 +964,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // ⭐ (review of #3707, F1) ...and the pair a press would compare is proved HERE, off the press: when the store's
       // array of now is already another array than the one this pass drew, the walk (at most BARS_EQUAL_MAX rows, well
       // under a millisecond) runs in this task and the press reads the memo
-      try { const now = r.bars ? barsNowFor(r) : null; if (now && now !== r.bars) barsContentEqual(now, r.bars) } catch { /* the press walks it */ }
+      try { const now = r.bars ? barsNowFor(r) : null; if (now && now !== r.bars && !barsContentEqual(now, r.bars)) samePictureRefusal(r, now, needAt(r.tf)) } catch { /* the press walks it */ }
     }))
   }
   useEffect(() => () => {
@@ -988,7 +996,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
-        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
+        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
         return
       }
       issuedRef.current[i] = null
@@ -999,7 +1007,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
     // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
-    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
     if (frontWasRef.current?.i === i) frontWasRef.current = null   // (the layer's own report answers from here)
     // (lane C) its first pass of the row is drawn: later updates go back to idle time
