@@ -1420,6 +1420,15 @@ def test_a_price_over_the_old_high_is_a_new_high_at_once(last, high, flags):
     assert (out["dist_52w_high_pct"] >= 0, out["dist_ath_pct"] >= 0) == tuple(bool(f) for f in flags)
 
 
+def test_zeros_before_the_first_trade_are_no_bar():
+    """The provider writes 0 for a day that has not printed: a gap of -100% otherwise."""
+    row = _nightly_row(gap_pct=0.5, chg_from_open_pct=0.25, new_52w_high=0, candle_type="black-candle", close_position=0.31)
+    out = live_tier.derive_row(row, _quote(last=110.0, day_open=0.0, day_high=0.0, day_low=0.0), YMD, 1.0)
+    assert out["price"] == 110.0
+    assert {c: out[c] for c in ("gap_pct", "chg_from_open_pct", "new_52w_high", "candle_type", "close_position")} == {
+        "gap_pct": 0.5, "chg_from_open_pct": 0.25, "new_52w_high": 0, "candle_type": "black-candle", "close_position": 0.31}
+
+
 def test_the_relations_are_NOT_live():
     """⛔ Engulfing, harami, the star family and the recency lookback all read
     NEIGHBOURING bars this tier does not hold. Publishing them live would mean
