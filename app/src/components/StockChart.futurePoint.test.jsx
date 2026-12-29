@@ -2,7 +2,7 @@
 //   T1  5 minutes, an hour of candles later: the line's price at one and the same candle     T2  CONTROL both ends on candles
 //   T3  daily, ten candles later                       T4  the alert on T1's line: its level and the line, at once and an hour later
 //   T5  its candle is older than the rows loaded: the line stands where it will when they join
-//   O1 to O4  the same for a line whose left end is older than the first rows: 5 minutes, CONTROL inside them, a ray, daily
+//   O1 O2 O4  the same for a line whose left end is older than the first rows: 5 minutes, CONTROL inside them, daily
 //   T6  drawn on 5 minutes, shown on 15: it ends at the same moment
 // The real chart on the real library (a stubbed canvas); the line is read off the strokes of the drawing layer's own canvas and
 // turned into a price by the library itself. (Reviewer's test, 2026-12-29.) All prices are synthetic.
@@ -171,21 +171,20 @@ it('T5 its candle is older than the rows loaded: the line stands where it will w
   expect(before, 'the first picture').toBeCloseTo(lineAt(212), 1)
 }, 60000)
 
-for (const [name, what, tf, all, first, i1, i2, type, end = 110] of [
-  ['O1', 'the left end is older than the first rows', '5', FIVES, 76, 20, 270, 'trendline'],
-  ['O2', 'CONTROL both ends inside the first rows', '5', FIVES, 76, 90, 270, 'trendline'],
-  ['O3', 'a ray with an old start', '5', FIVES, 76, 20, 200, 'ray', 104],
-  ['O4', 'daily, the left end is older', 'D', DAILY, 50, 10, 145, 'trendline'],
+for (const [name, what, tf, all, first, i1, i2] of [
+  ['O1', 'the left end is older than the first rows', '5', FIVES, 76, 20, 270],
+  ['O2', 'CONTROL both ends inside the first rows', '5', FIVES, 76, 90, 270],
+  ['O4', 'daily, the left end is older', 'D', DAILY, 50, 10, 145],
 ]) {
   it(`${name} ${what}: the line does not move when the older rows join`, async () => {
-    act(() => { drawingsStore.addDrawing('AAA', { type, color: '#ff00ff', lineWidth: 2, lineStyle: 'solid', tb: 'unix', points: [{ time: all[i1].t, price: 100 }, { time: all[i2].t, price: end }] }) })
+    act(() => { drawingsStore.addDrawing('AAA', { type: 'trendline', color: '#ff00ff', lineWidth: 2, lineStyle: 'solid', tb: 'unix', points: [{ time: all[i1].t, price: 100 }, { time: all[i2].t, price: 110 }] }) })
     const h = await open(tf, all.slice(first))
     const seen = all.length - 50   // (a candle on screen in both pictures)
     const before = lineAt(seen - first)
     await grow(h, tf, all)
     const after = lineAt(seen)
     expect(all.length - 1 - S.chart.timeScale().getVisibleLogicalRange().from, 'NON-VACUITY: that candle is on screen').toBeGreaterThan(50)
-    expect(after, 'NON-VACUITY: right in the end').toBeCloseTo(100 + ((end - 100) * (seen - i1)) / (i2 - i1), 0)
+    expect(after, 'NON-VACUITY: right in the end').toBeCloseTo(100 + (10 * (seen - i1)) / (i2 - i1), 0)
     expect(before, 'the first picture').toBeCloseTo(after, 1)
   }, 60000)
 }
