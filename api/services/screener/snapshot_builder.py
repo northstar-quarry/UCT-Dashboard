@@ -167,7 +167,8 @@ from . import (snapshot_db, candles, bar_character, bases, technicals, enrich, s
               context_joins, finviz_universe, earnings_dates, earnings_context,
               analyst_pass, insider_capture, pattern_join, darkpool_agg, opt_flow,
               archive_join, rs_columns, rs_setup, short_columns, fund_trends,
-              volume_volatility, beats_insiders_funds, store_columns, row_columns, weekly_chart)
+              volume_volatility, beats_insiders_funds, store_columns, row_columns, weekly_chart,
+              listed_share)
 
 log = logging.getLogger(__name__)
 
@@ -822,6 +823,10 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
     # NULL is honest and still filterable: `not_in [ETF]` keeps it (query.py's
     # explicit NULL clause), `in [Stock, ADR]` does not.
     row["security_type"] = _security_types().get(row["ticker"])
+    # The bulk columns arrive as FMP's fields say them: a foreign company's money in its own currency, per share as its
+    # statements count shares. Settled here, where the company's market value is known; it is their second witness.
+    if bulk_row:
+        bulk_row = listed_share.settle(row["ticker"], bulk_row, (fundamentals or {}).get("market_cap"))
     # ⚠️ ORDER IS AUTHORITY. Later sources win, so `rs_fields` is LAST and owns
     # `rs_rank`/`rs_return` outright. `enrich.ratings_fields` no longer emits
     # either (see its docstring) — this ordering is the belt to that braces, so

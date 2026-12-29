@@ -220,7 +220,9 @@ describe('the closed table declares scalars, and both lanes read the same one', 
     //   excluded 213 + 4 = 217      the reaction to the last report (2026-12-29, `row_columns.drift_fields`) and the three
     //                                live-tier bases of the previous day, NULL until the first build after they land (R8).
     //                                Python pin: (149, 213) -> (149, 217).
-    expect(Object.keys(excluded).length).toBe(217)
+    //   excluded 217 + 1 = 218      `reporting_currency` (2026-12-29, what the filings behind a row's money are in), TEXT: a
+    //                                currency code. Python pin: (149, 217) -> (149, 218).
+    expect(Object.keys(excluded).length).toBe(218)
     for (const [column, why] of Object.entries(excluded)) {
       expect(names, `${column} is in BOTH halves of the partition`).not.toContain(column)
       expect(String(why).length).toBeGreaterThan(20)

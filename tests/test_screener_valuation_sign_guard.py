@@ -32,34 +32,34 @@ def test_two_negatives_making_an_attractive_positive_are_refused():
     """The audit's headline. LCID published peg 0.019 -- the LOWEST in its
     sample -- because P/E was -0.40 against a -264% net margin. It passes
     `between 0 and 1` today."""
-    assert _v("peg", {"priceToEarningsGrowthRatioTTM": "0.019",
-                      "priceToEarningsRatioTTM": "-0.40"}) is None
+    assert _v("peg", {"priceToEarningsDilutedGrowthRatioTTM": "0.019",
+                      "priceToEarningsDilutedRatioTTM": "-0.40"}) is None
     # ABVX and ACHC, both measured live 2026-08-24
-    assert _v("peg", {"priceToEarningsGrowthRatioTTM": "0.3369",
-                      "priceToEarningsRatioTTM": "-20.50"}) is None
-    assert _v("peg", {"priceToEarningsGrowthRatioTTM": "0.0025",
-                      "priceToEarningsRatioTTM": "-2.23"}) is None
+    assert _v("peg", {"priceToEarningsDilutedGrowthRatioTTM": "0.3369",
+                      "priceToEarningsDilutedRatioTTM": "-20.50"}) is None
+    assert _v("peg", {"priceToEarningsDilutedGrowthRatioTTM": "0.0025",
+                      "priceToEarningsDilutedRatioTTM": "-2.23"}) is None
 
 
 def test_peg_refuses_when_it_cannot_see_the_pe_at_all():
     """A multiple we cannot show to be meaningful is not one to publish.
     Measured cost of this branch: 0 rows -- the two fields are present on
     exactly the same 3,653 rows."""
-    assert _v("peg", {"priceToEarningsGrowthRatioTTM": "0.85"}) is None
+    assert _v("peg", {"priceToEarningsDilutedGrowthRatioTTM": "0.85"}) is None
 
 
 def test_a_zero_pe_does_not_make_peg_meaningful():
     """`requires_positive` is strictly positive: a P/E of exactly 0 is the
     provider's undefined, and dividing by it is not a growth adjustment."""
-    assert _v("peg", {"priceToEarningsGrowthRatioTTM": "0.5",
-                      "priceToEarningsRatioTTM": "0"}) is None
+    assert _v("peg", {"priceToEarningsDilutedGrowthRatioTTM": "0.5",
+                      "priceToEarningsDilutedRatioTTM": "0"}) is None
 
 
 def test_the_control_a_real_cheap_growth_stock_still_passes_under_1():
     """The preset has to keep working, or the guard replaced one defect with
     another."""
-    assert _v("peg", {"priceToEarningsGrowthRatioTTM": "0.85",
-                      "priceToEarningsRatioTTM": "14.2"}) == 0.85
+    assert _v("peg", {"priceToEarningsDilutedGrowthRatioTTM": "0.85",
+                      "priceToEarningsDilutedRatioTTM": "14.2"}) == 0.85
 
 
 # ── what is NOT refused, deliberately ────────────────────────────────────────
@@ -70,12 +70,12 @@ def test_a_negative_peg_is_a_real_answer_and_survives():
     via `between min=0`. Blanking it would delete 1,185 true values to fix a
     preset that is already guarded. BABA -0.482 off a P/E of +24.80 is the
     case; ABCB -6.01 is defended by name in test_screener_fundamentals_bulk."""
-    assert _v("peg", {"priceToEarningsGrowthRatioTTM": "-0.482",
-                      "priceToEarningsRatioTTM": "24.80"}) == pytest.approx(-0.482)
+    assert _v("peg", {"priceToEarningsDilutedGrowthRatioTTM": "-0.482",
+                      "priceToEarningsDilutedRatioTTM": "24.80"}) == pytest.approx(-0.482)
 
 
 @pytest.mark.parametrize("col,field,value", [
-    ("pe_ttm", "priceToEarningsRatioTTM", "-0.40"),
+    ("pe_ttm", "priceToEarningsDilutedRatioTTM", "-0.40"),
     ("pb", "priceToBookRatioTTM", "-2.685"),
     ("p_fcf", "priceToFreeCashFlowRatioTTM", "-5.90"),
     ("p_ocf", "priceToOperatingCashFlowRatioTTM", "-11.84"),
@@ -93,7 +93,14 @@ def test_the_existing_same_sign_guard_still_fires():
     POSITIVE P/B beside a negative book value is two halves of one division
     that cannot both be right."""
     assert _v("pb", {"priceToBookRatioTTM": "1.14",
-                     "bookValuePerShareTTM": "-2.685"}) is None
+                     "shareholdersEquityPerShareTTM": "-2.685"}) is None
+
+
+def test_a_negative_equity_beside_a_positive_group_total_keeps_its_pb():
+    """Clorox, DaVita, Vail Resorts: the shareholders' equity is negative and the P/B with it, while the group's, which
+    counts the outside owners' part in, is positive. Compared with that field, 59 right P/Bs were blank."""
+    assert _v("pb", {"priceToBookRatioTTM": "-17.9", "shareholdersEquityPerShareTTM": "-9.26",
+                     "bookValuePerShareTTM": "3.10"}) == pytest.approx(-17.9)
 
 
 def test_a_negative_margin_is_a_real_number_and_is_published():
