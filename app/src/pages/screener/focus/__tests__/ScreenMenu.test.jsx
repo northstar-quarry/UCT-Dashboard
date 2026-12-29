@@ -47,7 +47,7 @@ test('search filters items', () => {
   expect(screen.getByText('Semis on watch')).toBeInTheDocument()
   expect(screen.queryByText('UCT 50')).toBeNull()
 })
-test.each([['watch semis', 'Semis on watch'], ['rank 90', 'Leaders (RS ≥ 90)'], ['uct50', 'UCT 50'], ['igher', 'Leaders (RS ≥ 90)'], ['cross my', 'My cross scan']])('search takes the words in any order: "%s" finds %s, and only that', (typed, name) => {
+test.each([['watch semis', 'Semis on watch'], ['90 rank', 'Leaders (RS ≥ 90)'], ['uct50', 'UCT 50'], ['igher', 'Leaders (RS ≥ 90)'], ['cross my', 'My cross scan']])('search takes the words in any order: "%s" finds %s, and only that', (typed, name) => {
   render(<ScreenMenu {...props} myScans={[{ hash: 's1', name: 'My cross scan' }]} />)
   fireEvent.click(screen.getByRole('button', { name: /Leaders/ }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search screens' }), { target: { value: typed } })
