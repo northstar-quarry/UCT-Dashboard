@@ -4,11 +4,9 @@
 
 /* Monogram base — ALWAYS rendered under the image. The real logo fades over it when
    it loads, so a cold/transient/just-deployed logo shows a clean letter tile (never
-   an empty box) and upgrades in place. Clipped to the wrap's radius (round/tile).
-   Its letters are light in every theme, because its tile is dark in every theme (CompanyLogo.jsx bgFor): a light theme's
-   own text was near-black on it. */
+   an empty box) and upgrades in place. Clipped to the wrap's radius (round/tile). */
 .base { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center;
-        color: var(--logo-tile-ink); background: var(--logo-tile); font-weight: 800; transition: opacity 140ms ease; }
+        color: var(--text-bright); font-weight: 800; transition: opacity 140ms ease; }
 
 /* The logo image, overlaid on the monogram; revealed (opacity) only once a REAL
    logo has loaded. */
@@ -37,6 +35,10 @@
   box-sizing: border-box;
   background: transparent;
 }
+
+/* The monogram's letters are light in every theme, because its tile is dark in every theme (CompanyLogo.jsx bgFor): a
+   light theme's own text was near-black on it. */
+.wrap .base { color: var(--logo-tile-ink); background: var(--logo-tile); }
 
 /* A coin's white mark on nothing (XRP, ADA, XLM; lib/whiteMark) sits on a dark circle, the same in every theme: a
    theme's own surface is white in light, and the mark would vanish again. */
