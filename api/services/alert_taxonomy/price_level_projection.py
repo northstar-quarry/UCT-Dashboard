@@ -62,7 +62,7 @@ import time
 from typing import Any, Optional
 
 from api.services import auth_db as _auth_db
-from api.services import breadth_symbols
+from api.services import breadth_symbols, candle_count
 from api.services import rollout as _rollout
 from api.services.alert_taxonomy import db as _db
 from api.services.alert_taxonomy import price_level as _pl
@@ -273,6 +273,8 @@ def project_admin_alerts() -> list[dict[str, Any]]:
             "anchor_t1": row.get("anchor_t1"), "anchor_p1": row.get("anchor_p1"),
             "anchor_t2": row.get("anchor_t2"), "anchor_p2": row.get("anchor_p2"),
             "drawing_id": row.get("drawing_id"),
+            # the line's chart, while its level is counted in candles (services/candle_count.py); absent otherwise
+            **({"candle_mark": row["candle_mark"]} if candle_count.on() and row.get("candle_mark") else {}),
         })
     return out
 
@@ -308,7 +310,7 @@ def legacy_would_fire(projected: dict[str, Any], price: float, now: float) -> bo
 
 def _anchor_fingerprint(p: dict[str, Any]) -> tuple:
     return (p.get("level_kind"), p.get("target_price"), p.get("direction"),
-            p.get("anchor_t1"), p.get("anchor_p1"), p.get("anchor_t2"), p.get("anchor_p2"))
+            p.get("anchor_t1"), p.get("anchor_p1"), p.get("anchor_t2"), p.get("anchor_p2"), p.get("candle_mark"))
 
 
 def run_projected_comparison(price_map: dict[str, float], d3_price_map: Optional[dict[str, float]] = None, *,

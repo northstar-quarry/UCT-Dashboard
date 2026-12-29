@@ -27,6 +27,8 @@ class AlertCreate(BaseModel):
     anchor_p1: Optional[float] = None
     anchor_t2: Optional[int] = None
     anchor_p2: Optional[float] = None
+    # Where the line stands on the chart it was drawn on (services/candle_count.py).
+    candle_mark: Optional[str] = None
     # MOB-05 — bind this alert to a chart drawing ("follow this line"). NULL/absent
     # is a FIXED level: snapshotted at creation and thereafter independent of the
     # drawing, which is exactly what the seeded price-context alerts are.
@@ -108,6 +110,7 @@ def create_alert(body: AlertCreate, user: dict = Depends(get_current_user)):
         alert_type=alert_type, anchors=anchors, drawing_id=body.drawing_id,
         expires_at=_expiry(body.expires_at), repeat=bool(body.repeat),
         note=_note(body.note), template_id=_template_id(body.template_id),
+        candle_mark=body.candle_mark,
     )
 
 
@@ -119,6 +122,9 @@ class BoundGeometry(BaseModel):
     anchor_p1: Optional[float] = None
     anchor_t2: Optional[int] = None
     anchor_p2: Optional[float] = None
+    candle_mark: Optional[str] = None
+    #: Nobody moved the line: only `candle_mark` is written, and only where it is not known yet.
+    mark_only: bool = False
 
 
 # ⛔ DECLARED BEFORE `/{alert_id}`. FastAPI answers on FIRST MATCH, and
@@ -135,6 +141,7 @@ def resync_bound(drawing_id: str, body: BoundGeometry, user: dict = Depends(get_
     n = watchlist_alert_service.resync_bound_alerts(
         user["id"], drawing_id, target_price=body.target_price,
         alert_type=alert_type, anchors=anchors,
+        candle_mark=body.candle_mark, mark_only=body.mark_only,
     )
     # ⛔ 0 IS NOT AN ERROR. The chart pushes on any move of a line it has seen; a
     # line with no bound alert is the common case, and a 404 there would turn

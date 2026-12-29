@@ -1003,6 +1003,11 @@ def init_db():
             ("note", "ALTER TABLE watchlist_alerts ADD COLUMN note TEXT"),
             ("template_id", "ALTER TABLE watchlist_alerts ADD COLUMN template_id TEXT"),
             ("paused", "ALTER TABLE watchlist_alerts ADD COLUMN paused INTEGER DEFAULT 0"),
+            # A sloped line's alert counts CANDLES, not hours (2026-12-29, api/services/candle_count.py): where the line
+            # stands on the chart it was drawn on (NULL = not known, the plain clock-time rule), and the rule its last check
+            # used (1 = candles; a changed rule never makes an alert go off).
+            ("candle_mark", "ALTER TABLE watchlist_alerts ADD COLUMN candle_mark TEXT"),
+            ("level_rule", "ALTER TABLE watchlist_alerts ADD COLUMN level_rule INTEGER"),
         ]
         _wa_added = False
         for _col, _ddl in _wa_new:

@@ -33,9 +33,9 @@ it.each([
   ['the newest candle of a daily chart, clicked beside it: text', '2026-12-28'],
 ])('%s', async (_, t) => {
   render(<GlobalAddPositionProvider />)
-  const bar = { t, day: '2026-12-28', o: 100, h: 103, l: 99, c: 102 }
+  const bar = { t, o: 100, h: 103, l: 99, c: 102 }
   await act(async () => {
-    window.dispatchEvent(new CustomEvent('uct:chart-contextmenu', { detail: { sym: 'NVDA', tf: '5', bar, clientX: 100, clientY: 100, sections: [] } }))
+    window.dispatchEvent(new CustomEvent('uct:chart-contextmenu', { detail: { sym: 'NVDA', tf: '5', bar, barDay: '2026-12-28', clientX: 100, clientY: 100, sections: [] } }))
   })
   await screen.findByRole('menu', { name: 'Chart actions for NVDA' })
   await act(async () => { fireEvent.click(screen.getByText('+ Add to Portfolio')) })

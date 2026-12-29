@@ -47,6 +47,7 @@ import { prefsUser } from '../../lib/prefsSession'
 import { storageIsAnothers } from '../../lib/persistence/memberOwner'
 import { anchorsForDrawing, alertKindFor, futureTimesStand, geometrySignature, parseBoundId } from './drawingAlertAnchors'
 import { boardHiddenNow, useLayerBoard } from './boardVisibility'
+import { isPairShaped } from '../../lib/pairShape'
 
 // ⛔ MODULE-LEVEL ON PURPOSE. N charts on one symbol mount N copies of this hook
 // and see the SAME store snapshot, so per-instance state would send N identical
@@ -61,12 +62,13 @@ const _owed = new Set()         // drawing_ids whose line went while a write for
 const _failed = new Map()       // drawing_id -> the refused write that is sent again
 const _tries = new Map()        // drawing_id -> how often its delete was sent again
 const _inflight = new Map()     // drawing_id -> the line the write in the air carries; null: a delete is in the air
+const _marked = new Set()       // drawing_ids whose place on its chart this page has told the server (`name` below)
 const _next = new Map()         // drawing_id -> the write that waits for that answer (`write` below)
 const _line = new Map()         // alert id -> the line (its own points) the server's row was counted for; null: another line
 const _recounted = new Set()    // alert ids whose time was put right on a line nobody moved: once
 
 export function _resetBoundAlertSync() {
-  _lastPushed.clear(); _seen.clear(); _inflight.clear(); _next.clear(); _line.clear(); _recounted.clear()
+  _lastPushed.clear(); _seen.clear(); _inflight.clear(); _next.clear(); _marked.clear(); _line.clear(); _recounted.clear()
   _boardLines.clear(); _taken.clear(); _list = null; _owed.clear(); _failed.clear(); _tries.clear()
 }
 
@@ -176,6 +178,23 @@ function write(did, w, tried = 0) {
     })
 }
 
+/**
+ * An alert from before the server counted candles does not say where its line stands on a chart. A chart on screen that
+ * shows the line says so, once; nobody moved anything, and the server writes nothing else (`mark_only`, never the price).
+ */
+function name(did, geom) {
+  _marked.add(did)
+  fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...geom, mark_only: true }),
+  }).catch(() => { /* the next page load says it */ })
+}
+
+/** Futures and the night view draw candles the server has no hours for. A chart of several days, weeks or months a candle does
+ *  not say it either: the line can be a daily one, and between weeks clock time and candles are the same but for a day or two. */
+const nameable = (mark, sym) => /^(\d+|D):/.test(mark || '') && (isPairShaped(sym) || !/:all /.test(mark))
+
 export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOffset = 0, namespace = '' }) {
   const symU = String(sym || '').toUpperCase()
 
@@ -241,15 +260,18 @@ export default function useBoundDrawingAlerts({ sym, drawings, getBars, tf, etOf
         continue
       }
       if (!_line.has(a.id)) _line.set(a.id, oneLine(a, geom, times) ? line : null)
+      const held = geometrySignature(a) === sig
+      const still = times.length > 0 && _line.get(a.id) === line
+      const stands = still && (_recounted.has(a.id) || futureTimesStand(a, d, { bars, tf, etOffset }))
+      if (a.candle_mark === null && (held || stands) && !_marked.has(did) && !boardHiddenNow(board)
+        && nameable(geom.candle_mark, symU)) name(did, geom)
       if (_lastPushed.get(did) === sig) continue
       // The server's row speaks the same shape — if it already agrees, adopt the
       // baseline instead of writing. This is what makes a page load silent.
-      if (geometrySignature(a) === sig) { _lastPushed.set(did, sig); _line.set(a.id, line); continue }
+      if (held) { _lastPushed.set(did, sig); _line.set(a.id, line); continue }
       // Counted differently, moved by nobody (see the header); or no candle here yet to count from (the Notebook's panel,
       // the one caller with a `namespace`, never has any).
-      const still = times.length > 0 && _line.get(a.id) === line
-      if (uncounted) continue
-      if (still && (_recounted.has(a.id) || futureTimesStand(a, d, { bars, tf, etOffset }))) continue
+      if (uncounted || stands) continue
       if (boardHiddenNow(board)) continue
       write(did, put(still))
     }
