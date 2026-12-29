@@ -8,6 +8,7 @@ entry its pack is named by, and nothing else of the manifest changes; off, dry, 
 import hashlib
 import json
 import logging
+import re
 import threading
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -404,6 +405,59 @@ def test_over_a_weekend_they_are_asked_again_and_a_late_bar_takes_the_mark_back(
 
 
 # ---- what can go wrong -----------------------------------------------------------------------------------------------
+
+def _check(caplog):
+    """The check's lines of the log: ({ticker: the newest row of its copy}, [part, parts] of each line)."""
+    got, parts = {}, []
+    for r in caplog.records:
+        m = re.fullmatch(r"\[ffseed-dayok\] check as-of 2026-11-18 (\d+)/(\d+): (\{.*\})", r.getMessage())
+        if m:
+            got.update(json.loads(m[3]))
+            parts.append((int(m[1]), int(m[2])))
+    caplog.clear()
+    return got, parts
+
+
+def _last(rows):
+    return [rows[-1]["t"], *(rows[-1][k] for k in "ohlcv")]
+
+
+def test_each_published_list_is_said_with_the_rows_a_check_from_outside_compares(world, monkeypatch, caplog):
+    _publish(world.store)
+    world.door.rows["LIMI"] = [*MAIN["LIMI"], _row(_day(2), 7.0)]                 # (not named)
+    with caplog.at_level(logging.WARNING):
+        dk.run_due()
+        assert _check(caplog) == ({s: _last(t[s]) for t, s in ((MAIN, "PSET"), (MAIN, "QADR"), (WIDER, "WENNW"))}, [(1, 1)])
+        dk.run_due()
+        assert _check(caplog) == ({}, []), "nothing was published"
+        # a rebuild: PSET trades in it, LIMI's copy has the bar now
+        main = {**MAIN, "LIMI": world.door.rows["LIMI"], "PSET": _series(0, c=6.0)}
+        _publish(world.store, B2, main=main)
+        dk.run_due()
+        assert _check(caplog)[0] == {"LIMI": _last(main["LIMI"]), "QADR": _last(MAIN["QADR"]), "WENNW": _last(WIDER["WENNW"])}
+        monkeypatch.setenv("FFSEED_DAY_OK", "0")                                  # taken back: nothing to check
+        dk.run_due()
+        assert _check(caplog) == ({}, [])
+        monkeypatch.setenv("FFSEED_DAY_OK", "dry")                                # dry: what it would name
+        dk.run_due()
+        assert sorted(_check(caplog)[0]) == ["LIMI", "QADR", "WENNW"] and world.lists() == (None, None)
+
+
+@pytest.mark.parametrize("main, wider, want", [(80, 800, (50, 50)), (30, 800, (30, 70)), (300, 20, (80, 20)), (10, 5, (10, 5)), (0, 0, (0, 0))])
+def test_the_check_is_of_a_hundred_at_most_spread_over_both_lists(world, caplog, main, wider, want):
+    rows = {s: [_day(1), 1.0, 2.0, 0.5, 1.5, k] for k, s in enumerate([f"M{i:03d}" for i in range(main)] + [f"W{i:03d}" for i in range(wider)])}
+    dk._held = {"asof": "2026-11-18", "rows": {s: [NIGHT, r, "fetch"] for s, r in rows.items()}}
+    dk._quiet.update({x: {"asof": "2026-11-18", "symbols": 5000, "main": x == "m", "rows": {s: r for s, r in rows.items() if s[0].lower() == x}}
+                      for x in "mw"})
+    with caplog.at_level(logging.WARNING):
+        dk._say_named("2026-11-18")
+    got, parts = _check(caplog)
+    assert (sum(s[0] == "M" for s in got), sum(s[0] == "W" for s in got)) == want
+    assert got == {s: rows[s] for s in got} and parts == [(k + 1, len(parts)) for k in range(-(-sum(want) // 25))]
+    if want[1] < wider:                                                            # spread: from the whole alphabet
+        ws = [int(s[1:]) for s in sorted(got) if s[0] == "W"]
+        assert ws[0] == 0 and ws[-1] >= wider - 2 * wider // want[1] and max(b - a for a, b in zip(ws, ws[1:])) <= wider // want[1] + 1
+
 
 def test_a_pack_with_too_many_early_ends_is_a_fault_and_no_ticker_of_it_is_marked(world, caplog):
     main = {**{s: _series(0) for s in "ABC"}, "D": _series(1), "E": _series(1)}

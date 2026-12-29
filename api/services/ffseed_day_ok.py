@@ -35,6 +35,10 @@ WHEN. After the build and after the pre-open pass (`ffseed._loop`), on a thread 
 next session's 04:00 ET. Asked again after RECHECK_S while that session is still to come (a weekend, a holiday): a
 ticker whose missing bar arrives late loses its mark at a device's next manifest read (25 minutes).
 
+THE CHECK FROM OUTSIDE: with each list published (and in dry) up to CHECK_N of the named tickers are written to the log with
+the newest row of their copies, `[ffseed-dayok] check as-of <day> <part>/<parts>: {SYM: [day, o, h, l, c, v]}`. The public
+daily of the same tickers must end with the same row: no pack and no login is needed to look.
+
 NEVER RAISES, and never holds a build: the packs are out before it begins.
 """
 from __future__ import annotations
@@ -66,6 +70,7 @@ RECHECK_S = 12 * 3600.0
 SHARE_MAX = 0.25
 SAVE_EVERY = 50
 NAMED = 12
+CHECK_N, CHECK_LINE = 100, 25
 _FILE = "ffseed_day_ok.json"
 
 _FIELDS = ("o", "h", "l", "c", "v")
@@ -309,6 +314,28 @@ def said(asof: str) -> dict:
     return out
 
 
+def _spread(names: List[str], n: int) -> List[str]:
+    """`n` of `names`, evenly over the list."""
+    return names if n >= len(names) else [names[i * len(names) // n] for i in range(n)]
+
+
+def _say_named(asof: str) -> None:
+    """The check's lines (see the header): half of the tickers from each list, more of one where the other has fewer."""
+    with _lock:
+        held, rows, by = _answers(), {}, {True: [], False: []}
+        for q in _quiet.values():
+            if q["asof"] == asof:
+                by[bool(q.get("main"))] = marked(q, held)
+                rows.update(q["rows"])
+    n = max(CHECK_N // 2, CHECK_N - len(by[False]))
+    names = _spread(by[True], n)
+    names = sorted(names + _spread(by[False], CHECK_N - len(names)))
+    parts = [names[i:i + CHECK_LINE] for i in range(0, len(names), CHECK_LINE)]
+    for k, part in enumerate(parts, 1):
+        log.warning("[ffseed-dayok] check as-of %s %d/%d: %s", asof, k, len(parts),
+                    json.dumps({s: rows[s] for s in part}, sort_keys=True, separators=(",", ":")))
+
+
 def _work(how: str, asof: str, names: List[str], until: float) -> None:
     """(its own thread) The reads, the line, the lists. Never raises."""
     try:
@@ -318,7 +345,9 @@ def _work(how: str, asof: str, names: List[str], until: float) -> None:
                     how, asof, r["names"], r["secs"], r["gets"], f", stopped: {r['stopped']}" if r["stopped"] else "",
                     json.dumps(s["named"], sort_keys=True), json.dumps(s["of"], sort_keys=True),
                     json.dumps({w: [len(v), sorted(v)[:NAMED]] for w, v in sorted(s["not"].items())}))
-        _state_marks(mode())
+        how = mode()
+        if (_state_marks(how) and how == "on") or how == "dry":
+            _say_named(asof)
     except Exception:  # noqa: BLE001 - a mark is a convenience: without it the device waits for the server, as before
         log.exception("[ffseed-dayok] failed (no ticker is marked by this turn)")
     finally:
@@ -349,7 +378,8 @@ def run_due() -> Optional[threading.Thread]:
         now = _wall()
         with _lock:
             names = due(asof, sorted({s for _n, _e, q in packs if q["asof"] == asof for s in q["rows"]}), now)
-        _state_marks(how)
+        if _state_marks(how) and how == "on":
+            _say_named(asof)                                # (a rebuild: its lists come from the answers held)
         if not names or now >= until or ffseed_served.in_market_hours(datetime.fromtimestamp(now, timezone.utc)):
             return None
         _busy.set()
