@@ -102,7 +102,8 @@ for (const [name, second, other] of [['C1 another ticker', { sym: 'BBB' }, 'BBB@
         if (Object.is(read(from[0], from[1]), v)) { wrong.push(`${what}: already ${v}, the test says nothing`); continue }
         act(() => { set(from[0], v, from[1]) })
         if (!Object.is(read(from[0], from[1]), v)) wrong.push(`${what}: ${from[0]} did not take ${v}`)
-        if (store.behind(to[1]) === null) wrong.push(`${what}: ${to[0]} may be shown before it has it`)
+        // (Chart IQ is saved in the settings in the click: the other chart hears that at once, and has it)
+        if (store.behind(to[1]) === null && !Object.is(read(to[0], to[1]), v)) wrong.push(`${what}: ${to[0]} may be shown before it has it`)
         await rest(400)
         if (!Object.is(read(to[0], to[1]), v)) wrong.push(`${what}: set to ${v} on ${from[0]}, ${to[0]} shows ${read(to[0], to[1])}`)
         if (store.behind(to[1]) !== null) wrong.push(`${what}: ${to[0]} still behind on ${store.behind(to[1])}`)
@@ -157,13 +158,13 @@ describe('C6 the parts of the chart keep theirs the same way', () => {
         setRepeatMode={() => {}} chartSettings={CS} onUpdateSettings={() => {}} magnet={false} setMagnet={() => {}} />
     )
     const { getByTestId } = render(<>{[0, 1].map((i) => onLayer(store, i, <div key={i} data-testid={`bar${i}`}><Bar /></div>))}</>)
-    const tool = (i) => getByTestId(`bar${i}`).querySelector('[data-guide="chart.tool.rect"]')
-    expect([!!tool(0), !!tool(1)], 'NON-VACUITY: the rectangle is on both').toEqual([true, true])
+    const gone = (i) => /toolHidden/.test(getByTestId(`bar${i}`).querySelector('[data-guide="chart.tool.rect"]').className)
+    expect([gone(0), gone(1)], 'NON-VACUITY: the rectangle is on both').toEqual([false, false])
     fireEvent.click(within(getByTestId('bar0')).getByLabelText('Customize drawing tools'))
     fireEvent.click(within(document.body).getByRole('checkbox', { name: /^Show Rectangle on the toolbar$/ }))
-    expect([!!tool(0), !!tool(1)]).toEqual([false, true])
+    expect([gone(0), gone(1)]).toEqual([true, false])
     await rest(400)
-    expect([!!tool(0), !!tool(1)]).toEqual([false, false])
+    expect([gone(0), gone(1)]).toEqual([true, true])
   }, 30000)
 
   it('the risk % and the fold of the plan card', async () => {
@@ -180,6 +181,7 @@ describe('C6 the parts of the chart keep theirs the same way', () => {
     fireEvent.blur(risk(0))
     await rest(400)
     expect([risk(0).value, risk(1).value], 'set on the first').toEqual(['0.5', '0.5'])
+    store.shown(1)
     fireEvent.change(risk(1), { target: { value: '2' } })
     fireEvent.blur(risk(1))
     await rest(400)
