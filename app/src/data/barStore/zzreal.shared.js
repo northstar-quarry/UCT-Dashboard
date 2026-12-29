@@ -16,7 +16,7 @@ export function after() { for (const p of pools) p._resetForTests(); vi.unstubAl
 export const save = (name, x) => { fs.mkdirSync('../remote-out', { recursive: true }); fs.writeFileSync(`../remote-out/${name}.json`, JSON.stringify(x, null, 1)) }
 
 /** N random presses (or arrow keys on a row ahead); the same seeds for every version. */
-export async function runReal(V, W, db, N, { ahead = false, seed: s0 = 4711, ask = [-900, 1500] } = {}) {
+export async function runReal(V, W, db, N, { ahead = false, seed: s0 = 4711, ask = [-900, 1500], prod = false } = {}) {
   let seed = s0
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
   const u = (a, b) => a + rnd() * (b - a)
@@ -34,6 +34,9 @@ export async function runReal(V, W, db, N, { ahead = false, seed: s0 = 4711, ask
     const o = { tf, roll, ask: -askAt, sweep, press: askAt + ten(u(80, 1500)), rtt: rnd() < 0.1 ? ten(u(400, 1200)) : ten(u(80, 400)), lat: rnd() < 0.1 ? ten(u(300, 900)) : ten(u(40, 150)), visitedAgo: pick([20_000, 80_000, 300_000]), lane: pick(['hover', 'typed']), watch: 5000 }
     Object.assign(Stream, { lagOf: null, all: [], most: 0, am: ten(u(100, 1500)), first: rnd() < 0.8 ? 'newest' : 'all' })
     Real.market = ten(u(350, 600)); Object.assign(Real, { lag: Math.max(Real.market, Stream.am + ten(u(150, 500))), dev: rnd() < 0.5 })
+    // (`prod`: the times measured on production, bars_live_ingest 2026-12-11: a name's minute bar 0.5 - 1.6 s after the minute, the
+    //  market's first push 0.25 s after the first of them and written soon after, each name's row 0.3 - 1.0 s after its bar)
+    if (prod) { Stream.am = ten(u(500, 1600)); Real.market = ten(u(850, 1200)); Object.assign(Real, { lag: Math.max(Real.market, Stream.am + ten(u(300, 1000))), dev: rnd() < 0.15 }) }
     for (const p of pools) p._resetForTests()
     db._clear()
     const g = ahead ? await arrow({ ...V, real: true }, o) : await press({ ...V, real: true }, o)
@@ -51,6 +54,6 @@ export async function runReal(V, W, db, N, { ahead = false, seed: s0 = 4711, ask
     if (any) sum.bad.push({ i, tf, ask: askAt, press: o.press, sweep, rtt: o.rtt, lat: o.lat, visited: o.visitedAgo, lane: o.lane, am: Stream.am, store: Real.lag, market: Real.market, dev: Real.dev, streamAt: g.streamAt, atPress: g.atPress, painted: g.painted, wrongFor: g.wrongFor, missingFor: g.missingFor, lacksFor: g.lacksFor, staleFor: g.staleFor })
   }
   sum.wait.sort((a, b) => a - b); const w = sum.wait; sum.wait = { p50: w[Math.floor(w.length / 2)], p90: w[Math.floor(w.length * 0.9)], max: w.at(-1), mean: Math.round(w.reduce((a, b) => a + b, 0) / w.length) }
-  save(`real${ahead ? '.ahead' : ''}.${W}`, sum)
+  save(`real${prod ? 'P' : ''}${ahead ? '.ahead' : ''}.${W}`, sum)
   return sum
 }

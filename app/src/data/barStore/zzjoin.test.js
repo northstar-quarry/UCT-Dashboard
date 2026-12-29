@@ -13,7 +13,7 @@ afterEach(after)
 const R = at(10, 5, 0), out = {}
 const thin = (n, k = 0) => (sym, t) => /^T/.test(sym) && ((t / 60 + k) % n) !== 0          // (a name with a trade in one minute of n)
 const real = { real: true }
-const VS = (typeof process !== 'undefined' && process.env.ZZ_VS ? process.env.ZZ_VS.split(',') : ['head', 'old'])
+const VS = (typeof process !== 'undefined' && process.env.ZZ_VS ? process.env.ZZ_VS.split(',') : ['head', 'headfix', 'old'])
 const CASES = {
   // ── (b) a frame that joins although something is missing before it ──
   'B1 1m: the answer lacks the minute that just closed (stored at +1500), no running candle in it': (v) => { Real.lag = 1500; Real.dev = false; return press({ ...v, ...real }, { roll: R, ask: -300, lat: 100, rtt: 150, press: 900, am: 200 }) },
@@ -45,7 +45,7 @@ describe('one press', () => {
       const g = await f(V[v])
       out[`${n.split(' ')[0]} ${v}`] = g; save('join', out)
       expect(g.painted, 'the switch painted').toBeTruthy()
-      if (v === 'head') expect({ wrong: g.painted.wrong, missing: g.painted.missing, wrongFor: g.wrongFor, missingFor: g.missingFor }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], wrongFor: 0, missingFor: 0 })
+      if (v !== 'old') expect({ wrong: g.painted.wrong, missing: g.painted.missing, wrongFor: g.wrongFor, missingFor: g.missingFor }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], wrongFor: 0, missingFor: 0 })
     })
   }
 })
@@ -72,7 +72,7 @@ describe('a row ahead whose stream breaks', () => {
       const g = await aheadCut(V[v], { roll: R, ...o })
       out[`${n.split(' ')[0]} ${v}`] = g; save('join', out)
       expect(g.painted, 'the switch painted').toBeTruthy()
-      if (v === 'head') expect({ wrong: g.painted.wrong, missing: g.painted.missing, bad: g.bad }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], bad: { wrong: 0, missing: 0, lacks: 0, stale: 0 } })
+      if (v !== 'old') expect({ wrong: g.painted.wrong, missing: g.painted.missing, bad: g.bad }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], bad: { wrong: 0, missing: 0, lacks: 0, stale: 0 } })
     })
   }
 })
