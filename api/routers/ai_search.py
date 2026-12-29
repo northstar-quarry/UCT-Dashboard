@@ -1050,7 +1050,8 @@ def _ctx_earnings_deep(sym: str) -> str:
     except Exception:
         row = {}
     if row.get("last_report_move_pct") is not None:
-        bits.append(f"last report moved {row['last_report_move_pct']:+.1f}%")
+        # Stored as a size: which way it went is not in it, and an answer must not guess.
+        bits.append(f"the stock moved as much as {abs(row['last_report_move_pct']):.1f}% on its last report (size only, up or down not known here)")
     if row.get("earnings_setup_grade"):
         bits.append(f"earnings setup grade {row['earnings_setup_grade']}")
     if row.get("days_to_earnings") is not None:
