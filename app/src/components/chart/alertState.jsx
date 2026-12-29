@@ -51,7 +51,7 @@ export function alertNeedsAttention(alert) {
 /** Marks of text only an engineer can use. ONE of them keeps the whole sentence from a member. */
 const ENGINE_MARKS = [
   /\[gate:/,                                // a door's own attribution: `[gate:server-run]`
-  /\b[a-z][a-z-]*:[a-z][a-z0-9.-]*/,        // a guard or gate code: `runtime:server-engine-mismatch`
+  /\b[a-z][a-z-]*:[a-z][a-z0-9.-]*/,        // a guard or gate code (the server lane's runtime: codes, a gate's name)
   /\b[a-z0-9]+_[a-z0-9_]+\b/i,             // an identifier: `u_88083e00787b`, `rs_rating_history`, `New_York`
   /\b[A-Z][A-Za-z]*(?:Error|Exception)\b/, // an exception's class name
   /^Withheld:/,                             // a gate withholding the plot, said in the gate's own words
