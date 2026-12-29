@@ -159,7 +159,10 @@
 .cardTop .cLogo { width: 26px; height: 26px; }
 .cardName { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cardTicker { font-size: calc(14px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
-.cardCompany { font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardCompany { font-size: calc(11.5px * var(--scr-size, 1)); color: var(--scr-faint); }
+/* A company's name on one line. What has no room goes whole, from the end: its industry, then "Corp.". Only a name too long by itself is cut. */
+.cardCompany, .dSub { display: flex; flex-wrap: wrap; min-width: 0; height: 1.6em; overflow: hidden; line-height: 1.6; white-space: pre; }
+:is(.cardCompany, .dSub) > :first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .cardTop .cSpark { width: 76px; }
 .cardNums { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; }
 .cardPrice { font-size: calc(13.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-bright); }
@@ -207,7 +210,7 @@
 .dEmpty { margin: 0; padding: 16px 14px; color: var(--scr-faint); }
 .dHead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .dTicker { font-size: calc(16px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
-.dSub { min-width: 0; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dSub { color: var(--scr-dim); }
 .dTags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .dFacts { margin: 0; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; }
 .dFacts, .dWhySub { color: var(--scr-dim); font-variant-numeric: tabular-nums; }
