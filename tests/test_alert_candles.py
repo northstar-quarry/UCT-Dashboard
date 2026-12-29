@@ -5,7 +5,8 @@ through 100 at 2 PM and 104 at 3:55 PM is drawn at 104.17 the next morning at 9:
 
   C  the count itself: against rows spelled out candle by candle, and against tests/fixtures/alert_candles.json, whose
      prices the drawn line is held to as well (app/src/components/StockChart.alertCandles.test.jsx)
-  K  the check: the switch off changes nothing; a changed rule never sets an alert off, in either direction
+  K  the check: the switch off changes nothing (and says once a day what it would change); a changed rule never sets an
+     alert off, in either direction
   M  what a page may say of a line's chart, and that it never moves the alert
 """
 import json
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 import api.routers.watchlist_alerts as router_mod
 from api.middleware.auth_middleware import get_current_user
 from api.services import auth_db, candle_count as cc
+from api.services import price_alert_evaluator as ev
 from api.services import watchlist_alert_service as wls
 from api.services.alert_taxonomy import price_level as pl
 from api.services.alert_taxonomy import price_level_projection as proj
@@ -268,6 +270,42 @@ def test_K9_its_rows_name_the_chart_only_while_the_switch_is_on(db, switch):
     switch(True)
     assert mine()["candle_mark"] == NIGHT["mark"]
     assert proj._anchor_fingerprint(mine()) != plain, "a check armed under the old rule is replaced"
+
+
+def test_K10_while_it_is_off_one_line_a_day_says_what_would_change(db, switch, caplog, monkeypatch):
+    aid = wls.create_alert("u1", "AAA", 104.0, "above", drawing_id="d", **LINE, **MARK)["id"]
+    wls.create_alert("u2", "BBB", 104.0, "above", **LINE)
+    monkeypatch.setattr(wls, "_counted_on", None)
+    monkeypatch.setenv(ev.FLAG, "1")
+    monkeypatch.setattr(ev, "_market_open_now", lambda: True)
+    ev._reset_for_tests()
+    before, now = row(aid), float(NIGHT["now"])
+
+    def said(t):
+        caplog.clear()
+        with caplog.at_level(logging.INFO):
+            r = ev.run_cycle(lambda syms: {s: {"price": 120.0} for s in syms}, t)
+        assert (r["error"], r["triggered"]) == (None, 0)
+        return [x.getMessage() for x in caplog.records if "[alert-candles]" in x.getMessage()]
+    line, = said(now)
+    assert "2 sloped alert(s), 1 say" in line and "1 are past" in line
+    assert "%.2f%% (most)" % (100 * abs(NIGHT["price"] / OLD - 1)) in line
+    assert not any(x in line for x in ("AAA", "BBB", "u1", aid, "local.test")), "numbers only"
+    assert row(aid) == before
+    assert said(now + 60) == [], "once a day"
+    assert len(said(now + 86400)) == 1
+    switch(True)
+    assert not [x for x in said(now + 2 * 86400) if "off:" in x]
+
+
+def test_K11_a_count_that_fails_costs_no_check(db, monkeypatch):
+    aid = wls.create_alert("u1", "AAA", 100.0, "above")["id"]
+    monkeypatch.setenv(ev.FLAG, "1")
+    monkeypatch.setattr(ev, "_market_open_now", lambda: True)
+    monkeypatch.setattr(wls, "log_candle_count", lambda *a: 1 / 0)
+    ev._reset_for_tests()
+    assert ev.run_cycle(lambda syms: {"AAA": {"price": 101.0}}, float(NIGHT["now"]))["triggered"] == 1
+    assert row(aid)["is_active"] == 0
 
 
 # ── what a page may say ─────────────────────────────────────────────────────

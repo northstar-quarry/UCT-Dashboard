@@ -262,6 +262,36 @@ def _set_level_rule(alert_id: str, rule: int, wait: bool) -> None:
         conn.close()
 
 
+_counted_on: str | None = None
+
+
+def log_candle_count(price_data: dict, now_sec: float) -> None:
+    """While the switch is off: once a day, how many sloped alerts would stand elsewhere if their level were counted in
+    candles, and how far (the owner decides by it). Numbers only: no member, no ticker. Changes nothing."""
+    global _counted_on
+    day = datetime.fromtimestamp(now_sec, _ET).date().isoformat()
+    if candle_count.on() or _counted_on == day:
+        return
+    _counted_on = day
+    conn = get_connection()
+    try:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM watchlist_alerts WHERE is_active = 1 AND alert_type = 'trendline'")]
+    finally:
+        conn.close()
+    known = [r for r in rows if candle_count.parse(r.get("candle_mark"))]
+    moves, past = [], 0
+    for r in known:
+        old, new = _alert_level_now(r, now_sec, 0), _alert_level_now(r, now_sec, 1)
+        if old:
+            moves.append(abs(new / old - 1) * 100)
+        price = price_data.get(r["sym"])
+        past += price is not None and _is_past(r["direction"], price, new) and not _is_past(r["direction"], price, old)
+    moves.sort()
+    _logger.info("[alert-candles] off: %d sloped alert(s), %d say where their line stands; counted in candles the level "
+                 "would move by %.2f%% (middle), %.2f%% (most); %d are past that level now and would wait",
+                 len(rows), len(known), moves[len(moves) // 2] if moves else 0, moves[-1] if moves else 0, past)
+
+
 def list_user_alerts(user_id: str, active_only: bool = True, *, include_moves: bool = False) -> list[dict]:
     """The member's alerts, newest first. `active_only`: armed ones (an alert past its expiry is not armed, even
     before the next check switches it off). `include_moves`: also the % move alerts, whose `target_price` is a
