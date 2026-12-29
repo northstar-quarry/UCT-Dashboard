@@ -72,6 +72,7 @@ import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
 import { isNativeTf, fetchTf, baseBarsFor } from '../../components/chart/timeframes'
 import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose, dailyCachePaintVerdict, expectedFormingBar } from '../../utils/marketSession'
 import { tradingSessionTodayET } from '../../components/chart/tradingTodayMemo'
+import { todayOpenOf } from '../../components/chart/liveBarClassify'
 import { getTodayBar, todayPackUsable } from '../../lib/todayPackClient'
 import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as livePriceSnapshot } from '../../hooks/livePriceStore'
@@ -502,7 +503,7 @@ function _dailySeedable(sym) {
     const sess = getExtSessionCached()?.session
     if (sess === 'pre' || sess === 'post') return false
     const q = livePriceSnapshot()?.[sym]
-    if (q && !q.ext_session && q.day_open > 0 && q.day_high > 0 && q.day_low > 0) return true
+    if (q && !q.ext_session && todayOpenOf(q) && q.day_high > 0 && q.day_low > 0) return true
     return todayPackUsable() && !!getTodayBar(sym)
   } catch { return true }
 }
