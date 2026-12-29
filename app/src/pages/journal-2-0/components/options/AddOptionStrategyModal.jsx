@@ -149,7 +149,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
         )}
         {!custom && legs.length > 1 && (
           <label className={`${f.tick} ${o.each}`}>
-            <input type="checkbox" checked={each} onChange={(e) => choose((t) => withEachLeg(t, e.target.checked))} />
+            <input type="checkbox" checked={each} onChange={(e) => { const on = e.target.checked; choose((t) => withEachLeg(t, on)) }} />
             <span>Set every leg on its own</span>
           </label>
         )}

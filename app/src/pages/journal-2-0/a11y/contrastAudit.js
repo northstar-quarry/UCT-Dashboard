@@ -124,11 +124,12 @@ const targetOf = (part) => part.trim().split(/[\s>+~]+/).pop() || ''
 export function auditFile(rel, allVars = themeVars()) {
   const css = readFileSync(join(J2_DIR, rel), 'utf8')
   const rows = []
+  let own = []     // a name the rule gives itself (`--book-ground: var(--jb-top, …)`) is what the rule says it is
   const push = (r, kind, prop, value, fn) => {
     const row = { file: rel, line: r.line, selector: r.selector.replace(/\s+/g, ' '), kind, prop, value, themes: {} }
     for (const theme of Object.keys(allVars)) {
       try {
-        const out = fn(allVars[theme])
+        const out = fn(own.length ? new Map([...allVars[theme], ...own]) : allVars[theme])
         row.themes[theme] = out
       } catch (e) {
         row.themes[theme] = { error: e.message }
@@ -139,6 +140,7 @@ export function auditFile(rel, allVars = themeVars()) {
 
   for (const r of parseRules(css)) {
     const decls = declarations(r)
+    own = decls.filter((d) => d.prop.startsWith('--')).map((d) => [d.prop, d.value])
     const bg = last(decls, 'background', 'background-color')
     const parts = r.selector.split(',')
     const overImage = Object.hasOwn(CONTEXTS, `${rel} ${oneLine(r.selector)}`)

@@ -82,7 +82,9 @@
 @media (max-width: 1024px) {
   .page { padding-inline: 0; }   /* the page around it has its margin */
   :is(.value, .few > summary, .reveal > summary)::after { content: ''; position: absolute; inset: -14px -6px; }   /* one line high, pressed as 44 */
-  .citations .link, .notes .link { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
+  .citations .link { display: inline-flex; align-items: center; min-height: var(--tap-min, 44px); }
+  .notes .link { position: relative; }
+  .notes .link::after { content: ''; position: absolute; inset: -14px -6px; }   /* in a sentence: the line stays as it is */
 }
 @media (max-width: 640px) {
   .page { padding-block: 8px 20px; }

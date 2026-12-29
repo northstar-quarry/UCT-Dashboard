@@ -102,7 +102,7 @@ export default function HubConfirmSheet({ payload, onClose }) {
               data-testid={`hub-confirm-field-${field.name}`}
               className={styles.confirmSelect}
               value={values[field.name]}
-              onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
+              onChange={(e) => { const typed = e.target.value; setValues((v) => ({ ...v, [field.name]: typed })) }}
             >
               {(field.options ?? []).map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>
@@ -124,10 +124,7 @@ export default function HubConfirmSheet({ payload, onClose }) {
               min={field.min}
               max={field.max}
               value={values[field.name]}
-              onChange={(e) => setValues((v) => ({
-                ...v,
-                [field.name]: field.type === 'number' ? e.target.value : e.target.value,
-              }))}
+              onChange={(e) => { const typed = e.target.value; setValues((v) => ({ ...v, [field.name]: typed })) }}
             />
             <button
               type="button"

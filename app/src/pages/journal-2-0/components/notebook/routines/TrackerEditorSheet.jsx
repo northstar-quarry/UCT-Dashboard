@@ -54,7 +54,7 @@ function TrackerForm({ draft, setDraft, error, mode }) {
       <div className={p.field} data-field-box="">
         <label htmlFor={`${id}-name`}>Name</label>
         <input id={`${id}-name`} className={p.input} value={draft.name} data-field="name" autoComplete="off"
-          onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} {...errProps(errName)} />
+          onChange={(e) => { const name = e.target.value; setDraft((d) => ({ ...d, name })) }} {...errProps(errName)} />
         <ErrorLine e={errName} />
       </div>
 
@@ -82,7 +82,7 @@ function TrackerForm({ draft, setDraft, error, mode }) {
           <input id={`${id}-unit`} className={p.input} value={draft.unit} data-field="unit" autoComplete="off"
             aria-describedby={[`${id}-unit-hint`, errUnit?.id].filter(Boolean).join(' ')}
             aria-invalid={errUnit ? true : undefined}
-            onChange={(e) => setDraft((d) => ({ ...d, unit: e.target.value }))} />
+            onChange={(e) => { const unit = e.target.value; setDraft((d) => ({ ...d, unit })) }} />
           <p className={p.note} id={`${id}-unit-hint`}>{`Optional, like hours or pages. Up to ${UNIT_MAX} characters.`}</p>
           <ErrorLine e={errUnit} />
         </div>

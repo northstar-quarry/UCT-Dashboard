@@ -114,7 +114,9 @@
   .btn { min-width: var(--tap-min); min-height: var(--tap-min); }
   .foldBtn { min-height: var(--tap-min); }
   .back { display: inline-flex; align-items: center; min-height: var(--tap-min); }
-  .link { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+  /* In a sentence: the finger's room lies over the lines around it, so the sentence stays on its line, level with its label. */
+  .link { position: relative; }
+  .link::after { content: ''; position: absolute; inset: -14px -6px; }
 }
 @media (max-width: 640px) {
   .page { padding: 4px 14px 96px; gap: 10px; }

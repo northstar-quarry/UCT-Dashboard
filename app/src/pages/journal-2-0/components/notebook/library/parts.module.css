@@ -446,6 +446,10 @@ button.itemMain:hover:not([aria-disabled='true']) {
 .bandText {
   flex: 1 1 240px;
 }
+/* Two links side by side: their finger areas meet, they don't overlap. */
+.band > .link + .link {
+  margin-left: 4px;
+}
 /* A page inside the window: the way back, then its name. */
 .pageHead {
   display: flex;
@@ -705,8 +709,16 @@ button.itemMain:hover:not([aria-disabled='true']) {
 
 /* ── A finger, not a pointer ── */
 @media (max-width: 1024px) {
+  /* A word in a line: the finger's room lies over the lines around it, so the line stays as high as its words. */
+  .link {
+    position: relative;
+  }
+  .link::after {
+    content: '';
+    position: absolute;
+    inset: -14px -6px;
+  }
   .btn,
-  .link,
   .input,
   .row,
   .rowMain,
@@ -737,6 +749,10 @@ button.itemMain:hover:not([aria-disabled='true']) {
 }
 @media (max-width: 640px) {
   .search {
+    flex-basis: 100%;
+  }
+  /* The sentence has its own lines, what to do about it stands together below. */
+  .bandText {
     flex-basis: 100%;
   }
   .itemFacts {

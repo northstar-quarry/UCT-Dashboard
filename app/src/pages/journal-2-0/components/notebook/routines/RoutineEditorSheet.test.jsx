@@ -356,6 +356,7 @@ describe('editing a routine', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Name' }).value).toBe('Morning prep'))
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'My prep' } })
+    expect(screen.getByRole('textbox', { name: 'Name' }).value, 'typed right after "Reload", it is kept').toBe('My prep')
     save()
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(net.sent('PUT', '/api/j2/routines/r1')[1].headers['If-Match']).toBe('8')

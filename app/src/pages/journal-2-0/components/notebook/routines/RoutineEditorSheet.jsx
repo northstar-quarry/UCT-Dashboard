@@ -207,7 +207,7 @@ function RoutineForm({ draft, setDraft, error, mode, say, rebase, starter, zone,
       <div className={p.field} data-field-box="">
         <label htmlFor={`${id}-name`}>Name</label>
         <input id={`${id}-name`} className={p.input} value={draft.name} data-field="name" autoComplete="off"
-          onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} {...errProps(errName)} />
+          onChange={(e) => { const name = e.target.value; setDraft((d) => ({ ...d, name })) }} {...errProps(errName)} />
         <ErrorLine e={errName} />
       </div>
 

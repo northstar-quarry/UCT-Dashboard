@@ -168,9 +168,25 @@ function clickableClasses(css) {
   return found
 }
 
+/** Classes whose finger area is LAID OVER the line they stand in (`.x::after { position: absolute; inset: -14px -6px; }`).
+ *  A word in a sentence is as high as its line, about 19px: 47 with 14 above and below, and the sentence keeps its height
+ *  (a 44px box in it pushed the whole line down, away from its label). */
+function laidOver(css, width) {
+  const found = new Set()
+  for (const { sel, body } of rulesInOrder(stripComments(css), width)) {
+    const out = /inset:\s*-(\d+)px/.exec(body)
+    if (!out || Number(out[1]) < 14 || !/position:\s*absolute/.test(body)) continue
+    for (const part of sel.split(',')) {
+      const m = /^(\.[\w-]+)::after$/.exec(part.trim())
+      if (m) found.add(m[1])
+    }
+  }
+  return found
+}
+
 function unflooredAt(css, width) {
   const clean = stripComments(css)
-  const floored = new Set([...tapTargetClasses(mediaBodies(clean, width)), ...tapTargetClasses(withoutMedia(clean))])
+  const floored = new Set([...tapTargetClasses(mediaBodies(clean, width)), ...tapTargetClasses(withoutMedia(clean)), ...laidOver(css, width)])
   return [...clickableClasses(clean)].filter((c) => !floored.has(c)).sort()
 }
 
@@ -178,7 +194,7 @@ function unflooredAt(css, width) {
 function tallAt(css, width) {
   const clean = stripComments(css)
   const only = (block) => tapTargetClasses(block.replace(/min-width:\s*var\(--tap-min[^;]*;/g, ''))
-  return new Set([...only(mediaBodies(clean, width)), ...only(withoutMedia(clean))])
+  return new Set([...only(mediaBodies(clean, width)), ...only(withoutMedia(clean)), ...laidOver(css, width)])
 }
 
 /** Whether a `@media` condition applies at `width` (the same reading `mediaBodies` makes). */
@@ -253,6 +269,14 @@ describe('the Notebook windows floor every control at 44px on touch', () => {
     expect(unflooredAt(phoneOnly, 820)).toEqual(['.a'])
     expect([...tallAt('@media (max-width: 1024px) { .a { min-width: var(--tap-min); } }', 390)]).toEqual([])
     expect([...tallAt('@media (max-width: 1024px) { .a { min-height: var(--tap-min); } }', 390)]).toEqual(['.a'])
+  })
+
+  it('CONTROL: a finger area laid over the line counts, one too small or on the phone only does not', () => {
+    const word = (inset, at = 1024) => `.a { cursor: pointer; }\n@media (max-width: ${at}px) { .a::after { content: ''; position: absolute; inset: ${inset}; } }`
+    expect(unflooredAt(word('-14px -6px'), 820)).toEqual([])
+    expect([...tallAt(word('-14px -6px'), 820)]).toEqual(['.a'])
+    expect(unflooredAt(word('-6px'), 820)).toEqual(['.a'])
+    expect(unflooredAt(word('-14px -6px', 640), 820)).toEqual(['.a'])
   })
 })
 

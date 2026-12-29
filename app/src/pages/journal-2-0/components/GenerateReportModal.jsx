@@ -42,7 +42,7 @@ export default function GenerateReportModal({ onClose }) {
         <FormRow>
           {REPORT_PARTS.map(([key, name]) => (
             <label key={key} className={f.tick}>
-              <input type="checkbox" checked={!left.includes(key)} onChange={(e) => setLeft((was) => (e.target.checked ? was.filter((k) => k !== key) : [...was, key]))} />
+              <input type="checkbox" checked={!left.includes(key)} onChange={(e) => { const on = e.target.checked; setLeft((was) => (on ? was.filter((k) => k !== key) : [...was, key])) }} />
               <span className={f.tickWords}>{name}</span>
             </label>
           ))}

@@ -46,8 +46,9 @@ describe('the format bar on a phone', () => {
 
   it('Insert stands at its end, on a ground of its own, so the tools pass behind it', () => {
     const insert = at(390, '.insertBtn')
-    expect(insert).toMatchObject({ position: 'sticky', right: '0', background: 'var(--bg)' })
-    expect(at(390, '.insertBtn:hover:not(:disabled)').background, 'pressed, it is still opaque').toBe('var(--bg)')
+    const ground = 'var(--nb-ground, var(--bg))'     // the page's, or its card's
+    expect(insert).toMatchObject({ position: 'sticky', right: '0', background: ground })
+    expect(at(390, '.insertBtn:hover:not(:disabled)').background, 'pressed, it is still opaque').toBe(ground)
   })
 
   it('every tool keeps the finger floor on both axes', () => {

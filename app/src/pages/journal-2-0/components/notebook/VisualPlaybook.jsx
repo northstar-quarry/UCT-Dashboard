@@ -259,7 +259,7 @@ export function VisualPlaybookBody({ initialSetup = null, landOnSetup = false })
             <label key={field} className={p.setting}>
               <span className={p.settingName}>{label}</span>
               <input className={`${p.input} ${styles.number}`} type="number" inputMode="decimal" value={ranges[field] ?? ''}
-                onChange={(e) => setRanges((r) => ({ ...r, [field]: e.target.value }))} />
+                onChange={(e) => { const typed = e.target.value; setRanges((r) => ({ ...r, [field]: typed })) }} />
             </label>
           ))}
         </div>

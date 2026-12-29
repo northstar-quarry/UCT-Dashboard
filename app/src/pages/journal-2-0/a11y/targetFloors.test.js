@@ -469,11 +469,19 @@ describe('the shared parts of the Notebook windows (library/parts.module.css): 2
   const parts = rulesWithMedia(read(join(NB, 'library', 'parts.module.css')))
   const PARTS = ['.btn', '.link', '.rowMain', '.itemMain', '.tab', '.tick', '.input']
 
-  it.each(PARTS)('%s is at least 24 px tall outside any @media, and --tap-min on the touch tier', (sel) => {
+  it.each(PARTS.filter((sel) => sel !== '.link'))('%s is at least 24 px tall outside any @media, and --tap-min on the touch tier', (sel) => {
     const base = parts.filter((r) => r.selector === sel && r.media === null && r.decls.has('min-height'))
-    // A link inside a sentence has the line's own height (WCAG 2.5.8's inline exception).
-    if (sel !== '.link') expect(px(base.at(-1)?.decls.get('min-height'))).toBeGreaterThanOrEqual(24)
+    expect(px(base.at(-1)?.decls.get('min-height'))).toBeGreaterThanOrEqual(24)
     expect(lastDecl(parts, sel, 'min-height', TOUCH)).toBe('var(--tap-min)')
+  })
+
+  // A link inside a sentence has the line's own height (WCAG 2.5.8's inline exception), on touch too: a 44 px box in the
+  // line pushed the sentence away from its label. The finger's room lies over it, 14 px above and below a 19 px line.
+  it('.link keeps the height of its line, and a finger gets its 44 px over it', () => {
+    expect(parts.filter((r) => r.selector === '.link' && r.decls.has('min-height'))).toEqual([])
+    expect(lastDecl(parts, '.link', 'position', TOUCH)).toBe('relative')
+    expect(lastDecl(parts, '.link::after', 'position', TOUCH)).toBe('absolute')
+    expect(lastDecl(parts, '.link::after', 'inset', TOUCH)).toBe('-14px -6px')
   })
 
   it('a button is as wide as a finger too, and an icon button is at least 24 px with a mouse', () => {
