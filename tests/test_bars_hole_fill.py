@@ -7,7 +7,8 @@ Rebuilt 2026-12-28: off by default, add-only inside the stretch, a proof only on
 hole and never before the series' company floor, every write logged for `undo`. Synthetic store, fake provider.
 After the review of #6725:
   (R1) nothing is written unless the vendor's answer agrees with the rows held at both ends of the stretch (A), and a
-       split pending or declared near the stretch refuses the read (S).
+       split pending or declared near the stretch refuses the read (S);
+  (R2) the rows are logged BEFORE they are written (U4-U7).
 
   H0  off by default; only the exact "dry" and "1" arm it
   H1  a cut read queues ONE job for the gap it was cut at (and an uncut read queues nothing)
@@ -23,7 +24,7 @@ After the review of #6725:
   S   a split not settled, or declared on or after the stretch's older day: never read
   A   the answer must hold the store's rows at both ends, on the store's price basis: else nothing is written
   W   the floor and the hole rule are the worker's own (ffseed_intraday), written out here and pinned equal
-  U   every write is logged by run, and `undo` takes exactly that run back
+  U   every write is logged by run BEFORE it is made, and `undo` takes exactly that run back (a killed fill too)
 """
 from __future__ import annotations
 
@@ -791,6 +792,101 @@ def test_U3_the_cli_lists_and_undoes(armed, monkeypatch, capsys):
     assert hf._cli(["undo", "tok", "CLI"]) == 0 and '"spans": 1' in capsys.readouterr().out
     assert hf._cli(["undo"]) == 2 and hf._cli([]) == 2
     assert _cut("CLI") == len(new)
+
+
+class _Killed(BaseException):
+    """The process dies (bars-api restarts about 20 times a day)."""
+
+
+def test_U4_a_fill_killed_in_its_write_leaves_no_row_the_undo_does_not_know(armed, monkeypatch):
+    """R2 of the review of #6725. The rows were logged AFTER they were written: a fill killed after its first slices
+    left rows in the store that no log held, the next turn saw them as held, and `undo` left them (they can uncut a
+    read with no proof at all). Logged first, as the store will write them, every row that landed is found."""
+    px = 5.123456789                                            # past the store's grain: the log must hold it AS STORED
+    rows = _at(_gap_rows(), px)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(rows))
+    old, new = _held("KILL", quiet=(AFTER_MARCH,))
+    before = _stored("KILL")
+    older, newer = old[-1]["t"], new[0]["t"]
+    real = bars_fetch._put_bars_bounded
+
+    def dies(t, tf, bars, **kw):
+        real(t, tf, bars[: len(bars) // 2], **kw)               # its first slices land ...
+        raise _Killed()                                         # ... and the process dies
+    monkeypatch.setattr(bars_fetch, "_put_bars_bounded", dies)
+    with pytest.raises(_Killed):
+        hf.run_job("KILL", "60", older, newer, run="tok")
+    now = _stored("KILL")
+    landed = set(now) - set(before)
+    assert len(landed) == len(rows) // 2 > 0, "CONTROL: half the rows are in the store"
+    logged = {r[3]: tuple(r[4:9]) for r in _logged("hole_fill_rows", "tok")}
+    assert landed <= set(logged), "every row that landed was logged BEFORE it was written"
+    assert all(logged[k] == now[k] for k in landed), "and as the store holds it: the undo's compare is exact"
+    assert all(now[k][0] != px for k in landed), "CONTROL: the store grained the price"
+    out = hf.undo("tok")
+    assert out["rows"] == len(landed) and _stored("KILL") == before, "the undo takes back every row of the killed fill"
+    monkeypatch.setattr(bars_fetch, "_put_bars_bounded", real)   # the next turn does the stretch again, whole
+    assert hf.run_job("KILL", "60", older, newer, run="tok")["proved"] == 1
+    assert {r[3] for r in _logged("hole_fill_rows", "tok") if r[10] is None} == {b["t"] for b in rows}
+    hf.undo("tok")
+    assert _stored("KILL") == before
+
+
+def test_U5_a_logged_key_that_was_never_written_is_not_this_runs_row(armed, monkeypatch):
+    """Killed between the log and the write: the log holds keys the store never got. An undo removes nothing for them,
+    and a row another writer puts at such a key later, with its own values, stays."""
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(_gap_rows()))
+    old, new = _held("KIL2", quiet=(AFTER_MARCH,))
+    before = _stored("KIL2")
+
+    def dies(*_a, **_k):
+        raise _Killed()
+    monkeypatch.setattr(bars_fetch, "_put_bars_bounded", dies)
+    with pytest.raises(_Killed):
+        hf.run_job("KIL2", "60", old[-1]["t"], new[0]["t"], run="tok")
+    assert len(_logged("hole_fill_rows", "tok")) == len(_gap_rows()) and _stored("KIL2") == before
+    other = dict(_gap_rows()[0], o=8.0, h=8.0, l=8.0, c=8.0, v=77)
+    bars_sqlite.put_bars("KIL2", "60", [other])
+    out = hf.undo("tok")
+    assert out["rows"] == 0 and out["kept"] == len(_gap_rows()) and other["t"] in _stored("KIL2")
+
+
+def test_U6_the_log_is_settled_to_what_the_store_holds(armed, monkeypatch):
+    """After the write the log is made the store's: a row stored with other values than were logged is logged as
+    stored (so the undo's exact compare finds it), and a key the store did not take loses its log row (H6e)."""
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(_gap_rows()))
+    old, new = _held("SETL", quiet=(AFTER_MARCH,))
+    before = _stored("SETL")
+    real = bars_fetch._put_bars_bounded
+    monkeypatch.setattr(bars_fetch, "_put_bars_bounded",
+                        lambda t, tf, bars, **kw: real(t, tf, [dict(b, v=b["v"] + 1) for b in bars], **kw))
+    out = hf.run_job("SETL", "60", old[-1]["t"], new[0]["t"], run="tok")
+    assert out["new_rows"] == len(_gap_rows())
+    now = _stored("SETL")
+    logged = {r[3]: tuple(r[4:9]) for r in _logged("hole_fill_rows", "tok")}
+    assert logged == {k: now[k] for k in set(now) - set(before)} and all(v[4] == 101 for v in logged.values())
+    assert hf.undo("tok")["rows"] == len(_gap_rows()) and _stored("SETL") == before
+
+
+def test_U7_the_log_is_written_in_slices_that_give_the_lock_away(armed, monkeypatch):
+    """A fill of tens of thousands of 1m rows logged in ONE transaction held the store's write lock while members'
+    reads waited (the review of #6725, under R4). LOG_SLICE rows a transaction, the lock given away between two."""
+    monkeypatch.setattr(hf, "LOG_SLICE", 50)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(_gap_rows()))
+    gave, during = [], {}
+    monkeypatch.setattr(bars_sqlite, "between_write_slices", lambda: gave.append(1) or 0.0)
+    for name in ("_log_rows", "_log_settle"):
+        def counted(*a, _real=getattr(hf, name), _name=name, **k):
+            n0 = len(gave)
+            out = _real(*a, **k)
+            during[_name] = len(gave) - n0
+            return out
+        monkeypatch.setattr(hf, name, counted)
+    old, new = _held("SLIC", quiet=(AFTER_MARCH,))
+    n = len(_gap_rows())
+    assert hf.run_job("SLIC", "60", old[-1]["t"], new[0]["t"], run="tok")["new_rows"] == n
+    assert len(_logged("hole_fill_rows", "tok")) == n
+    assert during == {"_log_rows": (n - 1) // 50, "_log_settle": (n - 1) // 50} and (n - 1) // 50 >= 2
 
 
 # ---- W: the worker's rules, written out in bars_hole_fill, are the worker's ------------------------------------------

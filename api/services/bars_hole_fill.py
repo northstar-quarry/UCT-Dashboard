@@ -68,8 +68,12 @@ Then, in mode 1:
         stretch is remembered (`known_hole`).
 Then the read's next older cut, up to MAX_ROUNDS reads a job.
 
-UNDO. Every row a job added and every span it noted is logged first, by RUN (`hole_fill_rows`, `hole_fill_spans` in
-bars.db; a read's jobs are run "read", the sweep's its BARS_GAP_SWEEP_RUN token). `undo(run)` takes the spans back out
+UNDO. Every row a job adds and every span it notes is LOGGED FIRST, by RUN (`hole_fill_rows`, `hole_fill_spans` in
+bars.db; a read's jobs are run "read", the sweep's its BARS_GAP_SWEEP_RUN token). The rows: each bar is logged as the
+store will write it (`bars_sqlite.stored_image`) BEFORE the write, in slices that give the lock away; after the write
+the log is settled to what the store holds (`_log_settle`). bars-api restarts about 20 times a day: a fill killed
+half way leaves no row the log does not know (review of #6725, R2: logged after the write, its first slices were
+rows no undo could find). `undo(run)` takes the spans back out
 of the stored proofs (what stood before each is recorded again) and deletes each added row only while it is still
 exactly as written; the served caches of those series are dropped. `python -m api.services.bars_hole_fill undo <run |
 ALL> [TICKER ...]` on the leader, then restart bars-api (the leader keeps proofs in memory for up to 24 h), or set
@@ -616,9 +620,11 @@ def _fill(bf, ticker: str, tf: str, older: int, newer: int, run: str) -> dict:
                      ticker, tf, frm, to, days, run, len(inside), said)
         return out
     if fresh:
-        with bf._provider_write(t0):
+        keys = [int(b["t"]) for b in fresh]
+        _log_rows(bf, run, ticker, tf, fresh)                   # LOGGED BEFORE THE WRITE: a kill mid-write leaves no
+        with bf._provider_write(t0):                            # row the undo does not know (R2)
             bf._put_bars_bounded(ticker, tf, fresh, date_tf=False, on_conflict="ignore")
-        out["new"] = _log_rows(bf, run, ticker, tf, [int(b["t"]) for b in fresh])
+        out["new"] = _log_settle(bf, run, ticker, tf, keys)
         STATS["filled_rows"] += out["new"]
         bf.cache.delete_prefix(f"bars_{ticker}_{tf}_")      # a payload cached while it was cut
     held = _held_keys(bf, ticker, tf, older, newer)
@@ -646,20 +652,45 @@ def _fill(bf, ticker: str, tf: str, older: int, newer: int, run: str) -> dict:
 
 # ---- the log every write goes into, and taking a run back -----------------------------------------------------------
 
-def _log_rows(bf, run: str, ticker: str, tf: str, keys: Sequence[int]) -> int:
-    """Log the rows now stored at `keys` (the ones this job added) under `run`; how many."""
-    if not keys:
-        return 0
-    now, got = time.time(), []
-    c = bf._sqlite._conn()
-    for i in range(0, len(keys), 500):
-        part = [int(k) for k in keys[i:i + 500]]
-        got += c.execute(f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN "
-                         f"({','.join('?' * len(part))})", [ticker, tf, *part]).fetchall()
-    _write(bf, lambda cx: cx.executemany(
-        "INSERT OR REPLACE INTO hole_fill_rows VALUES (?,?,?,?,?,?,?,?,?,?,NULL)",
-        [(str(run), ticker, tf, int(r[0]), *r[1:6], now) for r in got]))
-    return len(got)
+#: Log rows a transaction (the store's write lock is given away between two: `bars_sqlite.between_write_slices`).
+LOG_SLICE = 500
+
+
+def _log_rows(bf, run: str, ticker: str, tf: str, bars: Sequence[dict]) -> int:
+    """BEFORE THE WRITE: log each bar about to be added under `run`, as the store will write it
+    (`bars_sqlite.stored_image`: an undo deletes a row only while it is exactly as logged). In slices, the lock given
+    away between two. How many."""
+    bs, now = bf._sqlite, time.time()
+    rows = [(str(run), ticker, tf, int(b["t"]), *bs.stored_image(b), now) for b in bars]
+    for i in range(0, len(rows), LOG_SLICE):
+        if i:
+            bs.between_write_slices()
+        _write(bf, lambda cx, part=rows[i:i + LOG_SLICE]: cx.executemany(
+            "INSERT OR REPLACE INTO hole_fill_rows VALUES (?,?,?,?,?,?,?,?,?,?,NULL)", part))
+    return len(rows)
+
+
+def _log_settle(bf, run: str, ticker: str, tf: str, keys: Sequence[int]) -> int:
+    """AFTER THE WRITE: the log of `keys` made what the store holds. A key the store did not take loses its log row; a
+    row stored with other values than logged gets the stored ones (the undo's compare is exact). How many are stored."""
+    bs, n = bf._sqlite, 0
+    keys = [int(k) for k in keys]
+    for i in range(0, len(keys), LOG_SLICE):
+        if i:
+            bs.between_write_slices()
+        part = keys[i:i + LOG_SLICE]
+        got = {int(r[0]): tuple(r[1:6]) for r in bs._conn().execute(
+            f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN ({','.join('?' * len(part))})",
+            [ticker, tf, *part])}
+
+        def settle(cx, part=part, got=got):
+            cx.executemany("UPDATE hole_fill_rows SET o=?, h=?, l=?, c=?, v=? WHERE run=? AND ticker=? AND tf=? AND ts=? "
+                           "AND undone IS NULL", [(*got[k], str(run), ticker, tf, k) for k in part if k in got])
+            cx.executemany("DELETE FROM hole_fill_rows WHERE run=? AND ticker=? AND tf=? AND ts=?",
+                           [(str(run), ticker, tf, k) for k in part if k not in got])
+        _write(bf, settle)
+        n += len(got)
+    return n
 
 
 def _log_span(bf, run: str, ticker: str, tf: str, lo: int, hi: int) -> None:
