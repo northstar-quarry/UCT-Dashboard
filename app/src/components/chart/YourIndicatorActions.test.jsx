@@ -7,10 +7,16 @@ import process from 'node:process'
 import YourIndicatorActions, { nameOfDefinition } from './YourIndicatorActions'
 import WINDOW_SRC from './ChartSettingsIndicators.jsx?raw'
 import { WorkspaceContext } from '../../pages/charts/WorkspaceContext'
-import { PIN_ADDED, PIN_ALREADY, PIN_NEW, PIN_CONFIRM, PIN_REFUSED, PIN_LABEL, pinSentence } from '../../pages/charts/widgets/indicatorsWidgetModel'
+import { PIN_ADDED, PIN_ALREADY, PIN_NEW, PIN_CONFIRM, PIN_REFUSED, PIN_LABEL, PIN_TABLE_LABEL, pinSentence, tableKeyOf } from '../../pages/charts/widgets/indicatorsWidgetModel'
 import { BOARD_LABEL } from './builder/studio/SaveReceipt'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+// (2026-12-28) which indicators can draw a table: the server's list, stood in for (`hooks/useIndicatorTables`)
+const tablesIo = vi.hoisted(() => ({ list: [], asked: [] }))
+vi.mock('../../hooks/useIndicatorTables', () => ({
+  useIndicatorTableCatalog: (enabled, how) => { tablesIo.asked.push([enabled, how]); return enabled ? tablesIo.list : [] },
+}))
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); tablesIo.list = []; tablesIo.asked.length = 0 })
 
 const MINE = { id: 'u_0123456789ab', label: 'My indicator' }
 const doors = (over = {}) => ({ canModify: () => true, modify: vi.fn(), editFormula: vi.fn(), customCopy: vi.fn(), ...over })
@@ -249,5 +255,60 @@ describe('"Show on my board" on a row of Your indicators', () => {
 
   it('the receipt and the row call the door by one name', () => {
     expect(BOARD_LABEL).toBe(PIN_LABEL)
+  })
+})
+
+// ─── "Show its table on my board" (2026-12-28) ────────────────────────────────────────────────────────────────
+describe('"Show its table on my board" on a row of Your indicators', () => {
+  const SCRIPT = { id: 'u_0123456789ab', label: 'Stats', compute: { kind: 'script', source: 'indicator({})' }, plots: [{ key: 'avg', style: 'line' }] }
+  const BARE = { id: 'u_ba9876543210', label: 'Dashboard', compute: { kind: 'script', source: 'indicator({})' }, plots: [] }
+  const onBoard = (door, ui) => (
+    <WorkspaceContext.Provider value={{ showIndicatorOnBoard: door }}>{ui}</WorkspaceContext.Provider>
+  )
+
+  it('an indicator the server lists as table-drawing offers it, sends the table’s own key, and says the board’s sentence', () => {
+    tablesIo.list = [{ def_id: SCRIPT.id, name: 'Stats' }]
+    const door = vi.fn(() => PIN_NEW)
+    render(onBoard(door, <YourIndicatorActions def={SCRIPT} doors={doors()} />))
+    const press = screen.getByTestId('your-indicator-board-table')
+    expect(press.textContent).toBe(PIN_TABLE_LABEL)
+    fireEvent.click(press)
+    expect(door).toHaveBeenCalledTimes(1)
+    expect(door).toHaveBeenCalledWith(tableKeyOf(SCRIPT.id))
+    expect(screen.getByTestId('your-indicator-board-said').textContent).toBe(pinSentence(PIN_NEW))
+    // its value still has its own door beside it
+    expect(screen.getByTestId('your-indicator-board').textContent).toBe(PIN_LABEL)
+  })
+
+  it('an indicator that plots nothing and only draws a table has the table door alone', () => {
+    tablesIo.list = [{ def_id: BARE.id, name: 'Dashboard' }]
+    render(onBoard(() => PIN_ADDED, <YourIndicatorActions def={BARE} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board')).toBeNull()
+    expect(screen.getByTestId('your-indicator-board-table')).toBeTruthy()
+  })
+
+  it('⛔ an indicator the server does not list has no table door', () => {
+    tablesIo.list = [{ def_id: BARE.id, name: 'Dashboard' }]
+    render(onBoard(() => PIN_ADDED, <YourIndicatorActions def={SCRIPT} doors={doors()} />))
+    expect(screen.queryByTestId('your-indicator-board-table')).toBeNull()
+  })
+
+  it('⛔ the press is the row’s own: the row behind it is not pressed', () => {
+    tablesIo.list = [{ def_id: SCRIPT.id, name: 'Stats' }]
+    const rowClick = vi.fn()
+    render(onBoard(() => PIN_ADDED, <div onClick={rowClick}><YourIndicatorActions def={SCRIPT} doors={doors()} /></div>))
+    fireEvent.click(screen.getByTestId('your-indicator-board-table'))
+    expect(rowClick).not.toHaveBeenCalled()
+  })
+
+  it('⛔ CONTROL: with no board the list is not even asked for, and there is no door', () => {
+    tablesIo.list = [{ def_id: SCRIPT.id, name: 'Stats' }]
+    render(<YourIndicatorActions def={SCRIPT} doors={doors()} />)
+    expect(screen.queryByTestId('your-indicator-board-table')).toBeNull()
+    expect(tablesIo.asked.at(-1)[0]).toBe(false)
+    cleanup()
+    render(onBoard(() => PIN_ADDED, <YourIndicatorActions def={SCRIPT} doors={doors()} />))
+    // over a board it is asked for, fresh: the list is opened right after a save
+    expect(tablesIo.asked.at(-1)).toEqual([true, { fresh: true }])
   })
 })

@@ -49,11 +49,13 @@ export default function useIndicatorTables(defIds = [], sym = null) {
   return data || null
 }
 
-/** The member's saved indicators that can draw a table: `[{def_id, name}]` (empty until asked for, or on a failure). */
-export function useIndicatorTableCatalog(enabled) {
+/** The member's saved indicators that can draw a table: `[{def_id, name}]` (empty until asked for, or on a failure).
+ *  `fresh`: a surface a member opens right after saving (the Your indicators list) reads the catalog again when it
+ *  opens (its rows share one request), where a surface that stays open reads it once a minute at most. */
+export function useIndicatorTableCatalog(enabled, { fresh = false } = {}) {
   const { data } = useSWR(enabled ? INDICATOR_CATALOG_URL : null, (url) =>
     fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : { columns: [] })).catch(() => ({ columns: [] })),
-  { revalidateOnFocus: false, dedupingInterval: 60 * 1000 })
+  { revalidateOnFocus: false, dedupingInterval: fresh ? 2 * 1000 : 60 * 1000 })
   return data && Array.isArray(data.tables) ? data.tables : []
 }
 
