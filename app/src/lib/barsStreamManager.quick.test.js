@@ -247,18 +247,21 @@ describe("a chart's own pair, at once", () => {
   it('Q7b (red first) a full pool is regrouped ahead of the quiet once in a window: the other charts keep their connection', () => {
     MockES.answers = 20
     settled()
-    const held = []
-    const fill = (a, b, c) => { held.splice(0).forEach((f) => f()); for (const s of [a, b]) { held.push(chart(s, '5')); tick(REBUILD_GATHER_MS + 20) } held.push(chart(c, '5', { shown: true })); tick(REBUILD_GATHER_MS + 20) }
-    fill('A', 'B', 'C')                                        // two hidden charts' and the one on screen: no room, so the pool regroups
-    const spy = live()[0]
-    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'B:5', 'C:5', 'SPY:5']])
-    tick(100)
-    chart('D', '5'); tick(REBUILD_GATHER_MS + 20); chart('E', '5', { shown: true }); tick(REBUILD_GATHER_MS + 20)
-    expect(live().length).toBe(3)
-    chart('F', '5', { shown: true }); tick(REBUILD_GATHER_MS + 20)
-    expect(spy.closed, 'SPY went off the stream a second time in one window').toBe(false)
+    chart('SPY', '60', { shown: true, session: 'eth' }); tick(bars.REBUILD_DEBOUNCE_MS + 50)
+    chart('X', '1')(); tick(10)                                // the pool is busy; every press below leaves its pairs to hidden charts
+    const press = (sym) => { chart(sym, '60', { shown: true, session: 'eth' }); chart(sym, '5', { shown: true }); tick(REBUILD_GATHER_MS + 50) }
+    press('A')
+    expect(live().length).toBe(4)
+    press('B')                                                 // no room: the pool regroups
+    const spy = live()
+    expect(spy.map((e) => pairs(e).sort())).toEqual([['A:5', 'B:5', 'SPY:5'], ['A:60', 'B:60', 'SPY:60']])
+    press('C')
+    expect(live().length).toBe(4)
+    press('D')                                                 // no room again
+    expect(spy.some((e) => e.closed), 'SPY went off the stream a second time in one window').toBe(false)
+    expect(carrying('D:5')).toEqual([])
     tick(bars.REBUILD_DEBOUNCE_MS)                             // the quiet
-    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'B:5', 'C:5', 'D:5', 'E:5', 'F:5', 'SPY:5']])
+    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'B:5', 'C:5', 'D:5', 'SPY:5'], ['A:60', 'B:60', 'C:60', 'D:60', 'SPY:60']])
   })
 
   it('Q8 a browser on HTTP/1 never gets a second connection: the chart on screen regroups the one it has', () => {
@@ -287,14 +290,16 @@ describe("a chart's own pair, at once", () => {
     const n = MockES.all.length
     chart('A', '5', { shown: true }); tick(REBUILD_GATHER_MS)
     expect(MockES.all.length).toBe(n + 1)                      // it may just be slow
-    tick(bars.REBUILD_DEBOUNCE_MS)                             // the regroup's own connection: not answered either
-    tick(bars.QUICK_OPEN_MS + 1)
-    bars.subscribe('BUSY', '5', {}); bars.subscribe('BUSY2', '5', {}); tick(10)
-    const from = MockES.all.length
-    let off = null
-    for (let i = 0; i < 20; i++) { off?.(); off = chart('S' + i, '5', { shown: true }); tick(300) }   // 6 s, never quiet
-    expect(MockES.all.length - from).toBeLessThanOrEqual(1)
-    tick(bars.REBUILD_DEBOUNCE_MS)
+    let off = null, late = 0
+    const t0 = Date.now()
+    for (let i = 0; i < 20; i++) {                             // 6 s, never quiet
+      off?.(); off = chart('S' + i, '5', { shown: true })
+      const before = MockES.all.length
+      tick(300)
+      if (Date.now() - t0 > bars.QUICK_OPEN_MS + 300) late += MockES.all.length - before
+    }
+    expect(late, 'asked a server that does not answer').toBe(0)
+    tick(bars.REBUILD_DEBOUNCE_MS)                             // the quiet asks once, as ever
     expect(live().map(pairs).flat()).toContain('S19:5')
   })
 

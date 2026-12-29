@@ -82,8 +82,9 @@ class Stream {
   }
 }
 
+// (a name of its own for every chart: the page's memory keeps a copy from one test to the next)
 let nth = 0
-const NAMES = 'AAPL MSFT NVDA AMZN META TSLA GOOG NFLX ORCL INTC CSCO ADBE QCOM TXN AMAT MU AVGO CRM UBER SHOP PYPL ABNB DIS NKE SBUX COST WMT TGT HD LOW JPM BAC WFC GS MS C V MA AXP KO PEP PG JNJ PFE MRK LLY UNH CVS BA GE CAT DE HON MMM LMT RTX XOM CVX COP SLB OXY'.split(' ')
+const name = () => { const n = nth++; return 'T' + [n / 676, n / 26, n].map((x) => String.fromCharCode(65 + Math.floor(x) % 26)).join('') }
 
 function boot({ stream = pool, extended = false, modeFor } = {}) {
   const server = installFakeBarsServer({ modeFor: modeFor ?? (() => 'ok') })
@@ -91,7 +92,9 @@ function boot({ stream = pool, extended = false, modeFor } = {}) {
   globalThis.fetch = (...a) => held(...a).then((r) => {
     const json = r.json
     const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
-    const out = { ...r, json: async () => { const b = await json(); return Array.isArray(b?.bars) ? { ...b, bars: b.bars.map((x) => part(x, b.tf)), developing: part(b.developing, b.tf) } : b }, clone: () => out }
+    // (its 60m grid as the real one names it, bar_contract.grid_for: the fake server says the clock's for every timeframe)
+    const grid = (b) => (b.tf === '60' && b.contract && !/[?&]session=eth/.test(String(a[0])) ? { grid: 'rth-tv', cache_key: `b1:${b.ticker}:60:rth-tv` } : {})
+    const out = { ...r, json: async () => { const b = await json(); return Array.isArray(b?.bars) ? { ...b, ...grid(b), bars: b.bars.map((x) => part(x, b.tf)), developing: part(b.developing, b.tf) } : b }, clone: () => out }
     return out
   })
   const prices = fakePrices(), candle = fakeCandle()
@@ -140,12 +143,12 @@ afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers
 /** `sym` was read at `visited`; at `now` a hidden chart takes it again on a busy pool (its last letter was typed), the answer
  *  takes `tail` ms. `look(ms)` is called every 10 ms until the answer, and `at(ms)` runs on. */
 async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {} }) {
-  const sym = NAMES[nth++ % NAMES.length]
+  const sym = name(), other = name()
   vi.setSystemTime(visited)
   Stream.rtt = rtt
   const w = boot({ extended })
   const key = w.key(sym, tf)
-  w.store.subscribe(w.key('SPY', tf), () => {}, { session: w.session }); await w.serve(300)
+  w.store.subscribe(w.key(other, tf), () => {}, { session: w.session }); await w.serve(300)
   w.pf.prefetchBars([sym], tf, { urgent: true }); await w.serve(200)
   expect(w.store.peek(key)?.restSeen, 'NON-VACUITY: the server answered it before').toBe(true)
   const held = w.store.peek(key).developing?.t
@@ -246,7 +249,7 @@ describe('B what waits, and until when', () => {
   const NOW = at(10, 4, 30), CUR = Math.floor(NOW / 60000) * 60
   /** A copy of `sym` read a minute before, on a stream this test sends itself. */
   async function copy(o = {}) {
-    const sym = NAMES[nth++ % NAMES.length]
+    const sym = name()
     vi.setSystemTime(o.visited ?? at(10, 3, 40))
     const stream = fakeStream()
     const w = boot({ stream, ...o })
