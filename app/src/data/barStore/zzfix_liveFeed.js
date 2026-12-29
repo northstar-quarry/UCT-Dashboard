@@ -307,7 +307,8 @@ export function createLiveFeed({
       open()
     })
     a.onScreen = () => { if (a.later === kept && timer == null) timer = setTimer(open, ANSWER_FIRST_MS) }
-    a.off.push(() => { a.later = null; end() })
+    // (the ask ends, its chart never opened: a ROW AHEAD goes on feeding the same copy, so what was kept lands there, in its order)
+    a.off.push(() => { const held = a.later === kept ? kept : null; a.later = null; end(); if (held && pushOnly.has(key)) for (const f of held) f.land() })
   }
   /** Keep a frame for later. The next frame of a candle that is still forming holds all of the one before it. */
   function _keep(later, f) {

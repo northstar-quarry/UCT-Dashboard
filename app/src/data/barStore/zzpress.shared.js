@@ -49,7 +49,7 @@ export class Stream {
         const k = sym + tf
         const cur = bucketStartUnix(Math.floor(secs()), tf, grid)
         const prev = bucketStartUnix(cur - 1, tf, grid)
-        const traded = Date.now() >= cur * 1000 + up(Stream.lagOf ? Stream.lagOf(sym) : Stream.lag)
+        const traded = Date.now() >= cur * 1000 + up(Stream.lagOf ? Stream.lagOf(sym, cur) : Stream.lag)
         const amDone = Date.now() >= cur * 1000 + up(Stream.am)
         if (first) {
           if (Stream.first !== 'newest') {
@@ -217,4 +217,34 @@ export async function flicked(V, { roll, lat = 60, rtt = 100, back = 50_000, sta
   await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); const f = faults(w, key, tf); if (f.stale) staleFor += 10; if (f.wrong.length || f.missing.length || f.lacks.length) wrongFor += 10 })
   off?.(); w.store.dispose?.()
   return { left: left?.developing ? `${hhmm(left.developing.t)} ${left.developing.src}` : null, rowsTo: left?.bars?.length ? hhmm(left.bars.at(-1).t) : null, atPress, painted, staleFor, wrongFor }
+}
+
+/** S1: a name that trades every half minute or so is a ROW AHEAD (its push frames keep its copy); the pointer rests on it for a while and
+ *  goes on to another row; a trade, the roll and the next trade fall in that time. Then the arrow key goes to it. */
+export async function restedAhead(V, { roll, rest = 4000, leave = 1600, press: pressAt = 5000, lat = 60, rtt = 100, watch = 2500, pointer = true }) {
+  const sym = name(), other = name(), tf = '1', S = { session: 'rth' }
+  vi.setSystemTime(roll - 80_000); Stream.rtt = rtt; Stream.am = 700
+  // (its first trade of the minute before the roll: 2 s before it; of the minute after it: 1 s after it; every other minute at once)
+  Stream.lagOf = (x, t) => (x !== sym ? 100 : t * 1000 === roll - 60_000 ? 58_000 : t * 1000 === roll ? 1000 : 100)
+  const w = boot({ ...V, noDev: () => Date.now() < roll - 2000 && Date.now() >= roll - 60_000 })
+  const key = w.key(sym, tf)
+  w.store.subscribe(w.key(other, tf), () => {}, S); await w.run(600, 20)
+  vi.setSystemTime(roll - 40_000)
+  const un = w.store.watchLive(key, S)
+  w.pf.prefetchBars([sym], tf, { urgent: true }); await w.run(1500, lat)
+  const held = w.store.peek(key), before = { rowsTo: held?.bars?.length ? hhmm(held.bars.at(-1).t) : null, dev: held?.developing ? hhmm(held.developing.t) : null }
+  vi.setSystemTime(roll - rest - 500); await w.run(500, lat)
+  const asks0 = w.server.calls?.length ?? 0
+  if (pointer) w.pf.prefetchBarOnIntent(sym, tf)
+  await w.run(rest + leave, lat)
+  if (pointer) w.pf.prefetchBarOnIntent(name(), tf)                          // the pointer goes on to another row
+  await w.run(pressAt - leave, lat)
+  const s = w.store.peek(key)
+  const atPress = { ...faults(w, key, tf), displayable: !!w.pf.peekDisplayable(sym, tf), dev: s?.developing ? `${hhmm(s.developing.t)} ${s.developing.src}` : null, rowsTo: hhmm(s.bars.at(-1).t), gap: s.liveGapFrom ?? null, status: s.status }
+  const p0 = Date.now()
+  let painted = null, off = null, badFor = 0
+  w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
+  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, S); const f = faults(w, key, tf); if (f.missing.length || f.wrong.length || f.lacks.length) badFor += 10 })
+  un?.(); off?.(); w.store.dispose?.(); Stream.lagOf = null
+  return { before, atPress, painted, badFor, asks0 }
 }
