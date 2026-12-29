@@ -1,10 +1,14 @@
 /**
- * Every keyboard shortcut of the Journal, in one window (`?`, or "Keyboard shortcuts" in the bar's menu). Only keys that work are
- * named: the letters that once added a trade are the drawing tools of the chart a board may hold (2026-12-28).
+ * Every keyboard shortcut of the Journal, in one window (`?`, or "Keyboard shortcuts" in the bar's menu), and those of its chart on a
+ * tab beside them. Only keys that work are named: the letters that once added a trade are the drawing tools of the chart a board
+ * may hold (2026-12-28).
  *
  * ⛔ It loads on its first open, through ShortcutCheatSheetDoor.jsx, never with the page.
  */
+import { useState } from 'react'
+import { SHORTCUTS } from '../../../components/chart/keyboardShortcuts'
 import Sheet from '../../../components/mobile/Sheet'
+import { PanelTabs } from '../board/panelKit'
 import { altKeyLabel, homeEndKeys, modKeyLabel, replaceChordKeys } from '../lib/platform'
 import styles from './ShortcutCheatSheet.module.css'
 
@@ -62,6 +66,20 @@ function graph() {
   ]
 }
 
+// The chart's own list (components/chart/keyboardShortcuts.js), without the key that opened this window and the one that changes a
+// board of several charts, which the Journal does not have.
+const CHART = [['tf:', 'Timeframe'], ['tool:', 'Drawing tools'], ['toggle:', 'Show and hide'], ['replay:', 'Replay'], ['', 'Everything else']]
+const CHART_GROUPS = ['tf:', 'tool:', 'toggle:', 'replay:']
+const NOT_HERE = ['help', 'gridcycle']
+const groupOf = (command) => CHART_GROUPS.find((g) => command.startsWith(g)) || ''
+/** 'Alt+Shift+P' as its keys; '+ / -' is one label for two keys. */
+const chordKeys = (text) => (text.includes(' ') ? [text] : text.split('+').map((k) => (k === 'Alt' ? altKeyLabel() : k)))
+const ofChart = () => CHART.map(([group, title]) => ({
+  title,
+  shortcuts: () => SHORTCUTS.filter((x) => groupOf(x.command) === group && !NOT_HERE.includes(x.command))
+    .map((x) => ({ keys: chordKeys(x.keys), label: x.description.replace(/^Toggle (\S)/, (_, c) => c.toUpperCase()) })),
+}))
+
 const PAGES = [{ title: 'Go to', shortcuts: () => GO_TO }, { title: 'Anywhere', shortcuts: anywhere }]
 const NOTES = [{ title: 'Writing a note', shortcuts: writing }, { title: 'A list of notes', shortcuts: () => LISTS }, { title: 'The graph of notes', shortcuts: graph }]
 
@@ -75,13 +93,16 @@ function Keys({ keys, sequence = false }) {
   )
 }
 
-/** `page`: 'notebook' where the notes' keys are the ones that work, and stand first (lib/shortcutPage.js). */
-export default function ShortcutCheatSheet({ open, onClose, page = null }) {
-  const sections = page === 'notebook' ? [...NOTES, ...PAGES] : [...PAGES, ...NOTES]
+const TABS = [['journal', 'Journal'], ['chart', 'Chart']]
+
+function Lists({ page, first }) {
+  const [tab, setTab] = useState(first === 'chart' ? 'chart' : 'journal')
+  const own = page === 'notebook' ? [...NOTES, ...PAGES] : [...PAGES, ...NOTES]
   return (
-    <Sheet open={open} onClose={onClose} title="Keyboard shortcuts" labelledByTitle maxWidth={460}>
-      <div className={styles.body}>
-        {sections.map(({ title, shortcuts }) => (
+    <>
+      <div className={styles.tabs}><PanelTabs tabs={TABS} value={tab} onChange={setTab} label="Whose shortcuts" /></div>
+      <div className={styles.body} role="tabpanel" tabIndex={0} aria-label={tab === 'chart' ? 'Chart' : 'Journal'}>
+        {(tab === 'chart' ? ofChart() : own).map(({ title, shortcuts }) => (
           <section key={title}>
             <h3 className={styles.title}>{title}</h3>
             <ul className={styles.list}>
@@ -89,8 +110,17 @@ export default function ShortcutCheatSheet({ open, onClose, page = null }) {
             </ul>
           </section>
         ))}
-        <p className={styles.note}>A key by itself does nothing while you are typing.</p>
+        <p className={styles.note}>{tab === 'chart' ? 'These work where a chart is on the page.' : 'A key by itself does nothing while you are typing.'}</p>
       </div>
+    </>
+  )
+}
+
+/** `page`: 'notebook' where the notes' keys are the ones that work, and stand first (lib/shortcutPage.js). `first`: the tab it opens on. */
+export default function ShortcutCheatSheet({ open, onClose, page = null, first = null }) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Keyboard shortcuts" labelledByTitle maxWidth={460} bodyClassName={styles.window}>
+      <Lists page={page} first={first} />
     </Sheet>
   )
 }

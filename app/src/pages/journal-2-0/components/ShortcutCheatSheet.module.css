@@ -1,5 +1,8 @@
 /* What is in the window; the window itself is window.module.css. */
-.body { display: flex; flex-direction: column; gap: 18px; padding: 2px 18px 18px; }
+.window.window { display: flex; flex-direction: column; height: min(620px, 72vh); padding: 0; overflow: hidden; }   /* one size on both tabs: the list scrolls */
+.tabs { flex: none; padding: 2px 2px 0; }
+.body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 2px 18px 18px; }
+.body:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }   /* the keyboard scrolls it */
 .title { margin: 0 0 2px; color: var(--set-faint); font-size: 11.5px; font-weight: 600; }
 .list { margin: 0; padding: 0; list-style: none; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; padding: 4px 0; color: var(--set-text); font-size: 13px; line-height: 1.4; }

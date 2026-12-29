@@ -172,7 +172,7 @@ function JournalShell() {
   }
 
   const [showSettings, setShowSettings] = useState(false)
-  const [showShortcuts, setShowShortcuts] = useState(false)
+  const [shortcuts, setShortcuts] = useState(null)   // the tab its window opens on: 'journal' or 'chart'
   const [showNewAccount, setShowNewAccount] = useState(false)
   const [showReport, setShowReport] = useState(false)
   // Header overflow: Community + Accounts are NOT primary nav items (A5) — they
@@ -228,7 +228,8 @@ function JournalShell() {
     return () => root.removeAttribute('data-journal-page')
   }, [])
   useEffect(() => registerHelpHost(), [])
-  useEffect(() => registerShortcutsHost(() => setShowShortcuts(true)), [])
+  // (`?` reaches the chart of a board too, which asks for its own keys here: the window that is opening stays as it is)
+  useEffect(() => registerShortcutsHost((tab) => setShortcuts((now) => now || (tab === 'chart' ? tab : 'journal'))), [])
   const openHelp = useCallback(() => {
     if (feedbackMenuMounted()) openFeedback('menu', helpBtnRef.current, { toggle: true })
     else navigate(SUPPORT_PATH)
@@ -243,7 +244,7 @@ function JournalShell() {
       { label: 'Community', icon: 'community', run: () => navigate('/journal/community') },
       { label: 'Generate report', icon: 'document', run: () => setShowReport(true) },
       { label: 'Account settings', icon: 'gear', run: () => setShowSettings(true) },
-      ...(phone ? [] : [{ label: 'Keyboard shortcuts', icon: 'info', run: () => setShowShortcuts(true), line: true }]),
+      ...(phone ? [] : [{ label: 'Keyboard shortcuts', icon: 'info', run: () => setShortcuts('journal'), line: true }]),
       { label: 'Help', icon: 'book', run: openHelp, line: phone },
     ],
   }), [navigate, phone, openHelp])
@@ -288,7 +289,7 @@ function JournalShell() {
   // `{ useKey: true }` against `event.key`; `shift+slash` needs no option
   // change and is what the rest of this file's punctuation-free chords
   // already assume.)
-  useHotkeys('shift+slash', () => setShowShortcuts((x) => !x), { preventDefault: true })
+  useHotkeys('shift+slash', () => setShortcuts((now) => (now ? null : 'journal')), { preventDefault: true })
 
   // Legacy `g>` chords → navigation aliases (Task A4). Each routes to the new
   // surface that replaced its old tab. useHotkeys must be called unconditionally
@@ -354,8 +355,7 @@ function JournalShell() {
         </Suspense>
       )}
 
-      <ShortcutCheatSheet open={showShortcuts} onClose={() => setShowShortcuts(false)}
-        page={pageSection(pathname)} />
+      <ShortcutCheatSheet open={!!shortcuts} first={shortcuts} onClose={() => setShortcuts(null)} page={pageSection(pathname)} />
     </>
   )
 

@@ -113,6 +113,8 @@
   --menu-accent-bg: var(--ut-gold-dim);
   --menu-hover: var(--set-soft);
   --menu-shadow: rgba(0, 0, 0, .35);
+  --menu-up: var(--set-up);
+  --menu-down: var(--set-down);
   /* the pieces those pop-ups share: ChoiceMenu, ColorPicker, the board look page */
   --pick-ink: var(--set-text);
   --pick-bright: var(--set-bright);

@@ -1,12 +1,25 @@
 import { useEffect, useRef } from 'react';
 import useFocusTrap from '../mobile/useFocusTrap';
 import UIcon from '../ui/UIcon';
+import { shortcutsHostOpen } from '../feedbackDoor';
 import { menusOfPage } from './menusOf';
 import styles from './KeyboardHelpOverlay.module.css';
 import { SHORTCUTS } from './keyboardShortcuts';
 
 
 export default function KeyboardHelpOverlay({ open, onClose }) {
+  // In the Journal the page's own window has these keys on a tab: `?` is answered by the page and by its chart, and two windows
+  // lay over each other.
+  const page = open && menusOfPage() ? shortcutsHostOpen() : null;
+  useEffect(() => {
+    if (!page) return;
+    page('chart');
+    onClose();
+  }, [page, onClose]);
+  return <Overlay open={!!open && !page} onClose={onClose} />;
+}
+
+function Overlay({ open, onClose }) {
   const modalRef = useRef(null);
   const closeRef = useRef(null);
   // A modal holds focus: Close takes it on open, Tab stays inside (the shared trap), and focus

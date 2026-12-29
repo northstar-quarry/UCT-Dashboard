@@ -43,7 +43,7 @@
 /* Said first when something is known to be wrong: a row like the others whose words may wrap, with the warning's
    own dot (not gold: gold here means "not yet read"). */
 .known { align-items: flex-start; margin-bottom: 6px; padding-top: 8px; padding-bottom: 8px; white-space: normal; background: var(--signature-card); }
-.known::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: #e0a84e; }
+.known::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--signature-warn); }
 .knownText { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .item.known:hover, .item.known:focus-visible { background: var(--signature-raised); }
 
@@ -70,7 +70,7 @@
   background: var(--signature-panel);
   border-color: var(--signature-outline);
   color: var(--signature-text);
-  color-scheme: dark;
+  color-scheme: var(--pick-scheme, dark);
   font-family: var(--font-sans);
 }
 .sheetTitle { margin: 0; font: 700 17px/1.25 var(--font-sans); letter-spacing: -0.01em; color: var(--signature-bright); }

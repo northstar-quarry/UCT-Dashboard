@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 
@@ -104,6 +104,7 @@ import CompassSurface from './surfaces/CompassSurface'
 import CommunitySurface from './surfaces/CommunitySurface'
 import AccountsSurface from './surfaces/AccountsSurface'
 import { latchNotebookFlags } from './lib/offline/notebookFlags'
+import { shortcutsHostOpen } from '../../components/feedbackDoor'
 import { SHORTCUTS_UNAVAILABLE, shortcutSheetLoaders } from './components/ShortcutCheatSheetDoor'
 
 // ⛔ Wave 10 (10C, F-8): NotebookSurface now mounts Wave K's gate, which renders
@@ -546,6 +547,20 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     // that omitted it would not be a faithful replay of a real keydown.
     fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true })
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
+  })
+
+  // A board's chart answers the same key and asks for its own list (components/chart/KeyboardHelpOverlay.jsx): one window, 2026-12-28.
+  it('"?" with a chart on the page opens one window, on the Journal\'s keys; the chart\'s own "?" button opens it on the chart\'s', async () => {
+    renderAt('/journal')
+    fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true })
+    act(() => shortcutsHostOpen()('chart'))
+    expect(await screen.findAllByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: 'Journal' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyUp(document.body, { key: '?', code: 'Slash', shiftKey: true })
+    fireEvent.keyDown(document.body, { key: '?', code: 'Slash', shiftKey: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull())
+    act(() => shortcutsHostOpen()('chart'))
+    expect(await screen.findByRole('tab', { name: 'Chart' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('the "?" shortcut does NOT fire while typing in a text field (2.1.4)', async () => {

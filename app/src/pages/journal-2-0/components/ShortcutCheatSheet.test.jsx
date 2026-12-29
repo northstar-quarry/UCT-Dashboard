@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ShortcutCheatSheet from './ShortcutCheatSheet'
+import { SHORTCUTS } from '../../../components/chart/keyboardShortcuts'
 import { HOTKEY_ROUTES } from '../JournalLayout'
 import { pageSection } from '../lib/shortcutPage'
 
@@ -45,6 +46,40 @@ describe('what it lists', () => {
     const single = screen.getAllByRole('listitem').map((li) => within(li).getAllByText((_, el) => el.tagName === 'KBD').map((k) => k.textContent)).filter((k) => k.length === 1 && /^[a-z]$/i.test(k[0]))
     expect(single).toEqual([])
     expect(document.body.textContent).not.toMatch(/add (a )?(position|trade)/i)
+  })
+})
+
+// The keys of the page's chart stand on a tab of the same window: `?` is answered by the page and by its chart (2026-12-28).
+describe('the chart’s tab', () => {
+  const tab = (name) => screen.getByRole('tab', { name })
+  it('opens on the Journal’s keys; the chart’s are one press away, and back', () => {
+    show()
+    expect(tab('Journal')).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(tab('Chart'))
+    expect(heads()).toEqual(['Timeframe', 'Drawing tools', 'Show and hide', 'Replay', 'Everything else'])
+    expect(screen.getByRole('tabpanel', { name: 'Chart' })).toBeInTheDocument()
+    fireEvent.click(tab('Journal'))
+    expect(heads()[0]).toBe('Go to')
+  })
+  it('opens on the chart’s when the chart asked, and on the Journal’s again the next time', () => {
+    const { rerender } = show({ first: 'chart' })
+    expect(tab('Chart')).toHaveAttribute('aria-selected', 'true')
+    rerender(<ShortcutCheatSheet open={false} onClose={vi.fn()} />)
+    rerender(<ShortcutCheatSheet open first="journal" onClose={vi.fn()} />)
+    expect(tab('Journal')).toHaveAttribute('aria-selected', 'true')
+  })
+  it('every key the chart lists but two: this window’s own, and the one for a board of several charts', () => {
+    show({ first: 'chart' })
+    expect(screen.getAllByRole('listitem')).toHaveLength(SHORTCUTS.length - 2)
+    expect(screen.queryByText(/overlay|multi-chart/)).toBeNull()
+  })
+  it('a chord reads key by key, in the words of the member’s keyboard', () => {
+    setPlatform('MacIntel')
+    show({ first: 'chart' })
+    expect(keys('Drawing tools', 'Price range')).toBe('Option + Shift + P')
+    expect(keys('Timeframe', '1-minute')).toBe('Shift + 1')
+    expect(keys('Everything else', 'Zoom in / out')).toBe('+ / -')
+    expect(keys('Show and hide', 'Log scale')).toBe('Shift + L')
   })
 })
 

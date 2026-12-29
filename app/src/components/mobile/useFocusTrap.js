@@ -69,20 +69,27 @@ export function trapTabKey(e, container) {
     container.focus?.()
     return true
   }
-  const first = nodes[0]
-  const last = nodes[nodes.length - 1]
+  // ⛔ The ends are STOPS OF THE TAB KEY. Of a strip of tabs one takes Tab and the rest hold tabindex="-1" (the arrow keys reach
+  // them), and so does a list walked by the arrows: a dialog that ends in one had a "last control" Tab never lands on, and Tab
+  // walked out of it (2026-12-28, the Journal's keyboard shortcuts). So it is also asked by place, not by being the last one: from
+  // anything with no stop after it (such a row, a scrolling text) Tab goes on at the first.
+  const stops = nodes.filter((n) => n.tabIndex !== -1)
+  const ring = stops.length ? stops : nodes
+  const first = ring[0]
+  const last = ring[ring.length - 1]
   const active = document.activeElement
   if (!container.contains(active)) {
     e.preventDefault()
     ;(e.shiftKey ? last : first).focus()
     return true
   }
-  if (e.shiftKey && (active === first || active === container)) {
+  const beyond = (side) => !ring.some((n) => n !== active && (active.compareDocumentPosition(n) & side))
+  if (e.shiftKey && (active === first || active === container || beyond(Node.DOCUMENT_POSITION_PRECEDING))) {
     e.preventDefault()
     last.focus()
     return true
   }
-  if (!e.shiftKey && active === last) {
+  if (!e.shiftKey && (active === last || beyond(Node.DOCUMENT_POSITION_FOLLOWING))) {
     e.preventDefault()
     first.focus()
     return true

@@ -12,7 +12,7 @@
   justify-content: center;
   padding: 12vh 20px 20px;
   /* ⚡ (2026-11-30) a solid scrim, no backdrop-filter: a blur over the live board re-filters the whole viewport on every chart tick (the smoothness sweep: every frame ~65 ms while this was open). Alpha raised a step to keep the dim. */
-  background: rgba(6, 8, 11, 0.58);
+  background: var(--pick-scrim, rgba(6, 8, 11, 0.58));
 }
 
 .dialog {
@@ -24,7 +24,7 @@
   background: var(--menu-surface, var(--menu-bg, #0e0e10));
   border: 1px solid var(--menu-border, #26262a);
   border-radius: 14px;
-  box-shadow: 0 24px 64px var(--menu-shadow, rgba(0, 0, 0, 0.6)), 0 0 0 1px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--pick-shadow, 0 24px 64px var(--menu-shadow, rgba(0, 0, 0, 0.6)), 0 0 0 1px rgba(0, 0, 0, 0.4));
   font-family: 'Instrument Sans', var(--font-sans), system-ui, sans-serif;
   color: var(--menu-text, #e6e6e8);
   overflow: hidden;
@@ -259,8 +259,9 @@
 }
 .resultPrice { font-size: 12.5px; font-weight: 600; color: var(--menu-text, #f0f0f2); }
 .resultChg { font-size: 11.5px; color: var(--menu-text-dim, #9a9aa0); }
-.up { color: var(--m-up-ink, var(--success-ink, #34d17c)); }
-.down { color: var(--m-down-ink, var(--danger-ink, #f24b42)); }
+/* The window is dark in every theme, so its up and down are the dark menus' own: a light theme's dark red was not to be read here. */
+.up { color: var(--menu-up); }
+.down { color: var(--menu-down); }
 .groupHead {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 10px 4px;
@@ -278,6 +279,10 @@
   color: var(--menu-text-faint, #6c6c70);
   font-size: 12px;
 }
+/* In the Journal the window wears the member's theme (data-menus, styles/signature.css) and its quiet look. */
+:global([data-menus='theme']) .dialog { border-radius: 12px; }
+:global([data-menus='theme']) :is(.searchInput, .resultHit, .resultTyped strong, .helpPanel kbd) { color: var(--signature-bright); letter-spacing: 0; }
+:global([data-menus='theme']) .groupHead { font-size: 11.5px; letter-spacing: 0; text-transform: none; }
 .srOnly {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;

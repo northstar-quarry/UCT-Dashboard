@@ -351,11 +351,11 @@ describe('the stylesheet', () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce/)
   })
 
-  it('the sheet is the report panel\'s graphite, whatever the app theme', () => {
+  it('the sheet is the report panel\'s graphite, whatever the app theme (opened from the Journal it wears the member\'s)', () => {
     const rule = /\.sheet\.sheet \{([^}]*)\}/.exec(css)?.[1] || ''
     expect(rule).toMatch(/--bg-surface: var\(--signature-panel\)/)
     expect(rule).toMatch(/background: var\(--signature-panel\)/)
-    expect(rule).toMatch(/color-scheme: dark/)
+    expect(rule).toMatch(/color-scheme: var\(--pick-scheme, dark\)/)
   })
 
   it('gold is used once: the unread mark (a reply, or a week of "What\'s new" not opened yet)', () => {

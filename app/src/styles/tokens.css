@@ -230,6 +230,9 @@
   --menu-accent-bg: rgba(220, 187, 94, 0.12);
   --menu-hover: rgba(255, 255, 255, 0.055);
   --menu-shadow: rgba(0, 0, 0, 0.7);
+  /* up and down on these dark menus: the member's pair (the data-updown blocks below), in its dark-theme inks in every theme */
+  --menu-up: #2faf68;
+  --menu-down: #e87878;
 
   /* UCT Signature (docs/uct-signature-style.md section 2): the graphite panel and its text
      levels. DARK-ONLY by the spec (section 6: the light theme is not designed yet), so no theme
@@ -1193,6 +1196,8 @@ body {
   --loss-border: #ff8c1a35;
   --success-ink: #5aadff;
   --danger-ink: #ff9d45;
+  --menu-up: #5aadff;
+  --menu-down: #ff9d45;
   --on-gain: #000000;
   --on-loss: #000000;
 }
@@ -1220,6 +1225,8 @@ body {
   --loss-border: #2faf6835;
   --success-ink: #e87878;
   --danger-ink: #2faf68;
+  --menu-up: #e87878;
+  --menu-down: #2faf68;
   --on-gain: #000000;
   --on-loss: #000000;
 }

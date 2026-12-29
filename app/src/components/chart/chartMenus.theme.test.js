@@ -34,6 +34,7 @@ const POPUPS = {
   'alert settings': ['alerts2/AlertSettingsHost.jsx', 'alerts2/AlertSettings.module.css', []],
   'create an alert': ['alerts2/CreateAlertHost.jsx', 'alerts2/CreateAlert.module.css', []],
   'edit an alert': ['alerts2/EditAlertWindow.jsx', 'alerts2/CreateAlert.module.css', []],
+  'the search window (Ctrl+K)': ['components/CommandPalette.jsx', 'components/CommandPalette.module.css', []],
   'breadth settings': ['pages/charts/widgets/BreadthSettingsPanel.jsx', 'pages/charts/widgets/BreadthSettingsPanel.module.css', []],
 }
 const ALSO_MARKED = ['components/chart/ChartToolbar.jsx', 'components/chart/pane/SymbolActionsMenu.jsx', 'pages/charts/widgets/ChartWidget.jsx',
