@@ -8,9 +8,10 @@
   X4 whatever goes wrong with them, the two packs and the reasons are the same bytes
   X5 they are out before the packs a reader waits for
   X6 a series longer than the page's first read: the same rows at the deepest a view asks, or it is left out and named
-  P1 the candle of the period in progress: the daily's own, or the name stays out, counted by what the server has instead
+  P1 the candle of the period in progress: the daily's own, through its last day or an earlier one (counted apart), or the name
+     stays out, counted by what the server has instead (a period that ENDS with the session: test_ffseed_wm_year_end.py)
   P2 another price scale   P3 a period the server lacks   P4 a daily of another day
-  P5 older periods are the worker's own
+  P5 older periods are the worker's own   P6 a completed period left half done is never shipped, nor skipped
   B1 only "1" changes a pack; dry says what it would add, name by name
   B2 through the export and the build, a device draws what /api/bars answers
   B3 without a second pack of the session everything is as it was
@@ -229,7 +230,7 @@ def test_P1_the_candle_of_the_period_in_progress(r2):  # noqa: F811
         assert len(inside) == (2 if tf == "W" else 12)
         for n in range(1, len(inside)):                       # the server's row as an earlier day left it
             then = _resample(tf, inside[:n])[-1]
-            assert _proven("HOLE", tf, [*rows[:-1], then]) == (None, "running-behind"), (tf, n)
+            assert _proven("HOLE", tf, [*rows[:-1], then]) == (got, "ok-behind"), (tf, n)
             assert _proven("HOLE", tf, [*rows[:-1], {**then, "l": then["l"] - 0.01}]) == (None, "running"), (tf, n)
         assert _proven("HOLE", tf, rows[:-1]) == (None, "running-absent")
         later = {**rows[-1], "t": "2026-11-27" if tf == "W" else "2026-12-01"}
@@ -291,6 +292,37 @@ def test_P5_older_periods_are_the_workers_own(r2):  # noqa: F811
     assert why == "ok" and [b["t"] for b in got] == [rows[0]["t"]]
 
 
+def test_P6_a_completed_period_left_half_done(r2):  # noqa: F811
+    daily = _seed("HALF", _daily(200))
+    for tf in TFS:
+        rows = _resample(tf, daily)
+        at = [ffseed.wm_key_of(tf, int(b["t"].replace("-", ""))) for b in daily]
+        for i in (3, len(rows) - 2):
+            label = int(rows[i]["t"].replace("-", ""))
+            inside = [b for b, k in zip(daily, at) if k == label]
+            for n in range(1, len(inside)):                   # as an earlier day of it left it
+                assert _proven("HALF", tf, [*rows[:i], _resample(tf, inside[:n])[-1], *rows[i + 1:]]) == (None, "frozen"), (tf, i, n)
+            own = rows[i]
+            for name, held, why in (
+                    ("in the middle of a day", {**own, "h": own["h"] - 0.05, "c": own["c"] - 0.05, "v": own["v"] - 3}, "frozen"),
+                    ("a few shares fewer", {**own, "v": own["v"] - 3}, "ok"), ("a few more", {**own, "v": own["v"] + 3}, "ok"),
+                    ("another low", {**own, "l": own["l"] - 0.05, "v": own["v"] - 3}, "ok"),
+                    ("another open", {**own, "o": own["o"] + 0.05, "v": own["v"] - 3}, "ok"),
+                    ("a lower high, all its shares", {**own, "h": own["h"] - 0.05}, "ok")):
+                got, said = _proven("HALF", tf, [*rows[:i], held, *rows[i + 1:]])
+                assert said == why and (why != "ok" or [b["t"] for b in got] == [own["t"]]), (tf, i, name)
+        # its last day moved no price: only the volume says that it is not the whole one
+        flat, sym = [dict(b) for b in daily], "FLAT" + tf
+        j = max(x for x, k in enumerate(at) if k == int(rows[4]["t"].replace("-", "")))
+        flat[j].update(dict.fromkeys("ohlc", flat[j - 1]["c"]))
+        _seed(sym, flat)
+        rows, inside = _resample(tf, flat), [b for b, k in zip(flat, at) if k == at[j]]
+        then = _resample(tf, inside[:-1])[-1]
+        assert {x: then[x] for x in "ohlc"} == {x: rows[4][x] for x in "ohlc"} and then["v"] < rows[4]["v"], "NON-VACUITY"
+        assert _proven(sym, tf, [*rows[:4], then, *rows[5:]]) == (None, "frozen"), tf
+        assert _proven(sym, tf, [*rows[:4], {**then, "v": then["v"] + 1}, *rows[5:]])[1] == "ok", "a late correction"
+
+
 # ---- the build
 def _lines(caplog):
     return [r.getMessage() for r in caplog.records if "[ffseed-wm-left-out]" in r.getMessage()]
@@ -328,23 +360,23 @@ def test_B1_only_1_changes_a_pack_and_dry_names_what_it_would_add(r2, monkeypatc
             assert said == [], word
             continue
         assert len(said) == 10 and said[0].startswith(f"[ffseed-wm-left-out] dry build={BUILD} tf=W: bars-api states 4; "
-                                                      "2 would be added (")
-        assert said[0].endswith(' bytes), 2 of them main, 1 with another volume in the period in progress; not: '
-                                '{"running": 1, "running-behind": 1, "unstated-overlay-ahead-range": 1}')
+                                                      "3 would be added (")
+        assert said[0].endswith(' bytes), 3 of them main; in the period in progress 1 of them behind the daily, 1 with another '
+                                'volume; not: {"running": 1, "unstated-overlay-ahead-range": 1}')
         assert said[1:5] == ["[ffseed-wm-left-out] tf=W ok 1-2 of 2: ALSO HOLE",
+                             "[ffseed-wm-left-out] tf=W ok-behind 1-1 of 1: BEHIND",
                              "[ffseed-wm-left-out] tf=W running 1-1 of 1: OTHER",
-                             "[ffseed-wm-left-out] tf=W running-behind 1-1 of 1: BEHIND",
                              "[ffseed-wm-left-out] tf=W unstated-overlay-ahead-range 1-1 of 1: RANGE"]
     monkeypatch.setenv(ENV, "1")
     monkeypatch.setattr(lw, "LINE", 1)
     caplog.clear()
     with caplog.at_level("WARNING"):
         got = _run(r2, names)
-    assert all(set(got[tf][1]["symbols"]) == {"AAA", "ALSO", "HOLE"} for tf in TFS)
+    assert all(set(got[tf][1]["symbols"]) == {"AAA", "ALSO", "BEHIND", "HOLE"} for tf in TFS)
     said = _lines(caplog)
-    assert "tf=M: bars-api states 4; 2 added (" in said[6] and said[7:9] == [
+    assert "tf=M: bars-api states 4; 3 added (" in said[6] and said[7:9] == [
         "[ffseed-wm-left-out] tf=M ok 1-1 of 2: ALSO", "[ffseed-wm-left-out] tf=M ok 2-2 of 2: HOLE"]
-    assert "3 of 6 main tickers have a device copy" in caplog.text
+    assert "4 of 6 main tickers have a device copy" in caplog.text
 
 
 def test_B2_a_device_draws_what_api_bars_answers(r2, page, monkeypatch):  # noqa: F811
