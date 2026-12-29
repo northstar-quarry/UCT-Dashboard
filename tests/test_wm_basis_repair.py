@@ -362,6 +362,24 @@ def test_undo_puts_every_row_back(wbs, monkeypatch):
     assert run()["tonight"]["written"] == 2 and held("UND", "W") == before
 
 
+def test_a_long_weekly_series_is_written_and_announced_in_one_transaction(wbs, monkeypatch):
+    """AA has 2,857 wrong weeks, more than one batch: a restart between two parts must not leave the older part unannounced."""
+    monkeypatch.setenv("BARS_WM_BASIS_REPAIR", "1")
+    monkeypatch.setattr(wb, "BATCH", 1)
+    seed("AAX")
+    before = held("AAX", "W")
+    told = []
+    real = bs.bump_series_revs
+    monkeypatch.setattr(bs, "bump_series_revs", lambda c, keys, **kw: told.append((list(keys), kw)) or real(c, keys, **kw))
+    monkeypatch.setattr(bs, "bump_history_once", lambda acc: pytest.fail("announced after the write"))
+    assert run()["written"] == 2
+    assert told == [([("AAX", "W")], {"history": True, "changed_from": WK})]
+    told.clear()
+    assert wb.undo() == 2 and held("AAX", "W") == before
+    assert told == [([("AAX", "W")], {"history": True, "changed_from": WK})]
+    assert [len(x) for x in wb._parts("D", [1, 2, 3])] == [1, 1, 1]
+
+
 def test_a_row_another_repair_holds_carries_its_post_image(wbs):
     """BAM's worker W rows may be a wm_rewrite's: after this write its undo must still find its row."""
     rs = seed("HOLD")

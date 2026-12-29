@@ -406,13 +406,20 @@ def _put_back(c, sym: str, tf: str, ts: int, holders: list, now: tuple, was: tup
             pass
 
 
+def _parts(tf: str, rows: list) -> List[list]:
+    """BATCH rows a transaction. A W / M series (3,400 rows at most since 1962) is always ONE: its history is announced
+    with the rows, so a restart between two parts can never leave the older part unannounced (a device would keep it)."""
+    size = max(BATCH, len(rows)) if tf in TFS else BATCH
+    return [rows[i:i + size] for i in range(0, len(rows), size)]
+
+
 def apply_series(sym: str, tf: str, rows: List[tuple], kind: str, at_ms: Optional[int] = None) -> Tuple[int, int, int]:
-    """Write `rows` ([(ts, old, new)]): compare-and-set, the holders' post-images carried, logged (module doc), BATCH
-    rows a transaction, history_rev moved once for the series. (written, raced, holder post-images moved)."""
+    """Write `rows` ([(ts, old, new)]): compare-and-set, the holders' post-images carried, logged (module doc), in
+    `_parts`, history_rev moved once for the series. (written, raced, holder post-images moved)."""
     from api.services import bars_sqlite as bs
     sym, tf = sym.upper(), str(tf)
     at_ms = int(at_ms if at_ms is not None else time.time() * 1000)
-    parts = [rows[i:i + BATCH] for i in range(0, len(rows), BATCH)]
+    parts = _parts(tf, rows)
     acc: dict = {}
     written = moved_n = 0
     for part in parts:
@@ -472,7 +479,7 @@ def undo(kind: Optional[str] = None) -> int:
         by.setdefault((r[0], r[1]), []).append(r)
     n = 0
     for (sym, tf), rs in by.items():
-        parts = [rs[i:i + BATCH] for i in range(0, len(rs), BATCH)]
+        parts = _parts(tf, rs)
         acc: dict = {}
         for part in parts:
             with bs._WRITE_LOCK:
