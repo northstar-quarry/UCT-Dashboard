@@ -11,6 +11,7 @@ import { saveFile } from '../../../../lib/saveFile'
 
 vi.mock('../../../../lib/saveFile', async (orig) => ({ ...(await orig()), saveFile: vi.fn(async () => 'download') }))
 import { CODE_WORDS, JS_CHECK_MS, READ_NOTES_MS, READ_NOTES_TRIES, fileNameOf, notDrawnNote } from './scriptCodeWords'
+import { NO_OUTPUTS_HINT } from '../editor/jsErrorHint'
 
 const SOURCE = "indicator({ name: 'Stop', outputs: { s: { type: 'line' } }, compute(bar) { return { s: 1 } } })"
 const NO_EDITOR = () => Promise.resolve(null)
@@ -336,3 +337,27 @@ describe('a program the chart ran and did not draw', () => {
     expect(CODE_WORDS.appliedNotDrawn).toContain('It is not saved until you save it in Chat.')
   })
 })
+
+// ⭐ (2026-12-29) a refusal with one known fix says the fix, after the sandbox's own words
+describe('the next step is said with the refusal', () => {
+  it('a program that only draws: the status names the output it still needs', async () => {
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'the program declares no outputs' })) })
+    type(SOURCE.replace("outputs: { s: { type: 'line' } }, ", ''))
+    await settle()
+    expect(status().textContent).toBe(`The chart cannot run this: the program declares no outputs. ${NO_OUTPUTS_HINT}`)
+    expect(status().getAttribute('data-state')).toBe('invalid')
+  })
+  it('a read the chart refuses is said without its internal code', async () => {
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'other-symbol:fan-out: This indicator reads 13 other symbols, and one indicator may read at most 12' })) })
+    type(`${SOURCE} `)
+    await settle()
+    expect(status().textContent).toBe('The chart cannot run this: This indicator reads 13 other symbols, and one indicator may read at most 12')
+  })
+  it('⛔ CONTROL: an error with no known fix is the sandbox\'s words alone', async () => {
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'script:runtime: ReferenceError: y is not defined, line 1' })) })
+    type(`${SOURCE} `)
+    await settle()
+    expect(status().textContent).toBe('The chart cannot run this: ReferenceError: y is not defined, line 1')
+  })
+})
+

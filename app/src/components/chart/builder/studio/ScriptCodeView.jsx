@@ -19,7 +19,7 @@ import ScriptReference from './ScriptReference'
 import ScriptInspect from './ScriptInspect'
 import { declareData } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
-import { unknownCallHint } from '../editor/jsErrorHint'
+import { unknownCallHint, nextStepHint } from '../editor/jsErrorHint'
 import { DISCARD_EDITS } from './studioWords'
 import { CODE_WORDS, JS_CHECK_MS, fileNameOf, isNotDrawnNote } from './scriptCodeWords'
 import { useScriptReadNotes } from './useScriptReadNotes'
@@ -28,7 +28,7 @@ import styles from './IndicatorStudio.module.css'
 const notesOf = (r) => (r && Array.isArray(r.notes) ? r.notes.filter((n) => typeof n === 'string' && n) : [])
 const cannotRun = (message) => `The chart cannot run this: ${message}`
 /** A refusal as the status line holds it: the sandbox's words, the line, and the call it could not make when that is why. */
-const refused = (text, error) => { const read = readError(error); return { state: 'invalid', text, ...read, hint: unknownCallHint(read, text) } }
+const refused = (text, error) => { const read = readError(error); return { state: 'invalid', text, ...read, hint: unknownCallHint(read, text) || nextStepHint(read, text) } }
 /** An apply the dock did not run (a turn in flight, the conversation moved on): its own words, not the sandbox's. */
 const notRun = (text, error) => ({ state: 'invalid', text, message: String(error || ''), line: null, hint: '', plain: true })
 
