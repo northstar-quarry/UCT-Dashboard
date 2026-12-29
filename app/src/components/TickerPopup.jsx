@@ -540,6 +540,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           className={styles.overlay}
           onClick={closeModal}
           data-testid="chart-modal"
+          data-switch-screen="popup"
         >
           <div
             ref={modalRef}

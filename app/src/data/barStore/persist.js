@@ -56,6 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
+import { pressWholeCopyOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -952,6 +953,14 @@ export function createPersist({
     // that do not exist (2026-12-08 abl runs: 36 of 192 typed misses; 41-43% of named-whole typed charts late against 2-4%
     // of deep ones). deviceRthWhole still checks the entry as it is when asked (the device's, starting at this first bar).
     _noteRth(key, got.rthWholeFrom)
+    // ⛔ ...AND THE WHOLE-SERIES MARK (2026-12-28, first seen in review of #5761; behind pressSwitch `wholeCopy`). The daily hold's
+    // watcher, woken inside the dispatch, asks whether the copy is the whole series (useSymbolHandoff `ready` ->
+    // prefetch.deviceWhole). Noted after the dispatch, a whole W / M copy's FIRST landing read as not whole in that wake,
+    // nothing woke the watcher again, and the switch waited out DAILY_HOLD_MAX_MS with the whole series in hand. deviceWhole
+    // still checks the entry as it is when asked. A copy the reducer refuses gives the mark back (below).
+    const wholeEarly = pressWholeCopyOn() && Number.isFinite(got.wholeFrom)
+    const wholeWas = wholeEarly ? (wholeFirst.get(key) ?? null) : null
+    if (wholeEarly) _noteWhole(key, got.wholeFrom)
     // `forming_t`: the copy's last row is the bucket in progress (deviceStore/source.js `formingT`): the reducer files
     // it as the developing bar whatever the clock says, never as a closed bar (review of #2537, M1)
     const formingT = Number.isFinite(got.formingT) ? { forming_t: got.formingT } : null
@@ -981,13 +990,21 @@ export function createPersist({
       if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
       if (was.saved) _noteSaved(key, was.savedAt, was.server); else { savedAt.delete(key); savedServer.delete(key) }
       _noteRth(key, was.rth)
+      if (wholeEarly) _noteWhole(key, wholeWas)
     } else if (Number.isFinite(got.wholeFrom)) {
       _noteBuilt(key, got.builtAt)
-      wholeFirst.delete(key)
-      wholeFirst.set(key, got.wholeFrom)
-      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+      _noteWhole(key, got.wholeFrom)
     }
     return after !== before
+  }
+  /** (whole series) the first bar of the device copy the entry holds when the copy is the symbol's whole series; `first` not a
+   *  number: forgotten. */
+  function _noteWhole(key, first) {
+    wholeFirst.delete(key)
+    if (Number.isFinite(first)) {
+      wholeFirst.set(key, first)
+      if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+    }
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {

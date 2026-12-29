@@ -443,6 +443,7 @@ describe('what leaves the page', () => {
       [SWITCH_SPEED_GLOBAL]: window[SWITCH_SPEED_GLOBAL],    // the instrument, where it left itself
     }
     const doc = { visibilityState: 'hidden', addEventListener: (t, fn) => { listeners[`doc:${t}`] = fn }, removeEventListener: () => {} }
+    const counted = peekSwitchCounts()                       // what the instrument holds, before the beacon takes it
     startPerfBeacon({ win, doc, perf: { now: () => 1000, getEntriesByType: () => [] }, desktop: true })
     listeners['doc:visibilitychange']()
     const bodies = await Promise.all(sent.map((blob) => blob.text()))
@@ -454,6 +455,11 @@ describe('what leaves the page', () => {
     const leaves = (v) => (v && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [v])
     expect(leaves(report.switches).filter((v) => !Number.isInteger(v))).toEqual([])
     expect(report.switches.cells.map(named).map((c) => c.trigger).sort()).toEqual(['click', 'list-key', 'typed'])
+    // (2026-12-29) EVERY part the instrument counted is in the report: the beacon's rebuild named neither `ds` nor a
+    // screen until then, and three weeks of device-store states never left a page
+    expect(Object.keys(report.switches).sort()).toEqual(Object.keys(counted).sort())
+    expect(report.switches).toEqual(counted)
+    expect(counted.scr.reduce((n, r) => n + r.slice(1).reduce((x, y) => x + y, 0), 0)).toBe(3)
     expect(peekSwitchCounts()).toBeNull()                    // sent once: the instrument starts again from nothing
   })
 })

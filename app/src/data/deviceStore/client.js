@@ -133,6 +133,8 @@ import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS, FIRST_SEED_D, FIRST_SEED_NEEDS_D, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, isEthSlot, setDeviceWmNamed } from './tfs'
 import { ethPacksWanted, onEthPacksWanted } from './extHours'
 import { ethFirstWait, noteEthHeld } from './ethFirst'
+import { morningFirst } from './morningFirst'
+import { viewShowExtended } from '../../utils/viewSession'
 import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
@@ -267,6 +269,11 @@ function _manifestUrl() {
   try { return new URL(u, globalThis.location?.href).href } catch { return u }
 }
 
+/** The timeframes whose ONE store key serves both sessions: under an extended view their regular device copy cannot
+ *  paint (prefetch.deviceRefusalOf 'ext-hours'). A regular 60-minute read is a regular-hours chart's: the extended one has
+ *  a key the device does not hold. */
+const NO_PAINT_EXTENDED = Object.freeze(['1', '5', '15', '30'])
+
 export function createDeviceClient({
   makeWorker = () => new Worker(new URL('./deviceStore.worker.js', import.meta.url), { type: 'module' }),
   manifestUrl = _manifestUrl,
@@ -295,6 +302,7 @@ export function createDeviceClient({
   firstSeedNow = _firstSeedNow,
   firstSeedD = _firstSeedD,
   expiredDNow = _expiredDNow,
+  morning = morningFirst, extendedView = viewShowExtended,
   extPacks = _extPacks,
   ethPacks = ethPacksWanted, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
@@ -346,6 +354,29 @@ export function createDeviceClient({
     if (edOn == null) { try { edOn = expiredDNow() !== false } catch { edOn = true } }
     return edOn ? {} : { expiredD: false }
   }
+  /** ⭐ (2026-12-29) MORNING FIRST (morningFirst.js): the ingest ask's part, nothing when the switch is off.
+   *  'order': the leader takes the at-once files in screen order (workerCore). 'start': ...and start() asks early.
+   *  ⭐ (review of #6720, 2) READ AGAIN AT EVERY FULL INGEST ASK (start, each re-check), so a page left open overnight
+   *  follows the switch from its next ask; ⛔ never at a press: a timeframe named between two asks goes by the last read. */
+  let mfOn = null
+  const _readMorning = () => {
+    try { const m = morning(); mfOn = m === 'order' || m === 'start' ? m : null } catch { mfOn = null }
+    return mfOn
+  }
+  /** ...and (review of #6720, 3) the timeframes of which a chart on screen reads the EXTENDED-HOURS copy, told apart from
+   *  the regular names: the leader takes an `e` copy first only for such a chart. */
+  const inViewEth = new Set()
+  /** ⛔ (review of #6720, 4) EVERY ASK SENT BEFORE THE FIRST CHART PAINT IS FOR AN EXPIRED HELD COPY ONLY (`ifExpired`: the
+   *  leader answers 'serves' and begins nothing otherwise): the early ask of 'start' itself, and each one after it. That
+   *  early ask arms the naming of timeframes, and the first chart's read names one before the paint: unmarked, it began an
+   *  ingest on every page load, a brand-new device's first download included. True from the early ask (start()) until
+   *  the ask after the first paint goes. */
+  let prePaint = false
+  const _prePaintAsk = () => (prePaint ? { ifExpired: true } : {})
+  /** ...and (5) WHAT CAN PAINT: does the page's view show extended hours? There a regular 1 / 5 / 15 / 30-minute copy
+   *  cannot paint (prefetch.deviceRefusalOf 'ext-hours'), so the leader takes D first (workerCore.screenOrder). */
+  const _extView = () => { try { return extendedView() === true } catch { return false } }
+  const _morningAsk = () => (mfOn ? { morning: mfOn, ...(_extView() ? { extView: true } : {}), ...(inViewEth.size ? { inViewEth: [...inViewEth] } : {}) } : {})
   const _ethAsk = () => {
     const e = _eth()
     if (!e || ethOpen) return e
@@ -406,7 +437,8 @@ export function createDeviceClient({
   let absentAsking = false
   /** (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FACTS, as the leader last answered (workerCore `_dsFacts`): null until
    *  the first answer. Asked at start, after every pack generation, and when a switch reads facts older than DS_TTL_MS;
-   *  one ask in flight. `dsOf` reads it synchronously. Field data only: read by no decision. */
+   *  one ask in flight. `dsOf` reads it synchronously. ⛔ NOT only field data: source.js `packsHere` reads `dsOf`'s word
+   *  for a paint rule (an old saved W / M copy kept off the screen), so a new word needs its answer there. */
   let dsFacts = null
   let dsAsking = false
   let dsAskedAt = -Infinity
@@ -499,7 +531,8 @@ export function createDeviceClient({
     _call({ op: 'ds' }).then((r) => {
       dsAsking = false
       if (r && r.supported === false) dsFacts = { supported: false }
-      else if (r && Array.isArray(r.held)) dsFacts = { supported: true, held: new Set(r.held.map(String)), noRoom: new Set((r.noRoom || []).map(String)), gap: r.gap === true }
+      // (`expired`, 2026-12-29: a leader of an older page sends none, and none is then counted)
+      else if (r && Array.isArray(r.held)) dsFacts = { supported: true, held: new Set(r.held.map(String)), noRoom: new Set((r.noRoom || []).map(String)), gap: r.gap === true, expired: new Set((Array.isArray(r.expired) ? r.expired : []).map(String)) }
     }, () => { dsAsking = false })
   }
   /** navigator.storage persistence: looked at once per page, ASKED at most once per browser (lib/storagePersist). */
@@ -792,10 +825,11 @@ export function createDeviceClient({
   /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
   function _askIngest(recheck) {
     lastIngestAt = now()
+    _readMorning()
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ..._prePaintAsk() }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -817,11 +851,25 @@ export function createDeviceClient({
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
    *  (see the header): a re-check, so with no ingest waiting it costs no manifest. */
   function _noteInView(tf) {
+    // ⭐ MORNING FIRST (review of #6720, 3): a chart that reads an extended-hours copy ('e5') has THAT copy on screen,
+    // said apart from the regular names (`inViewEth`), so the leader takes it first for such a chart and for no other
+    // (workerCore `_ethDue`). Off: an `e` read names nothing, as before.
+    if (isEthSlot(tf)) {
+      const t = tf.slice(1)
+      if (!mfOn || inViewEth.has(t)) return
+      inViewEth.add(t)
+      if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ..._prePaintAsk() })
+      return
+    }
+    // ⭐ MORNING FIRST (review of #6720, 5): under an extended view, on a browser that keeps no extended copies, a chart's
+    // read of a regular 1 / 5 / 15 / 30-minute copy is one that CANNOT PAINT: its timeframe is not on screen for the order
+    // (with the copies kept, such a read is a regular-hours chart's: it paints, and is named). Off: named as ever.
+    if (mfOn && NO_PAINT_EXTENDED.includes(tf) && !_eth() && _extView()) return
     // (a W / M chart names D first: its pack answers only beside the D copy; D itself, unless this browser's '0' says not)
     if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
     if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ..._prePaintAsk() })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -891,9 +939,15 @@ export function createDeviceClient({
           try { t0 = openedAt() } catch { t0 = null }
           _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ..._eth(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
         }
+        // ⭐ MORNING FIRST at 'start': the same ask NOW, for a held copy that no longer serves (the leader answers
+        // 'serves' and begins nothing otherwise). The gate below waits for the first chart paint and an idle page because
+        // "reads keep serving the held generation": that is not so for an expired copy, whose every read is the server's
+        // until its successor lands. The member's Off was read fresh a few lines up (the first start of this page load).
+        if (_readMorning() === 'start') { prePaint = true; try { _askIngest(false) } catch { /* the ask below goes as ever */ } }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins
+          prePaint = false                                // (MORNING FIRST at 'start': from here an ask is the ordinary one)
           _askIngest(false)
           _report()
           // the account's hours became known (or were turned on) after that ask: asked for now
@@ -1004,7 +1058,12 @@ export function createDeviceClient({
      *   'ready'         held, no hole
      *   'held:no-room'  held, but a "no room" stands for it (P5, 2026-12-12): its next build cannot land, so what it
      *                   paints may be an older build's (before 'gap': the room is what to count)
-     * Field data only: read by no decision.
+     *   'held:expired'  (2026-12-29) held, but it no longer SERVES: past its as-of session and the next one, every read
+     *                   of it answers null until the night's build lands (the usual morning of a returning browser;
+     *                   after 'held:no-room', which is then why it stays so, and before 'gap')
+     * ⛔ Read by the switch report (source.deviceStoreDs) AND by one decision: source.js `packsHere` (may an old saved
+     * W / M copy be kept off the screen?). A word added here must be given its answer there: 'held:expired' answers
+     * yes, as 'ready' / 'gap' did for the same pack before the word existed (review of #6721).
      */
     dsOf(tf) {
       if (offStopped) return 'off:stored-0'
@@ -1016,6 +1075,7 @@ export function createDeviceClient({
       const T = String(tf)
       if (!f.held.has(T)) return f.noRoom.has(T) ? 'no-quota' : 'seeding'
       if (f.noRoom.has(T)) return 'held:no-room'
+      if (f.expired?.has(T)) return 'held:expired'
       return f.gap && /^\d+$/.test(T) ? 'gap' : 'ready'   // (gapRth refuses the intraday copies only: live.js)
     },
     /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up

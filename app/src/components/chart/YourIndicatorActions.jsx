@@ -27,7 +27,8 @@ import { editDoorOf } from './builder/definitionActions'
 import { editDoorWords } from './builder/editDoorWords'
 import { insightOf } from './builder/studio/saveInsight'
 import { WorkspaceContext } from '../../pages/charts/WorkspaceContext'
-import { PIN_LABEL, pinSentence } from '../../pages/charts/widgets/indicatorsWidgetModel'
+import { PIN_LABEL, PIN_TABLE_LABEL, pinSentence, tableKeyOf } from '../../pages/charts/widgets/indicatorsWidgetModel'
+import { useIndicatorTableCatalog } from '../../hooks/useIndicatorTables'
 
 const SharePanel = lazy(() => import('./builder/SharePanel'))
 
@@ -53,10 +54,14 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
   const [sharing, setSharing] = useState(false)
   const [boardSaid, setBoardSaid] = useState('')
   const workspace = useContext(WorkspaceContext)
+  // (2026-12-28) which of the member's indicators can draw a table: the server's own list, asked only over a board
+  const tableDefs = useIndicatorTableCatalog(!!(workspace && typeof workspace.showIndicatorOnBoard === 'function'), { fresh: true })
   if (!def || !doors) return null
   // the board's door, where this list is open over a desktop board; the output a column of this indicator shows
   const toBoard = workspace && typeof workspace.showIndicatorOnBoard === 'function' ? workspace.showIndicatorOnBoard : null
   const column = toBoard ? (insightOf(def) || {}).column || null : null
+  // its table, where its program can draw one: the same door, under the table's own key
+  const tableKey = toBoard && tableDefs.some((t) => t && t.def_id === def.id) ? tableKeyOf(def.id) : null
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   // a stored indicator has the address the Screener and the share routes both take; a draft has neither
   const runLink = scanLink(def.id)
@@ -92,6 +97,11 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
         <button type="button" className={actionClassName} data-testid="your-indicator-board"
           title="Show its newest value for a list of symbols, in a My Indicators widget on this board"
           onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}>{PIN_LABEL}</button>
+      )}
+      {tableKey && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-board-table"
+          title="Show the table it draws for the board's symbol, in a My Indicators widget on this board"
+          onClick={stop(() => setBoardSaid(pinSentence(toBoard(tableKey))))}>{PIN_TABLE_LABEL}</button>
       )}
       {/* ⭐ (2026-12-21) the row's own Rename and Delete (`YourIndicatorManage`), handed in by the list */}
       {children}

@@ -55,6 +55,7 @@ on:
       # then never missing here (door_dropped_drawings.py was, 2026-12-22, and every PR touching the lane went red)
       - 'api/services/definition_recheck.py'
       - 'api/services/door_*.py'
+      - 'api/services/indicator_tables.py'
       - 'api/services/picture_compare.py'
       - 'api/services/screener/scan_evaluator.py'
       - 'api/services/screener/scan_script.py'

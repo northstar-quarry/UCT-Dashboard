@@ -797,6 +797,10 @@ def test_the_WRITE_routes_carry_BOTH_gates_and_the_router_declares_NEITHER():
         ("POST", "/api/user-definitions/scans"),
         ("POST", "/api/user-definitions/scans/run"),
         ("POST", "/api/user-definitions/shared/{token}/install"),
+        # 2026-12-28 (a JavaScript indicator's table outside a chart): the tables the caller's own program draws for a
+        # symbol. Paid-gated; it READS (runs on the server's script lane) and appends NO definition, so it is not in
+        # `appends`.
+        ("POST", "/api/user-definitions/tables"),
         # 2026-11-29 (H13): a comment on a bar of the caller's indicator (or the shared one it is a copy of).
         # Paid-gated; it appends NO definition (a row in its own table), so it is not in `appends`.
         ("POST", "/api/user-definitions/{def_id}/comments"),
