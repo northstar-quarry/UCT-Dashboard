@@ -113,6 +113,17 @@ def test_a_base_that_would_leave_too_little_is_not_begun(pod, monkeypatch, caplo
     assert "bars.db takes 0.0 GB, 6.0 GB are free and 6.0 GB must stay free" in said and text.endswith(said[12:])
 
 
+@pytest.mark.parametrize("delta_age,needed", [(3600, False), (6 * 86400, True), (None, True)])
+def test_a_store_that_needs_the_base_is_told_that_days_stay_missing(pod, delta_age, needed):
+    """A volume put back from an old copy: once the next delta is in, no later base fills the days between."""
+    if delta_age:
+        _delta_built_ago(delta_age)
+    pod.disk.free = 0
+    assert ds.merge_snapshot(BASE) is False
+    text = pod.alerts[0][2]
+    assert ("NEEDS IT" in text and "stay missing" in text) is needed and ("The deltas go on;" in text) is not needed
+
+
 def test_every_file_of_the_base_is_weighed(pod):
     pod.disk.free = 6 * GB + PAD - 1                                          # bars.db fits, the file after it does not
     assert ds.merge_snapshot(BASE) is False
@@ -216,12 +227,48 @@ def test_without_a_recent_delta_the_base_is_folded_after_all(pod, monkeypatch):
     assert ds.deltas_alone() is True
 
 
+def _nights(pod, monkeypatch, bases, deltas):
+    """The store's `bases` and `deltas`, as this many seconds ago; returns them as the names they have there."""
+    now, base, delta = int(time.time()), pod.base, pod.s3.objs[f"deltas/{DELTA}.tar.gz"]
+    bases, deltas = [str(now - s) for s in bases], [str(now - s) for s in deltas]
+    pod.s3.objs = {**{f"snapshots/{t}.tar.gz": base for t in bases}, **{f"deltas/{t}.tar.gz": delta for t in deltas}}
+    monkeypatch.setattr(ds, "get_latest_snapshot_ts", lambda: bases[0])
+    monkeypatch.setattr(ds, "_list_remote_deltas", lambda: list(deltas))
+    return bases, deltas
+
+
+def test_without_a_delta_on_record_the_base_is_folded_once_and_not_every_night(pod, monkeypatch):
+    """`adopt_clustered_store` takes the record away: one base, then the deltas alone again."""
+    monkeypatch.setenv("DATA_SYNC_FOLD_BASE", "0")
+    (first, second), (delta, *_) = _nights(pod, monkeypatch, [7200, 60], [3600])
+    monkeypatch.setattr(ds, "_list_remote_deltas", lambda: [])
+    assert ds.sync_with_deltas() == first and ds.sync_with_deltas() is None    # once, though no delta has come yet
+    monkeypatch.setattr(ds, "_list_remote_deltas", lambda: [delta])
+    assert ds.sync_with_deltas() == delta
+    monkeypatch.setattr(ds, "get_latest_snapshot_ts", lambda: second)
+    assert ds.sync_with_deltas() is None
+    assert pod.s3.keys() == [f"snapshots/{first}.tar.gz", f"deltas/{delta}.tar.gz"]
+
+
+@pytest.mark.parametrize("base_is", ["left out", "refused", "folded"])
+def test_a_delta_built_before_a_base_is_dropped_only_when_that_base_is_in(pod, monkeypatch, base_is):
+    (base,), (before, after) = _nights(pod, monkeypatch, [3600], [7200, 1800])
+    ds._write_marker(ds._LAST_DELTA_MARKER, str(int(before) - 1800))
+    if base_is == "left out":
+        monkeypatch.setenv("DATA_SYNC_FOLD_BASE", "0")
+    pod.disk.free = 0 if base_is == "refused" else 40 * GB
+    assert ds.sync_with_deltas() == after
+    deltas = [k for k in pod.s3.keys() if k.startswith("deltas/")]
+    assert deltas == [f"deltas/{t}.tar.gz" for t in ((after,) if base_is == "folded" else (before, after))]
+
+
 def test_a_new_store_still_installs_the_base(pod, monkeypatch):
     monkeypatch.setenv("DATA_SYNC_FOLD_BASE", "0")
-    _delta_built_ago(3600)
+    (base,), (_before, after) = _nights(pod, monkeypatch, [3600], [7200, 1800])
+    _delta_built_ago(9000)
     os.remove(pod.home / "bars.db")
-    ds.sync_with_deltas()
-    assert pod.s3.keys()[0] == f"snapshots/{BASE}.tar.gz" and FROM_BASE in _local_rows(pod.home)
+    assert ds.sync_with_deltas() == after
+    assert pod.s3.keys() == [f"snapshots/{base}.tar.gz", f"deltas/{after}.tar.gz"] and FROM_BASE in _local_rows(pod.home)
 
 
 # ── what this store wrote itself ────────────────────────────────────────────

@@ -777,8 +777,11 @@ def _refuse_base(ts: str, e: NoRoom) -> None:
     """Base `ts` does not fit: one WARNING with the three numbers, one ops alert, and the marker that keeps it from being
     asked for again for BASE_ROOM_RETRY_S. Never raises."""
     name, size, free, keep = e.args
+    then = ("The deltas go on" if _delta_is_recent(_dt.datetime.now(_dt.timezone.utc)) else
+            "THIS STORE NEEDS IT: it has no delta of the last 5 days, and the days between its newest bars and the next "
+            "delta's first stay missing whatever is merged later. Make room, then put the store back once more")
     said = (f"nightly base {ts} not unpacked: its {name} takes {size / (1 << 30):.1f} GB, {free / (1 << 30):.1f} GB are "
-            f"free and {keep / (1 << 30):.1f} GB must stay free. The deltas go on; this base is tried again in "
+            f"free and {keep / (1 << 30):.1f} GB must stay free. {then}; this base is tried again in "
             f"{BASE_ROOM_RETRY_S // 3600} h")
     logger.warning(f"[data_sync] {said}")
     _write_marker(_NO_ROOM_MARKER, ts)
@@ -2897,7 +2900,7 @@ def apply_newest_delta() -> Optional[str]:
 def sync_with_deltas(base_waits: bool = False) -> Optional[str]:
     """Base + delta pull. Cold start installs the latest full base; thereafter
     folds the daily base in (newer-wins, cheap) and applies every delta newer
-    than both the base and the last-applied delta, in ascending ts order.
+    than both the base folded last and the last-applied delta, in ascending ts order.
     Returns the newest ts applied, or None. Order-independent + idempotent by
     construction (the merge is newer-wins per (ticker,tf,ts)).
 
@@ -2911,12 +2914,13 @@ def sync_with_deltas(base_waits: bool = False) -> Optional[str]:
     newest = apply_newest_delta() if base_waits else None
     base_ts = get_latest_snapshot_ts()
     have_local = os.path.exists(os.path.join(_DATA_DIR, "bars.db"))
+    folded = base_ts                       # the base whose rows are in: no delta built before it is needed
     if base_ts and not have_local:
         if download_snapshot(base_ts):     # cold-start full install
             newest = base_ts
     elif base_ts:
-        local = get_local_sync_state()
-        if local["snapshot_ts"] != base_ts:
+        folded = get_local_sync_state()["snapshot_ts"]
+        if folded != base_ts:
             if base_waits and base_can_wait():
                 _log_once(f"base-waits-{base_ts}", f"[data_sync] base {base_ts} waits for the quiet window (20:15 ET); "
                                                    "the deltas keep this store current")
@@ -2924,10 +2928,10 @@ def sync_with_deltas(base_waits: bool = False) -> Optional[str]:
                 _log_once(f"base-left-out-{base_ts}", f"[data_sync] base {base_ts} is not folded here "
                                                       "(DATA_SYNC_FOLD_BASE=0): the deltas keep this store current")
             elif merge_snapshot(base_ts):
-                newest = newest or base_ts
+                newest, folded = newest or base_ts, base_ts
 
     last_delta = _read_marker(_LAST_DELTA_MARKER)["snapshot_ts"] or "0"
-    floor = max(int(base_ts) if base_ts and base_ts.isdigit() else 0,
+    floor = max(int(folded) if folded and folded.isdigit() else 0,
                 int(last_delta) if last_delta.isdigit() else 0)
     for ts in sorted(_list_remote_deltas(), key=int):
         if int(ts) > floor and apply_delta(ts):
