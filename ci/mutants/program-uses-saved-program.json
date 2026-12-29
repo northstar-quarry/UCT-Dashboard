@@ -22,12 +22,12 @@
     },
     {
       "id": "PUP-3",
-      "mutant": "a program that itself uses saved indicators is copied (its own copies are dropped)",
+      "mutant": "a program that itself uses saved indicators is copied without them (its own copies are dropped)",
       "file": "api/services/definition_uses.py",
-      "from": "    if nested or compute.get(SCRIPT_USES_KEY):",
-      "to": "    if False:",
+      "from": "    uses = copy.deepcopy(nested)",
+      "to": "    uses = []",
       "rail": "tests/test_script_uses.py",
-      "expectRed": "uses_saved_indicators_itself_is_not_copied"
+      "expectRed": "uses_saved_indicators_itself_is_copied_with_them"
     },
     {
       "id": "PUP-4",
@@ -78,7 +78,7 @@
       "id": "PUP-9",
       "mutant": "the store takes a program copy whose hash is not its text, settings and output",
       "file": "api/services/definition_uses.py",
-      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS], reads) != u.get(\"tree_hash\"):",
+      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS], reads, nested) != u.get(\"tree_hash\"):",
       "to": "            if False:",
       "rail": "tests/test_script_uses.py",
       "expectRed": "stores_check_of_a_programs_copy"
@@ -150,8 +150,8 @@
       "id": "PUP-17",
       "mutant": "a program copy is not one of a document's copies in the browser",
       "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
-      "from": "    && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES)",
-      "to": "    && isTree(u.tree)).slice(0, MAX_USES)",
+      "from": "  && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES) : [])",
+      "to": "  && isTree(u.tree)).slice(0, MAX_USES) : [])",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
       "expectRed": "its copy is held by its text and settings"
     },

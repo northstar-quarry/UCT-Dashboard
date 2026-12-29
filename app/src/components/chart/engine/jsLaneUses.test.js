@@ -10,13 +10,14 @@
 //   U7 the check resolves the names and its answer carries the copies; a refused name is the program's error
 //   U8 a saved PROGRAM is used the same way: its copy is its text and settings, run by the script lane on these bars
 //   U9 a used program may read other symbols, timeframes and UCT data: its copy carries them, its user lists them
+//   U10 a used program may itself use saved indicators: its copy carries the copies it was saved with, three layers deep
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import * as shipped from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, scriptSupplyFor, forgetScriptSandboxForTests } from './scriptColumns'
 import { loadSandbox, runScript } from './jsLane/jsSandbox.js'
 import { definitionFromScript, checkJs } from '../builder/authoring/jsScriptAnswer'
 import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, usesShapeError, MAX_USES, MAX_USE_NAME, MAX_COPY_SOURCE,
-  isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS } from './jsLane/scriptUses.js'
+  isProgramCopy, columnOfUse, settingsOfUse, readsOfUse, withCopyReads, READ_KINDS, MAX_COPY_READS, usesOfUse, MAX_USE_DEPTH } from './jsLane/scriptUses.js'
 import { symTickersOf } from './otherSymbols.js'
 import { HOST_PENDING_KEY } from './hostLaneAsync.js'
 import { resolveUses, forgetResolvedUses, askedOf, USES_GUARD, USES_UNREACHABLE, USES_ROUTE } from '../builder/authoring/usedIndicators.js'
@@ -413,5 +414,81 @@ describe('U9 a used program may read other symbols, timeframes and UCT data', ()
     const refused = scriptSupplyFor(defOf(OVER, [bad]), BARS, {}, ctxWith(HAVE()), shipped.computeFor)
     expect(refused.data).toBeUndefined()
     expect(refused.refused.message).toMatch(/NOT A TICKER/)
+  })
+})
+
+describe('U10 a used program may itself use saved indicators', () => {
+  // the middle program: its own number over the saved formula it uses
+  const MID = `indicator({
+  name: 'Above my average', uses: { avg: 'Slow average' },
+  outputs: { gap: { type: 'line' } },
+  compute(bar) { const a = bar.use('avg'); return { gap: a === null ? null : bar.close - a } },
+})`
+  const MIDCOPY = { alias: 'mid', def_id: 'u_0123456789c0', version: 3, output: 'gap', name: 'Above my average', tree_hash: 'js1:mid',
+    source: MID, settings: {}, uses: [PIN] }
+  const TOP = `indicator({
+  name: 'Top', pane: 'own', uses: { mid: 'Above my average' },
+  outputs: { got: { type: 'line' } },
+  compute(bar) { return { got: bar.use('mid') } },
+})`
+
+  it('the copy holds the copies it was saved with, its document carries them as its own, and the schema holds the shape', () => {
+    expect(usesOfUse(MIDCOPY)).toEqual([PIN])
+    expect(usesOfUse(PIN)).toEqual([])
+    expect(usesOfUse({ ...PIN, uses: [PIN] })).toEqual([])                 // a formula's copy holds none
+    const d = definitionOfUse({ id: 'u_x' }, MIDCOPY)
+    expect(d.compute.uses).toEqual([PIN])
+    expect(scriptUsesOf(d)).toEqual([PIN])
+    expect('uses' in definitionOfUse({ id: 'u_x' }, { ...MIDCOPY, uses: undefined }).compute).toBe(false)     // CONTROL
+    // the copy inside is its own document, named under the copy that holds it
+    expect(definitionOfUse(d, PIN).id).toBe('__script-use:__script-use:u_x:mid:gap:avg')
+    const def = defOf(TOP, [MIDCOPY])
+    expect(def.compute.uses).toEqual([MIDCOPY])
+    expect(validateDefinition(def).errors || []).toEqual([])
+    expect(usesShapeError([MIDCOPY])).toBe(null)
+    expect(usesShapeError([{ ...MIDCOPY, uses: [] }])).toMatch(/^mid > a list of at most 8 saved indicators/)
+    expect(usesShapeError([{ ...MIDCOPY, uses: 'x' }])).toMatch(/^mid > a list of at most 8/)
+    expect(usesShapeError([{ ...MIDCOPY, uses: [{ ...PIN, tree: undefined }] }])).toMatch(/^mid > avg carries no formula tree/)
+    expect(usesShapeError([{ ...MIDCOPY, uses: [PIN, PIN] }])).toMatch(/^mid > each entry has its own name/)
+    expect(usesShapeError([{ ...PIN, uses: [PIN] }])).toMatch(/avg carries a list of used indicators a formula's copy cannot hold/)
+    const layer = (inner) => ({ ...MIDCOPY, alias: 'avg', uses: [inner] })
+    expect(MAX_USE_DEPTH).toBe(3)
+    expect(usesShapeError([layer(layer(PIN))])).toBe(null)                 // three layers
+    expect(usesShapeError([layer(layer(layer(PIN)))])).toMatch(/saved indicators are used at most 3 layers deep/)
+    expect('uses' in defOf(TOP, [layer(layer(layer(PIN)))]).compute).toBe(false)       // never stored half formed
+  })
+
+  it('⭐ the chart computes the layers from the inside out: the top reads the middle program\'s number', () => {
+    const cols = shipped.computeFor(defOf(TOP, [MIDCOPY]), BARS, {}, CTX)
+    expect(columnErrors(cols)).toEqual({})
+    expect(Number.isFinite(cols.got[0])).toBe(false)                       // no average yet: no value
+    for (const i of [2, 11, 39]) expect(cols.got[i]).toBeCloseTo(BARS[i].c - sma3At(i), 9)
+    // the copy INSIDE is what the middle one computes from: another tree there is another number here
+    const SMA5 = { type: 'call', name: 'sma', args: [{ type: 'series', name: 'close' }, { type: 'num', value: 5 }] }
+    const five = shipped.computeFor(defOf(TOP, [{ ...MIDCOPY, tree_hash: 'js1:mid5', uses: [{ ...PIN, tree_hash: 'sha256:five', tree: SMA5 }] }]), BARS, {}, CTX)
+    const sma5 = (BARS[11].c + BARS[10].c + BARS[9].c + BARS[8].c + BARS[7].c) / 5
+    expect(five.got[11]).toBeCloseTo(BARS[11].c - sma5, 9)
+  })
+
+  it('three layers; and it is the copies inside that feed the middle one', () => {
+    const OVER = `indicator({ name: 'Over top', uses: { t: 'Top' }, outputs: { x: {} },
+  compute(bar) { const v = bar.use('t'); return { x: v === null ? null : v * 2 } } })`
+    const TOPCOPY = { alias: 't', def_id: 'u_0123456789d0', version: 1, output: 'got', name: 'Top', tree_hash: 'js1:top', source: TOP, settings: {}, uses: [MIDCOPY] }
+    const cols = shipped.computeFor(defOf(OVER, [TOPCOPY]), BARS, {}, CTX)
+    expect(columnErrors(cols)).toEqual({})
+    expect(cols.x[11]).toBeCloseTo((BARS[11].c - sma3At(11)) * 2, 9)
+    // CONTROL: the middle copy handed WITHOUT its copies reads `avg` empty, so it has no number on any bar
+    const bare = scriptSupplyFor(defOf(TOP, [{ ...MIDCOPY, tree_hash: 'js1:bare', uses: undefined }]), BARS, {}, CTX, shipped.computeFor)
+    expect(bare.data[keyOfUse('mid')].every((v) => v === null)).toBe(true)
+    const fed = scriptSupplyFor(defOf(TOP, [MIDCOPY]), BARS, {}, CTX, shipped.computeFor)
+    expect(fed.data[keyOfUse('mid')][11]).toBeCloseTo(BARS[11].c - sma3At(11), 9)
+  })
+
+  it('a copy inside still running holds every layer above it', () => {
+    const def = defOf(TOP, [MIDCOPY])
+    const computeFor = (d, b, i, c) => (String(d.id).endsWith(':avg') ? {} : shipped.computeFor(d, b, i, c))
+    // the middle copy's own run asks the registry for its inner copy; while the top is asked through a door that
+    // answers "still running" for the middle one, the top is held
+    expect(scriptSupplyFor(def, BARS, {}, CTX, (d, b, i, c) => (String(d.id).includes(':mid:') ? {} : computeFor(d, b, i, c)))).toEqual({ pending: true })
   })
 })
