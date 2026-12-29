@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import useSWR from 'swr'
-import { weekDays } from '../lib/calendar'
+import { weekDays } from '../lib/weeks'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => {
@@ -48,7 +48,7 @@ function weekOut(months, dates) {
  * @param {'year'|'month'|'week'} opts.view
  * @param {number} opts.year
  * @param {number} [opts.month]
- * @param {number} [opts.week]  - lib/calendar.js weekOf: Sunday to Saturday. The feed's own weeks start on Monday, so a week
+ * @param {number} [opts.week]  - lib/weeks.js weekOf: Sunday to Saturday. The feed's own weeks start on Monday, so a week
  *   is read from the one or two months it is in.
  * @param {string|null} [opts.accountId]
  * @param {'closed'|'account'} [opts.basis]  - P&L basis (account-balance is broker-only)

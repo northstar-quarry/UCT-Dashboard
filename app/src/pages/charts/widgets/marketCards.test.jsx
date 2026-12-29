@@ -71,13 +71,13 @@ describe('Breadth on a Journal card', () => {
     expect(seen).toHaveBeenLastCalledWith({ view: 'trend' })
     expect(row('Heatmap with trend lines').on).toBe(true)
   })
-  it('its list of readings takes one off the card and puts it back', () => {
+  it('its list of readings takes one off the card and puts it back', async () => {
     answer.mockReturnValue(ROWS)
     render(<Card draw={p => <BreadthWidget {...p} />} />)
     const tiles = () => [...document.querySelectorAll('[data-mkey]')].length
     const all = tiles()
     press('Choose readings')
-    const list = screen.getByRole('menu', { name: 'Readings' })
+    const list = await screen.findByRole('menu', { name: 'Readings' })
     fireEvent.click(within(list).getByRole('menuitemcheckbox', { name: 'Up 4%+' }))
     expect(tiles()).toBe(all - 1)
     expect(within(list).getByRole('menuitemcheckbox', { name: 'Up 4%+' }).getAttribute('aria-checked')).toBe('false')
@@ -87,14 +87,14 @@ describe('Breadth on a Journal card', () => {
 })
 
 describe('Indexes and Market context on a Journal card', () => {
-  it('Indexes: no bar and no ✕, chosen in the card\'s menu; with none chosen it says where', () => {
+  it('Indexes: no bar and no ✕, chosen in the card\'s menu; with none chosen it says where', async () => {
     answer.mockReturnValue(SNAPSHOT)
     const seen = vi.fn()
     render(<Card draw={p => <IndexesWidget {...p} />} seen={seen} />)
     expect(screen.queryAllByRole('button')).toEqual([])
     expect(menu.map(it => it.label)).toEqual(['Choose indexes'])
     press('Choose indexes')
-    const list = screen.getByRole('menu', { name: 'Indexes' })
+    const list = await screen.findByRole('menu', { name: 'Indexes' })
     fireEvent.click(within(list).getByRole('menuitemcheckbox', { name: 'Bitcoin' }))
     expect(seen).toHaveBeenLastCalledWith({ hiddenSymbols: ['BTC'] })
     expect(screen.queryByText('96,401.00')).toBeNull()

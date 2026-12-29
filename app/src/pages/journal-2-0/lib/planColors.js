@@ -1,5 +1,6 @@
-import { ensureContrast, isLightSurface, resolveThemeColor } from '../../../lib/theme'
-import { upDownPalette } from '../../../lib/displayPrefs'
+import { GOLD_FALLBACK, onChart } from './tradeInk'
+
+export { DARK_PAIR, MUTED_FALLBACK, onChart } from './tradeInk'
 
 /**
  * VIS-5 (audit 2026-11-05, visual issue 20): ONE COLOUR LANGUAGE FOR A PLAN. Entry is gold, the stop is
@@ -18,34 +19,12 @@ import { upDownPalette } from '../../../lib/displayPrefs'
 export const PLAN_ROLE_TOKEN = Object.freeze({ entry: '--ut-gold', stop: '--loss', target: '--gain' })
 
 /** The default (:root) value of each token -- the fallback when no document can be read. */
-export const PLAN_ROLE_FALLBACK = Object.freeze({ entry: '#dcbb5e', stop: '#df4646', target: '#2faf68' })
+export const PLAN_ROLE_FALLBACK = Object.freeze({ entry: GOLD_FALLBACK, stop: '#df4646', target: '#2faf68' })
 
 /** For CSS: `var(--ut-gold)` and friends. */
 export const PLAN_ROLE_VAR = Object.freeze(Object.fromEntries(
   Object.entries(PLAN_ROLE_TOKEN).map(([role, token]) => [role, `var(${token})`]),
 ))
-
-/** For a CHART (a canvas, which cannot paint `var()`): the colour of a line with no plan role (the canvas's plain "Level"),
- *  where no page can be read. */
-export const MUTED_FALLBACK = '#cfcac0' // tokens.css :root --text-muted (pinned by planColors.canvas.test.js)
-
-/** The dark themes' own up and down colours, per pair a member can pick (tokens.css, pinned by planColors.canvas.test.js). */
-export const DARK_PAIR = Object.freeze({ 'green-red': ['#2faf68', '#df4646'], 'blue-orange': ['#2f9bff', '#ff8c1a'], 'red-green': ['#df4646', '#2faf68'] })
-const darkValue = (token) => {
-  const [up, down] = DARK_PAIR[upDownPalette(typeof document === 'undefined' ? null : document.documentElement.dataset.updown)]
-  return { '--gain': up, '--loss': down, '--ut-gold': PLAN_ROLE_FALLBACK.entry, '--text-muted': MUTED_FALLBACK }[token]
-}
-
-/** A token's colour for something drawn ON A PRICE CHART. `canvas` is the chart's own colour (useChartCanvas.js), which does
- *  not follow the app theme: on a light page it is usually a dark chart, where the light theme's dark red stop and dark gold
- *  entry could hardly be seen. There a token reads as it does in the dark themes; on any other chart it is the page's colour,
- *  moved only as far as it takes to be seen. With no `canvas` it is the page's colour as it is. */
-export function onChart(token, canvas = null) {
-  const live = resolveThemeColor(token, darkValue(token))
-  if (!canvas) return live
-  const darkOnLight = !isLightSurface(canvas) && isLightSurface(resolveThemeColor('--bg', '#000000'))
-  return ensureContrast(darkOnLight ? darkValue(token) : live, canvas)
-}
 
 /** The colour a plan line of `role` is drawn in, or null for a line with no plan role. */
 export function planRoleColor(role, canvas = null) {

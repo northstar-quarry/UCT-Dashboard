@@ -35,6 +35,21 @@
 .iconBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .iconBtn:disabled { color: var(--set-faint); cursor: default; }
 
+/* what is left when the controls could not be fetched (AudioPlayerBar.jsx OnlyStop) */
+.only {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--set-soft);
+  color: var(--set-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.only:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.only:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
+
 .label {
   flex: none;      /* the slider gives way first: the name was cut short beside it with room to spare */
   max-width: 180px;
@@ -121,6 +136,7 @@
   .iconBtn {
     min-width: var(--tap-min, 44px);
   }
+  .only { height: auto; min-height: var(--tap-min, 44px); }
 }
 
 /* iOS app program (2026-12-19): the touch tab bar (components/mobile/AppTabBar) owns the bottom edge, so a floating

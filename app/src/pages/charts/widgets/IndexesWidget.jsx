@@ -18,7 +18,7 @@
  */
 import BasicLookSettings from '../density/BasicLookSettings'
 import { basicLookStyle } from '../density/basicLookStyle'
-import { useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useMemo, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { fetchSnapshot } from './widgetSnapshotFetcher'
 import { sendCaptureToJournal } from '../../journal-2-0/lib/sendToJournal'
@@ -30,8 +30,10 @@ import UIcon from '../../../components/ui/UIcon'
 import { INDEX_SYMBOLS, INDEX_LABELS, chgDirection, rowsFromSnapshot } from './indexesModel'
 import CoinGeckoCredit, { COINGECKO_SOURCE, chgTitle, chgWithSpan } from '../../../components/attribution/CoinGeckoCredit'
 import { INDEXES_URL, indexesUpdated, buildIndexesCapture } from './captures/indexesCapture'
-import TickListMenu from './TickListMenu'
+import lazy from '../../../utils/lazyWithRetry'
 import styles from './IndexesWidget.module.css'
+
+const TickListMenu = lazy(() => import('./TickListMenu'))   // it comes with the first press
 
 // ⭐ The fetcher stamps the moment the payload LANDED. `/api/snapshot` carries
 // no timestamp of its own and the footer must always show a time, so the stamp
@@ -156,7 +158,7 @@ export default function IndexesWidget({
           />
         )}
       </div>}
-      {choosing && <TickListMenu title="Indexes" groups={CHOICES} hidden={hidden} onToggle={toggleSym} onClose={closeChoosing} opener={choosing} hostEl={root} />}
+      {choosing && <Suspense fallback={null}><TickListMenu title="Indexes" groups={CHOICES} hidden={hidden} onToggle={toggleSym} onClose={closeChoosing} opener={choosing} hostEl={root} /></Suspense>}
 
       {rows.length === 0 && (
         <div className={styles.hint}>

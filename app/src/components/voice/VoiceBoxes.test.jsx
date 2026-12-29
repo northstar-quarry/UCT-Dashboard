@@ -58,7 +58,7 @@ describe('something read aloud', () => {
     await act(async () => { await voice.playUrl({ url: '/x.mp3', trackId: 't', trackLabel: 'Morning Wire' }) })
     expect(box()).toBeNull()
     expect([...container.querySelectorAll('[class*="bubble"]')]).toEqual([])
-    expect(screen.getByRole('region', { name: 'Audio playback' })).toHaveTextContent('Morning Wire')
+    expect(await screen.findByRole('region', { name: 'Audio playback' })).toHaveTextContent('Morning Wire')   // its controls come with the first clip
   })
   it('that fails says so in words of ours; Try again reads it again and never opens the microphone; Dismiss closes it', async () => {
     show()

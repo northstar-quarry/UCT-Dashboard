@@ -126,12 +126,12 @@ test('a hidden reading renders no tile', () => {
   expect(screen.queryByText('Up 4%+')).not.toBeInTheDocument()
 })
 
-test('the ＋ menu toggles a reading', () => {
+test('the ＋ menu toggles a reading', async () => {
   mockData.mockReturnValue(ROWS)
   const onOpts = vi.fn()
   render(<Wrap onOpts={onOpts} />)
   fireEvent.click(screen.getByLabelText('Add or remove readings'))
-  const items = screen.getAllByRole('menuitemcheckbox', { name: /Up 4%/ })
+  const items = await screen.findAllByRole('menuitemcheckbox', { name: /Up 4%/ })   // the list comes with the first press
   fireEvent.click(items[0])
   expect(onOpts).toHaveBeenCalledWith(
     expect.objectContaining({ hiddenMetrics: expect.arrayContaining(['up_4pct_today']) }),

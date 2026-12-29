@@ -13,7 +13,7 @@
  * Appearance (canvas/text/palette) stays the global ⚙ pref (breadth_widget_settings).
  */
 import { useDockedSettingsState } from '../density/widgetDock'
-import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react'
+import { Suspense, useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { mutate as globalMutate } from 'swr'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -34,7 +34,7 @@ import useCardMenu from '../../journal-2-0/lib/cardMenu'
 import { HM_METRICS, TIER_SCORES, TIER_TIP_COLORS, TIER_CELL_COLORS } from '../../breadth/heatmapMetrics'
 import { buildBreadthCapture, breadthCaptureSettings, breadthCurrentRow, breadthSeries, breadthUpdated } from './captures/breadthCapture'
 import BreadthSettingsPanel from './BreadthSettingsPanel'
-import TickListMenu from './TickListMenu'
+import lazy from '../../../utils/lazyWithRetry'
 import {
   BREADTH_WIDGET_SETTINGS_KEY, mergeBreadthWidgetSettings, breadthDefaultsForTheme,
   breadthWidgetStyleVars, customBreadthColors, isLightCanvas,
@@ -43,6 +43,8 @@ import {
 } from './breadthWidgetSettings'
 import styles from './BreadthWidget.module.css'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
+
+const TickListMenu = lazy(() => import('./TickListMenu'))   // it comes with the first press
 
 const fetcher = (url) => fetch(url).then(r => r.json())
 
@@ -506,8 +508,10 @@ export default function BreadthWidget({
         )}
       </div>}
       {choosing && (
-        <TickListMenu title="Readings" groups={READING_GROUPS} hidden={hidden} onToggle={toggleMetric} onClose={closeChoosing}
-          opener={choosing} toggler={card ? null : choosing} hostEl={rootRef.current} themeVars={bwMenuVars} />
+        <Suspense fallback={null}>
+          <TickListMenu title="Readings" groups={READING_GROUPS} hidden={hidden} onToggle={toggleMetric} onClose={closeChoosing}
+            opener={choosing} toggler={card ? null : choosing} hostEl={rootRef.current} themeVars={bwMenuVars} />
+        </Suspense>
       )}
 
       {!currentRow && (
