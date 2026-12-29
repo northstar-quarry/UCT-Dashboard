@@ -56,9 +56,9 @@ def _raw(sym, tf, change):
 
 
 def _six(i, r):
-    """The oldest rows at 6 decimals, a tie at the 5th among them."""
+    """The oldest rows at 6 decimals; every other one opens on a half tick the store's own rounding takes DOWN (half up would not)."""
     if i < OLD:
-        r[0] += 0.000049 if i % 2 else 0.00005
+        r[0] += 0.000049 if i % 2 else 0.00025
         r[1] += 0.000123
         r[2] -= 0.000321
         r[3] = r[0]
