@@ -285,6 +285,15 @@ def test_bars_export_reads_serve_bars(monkeypatch):
     assert seen == {"ticker": "nvda", "tf": "D", "n": 500}
 
 
+def test_a_number_is_written_without_the_digits_of_a_computers_arithmetic():
+    rows = [{"t": "PLAB", "buy": 27.970000000000002, "sum": 0.1 + 0.2, "cap": 5123456789012.34, "vol": 1234567, "none": float("nan")}]
+    cols = ["t", "buy", "sum", "cap", "vol"]
+    assert svc.to_csv(cols, rows).decode("utf-8-sig").splitlines()[1] == "PLAB,27.97,0.3,5123456789012.34,1234567"
+    sheet = zipfile.ZipFile(io.BytesIO(svc.to_xlsx(cols, rows))).read("xl/worksheets/sheet1.xml").decode()
+    assert "<v>27.97</v>" in sheet and "<v>0.3</v>" in sheet and "<v>5123456789012.34</v>" in sheet
+    assert svc.safe_cell(rows[0]["none"]) != svc.safe_cell(rows[0]["none"])      # still no number, and no error
+
+
 def test_safe_cell_leaves_numbers_alone():
     assert svc.safe_cell(-1.5) == -1.5
     assert svc.safe_cell("-1.5") == "'-1.5"
