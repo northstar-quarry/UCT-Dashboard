@@ -40,8 +40,9 @@ names the ones found; their copy stays PARTIAL, so their history goes on being a
 stitches a predecessor into (`bars_series_start`: the server never states such a series' first row as its start).
 
 THE WRITE. INSERT OR IGNORE through the store's own door (`bars_sqlite.put_bars`), the newest of the missing days first, so
-a pass cut short leaves no hole; `history_rev` moves once. No stored row is changed or removed. Each added row is logged
-first (`daily_start_log`), and "undo" removes a row only while it still is the logged one.
+a pass cut short leaves no hole; `history_rev` moves once. No stored row is changed or removed. The added days are logged
+first (`daily_start_log`, in the store itself), and "undo" removes a row only while it still is the logged one. The first
+night adds about 650,000 rows: 40 MB, and 13 MB of log.
 W and M need nothing here: their stored rows are deepened from the daily when they are read
 (`bars_sanitize._deepen_from_daily`), so the W / M packs of the same build hold the added years
 (`ffseed_wm_exceptions.older_rows`).
@@ -61,6 +62,7 @@ import logging
 import os
 import sqlite3
 import time
+import zlib
 from datetime import date, datetime
 from typing import Callable, Dict, Iterable, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -87,8 +89,9 @@ LATE = {"ACMG": "2020-07-27", "AIED": "2019-05-21", "CASK": "1988-10-21", "DCM":
         "FDGX": "2025-09-19", "FFTT": "2025-07-08", "NTAQ": "2026-03-20", "OBMT": "2000-04-06", "PTN": "1997-10-15",
         "RINO": "1994-10-31", "RMTX": "2020-02-28", "SPWR": "2023-01-03", "SPYM": "2005-11-15", "TONT.U": "2026-01-02",
         "TSGB": "2022-08-11", "WW": "2025-06-27"}
-_DDL = ("CREATE TABLE IF NOT EXISTS daily_start_log (ticker TEXT NOT NULL, ts INTEGER NOT NULL, o REAL, h REAL, l REAL, "
-        "c REAL, v INTEGER, at_ms INTEGER NOT NULL, undone REAL, PRIMARY KEY (ticker, ts, at_ms)) WITHOUT ROWID")
+#: one row a write: `days` = zlib of [[ts, o, h, l, c, v], ...] as the store holds them (20 bytes a day; as rows, 65)
+_DDL = ("CREATE TABLE IF NOT EXISTS daily_start_log (ticker TEXT NOT NULL, at_ms INTEGER NOT NULL, days BLOB NOT NULL, "
+        "undone REAL, PRIMARY KEY (ticker, at_ms))")
 
 
 def _path() -> str:
@@ -198,17 +201,17 @@ def _forget(sym: str) -> None:
         bars_sanitize._BUILT_CACHE.invalidate(f"{sym}:{tf}")
 
 
-def _write(sym: str, add: Dict[int, tuple]) -> None:
-    """Log the days, then add them."""
+def _write(sym: str, add: Dict[int, tuple]) -> int:
+    """Log the days, then add them. The log row's `at_ms`."""
     from api.services import bars_sqlite as bs
-    rows = [dict(zip("ohlcv", add[d][1:]), t=_iso(d)) for d in sorted(add)]
     at_ms = int(time.time() * 1000)
+    rows = [dict(zip("ohlcv", add[d][1:]), t=_iso(d)) for d in sorted(add)]
+    days = zlib.compress(json.dumps([[d, *bs.stored_image(b)] for d, b in zip(sorted(add), rows)]).encode())
     with bs._WRITE_LOCK:
         c = bs._conn()
         try:
             c.execute(_DDL)
-            c.executemany("INSERT OR REPLACE INTO daily_start_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                          [(sym, int(b["t"].replace("-", "")), *bs.stored_image(b), at_ms) for b in rows])
+            c.execute("INSERT INTO daily_start_log VALUES (?, ?, ?, NULL)", (sym, at_ms, days))
             c.commit()
             bs._committed(c)
         except BaseException:                            # an open transaction would hold the store's write lock
@@ -222,22 +225,24 @@ def _write(sym: str, add: Dict[int, tuple]) -> None:
     finally:                                             # (what a cut write added is announced too)
         bs.bump_history_once(acc)
         _forget(sym)
+    return at_ms
 
 
-def undo(only: Optional[str] = None) -> dict:
-    """Take out every row this pass added (of `only`), each only while it is as it was logged. {removed, kept, tickers}."""
+def undo(only: Optional[str] = None, since: int = 0) -> dict:
+    """Take out every row this pass added (to `only`, from the write at `since` on), each only while it is as it was logged.
+    {removed, kept, tickers}."""
     from api.services import bars_sqlite as bs
     by: Dict[str, dict] = {}
     try:
-        for s, *r in bs._conn().execute("SELECT ticker, ts, o, h, l, c, v FROM daily_start_log WHERE undone IS NULL AND "
-                                        "ticker = COALESCE(?, ticker) ORDER BY ticker, ts, at_ms", (only,)):
-            by.setdefault(s, {})[int(r[0])] = tuple(r)
+        for s, days in bs._conn().execute("SELECT ticker, days FROM daily_start_log WHERE undone IS NULL AND at_ms >= ? "
+                                          "AND ticker = COALESCE(?, ticker) ORDER BY ticker, at_ms", (since, only)):
+            by.setdefault(s, {}).update((r[0], tuple(r)) for r in json.loads(zlib.decompress(days)))
     except sqlite3.OperationalError:                     # no table: it never wrote
         pass
     out = {"removed": 0, "kept": 0, "tickers": len(by)}
     for s, rows in by.items():
-        gone = bs.delete_rows_if_unchanged(s, "D", rows, before_commit=lambda c, keys, _s=s: c.executemany(
-            "UPDATE daily_start_log SET undone=? WHERE ticker=? AND ts=?", [(time.time(), _s, k) for k in keys]))
+        gone = bs.delete_rows_if_unchanged(s, "D", rows, before_commit=lambda c, _keys, _s=s: c.execute(
+            "UPDATE daily_start_log SET undone=? WHERE ticker=? AND undone IS NULL AND at_ms >= ?", (time.time(), _s, since)))
         out["removed"] += len(gone)
         out["kept"] += len(rows) - len(gone)
         _forget(s)
@@ -246,10 +251,10 @@ def undo(only: Optional[str] = None) -> dict:
 
 def _join(sym: str, server: Dict[int, tuple], first: int, add: Dict[int, tuple]) -> str:
     """Add the days, then ask the store itself for the proof: "joined", or "raced" and they are out again."""
-    _write(sym, add)
+    at_ms = _write(sym, add)
     if _apart(sym, _stored(sym), server, first) is None:
         return "joined"
-    undo(sym)
+    undo(sym, at_ms)
     return "raced"
 
 

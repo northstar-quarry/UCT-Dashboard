@@ -248,11 +248,13 @@ def test_R2_a_lone_print_joins_and_a_mended_scale_joins_the_night_after(api):
 
 def test_R3_a_day_the_store_did_not_take_takes_them_all_out_again(api, monkeypatch):
     _put("REF", _daily(DAYS[200:]))
-    api["REF"] = _daily(DAYS)
+    api["REF"] = _daily(DAYS[100:])
+    assert _night(api)["found"] == {"joined": 1}
+    api["REF"] = _daily(DAYS)                            # a hundred more days since
     before, real = _rows("REF"), bs.put_bars
     monkeypatch.setattr(bs, "put_bars", lambda s, tf, bars, **k: real(s, tf, [b for b in bars if b["t"] != ds._iso(DAYS[77])], **k))
     assert _night(api)["found"] == {"raced": 1} and _rows("REF") == before and _marks() == {"REF": None}
-    assert ds.undo() == {"removed": 0, "kept": 1, "tickers": 1}, "only the day that never was in the store is left in the log"
+    assert ds.undo() == {"removed": 100, "kept": 0, "tickers": 1}, "the log holds the first night's days alone"
 
 
 def test_U1_no_answer_and_no_statement_change_nothing(api, monkeypatch):
@@ -357,7 +359,7 @@ def test_O2_undo_takes_out_what_the_pass_added_and_only_that(api):
     res = _night(api, "undo")
     assert (res["removed"], res["kept"], res["tickers"]) == (199, 1, 1)
     assert set(_rows("QQQ")) == {DAYS[50], *DAYS[200:]} and ds._load() == {}
-    assert _night(api, "undo")["removed"] == 0
+    assert _night(api, "undo")["tickers"] == 0
 
 
 def test_X1_bars_api_states_the_first_day_of_every_stored_daily(api, monkeypatch, caplog):
