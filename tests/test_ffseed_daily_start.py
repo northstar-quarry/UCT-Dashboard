@@ -13,6 +13,8 @@ FFSEED_DAILY_START): the worker's dailies held against the first day bars-api st
   U1 no answer, no statement, an old statement: nothing written, no new mark; three silent tickers in a row end the night
   U2 the time budget ends the pass; what is left is counted and asked the next night
   C1 a write cut between two slices leaves no hole, and the next night finishes it
+  C2 days that fill a gap INSIDE the stored series move the history number, once a write, also when it was cut; days before
+     the first stored one do not (J1)
   K1 what was found is remembered until a start moves; a ticker put into LATE later loses its mark at once
   O1 "dry" and "0" write nothing and change no mark; the hours; never an error out of the pass
   O2 "undo" takes out the added rows that are as they were logged, and only those
@@ -108,18 +110,12 @@ def test_J1_the_missing_days_are_added_as_bars_api_has_them_and_the_copy_is_whol
     api["QQQ"] = _daily(DAYS)
     assert _pack("QQQ")[0] == {"QQQ": (True, DAYS[200])}, "CONTROL: named whole though it starts 200 sessions late"
     before, rev = _rows("QQQ"), bs.series_meta("QQQ", "D")["history_rev"]
-    bumps = []
-    real = bs.bump_history_once
-    bs.bump_history_once = lambda acc, *a: bumps.append(1) or real(acc, *a)
-    try:
-        res = _night(api)
-    finally:
-        bs.bump_history_once = real
+    res = _night(api)
     assert (res["found"], res["rows"], res["ended"], api.asked) == ({"joined": 1}, 200, "done", ["QQQ"])
     after = _rows("QQQ")
     assert {d: after[d] for d in before} == before, "no stored row changes"
     assert after == api["QQQ"], "every day is bars-api's own row"
-    assert bs.series_meta("QQQ", "D")["history_rev"] != rev and bumps == [1]
+    assert bs.series_meta("QQQ", "D")["history_rev"] == rev, "no day anybody holds changed: no chart is read again"
     assert _pack("QQQ")[0] == {"QQQ": (True, DAYS[0])}
     assert _night(api)["asked"] == 0 and api.asked == [] and _marks() == {"QQQ": True}
 
@@ -130,7 +126,7 @@ def test_J2_the_weeks_and_months_of_the_same_build_reach_as_far(api, monkeypatch
     got = {}
     monkeypatch.setattr(data_sync, "put_bytes", lambda k, b, t: got.__setitem__(k, b) or True)
     monkeypatch.setattr(data_sync, "get_bytes", got.get)
-    whole = [{"t": d.isoformat(), "o": 20 + i / 50, "h": 21 + i / 50, "l": 19 + i / 50, "c": 20.5 + i / 50, "v": 1000 + i}
+    whole = [{"t": d.isoformat(), **{x: round(p + i / 50, 2) for x, p in zip("ohlc", (20, 21, 19, 20.5))}, "v": 1000 + i}
              for i, d in enumerate(_sessions_through(WED, 3400))]
     bs.put_bars("QQQ", "D", whole, date_tf=True)
     for tf in ("W", "M"):
@@ -220,7 +216,7 @@ def _off(rows, days, k):
     ("seam", _daily(DAYS[200:]), _daily(DAYS[:200] + DAYS[201:]), None),                      # it lacks our first session
     ("days", _daily(DAYS[200:]), {**_daily(DAYS), 20230617: _row(DAYS[0])}, None),            # a Saturday: never drawn here
     ("row", _daily(DAYS[200:]), {**_daily(DAYS), DAYS[90]: (54.5, 540.0, 53.5, 55.0, 1090)}, None),   # a wick clamped here
-    ("cut", _daily(DAYS[200:]), _daily(DAYS), ds._iso(DAYS[200])),                            # listed the day ours starts
+    ("cut", _daily(DAYS[200:]), _daily(DAYS[:130] + DAYS[200:]), ds._iso(DAYS[200])),         # a gap, and listed after it
     ("rebuilt", _daily(DAYS[200:]), _daily(DAYS), None),
 ])
 def test_R1_a_refused_ticker_keeps_its_rows_and_its_mark(api, monkeypatch, why, ours, theirs, listed):
@@ -299,7 +295,16 @@ def test_C1_a_write_cut_between_two_slices_leaves_no_hole(api, monkeypatch):
     _put("QQQ", _daily(DAYS[200:]))
     api["QQQ"] = _daily(DAYS)
     monkeypatch.setattr(ds, "SLICE", 60)
-    real, calls, rev = bs.put_bars, [], bs.series_meta("QQQ", "D")["history_rev"]
+    _cut_the_third(monkeypatch)
+    assert _night(api)["found"] == {"failed": 1} and _marks() == {}
+    assert _rows("QQQ") == _daily(DAYS[80:]), "the newest of the missing days, without a hole"
+    assert _night(api)["found"] == {"joined": 1} and _rows("QQQ") == _daily(DAYS)
+    assert ds.undo() == {"removed": 200, "kept": 0, "tickers": 1} and _rows("QQQ") == _daily(DAYS[200:])
+
+
+def _cut_the_third(monkeypatch):
+    """The third slice of the next write fails; every one after it is written."""
+    real, calls = bs.put_bars, []
 
     def cut(*a, **k):
         calls.append(1)
@@ -307,12 +312,27 @@ def test_C1_a_write_cut_between_two_slices_leaves_no_hole(api, monkeypatch):
             raise RuntimeError("killed")
         return real(*a, **k)
     monkeypatch.setattr(bs, "put_bars", cut)
-    assert _night(api)["found"] == {"failed": 1} and _marks() == {}
-    assert _rows("QQQ") == _daily(DAYS[80:]), "the newest of the missing days, without a hole"
-    assert bs.series_meta("QQQ", "D")["history_rev"] != rev, "what was added is announced"
-    monkeypatch.setattr(bs, "put_bars", real)
+
+
+def test_C2_days_that_fill_a_gap_inside_the_stored_series_are_announced_once(api, monkeypatch):
+    """Three days of 2023, a gap, and the days a chart draws (it starts after such a gap): the missing days lie INSIDE the
+    stored series, where a chart may hold their absence. The history number moves once a write, also when the write was cut."""
+    _put("QQQ", _daily(DAYS[:3] + DAYS[400:]))
+    api["QQQ"] = _daily(DAYS)
+    assert _pack("QQQ")[0]["QQQ"][1] == DAYS[400], "CONTROL: the chart starts after the gap"
+    monkeypatch.setattr(ds, "SLICE", 60)
+    moved = []
+    real = bs.bump_history_once
+    monkeypatch.setattr(bs, "bump_history_once", lambda acc, *a: moved.append(real(acc, *a)))
+    rev = bs.series_meta("QQQ", "D")["history_rev"]
+    _cut_the_third(monkeypatch)
+    assert _night(api)["found"] == {"failed": 1} and _rows("QQQ") == _daily(DAYS[:3] + DAYS[280:])
+    held = bs.series_meta("QQQ", "D")["history_rev"]
+    assert held > rev and moved == [1], "what a cut write added is announced too"
     assert _night(api)["found"] == {"joined": 1} and _rows("QQQ") == _daily(DAYS)
-    assert ds.undo() == {"removed": 200, "kept": 0, "tickers": 1} and _rows("QQQ") == _daily(DAYS[200:])
+    assert bs.series_meta("QQQ", "D")["history_rev"] > held and moved == [1, 1]
+    since, = bs._conn().execute("SELECT history_changed_from FROM series_meta WHERE ticker='QQQ' AND tf='D'").fetchone()
+    assert since == DAYS[3]
 
 
 def test_K1_what_was_found_is_remembered_until_a_start_moves(api, monkeypatch):
@@ -340,8 +360,15 @@ def test_O1_dry_and_off_write_nothing_and_the_pass_never_raises(api, monkeypatch
     assert said[-1] == "[ffseed-dstart] (dry) join 1: QQQ" and '"mode": "dry"' in said[0]
     assert _rows("QQQ") == before and _pack("QQQ")[0] == mark
     assert bs._conn().execute("SELECT count(*) FROM sqlite_master WHERE name='daily_start_log'").fetchone()[0] == 0
+    monkeypatch.setenv("FFSEED_DAILY_START", "1")
+    caplog.clear()
+    api.asked.clear()
+    with caplog.at_level("WARNING"):
+        res = ds.before_build(WED, now=NIGHT.replace(hour=15))
+    assert res["ended"] == "outside the night's hours" and _rows("QQQ") == before, "never in the day's hours"
+    assert "NOT RUN (mode on) at 15:45 ET" in caplog.text
     ran = []
-    monkeypatch.setattr(ds, "run", lambda asof, how: ran.append(how) or {"ok": 1})
+    monkeypatch.setattr(ds, "run", lambda asof, how, **k: ran.append(how) or {"ok": 1})
     for value, want in (("0", []), ("", []), ("on", []), ("dry", ["dry"]), ("1", ["on"]), ("undo", ["undo"])):
         monkeypatch.setenv("FFSEED_DAILY_START", value)
         ran.clear()
@@ -350,9 +377,7 @@ def test_O1_dry_and_off_write_nothing_and_the_pass_never_raises(api, monkeypatch
     monkeypatch.delenv("FFSEED_DAILY_START")
     assert ds.before_build(WED, now=NIGHT) is None and ran == ["undo"]
     monkeypatch.setenv("FFSEED_DAILY_START", "1")
-    ran.clear()
-    assert ds.before_build(WED, now=NIGHT.replace(hour=15)) is None and ran == [], "never in the day's hours"
-    monkeypatch.setattr(ds, "run", lambda asof, how: 1 / 0)
+    monkeypatch.setattr(ds, "run", lambda asof, how, **k: 1 / 0)
     assert ds.before_build(WED, now=NIGHT) is None
 
 

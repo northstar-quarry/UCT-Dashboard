@@ -41,9 +41,10 @@ lake stitches a predecessor into (MS, RBC: `bars_series_start`, the server never
 start) gets its missing days, and its mark from the older rules alone.
 
 THE WRITE. INSERT OR IGNORE through the store's own door (`bars_sqlite.put_bars`), the newest of the missing days first, so
-a pass cut short leaves no hole; `history_rev` moves once. No stored row is changed or removed. The added days are logged
-first (`daily_start_log`, in the store itself), and "undo" removes a row only while it still is the logged one. The first
-night adds about 650,000 rows: 40 MB, and 13 MB of log.
+a pass cut short leaves no hole. `history_rev` stays: a day before the first stored one changes nothing anybody holds, so no
+chart is read again (`bars_sqlite._history_keys`); where the added days fill a gap inside the stored series it moves, once.
+No stored row is changed or removed. The added days are logged first (`daily_start_log`, in the store itself), and "undo"
+removes a row only while it still is the logged one. The first night adds about 650,000 rows: 40 MB, and 13 MB of log.
 W and M need nothing here: their stored rows are deepened from the daily when they are read
 (`bars_sanitize._deepen_from_daily`), so the W / M packs of the same build hold the added years
 (`ffseed_wm_exceptions.older_rows`).
@@ -52,9 +53,10 @@ so no row is ever in both logs and either can be undone alone. A name whose star
 (`seam`), and joined the night after that repair has mended it.
 
 WHEN. In the nightly build (`ffseed._nightly`), after the hours of intraday passes (bars-api's statement of the evening is
-there by then) and before the packs are read, at most BUDGET_S seconds, the main list first. State: DATA_DIR/
-ffseed_daily_start.json, which the D build reads (`ffseed.daily_starts`). Never raises: the packs are built whatever
-happened here.
+there by then) and before the packs are read, at most BUDGET_S seconds, the main list first, and only in the hours of the
+other night passes (`bars_vendor_check._must_stop`): turned away, it says so itself, for the line that names the others
+(`ffseed._passes_not_run`) is printed hours before. State: DATA_DIR/ffseed_daily_start.json, which the D build reads
+(`ffseed.daily_starts`). Never raises: the packs are built whatever happened here.
 """
 from __future__ import annotations
 
@@ -254,11 +256,7 @@ def before_build(asof: date, now: Optional[datetime] = None) -> Optional[dict]:
     if how == "off":
         return None
     try:
-        from api.services import bars_vendor_check as vc
-        if vc._must_stop(now or datetime.now(_ET)):
-            _log.warning("[%s] not run at this hour: what an earlier night found stands", TAG)
-            return None
-        return run(asof, how)
+        return run(asof, how, **({"clock": lambda: now} if now else {}))
     except Exception as e:  # noqa: BLE001
         _log.warning("[%s] the pass failed (the packs are built as the store is): %s: %s", TAG, type(e).__name__, e)
         return None
@@ -270,6 +268,10 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
         clock: Callable[[], datetime] = lambda: datetime.now(_ET), sleep: Callable[[float], None] = time.sleep) -> dict:
     from api.services import bars_d_basis_served as door, bars_sqlite as bs, bars_vendor_check as vc, data_sync
     t0 = time.monotonic()
+    if vc._must_stop(clock()):
+        _log.warning("[%s] as-of %s: NOT RUN (mode %s) at %s ET, outside the night's hours: what an earlier night found "
+                     "stands", TAG, asof, how, clock().astimezone(_ET).strftime("%H:%M"))
+        return {"mode": how, "asof": asof.isoformat(), "ended": "outside the night's hours"}
     if how == "undo":
         res = {"mode": how, "asof": asof.isoformat(), **undo()}
         _save({})
