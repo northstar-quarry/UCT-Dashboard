@@ -273,6 +273,9 @@ def minutes_whole(ones: List[dict], fives: List[dict]) -> bool:
 #     Such a copy is never "every stored row" (no `series_from`), so a device joins what is older to it as to any other
 #     copy, and only where the older rows hold the copy's first bar (network.js `_joinLakeWindow`): never across the cut.
 #     The newest bucket short, or a minute after it (a trade the proven 5m does not hold): no copy, as before.
+#   * NOT WHEN WHAT IS LEFT BEGINS IN THE AS-OF SESSION: until the history lake's morning run (about 07:49 ET) its rows end
+#     the session before, so such a copy shares no bar with them and the page would draw it alone, then the rest: no copy.
+#     (A quiet symbol's last session is in the lake by then: its copy may be cut anywhere.)
 # The build's counts say how many of each: `1m_quiet`, `1m_cut`, and `1m_short` (stored minutes, a proven 5m, no copy).
 # Off: FFSEED_ETH_1M_PARTS=0 on the worker (whole and of the as-of session, or none; read per symbol, in each child too).
 
@@ -350,6 +353,8 @@ def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[st
         rows = ffseed_known_wrong.checked(sym, "1", rows) if rows else rows
         kept = rows if rows and minutes_whole(rows, out["5"][0]) else (
             minutes_proven(rows, out["5"][0]) if rows and parts else [])
+        if 0 < len(kept) < len(rows or ()) and ffseed.session_ymd_of(kept[0], "1") >= asof_ymd:
+            kept = []                       # (cut inside the as-of session: THE 1m, above)
         if kept:
             out["1"] = (kept, raw < n and not cut and len(kept) == len(rows))
             if cut and len(kept) < n and floored is not None:
