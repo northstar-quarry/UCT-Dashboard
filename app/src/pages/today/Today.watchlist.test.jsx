@@ -2,7 +2,8 @@
 // so the App Review account (a "Large Caps" list of 8, nothing flagged) saw an empty card telling it to flag a ticker.
 import { waitFor, fireEvent, screen } from '@testing-library/react'
 import { renderWithProviders } from '../../test-utils'
-import Today, { primaryWatchlist, pickWatchlist, watchlistOptions, watchlistHref } from './Today'
+import Today, { primaryWatchlist, pickWatchlist, watchlistOptions, watchlistHref, FLAG_HINT_TOUCH, FLAG_HINT_KEYS } from './Today'
+import { MQ } from '../../styles/breakpoints'
 import { normalizeTodayLayout, setTodayWatchlist, DEFAULT_TODAY_LAYOUT } from './todayLayout'
 
 vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
@@ -51,6 +52,37 @@ describe('Today "My watchlist"', () => {
   test('control: a member with no watchlists and nothing flagged is told to flag a ticker', async () => {
     renderWithProviders(<Today />)
     await waitFor(() => expect(card()?.textContent).toMatch(/Flag a ticker/))
+  })
+
+  // Phone UX audit #16 (2026-12-29): the empty card said "(the flag button)", and no chart has a flag button: a phone
+  // chart shows a star (the watchlist) and the desktop chart flags with a key.
+  describe('the empty card names a control that is really there', () => {
+    const realMatchMedia = window.matchMedia
+    afterEach(() => { window.matchMedia = realMatchMedia })
+    const width = (touch) => {
+      window.matchMedia = (query) => ({
+        matches: touch && query === MQ.touchDown, media: query, onchange: null,
+        addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false },
+      })
+    }
+
+    test('on touch: the star beside a ticker in search, and "tap"', async () => {
+      width(true)
+      renderWithProviders(<Today />)
+      await waitFor(() => expect(card()?.textContent).toMatch(/Flag a ticker/))
+      expect(card().textContent).toContain(FLAG_HINT_TOUCH)
+      expect(FLAG_HINT_TOUCH).toMatch(/tap the star beside it in search/)
+      expect(card().textContent).not.toMatch(/flag button|Shift|click/i)
+    })
+
+    test('with a keyboard (desktop): the key that flags, as the Watchlists page says it', async () => {
+      width(false)
+      renderWithProviders(<Today />)
+      await waitFor(() => expect(card()?.textContent).toMatch(/Flag a ticker/))
+      expect(card().textContent).toContain(FLAG_HINT_KEYS)
+      expect(FLAG_HINT_KEYS).toMatch(/Shift\+F/)
+      expect(card().textContent).not.toMatch(/flag button|tap/i)
+    })
   })
 
   test('primaryWatchlist: the first list holding tickers wins; an empty list is shown only when it is all there is', () => {

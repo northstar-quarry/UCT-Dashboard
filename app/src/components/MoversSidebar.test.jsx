@@ -1,7 +1,16 @@
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { act } from '@testing-library/react'
 import { SWRConfig, useSWRConfig } from 'swr'
 import { renderWithProviders, screen } from '../test-utils'
-import MoversSidebar from './MoversSidebar'
+import MoversSidebar, { moversTitle } from './MoversSidebar'
+
+// The session is the app's one market clock (hooks/useMarketOpen); the tests set it, so a run on a Sunday and a run
+// at 10:00 ET read the same title. The list's own refresh reads the same hook through useMobileSWR.
+const market = vi.hoisted(() => ({ now: { isOpen: true, isPremarket: false, isExtended: false, isHalfDay: false } }))
+vi.mock('../hooks/useMarketOpen', () => ({ default: () => market.now }))
+const session = (on = {}) => { market.now = { isOpen: false, isPremarket: false, isExtended: false, isHalfDay: false, ...on } }
+beforeEach(() => session({ isOpen: true }))
 
 const mockData = {
   ripping: [
@@ -61,6 +70,53 @@ test('renders an On the Tape section so TapeFeed has a home', async () => {
   // multiple elements". An exact string match targets only the label <span>.
   renderWithProviders(<MoversSidebar data={{ ripping: [], drilling: [] }} />)
   expect(await screen.findByText('ON THE TAPE')).toBeTruthy()
+})
+
+// Phone UX audit #16 (2026-12-29): the sheet said "Movers at the Open" on a Sunday.
+describe('the title says which session the list is from', () => {
+  const heading = () => screen.getByRole('button', { name: /movers/i }).textContent
+
+  test('pre-market and the regular session: "Movers at the Open", as before', () => {
+    session({ isPremarket: true })
+    const first = renderWithProviders(<MoversSidebar data={mockData} />)
+    expect(heading()).toMatch(/^Movers at the Open/)
+    first.unmount()
+    session({ isOpen: true })
+    renderWithProviders(<MoversSidebar data={mockData} />)
+    expect(heading()).toMatch(/^Movers at the Open/)
+  })
+
+  test('after the close, the same evening: they are today\u2019s movers, and the open is not named', () => {
+    session({ isExtended: true })
+    renderWithProviders(<MoversSidebar data={mockData} />)
+    expect(heading()).toMatch(/^Today\u2019s movers/)
+    expect(screen.queryByText(/at the open/i)).toBeNull()
+  })
+
+  test('the market is closed (a night, a weekend, a holiday): the last session\u2019s movers', () => {
+    session()
+    renderWithProviders(<MoversSidebar data={mockData} />)
+    expect(heading()).toMatch(/^Last session\u2019s movers/)
+    expect(screen.queryByText(/at the open/i)).toBeNull()
+    // CONTROL: the list itself is the same list
+    expect(screen.getByText('RNG')).toBeInTheDocument()
+  })
+
+  test('moversTitle: one name per session, and an unknown session never claims the open', () => {
+    expect(moversTitle({ isOpen: true })).toBe('Movers at the Open')
+    expect(moversTitle({ isPremarket: true })).toBe('Movers at the Open')
+    expect(moversTitle({ isExtended: true })).toBe('Today\u2019s movers')
+    expect(moversTitle({})).toBe('Last session\u2019s movers')
+    expect(moversTitle()).toBe('Last session\u2019s movers')
+  })
+
+  test('on touch a short list starts at the top instead of being spread down the taller list\u2019s height', () => {
+    const css = fs.readFileSync(fileURLToPath(import.meta.url).replace(/MoversSidebar\.test\.jsx$/, 'MoversSidebar.module.css'), 'utf8')
+    const touch = [...css.matchAll(/@media \(max-width: 1024px\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n')
+    expect(touch).toMatch(/\.rows\s*\{\s*justify-content:\s*flex-start;\s*\}/)
+    // CONTROL: the base rule (desktop) is untouched
+    expect(/\n\.rows \{([^}]*)\}/.exec(css)?.[1]).toMatch(/justify-content:\s*space-between/)
+  })
 })
 
 // Lane TF (2026-12-23): the card polls every 30 s and is a Today card. A failed re-read (a poll, a resume refresh, a
