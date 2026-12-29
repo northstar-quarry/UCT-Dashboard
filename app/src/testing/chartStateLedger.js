@@ -140,6 +140,8 @@ export const WHOLE_FILES = [
   ['pages/charts/density/', 'panel'], ['pages/charts/widgets/TimeframeMenu.jsx', 'panel'],
   // the screenshot box's last answer ("copied"); the pinned mark's card, gone with its mark
   ['components/chart/ScreenshotPopover.jsx', 'moment'], ['components/chart/chartIq/ChartIqMarkCard.jsx', 'panel'],
+  // the line a range press answers with for a few seconds, gone with the ticker or the timeframe (it comes with #6667)
+  ['components/chart/RangeHint.jsx', 'moment'],
   // the header's search box: what is being typed
   ['components/chart/SymbolSearch.jsx', 'moment'],
 ]
