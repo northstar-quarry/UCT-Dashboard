@@ -125,10 +125,10 @@ describe('the list in the order of the groups', () => {
   const NONE = { group_name: null, group_chg_1d: null, group_n: null, group_place_1d: null }, SOFT = group('Software', 0.4, 9, 5)
   test('any other list in that order: the stocks of no rising group share one heading', async () => {
     board(NEAR, { sort: { key: 'group_place_1d', dir: 'asc' } })
-    net.scan = () => [row('LRCX', CHIPS), row('FRO', SHIPS), row('AAPL', NONE), row('QBTS', QUANTUM), row('SAP', SOFT)]
+    net.scan = () => [row('LRCX', CHIPS), row('FRO', SHIPS), row('QBTS', QUANTUM), row('AAPL', NONE), row('SAP', SOFT)]
     open()
     await screen.findByTestId('focus-row-SAP')
-    expect(listed()).toEqual(['Semiconductor Equipment+2.0%19 of 20 up', 'LRCX', 'Shipping+1.5%20 of 22 up', 'FRO', 'Not in a rising group', 'AAPL', 'QBTS', 'SAP'])
+    expect(listed()).toEqual(['Semiconductor Equipment+2.0%19 of 20 up', 'LRCX', 'Shipping+1.5%20 of 22 up', 'FRO', 'Not in a rising group', 'QBTS', 'AAPL', 'SAP'])
     expect(scanBodies().at(-1).columns).toEqual(expect.arrayContaining([...GROUP_FIELDS, 'group_place_1d']))
   })
   const knows = (key, label) => { net.meta = { ...META, filters: [...META.filters, { key, column: key, label, category: 'technical', type: 'range', presets: [{ label: 'Any' }] }] } }
@@ -143,12 +143,18 @@ describe('the list in the order of the groups', () => {
     expect(scanBodies().at(-1).sort).toEqual({ key: 'group_chg_1d', dir: 'desc' })
     expect(listed()).toEqual(['Shipping+1.5%20 of 22 up', 'FRO', 'Software+0.4%5 of 9 up', 'SAP', 'NOW', 'Quantum Computing−5.1%5 of 5 down', 'QBTS', 'No group', 'AAPL'])
   })
-  test('the column of the place starts with the first', async () => {
+  test.each(['its column', 'the sort menu'])('on a list with that column, the place starts with the first (%s)', async from => {
     knows('group_place_1d', "Group's Place Today")
-    board(NEAR, { opts: { rows: 'table', cols: ['price', 'group_place_1d'] } })
+    const cols = ['price', 'group_place_1d'], mine = { ...NEAR, spec: { ...NEAR.spec, columns: cols } }
+    net.starters = [mine]
+    board(mine, { opts: { rows: 'table', cols } })
     open()
     await screen.findByTestId('focus-row-QBTS')
-    fireEvent.click(screen.getAllByRole('columnheader').find(h => /^Group Place/.test(h.textContent)).querySelector('button'))
+    if (from === 'its column') fireEvent.click(screen.getAllByRole('columnheader').find(h => /^Group Place/.test(h.textContent)).querySelector('button'))
+    else {
+      fireEvent.click(await screen.findByRole('button', { name: /^Sort: / }))
+      fireEvent.click(await within(screen.getByRole('menu', { name: /^Sort: / })).findByRole('menuitem', { name: "Its group's place today" }))
+    }
     await waitFor(() => expect(scanBodies().at(-1).sort).toEqual({ key: 'group_place_1d', dir: 'asc' }))
   })
   test('"Group by setup" does not pull a group apart', async () => {
