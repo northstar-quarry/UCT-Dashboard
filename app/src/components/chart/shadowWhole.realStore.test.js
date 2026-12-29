@@ -1,0 +1,205 @@
+// ⭐ (2026-12-29, the chart-speed sprint) THE SWAP'S PROOF THAT A YOUNG STOCK'S CHART IS ITS WHOLE CHART, OVER THE REAL STORE
+// (shadowWhole shadowProvedWhole). The door asked `historyComplete` alone, and the real store never sets that for the two
+// usual cases, because neither needs the deep join it stands for: a device copy that is the whole series, and a server answer
+// that states the series' first row. Here the real registry, reducer, persist, network and prefetch run over a fake request
+// and a fake device; useDoubleBuffer.test.jsx H23 pins what the door does with the answer.
+//   S1 a device copy that is the whole series (35 months, 12 weeks, 60 days): proved, no history asked
+//   S2 a server answer that states the first row it holds: proved, with the deep history still out
+//   S3 CONTROL the same answer without the statement, or naming an older row: not proved while the history is due
+//   S4 CONTROL the deep history failed / answered partial: not due any more, and not proved
+//   S5 CONTROL a saved copy deeper than one cover page: nothing is "due", its history is still out: not proved
+//   S6 the deep join itself (historyComplete), as before
+//   S7 a young intraday name whose answer states its first row: proved; a saved copy whose lake load failed: not, although
+//      `shadowWhole` says nothing more is coming
+//   S8 the 35 rows drawn, then 60 older ones join before the press: the swap's bars check refuses the drawing
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { createBarStore } from '../../data/barStore/index'
+import { createPrefetch } from '../../data/barStore/prefetch'
+import { encodeMeta } from '../../data/barStore/persist'
+import { installFakeIndexedDB } from '../../data/barStore/testing/fakeIndexedDB'
+import { fakeStream, fakeCandle, fakePrices } from '../../data/barStore/testing/fakeFeeds'
+import { memClear } from '../../utils/barsMemCache'
+import { dateCoverMaxFor } from '../../utils/barsBackfill'
+import { flipDecision } from './doubleBuffer'
+
+const W = vi.hoisted(() => ({ pf: null }))
+vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+vi.mock('../../data/barStore/prefetch', async (orig) => ({
+  ...(await orig()),
+  ...Object.fromEntries(['heldRows', 'lakePending', 'deepPending', 'deepUnavailable', 'historyComplete', 'deviceWhole', 'holdsWholeSeries']
+    .map((k) => [k, (...a) => W.pf[k](...a)])),
+}))
+const { shadowProvedWhole, shadowWhole } = await import('./shadowWhole')
+
+const NOW = Date.UTC(2026, 10, 21, 17, 0)                 // Sat 2026-11-21 12:00 ET: nothing forms
+const unix = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000
+const bar = (t) => ({ t, o: 100, h: 101, l: 99, c: 100, v: 10 })
+/** `n` periods of `tf` ending at the last closed one, oldest first ('YYYY-MM-DD') */
+function periods(tf, n) {
+  const out = []
+  const d = new Date(tf === 'M' ? '2026-11-01T00:00:00Z' : '2026-11-20T00:00:00Z')
+  while (out.length < n) {
+    if (tf !== 'D' || d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10))
+    if (tf === 'M') d.setUTCMonth(d.getUTCMonth() - 1)
+    else d.setUTCDate(d.getUTCDate() - (tf === 'W' ? 7 : 1))
+  }
+  return out.reverse()
+}
+const COUNT = { M: 35, W: 12, D: 60 }
+const never = () => new Promise(() => {})
+
+let fakeDb
+beforeAll(() => { fakeDb = installFakeIndexedDB() })
+beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NOW); localStorage.setItem('uct.barsHistory.enabled', '1') })
+afterEach(() => { vi.useRealTimers(); localStorage.removeItem('uct.barsHistory.enabled') })
+
+/** A page over a server that holds `days` of YNG: `state` the first row its answer names, `history` its deep read. */
+function page({ tf = 'M', rows = periods(tf, COUNT[tf] || 35), state = null, history = never, device = null, saved = null, serve = null, lake = null } = {}) {
+  const calls = []
+  const request = vi.fn(async (u) => {
+    const url = String(u)
+    calls.push(url)
+    if (url.startsWith('/api/bars-history/')) return history()
+    if (serve) return serve(url)
+    const n = Number(/[?&]bars=(\d+)/.exec(url)?.[1] || 600)
+    return { ticker: 'YNG', tf, bars: rows.slice(-n).map(bar), ...(state ? { history_from: state } : {}) }
+  })
+  const store = createBarStore({
+    request, device, history: lake ? { olderBars: lake } : null,
+    io: { idbGet: async () => saved, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+    stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
+  })
+  W.pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => false })
+  const key = W.pf.keyFor('YNG', tf, { showExtended: false })
+  const report = () => ({ sym: 'YNG', tf, ext: false, bars: store.peek(key)?.bars || [], cutoff: null, anchor: null })
+  return { store, key, calls, request, report, hist: () => calls.filter((u) => u.startsWith('/api/bars-history/')).length }
+}
+const run = (ms) => vi.advanceTimersByTimeAsync(ms)
+/** the switch's own ask for a D / W / M chart, a chart subscribed to it */
+async function ask(w, tf) {
+  const off = w.store.subscribe(w.key, () => {}, { priority: 'visible' })
+  W.pf.prepareDailyForDisplay('YNG', tf)
+  await run(200)
+  return off
+}
+
+describe("a short chart that is the symbol's whole chart, proved as the normal switch proves it", () => {
+  for (const tf of ['M', 'W', 'D']) {
+    it(`S1 ${tf}: a device copy that is the whole series`, async () => {
+      const rows = periods(tf, COUNT[tf]).map((d) => bar(unix(d)))
+      const through = unix('2026-11-21')
+      const hit = (s, t) => (s === 'YNG' && t === tf ? { rows, through, savedAt: through * 1000, wholeFrom: rows[0].t } : null)
+      const w = page({ tf, serve: never, device: { peek: (s, t) => hit(s, t), read: async (s, t) => hit(s, t) } })
+      await W.pf.deviceWarm('YNG', tf)
+      await run(50)
+      expect(w.report().bars.length, 'NON-VACUITY: the copy landed').toBe(COUNT[tf])
+      expect(W.pf.deviceWhole('YNG', tf)).toBe(true)
+      expect(W.pf.historyComplete('YNG', tf), 'the old proof alone').toBe(false)
+      expect(shadowProvedWhole(w.report())).toBe(true)
+      expect(shadowProvedWhole({ ...w.report(), anchor: '2026-01-02|120' }), 'never at a date').toBe(false)
+    })
+    it(`S2 ${tf}: a server answer that states the first row it holds, the deep history still out`, async () => {
+      const rows = periods(tf, COUNT[tf])
+      const w = page({ tf, rows, state: rows[0] })
+      const off = await ask(w, tf)
+      expect(w.report().bars.length, 'NON-VACUITY: the answer landed').toBeGreaterThanOrEqual(COUNT[tf] - 1)
+      expect(W.pf.historyComplete('YNG', tf), 'the old proof alone').toBe(false)
+      expect(shadowProvedWhole(w.report())).toBe(true)
+      off()
+    })
+    it(`S3 CONTROL ${tf}: no statement, or one that names an older row: not proved while the history is due`, async () => {
+      for (const state of [null, '1998-02-01']) {
+        memClear()
+        const w = page({ tf, state })
+        const off = await ask(w, tf)
+        expect(w.report().bars.length).toBeGreaterThan(0)
+        expect(W.pf.deepPending('YNG', tf), 'NON-VACUITY: due').toBe(true)
+        expect(shadowProvedWhole(w.report()), `${state}`).toBe(false)
+        off()
+      }
+    })
+  }
+
+  it('S4 CONTROL: the deep history answered partial: not due any more, and not proved', async () => {
+    const rows = periods('M', 35)
+    const w = page({ rows, history: () => ({ ticker: 'YNG', tf: 'M', sealed: true, partial: true, last_sealed: '2026-10-01', bars: rows.slice(0, -1).map(bar) }) })
+    const off = await ask(w, 'M')
+    expect(W.pf.deepPending('YNG', 'M'), 'NON-VACUITY: nothing is due now').toBe(false)
+    expect(W.pf.deepUnavailable('YNG', 'M')).toBe(true)
+    expect(shadowProvedWhole(w.report())).toBe(false)
+    off()
+  })
+
+  it('S5 CONTROL: a saved copy deeper than one cover page, its history still out: nothing is "due", and not proved', async () => {
+    const n = dateCoverMaxFor('D') + 100
+    const rows = periods('D', n).map((d) => bar(unix(d)))
+    const s = { bars: rows, sym: 'YNG', tf: 'D' }
+    let meta = null
+    try { meta = encodeMeta(s) } catch { meta = null }
+    const w = page({ tf: 'D', saved: { bars: rows, savedAt: NOW - 60_000, meta }, serve: never })
+    const off = await ask(w, 'D')
+    expect(w.report().bars.length, 'NON-VACUITY: the saved copy landed').toBeGreaterThan(dateCoverMaxFor('D'))
+    expect(W.pf.deepPending('YNG', 'D')).toBe(false)
+    expect(shadowWhole(w.report()), "NON-VACUITY: the switch's own exemption speaks for it").toBe(true)
+    expect(shadowProvedWhole(w.report())).toBe(false)
+    off()
+  })
+
+  it('S6 the sealed deep join proves it, as before', async () => {
+    const rows = periods('M', 35)
+    const w = page({ rows, history: () => ({ ticker: 'YNG', tf: 'M', sealed: true, last_sealed: '2026-10-01', bars: rows.slice(0, -1).map(bar) }) })
+    const off = await ask(w, 'M')
+    expect(W.pf.historyComplete('YNG', 'M')).toBe(true)
+    expect(shadowProvedWhole(w.report())).toBe(true)
+    off()
+  })
+
+  it('S8 older rows join between the drawing and the press: the bars check refuses the 35 rows drawn', async () => {
+    const all = periods('M', 95)
+    let answer = null
+    const w = page({ rows: all.slice(-35), history: () => new Promise((resolve) => { answer = resolve }) })
+    const off = await ask(w, 'M')
+    const drawn = { ...w.report(), settings: 1 }
+    const want = { sym: 'YNG', tf: 'M', ext: false, settings: 1, cutoff: null, anchor: null, need: 131 }
+    const decide = () => flipDecision(want, drawn, () => w.store.peek(w.key).bars, () => 'view-short').why
+    expect(decide(), 'NON-VACUITY: before the join only the view refuses').toBe('view-short')
+    expect(answer, 'NON-VACUITY: the history is out').toBeTypeOf('function')
+    answer({ ticker: 'YNG', tf: 'M', sealed: true, last_sealed: '2026-10-01', bars: all.slice(0, -1).map(bar) })
+    await run(500)
+    expect(w.report().bars.length, 'NON-VACUITY: the older rows joined').toBeGreaterThan(drawn.bars.length)
+    expect(decide()).toBe('stale')
+    off()
+  })
+})
+
+describe('intraday: the proof is the series\' first row, never "nothing more is due"', () => {
+  const et = (iso, hh, mm) => unix(iso) + (hh + 5) * 3600 + mm * 60
+  const LAST = et('2026-11-20', 15, 55)
+  const rth = (n) => {
+    const out = []
+    for (let t = LAST; out.length < n; t -= 300) {
+      const d = new Date((t - 5 * 3600) * 1000), m = d.getUTCHours() * 60 + d.getUTCMinutes()
+      if (d.getUTCDay() % 6 && m >= 570 && m <= 955) out.push(bar(t))
+    }
+    return out.reverse()
+  }
+  const full = (rows, extra = {}) => ({
+    ticker: 'YNG', tf: '5', bars: rows, contract: 1, grid: 'eth-clock', session: 'rth', cache_key: 'b1:YNG:5:eth-clock',
+    series_rev: 7000, history_rev: 7, verified_through: LAST + 300, complete_through: LAST + 300, tail_status: 'current', developing: null, ...extra,
+  })
+  const lakeDown = async () => { throw new Error('lake down') }
+  for (const [name, stated] of [['S7 the answer states its first row (40 rows)', true], ['S7 CONTROL: it states none, and the lake load failed', false]]) {
+    it(`${name}: ${stated ? 'proved' : 'not proved, although nothing more is due'}`, async () => {
+      const rows = rth(40)
+      const w = page({ tf: '5', serve: async (url) => (/[?&]to=/.test(url) ? never() : full(rows, stated ? { series_from: rows[0].t } : {})), lake: lakeDown })
+      const off = w.store.subscribe(w.key, () => {}, { priority: 'visible' })
+      await run(600)
+      await w.store.network.lakeSeed?.(w.key)
+      await run(100)
+      expect(w.report().bars.length, 'NON-VACUITY: the answer landed').toBe(40)
+      expect(shadowWhole(w.report()), 'NON-VACUITY: nothing more is due').toBe(true)
+      expect(shadowProvedWhole(w.report())).toBe(stated)
+      off()
+    })
+  }
+})

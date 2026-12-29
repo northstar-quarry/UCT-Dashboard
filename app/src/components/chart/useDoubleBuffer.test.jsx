@@ -34,10 +34,10 @@ vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return ()
 const painted = vi.hoisted(() => [])
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: (...a) => { painted.push(a) } }))
 // the rows the store holds for the shadow's row, counted in the view's session (0: uncountable, the check stands aside)
-const held = vi.hoisted(() => ({ rows: 0, deep: true, complete: false }))
+const held = vi.hoisted(() => ({ rows: 0, deep: true, complete: false, device: false, series: false }))
 // ...and whether more is still coming for it (D: the deep history due; review of #2934, L3)
 // (`rows` may be a function: the count per key asked, `(sym, tf, opts)`)
-vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: (...a) => (typeof held.rows === 'function' ? held.rows(...a) : held.rows), deepPending: () => held.deep, deepUnavailable: () => !!held.gone, lakePending: () => held.deep, historyComplete: (...a) => (typeof held.complete === 'function' ? held.complete(...a) : held.complete) }))
+vi.mock('../../data/barStore/prefetch', async (orig) => ({ ...(await orig()), heldRows: (...a) => (typeof held.rows === 'function' ? held.rows(...a) : held.rows), deepPending: () => held.deep, deepUnavailable: () => !!held.gone, lakePending: () => held.deep, historyComplete: (...a) => (typeof held.complete === 'function' ? held.complete(...a) : held.complete), deviceWhole: () => held.device, holdsWholeSeries: () => held.series || held.complete === true }))
 
 const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests } = await import('./useDoubleBuffer')
 const { chartKeyFor, viewWindowOfDate } = await import('./useBarSnapshotBars')
@@ -71,6 +71,8 @@ const report = (result, i, sym, cutoff = null, anchor = null) => act(() => { res
 beforeEach(() => {
   held.rows = 0
   held.complete = false
+  held.device = false
+  held.series = false
   vi.useFakeTimers()
   vi.stubGlobal('requestIdleCallback', undefined)
   painted.length = 0
@@ -587,8 +589,8 @@ describe('useDoubleBuffer', () => {
   // ⭐ (2026-11-28, zoomed-out boards) A SHADOW SHORT OF ITS FRAME ONLY BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS:
   // FVAV, 828 1m rows under a 4,019-bar lock. The normal switch frames the same lock on the same rows, so the flip shows
   // what it would (same bars array as the store's, same lock frame); a history not PROVED whole still refuses.
-  const zoomed = (rows) => {
-    const lock = { anchorFrac: 0.99, width: 4019, tf: 'D', top: null, bottom: null }
+  const zoomed = (rows, tf = 'D') => {
+    const lock = { anchorFrac: 0.99, width: 4019, tf, top: null, bottom: null }
     const frame = { fromRight: 0.99 * 4019, toRight: (0.99 - 1) * 4019, locked: true, lock }
     return [{ ...meta(160), frame, rows: 25553 }, { ...meta(160), frame: { ...frame, lock: { ...lock } }, rows }]
   }
@@ -636,5 +638,118 @@ describe('useDoubleBuffer', () => {
     held.complete = true
     press(h, 'BBB', { anchor: '2016-06-14|4019' })
     expect(h.result.current.front).toBe(0)
+  })
+
+  // ⭐ (2026-12-29, the chart-speed sprint) H23: THE DOOR TAKES THE PROOFS THE NORMAL SWITCH PAINTS A SHORT SET ON (shadowWhole
+  // shadowProvedWhole). A young stock's whole copy, and an answer that states its first row, make the deep join unnecessary,
+  // so `historyComplete` stayed false for all of them: 40 of 86 monthly and 22 of 89 weekly presses of one run refused.
+  // `held.complete` is false in every case here: the old proof alone refuses each of them.
+  const monthly = (i) => ({ t: 1_000_000 + i * 60, o: 10 + i, h: 12 + i, l: 9 + i, c: 11 + i, v: 1000 + i })
+  const young = async (tf, n = 35, over = {}) => {
+    __setDoubleBufferBarsSourceForTests((k, r) => bars[r.sym] ?? null)
+    bars.BBB = Object.freeze(Array.from({ length: n }, (_, i) => monthly(i)))
+    held.rows = n
+    const rep = (h, i, sym) => act(() => { h.result.current.reporters[i]({ sym, tf, ext: false, bars: bars[sym], cutoff: null, anchor: over.anchor || null }) })
+    const h = mount(over)
+    rep(h, 0, 'AAA'); await idle(); rep(h, 1, 'BBB'); await idle()
+    ;[panes[0].m, panes[1].m] = zoomed(n, tf)
+    return h
+  }
+  const front = (h, over) => { press(h, 'BBB', over); return h.result.current.front }
+  const whys = () => db.doubleBufferStats().why
+
+  for (const tf of ['M', 'W', 'D']) {
+    it(`H23a ${tf}: 35 rows, nothing due and nothing failed (an answer that stated the first row): flips`, async () => {
+      held.deep = false
+      try {
+        const h = await young(tf)
+        expect(front(h), JSON.stringify(whys())).toBe(1)
+        expect(painted.at(-1)[0]).toBe('BBB')
+      } finally { held.deep = true }
+    })
+    it(`H23b CONTROL ${tf}: the deep history still due: refused`, async () => {
+      const h = await young(tf)
+      expect(front(h)).toBe(0)
+      expect(whys()['view-short']).toBe(1)
+    })
+    it(`H23c CONTROL ${tf}: the deep history failed or answered partial (not due, not whole): refused`, async () => {
+      held.deep = false; held.gone = true
+      try {
+        const h = await young(tf)
+        expect(front(h)).toBe(0)
+        expect(whys()['view-short']).toBe(1)
+      } finally { held.deep = true; held.gone = false }
+    })
+  }
+
+  for (const [name, device, want] of [['a saved copy deeper than one cover page is never "due", its older rows can still join after the paint: refused', false, 0],
+    ['CONTROL the same rows, the device says they are the whole series: flips', true, 1]]) {
+    it(`H23d ${name}`, async () => {
+      const { dateCoverMaxFor } = await import('../../utils/barsBackfill')
+      const n = dateCoverMaxFor('D') + 1
+      expect(n, 'NON-VACUITY: short of the 4,019-bar view').toBeLessThan(3900)
+      held.deep = false
+      held.device = device
+      try {
+        const h = await young('D', n)
+        expect(front(h), JSON.stringify(whys())).toBe(want)
+        if (!want) expect(whys()['view-short']).toBe(1)
+      } finally { held.deep = true }
+    })
+  }
+
+  it('H23e the store counts no rows of the key itself (a ratio, a week made from days): refused', async () => {
+    held.deep = false
+    try {
+      const h = await young('W')
+      held.rows = 0
+      expect(front(h)).toBe(0)
+      expect(whys()['view-short']).toBe(1)
+    } finally { held.deep = true }
+  })
+
+  it('H23e the history split is off (nothing is ever "due" then): refused', async () => {
+    held.deep = false
+    localStorage.setItem('uct.barsHistory.enabled', '0')
+    try {
+      const h = await young('W')
+      expect(front(h)).toBe(0)
+      expect(whys()['view-short']).toBe(1)
+    } finally { held.deep = true; localStorage.removeItem('uct.barsHistory.enabled') }
+  })
+
+  it('H23f intraday: the rows reach the series\' first one: flips, the lake still due for it or not', async () => {
+    held.series = true                                      // (held.deep is the lake here: due)
+    const h = await young('60')
+    expect(front(h), JSON.stringify(whys())).toBe(1)
+  })
+
+  it('H23g CONTROL intraday: nothing due and the server answered, but no proof of the whole series (a lake load that failed): refused', async () => {
+    held.deep = false
+    try {
+      const h = await young('60')
+      expect(front(h), 'the normal switch holds this chart back').toBe(0)
+      expect(whys()['view-short']).toBe(1)
+    } finally { held.deep = true }
+  })
+
+  it('H23h an older page joined the store between the drawing and the press: refused, never a chart that fills in after the paint', async () => {
+    held.deep = false
+    try {
+      const h = await young('M')
+      bars.BBB = Object.freeze([-3, -2, -1].map(monthly).concat(bars.BBB))   // (3 older months, as the store's array of now)
+      held.rows = bars.BBB.length
+      expect(front(h)).toBe(0)
+      expect(whys().stale).toBe(1)
+    } finally { held.deep = true }
+  })
+
+  it('H23i CONTROL: at a date the rule never speaks', async () => {
+    held.deep = false
+    try {
+      const anchor = '2016-06-14|4019'
+      const h = await young('M', 35, { anchor })
+      expect(front(h, { anchor })).toBe(0)
+    } finally { held.deep = true }
   })
 })
