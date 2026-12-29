@@ -14,7 +14,8 @@
 import { act, cleanup, createEvent, fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const st = vi.hoisted(() => ({ code: 0, asked: [], ears: 0, noEars: false, killed: false }))
+const st = vi.hoisted(() => ({ code: 0, asked: [], ears: 0, noEars: false, killed: false, on: true }))
+const off = () => { localStorage.clear(); st.on = false }   // (the switch not touched)
 vi.mock('../../lib/chartSpeed', async orig => ({ ...(await orig()), chartSpeedKilled: () => st.killed }))
 vi.mock('../../utils/barsWarm', async orig => ({ ...(await orig()), prefetchBarOnIntent: (sym, tf) => { st.asked.push(`${sym} ${tf}`) } }))
 const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
@@ -23,7 +24,7 @@ const wait = ms => act(() => new Promise(r => setTimeout(r, ms)))
 let REST, AFTER
 beforeEach(() => {
   vi.resetModules(); localStorage.clear(); Object.assign(st, { code: 0, asked: [], ears: 0, noEars: false, killed: false }); mouse(true)
-  localStorage.setItem('uct.listPress.trades', '1')
+  localStorage.setItem('uct.listPress.trades', '1'); st.on = true
   window.requestIdleCallback = cb => setTimeout(cb, 10); window.cancelIdleCallback = clearTimeout
   globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}), text: async () => '{}' }))
   vi.doMock('./pane/ChartPane', () => { st.code += 1; return { default: () => null } })
@@ -45,7 +46,7 @@ const open = async (list = 'trades') => {
   renderWithProviders(ui)
   await wait(60)
   // (the ears come late, and later on a busy machine: where they are wanted, wait for them, not for a number of milliseconds)
-  const wanted = localStorage.getItem('uct.listPress.trades') === '1' && !st.noEars
+  const wanted = st.on && !st.noEars
   for (let i = 0; wanted && !document.querySelector('span[hidden]') && i < 100; i++) await wait(50)
   expect(!!document.querySelector('span[hidden]'), 'the ears').toBe(wanted)
 }
@@ -81,7 +82,7 @@ describe('a list whose rows open a chart', () => {
     expect(st.code).toBe(0)
     await soon(() => [st.code, st.asked], [1, []])
   }, 20_000)
-  test.each([['its switch not touched', () => localStorage.clear(), 0], ["the server's kill", () => { st.killed = true }, 1], ['no mouse', () => mouse(false), 1]])('Q4 %s: nothing', async (_n, set, ears) => {
+  test.each([['its switch not touched', off, 0], ["the server's kill", () => { st.killed = true }, 1], ['no mouse', () => mouse(false), 1]])('Q4 %s: nothing', async (_n, set, ears) => {
     set()
     await open()
     await rest('AMD')
@@ -103,7 +104,7 @@ describe('a list whose rows open a chart', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
   test('Q7 the switch is read once per page load', async () => {
-    localStorage.clear()
+    off()
     const read = vi.spyOn(Storage.prototype, 'getItem')
     try {
       await open(); await open('holdings'); await open()
