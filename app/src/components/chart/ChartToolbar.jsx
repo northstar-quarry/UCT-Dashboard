@@ -1182,6 +1182,8 @@ function ChartToolbar({
   // this strip hides ENTIRELY (its dialogs still portal out, its imperative
   // ref API still serves — only the desktop presentation goes).
   hiddenHost = false,
+  // (2026-12-29) the strip's own element, told to the host: StockChart writes the price scale's width on it
+  rootRef = null,
   // Theme class for the Sheet-hosted dialogs this toolbar mounts (the indicator
   // library) — the Sheet portals to <body>, escaping the workspace's scoped
   // theme tokens, so a Sunrise chart otherwise gets a hard-dark library while
@@ -1830,7 +1832,7 @@ function ChartToolbar({
 
   return (
     <>
-    <div data-chrome="chart-tools" className={`${styles.toolbar} ${collapsed ? styles.collapsed : ''}`} style={hiddenHost ? { display: 'none' } : prominent ? { opacity: 1 } : undefined}>
+    <div ref={rootRef} data-chrome="chart-tools" className={`${styles.toolbar} ${collapsed ? styles.collapsed : ''}`} style={hiddenHost ? { display: 'none' } : prominent ? { opacity: 1 } : undefined}>
       {/* ── Tool buttons ── */}
       {/* ⭐ GROUP HAIRLINES (owner 11-16, UCT Signature): a 1px divider sits between
           TOOLS' own groups (its 'sep' markers — lines · shapes · studies · annotation
@@ -2102,7 +2104,9 @@ function ChartToolbar({
             <UIcon name="bell" size={14} gold={false} strokeWidth={1.95} />
           </button>
           {alertPopoverOpen && currentSym && (
+            // one form per ticker (CreateAlertHost's rule): it fills in the level of the ticker it opened on, and kept it for the next
             <IndicatorAlertPopover
+              key={currentSym}
               sym={currentSym}
               onClose={() => setAlertPopoverOpen(false)}
               chartInstances={chartInstances}

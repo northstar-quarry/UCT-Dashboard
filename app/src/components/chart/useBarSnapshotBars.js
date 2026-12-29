@@ -25,7 +25,7 @@
 // The full legacy-selector → rule map (and what is intentionally dropped) is in the P3-S1 PR
 // body and docs/architecture/barstore.md §P3-S1.
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { useBarSnapshot, sameShownFields } from '../../data/barStore/useBarSnapshot'
+import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
@@ -217,10 +217,8 @@ export function viewDevelopingOf(s, base, view = {}) {
 /**
  * ⛔ (review of #3744: a STALE CANDLE from #3753) DOES THE CHART DRAW THE STORE'S BASE `nb` WHEN IT RENDERED `base`? The
  * same snapshot, or one equal to it in everything a chart draws: the bars by value (barsContentEqual, the flip's own
- * proof, memoised per pair) and every other compared field (useBarSnapshot sameShownFields, the deferred catch-up's own
- * proof: the SAME function, so a catch-up deferred on the answer stamps alone, chart/pressSwitch `pressLateCatchUpOn`,
- * never leaves the developing channel shut). A flip that proved both defers its catch-up (boardVisibility
- * forwardWhileCurrent `sameAsShown`), so the chart
+ * proof, memoised per pair) and every other compared field (useBarSnapshot sameNonBarFields, the deferred catch-up's own
+ * proof). A flip that proved both defers its catch-up (boardVisibility forwardWhileCurrent `sameAsShown`), so the chart
  * keeps rendering `base` while the store's base is `nb`, a new revision of the same data (a tail answer restating the
  * rows, a seriesRev / historyRev / restFrom change). The developing channel took only a flush of the base it rendered
  * (`baseRev`), so every tick from the press until the catch-up ran (after the paint and input quiet, up to
@@ -233,7 +231,7 @@ export function drawsSameBase(base, nb) {
   if (base.key !== nb.key) return false
   const m = _drawnBaseMemo.get(base)
   if (m && m.nb === nb) return m.same
-  const same = sameShownFields(base, nb) && barsContentEqual(legacyBars(base), legacyBars(nb))
+  const same = sameNonBarFields(base, nb) && barsContentEqual(legacyBars(base), legacyBars(nb))
   _drawnBaseMemo.set(base, { nb, same })
   return same
 }

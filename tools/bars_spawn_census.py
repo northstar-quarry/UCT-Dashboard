@@ -33,6 +33,11 @@ EXCLUDE = {
 ALLOWED = {
     ("api/services/bars_api_roles.py", "bars-api-leader-port"):
         "the leader's hand-off port SERVES follower hand-offs: it belongs on the serving CPU",
+    # in scope by one hop only: bars_d_basis_served (worker only too, from ffseed._nightly) takes its GET, its back-off
+    # and its market-hours check from there
+    ("api/services/ffseed_served.py", "ffseed-served-"):
+        "the reads of the WORKER's seed build: Reader.start is called by Run.start alone, for the nightly build (begin) "
+        "and the dry pass (run_pass) of the builder loop, which only api/worker_main.py starts; bars-api never does",
 }
 
 _FORBIDDEN = {"Thread", "ThreadPoolExecutor", "Timer"}

@@ -861,6 +861,14 @@ const LEDGER = [
   { file: 'app/src/components/chart/engine/ast/pineRuntimeFrontend.js',
     region: 'OPEN_LENGTH_AT — the built-ins whose length may move, each with where its length stands',
     anchor: 'const OPEN_LENGTH_AT = Object.freeze({', fate: 'keep' },
+  // ⭐ THE SAME PICTURE (2026-12-29, #6772) — `historyLookback.js::ROW_STUDIES`: the built-in studies that read nothing but their own
+  // chart's rows, each with its inputs and how many rows back of a bar it reads. ⛔ THE REGISTRY CANNOT DERIVE IT: a definition declares
+  // its inputs and its function, not the function's reach (an SMMA's tail is a tolerance, a VWAP's is its session). A study missing
+  // here is UNKNOWN: a press on a chart that shows it takes the normal switch, never a wrong picture. The inputs and defaults are
+  // held to the registry's own, and each reach but the VWAP's to the study's own compute, by `historyLookback.rowStudies.test.js`. `keep`.
+  { file: 'app/src/components/chart/historyLookback.js',
+    region: 'ROW_STUDIES — the built-in studies that read nothing but their own chart`s rows, each with how far back',
+    anchor: 'const ROW_STUDIES = Object.freeze({', fate: 'keep' },
 ]
 
 /** What Task 12 RETIRED OUTRIGHT — kept in the file because a retired site that
@@ -1419,7 +1427,9 @@ const RETIRED_BY_B4_ALERTS = [
 // a program declares, studies by name included; ledgered `keep`, see its row.
 // ⭐ 33 -> 34 AT ENGINE 135 (2026-12-23): `pineRuntimeFrontend.js::OPEN_LENGTH_AT`, the built-ins whose length may move from bar to bar.
 // ⭐ 34 -> 35 AT RULES IN A MEMBER'S OWN WORDS (2026-12-25, #6479): `screener/own_rules.py::VALUES`; ledgered `keep`, see its row.
-const SITE_COUNT = 35  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
+// ⭐ 35 -> 36 AT THE SAME PICTURE (2026-12-29, #6772): `historyLookback.js::ROW_STUDIES`, how far back each row study reads; ledgered
+// `keep`, see its row.
+const SITE_COUNT = 36  // 27 -> 28 (2026-11-29): the script lane's TA helpers (jsLane/prelude.js)
 
 describe('the enumeration ledger — the count is a test, not a comment', () => {
   it(`holds ${SITE_COUNT} live sites, and every one of them is still where it says it is`, () => {
@@ -1604,7 +1614,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
     // server-side rows above, every one `keep`.
     // ⭐ `{keep: 20}` -> `{keep: 21}` AT FIX LANE F1 (2026-11-10): the public RS
     // glossary's `RS_INDICATORS` table joins as a `keep`. See its LEDGER row.
-    expect(counts).toEqual({ keep: 35 })  // 34 -> 35: a member's own rules' VALUES (screener/own_rules.py); 33 -> 34: engine 135's OPEN_LENGTH_AT (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
+    expect(counts).toEqual({ keep: 36 })  // 35 -> 36: the same picture's ROW_STUDIES (historyLookback.js); 34 -> 35: a member's own rules' VALUES (screener/own_rules.py); 33 -> 34: engine 135's OPEN_LENGTH_AT (pineRuntimeFrontend.js); 32 -> 33: ask part evidence's FAMILIES (ask_part_evidence.py); 31 -> 32: the finding words' HELPER_SAID (door_finding_words.py); 30 -> 31: the house lines (houseLines.js); 29 -> 30: H14's own-data PRICE_CALLS (own_data_units.py); 28 -> 29: G13's Pine export CALL_TABLE (pineExport.js); 23 -> 24: COND-TA's Pine v1-v4 bare-name roster (legacyTaNames.js); 24 -> 25: header custom stats' QUICK_PICKS (CustomStatBuilder.jsx); 25 -> 26: the function words' CALL_WORDS (derivedName.js); 26 -> 27: the compare family's NOT_TICKERS (comparePhrases.js)
     // …and by NAME, because a histogram cannot tell an absent bucket from a
     // bucket somebody renamed.
     expect(LEDGER.filter(s2 => s2.fate === 'phase'),
@@ -1723,6 +1733,7 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       ["app/src/components/chart/engine/jsLane/prelude.js::PRELUDE __ta — the TA helpers the sandbox gives a JavaScript indicator","keep"],
       ["app/src/components/chart/engine/nativeRegistry.js::RAW_DEFS — THE ONE THAT SHOULD SURVIVE","keep"],
       ["app/src/components/chart/engine/registrySizes.js::SHIPPED_DEF_IDS — the hand-written manifest the registry must equal","keep"],
+      ["app/src/components/chart/historyLookback.js::ROW_STUDIES — the built-in studies that read nothing but their own chart`s rows, each with how far back","keep"],
       ["app/src/components/chart/keyboardShortcuts.js::INDICATOR_CHORDS — the four chord bindings, declared once","keep"],
       ["app/src/components/chart/pineExport/pineExport.js::CALL_TABLE — each formula function the Pine export writes, with its Pine form","keep"],
       ["app/src/pages/RsGlossary.jsx::RS_INDICATORS — the four RS indicators the public glossary teaches, in reading order","keep"],
@@ -2467,6 +2478,8 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
       'app/src/components/chart/engine/jsLane/prelude.js',
       'app/src/components/chart/engine/nativeRegistry.js',
       'app/src/components/chart/engine/registrySizes.js',
+      // ⭐ THE SAME PICTURE (2026-12-29) — ROW_STUDIES, how far back each row study reads. Ledgered; see its row.
+      'app/src/components/chart/historyLookback.js',
       'app/src/components/chart/keyboardShortcuts.js',
       // ⭐ G13 PINE EXPORT (2026-11-30) — CALL_TABLE, each formula function's Pine form. Ledgered; see its row.
       'app/src/components/chart/pineExport/pineExport.js',
@@ -2585,6 +2598,8 @@ describe('the enumeration ledger — the count is a test, not a comment', () => 
         'app/src/components/chart/engine/jsLane/prelude.js',
         'app/src/components/chart/engine/nativeRegistry.js',
         'app/src/components/chart/engine/registrySizes.js',
+        // ⭐ THE SAME PICTURE (2026-12-29) — ROW_STUDIES, how far back each row study reads. Ledgered; see its row.
+        'app/src/components/chart/historyLookback.js',
         'app/src/components/chart/keyboardShortcuts.js',
         // ⭐ G13 PINE EXPORT (2026-11-30) — CALL_TABLE; a `.js` under app/src, walkable.
         'app/src/components/chart/pineExport/pineExport.js',

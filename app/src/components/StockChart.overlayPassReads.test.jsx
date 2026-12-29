@@ -11,6 +11,9 @@
 //      once: later frames read nothing
 //   R5 (review of #3728) a legend moved by --price-pane-top or its inline top, with no delivery, is measured again by the
 //      next pass (an inline-style anchor, no layout read at rest: R1)
+//   R6 (2026-12-29, red first; 22 clicks onto a drawn chart traced at 3x CPU) the lookback bar's box, which the pass took to
+//      reading on 12-27, is the observer's too: a chart that drew while hidden reads it in no frame that shows it
+//   R7 CONTROL of R6: with no delivery the pass reads it itself in that frame, once
 //   R4 the kept boxes are what the pass acts on: a legend past the collapse line collapses at the delivery, not before
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -67,6 +70,7 @@ vi.mock('../context/AuthContext', () => ({
 }))
 
 const { default: StockChart } = await import('./StockChart')
+const { BoardVisibilityContext, createBoardVisibility } = await import('./chart/boardVisibility')
 const { LOOKBACK_REVEAL_MAX_MS, lookbackPlacementSettled } = await import('./chart/chromeGeometry')
 const { mergeChartSettings } = await import('./chart/chartDefaults')
 const { addInstance, setInstanceInput } = await import('./chart/engine/instanceControls')
@@ -89,6 +93,7 @@ const SETTINGS = {
 const noop = () => {}
 const frames = (n = 4) => act(async () => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)) })
 
+const isLookback = (el) => [...el.children].some((b) => b.tagName === 'BUTTON' && b.textContent.trim() === '3M')
 // the read spy: rect / computed style / offsetHeight reads, with the element read and whether a frame callback ran it
 const READS = { inRaf: false, log: [] }
 // (`by`: the product file that read it, so a neighbour's own loop, e.g. the margin handles', is not counted as this pass)
@@ -100,6 +105,9 @@ const note = (kind, el) => { READS.log.push({ kind, el, raf: READS.inRaf, by: (/
   window.getComputedStyle = function (el, ...rest) { note('style', el); return cs.call(window, el, ...rest) }
   const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { note('offset', this); return d.get.call(this) } })
+  // (R6) the lookback bar has a width here; every other element keeps jsdom's 0
+  const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (!isLookback(this)) return w.get.call(this); note('width', this); return 180 } })
   const raf0 = globalThis.requestAnimationFrame
   globalThis.requestAnimationFrame = (cb) => raf0((t) => { const was = READS.inRaf; READS.inRaf = true; try { cb(t) } finally { READS.inRaf = was } })
 }
@@ -174,6 +182,41 @@ describe('the overlay placement pass reads no layout in a frame', () => {
     READS.log.length = 0
     await wakeFrames(stack, 8)
     expect(chromeReads(stack, { raf: true }).map(label(stack)), 'measured again in a later frame').toEqual([])
+  }, 30000)
+})
+
+describe('the lookback bar the frame that shows a chart has to place', () => {
+  // a chart on a hidden double-buffer layer takes another row's studies (the placement effect runs again, hidden), then is shown
+  async function drawnWhileHidden({ deliver }) {
+    vi.stubGlobal('ResizeObserver', FakeRO)
+    const vis = createBoardVisibility({ layer: true })
+    const ui = (settings) => <BoardVisibilityContext.Provider value={vis}><StockChart sym="ENPH" tf="D" barsOverride={bars} verticalLegend alwaysShowLegend showRangeSelector settingsOverride={settings} onSettingsPersist={noop} /></BoardVisibilityContext.Provider>
+    const r = render(ui(SETTINGS))
+    await vi.waitFor(() => expect(stackOf(r.container)).not.toBeNull(), { timeout: 8000 })
+    await frames(6)
+    act(() => { vis.set('hidden') })
+    const before = observers.length
+    r.rerender(ui({ indicatorInstances: [...SETTINGS.indicatorInstances, { instanceId: 'op-rsi2', defId: 'rsi', inputs: { period: 5 }, hidden: false }] }))
+    await frames(4)
+    const stack = stackOf(r.container)
+    const ro = observers.slice(before).find((o) => o.els.length && o.els[0].contains && r.container.contains(o.els[0]) && String(o.cb).includes('runPendingStart')) || null
+    expect(ro, 'CONTROL: the placement effect ran again while hidden, with an observer of its own').not.toBeNull()
+    if (deliver) act(() => { ro.cb([{ target: ro.els[0], contentRect: { width: 600, height: 400 } }], ro) })
+    READS.log.length = 0
+    act(() => { vis.set('visible') })
+    await frames(5)
+    return { r, stack, ro }
+  }
+  const barReads = () => READS.log.filter((x) => x.raf && x.kind === 'width' && x.by === 'StockChart').length
+
+  it('R6 (red first) a chart that drew while hidden reads the bar in no frame that shows it', async () => {
+    await drawnWhileHidden({ deliver: true })
+    expect(barReads()).toBe(0)
+  }, 30000)
+
+  it('R7 CONTROL: with no delivery the pass reads it itself in that frame, once', async () => {
+    await drawnWhileHidden({ deliver: false })
+    expect(barReads()).toBe(1)
   }, 30000)
 })
 

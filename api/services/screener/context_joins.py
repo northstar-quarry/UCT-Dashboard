@@ -99,7 +99,7 @@ def read_index_flags(targets, failures=None):
     for row in lists:
         col = name_to_col.get(str(row.get("name", "")).lower())
         if col:
-            member_sets[col] = {str(t).upper() for t in (row.get("tickers") or ())}
+            member_sets[col] = {str(t).upper().replace(".", "-") for t in (row.get("tickers") or ())}
     if len(member_sets) < len(name_to_col):
         _note(failures, "index_lists",
               f"missing:{len(name_to_col) - len(member_sets)}")
@@ -117,17 +117,17 @@ def read_index_flags(targets, failures=None):
     # docstring) — fixed column names, never a dynamically-built mapping.
     out = {}
     for t in targets:
-        tu = t.upper()
+        sym = t.upper().replace(".", "-")        # a class share is BH-A in the lists, and BH.A or BRK-B in our rows
         row = {}
         if "index_sp500" in member_sets:
-            row["index_sp500"] = tu in member_sets["index_sp500"]
+            row["index_sp500"] = sym in member_sets["index_sp500"]
         if "index_ndx" in member_sets:
-            row["index_ndx"] = tu in member_sets["index_ndx"]
+            row["index_ndx"] = sym in member_sets["index_ndx"]
         if "index_dow" in member_sets:
-            row["index_dow"] = tu in member_sets["index_dow"]
+            row["index_dow"] = sym in member_sets["index_dow"]
         if "index_r2k" in member_sets:
-            row["index_r2k"] = tu in member_sets["index_r2k"]
-        out[tu] = row
+            row["index_r2k"] = sym in member_sets["index_r2k"]
+        out[t.upper()] = row
     return out
 
 

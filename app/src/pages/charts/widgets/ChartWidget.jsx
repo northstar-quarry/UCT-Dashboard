@@ -922,13 +922,22 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // Providing onBarContextMenu makes StockChart route the right-click HERE instead
   // of the app-wide GlobalAddPositionProvider menu, so the workspace gets its own
   // clean menu: Set alert · Reset view · Chart settings · AI search (on a bar).
-  const [ctxMenu, setCtxMenu] = useState(null)   // {x,y,price,bar,currentPrice,resetView,openSettings}
+  const [ctxMenu, setCtxMenu] = useState(null)   // {sym,at,x,y,price,bar,currentPrice,resetView,openSettings}
   const [ctxToast, setCtxToast] = useState(null)
   const [ctxSub, setCtxSub] = useState(null)     // 'add' when the Add-widget submenu is open
   const [tplFlyout, setTplFlyout] = useState(false)  // "Chart template" side flyout open
   const [presetFlyout, setPresetFlyout] = useState(false)  // pane indicator's "Preset" side flyout open
   const [wmAdjusting, setWmAdjusting] = useState(false)  // watermark "adjust position" mode active
   const closeCtx = useCallback(() => { setCtxMenu(null); setCtxSub(null); setTplFlyout(false); setPresetFlyout(false) }, [])
+  // ⛔⛔ (2026-12-29) THE MENU IS ABOUT ONE TICKER: its price, its bar, its drawings. It stayed open when an arrow key moved the
+  // chart, and "Set alert @ 187.42" then set the last ticker's price on the new one. It closes with the ticker it was opened
+  // on, in the render that brings the next one (no frame shows the old price under the new name).
+  // `sym` = whose chart the price was read from; `at` = what this widget was on then. They differ only in the moment after a
+  // swap (useDoubleBuffer), when the chart shows the next ticker before this widget has rendered it: the menu is the next one's.
+  if (ctxMenu && sym !== ctxMenu.at) {
+    if (sym === ctxMenu.sym) setCtxMenu({ ...ctxMenu, at: sym })
+    else closeCtx()
+  }
   const ctxMenuRef = useRef(null)
   // Location-aware in Y too: after the menu renders, measure it and nudge it fully
   // on-screen so a right-click near the bottom (or right) never clips off. Runs in a
@@ -1016,7 +1025,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     try { p.event?.preventDefault?.() } catch { /* noop */ }
     // Open at the click; the layout effect measures the real menu and nudges it fully
     // on-screen (so a fixed height estimate can't leave it clipped at the bottom).
-    setCtxMenu({ x: Math.max(6, p.clientX), y: Math.max(6, p.clientY), rawX: p.clientX, rawY: p.clientY,
+    setCtxMenu({ sym: p.sym || symRef.current, at: symRef.current,
+      x: Math.max(6, p.clientX), y: Math.max(6, p.clientY), rawX: p.clientX, rawY: p.clientY,
       price: p.clickPrice, bar: p.bar, currentPrice: p.currentPrice,
       resetView: p.resetView, openSettings: p.openSettings,
       clearDrawings: p.clearDrawings, hasDrawings: p.hasDrawings,
@@ -1037,12 +1047,13 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     const price = ctxMenu?.price
     if (!Number.isFinite(price)) { closeCtx(); return }
     const dir = (Number.isFinite(ctxMenu?.currentPrice) && price < ctxMenu.currentPrice) ? 'below' : 'above'
+    const of = ctxMenu.sym   // the ticker the price was read from, never whatever the widget is on by now
     closeCtx()
     // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
-    Promise.resolve(createAlert(sym, price, dir))
-      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} ${alertPriceText(sym, price)}`))
+    Promise.resolve(createAlert(of, price, dir))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${of} ${dir} ${alertPriceText(of, price)}`))
       .catch(() => setCtxToast('Could not set alert'))
-  }, [ctxMenu, sym, createAlert, closeCtx])
+  }, [ctxMenu, createAlert, closeCtx])
 
   // ── Send to Journal (Journal Widgets P5) ──────────────────────────────────
   // One action, no modal: freeze exactly what this chart shows (resolved
@@ -1076,10 +1087,10 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // stays byte-identical. Captures ONCE, at the moment this menu opens, so a
   // range dragged while the member is still typing a comment can never
   // freeze a different window than what they saw when they opened it.
-  const [captureMenu, setCaptureMenu] = useState(null) // {anchor, capture}
+  const [captureMenu, setCaptureMenu] = useState(null) // {anchor, capture, label}: the label is the captured ticker's too
   const handleSendToJournalChoose = useCallback(() => {
     const anchor = { x: ctxMenu?.rawX ?? ctxMenu?.x ?? 0, y: ctxMenu?.rawY ?? ctxMenu?.y ?? 0 }
-    setCaptureMenu({ anchor, capture: buildJournalCapture() })
+    setCaptureMenu({ anchor, capture: buildJournalCapture(), label: symRef.current })
     closeCtx()
   }, [buildJournalCapture, ctxMenu, closeCtx])
 
@@ -1195,7 +1206,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // the slot's layers carry no `inert` (boardLayer.js): focus in the layer a flip hid moves to the one shown
   const [layerElsNow] = useState(() => () => layerElRef.current)
   useLayerFocusFixup(db.on ? db.front : -1, layerElsNow, db.focusFront)
-  // ...and a hidden layer is only CLIPPED in a flip; it takes `visibility: hidden` (out of find-in-page) once the member rests
+  // ...and a hidden layer is only CLIPPED; it takes `visibility: hidden` for the find key, select-all and Tab alone
   useLayerRest(db.on ? db.front : -1, layerElsNow)
   // each layer's time range: the front's moves the shadow's zoom (useDoubleBuffer, F1)
   // (owner, 2026-11-27) ...and, while a date is set, the member's own move of the FRONT chart moves the date (dateNav
@@ -1672,7 +1683,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                     <div className={styles.chartCtxLabel} aria-hidden="true">At this price</div>
                     <button type="button" className={styles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                       <UIcon name="bell" size={14} className={styles.chartCtxIcon} />
-                      Set alert @ {alertPriceText(sym, ctxMenu.price)}
+                      Set alert @ {alertPriceText(ctxMenu.sym, ctxMenu.price)}
                     </button>
                   </>
                 )}
@@ -1795,7 +1806,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           anchor={captureMenu.anchor}
           widgetId="chart"
           capture={captureMenu.capture}
-          label={symRef.current}
+          label={captureMenu.label}
           onSent={(msg) => setCtxToast(msg)}
         />
       )}

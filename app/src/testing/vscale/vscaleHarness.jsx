@@ -212,6 +212,8 @@ function Harness() {
     }
     window.__vscale = {
       read, capture,
+      /** Merge a settings patch, as Chart Settings would (e.g. a scaleTime block). */
+      patchSettings: (p) => setCs((c) => mergeChartSettings(JSON.stringify({ ...c, ...p }))),
       rows: () => rows,
       clear: () => setRows([]),
       blockedPreferenceWrites: () => BLOCKED.slice(),

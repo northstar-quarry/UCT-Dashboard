@@ -278,4 +278,23 @@ describe('a look at a program that uses a saved indicator', () => {
     expect(look.notes.join(' ')).toMatch(/A read this program uses is not loaded on the chart yet/)
     expect(at(look, 12).got.text).not.toMatch(/\d/)
   })
+
+  // (2026-12-29) a used program that itself uses saved indicators: every layer is run here for the look
+  const MID = `indicator({ name: 'Above both', uses: { avg: 'Slow average', base: 'Scaled close' }, outputs: { gap: {} },
+  compute(bar) { const a = bar.use('avg'); const s = bar.use('base'); return { gap: a === null || s === null ? null : s - a } } })`
+  const PINNED = { alias: 'avg', def_id: 'u_0123456789ab', version: 2, output: 'value', name: 'Slow average', tree_hash: 'sha256:x', tree: TREE }
+
+  it('⭐ the copies inside a used program are computed too, a program inside a program included, and no layer is waited for', async () => {
+    answer({ uses: [copy({ name: 'Above both', output: 'gap', source: MID, settings: {}, tree_hash: 'js1:mid', uses: [PINNED, copy()] })], refused: [] })
+    const asked = []
+    // the chart's own answer for a program copy it has not run yet is "still running" ({}), at ANY layer
+    const registry = { computeFor: (d, b, i, c) => { asked.push(d.id); return d.compute.kind === 'script' && String(d.id).startsWith('__script-use:') ? {} : computeFor(d, b, i, c) } }
+    const look = await lookInside(OVER, chartWith([runOf({ registry })]))
+    expect(look.ok).toBe(true)
+    expect(look.notes).toEqual([])
+    expect(Number(at(look, 12).got.text)).toBeCloseTo(BARS[12].c * 4 - sma3(12), 2)
+    // the formula inside went to the chart's formula lane; no program copy, at either layer, went to the worker
+    expect(asked.some((id) => String(id).endsWith(':avg'))).toBe(true)
+    expect(asked.filter((id) => /:(base|gap|scaled)$/.test(String(id)))).toEqual([])
+  })
 })

@@ -63,9 +63,15 @@ import {
   candlePartsOf, priceLineOf, gridLinesOf, gridPatchFor, rightMarginOf, priceDecimalsOf, timeFormatOf, scaleTimePatch,
   topMarginOf, bottomMarginOf, marginHandleColorOf, VERT_MARGIN_MIN, VERT_MARGIN_MAX,
   sessionBreaksOf, preMarketLevelsOf, nextEarningsMarkerOf, timeZoneOf, extendedHoursOf, priceAlertLinesOf,
-  myTradeMarkersOf, navStyleOf, NAV_STYLES,
+  myTradeMarkersOf, navStyleOf, NAV_STYLES, chartMotionOf, zoomStrengthOf, glideOf, CHART_MOTIONS,
+  ZOOM_STRENGTH_MIN, ZOOM_STRENGTH_MAX, GLIDE_MIN, GLIDE_MAX,
   PRICE_LINE_STYLES, GRID_LINES, TIME_FORMATS, TIME_ZONES, PRICE_DECIMALS, RIGHT_MARGIN_MIN, RIGHT_MARGIN_MAX,
 } from './chartViewOptions'
+
+// ⛔ A button beside a slider keeps its place while it has nothing to do (owner 2026-12-29: "glitch out like crazy when you
+// try to drag them"). Mounted on the first change, it pushed the slider sideways under the pointer, which changed the
+// value, which moved it back.
+const keepsPlace = (on) => (on ? {} : { style: { visibility: 'hidden' }, disabled: true })
 
 // A user's saved chart-settings templates live in ONE global pref so they're
 // available from every chart/tab/grid cell. Applying a template routes through
@@ -1450,6 +1456,40 @@ function ChartSettingsModal({
             </div>
           </section>
 
+          {/* Zoom & scroll (owner 2026-12-29, chart/smoothNav.js): opt-in, absent = Classic, the chart as it was. Zoom
+              strength works in both; Glide is the coast after a drag, so it shows with Smooth only. */}
+          <section className={styles.section}>
+            <div className={styles.sectionLabel}>Zoom &amp; scroll</div>
+            <div className={styles.card}>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>Motion <span className={styles.fieldHint}>{chartMotionOf(settings) === 'smooth'
+                  ? 'zoom eases in, the chart glides after a drag'
+                  : 'the chart moves in steps and stops when you let go'}</span></span>
+                <div className={styles.fieldControls}>
+                  <ChoiceMenu ariaLabel="Zoom and scroll motion" value={chartMotionOf(settings)}
+                    options={CHART_MOTIONS.map(([v, l]) => ({ value: v, label: l }))}
+                    onChange={(v) => setScaleTime('motion', v)} />
+                </div>
+              </div>
+              {[['zoomStrength', 'Zoom strength', 'per wheel turn', zoomStrengthOf(settings), ZOOM_STRENGTH_MIN, ZOOM_STRENGTH_MAX, 25],
+                ...(chartMotionOf(settings) === 'smooth'
+                  ? [['glide', 'Glide', 'coast after a drag', glideOf(settings), GLIDE_MIN, GLIDE_MAX, 25]] : []),
+              ].map(([field, label, hint, v, min, max, step]) => (
+                <div className={styles.field} key={field}>
+                  <span className={styles.fieldLabel}>{label} <span className={styles.fieldHint}>{hint}</span></span>
+                  <div className={styles.hdrRowCtl}>
+                    <input type="range" min={min} max={max} step={step} value={v} aria-label={label}
+                      aria-valuetext={v === 0 ? 'Off' : `${v}%`} className={styles.marginRange}
+                      onChange={(e) => setScaleTime(field, Number(e.target.value))} />
+                    <span className={styles.marginValue}>{v === 0 ? 'Off' : `${v}%`}</span>
+                    <button type="button" className={styles.marginAuto} aria-label={`${label}: back to 100%`}
+                      {...keepsPlace(v !== 100)} onClick={() => setScaleTime(field, null)}>Reset</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
           <section className={styles.section}>
             <div className={styles.sectionLabel}>Margins</div>
             <div className={styles.card}>
@@ -1476,10 +1516,8 @@ function ChartSettingsModal({
                     className={styles.marginRange}
                     onChange={(e) => setScaleTime('rightMargin', Number(e.target.value))} />
                   <span className={styles.marginValue}>{rightMargin == null ? 'Auto' : `${rightMargin} bar${rightMargin === 1 ? '' : 's'}`}</span>
-                  {rightMargin != null && (
-                    <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
-                      onClick={() => setScaleTime('rightMargin', null)}>Auto</button>
-                  )}
+                  <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
+                    {...keepsPlace(rightMargin != null)} onClick={() => setScaleTime('rightMargin', null)}>Auto</button>
                 </div>
               </div>
               {/* Top / bottom margin (TC2000 parity, owner 12-01): percent of the price pane above the highest and below
@@ -1495,10 +1533,8 @@ function ChartSettingsModal({
                       className={styles.marginRange}
                       onChange={(e) => setScaleTime(field, Number(e.target.value))} />
                     <span className={styles.marginValue}>{v == null ? 'Auto' : `${v}%`}</span>
-                    {v != null && (
-                      <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
-                        onClick={() => setScaleTime(field, null)}>Auto</button>
-                    )}
+                    <button type="button" className={styles.marginAuto} title="Back to the chart's own margin"
+                      {...keepsPlace(v != null)} onClick={() => setScaleTime(field, null)}>Auto</button>
                   </div>
                 </div>
               ))}
