@@ -63,7 +63,7 @@ class Api(dict):
         self.asked, self.asof, self.first = [], WED, {}
 
     def get_bytes(self, key):
-        assert key == wm_served.FIRST_KEY
+        assert key == wm_served.ENDS_KEY
         return json.dumps({"asof": self.asof.isoformat(),
                            "first": {**{s: min(d) for s, d in self.items() if d}, **self.first}}).encode()
 
@@ -367,25 +367,32 @@ def test_O2_undo_takes_out_what_the_pass_added_and_only_that(api):
     assert _night(api, "undo")["tickers"] == 0
 
 
-def test_X1_bars_api_states_the_first_day_of_every_stored_daily(api, monkeypatch, caplog):
+def test_X1_bars_api_states_both_ends_of_every_stored_daily(api, monkeypatch, caplog):
     got = {}
     _put("QQQ", _daily(DAYS))
     _put("SNDK", _daily(DAYS[-300:]))
+    _put("ADSE", _daily(DAYS[5:-3]))                     # it ended three sessions ago
 
     def put(key, body, ctype):
-        if key == wm_served.FIRST_KEY and got.get("fail"):
+        if key == wm_served.ENDS_KEY and got.get("fail"):
             raise OSError("no")
         got[key] = body
         return True
-    monkeypatch.setattr(wm_served, "_daily_ends", lambda: [("QQQ", DAYS[-1]), ("SNDK", DAYS[-1])])
+    ends = [("ADSE", DAYS[-4]), ("GONE", DAYS[-9]), ("QQQ", DAYS[-1]), ("SNDK", DAYS[-1])]        # (GONE: no row left)
+    monkeypatch.setattr(wm_served, "_daily_ends", lambda: ends)
     monkeypatch.setattr(ffseed, "wm_recent_splits", lambda asof: frozenset())
     st = wm_served.export(WED, put=put, rest=lambda s: None)
-    assert json.loads(got[wm_served.FIRST_KEY]) == {"asof": WED.isoformat(), "first": {"QQQ": DAYS[0], "SNDK": DAYS[-300]}}
-    assert st["firsts"] == 2 and ds.stated(got.get, WED) == {"QQQ": DAYS[0], "SNDK": DAYS[-300]}
+    first = {"ADSE": DAYS[5], "QQQ": DAYS[0], "SNDK": DAYS[-300]}
+    said = {"asof": WED.isoformat(), "first": first, "last": {"ADSE": DAYS[-4]}}
+    assert json.loads(got[wm_served.ENDS_KEY]) == said and st["daily_ends"] == [3, 1] and ds.stated(got.get, WED) == first
+    # the same for a list of names, whose ends are read one by one
+    got.clear()
+    wm_served.export(WED, names=[s for s, _last in ends], put=put, rest=lambda s: None)
+    assert json.loads(got[wm_served.ENDS_KEY]) == said
     got.clear()
     got["fail"] = True
     st = wm_served.export(WED, put=put, rest=lambda s: None)
-    assert st["firsts"] == 0 and {wm_served.KEY.format(tf=tf) for tf in ("W", "M")} <= set(got)
+    assert st["daily_ends"] == [0, 0] and {wm_served.KEY.format(tf=tf) for tf in ("W", "M")} <= set(got)
 
 
 def test_X2_the_pass_runs_after_the_intraday_hours_and_before_the_packs():

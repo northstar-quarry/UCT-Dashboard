@@ -15,7 +15,7 @@ day; most others are thin names filled over 20 calendar years, or a ticker that 
 store took the older rows later, on a member's ask; nothing carries them here. So the hole can come back with any fill,
 and this pass does not look for a cause: it compares the starts, every night.
 
-WHICH NAMES (`run`). bars-api states the first day of every daily it stores (`wm_served.FIRST_KEY`, each evening).
+WHICH NAMES (`run`). bars-api states the first day of every daily it stores (`wm_served.ENDS_KEY`, each evening).
   * its daily starts before ours: its whole answer is read, once;
   * our copy is short and nothing here proves its start (`short`: the copies packed PARTIAL, which have no weekly and no
     monthly copy either): read once too. 494 of the 523 of 12-29 start on the very day bars-api's answer starts (SNDK,
@@ -118,7 +118,7 @@ def stated(get: Callable[[str], Optional[bytes]], asof: date) -> Optional[Dict[s
     """{ticker: the first day (YYYYMMDD) of the daily bars-api stores}, or None: no statement, or one too old."""
     from api.services import wm_served
     try:
-        j = json.loads(get(wm_served.FIRST_KEY) or b"null")
+        j = json.loads(get(wm_served.ENDS_KEY) or b"null")
         if 0 <= (asof - date.fromisoformat(j["asof"])).days <= STATED_DAYS and j["first"]:
             return {str(k): int(v) for k, v in j["first"].items()}
     except (ValueError, KeyError, TypeError, AttributeError):

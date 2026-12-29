@@ -733,7 +733,7 @@ series' first served bar. The trailer says `whole: true` and lists any other sym
 oldest prices cannot be held exactly beside its newest (huge reverse splits) is packed from where they can, as `partial`.
 (2026-12-30, `FFSEED_DAILY_START` on the worker, off until armed) Fewer rows than asked for says only what THIS store holds:
 368 whole copies of build `20261229T0754Z` started later than the daily `/api/bars` answers. So `ffseed_daily_start.py` holds
-every start against the one bars-api states (`wm-served/daily-first.json`, written each evening) before the packs are read, and
+every start against the one bars-api states (`wm-served/daily-ends.json`, written each evening) before the packs are read, and
 adds the missing days where each one is proven to be bars-api's own row. A copy of up to 600 rows whose start nothing else
 proves is whole when it starts where bars-api's answer does; one found to start later is `partial`, however long it is.
 On the device a whole copy carries `whole` (engine.js), the bar store records its first bar (`wholeFrom`,
