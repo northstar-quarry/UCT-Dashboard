@@ -9,7 +9,7 @@ import { createBarStore as newStore } from './index'
 import { createBarStore as oldStore } from './zzold_index'
 import { createPrefetch as newPf } from './prefetch'
 import { createPrefetch as oldPf } from './zzold_prefetch'
-import { Stream, press, at } from './zzpress.shared'
+import { Stream, press, arrow, at } from './zzpress.shared'
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
 const V = { new: { pool: newPool, createBarStore: newStore, createPrefetch: newPf }, old: { pool: oldPool, createBarStore: oldStore, createPrefetch: oldPf } }
@@ -40,6 +40,21 @@ describe('P1 a roll between the tail\'s answer and the stream\'s first frame', (
         out[`${v}: ${n}`] = g; save()
         expect(g.painted, 'the switch painted').toBeTruthy()
         expect({ wrong: g.painted.wrong, missing: g.painted.missing, wrongFor: g.wrongFor }, JSON.stringify(g)).toEqual({ wrong: [], missing: [], wrongFor: 0 })
+      })
+    }
+  }
+})
+
+describe('P2 the same roll for a row ahead of an arrow key (the path that exists since 11-25)', () => {
+  const R = at(10, 5, 0)
+  for (const v of ['new', 'old']) {
+    for (const [n, o, am] of [['pressed before the vendor\'s minute bar', { ask: 300, press: 500 }, 900], ['connected after it', { ask: 200, press: 800 }, 150]]) {
+      it(`${v}: ${n}`, async () => {
+        Stream.am = am
+        const g = await arrow(V[v], { roll: R, ...o })
+        out[`arrow ${v}: ${n}`] = g; save()
+        expect(g.painted, 'the switch painted').toBeTruthy()
+        expect({ wrong: g.painted.wrong, wrongFor: g.wrongFor }, JSON.stringify(g)).toEqual({ wrong: [], wrongFor: 0 })
       })
     }
   }

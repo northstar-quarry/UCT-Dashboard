@@ -52,12 +52,13 @@ export function makeES(server, stats, o = {}) {
   const r = rng(server.seed ^ 0x55aa)
   return class ES {
     static open = new Set()
+    static ghosts = []
     constructor(url) {
       this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false; this.isOpen = false; this.queue = []; this.last = 0
       const p = new URL(url, 'http://x').searchParams
       const sess = p.get('session') === 'eth' ? '@eth' : ''
       const list = (x) => (p.get(x) || '').split(',').filter(Boolean).map((w) => (w.endsWith(':60') ? w + sess : w))
-      this.sess = sess
+      this.sess = sess; this.at = Date.now()
       this.keys = new Set([...list('bars'), ...list('ahead')])
       this.id = ++stats.opened
       ES.open.add(this)
@@ -101,7 +102,7 @@ export function makeES(server, stats, o = {}) {
       }, at - Date.now())
     }
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
-    close() { if (this.closed) return; this.closed = true; ES.open.delete(this); server.conns.delete(this); clearInterval(this.beat) }
+    close() { if (this.closed) return; this.closed = true; ES.open.delete(this); server.conns.delete(this); clearInterval(this.beat); ES.ghosts.push(Date.now() + r() * (this.url.includes('&ahead=') ? 250 : 1000)) }
     _emit(type, data) { (this.listeners[type] || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
   }
 }
@@ -163,7 +164,7 @@ export class Feed {
 
 /** One page, `ms` long: linked charts, arrow keys, typing, the pointer, hidden charts and rows ahead. Resolves with the faults. */
 export async function run({ vi, pool, seed, ms = 26_000, hasEarly, o = {} }) {
-  const stats = { opened: 0, most: 0, atOnce: {}, failed: 0, died: 0, frames: 0, backwards: 0, olderBucket: 0, gapAsks: 0, claims: [], holes: [], claimChecks: 0, leftover: null, mostRetiring: 0, switches: 0, notCarried: [] }
+  const stats = { opened: 0, most: 0, atOnce: {}, failed: 0, died: 0, frames: 0, backwards: 0, olderBucket: 0, gapAsks: 0, claims: [], holes: [], claimChecks: 0, leftover: null, mostRetiring: 0, switches: 0, notCarried: [], openMs: 0, serverMs: 0, liveMs: 0, ge4Ms: 0, mostServer: 0 }
   const server = new Server(seed, o)
   const ES = makeES(server, stats, o)
   globalThis.EventSource = ES
@@ -224,7 +225,8 @@ export async function run({ vi, pool, seed, ms = 26_000, hasEarly, o = {} }) {
       }
     }
   }
-  const step = async (t) => { let left = t; while (left > 0) { const d = Math.min(40, left); await vi.advanceTimersByTimeAsync(d); left -= d; check() } }
+  const count = (d) => { const now = Date.now(); ES.ghosts = ES.ghosts.filter((x) => x > now); const n = ES.open.size, m = n + ES.ghosts.length; stats.liveMs += d; stats.openMs += d * n; stats.serverMs += d * m; if (n >= 4) stats.ge4Ms += d; if (n > (stats.peak?.n ?? 0)) { const f = (b) => `${b.connected ? 'open' : b.reconnectTimer ? 'backoff' : 'opening'} ${now - (b.es?.at ?? now)}ms [${[...b.pairs].join(' ')}]${b.extra ? ' own' : ''}`; stats.peak = { n, buckets: pool._getBuckets().map(f), retiring: (pool._getRetiring?.() ?? []).map(f) } } stats.mostServer = Math.max(stats.mostServer, m) }
+  const step = async (t) => { let left = t; while (left > 0) { const d = Math.min(40, left); await vi.advanceTimersByTimeAsync(d); left -= d; count(d); check() } }
 
   await show(LIST[0]); await step(600)
   const end = Date.now() + ms

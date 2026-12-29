@@ -148,3 +148,26 @@ export async function press(V, { tf = '1', roll, ask = 250, lat = 60, rtt = 100,
   off?.(); w.store.dispose?.()
   return { atPress, painted, wrongFor, missingFor, lacksFor, askedAt: t0 - roll, streamAt, log }
 }
+
+/** The same for a ROW AHEAD (createNeighborHold): its urgent warm and its ahead pair told at R - ask; the arrow key at R + press. */
+export async function arrow(V, { tf = '1', roll, ask = 300, lat = 60, rtt = 100, press: pressAt = 1300, visitedAgo = 80_000, watch = 3000 }) {
+  const sym = name(), other = name()
+  vi.setSystemTime(roll - visitedAgo)
+  Stream.rtt = rtt
+  const w = boot({ ...V })
+  const key = w.key(sym, tf)
+  w.store.subscribe(w.key(other, tf), () => {}, { session: w.session }); await w.run(600, 20)
+  w.pf.prefetchBars([sym], tf, { urgent: true }); await w.run(300, 20)
+  vi.setSystemTime(roll - ask - 2600); await w.run(2600, 20)
+  const un = w.store.watchLive(key)
+  w.pf.prefetchBars([sym], tf, { urgent: true })
+  await w.run(roll + pressAt - Date.now(), lat)
+  const atPress = { ...faults(w, key, tf), displayable: !!w.pf.peekDisplayable(sym, tf) }
+  const p0 = Date.now()
+  let painted = null, off = null, wrongFor = 0
+  w.pf.prepareForDisplay(sym, tf, {}).then(() => { painted ??= { after: Date.now() - p0, ...faults(w, key, tf) } }, (e) => { painted ??= { after: Date.now() - p0, error: String(e?.message || e) } })
+  await w.run(watch, lat, () => { if (!painted) return; off ??= w.store.subscribe(key, () => {}, { session: w.session }); if (faults(w, key, tf).wrong.length) wrongFor += 10 })
+  const mine = Stream.all.filter((e) => e.url.includes(`${sym}:${tf}`))
+  un?.(); off?.(); w.store.dispose?.()
+  return { atPress, painted, wrongFor, streamAt: mine[0]?.up != null ? mine[0].up - roll : null }
+}
