@@ -253,6 +253,21 @@ def test_G3b_a_pack_shallower_than_the_page_takes_nothing(on, monkeypatch):
     assert out["eth/60"]["result"] == "published", "600 hours fit a pack of depth 600"
 
 
+def test_G3c_an_e_pack_read_in_part_is_taken_whatever_the_one_writer_does(on, monkeypatch):
+    """The regular session of an `e` pack is aligned by nothing once its main pack is served (G17): each record that is in
+    only adds, so the rule for a main pack read in part (O3) is not for it."""
+    from api.services import one_writer as ow
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    assert ow.publish_mode() == "1" and "5" in ow.WRITE_TFS
+    table = _table()
+    door = _door(table)
+    door.script[("BBB", "5")] = [(503, {"x-bars-edge": "tier", "retry-after": "4"}, b'{"bars":[],"warming":true}')]
+    m, packs = _built(table)
+    on(door)
+    rep = sv.eth_step(ASOF, m, packs)["eth/5"]
+    assert rep["result"] == "published" and rep["replaced"] == 2 and rep["kept"] == {"warming": 1}, "a third of it unread"
+
+
 # ---- G4: the judge ------------------------------------------------------------------------------------
 
 def _bars(ts, c=10.0, v=5):
@@ -1848,6 +1863,7 @@ def test_G22_the_confirmations_begin_an_hour_before_the_passes_hour_on_a_trading
         monkeypatch.setenv("FFSEED_SERVED_CONFIRM_LEAD_S", raw)
         assert sv.confirm_lead_s() == lead, raw
         assert sv.confirm_due(worker(THU, 1, 29)) == (ASOF if lead else None), raw
+        assert sv.confirm_due(worker(THU, 1, 31)) == (ASOF if lead else None), "0: the pass begins them, however late it comes"
         if begins:
             assert sv.confirm_due(worker(THU, *begins)) == ASOF, raw
             early = worker(THU, *begins) - timedelta(minutes=1)
@@ -1941,6 +1957,10 @@ def test_G22c_the_pass_finds_them_begun_and_its_build_takes_them_over(on, worker
     timer.fn(*timer.args)
     assert not run.reader.stopped
     run.close()
+    # once a session, also when that run is over, nothing waits and the pass's hour is still to come
+    assert sv._early is None and not run.reading() and sv.confirm_due(worker(THU, 1, 0)) is None
+    monkeypatch.setattr(sv, "_begun_for", None)
+    assert sv.confirm_due(worker(THU, 1, 0)) == ASOF, "that memory alone held them"
     assert timer.cancelled
 
 
@@ -1975,6 +1995,18 @@ def test_G22d_reads_nobody_took_over_end_with_the_quiet_gap_and_the_pass_replace
     assert other is own
     monkeypatch.setenv("FFSEED_SERVED", "dry")
     assert sv.confirm_begin(ASOF) is not own and own.reader.stopped == "closed"
+
+
+def test_G22f_a_run_begun_at_its_own_hour_has_one_timer_once_it_is_parked(on, worker, monkeypatch):
+    _ms, _table_, held, _door_, _made = _confirmable(on, monkeypatch)
+    monkeypatch.setattr(ffseed, "_read_published_manifest", held)
+    run = sv.confirm_tick(worker(THU, 0, 30))
+    first = Timer.made[-1]
+    assert run._park_timer is first and first.started and not first.cancelled
+    assert sv._park(run) is True
+    assert first.cancelled, "the gap's end would end the reads the extended publish still takes"
+    assert run._park_timer is Timer.made[-1] and run._park_timer is not first
+    assert (run._park_timer.interval, run._park_timer.started, run._park_timer.cancelled) == (sv.PARK_S, True, False)
 
 
 def test_G22e_the_clock_is_a_thread_of_its_own_that_looks_once_a_minute_and_never_fails(worker, monkeypatch, caplog):

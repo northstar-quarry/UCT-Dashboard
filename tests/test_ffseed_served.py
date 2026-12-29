@@ -1185,6 +1185,14 @@ def test_C14b_an_older_volume_or_an_intraday_one_still_refuses():
     f = _factory(door, "on")
     _build(table, served=f)
     assert f.runs[0].report["5"]["result"].startswith("REFUSED: 1 of 3 sampled records differ")
+    # ...nor where the answer holds no extended bar, so that the volume is all the record and the answer differ in
+    table, door = _world()
+    rows = door.rows[("AAA", "5")] = _rth(rows)
+    moved = [*rows[:-1], dict(rows[-1], v=rows[-1]["v"] + 1)]
+    door.script[("AAA", "5")] = [_ok(rows), _ok(moved)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert f.runs[0].report["5"]["result"].startswith("REFUSED: 1 of 3 sampled records differ")
     # the rule itself: the record against rows that name other days, or none
     assert sv.asof_volume_moved(tail, [*tail[:-1], dict(tail[-1], v=2223)])
     for raw in ([], tail, tail[:-1], [None, "x"], [*tail[:-1], dict(tail[-1], v="many")], [*tail[:-1], dict(tail[-1], v=None)]):
