@@ -55,7 +55,7 @@ class SnapshotMetric:
 CANDIDATES: tuple[SnapshotMetric, ...] = (
     SnapshotMetric("forward_pe", "Forward P/E", "yfinance", "fundamentals", "pe_fwd",
                    "Screener pe_fwd = yfinance forwardPE via research_ratings."),
-    SnapshotMetric("peg", "PEG", "fmp", "fundamentals", "peg", "FMP priceToEarningsGrowthRatioTTM."),
+    SnapshotMetric("peg", "PEG", "fmp", "fundamentals", "peg", "FMP priceToEarningsDilutedGrowthRatioTTM."),
     SnapshotMetric("eps_next_5y", "EPS Growth Next 5Y (est.)", "finviz", "estimates", "eps_next_5y_growth"),
     SnapshotMetric("eps_next_fy", "EPS Growth Next FY (est.)", "fmp", "estimates", "eps_next_y_growth"),
     SnapshotMetric("analyst_target", "Analyst Price Target", "fmp", "estimates", None,

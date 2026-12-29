@@ -31,9 +31,9 @@ export function createPickStore() {
 // SMALL, in a file both lists have already (one of its own cost 0.7 KB): the switch is read here by itself, and components/chart/listPressSwitch.js, which
 // also knows the server's chart speed kill, is asked again by all that this turns on. (ears that cannot be loaded are no ears: never the error screen)
 const Ears = lazyChunk(() => import('../../../components/chart/rowsAheadDoor').then((m) => m.ears()).catch(() => ({ default: () => null })))
-let asksAhead = null   // (read once per page load: the lists ask at every render)
-const aheadOn = () => { if (asksAhead == null) { try { asksAhead = localStorage.getItem('uct.listPress.trades') === '1' } catch { asksAhead = false } } return asksAhead }
-export const rowsAhead = () => (aheadOn() ? createElement(Suspense, null, createElement(Ears, { name: 'trades' })) : null)
+let aheadOn = false   // (read once per page load: the lists ask at every render)
+try { aheadOn = localStorage.getItem('uct.listPress.trades') === '1' } catch { /* storage refused: off */ }
+export const rowsAhead = () => (aheadOn ? createElement(Suspense, null, createElement(Ears, { name: 'trades' })) : null)
 
 /** `{ store, follows }`: `follows` is whether a chart on the open board takes what is picked. */
 export const BoardChartContext = createContext(null)

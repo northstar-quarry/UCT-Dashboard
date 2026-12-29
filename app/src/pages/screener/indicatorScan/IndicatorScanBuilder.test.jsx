@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import IndicatorScanBuilder from './IndicatorScanBuilder'
@@ -151,6 +152,20 @@ describe('IndicatorScanBuilder: run flow and refusals', () => {
     fireEvent.click(screen.getByRole('button', { name: /Show the 1 misses/ }))
     expect(screen.getByTestId('scan-misses').textContent).toBe('BBB')
     await waitFor(() => expect(document.activeElement && document.activeElement.id).toBe('indicator-scan-results-h'))
+  })
+
+  // ⛔ (2026-12-29) THE DEV BUILD MOUNTS TWICE. The "still on screen" flag was only ever cleared, so under StrictMode
+  // (main.jsx, every local build) it was false from the second mount on: the run was cancelled before its first poll
+  // and the builder showed "Running…" for good. A run under a double mount reaches its results.
+  it('⛔ a run under the dev build\'s double mount is polled and shown, not silently cancelled', async () => {
+    const { fetcher, calls } = fakeServer({ results: [{ results: { AAA: { state: 'hit', value: 72.5, t: '2026-12-11' } } }] })
+    render(<StrictMode><IndicatorScanBuilder indicators={INDICATORS} status="ready" resultSymbols={['AAA']} api={api(fetcher)} /></StrictMode>)
+    pickRsi()
+    fireEvent.change(screen.getByLabelText('Condition 1 value'), { target: { value: '70' } })
+    fireEvent.click(screen.getByTestId('scan-run'))
+    const results = await screen.findByTestId('scan-results')
+    expect(within(results).getByTestId('scan-hits').textContent).toMatch(/AAA/)
+    expect(calls.some((c) => c.method === 'GET' && c.url.startsWith('/api/user-definitions/scans/run/'))).toBe(true)
   })
 
   it('runs two conditions one after another and combines them with AND', async () => {

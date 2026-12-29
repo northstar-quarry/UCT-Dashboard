@@ -13,6 +13,7 @@
 import { useEffect, useState } from 'react'
 import { lazyDeferrable } from '../../../utils/lazyWithRetry'
 import { fetchOnly } from '../../../lib/fetchOnly'
+import { readyChart } from '../../../lib/chartSpeed'
 
 let here = null   // ChartPane, once its code has landed
 let asking = null
@@ -35,22 +36,19 @@ const PlainChartPane = lazyDeferrable(loadChartPane)
 /**
  * ChartPane's own props, and:
  *   standIn   what is shown while its code is on its way
- *   failed    (again, tries) => what is shown when its code cannot be fetched; `again` asks once more, `tries` counts the loads that failed here. None: the
- *             nearest error boundary's. ⛔ Chromium remembers a failed `import()` and refuses the same address without a request (measured:
- *             pages/journal-2-0/lib/lazyChunk.js), and a new address is no way round it here: the built file does not export `default`, its loader maps it.
- *             So from the second failure on, only loading the page again is sure to help: say that
+ *   failed    (again) => what is shown when its code cannot be fetched; `again` asks once more. None: the nearest error boundary's
  *   plain     React's own `lazy`, as it was (a host whose switch is off): give it a <Suspense>
  */
 export default function ReadyChartPane({ plain = false, standIn = null, failed = null, ...props }) {
   const [Pane, setPane] = useState(() => (plain ? PlainChartPane : here))
   const [lost, setLost] = useState(false)
-  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (Pane || lost) return undefined
     let gone = false
-    loadChartPane().then(() => { if (!gone) setPane(() => here) }, () => { if (!gone) { if (failed) { setLost(true); setTries((n) => n + 1) } else setPane(() => PlainChartPane) } })
+    loadChartPane().then(() => { if (!gone) setPane(() => here) }, () => { if (!gone) { if (failed) setLost(true); else setPane(() => PlainChartPane) } })
     return () => { gone = true }
   }, [Pane, lost])   // eslint-disable-line react-hooks/exhaustive-deps -- `failed` is read when the load fails, never a reason to load
   if (Pane) return <Pane {...props} />
-  return lost ? failed(() => setLost(false), tries) : standIn
+  return lost ? failed(() => setLost(false)) : standIn
 }
+readyChart.Pane = ReadyChartPane

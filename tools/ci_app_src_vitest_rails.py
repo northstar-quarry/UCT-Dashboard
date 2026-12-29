@@ -111,6 +111,42 @@ DECLARED: dict[str, tuple[tuple[str, ...], str]] = {
     # app/src file, so any app/src change runs it: the 152nd raw key listener fails that PR.
     "app/src/pages/command/keyListenerCensus.test.js": (("app/src",),
         "the raw key-listener ratchet (TERM-063): every app/src file is a listener site it counts, so any app/src change runs it"),
+    # 2026-12-28: #6711 wrote a `.catch(() => null)`, the census below went red on master, and every PR check was green.
+    # It was on the home list, but the static scan reads its walk of app/src as app/src/testing, so the PR did not select
+    # it. The entries from here on walk app/src the same way: the first seven were on the list and not selected by an
+    # ordinary app/src change, the last seven are not on it (the scan charges them no cross-folder read; the Agent's own
+    # job runs the last one, on the Agent's files only). Not here, on purpose: components/screener/reachable.test.js (all its parking notes expire on
+    # 2026-12-31: it would be red on every PR from the day after), routes/lostDoors.route.test.jsx (red now and then: its
+    # stub answers `{}` and alerts2/alertSounds.js maps it), hub/rule12Paths.test.js (it judges a branch, not the code)
+    # and components/provenance/panelAdoption.measure.test.js (a report: nothing in it fails on product state).
+    "app/src/lib/swallowedFetch.census.test.js": (("app/src",),
+        "the swallowed-failure census (TERM-033): no app/src file may turn a failed read into null with `.catch(() => null)`"),
+    "app/src/lib/presentation/handRolledFormatters.census.test.js": (("app/src",),
+        "the hand-written formatter ratchet (TERM-066): numbers and dates are written by presentationPrimitives.js, app/src-wide"),
+    "app/src/components/provenance/panelAdoption.ratchet.test.js": (("app/src",),
+        "the provenance ratchet: a panel that shows its source and age keeps doing so, and a new result surface has a receipt"),
+    "app/src/utils/jsonFetcher.test.js": (("app/src",),
+        "the unchecked-JSON scan: no product file reads the body of an answer (a 402 is JSON too) without looking at its status"),
+    "app/src/pages/dashboard/doors.route.test.jsx": (("app/src",),
+        "the dashboard's doors lead to real routes: it tells a page from the 404 by two markers one module each may write, app/src-wide"),
+    "app/src/pages/screener/sharedScreen.route.test.jsx": (("app/src",),
+        "a shared screen's link draws the screen: one module only may write the marker it looks for, app/src-wide"),
+    "app/src/lab/__tests__/shippedLab.test.js": (("app/src",),
+        "the controls of shippedLab.js, which tells workbench code from shipped code by app/src's imports for the scans that use it"),
+    "app/src/noRegexLookbehind.test.js": (("app/src",),
+        "no regular expression with a lookbehind in any app/src product file: on iOS 16.0 to 16.3 it is an error screen"),
+    "app/src/innerHtmlIdentity.test.js": (("app/src",),
+        "no inline `dangerouslySetInnerHTML={{...}}` in app/src: React 19 writes the node again at every render"),
+    "app/src/hooks/pollingSites.rail.test.js": (("app/src",),
+        "the polling rail: no new bare useSWR with a refreshInterval in app/src outside the list, so phones keep their slower polls"),
+    "app/src/lib/panelContract.rail.test.js": (("app/src",),
+        "the panel contract (TERM-024): EventSource and WebSocket are opened by the pool's modules only, app/src-wide"),
+    "app/src/lib/presentation/dataGrid/dataGridSeed.rail.test.js": (("app/src",),
+        "the grid ratchet (TERM-065): a new sortable grid uses the DataGrid seed; one written by hand in app/src fails by name"),
+    "app/src/components/provenance/freshnessAge.test.js": (("app/src",),
+        "when a value must show its age (TERM-006): the limits live in one module, and no other in app/src states its own"),
+    "app/src/agent/agentProtectedLayouts.test.js": (("app/src",),
+        "protected layouts: the Agent alone imports the guard, looked for in all of app/src, so a member's own edits never meet it"),
 }
 
 #: A PR that changes one of these runs every listed reader: each can change how all of them run.

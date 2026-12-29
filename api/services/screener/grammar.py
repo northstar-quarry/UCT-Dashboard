@@ -119,7 +119,7 @@ def tokenize(text: str) -> list[Tok]:
 
 
 def _field_names() -> dict[str, str]:
-    return {k.lower(): k for k in filters.FILTERS}
+    return {k.lower(): k for k in (*filters.FILTERS, *filters.worked_out())}
 
 
 def _resolve_field(tok: Tok) -> str:
@@ -141,9 +141,9 @@ def _number(tok: Tok, key: str) -> float:
         pct, t = True, t[:-1]
     elif t[-1].lower() in SUFFIX:
         mult, t = SUFFIX[t[-1].lower()], t[:-1]
-    if pct and filters.FILTERS[key].get("unit") != "%":
+    if pct and filters.field(key).get("unit") != "%":
         raise GrammarError(
-            f"'{tok.text}' uses %, but {filters.FILTERS[key]['label']} is not a "
+            f"'{tok.text}' uses %, but {filters.field(key)['label']} is not a "
             "percentage field")
     v = float(t) * mult
     return int(v) if v.is_integer() and abs(v) < 1e15 else v
@@ -283,10 +283,12 @@ class _Parser:
             return {"n": _plain_number(t)}
         if t.kind == "word" and t.text.lower() not in KEYWORDS:
             key = _resolve_field(t)
-            if filters.FILTERS[key]["type"] != "range":
+            if filters.field(key)["type"] != "range":
                 raise GrammarError(
-                    f"{filters.FILTERS[key]['label']} is not a number, so it "
+                    f"{filters.field(key)['label']} is not a number, so it "
                     "cannot be used in arithmetic")
+            if key not in filters.FILTERS:              # worked out from the rows as they are now (`filters.worked_out`)
+                raise GrammarError(f"{filters.field(key)['label']} cannot be used in arithmetic")
             return {"f": key}
         raise GrammarError(f"expected a number or a field at position {t.pos + 1}")
 
@@ -318,7 +320,7 @@ class _Parser:
         if ft.text.lower() in KEYWORDS:
             raise GrammarError(f"expected a field name at position {ft.pos + 1}, found '{ft.text}'")
         key = _resolve_field(ft)
-        ftype = filters.FILTERS[key]["type"]
+        ftype = filters.field(key)["type"]
         # not in [..]
         if self.word("not") and self.word("in", 1):
             self.i += 2
@@ -345,14 +347,14 @@ class _Parser:
                 self._is_arith(1) or (nxt.kind == "punct" and nxt.text == "(")):
             if ftype != "range":
                 raise GrammarError(
-                    f"{filters.FILTERS[key]['label']} is not a number, so it "
+                    f"{filters.field(key)['label']} is not a number, so it "
                     "cannot be compared with arithmetic")
             self.i -= 1                     # re-read the comparison operator
             return self._arith_comparison(lhs={"f": key})
         rhs = self.take()
         if rhs.kind == "word" and rhs.text.lower() in ("true", "false", "yes", "no"):
             if ftype != "bool":
-                raise GrammarError(f"{filters.FILTERS[key]['label']} is not a yes/no field")
+                raise GrammarError(f"{filters.field(key)['label']} is not a yes/no field")
             if op not in ("eq", "ne"):
                 raise GrammarError("a yes/no field takes = or !=")
             truth = rhs.text.lower() in ("true", "yes")
@@ -365,18 +367,18 @@ class _Parser:
                 raise GrammarError("two fields can be compared with > >= < <= only")
             if other not in filters.comparable_keys() or key not in filters.comparable_keys():
                 raise GrammarError(
-                    f"{filters.FILTERS[key]['label']} and {filters.FILTERS[other]['label']} "
+                    f"{filters.field(key)['label']} and {filters.field(other)['label']} "
                     "cannot be compared")
             return {"key": key, "op": COL_OP[op], "other": other}
         if rhs.kind == "str":
             if ftype != "enum":
-                raise GrammarError(f"{filters.FILTERS[key]['label']} takes a number, not text")
+                raise GrammarError(f"{filters.field(key)['label']} takes a number, not text")
             leaf = {"key": key, "op": "in", "values": [rhs.text[1:-1]]}
             return {"not": leaf} if op == "ne" else leaf
         if rhs.kind != "num":
             raise GrammarError(f"expected a value at position {rhs.pos + 1}")
         if ftype != "range":
-            raise GrammarError(f"{filters.FILTERS[key]['label']} does not take a number")
+            raise GrammarError(f"{filters.field(key)['label']} does not take a number")
         v = _number(rhs, key)
         if op == "ne":
             return {"not": {"key": key, "op": "eq", "value": v}}
@@ -542,7 +544,7 @@ def _fmt(v, unit):
 
 def _explain_expr(e, top=True) -> str:
     if "f" in e:
-        return filters.FILTERS.get(e["f"], {"label": e["f"]})["label"]
+        return (filters.field(e["f"]) or {"label": e["f"]})["label"]
     if "n" in e:
         return _fmt(e["n"], None)
     body = f"{_explain_expr(e['a'], False)} {e['o']} {_explain_expr(e['b'], False)}"
@@ -557,10 +559,10 @@ def explain_leaf(leaf: dict) -> str:
     if leaf.get("key") == ARITH_KEY:
         return (f"{_explain_expr(leaf['lhs'])} {_CMP_WORDS[leaf['op']]} "
                 f"{_explain_expr(leaf['rhs'])}")
-    f = filters.FILTERS.get(leaf["key"], {"label": leaf["key"], "unit": None})
+    f = filters.field(leaf["key"]) or {"label": leaf["key"], "unit": None}
     label, unit, op = f["label"], f.get("unit"), leaf["op"]
     if op in filters.COL_OPS:
-        other = filters.FILTERS.get(leaf["other"], {"label": leaf["other"]})["label"]
+        other = (filters.field(leaf["other"]) or {"label": leaf["other"]})["label"]
         return f"{label} {_OP_WORDS[op]} {other}"
     if op == "between":
         return f"{label} is between {_fmt(leaf['min'], unit)} and {_fmt(leaf['max'], unit)}"
@@ -614,5 +616,5 @@ def describe() -> dict:
                               "$ticker / @group / #list scope prefixes"]}),
         "max_criteria": 25,
         "fields": [{"key": k, "label": f["label"], "type": f["type"], "unit": f.get("unit")}
-                   for k, f in filters.FILTERS.items()],
+                   for k, f in {**filters.FILTERS, **filters.worked_out()}.items()],
     }

@@ -11,7 +11,8 @@
 //      the old chart to the whole new one and are never anything else (red without the note)
 //   L5 another date, or another timeframe, 150 ms after the press: the 200 ms start again (red without the key); another ticker: no
 //      note of the press before it
-// L3 to L5 step the page's timers by hand (the wall clock and the store's own work stay real), so a slow machine cannot move them.
+//   L6 a timeframe press with NO date, held past 200 ms: no note (red with the note on any hold; review of #6681)
+// L3 to L6 step the page's timers by hand (the wall clock and the store's own work stay real), so a slow machine cannot move them.
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -42,12 +43,12 @@ const TODAY = ['2026-11-11', '2026-11-12', '2026-11-13'].flatMap(session)
 const THEN = ['2013-06-25', '2013-06-26', '2013-06-27', '2013-06-28'].flatMap(session)
 const note = () => document.querySelector('[data-view-date-loading]')
 const drawn = () => [...S.live.values()].filter((x) => x.kind === 'candle' && x.chart === S.chart).at(-1)?.s.data() || []
-let M, windowAnswer, windowMs, asked
+let M, windowAnswer, windowMs, asked, silentTf
 
 async function chart() {
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   localStorage.clear()
-  windowMs = 60; asked = []
+  windowMs = 60; asked = []; silentTf = null
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
   vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
   vi.stubGlobal('fetch', vi.fn(async (url) => {
@@ -58,6 +59,7 @@ async function chart() {
       await new Promise((r) => setTimeout(r, windowMs))
       return windowAnswer(reply)
     }
+    if (silentTf && u.includes('/api/bars/SNGX?') && u.includes(`tf=${silentTf}`)) { asked.push(u); return new Promise(() => {}) }   // (L6: never answered)
     if (/\/api\/bars\/SNGX\?tf=1(&|$)/.test(u)) return reply(200, { ticker: 'SNGX', tf: '1', bars: TODAY, newest_bar_is_forming: false })
     return reply(200, {})
   }))
@@ -193,5 +195,22 @@ describe('a date whose bars are still coming', () => {
     await h.to(350)
     w.stop()
     expect(w.seen).toEqual(text ? [text] : [])
+  }, 60_000)
+
+  it('L6 a timeframe press with no date, held past 200 ms: the old chart stays and no note is ever there', async () => {
+    windowAnswer = ROWS
+    const c = await chart()
+    const before = drawn().length
+    const h = handTimers(); silentTf = '5'
+    const w = watchNotes()
+    await c.go({ tf: '5', anchorDate: null, anchorWidth: null, onAnchorRelease: undefined })
+    expect(await h.until(() => asked.length > 0), 'NON-VACUITY: the 5m bars are asked for').toBe(true)
+    await h.to(1000)
+    expect(drawn().length, 'NON-VACUITY: held: the old chart is still whole').toBe(before)
+    expect(document.body.textContent, 'NON-VACUITY: held: with no hold the loading cover comes at 150 ms').not.toContain('Loading SNGX')
+    await h.to(1400)
+    expect(document.body.textContent, 'the hold had its loading cover at 1.2 s').toContain('Loading SNGX')
+    w.stop()
+    expect(w.seen).toEqual([])
   }, 60_000)
 })

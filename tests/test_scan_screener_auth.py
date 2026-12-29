@@ -100,7 +100,9 @@ ROOT = Path(__file__).resolve().parents[1]
 #: including verbatim source quotes.
 EXPECTED_SCANS_ROUTES = 17  # +1 2026-11-22: GET /api/scans/ipo-lockups (IPO LOCKUP), paid with the same
 #   `require_paid` as every other scan route (checked by the walk below, UNGATED == 0 on scans).
-EXPECTED_SCREENER_ROUTES = 37  # +1 2026-12-23: POST /api/screener/days (a screen's matches on each past
+EXPECTED_SCREENER_ROUTES = 38  # +1 2026-12-28: GET /api/screener/on-lists (which ready-made lists each stock is
+#                              # on, the "Also on" line; #6739 added it without moving this pin), PAID like /scan.
+#                              # +1 2026-12-23: POST /api/screener/days (a screen's matches on each past
 #                              # session), PAID like /asof.
 #                              # +1 2026-12-23: POST /api/screener/analyze (a board's analysis widgets: groups,
 #                              # spread, two lists compared). PAID like /scan, user id from the dependency.
@@ -412,6 +414,8 @@ def stub_services(monkeypatch):
                         lambda tickers, columns, user=None:
                         {t: {"row": {"ticker": t}, "stale": False} for t in tickers})
     monkeypatch.setattr(scr_db, "status", lambda: dict(sentinel))
+    from api.services.screener import on_lists
+    monkeypatch.setattr(on_lists, "answer", lambda user: dict(sentinel))
     # A past day is read from the history files, which a test machine does not have.
     from api.services.screener import match_days
     monkeypatch.setattr(match_days, "answer", lambda spec, days: dict(sentinel))

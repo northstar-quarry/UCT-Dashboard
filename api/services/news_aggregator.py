@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -127,13 +128,13 @@ def _display_time_from_dt(dt) -> str:
     if dt is None:
         return ""
     try:
-        ET_zone = timezone(timedelta(hours=-5))
+        ET_zone = ZoneInfo("America/New_York")
         dt_et = dt.astimezone(ET_zone)
         return dt_et.strftime("%-I:%M %p ET").replace("AM", "AM").replace("PM", "PM")
     except Exception:
         try:
             # Windows doesn't support %-I, use %I and strip leading zero
-            ET_zone = timezone(timedelta(hours=-5))
+            ET_zone = ZoneInfo("America/New_York")
             dt_et = dt.astimezone(ET_zone)
             return dt_et.strftime("%I:%M %p ET").lstrip("0")
         except Exception:

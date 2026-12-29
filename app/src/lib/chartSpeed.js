@@ -61,6 +61,11 @@ export function cookieDeviceStoreKill(jar) {
 /** Does this cookie string carry the device store's own kill (either value)? Pure. */
 export function cookieKillsDeviceStore(jar) { return cookieDeviceStoreKill(jar) !== null }
 
+/** `Pane`: the chart a page can draw without React's hold (components/chart/pane/ReadyChartPane.jsx puts itself here), once something on this page load has
+ *  brought it in; null until then. For a page that must not bring it in itself (pages/journal-2-0/components/TradeChart.jsx says why). In this file because
+ *  the ticker popup and those pages both have it already: a file of its own would be one more in the Journal's first load. */
+export const readyChart = { Pane: null }
+
 let _killed = null          // this page load's chart-speed kill (null: not read yet)
 let _deviceKill = null      // ...and its device kill: 'off' | 'purge' | null (read with it)
 

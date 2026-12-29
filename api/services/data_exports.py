@@ -52,6 +52,8 @@ SCREENER_PAGE = 500
 #: request cannot hold a 60k-row workbook in memory on the web pod.
 BARS_MAX = 20000
 FORMATS = ("csv", "xlsx")
+#: A column's name in a file; no name on the page is near it.
+HEAD_MAX = 80
 
 CAP_SENTENCE = ("You've reached today's export limit ({cap} files). "
                 "It resets at midnight ET.")
@@ -121,10 +123,21 @@ def safe_cell(v: Any) -> Any:
     return s
 
 
-def to_csv(columns: Sequence[str], rows: Iterable[dict]) -> bytes:
+def heads(columns: Sequence[str], words: Any = None) -> list[str]:
+    """The file's first row: what the page calls each column (`words`, sent by the page).
+    A column it sent no word for keeps its own name."""
+    said = words if isinstance(words, dict) else {}
+    out = []
+    for c in columns:
+        w = said.get(c)
+        out.append((" ".join(w.split())[:HEAD_MAX] if isinstance(w, str) else "") or c)
+    return out
+
+
+def to_csv(columns: Sequence[str], rows: Iterable[dict], head: Sequence[str] | None = None) -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\r\n")
-    w.writerow([safe_cell(c) for c in columns])
+    w.writerow([safe_cell(c) for c in head or columns])
     for r in rows:
         w.writerow([safe_cell(r.get(c)) for c in columns])
     # BOM so Excel opens UTF-8 (ticker names, publisher names) correctly.
@@ -143,27 +156,61 @@ def _col_letter(i: int) -> str:
 _XML_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
-def _xlsx_cell(ref: str, v: Any) -> str:
-    v = safe_cell(v)
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        if v != v or v in (float("inf"), float("-inf")):  # NaN / inf: no number
-            return f'<c r="{ref}"/>'
-        return f'<c r="{ref}"><v>{v!r}</v></c>' if isinstance(v, float) else f'<c r="{ref}"><v>{v}</v></c>'
+def _number(v: Any) -> bool:
+    """A number a cell can hold: no yes/no, no NaN, no infinity."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
+
+
+def _xlsx_cell(ref: str, v: Any, look: int = 0) -> str:
+    v, s = safe_cell(v), f' s="{look}"' if look else ""
+    if isinstance(v, (int, float)):
+        return f'<c r="{ref}"{s}><v>{v!r}</v></c>' if _number(v) else f'<c r="{ref}"/>'
     if v == "":
         return f'<c r="{ref}"/>'
     text = escape(_XML_BAD.sub("", str(v)))
-    return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
+    return f'<c r="{ref}"{s} t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
 
 
-def to_xlsx(columns: Sequence[str], rows: Iterable[dict], sheet: str = "Export") -> bytes:
+#: The looks a cell can have, by their place in `cellXfs`: as it comes, the first row (bold), a large number (1,234,567).
+HEADING, LARGE = 1, 2
+_STYLES = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+           '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+           '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+           '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+           '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+           '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+           '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+           '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+           '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+           '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+
+
+def _column_look(vals: list) -> tuple[int, int]:
+    """(look, width in characters) of a column, from its heading and its cells. Without a width a
+    spreadsheet cuts "Volume vs usual by now" after eight letters. A column of nothing but large
+    numbers (a market value, a day's dollars) is written with separators."""
+    cells = [safe_cell(v) for v in vals[1:]]
+    nums = [v for v in cells if _number(v)]
+    large = bool(nums) and min(abs(v) for v in nums) >= 10_000
+    text = [f"{v:,.0f}" if large else str(v)[:12] for v in nums] + [v for v in cells if isinstance(v, str)]
+    widest = max([len(str(vals[0])) * 1.1, *map(len, text)])  # the first row is bold
+    return (LARGE if large else 0), round(min(48, max(8, widest)) + 2)
+
+
+def to_xlsx(columns: Sequence[str], rows: Iterable[dict], sheet: str = "Export",
+            head: Sequence[str] | None = None) -> bytes:
     lines = []
-    all_rows = [list(columns)] + [[r.get(c) for c in columns] for r in rows]
+    all_rows = [list(head or columns)] + [[r.get(c) for c in columns] for r in rows]
+    looks = [_column_look([vals[ci] for vals in all_rows]) for ci in range(len(columns))]
     for ri, vals in enumerate(all_rows, start=1):
-        cells = "".join(_xlsx_cell(f"{_col_letter(ci)}{ri}", v) for ci, v in enumerate(vals))
+        cells = "".join(_xlsx_cell(f"{_col_letter(ci)}{ri}", v, HEADING if ri == 1 else looks[ci][0]) for ci, v in enumerate(vals))
         lines.append(f'<row r="{ri}">{cells}</row>')
+    widths = "".join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>' for i, (_, w) in enumerate(looks, start=1))
     sheet_xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                  '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                 f'<sheetData>{"".join(lines)}</sheetData></worksheet>')
+                 # the first row stays in view
+                 '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+                 f'{f"<cols>{widths}</cols>" if widths else ""}<sheetData>{"".join(lines)}</sheetData></worksheet>')
     name = escape(re.sub(r"[\[\]:*?/\\]", "", sheet)[:31] or "Export")
     files = {
         "[Content_Types].xml": (
@@ -173,6 +220,7 @@ def to_xlsx(columns: Sequence[str], rows: Iterable[dict], sheet: str = "Export")
             '<Default Extension="xml" ContentType="application/xml"/>'
             '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
             '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
             '</Types>'),
         "_rels/.rels": (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -188,7 +236,9 @@ def to_xlsx(columns: Sequence[str], rows: Iterable[dict], sheet: str = "Export")
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
             '</Relationships>'),
+        "xl/styles.xml": _STYLES,
         "xl/worksheets/sheet1.xml": sheet_xml,
     }
     out = io.BytesIO()
@@ -202,10 +252,11 @@ MEDIA = {"csv": "text/csv; charset=utf-8",
          "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
-def render(fmt: str, columns: Sequence[str], rows: list[dict], sheet: str) -> bytes:
+def render(fmt: str, columns: Sequence[str], rows: list[dict], sheet: str,
+           head: Sequence[str] | None = None) -> bytes:
     if fmt == "xlsx":
-        return to_xlsx(columns, rows, sheet)
-    return to_csv(columns, rows)
+        return to_xlsx(columns, rows, sheet, head)
+    return to_csv(columns, rows, head)
 
 
 def filename(stem: str, fmt: str) -> str:
@@ -225,11 +276,24 @@ def _columns_of(rows: list[dict], preferred: Sequence[str] = ()) -> list[str]:
 
 # ── builders: each reads the page's own function, nothing else ──────────────
 
+def _codes(columns: Sequence[str]) -> dict[str, dict]:
+    """{column: {stored code: its words}} for the columns that hold one ("pullback_21": "Pullback to
+    the 21-day"), off the filter list the page reads the words from."""
+    from api.services.screener.filters import FILTERS
+    out: dict[str, dict] = {}
+    for f in FILTERS.values():
+        if f.get("type") == "enum" and f.get("column") in columns:
+            words = {p["value"]: p["label"] for p in f.get("presets") or () if p.get("op") == "eq" and p.get("value")}
+            out.update({f["column"]: words} if words else {})
+    return out
+
+
 def screener_rows(spec: dict, user_id, user) -> tuple[list[str], list[dict], str]:
     """Every row the member's screen matches, up to the page's own 5,000 ceiling,
     in the columns the screen displays."""
     from api.services.screener import query as scr_query
     spec = dict(spec or {})
+    asked = spec.get("columns")
     rows: list[dict] = []
     columns: list[str] = []
     snapshot = ""
@@ -247,6 +311,13 @@ def screener_rows(spec: dict, user_id, user) -> tuple[list[str], list[dict], str
         page += 1
     rows = rows[:SCREENER_MAX_ROWS]
     columns = columns or _columns_of(rows, ("ticker",))
+    if isinstance(asked, list) and asked:
+        # What a list is ordered by comes with its rows for the page's own use ("UCT RS
+        # Leaders": the score behind the rating). The file has the columns on the page.
+        columns = [c for c in columns if c in asked] or columns
+    codes = _codes(columns)
+    # copies: the rows are the page's own answer, kept for the next one who asks
+    rows = [{**r, **{c: w[r[c]] for c, w in codes.items() if r.get(c) in w}} for r in rows] if codes else rows
     return columns, rows, f"screen_{snapshot or 'snapshot'}"
 
 

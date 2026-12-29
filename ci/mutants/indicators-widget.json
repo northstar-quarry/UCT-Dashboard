@@ -168,8 +168,8 @@
       "id": "IW-19",
       "mutant": "the widget never hands its saved list on, so it follows nothing",
       "file": "app/src/pages/charts/widgets/IndicatorsWidget.jsx",
-      "from": "  useIndicatorColumnsFollow(definitionsSignature(useUserDefinitions().rows))",
-      "to": "  useIndicatorColumnsFollow(definitionsSignature([]))",
+      "from": "  const signature = definitionsSignature(useUserDefinitions().rows)",
+      "to": "  const signature = definitionsSignature([])",
       "rail": "cd app && npx vitest run src/pages/charts/widgets/IndicatorsWidget.test.jsx --maxWorkers=2",
       "expectRed": "is handed on"
     }

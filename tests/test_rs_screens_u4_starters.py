@@ -48,6 +48,8 @@ TODAY_RS = ("starter_rs_new_high", "starter_rs_nh_before_price", "starter_rs_nh_
             "starter_rs_mansfield_positive", "starter_rs_leaders_equal_weight",
             "starter_rs_exit_warning_5", "starter_rs_quicksand_5")
 NEW_KEYS = ("controls", "row", "empty", "hidden")
+#: Strongest groups today (2026-12-28) says so itself when no group is rising together.
+OWN_WORDS = "starter_strongest_groups"
 FLOOR = [{"key": "price", "op": "gte", "min": 10},
          {"key": "dollar_vol_30d", "op": "gte", "min": 20000000}]
 STOCKS = {"key": "security_type", "op": "not_in", "values": ["ETF"]}
@@ -100,8 +102,9 @@ def _five():
 def test_flag_off_the_rs_starters_are_todays_nine_with_none_of_the_new_keys(off):
     assert [s["id"] for s in ss.rs_starters()] == list(TODAY_RS)
     for s in ss.starters():
-        assert not (set(NEW_KEYS) & set(s)), (s["id"], sorted(set(NEW_KEYS) & set(s)))
-        assert "then" not in (s["spec"].get("sort") or {}), s["id"]
+        assert not (set(NEW_KEYS) & set(s)) or (s["id"] == OWN_WORDS and set(NEW_KEYS) & set(s) == {"empty"}), (s["id"], sorted(set(NEW_KEYS) & set(s)))
+        # "On several lists" (2026-12-28) has a second order of its own: the most lists, then the strongest
+        assert "then" not in (s["spec"].get("sort") or {}) or s["id"] == "starter_on_several_lists", s["id"]
         assert s["spec"].get("view") not in F.RS_SCREENS_VIEWS, s["id"]
     by = _by_id()
     assert "starter_rs_top_rating" not in by and "starter_rs_leaders" not in by
@@ -838,7 +841,7 @@ def test_the_saved_screens_route_serves_the_whole_shape_when_on(on, monkeypatch)
     assert by["starter_rs_new_high"]["row"]["place"] is None, "a null place is sent, not dropped"
     # every other starter is served without any of the new keys
     for sid, s in by.items():
-        if sid not in FIVE and sid not in HIDDEN:
+        if sid not in FIVE and sid not in HIDDEN and sid != OWN_WORDS:
             assert not (set(NEW_KEYS) & set(s)), sid
 
 
@@ -846,7 +849,7 @@ def test_the_saved_screens_route_serves_todays_shape_when_off(off, monkeypatch):
     r = _client(monkeypatch).get("/api/screener/saved-screens")
     assert r.status_code == 200
     starters = r.json()["starters"]
-    assert all(not (set(NEW_KEYS) & set(s)) for s in starters)
+    assert all(not (set(NEW_KEYS) & set(s)) for s in starters if s["id"] != OWN_WORDS)
     assert [s["id"] for s in starters if s["id"].startswith("starter_rs_")] == list(TODAY_RS)
 
 

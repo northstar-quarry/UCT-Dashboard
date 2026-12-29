@@ -2295,6 +2295,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   let computeMemo = new Map()
   /** instanceId → what a JavaScript indicator is computed with (`scriptRuns`, below). */
   const scriptRunCtx = new Map()
+  /** ⭐ (2026-12-29) instanceId → what the last pass said of that run: `{source, pending, stop}` (`scriptRuns`' `said`). */
+  const scriptRunSaid = new Map()
   // ⭐ (engine 86) instance -> the picture it last drew (`{registry, def, sig, pic}`), see `hadPicture` below
   let drawnPictures = new Map()
 
@@ -2535,6 +2537,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     clearStrategyRecords()
     computeMemo = new Map()
     scriptRunCtx.clear()
+    scriptRunSaid.clear()
     drawnPictures = new Map()
     pointMemo = new Map()
     preparedCols = new Map()
@@ -3138,6 +3141,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             ...(ctx.hostOffMain === true ? { hostOffMain: true } : {}) })
       if (def.compute && def.compute.kind === 'script') {
         scriptRunCtx.set(inst.instanceId, { instanceId: inst.instanceId, defId: def.id, source: def.compute.source, registry, bars: calcBars, inputs: inst.inputs, ctx: instanceCtx })
+        scriptRunSaid.delete(inst.instanceId)          // (2026-12-29) this pass answers for it below, or nothing does
       }
       const memo = computeMemo.get(inst.instanceId)
       // ⭐ (engine 86) the picture this instance draws: the chart's symbol and the timeframe it computes on, with its
@@ -3191,6 +3195,13 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         }
       }
       runCols.set(inst.instanceId, cols)
+      // ⭐ (2026-12-29) WHAT THIS PASS SAYS OF A JAVASCRIPT INDICATOR'S RUN, kept beside what it is computed with: still
+      // in the worker, or stopped and why (the strip's own sentence, `runtimeRunStopOf`). A reader beside the chart (the
+      // Code tab) asks it, so "It is drawn on your chart now" is never said over a pane this chart left empty.
+      if (scriptRunCtx.has(inst.instanceId)) {
+        scriptRunSaid.set(inst.instanceId, { source: def.compute.source, pending: !!runtimeRunPendingOf(def, cols),
+          stop: runtimeRunStopOf(def, cols) || null })
+      }
       clockSeen.add(inst.instanceId)
       // ⭐⭐ U-DAILY — the daily bars were behind the chart (it shows a day they do not know has finished): refreshed by
       // the same answer a calculated frame gets (`ctx.onFrameStale`, below)
@@ -3285,6 +3296,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
     for (const id of computeMemo.keys()) if (!computedIds.has(id)) computeMemo.delete(id)
     for (const id of scriptRunCtx.keys()) if (!computedIds.has(id)) scriptRunCtx.delete(id)
+    for (const gone of [...scriptRunSaid.keys()]) if (!scriptRunCtx.has(gone)) scriptRunSaid.delete(gone)
     // ⭐ NEIGHBOR FRAMES (diagnostics): a pass over new bars found them prepared, or did not
     if (nf && nfMisses) {
       const was = preparedCols.has(bars)
@@ -4387,8 +4399,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   /** ⭐⭐ (2026-12-27) Every JavaScript indicator this chart computes right now, as it is computed: `{instanceId, defId,
    *  source, registry, bars, inputs, ctx}` where `ctx()` builds the context of its last compute (the chart's reads
-   *  included). For a reader beside the chart that runs the same program on the same supplies; it computes nothing. */
-  function scriptRuns() { return [...scriptRunCtx.values()] }
+   *  included). For a reader beside the chart that runs the same program on the same supplies; it computes nothing.
+   *  ⭐ (2026-12-29) `said`: what the last pass said of that run, `{source, pending, stop: {guard, sentence} | null}`,
+   *  or null where no pass has answered for it yet. */
+  function scriptRuns() { return [...scriptRunCtx.values()].map((r) => ({ ...r, said: scriptRunSaid.get(r.instanceId) || null })) }
 
   /** ⭐⭐ (2026-12-12) instanceId → the invisible series of an indicator that has drawings in a pane and no series there
    *  (`drawingAnchor.js`): `{series, times, shown, guides, range}`. Kept apart from `bindings()`: it has no value for a legend,

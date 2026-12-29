@@ -1227,16 +1227,17 @@ function StudioBody({
       const live = js.runs && js.definition && t === standInEntry && !state.working
       const beside = js.runs && js.definition && js.companion === true && t === newestJs && (!!state.working || besideScript)
       const added = beside && besideAdded === js.definition
+      const liveLine = scriptEdit ? 'It is drawn on your chart now. Nothing is saved until you save it.'
+        : tookBench ? TOOK_PLACE_NOTE : 'It is drawn on your chart now. Nothing is added until you say so.'
       return (
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}{more}
           {d.changed && <p className={styles.replyNote} data-testid="create-indicator-what-changed">{d.changed}</p>}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
-          <p className={styles.replyNote}>{js.runs ? (live ? (scriptEdit
-            ? 'It is drawn on your chart now. Nothing is saved until you save it.'
-            : tookBench ? TOOK_PLACE_NOTE
-              : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
-          {live && typeof js.source === 'string' && <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} />}
+          {/* (2026-12-29) the live card's "drawn" line is said by the asker of the chart, which knows whether it is true */}
+          {live && typeof js.source === 'string'
+            ? <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} line={liveLine} />
+            : <p className={styles.replyNote}>{js.runs ? (live ? liveLine : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>}
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (

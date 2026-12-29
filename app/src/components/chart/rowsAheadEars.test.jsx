@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 const st = vi.hoisted(() => ({ code: 0, asked: [], ears: 0, noEars: false, killed: false, on: true }))
 const off = () => { localStorage.clear(); st.on = false }   // (the switch not touched)
 vi.mock('../../lib/chartSpeed', async orig => ({ ...(await orig()), chartSpeedKilled: () => st.killed }))
+vi.mock('../TickerPopup', () => ({ default: () => null }))   // (there for the build's sake alone: see the import)
 vi.mock('../../utils/barsWarm', async orig => ({ ...(await orig()), prefetchBarOnIntent: (sym, tf) => { st.asked.push(`${sym} ${tf}`) } }))
 const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
 const mouse = on => Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: q => ({ matches: on && /hover: hover/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) })

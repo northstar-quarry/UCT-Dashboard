@@ -34,6 +34,7 @@ const BAR_BASE = Object.freeze([
   ['set', '(name, value)', 'value', 'name a series so the helpers and bar.past can read its history'],
   ['past', '(source, k = 1)', 'number | null', 'the value of a series k bars ago'],
   ['data', '(id)', 'number | null', 'a UCT data read on this bar; the id must be listed in data'],
+  ['use', '(name)', 'number | null', "one of your saved indicators on this bar; list its name in uses: ['My indicator']"],
   ['symbol', "(ticker, src = 'close', tf)", 'number | null', "another symbol's value on this bar; list the ticker in symbols"],
   ['tf', "(code, src = 'close', k = 0)", 'number | null', 'this symbol on the last closed period of a higher timeframe; list the code in timeframes'],
   ['tfTa', '(code, name, src, len)', 'number | null', 'a helper computed on a higher timeframe: bar.tfTa(\'D\', \'atr\', 14)'],

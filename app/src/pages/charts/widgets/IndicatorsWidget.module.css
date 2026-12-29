@@ -131,3 +131,45 @@
   font-size: var(--fs-xs, 11px);
   color: var(--text-muted);
 }
+
+/* (2026-12-28) the values and the tables scroll together: the list no longer scrolls on its own inside the body */
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.body .list {
+  flex: none;
+  overflow: visible;
+}
+
+/* the two pickers share the footer and wrap to a line each in a narrow widget, so neither label is cut */
+.footer { flex-wrap: wrap; }
+.add { flex-basis: 170px; }
+
+.tableBlock {
+  border-top: 1px solid var(--border);
+  padding: 6px 6px 8px 10px;
+}
+.tableBlock:first-child { border-top: 0; }
+
+.tableHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  margin-bottom: 4px;
+}
+
+/* the chart's own table element sits here, in the flow; a wide one scrolls sideways inside its block */
+.tableHost {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.tableHost table + table { margin-top: 6px; }
+
+.tableWhy {
+  font-size: var(--fs-xs, 11px);
+  line-height: 1.35;
+  color: var(--text-muted);
+}

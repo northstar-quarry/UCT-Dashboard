@@ -3405,6 +3405,17 @@
       ]
     },
     {
+      "key": "uct.deviceStore.ethBucket",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: extended hours rollout share",
+      "files": [
+        "app/src/lib/persistence/rolloutBucket.js"
+      ]
+    },
+    {
       "key": "uct.deviceStore.ethFirst",
       "store": "localStorage",
       "scope": "device-local",
@@ -4588,6 +4599,50 @@
       ]
     },
     {
+      "key": "uct.press.earlyFit",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.freshen",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.lateCatchUp",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.wholeCopy",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.privacyMode.v1",
       "store": "localStorage",
       "scope": "device-local",
@@ -5698,6 +5753,28 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
+      ]
+    },
+    {
+      "key": "uct.tickerPopup.code",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its chart's code asked for ahead, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
+      ]
+    },
+    {
+      "key": "uct.tickerPopup.warm",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its days asked for under a resting mouse, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
       ]
     },
     {

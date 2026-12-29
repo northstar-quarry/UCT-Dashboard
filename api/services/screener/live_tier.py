@@ -184,6 +184,13 @@ LIVE_COLUMNS = (
     "pct_vs_10wk",              # 36
     "pct_vs_30wk",              # 37
     "pct_vs_40wk",              # 38
+    # The previous day (2026-12-29). At 03:00 it is the session before the newest completed one; while today trades it is
+    # that newest one, all four numbers of it. Kept at the nightly value, "Previous day's high" was a level two sessions
+    # old all day long, next to a live price and a live change.
+    "prev_day_open",            # 39 live_base_prev_open
+    "prev_day_high",            # 40 live_base_prev_high
+    "prev_day_low",             # 41 live_base_prev_low
+    "prev_day_close",           # 42 the nightly price: that session's close
 )
 
 #: ⭐ COLUMNS THAT NEED THE SESSION CLOCK AND THE NIGHTLY VOLUME CURVE, on top of
@@ -239,7 +246,8 @@ FEED_FIELD_DEPENDENCIES = {
 ANCHOR_COLUMNS = ("bars_asof", "atr_pct", "pt_target", "base_pivot_px",
                   "candle_trend", "avg_body", "avg_range", "avg_volume_30d",
                   "live_base_close_1w", "live_base_close_1m", "live_base_close_1y",
-                  "live_base_min_volume_3d")
+                  "live_base_min_volume_3d",
+                  "live_base_prev_open", "live_base_prev_high", "live_base_prev_low")
 
 #: The one SELECT the sweep runs against `screener_rows`. Derived from the two
 #: lists above so a 23rd live column cannot be forgotten here.
@@ -887,6 +895,11 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     minv3 = _num(anchor_row.get("live_base_min_volume_3d"))
     if minv3 is not None:
         put("min_volume_3d_prior", minv3)
+    # 39-42 — one bar, so all four or none: a level of one day beside a level of another is worse than either.
+    prev = [_num(anchor_row.get(c)) for c in ("live_base_prev_open", "live_base_prev_high", "live_base_prev_low")]
+    if all(v is not None and v > 0 for v in prev):
+        for col, v in zip(("prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close"), (*prev, p0)):
+            put(col, v)
     # 34 — shares x price, with shares implied by last night's cap over last night's price.
     mcap = _num(anchor_row.get("market_cap"))
     if mcap is not None and mcap > 0:

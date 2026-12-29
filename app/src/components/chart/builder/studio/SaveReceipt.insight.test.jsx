@@ -5,6 +5,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import SaveReceipt, { EVIDENCE_LABEL, SCREENER_COLUMN_LABEL, RECEIPT_COMPLETE_MS, BOARD_LABEL } from './SaveReceipt'
 import { pinSentence, PIN_ADDED, PIN_REFUSED, PIN_BAD } from '../../../../pages/charts/widgets/indicatorsWidgetModel'
+// (2026-12-28) the receipt's table door has its own file (`SaveReceipt.table.test.jsx`): no table-drawing indicator here
+vi.mock('../../../../hooks/useIndicatorTables', () => ({ useIndicatorTableCatalog: () => [] }))
 
 vi.mock('../EvidenceTab', () => ({
   default: ({ defId, defHash, tf }) => <div data-testid="evidence-stub" data-def={defId} data-hash={defHash} data-tf={tf} />,
