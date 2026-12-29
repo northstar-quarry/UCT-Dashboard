@@ -719,7 +719,8 @@ def test_G9c_the_delta_window_begins_after_the_step_however_long_it_took(monkeyp
     monkeypatch.setattr(eth, "time", SimpleNamespace(monotonic=lambda: clock["t"]))
     asked = []
     monkeypatch.setattr(ffseed, "attach_delta", lambda tf, *a, **k: asked.append(tf))
-    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext, main=None: clock.__setitem__("t", clock["t"] + 5000.0))
+    monkeypatch.setattr(eth, "_served_step", lambda asof, m, packs, ext, main=None:
+                        clock.__setitem__("t", clock["t"] + 5000.0) or 5000.0)          # (it answers the seconds it took)
     m = eth.publish(ASOF, json.loads(store["ffseed/latest.json"]))
     assert asked == list(m["tfs"]) and len(asked) == 5, "every pack is offered its delta: the step's 5,000 s are not the window's"
 
@@ -993,7 +994,7 @@ def test_G11_the_pre_open_pass_holds_the_steps_seconds_before_its_extended_publi
     ("1", "main,eth", {"eth": 2}, 7200, ["eth"]),                   # nothing of the main packs changed: as before
     ("0", "main,eth", {"main": 3, "eth": 2}, 7200, ["main", "eth"]),    # both changed, the switch off: as before
     ("1", "main,eth", {"main": 3}, 60, []),                         # too near the open for the main packs: no `e` either
-    ("1", "main,eth", {"main": 3}, 3000, ["main"]),                 # the main publish left the `e` packs no room: too late
+    ("1", "main,eth", {"main": 3}, 3500, ["main"]),                 # the main publish left the `e` packs no room: too late
 ])
 def test_G15_the_e_packs_follow_the_pre_open_main_republish_in_the_same_turn(monkeypatch, switch, named, changed, room, want):
     """THE MAIN PACKS FIRST, AND NEVER AT THEIR COST: the main publish is decided and made exactly as before (its own
