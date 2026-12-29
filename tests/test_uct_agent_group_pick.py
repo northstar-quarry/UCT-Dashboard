@@ -99,7 +99,7 @@ def test_an_open_group_nothing_was_read_from_gets_one_more_try(pick, first):
 @pytest.mark.parametrize("named", [["data"], []])
 def test_asking_for_a_group_it_already_has_is_not_an_answer(pick, named):
     """(live) "how shorted is GME": short interest was open, the planner asked to open it, and the member was told the reply
-    was unreadable. Its one more try can only read, ask back, or say why not."""
+    was unreadable. Its one more try can only read, or say why not."""
     pick.answer = named
     seen = []
 
@@ -137,6 +137,35 @@ def test_a_page_the_agent_cannot_read_is_named_never_denied(monkeypatch):
     pages = open("app/src/pages/terminal/functions.js", encoding="utf-8").read()
     assert all(f"code: '{code}'" in pages for _k, _w, code in gp.ON_A_PAGE)
     assert {k for k, _w, _c in gp.ON_A_PAGE} <= set(gateway.registry().names())
+
+
+@pytest.mark.parametrize("planned", [
+    {**env("clarify"), "question": {"text": "Which member of Congress, or which stock?", "choices": ["A ticker"]}},
+    {**env("answer", reply="Let me look."), "research": {"query": "congress trades", "recency": "week"}}, env("answer")])
+def test_a_page_it_names_is_answered_in_uct_words_with_no_second_call(pick, monkeypatch, planned):
+    """(live) "what did congress buy lately": "Which member of Congress, or which stock?", neither of which it could have read."""
+    monkeypatch.setattr(turn, "_research", lambda *a: pytest.fail("the web was searched"))
+    pick.answer = ["pageCONG"]
+    m = ScriptedModel()
+    m.queue = [planned]
+    out = run(m, "what did congress buy lately")
+    assert out["envelope"]["disposition"] == "answer" and out["envelope"]["ops"] == [] and out["usage"]["model_calls"] == 1
+    assert out["envelope"]["reply"] == ("UCT shows trades by members of Congress on its CONG page: type CONG in the Terminal's command box. "
+                                        "I can't read that page from this chat yet.")
+    assert "- pageCONG: trades by members of Congress. (PAGE)" in pick.calls[0]["messages"][0]["content"]
+
+
+def test_a_page_never_replaces_a_read_a_section_or_a_page_it_may_read(pick, monkeypatch):
+    from api.services.uct_agent.marketdata import gateway
+    pick.answer = ["pageINS"]
+    m = ScriptedModel()
+    m.queue = [env("apply", [PROFILE_OP])]                                   # the planner found an action for it
+    assert [o["action"] for o in run(m)["envelope"]["ops"]] == ["stock.profile"]
+    pick.answer = ["pageINS", "stockStudies"]                                # a section holds it too
+    m.queue = [env("answer")]
+    assert run(m)["envelope"]["need_groups"] == ["stockStudies"]
+    monkeypatch.setattr(gateway, "served_kinds", lambda: frozenset(k for k, _w, _c in gp.ON_A_PAGE))
+    assert gp.pages() == [] and gp.page_answer(["pageCONG"]) is None and gp.page_answer([]) is None and gp.page_answer(None) is None
 
 
 def test_the_reroute_says_what_it_opened():
@@ -228,7 +257,7 @@ def test_it_reads_the_words_and_the_groups_and_nothing_else(pick):
     text = kw["messages"][0]["content"]
     assert "how shorted is GME" in text and "FINRA short interest" in text and "21.4" not in json.dumps(kw)
     assert text.count("</request>") == 1 and kw["max_tokens"] == gp.MAX_TOKENS
-    assert kw["output_config"]["format"]["schema"]["properties"]["groups"]["items"]["enum"] == ["data", "shortInterest", "stockStudies"]
+    assert kw["output_config"]["format"]["schema"]["properties"]["groups"]["items"]["enum"] == ["data", *sorted(p["id"] for p in gp.pages()), "shortInterest", "stockStudies"]
     assert gp.HOLDS["stockStudies"] in text and "Questions about the Agent" not in text      # a control is never offered
 
 
