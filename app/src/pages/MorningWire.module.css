@@ -1688,4 +1688,12 @@
      full screen tall, so nothing under it is in view before or after. A letter that is not out yet, or could not be
      read, is not "loading": that card is its own height. */
   .rundownArea[data-loading] { min-height: 100vh; min-height: 100dvh; }
+  /* ⛔ EVERY CARD OF THE READING COLUMN KEEPS ITS OWN HEIGHT. In the one-column layout the column is a stretched grid
+     item, so its height is definite and a card's `height: 100%` (TileCard) resolves against it: the letter's card and
+     the Past issues card each asked for the WHOLE column, and flex-shrink squeezed them to the same height. The
+     letter's card (overflow: hidden) was cut where that height ended, and Past issues stretched empty. Seen in the
+     WebKit captures of this pull request and of master: at 820 px the fixture letter stops inside its fourth
+     segment. The masthead, now in this column, has no minimum height either and was squeezed to a strip.
+     `.page .mainStack` so it outranks the card's own rule whatever order the two sheets load in. */
+  .page .mainStack > * { flex: none; height: auto; }
 }

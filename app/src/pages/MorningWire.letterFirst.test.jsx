@@ -101,6 +101,33 @@ describe('Morning Wire on the touch tier: the letter comes first', () => {
     expect(loading(third.container), 'could not be read').toBe(false)
   })
 
+  // Seen in this pull request's WebKit captures (and master's): in the one-column layout the reading column is a
+  // stretched grid item, a card's `height: 100%` resolved against it, and flex-shrink squeezed the letter's card and
+  // the Past issues card to one height. The letter was cut off inside its card and the masthead was a strip.
+  it('on touch every card of the reading column keeps its own height (the letter is not cut off inside its card)', () => {
+    const src = path.join(process.cwd(), 'src')
+    const flat = (f) => fs.readFileSync(path.join(src, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+    const css = flat('pages/MorningWire.module.css')
+    const touch = [...css.matchAll(/@media \(max-width: 1024px\) \{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => m[1]).join(' ')
+    // no shrinking, and no share of the column's height: two classes, so it outranks the card's own one-class rule
+    expect(touch).toMatch(/\.page \.mainStack > \* \{ flex: none; height: auto; \}/)
+    // non-vacuity: the three facts that make the squeeze (a card asks for the whole column and hides what overflows;
+    // the column is a flex column; the page is a one-column grid whose items stretch)
+    const tile = /\.tile \{([^}]*)\}/.exec(flat('components/TileCard.module.css'))?.[1] || ''
+    expect(tile).toMatch(/height: 100%;/)
+    expect(tile).toMatch(/overflow: hidden;/)
+    expect(/\.mainStack \{([^}]*)\}/.exec(css)?.[1]).toMatch(/display: flex; flex-direction: column;/)
+    // and the cards are the column's own children: the letter's card, then (on touch) the masthead, then Past issues
+    width(true)
+    const { container } = renderWithProviders(<MorningWire />)
+    const column = container.querySelector('[class*="mainStack"]')
+    const letterCard = screen.getByTestId('letter-opening').closest('[class*="mainStack"] > *')
+    expect(letterCard.parentElement).toBe(column)
+    expect(mastheads(container)[0].parentElement).toBe(column)
+    expect([...column.children].indexOf(letterCard)).toBe(0)
+    expect([...column.children].indexOf(mastheads(container)[0])).toBe(1)
+  })
+
   it('Today\u2019s "Read the Wire" opens the page at its top, which on touch is now the letter', () => {
     const card = TODAY_WIDGETS.find((w) => w.id === 'wire')
     expect(card.open).toBe('Read the Wire')
