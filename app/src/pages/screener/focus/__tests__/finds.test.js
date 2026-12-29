@@ -23,6 +23,7 @@ describe('finds', () => {
     expect(found('no such thing')).toEqual([])
     expect([finds('hr')('Three month change', 'chg_3m'), finds('hang onth')('Three month change', 'chg_3m')]).toEqual([true, true]) // inside the name shown, as before
     expect(finds('hg')('Change today', 'chg_pct_1d')).toBe(false) // never inside one that is not
+    expect([finds('uct50')('UCT 50'), finds('uct50')('UCT 20'), finds('ema5')('vs 50-day avg', 'pct_vs_sma50')]).toEqual([true, false, false]) // a number may stand away from its letters
   })
   test('a sign is looked for as it stands, and nothing typed finds everything', () => {
     expect([finds('%')('ADR %'), finds('%')('Price'), finds('-')('52-week high'), finds('(')('Price'), finds('p/e')('Forward P/E'), finds('p/e')('Price to earnings')]).toEqual([true, false, true, false, true, false])
