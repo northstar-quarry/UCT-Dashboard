@@ -178,7 +178,13 @@ def _night(ru, monkeypatch, universe, answers):
     monkeypatch.setenv("RATINGS_PERCENTILE_ENABLED", "1")
     monkeypatch.setattr(ru, "_load_universe", lambda: sorted(universe))
     monkeypatch.setattr(ru.bars_sqlite, "get_bars", lambda s, tf, n: _fake_bars(s))
-    monkeypatch.setattr(ru, "get_fundamentals", lambda s: (asked.append(s), answers(s))[1])
+
+    def ask(sym):
+        asked.append(sym)
+        if len(asked) > 200:
+            pytest.fail("the run asks without an end")       # no Exception, so the run's own guard lets it through
+        return answers(sym)
+    monkeypatch.setattr(ru, "get_fundamentals", ask)
     return ru.run_percentile_refresh(), asked
 
 
