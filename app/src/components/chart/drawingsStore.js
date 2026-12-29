@@ -692,7 +692,7 @@ function _linesLeft(before = [], after = []) {
     _leftSubs.forEach((cb) => { try { cb(ids) } catch { /* one bad subscriber never breaks the rest */ } })
   })
 }
-export function onLinesLeft(cb) { _leftSubs.add(cb) }
+export function onLinesLeft(cb) { _leftSubs.add(cb); _tracingsSnap() }   // (which board is on show here: before another window can change it)
 /** Is `list` a ticker's lines as this store handed them to a chart, now or before? */
 export function isBoardList(list) { return _boardLists.has(list) }
 /** The sync: the account's boards are still to be read (true), or read (false). */
