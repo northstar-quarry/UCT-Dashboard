@@ -114,14 +114,14 @@ function write(did, w) {
 
 /**
  * An alert from before the server counted candles does not say where its line stands on a chart. A chart on screen that
- * shows the line says so, once; nobody moved anything, and the server writes nothing else (`mark_only`, never the price).
+ * shows the line says so, once; nobody moved anything, and this door writes nothing else (never the price).
  */
 function name(did, geom) {
   _marked.add(did)
-  fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}`, {
+  fetch(`/api/watchlist-alerts/bound/${encodeURIComponent(did)}/mark`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...geom, mark_only: true }),
+    body: JSON.stringify({ candle_mark: geom.candle_mark }),
   }).catch(() => { /* the next page load says it */ })
 }
 

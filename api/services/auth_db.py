@@ -1005,9 +1005,11 @@ def init_db():
             ("paused", "ALTER TABLE watchlist_alerts ADD COLUMN paused INTEGER DEFAULT 0"),
             # A sloped line's alert counts CANDLES, not hours (2026-12-29, api/services/candle_count.py): where the line
             # stands on the chart it was drawn on (NULL = not known, the plain clock-time rule), and the rule its last check
-            # used (1 = candles; a changed rule never makes an alert go off).
+            # used (1 = candles; a changed rule never makes an alert go off). `candle_due`: while the switch is off, when the
+            # alert would have gone off by candles (`watchlist_alert_service._candle_due`); read by one daily log line.
             ("candle_mark", "ALTER TABLE watchlist_alerts ADD COLUMN candle_mark TEXT"),
             ("level_rule", "ALTER TABLE watchlist_alerts ADD COLUMN level_rule INTEGER"),
+            ("candle_due", "ALTER TABLE watchlist_alerts ADD COLUMN candle_due INTEGER"),
         ]
         _wa_added = False
         for _col, _ddl in _wa_new:
@@ -1017,6 +1019,20 @@ def init_db():
         if _wa_added:
             conn.commit()
             print("[auth] Migrated: added drawing-alert columns to watchlist_alerts")
+        # ⛔ A MARK BELONGS TO ONE PLACE OF THE LINE. In the database and not in the code, because the writer it is for is
+        # code that does not know the column: this server rolled back. A line moved then drops its mark (the next chart
+        # that shows it says it again), or its alert would stand where the line was once this code is back.
+        conn.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_wl_alert_mark_of_a_moved_line
+            AFTER UPDATE OF anchor_t1, anchor_p1, anchor_t2, anchor_p2 ON watchlist_alerts
+            WHEN OLD.candle_mark IS NOT NULL
+             AND (NEW.anchor_t1 IS NOT OLD.anchor_t1 OR NEW.anchor_p1 IS NOT OLD.anchor_p1
+               OR NEW.anchor_t2 IS NOT OLD.anchor_t2 OR NEW.anchor_p2 IS NOT OLD.anchor_p2)
+            BEGIN
+                UPDATE watchlist_alerts SET candle_mark = NULL, candle_due = NULL WHERE id = NEW.id;
+            END
+        """)
+        conn.commit()
 
         # Migration: add sort_order column to watchlist_items if missing
         wi_cols = [row[1] for row in conn.execute("PRAGMA table_info(watchlist_items)").fetchall()]
