@@ -226,6 +226,24 @@ def due(now: Optional[datetime] = None) -> Optional[date]:
     return asof
 
 
+def starts_in(now: Optional[datetime] = None, *, first: bool = False) -> Optional[float]:
+    """Seconds until the newest closed session's pass may begin: 0 when it is due now (`due`), None when none is to come
+    (off, done, out of turns, too late, its main build not out). What the builder loop makes room for: the night's 1m
+    pass stops at that hour (`ffseed._night_room`) and the loop's wait ends at it (`ffseed._wait_s`). `first`: None too
+    once a turn was spent on it (its second turn keeps the loop's usual wait: a bucket that has just failed is not
+    asked again at once)."""
+    if not enabled():
+        return None
+    now = now or datetime.fromtimestamp(time.time(), ffseed.ET)
+    asof = ffseed.last_closed_session(now, after_min=ffseed.BUILD_AFTER_MIN)
+    if first and _tries(load_state(), asof.isoformat()):
+        return None
+    ahead = start_ts(asof) - now.timestamp()
+    if ahead > 0:
+        return float(ahead) if onemin._published(asof) else None
+    return 0.0 if due(now) is not None else None
+
+
 def popular(asof: date, symbols: Iterable[str]) -> List[str]:
     """`symbols`, upper case, the most traded first (20-session average dollar volume, `ffseed_eth.universe`'s order);
     those the store holds no dollar volume of last, alphabetically."""
@@ -701,7 +719,10 @@ def run_due(now: Optional[datetime] = None) -> Optional[dict]:
     """After a builder turn: the pass when it is due (`due`). Never raises."""
     try:
         asof = due(now)
-        return run(asof) if asof is not None else None
+        if asof is None:
+            return None
+        log.info("[ffseed-preopen] %s: begun %.1f min after its hour", asof, (time.time() - start_ts(asof)) / 60.0)
+        return run(asof)
     except Exception:  # noqa: BLE001 - the packs devices hold are untouched by a failure here
         log.exception("[ffseed-preopen] failed (devices keep the night's packs)")
         return None
