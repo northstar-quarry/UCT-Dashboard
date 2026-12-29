@@ -69,19 +69,25 @@ describe('Today "My watchlist"', () => {
     test('on touch: the star beside a ticker in search, and "tap"', async () => {
       width(true)
       renderWithProviders(<Today />)
-      await waitFor(() => expect(card()?.textContent).toMatch(/Flag a ticker/))
-      expect(card().textContent).toContain(FLAG_HINT_TOUCH)
+      // ONE reading of the card, inside the wait: the card draws the hint, then a placeholder while the member's lists
+      // are read, then the hint again, so a second look after the wait can land on the placeholder.
+      await waitFor(() => {
+        const text = card()?.textContent
+        expect(text).toContain(FLAG_HINT_TOUCH)
+        expect(text).not.toMatch(/flag button|Shift|click/i)
+      })
       expect(FLAG_HINT_TOUCH).toMatch(/tap the star beside it in search/)
-      expect(card().textContent).not.toMatch(/flag button|Shift|click/i)
     })
 
     test('with a keyboard (desktop): the key that flags, as the Watchlists page says it', async () => {
       width(false)
       renderWithProviders(<Today />)
-      await waitFor(() => expect(card()?.textContent).toMatch(/Flag a ticker/))
-      expect(card().textContent).toContain(FLAG_HINT_KEYS)
+      await waitFor(() => {
+        const text = card()?.textContent
+        expect(text).toContain(FLAG_HINT_KEYS)
+        expect(text).not.toMatch(/flag button|tap/i)
+      })
       expect(FLAG_HINT_KEYS).toMatch(/Shift\+F/)
-      expect(card().textContent).not.toMatch(/flag button|tap/i)
     })
   })
 
