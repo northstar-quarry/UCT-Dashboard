@@ -132,6 +132,20 @@ def test_m3_a_value_that_is_not_the_filings_count_is_left_alone():
     assert read(bare, need=EVERY - {"shares_outstanding"})["TM"]["market_cap"] == REBUILT["TM"]["market_cap"]
 
 
+def test_m3_a_value_whose_count_was_not_kept_is_checked_all_the_same():
+    """Total stood at $66 quadrillion and Honda at four times its size: no count was kept beside either."""
+    def without(row):
+        return {c: v for c, v in row.items() if c != "shares_outstanding"}
+    rows = {"TM": without(REBUILT["TM"]), "DEO": without(filed(120.0, 3.8e5 * B, 1.7, 20 * B)), "AAPL": REBUILT["AAPL"],
+            "GRMN": without(REBUILT["GRMN"]), "AGO": without(REBUILT["AGO"]), "TSM": without(REBUILT["TSM"])}
+    got = read(rows)
+    assert got["TM"]["market_cap"] == pytest.approx(171.0 * 1.18 * B) and got["TM"]["ps"] is None
+    assert got["DEO"]["market_cap"] == pytest.approx(120.0 * 0.556 * B)
+    assert got["GRMN"]["market_cap"] == pytest.approx(210.0 * 0.192 * B)
+    assert got["AGO"]["market_cap"] == pytest.approx(93.0 * 0.19 * B) and got["AGO"]["ps"]      # bought back since: it stands
+    assert got["TSM"]["market_cap"] == pytest.approx(180.0 * 5.186 * B)
+
+
 def test_m4_a_later_split_is_no_wrong_count():
     got = read()
     assert got["RSP"]["market_cap"] == pytest.approx(1 * B) and not blanks(got["RSP"])
