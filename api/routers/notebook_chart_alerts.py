@@ -141,8 +141,7 @@ def arm_alert(body: dict = Depends(_member_body), user: dict = Depends(require_p
         # another member's note, a trashed note, or a chart that is not there: one answer
         raise HTTPException(status_code=404, detail=NO_CHART_SENTENCE)
     fields = {k: body.get(k) for k in ("direction", "alert_type", "target_price",
-                                       "anchor_t1", "anchor_p1", "anchor_t2", "anchor_p2",
-                                       "candle_mark")
+                                       "anchor_t1", "anchor_p1", "anchor_t2", "anchor_p2")
               if body.get(k) is not None}
     try:
         create = watchlist_alerts.AlertCreate(sym=symbol, drawing_id=drawing_id, **fields)

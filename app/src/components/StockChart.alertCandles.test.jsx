@@ -77,7 +77,7 @@ afterEach(() => { cleanup(); for (const sym of ['AAA', 'BTCUSD']) drawingsStore.
 
 const { default: StockChart } = await import('./StockChart')
 const { mergeChartSettings } = await import('./chart/chartDefaults')
-const { fromChartTime } = await import('./chart/barTime')
+const { fromChartTime, toChartTime } = await import('./chart/barTime')
 const drawingsStore = await import('./chart/drawingsStore')
 const { anchorsForDrawing } = await import('./chart/drawingAlertAnchors')
 
@@ -120,8 +120,14 @@ for (const c of cases) {
   }, 60000)
 }
 
+const FIVES = Array.from({ length: 78 }, (_, i) => row(1794925800 + i * 300, i))
+it('an old line of the Agent, its times off by the New York shift: the same words', () => {
+  const said = (first, more) => anchorsForDrawing({ type: 'trendline', points: [{ time: first, price: 100 }, { time: FIVES[9].t, price: 101 }], ...more }, { bars: FIVES, tf: '5', etOffset: fromChartTime }).candle_mark
+  expect(said(toChartTime(FIVES[0].t), {})).toBe(said(FIVES[0].t, { tb: 'unix' }))
+})
+
 it('nothing is said of a line this chart cannot place', () => {
-  const FIVES = Array.from({ length: 78 }, (_, i) => row(1794925800 + i * 300, i)), DAYS = ['2026-11-16', '2026-11-17', '2026-11-18'].map(row)
+  const DAYS = ['2026-11-16', '2026-11-17', '2026-11-18'].map(row)
   const said = (points, bars, tf) => 'candle_mark' in anchorsForDrawing({ type: 'trendline', tb: 'unix', points }, { bars, tf, etOffset: fromChartTime })
   const five = [{ time: FIVES[3].t, price: 100 }, { time: FIVES[9].t, price: 101 }], day = [{ time: '2026-11-16', price: 100 }, { time: '2026-11-17', price: 101 }]
   expect(said(five, FIVES, '5')).toBe(true)

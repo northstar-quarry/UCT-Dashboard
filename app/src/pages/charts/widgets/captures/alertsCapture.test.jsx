@@ -7,6 +7,7 @@ import { SWRConfig } from 'swr'
 import { Editor } from '@tiptap/core'
 import { WorkspaceContext } from '../../WorkspaceContext'
 import AlertsWidget from '../AlertsWidget'
+import { levelNow } from './alertsCapture'
 import { snapshotWidgetItems } from '../../../journal-2-0/components/notebook/SlashMenu'
 import { buildExtensions } from '../../../journal-2-0/lib/tiptap'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../../journal-2-0/lib/offline/notebookFlags'
@@ -83,6 +84,12 @@ afterEach(() => {
   globalThis.fetch = realFetch
   __resetNotebookFlags()
   editor?.destroy(); editor = null
+})
+
+it("a sloped alert's level is the server's own when it sends one: counted in candles, not in hours", () => {
+  const t = Date.now() / 1000, a = { alert_type: 'trendline', target_price: 104, anchor_t1: t - 7200, anchor_p1: 100, anchor_t2: t - 3600, anchor_p2: 104 }
+  expect(levelNow({ ...a, level_now: 104.17 })).toBe(104.17)
+  expect(levelNow(a)).toBeCloseTo(108, 1)
 })
 
 describe('/alerts (Task 16)', () => {

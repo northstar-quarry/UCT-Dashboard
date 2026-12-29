@@ -92,6 +92,22 @@ it('N5 a weekly chart does not say it: the line can be a daily one', async () =>
   expect(sent).toEqual([])
 })
 
+it('N7 the line stands elsewhere than its alert: one write that moves it, and no other', async () => {
+  const d = line('N7', RTH), was = line('N7', RTH, 102)
+  held('AAA', was, RTH, '5')
+  await show('AAA', d, RTH, '5')
+  expect(sent).toEqual([body(d, RTH, '5')])
+})
+
+it('N8 an old line past the last candle: another chart gives its end another time, and still says where the line stands', async () => {
+  const rows = RTH.slice(0, 102), wide = rows.filter((_, i) => i % 3 === 0)
+  const d = { id: 'N8', type: 'trendline', tb: 'unix', points: [{ time: rows[60].t, price: 100 }, { time: rows[99].t, price: 104, futureBars: 6 }] }
+  held('AAA', d, rows, '5')
+  expect(body(d, wide, '15').anchor_t2, 'NON-VACUITY: another time').not.toBe(list[0].anchor_t2)
+  await show('AAA', d, wide, '15')
+  expect(sent).toEqual([{ ...body(d, wide, '15'), mark_only: true }])
+})
+
 it('N6 a line somebody moved is written as a move, with its chart', async () => {
   const d = line('N6', RTH), moved = line('N6', RTH, 103)
   held('AAA', d, RTH, '5', { candle_mark: body(d, RTH, '5').candle_mark })

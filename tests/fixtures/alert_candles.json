@@ -297,6 +297,36 @@
    "price": 110.8
   },
   {
+   "name": "extended hours over a holiday and a half day",
+   "chart": "5:ext",
+   "days": [
+    [
+     1795597200,
+     192,
+     300
+    ],
+    [
+     1795770000,
+     192,
+     300
+    ],
+    [
+     1796029200,
+     192,
+     300
+    ]
+   ],
+   "from": 150,
+   "to": 200,
+   "p1": 100,
+   "p2": 104,
+   "made": 312,
+   "mark": "5:ext 100 100 1795806000 112.96 0.08",
+   "now": 1796032920,
+   "candle": 396,
+   "price": 119.68
+  },
+  {
    "name": "an end still to come, over the night",
    "chart": "5:rth",
    "days": [
