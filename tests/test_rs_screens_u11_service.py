@@ -528,7 +528,7 @@ def test_a_rule_is_said_in_plain_words():
            "pct_vs_sma200": -3.5, "market_cap": 250_000_000.0, "rs_nh_bars_ago": 9}
     say = lambda clause: svc.rule_words(clause, row)["text"]          # noqa: E731
     assert say({"key": "adr_pct", "op": "gte", "min": 3}) == "Avg daily range: needs at least 3, has 2.12"
-    assert say({"key": "sma200_rising", "op": "eq", "value": 1}) == "SMA200 Rising: needs yes, has no"
+    assert say({"key": "sma200_rising", "op": "eq", "value": 1}) == "200-day avg rising: needs yes, has no"
     assert say({"key": "rs_flag", "op": "not_in", "values": ["buyout_pending"]}) == (
         "Setup flag: must not be Buyout pending, has Buyout pending")
     assert say({"key": "rs_setup", "op": "not_in", "values": ["extended", "below_50"]}) == (

@@ -363,10 +363,12 @@ class _Spec(NamedTuple):
                     growth, so two negatives make an ATTRACTIVE POSITIVE.
     `impossible_above`
                     a ceiling in STORED units that the definition itself
-                    implies. Only `gross_margin` uses it: gross profit is
-                    revenue minus cost of revenue and cost of revenue is not
+                    implies. `gross_margin` and `op_margin` use it: gross profit
+                    is revenue minus cost of revenue and cost of revenue is not
                     negative, so a gross margin above 100% is revenue and
-                    gross profit disagreeing, not a very profitable company.
+                    gross profit disagreeing, not a very profitable company; an
+                    operating income above the revenue is a fund's or a coin
+                    holder's gains over a revenue line it does not live on.
                     ⭐ Strictly above — a company with no cost of revenue
                     genuinely reads exactly 100.0 and there are 100+ of them.
     `quotient_of`   a field this value divides INTO to recover the denominator
@@ -438,7 +440,10 @@ RATIO_SPECS = {
     # `netIncomePerShareTTM` (SPACs on trust interest, pre-revenue biotech:
     # ABVX, ALLO, AMLX, AURA). Identical population and identical shape to
     # `net_margin`/`gross_margin`, which refuse for the same reason. REFUSED.
-    "op_margin":      _Spec("operatingProfitMarginTTM", 100.0, ()),
+    # Above 100% (2026-12-29, 40 common stocks): closed-end funds (CHW 236, CSQ 195), coin holders (BTCS 323) and
+    # biotechs whose revenue line is a rounding error (IFRX 96,252), which led every list sorted by this column.
+    "op_margin":      _Spec("operatingProfitMarginTTM", 100.0, (),
+                            impossible_above=100.0),
     # 3 zeros (AGCC, MGRT, NPCT), each with `priceToEarningsRatioTTM == 0` and
     # `netIncomePerShareTTM == 0`. PEG = P/E ÷ growth, so a PEG of exactly 0
     # requires a P/E of exactly 0 — the same dead numerator `pe_ttm` refuses.

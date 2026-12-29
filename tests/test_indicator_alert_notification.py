@@ -764,3 +764,62 @@ def test_the_named_bar_is_the_JUDGED_bar_which_on_these_FROZEN_fixtures_is_the_l
     assert ev.closed_bar_index(_RISING, "5", time.time()) == len(_RISING) - 1, (
         "a fixture bar is no longer closed on this box's clock — the bar "
         "assertions in this file would start measuring the other lane")
+
+
+# ─── (2026-12-29) A MEMBER'S OWN INDICATOR IS NAMED IN ITS NOTIFICATION, NOT ADDRESSED ───────────────────────────────
+_OWN = {"def_id": "u_a1b2c3d4e5f6", "version": 1, "definition": {
+    "meta": {"name": "Slow average"}, "inputs": [{"key": "length", "type": "int", "default": 20}],
+    "plots": [{"key": "average", "style": "line"}],
+    "compute": {"kind": "ast", "ast": {"type": "call", "name": "sma", "args": [
+        {"type": "series", "name": "close"}, {"type": "param", "name": "length"}]}}}}
+
+
+@pytest.fixture
+def own_store(monkeypatch):
+    from api.services import user_definitions
+    rows = {("u9", "u_a1b2c3d4e5f6"): _OWN}
+    monkeypatch.setattr(user_definitions, "get",
+                        lambda user_id, def_id, version=None: rows.get((str(user_id), def_id)))
+    return rows
+
+
+def test_a_members_own_indicator_is_named_in_its_notification(sent, own_store):
+    """It sent `SPY u_a1b2c3d4e5f6.average alert`: an address, in the one message a member reads away from the app."""
+    alert = _alert(indicator="u_a1b2c3d4e5f6.average", condition="above", threshold=700.0, tf="D",
+                   params_json='{"length": 50}')
+    ev._dispatch_delivery(alert, 722.96)
+    assert len(sent) == 1
+    title, message = sent[0]["title"], sent[0]["message"]
+    assert "u_a1b2c3d4e5f6" not in title and "u_a1b2c3d4e5f6" not in message, (title, message)
+    assert title.startswith("SPY Slow average") and message.startswith("SPY Slow average")
+    assert "50" in title                                   # the settings THIS alert recorded
+    assert sent[0]["extra_data"]["instance_label"] == ev.label_for_alert(alert)
+    assert sent[0]["extra_data"]["indicator"] == "u_a1b2c3d4e5f6.average"   # the address stays as data
+
+
+def test_the_listing_and_the_notification_name_a_members_alert_with_one_function(sent, own_store):
+    alert = _alert(indicator="u_a1b2c3d4e5f6.average", params_json='{"length": 50}')
+    row_label = ias._with_instance_label(dict(alert))["instance_label"]
+    ev._dispatch_delivery(alert, 1.5)
+    assert row_label == ev.label_for_alert(alert) and not row_label.startswith("u_")
+    assert row_label in sent[0]["title"] and row_label in sent[0]["message"]
+
+
+def test_an_alert_whose_indicator_is_gone_or_anothers_is_said_by_its_address(sent, own_store):
+    gone = _alert(indicator="u_ffffffffffff.v")
+    other = _alert(indicator="u_a1b2c3d4e5f6.average", user_id="someone-else")
+    assert ev.label_for_alert(gone) == "u_ffffffffffff.v"
+    assert ev.label_for_alert(other) == "u_a1b2c3d4e5f6.average"
+    # CONTROL: the same address under its own account is named
+    assert ev.label_for_alert(_alert(indicator="u_a1b2c3d4e5f6.average")).startswith("Slow average")
+
+
+def test_a_programs_alert_call_target_is_named_by_the_indicator_alone(own_store):
+    """`<id>.__alert`: the plot part is the engine's own key, never shown."""
+    from api.services import alert_user_series as aus
+    two = {"def_id": "u_0f0e0d0c0b0a", "version": 1, "definition": {
+        "meta": {"name": "Band"}, "inputs": [], "plots": [{"key": "upper", "style": "line"}, {"key": "lower", "style": "line"}],
+        "compute": {"kind": "script", "source": "indicator({ outputs: { upper: {}, lower: {} }, compute(bar) { bar.alert('x'); return { upper: 1, lower: 0 } } })"}}}
+    own_store[("u9", "u_0f0e0d0c0b0a")] = two
+    assert ev.label_for_alert(_alert(indicator=f"u_0f0e0d0c0b0a.{aus.ALERT_CALLS_KEY}")) == "Band"
+    assert ev.label_for_alert(_alert(indicator="u_0f0e0d0c0b0a.lower")) == "Band · lower"

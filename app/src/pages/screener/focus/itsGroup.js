@@ -6,8 +6,8 @@ export const GROUP_FIELDS = ['group_name', 'group_chg_1d', 'group_n', 'group_up'
 /** The orders that stand a list under its groups (the server's IN_GROUPS), and the one heading of the stocks at their end: they
  *  have no group, or it is not one of those rising together. */
 const APART = { group_chg_1d: 'No group', group_place_1d: 'Not in a rising group' }
-/** The order's key when a list is in one of them, else null. */
-export const inGroups = (sort, rank) => (!rank && APART[sort?.key] ? sort.key : null)
+/** The order's key when a list is in one of them (`by`: rsScreens.sortOf), else null. */
+export const inGroups = by => (APART[by?.key] ? by.key : null)
 /** { name, group } a row stands under in the order `by`; `group` as `groupOf`. */
 export const headOf = (row, by) => (Number.isFinite(row[by]) ? { name: row.group_name, group: groupOf(row) } : { name: APART[by], group: null })
 

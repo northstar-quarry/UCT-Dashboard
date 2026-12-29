@@ -323,6 +323,33 @@ function __inputValue(d, has, v) {
   if (d && d.type === "text") return typeof v === "string" ? v.slice(0, __TEXT_INPUT_MAX) : d["default"];
   return v;
 }
+// ⭐⭐ (2026-12-29) THE SAVED INDICATORS A PROGRAM USES: uses: ['Gap from average'] (read with bar.use('Gap from average')),
+// or uses: { gap: 'Gap from average' } to read it by a shorter name, or { gap: { indicator: 'Gap from average', output:
+// 'signal' } } for one of its outputs that is not its main one. Each is one of the member's own saved formula indicators,
+// copied into this program's document when it is checked (definition_uses.resolve_for_script) and computed by the formula
+// lane on this chart's bars; the host hands each as a column under 'use:<name>' beside the data reads (IN.data). On a
+// check run, which is handed nothing, bar.use is null on every bar, as bar.data is.
+var __USES_MAX = 8, __USE_NAME_MAX = 64, __USE_KEY = "use:";
+var __uses = [];
+function __usesDecl(v) {
+  if (v === undefined) return [];
+  var how = "indicator()'s uses names your saved indicators: uses: ['My indicator'], or uses: { fast: 'My indicator' } to read one by a shorter name";
+  var out = [], seen = Object.create(null);
+  function add(alias, spec) {
+    var held = spec && typeof spec === "object";
+    var name = typeof spec === "string" ? spec : held ? spec.indicator : null;
+    var output = held && typeof spec.output === "string" && spec.output.trim() ? spec.output.trim() : null;
+    var a = typeof alias === "string" ? alias.trim() : typeof name === "string" ? name.trim() : "";
+    if (typeof name !== "string" || !name.trim() || !a || a.length > __USE_NAME_MAX) throw new Error(how);
+    if (seen[a]) throw new Error("indicator()'s uses names '" + a + "' twice; each name is read once");
+    seen[a] = true; out.push({ alias: a, name: name.trim(), output: output });
+  }
+  if (Array.isArray(v)) { for (var q = 0; q < v.length; q++) add(null, v[q]); }
+  else if (v && typeof v === "object") { for (var k in v) add(k, v[k]); }
+  else throw new Error(how);
+  if (out.length > __USES_MAX) throw new Error("indicator()'s uses holds at most " + __USES_MAX + " saved indicators, not " + out.length);
+  return out;
+}
 var __syms = [], __tfs = [];
 function indicator(def) {
   if (__def) throw new Error("indicator() was called twice");
@@ -330,6 +357,7 @@ function indicator(def) {
   if (typeof def.compute !== "function") throw new Error("indicator() needs a compute(bar) function");
   if (!def.outputs || typeof def.outputs !== "object") throw new Error("indicator() needs outputs");
   __syms = __declList(def.symbols, "symbols"); __tfs = __declList(def.timeframes, "timeframes");
+  __uses = __usesDecl(def.uses);
   __checkOutputs(def.outputs, def.inputs, def.pane === "price" ? "price" : "own");
   __checkInputs(def.inputs);
   __def = def;
@@ -4630,6 +4658,13 @@ function __run(IN) {
       if (declaredData.indexOf(id) < 0) throw new Error("bar.data('" + id + "') is not declared in the indicator's data list");
       var col = data[id]; return col ? __num(col[__i]) : null;
     },
+    // (2026-12-29) one of the saved indicators this program declares in uses, on this bar (null where it has no value)
+    use: function (name) {
+      var a = String(name).trim(), known = false;
+      for (var q = 0; q < __uses.length; q++) if (__uses[q].alias === a) known = true;
+      if (!known) throw new Error("bar.use('" + a + "') is not declared in the indicator's uses list");
+      var col = data[__USE_KEY + a]; return col ? __num(col[__i]) : null;
+    },
     symbol: function (key, src, tf) {
       var k = String(key).trim().toUpperCase();
       if (__syms.indexOf(k) < 0) throw new Error("bar.symbol('" + k + "') is not declared in the indicator's symbols list");
@@ -4869,6 +4904,7 @@ function __run(IN) {
   if (__refused) throw new Error("UCT-REFUSED[" + __refused.guard + "] " + __refused.message);
   var meta = { name: String(__def.name || "Indicator"), pane: __def.pane === "price" ? "price" : "own", outputs: {}, inputs: decl, data: declaredData,
     symbols: __syms, timeframes: __tfs };
+  if (__uses.length) meta.uses = __uses;   // the saved indicators it declares, for the host to copy and supply
   if (__parts.gapBlank()) meta.gapBlank = true;   // bar.earnings().gap was read where it has no value
   if (__reach > 0) meta.reach = Math.floor(__reach);   // a window longer than the chart: how many bars it takes
   if (__dvRead.length) meta.breadth = __dvRead;   // the breadth this run read, for the note on the indicator

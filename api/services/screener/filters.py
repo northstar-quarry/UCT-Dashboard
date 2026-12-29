@@ -1255,9 +1255,10 @@ FILTERS = dict([
     # month beside the returns, ERX's drift beside the last report's move, FCTX's loadings and
     # STAT's up / down capture in their own family (`row_columns.FACTOR_CATEGORY`).
     # NOT DUPLICATES, checked: `ipo_date` / `ipo_age_days` are the listing and its age, not the
-    # lockup; `last_report_move_pct` is the wire's peak move on the report, not the 5 sessions
-    # after it; `beta` is the vendor's single-factor slope, not FCTX's multi-factor loading, and no
-    # column held capture or seasonality. Bare (E-8), `_agent_omit`: the Agent's field list has no
+    # lockup; `last_report_move_pct` is the size of the wire's peak move on the report, with no
+    # direction, not ERX's signed reaction (2026-12-29) and not the 5 sessions after it; `beta` is
+    # the vendor's single-factor slope, not FCTX's multi-factor loading, and no column held capture
+    # or seasonality. Bare (E-8), `_agent_omit`: the Agent's field list has no
     # room (the budget). ──
     _agent_omit(_open_range("days_to_lockup", "Days to Lockup Expiry (Estimated)", "events",
                             "days_to_lockup")),
@@ -1267,6 +1268,8 @@ FILTERS = dict([
                             "seas_month_up_pct", unit="%")),
     _agent_omit(_open_range("seas_month_years", "Seasonality, Years Counted This Month", "performance",
                             "seas_month_years")),
+    _agent_omit(_open_range("report_reaction_pct", "Reaction to Last Report", "events",
+                            "report_reaction_pct", unit="%")),
     _agent_omit(_open_range("post_earn_drift_5d", "Drift 5 Days After Last Report", "events",
                             "post_earn_drift_5d", unit="%")),
     _agent_omit(_open_range("factor_mkt", "Factor Loading, Market", "factors_capture", "factor_mkt")),
@@ -1471,8 +1474,8 @@ VIEWS = {
     "events": {"label": "Events & Analysts", "columns": [
         "ticker", "company", "next_earnings_date", "days_to_earnings",
         "earnings_session", "implied_move_pct", "last_report_move_pct",
-        # ERX's drift after the last report and IPO LOCKUP's estimate (2026-11-24)
-        "post_earn_drift_5d",
+        # ERX's reaction to the last report and drift after it, and IPO LOCKUP's estimate (2026-11-24)
+        "report_reaction_pct", "post_earn_drift_5d",
         "next_ex_div_date", "days_to_ex_div", "days_to_lockup",
         "earnings_setup_grade", "analyst_consensus", "pt_upside_pct",
         "upgrades_30d", "downgrades_30d",
@@ -1593,7 +1596,8 @@ VIEWS = {
     "beats_insiders_funds": {"label": "Beats, Insiders & Funds", "columns": [
         "ticker", "company", "price", "chg_pct_1d", "next_earnings_date", "eps_surprise_last",
         "eps_beat_streak", "sales_surprise_last", "sales_beat_streak", "eps_growth_next_q",
-        "sales_growth_next_q", "guide_eps_vs_est", "last_report_move_pct", "post_earn_drift_5d", "insider_buys_30d",
+        "sales_growth_next_q", "guide_eps_vs_est", "last_report_move_pct", "report_reaction_pct",
+        "post_earn_drift_5d", "insider_buys_30d",
         "insider_buy_value_30d", "fund_net_adds"]},
     # FACTORS & CAPTURE (2026-11-24): FCTX's loadings and R-squared and STAT's up / down capture,
     # beside the vendor's beta the Screener already carries (one slope against the market).

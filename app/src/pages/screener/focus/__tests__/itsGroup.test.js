@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { groupOf, groupSpec, headOf, inGroups } from '../itsGroup'
+import { sortOf } from '../rsScreens'
 
 const row = { group_name: 'Shipping', group_chg_1d: 1.46, group_n: 22, group_up: 20, group_down: 1 }
 test('a group says which way it moves, and how many of its stocks go that way', () => {
@@ -10,10 +11,12 @@ test('a group says which way it moves, and how many of its stocks go that way', 
 test('a stock without one, or a list that did not ask, says nothing', () => {
   for (const r of [null, undefined, {}, { ...row, group_name: null }, { ...row, group_chg_1d: null }, { ...row, group_n: 0 }, { group_name: 'Shipping' }]) expect(groupOf(r)).toBeNull()
 })
-test('two orders put the stocks of a group together, and a ranked list has an order of its own', () => {
-  expect(['group_chg_1d', 'group_place_1d', 'group_up_pct', 'vs_group_1d', 'chg_pct_1d'].map(key => inGroups({ key, dir: 'desc' }, null))).toEqual(['group_chg_1d', 'group_place_1d', null, null, null])
-  expect(inGroups({ key: 'group_place_1d', dir: 'asc' }, { criteria: [{ key: 'rs_rank' }] })).toBeNull()
-  expect(inGroups(undefined, undefined)).toBeNull()
+test('two orders put the stocks of a group together, in a ranked list once it is sorted so', () => {
+  expect(['group_chg_1d', 'group_place_1d', 'group_up_pct', 'vs_group_1d', 'chg_pct_1d'].map(key => inGroups(sortOf({ sort: { key, dir: 'desc' } })))).toEqual(['group_chg_1d', 'group_place_1d', null, null, null])
+  const rank = { criteria: [{ key: 'rs_rank' }] }, sort = { key: 'group_place_1d', dir: 'asc' }
+  expect(inGroups(sortOf({ sort, rank }))).toBeNull() // the ranking orders it
+  expect(inGroups(sortOf({ sort: { ...sort, in_rank: true }, rank }))).toBe('group_place_1d')
+  expect(inGroups(sortOf())).toBeNull()
 })
 test('there a stock stands under its group, and the ones at the end under one heading that says why', () => {
   const up = { ...row, group_place_1d: 3 }, flat = { ...row, group_place_1d: null }, none = { group_name: null, group_chg_1d: null, group_place_1d: null }

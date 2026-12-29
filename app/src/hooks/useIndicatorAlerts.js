@@ -229,14 +229,27 @@ export async function createIndicatorAlert(payload) {
  * already had; a thrown error here would break the form for a missing
  * convenience.
  *
+ * ⭐ (2026-12-29) A 400 IS NOT "no number": it is the refusal the create path would make, one step early
+ * (`api/routers/indicator_alerts.py::get_current_value`: "Only an address that cannot be evaluated at all is a 400").
+ * The answer is still `null`, and the server's own sentence is handed to `onRefused` when a caller gives one, so the
+ * form can say it before the member types a level and presses a button that will refuse. Any other failure (a 500, a
+ * dropped connection, a body that is not JSON) hands on nothing: only the server's stated refusal is a refusal.
+ *
+ * @param {{onRefused?: (said: string) => void}} [how]
  * @returns {Promise<number|null>}
  */
-export async function fetchCurrentValue({ sym, tf, indicator, params }) {
+export async function fetchCurrentValue({ sym, tf, indicator, params }, { onRefused } = {}) {
   if (!sym || !tf || !indicator) return null
   const q = new URLSearchParams({ sym, tf, indicator })
   if (params && Object.keys(params).length) q.set('params', JSON.stringify(params))
   try {
     const r = await fetch(`${KEY}/current-value?${q.toString()}`, { credentials: 'include' })
+    if (r.status === 400 && typeof onRefused === 'function') {
+      let said = ''
+      try { const body = await r.json(); if (typeof body?.detail === 'string') said = body.detail.trim() } catch { /* not JSON */ }
+      if (said) onRefused(said)
+      return null
+    }
     if (!r.ok) return null
     const body = await r.json()
     return Number.isFinite(body?.value) ? body.value : null

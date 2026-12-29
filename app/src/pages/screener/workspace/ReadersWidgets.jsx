@@ -2,7 +2,7 @@
 // group. Both follow the list that leads their colour (screenBus.js).
 import { useWorkspace } from '../../charts/WorkspaceContext'
 import DetailsCard from '../focus/board/DetailsCard'
-import { Parts } from '../focus/Facts'
+import { Dot, Parts } from '../focus/Facts'
 import { groupOf, groupSpec } from '../focus/itsGroup'
 import { fmtChg } from '../focus/rowNumbers'
 import { ScreenSidebar } from '../focus/board/ScreenNav'
@@ -42,14 +42,13 @@ const AlsoOn = ({ label, lists, open }) => (
     <Parts parts={lists.map((it, i) => <>{i === 0 && <span className={css.alsoOnHead}>{label} </span>}<button type="button" title={it.description || undefined} onClick={() => open(it)}>{it.name}</button></>)} />
   </div>
 )
-/** How its group moves today. The group's name opens its stocks, unless they are the list the stock was picked in. */
+/** How its group moves today. The group's name opens its stocks, unless they are the list the stock was picked in. Beside a
+ *  long name the number has no room: it starts the next line with the words that go with it. */
 const ItsGroup = ({ group: { name, chg, said }, open }) => (
   <div className={css.alsoOn} role="group" aria-label="Its group today">
-    <Parts parts={[
-      <><span className={css.alsoOnHead}>Its group </span>{open ? <button type="button" title={`Every stock in ${name}, the strongest first`} onClick={open}>{name}</button> : name}
-        <span className={`${css.groupChg} ${chg > 0 ? focus.up : chg < 0 ? focus.down : focus.flat}`}>{fmtChg(chg)}</span></>,
-      `${said} today`,
-    ]} />
+    <span className={css.alsoOnHead}>Its group </span>{open ? <button type="button" title={`Every stock in ${name}, the strongest first`} onClick={open}>{name}</button> : name}
+    <span className={css.groupGap}> </span>
+    <span className={css.groupMove}><span className={`${css.groupChg} ${chg > 0 ? focus.up : chg < 0 ? focus.down : focus.flat}`}>{fmtChg(chg)}</span><Dot />{said} today</span>
   </div>
 )
 function Why({ color }) {
@@ -84,6 +83,8 @@ function Why({ color }) {
       </div>
     )
   }
+  // An empty list has nothing to pick a stock from; what would bring some back stands in the list itself.
+  if (!v.row && v.total === 0 && !v.busy) return <div className={css.empty}><p>No stock is on {v.screenName} right now.</p></div>
   // The chart can be on a stock the list does not hold (one typed on the chart). The reasons shown are
   // never another stock's.
   if (linked && v.row && linked !== v.row.ticker && !v.busy) {

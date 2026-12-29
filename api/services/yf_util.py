@@ -226,8 +226,20 @@ def _trip(exc: BaseException) -> None:
     )
 
 
-def _note_success() -> None:
+def pause_left() -> float:
+    """Seconds until yfinance calls are let through again, 0.0 while they are: for a night job that can wait it out."""
     with _state_lock:
+        return max(0.0, _state["cooldown_until"] - time.monotonic())
+
+
+def _note_success(trips_at_start: int) -> None:
+    """A call came back clean. ⚰️ 2026-12-29: that closes the breaker only when nothing tripped it since the call began.
+    The night's ratings run asks for each stock inside a guarded call of its own, so a 429 seen by the inner call was
+    followed at once by the outer one returning normally: the pause was opened and closed within the same second, over and
+    over, while Yahoo refused every request, and each refusal was stored as a company without figures."""
+    with _state_lock:
+        if _state["trips"] != trips_at_start:
+            return
         if _state["strikes"]:
             _state["strikes"] = 0
             _state["cooldown_until"] = 0.0
@@ -268,6 +280,7 @@ def bounded_call(fn, default, timeout: float = 12.0, *, reraise: bool = False,
 
     with _state_lock:
         _state["calls"] += 1
+        trips = _state["trips"]
 
     try:
         if getattr(_local, "in_pool", False):
@@ -287,7 +300,7 @@ def bounded_call(fn, default, timeout: float = 12.0, *, reraise: bool = False,
         if reraise:
             raise
         return default
-    _note_success()
+    _note_success(trips)
     return out
 
 

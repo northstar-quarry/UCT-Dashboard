@@ -4,6 +4,8 @@ window, and fetch_one's four-leg isolation. Every network seam
 import datetime
 import time
 
+import pytest
+
 import api.services.screener.analyst_pass as ap
 
 
@@ -160,6 +162,128 @@ def test_fetch_one_a_raising_leg_nulls_only_its_slice(monkeypatch):
     assert out["pt_target"] is None          # only this slice nulled
     assert out["upgrades_30d"] == 1
     assert out["eps_next_y_growth"] is not None
+
+
+# ── a refusal is not an answer (2026-12-29) ──────────────────
+
+_ANSWERS = {
+    "grades-consensus": [{"strongBuy": 1, "buy": 2, "hold": 0, "sell": 0, "strongSell": 0, "consensus": "Buy"}],
+    "price-target-consensus": [{"targetConsensus": 200.0}],
+    "analyst-estimates": [{"date": "2026-12-31", "epsAvg": 2.0}, {"date": "2027-12-31", "epsAvg": 3.0}],
+    "grades": [{"date": "2026-08-10", "action": "upgrade"}],
+}
+_BUSY = ap._fmp._ERR.rate_limited("local FMP budget exhausted")
+
+
+def _refusing(monkeypatch, frag, times, exc=_BUSY):
+    """The provider as above, but the leg whose address holds `frag` refuses its first `times` requests.
+    Returns (addresses asked, seconds slept)."""
+    _freeze_now(monkeypatch)
+    asked, naps, left = [], [], [times]
+
+    def fake(path, params, timeout=10):
+        leg = next(f for f in _ANSWERS if f in path)
+        asked.append(leg)
+        if leg == frag and left[0]:
+            left[0] -= 1
+            raise exc
+        return _ANSWERS[leg]
+    monkeypatch.setattr(ap._fmp, "_get_raw", fake)
+    monkeypatch.setattr(ap.time, "sleep", naps.append)
+    return asked, naps
+
+
+@pytest.mark.parametrize("exc", [_BUSY, ap._fmp._ERR.transient("timed out")])
+def test_a_refused_leg_is_asked_again_and_answered(monkeypatch, exc):
+    asked, naps = _refusing(monkeypatch, "price-target-consensus", 2, exc)
+    assert ap.fetch_one("AMD") == {"consensus": "Buy", "pt_target": 200.0, "upgrades_30d": 1, "downgrades_30d": 0,
+                                   "eps_next_y_growth": 50.0}
+    assert naps == [2.0, 5.0] and asked.count("price-target-consensus") == 3 and len(asked) == 6
+
+
+def test_no_data_is_an_answer_and_is_not_asked_again(monkeypatch):
+    """A stock no analyst has a target for: the figure held for it has to go."""
+    asked, naps = _refusing(monkeypatch, "price-target-consensus", 9, ap._fmp._ERR.not_found("no data for this request"))
+    out = ap.fetch_one("AMD")
+    assert out["pt_target"] is None and "unread" not in out and naps == [] and len(asked) == 4
+
+
+@pytest.mark.parametrize("frag, columns", [
+    ("price-target-consensus", ("pt_target",)), ("analyst-estimates", ("eps_next_y_growth",)),
+    ("grades", ("upgrades_30d", "downgrades_30d")), ("grades-consensus", ("consensus",))])
+def test_a_leg_that_stays_refused_leaves_what_is_held_and_the_rows_age(monkeypatch, tmp_path, frag, columns):
+    """AMD, JPMorgan, Walmart on 2026-12-29: a rating, and no price target. The refusal was stored as "none"."""
+    monkeypatch.setenv("SCREENER_ANALYST_DB_PATH", str(tmp_path / "a.db"))
+    ap.init_db()
+    held = {"consensus": "Hold", "pt_target": 180.0, "upgrades_30d": 4, "downgrades_30d": 3, "eps_next_y_growth": 12.0}
+    now = _FROZEN_TODAY.timestamp()
+    ap.upsert("AMD", held, now=now - 86400)
+    asked, naps = _refusing(monkeypatch, frag, 9)
+    row = ap.fetch_one("AMD")
+    assert row["unread"] == columns and all(row[c] is None for c in columns) and naps == [2.0, 5.0, 15.0]
+    ap.upsert("AMD", row, now=now)
+    fresh = {"consensus": "Buy", "pt_target": 200.0, "upgrades_30d": 1, "downgrades_30d": 0, "eps_next_y_growth": 50.0}
+    want = {**fresh, **{c: held[c] for c in columns}}
+    want["analyst_consensus"] = want.pop("consensus")
+    assert ap.read_analyst_fields(["AMD"], now=now) == {"AMD": want}
+    # its age is the kept figure's: asked before a stock read last night, and gone eight days after that reading
+    ap.upsert("MSFT", held, now=now - 3600)
+    assert ap.stalest(["MSFT", "AMD"]) == ["AMD", "MSFT"]
+    assert ap.read_analyst_fields(["AMD"], now=now + 7 * 86400 + 60) == {}
+    # nothing held for it: an ordinary row of tonight
+    ap.upsert("NEW", row, now=now)
+    assert "NEW" in ap.read_analyst_fields(["NEW"], now=now + 7 * 86400 + 60)
+
+
+def test_every_leg_refused_leaves_the_row_alone(monkeypatch):
+    _freeze_now(monkeypatch)
+    monkeypatch.setattr(ap._fmp, "_get_raw", lambda *a, **k: (_ for _ in ()).throw(_BUSY))
+    monkeypatch.setattr(ap.time, "sleep", lambda s: None)
+    assert ap.fetch_one("AMD") is None
+
+
+def test_the_run_leaves_room_for_the_members_pages(monkeypatch, tmp_path):
+    """It took every request there was for ten minutes of 2026-12-29, and the insider and statement reads were refused."""
+    monkeypatch.setenv("SCREENER_ANALYST_DB_PATH", str(tmp_path / "a.db"))
+    clock, free, asked = [_FROZEN_TODAY.replace(hour=2)], [30.0], []
+    monkeypatch.setattr(ap, "_now_et", lambda: clock[0])
+    monkeypatch.setattr(ap._fmp, "tokens_available", lambda: free[0])
+    monkeypatch.setattr(ap._fmp, "budget", lambda: {"ceiling": 500.0})
+    monkeypatch.setattr(ap, "actives", lambda failures=None: {"AAA", "BBB"})
+    monkeypatch.setattr(ap, "_cap_universe", lambda: {"AAA", "BBB"})
+
+    def nap(seconds):
+        clock[0] += datetime.timedelta(seconds=seconds)
+        if refills:
+            free[0] += 10 * seconds
+
+    def fetch(ticker):
+        asked.append((ticker, free[0])); free[0] = 30.0
+        return {"consensus": "Buy"}
+    monkeypatch.setattr(ap.time, "sleep", nap)
+    monkeypatch.setattr(ap, "fetch_one", fetch)
+    refills = True
+    assert ap.run_pass(now=clock[0])["fetched"] == 2
+    assert [t for t, _ in asked] == ["AAA", "BBB"] and all(left >= 100.0 for _, left in asked)
+    # nothing comes free: it stops at its deadline and does not hold for ever
+    refills, free[0] = False, 30.0
+    out = ap.run_pass(now=clock[0])
+    late = clock[0] - ap._deadline_et(_FROZEN_TODAY)
+    assert (out["fetched"], out["budget_stop"]) == (0, 2) and datetime.timedelta(0) <= late < datetime.timedelta(minutes=1)
+
+
+def test_the_history_keeps_what_was_seen_and_not_what_was_kept(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCREENER_ANALYST_DB_PATH", str(tmp_path / "a.db"))
+    ap.init_db()
+    now = _FROZEN_TODAY.timestamp()
+    ap.upsert("AMD", {"pt_target": 180.0}, now=now - 86400)
+    _refusing(monkeypatch, "price-target-consensus", 9)
+    monkeypatch.setattr(ap, "actives", lambda failures=None: {"AMD"})
+    monkeypatch.setattr(ap, "_cap_universe", lambda: {"AMD"})
+    ap.run_pass(now=_FROZEN_TODAY)
+    seen = ap.read_timeline("AMD")
+    assert len(seen) == 1 and seen[0]["pt_target"] is None and seen[0]["consensus"] == "Buy"
+    assert ap.read_analyst_fields(["AMD"], now=now)["AMD"]["pt_target"] == 180.0
 
 
 def test_fetch_one_zero_total_consensus_is_refused(monkeypatch):

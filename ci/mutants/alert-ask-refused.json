@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) The alert form says, before a level is typed, when the server refuses the indicator (the prefill ask's 400 is the create path's own refusal): the sentence whole, the button off, and only for the ask it answers. Also: what opens from the chart's bar is painted above the chart's own labels (the range buttons covered the open form on a short chart).",
+  "mutants": [
+    {
+      "id": "AAR-1",
+      "mutant": "a 400 hands on nothing",
+      "file": "app/src/hooks/useIndicatorAlerts.js",
+      "from": "      if (said) onRefused(said)\n      return null",
+      "to": "      return null",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorAlerts.currentValue.test.js --maxWorkers=2",
+      "expectRed": "hands on the server's sentence, whole"
+    },
+    {
+      "id": "AAR-2",
+      "mutant": "a 500 is read as a refusal",
+      "file": "app/src/hooks/useIndicatorAlerts.js",
+      "from": "    if (r.status === 400 && typeof onRefused === 'function') {",
+      "to": "    if (!r.ok && typeof onRefused === 'function') {",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorAlerts.currentValue.test.js --maxWorkers=2",
+      "expectRed": "only a stated refusal is one"
+    },
+    {
+      "id": "AAR-3",
+      "mutant": "an empty sentence is handed on",
+      "file": "app/src/hooks/useIndicatorAlerts.js",
+      "from": "      if (said) onRefused(said)\n",
+      "to": "      onRefused(said)\n",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorAlerts.currentValue.test.js --maxWorkers=2",
+      "expectRed": "only a stated refusal is one"
+    },
+    {
+      "id": "AAR-4",
+      "mutant": "the sentence is handed on with its padding",
+      "file": "app/src/hooks/useIndicatorAlerts.js",
+      "from": "if (typeof body?.detail === 'string') said = body.detail.trim() }",
+      "to": "if (typeof body?.detail === 'string') said = body.detail }",
+      "rail": "cd app && npx vitest run src/hooks/useIndicatorAlerts.currentValue.test.js --maxWorkers=2",
+      "expectRed": "hands on the server's sentence, whole"
+    },
+    {
+      "id": "AAR-5",
+      "mutant": "the form never keeps what the server said",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "      onRefused: (said) => { if (live) setAskRefusal({ key: askKey, said }) },",
+      "to": "      onRefused: () => {},",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "the server's sentence, whole with its gate"
+    },
+    {
+      "id": "AAR-6",
+      "mutant": "a refusal of one ask is shown under every other",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "  const askRefused = askRefusal && askRefusal.key === askKey ? askRefusal.said : null",
+      "to": "  const askRefused = askRefusal ? askRefusal.said : null",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "it is the answer to ONE ask"
+    },
+    {
+      "id": "AAR-7",
+      "mutant": "the ask's key leaves the timeframe out",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "  const askKey = `${ownSym}|${tf}|${plot}|${JSON.stringify(params || {})}`",
+      "to": "  const askKey = `${ownSym}|${plot}|${JSON.stringify(params || {})}`",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "it is the answer to ONE ask"
+    },
+    {
+      "id": "AAR-8",
+      "mutant": "the button can be pressed on a refused ask",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "            || preflightRefused || !!askRefused}",
+      "to": "            || preflightRefused}",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "the server's sentence, whole with its gate"
+    },
+    {
+      "id": "AAR-9",
+      "mutant": "the refusal is not an alert",
+      "file": "app/src/components/chart/IndicatorAlertPopover.jsx",
+      "from": "          <div className={styles.catalogError} role=\"alert\" data-testid=\"alert-ask-refused\">",
+      "to": "          <div className={styles.catalogError} data-testid=\"alert-ask-refused\">",
+      "rail": "cd app && npx vitest run src/components/chart/IndicatorAlertPopover.test.jsx --maxWorkers=2",
+      "expectRed": "the server's sentence, whole with its gate"
+    },
+    {
+      "id": "AAR-10",
+      "mutant": "the refusal goes back to the read's key",
+      "file": "api/services/alert_user_series.py",
+      "from": "f\"{def_id!r} reads the {tf}-minute timeframe (`bar.tf('{tf}', ...)`), and an alert cannot build \"",
+      "to": "f\"{def_id!r} reads {key} (`bar.tf('{tf}', ...)`), and an alert cannot build \"",
+      "rail": "tests/test_script_lane_dec1_reads.py",
+      "expectRed": "an_intraday_read"
+    },
+    {
+      "id": "AAR-11",
+      "mutant": "the refusal drops the engine's guard code",
+      "file": "api/services/alert_user_series.py",
+      "from": "f\"{tf}-minute bars: the chart draws that read, alerts and scans do not ({exc.guard}). An alert on \"",
+      "to": "f\"{tf}-minute bars: the chart draws that read, alerts and scans do not. An alert on \"",
+      "rail": "tests/test_script_lane_dec1_reads.py",
+      "expectRed": "an_intraday_read"
+    },
+    {
+      "id": "AAR-12",
+      "mutant": "the open bar sits level with the range buttons",
+      "file": "app/src/components/chart/ChartToolbar.module.css",
+      "from": ".toolbar:has([role='dialog'], [role='menu'], [role='listbox']) { z-index: 8; }",
+      "to": ".toolbar:has([role='dialog'], [role='menu'], [role='listbox']) { z-index: 6; }",
+      "rail": "cd app && npx vitest run src/components/chart/ChartToolbar.openAboveLabels.test.js --maxWorkers=2",
+      "expectRed": "above every one of them"
+    },
+    {
+      "id": "AAR-13",
+      "mutant": "the open bar has no level of its own",
+      "file": "app/src/components/chart/ChartToolbar.module.css",
+      "from": ".toolbar:has([role='dialog'], [role='menu'], [role='listbox']) { z-index: 8; }",
+      "to": ".toolbar:has([role='dialog'], [role='menu'], [role='listbox']) { opacity: 1; }",
+      "rail": "cd app && npx vitest run src/components/chart/ChartToolbar.openAboveLabels.test.js --maxWorkers=2",
+      "expectRed": "every level was read off its rule"
+    }
+  ]
+}

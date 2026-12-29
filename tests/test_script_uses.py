@@ -1,0 +1,327 @@
+"""⭐⭐ (2026-12-29) A PROGRAM USES A SAVED INDICATOR: the server's half.
+
+A JavaScript indicator declares the saved indicators it reads (``uses: [...]``, ``bar.use(name)``). The server is the one
+place a tree is copied (``definition_uses.resolve_for_script``), the store checks every copy it is handed
+(``check_script_uses``), and every server run of a stored program computes each copy with the formula lane's own value
+function (``alert_user_series._script_data_fns``), handed to the run under ``use:<name>``.
+
+  S1 the names resolve to pinned copies of the member's own formula indicators, at their defaults
+  S2 a name that cannot be used is refused in a sentence that says what to do, and then nothing is copied
+  S3 a source that reads beyond the chart's own bars is refused by what it reads
+  S4 the store's check of a program's copies: shape and hash
+  S5 the handle counts the copies; a program that uses none hashes as it always did
+  S6 the pin's state is told of a program as of a formula, and the update re-copies where the copy is held
+  S7 a server run reads the copy's own numbers (the alert lane's value function, the sandbox)
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+
+import pytest
+
+from api.services import alert_user_series as aus
+from api.services import definition_uses as du
+from api.services import script_definitions as sd
+from api.services import user_definitions as ud
+
+USER = "member-uses"
+OTHER = "member-other"
+SLOW = "u_5100aa000001"
+GAP = "u_5100aa000002"
+PROG = "u_5100aa0000f0"
+CLOSE = {"type": "series", "name": "close"}
+SMA3 = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 3}]}
+SMA5 = {"type": "call", "name": "sma", "args": [CLOSE, {"type": "num", "value": 5}]}
+TIMES_MULT = {"type": "op", "name": "*", "args": [CLOSE, {"type": "series", "name": "mult"}]}
+SOURCE = ("indicator({ name: 'Above my average', uses: { avg: 'Slow average' }, outputs: { gap: {}, avg: {} }, "
+          "compute(bar) { const a = bar.use('avg'); return { gap: a === null ? null : bar.close - a, avg: a } } })")
+
+
+def formula(def_id, name, tree, *, inputs=None, plots=None):
+    return {"schemaVersion": 1, "id": def_id, "version": 1, "meta": {"name": name, "shortName": name[:8]},
+            "compute": {"kind": "ast", "ast": tree}, "placement": {"target": "pane"},
+            "plots": plots or [{"key": "value", "style": "line", "role": "primary"}], "inputs": inputs or []}
+
+
+def program(uses=None, source=SOURCE, def_id=PROG):
+    return {"schemaVersion": 1, "id": def_id, "version": 1, "meta": {"name": "Above my average"},
+            "compute": {"kind": "script", "source": source, "data": [], **({"uses": uses} if uses is not None else {})},
+            "placement": {"target": "pane"}, "inputs": [],
+            "plots": [{"key": "gap", "style": "line"}, {"key": "avg", "style": "line"}]}
+
+
+def _bars(n=30):
+    return [{"t": 1_700_000_000 + i * 86_400, "o": 100.0 + i, "h": 103.0 + i, "l": 99.0 + i,
+             "c": 101.0 + (i % 7) * 2 + i, "v": 1_000 + i} for i in range(n)]
+
+
+BARS = _bars()
+
+
+def sma3_at(i):
+    return None if i < 2 else (BARS[i]["c"] + BARS[i - 1]["c"] + BARS[i - 2]["c"]) / 3
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    path = tmp_path / "user_definitions.db"
+    monkeypatch.setenv("USER_DEFINITIONS_DB_PATH", str(path))
+    monkeypatch.setattr(ud, "_DB_PATH", str(path))
+    ud._init_db()
+    # a maths change to a saved formula migrates alert bindings (`tests/test_definition_uses.py`'s fixture)
+    from api.services import alert_rev_migration as rev
+    from api.services import indicator_alert_service as ias
+    alert_db = tmp_path / "auth.db"
+    monkeypatch.setenv("AUTH_DB_PATH", str(alert_db))
+    monkeypatch.setattr(ias, "_DB_PATH", str(alert_db))
+    ias.init_schema()
+    rev.init_schema()
+    aus.forget()
+    ud.save(USER, SLOW, formula(SLOW, "Slow average", SMA3))
+    yield path
+    aus.forget()
+
+
+def pins(asked, user=USER):
+    return du.resolve_for_script(user, asked)
+
+
+# ─── S1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_name_resolves_to_a_pinned_copy_of_the_members_own_indicator(store):
+    got = pins([{"alias": "avg", "name": "Slow average"}])
+    assert got["refused"] == []
+    (use,) = got["uses"]
+    assert use == {"alias": "avg", "def_id": SLOW, "version": 1, "output": "value", "name": "Slow average",
+                   "tree_hash": ud.ast_hash(SMA3), "tree": SMA3}
+    assert use["tree"] == du.source_tree(ud.get(USER, SLOW), "value")       # the copy H4 makes, from the one function
+
+
+@pytest.mark.parametrize("name", ["slow AVERAGE", "  Slow average  ", SLOW], ids=["case", "spaces", "id"])
+def test_the_name_is_matched_whatever_its_case_or_outer_spaces_and_an_id_is_taken_too(store, name):
+    got = pins([{"alias": "a", "name": name}])
+    assert [u["def_id"] for u in got["uses"]] == [SLOW] and got["refused"] == []
+
+
+def test_without_a_short_name_the_indicators_own_name_is_what_it_is_read_by(store):
+    assert pins([{"name": "Slow average"}])["uses"][0]["alias"] == "Slow average"
+
+
+def test_the_copy_is_the_source_at_its_defaults_and_of_the_output_asked_for(store):
+    ud.save(USER, GAP, formula(GAP, "Scaled", TIMES_MULT, inputs=[{"key": "mult", "type": "float", "default": 2.5}]),
+            repaint_acknowledged=True)
+    (use,) = pins([{"alias": "s", "name": "Scaled"}])["uses"]
+    assert use["tree"] == {"type": "op", "name": "*", "args": [CLOSE, {"type": "num", "value": 2.5}]}
+    assert use["tree_hash"] == ud.ast_hash(use["tree"])
+    # an output named: that one; one it does not have: refused with the ones it has
+    assert pins([{"alias": "s", "name": "Scaled", "output": "value"}])["uses"][0]["output"] == "value"
+    why = pins([{"alias": "s", "name": "Scaled", "output": "signal"}])
+    assert why["uses"] == [] and "has no output 'signal' (its outputs: value)" in why["refused"][0]["sentence"]
+
+
+def test_another_members_indicator_is_not_this_members(store):
+    why = du.resolve_for_script(OTHER, [{"alias": "avg", "name": "Slow average"}])
+    assert why["uses"] == []
+    assert why["refused"][0]["sentence"] == ("you have no saved indicator named 'Slow average' "
+                                             "(you have no saved formula indicator yet)")
+
+
+# ─── S2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_an_unknown_name_is_refused_with_the_names_the_member_has(store):
+    ud.save(USER, GAP, formula(GAP, "Gap from average", SMA5))
+    why = pins([{"alias": "x", "name": "Slow avg"}])
+    assert why == {"uses": [], "refused": [{"alias": "x", "name": "Slow avg", "sentence":
+                   "you have no saved indicator named 'Slow avg' (your saved formula indicators: Gap from average, "
+                   "Slow average)"}]}
+
+
+def test_two_indicators_sharing_the_name_are_refused_until_one_is_renamed(store):
+    ud.save(USER, GAP, formula(GAP, "slow average", SMA5))
+    (r,) = pins([{"alias": "avg", "name": "Slow average"}])["refused"]
+    assert r["sentence"] == "2 of your saved indicators are named 'Slow average'; rename one so the name says which is meant"
+    assert pins([{"alias": "avg", "name": SLOW}])["uses"][0]["def_id"] == SLOW        # its id still says which
+
+
+def test_a_program_cannot_be_used_only_a_formula(store):
+    ud.save(USER, PROG, program(source="indicator({ outputs: { gap: {}, avg: {} }, compute(bar) { return { gap: 1, avg: 1 } } })"))
+    (r,) = pins([{"alias": "p", "name": "Above my average"}])["refused"]
+    assert "only a formula's output can be used inside another indicator" in r["sentence"]
+
+
+def test_one_refusal_copies_nothing_and_every_refusal_is_listed(store):
+    got = pins([{"alias": "avg", "name": "Slow average"}, {"alias": "x", "name": "Nope"}, {"alias": "avg", "name": "Slow average"}])
+    assert got["uses"] == []
+    assert [r["alias"] for r in got["refused"]] == ["x", "avg"]
+    assert got["refused"][1]["sentence"] == "uses names 'avg' twice; each name is read once"
+
+
+def test_the_count_and_the_shape_of_what_is_asked(store):
+    many = [{"alias": f"a{i}", "name": "Slow average"} for i in range(du.MAX_USES + 1)]
+    assert pins(many) == {"uses": [], "refused": [{"alias": "", "name": "", "sentence":
+                          f"a program uses at most {du.MAX_USES} saved indicators; this one declares {du.MAX_USES + 1}"}]}
+    assert len(pins(many[:du.MAX_USES])["uses"]) == du.MAX_USES
+    assert pins([{"alias": "a" * (du.MAX_ALIAS + 1), "name": "Slow average"}])["uses"] == []
+    assert pins(["Slow average"])["uses"] == [] and pins([{"alias": "a"}])["uses"] == []
+    assert pins(None) == {"uses": [], "refused": []} and pins([]) == {"uses": [], "refused": []}
+
+
+# ─── S3 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("tree", [
+    SMA3, CLOSE, {"type": "series", "name": "dayofweek"},
+    {"type": "op", "name": "-", "args": [CLOSE, {"type": "offset", "value": 1, "args": [{"type": "series", "name": "high"}]}]},
+], ids=["call", "price", "clock", "offset"])
+def test_a_tree_of_the_charts_own_bars_reads_nothing_beyond_them(tree):
+    assert du.beyond_bars(tree) is None
+
+
+@pytest.mark.parametrize("tree,words", [
+    ({"type": "sym", "value": "SPY", "args": [CLOSE]}, "SPY, another symbol or a UCT data series"),
+    ({"type": "op", "name": "/", "args": [CLOSE, {"type": "tf", "value": "W", "args": [CLOSE]}]}, "a higher timeframe"),
+    ({"type": "ltf", "value": "5", "args": [CLOSE]}, "a lower timeframe"),
+    ({"type": "call", "name": "sma", "args": [{"type": "series", "name": "beta"}, {"type": "num", "value": 3}]},
+     "beta, which is not one of the chart's own bar fields"),
+    ({"type": "symtext", "value": "x"}, "something beyond the chart's own bars"),
+], ids=["sym", "tf", "ltf", "scalar", "other"])
+def test_what_a_tree_reads_beyond_the_bars_is_said(tree, words):
+    assert du.beyond_bars(tree) == words
+
+
+def test_a_source_that_reads_another_symbol_is_refused_by_what_it_reads(store):
+    rows = [{"def_id": GAP, "version": 2, "definition": formula(GAP, "Versus SPY", {
+        "type": "op", "name": "/", "args": [CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]}]})}]
+    got = du.resolve_for_script(USER, [{"alias": "rel", "name": "Versus SPY"}], rows=rows)
+    assert got["uses"] == []
+    assert got["refused"][0]["sentence"] == (
+        "Versus SPY reads SPY, another symbol or a UCT data series; a program uses a saved indicator that is computed "
+        "from the chart's own bars. Read that in the program itself (its symbols, timeframes or data list) and do the "
+        "rest of the maths there")
+
+
+# ─── S4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def good_use(**over):
+    return {"alias": "avg", "def_id": SLOW, "version": 1, "output": "value", "name": "Slow average",
+            "tree_hash": ud.ast_hash(SMA3), "tree": copy.deepcopy(SMA3), **over}
+
+
+def test_a_well_formed_copy_passes_the_stores_check_and_a_program_without_any_is_not_asked():
+    du.check_script_uses(program([good_use()]))
+    du.check_script_uses(program())
+    sd.validate(program([good_use()]))
+
+
+@pytest.mark.parametrize("uses,words", [
+    ({"avg": 1}, "a list of at most 8"),
+    ([good_use(alias=f"a{i}") for i in range(du.MAX_USES + 1)], "a list of at most 8"),
+    (["avg"], "each entry is one pinned saved indicator"),
+    ([good_use(), good_use()], "each entry has its own name"),
+    ([good_use(alias="")], "each entry has its own name"),
+    ([good_use(version=True)], "does not say which saved indicator, version and output"),
+    ([good_use(def_id=None)], "does not say which saved indicator, version and output"),
+    ([good_use(tree="sma")], "carries no formula tree"),
+    ([good_use(tree={"type": "call", "name": "sma", "args": [CLOSE], "extra": 1})], "a tree the engine cannot run"),
+    ([good_use(tree=SMA5)], "is not the one its pin names"),
+    ([good_use(tree_hash="sha256:0")], "is not the one its pin names"),
+], ids=["not-a-list", "too-many", "not-an-entry", "same-name", "no-name", "bool-version", "no-id", "no-tree",
+        "not-canonical", "other-tree", "other-hash"])
+def test_a_copy_that_is_not_what_its_pin_says_is_never_stored(uses, words):
+    with pytest.raises(ValueError, match="compute.uses: ") as exc:
+        sd.validate(program(uses))
+    assert words in str(exc.value)
+
+
+def test_the_store_takes_a_program_with_its_copies_and_refuses_a_forged_one(store):
+    use = pins([{"alias": "avg", "name": "Slow average"}])["uses"][0]
+    row = ud.save(USER, PROG, program([use]))
+    assert ud.get(USER, PROG)["definition"]["compute"]["uses"] == [use]
+    assert row["version"] == 1
+    with pytest.raises(ValueError, match="is not the one its pin names"):
+        ud.save(USER, "u_5100aa0000f1", program([dict(use, tree=SMA5)], def_id="u_5100aa0000f1"))
+
+
+# ─── S5 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_handle_counts_the_copies_and_is_the_sources_own_without_any():
+    plain = program()
+    assert sd.handle(plain) == sd.HASH_PREFIX + hashlib.sha256(SOURCE.encode("utf-8")).hexdigest()
+    assert sd.handle(program([])) == sd.handle(plain)
+    three, five = program([good_use()]), program([good_use(tree=SMA5, tree_hash=ud.ast_hash(SMA5))])
+    assert len({sd.handle(plain), sd.handle(three), sd.handle(five)}) == 3
+    assert sd.handle(three) == sd.handle(program([good_use(version=9, name="Renamed")]))     # the maths, not the label
+
+
+# ─── S6 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_programs_pin_is_told_and_updated_as_a_formulas_is(store):
+    use = pins([{"alias": "avg", "name": "Slow average"}])["uses"][0]
+    ud.save(USER, PROG, program([use]))
+    row = ud.get(USER, PROG)
+    assert du.uses_of(row["definition"]) == [{k: v for k, v in use.items() if k != "tree"}]
+    assert [s["state"] for s in du.status_for(USER, row)] == [du.STATE_CURRENT]
+    with pytest.raises(du.UseRefused, match="nothing to update"):
+        du.update(USER, PROG)
+
+    ud.save(USER, SLOW, formula(SLOW, "Slow average", SMA5))                    # the member edits the source's maths
+    (state,) = du.status_for(USER, ud.get(USER, PROG))
+    assert state["state"] == du.STATE_CHANGED and state["offer_update"] is True
+    assert "version 1 to 2" in state["sentence"]
+    assert ud.get(USER, PROG)["definition"]["compute"]["uses"][0]["tree"] == SMA3          # still the pinned maths
+
+    updated = du.update(USER, PROG)
+    held = updated["definition"]["compute"]["uses"]
+    assert held == [{"alias": "avg", "def_id": SLOW, "version": 2, "output": "value", "name": "Slow average",
+                     "tree_hash": ud.ast_hash(SMA5), "tree": SMA5}]
+    assert updated["version"] == 2 and updated["definition"]["compute"]["source"] == SOURCE
+    assert [s["state"] for s in du.status_for(USER, updated)] == [du.STATE_CURRENT]
+
+
+def test_a_formulas_pins_are_read_where_they_always_were():
+    doc = formula(GAP, "Built on", SMA3)
+    doc["meta"]["uses"] = [{"def_id": SLOW, "version": 1, "output": "value", "tree_hash": "h", "name": "Slow average"}]
+    assert du.uses_of(doc) == doc["meta"]["uses"]
+    assert du.script_uses_of(doc) == [] and du.uses_of(program()) == []
+
+
+# ─── S7 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_alert_lane_computes_each_copy_with_the_formula_lanes_own_value_function():
+    fns = aus._script_data_fns(PROG, program([good_use()]))
+    assert list(fns) == [du.use_key("avg")] == ["use:avg"]
+    cols = aus._script_data_supply(fns, BARS, "D", "AAPL")
+    got = cols["use:avg"]
+    assert len(got) == len(BARS) and got[0] is None and got[1] is None
+    for i in (2, 9, 29):
+        assert got[i] == pytest.approx(sma3_at(i))
+    assert aus._script_data_fns(PROG, program()) == {}                         # CONTROL: none used, none handed
+
+
+def test_a_copy_the_formula_lane_refuses_refuses_the_program_naming_the_indicator():
+    spy = {"type": "sym", "value": "NOT A TICKER", "args": [CLOSE]}
+    with pytest.raises(aus.AdmissionRefused) as exc:
+        aus._script_data_fns(PROG, program([good_use(tree=spy, tree_hash=ud.ast_hash(spy))]))
+    assert str(exc.value).startswith(f"{PROG!r} uses Slow average: ")
+
+
+def test_a_server_run_reads_the_copys_own_numbers():
+    pytest.importorskip("quickjs")
+    fn = aus._make_script_value_fn(PROG, "avg", program([good_use()]))
+    col = aus.call_series(fn.column, BARS, {}, tf="D", sym="AAPL")
+    gap = aus.call_series(aus._make_script_value_fn(PROG, "gap", program([good_use()])).column, BARS, {}, tf="D", sym="AAPL")
+    for i in (2, 9, 29):
+        assert col[i] == pytest.approx(sma3_at(i))
+        assert gap[i] == pytest.approx(BARS[i]["c"] - sma3_at(i))
+    # CONTROL: the same program with no copy stored reads null on every bar
+    bare = aus.call_series(aus._make_script_value_fn(PROG, "avg", program()).column, BARS, {}, tf="D", sym="AAPL")
+    assert all(v is None or v != v for v in bare)
+
+
+def test_the_route_answers_the_members_own_copies(store):
+    from api.routers import user_definitions as router
+    body = router._UsesResolveBody(uses=[{"alias": "avg", "name": "Slow average"}])
+    got = router.resolve_program_uses(body, user={"id": USER})
+    assert got["refused"] == [] and got["uses"][0]["tree"] == SMA3
+    assert router.resolve_program_uses(router._UsesResolveBody(uses=[{"alias": "x", "name": "Nope"}]),
+                                       user={"id": USER})["uses"] == []
