@@ -14,8 +14,10 @@ OTGAW 60m went 7 -> 349 rows after one `to=` read. ⛔ The worker's pack may hol
 Measured again 2026-12-28 (130 symbols of the ext list, the chart's own first read): 41 answered cut at 1m, 23 at 15m,
 21 at 60m.
 
-WHO ASKS. (1) A READ: when `read_newest` cuts, it calls `note_cut` (cheap, never raises, never waits; off with
-BARS_HOLE_FILL_ON_READ=0). On bars-api only (BARS_API_ENABLED=1, never in a seed build, the worker or the web pod): a
+WHO ASKS. (1) A READ, ONLY WITH ITS OWN SWITCH (BARS_HOLE_FILL_ON_READ=1; unset: no read asks, whatever BARS_HOLE_FILL
+says. Review of #6725, R4: armed with the job it queued vendor reads and store writes at any hour, in the session
+too). When `read_newest` cuts, it calls `note_cut` (cheap, never raises, never waits). On bars-api only
+(BARS_API_ENABLED=1, never in a seed build, the worker or the web pod): a
 FOLLOWER hands the ask to the leader (`bars_api_roles.send_kick("holefill", ...)`, deduped per process); the LEADER
 queues ONE job per (ticker, tf): deduped while queued, then a per-series COOLDOWN, a bounded queue. One daemon thread
 runs the jobs, never a request thread: the member's answer is the cut one now and the whole one on a later ask.
@@ -101,7 +103,8 @@ _log = logging.getLogger(__name__)
 
 ENV = "BARS_HOLE_FILL"
 #: the switch's default and vocabulary, as the flag ledger's index reads them (feature_flag_index.mode_flags)
-HOLE_FILL_MODE_FLAGS = {"BARS_HOLE_FILL": ("0", ("0", "dry", "1"))}
+HOLE_FILL_MODE_FLAGS = {"BARS_HOLE_FILL": ("0", ("0", "dry", "1")),
+                        "BARS_HOLE_FILL_ON_READ": ("0", ("0", "1"))}
 #: Per (ticker, tf): no second job inside this many seconds after one was queued.
 COOLDOWN_S = float(os.environ.get("BARS_HOLE_FILL_COOLDOWN_S", str(6 * 3600)) or 6 * 3600)
 #: Vendor reads (one per stretch) the leader may make in any 60 s: the reads' jobs and the sweep's together.
@@ -162,8 +165,9 @@ def mode() -> str:
 
 
 def on_read() -> bool:
-    """Does a cut READ queue a job (BARS_HOLE_FILL_ON_READ; default yes)? "0": only the sweep asks."""
-    return os.environ.get("BARS_HOLE_FILL_ON_READ", "1").strip() != "0"
+    """Does a cut READ queue a job? Only with BARS_HOLE_FILL_ON_READ=1, its own switch (unset or anything else: no read
+    asks and only the sweep does; module doc, WHO ASKS)."""
+    return os.environ.get("BARS_HOLE_FILL_ON_READ", HOLE_FILL_MODE_FLAGS["BARS_HOLE_FILL_ON_READ"][0]).strip() == "1"
 
 
 def thin_day_shares() -> int:

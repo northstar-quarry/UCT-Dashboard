@@ -387,6 +387,9 @@ def test_only_plain_ticker_spellings_are_swept(armed, monkeypatch):
 def test_a_series_a_reads_job_holds_is_left_to_it(armed, monkeypatch):
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _never)
     _held("CUTA")
+    _cut("CUTA")
+    assert not hf._queue, "the sweep's switches alone arm no read-kicked job (BARS_HOLE_FILL_ON_READ is its own)"
+    monkeypatch.setenv("BARS_HOLE_FILL_ON_READ", "1")
     _cut("CUTA")                                              # a member's cut read queued its own job
     assert len(hf._queue) == 1
     c = _c60(_sweep())

@@ -8,7 +8,8 @@ hole and never before the series' company floor, every write logged for `undo`. 
 After the review of #6725:
   (R1) nothing is written unless the vendor's answer agrees with the rows held at both ends of the stretch (A), and a
        split pending or declared near the stretch refuses the read (S);
-  (R2) the rows are logged BEFORE they are written (U4-U7).
+  (R2) the rows are logged BEFORE they are written (U4-U7);
+  (R4) a cut read asks only with its own switch (H7).
 
   H0  off by default; only the exact "dry" and "1" arm it
   H1  a cut read queues ONE job for the gap it was cut at (and an uncut read queues nothing)
@@ -17,7 +18,7 @@ After the review of #6725:
   H4  LEADER only: a follower hands the ask to the leader (send_kick) and never reads the vendor
   H5  dry reads the vendor and writes nothing; on ADDS ONLY the bars inside the stretch the store lacks, and proves
   H6  the proof: a complete answer, every bar of it read back, never re-read once proven
-  H7  off / not bars-api / a seed build / BARS_HOLE_FILL_ON_READ=0: nothing queued
+  H7  off / not bars-api / a seed build / BARS_HOLE_FILL_ON_READ not exactly 1 (unset too): nothing queued
   H8  `_fetch_intraday_range` hands `facts` down to the 15m base read of a 60m ask
   H9  one job walks the read's next older cut (rounds)
   R   what is never read: wide, dense, no floor, before the floor, a stale daily, a known hole; and the hole rule
@@ -45,6 +46,7 @@ _REAL_PENDING, _REAL_NEAR = bars_regrain._split_pending, data_sync._merge_split_
 @pytest.fixture
 def armed(store, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("BARS_HOLE_FILL", "1")
+    monkeypatch.setenv("BARS_HOLE_FILL_ON_READ", "1")           # the reads' own switch (off unless set: H7)
     monkeypatch.setenv("BARS_API_ENABLED", "1")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setattr(hf, "_start_worker", lambda: None)      # jobs run only when a test drains them
@@ -153,8 +155,11 @@ def test_H0_off_by_default_and_only_the_exact_values_arm_it(store, monkeypatch):
     assert not hf._queue, "unset, a cut read queues nothing"
     assert hf.run_job("DFLT", "60", 1, 2)["why"] == "off"
     repo = Path(__file__).resolve().parents[1]
-    got = ffi.mode_flags(ffi.repo_roots(repo), repo)["BARS_HOLE_FILL"]
+    flags = ffi.mode_flags(ffi.repo_roots(repo), repo)
+    got = flags["BARS_HOLE_FILL"]
     assert got["default"] == "0" and tuple(got["allowed"]) == ("0", "dry", "1")
+    got = flags["BARS_HOLE_FILL_ON_READ"]
+    assert got["default"] == "0" and tuple(got["allowed"]) == ("0", "1"), "the reads' half is its own switch, off"
 
 
 # ---- H1 - H4: who asks, how often, and who may ----------------------------------------------------------------------
@@ -353,13 +358,26 @@ def test_H6e_a_bar_of_the_answer_the_store_did_not_take_proves_nothing(armed, mo
 
 # ---- H7 - H9 --------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("env", [{"BARS_HOLE_FILL": "0"}, {"BARS_API_ENABLED": "0"}, {"BARS_HOLE_FILL_ON_READ": "0"}])
+@pytest.mark.parametrize("env", [{"BARS_HOLE_FILL": "0"}, {"BARS_API_ENABLED": "0"}, {"BARS_HOLE_FILL_ON_READ": "0"},
+                                 {"BARS_HOLE_FILL_ON_READ": None}, {"BARS_HOLE_FILL_ON_READ": ""},
+                                 {"BARS_HOLE_FILL_ON_READ": "yes"}, {"BARS_HOLE_FILL_ON_READ": "true"}])
 def test_H7_off_or_not_bars_api_or_reads_not_asked_queues_nothing(armed, monkeypatch, env):
+    """R4 of the review of #6725: BARS_HOLE_FILL=1 alone (the sweep needs it) arms NO read-kicked job. A cut read asks
+    only with BARS_HOLE_FILL_ON_READ exactly "1": unset, empty or any other word, nothing is queued, on the leader or
+    by a follower."""
     for k, v in env.items():
-        monkeypatch.setenv(k, v)
+        if v is None:
+            monkeypatch.delenv(k, raising=False)
+        else:
+            monkeypatch.setenv(k, v)
     _halted("OFF")
     _cut("OFF")
     assert not hf._queue
+    monkeypatch.setattr(bars_api_roles, "_role", "follower")
+    kicks = []
+    monkeypatch.setattr(bars_api_roles, "send_kick", lambda kind, *a: kicks.append(kind))
+    _cut("OFF")
+    assert kicks == [] and not hf._queue, "nor does a follower hand anything to the leader"
 
 
 def test_H7b_a_seed_build_queues_nothing(armed):
