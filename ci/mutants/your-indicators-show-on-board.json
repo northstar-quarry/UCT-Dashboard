@@ -6,8 +6,8 @@
       "id": "YIB-1",
       "mutant": "the row offers the door where no board supplies it",
       "file": "app/src/components/chart/YourIndicatorActions.jsx",
-      "from": "  const column = toBoard ? (insightOf(def) || {}).column || null : null",
-      "to": "  const column = (insightOf(def) || {}).column || null",
+      "from": "  const column = toBoard ? ownColumn : null",
+      "to": "  const column = ownColumn",
       "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
       "expectRed": "where no board supplies the door"
     },

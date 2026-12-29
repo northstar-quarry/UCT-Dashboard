@@ -42,8 +42,8 @@
    "id": "ALF-5",
    "mutant": "the receipt offers an alert on a chart with no symbol",
    "file": "app/src/components/chart/builder/studio/receiptAlert.js",
-   "from": "  if (!defId || !sym) return null",
-   "to": "  if (!defId) return null",
+   "from": "  if (typeof defId !== 'string' || !defId || !sym) return null",
+   "to": "  if (typeof defId !== 'string' || !defId) return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/IndicatorAlertPopover.defaults.test.jsx",
    "expectRed": "no target"
   },
