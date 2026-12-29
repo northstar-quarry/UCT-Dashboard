@@ -138,6 +138,8 @@ ARG VITE_PRESS_FRESHEN
 # ...and a hidden chart a list row aimed fits its header when it draws the row, not at the click (the same file): ON IN
 # CODE since 2026-12-29, so unset = ON; "0" = off for every browser that has not set its own key
 ARG VITE_PRESS_EARLY_FIT
+# ...and a slice of those fits reads every hidden chart's header first, then steps (the same file): unset = OFF; "1" = on
+ARG VITE_PRESS_READS_FIRST
 # (2026-12-28, the dates lane) unset = OFF; "1" = a held daily, weekly or monthly switch is shown when the device's whole
 # copy lands, not at the hold's 400 ms timer (the same file)
 ARG VITE_PRESS_WHOLE_COPY
@@ -178,6 +180,7 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_PINE_STRATEGY_BROKER_ENABLED=$VITE_PINE_STRATEGY_BROKER_ENABLED \
     VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
     VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
+    VITE_PRESS_READS_FIRST=$VITE_PRESS_READS_FIRST \
     VITE_PRESS_WHOLE_COPY=$VITE_PRESS_WHOLE_COPY \
     VITE_REACT_PROFILING=$VITE_REACT_PROFILING \
     VITE_REALTIME_BARS=$VITE_REALTIME_BARS \
