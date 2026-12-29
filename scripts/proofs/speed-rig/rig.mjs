@@ -128,6 +128,11 @@ const HEAP_SAMPLE_N = Number(arg('heap-sample-flips', '0'))
 // Any change AFTER the first frame that shows the new symbol is flagged with its frame and size. Frames -> <out>.jump.json
 const JUMP_MS = Number(arg('jump-probe', '0'))
 const STREAM_LOG = arg('stream-log', '') === '1'   // live_after_switch.mjs reads what it records
+// (2026-12-29) --jump-in-dwell=1: an arrow walk at its true pace: the probe's frames are the dwell's own (without it every
+// arrow waits --jump-probe + 200 ms more, so a walk at a row a second was one at 3.2 s)
+const JUMP_IN_DWELL = arg('jump-in-dwell', '') === '1'
+// (2026-12-29) --cpu-throttle=N: the page's main thread N times slower from just before the first press (a slow computer)
+const CPU_THROTTLE = Number(arg('cpu-throttle', '0'))
 // --screencast=i,j: PNG frames (Page.startScreencast) for those presses, into <out>.cast<i>/
 // --fresh-tickers=N / --typed-fresh=K (owner rule 2026-11-27: "The 50 test tickers need to change each test and have
 // to be different for every test"): N tickers for a fresh temporary watchlist on the bench account (made for this run,
@@ -1458,6 +1463,7 @@ try {
     save()
   }
   if (SCAN_TRACE) await run(`(()=>{window.__uctScanWarmTrace=[];return true})()`)
+  if (CPU_THROTTLE > 1) { await c.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE }); out.cpuThrottle = CPU_THROTTLE }
 
   async function traceStart() {
     if (!globalThis.__traceSink) {
@@ -1782,7 +1788,7 @@ try {
     got.rows = await run(`(()=>{const F=window.__flip;return F.rows?F.rows.slice():null})()`)
     got.phase = await run(PHASE_JS)
     out.flips.push({ i, dir: K.key, before: before.sig, before2: before.sig2, ...got, ...(profAlign != null ? { profAlign } : {}), ...(traceAlign != null ? { traceAlign } : {}) })
-    if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,autoscale:J.as||[],db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; if (jf.autoscale && jf.autoscale.length) fl.jump.autoscale = jf.autoscale; jumpRaw.push({ i: fl.i, dir: fl.dir, sym: fl.sym, key: fl.key, frames: jf.frames }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)); save() }; await castStop()
+    if (JUMP_MS > 0) { await sleep(JUMP_IN_DWELL ? 0 : Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,autoscale:J.as||[],db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; if (jf.autoscale && jf.autoscale.length) fl.jump.autoscale = jf.autoscale; jumpRaw.push({ i: fl.i, dir: fl.dir, sym: fl.sym, key: fl.key, frames: jf.frames, ...(STREAM_LOG ? { stream: await run('window.__streamLog?window.__streamLog.splice(0):null') } : {}) }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)); save() }; await castStop()
     if (HEAP_AT.has(i + 1)) await heapSnapshot(i + 1)
     if (HEAP_SAMPLE_N > 0 && i + 1 === HEAP_SAMPLE_N) {
       await c.send('HeapProfiler.collectGarbage')

@@ -7,12 +7,15 @@
 //   W4 D / W / M want the 1m pair they fold; a dated window and a build without the push feed want nothing
 //   W5 (red first) the real pool: a switch to a hidden chart is on the wire a gather later, though every other hidden chart
 //      changes its target meanwhile
+//   W6 the switch off (liveSoonSwitch 'uct.liveSoon' = '0'): an ordinary subscriber, nothing is wanted; the real pool then
+//      waits for the quiet, as it did before
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { keyOf } from './types'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import * as pool from '../../lib/barsStreamManager'
 import { REBUILD_GATHER_MS } from '../../lib/streamRebuildDelay'
+import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 
 const K = (sym, tf = '5') => keyOf({ sym, tf, session: 'rth' })
 const io = { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} }
@@ -29,6 +32,9 @@ function world(o = {}) {
   return { store, stream }
 }
 const sub = (store, key, o) => store.subscribe(key, () => {}, { session: 'rth', ...o })
+const switchOff = () => { localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests() }
+beforeEach(() => { localStorage.removeItem(LIVE_SOON_KEY); __resetLiveSoonForTests() })
+afterEach(() => { localStorage.removeItem(LIVE_SOON_KEY); __resetLiveSoonForTests() })
 
 describe('the chart on screen wants its live candle', () => {
   it('W1 a chart is `soon`, a row ahead is not', () => {
@@ -72,6 +78,16 @@ describe('the chart on screen wants its live candle', () => {
     expect(b.stream.wanted).toEqual([])
   })
 
+  it('W6 the switch off: a chart is an ordinary subscriber, and nothing is wanted', () => {
+    switchOff()
+    const { store, stream } = world()
+    sub(store, K('TSLA'), {})
+    const off = sub(store, K('NVDA'), { hidden: true })
+    off.setHidden(false)
+    expect(stream.subsOf('TSLA:5').map((c) => !!c.soon)).toEqual([false])
+    expect(stream.wanted).toEqual([])
+  })
+
   describe('with the real pool', () => {
     class MockES {
       static all = []
@@ -79,8 +95,12 @@ describe('the chart on screen wants its live candle', () => {
       addEventListener() {}
       close() { this.closed = true }
     }
-    beforeEach(() => { vi.useFakeTimers(); MockES.all = []; globalThis.EventSource = MockES; pool._resetForTests() })
-    afterEach(() => { pool._resetForTests(); vi.useRealTimers() })
+    beforeEach(() => {
+      vi.useFakeTimers(); MockES.all = []; globalThis.EventSource = MockES; pool._resetForTests()
+      vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(cb, 0))      // the next frame is painted at once
+      vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
+    })
+    afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
     it('W5 (red first) the switched-to chart is on the wire a gather later, while the other hidden charts change', () => {
       const store = createBarStore(opts({ stream: pool }))
@@ -100,6 +120,23 @@ describe('the chart on screen wants its live candle', () => {
       vi.advanceTimersByTime(20)
       expect(asked().length).toBeGreaterThan(0)
       expect(asked()[0].at - t0).toBeLessThanOrEqual(REBUILD_GATHER_MS)
+    })
+
+    it('W6b the switch off, the same press: the pool waits for the quiet after the last hidden chart, as before', () => {
+      switchOff()
+      const store = createBarStore(opts({ stream: pool }))
+      sub(store, K('SPY'), {})
+      vi.advanceTimersByTime(REBUILD_GATHER_MS + 200)
+      const tsla = sub(store, K('TSLA'), { hidden: true })
+      vi.advanceTimersByTime(100)
+      tsla.setHidden(false)                                    // the press
+      for (const s of ['E', 'F', 'G']) { vi.advanceTimersByTime(100); sub(store, K(s), { hidden: true }) }
+      vi.advanceTimersByTime(pool.REBUILD_DEBOUNCE_MS - 1)
+      expect(MockES.all.length).toBe(1)
+      vi.advanceTimersByTime(1)
+      expect(MockES.all.length).toBe(2)
+      expect(MockES.all[1].url).toContain('TSLA')
+      expect(MockES.all[0].closed).toBe(true)
     })
   })
 })

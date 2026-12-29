@@ -36,6 +36,7 @@ import { realtimeBarsEnabled } from '../../lib/realtimeBarsGate'
 import { isRthBar, computeBarTime } from '../../components/chart/barTime'
 import { ACTION, parseKey, isDateTf, isIntradayTf, DEV_SRC, dateLabelToUnix } from './types'
 import { bucketOf, tickAdmission } from './reducer'
+import { liveSoonOn } from './liveSoonSwitch'
 
 /** Client↔exchange clock margin for the fold's volume anchor (one minute). */
 export const FOLD_SKEW_MARGIN_S = 60
@@ -332,7 +333,7 @@ export function createLiveFeed({
     if (pushEnabled() && (isIntradayTf(p.tf) || isDateTf(p.tf))) {
       off.push(stream.subscribe(p.sym, sTf, {
         session: sSess,
-        soon: true,   // (2026-12-29) a chart's candle: its pair never waits for the other charts' changes to settle
+        soon: liveSoonOn(),   // (2026-12-29) a chart's candle: its pair never waits for the other charts' changes to settle
         onBar: (data) => {
           if (!isDateTf(p.tf)) { _dispatchFrame(key, data, a.since); return }
           const b = data?.bar
@@ -435,7 +436,7 @@ export function createLiveFeed({
      *  stream connection carries it yet, it goes before the hidden charts' (lib/barsStreamManager `want`). */
     want(key, session) {
       const p = parseKey(key)
-      if (!p || p.window || !pushEnabled()) return
+      if (!p || p.window || !pushEnabled() || !liveSoonOn()) return
       try { stream.want?.(p.sym, streamTf(p), streamSession(p, session)) } catch { /* the regroup carries it */ }
     },
     /** Since when (ms) the push stream has delivered `key` without a break (lib/barsStreamManager `liveSince`), or null:

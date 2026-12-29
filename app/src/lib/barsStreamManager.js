@@ -33,6 +33,7 @@ import { rebuildLeft, quickLeft, QUICK_MAX, QUICK_MAX_SHOWN } from './streamRebu
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 import { holdEdgeFresh } from './edgeEntitlement'
+import { afterPaint } from '../utils/afterPaint'
 
 export const MAX_BARS_PAIRS = 50   // mirror of api/routers/stream.py MAX_BARS_PAIRS
 // ⭐ THE ROWS AHEAD (2026-11-25). A watchlist puts the next 1-2 rows the member is moving towards on this stream
@@ -114,6 +115,7 @@ let _timerAt = 0                  // when `_rebuildTimer` fires (Date.now ms)
 let _missAt = null                // a chart asked for a pair no connection carries, first at (ms): `_quick` is due (streamRebuildDelay.quickLeft)
 let _missShown = false            // ...and one such chart is on screen
 let _quickAt = []                 // when the last quick connections opened (ms, oldest first)
+let _frame = null                 // a due quick connection waits for the coming frame's paint: cancels that wait
 let _watchdogTimer = null
 // ⭐ KEEP THE EDGE ENTITLEMENT FRESH WHILE A LIVE CHART IS OPEN (2026-11-17, stream-edge).
 // `/api/stream/bars` may be served by stream-edge, which admits a member by the signed
@@ -426,8 +428,16 @@ function _arm() {
 }
 function _rebuildDue() {
   _rebuildTimer = null
-  if (rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS) <= 0 || (_quickIn() <= 0 && _quick())) _rebuild()
-  else _arm()
+  if (rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS) <= 0) { _rebuild(); return }
+  if (_quickIn() <= 0) {
+    // ⛔ NEVER IN A PRESS'S OWN FRAME: on a slow computer the pixels of a press come 40-60 ms after it, later than the gather.
+    // Due, it waits for the coming frame to be painted (utils/afterPaint: at once on a hidden page, MAX_WAIT_MS at most).
+    let ran = false
+    const cancel = afterPaint(() => { ran = true; _frame = null; if (_quickIn() <= 0 && _quick()) _rebuild(); else _arm() })
+    if (ran) return
+    _frame = cancel
+  }
+  _arm()
 }
 
 // ── a chart's own pair, at once (streamRebuildDelay.js QUICK_*: why, and the bound) ──────────────────────────
@@ -435,9 +445,10 @@ function _rebuildDue() {
 /** Does an open connection stream `key`? (A row ahead the server may have refused counts once it has delivered a frame.) */
 const _carried = (key) => _buckets.some(b => b.pairs.has(key) && (!b.ahead.has(key) || !!b.frameT?.has(key)))
 
-/** ms until `_quick` is due; Infinity: nothing asked, a quiet pool about to connect anyway, or a connection failing (its
- *  backoff decides, and a change waits for the quiet as ever: an outage never meets a page that asks faster). */
-const _quickIn = () => (_missAt == null || _gathering || _buckets.some(b => b.reconnectTimer) ? Infinity
+/** ms until `_quick` is due; Infinity: nothing asked, one waiting for its frame, a quiet pool about to connect anyway, or a
+ *  connection failing (its backoff decides, and a change waits for the quiet as ever: an outage never meets a page that asks
+ *  faster). */
+const _quickIn = () => (_missAt == null || _frame || _gathering || _buckets.some(b => b.reconnectTimer) ? Infinity
   : quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : QUICK_MAX))
 
 function _askSoon(key, shown) {
@@ -472,17 +483,19 @@ function _quick() {
     _teardownBucket(b)
     return false
   })
-  const full = _buckets.length >= _maxOpen()
+  const chunks = _chunksOf({ pairs: missing, ahead: [] })
+  const full = _buckets.length + chunks.length > _maxOpen()
   if (full && !shown) return false   // (a hidden chart's: with the quiet)
   _quickAt = [..._quickAt, Date.now()].slice(-QUICK_MAX_SHOWN)
   if (full) return true
-  for (const chunk of _chunksOf({ pairs: missing, ahead: [] })) _buckets.push(_openBucket(chunk))
+  for (const chunk of chunks) _buckets.push(_openBucket(chunk))
   _keepWatch()
   return false
 }
 
 function _rebuild() {
-  _rebuildTimer = null
+  if (_rebuildTimer) { clearTimeout(_rebuildTimer); _rebuildTimer = null }
+  if (_frame) { _frame(); _frame = null }   // the regroup carries what it was waiting for
   _lastActivityAt = Date.now()
   _gathering = false
   _missAt = null
@@ -797,6 +810,7 @@ export function _resetForTests() {
   _missAt = null
   _missShown = false
   _quickAt = []
+  if (_frame) { _frame(); _frame = null }
   if (_watchdogTimer) { clearInterval(_watchdogTimer); _watchdogTimer = null }
   holdEdgeFresh('bars', false)
   _cancelFlush()

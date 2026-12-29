@@ -23,12 +23,16 @@ function streamLog() {
   const now = () => Math.round(performance.now() * 10) / 10
   let n = 0
   const W = function (url, o) {
+    const t0 = performance.now()
     const es = new E(url, o)
     try {
       const u = new URL(String(url), location.origin)
       if (u.pathname === '/api/stream/bars') {
         const id = ++n
-        L.push([now(), id, 'new', u.searchParams.get('bars') || '', u.searchParams.get('ahead') || ''])
+        // the last field: ms of the page's main thread from this call to the end of the page's own callback
+        const row = [now(), id, 'new', u.searchParams.get('bars') || '', u.searchParams.get('ahead') || '', null]
+        L.push(row)
+        queueMicrotask(() => { row[5] = Math.round((performance.now() - t0) * 100) / 100 })
         es.addEventListener('open', () => L.push([now(), id, 'open']))
         es.addEventListener('bar', (ev) => {
           try { const d = JSON.parse(ev.data); if (L.length < 40000) L.push([now(), id, 'bar', d.sym, String(d.tf), d.bar.t, d.bar.c, d.bar.final === true ? 1 : 0]) } catch { /* not a bar */ }
@@ -83,7 +87,7 @@ export function readPress(p, chart, tf, log) {
     reconnects: log.filter((r) => r[2] === 'new' && r[0] >= p.key && r[0] <= p.key + 2000).length }
 }
 
-const TFS = { m5h1: ['5', '60'], m1: ['1', '15'] }
+const TFS = { m5h1: ['5', '60'], m1: ['1', '15'], four: ['1', '15'] }
 export function readRun(presses, tfs) {
   const rows = []; const log = []
   for (const p of presses) {
@@ -92,6 +96,54 @@ export function readRun(presses, tfs) {
   }
   return rows
 }
+/** The page's live bar connections from the first press to the end: how many it opened, a press and a minute; the most it opened
+ *  in any 2 s; the most open at once. */
+export function connections(presses) {
+  const log = presses.flatMap((p) => p.stream || []).sort((a, b) => a[0] - b[0])
+  const from = presses[0].key - 1000, end = presses[presses.length - 1].frames.slice(-1)[0].t
+  const open = new Set(); const at = []; let most = 0
+  for (const [t, id, what] of log) {
+    if (what === 'new') { open.add(id); if (t >= from && t <= end) at.push(t) } else if (what === 'close') open.delete(id)
+    if (t >= from && t <= end) most = Math.max(most, open.size)
+  }
+  return { opened: at.length, perPress: +(at.length / presses.length).toFixed(1), perMinute: +(at.length / ((end - from) / 60000)).toFixed(1),
+    in2s: Math.max(0, ...at.map((t) => at.filter((x) => x >= t && x < t + 2000).length)), openAtOnce: most }
+}
+/** The regroups: for every pair carried from a closed connection to the next one, how long no developing bar came for it (ms):
+ *  its last on the old connection to its first on the new one. */
+export function regroupGaps(presses) {
+  const log = presses.flatMap((p) => p.stream || []).sort((a, b) => a[0] - b[0])
+  const conns = new Map()
+  for (const r of log) {
+    if (r[2] === 'new') conns.set(r[1], { at: r[0], pairs: new Set(`${r[3]},${r[4]}`.split(',').filter(Boolean)), first: new Map(), last: new Map(), closed: null })
+    const c = conns.get(r[1])
+    if (!c) continue
+    if (r[2] === 'close') c.closed = r[0]
+    if (r[2] === 'bar' && !r[7]) { const k = `${r[3]}:${r[4]}`; if (!c.first.has(k)) c.first.set(k, r[0]); c.last.set(k, r[0]) }
+  }
+  const all = [...conns.values()]
+  const gaps = []
+  for (const a of all) {
+    if (a.closed == null) continue
+    for (const [k, last] of a.last) {
+      const b = all.find((x) => x !== a && x.pairs.has(k) && x.at >= a.closed - 50 && x.at <= a.closed + 50 && x.first.has(k))
+      if (b) gaps.push(b.first.get(k) - last)
+    }
+  }
+  return { pairs: gaps.length, p50: r0(q(gaps, 0.5)), p90: r0(q(gaps, 0.9)), max: r0(q(gaps, 1)) }
+}
+/** What opening one connection cost the page's main thread (ms). */
+export function openCost(presses) {
+  const v = presses.flatMap((p) => p.stream || []).filter((r) => r[2] === 'new' && r[5] != null).map((r) => r[5])
+  return { n: v.length, p50: q(v, 0.5), p90: q(v, 0.9), max: q(v, 1) }
+}
+/** A page left alone after its last press: the connections it opened from 5 s after it to the end of the log. */
+export function atRest(presses) {
+  const log = presses.flatMap((p) => p.stream || []).sort((a, b) => a[0] - b[0])
+  const from = presses[presses.length - 1].key + 5000, end = log[log.length - 1][0]
+  return { seconds: Math.round((end - from) / 1000), opened: log.filter((r) => r[2] === 'new' && r[0] >= from).length }
+}
+const r0 = (x) => (x == null ? null : Math.round(x))
 const q = (v, x) => { const s = v.filter((n) => n != null).sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * x))] : null }
 export function summary(rows) {
   const ok = rows.filter((r) => !r.why)
@@ -114,6 +166,13 @@ function selfCheck() {
   if (!(slow.behind > r.behind + 900)) throw new Error('self-check: a later candle did not read later')
   const none = press(1550); none.stream = none.stream.slice(0, 2)
   if (readRun([none], ['5'])[0].current !== null) throw new Error('self-check: no live bar, yet the candle read as current')
+  const c = connections([press(1550)])   // the page's connection from before the press, never closed here, counts as open
+  if (c.opened !== 2 || c.openAtOnce !== 2 || c.in2s !== 2) throw new Error(`self-check: connections ${JSON.stringify(c)}`)
+  // a regroup: SPY's last bar at 1380 on the old connection, its first at 1600 on the new one, which opened as the old closed
+  const g = press(1550)
+  g.stream.push([1380, 1, 'bar', 'SPY', '5', T * 1000, 9, 0], [1400.4, 1, 'close'], [1600, 2, 'bar', 'SPY', '5', T * 1000, 9, 0], [9000, 2, 'bar', 'SPY', '5', T * 1000, 9, 0])
+  if (JSON.stringify(regroupGaps([g])) !== '{"pairs":1,"p50":220,"p90":220,"max":220}') throw new Error(`self-check: gaps ${JSON.stringify(regroupGaps([g]))}`)
+  if (JSON.stringify(atRest([g])) !== '{"seconds":3,"opened":0}') throw new Error(`self-check: rest ${JSON.stringify(atRest([g]))}`)
   const own = press(1550); own.frames = own.frames.slice(0, 2)
   if (!readRun([own], ['5'])[0].why) throw new Error('self-check: the old chart read as the new one')
   console.log('live_after_switch: ok')
@@ -129,8 +188,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const args = process.argv.slice(2).filter((a) => !a.startsWith('--'))
     for (const f of args.flatMap(files).sort()) {
       const board = (/LIVE-([a-z0-9]+)-/.exec(basename(f)) || [])[1]
-      const rows = readRun(JSON.parse(readFileSync(f, 'utf8')), TFS[board] || [])
+      const presses = JSON.parse(readFileSync(f, 'utf8'))
+      const rows = readRun(presses, TFS[board] || [])
       console.log(`\n${f}`)
+      const pace = presses.length > 1 ? Math.round((presses[presses.length - 1].key - presses[0].key) / (presses.length - 1)) : null
+      console.log('  connections', JSON.stringify(connections(presses)), '| ms a press', pace)
+      console.log('  regroup gaps', JSON.stringify(regroupGaps(presses)), '| opening one costs', JSON.stringify(openCost(presses)), '| at rest', JSON.stringify(atRest(presses)))
       for (const tf of TFS[board] || []) console.log(`  ${tf}m`, JSON.stringify(summary(rows.filter((r) => r.tf === tf))))
       if (process.argv.includes('--rows')) for (const r of rows) console.log('   ', JSON.stringify(r))
     }

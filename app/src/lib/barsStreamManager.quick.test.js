@@ -19,9 +19,15 @@
 //   Q12 a 60m extended-hours pair gets its own session's connection
 //   Q13 a whole switch arms at most two timers and clears one
 //   Q14 the kill switch opens nothing
+//   Q15 (red first) ⛔ never in a press's own frame: due before the press has painted, it waits for the paint
+//   Q16 a hidden page draws no frames: at once; Q17 no frame comes: MAX_WAIT_MS at most
+//   Q18 the quiet comes first: the regroup carries the pair, and the waiting one opens nothing
+//   Q19 a press during a hidden chart's wait goes with it, after the press has painted
+//   Q20 two sessions' pairs at once never make a fourth connection
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS, quickLeft } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
+import { MAX_WAIT_MS } from '../utils/afterPaint'
 
 class MockES {
   static all = []
@@ -63,10 +69,13 @@ beforeEach(() => {
   vi.setSystemTime(1_800_000_000_000)
   MockES.all = []
   globalThis.EventSource = MockES
+  // the next frame is painted at once, so a time below is the pool's own (Q15-Q19 hold the frames back)
+  vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(cb, 0))
+  vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
   try { localStorage.removeItem('uct.barsPool.disabled') } catch { /* ignore */ }
   bars._resetForTests()
 })
-afterEach(() => { bars._resetForTests(); vi.restoreAllMocks(); vi.useRealTimers() })
+afterEach(() => { bars._resetForTests(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe("a chart's own pair, at once", () => {
   it('Q1 (red first) the chart on screen is asked at the gather, whatever the hidden charts change meanwhile', () => {
@@ -260,6 +269,16 @@ describe("a chart's own pair, at once", () => {
     expect(live().filter((e) => e !== eth).map(pairs)).toEqual([['SPY:5'], ['TSLA:5']])
   })
 
+  it('Q20 two sessions\' pairs at once never make a fourth connection: the pool regroups instead', () => {
+    settled()
+    chart('A', '5'); tick(REBUILD_GATHER_MS + 50)
+    expect(live().length).toBe(2)
+    chart('TSLA', '60', { shown: true, session: 'eth' }); chart('TSLA', '5', { shown: true })
+    tick(REBUILD_GATHER_MS)
+    expect(live().length).toBeLessThanOrEqual(bars.QUICK_MAX_OPEN)
+    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'SPY:5', 'TSLA:5'], ['TSLA:60']])
+  })
+
   it('Q13 a whole switch arms at most two timers and clears one', () => {
     const { off } = settled()
     const set = vi.spyOn(globalThis, 'setTimeout'), clear = vi.spyOn(globalThis, 'clearTimeout')
@@ -280,6 +299,84 @@ describe("a chart's own pair, at once", () => {
     expect(MockES.all.length).toBe(n)
     expect(live().length).toBe(0)
     localStorage.removeItem('uct.barsPool.disabled')
+  })
+})
+
+describe("never in a press's own frame", () => {
+  let frames
+  const waiting = () => frames.filter(Boolean).length
+  /** The coming frame is painted, and the first task after it runs. */
+  const paint = () => { const q = frames; frames = []; for (const cb of q) cb?.(0); tick(0) }
+  beforeEach(() => {
+    frames = []
+    vi.stubGlobal('requestAnimationFrame', (cb) => { frames.push(cb); return frames.length })
+    vi.stubGlobal('cancelAnimationFrame', (id) => { frames[id - 1] = null })
+  })
+  afterEach(() => { delete document.hidden })
+
+  it('Q15 (red first) due before the press has painted, it waits for the paint', () => {
+    const { main } = settled()
+    const t0 = Date.now()
+    chart('TSLA', '5', { shown: true })
+    tick(60)                                                   // a slow computer: the press's pixels are not there yet
+    expect(carrying('TSLA:5')).toEqual([])
+    paint()
+    expect(carrying('TSLA:5').map((e) => e.at - t0)).toEqual([60])
+    expect(main.closed).toBe(false)
+  })
+
+  it('Q16 a hidden page draws no frames: at once', () => {
+    settled()
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    const t0 = Date.now()
+    chart('TSLA', '5', { shown: true })
+    tick(REBUILD_GATHER_MS)
+    expect(carrying('TSLA:5').map((e) => e.at - t0)).toEqual([REBUILD_GATHER_MS])
+  })
+
+  it('Q17 no frame comes: MAX_WAIT_MS at most, and the regroup keeps its own time', () => {
+    settled()
+    const t0 = Date.now()
+    chart('TSLA', '5', { shown: true })
+    tick(REBUILD_GATHER_MS + MAX_WAIT_MS - 1)
+    expect(carrying('TSLA:5')).toEqual([])
+    tick(1)
+    expect(carrying('TSLA:5').map((e) => e.at - t0)).toEqual([REBUILD_GATHER_MS + MAX_WAIT_MS])
+    tick(bars.REBUILD_DEBOUNCE_MS - REBUILD_GATHER_MS - MAX_WAIT_MS)
+    expect(live().map((e) => pairs(e).sort())).toEqual([['SPY:5', 'TSLA:5']])
+    expect(live()[0].at - t0).toBe(bars.REBUILD_DEBOUNCE_MS)
+  })
+
+  it('Q18 the quiet comes first: the regroup carries the pair, and the waiting one opens nothing', () => {
+    settled()
+    const T0 = Date.now()
+    let off = null
+    for (let i = 0; i < QUICK_MAX; i++) { off?.(); off = chart('H' + i, '5'); tick(REBUILD_GATHER_MS); paint(); tick(70) }
+    chart('LATE', '5')                                         // the bound holds it until the first of those is a window old
+    const due = T0 + REBUILD_GATHER_MS + QUICK_WINDOW_MS
+    const last = due + 10 - bars.REBUILD_DEBOUNCE_MS           // the pool's last change: its quiet ends 10 ms after that
+    for (let i = 0; Date.now() < last; i++) { bars.subscribe('P' + i, '5', {}); tick(Math.min(100, last - Date.now())) }
+    bars.subscribe('LAST', '5', {})
+    const n = MockES.all.length
+    tick(due + 5 - Date.now())
+    expect([MockES.all.length, waiting()]).toEqual([n, 1])     // due, and waiting for a frame
+    tick(5)
+    expect(live().length).toBe(1)
+    expect(pairs(live()[0])).toContain('LATE:5')
+    expect(waiting()).toBe(0)
+    paint(); tick(1000)
+    expect(MockES.all.length).toBe(n + 1)
+  })
+
+  it("Q19 a press during a hidden chart's wait goes with it, after the press has painted", () => {
+    settled()
+    chart('HID', '5'); tick(REBUILD_GATHER_MS + 5)
+    expect(waiting()).toBe(1)
+    chart('TSLA', '5', { shown: true })
+    tick(20)
+    expect(carrying('TSLA:5')).toEqual([])
+    paint()
+    expect(live().map(pairs)).toEqual([['SPY:5'], ['HID:5', 'TSLA:5']])
   })
 })
 
