@@ -1,6 +1,7 @@
 """Where the Screener's stored prices are not the chart's (screener/chart_prices.py, 2026-12-29).
 
-  C1 what is kept: the days that differ, the chart's highest price; not the newest bar, not the week the build reads itself
+  C1 what is kept: the days that differ, the chart's highest price; not the newest bar, not the week the build reads itself;
+     nothing from before a day on which the chart jumps and the store does not
   C2 a past day reads the chart's close, only while the store still holds the one it was compared with
   C3 the past-day scan's price and returns, and a receipt's market value, follow
   C4 the distance from the all-time high is the chart's: older than the store reads back, and on the right scale
@@ -8,6 +9,7 @@
   C6 the chart's server: what it is asked, that it downloads nothing for it, gone, down for a while
   C7 when a pass runs, and that a restart takes it up again
   C8 the job runs in the jobs process
+  C9 the nightly build works with the chart's bars, and so does the price line in a row
 """
 import contextlib
 import gzip
@@ -74,7 +76,7 @@ def go(charts=None, now=NOW, until=FAR):
         got = (charts or CHARTS)[ticker]
         if isinstance(got, Exception):
             raise got
-        return got
+        return got and [(*day, 500.0)[:4] for day in got]               # (the volume, where a test does not say)
     out = cp.run(until, now=now, ask=ask)
     return out, asked
 
@@ -88,20 +90,23 @@ def closes(tickers, sessions):
 def test_c1_the_days_that_differ_and_the_highest_price_are_kept(pod):
     out, asked = go()
     assert asked == ["IHG", "AAPL"]
-    assert out == {"ended": "done", "asked": 2, "answered": 2, "no_answer": 0, "stocks": 2, "differ": 1, "days": 2}
+    assert out == {"ended": "done", "asked": 2, "answered": 2, "no_answer": 0, "stocks": 2, "differ": 1, "days": 2,
+                   "not_from_the_start": 0, "such_as": []}
     kept, night = cp._kept()
     ihg = kept["IHG"]
     # 2005 is before a past day can be picked, the 28th may still change; a quarter of a percent is no other price
     assert ihg.day.tolist() == [20120615, 20160615] and ihg.close.tolist() == [35.80, 40.0] and ihg.held.tolist() == [1421.26, 169.6]
-    assert len(kept["AAPL"].day) == 0
+    assert len(kept["AAPL"].day) == 0 and ihg.vol.tolist() == [500.0, 500.0] and ihg.since == 0
     # the high up to a week ago: the later ones are the build's own bars
     assert (ihg.high, ihg.upto, ihg.last) == (180.0, 20261221, 178.0) and ihg.asked == 20261229 == night
     assert (kept["AAPL"].high, kept["AAPL"].upto) == (351.0, 20261221)
 
 
 def test_c1_a_stock_listed_this_week_has_no_older_high():
-    got = cp._beside([(20261223, 12.0, 11.0), (20261228, 13.0, 12.5)], {20261223: 5.5}, TODAY)
+    got = cp._beside([(20261223, 12.0, 11.0, 1.0), (20261228, 13.0, 12.5, 1.0)], {20261223: 10.5, 20261228: 12.5}, TODAY)
     assert math.isnan(got.high) and got.upto == 0 and got.day.tolist() == [20261223]
+    got = cp._beside([(20120615, 12.0, 11.0, 1.0), (20261228, 13.0, 12.5, 1.0)], {}, TODAY)      # nothing of it is stored
+    assert (got.high, got.upto, got.since, len(got.day)) == (12.0, 20120615, 0, 0)
 
 
 def test_c1_what_was_just_written_is_what_is_read(pod):
@@ -116,8 +121,77 @@ def test_c1_what_was_just_written_is_what_is_read(pod):
 
 def test_c1_the_edge_of_another_price():
     for chart, kept in ((100.49, 0), (100.51, 1), (99.51, 0), (99.49, 1)):
-        got = cp._beside([(20200615, chart, chart), (20261228, 1.0, 1.0)], {20200615: 100.0}, TODAY)
+        got = cp._beside([(20200615, chart, chart, 1.0), (20261228, 1.0, 1.0, 1.0)], {20200615: 100.0}, TODAY)
         assert len(got.day) == kept, chart
+
+
+def weekdays(n, last=date(2026, 12, 28)):
+    out = []
+    while len(out) < n:
+        if last.weekday() < 5:
+            out.append(int(last.strftime("%Y%m%d")))
+        last -= timedelta(days=1)
+    return out[::-1]
+
+
+D = weekdays(120)
+CALM = [50.0 + i % 7 for i in range(120)]
+
+
+def beside(chart, ours):
+    return cp._beside([(d, c * 1.01, c, 9.0) for d, c in zip(D, chart)], dict(zip(D, ours)), TODAY)
+
+
+def test_c1_where_ours_jumps_the_chart_is_right():
+    """A company that split up on day 60: the chart's older prices are brought down to what is left of it, ours are not."""
+    got = beside(CALM, [c * 6.6 for c in CALM[:60]] + CALM[60:])
+    assert got.day.tolist() == D[:60] and got.close.tolist() == CALM[:60] and got.since == 0
+    assert got.high == max(CALM) * 1.01
+
+
+def test_c1_where_the_chart_jumps_nothing_from_before_is_taken():
+    """A reverse split on day 60 that the chart does not have: its older prices are an eighth of what they should be."""
+    got = beside([c / 8 for c in CALM[:60]] + CALM[60:], CALM)
+    assert (len(got.day), got.since) == (0, D[60]) and math.isnan(got.high) and got.upto == 0
+    # what is off on our side since then is still put right; what is off before that day cannot be told
+    ours = [c * 3 for c in CALM[:20]] + CALM[20:60] + [c * 3 for c in CALM[60:90]] + CALM[90:]
+    got = beside([c / 8 for c in CALM[:60]] + CALM[60:], ours)
+    assert got.day.tolist() == D[60:90] and got.since == D[60]
+
+
+def test_c1_after_the_last_jump_of_the_chart():
+    twice = [c / 40 for c in CALM[:30]] + [c / 8 for c in CALM[30:60]] + CALM[60:]
+    assert beside(twice, CALM).since == D[60]
+    # and one of ours after it does not hide it: from day 30 on the chart is right, and ours is not until day 60
+    got = beside([c / 5 for c in CALM[:30]] + CALM[30:], [c * 6.6 for c in CALM[:60]] + CALM[60:])
+    assert got.since == D[30] and got.day.tolist() == D[30:60]
+
+
+def test_c1_a_large_move_on_the_very_day_changes_nothing():
+    """The stock itself fell by a third on day 60."""
+    fell = [c * 1.5 for c in CALM[:60]] + CALM[60:]
+    assert beside(fell, [c * 4 for c in fell[:60]] + fell[60:]).day.tolist() == D[:60]
+    got = beside([c / 4 for c in fell[:60]] + fell[60:], fell)
+    assert (len(got.day), got.since) == (0, D[60])
+
+
+@pytest.mark.parametrize("beside_it", [40, 58, 59, 60, 61])
+def test_c1_an_odd_close_is_no_other_scale(beside_it):
+    odd = [c * 1.5 if i == beside_it else c for i, c in enumerate(CALM)]
+    got = beside(odd, CALM)
+    assert got.day.tolist() == [D[beside_it]] and got.since == 0
+    # and one next to the jump does not hide whose it is
+    got = beside(odd, [c * 6.6 for c in CALM[:60]] + CALM[60:])
+    assert got.since == 0 and set(D[:60]) <= set(got.day.tolist())
+    got = beside([c / 8 for c in odd[:60]] + odd[60:], CALM)
+    assert got.since in D[58:62] and set(got.day.tolist()) <= {D[beside_it]}
+
+
+def test_c1_on_another_scale_today_nothing_is_said():
+    """A split that takes effect today, in the chart already and not yet in ours."""
+    for scale, kept in ((10.0, 0), (1.21, 0), (1.18, 119)):
+        got = beside([c / scale for c in CALM], CALM)
+        assert len(got.day) == kept and got.since == (0 if kept else 20261229) and math.isnan(got.high) == (not kept), scale
 
 
 # ── C2 ──────────────────────────────────────────────────────────────
@@ -172,6 +246,8 @@ def test_c2_a_fault_in_it_leaves_the_stores_prices(pod, monkeypatch):
     go()
     monkeypatch.setattr(cp, "_read", lambda now=False: {"place": {"IHG": 0}})
     assert closes(["IHG"], [20120615]) == {("IHG", 20120615): 1421.26}
+    own = bars((20120615, 1450.0, 1421.26))
+    assert cp.on_chart("IHG", own) is own and cp.high("IHG", own) is None
 
 
 # ── C3 ──────────────────────────────────────────────────────────────
@@ -344,7 +420,7 @@ class _Reply(io.BytesIO):
 def test_c6_what_is_asked_of_the_charts_server(monkeypatch):
     sent, code = [], [200]
     body = json.dumps({"bars": [{"t": "2012-06-14", "o": 35, "h": 36.0, "l": 35, "c": None, "v": 1},
-                                {"t": "2012-06-15", "o": 35, "h": 36.0, "l": 35, "c": 35.8, "v": 1}]}).encode()
+                                {"t": "2012-06-15", "o": 35, "h": 36.0, "l": 35, "c": 35.8, "v": 7}]}).encode()
 
     def urlopen(req, timeout):
         sent.append((req.full_url, req.get_header("Authorization"), timeout))
@@ -362,7 +438,7 @@ def test_c6_what_is_asked_of_the_charts_server(monkeypatch):
     monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars/")
     monkeypatch.setenv("PUSH_SECRET", "s")
     for _ in range(2):
-        assert cp._ask("BRK-B") == [(20120615, 36.0, 35.8)]
+        assert cp._ask("BRK-B") == [(20120615, 36.0, 35.8, 7.0)]
     assert sent[0] == ("http://bars/api/bars/BRK-B?tf=D&bars=20000&warm=1&to=2026-12-28", "Bearer s", cp.TIMEOUT_S)
     code[0], sent[:] = 404, []
     assert cp._ask("GONE") is None
@@ -405,7 +481,7 @@ def test_c6_the_charts_server_downloads_nothing_for_it(tmp_path, monkeypatch):
     monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars")
     monkeypatch.setattr(cp.urllib.request, "urlopen", lambda req, timeout: _Reply(served(req.full_url).body))
     try:
-        assert cp._ask("IHG") == [(20261221, 180.0, 178.0), (20261224, 184.79, 183.0), (20261228, 176.0, 174.12)]
+        assert cp._ask("IHG") == [(20261221, 180.0, 178.0, 9.0), (20261224, 184.79, 183.0, 9.0), (20261228, 176.0, 174.12, 9.0)]
         assert downloads == [] and [k for k in held if k.startswith("bars_")] == []
         assert served(f"http://bars/api/bars/IHG?{cp.ASKED}").status_code == 200
         assert downloads and "bars_IHG_D_20000" in held                 # what this test would see
@@ -419,22 +495,20 @@ def at(h, m, day=29):
     return datetime(2026, 12, day, h, m, tzinfo=cp._ET)
 
 
-def test_c7_at_night_before_the_build_and_the_first_time_the_evening_before(pod):
+def test_c7_at_night_before_the_build_and_never_in_the_evening(pod):
     end = at(2, 55).timestamp()
     assert cp.due(at(1, 29)) is None and cp.due(at(1, 30)) == end == cp.due(at(2, 54)) and cp.due(at(2, 55)) is None
-    assert cp.due(at(12, 0)) is None and cp.due(at(20, 29)) is None
-    assert cp.due(at(20, 30)) == cp.due(at(23, 59)) == at(2, 55, 30).timestamp()
-    out, _ = go(now=at(20, 31))
-    assert out["ended"] == "done" and cp._kept()[1] == 20261230
-    # the first pass is through: no evening passes any more, and that night is done
-    assert cp.due(at(20, 40)) is None and cp.due(at(1, 40, 30)) is None and cp.due(at(1, 40, 31)) == at(2, 55, 31).timestamp()
+    assert [h for h in range(24) if cp.due(at(h, 45))] == [1, 2]
+    out, _ = go(now=at(1, 31))
+    assert out["ended"] == "done" and cp._kept()[1] == 20261229
+    assert cp.due(at(1, 40)) is None and cp.due(at(1, 40, 30)) == at(2, 55, 30).timestamp()
 
 
-def test_c7_a_first_pass_that_a_restart_ended_goes_on_the_same_evening(pod):
-    out, _ = go({**CHARTS, "AAPL": OSError("down"), "SPY": OSError("down")}, now=at(20, 31), until=0.0)
-    assert out["ended"] == "out of time" and not pod.path.exists() and cp.due(at(21, 0))
+def test_c7_a_pass_that_a_restart_ended_goes_on_in_the_same_night(pod):
+    out, _ = go({**CHARTS, "AAPL": OSError("down"), "SPY": OSError("down")}, now=at(1, 31), until=0.0)
+    assert out["ended"] == "out of time" and not pod.path.exists() and cp.due(at(1, 40)) == at(2, 55).timestamp()
     cp._save({"IHG": cp.Kept(20261229)}, 0)
-    assert cp.due(at(21, 0)) == at(2, 55, 30).timestamp()
+    assert cp.due(at(1, 40)) == at(2, 55).timestamp()
 
 
 def test_c7_out_of_time_it_keeps_what_it_has_and_goes_on_from_there(pod, monkeypatch):
@@ -458,7 +532,7 @@ def test_c7_a_restart_loses_little(pod, monkeypatch):
     def ask(t):
         if isinstance(charts[t], BaseException):
             raise charts[t]
-        return charts[t]
+        return [(*day, 500.0) for day in charts[t]]
     with pytest.raises(KeyboardInterrupt):
         cp.run(FAR, now=NOW, ask=ask)
     kept, night = cp._kept()
@@ -506,3 +580,56 @@ def test_c8_the_loop_starts_once_and_outlives_a_bad_night(monkeypatch):
     with pytest.raises(Enough):
         loops[0][1]()
     assert runs == [1.0, 2.0, 3.0] and slept == [cp.LOOK_S, cp.RETRY_S, cp.LOOK_S, cp.RETRY_S, cp.LOOK_S, cp.LOOK_S, cp.LOOK_S]
+
+
+# ── C9 ──────────────────────────────────────────────────────────────
+
+def test_c9_the_nightly_build_works_with_the_charts_bars(pod, monkeypatch):
+    """Corteva, October 2026: the store kept the prices from before the company split up."""
+    from api.services.screener import snapshot_builder as b
+    d, split = weekdays(300), 240
+    chart = [60.0 + i % 5 for i in range(300)]
+    ours = [c * (6.6 if i < split else 1.0) for i, c in enumerate(chart)]
+    pod.listed[:] = ["CTVA"]
+    store(pod.db, "CTVA", list(zip(d, ours)))
+    rows = [(s, c * 0.995, c * 1.01, c * 0.99, c, 1000.0 + i) for i, (s, c) in enumerate(zip(d, ours))]
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda t, tf, n: rows[-n:] if t == "CTVA" else [])
+    before = technicals.compute_technicals(b._read_daily_bars("CTVA"))
+    assert before["chg_pct_1y"] < -80 and before["dist_52w_high_pct"] < -80
+    go({"CTVA": [(s, c * 1.01, c, *([0.0] if i == 7 else [])) for i, (s, c) in enumerate(zip(d, chart))]})
+    got = b._read_daily_bars("CTVA")
+    assert [x["t"] for x in got] == d and [x["c"] for x in got] == pytest.approx(chart)
+    assert [x["h"] for x in got] == pytest.approx([c * 1.01 for c in chart]) and [x["l"] for x in got] == pytest.approx([c * 0.99 for c in chart])
+    assert [x["o"] for x in got] == pytest.approx([c * 0.995 for c in chart])
+    # the chart's volume where the day is the chart's; ours on the day the chart has none of
+    assert [x["v"] for x in got] == [500.0] * 7 + [1007.0] + [500.0] * (split - 8) + [1000.0 + i for i in range(split, 300)]
+    after = technicals.compute_technicals(got)
+    assert after["chg_pct_1y"] == pytest.approx((chart[-1] / chart[-253] - 1) * 100, abs=0.01)
+    assert after["dist_52w_high_pct"] == pytest.approx((chart[-1] / (64 * 1.01) - 1) * 100, abs=0.01)
+    # a day put right in the store since then is the store's; a bar without a price stays without one
+    rows[5] = (d[5], 61.0, 62.0, 60.0, 61.5, 7.0)
+    rows[6] = (d[6], None, rows[6][2], None, rows[6][4], 7.0)
+    got = b._read_daily_bars("CTVA")
+    assert got[5] == {"t": d[5], "o": 61.0, "h": 62.0, "l": 60.0, "c": 61.5, "v": 7.0}
+    assert (got[6]["o"], got[6]["l"], got[6]["c"], got[6]["v"]) == (None, None, pytest.approx(chart[6]), 500.0)
+
+
+def test_c9_a_stock_that_does_not_differ_keeps_its_own_bars(pod):
+    go()
+    own = bars((20120615, 20.2, 20.0), (20261228, 345.0, 344.0))
+    assert cp.on_chart("AAPL", own) is own and cp.on_chart("XYZ", own) is own
+
+
+def test_c9_the_price_line_in_a_row_is_the_charts(pod, monkeypatch):
+    from api.services.screener import sparks
+    monkeypatch.setattr(sparks, "_CACHE", {})
+    d = weekdays(60)
+    chart = [60.0 + i % 5 for i in range(60)]
+    ours = [c * (6.6 if i < 25 else 1.0) for i, c in enumerate(chart)]
+    pod.listed[:] = ["CTVA"]
+    store(pod.db, "CTVA", list(zip(d, ours)))
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda t, tf, n: [(s, c, c, c, c, 1.0) for s, c in zip(d, ours)][-n:])
+    assert sparks.closes_for(["CTVA"])["CTVA"]["c"] == [round(c, 4) for c in ours]
+    go({"CTVA": [(s, c, c) for s, c in zip(d, chart)]})
+    sparks._CACHE.clear()
+    assert sparks.closes_for(["CTVA"])["CTVA"] == {"c": chart, "asof": 20261228}

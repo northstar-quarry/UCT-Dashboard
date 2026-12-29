@@ -1288,7 +1288,10 @@ def _read_daily_bars(ticker):
     the bank at $139). Read whole, every bar-derived column of that row spans two
     securities: the 200-day line, the 52-week range, the one-year change, the RS line's
     highs. ``listing_break.current_listing`` is the chart's own cut, applied to what the
-    store hands the build (the rating's window uses the same rule)."""
+    store hands the build (the rating's window uses the same rule).
+
+    Days on which the store is known to hold another price than the chart read as the chart has them
+    (``chart_prices.on_chart``): a spin-off left Corteva at -88% for the year, 87% under its 200-day line."""
     from api.services import bars_sqlite, listing_break
     rows = bars_sqlite.get_bars(ticker, "D", DEEP_BARS) or []
     out = []
@@ -1298,7 +1301,7 @@ def _read_daily_bars(ticker):
                         "c": r[4], "v": r[5]})
         except Exception:
             continue
-    return _without_lone_wicks(ticker, listing_break.current_listing(out))
+    return _without_lone_wicks(ticker, listing_break.current_listing(chart_prices.on_chart(ticker, out)))
 
 
 #: The benchmark symbols the bar-derived RS columns read, ONCE per build each
