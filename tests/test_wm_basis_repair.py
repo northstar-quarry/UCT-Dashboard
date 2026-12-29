@@ -66,6 +66,7 @@ def wbs(store, monkeypatch):
     monkeypatch.setattr(vc, "REST", 0.0)
     monkeypatch.setattr(vc, "_must_stop", lambda now: False)
     monkeypatch.setattr(rg, "_split_pending", lambda: set())
+    monkeypatch.setattr(wb, "second_source", lambda: {"first": [], "hold": {}, "tickers": {}})
     return store
 
 
@@ -137,13 +138,132 @@ def test_a_reused_symbols_earlier_listing_is_never_proved_or_written(wbs):
     assert counts["earlier-listing"] >= 1 and WK not in [k for k, _o, _n in plan["W"]]
 
 
-def test_a_bad_print_is_not_a_basis(wbs):
-    """Four prices NOT at one ratio (three at 0.5, the high at 0.9): a wrong row of another kind, never rescaled here."""
-    seed("WICK", k=1.0)
+def test_a_print_is_made_from_the_daily_where_the_vendor_proves_the_daily(wbs):
+    """Four prices NOT at one ratio (three at 0.5, the high at 0.9): a wrong row of another kind, the same rule."""
+    rs = seed("WICK", k=1.0)
     put("WICK", "W", [(WK, (5.0, 9.9, 4.5, 5.25, 1000))])
     assert wb.one_ratio((5.0, 9.9, 4.5, 5.25), (10.0, 11.0, 9.0, 10.5)) is None
     assert wb.one_ratio((5.0, 5.5, 4.5, 5.25), (10.0, 11.0, 9.0, 10.5)) == pytest.approx(0.5)     # (control)
-    assert wb.plan_basis("WICK", vendor_of())[0] == {}
+    plan, counts = wb.plan_basis("WICK", vendor_of())
+    assert [(k, n) for k, _o, n in plan["W"]] == [(WK, rs[WK])] and "scale" not in counts
+
+
+def test_a_print_only_the_row_and_the_vendor_have_is_the_dailys_fault(wbs):
+    """The daily lacks a high the vendor has (a session stuck at its partial bar): the row is the better one."""
+    rs = seed("PART", k=1.0)
+    row = (10.0, 14.0, 9.0, 10.5, 900)
+    put("PART", "W", [(WK, row)])
+    theirs = {**{k: r[:4] for k, r in rs.items()}, WK: row[:4]}
+    plan, counts = wb.plan_basis("PART", vendor_of(theirs))
+    assert plan == {} and counts["daily-off"] == 1
+
+
+def test_a_vendor_near_both_the_row_and_the_daily_decides_nothing(wbs):
+    rs = seed("MID", k=1.0)
+    put("MID", "W", [(WK, (10.0, 11.16, 9.0, 10.5, 500))])         # 1.45% over the daily's high
+    theirs = {**{k: r[:4] for k, r in rs.items()}, WK: (10.0, 11.08, 9.0, 10.5)}
+    plan, counts = wb.plan_basis("MID", vendor_of(theirs))
+    assert plan == {} and counts["vendor-between"] == 1
+
+
+# ---- where the vendor has no row: the second source's list ----------------------------------------------------------
+
+def listing(sym, rs, lo=WK, hi=WK2, close=None, hold=None, **more):
+    return {"first": [], "hold": hold or {}, "tickers": {sym: {
+        "W": [lo, hi, [[WK, rs[WK][3] if close is None else close], [WK2, rs[WK2][3]]]], **more}}}
+
+
+def test_a_listed_ticker_is_made_from_its_daily_where_the_vendor_has_no_row(wbs):
+    rs = seed("OLDW")
+    plan, counts = wb.plan_basis("OLDW", vendor_of({}), lists=listing("OLDW", rs))
+    assert [(k, n) for k, _o, n in plan["W"]] == [(WK, rs[WK]), (WK2, rs[WK2])] and counts["listed"] == 2
+
+
+def test_the_list_reaches_no_further_than_its_range(wbs):
+    rs = seed("RNGE")
+    plan, counts = wb.plan_basis("RNGE", vendor_of({}), lists=listing("RNGE", rs, hi=WK))
+    assert [k for k, _o, _n in plan["W"]] == [WK] and counts["no-vendor"] == 1
+
+
+def test_a_store_whose_daily_is_not_the_reviewed_one_is_refused(wbs):
+    """The worker's daily may be the wrong one where bars-api's is right: the list's word is for the reviewed closes only."""
+    rs = seed("ANCH")
+    plan, counts = wb.plan_basis("ANCH", vendor_of({}), lists=listing("ANCH", rs, close=rs[WK][3] * 1.02))
+    assert plan == {} and counts["list-changed"] == 1 and counts["no-vendor"] == 2
+
+
+def test_a_listed_close_the_daily_does_not_hold_is_refused(wbs):
+    rs = seed("GONE")
+    entry = {"first": [], "hold": {}, "tickers": {"GONE": {"W": [WK, WK2, [[19990108, 1.0], [WK, rs[WK][3]]]]}}}
+    assert wb.plan_basis("GONE", vendor_of({}), lists=entry)[0] == {}
+
+
+def test_the_list_never_overrules_the_vendor(wbs):
+    rs = seed("OVER")
+    other = {k: tuple(x * 2 for x in r[:4]) for k, r in rs.items()}
+    plan, counts = wb.plan_basis("OVER", vendor_of(other), lists=listing("OVER", rs))
+    assert plan == {} and counts["daily-off"] == 2
+
+
+def test_a_reviewed_split_the_vendor_does_not_carry_counts_against_it(wbs):
+    """CNI: the vendor's rows before its 3-for-2 of 2004-03-01 miss it; the daily equals the second source."""
+    rs = seed("CNIX", k=3.0)
+    other = {k: tuple(x * 1.5 for x in r[:4]) for k, r in rs.items()}
+    plan, counts = wb.plan_basis("CNIX", vendor_of(other), lists=listing("CNIX", rs, over="a 3-for-2"))
+    assert [(k, n) for k, _o, n in plan["W"]] == [(WK, rs[WK]), (WK2, rs[WK2])] and counts["listed"] == 2
+    lists = listing("CNIX", rs, close=rs[WK][3] * 1.02, over="a 3-for-2")       # (another daily: no word of the list's)
+    assert wb.plan_basis("CNIX", vendor_of(other), lists=lists)[0] == {}
+
+
+def test_a_ticker_on_hold_is_never_made_from_its_daily_before_the_date(wbs):
+    """BVFL: its daily falls 43% on 2023-08-01 (a share exchange nobody carries), the vendor's too: the week is the right one."""
+    rs = seed("BVFX", k=0.6532)
+    lists = listing("BVFX", rs, hold={"BVFX": 20250512}, over="even so")         # WK2's Monday
+    plan, counts = wb.plan_basis("BVFX", vendor_of(), lists=lists)
+    assert [k for k, _o, _n in plan["W"]] == [WK2] and counts["held"] == 1
+
+
+def test_without_its_file_the_pass_does_nothing(wbs, monkeypatch, tmp_path):
+    monkeypatch.setenv("BARS_WM_BASIS_REPAIR", "1")
+    seed("NOLI")
+    before = held("NOLI", "W")
+    monkeypatch.setattr(wb, "second_source", lambda: None)
+    assert "refused" in run() and not wb._owed("basis", 20261219) and held("NOLI", "W") == before
+    assert wb.plan_basis("NOLI", vendor_of())[0] == {}
+
+
+def test_a_listed_tickers_print_is_left_where_the_vendor_has_no_row(wbs):
+    rs = seed("PRNT", k=1.0)
+    put("PRNT", "W", [(WK, (5.0, 9.9, 4.5, 5.25, 1000))])
+    plan, counts = wb.plan_basis("PRNT", vendor_of({}), lists=listing("PRNT", rs))
+    assert plan == {} and counts["no-vendor"] == 1
+
+
+def test_the_daily_is_the_one_members_get(wbs, monkeypatch):
+    """The corrections ledger is applied to the daily before a week is made of it."""
+    from api.services import bars_corrections as bc
+    seed("LEDG", k=1.0)
+    fixed = lambda t, tf, rows, src="store": [(r[0], r[1] * 2, r[2] * 2, r[3] * 2, r[4] * 2, r[5]) for r in rows]  # noqa: E731
+    monkeypatch.setattr(bc, "apply_rows", fixed)
+    theirs = {k: tuple(x * 2 for x in r[:4]) for k, r in wb.resample(held("LEDG", "D"), "W").items()}
+    plan, _ = wb.plan_basis("LEDG", vendor_of(theirs))
+    assert dict((k, n) for k, _o, n in plan["W"])[WK] == (20.0, 22.0, 18.0, 21.0, 500)
+
+
+def test_the_list_file_is_whole():
+    d = wb.second_source()
+    assert len(d["tickers"]) > 50 and len(d["first"]) == len(set(d["first"])) and set(d["tickers"]) <= set(d["first"])
+    assert not set(d["tickers"]) & set(wb.PROVEN_DAILY)
+    assert {"BVFL", "IEP", "REZI", "USNA", "SPVM"} <= set(d["hold"]) and all(1960 < v // 10000 < 2027 for v in d["hold"].values())
+    for sym, by in d["tickers"].items():
+        assert set(by) - {"over"} and set(by) <= {"W", "M", "over"}, sym
+        for lo, hi, anchors in (v for k, v in by.items() if k != "over"):
+            assert d["hold"].get(sym, 0) <= lo, sym
+            ks = [k for k, _c in anchors]
+            assert 19600101 < lo <= hi < 20261229 and ks == sorted(set(ks)) and ks[0] >= lo and ks[-1] <= hi, sym
+            assert all(c > 0 for _k, c in anchors), sym
+            years = {k // 10000 for k in ks}
+            assert len(years) >= 0.5 * (hi // 10000 - lo // 10000 + 1), sym          # a close a year
 
 
 def test_a_ratio_inside_the_basis_band_is_left(wbs):
@@ -162,6 +282,13 @@ def test_the_period_in_progress_is_never_a_candidate(wbs):
     seed("TAIL", days=days)
     plan, _ = wb.plan_basis("TAIL", vendor_of())
     assert [k for k, _o, _n in plan["W"]] == [WK]
+
+
+def test_a_proven_dailys_print_is_not_written(wbs, monkeypatch):
+    monkeypatch.setitem(wb.PROVEN_DAILY, "BAMQ", "test")
+    seed("BAMQ", k=1.0)
+    put("BAMQ", "W", [(WK, (5.0, 9.9, 4.5, 5.25, 1000))])
+    assert wb.plan_basis("BAMQ", vendor_of())[0] == {}
 
 
 def test_a_proven_daily_needs_no_vendor(wbs, monkeypatch):
@@ -187,6 +314,34 @@ def test_dry_writes_nothing_and_names_what_it_would(wbs, monkeypatch):
     before = held("DRY", "W")
     out = run()
     assert held("DRY", "W") == before and out["tonight"]["rows"] == 2 and out["named"] == {"DRY:W": 2}
+
+
+def test_the_known_tickers_are_read_first_and_once_and_the_pass_goes_on_from_there(wbs, monkeypatch):
+    for sym in ("AAA", "BBB", "CCC"):
+        seed(sym)
+    monkeypatch.setattr(wb, "second_source", lambda: {"first": ["CCC", "NONE"], "hold": {}, "tickers": {}})
+    seen, real = [], wb.plan_basis
+    monkeypatch.setattr(wb, "plan_basis", lambda s, *a: seen.append(s) or real(s, *a))
+    monkeypatch.setattr(wb, "cap", lambda: 2)                # one ticker's rows a night
+    assert run()["ended"] == "tonight's rows are spent" and seen == ["CCC"]
+    monkeypatch.setattr(wb, "cap", lambda: 50)
+    assert run()["ended"] == "done" and seen == ["CCC", "NONE", "AAA", "BBB"]
+
+
+def test_another_list_or_a_week_starts_the_pass_again(wbs, monkeypatch):
+    seed("ONCE")
+    assert run()["done"] and not wb._owed("basis", 20261220) and not wb._owed("basis", 20261225)
+    assert wb._owed("basis", 20261226)                       # RESCAN_DAYS after 12-19
+    monkeypatch.setattr(wb, "second_source", lambda: {"first": ["ONCE"], "hold": {}, "tickers": {}})
+    assert wb._owed("basis", 20261219)
+    out = run()
+    assert out["total"]["rows"] == 2 and not wb._owed("basis", 20261219)      # counted afresh, not on top
+
+
+def test_a_finished_undo_is_not_run_again(wbs, monkeypatch):
+    monkeypatch.setenv("BARS_WM_BASIS_REPAIR", "undo")
+    run()
+    assert not wb._owed("basis", 20270115)
 
 
 def test_a_ticker_whose_split_is_unfinished_is_left(wbs, monkeypatch):

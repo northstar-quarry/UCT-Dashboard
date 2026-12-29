@@ -32,6 +32,7 @@
       "api/data/massive_trade_conditions.json",
       "api/data/naaim_history.csv",
       "api/data/prebuilt_etfs.json",
+      "api/data/wm_second_source.json",
       "api/dealer_positioning.py",
       "api/debug_dump_router.py",
       "api/flow_admin_auth.py",
