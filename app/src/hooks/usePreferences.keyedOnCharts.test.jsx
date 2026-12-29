@@ -5,7 +5,8 @@
 //   KS1 (red first) a save of the board's layout and of its linked tickers renders none of the shared readers
 //   KS2 NON-VACUITY, per reader: a save of its own key renders it, with the new value where it returns one
 //   KS3 AlertBell (the shell's bell, on every page) renders for neither save; since Alerts v2 (2026-12-28) it reads no
-//       preference at all (the ring is the center alert's), so not even the sound keys render it
+//       sound preference (the ring is the center alert's), so not even the sound keys render it. It reads only
+//       alert_center_settings (the member's Inbox choices, 2026-12-29).
 // usePreferences.keyedConsumers.test.js holds the other half: every reader on /charts names its keys (KC3), and reads
 // no key it does not name (KC1).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'

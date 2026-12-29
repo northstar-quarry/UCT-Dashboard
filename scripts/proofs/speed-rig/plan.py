@@ -118,6 +118,36 @@ def passes() -> list[dict]:
     return out
 
 
+def live_passes() -> list[dict]:
+    """(2026-12-29) HOW SOON IS THE CURRENT CANDLE THERE after a switch, on the intraday boards, with the live bar stream logged
+    (rig.mjs --stream-log, read by live_after_switch.mjs): typed Enters, the same with the charts in extended hours (a member's
+    default; the boards' own charts are regular) and on a computer three times slower, arrow walks
+    at a row a second, two a second and five a second (a scan: what the stream pool's bound allows), and a four-chart board left
+    alone for a minute. Each pass twice: as members have it, and `-off` with the change's own switch off, so one sweep holds
+    both sides. In market hours only; liquid names through the workflow's `tickers`. OPT-IN: only when the select names "LIVE"."""
+    files = {**dict(BOARDS), "four": "mem4-board"}
+    out = []
+
+    def add(name, board, args, lst, typed, kind):
+        for sfx, ls in (("", []), ("-off", ["uct.liveSoon=0"])):
+            out.append({"name": f"LIVE-{board}-{name}{sfx}", "args": [f"--board={BOARDS_DIR}/{files[board]}.json", *args, "--stream-log=1", *J],
+                        "list": lst, "typed": typed, "kind": kind, "board": board, "zoom": "live", "ls": ls})
+    typed = ["--pattern=typed", "--dwell=2500", *FC]
+    add("typed", "m5h1", typed, 3, 12, "typed")
+    add("typed", "m1", typed, 3, 12, "typed")
+    add("typed-ext", "m5h1", [*typed, "--ext-hours=1"], 3, 12, "typed")
+    add("typed-slow", "m5h1", [*typed, "--cpu-throttle=3"], 3, 12, "typed")
+    for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
+        add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")
+    add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
+    return out
+
+
+#: the rows on the watchlist of a typed LIVE pass that was given its tickers (it types those; the list only fills the board). An
+#: arrow walk's list is the first of these, where it starts, and the tickers
+LIVE_LIST = ["KO", "PEP", "WMT"]
+
+
 #: the interaction passes (name, rig args, list tickers, typed tickers, long): ACT- names never match a ^COV- select
 ACT_PASSES = [
     ("pan-D", ["--tf=D", "--pattern=pan", "--act-n=8", "--act-syms=2"], 13, 0, False),
@@ -288,7 +318,7 @@ def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_A
 
 
 def build(args, led: dict) -> tuple[dict, dict]:
-    allp = passes()
+    allp = passes() + (live_passes() if "LIVE" in args.select else [])
     # (2026-11-28) the interaction passes (ACT-*) run only when the select names them: the default '.*' sweep stays the
     # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
     sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)
@@ -306,6 +336,10 @@ def build(args, led: dict) -> tuple[dict, dict]:
         if bad or len(fixed) > 60:
             raise SystemExit(f"REFUSED: --fixed-tickers takes up to 60 symbols (A-Z, digits, '.', '-'), not {bad or len(fixed)}")
         picks = {p["name"]: {"list": list(fixed), "typed": [], "reused": list(fixed), "fixed": True} for p in sel}
+        for p in sel:
+            if p["name"].startswith("LIVE-"):   # a LIVE pass TYPES the names it is given, or WALKS them
+                names = [t for t in fixed if t not in LIVE_LIST]
+                picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[:p["typed"]])
         at = L.now()
         for p in sel:
             led.setdefault("runs", []).append({"id": f"cloud/{args.sweep_id}/{p['name']}", "at": at, "source": "cloud", "tickers": list(fixed), "reused": list(fixed)})
@@ -316,13 +350,17 @@ def build(args, led: dict) -> tuple[dict, dict]:
     for p in sel:
         pk = picks[p["name"]]
         extra = [f"--isolate={args.isolate}", f"--run-id=cloud/{args.sweep_id}/{p['name']}"]
+        ls = list(p.get("ls", []))   # the pass's own switches (localStorage), with the returning browser's
         if getattr(args, "returning", False):
             # a RETURNING member's browser: the pass waits for the device files first (rig.mjs --wait-device), and types
             # at a person's pace (a key every 160 ms, Enter 250 ms after the last)
             # (2026-12-06, run 47678381139: 0 device files after 480 s in all 24 runs) THE STORE IS SWITCHED ON. Its default is on
             # only for a browser that reports a mouse (deviceStore/switch.js DEVICE_STORE_DESKTOP_QUERY: hover and a fine pointer),
             # and the runner's headless Chrome reports neither, so a "returning" pass held no file. The member's own key says on.
-            extra += ["--wait-device=1", "--type-gap=160", "--typed-pause=250", "--ls=uct.deviceStore=1"]
+            extra += ["--wait-device=1", "--type-gap=160", "--typed-pause=250"]
+            ls.insert(0, "uct.deviceStore=1")
+        if ls:
+            extra.append("--ls=" + ",".join(ls))
         if pk["list"]:
             extra.append("--fresh-list=" + ",".join(pk["list"]))
         if pk["typed"]:

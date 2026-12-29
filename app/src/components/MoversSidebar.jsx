@@ -11,7 +11,7 @@ import ErrorState from './ErrorState'
 import UIcon from './ui/UIcon'
 import { SkeletonTable } from './Skeleton'
 import styles from './MoversSidebar.module.css'
-import { prefetchBarOnIntent } from '../utils/prefetchBars'
+import { hoverRow, leaveRow } from './popupAhead'
 
 const fetcher = (url) => fetch(url).then((r) => r.json())
 
@@ -96,8 +96,9 @@ function MoverSection({ label, items, positive, tweetCounts }) {
             <div key={item.sym} className={styles.rowGroup}>
               <div
                 className={styles.row}
-                onPointerEnter={() => prefetchBarOnIntent(item.sym, 'D')}
-                onFocus={() => prefetchBarOnIntent(item.sym, 'D')}
+                onPointerEnter={() => hoverRow(item.sym)}
+                onPointerLeave={leaveRow}
+                onFocus={() => hoverRow(item.sym)}
               >
                 <span className={styles.symWrap}>
                   <CompanyLogo sym={item.sym} size={18} tile />
