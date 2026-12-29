@@ -160,7 +160,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   if (result) {
     const notes = [
       result.entry ? `"After entry" columns are measured from ${fmtDay(result.entry, true)}'s close (the screened day's rows publish the next morning).` : null,
-      result.source === 'backfill' ? 'Fundamentals as SEC filings had made them public by that close.' : null,
+      result.source === 'backfill' ? 'Fundamentals as SEC filings had made them public by that close; no price ratios or per-share figures for companies that report in another currency.' : null,
       STATICS_NOTE,
       'Only stocks still listed today are included.',
     ].filter(Boolean).join(' ')

@@ -134,6 +134,15 @@ describe('member-facing column descriptions', () => {
     expect(unknown).toEqual([])
   })
 
+  // 2026-12-29: Toyota's EPS stood here as $3,706, which is yen. The money columns are dollars for every company now, and
+  // each says so; the EPS and the P/E say whose earnings they are, because a basic EPS beside a diluted P/E is two truths.
+  it('the money columns say dollars, and the earnings columns say diluted', () => {
+    for (const key of ['enterprise_value', 'eps_ttm', 'revenue_ps', 'fcf_ps', 'book_value_ps', 'cash_ps', 'working_capital']) {
+      expect(descFor(key), key).toMatch(/in dollars/)
+    }
+    for (const key of ['pe_ttm', 'eps_ttm', 'earnings_yield']) expect(descFor(key), key).toMatch(/diluted/i)
+  })
+
   it('the RS family says it is daily-bar based, and the rating says whose number it is not', () => {
     expect(RS_COLUMNS).toHaveLength(18) // 17 -> 18 on 2026-11-10: rs_rating_9m (S1)
     for (const key of RS_COLUMNS) expect(descFor(key), key).toMatch(/daily/i)
