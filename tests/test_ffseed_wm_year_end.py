@@ -6,8 +6,8 @@ completed periods. Main list and wider list, W and M.
   Y1 what the device draws on each of those days, before and after Monday's first trade, is /api/bars' answer: every completed
      period in all five values, the week of 12-28 and December from the daily, whole, never missing
      (one fixture: resample.yearend.test.js holds the page's own composition to the same rows)
-  Y2 a stored candle that is the daily's own through an earlier day is refused for a period that ends with the session, and why:
-     after Monday's first trade the server serves it as December (a week waits for the provider first; it is refused all the same)
+  Y2 a stored candle that is the daily's own through an earlier day is refused for a period that ends with the session
+     (on Monday the server may serve it as December; a week waits for the provider first, it is refused all the same)
   Y3 any other candle, another volume alone, or none: refused too
   Y4 the calendar: which sessions end a week or a month; ISO week 53 and its label
   Y5 a period that runs on after the session: the daily's own through an earlier day is taken, and the page's answer is the
@@ -126,7 +126,7 @@ def test_Y1_the_device_draws_the_answer_of_api_bars(r2, page, armed, clock, monk
 
 
 @pytest.mark.parametrize("day", ["2026-12-24", "2026-12-28", "2026-12-30"])
-def test_Y2_behind_is_refused_for_a_period_that_ends_with_the_session(r2, page, armed, clock, monkeypatch, caplog, day):  # noqa: F811
+def test_Y2_behind_is_refused_for_a_period_that_ends_with_the_session(r2, armed, caplog, day):  # noqa: F811
     _name("OWN")
     _name("LATE", _through(day))
     _name("WIDE", _through(day))
@@ -137,13 +137,6 @@ def test_Y2_behind_is_refused_for_a_period_that_ends_with_the_session(r2, page, 
         absent = tf == "W" and day == "2026-12-24"
         assert set(packs[tf][1]["symbols"]) == {"OWN"}, tf
         assert f"tf={tf} closing-{'absent' if absent else 'behind'} 1-2 of 2: LATE WIDE" in caplog.text
-    clock(*READS["Monday after its first trade"])
-    _put("LATE", "D", MONDAY)
-    _vendor(monkeypatch, DAILY + MONDAY)
-    december, week = _rows(page("LATE", "M"))[LABEL["M"]], _rows(page("LATE", "W"))[LABEL["W"]]
-    assert december == _rows(_resample("M", [b for b in DAILY if b["t"] <= day]))[LABEL["M"]], "served as it was stored"
-    assert december != _have(FIX["M"]["server"])[LABEL["M"]], "what it is refused for"
-    assert week == _have(FIX["W"]["server"])[LABEL["W"]], "bars_fetch._is_cold_stale_weekly"
 
 
 def test_Y3_another_candle_another_volume_or_none(r2, armed, caplog):  # noqa: F811

@@ -18,10 +18,9 @@ first come from this worker's store, as in the packs: it answers a chart's older
     `_wm_cold_behind`; where the close is the same all the same it is asked behind the answer), whose rows replace the stored
     ones from that period on only (`_delta_rows`): every completed period stays as stated here.
       It ENDS with the session (a Friday's week; 2026-12-31: the week, the month): it is a completed period when a device
-    reads the copy. From the next session's first row on the server serves its stored candle of a month as it is
-    (`_wm_cold_behind` is false then; a week alone still waits for the provider, `_is_cold_stale_weekly`). So that candle
-    must be the daily's own through the session, its volume too, for both; anything else refuses (`closing`,
-    `closing-behind`, `closing-absent`).
+    reads the copy, and the server may answer its stored candle of it as it is (2026-12-30: a month's, from the next
+    session's first row on; a week's first answer waits for the provider). So that candle must be the daily's own through
+    the session, its volume too; anything else refuses (`closing`, `closing-behind`, `closing-absent`).
       Any other candle (`running`), none (`running-absent`) or a later period (`ahead`): refused.
   * NO COMPLETED PERIOD LEFT HALF DONE (`frozen`): the server's candle of one is the daily's own after an earlier day of it, or
     opens with the daily's and stays inside it on fewer shares than rounding explains. Asked of the last 8 weeks / 3 months,
