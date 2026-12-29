@@ -7,8 +7,9 @@
  *   Q4 its switch not touched: no ears are loaded, and nothing is asked for; the same with the server's chart speed kill, a finger or no mouse
  *   Q5 a metered line: a rested row does not start the download of the code
  *   Q6 the ears cannot be loaded: the list stays as it is
+ *   Q7 the switch is read from the browser's storage once per page load, however often the lists are drawn
  * Mutation proof: data-opens-chart off a row -> Q1, Q2 red; `!t.isOption` dropped -> Q1 red; the ears' wait dropped -> Q3 red; the switch taken as on -> Q4
- * red; the kill not asked -> Q4 red; `catch` off the ears -> Q6 red.
+ * red; the kill not asked -> Q4 red; the switch read at every render -> Q7 red; `catch` off the ears -> Q6 red.
  */
 import { act, cleanup, createEvent, fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -100,5 +101,14 @@ describe('a list whose rows open a chart', () => {
     await rest('AMD')
     expect([st.ears, st.asked, !!row('AMD')]).toEqual([1, [], true])
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+  test('Q7 the switch is read once per page load', async () => {
+    localStorage.clear()
+    const read = vi.spyOn(Storage.prototype, 'getItem')
+    try {
+      await open(); await open('holdings'); await open()
+      expect(document.querySelectorAll('[data-opens-chart="AMD"]').length, 'NON-VACUITY: three lists were drawn').toBe(3)
+      expect(read.mock.calls.filter(([key]) => key === 'uct.listPress.trades').length).toBe(1)
+    } finally { read.mockRestore() }
   })
 })

@@ -15,14 +15,20 @@ const LazyChartPane = lazyChunk(() => import('../../../components/chart/pane/Cha
 const BOX = { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted, #8a8a8a)' }
 /** What stands in the chart's box until it is there: the pages' own <Suspense> shows the same. */
 export const CHART_LOADING = <div style={BOX}>Loading chart…</div>
-const chartLost = (again) => (
-  <div style={{ ...BOX, flexDirection: 'column', gap: 8, padding: 16, textAlign: 'center' }} role="status">
-    <span>{typeof navigator !== 'undefined' && navigator.onLine === false
-      ? 'You are offline, so this chart could not load.'
-      : 'This chart could not load. If it still does not after another try, a newer version of the site may be out: reload the page when it suits you.'}</span>
-    <button type="button" className="btn btn-ghost" onClick={again}>Try again</button>
-  </div>
-)
+const chartLost = (again, tries) => {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+  // (a browser may refuse to fetch a file twice: from the second failure on the way out is the page, by the member's own press. Never offline: that
+  // press would leave them with no page at all)
+  const page = !offline && tries > 1
+  return (
+    <div style={{ ...BOX, flexDirection: 'column', gap: 8, padding: 16, textAlign: 'center' }} role="status">
+      <span>{offline ? 'You are offline, so this chart could not load.'
+        : page ? 'This chart still could not load. Reloading the page should bring it back. Finish any note you are writing here first.'
+          : 'This chart could not load.'}</span>
+      <button type="button" className="btn btn-ghost" onClick={page ? () => window.location.reload() : again}>{page ? 'Reload the page' : 'Try again'}</button>
+    </div>
+  )
+}
 
 export default function TradeChart(props) {
   return listPressOn('trades') ? <ReadyChartPane {...props} standIn={CHART_LOADING} failed={chartLost} /> : <LazyChartPane {...props} />
