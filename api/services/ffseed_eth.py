@@ -53,6 +53,10 @@ KEEP = 2
 MAX_TRIES = 2
 #: Shares a 5m bar may hold above its five minutes: the store keeps each minute's integer part (ffseed_intraday).
 TRUNCATED_SHARES = 5
+#: (2026-12-29) A CUT BUILD: over this share of its list was not read (the deadline came, or the read failed). It says so in
+#: one log line that starts with ETH-PACKS-CUT, and the main packs' manifest carries `cut` ({"not_read", "of"}). The same
+#: share is what a cut rebuild may hold less than the build devices have before it is held back (`_held_fuller`).
+CUT_SHARE = 0.02
 #: Reads take ~0.3 s a symbol in the worker's own process and a fraction of that in a clean child (ffseed_parallel WHY).
 MAX_CHILDREN = 6
 #: How long past the deadline a child may take to write what it read.
@@ -84,15 +88,25 @@ def depth() -> int:
 
 
 def universe(asof: date) -> List[str]:
-    """The `FFSEED_ETH_SYMBOLS` (1500; 0 = all, about 3,500) most traded symbols of the main universe, by average dollar
-    volume over 20 sessions: ~53 MB for a device (~125 for all; read per build, so no code change moves it)."""
+    """The `FFSEED_ETH_SYMBOLS` (1500; 0 = all, about 3,500) most traded symbols of the main universe, MOST TRADED FIRST,
+    by average dollar volume over 20 sessions: ~53 MB for a device (~125 for all; read per build, so no code change moves it).
+    ⛔ THE ORDER DECIDES WHAT A CUT BUILD LEAVES OUT (2026-12-29): the reads stop at `deadline_s`. With 0 the list came as
+    `ffseed.universe` has it, by letter, and build 20261229T0409Z stopped at "PCB": no SPY, QQQ, TSLA, WMT or XOM. With all
+    of them, the ones the store holds no dollar volume of come last. No pack shows the order (`fmt.PackBuilder` writes its
+    symbols sorted). Volumes that cannot be read: all of them by letter, as before (an order never costs a build)."""
     main, n = ffseed.universe(), ffseed._int_env("FFSEED_ETH_SYMBOLS", 1500)
-    if n <= 0 or n >= len(main):
-        return main
+    every = n <= 0 or n >= len(main)
     from api.services import bars_sqlite
-    dv = bars_sqlite.avg_dollar_volume_bulk(20, int((asof + timedelta(days=1)).strftime("%Y%m%d")),
-                                            int((asof - timedelta(days=45)).strftime("%Y%m%d")))
-    return sorted((s for s in main if s in dv), key=lambda s: (-dv[s], s))[:n]
+    try:
+        dv = bars_sqlite.avg_dollar_volume_bulk(20, int((asof + timedelta(days=1)).strftime("%Y%m%d")),
+                                                int((asof - timedelta(days=45)).strftime("%Y%m%d")))
+    except Exception:  # noqa: BLE001
+        if not every:
+            raise
+        log.exception("[ffseed-eth] the dollar volumes could not be read: the main symbols by letter")
+        return main
+    ranked = sorted((s for s in main if s in dv), key=lambda s: (-dv[s], s))
+    return ranked + [s for s in main if s not in dv] if every else ranked[:n]
 
 
 def deadline_s() -> int:
@@ -486,7 +500,28 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     log.info("[ffseed-eth] built %s%s as-of %s in %.0f s: %s %s skipped %s", bid, f" {section}" if section else "",
              asof, time.monotonic() - t0, {tf: (e["symbols"], e["bytes"]) for tf, e in manifest["tfs"].items()}, count,
              manifest["skipped"])
+    left = count["not_reached"] + count["error"]       # (a read that failed leaves its ticker out as the deadline does)
+    if left > CUT_SHARE * len(syms):
+        manifest["cut"] = {"not_read": left, "of": len(syms)}
+        without = [s for s in syms if not any(s in pbs[tf]._items for tf in ETH_TFS)]
+        log.warning("ETH-PACKS-CUT %s%s as-of %s: %d of %d tickers (%.1f%%) were not read (%d not reached in %.0f s, %d "
+                    "failed); the most traded in no pack of this build (not read, or read and unproven): %s", bid,
+                    f" {section}" if section else "", asof, left, len(syms), 100.0 * left / len(syms),
+                    count["not_reached"], lim, count["error"], ", ".join(without[:8]))
     return manifest, packs
+
+
+def _held_fuller(held: Optional[dict], m: dict) -> bool:
+    """A CUT REBUILD NEVER REPLACES A FULLER BUILD OF ITS SESSION (the pre-open publish; BUILT AGAIN, below): True when `m`
+    was cut (`CUT_SHARE`), the packs devices hold are of the same session, and at any timeframe `m` holds over `CUT_SHARE`
+    fewer symbols than they do; they stay. Within that share it goes out: two builds cut alike differ by a few of the least
+    traded, and the rebuild has the late prints (the closing cross) of all the others. The packs of an EARLIER session never
+    stay: a device reads a copy on its own session and the next one only, so the session's first build goes out as far as it
+    was read."""
+    if not m.get("cut") or not held or str(held.get("asof") or "") != m["asof"]:
+        return False
+    return any(int((m["tfs"].get(tf) or {}).get("symbols") or 0) < int(e.get("symbols") or 0) * (1 - CUT_SHARE)
+               for tf, e in (held.get("tfs") or {}).items() if isinstance(e, dict))
 
 
 # ── THE EXT PACKS (2026-12-13): the extended-hours rows of every other symbol on the device ───────────────────────────
@@ -569,6 +604,9 @@ def ext_section(asof: date, m: dict, base: Optional[dict], *, carry: bool = Fals
         if not syms:
             return kept or None
         x, packs = build(asof, symbols=syms, section=EXT_DIR, limit=ext_deadline_s(), bid=m["build"], floor=lambda tf: 1)
+        if _held_fuller({"asof": asof.isoformat(), "tfs": kept}, x):
+            log.warning("ETH-PACKS-CUT %s ext is not published: the session's fuller ext packs stay", m["build"])
+            return kept
         base_ext = ((base or {}).get("ext") or {}) if base else {}
         out: Dict[str, dict] = {}
         t0 = time.monotonic()
@@ -627,7 +665,9 @@ def _put(key: str, data: bytes, kind: str) -> bool:
 def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "build") -> dict:
     """Build, upload every pack (with the delta from the build devices hold, while there is time for one), then the
     manifest, then drop old builds. Raises when nothing is fit to publish, or when a timeframe in `need` (a rebuild:
-    the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. `ext` (THE EXT PACKS, only
+    the timeframes devices hold already, `rebuild_due`) is not, before anything is uploaded. A cut rebuild of a session
+    whose fuller packs are out publishes nothing, is not made again for this main build, and returns the manifest that
+    stays (`_held_fuller`). `ext` (THE EXT PACKS, only
     with `ext_enabled`): "build" them too, or "carry" the held ones of this session (`ffseed_preopen`, when no row of an
     ext symbol moved in its re-read: THE EXT PACKS' SYMBOLS TOO)."""
     base = _held()
@@ -637,6 +677,12 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     short = sorted(set(need) - set(packs))
     if short:
         raise ffseed.SeedBuildError(f"the rebuild holds no {short} pack: the packs devices hold stay")
+    if _held_fuller(base, m):
+        # done for this main build: the manifest that stays names the main build before it, so the builder's next turn
+        # (`rebuild_due`) would read everything once more, close to the open, to hold it back again
+        _rebuilt.add(f"{asof.isoformat()}/main/{main.get('build')}")
+        log.warning("ETH-PACKS-CUT %s is not published: the fuller packs devices hold (%s) stay", m["build"], base["build"])
+        return base
     m["main_build"] = main.get("build")         # the main build these follow (`rebuild_due`)
     if isinstance(main.get("splits"), dict):
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
