@@ -42,7 +42,7 @@ import {
   takesTriggerPolicy, signalAlertGate, outputTypeForAddress,
 } from './engine/triggerPolicy'
 import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
-import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE } from './alertFormWords'
+import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE, settingName } from './alertFormWords'
 import UIcon from '../ui/UIcon'
 import { tabStays, focusBack } from './dialogKeys'
 import { stillWatchingWords } from './alertStillWatching'
@@ -567,9 +567,13 @@ export default function IndicatorAlertPopover({
         {/* The instance's knobs. Rendered from the SERVED plot's `inputs`, so
             this cannot offer a parameter the compute ignores and cannot miss
             one it gained — the two failure modes a hand-written map has. */}
-        {inputKeys.map((key) => (
+        {/* (2026-12-29) and NAMED as the member's settings panel names it: the served `input_labels` (a member's own
+            indicator: "Length", "Fast length"); a setting with no served name says its key, as every builtin does. */}
+        {inputKeys.map((key) => {
+          const said = settingName(plotEntry, key)
+          return (
           <div className={styles.row} key={key}>
-            <span className={styles.label}>{key}</span>
+            <span className={styles.label}>{said}</span>
             {/* ⭐ 2026-11-04 — a knob the served plot declares a CLOSED
                 vocabulary for (`input_options`, e.g. `ma_cross`'s ma_type:
                 ema | sma) is a choice, not a free-text box. Absent everywhere
@@ -577,7 +581,7 @@ export default function IndicatorAlertPopover({
             {Array.isArray(plotEntry.input_options?.[key]) ? (
               <select
                 className={styles.select}
-                aria-label={`${key} input`}
+                aria-label={`${said} input`}
                 value={params[key] ?? ''}
                 disabled={!catalogReady}
                 onChange={(e) => {
@@ -594,7 +598,7 @@ export default function IndicatorAlertPopover({
               className={styles.input}
               type={typeof plotEntry.inputs[key] === 'number' ? 'number' : 'text'}
               step="any"
-              aria-label={`${key} input`}
+              aria-label={`${said} input`}
               value={params[key] ?? ''}
               disabled={!catalogReady}
               onChange={(e) => {
@@ -609,7 +613,8 @@ export default function IndicatorAlertPopover({
             />
             )}
           </div>
-        ))}
+          )
+        })}
 
         {/* ⭐ 2026-10-01 — THE PARAMETERS ABOVE ARE THE ALERT'S OWN. They are seeded
             from the served catalogue's defaults, never copied from the chart
