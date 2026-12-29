@@ -10,6 +10,7 @@
 //   R4 a pane that fits is done although a pane before it stepped and spent the slice
 //   R5 a pane put off and shown before its turn is fitted by its show, whole; the slice after it leaves it alone
 //   R6 a pane shown or gone before the slice is not read
+//   R7 the pane that spends the slice ends its fit with it (cheap passes): the ones put off still get their turn
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useState, useLayoutEffect } from 'react'
@@ -17,14 +18,14 @@ import useRowLadder, { __resetOwedFitsForTests, __notePressForTests, EARLY_FIT_S
 import { __setPressReadsFirstForTests } from '../pressSwitch'
 
 const PASS = 30, CLEAN = 0.4
-let clock, dirty, log, frames, saved, spy
+let clock, dirty, log, frames, saved, spy, pass
 const need = {}, hidden = {}, shown = {}
 function useHarness({ name, content }) {
   const [level, setLevel] = useState(0)
   useLayoutEffect(() => { dirty = true })   // (every commit writes the header)
   useRowLadder({
     on: true, max: 9, width: 800, content, level, setLevel, deferMeasure: true,
-    isClipped: () => { log.push(name); clock += dirty ? PASS : CLEAN; dirty = false; return level < need[name] },
+    isClipped: () => { log.push(name); clock += dirty ? pass : CLEAN; dirty = false; return level < need[name] },
     hiddenNow: () => hidden[name], subscribeVisibility: (cb) => { shown[name].add(cb); return () => shown[name].delete(cb) },
     earlyNow: () => true,
   })
@@ -37,7 +38,7 @@ const show = (name) => act(async () => { hidden[name] = false; for (const cb of 
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-  clock = 1000; dirty = true; log = []; frames = []
+  pass = PASS; clock = 1000; dirty = true; log = []; frames = []
   spy = vi.spyOn(performance, 'now').mockImplementation(() => clock)
   __resetOwedFitsForTests(); __setPressReadsFirstForTests(true)
   saved = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame]
@@ -126,5 +127,20 @@ describe('a slice of early fits reads every pane first', () => {
     b.h[2].unmount()
     await endOfTask()
     expect(log).toEqual(['A'])
+  })
+
+  it('R7 the pane that spends the slice ends its fit with it: the ones put off still get their turn', async () => {
+    pass = 5
+    expect(pass + 2 * CLEAN, 'NON-VACUITY: the three reads leave time in the slice').toBeLessThan(EARLY_FIT_SLICE_MS)
+    expect(2 * pass, 'NON-VACUITY: ...and one step spends it').toBeGreaterThan(EARLY_FIT_SLICE_MS)
+    const b = board([3, 3, 3])
+    await endOfTask()
+    expect(b.levels()).toEqual([3, 2, 2])
+    expect(owedFitStats().earlyCut, 'NON-VACUITY: no fit was cut, so none asked for the next slice').toBe(0)
+    await nextSlice()
+    expect(b.levels()[1], 'nobody asked for the next slice').toBe(3)
+    await nextSlice()
+    expect(b.levels()).toEqual([3, 3, 3])
+    expect(owedFitsPending()).toBe(0)
   })
 })
