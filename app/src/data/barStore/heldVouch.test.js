@@ -459,7 +459,7 @@ describe('L a live candle says nothing of the closed ones: only the device\'s ow
         const w = world({ mode, ext, push: true, trades: { QQ: quietSince(10, 21, ext ? [4, 0] : [9, 30]) } })
         const key = w.key('QQ', '5'), at = et(FRI, ...opened)
         await w.answered('QQ', '5', et(FRI, 10, 33))
-        await w.minute(et(FRI, 10, word ? 45 : 46))
+        await w.minute(et(FRI, 10, word ? 44 : 46))
         await w.go(at)
         expect(w.shows('QQ', '5'), 'NON-VACUITY: the press').toBe(!word && !!mode)
         let lands
