@@ -35,6 +35,10 @@ A REBUILD OF THE SAME SESSION (the pre-open pass) takes over what the build befo
 records of the names that did not trade in the session, and the reasons no second read would change (`_kept`, from the
 side files each build leaves on the worker's own disk, dry ones too). It reads the others again.
 
+A RECORD THE PACK HOLDS MAY BE MADE AGAIN (`Rule.renew`, the daily pack's alone: `ffseed_left_out_daily`): a name whose copy
+is not what the server answers any more is asked like a left-out one. A record that passes replaces the pack's; any refusal
+leaves the pack's as it is.
+
 OTHER CALLERS. `read_judge` is the reading and the judging alone: any names, any `Rule`, nothing written.
 
 ⛔ THE ONE WRITER never publishes this worker's own rows of such a name (`one_writer.packed_symbols` leaves out the names
@@ -128,9 +132,11 @@ class Later(NamedTuple):
 
 class Rule(NamedTuple):
     """How one timeframe's names are read and judged. `paths(ctx, sym)`: the reads, each a path and query of the public
-    door, made in that order. `judge(ctx, sym, payloads)`: their answers -> a `Take`, a `Later`, or the reason (a str)."""
+    door, made in that order. `judge(ctx, sym, payloads)`: their answers -> a `Take`, a `Later`, or the reason (a str).
+    `renew(ctx, pack, its trailer)`: the names of a daily pack whose record is to be made again (None: none)."""
     paths: Callable[["Ctx", str], List[str]]
     judge: Callable[["Ctx", str, List[dict]], object]
+    renew: Optional[Callable[["Ctx", bytes, dict], Set[str]]] = None
 
 
 class Results(dict):
@@ -221,7 +227,8 @@ INTRADAY = Rule(_first_read, intraday)
 
 def rules() -> Dict[str, Rule]:
     """{a pack's key, or its timeframe: its rule}. A pack with none is left as it is."""
-    return {tf: INTRADAY for tf in ("1", "5", "15", "30", "60")}
+    from api.services import ffseed_left_out_daily as d
+    return {**{tf: INTRADAY for tf in ("1", "5", "15", "30", "60")}, "D": Rule(d.paths, d.daily, d.behind)}
 
 
 # --------------------------------------------------------------------------------------------
@@ -405,25 +412,29 @@ def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: flo
 # one build
 # --------------------------------------------------------------------------------------------
 
-def added_fault(old: bytes, new: bytes, judged: Dict[str, bytes], marks: Dict[str, dict]) -> Optional[str]:
+def added_fault(old: bytes, new: bytes, judged: Dict[str, bytes], marks: Dict[str, dict],
+                renewed: Iterable[str] = ()) -> Optional[str]:
     """Why `new` is NOT `old` with exactly the records `judged` ({name: `ffseed_served._digest` of its rows}) added,
     each with exactly its `marks`, or None. Read from the final bytes: every added record decodes to the judged rows,
-    every record `old` held is there byte for byte with the marks it had, and nothing else is."""
+    every record `old` held is there byte for byte with the marks it had, and nothing else is. `renewed`: the judged
+    names `old` held already (no other may be one), each in the place of its old record."""
     a, b = fmt.read_trailer(old), fmt.read_trailer(new)
-    if set(a["symbols"]) & set(judged) or set(b["symbols"]) != set(a["symbols"]) | set(judged):
+    if set(a["symbols"]) & set(judged) != set(renewed) or set(b["symbols"]) != set(a["symbols"]) | set(judged):
         return "the names are not the pack's own and the added ones"
     for k in served._HEAD:
         if a.get(k) != b.get(k):
             return f"the header's {k} changed"
     for sym, ea in a["symbols"].items():
         eb = b["symbols"][sym]
+        if sym in judged:
+            continue
         if ea[1:] != eb[1:] or old[ea[0]:ea[0] + ea[1]] != new[eb[0]:eb[0] + eb[1]]:
             return f"{sym}: a record the pack held changed"
     for k in served._MARKS:
         def of(tr: dict) -> dict:
             box = tr.get(k) or ()
             return dict(box) if isinstance(box, dict) else {s: True for s in box}
-        want = of(a)
+        want = {s: v for s, v in of(a).items() if s not in judged}
         want.update({s: m[k] for s, m in marks.items() if m.get(k) not in (None, False)})
         if want != of(b):
             return f"the {k} marks are not the pack's own and the added ones"
@@ -505,16 +516,18 @@ class Run:
         if tf != served.tf_of(key) or (tf == "D" and tr.get("whole") is not True):
             self.report[key] = {"result": f"not taken: a pack of {tf} that is not this key's, or a shallow daily one"}
             return same
+        ctx = Ctx(self.asof, key, depth, lake=self._lake, lake_rows=self.lake_rows)
         held = {str(s).upper() for s in tr["symbols"]}
+        renew = rule.renew if tf == "D" else None
+        behind = renew(ctx, data, tr) if renew else set()
         out = [s for s in dict.fromkeys(str(x) for x in self._asked[key]) if s.upper() not in held]
-        names = [s for s in out if s.upper() not in self._store_only and s not in self._gone]
+        names = [s for s in out + sorted(behind) if s.upper() not in self._store_only and s not in self._gone]
         rep: dict = {"left_out": len(out), "store_only": sum(1 for s in out if s.upper() in self._store_only)}
         self.report[key] = rep
-        kept, since = self._kept(key, tf, depth, names)
+        kept, since = self._kept(key, tf, depth, names, renew and (lambda *side: renew(ctx, *side)))
         ask = [s for s in names if s not in kept]
         ask = self._order(self.asof, ask) if ask else []
-        got = read_judge(key, ask, Ctx(self.asof, key, depth, lake=self._lake, lake_rows=self.lake_rows), rule,
-                         budget_s=self._secs, cap=self._names, reads=self._reads,
+        got = read_judge(key, ask, ctx, rule, budget_s=self._secs, cap=self._names, reads=self._reads,
                          front=getattr(getattr(one_source, "reader", None), "front", None) or contextlib.nullcontext)
         got.update(kept)
         names = ask + list(kept)
@@ -538,7 +551,11 @@ class Run:
         whole = {s for s, t in takes.items() if (t.marks.get("partial") is False if tf == "D" else t.marks.get("rth_whole"))}
         lake = [t.lake for t in takes.values() if t.lake is not None]        # (the names `1` would leave out)
         silent = sum(1 for t in takes.values() if _day_of(t.rows[-1], tf) < int(self.asof.strftime("%Y%m%d")))
-        rep.update(asked=int(got.n["asked"]), kept=len(kept), taken=len(takes), whole=len(whole), silent=silent,
+        again = sorted(behind & set(takes))                                  # (records in the place of the pack's own)
+        if behind:
+            rep["renewed"] = {"behind": sorted(behind)[:4 * EXAMPLES], "of": len(behind), "taken": len(again)}
+        rep.update(asked=int(got.n["asked"]), kept=len(kept), taken=len(takes) - len(again), whole=len(whole),
+                   silent=silent,
                    covers=sum(1 for t in takes.values() if len(t.rows) >= COVER_ROWS), lake=len(lake), lake_bars=sum(lake),
                    refused={k: len(v) for k, v in sorted(why.items())},
                    examples={k: v[:EXAMPLES] for k, v in sorted(why.items())},
@@ -547,7 +564,7 @@ class Run:
             return self._say(key, "nothing to add", same)
         new = fmt.splice(data, made, takes)
         fault = added_fault(data, new, {s: served._digest(t.rows, tf) for s, t in takes.items()},
-                            {s: t.marks for s, t in takes.items()})
+                            {s: t.marks for s, t in takes.items()}, again)
         if fault:
             return self._say(key, f"NOT added: {fault}", same)
         if self.dry:
@@ -561,20 +578,27 @@ class Run:
             st["reach_last"] = stats["reach_last"] + sum(1 for t in takes.values() if t.rows[-1]["t"] == stats["last_bucket"])
             st["short"] = stats["short"] + sum(1 for t in takes.values() if len(t.rows) < depth)
             st["rth_whole"] = stats.get("rth_whole", 0) + len(whole)
+        for s in again:                                                      # (what the record replaced had counted)
+            e = dict(zip(fmt.ENTRY_FIELDS, tr["symbols"][s]))
+            st["bars"] -= e["bars"]
+            st["quiet"] -= e["last"] + fmt.t_base_of(tr, s) < fmt._day_seconds(tr["asof"])
+            st["partial"] -= s in (tr.get("partial") or ())
         # (read by ffseed.manifest_entry, and there by the one writer: the module doc)
         st["left_out"] = {"taken": len(takes), "whole": len(whole), "lake": len(lake), "names": sorted(takes)}
         from api.services import ffseed
-        ffseed.set_totals(st, len(tr["symbols"]) + len(takes))
+        ffseed.set_totals(st, len(tr["symbols"]) + len(takes) - len(again))
         self._say(key, "added", same)
         return new, st, frozenset(s.upper() for s in takes)
 
     def _side_path(self, key: str) -> str:
         return os.path.join(self._side, key.replace("/", "-"))
 
-    def _kept(self, key: str, tf: str, depth: int, names: List[str]) -> Tuple[Dict[str, object], float]:
+    def _kept(self, key: str, tf: str, depth: int, names: List[str],
+              behind: Optional[Callable[[bytes, dict], Set[str]]] = None) -> Tuple[Dict[str, object], float]:
         """({name: its `Take`, or the reason it has none}, when that was read): what an earlier build of THIS session has
         settled of `names` (KEEP_S). A record only of a name that did not trade in the session, so nothing can have come
-        to it since; what needs no read (a split, the known-wrong list) is asked again. Nothing on any doubt."""
+        to it since; what needs no read (a split, the known-wrong list, `behind`: the server has moved on from it) is
+        asked again. Nothing on any doubt."""
         now = self._reads.now()
         try:
             with open(self._side_path(key) + ".json", encoding="ascii") as f:
@@ -593,7 +617,7 @@ class Run:
                     raise ValueError("the records are not the ones written down")
                 from api.services import ffseed
                 today = int(self.asof.strftime("%Y%m%d"))
-                want: Set[str] = set(names)
+                want: Set[str] = set(names) - (behind(data, fmt.read_trailer(data)) if behind else set())
                 for s, t in _takes_in(data, side["below"]).items():
                     if (s in want and _day_of(t.rows[-1], tf) < today and not ffseed.unapplied_splits(s, t.rows)
                             and not served.known_wrong(s, tf, t.rows)):
