@@ -50,8 +50,8 @@ build), and an absent key leaves the row's column NULL: never a guessed 0.
       matched fund, read through GRPS CROWDING's one read (`group_positioning.read_nport`) and its rule
       (`group_positioning.fund_figures`): funds that added or opened a position less funds that cut or sold out, between
       each fund's two most recent reports, the earlier report's shares put in post-split terms. None when the index is not
-      built, the stock is not in it, no fund's change is known, or any fund's change is not comparable (a split between
-      its reports that could not be checked).
+      built, the stock is not in it, no fund's change is known, or more than one fund in a hundred is not comparable (a
+      split between its reports that could not be checked); fewer are left out.
 
 COST (measured 2026-11-23 on invented stores, 11,000 targets, the dev PC shared with other work, under tracemalloc, not
 production; `snapshot_builder`'s receipt `stats["beats_insiders_funds"]` carries each read's seconds on the pod):

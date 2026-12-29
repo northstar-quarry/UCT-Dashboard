@@ -218,7 +218,8 @@ def _build_fundamentals(ticker: str) -> dict[str, Any]:
 
     if not info or not info.get("symbol"):
         err = {"error": "no fundamentals available", "ticker": sym}
-        _CACHE.set(cache_key, err, ttl=300)
+        # Refused, not missing: hold that no longer than the pause, or the first ask after it is answered from here.
+        _CACHE.set(cache_key, err, ttl=min(300.0, yf_util.pause_left() or 300.0))
         return err
 
     # One date for one report, here and in the Screener (`report_date`): Yahoo's is kept for the night's pick.

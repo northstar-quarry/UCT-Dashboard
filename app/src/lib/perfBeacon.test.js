@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FIRST_CANDLES_MARK, INTERACTION_GLOBAL, MAX_API, MAX_BODY_BYTES, MAX_SWITCH_SENDS, REPORT_AFTER_MS, SWITCH_SEND_GAP_MS, SWITCH_SPEED_GLOBAL, apiTemplate, buildReport, formFactor, perfClient, interactionsBody, interactionsField, pageTemplate, startPerfBeacon, switchesField } from './perfBeacon'
-import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_RIG_KEY, RUM_TYPES } from './interactionSpeed'
+import { INTERACTION_GLOBAL as RUM_GLOBAL, RUM_BUFFER, RUM_RIG_KEY, RUM_TYPES, RUM_WIDGETS } from './interactionSpeed'
 import { FIRST_CHART_PAINT_EVENT } from './barsPackClient'
 import { SWITCH_SPEED_GLOBAL as INSTRUMENT_GLOBAL } from './switchSpeed'
 
@@ -258,6 +258,36 @@ describe('the chart-switch counts ride the same door', () => {
     expect([thrower.peeks, thrower.takes]).toEqual([1, 0])
   })
 
+  it('a report over the server\'s body cap lets its optional splits go, ds then scr; the cells always ride', async () => {
+    // the most a page can hold: 64 cells, 60 device-store rows and 11 screens, every count six digits long
+    const big = (ds, scr, counts = 11) => () => ({
+      v: 1, counters: [0, 0, 0, 0, 0, 0, 0],
+      cells: Array.from({ length: 64 }, (_, i) => [i % 3, 1, i % 6, i % 6, 1, ...Array(counts).fill(100000)]),
+      ...(ds ? { ds: Array.from({ length: ds }, (_, i) => [i % 3, i % 20, ...Array(11).fill(100000)]) } : {}),
+      ...(scr ? { scr: Array.from({ length: scr }, (_, i) => [i, ...Array(11).fill(100000)]) } : {}),
+    })
+    const sentBy = async (next) => {
+      const env = switchEnv(next)
+      startPerfBeacon({ ...env, desktop: false })
+      env.hide()
+      const text = await env.beacons[1].blob.text()
+      return { bytes: text.length, switches: JSON.parse(text).switches }
+    }
+    const small = await sentBy(() => ({ ...COUNTS(), ds: [[0, 17, 2, 14, 9, 3, 0, 0, 0, 0, 0, 0, 0]], scr: [[1, 2, 14, 9, 3, 0, 0, 0, 0, 0, 0, 0]] }))
+    expect(Object.keys(small.switches).sort(), 'a report that fits keeps both').toEqual(['cells', 'counters', 'ds', 'scr', 'v'])
+    // the real worst case: over the cap only because of ds. Without it the cells and every screen fit
+    const noDs = await sentBy(big(60, 11))
+    expect(Object.keys(noDs.switches).sort()).toEqual(['cells', 'counters', 'scr', 'v'])
+    expect(noDs.switches.scr).toHaveLength(11)
+    expect(noDs.bytes).toBeLessThanOrEqual(MAX_BODY_BYTES)
+    expect(JSON.stringify(big(60, 11)()).length, 'NON-VACUITY: whole, it would have been refused').toBeGreaterThan(MAX_BODY_BYTES)
+    // wider cells than the instrument makes (the transport's own bound is looser): still over with the screens, so they go too
+    const cellsOnly = await sentBy(big(0, 11, 15))
+    expect(Object.keys(cellsOnly.switches).sort()).toEqual(['cells', 'counters', 'v'])
+    expect(cellsOnly.switches.cells).toHaveLength(64)
+    expect(cellsOnly.bytes).toBeLessThanOrEqual(MAX_BODY_BYTES)
+  })
+
   it('nothing counted: nothing sent, however often the page is hidden', () => {
     const env = switchEnv(() => null)
     startPerfBeacon({ ...env, desktop: false })
@@ -395,7 +425,7 @@ describe('the interaction counts ride the same door', () => {
       null, 'x', { ...RUM(), v: 2 }, { ...RUM(), build: 'NVDA' }, { ...RUM(), build: 'https://x/a.js' },
       { ...RUM(), env: [4, 3, 3, 4] }, { ...RUM(), env: [4, 3, 3, 4, 32] }, { ...RUM(), env: [5, 3, 3, 4, 0] },
       { ...RUM(), counters: [0, 0, 0, 0] }, { ...RUM(), counters: [0, 0, 0, 0, 'x'] },
-      withCell(7, 'NVDA'), withCell(7, 1.5), withCell(0, 2), withCell(1, 7), withCell(2, 17), withCell(3, 2 ** 27),
+      withCell(7, 'NVDA'), withCell(7, 1.5), withCell(0, 2), withCell(1, 7), withCell(2, 17), withCell(3, 2 ** RUM_WIDGETS.length),
       withCell(18, 60001), { ...RUM(), cells: Array.from({ length: 65 }, () => RUM().cells[0]) },
       withScript(0, '/charts/NVDA'), withScript(0, 'https://uctintelligence.com/assets/a.js'), withScript(0, '(nvda)'),
       withScript(1, 'buy NVDA'), withScript(2, -1), withScript(4, 2.5),

@@ -44,8 +44,12 @@ describe('what the Screener does with the hint', () => {
     expect(resolveScanHint(MINE, scans, unscannable)).toEqual({ open: true, detailId: MINE })
   })
 
-  it('the member’s own indicator that cannot scan: the menu opens on the list that says why', () => {
-    expect(resolveScanHint('u_aaaaaaaaaaaa', scans, unscannable)).toEqual({ open: true, detailId: null })
+  it('the member’s own indicator that cannot be a nightly screen: handed to the rule scan (the list where that door is absent)', () => {
+    expect(resolveScanHint('u_aaaaaaaaaaaa', scans, unscannable)).toEqual({ open: true, detailId: null, scanWith: 'u_aaaaaaaaaaaa' })
+  })
+  it('⛔ a scannable one is never handed to the rule scan: its own detail is the answer', () => {
+    expect(resolveScanHint(MINE, scans, unscannable).scanWith).toBeUndefined()
+    expect(resolveScanHint(MINE, scans, [{ def_id: MINE }])).toEqual({ open: true, detailId: MINE })
   })
 
   it('⛔ an unknown or someone else’s id opens NOTHING, with no error', () => {
@@ -58,14 +62,20 @@ describe('what the Screener does with the hint', () => {
   it('the manager reads the hint ONCE, through the resolver, and removes it (source rails; comments stripped)', () => {
     const m = code(MANAGER_SRC)
     expect(m).toMatch(/scanHintRef = useRef\(typeof window !== 'undefined' \? scanIdFromSearch\(window\.location\.search\) : null\)/)
-    expect(m).toMatch(/scanHintRef\.current = null\s+const hint = resolveScanHint\(id, scans, unscannable\)/)
-    expect(m).toMatch(/if \(hint\.open\) \{ setOpen\(true\); if \(hint\.detailId\) setDetailId\(hint\.detailId\) \}/)
+    // (2026-12-29) resolved against the member's list once it has ANSWERED, and only then read off for good
+    expect(m).toMatch(/if \(!id \|\| !Array\.isArray\(defRows\) \|\| defsLoading\) return\s+const hint = resolveScanHint\(id, scans, unscannable\)\s+if \(!hint\.open && defsKept\) return\s+scanHintRef\.current = null/)
+    // (2026-12-29) and the detail it opens is noted, to be brought into view once
+    expect(m).toMatch(/if \(hint\.open\) \{ setOpen\(true\); if \(hint\.detailId\) \{ setDetailId\(hint\.detailId\); hintDetailRef\.current = hint\.detailId \} \}/)
     // under a router the hint leaves THROUGH the router; the bare replaceState is the no-router path only
     expect(m).toMatch(/setScanHintRead\(true\)\s+if \(inRouter\) return\s+try \{/)
     expect(m).toMatch(/\{inRouter && scanHintRead && <ScanHintOut \/>\}/)
     expect(m).toMatch(/replaceState\(window\.history\.state, '', `\$\{pathname\}\$\{withoutScanParam\(search\)\}\$\{hash\}`\)/)
     // no second run door: the reader starts no run and calls no endpoint
-    const reader = m.slice(m.indexOf('scanHintRef = useRef'), m.indexOf('}, [defRows, scans, unscannable, inRouter])'))
+    // (2026-12-29) an indicator that cannot be a nightly screen is HANDED to the rule scan's door, and only where there is one
+    expect(m).toMatch(/if \(hint\.scanWith && typeof onScanWith === 'function'\) onScanWith\(hint\.scanWith\)\s+else if \(hint\.open\)/)
+    const end = m.indexOf('}, [defRows, scans, unscannable, inRouter, onScanWith, defsLoading, defsKept])')
+    expect(end).toBeGreaterThan(0)
+    const reader = m.slice(m.indexOf('scanHintRef = useRef'), end)
     expect(reader.length).toBeGreaterThan(200)
     expect(reader).not.toMatch(/fetch\(|setRun\(|RunNow|\/api\//)
   })

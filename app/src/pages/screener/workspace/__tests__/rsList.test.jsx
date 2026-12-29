@@ -10,6 +10,8 @@ vi.mock('../../../Watchlists', () => ({ default: () => null }))
 vi.mock('../../shell/ScannerShell', () => ({ default: () => null }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
+vi.mock('../../../../lib/saveFile', async own => ({ ...(await own()), saveFileOrSay: vi.fn() }))
+vi.mock('../../../journal-2-0/lib/sendToJournal', () => ({ sendCaptureToJournal: vi.fn(async () => 'Added to your notebook') }))
 vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {}, prefetchListDeep: () => {} }))
 import ScreenerWorkspace from '../ScreenerWorkspace'
 import { AuthContext } from '../../../../context/AuthContext'
@@ -17,11 +19,15 @@ import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, resetNet, scanBodies } from '../../focus/__tests__/rsHarness'
 import { LEADERS, RS_ROWS } from '../../focus/__tests__/rsScreensFixture'
+import { marketDay } from '../../focus/dates'
+import { fileColumns } from '../../focus/listFile'
 import useMarketNote, { MARKET_READ_KEY } from '../marketNote'
 import { WORKSPACE_PREF, cleanState, freshState } from '../boardModel'
 import { PRESETS } from '../presets'
 import { RESULTS, WHY, typesFor } from '../widgetTypes'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
+import { saveFileOrSay } from '../../../../lib/saveFile'
+import { sendCaptureToJournal } from '../../../journal-2-0/lib/sendToJournal'
 
 preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
@@ -33,7 +39,7 @@ const real = Object.fromEntries(Object.keys(size).map(k => [k, Object.getOwnProp
 let wide
 const isTitle = el => /uctSlot/.test(el.className) && !!el.querySelector('[data-guide="screener.screens"]')
 beforeEach(() => {
-  __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet()
+  __resetCountCache(); __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear(); resetNet(); saveFileOrSay.mockClear()
   wide = 390
   for (const [k, value] of Object.entries(size)) Object.defineProperty(Element.prototype, k, { configurable: true, get() { return k === 'clientWidth' && isTitle(this) ? wide : value } })
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return this.dataset.guide === 'screener.screens' ? this.querySelector('span').textContent.length * 7 : 0 } })
@@ -54,6 +60,99 @@ const open = () => render(
   </AuthContext.Provider></MemoryRouter>)
 const list = () => screen.getByTestId('results-w-r')
 const first = async () => screen.findByTestId(`focus-row-${RS_ROWS[0].ticker}`)
+
+describe('the list as a file', () => {
+  test('it is asked for with its own columns, each in the words of the page, and is called what the list is called', async () => {
+    const page = globalThis.fetch, sent = []
+    globalThis.fetch = vi.fn((url, init) => {
+      if (String(url).startsWith('/api/exports/quota')) return Promise.resolve(new Response(JSON.stringify({ used: 0, cap: 25 })))
+      if (!String(url).startsWith('/api/exports/screener')) return page(url, init)
+      sent.push([String(url), JSON.parse(init.body)])
+      return Promise.resolve(new Response('a file', { headers: { 'X-Export-Rows': '2', 'Content-Disposition': 'attachment; filename="screen_2026-12-28.csv"' } }))
+    })
+    open()
+    await first()
+    const save = async words => {
+      fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: words }))
+    }
+    await save('Export CSV')
+    await waitFor(() => expect(saveFileOrSay).toHaveBeenCalledTimes(1))
+    const [[url, body]] = sent
+    expect([url, saveFileOrSay.mock.calls[0][1]]).toEqual(['/api/exports/screener?format=csv', `${LEADERS.name} ${marketDay()}.csv`])
+    expect(Object.keys(body.labels)).toEqual(body.columns)
+    expect(body.columns.slice(0, 5)).toEqual(['ticker', 'company', 'price', 'chg_pct_1d', 'base_render'])
+    expect(body.columns).not.toContain('bars_asof')
+    expect(body.labels).toMatchObject({ ticker: 'Symbol', base_render: 'Setup', price: 'Price', chg_pct_1d: 'Change today (%)', rs_rank: 'RS Rank' })
+    expect(body.filters).toEqual(scanBodies().at(-1).filters)
+    await save('Export Excel')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]).toEqual(['/api/exports/screener?format=xlsx', body])
+    expect(saveFileOrSay.mock.calls[1][1]).toBe(`${LEADERS.name} ${marketDay()}.xlsx`)
+  })
+
+  test('a table is asked for as it is shown, with the setup when the table has it', async () => {
+    const board = JSON.parse(net.prefs[WORKSPACE_PREF])
+    Object.assign(board.boards[0].widgets[0].opts, { rows: 'table', cols: ['market_cap', 'price'], setup: true })
+    net.prefs[WORKSPACE_PREF] = JSON.stringify(board)
+    const page = globalThis.fetch, sent = []
+    globalThis.fetch = vi.fn((url, init) => {
+      if (String(url).startsWith('/api/exports/quota')) return Promise.resolve(new Response(JSON.stringify({ used: 0, cap: 25 })))
+      if (!String(url).startsWith('/api/exports/screener')) return page(url, init)
+      sent.push(JSON.parse(init.body))
+      return Promise.resolve(new Response('a file'))
+    })
+    open()
+    await first()
+    fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export CSV' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].columns).toEqual(['ticker', 'base_render', 'market_cap', 'price'])
+  })
+
+  test('changed filters are said in its name, as in the head of the list', async () => {
+    const board = JSON.parse(net.prefs[WORKSPACE_PREF])
+    board.boards[0].widgets[0].opts.spec = { ...LEADERS.spec, filters: LEADERS.spec.filters.slice(0, 1) }
+    net.prefs[WORKSPACE_PREF] = JSON.stringify(board)
+    const page = globalThis.fetch
+    globalThis.fetch = vi.fn((url, init) => (String(url).startsWith('/api/exports/quota') ? Promise.resolve(new Response('{}', { status: 404 })) : page(url, init)))
+    open()
+    await first()
+    expect(screen.getByRole('button', { name: new RegExp(`^${LEADERS.name} \\(edited\\)`) })).toBeInTheDocument()
+    fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export CSV' }))
+    await waitFor(() => expect(saveFileOrSay.mock.calls.map(c => c[1])).toEqual([`${LEADERS.name} (edited) ${marketDay()}.csv`]))
+  })
+})
+
+describe('the list in the notebook', () => {
+  test('it has the columns of the file that the list has read, and no empty one', async () => {
+    net.meta = { ...META, views: [...META.views, { key: 'wide', columns: ['ticker', 'price', 'chg_pct_1y', 'rs_rank'] }] }
+    const board = JSON.parse(net.prefs[WORKSPACE_PREF]), spec = { ...LEADERS.spec, view: 'wide' }
+    expect(fileColumns(spec, net.meta)).toContain('chg_pct_1y') // in the file, off the table of this view; the lines do not read it
+    board.boards[0].widgets[0].opts.spec = spec
+    net.prefs[WORKSPACE_PREF] = JSON.stringify(board)
+    open()
+    await first()
+    const read = scanBodies().at(-1).columns
+    expect(read).not.toContain('chg_pct_1y')
+    fireEvent.click(within(list()).getByRole('button', { name: 'Save' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Add to Notebook/ }))
+    await waitFor(() => expect(sendCaptureToJournal).toHaveBeenCalledTimes(1))
+    const keys = sendCaptureToJournal.mock.calls[0][1].columns.map(c => c.key)
+    expect(keys.slice(0, 5)).toEqual(['ticker', 'company', 'price', 'chg_pct_1d', 'base_render'])
+    expect(keys.filter(k => !read.includes(k) || k === 'bars_asof')).toEqual([])
+  })
+})
+
+describe('an empty list', () => {
+  test('"Why it\'s here" does not ask for a stock there is none of', async () => {
+    net.scan = () => []
+    open()
+    expect(await screen.findByText(`No stock is on ${LEADERS.name} right now.`)).toBeInTheDocument()
+    expect(screen.queryByText('Pick a stock from the list')).toBeNull()
+  })
+})
 
 describe('above the first stock', () => {
   test('what is new and dropped stands beside the name in a wide list, and among the controls in a narrow one', async () => {
@@ -108,6 +207,70 @@ describe('above the first stock', () => {
     open()
     await first()
     expect(scanBodies().some(b => b.columns?.includes('uct_composite'))).toBe(true)
+  })
+  test('a ranked list can be sorted: the same stocks in another order, and back to its own', async () => {
+    const RANK = { criteria: [{ key: 'uct_composite', weight: 1 }], top_n: 50 }
+    onScreen({ id: 'starter_ranked', name: 'Best fifty', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: RANK } })
+    const best = net.scan()
+    net.scan = b => (b.sort?.in_rank ? [...best].reverse() : best)
+    open()
+    await first()
+    const sort = () => screen.getByRole('button', { name: /^Sort: / }), asked = () => scanBodies().filter(b => b.rank).at(-1)
+    const top = () => screen.getAllByTestId(/^focus-row-/)[0].dataset.testid.replace('focus-row-', '')
+    const own = sort().textContent
+    fireEvent.click(within(screen.getByRole('group', { name: 'Columns of the list' })).getByRole('button', { name: /^Sort by Price/ }))
+    await waitFor(() => expect(asked()).toMatchObject({ rank: RANK, sort: { key: 'price', in_rank: true } }))
+    await waitFor(() => expect(sort()).toHaveAccessibleName(/^Sort: Price/i))
+    await waitFor(() => expect(top()).toBe(best.at(-1).ticker))
+    expect(screen.getByRole('button', { name: /^Best fifty/ })).not.toHaveTextContent('edited')
+    fireEvent.click(sort())
+    const menu = within(screen.getByRole('menu', { name: /^Sort: / })), items = menu.getAllByRole('menuitem').map(i => i.textContent)
+    expect(items.filter(t => t.startsWith(own.replace(/^Sort /, '')))).toHaveLength(1) // its own order is offered, once
+    expect(items.at(-1)).toMatch(/^Reverse order/)
+    fireEvent.click(menu.getAllByRole('menuitem')[0])
+    await waitFor(() => expect(sort().textContent).toBe(own))
+    await waitFor(() => expect(top()).toBe(best[0].ticker))
+    fireEvent.click(sort())
+    expect(within(screen.getByRole('menu', { name: /^Sort: / })).queryByRole('menuitem', { name: /^Reverse order/ })).toBeNull()
+  })
+  test('the order a list came with stands first in its Sort menu, so a press on a heading has a way back', async () => {
+    const OWN = { key: 'on_lists', dir: 'desc', then: { key: 'rs_rank', dir: 'desc' } } // no column of this list
+    onScreen({ id: 'starter_several', name: 'Several', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], sort: OWN } })
+    const best = net.scan(), top = () => screen.getAllByTestId(/^focus-row-/)[0].dataset.testid.replace('focus-row-', '')
+    net.scan = b => (b.sort?.then ? best : [...best].reverse()) // the order it came with has a second key
+    open()
+    await first()
+    const sort = () => screen.getByRole('button', { name: /^Sort: / }), entries = () => within(screen.getByRole('menu', { name: /^Sort: / })).getAllByRole('menuitem')
+    const own = sort().textContent
+    const price = () => within(screen.getByRole('group', { name: 'Columns of the list' })).getByRole('button', { name: /Price/ })
+    fireEvent.click(price())
+    await waitFor(() => expect(sort()).toHaveAccessibleName(/^Sort: Price/i))
+    await waitFor(() => expect(top()).toBe(best.at(-1).ticker))
+    fireEvent.click(sort())
+    const said = entries().map(i => i.textContent.replace(/[↓↑]/, '').trim())
+    expect(own).toContain(said[0])
+    expect(said.filter(t => t === said[0])).toHaveLength(1)
+    expect(entries()[0].textContent).not.toMatch(/[↓↑]/) // not the order in use
+    fireEvent.click(entries()[0])
+    await waitFor(() => expect(sort().textContent).toBe(own))
+    await waitFor(() => expect(top()).toBe(best[0].ticker))
+    fireEvent.click(sort())
+    expect(entries()[0].textContent).toMatch(/↓$/) // the order in use again
+  })
+  test('the live price re-sorts a ranked list only in an order it goes by', async () => {
+    const RANK = { criteria: [{ key: 'uct_composite', weight: 1 }], top_n: 50 }, BY_CHANGE = { key: 'chg_pct_1d', dir: 'desc' }
+    const stored = net.prefs, starters = net.starters
+    for (const [sort, offered] of [[BY_CHANGE, false], [{ ...BY_CHANGE, in_rank: true }, true]]) { // the first: left over from the list before
+      net.prefs = stored; net.starters = starters
+      onScreen({ id: 'starter_ranked', name: 'Best fifty', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: RANK, sort } })
+      const { unmount } = open()
+      await first()
+      fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+      expect(await screen.findByRole('menuitem', { name: /^Export/ })).toBeInTheDocument()
+      expect(!!screen.queryByRole('menuitem', { name: /^Re-sort by live price/ }), JSON.stringify(sort)).toBe(offered)
+      unmount()
+      __resetRevisionStateForTests(); localStorage.clear(); sessionStorage.clear()
+    }
   })
   test('a plain list with a long name says it under the stocks, never among the controls', async () => {
     const PLAIN = { id: 'starter_long', name: 'A rather long name for a ready-made screen', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] } }

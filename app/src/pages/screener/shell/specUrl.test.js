@@ -41,6 +41,15 @@ describe('specUrl codec', () => {
     expect(out.view).toBe('uct_ratings')
   })
 
+  it('keeps the order a member gave a ranked scan, the default column too, and never without the rank', () => {
+    const rank = { criteria: [{ key: 'rs_rank' }], top_n: 50 }
+    for (const sort of [{ key: 'price', dir: 'asc', in_rank: true }, { ...DEFAULT_SORT, in_rank: true }]) {
+      expect(decodeSpec(encodeSpec({ filters: {}, sort, rank })).sort).toEqual(sort)
+      expect(decodeSpec(encodeSpec({ filters: {}, sort, view: 'candles' })).sort).toEqual({ key: sort.key, dir: sort.dir })
+    }
+    expect(decodeSpec(encodeSpec({ filters: {}, sort: { key: 'price', dir: 'asc', in_rank: 'x' }, rank })).sort).toEqual({ key: 'price', dir: 'asc' })
+  })
+
   it('carries grouped logic, so a link never opens a broader screen', () => {
     const logic = { any: [
       { key: 'price', op: 'gte', min: 200 },

@@ -35,6 +35,16 @@ THE SLICES SO FAR (the rest: docs/charts/one-writer.md section 3).
       on every installed timeframe). `1` waits out the settle and the pack reconcile, and installs only the index of
       the build devices hold now. 1m and D are measured, never written. `undo()` puts an install back.
   * THE EXTENDED-HOURS PACKS (2026-12-13, ONE_WRITER_ETH, default 1 when the slices above are on): below.
+  * ⛔ A PACK THAT CARRIES BARS-API'S ROWS STANDS DOWN (2026-12-28, ONE SOURCE: ffseed_served; review H1 of #6670).
+    With FFSEED_SERVED=1 a main pack's records are the rows `/api/bars` serves, and its manifest entry says so
+    (`served`, written by the build: `ffseed.manifest_entry`). For such a pack the worker's rows are NOT the rows the
+    pack was built from, so (`stood_down`, in code: no variable has to be remembered)
+      - none of the worker's rows is published for its symbols (the object simply lacks them: bars-api compares and
+        installs only the symbols an object holds), and
+      - no older day is carried because that pack differs from the build before it, nor from the build after it (the
+        undo build: a pack of the worker's rows again). Such a difference is the two STORES', not a bar the worker
+        re-read: carrying it would write up to 30 days a symbol of the worker's rows over bars-api's.
+    The ext packs and the extended-hours packs, which that step does not take, go on as before.
 """
 from __future__ import annotations
 
@@ -222,20 +232,36 @@ def _r2_pack(get) -> Callable[[dict, str, str], Optional[bytes]]:
     return read
 
 
-def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]]) -> Optional[List[str]]:
+def stood_down(entry) -> bool:
+    """(ONE SOURCE, the module doc) Is `entry` (a manifest's entry of a pack, or `_PUBLISHED_FILE`'s record of one) a
+    pack with records that are the rows BARS-API serves (`ffseed_served`, FFSEED_SERVED=1)?"""
+    s = entry.get("served") if isinstance(entry, dict) else None
+    return bool(s.get("replaced")) if isinstance(s, dict) else bool(s)
+
+
+def packed_symbols(m: dict, tf: str, pack_bytes: Callable[[dict, str, str], Optional[bytes]],
+                   stood: Optional[set] = None) -> Optional[List[str]]:
     """The symbols the build's main and ext packs of `tf` hold (each pack's trailer), sorted; None when the manifest
-    names no pack of `tf` or a named pack cannot be read whole (sha256)."""
+    names no pack of `tf` or a named pack cannot be read whole (sha256). `stood` (a set, when given): the symbols of a
+    pack that stands down (`stood_down`) are added to it and LEFT OUT of the answer."""
     from api.services import ffseed_format as fmt
-    entries = [(e, tf) for e in ((m.get("tfs") or {}).get(tf), (m.get("ext") or {}).get(tf)) if isinstance(e, dict)]
+    entries = [(e, where) for where in ("tfs", "ext") for e in ((m.get(where) or {}).get(tf),) if isinstance(e, dict)]
     if not entries:
         return None
     syms: set = set()
-    for i, (entry, name) in enumerate(entries):
-        data = pack_bytes(entry, str(m["build"]), name if i == 0 else f"ext-{name}")
+    out: set = set()
+    for entry, where in entries:
+        data = pack_bytes(entry, str(m["build"]), tf if where == "tfs" else f"ext-{tf}")
         if data is None:
             return None
-        syms.update(str(s).upper() for s in fmt.iter_symbols(fmt.read_trailer(data)))
-    return sorted(syms)
+        names = {str(s).upper() for s in fmt.iter_symbols(fmt.read_trailer(data))}
+        if stood is not None and stood_down(entry):
+            out |= names
+        else:
+            syms |= names
+    if stood is not None:
+        stood |= out
+    return sorted(syms - out)
 
 
 # ── the worker: publish ────────────────────────────────────────────────────────────────────────────────────────────
@@ -332,6 +358,12 @@ def older_days(m: dict, tf: str, windows: List[List[int]], pack_bytes, symbols: 
                 e_old, e_new = (prev.get(where) or {}).get(tf), (m.get(where) or {}).get(tf)
                 if not (isinstance(e_old, dict) and isinstance(e_new, dict) and e_old.get("key")):
                     continue
+                if stood_down(e_old) or stood_down(e_new):
+                    # (ONE SOURCE) one of the two packs carries bars-api's rows: what differs between them is the two
+                    # stores, not a bar the worker re-read. Nothing is carried for it (the module doc).
+                    log.warning("[one-writer] tf %s %s: a pack that carries bars-api's rows (FFSEED_SERVED): no "
+                                "changed days are carried from its difference", tf, where)
+                    continue
                 name = tf if where == "tfs" else f"ext-{tf}"
                 old, new = pack_bytes(e_old, str(prev["build"]), name), pack_bytes(e_new, str(m["build"]), name)
                 if old is None or new is None:
@@ -382,16 +414,19 @@ def _clear_carry(used: Optional[dict]) -> None:
 
 def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
             pack_bytes: Callable[[dict, str, str], Optional[bytes]], conn=None,
-            now: Optional[float] = None, carry: Optional[dict] = None) -> Optional[dict]:
+            now: Optional[float] = None, carry: Optional[dict] = None,
+            stood_out: Optional[Dict[str, set]] = None) -> Optional[dict]:
     """Publish the closed-rows objects of build `m` (see the module doc), the index LAST. Returns the index, or None
-    when nothing could be published (no pack readable, an upload refused)."""
+    when nothing could be published (no pack readable, an upload refused). `stood_out` (when given) receives, per
+    timeframe, the symbols left out because their pack stands down (`stood_down`)."""
     build, asof = str(m["build"]), date.fromisoformat(str(m["asof"]))
     windows = session_windows(asof, sessions())
     idx = {"kind": KIND, "version": VERSION, "build": build, "asof": asof.isoformat(),
            "at": float(now if now is not None else time.time()), "windows": windows, "tfs": {}, "skipped": {}}
     t0 = time.monotonic()
     for tf in tfs():
-        syms = packed_symbols(m, tf, pack_bytes)
+        stood: set = set()
+        syms = packed_symbols(m, tf, pack_bytes, stood)
         if syms is None:
             idx["skipped"][tf] = "no readable pack"
             continue
@@ -413,6 +448,11 @@ def publish(m: dict, *, put: Callable[[str, bytes, str], bool],
             return None
         idx["tfs"][tf] = dict(st, key=key, sha256=hashlib.sha256(blob).hexdigest(), bytes=len(blob),
                               packed=len(syms), windows=tw)
+        if stood:
+            # (ONE SOURCE) symbols of a pack that carries bars-api's rows: in no line of this object
+            idx["tfs"][tf]["stood_down"] = len(stood)
+            if stood_out is not None:
+                stood_out[tf] = stood
         del blob
     if not idx["tfs"]:
         log.warning("[one-writer] build %s: no pack to publish rows for (%s)", build, idx["skipped"])
@@ -444,18 +484,21 @@ def publish_due(*, get=None, put=None, pack_bytes=None, conn=None, now: Optional
             from api.services import ffseed            # the worker's local copy of each pack first, else R2
             pack_bytes = ffseed._base_pack
         carry = _read_json(_CARRY_FILE)
-        idx = publish(m, put=put, pack_bytes=pack_bytes, conn=conn, now=now, carry=carry)
+        stood: Dict[str, set] = {}
+        idx = publish(m, put=put, pack_bytes=pack_bytes, conn=conn, now=now, carry=carry, stood_out=stood)
         if idx is None:
             return None
+        def rec(e: dict) -> dict:
+            return dict({k: e.get(k) for k in ("key", "sha256")}, **({"served": True} if stood_down(e) else {}))
         _write_json(_PUBLISHED_FILE, {"build": m["build"], "at": idx["at"], "asof": m["asof"],
-                                      "tfs": {tf: {k: e.get(k) for k in ("key", "sha256")}
-                                              for tf, e in (m.get("tfs") or {}).items() if isinstance(e, dict)},
-                                      "ext": {tf: {k: e.get(k) for k in ("key", "sha256")}
-                                              for tf, e in (m.get("ext") or {}).items() if isinstance(e, dict)}})
-        _clear_carry(carry)
+                                      "tfs": {tf: rec(e) for tf, e in (m.get("tfs") or {}).items() if isinstance(e, dict)},
+                                      "ext": {tf: rec(e) for tf, e in (m.get("ext") or {}).items() if isinstance(e, dict)}})
+        # (ONE SOURCE) a day owed for a symbol whose pack stood down was carried by no object: it stays owed
+        _clear_carry({sym: {tf: ys for tf, ys in by_tf.items() if sym not in stood.get(tf, ())}
+                      for sym, by_tf in carry.items() if isinstance(by_tf, dict)} if stood else carry)
         log.warning("[one-writer] published build %s asof %s: %s", m["build"], m["asof"], json.dumps(
-            {tf: {k: e[k] for k in ("packed", "symbols", "rows", "bytes")} for tf, e in idx["tfs"].items()},
-            sort_keys=True))
+            {tf: {k: e.get(k) for k in ("packed", "symbols", "rows", "bytes", "stood_down") if k in e}
+             for tf, e in idx["tfs"].items()}, sort_keys=True))
         return idx
     except Exception:  # noqa: BLE001 - the next tick tries again
         log.exception("[one-writer] publish failed")

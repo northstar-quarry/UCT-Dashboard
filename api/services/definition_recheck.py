@@ -160,7 +160,8 @@ class NotComputable(Exception):
 
 def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: str, tf: str,
                     params: Optional[Mapping[str, Any]] = None,
-                    outputs: Optional[Sequence[str]] = None, data_reads: bool = False) -> tuple:
+                    outputs: Optional[Sequence[str]] = None, data_reads: bool = False,
+                    other_reads: bool = False, name_blanks: bool = False) -> tuple:
     """``({output: column}, {output: why not computed})`` over ``bars`` on the server lane.
     RAISES ``NotComputable`` when no output can be computed.
 
@@ -173,8 +174,20 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
     read). The value functions always could: the alert lane calls the same ones, and each read is placed point in time
     on these bars by the server's own supply. The NIGHTLY RE-CHECK leaves it off, for its own reason: a late feed fills
     in and a series revises, so a value that moved overnight is not a change it can attribute. A table column asks
-    "what is it now" and turns it on (``indicator_columns.columns_for``). Another symbol and a higher timeframe are
-    named either way."""
+    "what is it now" and turns it on (``indicator_columns.columns_for``).
+
+    ``other_reads`` (2026-12-28): compute an output that reads ANOTHER SYMBOL or a HIGHER TIMEFRAME, for the same
+    reason and by the same callers. The value functions are the alert lane's, which place another symbol's bars on
+    these bars by exact time (``alert_user_series._symbol_bars``; a bar the other symbol lacks is no value, never a
+    carried one) and a week or a month from the bars it is handed. An output left with no value on the newest bar
+    because the other symbol has no bar there is NAMED (``_absent_read``), not handed back as a blank; a SCRIPT's
+    output is named there whatever it answered (its arithmetic on the missing read is a number, not a blank). Off,
+    both are named as before.
+
+    ``name_blanks`` (2026-12-28, seen on production): an output with no value on ANY bar is named with the engine's
+    own reason where it has one (``_blank_reason``: a timeframe below these bars, a daily read on daily bars, a history
+    shorter than it reads), instead of handed back as a column of blanks a table can only call "no value". Off (the
+    nightly re-check), the blank column is returned as before."""
     from api.services import alert_user_series as aus
     from api.services import user_definitions
     definition = row.get("definition") or {}
@@ -198,11 +211,18 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
         syms, tfs = _ssl.script_reads(definition)
         # ⭐⭐ (2026-12-01) and its UCT data reads (`bar.data`), each placed point in time from its own feed
         data = [str(d) for d in (definition.get("compute") or {}).get("data") or []]
-        named = syms + [f"the {t} timeframe" for t in tfs] + ([] if data_reads else data)
+        named = ([] if other_reads else syms + [f"the {t} timeframe" for t in tfs]) + ([] if data_reads else data)
         if named:
             for k in plot_keys:
                 skipped[k] = ("it reads " + ", ".join(named) + ", whose "
                               "values this check cannot pin to last night's window")
+            plot_keys = []
+        # (2026-12-29) a program that reads a timeframe below these bars is named in a table's words, before its value
+        # functions are built (building them refuses the whole program in an alert's words)
+        low = aus.script_lower_timeframe_why(definition, params, tf) if name_blanks and plot_keys else None
+        if low:
+            for k in plot_keys:
+                skipped[k] = low[1]
             plot_keys = []
         try:
             fns = [(k, aus._make_script_value_fn(def_id, k, definition)) for k in plot_keys]
@@ -223,7 +243,7 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
         for address, fn in admissible:
             key = address.split(".", 1)[1]
             reads = tuple(getattr(fn, "reads_symbols", ()) or ())
-            if reads:
+            if reads and not other_reads:
                 skipped[key] = ("it reads another symbol (" + ", ".join(reads) + "), whose bars this check "
                                 "cannot pin to last night's window")
                 continue
@@ -250,12 +270,119 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
         if not isinstance(col, list) or len(col) != len(bars):
             skipped[key] = "the server lane answered a column of the wrong length"
             continue
-        columns[key] = [v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
-                        for v in col]
+        clean = [v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+                 for v in col]
+        # a formula carries a missing bar through as no value; a script's arithmetic turns the same blank into a number
+        # (JavaScript: null / x is 0), so a script is asked whether the bar was there whatever it answered
+        if other_reads and clean and (clean[-1] is None or kind == "script"):
+            absent = _absent_read(fn, bars, tf, sym)
+            if absent:
+                skipped[key] = absent
+                continue
+        # ⭐⭐ (2026-12-28, seen on production) and the same for a UCT data read the supply could not hand over (figures
+        # still being gathered, a store with no rows): the lane answers no value on every bar and drops the reason
+        if data_reads and clean and (clean[-1] is None or kind == "script"):
+            unsupplied = _unsupplied_data(definition, kind, fn, bars, tf, sym)
+            if unsupplied:
+                skipped[key] = unsupplied
+                continue
+        if name_blanks and clean and not any(v is not None for v in clean):
+            blank = _blank_reason(fn, bars, params, tf, sym)
+            if blank:
+                skipped[key] = blank
+                continue
+        columns[key] = clean
     if not columns:
         raise NotComputable("; ".join(f"{k}: {v}" for k, v in skipped.items())
                             or "it declares no output the server computes")
     return columns, skipped
+
+
+def _blank_reason(fn: Any, bars: Sequence[Mapping[str, Any]], params: Optional[Mapping[str, Any]], tf: str,
+                  sym: str) -> Optional[str]:
+    """Why an output has no value on any bar, in a TABLE's words, where its value function can say
+    (``alert_user_series``'s ``blank_why``); None where it cannot (a blank stays a plain "no value")."""
+    from api.services import alert_user_series as aus
+    ask = getattr(fn, "blank_why", None)
+    if not callable(ask):
+        return None
+    try:
+        why = ask(list(bars), dict(params or {}), tf, sym)
+    except Exception:  # noqa: BLE001 -- the reason is a courtesy: without it the cell says "no value"
+        return None
+    if not why:
+        return None
+    code, sentence = str(why[0]), str(why[1])
+    if code == aus.DAILY_READ_ON_DAYS:
+        return ("it reads the last finished day the way a chart below a day shows it (`tf` of 'D'), and this is "
+                "computed on bars of a day or longer, where that is not drawn. Read the value itself here (`close` is "
+                "the day's own close)")
+    if code == aus.BLANK_SHORT_HISTORY:
+        return "%s (UCT holds %d closed bars of %s on this timeframe)" % (sentence, len(bars), sym)
+    return sentence
+
+
+def short_history(why: Any) -> bool:
+    """Is this reason a history shorter than the output reads (``_blank_reason``)? That is one symbol with no value
+    yet, which a table and a scan show as "no value" (with this sentence), never as an output they cannot compute."""
+    from api.services import alert_user_series as aus
+    return isinstance(why, str) and aus.BLANK_SHORT_WORDS in why
+
+
+def passing(skipped: Mapping[str, str]) -> bool:
+    """Does any of these reasons say the answer is on its way (figures still being gathered,
+    ``ast_data_supply.is_gathering``)? Such an answer is for now only: a cache must not hold it
+    (``indicator_scan.columns_on``)."""
+    from api.services import ast_data_supply as fds
+    return any(fds.is_gathering(why) for why in (skipped or {}).values())
+
+
+def _unsupplied_data(definition: Mapping[str, Any], kind: str, fn: Any, bars: Sequence[Mapping[str, Any]], tf: str,
+                     sym: str) -> Optional[str]:
+    """Why an output that reads UCT data has nothing to show, when the reason is that the server's supply could not
+    hand a read over: the supply's own sentence (``ast_data_supply.supply``), else None. Asked of the supply the lane
+    just asked, so the answer is the one the output was computed on."""
+    from api.services import ast_data_supply as fds
+    if kind == "script":
+        ids = [str(d) for d in (definition.get("compute") or {}).get("data") or []]
+    else:
+        ids = [str(d) for d in (getattr(fn, "reads_data", ()) or ())]
+    if not ids:
+        return None
+    try:
+        _got, refused = fds.supply(ids, list(bars), tf=tf, symbol=sym)
+    except Exception:  # noqa: BLE001 -- the reason is a courtesy: without it the cell says "no value"
+        return None
+    for did in ids:
+        why = refused.get(did.strip().upper())
+        if why:
+            return str(why[1])
+    return None
+
+
+def _absent_read(fn: Any, bars: Sequence[Mapping[str, Any]], tf: str, sym: str) -> Optional[str]:
+    """Why an output that reads another symbol has no value on the newest bar, when the reason is that the other
+    symbol has no bar there: its sentence, else None (a warm-up, a script's own blank). Asks the store the lane just
+    asked (``alert_user_series._symbol_bars``, the same count, so the answer is the one the lane computed on)."""
+    from api.services import alert_user_series as aus
+    names = [str(s).strip().upper() for s in (getattr(fn, "reads_symbols", ()) or ()) if str(s or "").strip()]
+    if not names or not bars:
+        return None
+    newest = bars[-1].get("t")
+    missing = []
+    for name in dict.fromkeys(names):
+        if name == str(sym or "").strip().upper():
+            continue
+        held = aus._symbol_bars(name, tf, len(bars))
+        if not any(b.get("t") == newest for b in held or []):
+            missing.append(name)
+    if not missing:
+        return None
+    day = str(newest)
+    if len(day) == 8 and day.isdigit():
+        day = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+    return ("it reads " + ", ".join(missing) + ", and this server holds no bar of " + ", ".join(missing)
+            + f" on the newest closed bar ({day})")
 
 
 # ─── the reference, the window and the marks ─────────────────────────────────

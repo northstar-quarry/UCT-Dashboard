@@ -59,3 +59,8 @@ The same day, the same rule, the other side of the Screener:
   Lists over the whole market are about a fifth of the work they were (21 random questions on the real file, the same
   answers): what the file's contracts lack is counted once, and a contract's numbers are checked before its name. The
   ranking files are no longer held in memory: 260 MB less in the process that answers members.
+  Live, at the restart of 19:10Z: the three lists answered at 36 s of uptime in 0.35 s or less, and in 0.45 s at most in
+  the four minutes after it.
+* **The open interest change said "computing" once after every restart**, and once more for each new session, and the page
+  asked again five seconds later. Its two files are the ones kept above, so the pair takes milliseconds: the request waits
+  for it (`oi_change.KEPT_WAIT_S`), and still never for a download.

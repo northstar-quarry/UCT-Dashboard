@@ -42,6 +42,17 @@ import { useAgentPageHost } from '../../agent/agentApp'
 import { setIndicatorAgentRoute, resolveAgentChart } from '../../agent/indicatorEntry'
 const loadAgentPanel = () => import('../../agent/AgentPanel')
 const AgentPanel = lazy(loadAgentPanel)
+// (2026-12-28, first-load bytes) Widget settings opens on a press, so its window comes after the board: once the page has settled, or
+// at the press if that is sooner (openWidgetSettings). chartsFirstLoad.lazy.test.js keeps it out of the first load.
+// ⛔ Held here once it lands, never React's `lazy`: that shows its stand-in for 300 ms however fast the file comes, and the app's own (lazyWithRetry)
+// answers a file it cannot fetch by reloading the page, board and all, offline too.
+let WidgetSettingsWindow = null
+let widgetSettingsCode = null   // (one fetch, however many presses wait on it; a failed one may be asked for again)
+const loadWidgetSettings = () => (widgetSettingsCode ??= import('./density/WidgetSettingsWindow')
+  .then((m) => { WidgetSettingsWindow = m.default }, (e) => { widgetSettingsCode = null; throw e }))
+const headStartWidgetSettings = () => { loadWidgetSettings().catch(() => {}) }   // (a failure is the press's to meet)
+const SETTLED_MS = 4000
+const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false
 // TERM-079 — the board's typed context channels (list-ref, symbol-set, range, …).
 // A SEPARATE, never-changing context beside WorkspaceContext: its value is one store
 // created once per mount, so mounting it cannot re-render anything (H14 / PERF-4).
@@ -93,6 +104,7 @@ import { readChartsLink, stripChartsLink } from '../../lib/chartDeepLink'
 import { setAlertSpotlight } from '../../lib/alertSpotlight'
 import { setActiveTracing } from '../../components/chart/drawingsStore'
 import AlertSpotlightCard from './AlertSpotlightCard'
+import { freshenForWrite } from './freshenPress'
 import useDoorParam from '../../hooks/useDoorParam'
 import PoppedLayout from './popout/PoppedLayout'
 import { saveRecord, listOrphans, confirmRestored, holdOwnerLock, boardWindowName, widgetWindowName, planDeskRepop } from './popout/deskStore'
@@ -133,10 +145,10 @@ import { createGroupTfStore } from './groupTfStore'
 import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
-import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
+import { pressGroup } from '../../components/chart/pressGroup'
 import { resolveDensity, mergeDensity, densityAttrs, gapFor, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme } from './density/boardDensity'
 import { WidgetLookContext } from './density/WidgetSettingsSection'
-import WidgetSettingsWindow from './density/WidgetSettingsWindow'
+import useIdleWhen from '../../hooks/useIdleWhen'
 import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
@@ -1077,16 +1089,33 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   }), [density, setDensity, savedLooks, boardTheme, looksWriter])
   // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
   const [wsPage, setWsPage] = useState(null)
+  useIdleWhen(!isMobile && !awayLive, headStartWidgetSettings, { afterMs: SETTLED_MS })   // (the phone shell has no such window)
+  // ⭐ THE PAGE IS SET ONCE THE WINDOW CAN BE DRAWN. Its code here (every press but one in the page's first seconds): in the press. Else the press
+  // fetches it, the button it came from reads as held down at once, and the window opens when the code lands. A widget reads as docked from the
+  // page (widgetDock), so set any sooner its panel would open beside it and then jump into the window. Of two presses the last one's page opens
+  // (one fetch, answered in the order they were made).
+  const openWidgetSettings = useCallback((page) => {
+    if (WidgetSettingsWindow) { setWsPage(page); return }
+    const button = window.event?.target?.closest?.('button') || null
+    const held = (on) => { button?.toggleAttribute('data-opening', on); if (on) button?.setAttribute('aria-busy', 'true'); else button?.removeAttribute('aria-busy') }
+    held(true)
+    // (the window is drawn over the whole page: never when the member has gone on to another one, with this board kept behind it)
+    loadWidgetSettings().then(() => { if (!routeHiddenRef.current) setWsPage(page) }, () => {
+      workspaceNoticeRef.current?.(offlineNow()
+        ? 'You are offline, so Widget settings could not load. Your board is as you left it. Press it again once you are back online.'
+        : 'Widget settings could not load. Press it again. If it still does not open, a newer version of the site may be out: reload the page when it suits you.')
+    }).finally(() => held(false))
+  }, [])
   const [wsSlotEl, setWsSlotEl] = useState(null)
   // The docked panel's own reset, handed over (useDockedPanel) so the window's ONE Reset row can run it.
   const wsPanelResetRef = useRef(null)
   const setWsPanelReset = useCallback((fn) => { wsPanelResetRef.current = fn }, [])
   const widgetDock = useMemo(() => ({
-    open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
+    open: (id) => openWidgetSettings(id ? `w:${id}` : 'looks'),
     dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2).split('~')[0] : null,   // a tab's page docks its slot
     slotEl: wsSlotEl,
     setPanelReset: setWsPanelReset,
-  }), [wsPage, wsSlotEl, setWsPanelReset])
+  }), [wsPage, wsSlotEl, setWsPanelReset, openWidgetSettings])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
   // Maximize a chart widget (owner 2026-12-21): it fills the whole board, the others stay mounted but hidden, and the
   // same button puts the board back — Multi Chart's cell maximize, on the workspace. One per board, not saved.
@@ -1576,13 +1605,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
   // ⚡⚡ (2026-12-19) the groups SWAPPED in a press, their writes waiting for the frame (groupSymsStore createAheadWrites)
   const [groupsAhead] = useState(() => createAheadWrites(groupSymsStore))
-  const setGroupSym = useCallback((color, sym) => {
+  // `fromEffect` (review of #3082; back 2026-12-28 with the freshener): a write made from an effect (a deep link), not a
+  // press: no stale hidden layer is brought current for it (handoffGroups decideGroupShow `freshen`: React refuses a
+  // synchronous render inside an effect, so the freshen would cost and prove nothing). (the review of #6671, finding 6)
+  // ...and no write freshens unless the member pressed just now (freshenPress.js): a caller that forgets to say it
+  // writes from an effect is covered at every quiet moment. `opts` may be anything a caller passes (null included).
+  const setGroupSym = useCallback((color, sym, opts) => {
+    const fromEffect = opts?.fromEffect === true
     const repeat = groupsLastSetRef.current[color] === sym
     groupsLastSetRef.current[color] = sym
-    // (a press repeating the symbol a swap already shows: its write is on its way)
-    if (repeat && groupsAhead.pending(color) === sym) return
-    // (a press inside the frame of a swap: the swap's write is rendered first, so the charts decide on what they show)
-    groupsAhead.settleBefore(color, sym, flushSync)
     // ⭐⭐ ONE SYNCHRONOUS PASS FROM THE KEYDOWN (2026-11-21): before the symbol is written, the group's charts are
     // asked whether every one of them can show it in this task (hooks/handoffGroups.js). When they all can, the
     // decision goes out with the symbol and the charts take it in the ONE render the symbol arrives in: one
@@ -1591,16 +1622,16 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // (beginGroupSwitch: primeGroup, then decideGroupShow)
     // ⚡⚡ (2026-12-19, THE IMPERATIVE SWAP) ...and when every chart of the group proved a FLIP, each one swapped its layers
     // in this task ('applied'): the frame shows the new symbol with no React render before it, and the write below waits
-    // until after that frame (a frame, then a task). ⛔ The symbol the group SHOWS is what a press is compared with (a
-    // swap's write may still be waiting): a press back to the symbol React still holds is a switch too.
-    const showing = groupsAhead.showing(color)
-    const decided = !repeat && showing !== sym ? beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { swap: true }) : false
-    if (!repeat) {
-      groupsScanningRef.current = groupsScanTimerRef.current != null
-      if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)
-      groupsScanTimerRef.current = setTimeout(() => { groupsScanTimerRef.current = null }, GROUP_SCAN_GAP_MS)
+    // until after that frame (a frame, then a task). The press itself: components/chart/pressGroup.js, the same call for every screen.
+    let wait = GROUP_SAVE_MS
+    const onDecided = () => {
+      if (!repeat) {
+        groupsScanningRef.current = groupsScanTimerRef.current != null
+        if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)
+        groupsScanTimerRef.current = setTimeout(() => { groupsScanTimerRef.current = null }, GROUP_SCAN_GAP_MS)
+      }
+      wait = groupsScanningRef.current ? GROUP_SCAN_SAVE_MS : GROUP_SAVE_MS
     }
-    const wait = groupsScanningRef.current ? GROUP_SCAN_SAVE_MS : GROUP_SAVE_MS
     const write = () => setGroupSymsState(prev => {
       const next = { ...prev, [color]: sym }
       if (groupsSaveTimerRef.current) clearTimeout(groupsSaveTimerRef.current)
@@ -1614,8 +1645,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       }, wait, lastBoardInput)
       return next
     })
-    // LATEST PRESS WINS: a write still waiting for an earlier swap is dropped; a swap's own waits for its frame
-    groupsAhead.commit(color, sym, decided, write)
+    // (whether a stale hidden layer may be brought current for this write: freshenPress.js)
+    pressGroup(groupsAhead, groupSymsStore, color, sym, write, { repeat, onDecided, freshen: freshenForWrite({ fromEffect, lastInput: lastBoardInput(), now: Date.now() }) })
   }, [writeGroups, setGroupSymsState, groupSymsStore, groupsAhead])
   // (unmount) a swap's write still waiting goes out now: the store outlives the board's render
   useEffect(() => () => groupsAhead.flushAll(), [groupsAhead])
@@ -2566,7 +2597,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const link = readChartsLink(typeof window !== 'undefined' ? window.location.search : '')
     deepLinkAppliedRef.current = true
     if (!link) return
-    if (link.symbol) setGroupSym('A', link.symbol)
+    if (link.symbol) setGroupSym('A', link.symbol, { fromEffect: true })
     if (link.tf) applyTfToCharts(link.tf)
     // ⭐ X1 / D3 (owner, 2026-12-20): a price-alert notification — highlight that alert's line and open its card.
     if (link.alert) setAlertSpotlight({ id: link.alert, sym: link.symbol })
@@ -5790,7 +5821,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           <div className={styles.toolbarBtnGroup}>
             <button type="button" className={styles.tbSoft} data-testid="open-widget-settings" data-guide="workspace.widgetSettings"
               aria-haspopup="dialog" aria-expanded={!!wsPage}
-              onClick={() => { closeToolbarMenus(); setWsPage(p => p ? null : 'looks') }}
+              onClick={() => { closeToolbarMenus(); if (wsPage) setWsPage(null); else openWidgetSettings('looks') }}
             ><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
           </div>
           )}
@@ -6193,7 +6224,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         {noticeHost}
         </>)}
       </div>
-      {wsPage && (
+      {wsPage && WidgetSettingsWindow && (
         <WidgetSettingsWindow
           page={wsPage}
           setPage={setWsPage}

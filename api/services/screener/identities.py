@@ -157,8 +157,17 @@ class Identity:
     severity: str = "proof"
     gate: Callable[[Mapping[str, Any]], bool] | None = None
     gate_why: str = ""
+    #: The columns the nightly build blanks when a row breaks this. Empty means every column it reads, because a
+    #: contradiction usually does not say which side is wrong. Named only where the construction does say it.
+    withholds: tuple[str, ...] = ()
+
+    @property
+    def blanks(self) -> tuple[str, ...]:
+        return self.withholds or self.columns
 
     def __post_init__(self):
+        if not set(self.withholds) <= set(self.columns):
+            raise ValueError(f"{self.name}: it can only blank a column it reads")
         if self.severity not in ("proof", "advisory"):
             raise ValueError(f"{self.name}: severity must be proof|advisory")
         if not self.columns:
@@ -174,6 +183,7 @@ class Identity:
             "why": self.why,
             "severity": self.severity,
             "columns": list(self.columns),
+            "blanks": list(self.blanks),
             "tolerance": self.tol.describe(),
             "gate": self.gate_why or None,
         }
@@ -189,13 +199,13 @@ def _n(row: Mapping[str, Any], col: str) -> float:
 
 
 def at_least(name, family, a, b, statement, why, tol, *, severity="proof",
-             gate=None, gate_why="", extra_columns=()):
+             gate=None, gate_why="", extra_columns=(), withholds=()):
     """`a >= b`. Excess is how far `a` fell BELOW `b`."""
     return Identity(
         name=name, family=family, statement=statement, why=why,
         columns=tuple([a, b]) + tuple(extra_columns),
         excess=lambda r, a=a, b=b: _n(r, b) - _n(r, a),
-        tol=tol, severity=severity, gate=gate, gate_why=gate_why)
+        tol=tol, severity=severity, gate=gate, gate_why=gate_why, withholds=tuple(withholds))
 
 
 def band(name, family, col, lo, hi, statement, why, tol, *, severity="proof",
@@ -347,7 +357,6 @@ _PCT_MAGNITUDE_CEILING = 1e5
 _SHARE_OF_TOTAL = {
     "float_pct": "the free float as a percentage of shares outstanding; the "
                  "float is a subset of the shares by definition",
-    "inst_pct": "institutional ownership as a percentage of shares outstanding",
     "insider_own_pct": "insider ownership as a percentage of shares outstanding",
     "short_float_pct": "shares short as a percentage of the float; a value past "
                        "100 means more shares are short than exist to borrow",
@@ -357,6 +366,13 @@ _SHARE_OF_TOTAL = {
                      "percentile is a share of the population below it and "
                      "cannot leave [0, 100] under any ranking convention",
 }
+
+# ⛔ `inst_pct` IS DELIBERATELY ABSENT from `_SHARE_OF_TOTAL` (2026-12-29; it stood there at 100). A share lent to a
+# short seller is reported by the fund that lent it AND by the one that bought it, so what institutions report can add
+# up past the shares that exist. Measured on the live snapshot: 427 common stocks above 100, the highest 133.15, and
+# 200 more whose true value the band had blanked, whichever ones the build came to first: Equinix, Autodesk, Crown
+# Castle, DexCom. A unit error is a factor of 100, so this ceiling is far from every true value and still catches one.
+_REPORTED_HOLDINGS_CEILING = 200.0
 
 # ⛔ `payout_ratio` IS DELIBERATELY ABSENT from `_SHARE_OF_TOTAL`, and the
 # omission is the interesting part. It looks like a share of a whole and is not:
@@ -886,13 +902,24 @@ def build_identities(*, percent_cols: Sequence[str] | None = None
     out.append(at_least(
         "gross_margin_ge_op_margin", "fundamentals",
         "gross_margin", "op_margin",
-        "gross margin is never below operating margin",
-        "operating income = gross profit - operating expenses, and operating "
-        "expenses are non-negative. Dividing both by the same positive revenue "
-        "preserves the inequality. ⭐ This is what caught PLD publishing a "
-        "29.05% gross margin against its own 38.43% operating margin — "
-        "arithmetically impossible, provable with no external source",
-        _TOL_PCT_POINT_HAIR))
+        "gross margin is not far below operating margin",
+        "operating income = gross profit - operating expenses + other operating "
+        "income. The last term is real and small, so a gross margin a little "
+        "under the operating one is what the company filed; far under it, the "
+        "two are booked on different bases and the gross one is the odd one "
+        "out: the provider counts a landlord's depreciation and property costs "
+        "as cost of revenue. ⭐ This is what caught PLD publishing a 29.05% "
+        "gross margin (74.31% reported) beside its own, exact, 38.43% "
+        "operating margin. So the gross margin is withheld and the operating "
+        "margin stays",
+        Tol(value=5.0,
+            why="5 points of revenue. Measured 2026-12-29 over the 106 common "
+                "stocks this fired on at a hair's tolerance, against their "
+                "last four filed quarters: Lockheed 11.7 / 11.8, Boeing "
+                "9.4 / 10.3, Host Hotels 10.3 / 14.7 are honest and sit under "
+                "it; the landlords start above it (CubeSmart 17.6 / 40.8, "
+                "Americold -3.8 / 31.9) and so did PLD, at 9.4."),
+        withholds=("gross_margin",)))
     out.append(at_least(
         "roe_ge_roa_when_both_positive", "fundamentals",
         "roe", "roa",
@@ -940,9 +967,9 @@ def build_identities(*, percent_cols: Sequence[str] | None = None
                   "exceed the shares outstanding",
         why="both are percentages of the same denominator. ⚠️ ADVISORY, not "
             "proof: the two categories can genuinely OVERLAP where a 13F filer "
-            "is also a 10% owner, so a row slightly past 100 may be honest "
-            "double-counting rather than an error. A row far past it is a unit "
-            "error or a broken denominator",
+            "is also a 10% owner, and lent shares are reported twice "
+            "(`_REPORTED_HOLDINGS_CEILING`), so a row past 100 is usually honest "
+            "double-counting rather than an error",
         columns=("insider_own_pct", "inst_pct"),
         excess=lambda r: r["insider_own_pct"] + r["inst_pct"] - 100.0,
         tol=Tol(value=5.0,
@@ -1057,6 +1084,14 @@ def build_identities(*, percent_cols: Sequence[str] | None = None
                     "to 2 dp; the band's edges are hard, so the only slack is "
                     "the published rounding. Relative would be undefined at the "
                     "0 edge.")))
+
+    out.append(band(
+        "reported_holdings_band", "shares-of-a-whole", "inst_pct", 0.0, _REPORTED_HOLDINGS_CEILING,
+        "`inst_pct` is what institutions report holding, and stays under twice the shares outstanding",
+        "holdings are reported by every institution on its own, so lent shares count twice and the sum passes 100 on "
+        "heavily shorted stocks; it is never negative, and twice the company is a unit error",
+        Tol(value=0.0, why="the ceiling is a unit-error net with 1.5x of room above the highest true value; there is "
+                           "nothing to round.")))
 
     for col, why in sorted(_NON_NEGATIVE.items()):
         # The per-column noun is short because the claim is; the shared clause

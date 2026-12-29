@@ -49,7 +49,7 @@ def _fmt(fmt: str) -> str:
     return f
 
 
-def _export(user: dict, fmt: str, build):
+def _export(user: dict, fmt: str, build, words=None):
     """Burst check, meter, build, file. A refused export charges nothing; a
     build that fails gives its charge back and says why in a sentence."""
     fmt = _fmt(fmt)
@@ -73,7 +73,7 @@ def _export(user: dict, fmt: str, build):
         svc.give_back(uid)
         raise HTTPException(status_code=404, detail="Not found")
     columns, rows, stem = built
-    body = svc.render(fmt, columns, rows, sheet=stem)
+    body = svc.render(fmt, columns, rows, sheet=stem, head=svc.heads(columns, words))
     name = svc.filename(stem, fmt)
     return Response(content=body, media_type=svc.MEDIA[fmt], headers={
         "Content-Disposition": f'attachment; filename="{name}"',
@@ -92,7 +92,9 @@ def export_screener(spec: dict = Body(...), format: str = Query("csv"),
                     user: dict = Depends(require_paid)):
     # ⛔ user_id from the dependency, never the body (a `list` filter resolves
     # the CALLER's own watchlists -- same rule as /api/screener/scan).
-    return _export(user, format, lambda: svc.screener_rows(spec, user.get("id"), user))
+    # `labels`: what the page calls each column, for the file's first row.
+    words = spec.pop("labels", None)
+    return _export(user, format, lambda: svc.screener_rows(spec, user.get("id"), user), words)
 
 
 @router.get("/api/exports/watchlists/{wl_id}", dependencies=[Depends(_armed)])

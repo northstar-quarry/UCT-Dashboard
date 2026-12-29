@@ -92,7 +92,7 @@
 // so they are two blocks under a line that says which is which, and each row's
 // own chip says it a second time for a reader who meets one row out of context.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import UIcon from '../ui/UIcon'
 import CoverageLine from '../provenance/CoverageLine'
 import ChartPane from '../chart/pane/ChartPane'
@@ -268,6 +268,8 @@ export function ScanResultRow({ ticker, definition, onChart, tier = null }) {
  *        (W4a's on-demand run). Non-null means this surface fetches nothing.
  */
 
+const holds = (cs, defId) => (cs.indicatorInstances || []).some((i) => i?.defId === defId)
+
 /** The scan's chart: the member's MAIN chart settings, live, with the scan's formula(s) over them; after a
  *  member's edit in this panel, the panel's own copy (`edited`). Never written to the main chart. */
 function ScanChartPane({ sym, tf, scanDefIds, edited, onStore }) {
@@ -306,6 +308,7 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
   // (ScanChartPane derives it, so the list itself reads no preferences until a chart opens.)
   const [scanDefIds, setScanDefIds] = useState([])
   const [edited, setEdited] = useState(null)
+  const added = useRef(new Set())   // the formulas this panel's chart has been given
 
   useEffect(() => {
     // ⭐ W4a — A PAYLOAD HANDED IN IS THE ANSWER SET, so nothing is fetched and
@@ -383,8 +386,13 @@ export default function ScanResults({ definition, asOf, tf = 'D', payload: given
     // and the indicator library use. A hand-built instance object is a second
     // shape of instance, and `normalizeInstances` reports that by making the
     // series disappear on the next paint.
-    setScanDefIds((ids) => [...ids, live.id])
-    setEdited((e) => (e ? addInstance(e, live.id, engineRegistry) : e))
+    // ⛔ ONCE PER FORMULA, NOT ONCE PER PRESS (2026-12-28): `addInstance` always adds another copy, so every hit charted used to lay the
+    // same formula over the chart again, or open one more pane for it. In a member's own copy of the panel's settings (`edited`) it
+    // comes back only when it is gone from there: a chart opened from a hit always shows the formula that found it.
+    const first = !added.current.has(live.id)
+    added.current.add(live.id)
+    setScanDefIds((ids) => (ids.includes(live.id) ? ids : [...ids, live.id]))
+    setEdited((e) => (e && (first || !holds(e, live.id)) ? addInstance(e, live.id, engineRegistry) : e))
     setCharted({ ticker, definition: live, defHash: hash })
   }, [])
 

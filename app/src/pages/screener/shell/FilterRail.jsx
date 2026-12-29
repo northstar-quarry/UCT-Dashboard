@@ -4,6 +4,7 @@ import FilterControl from './FilterControl'
 import TypeFilterControl from './TypeFilterControl'
 import styles from './ScannerShell.module.css'
 import Input from '../../../components/ui/Input'
+import { finds } from '../focus/finds'
 
 // A glyph per filter category — makes the collapsed rail scannable at a glance.
 // Keys are the category keys from filters.py::CATEGORIES; anything unmapped falls
@@ -91,7 +92,9 @@ export default function FilterRail({ meta, activeFilters, onChange, onClear, var
     for (const c of meta?.categories || []) {
       out.push({ key: c.key, label: c.label, icon: CAT_ICON[c.key] || 'tag', all: m.get(c.key) })
     }
-    return out.map(g => ({ ...g, list: needle ? g.all.filter(f => f.label.toLowerCase().includes(needle)) : g.all }))
+    // By its names, or by something it offers: "hammer", "inside day", "biotech".
+    const is = finds(needle), offers = f => needle.length > 2 && f.type === 'enum' && (f.presets || []).some(p => p.op && is(p.label))
+    return out.map(g => ({ ...g, list: needle ? g.all.filter(f => is(f.label, f.also, f.key) || offers(f)) : g.all }))
   }, [meta, needle, commonSig, activeFilters])
   // startCollapsed mode reads each group's remembered choice ONCE per set of groups (not
   // every render); after that the member's clicks live in `open`.
@@ -310,6 +313,7 @@ export default function FilterRail({ meta, activeFilters, onChange, onClear, var
           </section>
         )
       })}
+      {needle && !visibleFlat.length && <div className={styles.filterRow}><span className={styles.filterNote}>No filter matches &ldquo;{q.trim()}&rdquo;.</span></div>}
     </div>
   )
 }

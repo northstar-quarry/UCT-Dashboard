@@ -556,6 +556,24 @@ def get_crypto_list(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
                    forbidden_scope=_CRYPTO_SCOPE)
 
 
+def get_forex_quotes_batch(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """Every currency pair's rate in ONE call (`/stable/batch-forex-quotes?short=true`, ~1,500 rows `{symbol: 'USDTWD',
+    price, change, volume}`, 149 KB). Read once a night by the Screener's bulk pass, which turns foreign companies'
+    figures into dollars (`screener/listed_share.py`); never inside a request."""
+    return _fetch("/stable/batch-forex-quotes", {"short": "true"},
+                   source_activity="fmp_client.get_forex_quotes_batch", data_class="fundamentals",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
+def get_statement_symbols(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """Every company FMP holds statements of, with the currency they are in (`/stable/financial-statement-symbol-list`,
+    ~90,000 rows `{symbol, companyName, tradingCurrency, reportingCurrency}`). ⛔ 9.9 MB, and the plan meters bandwidth:
+    once a night, by the Screener's bulk pass, and nowhere else."""
+    return _fetch("/stable/financial-statement-symbol-list", {},
+                   source_activity="fmp_client.get_statement_symbols", data_class="fundamentals",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
+
+
 def get_earnings(ticker: str, *, limit: int = 20, timeout: Optional[int] = None) -> _pe.ProviderResult:
     return _fetch("/stable/earnings", {"symbol": ticker.upper(), "limit": limit},
                    source_activity="fmp_client.get_earnings", data_class="earnings",

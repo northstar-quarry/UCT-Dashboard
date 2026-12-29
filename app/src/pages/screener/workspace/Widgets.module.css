@@ -11,6 +11,17 @@
 .head > :global(*) { min-width: 0; }
 .head :global([data-guide='screener.screens']) { height: 26px; margin-left: 0; padding: 1px 7px 0; gap: 6px; font-size: 13px; min-width: 0; max-width: 100%; }
 
+/* In a narrow widget the frame's gaps beside the name go to the name. Where that is not enough, the frame's + and pop-out
+   buttons step aside for it, as they do in every widget under 240px; widening the widget brings them back. The title row is
+   measured in its own units (ChartsWorkspace.module.css, --uhd-z): 315px here is a widget 291px wide, 295px one of 274px. */
+@container uctw (max-width: 315px) {
+  :global([data-uct-header]):has(.head) > :global([data-uct-slot]) { margin-inline: -4px; }
+  :global([data-uct-header]):has(.head) > :global([data-guide='widget.controls']) { margin-left: 0; padding-left: 3px; }
+}
+@container uctw (max-width: 295px) {
+  :global([data-uct-header]):has(.head) :global(:is([data-guide='widget.addTab'], [data-guide='widget.popOut'])) { display: none; }
+}
+
 /* "7 new · 7 dropped", right after the name, past a hairline */
 .head[data-beside] { flex: 0 1 auto; }
 .counts { flex: none; display: flex; align-items: center; margin-left: 5px; }
@@ -104,8 +115,8 @@ p.checking { display: block; }
 }
 /* Words that say no more go before the row takes a second line. */
 @container screener-results (max-width: 530px) {
-  .day:not([data-past]) > button { padding: 0 5px; } /* today: the calendar alone */
-  .day:not([data-past]) > button > :not(:first-child) { display: none; }
+  .day > button { padding: 0 5px; } /* the calendar alone: a past day is written out right under this line, and keeps its fill here */
+  .day > button > :not(:first-child) { display: none; }
 }
 /* "Save" beside the last words, not on a line of its own */
 @container screener-results (max-width: 340px) { .bar { column-gap: 4px; } .bar > *:not(.ends) { margin-right: 0; } }
@@ -146,3 +157,15 @@ p.checking { display: block; }
 /* a past day: the Charts scanner's list, filling the widget */
 .past { display: flex; flex-direction: column; }
 .past > * { flex: 1 1 auto; min-height: 0; }
+
+/* Why it's here, the other ready-made lists the stock is on: names to press, set as the line of facts above them. */
+.alsoOn { --facts-gap: 1.35em; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; color: var(--scr-dim); }
+.alsoOnHead { margin-right: 0.35em; }
+.alsoOn + .alsoOn { margin-top: 3px; }
+.groupGap { word-spacing: 0.25em; } /* a space of the text: gone where the line breaks */
+.groupMove { display: inline-block; }
+.groupChg { font-size: inherit !important; font-variant-numeric: tabular-nums; }
+.alsoOn button { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--scr-rest); font: inherit; text-align: left; text-decoration: underline 1px color-mix(in srgb, currentColor 30%, transparent); text-underline-offset: 0.25em; cursor: pointer; }
+.alsoOn button:hover { color: var(--scr-bright); text-decoration-color: currentColor; }
+.alsoOn button:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
+@media (max-width: 1024px) { .alsoOn button { min-height: var(--tap-min); } }

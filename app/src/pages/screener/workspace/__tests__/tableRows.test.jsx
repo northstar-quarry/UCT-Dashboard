@@ -179,6 +179,7 @@ describe('choosing columns', () => {
     const find = words => fireEvent.change(within(chooser()).getByRole('textbox', { name: 'Find a column' }), { target: { value: words } })
     find('Change today'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
     find('Chg%'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
+    for (const typed of ['today change', '1d chg']) { find(typed); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument() }
     find('no such column'); expect(within(chooser()).queryAllByRole('checkbox')).toHaveLength(0)
   })
   test('when the other columns cannot be loaded it says so, and the shown ones can still be changed', async () => {
@@ -211,6 +212,10 @@ describe('choosing columns', () => {
   })
 })
 
+test('every heading that can be changed has its menu beside its name, and the room for it', async () => {
+  await open({ ...kept(ONE), cols: ['price', 'rs_rank'] })
+  for (const name of ['Price', 'RS']) expect(head(name).querySelector('[class*="more"] [aria-haspopup="menu"]')).toBeTruthy()
+})
 test('a name an older build kept is never sent: the server would refuse the whole list', async () => {
   await open({ ...kept(ONE), cols: ['price', 'column_of_the_past'] })
   expect(asked.flatMap(b => b.columns)).not.toContain('column_of_the_past')

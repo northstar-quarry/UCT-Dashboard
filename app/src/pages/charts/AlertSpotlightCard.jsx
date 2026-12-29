@@ -104,7 +104,9 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
   useEffect(() => {
     if (!spot || !row) return
     const sym = String(row.sym || '').toUpperCase()
-    if (!spot.sym && sym && typeof setGroupSym === 'function') setGroupSym('A', sym)
+    // (2026-12-28, the review of #6671, finding 6) Written from this effect, and said so: the Charts page freshens no
+    // hidden layer for it (pages/charts/freshenPress.js).
+    if (!spot.sym && sym && typeof setGroupSym === 'function') setGroupSym('A', sym, { fromEffect: true })
     openCreateAlert({ edit: row })
     setAlertSpotlight(null)
   }, [spot, row, setGroupSym])

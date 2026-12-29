@@ -462,6 +462,8 @@
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
+  overflow-y: auto;   /* as tall as its side of the window (inline max-height), then it scrolls */
+  overscroll-behavior: contain;
 }
 /* Scoped to the add menu so the SHARED .addMenuItem (top-bar Widgets menu) is
    untouched; falls back to the app tokens when no --menu-* bag is supplied. */
@@ -2904,7 +2906,7 @@
 :global(button[data-menu-open]) { color: var(--accent, #dcbb5e) !important; background: rgba(220, 187, 94, 0.14) !important; }
 
 /* The in-widget "+" add-tab menu in the board menu style (owner 11-14). */
-.wtabAddMenu.tbMenu { width: 210px; margin-top: 0; color-scheme: dark; }
+.wtabAddMenu.tbMenu { width: 224px; margin-top: 0; color-scheme: dark; }
 .wtabAddMenu.tbMenu .addMenuItem { color: var(--menu-text, #e9e6de); }
 .wtabAddMenu.tbMenu .addMenuItem:hover { background: var(--menu-hover, rgba(255, 255, 255, 0.07)); color: var(--menu-text-strong, #f8f7f3); }
 .wtabAddMenu.tbMenu .addMenuGroupLabel { padding: 4px 10px 6px; }
@@ -3066,6 +3068,8 @@
   background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 6%, transparent); color: var(--signature-page-text, var(--signature-text)); font: 600 12.5px var(--font-sans); cursor: pointer; white-space: nowrap;
 }
 .tbSoft:hover, .tbSoft[aria-expanded='true'] { background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 11%, transparent); color: var(--signature-page-bright, var(--signature-bright)); }
+/* a press whose window is still on its way (ChartsWorkspace openWidgetSettings), the top bar's button or a widget's own gear: held down, at once */
+.workspace button[data-opening] { background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 11%, transparent); color: var(--signature-page-bright, var(--signature-bright)); cursor: progress; }
 .tbSoft svg, .tbSoft svg * { stroke: currentColor !important; filter: none !important; }
 .tbSoft > svg { color: var(--signature-page-dim, var(--signature-dim)); }
 .tbModeOn { box-shadow: inset 0 -2px 0 var(--ut-gold); }

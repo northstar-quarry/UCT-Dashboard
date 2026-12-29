@@ -42,7 +42,8 @@ import { useThemeSets, getSetDef, putSetDef } from '../hooks/useThemeSets'
 import { AuthContext } from '../context/AuthContext'
 import { chordById, matchesChord } from './command/chords.js'
 import { DESC, nextSort, sortCaretFor } from '../lib/presentation/dataGrid'
-import { publishScanNeighbors } from '../components/chart/neighborFrames'
+import useNameNextRows from '../components/chart/useNameNextRows'
+import { useListPointer } from '../components/chart/useRowPress'
 import { useDockedSettingsState } from './charts/density/widgetDock'
 
 // ── TERM-065: the period tabs and the column sort button ask the DataGrid seed ──
@@ -283,7 +284,7 @@ function AddStockRow({ onAdd, autoFocus = false }) {
   )
 }
 
-function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym, activeKey, sortDir, open, onToggle, rowRefs, rotationRanking, getTag, tickerActions, onHoverSym, prices, tintEnabled = true, showLogos = true, logoSize = 16, editing = false, onHideTheme, onRemoveSym, onAddSym, groupRefs, flash = false, autoFocusAdd = false, grouped = false }) {
+function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym, activeKey, sortDir, open, onToggle, rowRefs, rotationRanking, getTag, tickerActions, onHoverSym, hoverHeard = false, prices, tintEnabled = true, showLogos = true, logoSize = 16, editing = false, onHideTheme, onRemoveSym, onAddSym, groupRefs, flash = false, autoFocusAdd = false, grouped = false }) {
   const { isFlagged, toggle: toggleFlag } = useFlagged()
   const tk = themeKey || theme.ticker
   const isPortfolio = theme.ticker === 'UCT20'
@@ -373,9 +374,9 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
             key={h.sym}
             ref={el => { if (rowRefs) rowRefs.current[rowKey] = el }}
             className={`${styles.stockRow} ${isSelected ? styles.selected : ''}`}
-            data-chrome-row=""
+            data-chrome-row="" data-theme-sym={h.sym}
             onClick={() => onSelectSym(h.sym, h.name, theme.ticker)}
-            onMouseEnter={onHoverSym ? () => onHoverSym(h.sym) : undefined}
+            onMouseEnter={onHoverSym && !hoverHeard ? () => onHoverSym(h.sym) : undefined}
             onFocus={onHoverSym ? () => onHoverSym(h.sym) : undefined}
             {...(tickerActions ? tickerActions.longPressProps(h.sym) : {})}
           >
@@ -614,7 +615,7 @@ function AddThemePicker({ palette, inSet, onAdd, onCreateCustom, up = false, boa
   )
 }
 
-export default function ThemeTrackerPage({ embedded = false, activeRef = null, widgetKey = null, opts = null, onOptsChange = null, onOpenThemeChange = null }) {
+export default function ThemeTrackerPage({ embedded = false, activeRef = null, widgetKey = null, opts = null, onOptsChange = null, onOpenThemeChange = null, rowPress = null }) {
   // the layer keep-alive's handle of this tracker's board, or null (boardVisibility.js); stable for its life
   const layerBoard = useLayerBoard()
   // The theme-index chart draws the member's main chart: settings, indicators, look (owner 2026-12-19).
@@ -1120,7 +1121,15 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     if (hubSym && hubSym !== selectedSym) { setSelectedSym(hubSym); setSelectedNavKey(null) }
   }, [hubSym])  // intentionally do NOT depend on selectedSym (avoid feedback loop)
 
+  // ⭐ (2026-12-28, live: a click here 92 ms typical, an arrow 32; 5 of 10 clicks found the hidden chart on the row ahead) A ROW THE
+  // MOUSE RESTS ON OR PRESSES IS NAMED TO THE CHARTS, as a watchlist's is and by the same code (components/chart/useRowPress.js).
+  // `rowPress`: the board's (widgets/ThemesWidget.jsx); null where there is none, and then nothing listens. Heard once, on the
+  // table: a row's own pointer handlers are its press-and-hold. It asks for a row's bars too, once the mouse has stayed on it
+  // (`hoverHeard`: the row itself then asks for none, where it asked for every row crossed).
+  const rowPointer = useListPointer(rowPress, el => el.closest?.('[data-theme-sym]')?.dataset.themeSym || null)
+
   function handleSelect(sym, name, themeTicker) {
+    rowPress?.clickCame()   // (first: a press's drawing that has not started is dropped, the click is the switch)
     markActiveWidget()   // clicking a name locks arrow-nav to this list widget
     setSelectedSym(sym)
     setSelectedNavKey(themeTicker ? `${themeTicker}::${sym}` : null)
@@ -1378,18 +1387,13 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   // ⭐ (2026-12-01) THE ACTIVE TRACKER NAMES ITS NEXT ROWS for the linked charts to prepare (neighbour frames, the double
   // buffer's shadows), as the watchlist does: ±1 then ±2, the way the member is moving first. Only as the board's active
   // list (a list that does not own the arrows must not steer what the charts prepare).
-  const scanPrevRef = useRef(null)
-  useEffect(() => {
-    if (!activeRef || activeRef.current !== widgetKey || !selectedSym || !allStocks.length) return
-    let idx = selectedNavKey ? allStocks.findIndex(s => s.key === selectedNavKey) : -1
-    if (idx < 0) idx = allStocks.findIndex(s => s.sym === selectedSym)
-    if (idx < 0) return
-    const prev = scanPrevRef.current
-    const dir = prev != null && prev === idx + 1 ? -1 : 1
-    scanPrevRef.current = idx
-    const at = (i) => (i >= 0 && i < allStocks.length ? allStocks[i].sym : null)
-    publishScanNeighbors(selectedSym, [at(idx + dir), at(idx + 2 * dir)].filter(Boolean), [at(idx - dir), at(idx - 2 * dir)].filter(Boolean))
-  }, [selectedSym, selectedNavKey, allStocks, activeRef, widgetKey])
+  // (2026-12-28) by the hook every list whose arrows stop at its ends shares (components/chart/useNameNextRows.js)
+  const allStockSyms = useMemo(() => allStocks.map(s => s.sym), [allStocks])
+  const navIndex = useMemo(() => {
+    const i = selectedNavKey ? allStocks.findIndex(s => s.key === selectedNavKey) : -1
+    return i >= 0 || !selectedSym ? i : allStocks.findIndex(s => s.sym === selectedSym)
+  }, [allStocks, selectedNavKey, selectedSym])
+  useNameNextRows({ sym: selectedSym, order: allStockSyms, index: navIndex, on: !!activeRef, mayName: () => activeRef.current === widgetKey })
 
   // Prefetch all timeframes for current ticker + adjacent tickers for active TF
   // ⚡ (2026-12-04) after the frame the switch paints (utils/afterPaint), as the watchlist's warm; dropped if the selection
@@ -1410,7 +1414,6 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   // mem cache (and fetch any cold ones) so the NEXT arrow press paints on the first
   // render via StockChart's memPeek fallback — the accelerator Watchlists had and
   // Theme Tracker was missing. Order matches the arrow handler (allStocks).
-  const allStockSyms = useMemo(() => allStocks.map(s => s.sym), [allStocks])
   useNeighborWarm(allStockSyms, selectedSym, warmTf)
 
   // ⛔ THE OPEN GROUP ONLY, AND CAPPED. This used to pass `allStockSyms`, every holding of every
@@ -1486,6 +1489,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     <div
       ref={pageRef}
       className={`${styles.page} ${embedded ? styles.pageEmbedded : ''}`}
+      data-switch-screen={embedded ? 'themes' : undefined}
       style={ttStyle}
       onPointerDown={markActiveWidget}
       onFocusCapture={markActiveWidget}
@@ -1754,7 +1758,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
         </div>
         )}
 
-        <div className={styles.tableBody}>
+        <div className={styles.tableBody} {...rowPointer}>
           {/* Skeleton ONLY when there's genuinely nothing to show yet. With cached/fallback data
               present the list renders instantly — never a skeleton stacked on top of real rows. */}
           {!editing && (isLoading || isComputing) && filteredThemes.length === 0 && (
@@ -1774,7 +1778,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
             <ThemeGroup key={tk} themeKey={tk} theme={theme} selectedSym={selectedSym} selectedNavKey={selectedNavKey} onSelectSym={handleSelect}
               activeKey={activeKey} sortDir={sortDir} open={openTheme === tk} onToggle={toggleTheme}
               rowRefs={rowRefs} rotationRanking={rotationRankings[theme.ticker]} getTag={getTag}
-              tickerActions={tickerActions} onHoverSym={handleHoverSym}
+              tickerActions={tickerActions} onHoverSym={handleHoverSym} hoverHeard={!!rowPointer}
               prices={openTheme === tk ? tickPrices : null}
               tintEnabled={ttSettings.tintEnabled} showLogos={ttSettings.showLogos} logoSize={rowLogoSize}
               editing={editing} onHideTheme={removeTheme} onRemoveSym={removeSym} onAddSym={addSym}

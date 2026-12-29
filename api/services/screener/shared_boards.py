@@ -74,16 +74,16 @@ def _whole(lo: int, hi: int) -> Callable:
 
 
 def _field(kind: str, *also: str) -> Callable:
-    """A field members can pick, of one kind (`filters.FILTERS`), or one of the words in `also`."""
+    """A field members can pick, of one kind (`filters.field`), or one of the words in `also`."""
     def check(v: Any) -> Any:
         if not isinstance(v, str):
             return _LEFT_OUT
-        return v if v in also or (filters.FILTERS.get(v) or {}).get("type") == kind else _LEFT_OUT
+        return v if v in also or (filters.field(v) or {}).get("type") == kind else _LEFT_OUT
     return check
 
 
 def _known_column(v: Any) -> bool:
-    return isinstance(v, str) and (v in filters.FILTERS or v in snapshot_db.COLUMNS
+    return isinstance(v, str) and (filters.field(v) is not None or v in snapshot_db.COLUMNS
                                    or any(v in view["columns"] for view in filters.VIEWS.values()))
 
 

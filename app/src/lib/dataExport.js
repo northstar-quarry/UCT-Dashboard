@@ -30,7 +30,8 @@ function saveBlob(blob, name) {
   return saveFileOrSay(blob, name)   // the iOS app's share sheet, or the anchor download (lib/saveFile.js)
 }
 
-export async function downloadExport(path, { format = 'csv', method = 'GET', body,
+// `name`: what the file is called, without its ending; the server's own name for it when none is given.
+export async function downloadExport(path, { format = 'csv', method = 'GET', body, name,
   fetcher = fetch, saver = saveBlob } = {}) {
   const sep = path.includes('?') ? '&' : '?'
   const init = { method, credentials: 'include' }
@@ -46,6 +47,6 @@ export async function downloadExport(path, { format = 'csv', method = 'GET', bod
   }
   const blob = await r.blob()
   const rows = Number(r.headers?.get?.('X-Export-Rows') || 0)
-  saver(blob, filenameFrom(r, `export.${format}`))
+  saver(blob, name ? `${name}.${format}` : filenameFrom(r, `export.${format}`))
   return { rows }
 }

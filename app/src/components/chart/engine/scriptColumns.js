@@ -37,8 +37,9 @@ import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
 import { portReadsOf, dataFieldKey, DEEPVUE_READ_FIELDS } from './jsLane/deepvueReads.js'
 import { scriptWindowOf, onChartBars, withScriptReach } from './jsLane/scriptWindow.js'
+import { scriptUsesOf, definitionOfUse, keyOfUse, nameOfUse, isProgramCopy, columnOfUse, settingsOfUse } from './jsLane/scriptUses.js'
 import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS, limitsFor, TICK_STEPS } from './jsLane/scriptLimits.js'
-import { HOST_PENDING_KEY, realignOnTime } from './hostLaneAsync.js'
+import { HOST_PENDING_KEY, realignOnTime, isHostLanePending } from './hostLaneAsync.js'
 
 export const SCRIPT_COMPUTING_SENTENCE = 'UCT is running this script on this chart; it is drawn when that finishes'
 export const SCRIPT_SANDBOX_FAILED_GUARD = 'script:sandbox-unavailable'
@@ -222,6 +223,47 @@ function dataColumns(def, bars, ctx, computeFor) {
     out[dataFieldKey(id, field)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
   }
   return { columns: out, missing, unserved }
+}
+
+/**
+ * ⭐⭐ (2026-12-29) THE SAVED INDICATORS A SCRIPT USES, AS COLUMNS (`compute.uses`, `bar.use(name)`): each pinned copy is
+ * an ordinary formula document (`jsLane/scriptUses.js::definitionOfUse`) computed by the formula lane on these bars, as a
+ * data read is. `{columns: {'use:<alias>': (number|null)[]}}`, `{pending: true}` or `{refused: {guard, message}}`.
+ * ⛔ NEVER A COLUMN OF BLANKS IN PLACE OF ONE: a copy the formula lane refuses refuses the RUN, naming the indicator.
+ */
+function usesColumns(def, bars, ctx, computeFor) {
+  const uses = scriptUsesOf(def)
+  if (!uses.length) return { columns: {} }
+  const out = {}
+  for (const use of uses) {
+    const who = nameOfUse(use)
+    // ⭐⭐ (2026-12-29) a saved PROGRAM's copy is its own run on these bars (the script lane, through the same door), at
+    // the settings it was saved with. It keeps the chart pane it is computed for: its place in the worker's queue is
+    // this chart's (`windowColumns`, `slot`), so two charts drawing one program never take each other's turn.
+    const program = isProgramCopy(use)
+    const key = columnOfUse(use)
+    let cols
+    try {
+      cols = computeFor(definitionOfUse(def, use), bars, settingsOfUse(use),
+        program ? { ...(ctx || {}) } : { ...(ctx || {}), hostPane: undefined }) || {}
+    } catch (e) {
+      // a copy the formula lane will not run at all (a function this table no longer holds): its own refusal, by name
+      return { refused: { guard: (e && (e.guard || e.code)) || 'script:runtime',
+        message: `This indicator uses ${who}: ${String((e && e.message) || e).slice(0, 300)}` } }
+    }
+    const report = otherSymbolReport(cols)
+    const rows = report && Array.isArray(report.refused) ? report.refused : []
+    const settled = rows.find((r) => !otherSymbolPending(r))
+    const err = columnErrors(cols)[key]
+    if (err) return { refused: { guard: err.guard || 'script:runtime', message: `This indicator uses ${who}: ${err.message || 'it could not be computed on this chart'}` } }
+    if (settled !== undefined) return { refused: { guard: settled.code || 'script:runtime', message: `This indicator uses ${who}: ${String(settled.reason || 'it could not be computed on this chart')}` } }
+    const c = cols[key]
+    // (a program's copy still running hands nothing, or its last picture marked stale: neither is this run's number)
+    if (rows.length || !c || isHostLanePending(cols)) return { pending: true }
+    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}, which could not be computed on this chart` } }
+    out[keyOfUse(use.alias)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
+  }
+  return { columns: out }
 }
 
 let _frameSerial = 1
@@ -664,12 +706,15 @@ export function scriptSupplyFor(def, bars, inputs, ctx, computeFor) {
   const dataSupply = dataColumns(at, list, ctx, computeFor)   // (2026-12-22) a port's setting may name a data read
   if (dataSupply.refused) return { refused: dataSupply.refused }
   if (dataSupply.pending) return { pending: true }
+  const usesSupply = usesColumns(at, list, ctx, computeFor)   // (2026-12-29) the saved indicators it uses, beside its data
+  if (usesSupply.refused) return { refused: usesSupply.refused }
+  if (usesSupply.pending) return { pending: true }
   // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
   // (2026-12-13, rank 4) the member's symbol settings are reads too
   const reads = readSupply(at, list, ctx, computeFor)
   if (reads.refused) return { refused: reads.refused }
   if (reads.pending) return { pending: true }
-  return { data: dataSupply.columns, reads, noData: [...(dataSupply.missing || []), ...(reads.missing || [])],
+  return { data: { ...dataSupply.columns, ...usesSupply.columns }, reads, noData: [...(dataSupply.missing || []), ...(reads.missing || [])],
     unserved: dataSupply.unserved || {} }
 }
 
