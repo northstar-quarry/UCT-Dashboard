@@ -80,7 +80,7 @@ describe('the deploy gap is said once, and the page refills when the new pod ans
 
   it('App wires every SWR error into the detector and revalidates all keys when the pod is back', async () => {
     const src = (await import('node:fs')).readFileSync((await import('node:path')).resolve(globalThis.process.cwd(), 'src/App.jsx'), 'utf8')
-    expect(src).toMatch(/onError: \(err\) => appServerGap\(\)\.report\(statusOf\(err\)\)/)
+    expect(src).toMatch(/onError: \(err, key, config\) => \{ appServerGap\(\)\.report\(statusOf\(err\)\);/) // and lib/keepAsking.js, whose own test asks it live
     expect(src).toMatch(/appServerGap\(\(\) => \{ swrMutateAll\(\(\) => true\) \}\)/)
     expect(src).toMatch(/<ServerUpdatingBanner \/>/)
   })
