@@ -17,7 +17,7 @@ import { money, moneySigned, shares as fmtShares } from '../../../lib/journal-2-
 import { hideIfPrivate } from '../../../lib/privacyMode'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import { firstFocusable, keysInOrder, neighbourFallback, neighbourKeys } from '../lib/focusAfterRemoval'
-import { buildStrategyLabel } from '../lib/optionCalcs'
+import { strategyFace } from '../lib/optionCalcs'
 import { isFractional } from '../lib/positionColumns'
 import { sendJson } from '../lib/sendJson'
 import { netOf } from '../lib/tradeLog'
@@ -65,7 +65,7 @@ export default function usePositionActions({ settings, prices, refreshPositions,
   }
   const closeStrategy = async (o, payload) => {
     await sendJson(`/api/j2/options/${o.id}/close`, 'POST', payload)
-    await saved(refreshOptions, `Closed ${buildStrategyLabel(o)}`)
+    await saved(refreshOptions, `Closed ${strategyFace(o).symbol}`)
     shut()
   }
   const drop = async (url, refresh, name) => {
@@ -90,9 +90,9 @@ export default function usePositionActions({ settings, prices, refreshPositions,
       )}
       {open?.form === 'closeOption' && <CloseOptionStrategyModal strategy={of} defaultFeePerContract={settings?.defaultFeePerContract || 0} onSave={(payload) => closeStrategy(of, payload)} onClose={shut} />}
       {open?.form === 'removeOption' && (
-        <ConfirmModal title={`Delete ${buildStrategyLabel(of)}?`} confirmLabel="Delete strategy" fallbackFocus={open.back} onClose={shut}
-          onConfirm={() => drop(`/api/j2/options/${of.id}`, refreshOptions, buildStrategyLabel(of))}
-          body="This removes the open option position from your journal. It cannot be undone." />
+        <ConfirmModal title={`Delete ${strategyFace(of).symbol}?`} confirmLabel="Delete strategy" fallbackFocus={open.back} onClose={shut}
+          onConfirm={() => drop(`/api/j2/options/${of.id}`, refreshOptions, strategyFace(of).symbol)}
+          body="This removes the open option position from your journal. It can’t be undone." />
       )}
       <Toast message={said?.message} tone={said?.tone} onDismiss={() => setSaid(null)} />
     </>

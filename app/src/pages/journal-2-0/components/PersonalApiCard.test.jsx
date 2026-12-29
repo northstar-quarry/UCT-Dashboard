@@ -193,7 +193,7 @@ describe('PersonalApiCard', () => {
     const row = await screen.findByTestId('personal-api-token')
     fireEvent.click(within(row).getByRole('button', { name: 'Revoke iPhone Shortcuts' }))
     const ask = await screen.findByRole('dialog', { name: 'Revoke “iPhone Shortcuts”?' })
-    expect(ask).toHaveTextContent('Shortcuts and tools that use this token stop working at once. This cannot be undone.')
+    expect(ask).toHaveTextContent('Shortcuts and tools that use this token stop working at once. This can’t be undone.')
     expect(global.fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' })))
     fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))

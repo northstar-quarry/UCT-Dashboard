@@ -6,7 +6,7 @@ import { useId, useState } from 'react'
 import { money } from '../../../../lib/journal-2-0'
 import { dateWord } from '../../../../lib/journal-2-0/format'
 import { todayET } from '../../lib/calendar'
-import { computeMaxRisk, computeNetExit, computePnl, prettyStrategyType } from '../../lib/optionCalcs'
+import { computeMaxRisk, computeNetExit, computePnl, strategyFace } from '../../lib/optionCalcs'
 import { AreaField, CancelButton, ChoiceField, FormRow, FormWindow, MainButton, NumberBox, NumberField, Result, TextField } from '../formParts'
 import f from '../formParts.module.css'
 import o from './optionForm.module.css'
@@ -66,7 +66,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
   const way = strategy.netEntry > 0 ? ' debit' : strategy.netEntry < 0 ? ' credit' : ''
   return (
     <FormWindow
-      title={`Close ${strategy.underlying} ${prettyStrategyType(strategy.strategyType).toLowerCase()}`} width={560} onClose={onClose} onEdit={() => setWrong(null)} problem={wrong?.words}
+      title={`Close ${strategyFace(strategy).symbol}`} width={560} onClose={onClose} onEdit={() => setWrong(null)} problem={wrong?.words}
       aside={<Result of={net == null ? null : { net, r: risk > 0 ? net / risk : null, fees: (Number(strategy.fees) || 0) + paid }} />}
       foot={<><CancelButton onClick={onClose} disabled={saving} /><MainButton onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Close strategy'}</MainButton></>}
     >

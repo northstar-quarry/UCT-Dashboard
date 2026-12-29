@@ -166,7 +166,7 @@ export default function PersonalApiCard() {
       {asking && (
         <ConfirmModal
           title={<span className={c.asked}>{`Revoke “${asking.label}”?`}</span>}
-          body="Shortcuts and tools that use this token stop working at once. This cannot be undone."
+          body="Shortcuts and tools that use this token stop working at once. This can’t be undone."
           confirmLabel="Revoke" tone="danger" onConfirm={revoke} onClose={() => setAsking(null)} fallbackFocus={nameField}
         />
       )}

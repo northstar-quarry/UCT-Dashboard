@@ -319,6 +319,19 @@ describe('what can be done with a row', () => {
       book()
       expect(await remove('AMD')).toHaveAttribute('data-rows-of-book')
     })
+    it('an option is asked about under the name its row has', async () => {
+      Object.assign(world, { positions: [], options: { strategies: [CALL] } })
+      book()
+      const user = userEvent.setup()
+      for (const [row, title] of [['Close strategy', 'Close CRWV Oct 16 $110C'], ['Delete', 'Delete CRWV Oct 16 $110C?']]) {
+        await user.click(screen.getByRole('button', { name: 'Options for CRWV Oct 16 $110C' }))
+        await user.click(screen.getByRole('menuitem', { name: row }))
+        const box = await screen.findByRole('dialog', { name: title })
+        if (row === 'Delete') await user.click(within(box).getByRole('button', { name: 'Delete strategy' }))
+        else await user.click(within(box).getByRole('button', { name: 'Cancel' }))
+      }
+      expect(await screen.findByText('Deleted CRWV Oct 16 $110C')).toBeInTheDocument()
+    })
     it('one that did not work says so and leaves the row', async () => {
       const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
       globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) }))

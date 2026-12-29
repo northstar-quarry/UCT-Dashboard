@@ -1,13 +1,13 @@
 // What a trader block says in its card's title row (BlockNodeView): its own name in the place of the kind's, and one
 // small line beside it (the day it is about).
-import { createContext, useContext, useEffect } from 'react'
+import { createContext, useContext, useLayoutEffect } from 'react'
 
 export const BlockHeadContext = createContext(null)
 
 /** `title`: a string or null (the kind's name stays); `aside`: text or a memoised node. */
 export default function useBlockHead(title, aside) {
   const put = useContext(BlockHeadContext)
-  useEffect(() => {
+  useLayoutEffect(() => { // before the paint: the card never shows the kind's name first
     if (!put) return undefined
     put({ title, aside })
     return () => put(null)

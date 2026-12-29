@@ -19,8 +19,9 @@ import DayRulesChecklist from './DayRulesChecklist'
 import DayTrades, { DayExpiring } from './DayTrades'
 import FigureStrip, { Figure } from './FigureStrip'
 import TradeDrawer from '../TradeDrawer'
-import { buildStrategyLabel, optionClosedToRow } from '../../lib/optionCalcs'
+import { optionClosedToRow, strategyFace } from '../../lib/optionCalcs'
 import { dayInWords, fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
+import { RESULTS } from '../../lib/tradeLog'
 import { useWayBack } from '../../lib/wayBack'
 import { useFeatureFlag } from '../../featureFlags'
 import { renderDayCardPng } from '../../lib/dayCardPng'
@@ -43,13 +44,13 @@ function optionsInWords(strategies) {
     for (const s of closed) {
       const pnl = fmtSignedDollar(s.pnlDollar) || '—' // privacy: a draft the member puts in their own note on request
       const r = s.rMultiple == null ? '' : ` (${fmtSignedR(s.rMultiple, 2)})`
-      lines.push(`- ${buildStrategyLabel(s)}: ${pnl}${r}, ${s.result || s.status}`)
+      lines.push(`- ${strategyFace(s).symbol}: ${pnl}${r}, ${RESULTS[s.result] || s.status}`)
     }
   }
   if (expiring.length > 0) {
     if (lines.length) lines.push('')
     lines.push(`Expiring today (${expiring.length}):`)
-    for (const s of expiring) lines.push(`- ${buildStrategyLabel(s)}`)
+    for (const s of expiring) lines.push(`- ${strategyFace(s).symbol}`)
   }
   return lines.join('\n')
 }

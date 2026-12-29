@@ -105,7 +105,7 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
             {isPurge ? (
               <label className={f.tick}>
                 <input type="checkbox" checked={purgeConfirmed} onChange={(e) => setPurgeConfirmed(e.target.checked)} />
-                <span className={`${f.tickWords} ${w.named}`}>Yes, delete "{account.name}" and all of its trades. This cannot be undone.</span>
+                <span className={`${f.tickWords} ${w.named}`}>Yes, delete "{account.name}" and all of its trades. This can’t be undone.</span>
               </label>
             ) : (
               <ChoiceField label="Move them to" value={moveTo} onChange={setMoveTo} options={others.map((a) => ({ value: a.id, label: a.name }))} />

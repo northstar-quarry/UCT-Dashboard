@@ -160,7 +160,7 @@ describe('Close a strategy', () => {
 
   it('says what it is, and what closing it comes to after both fees', async () => {
     const onSave = open({ defaultFeePerContract: 0.5 })
-    expect(screen.getByRole('dialog', { name: 'Close NVDA call debit spread' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Close NVDA 550/560 call debit spread Jan 15' })).toBeInTheDocument()
     expect(screen.getByTestId('strategy-facts')).toHaveTextContent(/^Opened Dec 3(, 2026)? for \$500\.00 debit$/)
     expect(box('Leg 1 exit price')).toHaveFocus()
     type('Leg 1 exit price', '12'); expect(screen.queryByText(/after fees/)).toBeNull()

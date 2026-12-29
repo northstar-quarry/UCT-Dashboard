@@ -34,7 +34,7 @@ vi.mock('../../hooks/useJ2DayNotesMutation', () => ({
 vi.mock('../../hooks/useJournalRules', () => ({ default: () => ({ rules: [] }) }))
 // Presentational children that fetch/own state — stub to no-ops.
 vi.mock('./MiniMonthNav', () => ({ default: () => null }))
-vi.mock('./DayReflection', () => ({ default: () => null }))
+vi.mock('./DayReflection', () => ({ default: vi.fn(() => null) }))
 vi.mock('./DayAttachments', () => ({ default: () => null }))
 vi.mock('./DayRulesChecklist', () => ({ default: () => null }))
 // TradeDrawer renders only when `trade` is truthy — capture what it was
@@ -49,6 +49,7 @@ vi.mock('../../hooks/useJ2OptionMarks', () => ({
 }))
 
 import DayDetailPage from './DayDetailPage'
+import DayReflection from './DayReflection'
 import { forgetPlaces, rememberPlace } from '../../lib/wayBack'
 
 function renderAt(date) {
@@ -229,6 +230,16 @@ describe('DayDetailPage closed-trade click-through (Journal / Trade Lifecycle Co
     renderAt('2026-06-02')                          // a day that is over
     expect(screen.getByRole('region', { name: 'Expired on this day, still open' })).toBeInTheDocument()
     mockMarks = null
+  })
+
+  it('the option trades offered for the day’s note have their rows’ names, and a result in words', () => {
+    mockDayDetail = {
+      metrics: null, trades: [],
+      strategies: { closed: [{ ...CLOSED_STRATEGY, result: 'BE', pnlDollar: 0, rMultiple: null }], expiring: [{ ...CLOSED_STRATEGY, id: 'strat-789', closedAt: null }] },
+      notes: null, isLoading: false, error: null, refresh: () => {},
+    }
+    renderAt('2026-06-02')
+    expect(DayReflection.mock.lastCall[0].optionsActivity.split('\n')).toEqual(['Closed 1 option strategy:', '- SPY Jun 20 $500C: $0, Breakeven', '', 'Expiring today (1):', '- SPY Jun 20 $500C'])
   })
 
   it('an EXPIRING (still-open) option strategy stays inert — TradeDrawer is documented for closed trades only', () => {
