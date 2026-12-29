@@ -130,6 +130,28 @@ def test_a_process_that_carries_prices_looks_only_at_night(clean, monkeypatch):
     assert looks(clean, 2000, 2200) == 1
 
 
+def test_by_day_it_looks_only_when_memory_itself_has_grown(clean, heap, monkeypatch):
+    """What dead cycles can pile up from 04:00 to 20:00 ET has a bound: GC_DEEP_RSS_MB, one stop, then measured from there."""
+    monkeypatch.setattr(w, "_deep_ok", lambda: False)
+    heap.update(n=100_000, mb=300.0)
+    looks(clean, 0, 200)
+    heap.update(n=2_000_000, mb=1400.0)                                    # a day's own rows: twenty times the objects
+    assert looks(clean, 200, 60_000) == 0
+    heap.update(mb=3299.0)
+    assert looks(clean, 60_000, 70_000) == 0
+    heap.update(mb=3300.0)
+    assert looks(clean, 70_000, 100_000) == 1                              # (what it left is the new measure)
+    heap.update(mb=6300.0)
+    assert looks(clean, 100_000, 130_000) == 1
+
+
+def test_the_website_does_not_look_during_the_market_however_much_memory(clean, heap, monkeypatch):
+    monkeypatch.setattr(w, "_market_hours", lambda: True)
+    looks(clean, 0, 200)
+    heap.update(n=9_000_000, mb=20_000.0)
+    assert looks(clean, 200, 60_000) == 0
+
+
 def test_the_night_is_new_yorks_and_begins_when_the_last_session_ends():
     at = lambda d, h, mi: w.session_over(datetime(2026, 12, d, h, mi))      # noqa: E731
     assert [at(23, 3, 59), at(23, 4, 0), at(23, 9, 0), at(23, 16, 5), at(23, 19, 59), at(23, 20, 0), at(26, 12, 0)] == [

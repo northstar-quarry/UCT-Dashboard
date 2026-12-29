@@ -28,7 +28,9 @@ Two parts:
 
   stream-ingest and stream-edge (2026-12-29) carry prices from 04:00 to 20:00 ET, so their deep pass waits for the night
   (``start(deep_ok=session_over)``): at 16:05 ET, where web's may run, it would stop every live price of the hour in
-  which companies report.
+  which companies report. By day theirs runs for one reason only: ``GC_DEEP_RSS_MB`` more memory in use than at the last
+  look. That bounds what dead cycles can pile up in 16 hours (a normal day adds 1.1 GB of live rows to the ingest, and
+  nothing to the edge; each has 32 GB).
 
   ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
   that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
@@ -105,7 +107,7 @@ def session_over(et: datetime | None = None) -> bool:
     return et.weekday() >= 5 or not (4 <= et.hour < 20)
 
 
-#: when a deep pass may run (`start`); None: outside market hours, as on web
+#: is this an hour for a deep pass (`start`)? None: outside market hours, as on web
 _deep_ok = None
 
 
@@ -118,11 +120,21 @@ def _rss_mb() -> float:
         return 0.0
 
 
+def _memory_grew() -> bool:
+    return _rss_mb() >= _looked[1] + _num("GC_DEEP_RSS_MB", 3000)
+
+
 def _worth_a_look() -> bool:
     """Has enough been set aside, or enough memory taken, since the last look for dead cycles to matter?"""
-    count, mb = _looked
-    return (gc.get_freeze_count() >= count * _num("GC_DEEP_GROWTH", 1.5)
-            or _rss_mb() >= mb + _num("GC_DEEP_RSS_MB", 3000))
+    return gc.get_freeze_count() >= _looked[0] * _num("GC_DEEP_GROWTH", 1.5) or _memory_grew()
+
+
+def _may_look() -> bool:
+    """May a deep pass that is due run now? Outside the hours that belong to prices when there is something to win; within
+    them on a server that carries prices (`_deep_ok`) only when memory itself grew, on web never."""
+    if _deep_ok is None:
+        return not _market_hours() and _worth_a_look()
+    return _worth_a_look() if _deep_ok() else _memory_grew()
 
 
 def _full(now: float) -> list:
@@ -134,7 +146,7 @@ def _full(now: float) -> list:
     if now < _next_full:
         return []
     _next_full = now + _num("GC_FULL_EVERY_S", 120)
-    deep = now >= _next_deep and (_deep_ok() if _deep_ok is not None else not _market_hours()) and _worth_a_look()
+    deep = now >= _next_deep and _may_look()
     if deep:
         _next_deep = now + _num("GC_DEEP_EVERY_S", 3600)
         gc.unfreeze()
@@ -177,7 +189,7 @@ def stats() -> dict:
 
 
 def start(deep_ok=None) -> bool:
-    """Once per process. False when it already runs. `deep_ok()`: may a deep pass run now (None: outside market hours)."""
+    """Once per process. False when it already runs. `deep_ok()`: is this an hour for a deep pass (`_may_look`; None: web's)."""
     global _started, _LOG_MS, _deep_ok
     with _lock:
         if _started:
