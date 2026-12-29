@@ -17,7 +17,8 @@ Two halves, one file (Task 6 = store + client, Task 7 = the cadenced job):
     request-path composition behind the research page), reading the SAME
     provider for DIFFERENT columns with no overlap. A leg that raises nulls
     only its own slice; ``fetch_one`` returns ``None`` only when every leg
-    came back empty.
+    came back empty. A leg that was REFUSED (``_REFUSED``) is not an answer:
+    it is asked again, and when it stays refused the held figure is kept.
   * JOB — ``run_pass(now=None)``: targets = actives (member watchlists ∪
     UCT20 ∪ scanner candidates ∪ top-500 by dollar_vol_30d, intersected with
     the cap universe) ∪ one-seventh of the remaining universe (the "tail"),
@@ -166,11 +167,21 @@ def init_db() -> None:
 def upsert(ticker: str, row: dict, now: float) -> None:
     """Write one ticker's fetched slice. ``row`` keys are the store's OWN
     column names (``consensus``, not ``analyst_consensus`` — see
-    ``read_analyst_fields`` for the rename at the snapshot boundary)."""
+    ``read_analyst_fields`` for the rename at the snapshot boundary).
+
+    What ``row["unread"]`` names was refused all along: the figure held for
+    it stays, and so does the row's age. So a kept figure still leaves the
+    screen after eight days, and its ticker is among the first asked the
+    next night (``stalest``)."""
     ticker = (ticker or "").upper().strip()
     if not ticker:
         return
     with contextlib.closing(connect()) as conn:
+        if row.get("unread"):
+            held = conn.execute("SELECT * FROM analyst_rows WHERE ticker = ?", (ticker,)).fetchone()
+            kept = {c: held[c] for c in row["unread"] if held is not None and held[c] is not None}
+            if kept:
+                row, now = {**row, **kept}, held["fetched_at"]
         conn.execute(
             "INSERT OR REPLACE INTO analyst_rows "
             "(ticker, consensus, pt_target, upgrades_30d, downgrades_30d, "
@@ -487,44 +498,54 @@ def _fetch_eps_growth(ticker: str):
     return round((next_eps / cur_eps - 1) * 100, 2)
 
 
+#: Refused for now, which says nothing about the stock: our own budget of requests a minute, the provider's limit, a
+#: time-out. "No data for this request" is an answer.
+#: ⚰️ 2026-12-29: one night's first 17 minutes had about 650 refusals, each stored as "none" over the figure held. 64 of
+#: the 790 companies over $10B showed a rating and no price target (Walmart, JPMorgan, AMD), and 25 of the 100 largest no
+#: EPS growth for next year (Exxon, Mastercard, Home Depot).
+_REFUSED = (_fmp.FMPRateLimited, _fmp.FMPTransient)
+#: ... so it is asked again after these many seconds. The budget refills by eight requests a second, and this job has time.
+ASK_AGAIN_S = (2.0, 5.0, 15.0)
+
+
+def _asked(leg, ticker: str):
+    """What one leg says, asked again while it is refused. Raises the last refusal when it never was answered."""
+    for wait in ASK_AGAIN_S:
+        try:
+            return leg(ticker)
+        except _REFUSED:
+            time.sleep(wait)
+    return leg(ticker)
+
+
 def fetch_one(ticker: str) -> dict | None:
     """One ticker's analyst slice — four independent legs. A leg that
     raises nulls ONLY its own slice (caught here, logged, moves on);
-    ``fetch_one`` itself returns None only when EVERY leg came back empty."""
+    ``fetch_one`` itself returns None only when EVERY leg came back empty.
+    ``unread`` is there when a leg stayed refused: the columns it would have
+    filled, for ``upsert`` to leave as they are held."""
     ticker = (ticker or "").upper().strip()
     if not ticker:
         return None
 
-    consensus = pt_target = upgrades = downgrades = eps_growth = None
+    out = dict.fromkeys(("consensus", "pt_target", "upgrades_30d", "downgrades_30d", "eps_next_y_growth"))
+    unread: list = []
+    for name, leg, columns in (
+            ("consensus", _fetch_consensus_label, ("consensus",)),
+            ("price-target", _fetch_pt_target, ("pt_target",)),
+            ("grade-actions", _fetch_grade_actions_30d, ("upgrades_30d", "downgrades_30d")),
+            ("eps-growth", _fetch_eps_growth, ("eps_next_y_growth",))):
+        try:
+            said = _asked(leg, ticker)
+            out.update(zip(columns, said if len(columns) > 1 else (said,)))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("[analyst_pass] %s leg failed for %s: %s", name, ticker, exc)
+            if isinstance(exc, _REFUSED):
+                unread += columns
 
-    try:
-        consensus = _fetch_consensus_label(ticker)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("[analyst_pass] consensus leg failed for %s: %s", ticker, exc)
-    try:
-        pt_target = _fetch_pt_target(ticker)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("[analyst_pass] price-target leg failed for %s: %s", ticker, exc)
-    try:
-        upgrades, downgrades = _fetch_grade_actions_30d(ticker)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("[analyst_pass] grade-actions leg failed for %s: %s", ticker, exc)
-        upgrades = downgrades = None
-    try:
-        eps_growth = _fetch_eps_growth(ticker)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("[analyst_pass] eps-growth leg failed for %s: %s", ticker, exc)
-
-    if consensus is None and pt_target is None and upgrades is None and eps_growth is None:
+    if all(v is None for v in out.values()):
         return None
-
-    return {
-        "consensus": consensus,
-        "pt_target": pt_target,
-        "upgrades_30d": upgrades,
-        "downgrades_30d": downgrades,
-        "eps_next_y_growth": eps_growth,
-    }
+    return {**out, "unread": tuple(unread)} if unread else out
 
 
 # ─────────────────────────────────────────────────────────────────────────
