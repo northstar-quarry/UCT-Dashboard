@@ -279,9 +279,10 @@ export function createLiveFeed({
    * answer holds a newer price). A frame of a candle the copy HAS lands at once: a current copy moves with the first frame.
    * A D/W/M bar folds every minute into its base, so all of its minutes wait for the answer's base.
    * Not for a key this feed kept current until now: a row ahead (`pushOnly`) whose stream delivers, the same chart changing its
-   * session (`answerDue` is the store's word that a request is on its way). An error is an answer too, and a chart on screen
-   * (`want`) waits ANSWER_FIRST_MS at most, whatever the network does: then everything lands as it comes, as it always did. A
-   * hidden one nobody looks at waits for its answer, so it is whole when it is shown.
+   * session (`answerDue` is the store's word that a request is on its way). An error is an answer too; a delta REFUSED for a
+   * new history is not (it landed no row: the full read it asks for at once is). And a chart on screen (`want`), or one a
+   * press waits for (`pressed`), waits ANSWER_FIRST_MS at most, whatever the network does: then everything lands as it comes,
+   * as it always did. A hidden one nobody asked for waits for its answer, so it is whole when it is shown.
    */
   function _answerFirst(key, session, a) {
     if (pushOnly.has(key) && isStreamLive(key, session)) return
@@ -299,7 +300,11 @@ export function createLiveFeed({
       end()
       for (const f of kept) f.land()
     }
-    un = onAnswered(key, open)
+    un = onAnswered(key, () => {
+      const s = registry.peek(key)
+      if (s?.needsFull && !s.error) return   // refused (reducer applyRest): the full read's landing calls this again
+      open()
+    })
     a.onScreen = () => { if (a.later === kept && timer == null) timer = setTimer(open, ANSWER_FIRST_MS) }
     a.off.push(() => { a.later = null; end() })
   }
@@ -503,6 +508,9 @@ export function createLiveFeed({
       if (!p || p.window || !pushEnabled() || !liveSoonOn()) return
       try { stream.want?.(p.sym, streamTf(p), streamSession(p, session)) } catch { /* the regroup carries it */ }
     },
+    /** (2026-12-29) A PRESS waits for `key` from now on, its chart still hidden (prefetch.prepareForDisplay): its later candles
+     *  wait ANSWER_FIRST_MS from here at most, as on screen (`_answerFirst`). Asks the stream nothing: its subscribe did. */
+    pressed(key) { attached.get(key)?.onScreen?.() },
     /** Since when (ms) the push stream has delivered `key` without a break (lib/barsStreamManager `liveSince`), or null:
      *  not delivering, push off, or not an intraday key. prefetch._bucketsBehind: a copy the stream kept current through a
      *  bucket roll is as current as the chart on screen. */

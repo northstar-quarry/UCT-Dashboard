@@ -9,6 +9,7 @@
 //       the answer it is whole, running candle included, in the same task
 //   A2  a copy of the running candle moves with the FIRST live frame, before its answer: nothing waits that need not
 //   A3  (red first) the same, over random times, timeframes, sessions, answer and connect times
+//   A4  (red first) the answer is a delta the store refuses for a new history: not an answer, the full read behind it is
 //   B1  a row ahead the stream already keeps current waits for nothing
 //   B2  no answer: a chart on screen waits ANSWER_FIRST_MS at most, as it always was; B3 a failed one: not at all
 //   B4  the chart leaves while its frames wait: none lands
@@ -18,6 +19,7 @@
 //   B8  (red first) a candle only the price ticks opened is not one the copy has: a live frame of it waits
 //   B9  (red first) a hidden chart waits for its answer however long it takes; shown before it, ANSWER_FIRST_MS from then
 //   B10 the switch off (liveSoonSwitch): nothing waits, exactly as before this change
+//   B11 (red first) refused for a new history, in single steps; B12 (red first) a press on a hidden chart: 1 s from the press
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -149,17 +151,17 @@ afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers
 
 /** `sym` was read at `visited`; at `now` a hidden chart takes it again on a busy pool (its last letter was typed), the answer
  *  takes `tail` ms. `look(ms)` is called every 10 ms until the answer, and `at(ms)` runs on. */
-async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {} }) {
+async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {}, modeFor, before = () => {} }) {
   const sym = name(), other = name()
   vi.setSystemTime(visited)
   Stream.rtt = rtt
-  const w = boot({ extended })
+  const w = boot({ extended, modeFor })
   const key = w.key(sym, tf)
   w.store.subscribe(w.key(other, tf), () => {}, { session: w.session }); await w.serve(300)
   w.pf.prefetchBars([sym], tf, { urgent: true }); await w.serve(200)
   expect(w.store.peek(key)?.restSeen, 'NON-VACUITY: the server answered it before').toBe(true)
   const held = w.store.peek(key).developing?.t
-  vi.setSystemTime(now); await w.serve(1500)
+  vi.setSystemTime(now); before(); await w.serve(1500)
   pool.subscribe('ZZ', '5', {})(); await tick(60)              // the pool has just been busy, as it is on every board
   const t0 = Date.now()
   const off = w.store.subscribe(key, () => {}, { hidden: true, session: w.session })
@@ -218,6 +220,31 @@ describe('A a chart taken again: its answer first, then its later candles', () =
     expect(moved).toBeLessThanOrEqual(180)
     g.end()
   })
+
+  for (const [name, o] of [CASES[2], CASES[5]]) {
+    for (const full of [60, 300, 900]) {
+      it(`A4 (red first) ${name}; its answer is refused for a new history, and the full read takes ${full} ms more`, async () => {
+        let mode = 'ok'
+        const seen = []
+        const look = (w, key, sym, ms) => {
+          const f = faults(w, key, o.tf)
+          if (f.missing.length || f.wrong.length || (f.lacks.length && w.pf.peekDisplayable(sym, o.tf))) seen.push({ ms, ...f })
+        }
+        const g = await takenAgain({ ...o, tail: 250, look, modeFor: () => mode, before: () => { mode = 'rev:2' } })
+        expect(g.w.store.peek(g.key), 'NON-VACUITY: it was refused').toMatchObject({ needsFull: true, invalidatedFor: 'history_rev' })
+        for (const end = g.ms() + full; g.ms() < end;) { look(g.w, g.key, g.sym, g.ms()); await tick(10) }
+        expect(seen.slice(0, 2), `before the full read, ${seen.length} times`).toEqual([])
+        await g.w.answer()
+        expect(g.w.store.peek(g.key).needsFull).toBe(false)
+        expect(faults(g.w, g.key, o.tf)).toMatchObject({ missing: [], wrong: [], lacks: [] })
+        expect(g.w.store.peek(g.key).developing?.t).toBe(bucketStartUnix(Math.floor(secs()), o.tf, gridOf(g.w.session)))
+        await g.w.serve(300)
+        expect(faults(g.w, g.key, o.tf)).toMatchObject({ missing: [], wrong: [], lacks: [] })
+        expect(g.w.store.peek(g.key).developing).toMatchObject({ src: 'push' })
+        g.end()
+      })
+    }
+  }
 
   it('A3 random times, timeframes, sessions, answers and connections: never a hole, never a wrong closed candle', async () => {
     let seed = 20261229
@@ -316,6 +343,48 @@ describe('B what waits, and until when', () => {
     expect(w.last().t).toBe(CUR - 60)
     await tick(10); await w.answer()
     expect(w.last()).toEqual({ t: CUR, c: 10.17 })
+    const sym = name(), key = w.key(sym, '1')                  // ...a chart's very first one too (its entry still waits for a full read)
+    w.store.subscribe(key, () => {})
+    w.stream.emit(sym, '1', { sym, tf: '1', rev: Date.now(), final: false, t_s: CUR, bar: { t: CUR * 1000, ...forming(), c: 10.17 } })
+    expect(w.store.peek(key)).toMatchObject({ needsFull: true, developing: null })
+    await tick(10); await w.answer()
+    expect(w.store.peek(key).developing).toMatchObject({ t: CUR, c: 10.17 })
+    w.store.dispose?.()
+  })
+
+  it('B11 (red first) an answer refused for a new history is none: the later candle waits for the full read behind it', async () => {
+    let mode = 'ok'
+    const w = await copy({ modeFor: () => mode })
+    mode = 'rev:2'                                             // (at the open the gap fills raise it)
+    w.store.subscribe(w.key, () => {}, { hidden: true })
+    w.send(CUR, { ...forming(), c: 10.17 })
+    await tick(10); await w.answer()
+    expect(w.store.peek(w.key)).toMatchObject({ needsFull: true, invalidatedFor: 'history_rev' })
+    expect(w.last().t).toBe(CUR - 60)
+    w.send(CUR, { ...forming(), c: 10.18 })
+    expect(w.last().t).toBe(CUR - 60)
+    await w.serve(50)                                          // the full read
+    expect(w.store.peek(w.key).needsFull).toBe(false)
+    expect(w.last().t).toBe(CUR)
+    expect(faults(w, w.key, '1')).toMatchObject({ missing: [], wrong: [], lacks: [] })
+    w.send(CUR, { ...forming(), c: 10.19 })
+    expect(w.last()).toEqual({ t: CUR, c: 10.19 })
+    w.store.dispose?.()
+  })
+
+  it('B12 (red first) a press on a hidden chart whose answer does not come waits ANSWER_FIRST_MS from the press', async () => {
+    const w = await copy()
+    w.stream.want = vi.fn()
+    w.store.subscribe(w.key, () => {}, { hidden: true })
+    w.send(CUR, { ...forming(), c: 10.17 })
+    await tick(2 * ANSWER_FIRST_MS)
+    expect(w.last().t).toBe(CUR - 60)                          // nobody asked for it
+    w.pf.prepareForDisplay(w.sym, '1', {}).catch(() => {})
+    await tick(ANSWER_FIRST_MS - 1)
+    expect(w.last().t).toBe(CUR - 60)
+    await tick(1)
+    expect(w.last()).toEqual({ t: CUR, c: 10.17 })
+    expect(w.stream.want).not.toHaveBeenCalled()               // (its chart asked for the stream when it subscribed)
     w.store.dispose?.()
   })
 
