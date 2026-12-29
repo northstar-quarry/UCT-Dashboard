@@ -991,7 +991,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
-        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
+        iss.was = { report: { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }, at: _now() }
         return
       }
       issuedRef.current[i] = null
@@ -1002,7 +1002,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // row's own report (the layer then refuses until its chart happens to pass again) or stood in for it (the lane took
     // the layer for reported). Hidden layers only; a layer set back to that row takes its report again.
     if (i !== bufRef.current.front && reportOfLeftRow(r, leftRowRef.current[i], bufRef.current, i, anchorRef.current)) return
-    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    reportsRef.current[i] = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
     timesRef.current.report[i] = _now()
     if (frontWasRef.current?.i === i) frontWasRef.current = null   // (the layer's own report answers from here)
     // (lane C) its first pass of the row is drawn: later updates go back to idle time

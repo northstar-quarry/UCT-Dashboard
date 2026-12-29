@@ -15,10 +15,11 @@
 //       (what the chart draws), and two arrays it draws alike are never refused by a price, a volume or a missing bar
 //   SP10 the counts per press: let through, refused and why, and a press another rule refused afterwards ('after')
 //   SP12 a volume is exact, as a price is: the smallest restatement of a closed bar is refused
+//   SP13 a drawing that starts before the equal rows: refused, by its name; on them, or with every drawn row equal: not
 //   SP11 the cost, printed: 1,500 and 45,000 rows, as a press asks (its view alone) and the whole arrays
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { flipDecision, noteDecision, doubleBufferStats, barsCurrentFor, barsCurrentButTail, __resetDoubleBufferStatsForTests } from './doubleBuffer'
-import { samePictureRefusal, samePictureWalk, samePictureStats, samePictureWhy, SAME_PICTURE_MAX } from './samePicture'
+import { samePictureRefusal, samePictureWalk, samePictureStats, samePictureWhy, SAME_PICTURE_MAX, DRAWING_ROWS } from './samePicture'
 import { __setPressSamePictureForTests } from './pressSwitch'
 import { sessionBarsOf } from './chartDerived'
 import { isRthBar } from './barTime'
@@ -51,7 +52,7 @@ const NOW = wholeDays(16)                 // 16 days of 5-minute rows, the half 
 const DRAWN = drawnOf(NOW)                // what a device's copy of the same days holds
 const settings = { a: 1 }
 const want = { sym: 'BBB', tf: '5', ext: false, settings, need: 600 }
-const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '5', ext: false, bars, settings, rowsBack: 200, ...x })
+const rep = (bars, x = {}) => ({ sym: 'BBB', tf: '5', ext: false, bars, settings, rowsBack: 200, drawingsFrom: () => Infinity, ...x })
 const ok = () => 'ok'
 const at = (rows, i, x) => { const r = [...rows]; const k = i < 0 ? r.length + i : i; r[k] = Object.freeze({ ...r[k], ...x }); return Object.freeze(r) }
 
@@ -178,9 +179,9 @@ describe('the same picture from other rows', () => {
     for (let i = 0; i < 4; i++) expect(samePictureRefusal(rep(drawn), now, 600)).toBe(null)
     expect(samePictureStats()).toMatchObject({ walks: 1, memo: 3 })
     // no further than the picture needs; a pair asked for more is walked again, and that walk answers both from then on
-    expect(samePictureWalk(now, drawn, '5', 600)).toEqual({ n: 600, end: 'enough', gold: false })
+    expect(samePictureWalk(now, drawn, '5', 600)).toEqual({ n: 600, end: 'enough', gold: false, since: drawn[drawn.length - 600].t })
     expect(samePictureStats().walks).toBe(1)
-    expect(samePictureWalk(now, drawn, '5')).toEqual({ n: DRAWN.length, end: 'whole', gold: false })
+    expect(samePictureWalk(now, drawn, '5')).toEqual({ n: DRAWN.length, end: 'whole', gold: false, since: DRAWN[0].t })
     expect(samePictureWalk(now, drawn, '5', 600).end).toBe('whole')
     expect(samePictureStats().walks).toBe(2)
     // the studies' reach is walked too when it is the longest: 700 rows back of the oldest bar in view (600 less the lookback)
@@ -242,6 +243,43 @@ describe('the same picture from other rows', () => {
     for (const k of [1.0000001, 0.9999999, 1.0009, 1.004]) expect(no(at(NOW, i, { v: NOW[i].v * k })), String(k)).toBe('volume')
     for (const x of [0, null, undefined, NaN]) expect(no(at(NOW, i, { v: x })), String(x)).toBe('volume')
     expect(no(copy(NOW)), 'CONTROL the same volumes in other objects').toBe(null)
+  })
+
+  it('SP13 a drawing stands on the rows that were compared', () => {
+    const no = (drawn, from, now = NOW, x = {}) => samePictureRefusal(rep(drawn, { drawingsFrom: () => from, ...x }), now, 600)
+    // older rows joined: the drawing's first bar is among the rows the hidden chart drew, or it is not
+    const drawn = Object.freeze(DRAWN.slice(-700)), first = drawn[0].t
+    expect(no(drawn, first)).toBe(null)
+    expect(no(drawn, first - 1), 'pinned to the first bar: it moves when older rows join').toBe('drawing')
+    expect(no(drawn, Infinity), 'no drawing').toBe(null)
+    expect(no(drawn, -Infinity), 'a time nobody can read').toBe('drawing')
+    for (const drawingsFrom of [null, undefined, first]) expect(no(drawn, 0, NOW, { drawingsFrom }), 'a chart that does not say').toBe('drawing')
+    // every drawn row equal: the bar an older point is pinned to is the same bar
+    expect(no(DRAWN, DRAWN[0].t - 9e6)).toBe(null)
+    expect(no(DRAWN, -Infinity)).toBe(null)
+    // rows differ further back than the view, the sessions and the studies need: a drawing among those is refused, one after them not
+    const k = 200, moved = at(DRAWN, k, { c: 1 })
+    expect(no(moved, Infinity), 'NON-VACUITY: the picture without a drawing').toBe(null)
+    expect(no(moved, DRAWN[k + 1].t)).toBe(null)
+    expect(no(moved, DRAWN[k + 1].t - 1)).toBe('drawing')
+    expect(no(Object.freeze(DRAWN.filter((_, i) => i !== k)), DRAWN[k].t), 'a bar missing there moves the point one slot').toBe('drawing')
+    // a pair walked for no drawing is walked on for one, once
+    const a = copy(NOW), b = at(DRAWN, 3, { c: 1 }), w0 = samePictureStats().walks
+    expect(no(b, Infinity, a)).toBe(null)
+    expect(no(b, DRAWN[50].t, a)).toBe(null)
+    expect(no(b, DRAWN[60].t, a)).toBe(null)
+    expect(no(b, DRAWN[3].t, a)).toBe('drawing')
+    expect(no(b, DRAWN[2].t, a)).toBe('drawing')
+    expect(samePictureStats().walks - w0).toBe(3)
+    // ...and no further back than DRAWING_ROWS
+    const m1 = wholeDays(10, 1), d1 = drawnOf(m1), last = d1.length - DRAWING_ROWS
+    expect(last, 'NON-VACUITY: more rows than that').toBeGreaterThan(100)
+    expect(no(d1, d1[last].t, m1, { tf: '1' })).toBe(null)
+    expect(no(d1, d1[last].t - 1, copy(m1), { tf: '1' })).toBe('drawing')
+    expect(samePictureWalk(copy(m1), d1, '1', 780, -Infinity).n).toBe(DRAWING_ROWS)
+    // counted under its name
+    noteDecision(flipDecision(want, rep(drawn, { drawingsFrom: () => first - 1 }), () => NOW, ok), 'BBB')
+    expect(samePictureWhy()).toEqual({ drawing: 1 })
   })
 
   it('SP11 the cost of one walk, printed (never a gate: a shared runner)', () => {

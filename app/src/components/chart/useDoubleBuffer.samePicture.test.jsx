@@ -8,6 +8,7 @@
 //   H6 ...and to another array of the same picture: still 'tail' (the commit proves it again by the same rule)
 //   H7 the pair a press would compare is walked in the quiet task after the layer's report, not in the press
 //   H8 the rule said yes and the cover rule then refused: counted 'after', and the press is the normal switch
+//   H9 the layer's drawings are asked about at the press: one made after its report, starting before its rows, is refused
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -47,7 +48,7 @@ function Widget(props) {
   React.useLayoutEffect(() => { last = v })
   return <>{v.syms.map((s, i) => <Layer key={i} i={i} sym={s} />)}</>
 }
-const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, ...x }) })
+const report = (i, sym, bars, x = {}) => act(() => { last.reporters[i]({ sym, tf: '5', ext: false, bars, cutoff: null, rowsBack: 200, drawingsFrom: () => Infinity, ...x }) })
 const flushFrames = () => act(() => { for (const f of frames.splice(0)) f() })
 const set = (rows) => { store.BBB = Object.freeze([...rows]); rev += 1 }
 
@@ -158,4 +159,17 @@ describe('useDoubleBuffer: the same picture from other rows', () => {
     expect(samePictureWhy()).toEqual({ after: 1 })
     expect(last.front).toBe(0)
   })
+  it.each([['on its first bar', 0, { let: 1, refused: 0 }, {}], ['before it', -300, { let: 0, refused: 1 }, { drawing: 1 }]])(
+    'H9 older rows joined too, and a drawing made after the layer reported starts %s', (_, by, stats, why) => {
+      const { h, s } = start()
+      const drawn = Object.freeze(DEVICE.slice(40))
+      let from = Infinity
+      report(s, 'BBB', drawn, { drawingsFrom: () => from })
+      set(WHOLE)
+      from = drawn[0].t + by
+      press(h)
+      expect(samePictureStats()).toMatchObject(stats)
+      expect(samePictureWhy()).toEqual(why)
+      expect(last.front === s).toBe(by === 0)
+    })
 })
