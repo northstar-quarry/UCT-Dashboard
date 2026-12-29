@@ -122,7 +122,7 @@ def beside(chart, ours):
 
 
 def days_of(got):
-    return [d[0] for d in got.days]
+    return sorted(d[0] for d in got.days)
 
 
 def test_c1_a_stock_listed_this_week_has_no_older_high():

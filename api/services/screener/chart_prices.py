@@ -273,7 +273,7 @@ def _beside(chart: list, stored: dict, today) -> Kept:
     days.update({b[0]: (b[0], LACKS, *b[1:]) for b in old if b[0] >= held_from and b[0] not in stored})
     if first:
         days[first] = (first, BEGINS, *chart[0][1:])
-    days = tuple(days[d] for d in sorted(days))
+    days = tuple(days.values())
     if since or not old:
         return Kept(since=since, days=days)
     return Kept(max(b[2] for b in old), old[-1][0], old[-1][4], days=days)

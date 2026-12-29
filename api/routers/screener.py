@@ -710,8 +710,6 @@ def screener_rebuild_universe(min_shares: float | None = None, sessions: int = 5
     US common stock + ADR that trades, NO price/market-cap floor, minus dead
     shells and the buyout exclude list. Writes `<DATA_DIR>/screener_universe.json`,
     which `snapshot_builder._load_universe` prefers over the cap-universe fallback.
-    The nightly build renews it by itself (`screener_universe.renew`); this is the way
-    to do it by hand, or with another floor.
 
     Runs on the web pod because that is where the Massive key lives, and SYNCHRONOUS
     because it is a handful of cached reference/grouped-daily calls, not a
