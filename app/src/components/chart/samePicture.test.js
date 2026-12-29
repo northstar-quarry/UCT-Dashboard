@@ -14,6 +14,8 @@
 //   SP9 THE ORACLE: on random edits, a yes means chartDerived.sessionBarsOf gives the same newest rows for both arrays
 //       (what the chart draws), and two arrays it draws alike are never refused by a price, a volume or a missing bar
 //   SP10 the counts per press: let through, refused and why, and a press another rule refused afterwards ('after')
+//   SP12 a volume restated by at most 0.5% on a bar that is not the newest: the same picture; past it, on the newest bar, or
+//       where it moves the gold bar: refused. A price is never near
 //   SP11 the cost, printed: 1,500 and 45,000 rows, as a press asks (its view alone) and the whole arrays
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { flipDecision, noteDecision, doubleBufferStats, barsCurrentFor, barsCurrentButTail, __resetDoubleBufferStatsForTests } from './doubleBuffer'
@@ -174,9 +176,9 @@ describe('the same picture from other rows', () => {
     for (let i = 0; i < 4; i++) expect(samePictureRefusal(rep(drawn), now, 600)).toBe(null)
     expect(samePictureStats()).toMatchObject({ walks: 1, memo: 3 })
     // no further than the picture needs; a pair asked for more is walked again, and that walk answers both from then on
-    expect(samePictureWalk(now, drawn, '5', 600)).toEqual({ n: 600, end: 'enough', gold: false })
+    expect(samePictureWalk(now, drawn, '5', 600)).toEqual({ n: 600, end: 'enough', gold: false, near: 0 })
     expect(samePictureStats().walks).toBe(1)
-    expect(samePictureWalk(now, drawn, '5')).toEqual({ n: DRAWN.length, end: 'whole', gold: false })
+    expect(samePictureWalk(now, drawn, '5')).toEqual({ n: DRAWN.length, end: 'whole', gold: false, near: 0 })
     expect(samePictureWalk(now, drawn, '5', 600).end).toBe('whole')
     expect(samePictureStats().walks).toBe(2)
     // the studies' reach is walked too when it is the longest: 700 rows back of the oldest bar in view (600 less the lookback)
@@ -230,6 +232,25 @@ describe('the same picture from other rows', () => {
     for (const o of [samePictureStats(), samePictureWhy()]) expect(Object.values(o).every((v) => typeof v === 'number')).toBe(true)
     expect(doubleBufferStats()).toMatchObject({ flips: 2, why: { flip: 2, stale: 2, 'view-zoom': 1 } })
     expect(doubleBufferStats().log.map((x) => x.same)).toEqual([null, true, 'price', 'reads', 'after'])
+  })
+
+  it('SP12 a closed bar\'s volume restated by at most 0.5%', () => {
+    const t = etUnix('2026-12-03', 700), i = NOW.findIndex((b) => b.t === t), v = 1000
+    const newest = NOW.findLastIndex((b) => isRthBar(b.t))
+    const no = (now, drawn = DRAWN) => samePictureRefusal(rep(drawn), now, 600)
+    const quiet = at(DRAWN, DRAWN.findIndex((b) => b.t === t), { v })   // (a bar far from the highest volume)
+    for (const k of [1.0049, 0.9951, 1.0000001]) expect(no(at(NOW, i, { v: v * k }), quiet), String(k)).toBe(null)
+    expect(samePictureStats().near).toBe(3)
+    for (const k of [1.0051, 0.9949]) expect(no(at(NOW, i, { v: v * k }), quiet), String(k)).toBe('volume')
+    for (const x of [0, null, undefined, NaN]) expect(no(at(NOW, i, { v: x }), quiet), String(x)).toBe('volume')
+    expect(no(at(NOW, i, { v: NOW[i].v * 1.0049 })), 'restated past the highest volume: another bar is gold').toBe('gold')
+    expect(no(at(NOW, newest, { v: NOW[newest].v * 1.0001 })), 'the newest bar').toBe('volume')
+    expect(no(at(NOW, i, { v: v * 1.0001, c: NOW[i].c + 0.0001 }), quiet), 'a price is exact').toBe('price')
+    // two near-equal tops, restated past each other: another bar is gold
+    const a = DRAWN.length - 40, b = DRAWN.length - 90
+    const drawn = at(at(DRAWN, a, { v: 5e6 }), b, { v: 5.001e6 })
+    const now = NOW.map((x) => (x.t === DRAWN[a].t ? { ...x, v: 5.002e6 } : x.t === DRAWN[b].t ? { ...x, v: 5.001e6 } : x))
+    expect(no(Object.freeze(now), drawn)).toBe('gold')
   })
 
   it('SP11 the cost of one walk, printed (never a gate: a shared runner)', () => {

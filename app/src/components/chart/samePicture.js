@@ -26,6 +26,12 @@
 // here. An off-grid row outside the session folds into a bucket outside the session (09:30 and the close are bucket
 // starts on every grid), so it is dropped either way.
 //
+// ⭐ A VOLUME RESTATED BY AT MOST 0.5% (SAME_VOLUME), on a bar that is not the newest, IS THE SAME PICTURE. The server's
+// closed bars are restated overnight on about a quarter of intraday series, by 0.0009% of a bar's volume typically and
+// 0.074% at most, so a browser holding Saturday's rows on Monday differed from the answer in volumes alone. ⛔ This is the
+// one thing the late catch-up may move: a volume bar by at most 0.5% of its own height (under a pixel up to 200 px), its
+// average and the VWAP by less. The prices are exact, and the gold bar must be the same bar on both sides.
+//
 // COST: the walk stops at the rows the picture needs (`max`: the view, two sessions, the studies' reach), whatever the arrays
 // hold, and a pair is walked once: remembered by the arrays' identity (doubleBuffer `_eqMemo`'s reason: a bar array is one
 // revision, never written again). Older rows are read for their volume alone, for the gold bar. Rails: samePicture.test.js.
@@ -40,11 +46,16 @@ export const SAME_PICTURE_MAX = 60_000
 /** The native intraday timeframes: the only ones whose rows are a key's own rows cut to the session. */
 const TFS = new Set(['1', '5', '15', '30', '60'])
 
+/** How far a closed bar's volume may have been restated, as a share of the larger one. */
+export const SAME_VOLUME = 0.005
+const _volumeNear = (a, b) => a > 0 && b > 0 && Math.abs(a - b) <= SAME_VOLUME * Math.max(a, b)
+
 const _memo = new WeakMap()   // now -> WeakMap(drawn -> walk)
-const _stats = { let: 0, refused: 0, walks: 0, memo: 0 }
+const _stats = { let: 0, refused: 0, walks: 0, memo: 0, near: 0 }
 const _why = {}
 /** What the rule did, per PRESS (noteDecision): `let` presses it swapped, `refused` presses it did not; the two together
- *  are the presses the whole-array rules refused. `walks` / `memo`: pairs walked, asks answered from memory. A live object
+ *  are the presses the whole-array rules refused. `walks` / `memo`: pairs walked, asks answered from memory. `near`: pairs walked
+ *  that hold a volume restated within SAME_VOLUME. A live object
  *  (window.__uctDoubleBuffer.samePicture; numbers alone, what the measuring rigs keep of a counter object). */
 export function samePictureStats() { return _stats }
 /** The refused presses by reason (window.__uctDoubleBuffer.samePictureWhy; 'after': the same picture, another rule refused). */
@@ -58,7 +69,7 @@ export function noteSamePicture(swapped, why = null) {
 
 /** Tests: the counts from zero (doubleBuffer __resetDoubleBufferStatsForTests). */
 export function __resetSamePictureStatsForTests() {
-  Object.assign(_stats, { let: 0, refused: 0, walks: 0, memo: 0 })
+  Object.assign(_stats, { let: 0, refused: 0, walks: 0, memo: 0, near: 0 })
   for (const k of Object.keys(_why)) delete _why[k]
 }
 
@@ -73,13 +84,15 @@ function _walk(now, drawn, tf, max) {
   let i = now.length - 1
   let j = drawn.length - 1
   let n = 0
-  let top = -1
+  let near = 0
+  let nv = -1, nt = 0, dv = -1, dt = 0   // the highest volume among the equal rows, and its bar: the store's, the drawn
   let prev = Infinity
   const end = (why) => {
-    // only rows older than the equal ones differ: would the gold bar (the highest volume held, the earliest of equals:
-    // chartDerived highestVolumeBar) stand among the equal rows on one side and not on the other?
-    const gold = why === 'whole' || n === 0 ? false : (_topVolume(now, i) < top) !== (_topVolume(drawn, j) < top)
-    return { n, end: why, gold }
+    // is the gold bar (the highest volume held, the earliest of equals: chartDerived highestVolumeBar) the same bar on both
+    // sides, or older than the equal rows on both? (0: older)
+    const gold = n > 0 && (_topVolume(now, i) < nv ? nt : 0) !== (_topVolume(drawn, j) < dv ? dt : 0)
+    if (near) _stats.near += 1
+    return { n, end: why, gold, near }
   }
   for (;;) {
     if (n >= max) return end('enough')
@@ -91,12 +104,16 @@ function _walk(now, drawn, tf, max) {
     if (x !== y) {
       if (x.t !== y.t) return end(offGrid(x.t, tf) || offGrid(y.t, tf) ? 'offgrid' : 'missing')
       if (x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o) return end('price')
-      if (x.v !== y.v) return end('volume')
+      if (x.v !== y.v) {
+        if (n === 0 || !_volumeNear(x.v, y.v)) return end('volume')
+        near += 1
+      }
     }
     if (offGrid(x.t, tf)) return end('offgrid')
     if (!(x.t < prev)) return end('order')
     prev = x.t
-    if (x.v > top) top = x.v
+    if (x.v >= nv) { nv = x.v; nt = x.t }   // (newest first: the earliest of equals wins)
+    if (y.v >= dv) { dv = y.v; dt = y.t }
     n += 1; i -= 1; j -= 1
   }
 }
