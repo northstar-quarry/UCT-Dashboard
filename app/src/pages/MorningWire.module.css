@@ -1676,3 +1676,24 @@
   .mastCenter { padding: 12px 16px; gap: 6px; }
   .quoteText { font-size: 15px; line-height: 1.45; }
 }
+
+/* Phone UX audit #10 (2026-12-29): on the touch tier the letter comes first. The masthead (clock, quote of the day,
+   index tiles) is drawn AFTER the letter's card, inside the reading column (MorningWire.jsx `letterFirst`, which reads
+   this same query), so the grid has no masthead of its own here: left named, its empty row kept its gap and pushed
+   the letter 16 px down. Nothing of the letter is restyled, and above 1024 px nothing changes. */
+@media (max-width: 1024px) {
+  .page { grid-template-areas: "main" "rail"; }
+  /* The letter arrives after the page. With its card first, what follows it (the masthead) stood in view under the
+     loading card and was pushed off the screen when the letter landed: a layout shift. While it loads, the card is a
+     full screen tall, so nothing under it is in view before or after. A letter that is not out yet, or could not be
+     read, is not "loading": that card is its own height. */
+  .rundownArea[data-loading] { min-height: 100vh; min-height: 100dvh; }
+  /* ⛔ EVERY CARD OF THE READING COLUMN KEEPS ITS OWN HEIGHT. In the one-column layout the column is a stretched grid
+     item, so its height is definite and a card's `height: 100%` (TileCard) resolves against it: the letter's card and
+     the Past issues card each asked for the WHOLE column, and flex-shrink squeezed them to the same height. The
+     letter's card (overflow: hidden) was cut where that height ended, and Past issues stretched empty. Seen in the
+     WebKit captures of this pull request and of master: at 820 px the fixture letter stops inside its fourth
+     segment. The masthead, now in this column, has no minimum height either and was squeezed to a strip.
+     `.page .mainStack` so it outranks the card's own rule whatever order the two sheets load in. */
+  .page .mainStack > * { flex: none; height: auto; }
+}
