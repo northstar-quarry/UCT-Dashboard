@@ -77,6 +77,8 @@ S_NAME_CHARACTER = "That name has a character that can't be used. Use letters, n
 S_NAME_URL = "A name can't contain a web address."
 S_NAME_EMAIL = "A name can't contain an email address."
 S_NAME_HANDLE = "A name can't contain an @ name."
+#: The community's content filter refused the name (`api/routers/screener_layout_gallery.py::_screen_name`).
+S_NAME_STANDARDS = "That name can't be used: it breaks the community standards."
 S_LAYOUT_UNREADABLE = "That layout can't be read."
 S_LAYOUT_COUNT = f"A layout needs between 1 and {len(WIDGETS)} widgets."
 S_LAYOUT_TYPE = "That layout has a widget this board doesn't have."
@@ -330,19 +332,22 @@ _IS_TERMINAL = f"g.layout_json LIKE '{{\"v\":{terminal_shared_board.VERSION},%'"
 
 
 def list_for(user_id: str, *, is_admin: bool = False, boards: bool = False, kind: str | None = None,
-             conn: sqlite3.Connection | None = None) -> dict[str, Any]:
+             hidden_authors: Any = (), conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     """`{items, mine, limits}` and, for an admin only, `queue`. `boards`: the caller can draw both kinds; without it only
-    the scan board's layouts are listed. `kind="terminal"`: the Terminal's boards and nothing else."""
+    the scan board's layouts are listed. `kind="terminal"`: the Terminal's boards and nothing else. `hidden_authors`:
+    the members this caller has blocked; what they shared is left out of `items` for this caller only (the caller's
+    own list and an admin's review queue are never cut)."""
     conn, owned = _open(conn)
     try:
-        def rows(where: str, order: str, limit: int, *params: Any) -> list[dict[str, Any]]:
+        def rows(where: str, order: str, limit: int, *params: Any, skip: Any = ()) -> list[dict[str, Any]]:
             kinds = f" AND ({_IS_TERMINAL})" if kind == "terminal" else f" AND NOT ({_IS_TERMINAL})" + ("" if boards else f" AND NOT ({_IS_BOARD})")
             sql = f"{_SELECT} WHERE {where}{kinds} ORDER BY {order} LIMIT {int(limit)}"
-            return [_item(r, user_id, is_admin) for r in conn.execute(sql, (user_id, *params)).fetchall()]
+            return [_item(r, user_id, is_admin) for r in conn.execute(sql, (user_id, *params)).fetchall()
+                    if r["user_id"] not in skip]
 
         out: dict[str, Any] = {
             "items": rows("g.status = 'approved' AND g.hidden = 0", "uses DESC, g.created_at DESC, g.rowid DESC",
-                          LIST_LIMIT),
+                          LIST_LIMIT, skip=hidden_authors),
             "mine": rows("g.user_id = ?", "g.created_at DESC, g.rowid DESC", MAX_ROWS_PER_MEMBER + MAX_MINE, user_id),
             "limits": {"maxMine": MAX_MINE},
         }
