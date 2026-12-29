@@ -343,7 +343,7 @@ describe('B what waits, and until when', () => {
     expect(w.last().t).toBe(CUR - 60)
     await tick(10); await w.answer()
     expect(w.last()).toEqual({ t: CUR, c: 10.17 })
-    const sym = name(), key = w.key(sym, '1')                  // ...a chart's very first one too (its entry still waits for a full read)
+    const sym = name(), key = w.pf.keyFor(sym, '1')                  // ...a chart's very first one too (its entry still waits for a full read)
     w.store.subscribe(key, () => {})
     w.stream.emit(sym, '1', { sym, tf: '1', rev: Date.now(), final: false, t_s: CUR, bar: { t: CUR * 1000, ...forming(), c: 10.17 } })
     expect(w.store.peek(key)).toMatchObject({ needsFull: true, developing: null })
