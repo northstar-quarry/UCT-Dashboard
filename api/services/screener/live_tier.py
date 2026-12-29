@@ -165,8 +165,7 @@ LIVE_COLUMNS = (
     # bar is bar 0, so c/c5 means the live price over the close 4 sessions before it:
     # one session later. Recovering would silently publish a 6-day change under a
     # 5-day name. The build stores the shifted bases (`technicals.scan_primitives`,
-    # `live_base_*`); a NULL base keeps the nightly value. 3m/6m come from the RS
-    # ranking job, which stores no base, and stay nightly.
+    # `live_base_*`); a NULL base keeps the nightly value.
     "chg_pct_1w",               # 30 live / live_base_close_1w
     "chg_pct_1m",               # 31 live / live_base_close_1m
     "chg_pct_1y",               # 32 live / live_base_close_1y
@@ -191,6 +190,9 @@ LIVE_COLUMNS = (
     "prev_day_high",            # 40 live_base_prev_high
     "prev_day_low",             # 41 live_base_prev_low
     "prev_day_close",           # 42 the nightly price: that session's close
+    # Since 2026-12-29 the row's own bars give these two as well (they were the rating's alone, which stores no base).
+    "chg_pct_3m",               # 43 live / live_base_close_3m
+    "chg_pct_6m",               # 44 live / live_base_close_6m
 )
 
 #: ⭐ COLUMNS THAT NEED THE SESSION CLOCK AND THE NIGHTLY VOLUME CURVE, on top of
@@ -245,8 +247,8 @@ FEED_FIELD_DEPENDENCIES = {
 # sessions through `bars_asof` (`snapshot_builder`), i.e. completed sessions only.
 ANCHOR_COLUMNS = ("bars_asof", "atr_pct", "pt_target", "base_pivot_px",
                   "candle_trend", "avg_body", "avg_range", "avg_volume_30d",
-                  "live_base_close_1w", "live_base_close_1m", "live_base_close_1y",
-                  "live_base_min_volume_3d",
+                  "live_base_close_1w", "live_base_close_1m", "live_base_close_3m", "live_base_close_6m",
+                  "live_base_close_1y", "live_base_min_volume_3d",
                   "live_base_prev_open", "live_base_prev_high", "live_base_prev_low")
 
 #: The one SELECT the sweep runs against `screener_rows`. Derived from the two
@@ -373,8 +375,26 @@ def max_deviation_pct() -> float:
     that is the CORRECT direction: we refuse to publish −67% as a day move, the
     symbol keeps its nightly values, the count appears in the receipt under
     ``insane_deviation``, and tonight's build re-anchors. ⛔ Do not "fix" a
-    split day by raising the threshold."""
+    split day by raising the threshold. A move the day itself tells passes:
+    ``_the_day_tells_it``."""
     return _env_float("SCREENER_LIVE_MAX_DEVIATION_PCT", 50.0)
+
+
+#: ⭐ THE DAY'S BIGGEST MOVERS ARE PAST THE GATE (2026-12-29). SEED was up 171% on $191 million and stood here with
+#: yesterday's -11.4%, and with it the five biggest gainers and the biggest loser of the session: a scan for the
+#: day's gainers began at +49.95%. What tells such a move from a split or a wrong print, all of it in the same quote:
+SAME_CLOSE = 0.05               # the feed counts from the close our levels end on. A split that only one of the two knows sets
+                                # them apart by its ratio; the feed restates its previous close that day (14 of 14 that day)
+BAR_ROOM = 0.05                 # today's bar holds the price (a trade that is newer than the bar may lie a little outside)
+MIN_DAY_DOLLARS = 50_000.0      # a few shares at an odd price are a print, not a move
+
+
+def _the_day_tells_it(p0: float, p1: float, prev_close: float, today_vol: float, quote: dict) -> bool:
+    """Is a move past ``max_deviation_pct`` the stock's own?"""
+    low, high = _num(quote.get("day_low")) or 0.0, _num(quote.get("day_high")) or 0.0
+    return (abs(prev_close / p0 - 1.0) <= SAME_CLOSE and low > 0
+            and low * (1.0 - BAR_ROOM) <= p1 <= high * (1.0 + BAR_ROOM)
+            and today_vol * p1 >= MIN_DAY_DOLLARS)
 
 
 def min_traded_fraction() -> float:
@@ -698,7 +718,8 @@ def sanity_reason(anchor_row: dict, quote, ymd: int) -> str | None:
     age = anchor_age_sessions(anchor_row.get("bars_asof"), ymd)
     if age is None or age > max_anchor_age_sessions():
         return "stale_anchor"
-    if abs(p1 / p0 - 1.0) > max_deviation_pct() / 100.0:
+    if (abs(p1 / p0 - 1.0) > max_deviation_pct() / 100.0
+            and not _the_day_tells_it(p0, p1, prev_close, today_vol, quote)):
         return "insane_deviation"
     return None
 
@@ -883,10 +904,12 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
             # the same word the weekly and monthly columns already use.
             put("candle_label", candle_catalog.label_for(shape) + " (forming)")
 
-    # 30-32 — the stored, session-shifted bases (see `LIVE_COLUMNS`). A missing or
+    # 30-32, 43-44 — the stored, session-shifted bases (see `LIVE_COLUMNS`). A missing or
     # non-positive base keeps the nightly value; `pct` refuses a zero base anyway.
     for col, base_col in (("chg_pct_1w", "live_base_close_1w"),
                           ("chg_pct_1m", "live_base_close_1m"),
+                          ("chg_pct_3m", "live_base_close_3m"),
+                          ("chg_pct_6m", "live_base_close_6m"),
                           ("chg_pct_1y", "live_base_close_1y")):
         base = _num(anchor_row.get(base_col))
         if base is not None and base > 0:

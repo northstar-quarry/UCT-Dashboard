@@ -130,16 +130,19 @@ def test_the_build_and_prune_use_the_same_rule_and_keep_a_reused_trading_ticker(
     assert lists[0]["tickers"] == ["LC", "AXTI"]
 
 
-def test_the_daily_run_reseeds_and_refreshes_from_the_vendor_only_on_the_first(monkeypatch):
+def test_every_day_ends_in_a_reseed_whatever_the_vendor_said(monkeypatch):
     from api.services import watchlist_prebuilt_refresh as wr
-    calls = []
-    monkeypatch.setattr(wr, "refresh_prebuilt_lists", lambda apply=True: calls.append("vendor") or {"ok": True})
+    calls, said = [], {"ok": True}
+    monkeypatch.setattr(wr, "refresh_prebuilt_lists", lambda apply=True, rank=True: calls.append((apply, rank)) or said)
     monkeypatch.setattr(wp, "seed_prebuilt_watchlists", lambda: calls.append("reseed"))
     wr.run_scheduled_refresh(today=date(2026, 12, 8))
-    assert calls == ["reseed"]
-    calls.clear()
     wr.run_scheduled_refresh(today=date(2027, 1, 1))
-    assert calls == ["vendor"]                                 # the refresh re-seeds itself (apply=True)
+    assert calls == [(True, False), (True, True)]              # the refresh re-seeds itself; the ranking on the first alone
+    calls.clear()
+    said["ok"] = False
+    wr.run_scheduled_refresh(today=date(2026, 12, 8))
+    wr.run_scheduled_refresh(today=date(2027, 1, 1))
+    assert calls == [(True, False), "reseed", (True, True), "reseed"]
 
 
 # ---- a membership change keeps the list's id (what members refer to) ---------------------------------------------

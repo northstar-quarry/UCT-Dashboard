@@ -14,7 +14,7 @@ applied at READ time in `query.py::_universe_clauses` (price ≥ $5, 30-day $-vo
 
 LOAD precedence (first non-empty wins):
   1. env `SCREENER_UNIVERSE_PATH`            (tests / explicit override)
-  2. `<DATA_DIR>/screener_universe.json`     (refreshed on the pod by build_and_save)
+  2. `<DATA_DIR>/screener_universe.json`     (written by build_and_save, every night before the build: `renew`)
   3. `api/data/screener_universe.json`       (committed fallback, may be absent)
   4. `cap_universe.symbols()`                (LAST resort → identical to the old
                                               behaviour, so a missing file is
@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 
 log = logging.getLogger(__name__)
 
@@ -246,7 +247,9 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
     ETF/ETN/ETV + closed-end funds), active, NO price/market-cap floor, minus
     truly dead shells (never traded ≥ `min_shares` over the recent window) and
     minus the buyout exclude list. A name in the curated cap universe is ALWAYS
-    kept even if it fails the liveness test — the known-good core can never shrink.
+    kept even if it fails the liveness test — the known-good core can never shrink. Nor does a name of the list in
+    hand leave while it trades, whatever the reference says of it, and it keeps its type (2026-12-29: EchoStar is a
+    "PFD" there, and would have been in no scan of stocks the next morning).
 
     Writes TWO files: the flat universe list, and a `{ticker: type}` map
     (Stock/ADR/ETF) the snapshot builder stamps onto each row's `security_type`.
@@ -261,7 +264,7 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
         except Exception:                                  # noqa: BLE001
             min_shares = 1000.0
 
-    ref = massive.list_reference_tickers(active=True, market="stocks") or []
+    ref = massive.list_reference_tickers_complete("stocks") or []         # the whole of it, read now, or nothing
     ref_type: dict[str, str] = {}
     for r in ref:
         tk = str(r.get("ticker") or "").upper()
@@ -295,7 +298,9 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
     # (provider hiccup) must not delete the world, so `keep_live` falls back to all
     # typed names.
     keep_live = live or set(typed)
+    held, held_types = set(symbols()), types()
     keep = {t for t in typed if t in keep_live or t in core or t in core_etfs}
+    keep |= held & live
     keep |= core
     keep |= core_etfs
     keep -= excl
@@ -305,9 +310,11 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
     # ⛔ An unknown type is OMITTED, never written as a value: `types()` reads
     # the file back with `str(v)`, so a JSON null would round-trip as the
     # four-character bucket "None".
-    _typed = {t: _coarse_type(t, ref_type, core_etfs) for t in final}
+    _typed = {t: _coarse_type(t, ref_type, core_etfs) or held_types.get(t) for t in final}
     type_map = {t: ty for t, ty in _typed.items() if ty is not None}
     untyped = len(_typed) - len(type_map)
+    # A name that left (a deal, a delisting) keeps the type it had: its row and its chart still go by it.
+    type_map = {**held_types, **type_map}
 
     dest = write_path or writable_path()
     tdest = writable_types_path()
@@ -319,7 +326,7 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
         os.replace(tmp, path)
 
     by_bucket: dict[str, int] = {}
-    for v in type_map.values():
+    for v in (type_map[t] for t in final if t in type_map):
         by_bucket[v] = by_bucket.get(v, 0) + 1
     summary = {
         "ok": True,
@@ -329,6 +336,8 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
         "traded_recently": len(live),
         "excluded_buyouts": len({t for t in (typed | core | core_etfs) if t in excl}),
         "final": len(final),
+        "new": len(set(final) - held),
+        "gone": len(held - set(final)),
         "by_type": by_bucket,
         "untyped": untyped,
         "min_shares": min_shares,
@@ -336,3 +345,28 @@ def build_and_save(min_shares: float | None = None, sessions: int = 5,
     }
     log.info("[screener-universe] rebuilt: %s", summary)
     return summary
+
+
+#: The list is written anew when the one on the volume is older than this: once a night, also after a restart in the build.
+RENEW_AFTER_S = 12 * 3600
+
+
+def renew() -> dict:
+    """Tonight's list, before the build goes by it. Never raises: without a whole answer the list in hand stays.
+
+    ⚰️ Nothing ran `build_and_save` until 2026-12-29. The Screener went by a list made by hand in the autumn, and what was
+    listed since had no row: Anthropic, the most traded stock of 12-28 ($14.8 billion), Vylor, Agility Robotics, Skydance
+    under its new symbol, 213 stocks in all. Their prices were on the volume the whole time."""
+    try:
+        age = time.time() - os.path.getmtime(writable_path())
+        if age < RENEW_AFTER_S:
+            return {"ok": True, "renewed": False}
+    except OSError:
+        pass                                               # none on the volume yet
+    try:
+        got = build_and_save()
+    except Exception as exc:                               # noqa: BLE001
+        got = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
+    if not got.get("ok"):
+        log.warning("[screener-universe] not renewed (%s): the list in hand stays", got.get("reason"))
+    return {**got, "renewed": bool(got.get("ok"))}

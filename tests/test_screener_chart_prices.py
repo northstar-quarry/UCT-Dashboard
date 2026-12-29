@@ -10,6 +10,8 @@
   C7 when a pass runs, and that a restart takes it up again
   C8 the job runs in the jobs process
   C9 the nightly build works with the chart's bars, and so does the price line in a row
+  C10 a stock that is new in the Screener: asked for before its first row, without the days of the company that had its
+      symbol before, and with those from before it was renamed
 """
 import contextlib
 import gzip
@@ -26,7 +28,8 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 
 from api.services import bars_sqlite, jobs_split
-from api.services.screener import asof_archive, asof_money, asof_scan, chart_prices as cp, snapshot_db, technicals
+from api.services.screener import (asof_archive, asof_money, asof_scan, chart_prices as cp, screener_universe, snapshot_db,
+                                   technicals)
 
 TODAY = date(2026, 12, 29)
 NOW = datetime(2026, 12, 29, 1, 40, tzinfo=cp._ET)
@@ -53,6 +56,7 @@ def pod(tmp_path, monkeypatch):
     monkeypatch.setattr(bars_sqlite, "_conn", lambda: db)
     listed = ["IHG", "AAPL"]
     monkeypatch.setattr(cp, "_listed", lambda: list(listed))
+    monkeypatch.setattr(screener_universe, "renew", lambda: {"renewed": False})
     store(db, "IHG", STORED)
     store(db, "AAPL", [(20120615, 20.0), (20261221, 350.0), (20261228, 344.0)])
     yield SimpleNamespace(db=db, listed=listed, path=tmp_path / cp.FILE, waits=waits)
@@ -103,7 +107,7 @@ def test_c1_the_days_that_differ_and_the_highest_price_are_kept(pod):
     out, asked = go({**CHARTS, "IHG": [(20120615, 35.0, 36.0, 34.0, 35.80, 7.0) if b[0] == 20120615 else b for b in whole(CHART)]})
     assert asked == ["IHG", "AAPL"]
     assert out == {"ended": "done", "asked": 2, "answered": 2, "no_answer": 0, "stocks": 2, "differ": 1, "days": 3,
-                   "not_from_the_start": 0, "such_as": []}
+                   "lacked": 0, "begin": 0, "begin_such_as": [], "not_from_the_start": 0, "such_as": []}
     ihg, aapl = kept(pod, "IHG"), kept(pod, "AAPL")
     # 2005 is before a past day can be picked; a quarter of a percent is no other price
     assert ihg.days == [(20120615, 1421.26, 35.0, 36.0, 34.0, 35.80, 7.0), (20160615, 169.6, 40.0, 41.0, 40.0, 40.0, 500.0),
@@ -118,7 +122,7 @@ def beside(chart, ours):
 
 
 def days_of(got):
-    return [d[0] for d in got.days]
+    return sorted(d[0] for d in got.days)
 
 
 def test_c1_a_stock_listed_this_week_has_no_older_high():
@@ -252,7 +256,7 @@ def test_c2_once_the_store_holds_another_close_the_store_is_right(pod):
 def test_c2_a_day_the_store_no_longer_holds_stays_empty(pod):
     go()
     pod.db.execute("DELETE FROM ohlcv WHERE ts=20160615")
-    assert closes(["IHG"], [20160615]) == {}
+    assert closes(["IHG"], [20160615]) == {} and closes(["IHG"], [20120615, 20160615]) == {("IHG", 20120615): 35.80}
 
 
 def test_c2_without_the_database_or_with_a_broken_one_the_stores_prices(pod):
@@ -284,11 +288,20 @@ def test_c3_the_past_day_shows_the_charts_price_and_its_returns(pod, monkeypatch
     assert ihg["since_pct"] == round((174.12 / 36.0 - 1) * 100, 2)
 
 
+def test_c3_a_day_the_store_has_lost_since_costs_no_other_stock_its_price(pod):
+    pod.listed.append("ZZZ")
+    store(pod.db, "ZZZ", [(20120615, 50.0), (20261228, 10.0)])
+    go({**CHARTS, "ZZZ": [(20120615, 5.1, 5.0), (20261228, 10.1, 10.0)]})
+    assert closes(["IHG", "ZZZ"], [20120615]) == {("IHG", 20120615): 35.80, ("ZZZ", 20120615): 5.0}
+    pod.db.execute("DELETE FROM ohlcv WHERE ticker='IHG' AND ts=20120615")
+    assert closes(["IHG", "ZZZ"], [20120615]) == {("ZZZ", 20120615): 5.0}
+
+
 def test_c3_a_receipts_market_value_is_counted_at_the_charts_price(pod):
     known = asof_money.facts({"security_type": "ADR", "price": 174.12, "market_cap": 174.12 * 0.15e9, "reporting_currency": "USD"})
 
     def size():
-        return asof_money.recounted(16e9, closes(["IHG"], [20120615])[("IHG", 20120615)], known)
+        return asof_money.recounted("IHG", 16e9, closes(["IHG"], [20120615])[("IHG", 20120615)], known)
     assert size() is None                                   # at $1,421 the filing's count seems to fit
     go()
     assert size() == pytest.approx(35.80 * 0.15e9)
@@ -377,7 +390,13 @@ def test_c5_every_ticker_of_the_screener_the_largest_first(tmp_path, monkeypatch
         c.commit()
     monkeypatch.undo()
     monkeypatch.setattr(snapshot_db, "get_db_path", lambda: str(path))
-    assert cp._listed() == ["AAPL", "IHG", "QQQ", "SPY"]
+    # Anthropic is on the list and has no row yet: it comes first, and has its chart before its row is built
+    monkeypatch.setattr(screener_universe, "symbols", lambda: ["AAPL", "ANT", "SPY", "VYLR"])
+    assert cp._listed() == ["ANT", "VYLR", "AAPL", "IHG", "QQQ", "SPY"]
+    with contextlib.closing(sqlite3.connect(path)) as c:
+        c.execute("DELETE FROM screener_rows")
+        c.commit()
+    assert cp._listed() == []                                  # a table that is empty clears nothing (`run`)
 
 
 def test_c5_a_stock_no_longer_listed_leaves_and_one_put_right_stays_as_that(pod):
@@ -695,3 +714,111 @@ def test_c9_the_price_line_in_a_row_is_the_charts(pod, monkeypatch):
     go(charts)
     sparks._CACHE.clear()
     assert sparks.closes_for(["CTVA"])["CTVA"] == {"c": [b[4] for b in chart], "asof": 20261228}
+
+
+# ── C10 ──────────────────────────────────────────────────────────
+
+ANT = [(s, 100.0 + i, 104.0 + i, 97.0 + i, 101.0 + i, 5e6) for i, s in enumerate(weekdays(27))]          # from 20261120
+
+
+def before_it(n, close, last):
+    """The days of the company that had the symbol before."""
+    return [(s, close, close, close, close, 10.0) for s in weekdays(n, last)]
+
+
+def test_c10_the_list_is_renewed_before_the_night_begins(pod, monkeypatch):
+    def renew():
+        pod.listed.insert(0, "ANT")
+        return {"renewed": True}
+    monkeypatch.setattr(screener_universe, "renew", renew)
+    assert go({**CHARTS, "ANT": ANT})[1] == ["ANT", "IHG", "AAPL"]
+
+
+@pytest.mark.parametrize("last, close, theirs", [
+    (date(2026, 11, 19), 55.48, True),              # the day before, at another price
+    (date(2026, 11, 13), 101.0, True),              # at the same price, a week apart (Friday to Friday)
+    (date(2026, 11, 16), 101.0, False),             # Monday to Friday: four days, as over a long weekend
+    (date(2026, 11, 19), 101.0, False),             # the next day at the same price: the chart is only shorter than the store
+    (date(2026, 11, 19), 120.8, False), (date(2026, 11, 19), 121.1, True),               # JUMP: a fifth, in logs
+    (date(2026, 11, 19), 84.5, False), (date(2026, 11, 19), 84.2, True)])
+def test_c10_the_company_that_had_the_symbol_before(pod, monkeypatch, last, close, theirs):
+    """The build and the line in the row begin with the chart, wherever another company's days lie in front of it."""
+    from api.services.screener import snapshot_builder as b, sparks
+    monkeypatch.setattr(sparks, "_CACHE", {})
+    older = before_it(30, close, last)
+    charts = pair(pod, monkeypatch, "ANT", ANT, older + ANT)
+    assert len(b._read_daily_bars("ANT")) == 57
+    out, _ = go(charts)
+    assert (out["begin"], out["begin_such_as"]) == ((1, ["ANT"]) if theirs else (0, []))
+    got = [tuple(x[k] for k in "tohlcv") for x in b._read_daily_bars("ANT")]
+    assert got == (ANT if theirs else older + ANT)
+    assert len(sparks.closes_for(["ANT"])["ANT"]["c"]) == (27 if theirs else 57)
+    low = technicals.compute_technicals(b._read_daily_bars("ANT"), ipo_date="2026-11-20")["dist_52w_low_pct"]
+    assert low == pytest.approx((ANT[-1][4] / (97.0 if theirs else min(close, 97.0)) - 1) * 100, abs=0.01)
+
+
+def test_c10_the_first_day_is_the_charts_until_the_store_lets_go_of_the_other_company(pod, monkeypatch):
+    from api.services.screener import snapshot_builder as b
+    morning = (ANT[0][0], 100.0, 100.5, 99.5, 100.2, 7.0)
+    ours = [*before_it(30, 55.48, date(2026, 11, 19)), morning, *ANT[1:]]
+    charts = pair(pod, monkeypatch, "ANT", ANT, ours)
+    go(charts)
+    assert kept(pod, "ANT").days == [(ANT[0][0], cp.BEGINS, *ANT[0][1:])]
+    assert closes(["ANT"], [ANT[0][0]]) == {("ANT", ANT[0][0]): 101.0}
+    assert [tuple(x[k] for k in "tohlcv") for x in b._read_daily_bars("ANT")] == ANT
+    del ours[:31]                                              # put right since: and the first day is still there
+    assert [tuple(x[k] for k in "tohlcv") for x in b._read_daily_bars("ANT")] == ANT
+
+
+def test_c10_a_chart_that_is_not_believed_begins_nothing(pod):
+    """On another scale today (a split the chart has not heard of): where it begins says nothing either."""
+    got = beside([(d, 60.0, 60.0) for d in D[-20:]], [(D[-21], 100.0), *((d, 600.0) for d in D[-20:])])
+    assert got.since == 20261229 and got.days == ()
+    # ours is the one that was on another scale for a while, and it goes on from before the chart
+    got = beside([(d, c, c) for d, c in zip(D[20:], CALM[20:])], [(d, c * 6 if d < D[60] else c) for d, c in zip(D, CALM)])
+    assert got.since == 0 and [d[1] for d in got.days] == [c * 6 for c in CALM[20:60]]
+    # five days apart are a long weekend, six are not
+    assert cp._begins(whole([(20261120, 60.0, 60.0)]), {20261115: (60.0, 1.0)}) == 0
+    assert cp._begins(whole([(20261120, 60.0, 60.0)]), {20261114: (60.0, 1.0), 20261002: (60.0, 1.0)}) == 20261120
+    # a first day that is not in the store is judged by the chart's own price
+    assert cp._begins(whole([(D[-20], 60.0, 60.0)]), {D[-21]: (60.0, 1.0)}) == 0
+    assert cp._begins(whole([(D[-20], 60.0, 60.0)]), {D[-21]: (600.0, 1.0)}) == D[-20]
+    assert cp._begins(whole([(D[-20], 60.0, 60.0)]), {D[-19]: (600.0, 1.0)}) == 0
+
+
+def test_c10_a_stock_that_was_renamed_this_month_has_its_year(pod, monkeypatch):
+    """SLTE: two weeks in the store, seven years on the chart. The last year is what the averages, the 52 weeks and the
+    changes are read from."""
+    from api.services.screener import snapshot_builder as b, sparks
+    monkeypatch.setattr(sparks, "_CACHE", {})
+    d = weekdays(700)
+    chart = [(s, c * 0.99, c * 1.02, c * 0.98, c, 1000.0 + i) for i, (s, c) in enumerate(zip(d, (40.0 + i % 11 for i in range(700))))]
+    ours = [chart[-40], *chart[-9:]]                      # (and one day of the summer, so that days are lacking on both sides of it)
+    charts = pair(pod, monkeypatch, "SLTE", chart, ours)
+    assert technicals.compute_technicals(b._read_daily_bars("SLTE"))["chg_pct_1y"] is None
+    out, _ = go(charts)
+    year = [bar for bar in chart if bar[0] >= 20251124]                        # 400 days before the 29th
+    assert out["lacked"] == out["days"] == len(year) - 10 and out["begin"] == 0
+    got = b._read_daily_bars("SLTE")
+    assert [tuple(x[k] for k in "tohlcv") for x in got] == [pytest.approx(bar) for bar in year] and len(year) > 253
+    assert technicals.compute_technicals(got)["chg_pct_1y"] == pytest.approx((chart[-1][4] / chart[-253][4] - 1) * 100, abs=0.01)
+    assert sparks.closes_for(["SLTE"])["SLTE"] == {"c": [round(x[4], 4) for x in chart[-sparks.SESSIONS:]], "asof": 20261228}
+    assert closes(["SLTE"], [year[0][0], chart[0][0]]) == {("SLTE", year[0][0]): year[0][4]}
+    # what the store holds since then is the store's, and the last days are the build's own to fetch
+    ours.insert(1, (year[-10][0], 1.0, 1.0, 1.0, 1.0, 1.0))
+    store(pod.db, "SLTE", [(year[-10][0], 1.0)])
+    got = b._read_daily_bars("SLTE")
+    assert [x["t"] for x in got] == [bar[0] for bar in year] and got[-10]["c"] == 1.0
+    assert closes(["SLTE"], [year[-10][0]]) == {("SLTE", year[-10][0]): 1.0}
+
+
+def test_c10_the_days_the_store_lacks():
+    week, year = 20261222, 20251124                       # both still in: seven days ago, four hundred days ago
+    chart = [(20120615, 9.0, 9.0), (20251121, 9.0, 9.0), (year, 9.0, 9.0), (20260615, 9.0, 9.0), (week, 9.0, 9.0), (20261223, 9.0, 9.0),
+             (20261228, 9.0, 9.0)]
+    got = beside(chart, [(20120615, 9.0), (20251121, 9.0), (20261228, 9.0)])
+    assert got.days == tuple((d, cp.LACKS, 9.0, 9.0, 9.0, 9.0, 500.0) for d in (year, 20260615, week))
+    # of a chart that is taken in part, the days since then
+    broken = [(d, c * 6 if d < D[60] else c, c * 6 if d < D[60] else c) for d, c in zip(D, CALM)]
+    got = beside(broken, [(d, c) for d, c in zip(D, CALM) if d not in (D[30], D[90])])
+    assert got.since == D[60] and [d[:2] for d in got.days] == [(D[90], cp.LACKS)]

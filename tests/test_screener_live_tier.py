@@ -74,6 +74,8 @@ def _nightly_row(ticker="AAA", price=100.0, **over):
         # nightly chg_pct_1w reads 100/90 but tomorrow's c/c5 base is 88, a different day
         "chg_pct_1w": 11.11, "live_base_close_1w": 88.0,
         "chg_pct_1m": 25.0, "live_base_close_1m": 80.0,
+        "chg_pct_3m": 60.0, "live_base_close_3m": 62.5,
+        "chg_pct_6m": 80.0, "live_base_close_6m": 56.0,
         "chg_pct_1y": 100.0, "live_base_close_1y": 55.0,
         # MINV3.1 at 03:00 (the 3 before the newest bar) vs tomorrow's (the 3 newest)
         "min_volume_3d_prior": 700_000.0, "live_base_min_volume_3d": 900_000.0,
@@ -248,6 +250,40 @@ def test_the_deviation_gate_can_fail_the_control_a_sane_tick_is_written(
     assert receipt["rows_written"] == 1
     assert receipt["skipped"]["insane_deviation"] == 0
     assert _served("AAA")["live_row"] == 1
+
+
+@pytest.mark.parametrize("symbol, close, last, low, high, vol, change", [
+    ("SEED", 0.4058, 1.115, 0.78, 1.25, 173_775_708, 174.77), ("RMSG", 0.09, 0.1898, 0.1321, 0.2245, 567_237_684, 110.89),
+    ("YDDL", 0.8, 1.355, 0.83, 1.52, 40_664_086, 69.37), ("NEXR", 1.44, 0.6406, 0.56, 0.77, 7_043_729, -55.51)])
+def test_the_days_biggest_movers_are_live(live_env, monkeypatch, symbol, close, last, low, high, vol, change):
+    """2026-12-29, 12:57 in New York: each of them stood in the Screener with yesterday's change."""
+    snapshot_db.upsert_rows([_nightly_row(symbol, price=close)])
+    _feed(monkeypatch, {symbol: _quote(last=last, prev=close, vol=vol, day_open=low, day_low=low, day_high=high)})
+    receipt = live_tier.run_sweep()
+    assert receipt["rows_written"] == 1 and receipt["skipped"]["insane_deviation"] == 0
+    assert (_served(symbol)["price"], _served(symbol)["chg_pct_1d"]) == (last, change)
+
+
+@pytest.mark.parametrize("why, passes, quote", [
+    ("up 160%, traded, inside its day", True, {}),
+    ("the last trade is newer than the bar", True, {"last_price": 280.0 * 1.04}),
+    ("and under its low", True, {"last_price": 240.0 * 0.96}),
+    ("our close lies two cents off the feed's", True, {"prev_close": 104.0}),
+    ("a price nobody else paid today", False, {"last_price": 280.0 * 1.06}),
+    ("nor on the way down", False, {"last_price": 240.0 * 0.94}),
+    ("a wrong print, a hundred times too high", False, {"last_price": 26_000.0}),
+    ("the feed counts from another close: a reverse split we did not know of", False, {"prev_close": 250.0}),
+    ("or from one a little off", False, {"prev_close": 106.0}),
+    ("or a split the other way", False, {"prev_close": 50.0}),
+    ("no bar of today yet", False, {"day_low": None}),
+    ("half a bar", False, {"day_high": None}),
+    ("a few shares", False, {"today_vol": 190}),
+    ("just enough of them", True, {"today_vol": 193}),
+])
+def test_a_big_move_counts_only_when_the_day_itself_tells_it(why, passes, quote):
+    q = _quote(last=260.0, prev=100.0, vol=1_000_000, day_open=250.0, day_low=240.0, day_high=280.0)
+    said = live_tier.sanity_reason(_nightly_row(), {**q, **quote}, YMD)
+    assert said == (None if passes else "insane_deviation"), why
 
 
 def test_a_real_three_for_one_split_trips_the_gate_and_that_is_correct():
@@ -555,10 +591,10 @@ def test_the_receipt_names_the_carried_forward_columns_never_only_a_count(
     # 18 price-anchored columns + `rvol_live` (the fixture stores a curve and it is
     # 10:42) + the five stored-base columns (1w/1m/1y, MINV3.1, market cap, 2026-11-10)
     # + the distance from the base's pivot + the three weekly lines (2026-12-27)
-    # + the previous day's four numbers (2026-12-29).
+    # + the previous day's four numbers and the changes since 3 and 6 months ago (2026-12-29).
     # Derived from the declarations, not retyped: every live column except
     # the feed-dependent ones this feed cannot answer for.
-    assert r["cols_recomputed_total"] == 32 == (
+    assert r["cols_recomputed_total"] == 34 == (
         len(live_tier.LIVE_COLUMNS) - len(live_tier.FEED_FIELD_DEPENDENCIES))
     assert "not_live=" in caplog.text
     for col in ("gap_pct", "new_ath"):
