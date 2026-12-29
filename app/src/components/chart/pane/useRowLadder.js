@@ -106,8 +106,15 @@ let _testPress = -Infinity
 const _lastPressAt = () => Math.max(lastPress(), _testPress)
 const _ensurePressClock = ensurePressClock
 const _owedJobs = new Set()   // { read: () => boolean|undefined, act: (clipped) => void }
+const _fitClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
 let _owedArmed = false
-const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0 }
+// (2026-12-29, the review of #6671, C7 and C8) `early`: early fits that READ LAYOUT (one a fit, however many slices it
+// took); `earlyKnown`: early runs whose answer was already known for the row (no layout read: they save the show nothing
+// new); `earlyMs`: what the early fits cost in all, ms; `earlyMaxMs`: THE LONGEST SLICE, ms: the longest time early fits
+// held one task (their time is in no press budget: it is counted here, and EARLY_FIT_SLICE_MS bounds it);
+// `earlyCut`: fits stopped at the end of their slice, to go on in a later task; `earlyRefit`: shows that found the row
+// changed since its early fit and fitted it again (the show's own read and steps)
+const _owedStats = { batches: 0, reads: 0, onShow: 0, aimed: 0, framed: 0, net: 0, early: 0, earlyKnown: 0, earlyMs: 0, earlyMaxMs: 0, earlyCut: 0, earlyRefit: 0 }
 // (2026-12-28) on the page for the rig, as `window.__uctHiddenFeed` is: counts only
 try { if (typeof window !== 'undefined') window.__uctOwedFits = _owedStats } catch { /* no window */ }
 // (2026-12-23) the frame-phase safety net (above): the row elements a deferred read is pending on -> their panes' runners
@@ -198,12 +205,77 @@ function _armAimed() {
   if (typeof requestAnimationFrame !== 'function') { setTimeout(go, 0); return }
   requestAnimationFrame(() => setTimeout(go, 0))
 }
+// ⚡⚡ (2026-12-29, the referee's reading of part 3 alone on #6710: `earlyMaxMs` 40.6 and 49.9 ms at normal speed, 238 to
+// 301 at 3x; on a three-chart board the longest frame grew and a click that landed during an early fit waited for it,
+// input wait p90 71 against 20 ms at 3x) AN EARLY FIT IS TAKEN IN SLICES. A fit that needs steps is a chain: a read (a
+// forced layout of the board), a step (the pane rendered again), a read, a step... It all ran in the one microtask of
+// the task that owed it: as long there as it had been in the click, only no longer in the click. Now:
+//   - the early fits of ONE task run in one microtask, and that microtask is a SLICE: EARLY_FIT_SLICE_MS on the clock.
+//     A fit's chain stops at the first step that finds the slice spent (never in the middle of a step: the level it
+//     has is rendered and the row is whole, at a level one read short of proved), and a pane whose turn comes after
+//     the slice is spent has not started;
+//   - what is left goes on in a later task, by this module's own pattern (a frame, then a task: `_armAimed`), one slice
+//     a task, GIVING WAY TO INPUT: with a press waiting to be handled the slice is put off to the next frame;
+//   - the fit stays OWED between slices, so a show that comes first takes it exactly as a show takes any owed fit (its
+//     own read and steps, in its own task): a press never waits for the rest, and the slice that comes after it finds
+//     nothing owed.
+// The same reads and the same steps are made, in the same order; only the tasks they run in differ.
+// ⛔ One step is never split, so a slice runs over by at most one read and step (at 3x CPU that is the whole slice).
+/** How long the early fits of one task may run before the rest waits for a later task, ms. */
+export const EARLY_FIT_SLICE_MS = 8
+const _earlyNow = []            // the early fits owed in the task now running: taken in ONE microtask (a slice)
+let _earlyFlush = false         // ...which is queued
+let _sliceEnds = null           // while a slice runs: the clock at which it is spent (null: no slice is running)
+const _earlyLater = new Set()   // early fits that go on in a later task (cut at the end of a slice, or not started in it)
+let _earlyArmed = false
+const _sliceSpent = () => _sliceEnds != null && _fitClock() >= _sliceEnds
+function _runSlice(fns) {
+  const t0 = _fitClock()
+  _sliceEnds = t0 + EARLY_FIT_SLICE_MS
+  try {
+    for (let i = 0; i < fns.length; i++) {
+      // (the first always runs: a slice does something)
+      if (i > 0 && _sliceSpent()) { for (const f of fns.slice(i)) _earlyLater.add(f); _armEarly(); break }
+      try { fns[i]() } catch { /* a pane mid-unmount */ }
+    }
+  } finally {
+    _sliceEnds = null
+    const ms = Math.max(0, _fitClock() - t0)
+    if (ms > _owedStats.earlyMaxMs) _owedStats.earlyMaxMs = Math.round(ms * 10) / 10
+  }
+}
+function _armEarly() {
+  if (_earlyArmed) return
+  _earlyArmed = true
+  const go = () => {
+    _earlyArmed = false
+    if (!_earlyLater.size) return
+    // giving way to input: a press waiting to be handled goes first (its show takes whatever it shows)
+    let pending = false
+    try { pending = !!globalThis.navigator?.scheduling?.isInputPending?.() } catch { /* none */ }
+    if (pending) { _armEarly(); return }
+    const fns = [..._earlyLater]
+    _earlyLater.clear()
+    _runSlice(fns)
+  }
+  if (typeof requestAnimationFrame !== 'function') { setTimeout(go, 0); return }
+  requestAnimationFrame(() => setTimeout(go, 0))
+}
+/** A pane's early fit (`fn`: it stands down by itself if the pane is no longer hidden, owed and aimed). */
+function _queueEarly(fn) {
+  // a slice is running: this pane's fit was cut at its end, or it owes from inside one. It goes on in a later task
+  if (_sliceEnds != null) { _earlyLater.add(fn); _armEarly(); return }
+  _earlyNow.push(fn)
+  if (_earlyFlush) return
+  _earlyFlush = true
+  queueMicrotask(() => { _earlyFlush = false; _runSlice(_earlyNow.splice(0)) })
+}
 function _scheduleOwed(job, aimed = false) { _owedJobs.add(job); if (aimed) { _owedAimed.add(job); _armAimed() } _armOwedBatch() }
 function _cancelOwed(job) { _owedJobs.delete(job); _owedAimed.delete(job) }
 /** How many panes owe a fit now (diagnostics, rails). */
 export function owedFitsPending() { return _owedJobs.size }
 /** Tests: forget the batch and the press clock. */
-export function __resetOwedFitsForTests() { _owedStats.early = 0; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
+export function __resetOwedFitsForTests() { _owedStats.early = 0; _owedStats.earlyKnown = 0; _owedStats.earlyMs = 0; _owedStats.earlyMaxMs = 0; _owedStats.earlyCut = 0; _owedStats.earlyRefit = 0; _earlyNow.length = 0; _earlyFlush = false; _sliceEnds = null; _earlyLater.clear(); _earlyArmed = false; _netJobs.clear(); _netRO = null; _owedStats.framed = 0; _owedStats.net = 0; _owedJobs.clear(); _owedAimed.clear(); _aimedArmed = false; _owedStats.aimed = 0; _owedArmed = false; _testPress = -Infinity; __resetPressClockForTests(); _owedStats.batches = 0; _owedStats.reads = 0; _owedStats.onShow = 0 }
 /** Tests: a press now. */
 export function __notePressForTests(at = Date.now()) { _testPress = at }
 
@@ -239,8 +311,11 @@ export function __notePressForTests(at = Date.now()) { _testPress = at }
  *                  none: every commit's read is deferred
  * @param {() => boolean} [o.earlyNow]  (2026-12-28) the hidden pane's layer is one a list row aimed (its chart draws the row
  *                  whole in one task): its owed fit is taken in a microtask of the task that owed it, not at the show (above)
+ * @param {() => boolean} [o.rowMoved]  (2026-12-29) the row is not the row the last read was taken on (its content
+ *                  changed with no commit of this pane: a leaf of the row that renders by itself). Asked at the show of a
+ *                  pane fitted EARLY: true, and the show fits it again (below); none: an early fit stands
  */
-export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null, fitEl = null, clipKnown = null, earlyNow = null }) {
+export default function useRowLadder({ on, width, content, level, setLevel, max, isClipped, startLevelFor = null, onSettled = null, deferMeasure = false, deferKey = content, measureKey = deferKey, startOnKeyChange = false, onDescentFailed = null, skipRefit = null, startProvedFor = null, hiddenNow = null, subscribeVisibility = null, aimedNow = null, fitEl = null, clipKnown = null, earlyNow = null, rowMoved = null }) {
   const widthRef = useRef(null)
   const levelRef = useRef(level)
   levelRef.current = level
@@ -263,7 +338,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // content change kept the level the previous content fitted at (it may fit lower)
   const provedRef = useRef(false)
   const settle = (l) => { try { live.current.onSettled?.(l, provedRef.current || l === 0) } catch { /* a memory only */ } }
-  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow, fitEl, clipKnown, earlyNow }
+  live.current = { on, max, isClipped, onSettled, setLevel, onDescentFailed, skipRefit, hiddenNow, aimedNow, fitEl, clipKnown, earlyNow, rowMoved }
   // (hidden layer) a fit owed while the layer is hidden; the idle callback pending; whether an owed fit is running now
   const owedRef = useRef(false)
   const owedRunRef = useRef(false)
@@ -290,6 +365,13 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   // (2026-12-28, `earlyNow`) the early fit's microtask is queued (one at a time); the pane is gone
   const earlyQueuedRef = useRef(false)
   const goneRef = useRef(false)
+  // (2026-12-29, the slices) an early fit is running now; it was cut at the end of its slice (in this run / and goes on:
+  // counted once); this pane's place in a slice (one function for its life); the pane's fit was last taken early
+  const earlyRunRef = useRef(false)
+  const earlyCutRef = useRef(false)
+  const earlyResumeRef = useRef(false)
+  const earlyFnRef = useRef(null)
+  const earlyFitRef = useRef(false)
   useEffect(() => { goneRef.current = false; return () => {
     goneRef.current = true
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
@@ -389,13 +471,42 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (!owedRef.current) return
     owedRef.current = false
     if (!live.current.on) return
-    if (early) _owedStats.early += 1
-    else _owedStats.onShow += 1
+    // (the review of #6671, C8) an early run whose answer is already known for this row reads no layout: counted apart
+    // (a fit that goes on after a cut was counted when it began)
+    const known = early && clipKnownNow()
+    if (!early) _owedStats.onShow += 1
+    else if (earlyResumeRef.current) { /* the same fit, its next slice */ }
+    else if (known) _owedStats.earlyKnown += 1
+    else _owedStats.early += 1
     owedRunRef.current = true
     inFrameRef.current = true
-    try { act(read(), (fn) => flushSync(fn)) } finally { inFrameRef.current = false; owedRunRef.current = false }
+    earlyRunRef.current = early
+    earlyCutRef.current = false
+    // (C7) ...and what an early fit costs is counted: its read and its steps
+    const t0 = early ? _fitClock() : 0
+    try { act(read(), (fn) => flushSync(fn)) } finally {
+      inFrameRef.current = false; owedRunRef.current = false
+      earlyRunRef.current = false
+      // cut at the end of its slice: the same fit goes on. Else it is done: taken early (the show checks it), or by the show
+      earlyResumeRef.current = early && earlyCutRef.current
+      earlyFitRef.current = early && !earlyCutRef.current
+      if (early) {
+        const ms = Math.max(0, _fitClock() - t0)
+        _owedStats.earlyMs = Math.round((_owedStats.earlyMs + ms) * 10) / 10
+      }
+    }
   }
   const earlyAimed = () => { try { return live.current.earlyNow?.() === true } catch { return false } }
+  // this pane's turn in a slice: it stands down if the pane is gone, shown, no longer owed or no longer aimed
+  if (!earlyFnRef.current) {
+    earlyFnRef.current = () => {
+      earlyQueuedRef.current = false
+      if (goneRef.current || !owedRef.current || owedRunRef.current || !live.current.on) return
+      let hid = false
+      try { hid = !!live.current.hiddenNow?.() } catch { hid = false }
+      if (hid && earlyAimed()) runOwed(true)
+    }
+  }
   const owe = () => {
     owedRef.current = true
     if (rafRef.current != null) { cancelAnimationFrame(rafRef.current); rafRef.current = null }
@@ -404,18 +515,18 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     _scheduleOwed(jobRef.current, aimed)
     // ⚡⚡ (2026-12-28, `earlyNow`, above) a row-aimed layer: in a microtask of THIS task (the commit that owes it is done by
     // then: the steps' flushSync is legal there), while the pane is still hidden, owed and aimed. Anything else keeps the
-    // batch just scheduled, and the show.
+    // batch just scheduled, and the show. (2026-12-29) ...in SLICES (`_queueEarly`, above): this task's microtask, or a
+    // later task when a slice is running now (this fit was just cut at its end).
     if (earlyQueuedRef.current || !earlyAimed()) return
     earlyQueuedRef.current = true
-    queueMicrotask(() => {
-      earlyQueuedRef.current = false
-      if (goneRef.current || !owedRef.current || owedRunRef.current || !live.current.on) return
-      let hid = false
-      try { hid = !!live.current.hiddenNow?.() } catch { hid = false }
-      if (hid && earlyAimed()) runOwed(true)
-    })
+    _queueEarly(earlyFnRef.current)
   }
-  const isHidden = () => { if (owedRunRef.current) return false; try { return !!live.current.hiddenNow?.() } catch { return false } }
+  // (an owed fit running now reads as shown: its steps read and step on in its own commits... unless it is an EARLY fit
+  // whose slice is spent: then the pane reads as hidden again, and the commit of the step just taken owes the next read)
+  const isHidden = () => {
+    if (owedRunRef.current && !(earlyRunRef.current && _sliceSpent())) return false
+    try { return !!live.current.hiddenNow?.() } catch { return false }
+  }
   // the show: an owed fit runs before the paint (a microtask of the show's task: the flip commits inside React's work)
   // ⚡ (2026-12-19, the slow-PC rig: the typed flip's Enter handler spent ~9 ms in `isClipped`'s forced layout, handler work
   // p50 27 -> 18 ms without it) A SHOW OF THE LAYER A DECIDED TYPED NAME AIMS (`aimedNow`) READS IN THE SHOW'S FRAME, not in
@@ -427,8 +538,37 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   useEffect(() => {
     if (typeof subscribeVisibility !== 'function') return undefined
     const runIfOwed = () => { if (owedRef.current && !isHidden()) runOwed() }
+    // ⛔ (2026-12-29, the referee's reading of part 3 alone: a swapped chart's header clipped at its first frame, KE, and
+    // whole 2.1 s later) A FIT TAKEN EARLY IS CHECKED AGAINST THE ROW AT THE SHOW. A fit is owed by a COMMIT of the pane.
+    // The row also holds leaves that render by themselves and never commit the pane (the day gain and its extended-hours
+    // box, the market clock). Their change owes nothing; before the early fit the show read the row as it stood at the
+    // show, and with it the show read nothing. So the show of a pane fitted early asks whether the row is still the row
+    // the last read was taken on (`rowMoved`: its markup's signature, no layout); if not, the fit is owed again and taken
+    // as a show takes any owed fit, before the paint. An unchanged row costs the show no layout.
+    // ⛔ (the review of 3630752fe8) ASKED IN THE SHOW'S MICROTASK, NEVER IN THE LISTENER BELOW. Those leaves' price hooks
+    // are MUTED while their layer is hidden (boardVisibility forwardWhileShown): the quote that landed meanwhile is
+    // handed to React by the show's own listeners, and commits after them, when the press's batch ends (or, outside a
+    // React event, in React's own microtask). In the listener the row is still the row the early fit read. Two
+    // microtasks deep: the second runs after every microtask the show's own work queued.
+    const checkEarly = () => {
+      if (goneRef.current || owedRunRef.current || !live.current.on || isHidden()) return
+      if (!owedRef.current) {
+        let moved = false
+        try { moved = live.current.rowMoved?.() === true } catch { moved = false }
+        if (!moved) return
+        owedRef.current = true
+        _owedStats.earlyRefit += 1
+      }
+      runOwed()
+    }
     const off = subscribeVisibility(() => {
-      if (!owedRef.current || isHidden()) return
+      if (isHidden()) return
+      const early = earlyFitRef.current
+      earlyFitRef.current = false
+      if (!owedRef.current) {
+        if (early && live.current.on && typeof live.current.rowMoved === 'function') queueMicrotask(() => queueMicrotask(checkEarly))
+        return
+      }
       let aimed = false
       try { aimed = live.current.aimedNow?.() === true } catch { aimed = false }
       if (!aimed || typeof requestAnimationFrame !== 'function') { queueMicrotask(runIfOwed); return }
@@ -475,6 +615,7 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
   useLayoutEffect(() => {
     if (keyRef.current === deferKey) return
     keyRef.current = deferKey
+    earlyResumeRef.current = false   // (a new row: its early fit is a new fit, counted as one)
     if (!on || !startOnKeyChange || !startLevelFor) return
     const l = Math.min(max, Math.max(0, Math.floor(startLevelFor(width) || 0)))
     // (review of #3350) levels <= 2 swap the full label for the ticker and are not monotone: there the row climbs from the
@@ -518,7 +659,8 @@ export default function useRowLadder({ on, width, content, level, setLevel, max,
     if (descentRef.current !== null && descentRef.current !== content) descentRef.current = null
     if (descentRef.current === null && level >= max) { settle(level); return }
     // (hidden layer) no read in a frame or a commit: idle time (or the show) takes it
-    if (isHidden()) { owe(); return }
+    // (...and an early fit whose slice is spent stops here, after the step this commit rendered: owed again, counted)
+    if (isHidden()) { if (owedRunRef.current) { earlyCutRef.current = true; _owedStats.earlyCut += 1 } owe(); return }
     // a commit's read waits for the frame (one pending at a time; the frame reads the row as it then stands): every commit
     // made in a task (2026-12-23, above), not only a switch's; the ladder's own frame read steps and re-reads here at once
     if (deferMeasure && !inFrameRef.current && measuredRef.current !== null && !mountChainRef.current &&

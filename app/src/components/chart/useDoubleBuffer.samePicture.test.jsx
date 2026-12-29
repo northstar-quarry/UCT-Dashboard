@@ -106,9 +106,10 @@ describe('useDoubleBuffer: the same picture from other rows', () => {
     expect(samePictureStats()).toMatchObject({ let: 0, refused: 0, walks: 0 })
   })
   it('H3 CONTROL a regular bar moved: stale, by name', () => {
-    const { h } = start()
+    const { h, seen } = start()
     set(WHOLE.map((b) => (b.t === etUnix(DATES[9], 800) ? bar(b.t, { c: 11.5 }) : b)))
     press(h)
+    expect(seen, 'a refused press showed the hidden layer').toEqual([])
     expect(db.doubleBufferStats().why).toEqual({ stale: 1 })
     expect(samePictureStats()).toMatchObject({ let: 0, refused: 1 })
     expect(samePictureWhy()).toEqual({ price: 1 })

@@ -6,6 +6,7 @@
 //   Y3 no layer handle, a layer no row aimed, a layer only a decided typed name aims (its own rule): no
 //   Y4 a page whose press draws are over budget: no
 //   Y5 ChartPane hands the ladder that answer for its own layer (the source as written)
+//   Y6 (2026-12-29) with nothing set the switch is ON: a row-aimed hidden pane fits early in a browser that set no key
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -48,6 +49,16 @@ describe('earlyFitNow', () => {
     expect(earlyFitNow({ rowAimUntil: 1500 }, 1000)).toBe(false)
     B.over = false
     expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'CONTROL').toBe(true)
+  })
+
+  it('Y6 with nothing set the switch is on: a row-aimed pane fits early; the browser key 0 turns it off', () => {
+    try { localStorage.removeItem('uct.press.earlyFit') } catch { /* no storage */ }
+    __setPressEarlyFitForTests(null)
+    expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'a browser that set nothing does not fit early').toBe(true)
+    expect(earlyFitNow({ rowAimUntil: 1500 }, 1500), 'CONTROL: the aim still ends it').toBe(false)
+    localStorage.setItem('uct.press.earlyFit', '0')
+    __setPressEarlyFitForTests(null)
+    try { expect(earlyFitNow({ rowAimUntil: 1500 }, 1000)).toBe(false) } finally { localStorage.removeItem('uct.press.earlyFit') }
   })
 
   it('Y5 ChartPane hands the ladder that answer for its own layer', () => {
