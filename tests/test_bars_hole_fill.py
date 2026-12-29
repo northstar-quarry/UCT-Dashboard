@@ -878,16 +878,18 @@ def test_U11_on_a_list_that_cannot_be_read_nothing_is_filled(armed, monkeypatch)
         def __getattr__(self, name):
             return getattr(real, name)
     monkeypatch.setattr(bars_sqlite, "_conn", lambda: _Conn())
-    with pytest.raises(sqlite3.OperationalError):
-        hf.run_job("BUSY", "60", *gap, run="one")
+    for ask in (hf.stays_out, lambda: hf.refusal(bars_fetch, "BUSY", "60", *gap),
+                lambda: hf.run_job("BUSY", "60", *gap, run="one")):
+        with pytest.raises(sqlite3.OperationalError):
+            ask()
     monkeypatch.setattr(bars_sqlite, "_conn", lambda: real)
     assert bars_fetch.proven_spans("BUSY", "60") == []
 
 
 def test_U12_a_follower_may_not_change_the_list(armed, monkeypatch):
     monkeypatch.setattr(bars_api_roles, "_role", "follower")
-    for call in (lambda: hf.put_back(["X"]), lambda: hf.undo("one", ["X"])):
-        with pytest.raises(bars_api_roles.LeaderOnly):
+    for call, what in ((lambda: hf.put_back(["X"]), "hole fill list"), (lambda: hf.undo("one", ["X"]), "hole fill undo")):
+        with pytest.raises(bars_api_roles.LeaderOnly, match=what):         # said at the door, before anything is read
             call()
     monkeypatch.setattr(bars_api_roles, "_role", "solo")
     assert hf.stays_out() == {}
