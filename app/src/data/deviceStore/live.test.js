@@ -94,6 +94,10 @@ describe('the live overlay', () => {
     // that starts where it joined (live.js `missed`, live.late.test.js). The engine asks only for names a pack holds.
     expect(overlay.read(syms[1], '5', PREV)).toBeNull()
     expect(overlay.why(syms[1], '5', PREV)).toBe('late')
+    // ...and their bars are not KEPT either: every series held is the one named ticker's (re-check of #6720, 5)
+    const held = overlay.state().series
+    expect(held).toBeGreaterThan(0)
+    expect(held).toBeLessThanOrEqual(STORED_TFS.length)
     expect(overlay.read(`${keep}-B`, '60e', PREV)).toBeNull()
   })
 

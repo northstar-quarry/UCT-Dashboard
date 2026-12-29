@@ -230,7 +230,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const showAll = () => { bus.show(id); if (opts.part) setOpts({ part: undefined }) }
   const drop = p => (p.by === id ? setOpts({ part: undefined }) : bus.show(id, p.by))
   const acts = useActs({
-    chooseScreen: (spec, item) => { bus.use(id); showAll(); if (past) setDay(null); x.chooseScreen(spec, item) },
+    chooseScreen: (spec, item, stay) => { bus.use(id); showAll(); if (past) setDay(null); x.chooseScreen(spec, item, stay) },
     day: setDay, // null: today
     openFilters: () => x.openFilters(), flag: paneProps.onFlag, watch: paneProps.onWatch, refresh: x.refresh,
     screenNow: () => ({ filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank, logic: s.logic }),

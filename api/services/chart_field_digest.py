@@ -8,7 +8,12 @@ to RAISE AN ALERT with its slowest switches.
 WHAT A DAY'S DIGEST IS. Read only from what perf_beacon already stores for that ET day (members only: the rig's reports
 are in no `perf_switch_days` row): the share of switches under GOAL_MS (press to every chart of the group drawn with
 bars; the store's buckets split AT 60 ms with 60 itself above, the same share the field-switches page shows) in total
-and by client (browser / desktop), trigger, timeframe class, route, device store on / off and in-session / extended;
+and by client (browser / desktop), trigger, timeframe class, route, device store on / off, in-session / extended and
+(2026-12-29) the SCREEN the press was made on (perf_beacon SWITCH_SCREEN; `unknown` = the switches no report put on a
+screen, a page from before the list: the day's histogram less the named screens) and whether the EXTENDED-HOURS COPIES
+are switched on for the device (perf_beacon SWITCH_ETH: on / off among device-store pages, no-store, unknown likewise;
+`eth_ds`: the device-store states each side's reports recorded, for the "no room" words; `eth_reports`: how many reports
+made up each side; `eth_session`: each side in regular hours and in the extended session);
 the SLOWEST_N slowest switches; the switches counted under the device store's `held:no-room` state (#5113); and the day's
 no-sample counters.
   * THE SLOWEST. Nothing per switch is stored (perf_beacon keeps merged histograms only), so the slowest switches are
@@ -37,13 +42,14 @@ THE LOG LINES (2026-12-28; the same flag, PRINTING ONLY: nothing stored, alerted
 be read only through the admin routes, so a fall in the day's share came with no way to see where it was. `step()` now
 also prints, every line prefixed `[field-digest]` and at most MAX_LINE characters:
   * when a day is digested, after its one-line share: `lines()` of that digest (total with the no-sample counters and
-    held:no-room, then the share and count by client, trigger, tf, route, store and session, the device-store states
-    that carry switches over GOAL_MS with how many of the day's such switches they cover (0: no page sent `ds` rows,
+    held:no-room, then the share and count by client, trigger, tf, route, screen, eth copies, store and session, the
+    device-store states that carry switches over GOAL_MS with how many of the day's such switches they cover (0: no
+    page sent `ds` rows,
     and the line says that held:no-room is then no measurement), and the slowest groups with their sender counts);
   * once per deploy, the same lines for the newest PRINT_DAYS days still stored (a deploy's log starts empty);
   * once per clock hour (ET) while the regular session is open and for the hour after its close, one `today so far`
-    line: the share, the count, and the split by device store and by in-session / extended (computed now from
-    perf_beacon's store, read only).
+    line: the share, the count, and the split by device store, by in-session / extended, by eth copies and by
+    screen (computed now from perf_beacon's store, read only).
 ONE WEB PROCESS SAYS EACH: web runs several processes, each with this beat, so "once" is decided by the exclusive
 create of a small mark file beside the store (`_claim`; one file per kind, the older one removed). Built only from what a
 digest holds: names from perf_beacon's fixed lists and whole numbers. No ticker, no id, nothing per member exists there
@@ -72,6 +78,7 @@ DAYS_BACK = 7
 SLOWEST_N = 20
 ALERT_KEY = "chart_field_digest_under_target"
 NO_ROOM = "held:no-room"
+NO_QUOTA = "no-quota"
 #: the log lines (module doc): no line longer than this, and the newest stored days said once per deploy
 MAX_LINE = 900
 PRINT_DAYS = 7
@@ -139,7 +146,8 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
         if own:
             c.close()
     total = [0] * _NB
-    dims: Dict[str, Dict[str, List[int]]] = {d: {} for d in ("client", "trigger", "tf", "route", "store", "session")}
+    dims: Dict[str, Dict[str, List[int]]] = {d: {} for d in ("client", "trigger", "tf", "route", "store", "session",
+                                                             "screen", "eth")}
     cells, reports, senders = [], 0, 0
     for client, tf, store, trig, route, rth, *rest in rows:
         counts = [int(x) for x in rest[:_NB]]
@@ -156,6 +164,24 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
         _add(dims["route"], cell["route"], counts)
         _add(dims["store"], "on" if store else "off", counts)
         _add(dims["session"], "rth" if rth else "extended", counts)
+    # (2026-12-29) the screens: what reports named, and `unknown` for the rest of the day's switches, bucket by bucket
+    # (a report's screens never hold more than its cells in any bucket: perf_beacon._validate_scr)
+    # ...and the same for the extended-hours copies' switch (a report says it once, for all its samples)
+    named_by = {}
+    for dim, prefix, names in (("screen", pb.SWITCH_SCREEN_PREFIX, pb.SWITCH_SCREEN), ("eth", pb.SWITCH_ETH_PREFIX, pb.SWITCH_ETH)):
+        named = named_by[dim] = pb.named_counts(counters, prefix, names)
+        rest = [max(0, total[i] - sum(h[i] for h in named.values())) for i in range(_NB)]
+        for name, hist in named.items():
+            _add(dims[dim], name, hist)
+        if any(rest):
+            _add(dims[dim], "unknown", rest)
+    # (review of #6721) each side of that switch by SESSION, for the comparison of the two: the copies change nothing in
+    # regular hours. `extended` is what the reports filed apart (`ethx:`); `rth` is the rest of the side.
+    eth_ext = pb.named_counts(counters, pb.SWITCH_ETH_EXT_PREFIX, pb.SWITCH_ETH)
+    eth_session = {}
+    for side, hist in sorted(named_by["eth"].items()):
+        ext = eth_ext.get(side) or [0] * _NB
+        eth_session[side] = {"rth": _share([max(0, a - b) for a, b in zip(hist, ext)]), "extended": _share(ext)}
     ds_at: Dict[tuple, Dict[str, int]] = {}
     for r in ds_rows:
         for i, n in enumerate(r["n"]):
@@ -198,6 +224,8 @@ def build_day(day: str, *, conn=None) -> Dict[str, Any]:
         "min_switches": floor, **share, "reports": reports, "senders_at_most": senders,
         "by": {d: {k: _share(v) for k, v in sorted(acc.items())} for d, acc in dims.items()},
         "slowest": slowest, "ds_over_60": [x for x in ds_over if x["over_60"]][:40],
+        "eth_ds": pb.eth_ds_counts(counters),
+        "eth_reports": pb.eth_report_counts(counters), "eth_session": eth_session,
         "no_room": {"switches": sum(x["switches"] for x in no_room), "over_60": sum(x["over_60"] for x in no_room),
                     "by_client_tf": no_room, "devices": None},
         "counters": {k: counters.get(k, 0) for k in pb.SWITCH_COUNTERS},
@@ -305,6 +333,38 @@ def _dim(dg: Dict[str, Any], key: str) -> str:
     return " | ".join(f"{k} {_part(acc[k])}" for k in sorted(acc, key=lambda k: (-acc[k].get("switches", 0), k))) or "none"
 
 
+def _eth_dim(dg: Dict[str, Any]) -> str:
+    """`by eth copies`: each side's share as `_dim` says it, and for a side reports made up, how many of them: one busy
+    member can be a whole side (`unknown` has no count of its own: it is the reports that did not say)."""
+    acc = (dg.get("by") or {}).get("eth") or {}
+    said = dg.get("eth_reports") or {}
+
+    def one(k: str) -> str:
+        n = said.get(k)
+        return f"{k} {_part(acc[k])}" + (f" in {n} report{'' if n == 1 else 's'}" if n else "")
+    return " | ".join(one(k) for k in sorted(acc, key=lambda k: (-acc[k].get("switches", 0), k))) or "none"
+
+
+def _eth_sessions(dg: Dict[str, Any]) -> str:
+    """The two sides of the switch, each in regular hours and in the extended session: '' when neither side reported."""
+    by = dg.get("eth_session") or {}
+    parts = [f"{side} {name} {_part(by[side][key])}" for side in ("on", "off") if side in by
+             for key, name in (("rth", "rth"), ("extended", "extended")) if by[side][key].get("switches")]
+    return " | ".join(parts)
+
+
+def _no_room_words(dg: Dict[str, Any]) -> str:
+    """The "no room" states each side of the extended-hours copies' switch recorded, or '' when neither recorded any."""
+    said = []
+    for side in ("on", "off"):
+        got = (dg.get("eth_ds") or {}).get(side) or {}
+        words = [f"{ds} {got[ds]['switches']} ({got[ds]['over_60']} over)"
+                 for ds in (NO_ROOM, NO_QUOTA) if got.get(ds, {}).get("switches")]
+        if words:
+            said.append(f"{side} {', '.join(words)}")
+    return f"; no room: {' | '.join(said)}" if said else ""
+
+
 def _group(g: Dict[str, Any]) -> str:
     return (f"{g['switches']}x {g['lo_ms']}{'+' if g['hi_ms'] is None else '-' + str(g['hi_ms'])} ms {g['client']} {g['tf']}"
             f" {g['trigger']} route={g['route']} store={'on' if g['store'] else 'off'} {'rth' if g['rth'] else 'extended'}"
@@ -333,6 +393,12 @@ def lines(dg: Dict[str, Any]) -> List[str]:
         f"{day} by route: {_dim(dg, 'route')}",
         f"{day} by store: {_dim(dg, 'store')}; by session: {_dim(dg, 'session')}",
     ]
+    if "screen" in (dg.get("by") or {}):            # (2026-12-29) a day digested before the screens has no such line
+        out.insert(5, f"{day} by screen: {_dim(dg, 'screen')}")
+    if "eth" in (dg.get("by") or {}):               # ...nor this one: the extended-hours copies' switch
+        out.insert(6, f"{day} by eth copies: {_eth_dim(dg)}{_no_room_words(dg)}")
+        if _eth_sessions(dg):                       # ...and, once a side has reported, each side by session
+            out.insert(7, f"{day} by eth copies and session: {_eth_sessions(dg)}")
     states: Dict[str, List[int]] = {}
     for r in dg.get("ds_over_60") or []:
         cur = states.setdefault(r["ds"], [0, 0])
@@ -361,7 +427,9 @@ def today_line(dg: Dict[str, Any], now: float) -> str:
     """Today so far as ONE line without the prefix: the share and count, by device store and by session."""
     at = datetime.fromtimestamp(now, pb._ET).strftime("%H:%M")
     return (f"today so far {dg['day']} {at} ET: {_whole(dg)}; by store: {_dim(dg, 'store')};"
-            f" by session: {_dim(dg, 'session')}")[:MAX_LINE - len(PREFIX)]
+            f" by session: {_dim(dg, 'session')}; by eth copies: {_eth_dim(dg)};"
+            + (f" by eth copies and session: {_eth_sessions(dg)};" if _eth_sessions(dg) else "") +
+            f" by screen: {_dim(dg, 'screen')}")[:MAX_LINE - len(PREFIX)]     # (the long one last: a cut costs its tail)
 
 
 def _say(rows: List[str]) -> None:
@@ -418,7 +486,12 @@ def _say_more(days: Dict[str, dict], todo: List[str], now: float) -> None:
                 _say([f"stored days, said once per deploy: {rest[0]} to {rest[-1]} ({len(rest)} of {len(days)} stored)"])
             for d in rest:
                 _say(lines(days[d]))
-        hour = _session_hour(now)
+        # ⛔ NOT UNDER `_lock`, ON PURPOSE: that lock is this module's own, for the read-change-write of the digest file,
+        # which this line never touches. `build_day` reads perf_beacon's store through a connection of its own (WAL: a
+        # reader beside the one writer), as the admin reads do, and takes none of perf_beacon's locks. The one moment a
+        # read can wait out is the store's one-time rebuild after a boot (perf_beacon.migrate), so the line is not
+        # asked for then: the hour is left unclaimed and the next beat says it.
+        hour = None if pb._migrating.is_set() else _session_hour(now)
         if hour and _claim("hour", hour):
             _say([today_line(build_day(hour[:10]), now)])
     except Exception as e:  # noqa: BLE001 - a log line never costs the digest
@@ -452,7 +525,15 @@ def read(days: int = 14, now: Optional[float] = None) -> Dict[str, Any]:
 LEGEND: Dict[str, str] = {
     "under_60": "members' switches UNDER 60 ms, press to every chart of the group drawn with bars (the store's buckets "
                 "split at 60 with 60 itself above: the field-switches page's share)",
-    "by": "the same share by client, trigger, timeframe class, route, device store (on/off) and session (rth/extended)",
+    "by": "the same share by client, trigger, timeframe class, route, device store (on/off), session (rth/extended) and "
+          "screen (2026-12-29 onward: the screen the press was made on, GET /api/admin/perf/field-switches `legend.screens`; "
+          "`unknown` = the day's switches no report put on a screen) and eth (the extended-hours copies switched on for "
+          "the device: on / off among device-store pages, no-store, unknown = reports that did not say)",
+    "eth_reports": "how many reports made up each side of that switch (on / off / no-store): one busy member can be a whole side",
+    "eth_session": "each side's share in regular hours (`rth`) and in the extended session (`extended`): the copies change "
+                   "nothing in regular hours",
+    "eth_ds": "the device-store states recorded by reports that said the extended-hours copies are on / off for the device: "
+              "{side: {ds: {switches, over_60}}}; a state is per report's `ds` rows (client and timeframe class summed)",
     "slowest": "the slowest switches read from the top of the merged histogram down, grouped by bucket and combination "
                "until 20 are covered; ds / hold are the causes recorded for the same client + timeframe class in that "
                "bucket (ds) and the trigger's hold rules with switches over 60 ms (daily-hold route). Not a per-switch "

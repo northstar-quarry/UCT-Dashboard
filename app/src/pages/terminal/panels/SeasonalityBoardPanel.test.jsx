@@ -156,7 +156,7 @@ describe('SEASB states', () => {
       serve({ [URL]: fail(status) })
       renderPanel()
       await screen.findByTestId('terminal-seasb-error')
-      expect(pace(), String(status)).toBe(0)
+      await waitFor(() => expect(pace(), String(status)).toBe(0))   // set one render after the message, as below
       cleanup()
     }
   })

@@ -1285,6 +1285,16 @@ def screener_earnings_context_status(user=Depends(require_admin)):
     }
 
 
+@router.get("/api/screener/on-lists")
+def screener_on_lists(user=Depends(require_paid)):
+    """Which of the ready-made lists each stock is on right now: the lists, and for each stock the places it has in that list
+    of lists. One answer for the whole page ("Also on"), from the lists' own questions (`on_lists`)."""
+    if scr_query.another_process_must_answer():
+        return hand_off_response()
+    from api.services.screener import on_lists
+    return on_lists.answer(user)
+
+
 @router.get("/api/screener/saved-screens")
 def screener_saved_list(user=Depends(require_paid)):
     scr_saved.init()
