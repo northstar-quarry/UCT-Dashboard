@@ -1162,6 +1162,14 @@ class _UsesResolveBody(BaseModel):
     uses: list = Field(default_factory=list, description="the program's declared uses: [{alias, name, output?}]")
 
 
+@router.get("/uses/usable")
+def usable_program_uses(user: dict = Depends(require_paid)):
+    """(2026-12-29) The caller's own saved indicators, each with whether a program can use it and, when not, the
+    check's own sentence (`definition_uses.usable_for_script`): the Code tab's "Your saved indicators" list."""
+    from api.services import definition_uses
+    return {"indicators": definition_uses.usable_for_script(user["id"])}
+
+
 @router.post("/uses/resolve")
 def resolve_program_uses(body: _UsesResolveBody, user: dict = Depends(require_paid)):
     """(2026-12-29) The saved indicators a JavaScript program declares (``uses: [...]``), each as a pinned copy of the
