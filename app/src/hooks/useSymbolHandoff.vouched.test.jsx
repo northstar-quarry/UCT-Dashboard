@@ -5,11 +5,12 @@
 //   VR3 no witness was needed or none spoke: the record is as it was
 //   VR4 a switch that was left, and a daily chart: nobody is asked
 //   VR5 the witness is asked for the view on screen, and only for a word that ends a wait (`ending`)
+//   VR6 its word is no pass for a copy shorter than the view: that one waits for its rows, as before (never a short first paint)
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { disp: true, who: null, prepared: 'ready' }
+const st = { disp: true, who: null, prepared: 'ready', rows: 5000, whole: true }
 const vouchedBy = vi.fn(() => st.who)
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.disp,
@@ -20,10 +21,10 @@ vi.mock('../data/barStore/prefetch', () => ({
   holdsBars: () => false,
   devicePaints: () => false,
   viewDrawsNone: () => false,
-  holdsWholeSeries: () => true,
-  wholeSeriesWhy: () => 'yes',
+  holdsWholeSeries: () => st.whole,
+  wholeSeriesWhy: () => (st.whole ? 'yes' : 'no'),
   newestBarWhy: () => 'stale',
-  heldRows: () => 5000,
+  heldRows: () => st.rows,
   deviceVerdict: () => ({ paints: false, reason: 'answered', held: 'server' }),
   prepareForDisplay: () => (st.prepared ? Promise.resolve(st.prepared) : new Promise(() => {})),
   prepareWaitOf: () => null,
@@ -56,7 +57,7 @@ const switchTo = (tf, to, opts) => {
 const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(0) }) }
 const rec = () => window.__uctDeviceDiag.log()[0]
 
-beforeEach(() => { Object.assign(st, { disp: true, who: null, prepared: 'ready' }); vouchedBy.mockClear(); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { disp: true, who: null, prepared: 'ready', rows: 5000, whole: true }); vouchedBy.mockClear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('uct.deviceStore.diag') })
 
 describe('the switch\'s record names the witness', () => {
@@ -119,5 +120,18 @@ describe('the switch\'s record names the witness', () => {
     switchTo('60', 'B', { showExtended: true })
     await settle()
     expect(vouchedBy).toHaveBeenCalledWith('B', '60', expect.objectContaining({ showExtended: true, ending: true }))
+  })
+
+  it('VR6 a copy shorter than the view waits for its rows, whoever vouches', async () => {
+    st.who = 'device'
+    st.prepared = null
+    for (const [rows, whole, now] of [[100, false, 'A'], [100, true, 'B']]) {
+      Object.assign(st, { rows, whole })
+      await load()
+      const h = switchTo('5', 'B')
+      await settle()
+      expect([rows, whole, h.result.current]).toEqual([rows, whole, now])
+      h.unmount()
+    }
   })
 })
