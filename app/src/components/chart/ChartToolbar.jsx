@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useContext, forwardRef, useImperativeHandle, lazy, Suspense, Fragment } from 'react'
 import { createPortal } from 'react-dom'
 import { BoardVisibilityContext, whileBoardShown, boardHiddenNow } from './boardVisibility'
+import { useWidgetChoice } from './widgetChoices'
 import { CHART_DEFAULTS, PRESETS, mergeChartSettings } from './chartDefaults'
 import { keepIndicatorState } from './indicatorPreservation'
 import { legendModeOf, nextLegendMode } from './legendMode'
@@ -1413,7 +1414,7 @@ function ChartToolbar({
   const alertRef = useRef(null)
 
   // ── Drawing-tools customization (show/hide + favorites) ──
-  const [hiddenTools, setHiddenTools] = useState(() => _loadArr(LS_HIDDEN))
+  const [hiddenTools, setHiddenTools] = useWidgetChoice('draw.hiddenTools', () => _loadArr(LS_HIDDEN))
   const [favoriteTools, setFavoriteTools] = useState(() => readFavoriteTools())
   // a ★ toggled by another toolbar in this tab, or by UCT Agent, shows here too
   // favRef is the latest list, written only in handlers (never during render): a toggle builds on it, so two toggles
@@ -1423,7 +1424,7 @@ function ChartToolbar({
   useEffect(() => onFavoriteToolsChange((list) => { favRef.current = list; setFavoriteTools(list) }), [])
   const [favMenuOpen, setFavMenuOpen] = useState(false)
   const [favMenuRect, setFavMenuRect] = useState(null)
-  const [favPos, setFavPos] = useState(() => { try { return JSON.parse(localStorage.getItem(LS_FAVPOS)) || null } catch { return null } })
+  const [favPos, setFavPos] = useWidgetChoice('draw.favPos', () => { try { return JSON.parse(localStorage.getItem(LS_FAVPOS)) || null } catch { return null } })
   const favBtnRef = useRef(null)
   const DRAW_TOOL_LIST = useMemo(() => TOOLS.filter(t => t !== 'sep'), [])
 
@@ -1434,14 +1435,14 @@ function ChartToolbar({
   const favToolbarColors = useMemo(() => toolbarFor(chartSettings?.background) || null, [chartSettings?.background])
   const toggleHiddenTool = useCallback((id) => setHiddenTools(prev => {
     const n = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]; _saveArr(LS_HIDDEN, n); return n
-  }), [])
+  }), [setHiddenTools])
   const toggleFavoriteTool = useCallback((id) => {
     const n = toggledFavorites(favRef.current, id)
     favRef.current = n
     setFavoriteTools(n)
     writeFavoriteTools(n)
   }, [])
-  const moveFavToolbar = useCallback((p) => { setFavPos(p); try { localStorage.setItem(LS_FAVPOS, JSON.stringify(p)) } catch { /* ignore */ } }, [])
+  const moveFavToolbar = useCallback((p) => { setFavPos(p); try { localStorage.setItem(LS_FAVPOS, JSON.stringify(p)) } catch { /* ignore */ } }, [setFavPos])
   const openFavMenu = useCallback(() => {
     const r = favBtnRef.current?.getBoundingClientRect()
     if (r) setFavMenuRect({ left: r.left, bottom: r.bottom })

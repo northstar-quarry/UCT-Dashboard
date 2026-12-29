@@ -9,6 +9,7 @@
 // risk %, which lives on the member's device (uct.chartIq.riskPct, 1% default, 2% max). Nothing here is sent anywhere.
 import { useEffect, useId, useState } from 'react'
 import ChoiceMenu from '../ChoiceMenu'
+import { useWidgetChoice } from '../widgetChoices'
 import css from './ChartIqSwitches.module.css'
 import { planRows, loadRisk, saveRisk, clampRisk, RISK_MAX, saveView, viewOf } from './chartIqPlan'
 import { markFieldsSaved } from '../../../lib/reloadHolds'
@@ -24,14 +25,14 @@ function loadOpen() {
 
 /** The member's account risk %, kept on this device. Returns [risk, setRisk]. */
 export function useMemberRisk() {
-  const [risk, setRisk] = useState(loadRisk)
+  const [risk, setRisk] = useWidgetChoice('chartIq.risk', loadRisk)
   const set = (x) => { const r = clampRisk(x); setRisk(r); saveRisk(r) }
   return [risk, set]
 }
 
 /** "The chart's levels": a small collapsible card. `plan` = payload.plan; nothing renders without one. */
 export function ChartIqPlanCard({ plan, phone = false, style = null }) {
-  const [open, setOpen] = useState(loadOpen)
+  const [open, setOpen] = useWidgetChoice('chartIq.cardOpen', loadOpen)
   const [risk, setRisk] = useMemberRisk()
   const [draft, setDraft] = useState(String(risk))
   const uid = useId()
