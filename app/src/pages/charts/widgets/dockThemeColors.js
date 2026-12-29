@@ -98,17 +98,16 @@ export function dockColorsFromSettings(settings) {
 }
 
 /** The up/down inks of what stands on the chart's own background (the panel, the strip, the rail), readable on it in any
- *  app theme: the chart's own pair, else the member's (`page`, the page's --success-ink / --danger-ink as they are now).
+ *  app theme: the chart's own pair, else the member's (`page`: the page's --success-ink, --danger-ink and --error-ink as they are now).
  *  A light background darkens them, a dark one lifts them. Without this a light page's dark green stood on a dark chart.
  *  `--dock-bad` is the red of what went wrong: never the pair, which a member may have the other way round. */
-const BAD = { dark: '#e8665a', light: '#b12f2f' }
 const READS = 5   // a little over 4.5:1, for a row under the pointer, which is a shade off the background
 export function dockInkVars(settings, canvas, page) {
   const own = dockColorsFromSettings(settings), dark = isDarkCanvas(canvas)
   const up = ensureContrast(own ? (dark ? own.upText : own.up) : page?.up, canvas, READS)
   const down = ensureContrast(own ? (dark ? own.downText : own.down) : page?.down, canvas, READS)
   if (!up || !down) return null
-  return { '--dock-up-text': up, '--dock-down-text': down, '--gain': up, '--loss': down, '--dock-bad': ensureContrast(dark ? BAD.dark : BAD.light, canvas, READS) }
+  return { '--dock-up-text': up, '--dock-down-text': down, '--gain': up, '--loss': down, '--dock-bad': ensureContrast(page?.bad, canvas, READS) }
 }
 
 /** Inline style object for the dock root, or null to inherit the defaults. */

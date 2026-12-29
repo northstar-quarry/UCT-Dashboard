@@ -66,7 +66,7 @@ function useDockResize(current, commit, rootRef, min, axis = 'x', maxFrac = MAX_
   return { size: live == null ? current : live, onDown }
 }
 
-const PAGE_PAIR = { up: ['--success-ink', '#2faf68'], down: ['--danger-ink', '#e87878'] }
+const PAGE_INK = { up: ['--success-ink', '#2faf68'], down: ['--danger-ink', '#e87878'], bad: ['--error-ink', '#e87878'] }
 
 /** `canvas`: the colour of the chart it is docked to. The panel, the strip and the rail stand on that colour, so their words
  *  are readable on it whatever the page's theme is (`.onChart`, ChartDetailDock.module.css). */
@@ -80,7 +80,7 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
   // own panel. Null when the settings carry nothing parseable, which leaves the
   // stylesheet defaults in place rather than half-theming the panel.
   const themeVars = useMemo(() => dockColorVars(chartSettings), [chartSettings])
-  const page = useThemeInk(PAGE_PAIR)
+  const page = useThemeInk(PAGE_INK)
   const ink = useMemo(() => dockInkVars(chartSettings, canvas, page), [chartSettings, canvas, page])
   const ground = isDarkCanvas(canvas) ? 'dark' : 'light'
 

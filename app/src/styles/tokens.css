@@ -252,6 +252,13 @@
   --signature-warn: #e0a84e;
   --signature-on: #34d17c;   /* green = "on" (the guide, 2c): a running switch, the check mark of what is open */
 
+  /* The same in every theme and for every up/down pair, on purpose. */
+  --count-bg: color-mix(in srgb, var(--error) 88%, #000000);   /* how many are new (the bell): red, and never the loss colour */
+  --count-ink: #ffffff;
+  --logo-tile: #2d3b4a;        /* the tile behind a company's letters (CompanyLogo), which are light on it */
+  --logo-tile-ink: #f8f7f3;
+  --logo-mark-bg: #242427;     /* under a white mark that is drawn on nothing */
+
 
   /* Spacing scale */
   --space-xs: 4px;

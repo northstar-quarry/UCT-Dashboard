@@ -144,7 +144,7 @@
   --border: var(--signature-line); --bg-hover: var(--signature-card);
 }
 /* the page's gold, amber and danger red are dark in the light themes, for their light ground; this panel is not */
-:global([data-theme='light']) .menu.signature.sigFlat:not(.themed):not([data-menus='theme']) { --ut-gold: #dcbb5e; --warn: #e0a84e; --error-ink: var(--signature-down); }
+:global([data-theme='light']) .menu.signature.sigFlat:not(.themed):not([data-menus='theme']) { --ut-gold: var(--menu-accent); --warn: var(--signature-warn); --error-ink: var(--signature-down); }
 .menu.signature.sigFlat .item {
   gap: 0; color: var(--signature-text); font-family: var(--font-sans); font-size: 13px; padding: 6px 10px; border-radius: 6px;
 }

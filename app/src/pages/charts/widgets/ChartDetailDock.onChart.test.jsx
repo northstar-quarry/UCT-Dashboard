@@ -36,7 +36,7 @@ const CHARTS = [{ id: 'the default', cs: mergeChartSettings({}) }, ...CHART_THEM
   .map((c) => ({ ...c, canvas: chartCanvasColor(c.cs, 'default') }))
 /** What a piece on this chart in this app theme reads its colours from. */
 function scope({ cs, canvas }, app, { fixed = true } = {}) {
-  const page = { up: resolveVars('var(--success-ink)', app.vars), down: resolveVars('var(--danger-ink)', app.vars) }
+  const page = { up: resolveVars('var(--success-ink)', app.vars), down: resolveVars('var(--danger-ink)', app.vars), bad: resolveVars('var(--error-ink)', app.vars) }
   const vars = new Map([...app.vars, ...Object.entries(chromeStyleVars(canvasEntry(canvas))), ...Object.entries(dockInkVars(cs, canvas, page))])
   const dark = isDarkCanvas(canvas)
   if (!fixed || (dark && !app.light)) return vars

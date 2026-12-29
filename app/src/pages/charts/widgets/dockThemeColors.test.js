@@ -116,7 +116,7 @@ describe('dockColorVars', () => {
 
 describe('dockInkVars: the pair on the chart\'s own background', () => {
   const chart = { candles: { upColor: '#26a869', downColor: '#e5484d' } }
-  const PAGE = { up: '#1a703f', down: '#b12f2f' }
+  const PAGE = { up: '#1a703f', down: '#b12f2f', bad: '#b12f2f' }
   const pair = (v) => [v['--dock-up-text'], v['--dock-down-text']]
   it('a dark chart keeps the lifted pair it always had', () => {
     const own = dockColorsFromSettings(chart)
