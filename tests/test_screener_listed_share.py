@@ -436,6 +436,78 @@ def test_the_build_settles_the_row_with_the_market_value_beside_it():
     assert ls.CARRIER not in row and ls.CARRIER not in snapshot_db.COLUMNS and ls.CARRIER not in fb.COLUMNS_WRITTEN
 
 
+# ── the count behind the market value ────────────────────────────────────────────────────────────────────────────────
+
+M = 1e6
+#: (stock, the source's shares, the listed class's, FMP's, its splits, the shares it should be), as they stood on
+#: 2026-12-29, in millions. Magic Empire's $10.7 million is what it was worth the night before its split, too.
+PUT_RIGHT = [
+    ("FLD", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], 2.2024),
+    ("IGC", 116.69, 11.44, 11.67, [("2026-12-15", 0.1)], 11.669),
+    ("MEGL", 65.06, 0.04, 0.0008, [("2026-12-17", 0.01)], 0.6506),          # sold shares since the 0.04 was filed
+    ("COOT", 999.94, 0.84, 0.88, [("2026-12-18", 0.0125)], 12.49925),
+    ("POM", 35.97, 6.34, 8.59, [("2026-06-22", 0.0556), ("2026-10-21", 0.3)], 10.791),     # took the first in already
+    ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0),           # took neither
+    ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2024),
+    ("ONCE", 100.0, 10.0, None, [("2026-10-21", 0.8), ("2026-12-21", 0.1)], 10.0),         # the older one is in the count
+    ("SNDK", 18.9, 151.2, 148.0, [("2026-11-20", 8.0)], 151.2),
+    ("COLB", 559.22, 276.32, 289.49, [], 276.32),
+    ("AMRN", 42.04, 21.07, 21.08, [], 21.07),
+    ("RML", 2593.51, 11.2, 13.03, [], 11.2),
+]
+LEFT_ALONE = [
+    ("GOOGL", 12153.0, 5820.0, 12153.0, []),                            # every class, and FMP says so
+    ("SDHC", 50.81, 8.36, 8.37, []),                                    # insiders' class, which FMP leaves out as well
+    ("UHAL", 194.0, 19.21, 173.66, [("2026-12-01", 0.1)]),
+    ("BXBL", 241.99, 9.5, 9.91, []),                                    # merged into an empty company of ten million
+    ("CWH", 103.4, 63.9, 63.9, []),
+    ("AGCC", 42.8, 22.8, 22.8, []),
+    ("OIG", 99.06, 39.12, 39.12, []),
+    ("AKO-A", 157.8, 78.9, 78.9, []),
+    ("VERX", 162.3, 79.5, 162.3, []),
+    ("PAHC", 40.6, 20.3, 26.0, []),                                     # twice, and FMP does not say once
+    ("TGE", 20.47, 2.95, 2.95, [("2026-12-09", 0.0667)]),               # the split would leave less than the listed class
+    ("ABTC", 72.82, 26.42, 60.0, [("2026-07-06", 0.0667)]),
+    ("LU", 865.0, 865.0, 8650.0, [("2026-10-23", 0.1)]),                # FMP is the one behind
+    ("SES", 18.54, 311.99, 350.47, [("2026-12-29", 0.05)]),             # the other two are
+    ("RIG", 2174.9, 2175.0, 1116.9, []),                                # bought Valaris, paid in shares
+    ("JMIA", 133.63, 124.57, 62.28, []),
+    ("CMCM", 31.04, 10.36, 0.61, []),                                   # a receipt, three times
+    ("TEO", 1000.0, 100.0, 700.0, []),                                  # a receipt, and FMP is nearer to the source
+    ("ALONE", 116.69, None, 11.67, [("2026-12-15", 0.1)]),
+]
+
+
+@pytest.mark.parametrize("sym, n, listed, fmp, splits, right", PUT_RIGHT, ids=[c[0] for c in PUT_RIGHT])
+def test_a_count_that_is_none_is_put_right(sym, n, listed, fmp, splits, right):
+    """🔴 Seven stocks worth less than $45 million stood at $300 million to $1.8 billion for weeks after a reverse split: on
+    top of every list of the day's largest moves among companies above $300 million."""
+    raw = {"listed_cap": fmp and fmp * M * 7.3, "price": 7.3, "receipt": sym == "RML"}
+    assert ls.counted(sym, n * M * 7.65, 7.65, listed * M, raw, lambda: splits) == pytest.approx(right * M * 7.65)
+
+
+@pytest.mark.parametrize("sym, n, listed, fmp, splits", LEFT_ALONE, ids=[c[0] for c in LEFT_ALONE])
+def test_a_count_of_every_share_class_is_believed(sym, n, listed, fmp, splits):
+    raw = {"listed_cap": fmp * M * 7.3, "price": 7.3, "receipt": sym in ("JMIA", "AKO-A", "CMCM", "TEO")}
+    cap = n * M * 7.65
+    assert ls.counted(sym, cap, 7.65, listed and listed * M, raw, lambda: splits) == cap
+
+
+def test_only_a_receipt_has_shares_at_home():
+    raw = {"listed_cap": 13.03 * M * 3.31, "price": 3.31, "receipt": False}
+    assert ls.counted("RML", 2593.51 * M * 3.31, 3.31, 11.2 * M, raw, list) == 2593.51 * M * 3.31
+
+
+def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
+    def refuse():
+        raise AssertionError("asked")
+
+    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 20.0)):
+        assert ls.counted("AAA", n * M, 1.0, listed and listed * M, {"listed_cap": fmp * M, "price": 1.0}, refuse) == n * M
+    with pytest.raises(AssertionError):
+        ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse)
+
+
 def _serve(monkeypatch, client):
     """`fetch_bulk` over two companies' files, with `client` answering for the currencies and the exchange rates."""
     import contextlib
