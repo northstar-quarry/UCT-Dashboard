@@ -13,12 +13,12 @@
     },
     {
       "id": "PUP-2",
-      "mutant": "a program reading another symbol, timeframe or UCT data is copied",
+      "mutant": "a program whose symbol or timeframe is a setting is copied (a copy has no settings panel)",
       "file": "api/services/definition_uses.py",
-      "from": "    if reads:\n        raise UseRefused(f\"{name} reads {' and '.join(reads)}; {PROGRAM_NEEDS_OWN_BARS}\")",
-      "to": "    if False:\n        raise UseRefused(f\"{name} reads {' and '.join(reads)}; {PROGRAM_NEEDS_OWN_BARS}\")",
+      "from": "    if any(isinstance(i, Mapping) and i.get(\"scriptRead\") for i in definition.get(\"inputs\") or []):\n        raise UseRefused(f\"{name} reads a symbol or timeframe setting; {PROGRAM_NEEDS_FIXED_READS}\")",
+      "to": "    if False:\n        raise UseRefused(f\"{name} reads a symbol or timeframe setting; {PROGRAM_NEEDS_FIXED_READS}\")",
       "rail": "tests/test_script_uses.py",
-      "expectRed": "reads_beyond_the_charts_bars"
+      "expectRed": "with_a_read_setting_or_no_number"
     },
     {
       "id": "PUP-3",
@@ -60,8 +60,8 @@
       "id": "PUP-7",
       "mutant": "the copy hash leaves the settings out",
       "file": "api/services/definition_uses.py",
-      "from": "    said = json.dumps([output, source, dict(settings or {})], sort_keys=True",
-      "to": "    said = json.dumps([output, source, {}], sort_keys=True",
+      "from": "    parts: list = [output, source, dict(settings or {})]",
+      "to": "    parts: list = [output, source, {}]",
       "rail": "tests/test_script_uses.py",
       "expectRed": "stores_check_of_a_programs_copy"
     },
@@ -69,8 +69,8 @@
       "id": "PUP-8",
       "mutant": "the copy hash leaves the output out",
       "file": "api/services/definition_uses.py",
-      "from": "    said = json.dumps([output, source, dict(settings or {})], sort_keys=True",
-      "to": "    said = json.dumps([\"\", source, dict(settings or {})], sort_keys=True",
+      "from": "    parts: list = [output, source, dict(settings or {})]",
+      "to": "    parts: list = [\"\", source, dict(settings or {})]",
       "rail": "tests/test_script_uses.py",
       "expectRed": "stores_check_of_a_programs_copy"
     },
@@ -78,7 +78,7 @@
       "id": "PUP-9",
       "mutant": "the store takes a program copy whose hash is not its text, settings and output",
       "file": "api/services/definition_uses.py",
-      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS]) != u.get(\"tree_hash\"):",
+      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS], reads) != u.get(\"tree_hash\"):",
       "to": "            if False:",
       "rail": "tests/test_script_uses.py",
       "expectRed": "stores_check_of_a_programs_copy"
