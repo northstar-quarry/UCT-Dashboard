@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { groupOf, groupSpec, headOf, inGroups } from '../itsGroup'
+import { groupDay, groupOf, groupSpec, headOf, inGroups } from '../itsGroup'
 import { sortOf } from '../rsScreens'
 
 const row = { group_name: 'Shipping', group_chg_1d: 1.46, group_n: 22, group_up: 20, group_down: 1 }
@@ -24,6 +24,12 @@ test('there a stock stands under its group, and the ones at the end under one he
   expect([up, flat, none].map(r => headOf(r, 'group_chg_1d').name)).toEqual(['Shipping', 'Shipping', 'No group'])
   expect(headOf(up, 'group_place_1d').group).toEqual(groupOf(up))
   expect(headOf(flat, 'group_place_1d').group, 'one group does not speak for the rest').toBeNull()
+})
+test('before the open the numbers are the last session\'s, and that has a name', () => {
+  const answer = (state, day = '2026-12-29') => ({ snapshot_date: day, snapshot: { live: { state } } })
+  expect(groupDay(answer('nightly'))).toBe('Mon')
+  expect(groupDay(answer('live'))).toBeNull()
+  for (const a of [null, undefined, {}, { snapshot_date: '2026-12-29' }, answer('live_unnamed'), answer('nightly', null)]) expect(groupDay(a), JSON.stringify(a)).toBeNull()
 })
 test('two groups opened one after the other are two screens', () => {
   expect(groupSpec('Shipping').filters[0]).toEqual({ key: 'group_name', op: 'in', values: ['Shipping'] })

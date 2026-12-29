@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { closeLabel, describedSession, marketDay, sessionCloseLabel, sessionsMissed, isStaleSnapshot, earningsText } from '../dates'
+import { closeLabel, describedSession, marketDay, sessionCloseLabel, sessionWeekday, sessionsMissed, isStaleSnapshot, earningsText } from '../dates'
 
 // 2026-10-14 is a Wednesday; ET is UTC-4 in October.
 const at = (iso, hhmm) => Date.parse(`${iso}T${hhmm}:00-04:00`)
@@ -18,6 +18,11 @@ test('P7: a build-date stamp names the session it describes', () => {
   expect(describedSession('2026-10-14', '20261012')).toBe('2026-10-12') // a row's own bars_asof wins
   expect(sessionCloseLabel('2026-10-14')).toBe('Oct 13 close')
   expect(sessionCloseLabel(null)).toBeNull()
+})
+test('a session by its weekday', () => {
+  // built on Tue, Mon, Sat, Sun, the Monday after Christmas, the day after Thanksgiving
+  expect(['2026-12-29', '2026-10-12', '2026-10-10', '2026-10-11', '2026-12-28', '2026-11-27'].map(sessionWeekday)).toEqual(['Mon', 'Fri', 'Fri', 'Fri', 'Thu', 'Wed'])
+  expect(sessionWeekday(null)).toBeNull()
 })
 test('P7: the normal nightly rhythm is never stale', () => {
   // Wed 10:00 with Wed's build (describes Tue): fresh

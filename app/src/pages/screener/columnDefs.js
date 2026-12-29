@@ -155,7 +155,7 @@ export const COLUMN_DEFS = {
   pb: { label: 'P/B', fmt: num(1),
     desc: 'Price divided by book value per share. A company that has burned through its equity has NEGATIVE book value and therefore a negative P/B; we publish it, because owing more than you own is information. That means a plain “under 1” range will match companies with no book value at all. Where the provider’s own P/B and its own book value disagree in sign, neither is published.' },
   dividend_yield: { label: 'Div', fmt: pctPlain(1),
-    desc: 'TRAILING dividend yield — the last twelve months of declared dividends over the current price. Not a forward or indicated yield, so a company that has just raised or cut its dividend reads at the old rate until the change is twelve months old.' },
+    desc: 'TRAILING dividend yield — the last twelve months of declared dividends over the current price. A payout a US company called special is left out: it is paid once. Not a forward or indicated yield, so a company that has just raised or cut its dividend reads at the old rate until the change is twelve months old.' },
   eps_growth: { label: 'EPS Gr', fmt: pctPlain(0), heat: v => v == null ? '' : v > 0 ? 'g' : 'r',
     desc: 'Earnings growth for the most recent reported QUARTER against the same quarter a year earlier — not trailing-twelve-month growth, and one quarter is noisier than a year. Growth from a negative base is not meaningful: a company that lost less money than last year can show a large positive number. Refreshed on a rolling cycle of up to six days, so a company that has just reported can still show its previous quarter.' },
   rev_growth: { label: 'Rev Gr', fmt: pctPlain(0),

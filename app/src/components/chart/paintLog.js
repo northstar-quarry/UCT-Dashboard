@@ -111,15 +111,16 @@ function _weekdaysBetween(fromMs, toMs) {
 }
 
 let _onPaint = null
-/** The one listener of member charts' passes: `fn(member, sym, bars, mode, tf)`, or null for none. */
+/** The one listener of member charts' passes: `fn(member, sym, bars, mode, tf, rested)`, or null for none. */
 export function onChartPaint(fn) { _onPaint = typeof fn === 'function' ? fn : null }
 
 const _PAINT_LOG_MAX = 120
 // (2026-12-09) `hidden`: a pass on a layer nobody sees (the double buffer's shadow, a kept board). Logged with `hidden: true`,
 // so a measurement of what the member SAW (the speed rig's "shown") can leave it out; never read by the app.
-export function recordPaint(sym, tf, bars, mode, member = null, hidden = false) {
+// (2026-12-29) `rested`: a 'flip' that showed a layer at rest (boardLayer useLayerRest). For the listener alone, never logged.
+export function recordPaint(sym, tf, bars, mode, member = null, hidden = false, rested = false) {
   if (member && _onPaint) {
-    try { _onPaint(member, sym, bars, mode, tf) } catch { /* a measurement never costs a paint */ }
+    try { _onPaint(member, sym, bars, mode, tf, rested) } catch { /* a measurement never costs a paint */ }
   }
   if (typeof window === 'undefined') return
   try {

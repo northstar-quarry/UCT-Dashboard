@@ -26,7 +26,7 @@ _log = logging.getLogger(__name__)
 _LISTS_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "prebuilt_lists.json")
 # Every committed prebuilt config file (ETF lists only — the thematic lists were reverted).
 _CONFIG_PATHS = [_LISTS_PATH]
-# Durable overlay written by the monthly auto-refresh (watchlist_prebuilt_refresh):
+# Durable overlay written by the daily auto-refresh (watchlist_prebuilt_refresh; the liquidity ranking on the 1st):
 # a fresh liquidity ranking for 'Liquid Major ETFs' + a delisted-ticker set pruned from
 # EVERY list. Survives deploys. Absent = pure committed config (first boot before a refresh).
 _OVERLAY_PATH = os.path.join(os.environ.get("DATA_DIR", "/data"), "prebuilt_lists_overlay.json")
@@ -566,6 +566,10 @@ def _apply_overlay(lists):
     ov = _read_overlay()
     liquid = [str(t).upper() for t in (ov.get("liquid_ranking") or []) if t]
     delisted = {str(t).upper() for t in (ov.get("delisted") or []) if t}
+    if not ov.get("class_shares_looked_up"):
+        # Written before 2026-12-29: that refresh looked for BRK-B in a feed that writes BRK.B, and called every class
+        # share delisted. What such a file says about one is not taken.
+        delisted = {t for t in delisted if "-" not in t}
     # {lowercased list name: [tickers]} — fresh index membership from watchlist_prebuilt_refresh.
     index_ov = ov.get("index_constituents") if isinstance(ov.get("index_constituents"), dict) else {}
     for l in lists:
@@ -601,8 +605,8 @@ def _apply_overlay(lists):
 # and `--prune`) and the tests call. Nothing else may decide "dead" for a list member.
 # ⏱️ THE WINDOW, BOUNDED: members SEE the seeded rows (a picked list's members come from the
 # watchlist rows), and the rows follow this rule at boot and on the DAILY 06:00 ET run of
-# `prebuilt_watchlists_refresh` (`watchlist_prebuilt_refresh.run_scheduled_refresh`: the vendor
-# refresh on the 1st, a reseed alone every other day; in place, same ids, a write only when a list
+# `prebuilt_watchlists_refresh` (`watchlist_prebuilt_refresh.run_scheduled_refresh`: index members
+# every day, the liquidity ranking on the 1st, always a reseed; in place, same ids, a write only when a list
 # drifted). The verdict is cached per symbol per ET day (`bars_fetch._trading_again`) and the store
 # holds the prior session's daily bar by 06:00 ET, so a name that dies, or a reused ticker that
 # starts trading again, reaches the lists by the next 06:00 ET run: at most one day late.

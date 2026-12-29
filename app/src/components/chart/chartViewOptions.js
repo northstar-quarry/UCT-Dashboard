@@ -119,11 +119,34 @@ function handleColorIn(v) { return typeof v === 'string' && HEX6.test(v) ? v.toL
 export const NAV_STYLES = [['classic', 'Drag the chart'], ['arrows', 'Margin arrows']]
 export function navStyleOf(cs) { return cs?.scaleTime?.navStyle === 'arrows' ? 'arrows' : 'classic' }
 
+// ── Zoom & scroll feel (owner 2026-12-29, chart/smoothNav.js) ──────────────────────────────────────────────────────
+// Opt-in: `scaleTime.motion` ABSENT = 'classic' (the chart as it always was), 'smooth' = eased zoom, a short coast after a
+// drag, a gliding price scale. `scaleTime.zoomStrength` (percent, absent = 100 = the library's own 10% a wheel notch) works
+// in both; `scaleTime.glide` (percent, absent = 100) is how far a released drag coasts, smooth only.
+export const CHART_MOTIONS = [['classic', 'Classic'], ['smooth', 'Smooth']]
+export const ZOOM_STRENGTH_MIN = 25
+export const ZOOM_STRENGTH_MAX = 300
+export const GLIDE_MIN = 0
+export const GLIDE_MAX = 300
+export function chartMotionOf(cs) { return cs?.scaleTime?.motion === 'smooth' ? 'smooth' : 'classic' }
+export function zoomStrengthOf(cs) { return intIn(cs?.scaleTime?.zoomStrength, ZOOM_STRENGTH_MIN, ZOOM_STRENGTH_MAX) ?? 100 }
+export function glideOf(cs) { return intIn(cs?.scaleTime?.glide, GLIDE_MIN, GLIDE_MAX) ?? 100 }
+/** Does chart/smoothNav.js zoom the wheel in place of the library? */
+export function ownsWheelZoom(cs) { return chartMotionOf(cs) === 'smooth' || zoomStrengthOf(cs) !== 100 }
+
 /** lightweight-charts handleScroll / handleScale for a movement style. `frozen` (a static exhibit) moves nothing.
  *  ⛔ Every site that RESTORES pan/zoom after a temporary lock (measure, period select, trend drag) must use this, or
- *  the first measure in arrows mode would quietly turn chart dragging back on. */
-export function navInteractionFor(style, frozen = false) {
+ *  the first measure in arrows mode would quietly turn chart dragging back on.
+ *  `ownWheel` (ownsWheelZoom) hands the wheel ZOOM to chart/smoothNav.js; everything else stays the library's. */
+export function navInteractionFor(style, frozen = false, ownWheel = false) {
   if (frozen) return { handleScroll: false, handleScale: false }
+  if (ownWheel) {
+    const own = navInteractionFor(style)
+    const scale = own.handleScale === true
+      ? { pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } }
+      : own.handleScale
+    return { handleScroll: own.handleScroll, handleScale: { ...scale, mouseWheel: false } }
+  }
   if (style !== 'arrows') return { handleScroll: true, handleScale: true }
   // left/right drag stays; the price scale cannot be dragged (the arrows own the vertical view)
   return {
@@ -172,6 +195,11 @@ export function sanitizeScaleTime(raw) {
   const pd = intIn(raw.priceDecimals, 0, 4)
   if (pd != null) out.priceDecimals = pd
   if (raw.navStyle === 'arrows') out.navStyle = 'arrows'
+  if (raw.motion === 'smooth') out.motion = 'smooth'
+  const zs = intIn(raw.zoomStrength, ZOOM_STRENGTH_MIN, ZOOM_STRENGTH_MAX)
+  if (zs != null && zs !== 100) out.zoomStrength = zs
+  const gl = intIn(raw.glide, GLIDE_MIN, GLIDE_MAX)
+  if (gl != null && gl !== 100) out.glide = gl
   if (raw.timeFormat === '24') out.timeFormat = '24'
   if (typeof raw.timeZone === 'string' && raw.timeZone !== 'exchange' && _TZ_IDS.has(raw.timeZone)) out.timeZone = raw.timeZone
   return Object.keys(out).length ? out : null
