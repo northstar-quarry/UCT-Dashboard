@@ -29,6 +29,13 @@ import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS, quickLe
 import * as bars from './barsStreamManager'
 import { MAX_WAIT_MS } from '../utils/afterPaint'
 
+// the next frame is painted at once, so a time below is the pool's own (Q15-Q19 wait for real frames)
+const paintRule = vi.hoisted(() => ({ real: false }))
+vi.mock('../utils/afterPaint', async (original) => {
+  const m = await original()
+  return { ...m, afterPaint: (fn) => { if (paintRule.real) return m.afterPaint(fn); fn(); return () => false } }
+})
+
 class MockES {
   static all = []
   constructor(url) {
@@ -69,9 +76,7 @@ beforeEach(() => {
   vi.setSystemTime(1_800_000_000_000)
   MockES.all = []
   globalThis.EventSource = MockES
-  // the next frame is painted at once, so a time below is the pool's own (Q15-Q19 hold the frames back)
-  vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(cb, 0))
-  vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
+  paintRule.real = false
   try { localStorage.removeItem('uct.barsPool.disabled') } catch { /* ignore */ }
   bars._resetForTests()
 })
@@ -308,6 +313,7 @@ describe("never in a press's own frame", () => {
   /** The coming frame is painted, and the first task after it runs. */
   const paint = () => { const q = frames; frames = []; for (const cb of q) cb?.(0); tick(0) }
   beforeEach(() => {
+    paintRule.real = true
     frames = []
     vi.stubGlobal('requestAnimationFrame', (cb) => { frames.push(cb); return frames.length })
     vi.stubGlobal('cancelAnimationFrame', (id) => { frames[id - 1] = null })

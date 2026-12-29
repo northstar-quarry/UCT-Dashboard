@@ -17,6 +17,9 @@ import * as pool from '../../lib/barsStreamManager'
 import { REBUILD_GATHER_MS } from '../../lib/streamRebuildDelay'
 import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 
+// the next frame is painted at once: a time below is the pool's own (its wait for the paint: barsStreamManager.quick Q15-Q19)
+vi.mock('../../utils/afterPaint', async (original) => ({ ...(await original()), afterPaint: (fn) => { fn(); return () => false } }))
+
 const K = (sym, tf = '5') => keyOf({ sym, tf, session: 'rth' })
 const io = { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} }
 const opts = (o = {}) => ({
@@ -95,12 +98,8 @@ describe('the chart on screen wants its live candle', () => {
       addEventListener() {}
       close() { this.closed = true }
     }
-    beforeEach(() => {
-      vi.useFakeTimers(); MockES.all = []; globalThis.EventSource = MockES; pool._resetForTests()
-      vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(cb, 0))      // the next frame is painted at once
-      vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
-    })
-    afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers() })
+    beforeEach(() => { vi.useFakeTimers(); MockES.all = []; globalThis.EventSource = MockES; pool._resetForTests() })
+    afterEach(() => { pool._resetForTests(); vi.useRealTimers() })
 
     it('W5 (red first) the switched-to chart is on the wire a gather later, while the other hidden charts change', () => {
       const store = createBarStore(opts({ stream: pool }))
