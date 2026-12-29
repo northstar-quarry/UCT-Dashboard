@@ -23,6 +23,7 @@
 //   L17 a text that goes on to no ticker (MS, MSF): the one it passed through never goes on the stream
 //   L18 (red first) the push feed off, or its switch: a likely name asks no bars either
 //   L19 (red first) a cold row the pointer has left answers late: the row under the pointer keeps the stream
+//   L21 (red first) the likeliest name's quote is asked with it, at every timeframe and hour; for no other lane, and not switched off
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -58,14 +59,15 @@ function boot(o = {}) {
   stream.subscribe = (sym, tf, cbs) => { const off = plain(sym, tf, cbs); return Object.assign(() => off(), { opened: () => stream.opened.push(`${sym}:${tf}`) }) }
   const candle = fakeCandle(), prices = fakePrices()
   const store = createBarStore({ stream, candle, prices, pushEnabled: () => true, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), ...o })
-  const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => false, visible: () => true })
+  const quotes = []
+  const pf = createPrefetch({ store, tickerMeta: () => {}, quoteAhead: (s) => quotes.push(s), extended: () => false, visible: () => true })
   const on = () => ['1', '5', '15', '30', '60'].flatMap((tf) => names.filter((s) => stream.subsOf(`${s}:${tf}`).length).map((s) => `${s}:${tf}`)).sort()
   const names = []
   const nm = () => { const s = name(); names.push(s); return s }
   const asked = () => server.calls.filter((c) => c.url.startsWith('/api/bars/')).map((c) => `${c.q.sym}:${c.q.tf}`)
   const run = async (ms) => { for (let i = 0; i < ms; i += 10) { await vi.advanceTimersByTimeAsync(10); await server.flush(10) } }
   const frame = (sym, tf, t, c, final = false) => stream.emit(sym, tf, { sym, tf, rev: Date.now(), final, t_s: t, bar: { t: t * 1000, o: 1, h: 9, l: 1, c, v: 5, ...(final ? { final: true } : {}) } })
-  return { server, stream, candle, prices, store, pf, on, nm, asked, run, frame }
+  return { server, stream, candle, prices, store, pf, on, nm, asked, run, frame, quotes }
 }
 const typed = { showExtended: false, lane: 'typed' }
 const guess = { showExtended: false, lane: 'guess' }
@@ -382,6 +384,21 @@ describe('a ticker typed through others', () => {
       expect(w.asked(), 'CONTROL: the ticker the text is asks as it did').toEqual([`${B}:5`])
       expect(w.on()).toEqual([])
     }
+  })
+
+  it('L21 (red first) the likeliest name\'s quote is asked with it, at every timeframe and hour; for no other lane, and not switched off', async () => {
+    const w = boot(), [A, B] = [w.nm(), w.nm()]
+    w.pf.tailAhead(A.toLowerCase(), '5', guess)
+    expect(w.quotes).toEqual([A])
+    w.pf.tailAhead(B, '5', typed); w.pf.tailAhead(B, '5', { showExtended: false, lane: 'hover' }); w.pf.tailAhead(B, '5')
+    expect(w.quotes, 'the ticker the text only is, a row, a next row').toEqual([A])
+    vi.setSystemTime(NIGHT)
+    for (const tf of ['5', 'D', 'W']) w.pf.tailAhead(B, tf, guess)
+    expect(w.quotes.slice(1)).toEqual([B, B, B])               // (the store asks once: livePriceStore.ahead.test Q5)
+    localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests()
+    const off = boot()
+    off.pf.tailAhead(off.nm(), '5', guess)
+    expect(off.quotes).toEqual([])
   })
 
   it('L19 (red first) the pointer rests on a cold row, then on another: the first one\'s late answer takes nothing back', async () => {
