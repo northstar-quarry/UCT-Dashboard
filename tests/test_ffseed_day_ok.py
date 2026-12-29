@@ -448,6 +448,33 @@ def test_the_answers_are_kept_as_they_come(world, monkeypatch):
     assert seen == [2, 4, 4]
 
 
+def test_the_answers_file_is_what_the_next_build_reads(world, monkeypatch):
+    """The left-out step of the next D build reads it by name: a ticker the server is AHEAD on is asked again whole. Its
+    fields, `dry` too, a null row for an answer that was none, and a session's rows stand until the packs of the next one."""
+    monkeypatch.setenv("FFSEED_DAY_OK", "dry")
+    _publish(world.store)
+    ahead = _row(_day(1), 6.0)
+    world.door.rows["PSET"] = [*MAIN["PSET"], ahead]
+    world.door.script["QADR"] = ["stale-swr", "stale-swr"]
+    dk.run_due()
+    path = world.path.parent / "ffseed_day_ok.json"
+    got = json.loads(path.read_text())
+    assert set(got) == {"asof", "rows"} and got["asof"] == "2026-11-18" and sorted(got["rows"]) == ["LIMI", "PSET", "QADR", "WENNW"]
+    at, row, layer = got["rows"]["PSET"]
+    assert NIGHT <= at <= NIGHT + 60 and row == [_day(1), *(ahead[k] for k in "ohlcv")] and layer == "fetch"
+    assert row[0] > MAIN["PSET"][-1]["t"], "the server is ahead of the copy"
+    assert got["rows"]["QADR"][1:] == [None, "stale-swr"]
+    # the next session, before its packs: they stand, and nothing is asked
+    world.clock.t = datetime(2026, 11, 19, 21, 0, tzinfo=ET).timestamp()
+    assert dk.run_due() is None and json.loads(path.read_text()) == got
+    # its packs are out: the file is that session's
+    thu = date(2026, 11, 19)
+    _publish(world.store, "20261120T0344Z", main={**{s: _series(0, asof=thu) for s in "ABCDE"}, "QADR": _series(1, asof=thu)},
+             wider={"J": _series(0, asof=thu)}, asof=thu)
+    dk.run_due()
+    assert json.loads(path.read_text())["asof"] == "2026-11-19"
+
+
 def test_the_builders_loop_looks_after_its_builds_and_after_the_pre_open_pass(monkeypatch):
     from api.services import ffseed_eth, ffseed_preopen, one_writer
     order = []
