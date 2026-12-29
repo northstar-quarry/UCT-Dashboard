@@ -1,5 +1,5 @@
 {
-  "_doc": "The WORKER's stored dailies on another scale than bars-api serves, found by reading the whole D pack list (3,602 main and 9,734 wider symbols, pack 20261229T0754Z) against /api/bars on 2026-12-29. Read by api/services/bars_d_basis_served.py; its module doc has the causes, the rule and the proof. Each entry: [first session, last session, rows to move, served close of the first session, served close of the last session]. A ticker is added by a reviewed change only. LEFT OUT ON PURPOSE, the served rows being the doubtful ones: GYRO, CZWI (a share exchange the vendor does not adjust), TCI, FCBC (a step in the served rows with no proof of whose it is), BAM (reassigned symbol); VRAX (a split of 2026-12-14: the split check's to settle); a few days near 1%, prints and not a scale: NAK, CYCU, NLOP, PPCB, AMZE, UAMY, USNA, CODA, NNOMF, SNEX; sessions the served rows lack: SAR, AEHL, ELPW, MBAI, RCON, TOVX, WLDSW.",
+  "_doc": "The WORKER's stored dailies on another scale than bars-api serves, found by reading the whole D pack list (3,602 main and 9,734 wider symbols, pack 20261229T0754Z) against /api/bars on 2026-12-29. Read by api/services/bars_d_basis_served.py; its module doc has the causes, the rule and the proof. Each entry: [first session, last session, rows to move, served close of the first session, served close of the last session]. VRAX is one bar: 2026-12-11 is stored at x4 (a 1-for-4 reverse split of 2026-12-14 that was never made), and the read-time split heal then multiplies its whole history by 4. A ticker is added by a reviewed change only. LEFT OUT ON PURPOSE, the served rows being the doubtful ones: GYRO, CZWI (a share exchange the vendor does not adjust), TCI, FCBC (a step in the served rows with no proof of whose it is), BAM (reassigned symbol); a few days near 1%, prints and not a scale: NAK, CYCU, NLOP, PPCB, AMZE, UAMY, USNA, CODA, NNOMF, SNEX; sessions the served rows lack: SAR, AEHL, ELPW, MBAI, RCON, TOVX, WLDSW.",
   "tickers": {
     "ADSK": [19850628, 20030909, 4592, 0.5, 8.965],
     "AEI": [20201125, 20210204, 48, 610.0, 615.0],
@@ -150,6 +150,7 @@
     "UMC": [20000919, 20080815, 1988, 14.8759, 2.42],
     "UVSP": [19980416, 20030909, 948, 14.527, 18.6614],
     "VIVK": [20160805, 20211230, 877, 10799999.8784, 8099999.9088],
+    "VRAX": [20261211, 20261211, 1, 0.3643, 0.3643],
     "VTR": [19970505, 20150826, 4609, 21.4375, 56.1],
     "WIT": [20001019, 20130411, 3136, 0.9235, 1.7157],
     "WPC": [19980121, 20231110, 6496, 22.125, 54.13],

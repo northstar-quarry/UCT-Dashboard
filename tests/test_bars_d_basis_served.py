@@ -143,6 +143,14 @@ def test_a_lone_day_off_and_a_print_inside_the_stretch(env):
     assert run()["written"] == len(STRETCH) and held("OLDX") == {**SERVED, DAYS[-5]: lone}
 
 
+def test_one_bar_on_another_scale_is_a_stretch_too(env):
+    """VRAX 2026-12-11: stored at x4 for a reverse split that was never made; the read-time heal then rescales all the rest."""
+    t = STRETCH[9]
+    put("VRAX", [(d, scaled(d, 4.0) if d == t else SERVED[d]) for d in DAYS])
+    env.setattr(ds, "listed", lambda: {"VRAX": [t, t, 1, SERVED[t][3], SERVED[t][3]]})
+    assert run()["written"] == 1 and held("VRAX") == SERVED
+
+
 def test_a_ledger_session_never_takes_the_served_bar(env):
     """The served bar has the correction in it; the door applies it to the RAW row on every read."""
     early, late = STRETCH[3], STRETCH[20]
@@ -239,9 +247,9 @@ def test_the_reviewed_list():
     got = ds.listed()
     assert len(got) >= 120 and {"O", "LH", "GAB", "IHG", "CRESY", "ENVX"} <= set(got)
     for sym, (first, last, rows, c1, c2) in got.items():
-        assert 19600101 < first < last < 20261229 and rows >= 3 and c1 > 0 and c2 > 0, sym
-    # where the SERVED rows are the doubtful ones (a share change they miss, a reassigned symbol, a split still open)
-    assert not {"BAM", "GYRO", "CZWI", "TCI", "FCBC", "VRAX"} & set(got)
+        assert 19600101 < first <= last < 20261229 and rows >= 1 and c1 > 0 and c2 > 0, sym
+    # where the SERVED rows are the doubtful ones (a share change they miss, a reassigned symbol)
+    assert not {"BAM", "GYRO", "CZWI", "TCI", "FCBC"} & set(got)
 
 
 def test_a_list_that_cannot_be_read_does_nothing(env, tmp_path):
