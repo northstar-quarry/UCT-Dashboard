@@ -332,7 +332,8 @@ export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahea
     if (last) _keyState.delete(sub.key)
     if (sub.early) {
       if (last) { _closeIdle(); _keepWatch() }
-      if (!last || !_buckets.some(b => b.pairs.has(sub.key))) return   // (else it rides a connection others need: regrouped)
+      // (its pair still rides a connection others need, or its own while a row ahead holds the pair too: regrouped)
+      if (last ? !_buckets.some(b => b.pairs.has(sub.key)) : !_ownBucket(sub.key)) return
     }
     _scheduleRebuild()
   }

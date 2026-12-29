@@ -11,6 +11,7 @@
 //   L8  the name let go after its chart opened: the chart's stream lives on
 //   L9  a copy that left the store meanwhile: a candle alone never becomes a chart; the chart that opens starts like any other
 //   L10 the push feed off, or its switch (liveSoonSwitch): nothing; L11 the store's end takes its subscriptions along
+//   L20 (red first) the chart closes while its name is still told: nobody looks at it, and one that comes back starts like any other
 //   L16 a copy the store holds stays held while its name is on the stream ahead, and no longer
 // ...and a ticker typed through others (AA and AAP on the way to AAPL; the text's likeliest name has the lane 'guess'):
 //   L12 (red first) the likeliest name stays on the stream from the letter that told it; the ones passed through never go on it
@@ -18,6 +19,8 @@
 //   L14 (red first) the likeliest name's tails are asked, and leave the ticker the text IS its slots
 //   L15 a newer likeliest name lets the older one's request and stream go, and the text's own ticker stays
 //   L17 a text that goes on to no ticker (MS, MSF): the one it passed through never goes on the stream
+//   L18 (red first) the push feed off, or its switch: a likely name asks no bars either
+//   L19 (red first) a cold row the pointer has left answers late: the row under the pointer keeps the stream
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -216,6 +219,31 @@ describe('the chart opens', () => {
     expect(held()).toBe(free)
   })
 
+  it('L20 (red first) the chart closes while its name is still told: a candle alone is no chart, and one that comes back waits for its answer', async () => {
+    const w = boot(), A = w.nm(), key = w.pf.keyFor(A, '5', typed)
+    w.pf.liveAhead(A, '5', typed)
+    const open = () => w.store.subscribe(key, () => {}, { session: 'rth' })
+    const off = open(); await w.run(50); await w.server.drain(); await w.run(50)
+    w.frame(A, '5', CUR, 5)
+    off()
+    expect(w.on(), 'NON-VACUITY: its name is still told').toEqual([`${A}:5`])
+    const real = w.store.registry.peek
+    w.store.registry.peek = (k) => (k === key ? undefined : real(k))   // a page over its bar budget lets the copy go
+    w.frame(A, '5', CUR, 6)
+    w.store.registry.peek = real
+    expect(real(key).developing.c).toBe(5)
+    for (const s of w.stream.subsOf(`${A}:5`)) s.onReconnect?.(null)
+    vi.setSystemTime(NOW + 300_000)
+    w.frame(A, '5', CUR + 300, 8)
+    expect(real(key).developing.t, 'not on screen: a candle that does not follow waits').toBe(CUR)
+    const back = open()
+    w.frame(A, '5', CUR + 300, 9)
+    expect(real(key).developing.t, 'its own answer first').toBe(CUR)
+    await w.run(50); await w.server.drain(); await w.run(50)
+    expect(real(key).developing).toMatchObject({ t: CUR + 300, c: 9 })
+    back()
+  })
+
   it('L11 the store\'s end takes its subscriptions along', () => {
     const w = boot(), A = w.nm()
     w.pf.liveAhead(A, '5', typed)
@@ -283,6 +311,34 @@ describe('a ticker typed through others', () => {
     w.pf.tailAhead(OTHER, '5', { showExtended: false, lane: 'hover' })
     await w.run(30)
     expect(w.asked().filter((k) => k.startsWith(`${OTHER}:`)), 'CONTROL: beside a full set of the text\'s own, no more').toEqual([])
+  })
+
+  it('L18 (red first) the push feed off, or its switch: a likely name asks no bars, as before there were guesses', async () => {
+    for (const off of ['push', 'switch']) {
+      if (off === 'switch') { localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests() }
+      const w = boot(off === 'push' ? { pushEnabled: () => false } : {}), [A, B] = [w.nm(), w.nm()]
+      await behind(A, '5'); await behind(B, '5')
+      w.pf.tailAhead(A, '5', guess); await w.run(30)
+      expect(w.asked(), off).toEqual([])
+      w.pf.tailAhead(B, '5', typed); await w.run(30)
+      expect(w.asked(), 'CONTROL: the ticker the text is asks as it did').toEqual([`${B}:5`])
+      expect(w.on()).toEqual([])
+    }
+  })
+
+  it('L19 (red first) the pointer rests on a cold row, then on another: the first one\'s late answer takes nothing back', async () => {
+    const w = boot(), [A, B] = [w.nm(), w.nm()]
+    const subs = []
+    const plain = w.stream.subscribe
+    w.stream.subscribe = (sym, tf, cbs) => { subs.push(sym); return plain(sym, tf, cbs) }
+    w.pf.prefetchBarOnIntent(A, '5'); await w.run(150)
+    expect(w.on()).toEqual([`${A}:5`])
+    w.pf.prefetchBarOnIntent(B, '5'); await w.run(150)
+    const late = w.server.calls.filter((c) => c.q.sym === A && !c.done)
+    expect([w.on(), late.length], 'NON-VACUITY: the second row is on the stream, the first one\'s read on its way').toEqual([[`${B}:5`], 1])
+    late[0].respond()
+    await w.run(100)
+    expect([w.on(), subs]).toEqual([[`${B}:5`], [A, B]])
   })
 
   it('L15 a newer likeliest name lets the older one\'s request go, and the text\'s own ticker keeps its own', async () => {

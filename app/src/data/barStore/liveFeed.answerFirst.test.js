@@ -3,7 +3,7 @@
 // candle over the bars the copy lacks, or shut its half-formed one as it stood, and the copy then read as current and was
 // painted so (independent review of #6811, finding 1).
 // Real store, network, pool and facade; a held fake server; a stream that answers as production does (on connect the finals
-// of the last 15 minutes, oldest first, then the running candle).
+// of the last 15 minutes, oldest first, then the running candle; `only`: the newest candle alone, as for a pair the edge has).
 //   A1  (red first) read before the roll (a minute .. hours before; 1m .. 60m; regular and extended hours): until its answer
 //       the copy has no hole and no wrong closed candle, and is never called displayable while it lacks a closed one; with
 //       the answer it is whole, running candle included, in the same task
@@ -23,6 +23,16 @@
 // ...and a chart on the live stream before the press (prefetch.liveAhead / tailAhead: its name still being typed):
 //   E1  (red first) the press finds the running candle: it is there with the answer's first look, no connect to wait for
 //   E2  random times, timeframes, sessions, leads, answers: never a hole, never a wrong closed candle, from the first letter on
+// ...and HOW A STREAM JOINS A COPY (`_place`; review of #6845: a roll between the answer and the stream's first frame):
+//   F1  (red first) the closed candle is never painted half-formed; F2 the stream's own final closes the gap with no request
+//   F3  (red first) a hidden chart the same; B18 on screen everything lands at once, as it always did
+//   B13 (red first) what does not follow the copy waits, and lands right behind the final in between; B14 (red first) what
+//       follows it needs no answer; B14b (red first) what the server's proof does not say; B15 a hole in between, in the session
+//       or outside it; B22 a row a price tick closed as it stood; B26 (red first) the copy's own candle told again
+//   B16 (red first) while frames wait the stream vouches for nothing on the copy; B19 once joined it carries it, until a break
+//   B17 opened while a candle waits: the chart's own answer, ANSWER_FIRST_MS at most; B21 a tick the same; B24 a press
+//   B20 (red first) a row ahead leaves out what does not follow; B23 one the stream keeps current goes on when its name is told;
+//       B25 (red first) one whose copy is not there yet: a candle alone is no chart
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -54,6 +64,8 @@ const gridOf = (session) => ({ session })
 class Stream {
   static all = []
   static rtt = 100
+  static only = false                                          // on connect the newest candle alone (the edge, for a pair it already has)
+  static again = null                                          // ms after a roll: the vendor's own minute bar, the closed candle once more
   constructor(url) {
     this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false
     Stream.all.push(this)
@@ -66,22 +78,27 @@ class Stream {
     const p = new URL(this.url, 'http://x').searchParams
     const session = p.get('session') === 'eth' ? 'eth' : 'rth'
     const pairs = [p.get('bars'), p.get('ahead')].filter(Boolean).join(',').split(',').map((k) => k.split(':'))
-    const sent = new Map()
+    const sent = new Map(), again = new Map()
     const send = (sym, tf, t, bar, final) => this._emit({ sym, tf, rev: Math.round(Date.now()), final, t_s: t, ...(tf === '60' ? { session } : {}), bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
     const step = (first) => {
       if (this.closed) return
       for (const [sym, tf] of pairs) {
         const grid = gridOf(session)
         const cur = bucketStartUnix(Math.floor(secs()), tf, grid)
-        const from = first ? secs() - 15 * 60 : sent.get(sym + tf)
+        const from = first ? (Stream.only ? cur : secs() - 15 * 60) : sent.get(sym + tf)
         const done = []
         for (let t = cur; done.length < 20;) {
           t = bucketStartUnix(t - 1, tf, grid)
           const end = bucketEndUnix(t, tf, grid)
-          if (first ? end < from : t < from) break
+          if (first && !Stream.only ? end < from : t < from) break
           if (inExtendedSession(t)) done.unshift(t)
         }
         for (const t of done) send(sym, tf, t, CLOSED, true)
+        const prev = bucketStartUnix(cur - 1, tf, grid)
+        if (Stream.again != null && Date.now() >= cur * 1000 + Stream.again && again.get(sym + tf) !== prev) {
+          if (!first && inExtendedSession(prev)) send(sym, tf, prev, CLOSED, true)      // (one who connects later gets none)
+          again.set(sym + tf, prev)
+        }
         if (inExtendedSession(cur)) send(sym, tf, cur, forming(), false)
         sent.set(sym + tf, cur)
       }
@@ -146,7 +163,7 @@ beforeAll(() => { db = installFakeIndexedDB() })
 beforeEach(() => {
   db._clear(); vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test'); localStorage.removeItem('uct.liveSoon'); __resetLiveSoonForTests()
-  Stream.all = []; Stream.rtt = 100; globalThis.EventSource = Stream
+  Stream.all = []; Stream.rtt = 100; Stream.only = false; Stream.again = null; globalThis.EventSource = Stream
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
   pool._resetForTests()
 })
@@ -154,10 +171,10 @@ afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers
 
 /** `sym` was read at `visited`; at `now` a hidden chart takes it again on a busy pool (its last letter was typed), the answer
  *  takes `tail` ms. `look(ms)` is called every 10 ms until the answer, and `at(ms)` runs on. */
-async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {}, modeFor, before = () => {}, ahead = 0, ask = 'liveAhead', aheadTail = Infinity }) {
+async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {}, modeFor, before = () => {}, ahead = 0, ask = 'liveAhead', aheadTail = Infinity, only = false, again = null }) {
   const sym = name(), other = name()
   vi.setSystemTime(visited)
-  Stream.rtt = rtt
+  Stream.rtt = rtt; Stream.only = only; Stream.again = again
   const w = boot({ extended, modeFor })
   const key = w.key(sym, tf)
   w.store.subscribe(w.key(other, tf), () => {}, { session: w.session }); await w.serve(300)
@@ -264,7 +281,7 @@ describe('A a chart taken again: its answer first, then its later candles', () =
       const tf = pick(['1', '1', '5', '5', '15', '30', '60'])
       const now = at(extended ? 10 + Math.floor(rnd() * 9) : 10 + Math.floor(rnd() * 5), Math.floor(rnd() * 60), Math.floor(rnd() * 60))
       const visited = Math.max(at(9, 36), now - pick([20, 70, 200, 900, 2700, 9000]) * 1000)
-      const o = { tf, extended, now, visited, tail: 40 + Math.floor(rnd() * 200) * 10, rtt: 40 + Math.floor(rnd() * 200) }
+      const o = { tf, extended, now, visited, tail: 40 + (rnd() < 0.2 ? 0 : Math.floor(rnd() * 200) * 10), rtt: 40 + Math.floor(rnd() * 200), only: rnd() < 0.5, again: pick([null, 300, 800]) }
       const tell = (f, more) => bad.push(JSON.stringify({ i, ...o, now: hhmm(now / 1000), visited: hhmm(visited / 1000), ...more, ...f }))
       const g = await takenAgain({ ...o, look: (w, key, sym, ms) => {
         const f = faults(w, key, tf)
@@ -326,7 +343,7 @@ describe('E a chart on the live stream before the press', () => {
       const now = at(extended ? 10 + Math.floor(rnd() * 9) : 10 + Math.floor(rnd() * 5), Math.floor(rnd() * 60), pick([Math.floor(rnd() * 60), 57, 58, 59]))
       const visited = Math.max(at(9, 36), now - pick([20, 70, 200, 900, 2700, 9000]) * 1000)
       const ahead = 10 + Math.floor(rnd() * 300) * 10
-      const o = { tf, extended, now, visited, tail: 40 + Math.floor(rnd() * 120) * 10, rtt: 40 + Math.floor(rnd() * 200), ahead, ask: pick(['liveAhead', 'tailAhead']), aheadTail: pick([Infinity, 100, 300, 900]) }
+      const o = { tf, extended, now, visited, tail: 40 + Math.floor(rnd() * 120) * 10, rtt: 40 + Math.floor(rnd() * 200), ahead, ask: pick(['liveAhead', 'tailAhead']), aheadTail: pick([Infinity, 100, 300, 900]), only: rnd() < 0.5, again: pick([null, 300, 800]) }
       const tell = (f, more) => bad.push(JSON.stringify({ i, ...o, now: hhmm(now / 1000), visited: hhmm(visited / 1000), ...more, ...f }))
       const g = await takenAgain({ ...o, look: (w, key, sym, ms) => {
         const f = faults(w, key, tf)
@@ -347,6 +364,54 @@ describe('E a chart on the live stream before the press', () => {
   }, 60_000)
 })
 
+describe('F a roll between the answer and the first frame of the stream', () => {
+  // `sym`, read at 10:03:40, is told 150 ms before 10:05: its tail is answered 50 ms later (10:04 still forming), and its
+  // stream is there 100 ms after the roll, with the newest candle alone
+  const roll = (o) => takenAgain({ tf: '1', visited: at(10, 3, 40), now: at(10, 5, 0) - 1560 - 150, rtt: 250, only: true, ask: 'tailAhead', aheadTail: 50, ...o })
+  const newest = (w, key) => hhmm(w.store.peek(key).developing?.t ?? w.store.peek(key).bars.at(-1).t)
+  const asks = (w, sym) => w.server.calls.filter((c) => c.q.sym === sym).length
+
+  it('F1 (red first) the closed candle is never shown half-formed: the copy is behind, the press asks, and both are whole', async () => {
+    const bad = []
+    let press = null
+    const g = await roll({ ahead: 750, tail: 60, look: (w, key, sym, ms) => {
+      const f = faults(w, key, '1'), shows = w.pf.peekDisplayable(sym, '1')
+      if (f.missing.length || f.wrong.length || (f.lacks.length && shows)) bad.push({ ms, ...f })
+      if (ms === 0) press = { delivering: pool.getStatus(sym, '1').delivering, shows, newest: newest(w, key) }
+    } })
+    expect(bad.slice(0, 2), `${bad.length} times`).toEqual([])
+    expect(press).toEqual({ delivering: true, shows: false, newest: '10:04' })
+    expect(faults(g.w, g.key, '1')).toMatchObject({ missing: [], wrong: [], lacks: [] })
+    expect(newest(g.w, g.key), 'the running candle comes with the answer').toBe('10:05')
+    g.end()
+  })
+
+  it('F2 the stream\'s own final of the candle in between closes the gap with no request: the press finds both', async () => {
+    const bad = []
+    let told = null, press = null
+    const g = await roll({ again: 400, ahead: 750, tail: 60, look: (w, key, sym, ms) => {
+      const f = faults(w, key, '1')
+      if (f.missing.length || f.wrong.length) bad.push({ ms, ...f })
+      if (ms === -600) told = asks(w, sym)
+      if (ms === 0) press = { ...f, shows: w.pf.peekDisplayable(sym, '1'), newest: newest(w, key), src: w.store.peek(key).developing?.src, asked: asks(w, sym) - told }
+    } })
+    expect(bad.slice(0, 2), `${bad.length} times`).toEqual([])
+    expect(press).toMatchObject({ missing: [], wrong: [], lacks: [], shows: true, newest: '10:05', src: 'push', asked: 0 })
+    g.end()
+  })
+
+  it('F3 (red first) a hidden chart the same; shown, what waits lands at once', async () => {
+    const g = await roll({ ahead: 0, tail: 50 })
+    const bad = []
+    for (let i = 0; i < 40; i++) { await tick(10); const f = faults(g.w, g.key, '1'); if (f.missing.length || f.wrong.length) bad.push(f) }
+    expect(pool.getStatus(g.sym, '1').delivering, 'NON-VACUITY: its stream delivers').toBe(true)
+    expect([bad.slice(0, 2), newest(g.w, g.key)]).toEqual([[], '10:04'])
+    g.off.setHidden(false)
+    expect(newest(g.w, g.key)).toBe('10:05')
+    g.end()
+  })
+})
+
 describe('B what waits, and until when', () => {
   const NOW = at(10, 4, 30), CUR = Math.floor(NOW / 60000) * 60
   /** A copy of `sym` read a minute before, on a stream this test sends itself. */
@@ -358,8 +423,9 @@ describe('B what waits, and until when', () => {
     const key = w.key(sym, o.tf ?? '1')
     w.pf.prefetchBars([sym], o.tf ?? '1', { urgent: true }); await w.serve(200)
     expect(w.store.peek(key)?.restSeen).toBe(true)
-    vi.setSystemTime(NOW); await tick(0)
-    const send = (t, bar, final = false, tf = o.tf ?? '1') => stream.emit(sym, tf, { sym, tf, rev: Date.now(), final, t_s: t, bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
+    vi.setSystemTime(o.now ?? NOW); await tick(0)
+    let rev = 0                                                // (the server's clock never gives two frames the same)
+    const send = (t, bar, final = false, tf = o.tf ?? '1') => stream.emit(sym, tf, { sym, tf, rev: rev = Math.max(rev + 1, Date.now()), final, t_s: t, bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
     const last = () => { const s = w.store.peek(key); return s.developing ? { t: s.developing.t, c: s.developing.c } : { t: s.bars.at(-1).t, c: s.bars.at(-1).c, closed: true } }
     return { ...w, stream, sym, key, send, last }
   }
@@ -530,6 +596,282 @@ describe('B what waits, and until when', () => {
     const w = await copy()
     w.store.subscribe(w.key, () => {})
     w.send(CUR, { ...forming(), c: 10.17 })
+    expect(w.last()).toEqual({ t: CUR, c: 10.17 })
+    w.store.dispose?.()
+  })
+
+  const WHOLE = { missing: [], wrong: [], lacks: [] }
+  const breaks = (w) => { for (const s of w.stream.subsOf(`${w.sym}:1`)) s.onReconnect?.(null) }
+
+  it('B13 (red first) a name on the stream ahead: a candle that does not follow its copy waits, and lands right behind the final in between', async () => {
+    const w = await copy()                                     // read at 10:03:40: what traded in the rest of that minute is missing
+    w.store.watchEarly(w.key)
+    w.send(CUR, { ...forming(), c: 10.17 })
+    w.send(CUR, { ...forming(), c: 10.18 })
+    expect(w.last().t).toBe(CUR - 60)
+    w.send(CUR - 120, CLOSED, true)                            // an older one again closes nothing
+    expect(w.last().t).toBe(CUR - 60)
+    w.send(CUR - 60, CLOSED, true)
+    expect(w.last()).toEqual({ t: CUR, c: 10.18 })
+    expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
+    w.send(CUR, { ...forming(), c: 10.19 })
+    expect(w.last()).toEqual({ t: CUR, c: 10.19 })
+    w.store.dispose?.()
+  })
+
+  it('B14 (red first) what follows its copy needs no answer: behind a closed candle, and behind minutes the server says nobody traded in', async () => {
+    for (const [mode, held] of [['closed', CUR - 60], ['thin:3', CUR - 240]]) {
+      const w = await copy({ visited: at(10, 4, 20), modeFor: () => mode })
+      expect(w.last(), mode).toMatchObject({ t: held, closed: true })
+      w.store.watchEarly(w.key)
+      const n = w.server.calls.length
+      w.send(CUR, { ...forming(), c: 10.17 })
+      expect(w.last(), mode).toEqual({ t: CUR, c: 10.17 })
+      expect(w.server.calls.length - n).toBe(0)
+      w.store.dispose?.()
+    }
+  })
+
+  it('B14b (red first) ...but the candle that closed right before the answer may not be in it, nor what came after its proof', async () => {
+    // the server's proof: just past the roll, or inside the minute that closed; and a tail it could not verify
+    for (const [mode, visited] of [['proof:1:1', at(10, 4, 1)], ['proof:1:7', at(10, 4, 7)], ['proof:1:-20', at(10, 4, 5)], ['lag-unverified:61', at(10, 4, 1)]]) {
+      const w = await copy({ visited, modeFor: () => mode })
+      expect(w.last(), mode).toMatchObject({ t: CUR - 120, closed: true })
+      w.store.watchEarly(w.key)
+      w.send(CUR, { ...forming(), c: 10.17 })
+      expect(w.last().t, mode).toBe(CUR - 120)
+      w.send(CUR - 60, CLOSED, true)
+      expect(w.last(), mode).toEqual({ t: CUR, c: 10.17 })
+      expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
+      w.store.dispose?.()
+    }
+  })
+
+  it('B14c (red first) a quiet name, read a candle ago: the rest of that minute is not known, so its next one waits for the answer', async () => {
+    const w = await copy({ visited: at(10, 4, 20), now: at(10, 5, 30), modeFor: () => 'thin:3' })
+    w.store.watchEarly(w.key)
+    w.send(CUR + 60, { ...forming(), c: 10.17 })
+    expect(w.last()).toMatchObject({ t: CUR - 240, closed: true })
+    w.pf.tailAhead(w.sym, '1', { showExtended: false, lane: 'typed' }); await tick(10); await w.answer()
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.17 })
+    w.store.dispose?.()
+  })
+
+  it('B26 (red first) two candles are missing: neither the copy\'s own one told again nor the first of the two lets in what waits behind both', async () => {
+    for (const hold of ['watchEarly', 'watchLive']) {          // a chart not opened yet, a row ahead
+      const w = await copy({ now: at(10, 5, 30), modeFor: () => 'closed' })        // read at 10:03:40: closed through 10:02
+      w.stream.st.live.set(`${w.sym}:1`, at(10, 3, 30))
+      w.store[hold](w.key)
+      const running = (c) => { w.send(CUR + 60, { ...forming(), c }); return [w.last().t, w.store.live.pushLiveSince(w.key)] }
+      expect(running(10.17), hold).toEqual([CUR - 120, null])
+      w.send(CUR - 120, CLOSED, true)
+      expect(running(10.18), hold).toEqual([CUR - 120, null])
+      w.send(CUR - 60, CLOSED, true)
+      expect(running(10.19), hold).toEqual([CUR - 60, null])
+      w.send(CUR, CLOSED, true)
+      expect(running(10.2), hold).toEqual([CUR + 60, at(10, 3, 30)])
+      expect(w.last().c).toBe(10.2)
+      expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
+      w.store.dispose?.()
+    }
+  })
+
+  it('B15 minutes are missing in between, in the session or after it: the candle waits for the answer', async () => {
+    for (const [visited, now, extended] of [[at(10, 2, 10), NOW, false], [at(17, 2, 10), at(17, 4, 30), true]]) {
+      const w = await copy({ visited, now, extended, modeFor: () => 'closed' })
+      const cur = Math.floor(now / 60000) * 60
+      w.store.watchEarly(w.key)
+      w.send(cur, { ...forming(), c: 10.17 })
+      expect(w.last(), String(extended)).toMatchObject({ t: cur - 180, closed: true })
+      w.pf.tailAhead(w.sym, '1', { showExtended: extended, lane: 'typed' }); await tick(10); await w.answer()
+      expect(w.last()).toEqual({ t: cur, c: 10.17 })
+      expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
+      w.store.dispose?.()
+    }
+  })
+
+  it('B16 (red first) while its frames wait the stream vouches for nothing on the copy, whatever it delivers', async () => {
+    const w = await copy()
+    w.stream.st.live.set(`${w.sym}:1`, at(10, 3, 30))          // (another chart's: the pair has been on the stream since then)
+    w.store.watchEarly(w.key)
+    expect(w.store.live.pushLiveSince(w.key)).toBe(at(10, 3, 30))
+    w.send(CUR, { ...forming(), c: 10.17 })
+    expect(w.store.live.pushLiveSince(w.key)).toBe(null)
+    expect(w.pf.peekDisplayable(w.sym, '1'), 'painted without the running candle, the one before it half-formed').toBe(false)
+    w.send(CUR - 60, CLOSED, true)
+    expect(w.store.live.pushLiveSince(w.key)).toBe(at(10, 3, 30))
+    expect(w.pf.peekDisplayable(w.sym, '1')).toBe(true)
+    w.store.dispose?.()
+  })
+
+  it('B17 the chart opens and a candle does not follow: it waits for the chart\'s own answer, ANSWER_FIRST_MS at most', async () => {
+    const open = async (before) => {
+      const w = await copy()
+      w.store.watchEarly(w.key)
+      if (before) w.send(CUR, { ...forming(), c: 10.17 })
+      w.store.subscribe(w.key, () => {})                       // on screen
+      if (!before) w.send(CUR, { ...forming(), c: 10.17 })
+      expect(w.last().t, String(before)).toBe(CUR - 60)
+      return w
+    }
+    for (const before of [true, false]) {
+      const a = await open(before)
+      await tick(10); await a.answer()
+      expect(a.last().t).toBe(CUR)
+      expect(faults(a, a.key, '1')).toMatchObject(WHOLE)
+      a.store.dispose?.()
+      const b = await open(before)
+      await tick(ANSWER_FIRST_MS - 1)
+      expect(b.last().t).toBe(CUR - 60)
+      await tick(1)
+      expect(b.last()).toEqual({ t: CUR, c: 10.17 })
+      b.store.dispose?.()
+    }
+  })
+
+  it('B18 on screen, its answer in: the first candle lands at once whatever is missing, as it always did; hidden, once it is shown', async () => {
+    for (const hidden of [false, true]) {
+      const w = await copy()
+      const off = w.store.subscribe(w.key, () => {}, { hidden })
+      await tick(10); await w.answer()                         // whole, at 10:04
+      vi.setSystemTime(at(10, 5, 1)); await tick(0)
+      w.send(CUR + 60, { ...forming(), c: 10.31 })
+      expect(w.last().t, String(hidden)).toBe(hidden ? CUR : CUR + 60)
+      off.setHidden(false)
+      expect(w.last()).toEqual({ t: CUR + 60, c: 10.31 })
+      w.store.dispose?.()
+    }
+  })
+
+  it('B19 joined, the stream carries a hidden copy through a roll as on screen; after a break it has to join again', async () => {
+    const w = await copy()
+    w.store.subscribe(w.key, () => {}, { hidden: true })
+    await tick(10); await w.answer()
+    w.send(CUR, { ...forming(), c: 10.3 })
+    vi.setSystemTime(at(10, 5, 1)); await tick(0)
+    w.send(CUR + 60, { ...forming(), c: 10.31 })
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.31 })
+    breaks(w)
+    vi.setSystemTime(at(10, 6, 1)); await tick(0)
+    w.send(CUR + 120, { ...forming(), c: 10.32 })
+    expect(w.last().t).toBe(CUR + 60)
+    w.send(CUR + 60, CLOSED, true)
+    expect(w.last()).toEqual({ t: CUR + 120, c: 10.32 })
+    w.store.dispose?.()
+  })
+
+  it('B20 (red first) a row ahead: a candle that does not follow is left out, and the copy is behind; the final or the answer in between, and it goes on', async () => {
+    const w = await copy()
+    const at1 = (h, m, s) => { vi.setSystemTime(at(h, m, s)); return tick(0) }
+    w.stream.st.live.set(`${w.sym}:1`, at(10, 3, 30))
+    w.store.watchLive(w.key)
+    w.send(CUR - 120, CLOSED, true)                            // (an older one again joins nothing)
+    w.send(CUR, { ...forming(), c: 10.17 })
+    expect([w.last().t, w.store.live.pushLiveSince(w.key), w.pf.peekDisplayable(w.sym, '1')]).toEqual([CUR - 60, null, false])
+    w.send(CUR - 60, CLOSED, true)
+    w.send(CUR, { ...forming(), c: 10.18 })
+    expect([w.last(), w.store.live.pushLiveSince(w.key)]).toEqual([{ t: CUR, c: 10.18 }, at(10, 3, 30)])
+    await at1(10, 5, 1)
+    w.send(CUR + 60, { ...forming(), c: 10.19 })               // joined: through a roll as on screen
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.19 })
+    breaks(w); await at1(10, 6, 1)
+    w.send(CUR + 120, { ...forming(), c: 10.2 })
+    expect(w.last().t).toBe(CUR + 60)
+    const off = w.store.subscribe(w.key, () => {}, { hidden: true })   // a chart opens on it: like any other, behind its answer
+    w.send(CUR + 120, { ...forming(), c: 10.21 })
+    expect(w.last().t).toBe(CUR + 60)
+    expect(w.store.live.pushLiveSince(w.key)).toBe(null)
+    await tick(10); await w.answer()
+    expect(w.last().t).toBe(CUR + 120)
+    expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
+    expect(w.store.live.pushLiveSince(w.key), 'what the row had left out is here').toBe(at(10, 3, 30))
+    w.send(CUR + 120, { ...forming(), c: 10.22 })
+    off()
+    expect(w.store.live.pushLiveSince(w.key)).toBe(at(10, 3, 30))
+    await at1(10, 7, 1)                                        // it leaves: the row goes on from where the chart was
+    w.send(CUR + 180, { ...forming(), c: 10.23 })
+    expect(w.last()).toEqual({ t: CUR + 180, c: 10.23 })
+    w.store.dispose?.()
+
+    localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests()
+    const x = await copy()                                     // the switch off: as before
+    x.store.watchLive(x.key)
+    x.send(CUR, { ...forming(), c: 10.17 })
+    expect(x.last()).toEqual({ t: CUR, c: 10.17 })
+    x.store.dispose?.()
+  })
+
+  it('B21 the chart opens, its own answer on its way: a tick of a candle that does not follow is left out', async () => {
+    const w = await copy()
+    w.stream.st.delivering = false
+    w.store.watchEarly(w.key)
+    w.store.subscribe(w.key, () => {})
+    w.prices.set(w.sym, 10.4, { trade_ts: NOW })
+    expect(w.last().t).toBe(CUR - 60)
+    await tick(10); await w.answer()
+    expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
+    w.prices.set(w.sym, 10.41, { trade_ts: Date.now() })
+    expect(w.last()).toEqual({ t: CUR, c: 10.41 })
+    w.store.dispose?.()
+  })
+
+  it('B22 a candle a price tick closed as it stood is not complete: the stream\'s next one waits for its final', async () => {
+    const w = await copy()
+    w.stream.st.delivering = false
+    w.store.subscribe(w.key, () => {}, { hidden: true })
+    await tick(10); await w.answer()                           // 10:04 so far
+    vi.setSystemTime(at(10, 5, 1)); await tick(0)
+    w.prices.set(w.sym, 10.3, { trade_ts: Date.now() })        // the stream is quiet: a tick closes 10:04 as it stood, and opens 10:05
+    w.stream.st.delivering = true
+    w.send(CUR + 60, { ...forming(), c: 10.31 })
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.3 })
+    w.send(CUR, CLOSED, true)
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.31 })
+    expect(faults(w, w.key, '1')).toMatchObject(WHOLE)
+    w.store.dispose?.()
+  })
+
+  it('B23 a row ahead the stream keeps current, then its name is told: it goes on through a roll, and joins again after a break', async () => {
+    const w = await copy()
+    w.store.watchLive(w.key)
+    w.send(CUR - 60, CLOSED, true); w.send(CUR, { ...forming(), c: 10.17 })
+    w.store.watchEarly(w.key)
+    vi.setSystemTime(at(10, 5, 1)); await tick(0)
+    w.send(CUR + 60, { ...forming(), c: 10.18 })
+    expect(w.last()).toEqual({ t: CUR + 60, c: 10.18 })
+    breaks(w)
+    vi.setSystemTime(at(10, 6, 1)); await tick(0)
+    w.send(CUR + 120, { ...forming(), c: 10.19 })
+    expect(w.last().t).toBe(CUR + 60)
+    w.store.dispose?.()
+  })
+
+  it('B25 (red first) a row ahead whose copy is not there yet: a candle alone is no chart; with the copy it goes on', async () => {
+    const w = await copy(), other = name(), key = w.pf.keyFor(other, '1', { showExtended: false })
+    const send = (c, t = CUR) => w.stream.emit(other, '1', { sym: other, tf: '1', rev: Date.now(), final: false, t_s: t, bar: { t: t * 1000, ...forming(), c } })
+    w.store.watchLive(key)
+    send(10.17)
+    expect(w.store.peek(key)?.developing ?? null).toBe(null)
+    w.pf.prefetchBars([other], '1', { urgent: true }); await w.serve(200)
+    send(10.18)
+    expect(w.store.peek(key).developing).toMatchObject({ t: CUR, c: 10.18 })
+    expect(faults(w, key, '1')).toMatchObject(WHOLE)
+    vi.setSystemTime(at(10, 5, 1)); await tick(0)
+    send(10.19, CUR + 60)                                      // the answer brought it up: the stream carries it from there
+    expect(w.store.peek(key).developing).toMatchObject({ t: CUR + 60, c: 10.19 })
+    w.store.dispose?.()
+  })
+
+  it('B24 a press on a name whose candle waits: ANSWER_FIRST_MS from the press, whatever the network does', async () => {
+    const w = await copy()
+    w.store.watchEarly(w.key)
+    w.send(CUR, { ...forming(), c: 10.17 })
+    await tick(2 * ANSWER_FIRST_MS)
+    expect(w.last().t).toBe(CUR - 60)
+    w.pf.prepareForDisplay(w.sym, '1', {}).catch(() => {})
+    await tick(ANSWER_FIRST_MS - 1)
+    expect(w.last().t).toBe(CUR - 60)
+    await tick(1)
     expect(w.last()).toEqual({ t: CUR, c: 10.17 })
     w.store.dispose?.()
   })

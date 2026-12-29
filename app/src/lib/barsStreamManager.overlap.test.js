@@ -24,6 +24,7 @@
 //   E6  on a connection others ride too, letting go is a change like any other
 //   E7  HTTP/1: no connection of its own; E8 the kill switch closes it; E9 a pair already on the stream costs nothing
 //   E10 a 60m chart in extended hours beside a 5m one: its own session's connection; E11 never in a press's own frame
+//   E12 (red first) let go while a row ahead holds the pair too: its own connection closes
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_WINDOW_MS } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
@@ -204,6 +205,14 @@ describe('the old connection goes on until the new one delivers', () => {
     expect(bars.getStatus('SPY', '5').delivering).toBe(false)  // (the new one has not opened: nobody vouches)
   })
 
+  it('O8b ...its pairs are where a regroup always left them: the new one\'s first frame, in the same candle, keeps them unbroken', () => {
+    const { spy, main, next } = regrouped()
+    const since = bars.getStatus('SPY', '5').liveSince
+    main._error(); tick(50)
+    next._open(); next._bar('SPY', '5', T, 3); tick(20)
+    expect([bars.getStatus('SPY', '5').liveSince, spy.gaps, spy.got]).toEqual([since, [], [3]])
+  })
+
   it('O9 control: a browser on HTTP/1 closes the old one with the regroup, as before', () => {
     vi.spyOn(performance, 'getEntriesByType').mockImplementation((type) => (type === 'navigation' ? [{ nextHopProtocol: 'http/1.1' }] : []))
     const { main } = settled()
@@ -277,6 +286,15 @@ describe('the chart about to open is asked for before the press', () => {
     expect(MockES.all.slice(n).map((e) => [pairs(e), e.at - t0])).toEqual([[['TSLA:5', 'TSLA:60'], 0]])
     tick(4000)
     expect(live()).toEqual([main, MockES.all[n]])
+  })
+
+  it('E1b once it is asked the pool is at rest: no regroup is due, and no timer runs for one', () => {
+    settled(); tick(QUIET)
+    const timers = vi.getTimerCount()
+    early('TSLA', '5'); tick(0)
+    MockES.all.at(-1)._open()
+    tick(QUIET * 2)
+    expect(vi.getTimerCount()).toBe(timers)
   })
 
   it('E2 (red first) the press finds it, and the regroup that comes with the quiet misses no frame of it', () => {
@@ -357,6 +375,42 @@ describe('the chart about to open is asked for before the press', () => {
     expect(pairs(next)).toEqual(['AMD:5', 'SPY:5'])
     next._open(); next._bar('AMD', '5', T, 31); next._bar('SPY', '5', T, 2)
     expect(live()).toEqual([next])
+  })
+
+  it('E6b ...and where the page has regrouped since, the connection it shared goes', () => {
+    settled()
+    chart('AMD', '5'); const typed = early('TSLA', '5'); tick(0)
+    const both = MockES.all.at(-1)
+    both._open(); both._bar('AMD', '5', T, 30)
+    tick(QUIET + 1)
+    const next = MockES.all.at(-1)
+    expect(pairs(next)).toEqual(['AMD:5', 'SPY:5'])
+    next._open(); next._bar('AMD', '5', T, 31); next._bar('SPY', '5', T, 2)
+    expect(live(), 'it still carries the name being typed').toEqual([both, next])
+    typed.off(); tick(QUIET + 1)
+    expect(live()).toEqual([next])
+  })
+
+  it('E12 (red first) let go while a row ahead holds the pair too: its own connection closes, the row\'s stays', () => {
+    settled()
+    chart('AAPL', '5', { shown: true })                        // a switch, and the row after it
+    const row = bars.subscribe('NEXT', '5', { ahead: true, onBar: () => {} })
+    tick(REBUILD_GATHER_MS)
+    const small = carrying('AAPL:5')[0]
+    small._open(); small._bar('AAPL', '5', T, 5)
+    tick(150)
+    const hover = early('NEXT', '5'); tick(1)                  // the pointer rests on that very row, ahead of the regroup
+    const own = carrying('NEXT:5')[0]
+    own._open(); own._bar('NEXT', '5', T, 7)
+    tick(QUIET + 50)
+    const page = MockES.all.at(-1)
+    expect(pairs(page)).toEqual(['AAPL:5', 'NEXT:5', 'SPY:5'])
+    page._open(); for (const s of ['SPY', 'AAPL', 'NEXT']) page._bar(s, '5', T, 8)
+    tick(bars.RETIRE_MS + 100)
+    expect(live(), 'NON-VACUITY: the early ask keeps its own').toEqual([own, page])
+    hover.off(); tick(QUIET + 1)
+    expect(live()).toEqual([page])
+    row()
   })
 
   it('E7 a browser on HTTP/1: no connection of its own; its pair rides the next regroup', () => {

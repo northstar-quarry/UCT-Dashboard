@@ -2443,6 +2443,7 @@ export function createPrefetch(o = {}) {
    */
   function tailAhead(sym, tf, { showExtended, viewWindow = null, lane = null, priority = 'visible', signal = null } = {}, once = null, press = false) {
     if (!sym || !tf || viewWindow) return Promise.resolve(false)
+    if (lane === 'guess' && !S().live?.earlyOn?.()) return Promise.resolve(false)   // (its switch off: nothing asked for a guess, as before it)
     if (lane) liveAhead(sym, tf, { showExtended, lane })
     const T = String(sym).trim().toUpperCase()
     // a newer name on this lane: the older names' tails are no longer wanted
@@ -4045,7 +4046,8 @@ export function createPrefetch(o = {}) {
       // ⭐ (2026-12-14) ...and, while a session runs, the switch's own tail of a copy behind the clock (tailAhead), once the
       // warm has settled: a held copy (the warm asks nothing for it) or one the warm read and its legacy rule let paint (one
       // bucket short) is asked now, not at the click. Nothing for a copy that paints, off hours, or a D/W/M key.
-      const tailAfter = (w) => { Promise.resolve(w).then(() => tailAhead(sym, tf, { lane: 'hover', priority: 'urgent' })).catch(() => {}) }
+      // (2026-12-29) ...and the pointer is still on it: a cold row's late answer took the lane back from the row it is on now
+      const tailAfter = (w) => { Promise.resolve(w).then(() => { if (intentSym === T) return tailAhead(sym, tf, { lane: 'hover', priority: 'urgent' }) }).catch(() => {}) }
       if (depthOnly) { tailAfter(held ? null : Promise.resolve(prefetch([key], { priority: 'urgent' })).catch(() => {})); return }
       // (2026-12-04) ...and where it does, the pieces that view draws (`_frameBars`, the switch's own bound), not the
       // whole depth: the prime was every piece back to 20,000 bars, pinned for the page, for each row the pointer crossed

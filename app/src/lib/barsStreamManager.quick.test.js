@@ -217,6 +217,16 @@ describe("a chart's own pair, at once", () => {
     expect(live().map((e) => pairs(e).sort())).toEqual([pairs(main), ['TSLA:5', 'TSLA:60']])
   })
 
+  it('Q6c so does the page\'s own, once nobody holds a pair of it: the chart on screen needs no regroup', () => {
+    const { off, main } = settled()
+    chart('A', '5', { shown: true }); off(); tick(REBUILD_GATHER_MS + 50)
+    chart('B', '5', { shown: true }); tick(REBUILD_GATHER_MS + 50)
+    expect(live().map(pairs)).toEqual([['SPY:5'], ['A:5'], ['B:5']])
+    chart('C', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    expect(main.closed).toBe(true)
+    expect(live().map(pairs)).toEqual([['A:5'], ['B:5'], ['C:5']])
+  })
+
   it('Q6b (red first) back to the chart before: its connection is still there, and nothing is asked', () => {
     settled()
     chart('TSLA', '5', { shown: true })(); chart('TSLA', '5', { shown: true })
