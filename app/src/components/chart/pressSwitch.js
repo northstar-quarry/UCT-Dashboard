@@ -22,6 +22,9 @@
 //   THE SAME PICTURE FROM OTHER ROWS   localStorage 'uct.press.samePicture'   build VITE_PRESS_SAME_PICTURE
 //     A hidden layer whose rows differ from the store's only in rows its regular-hours view never draws swaps
 //     (chart/samePicture, asked by doubleBuffer flipDecision). Under the server's chart-speed kill (lib/chartSpeed).
+//   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
+//     On a board of up to three linked charts, the long frame that drew a hovered row's hidden charts no longer holds the
+//     server's answer for them back past the click (chart/pressBoard `noteRowDrawn`). Under the same kill.
 //
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
@@ -130,3 +133,23 @@ export function pressSamePictureOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressSamePictureForTests(v) { _samePicture = v === null || v === undefined ? null : !!v }
+
+export const PRESS_OWN_DRAW_KEY = 'uct.press.ownDraw'
+
+let _buildOwnDraw
+try { _buildOwnDraw = import.meta.env.VITE_PRESS_OWN_DRAW } catch { _buildOwnDraw = undefined }
+
+function _storedOwnDraw() {
+  try { return globalThis.localStorage?.getItem(PRESS_OWN_DRAW_KEY) ?? null } catch { return null }
+}
+
+let _ownDraw = null
+/** Is the long frame that drew a small board's hidden charts for a hovered row left out of the busy-page rule, for the
+ *  answer those charts wait for (chart/pressBoard)? Never under the server's kill, as above. */
+export function pressOwnDrawOn() {
+  if (chartSpeedKilled()) return false
+  if (_ownDraw === null) _ownDraw = resolvePressSwitch({ stored: _storedOwnDraw(), buildConst: _buildOwnDraw })
+  return _ownDraw
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressOwnDrawForTests(v) { _ownDraw = v === null || v === undefined ? null : !!v }
