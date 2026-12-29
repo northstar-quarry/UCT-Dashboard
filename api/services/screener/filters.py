@@ -1656,6 +1656,13 @@ CATEGORIES = [
 ]
 
 
+def field(key):
+    """What a rule is called, whether its number is a column of the snapshot (`FILTERS`) or worked out from the ready-made lists
+    as they are now (`on_lists`). None for anything else."""
+    from api.services.screener import on_lists  # noqa: PLC0415 - lazy: it reads the lists, which read this module
+    return on_lists.FIELD if key == on_lists.KEY else FILTERS.get(key)
+
+
 def column_for(key):
     f = FILTERS.get(key)
     return f["column"] if f else None
@@ -1691,9 +1698,9 @@ def wording(spec) -> list[dict]:
     rules = spec.get("filters") if isinstance(spec.get("filters"), list) else []
     named = [f.get(k) for f in rules if isinstance(f, dict) for k in ("key", "other")]
     named.append(spec["sort"].get("key") if isinstance(spec.get("sort"), dict) else None)
-    keys = [k for k in dict.fromkeys(k for k in named if isinstance(k, str)) if k in FILTERS]
+    keys = [k for k in dict.fromkeys(k for k in named if isinstance(k, str)) if field(k)]
     dark = rs_dark_keys() if keys else frozenset()
-    return [{"key": k, **{part: FILTERS[k][part] for part in ("label", "type", "unit", "presets")}} for k in keys if k not in dark]
+    return [{"key": k, **{part: field(k)[part] for part in ("label", "type", "unit", "presets")}} for k in keys if k not in dark]
 
 
 #: Enum filters whose column is a DELIMITER-WRAPPED token list (`,hammer,bullish-engulfing,`), so `in` / `not_in` cannot be a
@@ -1790,7 +1797,7 @@ def comparable_keys():
 
 
 def is_valid_op(key, op):
-    f = FILTERS.get(key)
+    f = field(key)
     if not f:
         return False
     return op in _VALID_OPS.get(f["type"], set())
@@ -2447,6 +2454,7 @@ def meta(user_id=None, user=None) -> dict:
     picker_hidden = picker_hidden_keys()
     out_filters = [{**f, "picker_hidden": True} if f["key"] in picker_hidden else f
                    for f in out_filters]
+    out_filters.append(dict(field("on_lists")))
     categories = CATEGORIES
     if not any(f.get("category") == "relative_strength" for f in out_filters):
         categories = [c for c in CATEGORIES if c["key"] != "relative_strength"]

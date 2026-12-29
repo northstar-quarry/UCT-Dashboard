@@ -123,11 +123,13 @@ test('a distance from a line and the weekly rules read as a trader says them, an
   expect(says('pct_vs_sma200', { op: 'lt', max: 0 })).toBe('Below the 200-day avg')
   expect(says('weeks_up', { op: 'gte', min: 1 })).toBe('Closed up last week')
   expect(says('weeks_up', { op: 'gte', min: 3 })).toBe('Closed up 3+ weeks in a row')
+  expect(says('on_lists', { op: 'gte', min: 4 })).toBe('On 4 or more ready-made lists')
+  expect(says('on_lists', { op: 'gte', min: 1 })).toBe('On a ready-made list')
   expect(says('weekly_vol_ratio', { op: 'gte', min: 1.5 })).toBe('Weekly volume 1.5×+ its 10-week average')
   expect(says('weekly_close_pos', { op: 'gte', min: 70 })).toBe("Closed in the top 30% of the week's range")
   // A rule the sentences do not fit is said by its chip, never by a sentence that means something else.
   for (const [k, spec] of [['pct_vs_40wk', { op: 'gt', min: 5 }], ['pct_vs_10wk', { op: 'between', min: 1, max: 2 }], ['pct_vs_10wk', { op: 'lte', max: 5 }],
-    ['weeks_up', { op: 'lte', max: 1 }], ['weeks_up', { op: 'gte', min: 0 }], ['weekly_close_pos', { op: 'gte', min: 100 }], ['weekly_close_pos', { op: 'between', min: 70, max: 90 }], ['rs_rank', { op: 'gte', min: 80 }]]) {
+    ['weeks_up', { op: 'lte', max: 1 }], ['weeks_up', { op: 'gte', min: 0 }], ['on_lists', { op: 'lte', max: 2 }], ['on_lists', { op: 'gte', min: 0 }], ['weekly_close_pos', { op: 'gte', min: 100 }], ['weekly_close_pos', { op: 'between', min: 70, max: 90 }], ['rs_rank', { op: 'gte', min: 80 }]]) {
     expect(wholeWords(k, spec), `${k} ${JSON.stringify(spec)}`).toBeNull()
   }
   expect(says('pct_vs_40wk', { op: 'gt', min: 5 })).toContain('vs 40-week line')

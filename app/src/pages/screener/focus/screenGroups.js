@@ -17,6 +17,7 @@ const BY_LABEL = Object.fromEntries(GROUPS.map(g => [g.label.toLowerCase(), g.ke
 // Phase-1 fallback until starters() carries `group` (Task 13). Ids read from starters().
 export const FALLBACK_GROUP = {
   starter_uct_50: 'momentum',
+  starter_on_several_lists: 'momentum',
   starter_momentum_leaders: 'momentum',
   starter_pullback_20ema: 'momentum',
   starter_power_play: 'momentum',
