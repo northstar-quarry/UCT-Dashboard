@@ -118,6 +118,18 @@ def passes() -> list[dict]:
     return out
 
 
+def live_passes() -> list[dict]:
+    """(2026-12-29) HOW SOON IS THE CURRENT CANDLE THERE after a switch, on the intraday boards: typed Enters with the live bar
+    stream logged (rig.mjs --stream-log, read by live_after_switch.mjs). In market hours only; liquid names through the
+    workflow's `tickers`. OPT-IN: they run only when the select names "LIVE"."""
+    return [{"name": f"LIVE-{k}-typed", "args": [f"--board={BOARDS_DIR}/{dict(BOARDS)[k]}.json", "--pattern=typed", "--dwell=2500", "--stream-log=1", *J, *FC],
+             "list": 3, "typed": 12, "kind": "typed", "board": k, "zoom": "live"} for k in ("m5h1", "m1")]
+
+
+#: the rows on the watchlist of a LIVE pass that was given its tickers (it types those; the list only fills the board)
+LIVE_LIST = ["KO", "PEP", "WMT"]
+
+
 #: the interaction passes (name, rig args, list tickers, typed tickers, long): ACT- names never match a ^COV- select
 ACT_PASSES = [
     ("pan-D", ["--tf=D", "--pattern=pan", "--act-n=8", "--act-syms=2"], 13, 0, False),
@@ -288,7 +300,7 @@ def lanes(sel: list[dict], isolate: str, accounts: int, per_account: int = PER_A
 
 
 def build(args, led: dict) -> tuple[dict, dict]:
-    allp = passes()
+    allp = passes() + (live_passes() if "LIVE" in args.select else [])
     # (2026-11-28) the interaction passes (ACT-*) run only when the select names them: the default '.*' sweep stays the
     # 45 switch passes it was (its tickers, its wall time), and '^ACT-' (or any regex holding "ACT") runs the new ones
     sel = [p for p in allp if re.search(args.select, p["name"]) and (not p["name"].startswith("ACT-") or "ACT" in args.select)
@@ -306,6 +318,9 @@ def build(args, led: dict) -> tuple[dict, dict]:
         if bad or len(fixed) > 60:
             raise SystemExit(f"REFUSED: --fixed-tickers takes up to 60 symbols (A-Z, digits, '.', '-'), not {bad or len(fixed)}")
         picks = {p["name"]: {"list": list(fixed), "typed": [], "reused": list(fixed), "fixed": True} for p in sel}
+        for p in sel:
+            if p["name"].startswith("LIVE-"):   # a LIVE pass TYPES the names it is given
+                picks[p["name"]].update(list=list(LIVE_LIST), typed=[t for t in fixed if t not in LIVE_LIST])
         at = L.now()
         for p in sel:
             led.setdefault("runs", []).append({"id": f"cloud/{args.sweep_id}/{p['name']}", "at": at, "source": "cloud", "tickers": list(fixed), "reused": list(fixed)})

@@ -31,6 +31,7 @@ import { readFileSync, writeFileSync as writeFileSyncRaw, openSync, writeSync, c
 import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
 import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS } from './interactions.mjs'
+import { STREAM_LOG_JS } from './live_after_switch.mjs'
 import { settleAfterSamplerStart } from './samplerSettle.mjs'
 
 // ── THE SCRUB: every line printed and every file written passes through it ─────────────────────────────────────────
@@ -126,6 +127,7 @@ const HEAP_SAMPLE_N = Number(arg('heap-sample-flips', '0'))
 // close and of close x 1.01), the shown canvas's rect; and the watchlist's selected row (offsetTop, top, scrollTop).
 // Any change AFTER the first frame that shows the new symbol is flagged with its frame and size. Frames -> <out>.jump.json
 const JUMP_MS = Number(arg('jump-probe', '0'))
+const STREAM_LOG = arg('stream-log', '') === '1'   // live_after_switch.mjs reads what it records
 // --screencast=i,j: PNG frames (Page.startScreencast) for those presses, into <out>.cast<i>/
 // --fresh-tickers=N / --typed-fresh=K (owner rule 2026-11-27: "The 50 test tickers need to change each test and have
 // to be different for every test"): N tickers for a fresh temporary watchlist on the bench account (made for this run,
@@ -1049,6 +1051,9 @@ try {
   if (arg('ladder-trace', '') === '1') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__uctLadderTrace = []; window.__uctGroupSymLog = []' })
   if (UPDOWN === 'open' || UPDOWN === 'reopen') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: OPEN_PROBE_JS })
   if (UPDOWN === 'live') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_HOOK_JS })
+  // --stream-log=1 (2026-12-29, a member: the current candle and price come a moment late after every switch): the live bar
+  // stream around each press. When the page opened and closed each connection, the pairs it asked for, every bar it was sent.
+  if (STREAM_LOG) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: STREAM_LOG_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
   if (PIXELS) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8') })
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./phase-hooks.js', import.meta.url), 'utf8') })   // (cold-arch) per-request phases
@@ -1567,7 +1572,7 @@ try {
         got.phase = await run(PHASE_JS)
         out.flips.push({ i, dir: 'typed', sym: target, before: before.sig, before2: before.sig2, ...got, ...(ttraceAlign != null ? { traceAlign: ttraceAlign } : {}), ...(tprofAlign != null ? { profAlign: tprofAlign } : {}) })
         { const fl = out.flips[out.flips.length - 1]; fl.typing = { human: HUMAN_TYPE, charGaps, enterGapMs }; fl.warm = await run(`(()=>{const s=${JSON.stringify(target)};const k=window.__flip.keys[0]||0;const enc=encodeURIComponent(s);const hits=performance.getEntriesByType('resource').filter((e)=>e.name.indexOf('/api/')>=0&&(e.name.indexOf('/'+enc+'?')>=0||e.name.indexOf('/'+enc+'/')>=0||e.name.indexOf('s-'+enc+'/')>=0||e.name.indexOf('s-'+enc+'.')>=0||e.name.indexOf('='+enc+'&')>=0||e.name.indexOf('='+enc+',')>=0||e.name.slice(-enc.length-1)==='='+enc));const before=hits.filter((e)=>e.startTime<k);const done=before.filter((e)=>e.responseEnd<=k);return {state:done.length?'warm':(before.length?'in-flight':'cold'),before:before.length,doneBefore:done.length,after:hits.length-before.length,firstBeforeMs:before.length?Math.round(Math.min(...before.map((e)=>e.startTime))-k):null,urls:hits.slice(0,6).map((e)=>e.name.replace(location.origin,'').slice(0,80))}})()`); save() }
-        if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,autoscale:J.as||[],db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; if (jf.autoscale && jf.autoscale.length) fl.jump.autoscale = jf.autoscale; jumpRaw.push({ i: fl.i, dir: fl.dir, sym: fl.sym, key: fl.key, frames: jf.frames }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)); save() }; await castStop()
+        if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,autoscale:J.as||[],db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; if (jf.autoscale && jf.autoscale.length) fl.jump.autoscale = jf.autoscale; jumpRaw.push({ i: fl.i, dir: fl.dir, sym: fl.sym, key: fl.key, frames: jf.frames, ...(STREAM_LOG ? { stream: await run('window.__streamLog?window.__streamLog.splice(0):null') } : {}) }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)); save() }; await castStop()
         if (FOCUS_CHECK) { const fl = out.flips[out.flips.length - 1]; const f0 = await run(`(()=>{const a=document.activeElement;const W=document.querySelector('[data-widget-id="flip-chart"]');const hl=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((e)=>!__inHidden(e)):null;return {inFront:!!(a&&a.closest&&a.closest('[data-db-layer="front"]')),inWidget:!!(a&&W&&W.contains(a)),tag:a?a.tagName:null,sym:hl?hl.textContent.trim():null}})()`); await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }); await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 }); await sleep(1200); const f1 = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const hl=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((e)=>!__inHidden(e)):null;return {sym:hl?hl.textContent.trim():null}})()`); fl.focus = { ...f0, symAfterArrow: f1.sym, arrowMoved: !!(f1.sym && f0.sym && f1.sym !== f0.sym), pass: !!(f0.inFront && f1.sym && f0.sym && f1.sym !== f0.sym) }; console.log(`focus after typed ${fl.sym}: ${JSON.stringify(fl.focus)}`); save() }
       } else {
         // point at a row JUMP below the selection (wrapping), wait like a member, click it
