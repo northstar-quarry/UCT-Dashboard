@@ -50,7 +50,7 @@ import { createNoteViaApi } from '../../lib/noteCreation'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import { NOTEBOOK_DOORS, onNotebookDoor } from '../../lib/notebookDoors'
 import { TOUR_REVEAL_EVENT } from './onboarding/tourAnchorVisibility'
-import InAppLink from '../InAppLink'
+import InAppLink from '../../../../components/InAppLink'
 import { isoDayText } from './captureStamp'
 import styles from './FingerprintPanel.module.css'
 

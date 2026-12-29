@@ -10,30 +10,11 @@
 .trigger:hover {
   color: var(--ut-green-bright);
 }
-.popup {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 100;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  white-space: nowrap;
-}
-.popupChart {
-  display: block;
-  width: 280px;
-  height: auto;
-  border-radius: var(--radius-sm);
-}
 .overlay {
   position: fixed;
   inset: 0;
   /* ⚡ (2026-11-30) a solid scrim, no backdrop-filter: a blur over the live board re-filters the whole viewport on every chart tick (the smoothness sweep: every frame ~65 ms while this was open). Alpha raised a step to keep the dim. */
-  background: rgba(0, 0, 0, 0.8);
+  background: var(--set-scrim);
   /* Above the floating video host (GlobalVideoLayer.module.css `.host`,
      z-index: 8500) — opened from a Desk recording, the chart must render
      over the player, not under it. Video keeps playing underneath;
@@ -45,7 +26,7 @@
 }
 .modal {
   background: var(--bg-surface);
-  border: 1px solid var(--border-accent);
+  border: 1px solid var(--set-outline);
   border-radius: var(--radius-xl);
   padding: 16px;
   /* Contained card (owner preference): large and chart-forward but clearly
@@ -54,7 +35,7 @@
   max-width: 85vw;
   max-height: min(1150px, 88vh);
   overflow-y: auto;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7);
+  box-shadow: var(--set-shadow-window);
 }
 .modalHeader {
   display: flex;
@@ -64,41 +45,38 @@
   margin-bottom: 12px;
 }
 .modalHeaderLeft { display: flex; align-items: center; min-width: 0; }
-.modalHeaderRight { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.modalHeaderRight { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 
-/* "Switch ticker…" search box (top-right of the header) — a real text input:
-   type a symbol, Enter opens that chart. Gold-outlined, brightens on focus. */
-.switchWrap { position: relative; }
+/* "Switch ticker…" search box (top-right of the header) — a real text input: type a symbol, Enter opens that chart. */
+.switchWrap { position: relative; margin-right: 6px; }
 .switchInput {
   width: 148px;
-  border: 1px solid color-mix(in srgb, var(--ut-gold) 33%, transparent);
-  border-radius: var(--radius-md);
-  padding: 6px 11px;
+  border: 1px solid var(--field-edge);
+  border-radius: 7px;
+  padding: 5px 10px;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
-  letter-spacing: 0.3px;
-  color: var(--ut-cream);
-  background: transparent;
-  outline: none;
-  transition: border-color 0.15s;
+  color: var(--set-bright);
+  background: var(--set-well);
 }
-.switchInput::placeholder { color: var(--text-muted); }
-.switchInput:focus { border-color: var(--ut-gold); }
-/* Predictive matches, dropped inline beneath the input (no portal). */
+.switchInput::placeholder { color: var(--set-faint); }
+.switchInput:focus { outline: 2px solid var(--set-ring); outline-offset: -1px; }
+/* Predictive matches, dropped inline beneath the input (no portal). In the page's own colours: on the always-dark menu ground
+   its words were the page's, dark on dark in every light theme. */
 .switchMenu {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  width: 240px;
+  width: 280px;
   max-height: 320px;
   overflow-y: auto;
-  background: var(--menu-bg);
-  border: 1px solid var(--menu-border);
-  border-radius: var(--radius-lg);
-  padding: 4px;
+  background: var(--set-raised);
+  border: 1px solid var(--set-outline);
+  border-radius: 10px;
+  padding: 5px;
   z-index: 1000;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--set-shadow);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -106,49 +84,45 @@
 .switchOpt {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   text-align: left;
   background: none;
   border: none;
-  padding: 7px 9px;
-  border-radius: 5px;
+  padding: 6px 10px;
+  border-radius: 6px;
   cursor: pointer;
 }
-.switchOpt:hover, .switchOptActive { background: color-mix(in srgb, var(--text-heading) 7%, transparent); }
+.switchOpt:hover, .switchOptActive { background: var(--set-soft-hi); }
 .switchOptSym {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--set-bright);
   flex-shrink: 0;
 }
 .switchOptName {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 12px;
+  color: var(--set-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .modalSym {
-  font-family: var(--font-mono);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
-  color: var(--ut-cream);
-  letter-spacing: 2px;
+  color: var(--set-bright);
 }
 .modalPrice {
-  font-family: var(--font-mono);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--ut-cream);
+  font-variant-numeric: tabular-nums;
+  color: var(--set-bright);
   margin-left: 12px;
 }
 .modalChange {
-  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   margin-left: 8px;
   margin-right: auto;
 }
@@ -162,85 +136,48 @@
 .modalChangeDown {
   color: var(--danger-ink);
 }
-/* ── Close button (icon-only, square; red-tinted hover = the close affordance) ── */
-.closeBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 5px 6px;
-  transition: all 0.15s;
-  opacity: 0.6;
-}
-.closeBtn:hover {
-  opacity: 1;
-  color: var(--danger-ink);
-  border-color: color-mix(in srgb, var(--loss) 40%, transparent);
-  background: color-mix(in srgb, var(--loss) 10%, transparent);
-}
-/* ── Research / Ask AI buttons (icon-only, square; same chrome as Flag/Close) ── */
-.actionBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--text-muted);
-  padding: 5px 6px;
-  cursor: pointer;
-  transition: all 0.15s;
-  opacity: 0.6;
-}
-.actionBtn:hover { opacity: 1; color: var(--ut-gold); border-color: color-mix(in srgb, var(--ut-gold) 40%, transparent); background: var(--bg-hover); }
-/* ── Compare entry (closes the Compare dead end) — same SymbolSearch "+ Compare"
-   picker as /research's header, just sized to sit among the icon-only actions. ── */
-.compareEntry { font-size: 11px; display: flex; align-items: center; }
-/* ── Flag button (icon-only, square; gold when flagged) ── */
+/* ── The header's buttons (icon-only): quiet until pointed at. Faded by opacity they were 2.5:1 in the light themes. ── */
+.closeBtn,
+.actionBtn,
 .flagBtn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
   background: none;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--text-muted);
-  padding: 5px 6px;
+  color: var(--set-rest);
   cursor: pointer;
-  transition: all 0.15s;
-  opacity: 0.6;
+  transition: color 0.15s, background 0.15s;
 }
-.flagBtn:hover { opacity: 1; background: var(--bg-hover); }
-.flagBtnActive {
-  color: var(--ut-gold);
-  border-color: color-mix(in srgb, var(--ut-gold) 40%, transparent);
-  background: color-mix(in srgb, var(--ut-gold) 10%, transparent);
-  opacity: 1;
-}
+.closeBtn:hover,
+.actionBtn:hover,
+.flagBtn:hover { color: var(--set-bright); background: var(--set-soft); }
+.actionBtn:disabled { color: var(--set-faint); background: none; cursor: default; }
+/* A flagged stock: the flag itself is gold (its icon), the button stays as quiet as the others. */
+.flagBtnActive { color: var(--ut-gold); }
+/* ── Compare entry (closes the Compare dead end) — same SymbolSearch "+ Compare"
+   picker as /research's header, sized and coloured like the icons it stands among. ── */
+.compareEntry { display: flex; align-items: center; }
+.compareEntry button { height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12.5px; font-weight: 500; letter-spacing: 0; color: var(--set-rest); }
+.compareEntry button:hover { opacity: 1; color: var(--set-bright); background: var(--set-soft); }
+.compareEntry button svg { opacity: 1; }
 
 /* ── Flag toast ── */
 .flagToast {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  padding: 3px 10px;
-  border-radius: var(--radius-sm);
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--set-text);
+  background: var(--set-soft);
+  white-space: nowrap;
   animation: flagFade 1.5s ease-in-out forwards;
-}
-.flagToastAdded {
-  color: var(--ut-gold);
-  background: color-mix(in srgb, var(--ut-gold) 15%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ut-gold) 35%, transparent);
-}
-.flagToastRemoved {
-  color: var(--text-muted);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
 }
 @keyframes flagFade {
   0%   { opacity: 0; transform: translateY(-3px); }
@@ -263,14 +200,13 @@
 .captureStatusBadge {
   display: inline-flex;
   align-items: center;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  padding: 3px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--set-text);
+  background: var(--set-soft);
   animation: captureToastIn 0.2s ease-out forwards;
 }
 @keyframes captureToastIn {
@@ -278,166 +214,50 @@
   100% { opacity: 1; transform: translateY(0); }
 }
 
-/* Chart modal tabs */
-.modalTabs {
-  display: flex;
-  gap: 6px;
-  padding: 12px 16px 0;
-}
-.modalTab {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  padding: 4px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-}
-.modalTab:hover { color: var(--text-bright); border-color: var(--border-accent); }
-.modalTabActive { color: var(--ut-green-bright) !important; border-color: var(--ut-green-bright) !important; }
-
-/* Chart | Fundamentals mode toggle */
+/* Chart | About | Fundamentals | The Street: the open one is bright, the others wait (one left edge with the symbol over them) */
 .modalModeRow {
   display: flex;
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 12px 16px 0;
 }
-.modalModeRow .modalTabs { padding: 0; }
 .modalModeToggle {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  background: var(--bg-elevated);
+  gap: 18px;
 }
 .modalModeBtn {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  padding: 5px 14px;
+  padding: 4px 0;
   border: none;
-  background: transparent;
-  color: var(--text-muted);
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--set-dim);
   cursor: pointer;
-  transition: color 0.15s, background 0.15s;
+  transition: color 0.15s;
 }
-.modalModeBtn:hover { color: var(--text-bright); }
-.modalModeBtnActive {
-  background: var(--ut-gold);
-  color: var(--bg) !important;
-}
+.modalModeBtn:hover { color: var(--set-bright); }
+.modalModeBtnActive { color: var(--set-bright); font-weight: 600; }
 
 /* Chart area */
 .chartArea {
-  padding: 12px 16px;
+  padding: 12px 0 0;
   min-height: 560px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.modalChart {
-  width: 100%;
-  max-width: 100%;
-  border-radius: var(--radius-sm);
-  display: block;
-}
-.tvFrame {
-  width: 100%;
-  height: min(650px, 70vh);
-  border: none;
-  border-radius: var(--radius-sm);
-}
 .chartLoading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  align-content: center;
   justify-content: center;
+  gap: 12px;
   height: min(650px, 70vh);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 13px;
+  color: var(--set-faint);
 }
-
-/* ── Desk tab — cross-session mention timeline ── */
-.deskList {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  max-height: min(650px, 70vh);
-  overflow-y: auto;
-  padding: 2px;
-}
-.deskRow {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  cursor: pointer;
-  font-family: var(--font-mono);
-  transition: border-color 0.15s, background 0.15s;
-}
-.deskRow:hover {
-  border-color: var(--border-accent);
-  background: var(--bg-hover);
-}
-.deskDate {
-  flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--ut-gold);
-  white-space: nowrap;
-}
-.deskSep {
-  color: var(--text-muted);
-  opacity: 0.5;
-}
-.deskNote {
-  font-size: 12px;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.deskEmpty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: min(650px, 70vh);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
-  text-align: center;
-  padding: 0 24px;
-}
-
-/* Footer links */
-.modalFooter {
-  display: flex;
-  gap: 24px;
-  padding: 8px 16px 14px;
-  justify-content: center;
-  border-top: 1px solid var(--border);
-}
-.footerLink {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
-  text-decoration: none;
-  transition: color 0.15s;
-}
-.footerLink:hover { color: var(--ut-green-bright); }
 
 /* Mobile */
 @media (max-width: 640px) {
@@ -455,42 +275,9 @@
     padding-bottom: max(12px, env(safe-area-inset-bottom));
     overflow-y: auto;
   }
-  .modalTabs {
-    flex-wrap: nowrap;
-    gap: 6px;
-    padding: 8px 0 0;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  .modalTab {
-    flex: 0 0 auto;
-    min-height: 38px;
-    padding: 6px 14px;
-    font-size: 12px;
-  }
   .chartArea {
     min-height: 250px;
-    padding: 8px 10px;
-  }
-  .tvFrame {
-    height: min(350px, 45vh);
-  }
-  .modalFooter {
-    gap: 16px;
-    padding: 8px 12px 12px;
-  }
-  .closeBtn {
-    width: 44px;
-    height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    font-size: 18px;
-  }
-  .footerLink {
-    padding: 10px 0;
-    font-size: 12px;
+    padding: 8px 0 0;
   }
 }
 
@@ -506,10 +293,9 @@
 }
 
 /* Touch: the header's icon buttons measured 28x26 and the switch box 34px tall
-   at 820 AND 390. They sit 10px apart, so a hit-area trick would overlap the
+   at 820 AND 390. They sit side by side, so a hit-area trick would overlap the
    neighbours — the boxes grow for real, and the right cluster may wrap onto a
-   second row instead of running off the modal. The 640px `.closeBtn` sizing
-   above only ever covered phone. Rail: `TickerPopup.tapFloor.test.js`.
+   second row instead of running off the modal. Rail: `TickerPopup.tapFloor.test.js`.
    ⛔ `(pointer: coarse)` too: a touch iPad in LANDSCAPE (1194px) is past the width tier and
    gets THIS popup, not the hub sheet, and its header buttons measured 28x26 there. The
    floor is for a finger, so it follows the pointer; a mouse desktop keeps its compact header. */
@@ -527,7 +313,8 @@
     min-width: var(--tap-min);
     min-height: var(--tap-min);
   }
-  .switchInput { min-height: var(--tap-min); }
+  .switchInput,
+  .modalModeBtn { min-height: var(--tap-min); }
   /* "+ Compare" is SymbolSearch's own badge, sized for the chart TF bar (14px tall at 820,
      40px from its own <=640 rule); the floor is scoped to the popup's entry. */
   .compareEntry button { min-height: var(--tap-min); }

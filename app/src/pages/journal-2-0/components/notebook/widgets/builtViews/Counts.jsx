@@ -1,5 +1,5 @@
 import { measuresOf, countText, ADD_STOPS_HREF, SMALL_SAMPLE, anySmall, anyUntoldSmall, boardModel, tableModelOf } from './builtModel'
-import InAppLink from '../../../InAppLink'
+import InAppLink from '../../../../../../components/InAppLink'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s, toneOf } from '../SnapshotFrame'
 

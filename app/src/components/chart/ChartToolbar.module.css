@@ -277,7 +277,8 @@
   width: 12px;
   height: 12px;
   border-radius: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  /* the button's own ink, so a white swatch on a light chart still has an edge */
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
 }
 
 /* ── Popup (color picker / line width) ── */

@@ -1,5 +1,5 @@
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
-import InAppLink from '../../InAppLink'
+import InAppLink from '../../../../../components/InAppLink'
 import SnapshotFrame, {
   useSnapshotFrame, numCell, NA, own, toneOf, fmtMoneySigned, fmtPrice, fmtPctPlain, accountSourceLine, snapshotStyles as s,
 } from './SnapshotFrame'
