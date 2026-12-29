@@ -159,7 +159,8 @@ def test_ctx_earnings_deep_warm_only_quarters(monkeypatch):
     warmed = []
     monkeypatch.setattr(ai, "_warm_year_earnings_bg", lambda s: warmed.append(s))
     out = ai._ctx_earnings_deep("CRM")
-    assert "last report moved +22.6%" in out and "earnings setup grade A+" in out
+    assert "moved as much as 22.6% on its last report (size only" in out and "+22.6%" not in out   # never a direction
+    assert "earnings setup grade A+" in out
     assert "prior pre-report implied moves: ±7.8% (2026-08-26)" in out
     assert "Q2 EPS 5.9 vs 3.31e (+78%)" in out
     assert not warmed, "warm cache → no background warm thread"

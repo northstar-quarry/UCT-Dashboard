@@ -150,7 +150,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     setGroupSym(color, row.ticker)
   }, [bus, id, color, setGroupSym, clickCame])
   const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
-  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols,
+  const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols, tableSetup: !!opts.setup,
     only: past || !parts.length ? null : parts, alsoRead: wanted?.[color] || '' })
   const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps, setRetryNonce } = x
   // Rules in the member's own words are checked on the newest finished day when their list is opened.

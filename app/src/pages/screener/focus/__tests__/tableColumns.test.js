@@ -83,10 +83,20 @@ test('a width of its own is kept; the rest share the room and grow with the text
 describe('what the chooser offers', () => {
   test('every column once, under the filters\' own groups; what the server keeps off the list only when it is shown', () => {
     const plain = columnGroups(meta).map(g => [g.label, g.columns.map(c => c.label)])
-    expect(plain).toEqual([['Descriptive', ['Sector', 'Price']], ['Technical', ['RS Rank', 'Above 50-day avg', 'Base Structure']], ['More', ['Company', COLUMN_DEFS.prev_day_high.label]]])
+    expect(plain).toEqual([['Descriptive', ['Sector', 'Price']], ['Technical', ['RS Rank', 'Above 50-day avg', 'Base Structure']], ['More', ['Company', 'Previous day’s high']]])
     expect(columnGroups(meta, ['adr_pct'])[1].columns.map(c => c.key)).toContain('adr_pct')
   })
   test('a column shown now is in the list even when nothing else names it', () => {
     expect(columnGroups(meta, ['rs_rating_ibd']).at(-1).columns.map(c => c.key)).toContain('rs_rating_ibd')
   })
+})
+
+test("a heading's tip says the column's name, then what it means", () => {
+  const rising = { key: 'sma200_rising', label: 'SMA200 Rising', type: 'bool', category: 'technical', column: 'sma200_rising', description: 'Yes when the average stands above its own value 20 sessions earlier.' }
+  const tip = (key, m = { filters: [rising, { key: 'vol_up_run', label: 'Rising-Volume Run', type: 'range' }] }) => describeColumns([key], m)[0].title
+  expect(tip('sma200_rising')).toBe('200-day avg rising. Yes when the average stands above its own value 20 sessions earlier.')
+  expect(tip('sma200_rising', null)).toBe('200-day avg rising')        // the filters are still on their way
+  expect(tip('vol_up_run')).toBe('Rising-Volume Run')                  // no plain name: the server's
+  expect(tip('adr_pct')).toMatch(/^Avg daily range\. Average Daily Range as a percentage of price/)
+  expect(tip('price')).toBeUndefined()                                 // the heading says it all
 })

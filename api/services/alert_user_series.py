@@ -3733,6 +3733,71 @@ def _plot_label(definition: Mapping[str, Any], plot: Any, plot_key: str,
     return f"{base} · {plot_key}"
 
 
+def look_only_inputs(definition: Mapping[str, Any]) -> frozenset:
+    """⭐ (2026-12-29) THE SETTINGS OF A FORMULA THAT ONLY CHANGE HOW ITS LINE LOOKS.
+
+    The builder gives every formula it makes a line-width setting, and the plot draws with it (``width:
+    "$lineWidth"``). `_inputs_for` hands the evaluation every numeric input, which is right for the evaluation
+    and wrong for the two places a member READS them: the alert form offered a box labelled "lineWidth" on every
+    formula indicator, and every such alert was named "Gap from average(1)", the 1 being the line's width (seen
+    in a real browser). No width changes the number an alert watches.
+
+    ⛔ DERIVED, AND ONLY WHERE IT CAN BE PROVED. An input is a look when a PLOT names it (a ``$key`` anywhere in
+    ``plots``: the chart's own rule, `indicatorRegistry.styleInputKeys`) AND no node of the formula is named it
+    (`ast_lint.declared_inputs`: a formula reads an input as a node named by its key, and ``close * lineWidth``
+    is a formula a member can write). Either half alone keeps the setting. Only the formula lane has a tree to
+    ask: a program and a pasted script keep every setting, as before.
+    """
+    compute = definition.get("compute")
+    if not isinstance(compute, Mapping) or compute.get("kind") != "ast":
+        return frozenset()
+    looks: set = set()
+    named: set = set()
+
+    def walk(node: Any, in_plot: bool) -> None:
+        if isinstance(node, Mapping):
+            name = node.get("name")
+            if isinstance(name, str):
+                named.add(name)
+            for value in node.values():
+                walk(value, in_plot)
+        elif isinstance(node, (list, tuple)):
+            for value in node:
+                walk(value, in_plot)
+        elif in_plot and isinstance(node, str) and len(node) > 1 and node.startswith("$"):
+            looks.add(node[1:])
+
+    walk(definition.get("plots"), True)
+    walk(compute, False)
+    return frozenset(looks - named)
+
+
+def alert_settings_for(definition: Mapping[str, Any], params: Optional[Mapping] = None) -> dict:
+    """The settings an alert on this indicator SHOWS (its form's boxes, its name): `_inputs_for`'s, the function
+    the evaluation uses, less the ones that only change a formula's look (`look_only_inputs`)."""
+    looks = look_only_inputs(definition)
+    return {k: v for k, v in _inputs_for(definition, params).items() if k not in looks}
+
+
+def alert_setting_labels(definition: Mapping[str, Any]) -> dict:
+    """⭐ (2026-12-29) ``{key: label}``: what the member's settings panel CALLS each setting an alert shows.
+
+    The alert form printed the stored key beside each box ("length", "param0"), where the settings panel of the
+    same indicator says "Length" and "Fast length". The label is the stored input's own (a folded script
+    parameter's is `param_inputs.param_input_specs`'s, the list `_inputs_for` walks); a setting with no label has
+    no entry and the form says its key, as before."""
+    from api.services import param_inputs as _param_inputs
+    shown = alert_settings_for(definition)
+    out: dict[str, str] = {}
+    for spec in [*(definition.get("inputs") or []), *_param_inputs.param_input_specs(definition)]:
+        if not isinstance(spec, Mapping):
+            continue
+        key, label = spec.get("key"), spec.get("label")
+        if key in shown and isinstance(label, str) and label.strip():
+            out[key] = label.strip()
+    return out
+
+
 def _instance_label(definition: Mapping[str, Any], def_id: str,
                     params: Optional[Mapping] = None) -> str:
     """`"My Average(20)"` — spec §8's instance naming, for a user formula.
@@ -3746,7 +3811,7 @@ def _instance_label(definition: Mapping[str, Any], def_id: str,
     """
     from api.services.number_settings import name_at
     base = name_at(_definition_label(definition, def_id), params)
-    inputs = _inputs_for(definition, params)
+    inputs = alert_settings_for(definition, params)      # (2026-12-29) a line's width is no part of its name
     if not inputs:
         return base
     parts = [str(int(v)) if float(v).is_integer() else str(v)
@@ -3865,6 +3930,7 @@ def user_catalog(user_id: Any) -> list[dict]:
         alert_calls = runtime_offers_alert_calls(definition)
         if not pairs and not alert_calls:
             continue
+        setting_labels = alert_setting_labels(definition)     # (2026-12-29) the settings panel's own names
         plots = [
             {
                 "value": f"{def_id}.{plot_key}",
@@ -3875,7 +3941,8 @@ def user_catalog(user_id: Any) -> list[dict]:
                 # unknowable from here and a guessed number in the box is wrong
                 # for every formula but the one it was guessed from.
                 "default_threshold": None,
-                "inputs": _inputs_for(definition, None),
+                "inputs": alert_settings_for(definition),
+                **({"input_labels": dict(setting_labels)} if setting_labels else {}),
                 "instance_label": _instance_label(definition, def_id),
                 # ⭐ P1 SIGNAL — WHAT KIND OF OUTPUT THIS PLOT IS, DERIVED HERE
                 # from its own tree (`alert_trigger_policy.output_type_of`: the
@@ -3901,7 +3968,8 @@ def user_catalog(user_id: Any) -> list[dict]:
                 "label": alert_calls_label(definition, def_id),
                 "conditions": [dict(c) for c in conditions],
                 "default_threshold": None,
-                "inputs": _inputs_for(definition, None),
+                "inputs": alert_settings_for(definition),
+                **({"input_labels": dict(setting_labels)} if setting_labels else {}),
                 "instance_label": _instance_label(definition, def_id),
                 # an event per closed bar: offered as a trigger policy, and only `is true` is admitted
                 "output_type": "events",

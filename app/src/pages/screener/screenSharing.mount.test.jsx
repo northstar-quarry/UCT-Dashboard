@@ -49,6 +49,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { AuthProvider } from '../../context/AuthContext'
 import { VoiceProvider } from '../../context/VoiceContext'
 import { sharedScreenUrl } from './screenShareLink'
+import { preloadLazyChunks } from '../../testing/lazyChunks'
 
 // ── the scan data lane: three hooks, none of them on the sharing path ───────
 // Frozen module constants, per the hazard the deleted `ScannerPro.test.jsx` documented: a
@@ -68,6 +69,8 @@ vi.mock('../../components/TickerActions', () => ({
 }))
 
 const Screener = (await import('../Screener')).default
+
+preloadLazyChunks('scannerShell') // the older table loads before the first test, not inside its wait
 
 const SCREEN_ID = 9
 const SCREEN_NAME = 'Leaders pulling back'
@@ -122,8 +125,8 @@ function renderScreenerPage() {
  *  by ROLE and accessible name, never by a testid — a member finds these by
  *  reading them, and a rail keyed on a private attribute stays green through a
  *  control that renders invisible. */
-// ScannerShell is a lazy chunk; the first test in a file pays its cold import, which can
-// outlast Testing Library's default 1 s wait (a test timeout does not raise that wait).
+// ScannerShell is a lazy chunk. Its cold import is paid above; before, it was inside this wait, and on a busy
+// machine it took 10 s of it (2026-12-29: 3 to 5 s alone, 9 to 10 beside the tests of src/lib).
 const SHELL_CHUNK_MS = 10000
 
 async function openTheSharePanel(user) {

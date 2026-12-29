@@ -83,6 +83,8 @@ function Why({ color }) {
       </div>
     )
   }
+  // An empty list has nothing to pick a stock from; what would bring some back stands in the list itself.
+  if (!v.row && v.total === 0 && !v.busy) return <div className={css.empty}><p>No stock is on {v.screenName} right now.</p></div>
   // The chart can be on a stock the list does not hold (one typed on the chart). The reasons shown are
   // never another stock's.
   if (linked && v.row && linked !== v.row.ticker && !v.busy) {

@@ -47,6 +47,13 @@ test('search filters items', () => {
   expect(screen.getByText('Semis on watch')).toBeInTheDocument()
   expect(screen.queryByText('UCT 50')).toBeNull()
 })
+test.each([['watch semis', 'Semis on watch'], ['90 rank', 'Leaders (RS ≥ 90)'], ['uct50', 'UCT 50'], ['igher', 'Leaders (RS ≥ 90)'], ['cross my', 'My cross scan']])('search takes the words in any order: "%s" finds %s, and only that', (typed, name) => {
+  render(<ScreenMenu {...props} myScans={[{ hash: 's1', name: 'My cross scan' }]} />)
+  fireEvent.click(screen.getByRole('button', { name: /Leaders/ }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search screens' }), { target: { value: typed } })
+  const dlg = screen.getByRole('dialog', { name: 'Screens' })
+  expect(['Semis on watch', 'Leaders (RS ≥ 90)', 'UCT 50', 'My cross scan'].filter(n => within(dlg).queryAllByText(n).length)).toEqual([name])
+})
 // 2026-11-14: a starter may carry `aliases`, the names members already know a setup by. The
 // search reads them; the menu never prints them.
 const RSNHBP = { id: 'starter_rs_nh_before_price', name: 'RS new high before price', group: 'Relative strength', spec: { filters: [] },

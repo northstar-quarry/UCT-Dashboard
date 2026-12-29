@@ -147,7 +147,7 @@ def _reports(p: _Pair) -> Iterable[dict]:
         if sales is not None and sales != old[1]:
             bits.append(f"sales {_signed(sales)}")
         if move is not None and move != old[2]:
-            bits.append(f"the stock moved {_signed(move)}")
+            bits.append(f"the stock moved as much as {_n(abs(move), 1)}%")   # a size: which way is not stored
         yield _change("reports", "up" if eps is not None and eps != old[0] and eps > 0 else "down" if eps is not None and eps != old[0] and eps < 0 else "flat",
                       "Reported earnings" + (": " + ", ".join(bits) if bits else ""))
     elif now and was and now != was and was > p.day_new:
