@@ -233,7 +233,7 @@ describe('what the widgets show', () => {
     open(beside([NUMBERS, { figures: [{ stat: 'count' }] }]))
     await press('w-1', 'Add a figure')
     const search = await screen.findByRole('combobox', { name: 'Find a field' })
-    const type = typed => { fireEvent.change(search, { target: { value: typed } }); return within(screen.getByRole('listbox')).queryAllByRole('option').map(o => o.textContent) }
+    const type = typed => { fireEvent.change(search, { target: { value: typed } }); return within(search.closest('[role="dialog"]')).queryAllByRole('option').map(o => o.textContent) }
     expect(type('52w high')).toEqual(['From 52-week high'])
     expect(type('today change')).toEqual(['Change today'])
     expect(type('technical 52-week')).toEqual(['From 52-week high']) // the name of its group counts too
