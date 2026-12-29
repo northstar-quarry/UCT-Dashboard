@@ -147,7 +147,7 @@ function History({ sym, choice, metric }) {
   if (!view.chart) {
     return (
       <PanelState kind="empty" role="status" testId="terminal-metr-empty" title={`${metric.name} has no history to draw for ${[sym, ...choice.peers].join(', ')} in this span.`}>
-        {view.begins ? `UCT's record of this metric starts ${dayWords(view.begins)}.` : null}
+        {[...(view.begins ? [`UCT's record of this metric starts ${dayWords(view.begins)}.`] : []), ...view.notes].join(' ') || null}
       </PanelState>
     )
   }
@@ -163,7 +163,8 @@ function History({ sym, choice, metric }) {
         {late ? `UCT's record of this metric starts ${dayWords(view.begins)}. ` : ''}
         {view.weekly ? "One value a week, on the week's last session. " : ''}
         {view.range ? 'A few extreme days run past the edge of the picture; the table has their real values. ' : ''}
-        {g?.values ? `The median is of the ${g.companies.toLocaleString('en-US')} companies in ${g.name} today.` : ''}
+        {g?.values ? `The median is of the ${g.companies.toLocaleString('en-US')} companies in ${g.name} today. ` : ''}
+        {view.notes.join(' ')}
       </p>
     </>
   )

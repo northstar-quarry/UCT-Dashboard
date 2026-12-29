@@ -146,6 +146,13 @@ def test_a_row_called_dollars_and_written_in_the_home_currency_is_found_by_its_p
     fits(row, company["price"])
 
 
+def test_a_home_currency_worth_nearly_a_dollar_does_not_explain_a_price_that_moved():
+    """A fifth up since the row was worked out, and a pound at $1.22: a British company that files in dollars stays in dollars."""
+    row = settled("SHEL", rates={"GBP": 1.22}, price=75.0, shares=3_000, moved=1.2, sales=270_000, profit=15_000, equity=180_000,
+                  cash=35_000, fcf=25_000, debt=40_000, country="GB", receipt=True)
+    assert (row["eps_ttm"], row["pe_ttm"], row["revenue_ps"]) == pytest.approx((5.0, 15.0, 90.0))
+
+
 def test_a_row_worked_out_for_another_number_of_shares_is_read_by_its_price():
     """Telefonica Brasil: the row is a home share's, a receipt is two of them."""
     vivo = dict(price=12.7, shares=1_600, rate=0.18, sales=63_000, profit=7_200, equity=66_900, cash=7_250, fcf=11_000,

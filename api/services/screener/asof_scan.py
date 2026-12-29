@@ -293,13 +293,16 @@ def _one_step(conn, sql, params=()):
     return r[0] if r else None
 
 
-def _today_statics() -> dict:
-    """{TICKER: {static column: value}} from today's screener rows, in one step, with `asof_money`'s facts beside them."""
+def _today_statics(tickers=None) -> dict:
+    """{TICKER: {static column: value}} from today's screener rows (all, or just `tickers`), in one step, with
+    `asof_money`'s facts beside them."""
     from . import asof_money, snapshot_db
     with sqlite3.connect(f"file:{snapshot_db.get_db_path()}?mode=ro", uri=True, timeout=30) as c:
         have = {r[1] for r in c.execute("PRAGMA table_info(screener_rows)")}
         cols = [k for k in dict.fromkeys((*STATIC_COLUMNS, *asof_money.READS)) if k in have]
-        raw = _one_step(c, f"SELECT json_group_object(ticker, json_array({', '.join(cols)})) FROM screener_rows")
+        raw = _one_step(c, f"SELECT json_group_object(ticker, json_array({', '.join(cols)})) FROM screener_rows"
+                        + ("" if tickers is None else " WHERE ticker IN (SELECT value FROM json_each(?))"),
+                        () if tickers is None else (json.dumps(list(tickers)),))
     out = {}
     for t, vals in (json.loads(raw) if raw else {}).items():
         row = {k: v for k, v in zip(cols, vals) if v is not None}
