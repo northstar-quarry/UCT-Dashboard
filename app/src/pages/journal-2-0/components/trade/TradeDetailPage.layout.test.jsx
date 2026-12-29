@@ -369,9 +369,9 @@ describe('Customize this page (P4a Task 7)', () => {
   // they do nothing, whatever button inside the sheet has focus.
   it('while the Customize sheet is open the arrow and j / k keys do not change the trade', async () => {
     tradesRef.current = [
-      { id: 't0', symbol: 'AMD', side: 'Long', setup: 'VCP', entryDate: '2026-04-28' },
-      { id: 't1', symbol: 'NVDA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01' },
-      { id: 't2', symbol: 'TSLA', side: 'Long', setup: 'VCP', entryDate: '2026-05-06' },
+      { id: 't0', symbol: 'AMD', side: 'Long', setup: 'VCP', entryDate: '2026-04-28', exitDate: '2026-05-20' },
+      { id: 't1', symbol: 'NVDA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01', exitDate: '2026-05-12' },
+      { id: 't2', symbol: 'TSLA', side: 'Long', setup: 'VCP', entryDate: '2026-05-06', exitDate: '2026-05-08' },
     ]
     setFlags({ layouts: true })
     renderPage()
@@ -444,9 +444,9 @@ describe('Find shared layouts (P4b)', () => {
 
   it('X9: while the library is open the arrow and j / k keys do not change the trade', async () => {
     tradesRef.current = [
-      { id: 't0', symbol: 'AMD', side: 'Long', setup: 'VCP', entryDate: '2026-04-28' },
-      { id: 't1', symbol: 'NVDA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01' },
-      { id: 't2', symbol: 'TSLA', side: 'Long', setup: 'VCP', entryDate: '2026-05-06' },
+      { id: 't0', symbol: 'AMD', side: 'Long', setup: 'VCP', entryDate: '2026-04-28', exitDate: '2026-05-20' },
+      { id: 't1', symbol: 'NVDA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01', exitDate: '2026-05-12' },
+      { id: 't2', symbol: 'TSLA', side: 'Long', setup: 'VCP', entryDate: '2026-05-06', exitDate: '2026-05-08' },
     ]
     setFlags({ layouts: true })
     renderPage()
@@ -473,9 +473,9 @@ describe('Find shared layouts (P4b)', () => {
 describe('the keys do nothing while something is open over the page', () => {
   beforeEach(() => {
     tradesRef.current = [
-      { id: 't0', symbol: 'AMD', side: 'Long', setup: 'VCP', entryDate: '2026-04-28' },
-      { id: 't1', symbol: 'NVDA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01' },
-      { id: 't2', symbol: 'TSLA', side: 'Long', setup: 'VCP', entryDate: '2026-05-06' },
+      { id: 't0', symbol: 'AMD', side: 'Long', setup: 'VCP', entryDate: '2026-04-28', exitDate: '2026-05-20' },
+      { id: 't1', symbol: 'NVDA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01', exitDate: '2026-05-12' },
+      { id: 't2', symbol: 'TSLA', side: 'Long', setup: 'VCP', entryDate: '2026-05-06', exitDate: '2026-05-08' },
     ]
   })
   const keys = (el) => { for (const key of ['ArrowRight', 'ArrowLeft', 'j', 'k', 'Escape']) fireEvent.keyDown(el, { key }) }

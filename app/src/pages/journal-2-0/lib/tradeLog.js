@@ -66,15 +66,20 @@ export function tradeFigures(t, accountNames = null) {
 
 const WORDS = new Set(['symbol', 'side', 'account', 'setup', 'result'])
 const DAYS = new Set(['entryDate', 'exitDate'])      // ISO days: in the order of their letters
+const later = (a, b) => String(b || '').localeCompare(String(a || ''))
+/** The order the log starts in, and the one a trade's own page walks to its neighbours in: what was closed last stands first, as in the
+ *  calendar and in every "recent trades". It was the entry date, so a position held for weeks came out deep in the list on the day it was
+ *  closed, and on a card without room for the entry date the rows looked shuffled (2026-12-28). */
+export const closedLast = (a, b) => later(a.exitDate, b.exitDate) || later(a.entryDate, b.entryDate) || (String(a.id) < String(b.id) ? -1 : 1)
 /** The table's sort, for the grid's one rule (useGridSort.js). Each row carries its figures as `is`. */
 export const TRADES_SORT = Object.freeze({
-  initialKey: 'entryDate',
+  initialKey: 'exitDate',
   initialDir: 'desc',
   // the first press on a word goes A to Z, on a figure or a date the biggest or newest first
   defaultDirFor: key => (WORDS.has(key) ? 'asc' : 'desc'),
   valueOf: (key, row) => row.is[key],
   isNumeric: key => !WORDS.has(key) && !DAYS.has(key),
-  tiebreak: (a, b) => String(b.is.entryDate || '').localeCompare(String(a.is.entryDate || '')) || (String(a.id) < String(b.id) ? -1 : 1),
+  tiebreak: (a, b) => closedLast({ ...a.is, id: a.id }, { ...b.is, id: b.id }),
 })
 
 /** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. */

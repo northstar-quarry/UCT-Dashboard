@@ -14,6 +14,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, Suspense }
 import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import { useTradeInk } from '../../lib/tradeInk'
+import { closedLast } from '../../lib/tradeLog'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
@@ -211,7 +212,7 @@ export default function TradeDetailPage() {
   // Neighbors honor the SAME URL filters the table linked with.
   const filters = useMemo(() => filtersFromSearchParams(searchParams), [searchParams])
   const { prevId, nextId } = useMemo(
-    () => neighborIds(trades, filters, id),
+    () => neighborIds([...(trades || [])].sort(closedLast), filters, id),      // in the log's own order
     [trades, filters, id],
   )
 

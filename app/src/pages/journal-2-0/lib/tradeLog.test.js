@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { standAt } from '../../../testing/clock'
 import {
-  FORMER_TRADE_DEFAULTS, PRIVATE_TRADE_COLUMNS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, TRADES_SORT, everyMatch, netOf, optionInScope, tradeDays, tradeFigures, tradeTotals,
+  FORMER_TRADE_DEFAULTS, PRIVATE_TRADE_COLUMNS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, TRADES_SORT, closedLast, everyMatch, netOf, optionInScope, tradeDays, tradeFigures, tradeTotals,
 } from './tradeLog'
 import { optionClosedToRow } from './optionCalcs'
 
@@ -36,7 +36,11 @@ describe('one row', () => {
 
 describe('the sort', () => {
   it('starts with the newest; a word goes A to Z first, a figure biggest first', () => {
-    expect([TRADES_SORT.initialKey, TRADES_SORT.initialDir]).toEqual(['entryDate', 'desc'])
+    expect([TRADES_SORT.initialKey, TRADES_SORT.initialDir]).toEqual(['exitDate', 'desc'])
+    // By the day it was closed: a position held for weeks stands first on the day it is sold. A trade's own page walks in the same order.
+    const at = (id, entryDate, exitDate) => ({ id, entryDate, exitDate })
+    const held = at('held', '2026-10-01', '2026-12-28'), quick = at('quick', '2026-12-23', '2026-12-24'), same = at('same', '2026-12-20', '2026-12-28')
+    expect([quick, held, same].sort(closedLast).map((t) => t.id)).toEqual(['same', 'held', 'quick'])
     expect(KEYS.filter((k) => TRADES_SORT.defaultDirFor(k) === 'asc')).toEqual(['symbol', 'side', 'account', 'setup', 'result'])
     expect(KEYS.filter((k) => !TRADES_SORT.isNumeric(k))).toEqual(['symbol', 'side', 'account', 'entryDate', 'exitDate', 'setup', 'result'])
   })

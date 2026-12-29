@@ -85,7 +85,7 @@ describe('which trades', () => {
     strategies = [option('o1', 'TSLA', '2026-06-03'), option('o2', 'NVDA', '2026-06-01')]
     log()
     await loaded()
-    expect(names()).toEqual(['AAPL', 'NVDA', expect.stringMatching(/^(TSLA|NVDA) /), expect.stringMatching(/^(TSLA|NVDA) /)])
+    expect(names()).toEqual([expect.stringMatching(/^TSLA /), 'AAPL', 'NVDA', expect.stringMatching(/^NVDA /)])      // by the day it was closed
     expect(figure('Trades')).toBe('4')
   })
   // The log asked for the ones a member closed by hand. One that ran out worthless was in the calendar's day and not here.
@@ -119,7 +119,7 @@ describe('which trades', () => {
     log()
     const heads = [...(await loaded()).querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
     expect(heads.slice(0, 4)).toEqual(all ? ['Symbol', 'Side', 'Account', 'Entry date'] : ['Symbol', 'Side', 'Entry date', 'Exit date'])
-    if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Robinhood', 'Swing IRA', 'Swing IRA'])
+    if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Swing IRA', 'Robinhood', 'Swing IRA'])
   })
   it('for "last 20 trades" the options go back to the oldest of the twenty', async () => {
     days = { lastN: 20, from: null, to: null }

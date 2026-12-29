@@ -115,7 +115,7 @@ vi.mock('../../hooks/useJ2Trades', () => ({
   default: () => ({
     trades: [
       { id: 't1', symbol: 'NVDA', side: 'Long', setup: 'VCP', entryDate: '2026-05-01' },
-      { id: 't2', symbol: 'AMD', side: 'Long', setup: 'HTF', entryDate: '2026-05-02' },
+      { id: 't2', symbol: 'AMD', side: 'Long', setup: 'HTF', entryDate: '2026-04-20' },
     ],
     isLoading: false, error: null,
   }),
@@ -270,7 +270,7 @@ describe('TradeDetailPage', () => {
     expect(within(screen.getByRole('table')).getByText('Entry')).toBeVisible()
   })
 
-  it('ArrowRight navigates to the next trade in the filtered set', () => {
+  it('ArrowRight navigates to the next trade in the filtered set, in the log\'s order', () => {
     renderPage()
     fireEvent.keyDown(window, { key: 'ArrowRight' })
     expect(navigateSpy).toHaveBeenCalledWith('/journal-2-0/trade/t2')
