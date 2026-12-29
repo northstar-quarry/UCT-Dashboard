@@ -29,7 +29,7 @@
 
 import { registerRecoveryStream } from './recoveryRegistry'
 import { serverNow } from './serverClock'
-import { rebuildLeft } from './streamRebuildDelay'
+import { rebuildLeft, quickLeft, QUICK_MAX, QUICK_MAX_SHOWN } from './streamRebuildDelay'
 import { STREAM_RECONNECT_CAP_MS, LIVE_CANDLE_CADENCE_MS, liveCandleCadenceMs } from '../utils/streamStatus'
 import { installPageUnloading, isPageUnloading, notifySoon } from './pageUnloading'
 import { holdEdgeFresh } from './edgeEntitlement'
@@ -45,6 +45,8 @@ export const MAX_BARS_PAIRS = 50   // mirror of api/routers/stream.py MAX_BARS_P
 //   * at most AHEAD_MAX_PAIRS per page, the oldest subscriptions first;
 //   * a pair any ordinary subscriber (a chart) holds is an ordinary pair.
 export const AHEAD_MAX_PAIRS = 4
+/** Connections open at once with the quick ones counted (`_quick`): the pool's own and two more, until the quiet regroups them. */
+export const QUICK_MAX_OPEN = 3
 // (review of #2721, the +6-8% bars requests) A rebuilt connection's open no longer asks a pair it CARRIED (one that had
 // delivered) to gap-backfill at once: its first frame decides. The same bucket as its last one before the rebuild proves
 // the stream covered the gap (no ask); a later bucket asks at that frame, from that last bar; no frame within
@@ -108,6 +110,10 @@ let _lastResume = null          // the newest `event: resume` declaration, with 
 let _rebuildTimer = null
 let _lastActivityAt = -Infinity   // the last subscription change or reconnect (streamRebuildDelay.js)
 let _gathering = false            // the pending reconnect is a quiet pool's REBUILD_GATHER_MS wait
+let _timerAt = 0                  // when `_rebuildTimer` fires (Date.now ms)
+let _missAt = null                // a chart asked for a pair no connection carries, first at (ms): `_quick` is due (streamRebuildDelay.quickLeft)
+let _missShown = false            // ...and one such chart is on screen
+let _quickAt = []                 // when the last quick connections opened (ms, oldest first)
 let _watchdogTimer = null
 // ⭐ KEEP THE EDGE ENTITLEMENT FRESH WHILE A LIVE CHART IS OPEN (2026-11-17, stream-edge).
 // `/api/stream/bars` may be served by stream-edge, which admits a member by the signed
@@ -291,14 +297,16 @@ function _notifyAllStatus() {
  * Subscribe a chart to live bars for one (sym, tf).
  * @param {string} sym
  * @param {string} tf   one of '1','5','15','30','60'
- * @param {{onBar?:(data)=>void, onReconnect?:(lastBarT)=>void, onStatus?:()=>void, session?:'rth'|'eth'}} cbs
+ * @param {{onBar?:(data)=>void, onReconnect?:(lastBarT)=>void, onStatus?:()=>void, session?:'rth'|'eth', soon?:boolean}} cbs
  *   session — the chart's session mode; only affects 60m (see _normSession)
+ *   soon — a chart's own candle: a pair no connection carries does not wait for the pool to settle (`_quick`)
  * @returns {() => void} unsubscribe
  */
-export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahead = false } = {}) {
+export function subscribe(sym, tf, { onBar, onReconnect, onStatus, session, ahead = false, soon = false } = {}) {
   const id = _nextId++
   _subscribers.set(id, { sym: String(sym).toUpperCase(), tf: String(tf), key: _pairKey(sym, tf, session), ahead: ahead === true, onBar, onReconnect, onStatus })
   _scheduleRebuild()
+  if (soon && !ahead) _askSoon(_pairKey(sym, tf, session), false)
   return () => {
     const wasKey = _subscribers.get(id)?.key
     _subscribers.delete(id)
@@ -402,20 +410,104 @@ function _scheduleRebuild() {
   // gather while a gather is pending, or on a quiet pool; otherwise the full debounce from this change
   _gathering = (!!_rebuildTimer && _gathering) || t - _lastActivityAt >= REBUILD_DEBOUNCE_MS
   _lastActivityAt = t
-  // ⚡ one timer per burst: a later change moves the deadline, not the timer (streamRebuildDelay.rebuildLeft)
-  if (!_rebuildTimer) _rebuildTimer = setTimeout(_rebuildDue, rebuildLeft(_gathering, t, REBUILD_DEBOUNCE_MS))
+  _arm()
+}
+// ⚡ one timer per burst: a later change moves the deadline, not the timer (streamRebuildDelay.rebuildLeft); only an EARLIER
+// deadline (a chart's own pair, `_askSoon`) re-arms it
+function _arm() {
+  const t = Date.now()
+  const left = Math.min(rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS), _quickIn())
+  if (_rebuildTimer) {
+    if (_timerAt <= t + left) return
+    clearTimeout(_rebuildTimer)
+  }
+  _timerAt = t + left
+  _rebuildTimer = setTimeout(_rebuildDue, left)
 }
 function _rebuildDue() {
-  const left = rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS)
-  if (left > 0) _rebuildTimer = setTimeout(_rebuildDue, left)
-  else _rebuild()
+  _rebuildTimer = null
+  if (rebuildLeft(_gathering, _lastActivityAt, REBUILD_DEBOUNCE_MS) <= 0 || (_quickIn() <= 0 && _quick())) _rebuild()
+  else _arm()
+}
+
+// ── a chart's own pair, at once (streamRebuildDelay.js QUICK_*: why, and the bound) ──────────────────────────
+
+/** Does an open connection stream `key`? (A row ahead the server may have refused counts once it has delivered a frame.) */
+const _carried = (key) => _buckets.some(b => b.pairs.has(key) && (!b.ahead.has(key) || !!b.frameT?.has(key)))
+
+/** ms until `_quick` is due; Infinity: nothing asked, a quiet pool about to connect anyway, or a connection failing (its
+ *  backoff decides, and a change waits for the quiet as ever: an outage never meets a page that asks faster). */
+const _quickIn = () => (_missAt == null || _gathering || _buckets.some(b => b.reconnectTimer) ? Infinity
+  : quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : QUICK_MAX))
+
+function _askSoon(key, shown) {
+  if (_carried(key)) return
+  _missAt ??= Date.now()
+  if (shown) _missShown = true
+  _arm()
+}
+
+/** The chart of this subscribed pair is ON SCREEN now (it was switched to, or a hidden chart was shown): with no connection
+ *  carrying the pair, it goes before the hidden charts'. Never opens anything in the caller's task. */
+export function want(sym, tf, session) { _askSoon(_pairKey(sym, tf, session), true) }
+
+// a browser on HTTP/1 has six connections per site for everything, and three of them are streams already: never an extra one
+const _maxOpen = () => {
+  try { return /^http\/1/i.test(performance.getEntriesByType('navigation')[0].nextHopProtocol) ? 1 : QUICK_MAX_OPEN } catch { return QUICK_MAX_OPEN }
+}
+
+/** The charts' pairs no connection carries get a connection of their own beside the open ones, whose charts miss no frame.
+ *  Returns true when the pool must regroup now instead: no room for one more, and a chart on screen is waiting. */
+function _quick() {
+  const shown = _missShown
+  _missAt = null
+  _missShown = false
+  const missing = _union().pairs.filter(k => !_carried(k))
+  if (!missing.length) return false
+  // a connection nobody holds a pair of any more (a typed prefix's, a row passed by) makes room
+  const held = new Set([..._subscribers.values()].map(s => s.key))
+  _buckets = _buckets.filter(b => {
+    if ([...b.pairs].some(k => held.has(k))) return true
+    _breakLive(b.pairs)
+    _teardownBucket(b)
+    return false
+  })
+  const full = _buckets.length >= _maxOpen()
+  if (full && !shown) return false   // (a hidden chart's: with the quiet)
+  _quickAt = [..._quickAt, Date.now()].slice(-QUICK_MAX_SHOWN)
+  if (full) return true
+  for (const chunk of _chunksOf({ pairs: missing, ahead: [] })) _buckets.push(_openBucket(chunk))
+  _keepWatch()
+  return false
 }
 
 function _rebuild() {
   _rebuildTimer = null
   _lastActivityAt = Date.now()
   _gathering = false
-  const union = _union()
+  _missAt = null
+  _missShown = false
+  const next = _chunksOf(_union()).map(chunk => _buckets.find(b => b.key === _chunkKey(chunk)) || _openBucket(chunk))
+  // (review of #2721, 1-A) a pair whose connection is torn down: carried on by a new connection, it notes the bucket of its
+  // last frame (decided by its first frame there: see _keyState); carried by none (it dropped off), its delivery breaks
+  const carried = new Set()
+  for (const b of next) for (const k of b.pairs) carried.add(k)
+  for (const stale of _buckets) {
+    if (next.includes(stale)) continue
+    for (const k of stale.pairs) {
+      const ks = _keyState.get(k)
+      if (!ks) continue
+      if (carried.has(k)) { ks.rejoin = true; ks.rejoinT = Number.isFinite(ks.lastBarT) ? ks.lastBarT : null } else { ks.liveSince = null; ks.rejoin = false }
+    }
+    _teardownBucket(stale)
+  }
+  _buckets = next
+  _keepWatch()
+  _notifyAllStatus()
+}
+
+/** The connections a set of pairs takes: per session (the server takes it per connection), 50 pairs each. */
+function _chunksOf(union) {
   const chunks = []
   for (const sess of ['rth', 'eth']) {
     const part = union.pairs.filter(k => _keySession(k) === sess)
@@ -426,43 +518,29 @@ function _rebuild() {
     for (const c of mine) while (ahead.length && c.pairs.length + c.ahead.length < MAX_BARS_PAIRS) c.ahead.push(ahead.shift())
     chunks.push(...mine)
   }
+  return chunks
+}
+const _chunkKey = (chunk) => (chunk.ahead.length ? `${chunk.pairs.join(',')}|${chunk.ahead.join(',')}` : chunk.pairs.join(','))
 
-  const existingByKey = new Map(_buckets.map(b => [b.key, b]))
-  const next = []
-  for (const chunk of chunks) {
-    const key = chunk.ahead.length ? `${chunk.pairs.join(',')}|${chunk.ahead.join(',')}` : chunk.pairs.join(',')
-    const existing = existingByKey.get(key)
-    if (existing) { existingByKey.delete(key); next.push(existing); continue }
-    const bucket = {
-      key, pairs: new Set([...chunk.pairs, ...chunk.ahead]), ahead: new Set(chunk.ahead), session: _keySession(chunk.pairs[0]), es: null, connected: false,
-      vendorDown: false,   // the server's `event: status` {live:false}; see getStatus
-      retryDelay: INITIAL_RETRY_MS, reconnectTimer: null, lastMsg: Date.now(),
-      lastEventId: null,   // a NEW subscription presents no id — it is not a resume
-    }
-    next.push(bucket)
-    _connectBucket(bucket)
+function _openBucket(chunk) {
+  const bucket = {
+    key: _chunkKey(chunk), pairs: new Set([...chunk.pairs, ...chunk.ahead]), ahead: new Set(chunk.ahead), session: _keySession(chunk.pairs[0]), es: null, connected: false,
+    vendorDown: false,   // the server's `event: status` {live:false}; see getStatus
+    retryDelay: INITIAL_RETRY_MS, reconnectTimer: null, lastMsg: Date.now(),
+    lastEventId: null,   // a NEW subscription presents no id — it is not a resume
   }
-  // (review of #2721, 1-A) a pair whose connection is torn down: carried on by a new connection, it notes the bucket of its
-  // last frame (decided by its first frame there: see _keyState); carried by none (it dropped off), its delivery breaks
-  const carried = new Set()
-  for (const b of next) for (const k of b.pairs) carried.add(k)
-  for (const stale of existingByKey.values()) {
-    for (const k of stale.pairs) {
-      const ks = _keyState.get(k)
-      if (!ks) continue
-      if (carried.has(k)) { ks.rejoin = true; ks.rejoinT = Number.isFinite(ks.lastBarT) ? ks.lastBarT : null } else { ks.liveSince = null; ks.rejoin = false }
-    }
-    _teardownBucket(stale)
-  }
-  _buckets = next
+  _connectBucket(bucket)
+  return bucket
+}
 
+/** The silence watchdog and the edge entitlement run while any connection is open. */
+function _keepWatch() {
   if (_buckets.length > 0 && !_watchdogTimer) {
     _watchdogTimer = setInterval(_watchdogSweep, BARS_WATCHDOG_TICK_MS)
   } else if (_buckets.length === 0 && _watchdogTimer) {
     clearInterval(_watchdogTimer); _watchdogTimer = null
   }
   holdEdgeFresh('bars', _buckets.length > 0)
-  _notifyAllStatus()
 }
 
 function _teardownBucket(bucket) {
@@ -716,6 +794,9 @@ export function _resetForTests() {
   if (_rebuildTimer) { clearTimeout(_rebuildTimer); _rebuildTimer = null }
   _lastActivityAt = -Infinity
   _gathering = false
+  _missAt = null
+  _missShown = false
+  _quickAt = []
   if (_watchdogTimer) { clearInterval(_watchdogTimer); _watchdogTimer = null }
   holdEdgeFresh('bars', false)
   _cancelFlush()

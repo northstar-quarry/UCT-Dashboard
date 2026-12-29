@@ -332,6 +332,7 @@ export function createLiveFeed({
     if (pushEnabled() && (isIntradayTf(p.tf) || isDateTf(p.tf))) {
       off.push(stream.subscribe(p.sym, sTf, {
         session: sSess,
+        soon: true,   // (2026-12-29) a chart's candle: its pair never waits for the other charts' changes to settle
         onBar: (data) => {
           if (!isDateTf(p.tf)) { _dispatchFrame(key, data, a.since); return }
           const b = data?.bar
@@ -430,6 +431,13 @@ export function createLiveFeed({
       }
     },
     isStreamLive,
+    /** (2026-12-29) A chart ON SCREEN draws `key` from now on (subscribed shown, or its hidden layer was just shown): if no
+     *  stream connection carries it yet, it goes before the hidden charts' (lib/barsStreamManager `want`). */
+    want(key, session) {
+      const p = parseKey(key)
+      if (!p || p.window || !pushEnabled()) return
+      try { stream.want?.(p.sym, streamTf(p), streamSession(p, session)) } catch { /* the regroup carries it */ }
+    },
     /** Since when (ms) the push stream has delivered `key` without a break (lib/barsStreamManager `liveSince`), or null:
      *  not delivering, push off, or not an intraday key. prefetch._bucketsBehind: a copy the stream kept current through a
      *  bucket roll is as current as the chart on screen. */

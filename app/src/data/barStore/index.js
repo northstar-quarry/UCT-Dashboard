@@ -183,6 +183,9 @@ export function createBarStore(o = {}) {
     a.n++
     _countSession(a, cur, +1)
     _fitLive(key, a)
+    // (2026-12-29) a chart on screen asks for its live candle now, whatever the hidden charts are doing (liveFeed `want`)
+    const wantLive = () => { if (!hid) live.want?.(key, a.live?.session) }
+    wantLive()
     let done = false
     const stop = () => {
       if (done) return
@@ -222,6 +225,7 @@ export function createBarStore(o = {}) {
       if (!!next === hid) return
       hid = !!next
       try { net?.setHidden?.(hid) } catch { /* ignore */ }
+      wantLive()
     }
     stop.retune = ({ session: next = cur } = {}) => {
       if (done || next === cur) return

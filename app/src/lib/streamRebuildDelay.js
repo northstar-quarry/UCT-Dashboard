@@ -26,3 +26,25 @@ export function rebuildLeft(gathering, at, debounceMs) {
   const d = gathering ? REBUILD_GATHER_MS : debounceMs
   return e < 0 || e > d ? 0 : d - e
 }
+
+// ⚡ A CHART'S OWN PAIR NEVER WAITS FOR THE OTHERS TO SETTLE (2026-12-29, a member: "every time i switch to new chart on
+// intraday timeframe there is a little lag in loading the current price and correct current candle"). Measured on
+// production that day (cloud run 52572876659, 48 charts after typed switches, market open): the chart was on screen 5-15 ms
+// after the press, but its pair was asked of the stream only ~600 ms after it, so the candle stood still for 0.78 s (p50;
+// 1.1 s at most), and on 1m the running minute was missing. The stream itself answered in 170-200 ms. The hidden charts
+// share the pool: each one moving on to its next target is a change that starts the 400 ms above again.
+//
+// So a pair a CHART asks for and no connection carries gets a small connection of its own, REBUILD_GATHER_MS after the ask
+// (barsStreamManager `_quick`), beside the open one, which goes on untouched; the regroup into one connection comes with
+// the quiet, exactly as above. THE BOUND: at most QUICK_MAX_SHOWN of them open in any QUICK_WINDOW_MS, the last ones only for a chart
+// ON SCREEN (a hidden chart, the next one the member may go to, stops at QUICK_MAX), so a held arrow key opens
+// 2.5 a second at most, and never one per row.
+export const QUICK_WINDOW_MS = 2000
+export const QUICK_MAX = 3
+export const QUICK_MAX_SHOWN = 5
+/** ms until a pair asked at `since` (Date.now ms) may get its own connection; <= 0: now. `opened`: when the last ones
+ *  opened, oldest first; `max`: how many of them QUICK_WINDOW_MS may hold. */
+export function quickLeft(since, opened, max) {
+  const nth = opened[opened.length - max]
+  return Math.max(rebuildLeft(true, since, 0), nth === undefined ? 0 : rebuildLeft(false, nth, QUICK_WINDOW_MS))
+}
