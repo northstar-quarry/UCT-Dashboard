@@ -1,0 +1,177 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A saved program a program uses may itself use saved indicators. Its copy carries the pinned copies it was saved with (`definition_uses.program_source`, `COPY_USES`, hashed with the copy), at most `MAX_USE_DEPTH` layers; the store checks every layer (`_check_copies`); the copy's own document holds them as its `compute.uses` on the chart (`scriptUses.js::definitionOfUse`) and on the server (`alert_user_series._script_data_fns`), so each layer is computed and handed down as a program's own copies are; a look runs every layer on the page (`jsInspection.js`).",
+  "mutants": [
+    {
+      "id": "UPU-1",
+      "mutant": "the copy of a program leaves out the copies it was saved with",
+      "file": "api/services/definition_uses.py",
+      "from": "                **({COPY_USES: uses} if uses else {})}",
+      "to": "                }",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "carries_the_copies_it_was_saved_with"
+    },
+    {
+      "id": "UPU-2",
+      "mutant": "the copy hash leaves the copies inside out",
+      "file": "api/services/definition_uses.py",
+      "from": "    if uses:\n        parts.append({COPY_USES:",
+      "to": "    if False:\n        parts.append({COPY_USES:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "carries_the_copies_it_was_saved_with"
+    },
+    {
+      "id": "UPU-3",
+      "mutant": "the copy hash names a copy inside by its hash alone (a renamed one reads as the same)",
+      "file": "api/services/definition_uses.py",
+      "from": "[[str(u.get(\"alias\")), str(u.get(\"output\")), str(u.get(\"tree_hash\"))]",
+      "to": "[[str(u.get(\"output\")), str(u.get(\"tree_hash\"))]",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "carries_the_copies_it_was_saved_with"
+    },
+    {
+      "id": "UPU-4",
+      "mutant": "a fourth layer is copied",
+      "file": "api/services/definition_uses.py",
+      "from": "    if deep + 1 > MAX_USE_DEPTH:",
+      "to": "    if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "three_layers_deep_and_the_fourth"
+    },
+    {
+      "id": "UPU-5",
+      "mutant": "a list that is not copies is taken as \"uses none\"",
+      "file": "api/services/definition_uses.py",
+      "from": "    if held is not None and (not isinstance(held, list) or len(nested) != len(held)):",
+      "to": "    if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "three_layers_deep_and_the_fourth"
+    },
+    {
+      "id": "UPU-6",
+      "mutant": "the copy shares the saved document's own copies (an edit to one reaches the other)",
+      "file": "api/services/definition_uses.py",
+      "from": "    uses = copy.deepcopy(nested)",
+      "to": "    uses = nested",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "carries_the_copies_it_was_saved_with"
+    },
+    {
+      "id": "UPU-7",
+      "mutant": "the store does not look inside a copy",
+      "file": "api/services/definition_uses.py",
+      "from": "            if nested is not None:\n                # the copies it was saved with",
+      "to": "            if False:\n                # the copies it was saved with",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "check_reaches_the_copies_inside"
+    },
+    {
+      "id": "UPU-8",
+      "mutant": "the store checks an outer pin without the copies inside it",
+      "file": "api/services/definition_uses.py",
+      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS], reads, nested) != u.get(\"tree_hash\"):",
+      "to": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS], reads) != u.get(\"tree_hash\"):",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "check_reaches_the_copies_inside"
+    },
+    {
+      "id": "UPU-9",
+      "mutant": "the store takes any depth of copies",
+      "file": "api/services/definition_uses.py",
+      "from": "    if depth > MAX_USE_DEPTH:\n        raise ValueError",
+      "to": "    if False:\n        raise ValueError",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "check_reaches_the_copies_inside"
+    },
+    {
+      "id": "UPU-10",
+      "mutant": "a copy inside may read what the copy holding it does not list",
+      "file": "api/services/definition_uses.py",
+      "from": "                _check_copies(nested, reads or {}, depth + 1, f\"{alias} > \")",
+      "to": "                _check_copies(nested, holder, depth + 1, f\"{alias} > \")",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "check_reaches_the_copies_inside"
+    },
+    {
+      "id": "UPU-11",
+      "mutant": "a formula's copy may carry a list of copies",
+      "file": "api/services/definition_uses.py",
+      "from": "        if COPY_USES in u:\n            raise ValueError",
+      "to": "        if False:\n            raise ValueError",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "check_reaches_the_copies_inside"
+    },
+    {
+      "id": "UPU-12",
+      "mutant": "a server run hands the copy none of the copies it was saved with",
+      "file": "api/services/alert_user_series.py",
+      "from": "if isinstance(use.get(definition_uses.COPY_USES), list) else {})}}",
+      "to": "if False else {})}}",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "computes_the_layers_from_the_inside_out"
+    },
+    {
+      "id": "UPU-13",
+      "mutant": "what the member is told of a pin carries the copies inside it",
+      "file": "api/services/definition_uses.py",
+      "from": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS, COPY_USES)",
+      "to": "_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS, COPY_READS)",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "layered_program_is_told_and_updated"
+    },
+    {
+      "id": "UPU-14",
+      "mutant": "the copy's document on the chart leaves out the copies it was saved with",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "        ...(inner.length ? { uses: inner } : {}) },",
+      "to": "        },",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy holds the copies it was saved with"
+    },
+    {
+      "id": "UPU-15",
+      "mutant": "a formula's copy is read as holding copies",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "export const usesOfUse = (use) => (isProgramCopy(use) ? copiesIn(use.uses) : [])",
+      "to": "export const usesOfUse = (use) => copiesIn(use && use.uses)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy holds the copies it was saved with"
+    },
+    {
+      "id": "UPU-16",
+      "mutant": "the schema does not look inside a copy",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "      if (u.uses !== undefined) {\n        // the copies it was saved with",
+      "to": "      if (false) {\n        // the copies it was saved with",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy holds the copies it was saved with"
+    },
+    {
+      "id": "UPU-17",
+      "mutant": "the schema takes any depth of copies",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "  if (depth > MAX_USE_DEPTH) return",
+      "to": "  if (false) return",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy holds the copies it was saved with"
+    },
+    {
+      "id": "UPU-18",
+      "mutant": "the schema lets a formula's copy carry a list of copies",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "    if (u.uses !== undefined) return `${u.alias} carries a list of used indicators",
+      "to": "    if (false) return `${u.alias} carries a list of used indicators",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy holds the copies it was saved with"
+    },
+    {
+      "id": "UPU-19",
+      "mutant": "a look leaves the copies inside a used program to the chart's worker (it waits on them)",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "      ? copyColumns(Q, d, b, i, ticker, c, compute)",
+      "to": "      ? copyColumns(Q, d, b, i, ticker, c, (d2, b2, i2, c2) => run.registry.computeFor(d2, b2, i2, c2))",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "the copies inside a used program are computed too"
+    }
+  ]
+}
