@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A saved program a program uses may read other symbols, timeframes and UCT data. Its copy carries the lists its text declares (`definition_uses.reads_of`, hashed with the copy), the store takes it only when the using program's own lists hold them (`reads_not_listed`), the browser lists them when it builds the document (`scriptUses.js::withCopyReads`, `jsScriptAnswer.definitionFromScript`), the copy's own document declares them (`definitionOfUse`, `alert_user_series._script_data_fns`), and a look hands the copy the chart's supply (`jsInspection.js::copyColumns`).",
+  "mutants": [
+    {
+      "id": "UPR-1",
+      "mutant": "the copy of a program leaves out the reads its text declares",
+      "file": "api/services/definition_uses.py",
+      "from": "                COPY_SOURCE: source, COPY_SETTINGS: settings, **({COPY_READS: reads} if reads else {})}",
+      "to": "                COPY_SOURCE: source, COPY_SETTINGS: settings}",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "copy_of_a_program_carries_the_reads"
+    },
+    {
+      "id": "UPR-2",
+      "mutant": "the copy hash leaves the reads out",
+      "file": "api/services/definition_uses.py",
+      "from": "    if reads:\n        parts.append({k: list(v) for k, v in dict(reads).items()})",
+      "to": "    if False:\n        parts.append({k: list(v) for k, v in dict(reads).items()})",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "copy_of_a_program_carries_the_reads"
+    },
+    {
+      "id": "UPR-3",
+      "mutant": "a declaration no lane can supply is copied (and stops every run of the program that uses it)",
+      "file": "api/services/definition_uses.py",
+      "from": "        if why is not None:\n            raise UseRefused(f\"{name} cannot be read here: {why.sentence}\")",
+      "to": "        if False:\n            raise UseRefused(f\"{name} cannot be read here: {why.sentence}\")",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "no_lane_can_supply"
+    },
+    {
+      "id": "UPR-4",
+      "mutant": "the store takes a copy whose reads the program does not list (nothing is fetched for them)",
+      "file": "api/services/definition_uses.py",
+      "from": "            if unlisted:",
+      "to": "            if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "store_takes_a_copy_that_reads_only_when"
+    },
+    {
+      "id": "UPR-5",
+      "mutant": "the store takes a list of reads of any shape",
+      "file": "api/services/definition_uses.py",
+      "from": "            if reads is not None and not _reads_ok(reads):",
+      "to": "            if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "store_takes_a_copy_that_reads_only_when"
+    },
+    {
+      "id": "UPR-6",
+      "mutant": "an update does not list what the new copy reads",
+      "file": "api/services/definition_uses.py",
+      "from": "                compute[kind] = have + [n for n in names if n.strip().upper() not in _held(have)]",
+      "to": "                compute[kind] = have",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "update_lists_what_the_new_copy_reads"
+    },
+    {
+      "id": "UPR-7",
+      "mutant": "an update lists a read the program already lists a second time",
+      "file": "api/services/definition_uses.py",
+      "from": "                compute[kind] = have + [n for n in names if n.strip().upper() not in _held(have)]",
+      "to": "                compute[kind] = have + list(names)",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "update_lists_what_the_new_copy_reads"
+    },
+    {
+      "id": "UPR-8",
+      "mutant": "a server run gives the copy no reads of its own",
+      "file": "api/services/alert_user_series.py",
+      "from": "for k, v in (use.get(definition_uses.COPY_READS) or {}).items()",
+      "to": "for k, v in {}.items()",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "server_run_gives_the_copy_its_own_reads"
+    },
+    {
+      "id": "UPR-9",
+      "mutant": "a list of reads may name a kind that is no read",
+      "file": "api/services/definition_uses.py",
+      "from": "    if not isinstance(reads, Mapping) or not reads or any(k not in READ_KINDS for k in reads):",
+      "to": "    if not isinstance(reads, Mapping) or not reads:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "store_takes_a_copy_that_reads_only_when"
+    },
+    {
+      "id": "UPR-10",
+      "mutant": "the copy document does not declare the symbols its text reads",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "        ...(reads.symbols.length ? { symbols: reads.symbols } : {}), ...(reads.timeframes.length",
+      "to": "        ...(reads.timeframes.length",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy says what it reads"
+    },
+    {
+      "id": "UPR-11",
+      "mutant": "the program does not list the symbols its copies read (the chart fetches none of them)",
+      "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+      "from": "  const symbols = withCopyReads(listed(meta && meta.symbols), uses, 'symbols')",
+      "to": "  const symbols = listed(meta && meta.symbols)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "LISTS what the copy reads"
+    },
+    {
+      "id": "UPR-12",
+      "mutant": "the program does not list the UCT data its copies read",
+      "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+      "from": "data: uses.length ? dataReads : (Array.isArray(data) ? data : []),",
+      "to": "data: Array.isArray(data) ? data : [],",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "LISTS what the copy reads"
+    },
+    {
+      "id": "UPR-13",
+      "mutant": "a read the program and its copy both hold is listed twice",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "      if (!have.has(k)) { have.add(k); out.push(n) }",
+      "to": "      out.push(n)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "LISTS what the copy reads"
+    },
+    {
+      "id": "UPR-14",
+      "mutant": "the schema takes a list of reads of any shape",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "      if (u.reads !== undefined && !(isPlain(u.reads) && Object.keys(u.reads).length",
+      "to": "      if (false && !(isPlain(u.reads) && Object.keys(u.reads).length",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the copy says what it reads"
+    },
+    {
+      "id": "UPR-15",
+      "mutant": "a look runs a used program without the reads the chart holds for it",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "data: got.data || {}, ticker,\n    ...(got.reads && got.reads.supply ? { reads: got.reads.supply } : {}) }).columns[key]",
+      "to": "data: got.data || {}, ticker }).columns[key]",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "a used program that reads another symbol is handed the chart"
+    },
+    {
+      "id": "UPR-16",
+      "mutant": "a look treats a read that is still loading as a refusal",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "  if (got.pending) return {}\n  if (got.refused) throw new Error(got.refused.message)",
+      "to": "  if (got.pending) throw new Error('loading')\n  if (got.refused) throw new Error(got.refused.message)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "while that symbol is still loading the look says"
+    }
+  ]
+}

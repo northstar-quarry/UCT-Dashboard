@@ -2115,8 +2115,12 @@ def _script_data_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
             copied = {"id": def_id, "name": alias, "version": 1, "plots": [{"key": out_key, "style": "line"}],
                       # the settings it was saved with, as its own run is handed them (`script_inputs_for`)
                       "inputs": [{"key": k, "default": v} for k, v in (held.items() if isinstance(held, Mapping) else ())],
+                      # (2026-12-29) and the reads its text declares: its own value function supplies them, as the
+                      # saved program's own does
                       "compute": {"kind": "script", "fn": f"script-use:{alias}", "data": [],
-                                  "source": use[definition_uses.COPY_SOURCE]}}
+                                  "source": use[definition_uses.COPY_SOURCE],
+                                  **{k: list(v) for k, v in (use.get(definition_uses.COPY_READS) or {}).items()
+                                     if k in definition_uses.READ_KINDS}}}
             try:
                 out[definition_uses.use_key(alias)] = _make_script_value_fn(f"{def_id}[use:{alias}]", out_key, copied)
             except AdmissionRefused as exc:

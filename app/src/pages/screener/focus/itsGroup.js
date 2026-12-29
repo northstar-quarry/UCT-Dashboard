@@ -1,5 +1,6 @@
 // Its group today: how the stocks in the same business as a stock are moving (the server's its_group). Every stock is in one
 // group, its UCT theme or its industry, and the numbers speak of exactly the stocks on the list that the group's name opens.
+import { sessionWeekday } from './dates'
 
 /** What a row says about its group (`groupOf` reads them). */
 export const GROUP_FIELDS = ['group_name', 'group_chg_1d', 'group_n', 'group_up', 'group_down']
@@ -17,6 +18,10 @@ export function groupOf(row) {
   if (!name || !Number.isFinite(chg) || !(n > 0)) return null
   return { name, chg, said: chg < 0 ? `${down} of ${n} down` : `${up} of ${n} up` }
 }
+
+/** "Mon" while the groups' numbers are still the last session's: until the open the server has no other, and the prices
+ *  beside them move already ("19 of 20 up" over a list of falling stocks). Null once they are today's. */
+export const groupDay = answer => (answer?.snapshot?.live?.state === 'nightly' ? sessionWeekday(answer.snapshot_date) : null)
 
 // ⛔ The stocks a group is measured on, as the server has them (its_group.COUNTS, held by tests/test_screener_its_group.py):
 // with any others the list would not be the "5 of 5" its name was pressed for.
