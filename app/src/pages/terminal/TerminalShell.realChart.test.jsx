@@ -55,7 +55,7 @@ let M, prefs
 beforeAll(async () => {
   M = await loadWithBarStore(true, async () => {
     const [shell, auth, real, layout, nf, dbm, pb, bv, sw, pc, rp] = await Promise.all([import('./TerminalShell'), import('../../context/AuthContext'), import('../../hooks/usePreferences'), import('./boardModel'), import('../../components/chart/neighborFrames'), import('../../components/chart/doubleBuffer'), import('../../components/chart/pressBoard'), import('../../components/chart/boardVisibility'), import('../../components/chart/listPressSwitch'), import('../../lib/pressClock'), import('../../components/chart/useRowPress')])
-    return { TerminalShell: shell.default, AuthContext: auth.AuthContext, real, DEFAULT_LAYOUT: layout.DEFAULT_LAYOUT, nf, dbm, pb, bv, sw, pc, REST: rp.ROW_HOVER_REST_MS }
+    return { TerminalShell: shell.default, AuthContext: auth.AuthContext, real, DEFAULT_LAYOUT: layout.DEFAULT_LAYOUT, nf, dbm, pb, bv, sw, pc, REST: rp.ROW_HOVER_REST_MS, KEY_QUIET: rp.ROW_HOVER_KEY_QUIET_MS }
   })
 }, 300_000)
 const box = { clientWidth: 1200, clientHeight: 800, offsetWidth: 600, offsetHeight: 400 }
@@ -115,7 +115,8 @@ const pick = async t => {
   expect(frame, 'the first frame').toEqual({ front: true, prices: [PRICE[t]] })
   expect(new Set(chart.drawn.slice(from - 1)).size, 'the candles changed after the first frame').toBe(1)
 }
-const hideOrShowAll = async () => { fireEvent.keyDown(document.body, { key: 'I', code: 'KeyI', altKey: true, shiftKey: true }); await wait(400) }
+/** The key, then a moment: a mouse that rests on a ticker counts again only after KEY_QUIET ms without a key (chart/useRowAsk.js), and `pick` rests first. */
+const hideOrShowAll = async () => { fireEvent.keyDown(document.body, { key: 'I', code: 'KeyI', altKey: true, shiftKey: true }); await wait(M.KEY_QUIET + 200) }
 const hidden = () => hiddenIn(lib, layer('front'))
 
 describe('the Terminal with its real chart', () => {

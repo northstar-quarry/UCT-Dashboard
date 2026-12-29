@@ -1,6 +1,7 @@
 // Test helper: a stand-in for the drawing library (lightweight-charts) under the REAL chart (StockChart, ChartPane). It draws nothing and keeps
 // what it was told: each chart's candles as they stand (`series[].points`), every state its candles have been in (`drawn`, in order), how
-// often any series was set (`sets`) and how many price lines were made (`lines`). `lib.charts` gets one entry a chart, `box` its element.
+// often any series was set (`sets`) and how many price lines were made (`lines`). `lib.charts` gets one entry a chart, `box` its element. `lib.paneHeight`: how tall
+// the price pane says it is (300 when not set).
 //   const lib = vi.hoisted(() => ({ charts: [] }))
 //   vi.mock('lightweight-charts', async orig => (await import('<path>/testing/chartLibrary')).chartLibrary(await orig(), lib))
 export function chartLibrary(real, lib) {
@@ -31,7 +32,7 @@ export function chartLibrary(real, lib) {
         subscribeVisibleLogicalRangeChange: h => chart.told.add(h), unsubscribeVisibleLogicalRangeChange: h => chart.told.delete(h), subscribeVisibleTimeRangeChange: () => {}, unsubscribeVisibleTimeRangeChange: () => {},
         subscribeSizeChange: () => {}, unsubscribeSizeChange: () => {}, timeToCoordinate: () => 0, coordinateToTime: () => null, coordinateToLogical: () => 0, logicalToCoordinate: () => 0, resetTimeScale: () => {}, options: () => ({}), width: () => 600, height: () => 24,
       }),
-      paneSize: () => ({ width: 600, height: 300 }), panes: () => [{ getHeight: () => 300, setHeight: () => {}, getStretchFactor: () => 1, setStretchFactor: () => {}, getHTMLElement: () => document.createElement('div'), getSeries: () => [], paneIndex: () => 0 }],
+      paneSize: () => ({ width: 600, height: 300 }), panes: () => [{ getHeight: () => lib.paneHeight ?? 300, setHeight: () => {}, getStretchFactor: () => 1, setStretchFactor: () => {}, getHTMLElement: () => document.createElement('div'), getSeries: () => [], paneIndex: () => 0 }],
       subscribeCrosshairMove: () => {}, unsubscribeCrosshairMove: () => {}, subscribeClick: () => {}, unsubscribeClick: () => {}, subscribeDblClick: () => {}, unsubscribeDblClick: () => {},
       setCrosshairPosition: () => {}, clearCrosshairPosition: () => {}, resize: () => {}, remove: () => {}, takeScreenshot: () => document.createElement('canvas'), chartElement: () => document.createElement('div'), autoSizeActive: () => false,
     }
