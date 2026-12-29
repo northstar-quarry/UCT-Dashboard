@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A formula's copy inside a program is computed under the comparison rule its SOURCE is computed under (`definition_uses.COPY_SEMANTICS`, 1 or 2; a copy stored before this says none and is 2), on the chart (`scriptUses.js::definitionOfUse`) and on the server (`alert_user_series._script_data_fns`) alike. Before it the chart computed every copy under 1 and the server under 2: on a bar with no value a used comparison was 0 on the chart and nothing in an alert.",
+  "mutants": [
+    {
+      "id": "UCS-1",
+      "mutant": "every copy says rule 2, whatever its source is computed under",
+      "file": "api/services/definition_uses.py",
+      "from": "COPY_SEMANTICS: ast_interpret.semantics_for(row.get(\"definition\") or {})}",
+      "to": "COPY_SEMANTICS: 2}",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "says_which_comparison_rule"
+    },
+    {
+      "id": "UCS-2",
+      "mutant": "the server computes every copy under rule 2 (as it did)",
+      "file": "api/services/alert_user_series.py",
+      "from": "\"meta\": {\"semantics\": definition_uses.semantics_of_copy(use)},",
+      "to": "\"meta\": {\"semantics\": 2},",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "compares_a_bar_with_no_value"
+    },
+    {
+      "id": "UCS-3",
+      "mutant": "a copy that says no rule is computed under 1 on the server",
+      "file": "api/services/definition_uses.py",
+      "from": "            else ast_interpret.SEMANTICS_UNKNOWN_PROPAGATES)",
+      "to": "            else ast_interpret.LEGACY_SEMANTICS)",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "is_what_it_says_and_two"
+    },
+    {
+      "id": "UCS-4",
+      "mutant": "the store takes any comparison rule, and one on a program's copy",
+      "file": "api/services/definition_uses.py",
+      "from": "        if COPY_SEMANTICS in u and (COPY_SOURCE in u or isinstance(u[COPY_SEMANTICS], bool) or u[COPY_SEMANTICS] not in (1, 2)):",
+      "to": "        if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "rule_one_or_two_or_none"
+    },
+    {
+      "id": "UCS-5",
+      "mutant": "the chart computes every copy under rule 1 (as it did): 0 where the server says nothing",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "    meta: { name: label, ...(semanticsOfUse(use) === 2 ? { semantics: 2 } : {}) }, placement",
+      "to": "    meta: { name: label }, placement",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "a bar with no value compares as the source does"
+    },
+    {
+      "id": "UCS-6",
+      "mutant": "a copy that says no rule is computed under 1 on the chart",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "(use && use.semantics === 1 ? 1 : 2)",
+      "to": "(use && use.semantics === 2 ? 2 : 1)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "its document says the rule"
+    },
+    {
+      "id": "UCS-7",
+      "mutant": "the schema takes any comparison rule",
+      "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
+      "from": "    if (u.semantics !== undefined && (u.source !== undefined || (u.semantics !== 1 && u.semantics !== 2))) {",
+      "to": "    if (false) {",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the schema takes rule 1 or 2"
+    }
+  ]
+}

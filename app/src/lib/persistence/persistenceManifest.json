@@ -4266,6 +4266,17 @@
       ]
     },
     {
+      "key": "uct.liveSoon",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Live candle right after a chart switch, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
+      ]
+    },
+    {
       "key": "uct.massiveCuratedStream",
       "store": "localStorage",
       "scope": "device-local",
@@ -4577,17 +4588,6 @@
     },
     {
       "key": "uct.press.freshen",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Charts",
-      "kind": "internal",
-      "label": "Chart switching rollout switch",
-      "files": [
-        "app/src/components/chart/pressSwitch.js"
-      ]
-    },
-    {
-      "key": "uct.press.lateCatchUp",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -5719,6 +5719,28 @@
       "files": [
         "app/src/lib/persistence/memberScope.js",
         "app/src/pages/terminal/TerminalShell.jsx"
+      ]
+    },
+    {
+      "key": "uct.tickerPopup.code",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its chart's code asked for ahead, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
+      ]
+    },
+    {
+      "key": "uct.tickerPopup.warm",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its days asked for under a resting mouse, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
       ]
     },
     {

@@ -13,21 +13,21 @@
     },
     {
       "id": "PUP-2",
-      "mutant": "a program reading another symbol, timeframe or UCT data is copied",
+      "mutant": "a symbol or timeframe setting's saved choice is not a read of the copy (a document whose lists do not hold it reads it empty)",
       "file": "api/services/definition_uses.py",
-      "from": "    if reads:\n        raise UseRefused(f\"{name} reads {' and '.join(reads)}; {PROGRAM_NEEDS_OWN_BARS}\")",
-      "to": "    if False:\n        raise UseRefused(f\"{name} reads {' and '.join(reads)}; {PROGRAM_NEEDS_OWN_BARS}\")",
+      "from": "    at = aus.script_document_at(definition, None)",
+      "to": "    at = definition",
       "rail": "tests/test_script_uses.py",
-      "expectRed": "reads_beyond_the_charts_bars"
+      "expectRed": "setting_is_copied_as_a_read_at_its_saved_choice"
     },
     {
       "id": "PUP-3",
-      "mutant": "a program that itself uses saved indicators is copied (its own copies are dropped)",
+      "mutant": "a program that itself uses saved indicators is copied without them (its own copies are dropped)",
       "file": "api/services/definition_uses.py",
-      "from": "    if nested or compute.get(SCRIPT_USES_KEY):",
-      "to": "    if False:",
+      "from": "    uses = copy.deepcopy(nested)",
+      "to": "    uses = []",
       "rail": "tests/test_script_uses.py",
-      "expectRed": "uses_saved_indicators_itself_is_not_copied"
+      "expectRed": "uses_saved_indicators_itself_is_copied_with_them"
     },
     {
       "id": "PUP-4",
@@ -60,8 +60,8 @@
       "id": "PUP-7",
       "mutant": "the copy hash leaves the settings out",
       "file": "api/services/definition_uses.py",
-      "from": "    said = json.dumps([output, source, dict(settings or {})], sort_keys=True",
-      "to": "    said = json.dumps([output, source, {}], sort_keys=True",
+      "from": "    parts: list = [output, source, dict(settings or {})]",
+      "to": "    parts: list = [output, source, {}]",
       "rail": "tests/test_script_uses.py",
       "expectRed": "stores_check_of_a_programs_copy"
     },
@@ -69,8 +69,8 @@
       "id": "PUP-8",
       "mutant": "the copy hash leaves the output out",
       "file": "api/services/definition_uses.py",
-      "from": "    said = json.dumps([output, source, dict(settings or {})], sort_keys=True",
-      "to": "    said = json.dumps([\"\", source, dict(settings or {})], sort_keys=True",
+      "from": "    parts: list = [output, source, dict(settings or {})]",
+      "to": "    parts: list = [\"\", source, dict(settings or {})]",
       "rail": "tests/test_script_uses.py",
       "expectRed": "stores_check_of_a_programs_copy"
     },
@@ -78,7 +78,7 @@
       "id": "PUP-9",
       "mutant": "the store takes a program copy whose hash is not its text, settings and output",
       "file": "api/services/definition_uses.py",
-      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS]) != u.get(\"tree_hash\"):",
+      "from": "            if program_copy_hash(text, u[\"output\"], u[COPY_SETTINGS], reads, nested) != u.get(\"tree_hash\"):",
       "to": "            if False:",
       "rail": "tests/test_script_uses.py",
       "expectRed": "stores_check_of_a_programs_copy"
@@ -150,8 +150,8 @@
       "id": "PUP-17",
       "mutant": "a program copy is not one of a document's copies in the browser",
       "file": "app/src/components/chart/engine/jsLane/scriptUses.js",
-      "from": "    && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES)",
-      "to": "    && isTree(u.tree)).slice(0, MAX_USES)",
+      "from": "  && (isTree(u.tree) || isProgramCopy(u))).slice(0, MAX_USES) : [])",
+      "to": "  && isTree(u.tree)).slice(0, MAX_USES) : [])",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
       "expectRed": "its copy is held by its text and settings"
     },

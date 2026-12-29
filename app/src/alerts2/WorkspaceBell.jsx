@@ -20,6 +20,7 @@ import { ALERTS_TEST_TOOLS } from './flag'
 import useAlertSettings from './alertSettings'
 import { followsLine } from '../lib/alertKinds'
 import { INBOX_KINDS, isMutedRow } from './inboxKinds'
+import { deletePriceAlert, setPriceAlertPaused } from '../hooks/priceAlertEdits'
 import styles from './WorkspaceBell.module.css'
 
 // When the bell was last opened, per user, so the badge counts only what came in since (row dots still show unread).
@@ -44,6 +45,7 @@ export default function WorkspaceBell({ className = '' }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState('inbox')
   const [choosing, setChoosing] = useState(false)   // Show in Inbox: the groups list, in place of the rows
+  const [confirmRow, setConfirmRow] = useState(null)      // Delete asks first (an Inbox row's id, or armed-<id>)
   const [pos, setPos] = useState({ top: 48, right: 8 })
   const btnRef = useRef(null)
   const menuRef = useRef(null)
@@ -53,11 +55,11 @@ export default function WorkspaceBell({ className = '' }) {
   // asks the key's poller for a fresh read (a new alert, Clear all).
   const { data: feed, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => fetcher(url),
     { revalidateOnMount: false, revalidateIfStale: false, revalidateOnFocus: false, revalidateOnReconnect: false, refreshInterval: 0 })
-  const { data: all } = useSWR(open && userId ? ALL_ALERTS_KEY : null, fetcher)
+  const { data: all, mutate: mutateAll } = useSWR(open && userId ? ALL_ALERTS_KEY : null, fetcher)
   const { settings: alertCenter, save: saveAlertCenter } = useAlertSettings()
   const hidden = new Set(alertCenter.inboxHidden)
   const muted = alertCenter.inboxMuted
-  const items = (Array.isArray(feed) ? feed : []).filter((a) => !hidden.has(String(a.id)) && stampOf(a) > alertCenter.inboxClearedAt && !isMutedRow(muted, a))
+  const items = (Array.isArray(feed) ? feed : []).filter((a) => !hidden.has(String(a.id)) && (!alertCenter.inboxClearedAt || stampOf(a) > alertCenter.inboxClearedAt) && !isMutedRow(muted, a))
   const unread = items.filter((a) => !a.read).length
   // Unchecked = unread and newer than the last time the bell was opened, plus sample alerts popped since (not saved).
   const [seenAt, setSeenAt] = useState(() => readSeen(userId))
@@ -110,6 +112,20 @@ export default function WorkspaceBell({ className = '' }) {
     return () => window.removeEventListener(OPEN_BELL_EVENT, onOpen)
   }, [])
   const armed = (Array.isArray(all) ? all : []).filter((a) => alertState(a) === 'armed')
+  // Active rows (owner 12-29): hover shows Edit, Pause / Resume and Delete, like the Inbox rows and the widget.
+  const [busyArmed, setBusyArmed] = useState(null)
+  const [armedErr, setArmedErr] = useState(null)
+  const pauseArmed = async (a) => {
+    setBusyArmed(a.id); setArmedErr(null)
+    const r = await setPriceAlertPaused(a.id, !a.paused)
+    if (!r.ok) setArmedErr(r.error)
+    setBusyArmed(null); mutateAll()
+  }
+  const deleteArmed = async (a) => {
+    setConfirmRow(null); setBusyArmed(a.id); setArmedErr(null)
+    if (!(await deletePriceAlert(a.id))) setArmedErr('Not deleted: the server did not answer. Try again.')
+    setBusyArmed(null); mutateAll()
+  }
 
   useEffect(() => {
     if (!open) return undefined
@@ -125,7 +141,6 @@ export default function WorkspaceBell({ className = '' }) {
   const markAll = async () => {
     setSamples((s) => s.map((x) => ({ ...x, read: true })))
     await fetch('/api/alerts/read-all', { method: 'POST', credentials: 'same-origin' }).catch(() => {}); mutate() }
-  const [confirmRow, setConfirmRow] = useState(null)      // Delete asks first, like the widget's rows
   const [confirmClear, setConfirmClear] = useState(false)
   const deleteRow = (a) => {
     setConfirmRow(null)
@@ -265,16 +280,31 @@ export default function WorkspaceBell({ className = '' }) {
               )))}
             {tab === 'active' && (armed.length === 0
               ? <div className={styles.empty}>No armed alerts. Right-click a chart and pick Add alert.</div>
-              : armed.map((a) => (
-                <button key={a.id} type="button" className={styles.row} onClick={() => openArmed(a)}>
-                  <span className={styles.armedDot} title="Waiting" aria-hidden="true" />
-                  <span className={styles.rowSym}>{String(a.sym || '').toUpperCase()}</span>
+              : <>{armedErr && <div className={styles.armedErr} role="alert">{armedErr}</div>}{armed.map((a) => {
+                const sym = String(a.sym || '').toUpperCase()
+                const sub = [a.paused ? 'Paused' : '', optionTags(a).replace(/^ · /, ''), a.note ? `“${a.note}”` : ''].filter(Boolean).join(' · ')
+                return (
+                <div key={a.id} className={`${styles.rowWrap}${a.paused ? ' ' + styles.rowPaused : ''}`} data-testid="bell-active-row">
+                <button type="button" className={styles.row} onClick={() => openArmed(a)}>
+                  <span className={a.paused ? styles.pausedDot : styles.armedDot} title={a.paused ? 'Paused' : 'Waiting'} aria-hidden="true" />
+                  <span className={styles.rowSym}>{sym}</span>
                   <span className={styles.rowBody}>
                     <span className={styles.rowTitle}>{isMoveAlert(a) ? moveText(a) : `Crosses ${a.direction === 'below' ? 'below' : 'above'} ${alertPriceText(a.sym, a.target_price, { dollar: false })}`}</span>
-                    {optionTags(a) && <span className={styles.rowSub}>{optionTags(a).replace(/^ · /, '')}</span>}
+                    {sub && <span className={styles.rowSub}>{sub}</span>}
                   </span>
                 </button>
-              )))}
+                <span className={styles.rowActs}>
+                  {!followsLine(a) && <button type="button" className={styles.actBtn} onClick={() => openArmed(a)} data-testid="bell-active-edit">Edit</button>}
+                  <button type="button" className={styles.actBtn} disabled={busyArmed === a.id} onClick={() => pauseArmed(a)}
+                    aria-label={`${a.paused ? 'Resume' : 'Pause'} the ${sym} alert`} data-testid="bell-active-pause">{a.paused ? 'Resume' : 'Pause'}</button>
+                  {confirmRow === `armed-${a.id}`
+                    ? <button type="button" className={styles.actAsk} autoFocus onBlur={() => setConfirmRow(null)} onClick={() => deleteArmed(a)} data-testid="bell-active-delete-confirm">Delete?</button>
+                    : <button type="button" className={styles.actIcon} aria-label={`Delete the ${sym} alert`} title="Delete" disabled={busyArmed === a.id} onClick={() => setConfirmRow(`armed-${a.id}`)} data-testid="bell-active-delete">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                      </button>}
+                </span>
+                </div>
+              )})}</>)}
           </div>
           <div className={styles.foot}>
             <button type="button" className={styles.footBtn} onClick={() => { setOpen(false); openCreateAlert() }} data-testid="bell-create-alert">Create alert</button>

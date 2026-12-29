@@ -1,4 +1,4 @@
-"""Auto-manage the prebuilt ETF watchlists — monthly liquidity re-rank + delisted pruning.
+"""Auto-manage the prebuilt ETF watchlists — monthly liquidity re-rank, daily index members + delisted pruning.
 
 The curated THEME lists (Sector SPDRs, Commodities, Bonds…) are intentionally hand-authored
 and stable — this never re-picks their members. What it DOES manage:
@@ -9,9 +9,13 @@ and stable — this never re-picks their members. What it DOES manage:
      across the last several sessions) is removed from every list.
 
 Both write to a durable /data overlay (`prebuilt_lists_overlay.json`) that survives deploys and
-is layered over the committed config by watchlist_prebuilt._apply_overlay. Refreshed monthly (the
-1st; main.py's job runs daily and only reseeds on the other days), with a startup catch-up
-when the overlay is missing or stale. Read-only against Massive; never wipes the overlay on a bad/empty API response (guarded)."""
+is layered over the committed config by watchlist_prebuilt._apply_overlay. The ranking is made on the 1st of a month; who is
+in an index and what stopped trading are read every day (main.py's job runs daily), with a startup catch-up for either when it
+is missing or stale. Read-only against Massive; never wipes the overlay on a bad/empty API response (guarded).
+
+⛔ INDEX MEMBERS ARE A DAILY FACT (2026-12-29). Read on the 1st alone, a change of December 2 stood in nobody's list for four
+weeks: LNG, RKT, ROIV and SN were no S&P 500 stocks here and ARE and MOS still were, and after the Nasdaq 100's yearly change
+of December 21 five of its 101 names were the old ones, in the lists and in every scan that asks for an index."""
 import datetime
 import json
 import logging
@@ -37,8 +41,16 @@ _LEV_EXCLUDE = [
 ]
 
 
-def overlay_age_days():
-    ts = wp._read_overlay().get("updated_at")
+def _trades(ticker, alive) -> bool:
+    """Did `ticker` print in one of the sessions `alive` was read from? A class share is hyphenated in the lists and
+    dotted in grouped-daily (BRK-B / BRK.B)."""
+    t = ticker.upper()
+    return t in alive or t.replace("-", ".") in alive
+
+
+def overlay_age_days(mark="updated_at"):
+    """Days since the last full run (`updated_at`, the ranking's age) or since the index lists were read (`members_at`)."""
+    ts = wp._read_overlay().get(mark)
     try:
         return (time.time() - float(ts)) / 86400.0 if ts else None
     except Exception:
@@ -91,11 +103,28 @@ def _grouped_recent_days(key, want_days):
     return out
 
 
-def refresh_prebuilt_lists(apply=True):
+def _liquid(key, latest_dvol):
+    """The most traded ETFs of the most recent day; leveraged/single-stock names excluded."""
+    etf_rows = _paginate(f"{BASE}/v3/reference/tickers?type=ETF&active=true&market=stocks&limit=1000&apiKey={key}", key)
+    etf_names = {(r.get("ticker") or "").upper(): (r.get("name") or "") for r in etf_rows}
+    ranked = sorted(((t, dv) for t, dv in latest_dvol.items() if t in etf_names),
+                    key=lambda x: x[1], reverse=True)
+    liquid = []
+    for t, _dv in ranked:
+        nm = etf_names.get(t, "").upper()
+        if not any(k in nm for k in _LEV_EXCLUDE):
+            liquid.append(t)
+        if len(liquid) >= TOP_N:
+            break
+    return liquid
+
+
+def refresh_prebuilt_lists(apply=True, rank=True):
     """Recompute the overlay from live Massive data. Returns a summary dict.
 
     apply=True re-seeds the prebuilt watchlists immediately so the change is live without
-    waiting for the next boot."""
+    waiting for the next boot. rank=False is every day's run: who is in an index and what stopped trading; the liquidity
+    ranking stays the one the last full run made."""
     key = _key()
     if not key:
         _log.warning("[prebuilt-refresh] MASSIVE_API_KEY not set — skipped")
@@ -111,22 +140,12 @@ def refresh_prebuilt_lists(apply=True):
     for _d, dvol in days:
         alive.update(dvol.keys())
 
-    # Liquidity ranking off the MOST RECENT day; leveraged/single-stock names excluded.
     latest_dvol = days[0][1]
-    etf_rows = _paginate(f"{BASE}/v3/reference/tickers?type=ETF&active=true&market=stocks&limit=1000&apiKey={key}", key)
-    etf_names = {(r.get("ticker") or "").upper(): (r.get("name") or "") for r in etf_rows}
-    ranked = sorted(((t, dv) for t, dv in latest_dvol.items() if t in etf_names),
-                    key=lambda x: x[1], reverse=True)
-    liquid = []
-    for t, _dv in ranked:
-        nm = etf_names.get(t, "").upper()
-        if not any(k in nm for k in _LEV_EXCLUDE):
-            liquid.append(t)
-        if len(liquid) >= TOP_N:
-            break
+    prior = wp._read_overlay()
+    liquid = _liquid(key, latest_dvol) if rank else (prior.get("liquid_ranking") or [])
 
     # Guard: never overwrite the overlay from a degenerate API response.
-    if len(liquid) < _MIN_LIQUID or len(alive) < _MIN_ALIVE:
+    if (rank and len(liquid) < _MIN_LIQUID) or len(alive) < _MIN_ALIVE:
         _log.warning("[prebuilt-refresh] response too thin (liquid=%d alive=%d) — overlay left unchanged",
                      len(liquid), len(alive))
         return {"ok": False, "reason": "thin_response", "liquid": len(liquid), "alive": len(alive)}
@@ -140,32 +159,37 @@ def refresh_prebuilt_lists(apply=True):
     committed = set()
     for l in wp._load_committed():
         committed.update(t.upper() for t in l["tickers"] if not wp._is_synthetic_ticker(t))
-    delisted = sorted(committed - alive)
+    # A class share is looked for both ways, like an index member below: found under its hyphen alone, every one of them
+    # was "delisted", and Berkshire and Brown-Forman were missing from the S&P 500 until 2026-12-29.
+    delisted = sorted(t for t in committed if not _trades(t, alive))
 
     # UCT Index Components — re-fetch constituents from FMP so a name added to / dropped from
     # an index flows through automatically. $vol-sorted (most liquid first). A list FMP can't
     # return this run KEEPS its prior overlay value (fetch_index_lists omits thin/failed sets),
     # so a bad FMP response never wipes a section.
     from api.services import index_constituents as ic
-    prior_idx = wp._read_overlay().get("index_constituents") or {}
+    prior_idx = prior.get("index_constituents") or {}
     new_idx = {}
     try:
         for name, ticks in ic.fetch_index_lists().items():
             # A member must TRADE to paint: drop what no recent session printed (a stale
-            # holdings row, a symbol the provider does not know). Class shares are
-            # hyphenated here and dotted in grouped-daily (BRK-B / BRK.B).
-            ticks = [t for t in ticks if t.upper() in alive or t.upper().replace("-", ".") in alive]
-            ticks = sorted(ticks, key=lambda t: latest_dvol.get(t.upper(), 0), reverse=True)
+            # holdings row, a symbol the provider does not know).
+            ticks = [t for t in ticks if _trades(t, alive)]
+            ticks = sorted(ticks, key=lambda t: latest_dvol.get(t.upper()) or latest_dvol.get(t.upper().replace("-", "."), 0),
+                           reverse=True)
             new_idx[name.strip().lower()] = ticks
     except Exception as e:
         _log.warning("[prebuilt-refresh] index-constituent fetch failed: %s", e)
     index_constituents = {**prior_idx, **new_idx}
 
+    now = time.time()
     overlay = {
         "liquid_ranking": liquid,
         "delisted": delisted,
+        "class_shares_looked_up": True,        # `watchlist_prebuilt._apply_overlay`
         "index_constituents": index_constituents,
-        "updated_at": time.time(),
+        "updated_at": now if rank else prior.get("updated_at"),
+        "members_at": now if new_idx else prior.get("members_at"),       # nothing read: the next start asks again
         "checked_days": [d for d, _ in days],
     }
     try:
@@ -199,15 +223,15 @@ def refresh_prebuilt_lists(apply=True):
 def run_scheduled_refresh(today=None):
     """Scheduler entry point (main.py, DAILY 06:00 ET) — never raises into APScheduler.
 
-    The vendor refresh runs on the 1st (ET) only, as it always has. Every other day this is a
-    reseed alone: no vendor call, one read of the prebuilt rows, a write only for a list whose
-    membership drifted (in place, same id). That keeps the served rows within a day of the
-    delisted rule (`watchlist_prebuilt.served_delisted`) without a new scheduled job."""
+    The ranking is made on the 1st (ET) only, as it always has been; index members and what stopped trading are
+    read every day (a dozen vendor requests). Either way the prebuilt rows are reseeded, also when the vendor gave
+    nothing: one read of the rows, a write only for a list whose membership drifted (in place, same id). That keeps
+    the served rows within a day of the delisted rule (`watchlist_prebuilt.served_delisted`)."""
     try:
         if today is None:
             from zoneinfo import ZoneInfo
             today = datetime.datetime.now(ZoneInfo("America/New_York")).date()
-        if today.day == 1 and refresh_prebuilt_lists(apply=True).get("ok"):
+        if refresh_prebuilt_lists(apply=True, rank=today.day == 1).get("ok"):
             return                                 # the refresh re-seeded already
         wp.seed_prebuilt_watchlists()
     except Exception as e:
@@ -216,11 +240,13 @@ def run_scheduled_refresh(today=None):
 
 def maybe_startup_catchup(max_age_days=30):
     """Run once shortly after boot if the overlay is missing or older than max_age_days, so
-    auto-management goes live soon after this deploy instead of waiting for the monthly cron."""
-    age = overlay_age_days()
-    if age is None or age >= max_age_days:
-        _log.info("[prebuilt-refresh] startup catch-up (overlay age=%s) — refreshing", age)
+    auto-management goes live soon after this deploy instead of waiting for the monthly cron. Index lists
+    read more than a day ago (a server that was starting at 06:00 ET missed that day's run) are read alone."""
+    age, members = overlay_age_days(), overlay_age_days("members_at")
+    full = age is None or age >= max_age_days
+    if full or members is None or members >= 1:
+        _log.info("[prebuilt-refresh] startup catch-up (overlay age=%s, members age=%s) — refreshing", age, members)
         try:
-            refresh_prebuilt_lists(apply=True)     # the vendor refresh, whatever the day
+            refresh_prebuilt_lists(apply=True, rank=full)     # the vendor refresh, whatever the day
         except Exception as e:
             _log.warning("[prebuilt-refresh] startup catch-up failed: %s", e)

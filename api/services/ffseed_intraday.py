@@ -105,6 +105,11 @@ server's own proof), read back from the store first, never before the series' cu
 stored rows are not yet inside one standing span is asked once from its first stored day. A pack's copy is then no
 longer cut at a no-trade stretch of over 7 days that the store holds the series whole across. See SPANS below.
 
+THE LONG ASK (2026-12-29, `long_mode`, dark by default: FFSEED_INTRADAY_LONG=1). A series given its 400 days of 15m that
+still holds fewer regular rows than a chart's first view is asked for once from further back, in place of that night's
+own 15m request: far enough to fill a pack, or from as far as the server itself reads, which is what lets a pack name
+the copy whole at 15m / 30m / 60m. See THE LONG ASK below.
+
 ABSENT (2026-12-06, `_ABSENT_FILE`). A symbol the provider holds NO intraday bars of is in no pack, so a device
 cannot tell it from one the build merely left out and waits on the network to say "no data". The pass records, per
 provider timeframe, the range of days over which the provider answered such a symbol with nothing at all
@@ -118,14 +123,16 @@ A symbol's failure is counted, never fatal. Memory: one symbol's rows per thread
 """
 from __future__ import annotations
 
+import bisect
 import json
 import logging
+import math
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from api.services import ffseed
 from api.services import ffseed_onemin as onemin
@@ -778,13 +785,188 @@ def traded_gap_end(lo: int, hi: int, held: Iterable[int], traded: Iterable[date]
     if not days:
         return None
     pts = [int(lo) - 1] + sorted(int(t) for t in held if lo <= int(t) <= hi) + [int(hi) + 1]
+    bounds = [day_bounds(d) for d in days]
+    starts = [s for s, _e in bounds]
     out = None
     for a, b in zip(pts, pts[1:]):
         if b - a <= bars_fetch._SPLICE_GAP_S:
             continue
-        if any(day_bounds(d)[0] > a and day_bounds(d)[1] <= b for d in days):
+        i = bisect.bisect_right(starts, a)               # the first day that starts after `a` is the first to end, too
+        if i < len(bounds) and bounds[i][1] <= b:
             out = b
     return out
+
+
+# ---- THE LONG ASK (2026-12-29): a thin ticker's 15m from as far back as the server reads ---------------------------------
+#
+# WHY. A device paints a ticker at once when its copy covers the first view (600 regular rows) or when the pack names the
+# copy the whole series (`whole_series`). The 5m depth request reaches as far as the server reads 5m (365 days), so REACH
+# names a short 5m copy. The 15m one reaches 400 days where the server reads 3,200 (15m / 30m / 60m alike): REACH can never
+# hold there, and LISTING holds only for a ticker listed inside the 400 days. In the packs of 2026-12-28 that left 810
+# copies at 15m, 903 at 30m and 1,079 at 60m (1,112 tickers) short and unnamed, and every switch to one waited on the
+# network. (FFSEED_INTRADAY_DEPTH_DAYS_15=3200 would pull 8.8 years for thousands of tickers that need none of it.)
+#
+# WHAT (FFSEED_INTRADAY_LONG=1; "dry" counts what it would ask and asks nothing; dark by default). A ticker whose 15m /
+# 30m / 60m were all given their depth request, one of them neither named nor covering the view, has that night's ONE 15m
+# request start further back, the 30m / 60m rebuilt over the same days (`plan_long`):
+#   fill    it traded on enough days: from the day that gives each short series a full pack at the rate its stored rows
+#           show. The copy then covers the view by itself; no claim is made of it.
+#   whole   it did not (it trades too little, or listed too late): from the day the server itself reads back to. The depth
+#           record says so and `whole_series` names the copy by REACH, its rule unchanged.
+#
+# NEVER ANOTHER COMPANY'S ROWS, NEVER A WRONG NAME:
+#   * Rows are taken from the current company's first day on (`long_facts`: the served daily's first day, never before
+#     bars_symbol_since / bars_series_start; `span_floor_ts` over the whole reach). `whole` asks from before that day on
+#     purpose: one row there, in the answer or already in this store, says another company traded under the symbol and
+#     the server may hold its rows, so the copy earns no name (`earlier`). Those rows are never stored.
+#   * `whole` is for a ticker this store knows no earlier company of: not in bars_series_start, no older daily row.
+#   * A silent stretch in the daily (`bars_series_start.SILENT_DAYS`) can hide a change of company that the daily's own
+#     cutoff sees only with the listing day. A range over one that nothing has judged since it ended
+#     (`bars_series_start.judged_by`) is not asked for (`listing_unknown`).
+#   * ONE PRICE BASIS. An answer that opens none of the oldest stored buckets at its stored open (`basis`), shows a
+#     declared split unapplied (`split`, `ffseed.unapplied_splits`), or closes its sessions away from the served daily
+#     (`price`, `closes_agree`) is refused.
+#   * An ask that failed (`failed`), was not read to its end (`incomplete`) or was refused leaves the night exactly as it
+#     would have been: the ordinary request's own days are written, nothing is recorded, and it is asked again next night.
+#   * The record states a name's day only for a series whose span this pass has just proven: every row of the answer read
+#     back from the store (`unproven` counts the others). A span that starts after a hole in the vendor's intraday
+#     (`traded_gap_end`, counted `hole`) leaves the copy cut there, and a cut copy is never named.
+#
+# ONCE. The day asked from is kept in the depth record under `LONG`, and no later plan asks again unless it starts
+# LONG_STEP_DAYS further back (a fill whose older days were thinner than its newest). ⛔ That entry also keeps the
+# ticker's series counted SHORT for SPANS for good (`is_short`): grown past `depth_rows`, its next quiet week would
+# otherwise go unproven and cut the copy right there.
+#
+# BOUNDED: FFSEED_INTRADAY_LONG_ASKS a night (default 1500), started only in the first `SPAN_ASK_SHARE` of the pass's time,
+# one vendor request more only for an ask that failed or was incomplete. Needs SPANS (a copy cut at a quiet week earns no
+# name) and the depth requests; never under BARS_DERIVE_FROM_BASE=1 (no 15m request) nor in the pre-open re-read (no depth
+# requests). `[ffseed-intraday] long ask` in the log counts the asks and every reason, with a few names of each.
+# Rollback: unset it: nothing is asked so from the next pass. Rails: tests/test_ffseed_intraday_long.py.
+
+#: The regular rows a chart's first view needs, below which a device waits unless the copy is named whole (the app's own
+#: number: app/src/data/barStore/coverRows.js COVER_ROWS; a rail holds the two together).
+LONG_VIEW_ROWS = 600
+#: Room over a pack's depth in the trading days a fill counts back: a thin ticker's older days may be thinner still.
+LONG_MARGIN = 1.25
+#: A second long ask of the same ticker starts at least this many days before the first.
+LONG_STEP_DAYS = 30
+#: Daily rows read back: more sessions than the serve path's reach holds (3,200 calendar days: about 2,200).
+LONG_DAILY_READ = 2400
+#: The price check (`closes_agree`): how close a session's last regular close must be to the served daily's, the share of
+#: the sessions that must be, and how many of the oldest are looked at on their own. Measured on the packs of 2026-12-28:
+#: 99.85% of 270,000 sessions of thin tickers lie inside the 10%, and 1,070 of 1,073 series pass.
+LONG_CLOSE_TOL = 0.10
+LONG_CLOSE_SHARE = 0.9
+LONG_OLDEST = 5
+#: A copy that earned no name may not read as REACH later either, as the days pass: its recorded day stays this far
+#: inside the serve path's reach.
+LONG_NO_CLAIM_DAYS = 365
+#: The depth record's own entry for the long ask: {symbol: the day it was asked from} (never a timeframe).
+LONG = "long"
+
+
+def long_mode() -> str:
+    """THE LONG ASK (above): "1", "dry" (counted, nothing asked) or "0" (the default)."""
+    v = os.environ.get("FFSEED_INTRADAY_LONG", "0").strip().lower()
+    return v if v in ("1", "dry") else "0"
+
+
+def long_asks_per_night() -> int:
+    """The long asks a pass makes at most (FFSEED_INTRADAY_LONG_ASKS, default 1500; 0: none)."""
+    return max(0, _int_env("FFSEED_INTRADAY_LONG_ASKS", 1500))
+
+
+class LongFacts(NamedTuple):
+    """What a long ask is planned from (`long_facts`)."""
+    first: date                   # the current company's first day in the served daily
+    closes: Dict[date, float]     # the served daily's close of each day from there on
+    alone: bool                   # this store knows no earlier company under the symbol
+    judged: Optional[date]        # a silent stretch that ended by this day hides no change of company (None: any may)
+
+
+class LongPlan(NamedTuple):
+    kind: str                     # "whole" (its copy may be named) or "fill"
+    start: date                   # the first day asked
+    first: date                   # the first day whose rows are taken
+
+
+class LongTaken(NamedTuple):
+    """An answer to a long ask the pass may write, and the day the depth record states of a series once it did: `claim`
+    when every row of it was read back from the store (its span is proven), `given` when not."""
+    plan: LongPlan
+    claim: date
+    given: date
+
+
+def long_facts(sym: str) -> Optional[LongFacts]:
+    """`sym`'s served daily and what is known of its listing, or None: no served daily. No vendor call."""
+    from api.services import bars_series_start, bars_sqlite, bars_symbol_since
+    s = str(sym).upper()
+    bars, _n = ffseed.store_read(s, "D", LONG_DAILY_READ)
+    if not bars:
+        return None
+    closes = {date.fromisoformat(str(b["t"])[:10]): float(b["c"]) for b in bars}
+    since, hit = bars_symbol_since.since_of(s), bars_series_start.start_of(s)
+    first = min(closes)
+    for d in (since, hit[0] if hit else None):
+        if d:
+            first = max(first, date.fromisoformat(str(d)[:10]))
+    oldest = bars_sqlite.get_first_ts(s, "D")            # as stored: an earlier company's days the served daily leaves out
+    return LongFacts(first, {d: c for d, c in closes.items() if d >= first},
+                     hit is None and oldest is not None and int(oldest) >= int(first.strftime("%Y%m%d")),
+                     bars_series_start.judged_by(s))
+
+
+def plan_long(asof: date, held: Dict[str, int], since: date, facts: LongFacts,
+              reach: int) -> Tuple[Optional[LongPlan], str]:
+    """(the long ask of a ticker, its kind), or (None, why there is none). `held`: the regular rows stored from `since` on
+    (the days its series were given whole) of each of its short series; `reach`: how far back the serve path reads."""
+    from api.services.bars_series_start import SILENT_DAYS
+    far = asof - timedelta(days=int(reach))
+    days = sorted(d for d in facts.closes if far <= d <= asof)
+    seen = sum(1 for d in days if d >= since)
+    if not seen or not all(held.values()):
+        return None, "no_rows"
+    # the trading days that give every short series a full pack at its own rate, with room
+    need = max(math.ceil(ffseed.depth_for(tf) * LONG_MARGIN * seen / n) for tf, n in held.items())
+    if need <= len(days):
+        plan = LongPlan("fill", days[-need], days[-need])
+    elif facts.alone and facts.first >= far + timedelta(days=LISTED_INSIDE_DAYS):
+        plan = LongPlan("whole", far, facts.first)
+    elif max(held.values()) * len(days) / seen >= LONG_VIEW_ROWS * LONG_MARGIN:
+        plan = LongPlan("fill", days[0], days[0])        # no name can be earned, and all of it still covers a view
+    else:
+        return None, "older_listing" if facts.first < far + timedelta(days=LISTED_INSIDE_DAYS) else "earlier_company"
+    asked_over = [d for d in days if d >= plan.first]
+    if any((b - a).days >= SILENT_DAYS and (facts.judged is None or b > facts.judged)
+           for a, b in zip(asked_over, asked_over[1:])):
+        return None, "listing_unknown"
+    return plan, plan.kind
+
+
+def closes_agree(rows: list, closes: Dict[date, float]) -> bool:
+    """Do an intraday answer's sessions close where the served daily does: LONG_CLOSE_SHARE of all of them within
+    LONG_CLOSE_TOL, and one of the oldest LONG_OLDEST? (A split applied on one side only moves every session before it.)
+    False when no session can be compared."""
+    last: Dict[date, float] = {}
+    for b in sorted(rows or (), key=lambda b: int(b["t"])):
+        if ffseed.is_rth_bar(int(b["t"])):
+            last[_et_day(b["t"])] = float(b["c"])        # the session's last regular bar stays
+    near = [abs(c / closes[d] - 1) <= LONG_CLOSE_TOL for d, c in sorted(last.items()) if closes.get(d)]
+    return bool(near) and any(near[:LONG_OLDEST]) and sum(near) >= LONG_CLOSE_SHARE * len(near)
+
+
+def _view_rows(sym: str, tf: str, asof: date) -> int:
+    """The regular rows a pack would take of the stored series as it stands (the build's own read), up to the view's."""
+    return len(ffseed.seed_window_all(sym, tf, LONG_VIEW_ROWS, int(asof.strftime("%Y%m%d")))[0])
+
+
+def _oldest_bars(sym: str, tf: str, lo: int) -> Optional[list]:
+    """The oldest `SEAM_BARS` stored bars of (sym, tf) from `lo` on, as `_stored_bar` gives the newest ones, or None."""
+    from api.services import bars_sqlite
+    rows = bars_sqlite._conn().execute("SELECT ts,o FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? ORDER BY ts LIMIT ?",
+                                       (str(sym).upper(), str(tf), int(lo), SEAM_BARS)).fetchall()
+    return [{"t": int(t), "o": float(o)} for t, o in rows] if rows else None
 
 
 #: ABSENT (2026-12-06). Measured on the 2026-12-04 pass: 1,451 of 13,413 symbols answered EMPTY at 5m. Such a symbol
@@ -942,7 +1124,13 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      split_listed: Callable[[str, date, date], bool] = None,
                      daily_traded: Callable[[str, date, date], list] = None,
                      thin_holes: Optional[bool] = None,
-                     daily_heavy: Callable[[str, date, date], list] = None) -> dict:
+                     daily_heavy: Callable[[str, date, date], list] = None,
+                     long: Optional[str] = None,
+                     facts_of: Callable[[str], Optional[LongFacts]] = None,
+                     view_rows: Callable[[str, str], int] = None,
+                     oldest_bars: Callable[[str, str, int], Optional[list]] = None,
+                     named: Callable[[str, str], bool] = None,
+                     unapplied: Callable[[str, list], list] = None) -> dict:
     """Bring every universe symbol's 5m / 15m / 30m / 60m for `asof` to completeness and record the proof.
     Never raises for a symbol. Returns the pass's stats; `requests` is the provider calls made, and
     `skipped` (with nothing fetched and nothing proved) says why the pass could not run now.
@@ -953,7 +1141,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     answer the rules turn down writes nothing, so the proof the series had stands.
     `spans` (default `spans_enabled()`): SPANS, above (the other new arguments are its reads and its write, for tests).
     `thin_holes` (default `span_thin_holes_enabled()`): THIN HOLES, above; `daily_heavy` its read (the daily's days at or
-    over the thin-day limit), for tests."""
+    over the thin-day limit), for tests.
+    `long` (default `long_mode()`): THE LONG ASK, above (the arguments after it are its reads, for tests)."""
     fetch, derive, store = fetch or _fetch, derive or _derive, store or _store
     rev, last_ts, day_tail = rev or _store_rev, last_ts or _stored_last_ts, day_tail or _stored_day_tail
     seal_checked = seal_checked or _seal_checked
@@ -1050,6 +1239,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         """This store took the rows of a request for (sym, tf) that began at `start`: never called for an answer the
         pass did not write (see `_DEPTH_FILE`)."""
         with lock:
+            was = asked.get(tf, {}).get(sym)
+            if was is not None and was <= start.isoformat() and sym in asked.get(LONG, {}):
+                return                               # (THE LONG ASK) the record of a longer request stands
             asked.setdefault(tf, {})[sym] = start.isoformat()
             asked_new[0] += 1
 
@@ -1072,11 +1264,20 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             floors[sym] = f
         return f
 
+    def is_short(sym: str, tf: str) -> bool:
+        """Is (sym, tf) short of a pack's depth? ⛔ A ticker given a long ask counts as short for good at what that ask
+        fed (THE LONG ASK, ONCE): its quiet weeks stay proven however many rows it holds."""
+        if tf == derived_base or tf in derived_tfs:
+            with lock:
+                if sym in asked.get(LONG, {}):
+                    return True
+        return int(count(sym, tf) or 0) < depth_rows(tf)
+
     def short_of(sym: str, tf: str) -> Tuple[str, ...]:
         """The series a request at `tf` feeds (its own, and for the derived base the derived ones) still short of a
         pack's depth: the only ones a span is noted for (its cost is bounded to them)."""
         fed = (tf,) + (tuple(derived_tfs) if tf == derived_base else ())
-        return tuple(t for t in fed if int(count(sym, t) or 0) < depth_rows(t))
+        return tuple(t for t in fed if is_short(sym, t))
 
     def wants_span(sym: str, tf: str, frm: date) -> Optional[date]:
         """The day a span re-ask of (sym, tf) starts, earlier than `frm`, or None: off, nothing short, every short
@@ -1168,6 +1369,154 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             return None
         bump(tf, "spanned")
         return lo, hi
+
+    # THE LONG ASK (above): tonight's plans, each judged once, and the answers taken
+    long_fed = (derived_base,) + tuple(derived_tfs)
+    long_now = long_mode() if long is None else str(long)
+    reaches: Dict[str, int] = {}
+    if long_now != "0" and spans_on and not rule_on and deep_days.get(derived_base, 0) > 0:
+        try:
+            reaches = {t: int(serve_reach_days(t)) for t in long_fed}
+        except Exception:  # noqa: BLE001 - a reach that cannot be read: nothing is asked
+            reaches = {}
+    long_reach = max(reaches.values(), default=0)
+    long_plans: Dict[str, Optional[LongPlan]] = {}
+    long_taken: Dict[str, LongTaken] = {}
+    long_count = [0]
+    long_cap = long_asks_per_night()
+    if long_reach:
+        stats["long"] = {"mode": long_now, "names": {}}
+        facts_of = facts_of or long_facts
+        view_rows = view_rows or (lambda s, t: _view_rows(s, t, asof))
+        oldest_bars = oldest_bars or _oldest_bars
+        named = named or whole_series(asof, asked=asked, reach=lambda t: reaches[t])
+        unapplied = unapplied or ffseed.unapplied_splits
+
+    def note_long(key: str, sym: str) -> None:
+        with lock:
+            st = stats["long"]
+            st[key] = st.get(key, 0) + 1
+            names = st["names"].setdefault(key, [])
+            if len(names) < EMPTY_SAMPLES:
+                names.append(sym)
+
+    def long_plan_of(sym: str) -> Optional[LongPlan]:
+        depth_from = asof - timedelta(days=deep_days[derived_base])
+        with lock:
+            was = [asked.get(t, {}).get(sym) for t in long_fed]
+            before = asked.get(LONG, {}).get(sym)
+        if any(w is None or date.fromisoformat(w) > depth_from for w in was):
+            return None                              # its ordinary depth request comes first
+        since = max(date.fromisoformat(w) for w in was)       # its series were given whole from here on
+        rth = {}
+        for t in short_of(sym, derived_base):
+            if named(sym, t):
+                continue
+            keys = [k for k in held_keys(sym, t, day_bounds(since)[0], day_end - 1) if ffseed.is_rth_bar(k)]
+            if len(keys) < LONG_VIEW_ROWS and int(view_rows(sym, t)) < LONG_VIEW_ROWS:
+                rth[t] = keys
+        if not rth:
+            return None                              # named, or every copy covers the view
+        facts = facts_of(sym)
+        if facts is None:
+            note_long("no_daily", sym)
+            return None
+        since = max(since, facts.first)
+        lo = day_bounds(since)[0]
+        held = {t: sum(1 for k in keys if k >= lo) for t, keys in rth.items()}
+        # (a derived series that lost rows is not that thin: its base's rows say how many buckets there are at least)
+        base_n = sum(1 for k in held_keys(sym, derived_base, lo, day_end - 1) if ffseed.is_rth_bar(k))
+        held = {t: max(n, -(-base_n * int(derived_base) // int(t))) for t, n in held.items()}
+        plan, why = plan_long(asof, held, since, facts, long_reach)
+        if plan is None:
+            note_long(why, sym)
+            return None
+        if before is not None and plan.start > date.fromisoformat(before) - timedelta(days=LONG_STEP_DAYS):
+            note_long("asked_before", sym)
+            return None
+        with lock:
+            over = long_count[0] >= long_cap or clock() > span_until
+            if not over:
+                long_count[0] += 1
+        if over:
+            note_long("budget", sym)
+            return None
+        note_long(why, sym)
+        return plan if long_now == "1" else None
+
+    def wants_long(sym: str, tf: str) -> Optional[LongPlan]:
+        """THE LONG ASK (above): the plan of tonight's request for `sym`, or None."""
+        if not long_reach or tf != derived_base:
+            return None
+        with lock:
+            if sym in long_plans:
+                return long_plans[sym]
+        try:
+            plan = long_plan_of(sym)
+        except Exception as e:  # noqa: BLE001 - facts that cannot be read: the ordinary request
+            log.info("[ffseed-intraday] %s long ask not planned: %s", sym, type(e).__name__)
+            note_long("unreadable", sym)
+            plan = None
+        with lock:
+            long_plans[sym] = plan
+        return plan
+
+    def ask_long(sym: str, tf: str, plan: LongPlan, frm: date) -> Optional[Tuple[list, date]]:
+        """(the rows to write, their first day) of `plan`'s request, or None: the ordinary request is then made. A refused
+        answer is cut back to that request's own days (from `frm`)."""
+        with lock:
+            stats["requests"] += 1
+        try:
+            rows = fetch(sym, tf, plan.start, asof)
+        except Exception as e:  # noqa: BLE001 - the night's own request is still to be made
+            log.info("[ffseed-intraday] %s long ask failed: %s", sym, type(e).__name__)
+            note_long("failed", sym)
+            return None
+        if not isinstance(rows, CompleteAnswer):
+            note_long("incomplete", sym)
+            return None
+        lo = day_bounds(plan.first)[0]
+        took = [b for b in rows if int(b["t"]) >= lo]
+        why, clean = None, False
+        try:
+            if same_basis(oldest_bars(sym, tf, lo), took) is False:
+                why = "basis"
+            elif unapplied(sym, took):
+                why = "split"
+            elif not closes_agree(took, facts_of(sym).closes):
+                why = "price"
+            clean = len(took) == len(rows) and not any((first_ts(sym, t) or lo) < lo for t in long_fed)
+        except Exception as e:  # noqa: BLE001 - what cannot be judged is not taken
+            log.info("[ffseed-intraday] %s long ask not judged: %s", sym, type(e).__name__)
+            why = "unreadable"
+        if why is not None:
+            note_long(why, sym)
+            own = [b for b in rows if int(b["t"]) >= day_bounds(frm)[0]]
+            return (CompleteAnswer(own) if own else CleanEmpty()), frm
+        # a copy that earned no name never reads as REACH (LONG_NO_CLAIM_DAYS)
+        given = max(plan.first, asof - timedelta(days=long_reach - LONG_NO_CLAIM_DAYS))
+        if plan.kind == "whole" and not clean:
+            note_long("earlier", sym)
+        with lock:
+            floors[sym] = lo                         # the span of this answer reaches back to its first day taken
+            long_taken[sym] = LongTaken(plan, plan.start if plan.kind == "whole" and clean else given, given)
+        return CompleteAnswer(took), plan.first
+
+    def note_long_written(sym: str) -> None:
+        """The long answer's 15m rows are in the store: it is not asked again, and its series count as short for good."""
+        with lock:
+            asked.setdefault(LONG, {})[sym] = long_taken[sym].plan.start.isoformat()
+            asked_new[0] += 1
+        note_long("written", sym)
+
+    def note_long_depth(sym: str, tf: str, span: Optional[Tuple[int, int]]) -> None:
+        """The depth record of one series written from a long ask: its claim only once its `span` is proven."""
+        took = long_taken[sym]
+        if span is None:
+            note_long("unproven", sym)
+        elif span[0] > day_bounds(took.plan.first)[0]:
+            note_long("hole", sym)                   # (`traded_gap_end`) its copy stays cut there, and so unnamed
+        note_depth(sym, tf, took.claim if span is not None else took.given)
 
     # ABSENT (see `_ABSENT_FILE`): the ranges the provider answered empty. An unreadable ledger starts over (every
     # entry is then earned again by a request a full depth window back)
@@ -1337,9 +1686,15 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             frm = prev
             bump(tf, "reread")
         checked = time.time()
-        with lock:
-            stats["requests"] += 1
-        rows = fetch(sym, tf, frm, asof)                 # raises on a failed read: nothing below is then recorded
+        # THE LONG ASK (above): in place of the night's own request when its answer can be used
+        plan = wants_long(sym, tf) if lt is not None and deep is None else None
+        got = ask_long(sym, tf, plan, frm) if plan is not None and plan.start < frm and plan.first <= frm else None
+        if got is not None:
+            rows, frm = got
+        else:
+            with lock:
+                stats["requests"] += 1
+            rows = fetch(sym, tf, frm, asof)             # raises on a failed read: nothing below is then recorded
         if absent_on:
             # no rows, and not the provider's clean "I hold nothing" (`CleanEmpty`): it says nothing either way
             if rows or lt is not None or isinstance(rows, CleanEmpty):
@@ -1368,7 +1723,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             try:
                 # (DEPTH) a series proven for the session and still short of a pack's depth is asked again, from
                 # further back: the answer holds the session too, so it is proven again by the same rules
-                if is_done(tf, sym) and wants_depth(sym, tf) is None:
+                if is_done(tf, sym) and wants_depth(sym, tf) is None and wants_long(sym, tf) is None:
                     if sym not in anew:
                         bump(tf, "current")
                         state[tf] = "current"
@@ -1522,11 +1877,16 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 if deep is not None:
                     # asked that far back and stored: a symbol that trades little is not asked that far back again
                     note_depth(sym, tf, deep)
+                is_long = tf == derived_base and sym in long_taken
+                if is_long:
+                    note_long_written(sym)
                 if spans_on:
                     # SPANS: the provider's stretch this answer covered, read back from the store (derived ones carry it)
                     got_span = prove_span(sym, tf, frm, checked, rows, short_of(sym, tf))
                     if got_span is not None:
                         base_spans[tf] = got_span
+                    if is_long:
+                        note_long_depth(sym, tf, got_span)
                 bump(tf, "done")
                 bump(tf, "rows", n)
                 if quiet:
@@ -1597,14 +1957,16 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     continue
                 mark(tf, sym, base_from, base_checked)
                 deep_base = deep_days.get(derived_base, 0)
-                if deep_base > 0 and base_from <= asof - timedelta(days=deep_base):
+                if sym not in long_taken and deep_base > 0 and base_from <= asof - timedelta(days=deep_base):
                     note_depth(sym, tf, base_from)     # re-derived over the whole range of its base's depth request
                 # SPANS: re-derived over its base's refetched days, from a base whose span this pass noted from the
                 # first of those days: the base's span is this series' too, once its rows are read back
-                b_span = base_spans.get(derived_base)
+                b_span, got_span = base_spans.get(derived_base), None
                 if (spans_on and b_span is not None and b_span[0] >= day_bounds(base_from)[0]
-                        and int(count(sym, tf) or 0) < depth_rows(tf)):
-                    prove(sym, tf, b_span[0], b_span[1], rows)
+                        and is_short(sym, tf)):
+                    got_span = prove(sym, tf, b_span[0], b_span[1], rows)
+                if sym in long_taken:
+                    note_long_depth(sym, tf, got_span)
                 bump(tf, "done")
                 bump(tf, "rows", n)
                 if quiet:
@@ -1623,6 +1985,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     if absent_new[0]:
         save_absent(absent)
     stats["secs"] = round(clock() - t0, 1)
+    if long_reach:
+        log.info("[ffseed-intraday] long ask %s", stats["long"])
     log.info("[ffseed-intraday] pass %s", stats)
     return stats
 

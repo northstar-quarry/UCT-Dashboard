@@ -75,7 +75,7 @@ def _freeze(monkeypatch, when):
     monkeypatch.setattr(main, "datetime", _Clock)
 
 
-def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None, table=None, never=0):
+def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None, table=None, never=0, listed=None):
     import api.main as main
     from api.services.screener import snapshot_builder, snapshot_db
     calls = []
@@ -93,8 +93,10 @@ def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None,
                         lambda max_tickers=None, through_ymd=None:
                         calls.append((max_tickers, through_ymd)) or
                         (result or {"built": max_tickers, "skipped": 0, "errors": 0}))
-    from api.services.screener import distribution, volume_curve
+    from api.services.screener import distribution, screener_universe, volume_curve
     post = []
+    if listed is not None:
+        monkeypatch.setattr(screener_universe, "renew", lambda: post.append("list") or listed())
     monkeypatch.setattr(distribution, "distributions", lambda fresh=False: post.append("dist" if fresh else "last night's dist"))
     monkeypatch.setattr(volume_curve, "nightly_job", lambda: post.append("curve") or {})
     monkeypatch.setattr(main, "_record_screen_membership", lambda source: post.append(f"membership:{source}"))
@@ -109,6 +111,22 @@ def test_the_job_finishes_a_killed_nightly_through_the_last_completed_session(mo
     # caught up: the nightly's after-steps run once -- INCLUDING membership and the history
     # archive, which a killed nightly never reached (12-02: the archive had never written a session)
     assert post == ["dist", "curve", "membership:resume", "archive:resume"]
+
+
+def test_the_job_brings_what_was_listed_since(monkeypatch):
+    """The nightly died before it had this night's list: the job renews it first, and then makes room for the new names."""
+    from api.services.screener import snapshot_builder
+
+    def listed():
+        monkeypatch.setattr(snapshot_builder, "never_built_count", lambda: 805)
+        return {"renewed": True}
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0], never=1, listed=listed)
+    assert calls == [(10035, 20261110)] and post[0] == "list"
+    # tonight's list is there already
+    calls, post = _job(monkeypatch, _et(5, 0), [9230, 0], never=1, listed=lambda: {"renewed": False})
+    assert calls == [(9231, 20261110)] and post[0] == "list"
+    # nothing to do: the vendor is not asked
+    assert _job(monkeypatch, _et(5, 0), [3], listed=lambda: {"renewed": True}) == ([], [])
 
 
 def test_a_partial_run_does_not_run_the_after_steps(monkeypatch):

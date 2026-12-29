@@ -33,6 +33,7 @@ import { renderHook, act } from '@testing-library/react'
 import { Suspense, use, startTransition, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBarStore } from '../../data/barStore/index'
+import { ANSWER_FIRST_MS } from '../../data/barStore/liveFeed'
 import { keyOf } from '../../data/barStore/types'
 import { fakeCandle, fakePrices, fakeStream } from '../../data/barStore/testing/fakeFeeds'
 import * as speed from '../../lib/chartSpeed'
@@ -239,6 +240,7 @@ describe('P3-M2 the chart\'s first mount and timeframe change consult the device
     h.rerender(p)
     expect(h.result.current.bars?.length).toBeGreaterThan(0)
     expect(p._storeDevRef.current ?? null).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_FIRST_MS) })   // (a chart on screen waits no longer for its answer before a later candle)
     // 10:05:05 the bucket has ended, no answer yet: the stream closes it (its final frame) and opens the next one
     vi.setSystemTime(et(10, 5, 5) * 1000)
     const FINAL = { o: d.o, h: d.h + 0.3, l: d.l - 0.2, c: d.c + 0.15, v: d.v + 500 }

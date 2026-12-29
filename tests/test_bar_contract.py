@@ -574,6 +574,9 @@ _ACCOUNTS = ("bump_series_revs", "bump_store_floor", "_bump_merged_rev")
 #: Writers that never touch the LIVE store (they build a separate export database).
 _EXEMPT = {
     ("api/services/data_sync.py", "_export_delta_db"),
+    # 2026-12-28: takes rows out of a DOWNLOADED snapshot before it is merged; the live store is attached read-only
+    # (tests/test_merge_own_today.py holds it to that)
+    ("api/services/data_sync.py", "_wait_for_own_today"),
     # #1102: builds a PRIVATE clustered copy whose rows are verified identical to the
     # source and which carries series_meta / store_meta verbatim (so the copy's revs and
     # proofs describe exactly its rows); any install of it bumps the store floor.

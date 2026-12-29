@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadSandbox, runScript } from '../../engine/jsLane/jsSandbox.js'
 import { checkJs, definitionFromScript } from '../authoring/jsScriptAnswer'
-import { DOCUMENTED, OUTPUT_TYPES, SAVED_GROUP, SEARCH_WORDS, SETTING_TYPES, dataGroups, declareData, declareUse, everyDeclarationProgram, leadWords, referenceGroups, savedGroup, searchReference } from './jsReference'
+import { DOCUMENTED, OUTPUT_TYPES, SAVED_GROUP, SEARCH_WORDS, SETTING_TYPES, dataGroups, declareData, declareUse, declaredUses, declaredName, everyDeclarationProgram, leadWords, referenceGroups, savedGroup, searchReference } from './jsReference'
 import { FORMULA_DATA_READS } from '../../engine/ast/parse.js'
 import { checkData } from '../../engine/dataRegistry.js'
 import { declarationNotes } from '../authoring/handEdit'
@@ -222,5 +222,46 @@ describe('listing a saved indicator in uses', () => {
     expect(declareUse("indicator({ uses: { 'A': 'A' } })", 'A')).toBeNull()
     expect(declareUse('const x = 1', 'A')).toBeNull()
     expect(declareUse("indicator({ uses: ['AB'] })", 'A')).not.toBeNull()
+  })
+})
+
+// (2026-12-29) the names a program reads its saved indicators by, as its text stands (what bar.use( can be handed)
+describe('the saved indicators a program declares', () => {
+  it('reads the entries of uses: [ ], in order, each once', () => {
+    expect(declaredUses("indicator({ uses: ['A', \"B b\", 'A'], x })")).toEqual(['A', 'B b'])
+    expect(declaredUses('indicator({ uses: [], x })')).toEqual([])
+    expect(declaredUses("indicator({ uses: ['It\\'s mine'] })")).toEqual(["It's mine"])
+  })
+  it('reads the keys of uses: { }, bare or quoted, and never the keys of an entry written as an object', () => {
+    expect(declaredUses("indicator({ uses: { avg: 'Slow average', 'my gap': { indicator: 'Gap', output: 'signal' }, last: \"Z\" }, name: 'x' })"))
+      .toEqual(['avg', 'my gap', 'last'])
+    expect(declaredUses("indicator({ uses: { a: 'indicator: b', c: 'd' } })")).toEqual(['a', 'c'])       // a colon inside a value's text
+  })
+  it('agrees with the sandbox on every form the reference documents', () => {
+    for (const source of [
+      "indicator({ uses: ['One', 'Two'], outputs: { x: {} }, compute(bar) { return { x: 1 } } })",
+      "indicator({ uses: { a: 'One', b: { indicator: 'Two', output: 'v' } }, outputs: { x: {} }, compute(bar) { return { x: 1 } } })",
+    ]) {
+      const meta = runScript(Q, source, { bars: [{ t: 1, o: 1, h: 1, l: 1, c: 1, v: 1 }], data: {} }).meta
+      expect(declaredUses(source)).toEqual(meta.uses.map((u) => u.alias))
+    }
+  })
+  it('a program that declares none, or text that is no program, has none', () => {
+    expect(declaredUses("indicator({ name: 'x' })")).toEqual([])
+    expect(declaredUses('')).toEqual([])
+    expect(declaredUses(null)).toEqual([])
+    expect(declaredUses('indicator({ uses: { a')).toEqual([])                    // half typed, no colon yet: not a key
+    expect(declaredUses('indicator({ uses: { a: ')).toEqual(['a'])
+  })
+})
+
+describe('the name a program gives itself', () => {
+  it('is the name: of its declaration, whatever its quotes, and none when it gives none', () => {
+    expect(declaredName("indicator({ name: 'Slow average', pane: 'own' })")).toBe('Slow average')
+    expect(declaredName('indicator({\n  pane: "own",\n  name: "It\'s mine",\n})')).toBe("It's mine")
+    expect(declaredName("indicator({ outputs: { x: { name: 'inner' } } })")).toBe('')          // an output's own, never the program's
+    expect(declaredName("indicator({ pane: 'own' })")).toBe('')
+    expect(declaredName("const name = 'x'")).toBe('')
+    expect(declaredName(null)).toBe('')
   })
 })
