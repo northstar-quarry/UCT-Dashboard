@@ -316,7 +316,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
     cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} fact={paneProps.structures?.fact} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
       onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
-    rows, head: false, logos, spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
+    rows, head: false, logos, spark, group: !!opts.group, byGroup: x.byGroup, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (

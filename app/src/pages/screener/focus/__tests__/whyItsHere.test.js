@@ -236,3 +236,12 @@ test('a range with a negative end is joined by a word, never by a third dash', (
   expect(say(1, 5)).toBe('From the buy point 1%–5%')
   expect(say(-5, 0)).toBe('Up to 5% below the buy point')
 })
+
+// ── its group today (2026-12-28) ──
+test('a rule about its group is said in a sentence, with the row\'s own number', () => {
+  const metaFilters = [['group_place_1d', null], ['group_chg_1d', '%'], ['vs_group_1d', '%']].map(([key, unit]) => ({ key, label: key, type: 'range', unit, presets: [] }))
+  const said = (key, spec, v) => whyItsHere({ filters: { [key]: spec }, metaFilters, row: { [key]: v } }).items[0]
+  expect(said('group_place_1d', { op: 'lte', max: 5 }, 2)).toEqual({ kind: 'check', label: 'In one of the 5 groups rising most today', value: '#2' })
+  expect(said('group_chg_1d', { op: 'lt', max: 1 }, 0.2)).toEqual({ kind: 'check', label: 'Its group is up less than 1% today', value: '0.2%' })
+  expect(said('vs_group_1d', { op: 'gte', min: 4 }, 6.31)).toEqual({ kind: 'check', label: '4%+ ahead of its group today', value: '6.31%' })
+})

@@ -5,6 +5,7 @@ import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
 import useSparks from './useSparks'
 import Facts from './Facts'
+import { groupOf } from './itsGroup'
 import RsResultRow from './RsResultRow'
 import { rowDisplay, leadOf, setupWords } from './rsRows'
 import BoardRow, { BoardCols } from './board/BoardRow'
@@ -74,9 +75,19 @@ const ResultList = forwardRef(function ResultList(
   const curTicker = rows[index]?.ticker
   const seenOn = !!board?.seen
   useEffect(() => { if (seenOn && curTicker) setSeen(prev => (prev.has(curTicker) ? prev : new Set(prev).add(curTicker))) }, [curTicker, seenOn])
-  const groupOn = !!board?.group && labMode !== 'chips'
-  const labels = useMemo(() => (groupOn ? rows.map(r => (rsRow ? setupWords(r) : setupLine(r, NO_STRUCTURES).text) || 'Other') : null), [groupOn, rows, rsRow])
+  // `byGroup`: the list is in the order of the groups its stocks belong to (itsGroup.js), so it stands under their names.
+  const byGroup = !!board?.byGroup && labMode !== 'chips', groupOn = !!board?.group && labMode !== 'chips'
+  const labels = useMemo(() => (byGroup ? rows.map(r => r.group_name || 'No group') : groupOn ? rows.map(r => (rsRow ? setupWords(r) : setupLine(r, NO_STRUCTURES).text) || 'Other') : null), [byGroup, groupOn, rows, rsRow])
   const groupCounts = useMemo(() => { const m = {}; (labels || []).forEach(l => { m[l] = (m[l] || 0) + 1 }); return m }, [labels])
+  const headAt = i => {
+    if (!labels || (i > 0 && labels[i] === labels[i - 1])) return null
+    const g = byGroup ? groupOf(rows[i]) : null
+    return (
+      <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">
+        {labels[i]}{g && <span className={g.chg > 0 ? styles.up : g.chg < 0 ? styles.down : styles.flat}>{fmtChg(g.chg)}</span>}<span className={boardStyles.groupN}>{g ? g.said : groupCounts[labels[i]]}</span>
+      </div>
+    )
+  }
   // RS screens (unit U5): `rsRow` is the open starter's row description (rsRows.rowConfigOf), null
   // on every other screen. With it, each row's place, caption and tag are worked out ONCE per
   // result set (never per price tick) and handed to the row as primitives.
@@ -244,8 +255,7 @@ const ResultList = forwardRef(function ResultList(
             const lead = table ? null : leadOf(r)
             const near = !d && !table && structures.fact ? factWords(structures.fact, { ...r, price }, undefined, structures) ?? NO_FACT : null
             const Row = table ? table.Row : BoardRow
-            const gh = labels && (i === 0 || labels[i] !== labels[i - 1])
-              ? <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">{labels[i]}<span className={boardStyles.groupN}>{groupCounts[labels[i]]}</span></div> : null
+            const gh = headAt(i)
             const rowEl = (
               <Row key={r.ticker} columns={table?.columns} setup={table ? !!board.setup : undefined} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
                 onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
@@ -262,11 +272,13 @@ const ResultList = forwardRef(function ResultList(
                 showCompany={showCompany} spark={spark} hasPlace={!!rsRow.place} place={d.place} caption={d.caption} tag={d.tag} />
             )
           }
-          return (
+          const head = headAt(i)
+          const row = (
             <ResultRow key={r.ticker} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg}
               onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
               showCompany={showCompany} structures={structures} spark={spark} isNew={!!newSet && newSet.has(r.ticker)} />
           )
+          return head ? [head, row] : row
         })}
         {hasMore && <div ref={endRef} className={styles.moreSentinel} aria-hidden="true" />}
       </div>

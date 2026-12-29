@@ -821,6 +821,17 @@ export const COLUMN_DEFS = {
   // Worked out from the lists as they are now, not a stored column (2026-12-28, the server's `on_lists`).
   on_lists: { label: 'Lists', fmt: num(0),
     desc: 'How many of the ready-made lists the stock is on right now. Lists that rank most of the market, warnings and the extended-hours lists do not count, and a list that only narrows another one counts as one with it. Changes as prices do during the session.' },
+  // How its group moves today, worked out the same way (the server's `its_group`).
+  group_name: { label: 'Group', fmt: v => v || '—',
+    desc: 'The group the stock is counted in: its UCT theme, or its industry when it has no theme or one with fewer than 3 stocks. Every stock is in one group.' },
+  group_chg_1d: { label: 'Group Chg%', fmt: pct, heat: heatPos,
+    desc: 'How the typical stock of its group moves today: the middle one of its stocks\' changes. Measured on stocks of $5 and more that trade $10 million a day, without ETFs. Changes as prices do.' },
+  group_up_pct: { label: 'Group Up', fmt: v => v == null ? '—' : `${v.toFixed(0)}%`,
+    desc: 'How many of its group\'s stocks are up today, in percent.' },
+  vs_group_1d: { label: 'Vs Group', fmt: pct, heat: heatPos,
+    desc: 'Its change today less that of its group\'s typical stock: +4% means it is 4 points ahead of its group.' },
+  group_place_1d: { label: 'Group Place', fmt: num(0),
+    desc: 'The place of its group among the groups rising together today, 1 = strongest. A group counts when its typical stock is up and so are 3 in 4 of its stocks. Blank when its group is not one of them.' },
   turned_profit_last: { label: 'Turned Profit', fmt: bool,
     desc: 'Whether the newest report is a profit where the same quarter a year before was a loss. Blank when there is no year-ago quarter to compare.' },
   insider_buys_30d: { label: 'Ins Buys 30D', fmt: num(0),

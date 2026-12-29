@@ -251,3 +251,29 @@ def test_the_rules_are_offered_with_words_and_every_choice_works():
         assert bool(offered[key].get("picker_hidden")) == (key == "group_name"), key
         for p in f["presets"][1:]:
             _scan([{"key": key, **{k: v for k, v in p.items() if k != "label"}}])
+
+
+def _js(name):
+    """One constant of the page's `itsGroup.js`, as Python."""
+    import json
+    import os
+    import re
+    path = os.path.join(os.path.dirname(__file__), "..", "app", "src", "pages", "screener", "focus", "itsGroup.js")
+    text = re.search(rf"const {name} = (.*)", open(path, encoding="utf-8").read()).group(1)
+    return json.loads(re.sub(r"(\w+):", r'"\1":', text.replace("'", '"')))
+
+
+def test_the_page_opens_a_group_with_the_stocks_it_is_measured_on():
+    """Its name on a stock's card opens `groupSpec`: with other floors that list would not be the "5 of 5" it was pressed for."""
+    assert _js("COUNTS") == [dict(r) for r in its_group.COUNTS]
+    assert set(_js("GROUP_FIELDS")) <= its_group.COLUMNS and _js("BY_GROUP") in its_group.COLUMNS
+
+
+def test_the_two_lists_find_what_they_say():
+    lists = {s["id"]: s for s in saved_screens.starters()}
+    best, alone = lists[its_group.STRONGEST], lists[its_group.ALONE]
+    got = query.run_scan({**best["spec"], "page_size": 500})["rows"]
+    assert [r["ticker"] for r in got] == ["OC", "OB", "OA", "CC", "CB", "CA", "CD"], "group by group, each from its strongest stock"
+    assert [r["ticker"] for r in query.run_scan({**alone["spec"], "page_size": 500})["rows"]] == ["HC"]
+    sdb.upsert_rows([{**r, "chg_pct_1d": -1.0} for r in (*OIL, *CHIPS, *MIXED, *HARDWARE)])
+    assert query.run_scan(best["spec"])["total"] == 0 and best["empty"]["text"].startswith("No group is rising together right now.")

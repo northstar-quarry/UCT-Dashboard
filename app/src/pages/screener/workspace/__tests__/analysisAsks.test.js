@@ -1,7 +1,8 @@
 // The widgets that draw a list, without the drawing: what each one asks, what a press leaves on the list, what the
 // Create box sets one to, and where things go in the pictures.
 import { describe, expect, test } from 'vitest'
-import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
+import { GROUP_FIELDS } from '../../focus/itsGroup'
+import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, RESULTS, SPREAD, WHY } from '../widgetTypes'
 import { dayNames, stretchesOf } from '../analysis/days'
 import { askDays, askGroups, askPoints, barPart, barsLit, boxPart, fieldsWanted, groupPart, listAsked, namesPart, optionsFrom, rulesOf, sayMeasure, sayWidget, shownBy, yesPart } from '../analysis/asks'
 import { isSigned, midLabel, readFields, sayTick, sayValue, wordOf } from '../analysis/fields'
@@ -54,6 +55,11 @@ describe('what is asked', () => {
   test('the list on a colour is asked for what its spreads mark, tabs included', () => {
     expect(fieldsWanted([{ color: 'A', type: SPREAD, opts: { field: 'price' }, wtabs: [{ type: SPREAD, color: 'B' }, null, { type: SPREAD }] }, { color: 'A', type: GROUPS }]))
       .toEqual({ A: 'price,rs_rank', B: 'rs_rank' })
+  })
+  test('and for what the card of its stock says about its group', () => {
+    const asked = fieldsWanted([{ color: 'A', type: WHY }, { color: 'A', type: SPREAD, opts: { field: 'price' } }, { color: 'B', type: RESULTS, wtabs: [{ type: WHY, color: 'B' }] }])
+    expect(asked.A.split(',')).toEqual([...GROUP_FIELDS, 'price'].sort())
+    expect(asked.B.split(',')).toEqual([...GROUP_FIELDS].sort())
   })
 })
 

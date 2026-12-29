@@ -60,6 +60,7 @@ export function fmtValue(def, v) {
   if (def?.unit === '%') return `${n}%`
   if (def?.unit === '×' || def?.unit === 'x') return `${n}×`
   if (def?.key === 'weeks_up') return `${n} week${v === 1 ? '' : 's'}`
+  if (def?.key === 'group_place_1d') return `#${n}`
   return n
 }
 
