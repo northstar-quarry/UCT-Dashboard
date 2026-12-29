@@ -104,3 +104,26 @@ export function anchorGapProved({ dateMs, barMs, tf, ownRows = null, settledRows
   if (!Number.isFinite(before) || !Number.isFinite(after) || !anchorInGap(dateMs, before, intraday ? 'D' : tf)) return false
   return !intraday || barMs >= before
 }
+
+/**
+ * ⭐ (2026-12-29, the goal scorecard GOAL1228N2: BSAAU 1m at 9/24/2026 drew its last bars of 9/17, RCLY 5m at 6/6/2026 its last of
+ * 5/4, both the right ones, and said nothing) DO AN INTRADAY CHART'S BARS STOP A WHOLE SESSION OR MORE BEFORE THE DATE? Then it says
+ * where they stop. `anchorGapProved` speaks past ten days, and only of a gap the days prove; a thin name has shorter ones, and
+ * days whose minutes we lack.
+ * ⛔ This says where OUR bars end, never that nothing traded: it asks no daily rows, so its sentence is the same whether or not
+ * they are in yet.
+ * False: the bars reach the date's own session (on a weekend or a holiday, the last one before it), or the chart's rows are not
+ * settled (a window still filling, a failed read).
+ * @param {object} o
+ * @param {string} o.date    the date gone to, 'YYYY-MM-DD'
+ * @param {string} o.barDay  the ET day of the bar the view ends on, 'YYYY-MM-DD'
+ * @param {string} o.tf
+ * @param {(tf: string) => Array|null} o.settledRows  the rows held for a timeframe, only where settled (prefetch settledRows)
+ * @param {(day: string) => boolean} o.tradingDay     the exchange's calendar (lib/marketClock/sessionCalendar isTradingDay)
+ */
+export function intradayBarsStopShort({ date, barDay, tf, settledRows, tradingDay }) {
+  if (!date || !barDay || !(barDay < date)) return false
+  let last = date
+  for (let i = 0; i < 14 && last > barDay && !tradingDay(last); i++) last = new Date(Date.parse(`${last}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+  return barDay < last && (settledRows?.(tf)?.length || 0) > 0
+}
