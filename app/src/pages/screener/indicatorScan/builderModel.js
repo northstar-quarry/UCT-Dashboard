@@ -44,6 +44,17 @@ export function indicatorsFrom(catalog, rows) {
   return [...byDef.values()].map((i) => ({ ...i, definition: docs.get(i.defId) || null }))
 }
 
+/**
+ * (2026-12-29) The builder's starting point for an indicator handed over from a chart: the shape of a saved scan with
+ * one condition on its first output and no rule yet, which is what picking it by hand gives. `null` until the
+ * indicators are known, and for one they do not hold.
+ */
+export function startInitial(defId, indicators) {
+  if (typeof defId !== 'string' || !defId || !Array.isArray(indicators)) return null
+  const ind = indicators.find((i) => i && i.defId === defId)
+  if (!ind || !Array.isArray(ind.outputs) || !ind.outputs.length) return null
+  return { def_id: defId, conditions: [{ output: ind.outputs[0].key }] }
+}
 
 /**
  * A hit's values in words: `[{label, text}]`, one per output read, named by the output ("RSI 72.40", "Buy signal
