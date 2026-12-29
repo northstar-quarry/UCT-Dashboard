@@ -779,7 +779,8 @@ def _refuse_base(ts: str, e: NoRoom) -> None:
     name, size, free, keep = e.args
     then = ("The deltas go on" if _delta_is_recent(_dt.datetime.now(_dt.timezone.utc)) else
             "THIS STORE NEEDS IT: it has no delta of the last 5 days, and the days between its newest bars and the next "
-            "delta's first stay missing whatever is merged later. Make room, then put the store back once more")
+            "delta's first stay missing. Enlarge the volume (or lower DATA_SYNC_KEEP_FREE_GB for that once), then set "
+            "DATA_SYNC_FOLD_BASE=1 and restart; days still missing after that come only by putting the store back again")
     said = (f"nightly base {ts} not unpacked: its {name} takes {size / (1 << 30):.1f} GB, {free / (1 << 30):.1f} GB are "
             f"free and {keep / (1 << 30):.1f} GB must stay free. {then}; this base is tried again in "
             f"{BASE_ROOM_RETRY_S // 3600} h")

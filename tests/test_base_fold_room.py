@@ -115,13 +115,23 @@ def test_a_base_that_would_leave_too_little_is_not_begun(pod, monkeypatch, caplo
 
 @pytest.mark.parametrize("delta_age,needed", [(3600, False), (6 * 86400, True), (None, True)])
 def test_a_store_that_needs_the_base_is_told_that_days_stay_missing(pod, delta_age, needed):
-    """A volume put back from an old copy: once the next delta is in, no later base fills the days between."""
+    """A volume put back from an old copy: once the next delta is in, the store counts as current and the days between are
+    nobody's; the alert says what to do."""
     if delta_age:
         _delta_built_ago(delta_age)
     pod.disk.free = 0
     assert ds.merge_snapshot(BASE) is False
     text = pod.alerts[0][2]
     assert ("NEEDS IT" in text and "stay missing" in text) is needed and ("The deltas go on;" in text) is not needed
+    assert ("Enlarge the volume" in text and "DATA_SYNC_FOLD_BASE=1 and restart" in text) is needed
+
+
+@pytest.mark.parametrize("full,folded", [("home", True), ("scratch", False)])
+def test_the_room_is_measured_where_the_base_is_unpacked(pod, monkeypatch, full, folded):
+    tight, roomy, at = SimpleNamespace(free=0), SimpleNamespace(free=40 * GB), str(getattr(pod, full))
+    monkeypatch.setattr(ds.shutil, "disk_usage", lambda path: tight if str(path).startswith(at) else roomy)
+    assert ds.merge_snapshot(BASE) is folded                                  # on web the store and /tmp are two disks
+    assert bool(pod.alerts) is not folded and _local_rows(pod.home) == ([OLD, FROM_BASE] if folded else [OLD])
 
 
 def test_every_file_of_the_base_is_weighed(pod):
