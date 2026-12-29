@@ -106,7 +106,7 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
             row.update(dict.fromkeys(need & (FILED if rebuilt else PRINTED)))
     if not rebuilt or closes is None:
         return
-    for t, times in _corrections(session, sess, statics, closes).items():
+    for t, times in corrections(session, sess, statics, closes).items():
         row = rows.get(t)
         for c in need & times.keys() if row is not None else ():
             row[c] = None if times[c] is None or row.get(c) is None else row[c] * times[c]
@@ -117,7 +117,7 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
             rows[t]["market_cap"] = close * statics[t][SHARES]
 
 
-def _corrections(session: int, sess, statics: dict, closes) -> dict:
+def corrections(session: int, sess, statics: dict, closes) -> dict:
     """{TICKER: `correction`} of the stocks that need one that day."""
     cap, price, count, ps = (sess.col(c) for c in ("market_cap", "price", "shares_outstanding", "ps"))
     if not all(isinstance(col, np.ndarray) for col in (cap, price, count)):

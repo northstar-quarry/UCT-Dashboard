@@ -17,12 +17,15 @@ picture and wrong for a signal: a formula or a test must read `screener_series`,
 ⛔ THE GROUP IS TODAY'S: the median of the companies in that industry or sector now, not of those in it at the time.
 ⛔ A REBUILT DAY'S MONEY IS SETTLED AS IT IS READ, by the past-day scan's own rule (`screener/asof_money.py`): the archive set
 every filing against that day's price, also one in another currency (TSMC at 0.98 times earnings) or one that counts another
-share than the one listed (Diageo at $243 billion).
+share than the one listed (Diageo at $243 billion). What that rule asks of a stock's filings no panel holds: it is worked out
+on one day of each half-year, from that day's whole file, and holds between them (`_through`; Danaher at $26 billion until
+October 2023, at $175 billion the month after).
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -248,6 +251,8 @@ def start_worker_job(boot_delay: float = 1800.0) -> bool:
 
 _MANIFEST: dict = {"at": 0.0, "m": None}
 _GROUP_CACHE: Dict[tuple, dict] = {}
+#: {(session, when its copy was published): {TICKER: (size, shares)}}, `asof_money`'s factors of the stocks that need any.
+_FACTORS: Dict[tuple, dict] = {}
 _LOCK = threading.Lock()
 
 
@@ -255,6 +260,7 @@ def _forget() -> None:
     with _LOCK:
         _MANIFEST["at"], _MANIFEST["m"] = 0.0, None
         _GROUP_CACHE.clear()
+        _FACTORS.clear()
 
 
 def _own_manifest() -> dict:
@@ -335,13 +341,15 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
         lines[t][rebuilt] = np.nan
     if not counts:
         return []
-    others = [t for t in lines if t not in abroad and asof_money.SHARES in known.get(t, {})
-              and (column in asof_money.OF_THE_COUNT | {"market_cap"} or asof_money.RECEIPT in known[t])]
+    ours = [t for t in lines if t not in abroad and asof_money.SHARES in known.get(t, {})]
+    others = [t for t in ours if column in asof_money.OF_THE_COUNT | {"market_cap"} or asof_money.RECEIPT in known[t]]
     sized = lines if column == "market_cap" or not others else _on(days, others, *_read("market_cap", since))
     closes, recounted = asof_scan._closes(others, days), False
+    for t, by in _through(column, days, rebuilt, [t for t in ours if asof_money.RECEIPT not in known[t]], sized, closes).items():
+        lines[t] = lines[t] * by
     for t in others:
         for i in np.flatnonzero(rebuilt & np.isfinite(sized[t])):
-            value = asof_money.recounted(float(sized[t][i]), closes.get((t, days[i])), known[t])
+            value = asof_money.recounted(t, float(sized[t][i]), closes.get((t, days[i])), known[t])
             if value is not None:
                 lines[t][i], recounted = (value, True) if column == "market_cap" else (np.nan, recounted)
     said = [asof_money.COUNT_NOTE] if recounted else []
@@ -352,6 +360,63 @@ def _settle(column: str, days: List[int], lines: Dict[str, np.ndarray], since: i
         said.append(f"{who} report{'s' * (len(named) == 1)} in another currency, so this metric is only held "
                     f"since {first:%b} {first.day}, {first.year}.")
     return said
+
+
+FILES_AT_ONCE = 4
+
+
+def _factors(sessions: List[int]) -> Dict[int, dict]:
+    """{session: {TICKER: (size, shares)}} of those rebuilt days, each worked out once: such a day never changes."""
+    from api.services.screener import asof_archive, asof_money, asof_scan
+    keys = {s: (s, asof_archive.published_at(s)) for s in sessions}
+    left = [s for s in sessions if keys[s] not in _FACTORS]
+    if left:
+        known = asof_scan._today_statics()
+        with ThreadPoolExecutor(max_workers=FILES_AT_ONCE) as pool:
+            for g in range(0, len(left), FILES_AT_ONCE):                  # a day's file is 4 MB: only these are held
+                some = left[g:g + FILES_AT_ONCE]
+                for s, sess in zip(some, pool.map(store._load_once, some)):
+                    if sess is not None:
+                        _FACTORS[keys[s]] = {t: (by["market_cap"], by.get("pe_ttm") or 1.0) for t, by in
+                                             asof_money.corrections(s, sess, known, asof_scan._closes).items()}
+    return {s: _FACTORS[k] for s, k in keys.items() if k in _FACTORS}
+
+
+def _through(column: str, days: List[int], rebuilt: np.ndarray, tickers: List[str], sized: Dict[str, np.ndarray],
+             closes: Mapping[tuple, float]) -> Dict[str, np.ndarray]:
+    """{ticker: what its line is multiplied by on each day}, from the last rebuilt day of each half-year.
+
+    Its shares run evenly from one such day to the next, on the filings' count; a day whose value stands for a fifth fewer is
+    on the wrong count and goes onto theirs. (So the four weeks in which the dataset let go of Danaher's need no day of their
+    own.) What is filed per share follows the days on either side; where the two differ, the line is left out between them."""
+    last = {(d // 10000, d // 100 % 100 > 6): i for i, d in enumerate(days) if rebuilt[i]}
+    marks = sorted(last.values())
+    each, size = column in ("pe_ttm", "dividend_yield"), column in ("market_cap", "ps", "pb", "p_fcf", "fcf_yield")
+    if not marks or not tickers or not (each or size):
+        return {}
+    by_day, out = _factors([days[i] for i in marks]), {}
+    for t in tickers:
+        at = {i: by_day[days[i]].get(t, (1.0, 1.0)) for i in marks if days[i] in by_day}
+        if each and any(shares != 1.0 for _, shares in at.values()):
+            held = sorted(at)
+            right = np.clip(np.searchsorted(held, np.arange(len(days))), 0, len(held) - 1)
+            after = np.array([at[held[k]][1] for k in right])
+            before = np.array([at[held[max(k - (held[k] > i), 0)]][1] for i, k in enumerate(right)])
+            by = np.where(before == after, after, np.nan)
+        elif size and any(m > 1.0 for m, _ in at.values()):
+            n = sized[t] / np.array([closes.get((t, d)) or np.nan for d in days])        # the shares its value stands for
+            held = [i for i in sorted(at) if n[i] > 0]
+            if not held:
+                continue
+            full = np.exp(np.interp(np.arange(len(days)), held, [math.log(n[i] * at[i][0]) for i in held]))
+            off = np.interp(np.arange(len(days)), held, [at[i][0] > 1.0 for i in held]) > 0
+            with np.errstate(invalid="ignore"):
+                by = np.where(off & (n < full / 1.2), full / n, 1.0)
+        else:
+            continue
+        by = np.where(rebuilt, by, 1.0)
+        out[t] = 1.0 / by if column in ("fcf_yield", "dividend_yield") else by
+    return out
 
 
 def _on(days: List[int], tickers: List[str], held: List[int], line: Callable[[str], np.ndarray]) -> Dict[str, np.ndarray]:
