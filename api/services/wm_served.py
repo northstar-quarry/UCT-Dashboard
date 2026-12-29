@@ -39,14 +39,11 @@ candle past the daily's cannot be its candle, and a series that ended before a c
 first and corrected after. Best effort too: whatever goes wrong with it is counted (`apart` in the log line, with the seconds
 it took) and costs the two packs above nothing.
 
-<<<<<<< HEAD
 ⭐ (2026-12-30) BOTH ENDS OF EVERY STORED DAILY (`ENDS_KEY`, `wm-served/daily-ends.json`: {asof, first: {ticker: YYYYMMDD},
 last: {ticker: YYYYMMDD}}), written before anything else: two index seeks a ticker. `last` names only the dailies that end
 before the session (one that is in `first` alone runs through it). The seed builder holds its own dailies against `first`
 (`ffseed_daily_start`): one that starts later lacks days members are served. Best effort, like the reasons.
 
-=======
->>>>>>> sprint/wm-left-rows
 READ ONLY: no store write, no provider call but the one split list the seed build reads too. Leader only, outside 04:00 to
 20:45 ET, busy a third of the time at most. Off: FFSEED_WM=0.
 """
