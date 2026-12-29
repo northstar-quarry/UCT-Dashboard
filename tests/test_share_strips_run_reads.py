@@ -374,6 +374,9 @@ ROUTES = {
     # CALLER's own outputs and UCT's house list, and each column's cell values. Neither returns a stored definition.
     ("GET", "/api/user-definitions/columns/catalog"): "none",
     ("POST", "/api/user-definitions/columns"): "none",
+    # 2026-12-28: the tables the CALLER's own JavaScript indicator draws for a symbol (`indicator_tables`): the
+    # run's table records, never a stored definition.
+    ("POST", "/api/user-definitions/tables"): "none",
     # 2026-11-29 (H4, master drift classified here): a NEW indicator built on, and a re-pin of, the CALLER's own
     # saved indicators (`definition_uses`, keyed by the session's id): the caller's own namespace only.
     ("POST", "/api/user-definitions/compose"): "own",
