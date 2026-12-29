@@ -83,13 +83,19 @@ describe('the switch records whether the device painted it', () => {
     await load({ tester: false })
     switchTo('D')
     expect(quietSeen, "a member's page asked for the record").not.toHaveBeenCalled()
-    // ...nor by a press that waits, which looks at the rule while it waits (seePre): asked on a tester's page, never on a member's
+    // ...nor by a press that waits, which looks at the rule on every poll (seePre): asked on a tester's page, never on a member's
     Object.assign(st, { deep: true, device: false, verdict: { paints: false, reason: 'status:provisional', held: 'device' } })
-    const { result } = switchTo('D')
-    expect(result.current, 'NON-VACUITY: the press waits').toBe('A')
+    vi.useFakeTimers()
+    const waits = async () => {
+      const h = switchTo('D')
+      await act(async () => { await vi.advanceTimersByTimeAsync(60) })
+      expect(h.result.current, 'NON-VACUITY: the press waits').toBe('A')
+      h.unmount()
+    }
+    await waits()
     expect(quietSeen, "a member's waiting press asked for the record").not.toHaveBeenCalled()
     await load()
-    expect(switchTo('D').result.current).toBe('A')
+    await waits()
     expect(quietSeen.mock.calls[0], "CONTROL: a tester's waiting press asks").toEqual(['B', 'D'])
   })
   it('(2026-12-09) a shown switch records `shown` beside `at`: when it was shown, never before its commit', async () => {
