@@ -13,7 +13,7 @@
  */
 
 import { holdDays } from '../../../lib/journal-2-0/calculations'
-import { todayET } from './calendar'
+import { todayET } from './tradingDay'
 
 export function sideSign(side) {
   return side === 'buy' ? 1 : -1
