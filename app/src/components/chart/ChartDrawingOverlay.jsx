@@ -3747,8 +3747,19 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
     let top = y + h > window.innerHeight - M ? y - h : y
     left = Math.max(M, Math.min(left, window.innerWidth - w - M))
     top = Math.max(M, Math.min(top, window.innerHeight - h - M))
+    placedTop.current = top
     setPos({ left, top, ready: true })
   }, [x, y, sheet])
+  // A list opened inside the menu (the fonts, a fib's levels) makes it longer. It moves up by as much as that takes, so that its last
+  // row stays on the screen, and back when the list closes. ⚰️ It stayed where it was: with the fonts open on a 900px screen "Delete
+  // drawing" stood below the edge, and nothing scrolled.
+  const placedTop = useRef(null)
+  useLayoutEffect(() => {
+    const h = menuRef.current?.offsetHeight
+    if (sheet || !h || placedTop.current == null) return
+    const top = Math.max(8, Math.min(placedTop.current, window.innerHeight - h - 8))
+    setPos((p) => (p.top === top ? p : { ...p, top }))
+  }, [sheet, fontOpen, fibOpen, levelOpen, alertOpen])
 
   useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onClose() }
@@ -3810,7 +3821,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
         background: 'var(--signature-panel)', borderTop: '1px solid var(--signature-outline)',
         borderTopLeftRadius: 14, borderTopRightRadius: 14,
         boxShadow: '0 -8px 28px rgba(0,0,0,0.55)',
-        padding: '6px 0 max(14px, env(safe-area-inset-bottom))',
+        padding: '6px 0 max(14px, env(safe-area-inset-bottom))', maxHeight: 'calc(100dvh - 48px)', overflowY: 'auto', overscrollBehavior: 'contain',
         color: 'var(--menu-text, #ededed)',
         fontFamily: "'Instrument Sans', sans-serif", fontSize: 13, userSelect: 'none',
       }
@@ -3819,6 +3830,7 @@ export function DrawingContextMenu({ x, y, sheet = false, drawing, onSetColor, o
         visibility: pos.ready ? 'visible' : 'hidden', zIndex: 21,
         minWidth: 210, background: 'var(--signature-panel)', border: '1px solid var(--signature-outline)',
         borderRadius: 10, boxShadow: 'var(--pick-shadow, 0 14px 36px rgba(0, 0, 0, 0.55))', padding: '5px',
+        maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', overscrollBehavior: 'contain',
         color: 'var(--signature-text)',
         fontFamily: "'Instrument Sans', sans-serif", fontSize: 13, userSelect: 'none',
       }
