@@ -180,11 +180,14 @@ def test_a_store_without_bars_is_installed_whatever_is_free(pod):
 # ── the deltas go on ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("alert", ["sent", "raises"])
-def test_the_deltas_go_on_behind_a_refused_base(pod, monkeypatch, alert):
+def test_the_deltas_go_on_behind_a_refused_base(pod, monkeypatch, caplog, alert):
     if alert == "raises":
         monkeypatch.setattr(chart_health_alerts, "emit", lambda *a, **k: 1 / 0)
     pod.disk.free = 0
-    assert ds.sync_with_deltas() == DELTA
+    with caplog.at_level(logging.WARNING, logger=ds.logger.name):
+        assert ds.sync_with_deltas() == DELTA
+    said = [r.getMessage().split(":")[0] for r in caplog.records]             # an alert that fails is said, and nothing else fails
+    assert said[1:] == ([] if alert == "sent" else [f"[data_sync] the alert for base {BASE} was not sent"]), said
     assert _local_rows(pod.home) == [FROM_DELTA, OLD]
     assert pod.s3.keys() == [f"snapshots/{BASE}.tar.gz", f"deltas/{DELTA}.tar.gz"]
     assert ds.sync_with_deltas() is None and len(pod.s3.got) == 2             # the next pull asks for neither again
