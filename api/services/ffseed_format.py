@@ -233,7 +233,8 @@ def newest_exact(bars: List[dict], tf: str, floor: int) -> List[dict]:
 #   * and a price the rounding moves by more than the page's own "another basis" step (BASIS_EPS, half a percent: under a
 #     cent, the rows `bars_regrain.SUBPENNY` leaves as stored) is never taken, at any age. ("Within 0.00005 of its value at
 #     4 decimals" would refuse nothing: every number is.)
-# Prices only: a volume that is not whole is refused as before. A series that breaks any of it is left out of the pack whole.
+# Whole volumes only: a part of a share is no repair's rounding, so such a series stays refused, as before. A series that breaks
+# any of it is left out of the pack whole.
 DRAWN_KEPT_FROM = 1.0             # reducer.js `_asDrawn`: `a >= 1 && b >= 1`
 GRAIN_MOVE_MAX = 0.005            # reducer.js BASIS_EPS
 
@@ -245,6 +246,8 @@ def at_grain(bars: List[dict], compared_from=None) -> Optional[Tuple[List[dict],
     from api.services.price_grain import px
     out, changed, most = [], 0, 0.0
     for b in bars:
+        if b["v"] != int(b["v"]):
+            return None
         new = {}
         for k in "ohlc":
             x = float(b[k])
