@@ -1,0 +1,357 @@
+// ⭐ THE ANSWER FIRST, THEN A LATER CANDLE (2026-12-29; liveFeed `_answerFirst`). Since a chart's pair no longer waits for the
+// pool to settle, its live frames can land before the chart's own answer. On a copy read before a roll they opened a later
+// candle over the bars the copy lacks, or shut its half-formed one as it stood, and the copy then read as current and was
+// painted so (independent review of #6811, finding 1).
+// Real store, network, pool and facade; a held fake server; a stream that answers as production does (on connect the finals
+// of the last 15 minutes, oldest first, then the running candle).
+//   A1  (red first) read before the roll (a minute .. hours before; 1m .. 60m; regular and extended hours): until its answer
+//       the copy has no hole and no wrong closed candle, and is never called displayable while it lacks a closed one; with
+//       the answer it is whole, running candle included, in the same task
+//   A2  a copy of the running candle moves with the FIRST live frame, before its answer: nothing waits that need not
+//   A3  (red first) the same, over random times, timeframes, sessions, answer and connect times
+//   B1  a row ahead the stream already keeps current waits for nothing
+//   B2  no answer: over after ANSWER_FIRST_MS, as it always was; B3 a failed one: at once
+//   B4  the chart leaves while its frames wait: none lands
+//   B5  (red first) a tick of a later candle waits too; one of the copy's own candle does not
+//   B6  (red first) a daily bar folds the minutes into the answer's bar, never into the older copy's
+//   B7  (red first) a second chart that changes the key's session before the answer changes nothing; after it, no wait
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { installFakeIndexedDB } from './testing/fakeIndexedDB'
+import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
+import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
+import { bucketStartUnix } from '../../components/chart/barTime'
+import { bucketEndUnix } from '../../components/chart/liveBuckets'
+import { inExtendedSession } from './extendedSession'
+import { createBarStore } from './index'
+import { createPrefetch } from './prefetch'
+import { ANSWER_FIRST_MS } from './liveFeed'
+import { __resetLiveSoonForTests } from './liveSoonSwitch'
+import * as pool from '../../lib/barsStreamManager'
+
+vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+
+const at = (h, m, s = 0) => (OPEN + ((h * 60 + m) - (9 * 60 + 30)) * 60 + s) * 1000
+const hhmm = (t) => { const m = Math.round((t - OPEN) / 60 + 570); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` }
+const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
+const secs = () => Date.now() / 1000
+
+// ── one truth for the server and the stream: a candle that is still forming has fewer trades than when it closes ──
+const CLOSED = { o: 10, h: 11, l: 9, c: 10.5, v: 100 }
+const forming = () => ({ o: 10, h: 10.2, l: 9.9, c: 10.1 + (Math.floor(Date.now() / 100) % 50) / 1000, v: 40 })
+/** The grid of a pair: 60m bars start on the half hour in the regular session, on the hour in extended hours. */
+const gridOf = (session) => ({ session })
+
+class Stream {
+  static all = []
+  static rtt = 100
+  constructor(url) {
+    this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false
+    Stream.all.push(this)
+    setTimeout(() => { if (!this.closed) { this.onopen?.(); this._start() } }, Stream.rtt)
+  }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
+  close() { this.closed = true }
+  _emit(data) { (this.listeners.bar || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
+  _start() {
+    const p = new URL(this.url, 'http://x').searchParams
+    const session = p.get('session') === 'eth' ? 'eth' : 'rth'
+    const pairs = [p.get('bars'), p.get('ahead')].filter(Boolean).join(',').split(',').map((k) => k.split(':'))
+    const sent = new Map()
+    const send = (sym, tf, t, bar, final) => this._emit({ sym, tf, rev: Math.round(Date.now()), final, t_s: t, ...(tf === '60' ? { session } : {}), bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
+    const step = (first) => {
+      if (this.closed) return
+      for (const [sym, tf] of pairs) {
+        const grid = gridOf(session)
+        const cur = bucketStartUnix(Math.floor(secs()), tf, grid)
+        const from = first ? secs() - 15 * 60 : sent.get(sym + tf)
+        const done = []
+        for (let t = cur; done.length < 20;) {
+          t = bucketStartUnix(t - 1, tf, grid)
+          const end = bucketEndUnix(t, tf, grid)
+          if (first ? end < from : t < from) break
+          if (inExtendedSession(t)) done.unshift(t)
+        }
+        for (const t of done) send(sym, tf, t, CLOSED, true)
+        if (inExtendedSession(cur)) send(sym, tf, cur, forming(), false)
+        sent.set(sym + tf, cur)
+      }
+      setTimeout(() => step(false), 100)
+    }
+    step(true)
+  }
+}
+
+let nth = 0
+const NAMES = 'AAPL MSFT NVDA AMZN META TSLA GOOG NFLX ORCL INTC CSCO ADBE QCOM TXN AMAT MU AVGO CRM UBER SHOP PYPL ABNB DIS NKE SBUX COST WMT TGT HD LOW JPM BAC WFC GS MS C V MA AXP KO PEP PG JNJ PFE MRK LLY UNH CVS BA GE CAT DE HON MMM LMT RTX XOM CVX COP SLB OXY'.split(' ')
+
+function boot({ stream = pool, extended = false, modeFor } = {}) {
+  const server = installFakeBarsServer({ modeFor: modeFor ?? (() => 'ok') })
+  const held = globalThis.fetch
+  globalThis.fetch = (...a) => held(...a).then((r) => {
+    const json = r.json
+    const part = (b, tf) => (b && typeof b.t === 'number' && bucketEndUnix(b.t, tf, {}) > secs() ? { ...b, ...forming() } : b)
+    const out = { ...r, json: async () => { const b = await json(); return Array.isArray(b?.bars) ? { ...b, bars: b.bars.map((x) => part(x, b.tf)), developing: part(b.developing, b.tf) } : b }, clone: () => out }
+    return out
+  })
+  const prices = fakePrices(), candle = fakeCandle()
+  const store = createBarStore({ stream, pushEnabled: () => true, candle, prices, history: null, device: null, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn() })
+  const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => extended, visible: () => true, random: () => 0, deepNeighbors: () => false })
+  const answer = async () => { for (const c of server.open()) c.respond(); await server.flush(); await tick(0) }
+  const serve = async (ms) => { for (let t = 0; t < ms; t += 10) { await tick(10); await answer() } }
+  const session = extended ? 'eth' : 'rth'
+  return { server, store, pf, prices, candle, answer, serve, session, key: (sym, tf) => pf.keyFor(sym, tf) }
+}
+
+/** What is wrong with the copy of `key` as it stands: closed candles that are missing between its first and its newest one,
+ *  or that differ from the server's; `lacks`: the closed candles after its newest one. */
+function faults(w, key, tf) {
+  const s = w.store.peek(key)
+  const grid = gridOf(w.session)
+  const rows = s?.bars || []
+  const dev = s?.developing
+  const now = secs()
+  const have = new Map(rows.map((b) => [b.t, b]))
+  const newest = Math.max(rows.length ? rows.at(-1).t : -Infinity, dev ? dev.t : -Infinity)
+  const missing = [], wrong = [], lacks = []
+  if (!rows.length) return { missing, wrong, lacks, rows: 0 }
+  for (let t = rows[0].t; bucketEndUnix(t, tf, grid) <= now; t = bucketEndUnix(t, tf, grid)) {
+    if (!inExtendedSession(t)) continue
+    if (t > newest) { lacks.push(hhmm(t)); continue }
+    if (dev && dev.t === t) continue                           // still its forming one: the chart draws no forming bar of a closed bucket
+    const b = have.get(t)
+    if (!b) missing.push(hhmm(t))
+    else if (b.c !== CLOSED.c || b.h !== CLOSED.h || b.l !== CLOSED.l || b.v !== CLOSED.v) wrong.push(`${hhmm(t)} c${b.c} v${b.v} ${b.src}`)
+  }
+  return { missing, wrong, lacks, rows: rows.length }
+}
+
+let db
+beforeAll(() => { db = installFakeIndexedDB() })
+beforeEach(() => {
+  db._clear(); vi.useFakeTimers()
+  localStorage.setItem('barspack.version', 'test'); localStorage.removeItem('uct.liveSoon'); __resetLiveSoonForTests()
+  Stream.all = []; Stream.rtt = 100; globalThis.EventSource = Stream
+  vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
+  pool._resetForTests()
+})
+afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version') })
+
+/** `sym` was read at `visited`; at `now` a hidden chart takes it again on a busy pool (its last letter was typed), the answer
+ *  takes `tail` ms. `look(ms)` is called every 10 ms until the answer, and `at(ms)` runs on. */
+async function takenAgain({ tf, visited, now, tail, rtt = 100, extended = false, look = () => {} }) {
+  const sym = NAMES[nth++ % NAMES.length]
+  vi.setSystemTime(visited)
+  Stream.rtt = rtt
+  const w = boot({ extended })
+  const key = w.key(sym, tf)
+  w.store.subscribe(w.key('SPY', tf), () => {}, { session: w.session }); await w.serve(300)
+  w.pf.prefetchBars([sym], tf, { urgent: true }); await w.serve(200)
+  expect(w.store.peek(key)?.restSeen, 'NON-VACUITY: the server answered it before').toBe(true)
+  const held = w.store.peek(key).developing?.t
+  vi.setSystemTime(now); await w.serve(1500)
+  pool.subscribe('ZZ', '5', {})(); await tick(60)              // the pool has just been busy, as it is on every board
+  const t0 = Date.now()
+  const off = w.store.subscribe(key, () => {}, { hidden: true, session: w.session })
+  const ms = () => Date.now() - t0
+  while (ms() < tail) { look(w, key, sym, ms()); await tick(10) }
+  const connected = Stream.all.some((e) => !e.closed && new URL(e.url, 'http://x').searchParams.get('bars')?.split(',').includes(`${sym}:${tf}`))
+  await w.answer()
+  return { w, key, sym, off, held, t0, ms, connected, end: () => { off(); w.store.dispose?.() } }
+}
+
+describe('A a chart taken again: its answer first, then its later candles', () => {
+  const CASES = [
+    ['1m, the minute before', { tf: '1', visited: at(10, 3, 40), now: at(10, 4, 30) }],
+    ['1m, four minutes before', { tf: '1', visited: at(10, 0, 30), now: at(10, 4, 30) }],
+    ['1m, 40 minutes before (the stream sends the last 15)', { tf: '1', visited: at(10, 0, 30), now: at(10, 41, 30) }],
+    ['5m, the bar before', { tf: '5', visited: at(10, 4, 10), now: at(10, 6, 0) }],
+    ['5m, 40 minutes before', { tf: '5', visited: at(10, 4, 10), now: at(10, 47, 0) }],
+    ['15m, two hours before', { tf: '15', visited: at(10, 4, 10), now: at(12, 3, 0) }],
+    ['60m, the bar before', { tf: '60', visited: at(10, 4, 10), now: at(10, 41, 0) }],
+    ['5m in extended hours, read just after the close', { tf: '5', visited: at(16, 10, 30), now: at(17, 6, 0), extended: true }],
+    ['1m in extended hours, the minute before', { tf: '1', visited: at(17, 5, 30), now: at(17, 6, 20), extended: true }],
+    ['60m in extended hours, three hours before', { tf: '60', visited: at(14, 5, 30), now: at(17, 6, 20), extended: true }],
+  ]
+  for (const [name, o] of CASES) {
+    for (const tail of [90, 420, 900]) {
+      it(`A1 ${name}; the answer takes ${tail} ms`, async () => {
+        const seen = []
+        const g = await takenAgain({ ...o, tail, look: (w, key, sym, ms) => {
+          const f = faults(w, key, o.tf)
+          if (f.missing.length || f.wrong.length) seen.push({ ms, ...f })
+          if (f.lacks.length && !(o.extended && o.tf === '60') && w.pf.peekDisplayable(sym, o.tf)) seen.push({ ms, displayable: true, ...f })
+        } })
+        if (tail > 200) expect(g.connected, 'NON-VACUITY: its pair was on the stream before the answer').toBe(true)
+        expect(seen.slice(0, 2), `before its answer, ${seen.length} times`).toEqual([])
+        const s = g.w.store.peek(g.key)
+        const cur = bucketStartUnix(Math.floor(secs()), o.tf, gridOf(g.w.session))
+        expect(faults(g.w, g.key, o.tf)).toMatchObject({ missing: [], wrong: [], lacks: [] })
+        expect(s.developing?.t, 'the running candle comes with the answer').toBe(cur)
+        const c = s.developing.c
+        await g.w.serve(500)                                   // and the live frames go on from there
+        expect(faults(g.w, g.key, o.tf)).toMatchObject({ missing: [], wrong: [], lacks: [] })
+        expect(g.w.store.peek(g.key).developing).toMatchObject({ t: cur, src: 'push' })
+        expect(g.w.store.peek(g.key).developing.c).not.toBe(c)
+        g.end()
+      })
+    }
+  }
+
+  it('A2 a copy of the running candle moves with the first live frame, long before its answer', async () => {
+    let moved = null
+    const g = await takenAgain({ tf: '5', visited: at(10, 5, 20), now: at(10, 7, 0), tail: 900, look: (w, key, _sym, ms) => {
+      if (moved == null && w.store.peek(key).developing?.src === 'push') moved = ms
+    } })
+    // 30 ms of gather, the paint, 100 ms to connect
+    expect(moved).toBeGreaterThan(0)
+    expect(moved).toBeLessThanOrEqual(180)
+    g.end()
+  })
+
+  it('A3 random times, timeframes, sessions, answers and connections: never a hole, never a wrong closed candle', async () => {
+    let seed = 20261229
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+    const pick = (a) => a[Math.floor(rnd() * a.length)]
+    const bad = []
+    let early = 0, late = 0
+    for (let i = 0; i < 60; i++) {
+      const extended = rnd() < 0.5
+      const tf = pick(['1', '1', '5', '5', '15', '30', '60'])
+      const now = at(extended ? 10 + Math.floor(rnd() * 9) : 10 + Math.floor(rnd() * 5), Math.floor(rnd() * 60), Math.floor(rnd() * 60))
+      const visited = Math.max(at(9, 36), now - pick([20, 70, 200, 900, 2700, 9000]) * 1000)
+      const o = { tf, extended, now, visited, tail: 40 + Math.floor(rnd() * 90) * 10, rtt: 40 + Math.floor(rnd() * 200) }
+      const tell = (f, more) => bad.push(JSON.stringify({ i, ...o, now: hhmm(now / 1000), visited: hhmm(visited / 1000), ...more, ...f }))
+      const g = await takenAgain({ ...o, look: (w, key, sym, ms) => {
+        const f = faults(w, key, tf)
+        if (f.missing.length || f.wrong.length) tell(f, { ms })
+        else if (f.lacks.length && !(extended && tf === '60') && w.pf.peekDisplayable(sym, tf)) tell(f, { ms, displayable: true })
+      } })
+      if (g.connected) early++; else late++
+      const f = faults(g.w, g.key, tf)
+      if (f.missing.length || f.wrong.length || f.lacks.length) tell(f, { with: 'the answer' })
+      await g.w.serve(300)
+      const f2 = faults(g.w, g.key, tf)
+      if (f2.missing.length || f2.wrong.length) tell(f2, { after: 300 })
+      g.end(); pool._resetForTests()
+      if (bad.length > 5) break
+    }
+    expect(bad.slice(0, 3)).toEqual([])
+    expect(early, 'NON-VACUITY: the stream came first').toBeGreaterThan(15)
+    expect(late).toBeGreaterThan(0)
+  }, 60_000)
+})
+
+describe('B what waits, and until when', () => {
+  const NOW = at(10, 4, 30), CUR = Math.floor(NOW / 60000) * 60
+  /** A copy of `sym` read a minute before, on a stream this test sends itself. */
+  async function copy(o = {}) {
+    const sym = NAMES[nth++ % NAMES.length]
+    vi.setSystemTime(o.visited ?? at(10, 3, 40))
+    const stream = fakeStream()
+    const w = boot({ stream, ...o })
+    const key = w.key(sym, o.tf ?? '1')
+    w.pf.prefetchBars([sym], o.tf ?? '1', { urgent: true }); await w.serve(200)
+    expect(w.store.peek(key)?.restSeen).toBe(true)
+    vi.setSystemTime(NOW); await tick(0)
+    const send = (t, bar, final = false, tf = o.tf ?? '1') => stream.emit(sym, tf, { sym, tf, rev: Date.now(), final, t_s: t, bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
+    const last = () => { const s = w.store.peek(key); return s.developing ? { t: s.developing.t, c: s.developing.c } : { t: s.bars.at(-1).t, c: s.bars.at(-1).c, closed: true } }
+    return { ...w, stream, sym, key, send, last }
+  }
+
+  it('B1 a row ahead the stream already keeps current waits for nothing', async () => {
+    const w = await copy()
+    w.store.watchLive(w.key)
+    w.send(CUR - 60, CLOSED, true)                             // the stream closed its minute for it
+    w.store.subscribe(w.key, () => {})
+    w.send(CUR, { ...forming(), c: 10.17 })
+    expect(w.last()).toEqual({ t: CUR, c: 10.17 })
+    w.store.dispose?.()
+  })
+
+  it('B2 no answer: the wait is over after ANSWER_FIRST_MS, and nothing that came meanwhile is lost', async () => {
+    const w = await copy()
+    w.store.subscribe(w.key, () => {})
+    w.send(CUR - 60, CLOSED, true)
+    w.send(CUR, { ...forming(), c: 10.17 })
+    expect(w.last()).toEqual({ t: CUR - 60, c: CLOSED.c, closed: true })   // its own candle is closed with the server's values
+    await tick(ANSWER_FIRST_MS - 1)
+    expect(w.last().t).toBe(CUR - 60)
+    await tick(1)
+    expect(w.last()).toEqual({ t: CUR, c: 10.17 })
+    w.send(CUR, { ...forming(), c: 10.18 })
+    expect(w.last()).toEqual({ t: CUR, c: 10.18 })
+    w.store.dispose?.()
+  })
+
+  it('B3 a failed answer ends the wait at once', async () => {
+    let mode = 'ok'
+    const w = await copy({ modeFor: () => mode })
+    mode = 'fail'
+    w.store.subscribe(w.key, () => {})
+    w.send(CUR, { ...forming(), c: 10.17 })
+    expect(w.last().t).toBe(CUR - 60)
+    await tick(10); await w.answer()
+    expect(w.last()).toEqual({ t: CUR, c: 10.17 })
+    w.store.dispose?.()
+  })
+
+  it('B4 the chart leaves while its frames wait: none lands, then or later', async () => {
+    const w = await copy()
+    const off = w.store.subscribe(w.key, () => {})
+    w.send(CUR, { ...forming(), c: 10.17 })
+    off()
+    await w.serve(ANSWER_FIRST_MS + 50)
+    expect(w.store.peek(w.key)?.developing?.c ?? null).not.toBe(10.17)
+    w.store.dispose?.()
+  })
+
+  it('B5 (red first) a tick of a later candle waits for the answer too; one of the copy\'s own candle does not', async () => {
+    const w = await copy()
+    w.stream.st.delivering = false                             // the price ticks move the candle until the stream does
+    w.store.subscribe(w.key, () => {})
+    w.prices.set(w.sym, 10.3, { trade_ts: (CUR - 60) * 1000 + 50_000 })
+    expect(w.last()).toEqual({ t: CUR - 60, c: 10.3 })
+    w.prices.set(w.sym, 10.4, { trade_ts: NOW })
+    expect(w.last()).toEqual({ t: CUR - 60, c: 10.3 })
+    await tick(10); await w.answer()
+    expect(w.last().t).toBe(CUR)
+    expect(w.store.peek(w.key).bars.at(-1)).toMatchObject({ t: CUR - 60, c: CLOSED.c, v: CLOSED.v })
+    w.prices.set(w.sym, 10.41, { trade_ts: Date.now() })
+    expect(w.last()).toEqual({ t: CUR, c: 10.41 })
+    w.store.dispose?.()
+  })
+
+  it('B6 (red first) a daily bar folds the minutes into the answer\'s bar, never into the older copy\'s', async () => {
+    const w = await copy({ tf: 'D' })
+    const seen = []
+    w.store.subscribe(w.key, () => {})
+    const before = w.last()
+    w.send(CUR, { o: 10, h: 99, l: 9, c: 98, v: 5 }, false, '1')
+    seen.push(w.last())
+    expect(seen).toEqual([before])
+    await tick(10); await w.answer(); await tick(0)
+    expect(w.store.network.answered(w.key)).toBe(true)
+    w.store.dispose?.()
+  })
+
+  it('B7 (red first) a second chart that brings the extended hours before the answer changes nothing; after it, no wait', async () => {
+    const w = await copy()
+    w.store.subscribe(w.key, () => {}, { session: 'rth' })
+    w.store.subscribe(w.key, () => {}, { session: 'eth' })
+    w.send(CUR, { ...forming(), c: 10.17 })
+    expect(w.last().t).toBe(CUR - 60)
+    await tick(10); await w.answer()
+    expect(w.last().t).toBe(CUR)
+    expect(faults(w, w.key, '1')).toMatchObject({ missing: [], wrong: [], lacks: [] })
+    w.store.dispose?.()
+
+    const x = await copy()
+    x.store.subscribe(x.key, () => {}, { session: 'rth' })
+    await tick(10); await x.answer()
+    x.store.subscribe(x.key, () => {}, { session: 'eth' })
+    x.send(CUR, CLOSED, true)
+    x.send(CUR + 60, { ...forming(), c: 10.19 })
+    expect(x.last()).toEqual({ t: CUR + 60, c: 10.19 })
+    x.store.dispose?.()
+  })
+})

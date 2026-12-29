@@ -46,6 +46,9 @@ export function foldAnchor(arrivedMs) {
   return Math.floor(arrivedMs / 60000) * 60 + 60 + FOLD_SKEW_MARGIN_S
 }
 
+/** How long a chart's later candles may wait for its own answer (`_answerFirst`); past it they land as they come. */
+export const ANSWER_FIRST_MS = 1000
+
 /** A live source is QUIET once its newest trade is this far behind (by trade time) — the
  *  staleness bound of the tick-source arbitration (arbitrateTick). */
 export const SOURCE_QUIET_MS = 3_000
@@ -230,15 +233,18 @@ export function anchorTick(st, { dayVol, day, def, heldV }) {
  *   RAW estimate (lib/serverClock serverStampNow), never serverNow's never-backwards hold, which runs up to the member
  *   clock's error AHEAD in a page's first seconds and would date a subscription late (a bucket's own close then read as
  *   a replay)
+ * @param {(key:string, cb:() => void) => (() => void)} [o.onAnswered]  `cb` at each answer of the key's own request, its rows
+ *   already in the store (network.subscribeAnswered); returns its unsubscribe. None: no chart waits (`_answerFirst`)
  * @param {() => boolean} [o.pushEnabled]  the push feed build gate (lib/realtimeBarsGate, the
  *   ONE owner legacy Writer B's useRealtimeBars reads). Off ⇒ no stream subscription and the push
  *   feed never counts as delivering, so the tick fallback is the live source (as legacy).
  */
 export function createLiveFeed({
   registry, stream = barsStream, candle = candleFeed, prices = priceStream,
-  onReconnect = null, onReanchor = null, now = () => Date.now(), stampNow = now, pushEnabled = realtimeBarsEnabled,
+  onReconnect = null, onReanchor = null, onAnswered = null, now = () => Date.now(), stampNow = now, pushEnabled = realtimeBarsEnabled,
+  setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
 } = {}) {
-  const attached = new Map()   // key → { refs, off: Function[], fold? }
+  const attached = new Map()   // key → { refs, off: Function[], fold?, later? }
   // ⭐ A ROW AHEAD OF THE MEMBER (2026-11-25): its PUSH frames only, as an `ahead` pair (lib/barsStreamManager), so its copy
   // is as current as the chart on screen when the member reaches it (prefetch.createNeighborHold `live`). No tick fallback:
   // the trade feed and the price stream are the chart's, and a row ahead is not on screen. Beside a chart's full attach of
@@ -261,6 +267,49 @@ export function createLiveFeed({
   function _dispatchFrame(key, data, since = null) {
     const final = data?.final === true || data?.bar?.final === true
     registry.dispatch(key, { type: final ? ACTION.PUSH_FINAL : ACTION.PUSH_BAR, key, event: data, ...(final && Number.isFinite(since) ? { since } : {}) })
+  }
+
+  /**
+   * ⭐ THE ANSWER FIRST, THEN A LATER CANDLE (2026-12-29). A chart's pair is on the stream ~0.2 s after the press now (it was
+   * ~0.8 s), so its first frames can land before the key's own answer. On a copy read before the bucket rolled, they opened a
+   * LATER candle over the bars the copy lacks, or shut its half-formed one as it stood; and a copy whose newest candle is the
+   * running one reads as current (prefetch._bucketsBehind), so it painted that way until the answer.
+   * So from a chart's first subscribe until its key's answer, nothing live opens a candle later than the newest one the copy
+   * has from the server: a push frame is kept, and lands right behind the answer's rows in its order; a tick is left out (the
+   * answer holds a newer price). A frame of a candle the copy HAS lands at once: a current copy moves with the first frame.
+   * A D/W/M bar folds every minute into its base, so all of its minutes wait for the answer's base.
+   * Not for a key this feed kept current until now: a row ahead (`pushOnly`) whose stream delivers, the same chart changing its
+   * session (`answerDue` is the store's word that a request goes out now). An error is an answer too, and ANSWER_FIRST_MS
+   * after the subscribe the wait is over whatever the network does: then everything lands as it comes, as it always did.
+   */
+  function _answerFirst(key, session, a) {
+    if (pushOnly.has(key) && isStreamLive(key, session)) return
+    const kept = a.later = []
+    let timer = null, un = null
+    const end = () => {
+      if (timer != null) clearTimer(timer)
+      timer = null
+      try { un?.() } catch { /* ignore */ }
+      un = null
+    }
+    const open = () => {
+      if (a.later !== kept) return
+      a.later = null
+      end()
+      for (const land of kept) land()
+    }
+    un = onAnswered(key, open)
+    timer = setTimer(open, ANSWER_FIRST_MS)
+    a.off.push(() => { a.later = null; end() })
+  }
+
+  /** Is bucket `t` (unix s) later than the newest candle `key` has from the server (a tick's own candle is not one)? */
+  function _isLater(key, t) {
+    const s = registry.peek(key)
+    const d = s?.developing
+    const rows = s?.bars
+    const held = Math.max(rows?.length ? rows[rows.length - 1].t : -Infinity, d && d.src !== DEV_SRC.TICK && !d.provisional ? d.t : -Infinity)
+    return !(t <= held)
   }
 
   /** The live-price feed's cumulative day volume for `sym` (or null). */
@@ -303,11 +352,12 @@ export function createLiveFeed({
     registry.dispatch(key, { type: ACTION.TICK_FALLBACK, key, event }, { streamLive: live })
   }
 
-  function _attach(key, session) {
+  function _attach(key, session, answerDue) {
     const p = parseKey(key)
     const off = []
-    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow() }
+    const a = { refs: 0, off, fold: null, arb: null, live: { massive: null, trade: null }, since: stampNow(), later: null }
     if (!p || p.window) return a   // a replay slice has no live edge
+    if (answerDue && typeof onAnswered === 'function') _answerFirst(key, session, a)
     const sTf = streamTf(p)
     const sSess = streamSession(p, session)
 
@@ -335,12 +385,16 @@ export function createLiveFeed({
         session: sSess,
         soon: liveSoonOn(),   // (2026-12-29) a chart's candle: its pair never waits for the other charts' changes to settle
         onBar: (data) => {
-          if (!isDateTf(p.tf)) { _dispatchFrame(key, data, a.since); return }
           const b = data?.bar
-          if (!b) return
-          const t = finite(data.t_s) ? data.t_s : Math.floor(tMs(b.t) / 1000)
-          const frame = foldMinute(a.fold, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }, p.tf, data.rev)
-          if (frame) registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: p.sym, ...frame } })
+          const t = finite(data?.t_s) ? data.t_s : Math.floor(tMs(b?.t) / 1000)
+          const land = () => {
+            if (!isDateTf(p.tf)) { _dispatchFrame(key, data, a.since); return }
+            if (!b) return
+            const frame = foldMinute(a.fold, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }, p.tf, data.rev)
+            if (frame) registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: p.sym, ...frame } })
+          }
+          if (a.later && (isDateTf(p.tf) || _isLater(key, t))) a.later.push(land)   // (`_answerFirst`)
+          else land()
         },
         onReconnect: (lastBarT, lost) => { try { onReconnect?.(key, lastBarT, lost) } catch { /* never break the pool */ } },
       }))
@@ -354,7 +408,9 @@ export function createLiveFeed({
       const st = registry.peek(key) ?? { key, sym: p.sym, tf: p.tf, bars: [], developing: null }
       // A print the reducer would refuse (sanity, a closed / past bucket) neither claims a bucket
       // nor keeps its source live — else a stream of refused prints froze the bar (#1157 review).
-      if (!tickAdmission(st, { price, ts: ms })) return
+      const adm = tickAdmission(st, { price, ts: ms })
+      if (!adm) return
+      if (a.later && _isLater(key, adm.t)) return   // (`_answerFirst`)
       if (src !== TICK_SRC.UNTIMED) a.live[src] = Math.max(finite(a.live[src]) ? a.live[src] : -Infinity, ms)
       // the period bar is RTH: an extended-hours print (it still proves its source live) never
       // claims the day (see _dispatchTick)
@@ -404,8 +460,9 @@ export function createLiveFeed({
 
   return {
     /** Start the live subscriptions of `key` (refcounted). Returns its detach function.
-     *  `pushOnly`: a row ahead of the member (its push frames only, as an `ahead` pair; see `pushOnly` above). */
-    attach(key, { session = 'rth', pushOnly: ahead = false } = {}) {
+     *  `pushOnly`: a row ahead of the member (its push frames only, as an `ahead` pair; see `pushOnly` above).
+     *  `answerDue`: the key's own request goes out with this subscribe (see `_answerFirst`). */
+    attach(key, { session = 'rth', pushOnly: ahead = false, answerDue = false } = {}) {
       if (ahead) {
         let b = pushOnly.get(key)
         if (!b) { b = _attachPushOnly(key, session); pushOnly.set(key, b) }
@@ -420,7 +477,7 @@ export function createLiveFeed({
         }
       }
       let a = attached.get(key)
-      if (!a) { a = _attach(key, session); attached.set(key, a) }
+      if (!a) { a = _attach(key, session, answerDue); attached.set(key, a) }
       a.refs++
       let done = false
       return () => {

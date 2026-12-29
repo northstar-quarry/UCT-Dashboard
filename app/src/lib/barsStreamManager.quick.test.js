@@ -8,12 +8,15 @@
 //   Q2  the open connection is not touched: its charts miss no frame
 //   Q3  the quiet regroups everything into ONE connection, with every pair on it
 //   Q4  THE BOUND: a held arrow key opens at most QUICK_MAX_SHOWN in any QUICK_WINDOW_MS, never one per row, and never
-//       more than QUICK_MAX_OPEN are open; when it stops, the row on screen is on the wire within the old debounce
+//       more than QUICK_MAX_EXTRA beside the page's own; when it stops, the row on screen is on the wire within the old debounce
 //   Q5  hidden charts alone stop at QUICK_MAX, and leave room for the chart on screen
-//   Q6  a connection nobody holds a pair of any more (a typed prefix's) closes when the next one opens
-//   Q7  no room for one more: a hidden chart waits for the quiet, a chart on screen regroups the pool at once
+//   Q6  a connection nobody holds a pair of any more (a typed prefix's) stays while there is room, and closes to make some;
+//       Q6b so a member who goes back to the last chart finds its candle live, and nothing is asked
+//   Q7  no room for one more: a hidden chart waits for the quiet, a chart on screen regroups the pool at once;
+//       Q7b but once in QUICK_WINDOW_MS: each regroup takes the page's other charts off the stream for a connect
 //   Q8  a browser on HTTP/1 never gets a second connection
-//   Q9  while a connection is failing nothing is asked faster than before
+//   Q9  while a connection is failing nothing is asked faster than before; Q9b nor when a server never answers; Q9c a quick
+//       connection whose first try fails does not hold its chart for the backoff: the quiet asks again, as ever
 //   Q10 rows ahead, plain subscribers and a pair already carried change nothing
 //   Q11 a row ahead that never delivered is asked again when its chart is on screen; one that delivers is not
 //   Q12 a 60m extended-hours pair gets its own session's connection
@@ -23,7 +26,9 @@
 //   Q16 a hidden page draws no frames: at once; Q17 no frame comes: MAX_WAIT_MS at most
 //   Q18 the quiet comes first: the regroup carries the pair, and the waiting one opens nothing
 //   Q19 a press during a hidden chart's wait starts its own gather, and both go together after the press has painted
-//   Q20 two sessions' pairs at once never make a fourth connection
+//   Q20 a board with a 60m chart in extended hours needs two connections: a switch gets its two beside them, never a fifth
+//   Q21 a pair on two connections (a row ahead the server refused, and its chart's own): its own one decides
+//   Q22 a page of more than MAX_BARS_PAIRS pairs still gets its quick connection
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { REBUILD_GATHER_MS, QUICK_MAX, QUICK_MAX_SHOWN, QUICK_WINDOW_MS, quickLeft } from './streamRebuildDelay'
 import * as bars from './barsStreamManager'
@@ -38,9 +43,11 @@ vi.mock('../utils/afterPaint', async (original) => {
 
 class MockES {
   static all = []
+  static answers = null                                        // ms after which a connection opens by itself (null: never)
   constructor(url) {
     this.url = url; this.listeners = {}; this.onopen = null; this.onerror = null; this.closed = false; this.at = Date.now()
     MockES.all.push(this)
+    if (MockES.answers != null) setTimeout(() => { if (!this.closed) this._open() }, MockES.answers)
   }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
   close() { this.closed = true }
@@ -75,6 +82,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(1_800_000_000_000)
   MockES.all = []
+  MockES.answers = null
   globalThis.EventSource = MockES
   paintRule.real = false
   try { localStorage.removeItem('uct.barsPool.disabled') } catch { /* ignore */ }
@@ -148,13 +156,15 @@ describe("a chart's own pair, at once", () => {
     const n = MockES.all.length
     off(); chart('TSLA', '5', { shown: true })
     tick(REBUILD_GATHER_MS)
-    expect(live().map(pairs)).toEqual([['TSLA:5']])
+    expect(live().map(pairs)).toEqual([['SPY:5'], ['TSLA:5']])
+    const own = carrying('TSLA:5')[0]
     tick(5000)
-    expect(live().map(pairs)).toEqual([['TSLA:5']])
+    expect(live()).toEqual([own])                              // the regroup keeps it: its candle never stops
     expect(MockES.all.length).toBe(n + 1)
   })
 
   it('Q4 THE BOUND: a held arrow key opens a few a second, never one per row, and the last row is live soon after it stops', () => {
+    MockES.answers = 150
     settled()
     const from = MockES.all.length
     let off = null, most = 0
@@ -168,13 +178,14 @@ describe("a chart's own pair, at once", () => {
     for (const t of at) expect(at.filter((x) => x >= t && x < t + QUICK_WINDOW_MS).length, 'opened in one window').toBeLessThanOrEqual(QUICK_MAX_SHOWN)
     expect(at.length).toBeLessThanOrEqual(QUICK_MAX_SHOWN * Math.ceil(rows * 33 / QUICK_WINDOW_MS))
     expect(at.length).toBeGreaterThan(3)                       // (and it does open: the scan is not left dark)
-    expect(most).toBeLessThanOrEqual(bars.QUICK_MAX_OPEN)
+    expect(most).toBeLessThanOrEqual(1 + bars.QUICK_MAX_EXTRA)
     tick(bars.REBUILD_DEBOUNCE_MS)
     expect(live().map((e) => pairs(e)).flat()).toContain('R' + (rows - 1) + ':5')
     expect(live().length).toBe(1)
   })
 
   it('Q5 hidden charts alone stop at QUICK_MAX in a window, and the chart on screen still goes at once', () => {
+    MockES.answers = 150
     settled()
     const from = MockES.all.length
     let off = null
@@ -186,23 +197,43 @@ describe("a chart's own pair, at once", () => {
     expect(carrying('SEEN:5').map((e) => e.at - t0)).toEqual([REBUILD_GATHER_MS])
   })
 
-  it('Q6 a connection nobody holds a pair of any more closes when the next one opens', () => {
+  it('Q6 a connection nobody holds a pair of any more stays while there is room, and closes to make some', () => {
     const { main } = settled()
-    const off = [chart('TS', '5'), chart('TS', '60')]          // a typed prefix, on two hidden charts
-    tick(REBUILD_GATHER_MS + 80)
+    let off = []
+    const type = (sym) => { off.forEach((f) => f()); off = [chart(sym, '5'), chart(sym, '60')]; tick(REBUILD_GATHER_MS + 80) }
+    type('TS')                                                 // a typed prefix, on two hidden charts
     const prefix = carrying('TS:5')[0]
     expect(pairs(prefix).sort()).toEqual(['TS:5', 'TS:60'])
-    off.forEach((f) => f()); chart('TSLA', '5'); chart('TSLA', '60')
-    tick(REBUILD_GATHER_MS)
+    type('TSL')
+    expect(prefix.closed).toBe(false)
+    type('TSLA')
     expect(prefix.closed).toBe(true)
+    expect(main.closed).toBe(false)
     expect(live().map((e) => pairs(e).sort())).toEqual([pairs(main), ['TSLA:5', 'TSLA:60']])
+  })
+
+  it('Q6b (red first) back to the chart before: its connection is still there, and nothing is asked', () => {
+    settled()
+    chart('TSLA', '5', { shown: true })(); chart('TSLA', '5', { shown: true })
+    const offNvda = [chart('NVDA', '5', { shown: true })]
+    tick(REBUILD_GATHER_MS)
+    const both = carrying('NVDA:5')[0]
+    expect(pairs(both).sort()).toEqual(['NVDA:5', 'TSLA:5'])
+    offNvda[0](); chart('AMD', '5', { shown: true }); tick(REBUILD_GATHER_MS + 50)
+    const n = MockES.all.length
+    const got = []
+    chart('NVDA', '5', { shown: true, onBar: (d) => got.push(d.bar.c) })
+    tick(REBUILD_GATHER_MS)
+    expect(MockES.all.length).toBe(n)
+    both._open(); both._emit('bar', frame('NVDA', '5', 1000, 3))
+    expect(got).toEqual([3])
   })
 
   it('Q7 no room for one more: a hidden chart waits for the quiet, a chart on screen regroups the pool at once', () => {
     settled()
     chart('A', '5'); tick(REBUILD_GATHER_MS + 50)
     chart('B', '5'); tick(REBUILD_GATHER_MS + 50)
-    expect(live().length).toBe(bars.QUICK_MAX_OPEN)
+    expect(live().length).toBe(1 + bars.QUICK_MAX_EXTRA)
     const n = MockES.all.length
     chart('C', '5'); tick(REBUILD_GATHER_MS + 50)
     expect(MockES.all.length, 'a hidden chart opened a fourth').toBe(n)
@@ -210,6 +241,23 @@ describe("a chart's own pair, at once", () => {
     expect(live().length).toBe(1)
     expect(pairs(live()[0]).sort()).toEqual(['A:5', 'B:5', 'C:5', 'D:5', 'SPY:5'])
     expect(MockES.all.length).toBe(n + 1)
+  })
+
+  it('Q7b (red first) a full pool is regrouped ahead of the quiet once in a window: the other charts keep their connection', () => {
+    MockES.answers = 20
+    settled()
+    const held = []
+    const fill = (a, b, c) => { held.splice(0).forEach((f) => f()); for (const s of [a, b]) { held.push(chart(s, '5')); tick(REBUILD_GATHER_MS + 20) } held.push(chart(c, '5', { shown: true })); tick(REBUILD_GATHER_MS + 20) }
+    fill('A', 'B', 'C')                                        // two hidden charts' and the one on screen: no room, so the pool regroups
+    const spy = live()[0]
+    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'B:5', 'C:5', 'SPY:5']])
+    tick(100)
+    chart('D', '5'); tick(REBUILD_GATHER_MS + 20); chart('E', '5', { shown: true }); tick(REBUILD_GATHER_MS + 20)
+    expect(live().length).toBe(3)
+    chart('F', '5', { shown: true }); tick(REBUILD_GATHER_MS + 20)
+    expect(spy.closed, 'SPY went off the stream a second time in one window').toBe(false)
+    tick(bars.REBUILD_DEBOUNCE_MS)                             // the quiet
+    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'B:5', 'C:5', 'D:5', 'E:5', 'F:5', 'SPY:5']])
   })
 
   it('Q8 a browser on HTTP/1 never gets a second connection: the chart on screen regroups the one it has', () => {
@@ -231,6 +279,33 @@ describe("a chart's own pair, at once", () => {
     tick(1)
     expect(MockES.all.length).toBe(n + 1)
     expect(pairs(live()[0]).sort()).toEqual(['SPY:5', 'TSLA:5'])
+  })
+
+  it('Q9b (red first) a server that takes connections and never answers is asked no faster than before', () => {
+    settled()
+    const n = MockES.all.length
+    chart('A', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+    expect(MockES.all.length).toBe(n + 1)                      // it may just be slow
+    tick(bars.REBUILD_DEBOUNCE_MS)                             // the regroup's own connection: not answered either
+    tick(bars.QUICK_OPEN_MS + 1)
+    bars.subscribe('BUSY', '5', {}); bars.subscribe('BUSY2', '5', {}); tick(10)
+    const from = MockES.all.length
+    let off = null
+    for (let i = 0; i < 20; i++) { off?.(); off = chart('S' + i, '5', { shown: true }); tick(300) }   // 6 s, never quiet
+    expect(MockES.all.length - from).toBeLessThanOrEqual(1)
+    tick(bars.REBUILD_DEBOUNCE_MS)
+    expect(live().map(pairs).flat()).toContain('S19:5')
+  })
+
+  it('Q9c (red first) a quick connection whose first try fails is asked again with the quiet, not after its backoff', () => {
+    const { off } = settled()
+    off(); chart('TSLA', '5', { shown: true })
+    tick(REBUILD_GATHER_MS)
+    const own = carrying('TSLA:5')[0]
+    tick(40); own._error()                                     // refused (the server is full); its backoff runs for 5 s
+    tick(bars.REBUILD_DEBOUNCE_MS)
+    expect(carrying('TSLA:5').length).toBe(2)
+    expect(live()).toEqual([carrying('TSLA:5')[1]])
   })
 
   it('Q10 control: rows ahead, plain subscribers and a pair already carried change nothing', () => {
@@ -274,14 +349,73 @@ describe("a chart's own pair, at once", () => {
     expect(live().filter((e) => e !== eth).map(pairs)).toEqual([['SPY:5'], ['TSLA:5']])
   })
 
-  it('Q20 two sessions\' pairs at once never make a fourth connection: the pool regroups instead', () => {
+  it('Q20 (red first) a 5m + 60m board in extended hours: each switch gets its two beside the page\'s two, never a fifth', () => {
+    MockES.answers = 20
     settled()
-    chart('A', '5'); tick(REBUILD_GATHER_MS + 50)
-    expect(live().length).toBe(2)
-    chart('TSLA', '60', { shown: true, session: 'eth' }); chart('TSLA', '5', { shown: true })
-    tick(REBUILD_GATHER_MS)
-    expect(live().length).toBeLessThanOrEqual(bars.QUICK_MAX_OPEN)
-    expect(live().map((e) => pairs(e).sort())).toEqual([['A:5', 'SPY:5', 'TSLA:5'], ['TSLA:60']])
+    chart('SPY', '60', { shown: true, session: 'eth' }); tick(bars.REBUILD_DEBOUNCE_MS + 50)
+    const own = live()
+    expect(own.map(pairs)).toEqual([['SPY:5'], ['SPY:60']])
+    chart('X', '1')(); tick(10)                                // the pool is busy
+    let off = [], n = MockES.all.length
+    const press = (sym) => { off.forEach((f) => f()); off = [chart(sym, '60', { shown: true, session: 'eth' }), chart(sym, '5', { shown: true })]; tick(REBUILD_GATHER_MS + 100) }
+    press('TSLA')
+    expect(MockES.all.slice(n).map(pairs)).toEqual([['TSLA:5'], ['TSLA:60']])
+    expect(own.some((e) => e.closed), 'the other charts lost their connection').toBe(false)
+    expect(live().length).toBe(4)
+    n = MockES.all.length
+    press('NVDA')
+    expect(MockES.all.slice(n).map(pairs)).toEqual([['NVDA:5'], ['NVDA:60']])
+    expect(own.some((e) => e.closed)).toBe(false)
+    expect(live().length).toBe(4)
+    const kept = [chart('NVDA', '60', { session: 'eth' }), chart('NVDA', '5')]   // still held by hidden charts: nothing to drop
+    press('AMD')
+    expect(live().length).toBe(2)                              // the pool regroups instead
+    expect(live().map((e) => pairs(e).sort())).toEqual([['AMD:5', 'NVDA:5', 'SPY:5'], ['AMD:60', 'NVDA:60', 'SPY:60']])
+    kept.forEach((f) => f())
+  })
+
+  describe('Q21 a pair on two connections: its chart\'s own one decides', () => {
+    /** NVDA is a row ahead the server refused (no frame of it on the page's connection), and its chart's own beside it. */
+    function two() {
+      const { main: first } = settled()
+      bars.subscribe('NVDA', '5', { ahead: true }); tick(bars.REBUILD_DEBOUNCE_MS)
+      expect(first.closed).toBe(true)
+      const main = live()[0]
+      main._open(); main._emit('bar', frame('SPY', '5', 1000))
+      tick(150)
+      chart('NVDA', '5', { shown: true }); tick(REBUILD_GATHER_MS)
+      const own = MockES.all.at(-1)
+      expect([pairs(main), pairs(own)]).toEqual([['SPY:5', 'NVDA:5'], ['NVDA:5']])
+      return { main, own }
+    }
+    it('(red first) not connected until its own is, and not delivering once its own fails', () => {
+      const { own } = two()
+      expect(bars.getStatus('NVDA', '5')).toMatchObject({ connected: false, delivering: false })
+      own._open(); own._emit('bar', frame('NVDA', '5', 1000))
+      expect(bars.getStatus('NVDA', '5')).toMatchObject({ connected: true, delivering: true })
+      own._error()
+      expect(bars.getStatus('NVDA', '5').delivering).toBe(false)   // (the price ticks take the candle over)
+    })
+    it('(red first) still delivering when the other one fails', () => {
+      const { main, own } = two()
+      own._open(); own._emit('bar', frame('NVDA', '5', 1000))
+      main._error()
+      expect(bars.getStatus('NVDA', '5').delivering).toBe(true)
+    })
+  })
+
+  it('Q22 a page of more pairs than one connection takes still gets its quick connection, and never more than two', () => {
+    MockES.answers = 20
+    settled()
+    for (let i = 0; i < bars.MAX_BARS_PAIRS + 5; i++) bars.subscribe('P' + String(i).padStart(2, '0'), '5', {})
+    tick(bars.REBUILD_DEBOUNCE_MS + 50)
+    const own = live()
+    expect(own.length).toBe(2)
+    chart('X', '1')(); tick(10)
+    for (const s of ['TSLA', 'NVDA', 'AMD']) { chart(s, '5'); tick(REBUILD_GATHER_MS + 50) }
+    expect(own.some((e) => e.closed)).toBe(false)
+    expect(live().length).toBe(4)
+    expect([carrying('TSLA:5').length, carrying('NVDA:5').length, carrying('AMD:5').length]).toEqual([1, 1, 0])
   })
 
   it('Q13 a whole switch arms at most two timers and clears one', () => {
@@ -354,6 +488,7 @@ describe("never in a press's own frame", () => {
   })
 
   it('Q18 the quiet comes first: the regroup carries the pair, and the waiting one opens nothing', () => {
+    MockES.answers = 20
     settled()
     const T0 = Date.now()
     let off = null
