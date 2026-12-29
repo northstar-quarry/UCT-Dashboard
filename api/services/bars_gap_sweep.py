@@ -21,7 +21,8 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
     cut here exactly when a chart read of WINDOW rows would be.
   * THE STRETCH (`plan`): from the gap the read is cut at, back over the older unproven gaps of the window while ONE
     vendor read may span them all (`bars_hole_fill.refusal`: not `wide`, not `dense`, the series' company floor, a
-    daily that reaches it, not a known hole; at most STRETCH_ROWS stored rows between its ends). A thin series' many
+    daily that reaches it, no split pending or declared near it, not a stretch already refused after a read; at most
+    STRETCH_ROWS stored rows between its ends). A thin series' many
     quiet stretches are one read, not one each.
   * `dry`: counted, per timeframe: series, cut, gaps, the vendor reads mode 1 would make (`reads`), the cut series it
     could not help and why (`refused`, and how many of those leave a chart under SHORT_ROWS rows: `refused_short`;
@@ -31,8 +32,9 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
   * `1`: each stretch is handed to the hole fill's JOB (`bars_hole_fill.run_job`), run here, one series at a time, up
     to SERIES_READS reads a series. Everything a job does is the hole fill's and stays so: its switch (BARS_HOLE_FILL:
     off stops the sweep; dry reads the vendor and logs; 1 writes and proves), its reads a minute (ONE budget with the
-    reads' own jobs), add-only rows inside the stretch, a proof only on a complete answer read back with no hole, and
-    its undo log, written under this sweep's run token. The sweep adds nothing to a store itself.
+    reads' own jobs), nothing written unless the answer agrees with the rows held at both ends (`unanchored`, `basis`:
+    counted in `unproved`), add-only rows inside the stretch, a proof only on a complete answer read back with no hole,
+    and its undo log, written under this sweep's run token. The sweep adds nothing to a store itself.
     ⛔ NOT THROUGH THE QUEUE: bars-api restarts about 22 times a day and the hole fill's queue lives in memory; a
     sweep that queued 1,500 jobs and moved its mark past them would lose them at every restart. Run here, a series is
     behind the mark only once its job has ended, and the counts are the jobs' own.

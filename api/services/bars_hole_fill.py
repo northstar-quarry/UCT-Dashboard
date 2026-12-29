@@ -34,17 +34,32 @@ over 7 days between them (a read's cut is the stretch of one gap). It asks nothi
     (`bars_series_start`). An earlier company's rows under a reused symbol stay behind the cut, as they are today;
   * `stale_daily`: the store's daily does not reach the day of the stretch's newest row, so it cannot say which days
     of the stretch traded (the hole rule below reads it);
-  * `known_hole`: this very stretch was read before and holds a hole (below); the vendor is not asked again for
-    REFUSED_TTL_S.
+  * `split_pending` / `split_near` (review of #6725, R1): the symbol's split is not settled (the split check has not
+    finished it or was told to leave it: `bars_regrain._split_pending`, as the vendor check, the regrain and the
+    half-tick repair skip it; a record that cannot be read refuses every symbol), or a split is DECLARED for a day on or
+    after the stretch's older day, less the merge's own pad (`data_sync._merge_split_near`): around a split the store's
+    rows and the vendor's answer may sit on two price bases;
+  * `known_hole` / `known_unanchored`: this very stretch was read before and holds a hole, or the vendor's complete
+    answer did not hold the store's rows at its ends (both below); the vendor is not asked again for REFUSED_TTL_S.
 Else ONE vendor read (`bars_fetch._fetch_intraday_range`, the vendor of record only; never a fallback vendor's rows) for
-the ET days the stretch spans, and in mode 1:
+the ET days the stretch spans, and FIRST, BEFORE ANY ROW IS ADDED OR ANYTHING PROVED (`anchors`; review of #6725, R1):
+  * THE ANSWER MUST AGREE WITH THE ROWS THE STORE HOLDS. It must hold the store's row at `older` AND at `newer`
+    (`unanchored` otherwise: a clean "nothing" for days the store holds rows on is a contradiction, never a proof; a
+    renamed symbol, the rows of an earlier fallback vendor), and every row of the stretch that both hold must have the
+    store's open and close within `spike_share.BASIS_TOL` (0.5%: bars-api's own basis rule, as `pack_reconcile`,
+    `one_writer` and `bars_15m_from_5m` apply it), compared as the store would write the vendor's bar
+    (`bars_sqlite.stored_image`). One beyond it is `basis`: the vendor's answer is split-adjusted as of today, the
+    store's row as of the day it was fetched, and a split inside or after the gap leaves them a ratio apart (a
+    1-for-10 reverse split: tenfold). Filling and proving such a stretch would draw that step on the chart, and
+    nothing on the serve path heals an intraday basis step. Either way NOTHING is written and nothing proved.
+Then, in mode 1:
   * ADD ONLY, INSIDE THE STRETCH. The vendor's bars strictly between `older` and `newer` that the store lacks are
     written (`_put_bars_bounded`, on_conflict "ignore"). NO HELD ROW IS REWRITTEN OR REMOVED, whatever the vendor says
     of it (owner ruling 2026-12-26: an odd-lot regular-hours bar is a real print and stays).
   * THE PROOF (`bars_fetch.note_provider_span` of [`older`, `newer`], persisted by `proven_span_store`, so the read is
     no longer cut there in any process) only when ALL hold:
-      - the answer was COMPLETE: rows and every page OK with no further page (`facts["complete"]`), or an
-        affirmatively clean empty answer (`facts["clean_empty"]`). A fault, a page cap or an unclear empty proves nothing;
+      - the answer was COMPLETE: rows and every page OK with no further page (`facts["complete"]`). A fault or a
+        page cap proves nothing (an empty answer never reaches here: it holds neither end's row);
       - EVERY bar of the answer inside the stretch is READ BACK from the store (one the store did not take: no proof);
       - NO HOLE (the worker's `ffseed_intraday.traded_gap_end`, review of #6116 R1; `hole_start`): no gap of over 7 days left inside the stretch
         holds a whole day the store's DAILY shows traded at or over the thin-day limit (the vendor's intraday
@@ -108,7 +123,10 @@ READ_RUN = "read"
 #: The daily rows read for the served daily's first day (the worker's `ffseed_onemin_depth.DAILY_READ`).
 DAILY_READ = 320
 #: Why a stretch is never read (`refusal`), in the order they are judged.
-LOCAL_REFUSALS = ("wide", "dense", "no_floor", "before_floor", "stale_daily", "known_hole")
+LOCAL_REFUSALS = ("wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending", "split_near",
+                  "known_hole", "known_unanchored")
+#: How long the split check's list of unsettled symbols is kept in this process (a pass judges thousands of series).
+PENDING_TTL_S = 60.0
 
 _DDL = (
     "CREATE TABLE IF NOT EXISTS hole_fill_rows (run TEXT NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
@@ -127,6 +145,7 @@ _pending: set = set()
 _cooldown: dict = {}
 _spent: collections.deque = collections.deque()        # monotonic instants of the budget's last minute of reads
 _asked: dict = {}                                       # a follower's own burst dedupe
+_pending_splits: list = [0.0, None]                     # [read at (monotonic), the set or None]: `split_unsettled`
 _worker: "threading.Thread | None" = None
 _wake = threading.Event()
 STATS: collections.Counter = collections.Counter()
@@ -421,15 +440,36 @@ def _write(bf, fn) -> None:
             raise
 
 
-def _known_hole(bf, ticker: str, tf: str, older: int, newer: int) -> bool:
+def _known_refused(bf, ticker: str, tf: str, older: int, newer: int) -> Optional[str]:
+    """Why this very stretch was refused after a read inside REFUSED_TTL_S ("hole" / "unanchored"), or None."""
     import sqlite3
     try:
         row = bf._sqlite._conn().execute(
-            "SELECT at FROM hole_fill_refused WHERE ticker=? AND tf=? AND older=? AND newer=?",
+            "SELECT why, at FROM hole_fill_refused WHERE ticker=? AND tf=? AND older=? AND newer=?",
             (str(ticker).upper(), str(tf), int(older), int(newer))).fetchone()
     except sqlite3.OperationalError:       # no table yet: nothing was refused
-        return False
-    return bool(row) and float(row[0]) > time.time() - REFUSED_TTL_S
+        return None
+    return str(row[0]) if row and float(row[1]) > time.time() - REFUSED_TTL_S else None
+
+
+def split_unsettled(ticker: str, older: int) -> Optional[str]:
+    """`split_pending`: the split check has not finished this symbol's split, or was told to leave it
+    (`bars_regrain._split_pending`: the list the vendor check, the regrain and the half-tick repair skip; one that
+    cannot be read refuses EVERY symbol). `split_near`: a split is declared for a day on or after the day of `older`,
+    less the merge's pad (`data_sync._merge_split_near`: the saved lists, never a fetch). Else None. Local reads only."""
+    from api.services import bars_regrain, data_sync, split_auto
+    now = time.monotonic()
+    with _lock:
+        at, pending = _pending_splits
+    if pending is None or now - at > PENDING_TTL_S:
+        pending = bars_regrain._split_pending()
+        with _lock:
+            _pending_splits[:] = [now, pending]
+    if pending is None or split_auto._norm(str(ticker)) in pending:
+        return "split_pending"
+    if data_sync._merge_split_near(str(ticker).upper(), int(older)):
+        return "split_near"
+    return None
 
 
 def refusal(bf, ticker: str, tf: str, older: int, newer: int, floor=False) -> Optional[str]:
@@ -449,8 +489,12 @@ def refusal(bf, ticker: str, tf: str, older: int, newer: int, floor=False) -> Op
     last = _daily_last_ymd(bf, ticker)
     if last is None or last < int(_et_date(newer).strftime("%Y%m%d")):
         return "stale_daily"
-    if _known_hole(bf, ticker, tf, older, newer):
-        return "known_hole"
+    why = split_unsettled(ticker, older)
+    if why:
+        return why
+    why = _known_refused(bf, ticker, tf, older, newer)
+    if why:
+        return "known_unanchored" if why == "unanchored" else "known_hole"
     return None
 
 
@@ -466,12 +510,41 @@ def hole_start(ticker: str, older: int, newer: int, held) -> Optional[int]:
     return None if cut is None else int(cut)
 
 
+def anchors(bf, ticker: str, tf: str, older: int, newer: int, answer: dict) -> tuple:
+    """DOES THE VENDOR'S ANSWER AGREE WITH THE ROWS THE STORE HOLDS OF THE STRETCH (module doc; review of #6725, R1)?
+    `answer`: {key: bar} of everything the read brought. ("", None): it holds the store's row at `older` and at
+    `newer`, and every stored row of [older, newer] it also holds has the store's open and close within
+    `spike_share.BASIS_TOL` of the bar as the store would write it. ("unanchored", None): it lacks the row at one end
+    (or the store does: the row went since the cut was seen). ("basis", ratio): a row both hold differs beyond the
+    tolerance; `ratio` the vendor's close over the store's at the first such row (a 1-for-10 reverse split: 10.0)."""
+    from api.services import spike_share
+    older, newer = int(older), int(newer)
+    held = {int(r[0]): (r[1], r[2]) for r in bf._sqlite._conn().execute(
+        "SELECT ts, o, c FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
+        (str(ticker).upper(), str(tf), older, newer))}
+    if older not in held or newer not in held or older not in answer or newer not in answer:
+        return "unanchored", None
+    for k in sorted(held):
+        b = answer.get(k)
+        if b is None:
+            continue                       # a held row the vendor's aggregates lack (an odd-lot bar): it stays, unjudged
+        o, _h, _l, c, _v = bf._sqlite.stored_image(b)
+        if not (spike_share._near(held[k][0], o) and spike_share._near(held[k][1], c)):
+            try:
+                ratio = round(float(c) / float(held[k][1]), 4)
+            except (TypeError, ValueError, ZeroDivisionError):
+                ratio = None
+            return "basis", ratio
+    return "", None
+
+
 # ---- the job ------------------------------------------------------------------------------------------------------
 
 def run_job(ticker: str, tf: str, older: int, newer: int, n: int = 0, sleep=time.sleep, run: str = READ_RUN) -> dict:
     """LEADER: fill (or prove) the stretch (older, newer), then the read's next older cuts, up to MAX_ROUNDS vendor
     reads. {"rounds": vendor reads, "vendor_rows", "new_rows", "proved": stretches proved, "why": how the last stretch
-    ended ("" proved; a LOCAL_REFUSALS word: never read; "dry", "incomplete", "unheld", "hole", "off"), "mode"}."""
+    ended ("" proved; a LOCAL_REFUSALS word: never read; "unanchored" / "basis": read, and the answer did not agree
+    with the rows held, nothing written; "dry", "incomplete", "unheld", "hole", "off"), "mode"}."""
     from api.services import bars_api_roles as _roles
     _roles.leader_only("hole fill")       # a follower never reads the vendor nor writes the store
     from api.services import bars_fetch as bf
@@ -509,26 +582,38 @@ def run_job(ticker: str, tf: str, older: int, newer: int, n: int = 0, sleep=time
 
 
 def _fill(bf, ticker: str, tf: str, older: int, newer: int, run: str) -> dict:
-    """One vendor read for the ET days the stretch (older, newer) spans; in mode 1 the add-only write and the proof
-    (module doc). {"vendor": the answer's rows inside the stretch, "new": rows added (dry: it would add), "proved",
-    "why"}. Raises when the read or a write fails (nothing is proved; the job is counted failed)."""
+    """One vendor read for the ET days the stretch (older, newer) spans; then, only when the answer agrees with the
+    rows held (`anchors`), in mode 1 the add-only write and the proof (module doc). {"vendor": the answer's rows inside
+    the stretch, "new": rows added (dry: it would add), "proved", "why"}. Raises when the read or a write fails (nothing
+    is proved; the job is counted failed)."""
     older, newer = int(older), int(newer)
     frm, to = _et_day(older), _et_day(newer)
     facts: dict = {}
     t0 = time.time()
     answer = bf._fetch_intraday_range(ticker, tf, frm, to, raise_errors=True, facts=facts)
-    complete = (bool(answer) and facts.get("complete") is True) or facts.get("clean_empty") is True
-    inside = {int(b["t"]): b for b in answer if isinstance(b.get("t"), (int, float)) and older < int(b["t"]) < newer}
+    complete = bool(answer) and facts.get("complete") is True
+    at = {int(b["t"]): b for b in answer if isinstance(b.get("t"), (int, float))}
+    inside = {k: b for k, b in at.items() if older < k < newer}
     held = _held_keys(bf, ticker, tf, older, newer)
-    fresh = [inside[k] for k in sorted(inside) if k not in held]
-    out = {"vendor": len(inside), "new": len(fresh), "proved": False, "why": ""}
+    bad, ratio = anchors(bf, ticker, tf, older, newer, at)
+    fresh = [] if bad else [inside[k] for k in sorted(inside) if k not in held]
+    out = {"vendor": len(inside), "new": len(fresh), "proved": False, "why": bad}
     days = (newer - older) / 86400
+    said = f"{bad} x{ratio}" if bad == "basis" and ratio is not None else bad
     if mode() != "on":
         STATS["dry"] += 1
-        would = complete and hole_start(ticker, older, newer, held | set(inside)) is None
+        would = not bad and complete and hole_start(ticker, older, newer, held | set(inside)) is None
         out["why"] = "dry"
-        _log.warning("[hole-fill] dry %s tf=%s stretch %s..%s (%.1f d): vendor rows=%d new=%d would_prove=%s",
-                     ticker, tf, frm, to, days, len(inside), len(fresh), would)
+        _log.warning("[hole-fill] dry %s tf=%s stretch %s..%s (%.1f d): vendor rows=%d new=%d would_prove=%s%s",
+                     ticker, tf, frm, to, days, len(inside), len(fresh), would, f" ({said})" if bad else "")
+        return out
+    if bad:                                # NOTHING is written, nothing proved: the answer and the store disagree
+        STATS[bad] += 1
+        if bad == "unanchored" and (complete or facts.get("clean_empty") is True):
+            _note_refused(bf, ticker, tf, older, newer, bad)    # the vendor's whole answer: not asked again for a while
+        STATS["unproved"] += 1
+        _log.warning("[hole-fill] %s tf=%s stretch %s..%s (%.1f d) run=%s: vendor rows=%d new=0 proved=False (%s)",
+                     ticker, tf, frm, to, days, run, len(inside), said)
         return out
     if fresh:
         with bf._provider_write(t0):
@@ -709,6 +794,7 @@ def _reset_for_tests() -> None:
         _cooldown.clear()
         _spent.clear()
         _asked.clear()
+        _pending_splits[:] = [0.0, None]
     STATS.clear()
 
 

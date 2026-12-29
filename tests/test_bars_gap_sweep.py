@@ -13,10 +13,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from api.services import bars_api_roles, bars_fetch, bars_gap_sweep as gs, bars_hole_fill as hf, bars_sqlite
+from api.services import bars_api_roles, bars_fetch, bars_gap_sweep as gs, bars_hole_fill as hf, bars_regrain
+from api.services import bars_sqlite, data_sync
 from api.services import feature_flag_index as ffi
-from tests.test_bars_hole_fill import (AFTER_MARCH, _Vendor, _cut, _daily, _gap_rows, _held, _logged,
-                                       _no_real_tables, _stored)
+from tests.test_bars_hole_fill import (AFTER_MARCH, _Vendor, _at, _cut, _daily, _gap_rows, _held, _logged,
+                                       _no_real_tables, _split_store, _stored)
 from tests.test_bars_no_splice import _bar, _days, _et, _h60_day, store  # noqa: F401 -- fixture + helpers
 
 ET = ZoneInfo("America/New_York")
@@ -518,6 +519,55 @@ def test_a_run_of_failures_stops_the_turn_and_the_next_goes_on_from_before_them(
     assert ran[4:] == ["BBB", "CCC", "DDD", "EEE"] and st["done"] is True
     c = _c60(st)
     assert (c["series"], c["cut"], c["proved"], c["failed"]) == (5, 5, 5, 3)
+
+
+# ---- the answer and the store must agree; a split near the stretch (review of #6725, R1) ---------------------------------
+
+def test_a_split_pending_or_declared_near_is_counted_by_dry_and_never_read(armed, monkeypatch):
+    monkeypatch.setenv("BARS_GAP_SWEEP", "dry")
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _never)
+    for t in ("FINE", "NEAR", "PEND"):
+        _held(t)
+    monkeypatch.setattr(bars_regrain, "_split_pending", lambda: {"PEND"})
+    monkeypatch.setattr(data_sync, "_merge_split_near", lambda ticker, floor: ticker == "NEAR")
+    c = _c60(_sweep("dry"))
+    assert c["refused"] == {"split_pending": 1, "split_near": 1} == c["refused_short"]
+    assert (c["cut"], c["provable"], c["reads"]) == (3, 1, 1)
+    monkeypatch.setenv("BARS_GAP_SWEEP", "1")
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "two")
+    vendor = _Vendor()
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    c = _c60(_sweep())
+    assert [a[0] for a in vendor.asks] == ["FINE"] and (c["proved"], c["reads"]) == (1, 1)
+    assert c["refused"] == {"split_pending": 1, "split_near": 1}
+
+
+def test_an_answer_on_another_basis_is_counted_unproved_and_the_series_is_left_as_it_was(armed, monkeypatch):
+    """A 1-for-10 reverse split inside the gap, at the sweep: the job reads, finds the answer's bar at the older end
+    tenfold the store's, writes nothing and proves nothing; the sweep counts it and goes on to the next series."""
+    old, new = _split_store("SPLT", 0.5)
+    f_old, f_new = _held("FINE", quiet=(AFTER_MARCH,))
+    vendors = {"SPLT": _Vendor(_at(old, 5.0) + _at(_gap_rows(), 5.0) + new), "FINE": _Vendor(_gap_rows())}
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", lambda ticker, *a, **k: vendors[ticker](ticker, *a, **k))
+    before = _stored("SPLT")
+    st = _sweep()
+    c = _c60(st)
+    assert (c["cut"], c["provable"], c["reads"], c["proved"], c["unproved"]) == (2, 2, 2, 1, {"basis": 1})
+    assert c["rows"] == len(_gap_rows()) and st["done"] is True and st["calls_day"] == 2
+    assert _stored("SPLT") == before and _cut("SPLT") == len(new) and bars_fetch.proven_spans("SPLT", "60") == []
+    assert _cut("FINE") == len(f_old) + len(_gap_rows()) + len(f_new)
+    assert {r[1] for r in _logged("hole_fill_rows") + _logged("hole_fill_spans")} == {"FINE"}
+
+
+def test_a_clean_nothing_is_counted_unanchored_and_not_read_again_under_a_new_token(armed, monkeypatch):
+    vendor = _Vendor(clean=True, own=False)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    old, new = _held("GONE")
+    c = _c60(_sweep())
+    assert (c["reads"], c["proved"], c["unproved"]) == (1, 0, {"unanchored": 1}) and _cut("GONE") == len(new)
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "two")
+    c = _c60(_sweep())
+    assert (c["reads"], c["refused"]) == (0, {"known_unanchored": 1}) and len(vendor.asks) == 1
 
 
 def test_failures_apart_never_stop_the_turn(armed, monkeypatch):
