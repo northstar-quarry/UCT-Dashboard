@@ -1,4 +1,4 @@
-// Twenty-two exact edits to lightweight-charts' production build, applied at BUILD time by
+// Twenty-three exact edits to lightweight-charts' production build, applied at BUILD time by
 // `patchChartLibrary()` in vite.config.js. Nothing in node_modules is changed. Edits 1-3 are the
 // data layer (below); edits 4-5 stop the series markers plugin copying the whole series on every
 // redraw and every data change; edit 6 stops `setData` rebuilding the time scale when no time
@@ -6,7 +6,7 @@
 // 8-10 stop a canvas the paint resized asking for a second paint (see their entries in PATCHES).
 // Three let a series prepare a coming draw (a range press: its conflated rows and items), two give the objects those edits write to their fields from birth, one keeps a tick from leaving
 // another level's merged rows stale, one applies a range in the call, one lets a last-value tag be shown or hidden without
-// copying every row of its series. The last two change what is DRAWN: TradingView's own
+// copying every row of its series, one lays a wider price axis out in the draw that widens it. The last two change what is DRAWN: TradingView's own
 // dashes, and a scale number under a value tag.
 //
 // WHY. Flipping a chart to another symbol calls `series.setData` on every series. The library's
@@ -315,6 +315,23 @@ export const PATCHES = [
     name: 'two more line styles: the dashes and dots TradingView draws',
     find: 'case 4:return[i,4*i]}',
     replace: 'case 4:return[i,4*i];case 5:return[5*i,6*i];case 6:return[i,3*i]}',
+  },
+  // ⚡ (2026-12-29, the PC pair of the dates-and-ranges build 2: BC and ERNA 5m, 3M right after a ticker click, the view's left
+  // edge moved 0.86% about 50 ms after the paint) A WIDER PRICE AXIS IS LAID OUT IN THE DRAW THAT WIDENS IT. A view whose labels
+  // are longer (more volume, one more digit) needs a wider axis, so a narrower plot. The library means to do both in one
+  // draw (`_drawImpl`: "drawn right away to avoid flickering"): it applies the range, has each axis rebuild its labels, and
+  // when one asks for more width it lays the chart out and applies the range AGAIN before it paints. But the axis reads its
+  // labels from a cache that is dropped only when the price range is computed, and that is lazy: right after the range moved
+  // the cache still held the OLD view's labels, so nothing asked. The paint then computed the range, found the longer labels
+  // and asked for a layout in the NEXT frame, which has no range to apply: the plot narrows, the bars keep their width, and
+  // the left edge moves. The axis now has its scale compute the price range first (`_internal_isEmpty`, whose first act that
+  // is: `Gi` -> `jo`), so the library's own rule works as written. Nothing else changes: the paint computed the same range
+  // a moment later, and a scale already computed does nothing. Both ways of setting a range had it, the queued one too.
+  // Rails: chartLibraryAxisWidth.test.js, StockChart.rangeAxisWidth.test.jsx.
+  {
+    name: 'a wider price axis is laid out in the draw that widens it',
+    find: 'kt(){this.Ki?.El()}',
+    replace: 'kt(){this.Ki?.Gi(),this.Ki?.El()}',
   },
   // ⭐ (2026-12-25, member census) A SCALE NUMBER UNDER A VALUE TAG IS NOT DRAWN. The library writes every tick label of a
   // price scale and paints the value tags (last values, price lines, the primitives' own) over them, so half a number showed
