@@ -7,6 +7,9 @@ What is pinned here (each proven able to fail):
      delisted; the most traded first; the cap and the budget
   J  what is taken: a record the page paints at once (600 regular rows, or whole by the page's own rule for "nothing
      older"), and nothing else: one reason each
+  L  FFSEED_LEFT_OUT=lake: the history lake's older rows below a shorter answer, one series; never across a gap or
+     another price scale, never read for `1` (how the lake's rows are drawn: tests/test_ffseed_lake_rows.py)
+  K  a rebuild of the same session takes over what the build before settled, and nothing that could have changed since
   R  the reads: the page's own first read; an unsettled answer asked again; the vendor's pace; market hours; the stop;
      several reads in flight; a rule with several reads; a daily record must say whether it is partial
   C  the record is the answer: the second cut, the final bytes, every record the pack held unchanged
@@ -15,8 +18,10 @@ What is pinned here (each proven able to fail):
 """
 import contextlib
 import inspect
+import itertools
 import json
 import logging
+import os
 import re
 import threading
 from datetime import date, datetime, timezone
@@ -24,8 +29,9 @@ from pathlib import Path
 
 import pytest
 
-from api.services import ffseed, ffseed_format as fmt, ffseed_left_out as lo, ffseed_served as sv
+from api.services import ffseed, ffseed_format as fmt, ffseed_lake_rows, ffseed_left_out as lo, ffseed_served as sv
 from tests.test_ffseed import _fake_read
+from tests.test_ffseed_lake_rows import Tree
 from tests.test_ffseed_served import ASOF, DAYS, Door, NIGHT, _five, _ok, _same_record
 
 REPO = Path(__file__).resolve().parents[1]
@@ -33,8 +39,8 @@ ASOF_YMD = int(ASOF.strftime("%Y%m%d"))
 
 
 @pytest.fixture(autouse=True)
-def _offline(monkeypatch):
-    """No test here reaches a vendor, R2, the lake or the door; the switch and its knobs start unset."""
+def _offline(monkeypatch, tmp_path):
+    """No test here reaches a vendor, R2, the lake, the door or a real data folder; the switch and its knobs start unset."""
     def _no_vendor(session_iso):
         raise RuntimeError("offline in tests")
     monkeypatch.setattr(ffseed, "_massive_split_rows", _no_vendor)
@@ -45,6 +51,7 @@ def _offline(monkeypatch):
     def _no_door(path):
         raise AssertionError(f"a test reached the real door: {path}")
     monkeypatch.setattr(sv, "_http_get", _no_door)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for k in ("FFSEED_LEFT_OUT", "FFSEED_LEFT_OUT_BUDGET_S", "FFSEED_LEFT_OUT_MAX", "FFSEED_LEFT_OUT_PACKS", "FFSEED_SERVED",
               "FFSEED_SERVED_PACE", "FFSEED_DEPTH_5", "FFSEED_DEPTH_15", "FFSEED_DEPTH_D"):
         monkeypatch.delenv(k, raising=False)
@@ -73,20 +80,6 @@ class Server(Door):
         return status, headers, body
 
 
-class Tree:
-    """The lake's published tree: {ticker: its index}; an exception in place of one is raised."""
-
-    def __init__(self, table):
-        self.table, self.asked = table, []
-
-    def index(self, sym):
-        self.asked.append(sym)
-        got = self.table.get(sym)
-        if isinstance(got, Exception):
-            raise got
-        return got
-
-
 def _index(tf="5", first=0, last=None, **more):
     return {"v": 1, "series": {tf: {"2026Q4": {"first": first, "last": last or first + 86400, "bars": 5, **more}}}}
 
@@ -100,13 +93,18 @@ def _rows(rows, n=1000):
     return ffseed.select_window(rows, "5", n, ASOF_YMD)
 
 
+_n = itertools.count()
+
+
 def _factory(door, lake=None, how="on", **kw):
-    """`ffseed.build`'s `left_out`: a run on `door` and `lake`."""
+    """`ffseed.build`'s `left_out`: a run on `door` and `lake` (a `Tree`, or {name: its index}). What it settles goes to a
+    folder of its own unless `side` names one."""
     runs = []
     kw.setdefault("order", lambda a, syms: list(syms))
+    kw.setdefault("side", os.path.join(os.environ["DATA_DIR"], f"side{next(_n)}"))
+    tree = lake if isinstance(lake, Tree) else Tree(lake)
 
     def left_out(asof, build, by_key, store_only=()):
-        tree = Tree(lake or {})
         run = lo.Run(asof, build, by_key, store_only, how=how,
                      reads=lo.Reads(fetch=door.fetch, now=door.now, mono=door.mono, sleep=door.sleep),
                      lake=lo.LakeIndex(lambda: tree), **kw)
@@ -124,16 +122,16 @@ OUT = ("DEEP", "MANY", "THIN", "CUTS", "OLDL", "NOLK", "MUTE")
 def _world():
     """AAA and BBB: the worker packs them. OUT: it does not. The server answers DEEP with more than a pack's depth, MANY
     with 702 regular rows (nine sessions, the lake holds older ones), THIN with 234 and nothing older anywhere; CUTS,
-    OLDL and NOLK with 234 too, which would wait: the server holds older rows, the lake does, the lake has no index."""
+    OLDL and NOLK with 234 too, which would wait: the server holds older rows, the lake does (all 13 sessions), the lake
+    has no index."""
     table = {("AAA", "5"): _five(), ("BBB", "5"): _five()}
     door = Server()
     door.rows = {("DEEP", "5"): _days(13), ("MANY", "5"): _days(9), ("THIN", "5"): _days(3), ("CUTS", "5"): _days(3),
                  ("OLDL", "5"): _days(3), ("NOLK", "5"): _days(3)}
     first = _days(3)[0]["t"]
     door.say = {("CUTS", "5"): {"held_from": first - 86400}}
-    lake = {"DEEP": _index(first=0), "MANY": _index(first=0), "THIN": _index(first=first), "CUTS": _index(first=first),
-            "OLDL": _index(first=first - 300)}
-    return table, door, lake
+    lake = Tree({"DEEP": _index(first=0), "MANY": _index(first=0), "THIN": _index(first=first), "CUTS": _index(first=first)})
+    return table, door, lake.put("OLDL", "5", _five())
 
 
 def _build(table, left_out=None, syms=("AAA", "BBB") + OUT, tfs=("5",), **kw):
@@ -145,7 +143,7 @@ def _build(table, left_out=None, syms=("AAA", "BBB") + OUT, tfs=("5",), **kw):
 # ---- S: the switch ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("value, want", [(None, "off"), ("", "off"), ("0", "off"), ("true", "off"), ("on", "off"),
-                                         ("2", "off"), ("DRY", "dry"), (" dry ", "dry"), ("1", "on")])
+                                         ("2", "off"), ("DRY", "dry"), (" dry ", "dry"), ("1", "on"), ("lake", "lake")])
 def test_S1_only_the_exact_values_arm_the_switch(monkeypatch, value, want):
     if value is not None:
         monkeypatch.setenv("FFSEED_LEFT_OUT", value)
@@ -179,19 +177,20 @@ def test_S3_only_the_nightly_path_passes_it(monkeypatch):
     assert seen == [(ASOF, m["build"], {"5": ["AAA", "BBB", "THIN"]}, ())]
 
 
-def test_S4_dry_changes_no_published_byte_and_says_what_1_would_add(caplog):
+def test_S4_dry_changes_no_published_byte_and_says_what_lake_would_add(caplog):
     table, door, lake = _world()
     plain, dry = _build(table), _factory(door, lake, "dry")
     with caplog.at_level(logging.WARNING):
         built = _build(table, dry)
     assert built["packs"] == plain["packs"] and built["manifest"] == plain["manifest"]
     rep = dry.runs[0].report["5"]
-    assert (rep["left_out"], rep["asked"], rep["taken"], rep["covers"], rep["whole"]) == (7, 7, 3, 2, 1)
-    assert rep["refused"] == {"cut": 1, "lake_older": 1, "no_rows": 1, "not_in_lake": 1}
+    assert (rep["left_out"], rep["asked"], rep["taken"], rep["covers"], rep["whole"]) == (7, 7, 4, 3, 1)
+    assert (rep["lake"], rep["lake_bars"]) == (1, 766)         # OLDL: what `1` would leave out (`lake_older`)
+    assert rep["refused"] == {"cut": 1, "no_rows": 1, "not_in_lake": 1}
     assert rep["result"] == "dry: nothing is added"
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[ffseed-left-out] dry")]
     line = next(x for x in lines if " pack=5: " in x)
-    assert '"taken": 3' in line and '"not_in_lake": ["NOLK"]' in line
+    assert '"taken": 4' in line and '"not_in_lake": ["NOLK"]' in line
     assert " done: " in lines[-1] and '"names_left": 1493' in lines[-1]
 
 
@@ -207,17 +206,31 @@ def test_S5_on_the_pack_holds_the_answers_rows_and_the_counts_follow():
     assert tr["rth_whole"] == ["THIN"]                          # alone: MANY paints by its 600 rows, but older ones exist
     for sym in ("AAA", "BBB"):
         assert _same_record(data, plain["packs"]["5"], sym)
-    assert e["left_out"] == {"taken": 3, "whole": 1, "names": ["DEEP", "MANY", "THIN"]}
+    assert e["left_out"] == {"taken": 3, "whole": 1, "lake": 0, "names": ["DEEP", "MANY", "THIN"]}
+    assert lake.pieces() == []                                  # `1`: the server's rows alone, no piece is read
     assert (e["symbols"], e["bars"], e["short"]) == (5, was["bars"] + 1936, was["short"] + 2)
     assert e["skipped"] == was["skipped"] and was["skipped"]["incomplete"] == 7      # what the build itself refused
     assert e["complete"]["reach_last"] == 5 and e["complete"]["share"] == 1.0
     assert e["bytes"] == len(data) and e["sha256"] != was["sha256"]
 
 
+def test_S5b_lake_adds_the_names_whose_older_rows_the_lake_holds_and_the_rest_is_as_in_1():
+    table, door, lake = _world()
+    on, built = _build(table, _factory(door, lake, "on")), _build(table, _factory(door, lake, "lake"))
+    data, e, one = built["packs"]["5"], built["manifest"]["tfs"]["5"], on["manifest"]["tfs"]["5"]
+    assert e["left_out"] == {"taken": 4, "whole": 1, "lake": 1, "names": ["DEEP", "MANY", "OLDL", "THIN"]}
+    assert fmt.read_served(data, "OLDL") == _rows(_five())      # one series, as deep as the pack
+    assert fmt.read_trailer(data)["rth_whole"] == ["THIN"]
+    for sym in ("AAA", "BBB", "DEEP", "MANY", "THIN"):
+        assert _same_record(data, on["packs"]["5"], sym)
+    assert (e["symbols"], e["bars"], e["short"]) == (6, one["bars"] + 1000, one["short"])
+    assert e["complete"]["reach_last"] == 6 and e["complete"]["share"] == 1.0
+
+
 def test_S6_a_name_silent_on_the_as_of_day_counts_as_quiet_and_does_not_lower_the_share():
     table, door, lake = _world()
     door.rows[("THIN", "5")] = quiet = _days(3, end=DAYS[-3])
-    lake["THIN"] = _index(first=quiet[0]["t"])
+    lake.indexes["THIN"] = _index(first=quiet[0]["t"])
     on = _factory(door, lake)
     built = _build(table, on)
     e = built["manifest"]["tfs"]["5"]
@@ -306,8 +319,9 @@ def test_N4_the_cap_and_the_budget_hold_over_the_packs_of_a_build(monkeypatch):
 
 # ---- J: what is taken --------------------------------------------------------------------------------------
 
-def _ctx(lake=None, tf="5", depth=1000):
-    return lo.Ctx(ASOF, tf, depth, lake=lo.LakeIndex(lambda: Tree(lake or {})))
+def _ctx(lake=None, tf="5", depth=1000, **kw):
+    tree = lake if isinstance(lake, Tree) else Tree(lake)
+    return lo.Ctx(ASOF, tf, depth, lake=lo.LakeIndex(lambda: tree), **kw)
 
 
 def _judge(rows, lake=None, depth=1000, **say):
@@ -408,22 +422,192 @@ def test_J8_the_lakes_pieces_are_read_as_the_page_reads_them():
 def test_J9_the_lakes_index_is_read_once_a_name_and_a_failing_lake_is_left_alone(caplog, monkeypatch):
     tree = Tree({"X": _index(), "BAD": RuntimeError("down"), "TEXT": "no"})
     lake = lo.LakeIndex(lambda: tree)
-    assert lake.index("x") == _index() and lake.index("X") == _index() and tree.asked == ["X"]
+    got = lake.index("x")
+    assert got["series"] == _index()["series"] and lake.index("X") is got and tree.asked == ["X"]
     assert lake.index("NONE") is None and lake.index("NONE") is None and tree.asked == ["X", "NONE"]      # none: kept too
     assert lake.index("BAD") is None and lake.index("BAD") is None and tree.asked[2:] == ["BAD", "BAD"]   # a failure: not
+    assert lake.index("TEXT") is None and lake.failed == 2      # not an index at all: that name's fault, not an outage
     with caplog.at_level(logging.WARNING):
-        assert lake.index("TEXT") is None                       # the third failure in a row: no more asks in this build
-    assert lake.index("NEW") is None and "NEW" not in tree.asked and lake.index("X") == _index() and lake.failed == 3
+        assert lake.index("BAD") is None                        # the third failure in a row: no more asks in this build
+    assert lake.index("NEW") is None and "NEW" not in tree.asked and lake.index("X") is got and lake.failed == 3
     assert sum("history lake cannot be read" in r.getMessage() for r in caplog.records) == 1
 
     def no_credentials():
         raise KeyError("DATA_SYNC_ENDPOINT_URL")
     assert lo.LakeIndex(no_credentials).index("X") is None
     # the newest names alone are kept
-    monkeypatch.setattr(lo, "INDEX_MEMO", 2)
+    monkeypatch.setattr(ffseed_lake_rows, "INDEX_MEMO", 2)
     tree = Tree({s: _index() for s in "ABC"})
     lake = lo.LakeIndex(lambda: tree)
-    assert [lake.index(s) for s in "ABCBCA"] == [_index()] * 6 and "".join(tree.asked) == "ABCA"
+    assert [lake.index(s)["symbol"] for s in "ABCBCA"] == list("ABCBCA") and "".join(tree.asked) == "ABCA"
+
+
+# ---- L: the lake's rows below the answer's --------------------------------------------------------------------
+
+def _below(rows, lake_rows, depth=1000, lake=True, **say):
+    """The rule's word on an answer of `rows` where the lake holds `lake_rows` of the name, as FFSEED_LEFT_OUT=lake
+    (`lake` False: as `1`), and the pieces it read."""
+    tree = Tree().put("X", "5", lake_rows)
+    payload = {"bars": rows, "held_from": rows[0]["t"], "tail_status": "verified", **say}
+    return lo.intraday(_ctx(tree, depth=depth, lake_rows=lake), "X", [payload]), tree.pieces()
+
+
+def test_L1_a_short_answer_and_the_lakes_older_rows_are_one_series():
+    answer = _days(2)
+    got, pieces = _below(answer, _days(4))
+    assert got == lo.Take(_rows(_days(4)), {"rth_whole": True}, 156) and pieces == ["5/2026Q4"]      # all there is
+    got, _ = _below(answer, _five())                            # more than a pack holds: its newest rows, never `whole`
+    assert got == lo.Take(_rows(_five()), {"rth_whole": False}, 844) and len(got.rows) == 1000
+    # an answer that begins inside a session: the lake's part of that day is taken too
+    got, _ = _below(answer[100:], _days(4))
+    assert got.rows == _rows(_days(4)) and got.lake == 312 - len(_rows(answer[100:]))
+    # what the lake holds of the answer's own days is never taken: the record there is the answer
+    mine = [dict(b, v=b["v"] + 7) for b in answer]
+    got, _ = _below(mine, _days(4))
+    assert got.rows == _rows(_days(4))[:156] + _rows(mine)
+
+
+def test_L2_the_joined_record_is_whole_only_where_the_server_holds_nothing_older_either():
+    answer, first = _days(2), _days(4)[0]["t"]
+    assert _below(answer, _days(4), held_from=first)[0].marks == {"rth_whole": True}
+    # the server holds older rows than the lake, or does not say: under 600 the copy would wait, over it it paints
+    assert _below(answer, _days(4), held_from=first - 300)[0] == "cut"
+    assert _below(answer, _days(4), held_from=None)[0] == "held_unknown"
+    for held in (_days(9)[0]["t"] - 300, None):
+        assert _below(answer, _days(9), held_from=held)[0] == lo.Take(_rows(_days(9)), {"rth_whole": False}, 546)
+    # as deep as the pack: an older row may have been cut off it
+    assert _below(answer, _days(9), depth=702)[0].marks == {"rth_whole": False}
+
+
+def test_L3_never_across_a_gap_or_another_price_scale():
+    answer = _days(2)
+    assert _below(answer, _days(4)[:-len(answer)])[0] == "lake_gap"                   # the lake ends before the answer
+    assert _below(answer, _five(days=DAYS[-4:], skip=(answer[0]["t"],)))[0] == "lake_gap"        # its first bar alone
+    assert _below(answer, _five(2.0, days=DAYS[-4:]))[0] == "lake_basis"              # a split only one of them shows
+    later = _five(days=DAYS[-4:-2]) + _five(1.03, days=DAYS[-2:])
+    assert _below(answer, later)[0] == "lake_basis"
+
+
+def test_L4_1_never_reads_a_piece_and_a_lake_that_cannot_be_read_is_a_reason_of_its_own():
+    answer = _days(2)
+    assert _below(answer, _days(4), lake=False) == ("lake_older", [])
+    tree = Tree().put("X", "5", _days(4))
+    tree.blobs.clear()
+    payload = {"bars": answer, "held_from": answer[0]["t"], "tail_status": "verified"}
+    assert lo.intraday(_ctx(tree, lake_rows=True), "X", [payload]) == "lake_unread"
+    # nothing older in the lake: no piece is asked, and the reason stays the answer's own
+    got = _below(answer, answer, held_from=answer[0]["t"] - 300)
+    assert got == ("cut", [])
+
+
+def test_L5_the_whole_record_is_asked_for_a_split_and_a_known_wrong_bar(monkeypatch):
+    joined = _rows(_days(4))
+    monkeypatch.setattr(ffseed, "unapplied_splits", lambda sym, bars: [1] if bars == joined else [])
+    assert _below(_days(2), _days(4))[0] == "basis"
+    monkeypatch.setattr(ffseed, "unapplied_splits", lambda sym, bars: [])
+    monkeypatch.setattr(sv, "known_wrong", lambda sym, tf, bars: bars == joined)
+    assert _below(_days(2), _days(4))[0] == "known_wrong"
+
+
+# ---- K: a rebuild of the same session -------------------------------------------------------------------------
+
+def _night():
+    """QUIET last traded two sessions before ASOF, THIN on it; MUTE has no rows, UNSET no settled answer; the lake holds
+    older rows of OLDQ (silent on ASOF too)."""
+    door = Server()
+    door.rows = {("QUIET", "5"): _days(3, end=DAYS[-3]), ("THIN", "5"): _days(3), ("UNSET", "5"): _days(2),
+                 ("OLDQ", "5"): _days(2, end=DAYS[-2])}
+    door.say = {("UNSET", "5"): {"tail_status": "unverified"}}
+    lake = Tree({"QUIET": _index(first=door.rows[("QUIET", "5")][0]["t"]), "THIN": _index(first=_days(3)[0]["t"])})
+    return door, lake.put("OLDQ", "5", _days(4, end=DAYS[-2]))
+
+
+NIGHTS = ("MUTE", "OLDQ", "QUIET", "THIN", "UNSET")
+
+
+def _rebuild(door, lake, side, how="lake", later=0.0, asof=ASOF, depth=1000):
+    """One build's step on the 5m pack, `later` seconds after the door's time: (its pack, its line, the names it asked)."""
+    door.sleep(later)
+    done = len(door.calls)
+    run = _factory(door, lake, how, side=str(side))(asof, "B", {"5": list(NIGHTS)})
+    data, _st, _names = run.fill("5", *_pack({"AAA": _five()}, depth=depth))
+    return data, run.report["5"], list(dict.fromkeys(c[1] for c in door.calls[done:]))
+
+
+def test_K1_a_rebuild_asks_only_the_names_that_traded_and_the_unsettled_ones(tmp_path):
+    door, lake = _night()
+    first, rep, asked = _rebuild(door, lake, tmp_path / "s")
+    assert asked == list(NIGHTS) and (rep["asked"], rep["kept"], rep["taken"]) == (5, 0, 3)
+    pieces = len(lake.pieces())
+    again, rep, asked = _rebuild(door, lake, tmp_path / "s", later=5 * 3600)
+    assert asked == ["THIN", "UNSET"] and (rep["asked"], rep["kept"], rep["taken"]) == (2, 3, 3)
+    assert (rep["silent"], rep["lake"], rep["lake_bars"], rep["whole"]) == (2, 1, 156, 3) and pieces == len(lake.pieces())
+    assert rep["refused"] == {"no_rows": 1, "unverified": 1}
+    assert fmt.read_trailer(again)["rth_whole"] == ["OLDQ", "QUIET", "THIN"]
+    for sym in ("OLDQ", "QUIET", "THIN"):
+        assert _same_record(again, first, sym)
+    # the default place is the worker's own data folder
+    assert lo.side_dir() == os.path.join(os.environ["DATA_DIR"], "ffseed_left_out")
+    assert lo.Run(ASOF, "B", {}, how="dry")._side_path("ext/5") == os.path.join(lo.side_dir(), "ext-5")
+
+
+def test_K2_only_the_same_question_and_only_for_a_night(tmp_path):
+    """Another session, another depth, `1` after `lake`, a file from the future or older than KEEP_S, a damaged one: all
+    are asked, as if nothing had been written down."""
+    def second(spoil=None, later=3600.0, **kw):
+        side = tmp_path / f"s{next(_n)}"
+        door, lake = _night()
+        _rebuild(door, lake, side)
+        if spoil:
+            spoil(side)
+        return _rebuild(door, lake, side, later=later, **kw)[1]["kept"]
+    assert second() == second(later=lo.KEEP_S - 200) == 3
+    assert second(later=lo.KEEP_S + 1) == second(later=-7200.0) == 0
+    assert second(asof=DAYS[-2]) == second(depth=900) == second(how="on") == 0
+    assert second(how="dry") == 3                               # (dry asks what `lake` asks)
+
+    def cut(side):
+        blob = (side / "5.ffs").read_bytes()
+        (side / "5.ffs").write_bytes(blob[:-1])
+
+    def other(side):
+        j = json.loads((side / "5.json").read_text())
+        (side / "5.json").write_text(json.dumps(dict(j, key="15")))
+    for spoil in (cut, lambda side: (side / "5.ffs").unlink(), lambda side: (side / "5.json").write_text("{"),
+                  lambda side: (side / "5.json").unlink(), other,
+                  lambda side: (side / "5.json").write_text(json.dumps({"v": 1}))):
+        assert second(spoil) == 0
+
+
+def test_K3_the_age_is_the_first_reads_and_not_renewed_by_taking_over(tmp_path):
+    door, lake = _night()
+    side = tmp_path / "s"
+    _rebuild(door, lake, side)
+    assert _rebuild(door, lake, side, later=5 * 3600)[1]["kept"] == 3
+    assert _rebuild(door, lake, side, later=5 * 3600)[1]["kept"] == 0          # ten hours after they were read
+    assert _rebuild(door, lake, side, later=5 * 3600)[1]["kept"] == 3          # (they were read again then)
+
+
+def test_K4_a_split_or_a_known_wrong_bar_since_then_is_asked_about_again(tmp_path, monkeypatch):
+    door, lake = _night()
+    _rebuild(door, lake, tmp_path / "s")
+    monkeypatch.setattr(ffseed, "unapplied_splits", lambda sym, bars: [1] if sym == "QUIET" else [])
+    monkeypatch.setattr(sv, "known_wrong", lambda sym, tf, bars: sym == "OLDQ")
+    _data, rep, asked = _rebuild(door, lake, tmp_path / "s", later=3600)
+    assert asked == ["OLDQ", "QUIET", "THIN", "UNSET"] and rep["kept"] == 1
+    assert rep["refused"] == {"basis": 1, "known_wrong": 1, "no_rows": 1, "unverified": 1}
+
+
+def test_K5_dry_leaves_it_too_and_a_folder_that_cannot_be_written_costs_nothing(tmp_path, caplog):
+    door, lake = _night()
+    data, rep, _asked = _rebuild(door, lake, tmp_path / "s", how="dry")
+    assert sorted(fmt.read_trailer(data)["symbols"]) == ["AAA"] and rep["taken"] == 3
+    assert _rebuild(door, lake, tmp_path / "s", later=60)[1]["kept"] == 3
+    (tmp_path / "file").write_text("not a folder")
+    with caplog.at_level(logging.WARNING):
+        data, rep, _asked = _rebuild(door, lake, tmp_path / "file")
+    assert sorted(fmt.read_trailer(data)["symbols"]) == ["AAA", "OLDQ", "QUIET", "THIN"] and rep["result"] == "added"
+    assert any("was not written down" in r.getMessage() for r in caplog.records)
 
 
 # ---- R: the reads ------------------------------------------------------------------------------------------
@@ -462,6 +646,12 @@ def test_R2_an_unsettled_answer_is_asked_again_twice_and_then_given_up():
     door.say[("LATE", "5")] = {"tail_status": "unverified"}
     got = lo.read_judge("5", ["LATE"], _ctx(), lo.INTRADAY, budget_s=600, reads=_reads(door))
     assert got == {"LATE": "unverified"} and len(door.asked("LATE")) == 3
+    # a caller with 50,000 names comes back to them itself: no second read, no wait
+    door.script = {("NEVER", "5"): [stale] * 3, ("COLD", "5"): [warming] * 3}
+    done, began = len(door.calls), door.mono()
+    got = lo.read_judge("5", ["NEVER", "COLD", "LATE"], _ctx(), lo.INTRADAY, budget_s=600, reads=_reads(door), again=())
+    assert got == {"NEVER": "stale", "COLD": "warming", "LATE": "unverified"} and len(door.calls) == done + 3
+    assert got.n["again"] == 0 and door.mono() - began < min(lo.AGAIN_S)
 
 
 def test_R3_reads_that_made_the_server_ask_the_vendor_are_two_a_second_the_others_go_at_the_doors_pace():
@@ -479,6 +669,22 @@ def test_R3_reads_that_made_the_server_ask_the_vendor_are_two_a_second_the_other
     for layer, fetches, gap in (("sqlite", 0, 1 / sv.PACE), ("mem", 0, 1 / sv.PACE), ("fetch", 9, 1 / lo.VENDOR_PACE),
                                 ("delta", 9, 1 / lo.VENDOR_PACE)):
         assert run(layer) == (fetches, pytest.approx(gap, abs=0.001)), layer
+
+
+def test_R3b_a_caller_may_halve_the_pace_for_good():
+    door = Server(latency=0.01)
+    names = [f"N{i}" for i in range(6)]
+    door.rows = {(s, "5"): _bars() for s in names}
+    reads = _reads(door)
+
+    def gap():
+        done = len(door.calls)
+        lo.read_judge("5", names, _ctx(), ECHO, budget_s=600, reads=reads)
+        at = [c[0] for c in door.calls[done:]]
+        return min(b - a for a, b in zip(at, at[1:]))
+    assert gap() == pytest.approx(1 / sv.PACE, abs=0.001)
+    reads.half()
+    assert gap() == pytest.approx(2 / sv.PACE, abs=0.001)
 
 
 def test_R4_no_read_in_market_hours_and_the_names_say_so():
@@ -664,7 +870,7 @@ def test_O2_the_wider_lists_pack_goes_the_same_way():
     built = _build(table, on, syms=("AAA", "BBB"), ext_symbols=["EEE", "THIN", "CUTS"])
     m, packs = built["manifest"], built["packs"]
     assert sorted(fmt.read_trailer(packs["ext/5"])["symbols"]) == ["EEE", "THIN"]
-    assert m["ext"]["5"]["left_out"] == {"taken": 1, "whole": 1, "names": ["THIN"]} and "left_out" not in m["tfs"]["5"]
+    assert m["ext"]["5"]["left_out"] == {"taken": 1, "whole": 1, "lake": 0, "names": ["THIN"]} and "left_out" not in m["tfs"]["5"]
     assert on.runs[0].report["ext/5"]["refused"] == {"cut": 1} and on.runs[0].report["5"]["left_out"] == 0
     assert one_writer.packed_symbols(m, "5", _pack_bytes(built), set()) == ["AAA", "BBB", "EEE"]
 
@@ -679,7 +885,7 @@ def test_O3_the_absent_claim_never_names_a_name_a_pack_took():
     assert absent(_factory(door, lake)) == ["CUTS", "GONE"]
 
 
-def test_O4_the_queued_reads_of_one_source_wait_while_these_are_made():
+def test_O4_the_queued_reads_of_one_source_wait_for_each_of_these_and_go_on_between_two():
     door = Server()
     door.rows = {("THIN", "5"): _days(3)}
     seen = []
@@ -695,4 +901,4 @@ def test_O4_the_queued_reads_of_one_source_wait_while_these_are_made():
         reader = Reader()
     run = _factory(door)(ASOF, "B", {"5": ["THIN", "MUTE"]})
     run.fill("5", *_pack({"AAA": _five()}), OneSource())
-    assert seen == [("held", 0), ("free", 2)]
+    assert seen == [("held", 0), ("free", 1), ("held", 1), ("free", 2)]

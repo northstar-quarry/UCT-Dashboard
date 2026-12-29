@@ -13,22 +13,27 @@ traded first, at most FFSEED_LEFT_OUT_MAX a build, inside FFSEED_LEFT_OUT_BUDGET
 
 WHAT IS TAKEN (`intraday`). Only a copy the page paints at once:
   * at least COVER_ROWS regular-session rows (the client's `barStore/coverRows.js`), or
-  * fewer, where NOTHING OLDER EXISTS by the page's own two-part rule (`barStore/network.js` nothingOlder): the answer
-    reaches back to the first row the server holds (`held_from`: it was not cut), and the history lake's index names
-    this series and holds no older piece. The record is then marked `rth_whole`. A lake that cannot be read, or that
-    does not know the series, proves nothing.
+  * fewer, where NOTHING OLDER EXISTS by the page's own two-part rule (`ffseed_lake_rows.older_exists`: the answer was
+    not cut, and the history lake holds no older piece). The record is then marked `rth_whole`.
+  * FFSEED_LEFT_OUT=lake: where older rows do exist in the history lake, they are put below the answer's, joined and
+    priced as the page does it (`ffseed_lake_rows`), and the same two lines are drawn on the whole (`_below`). Never
+    where the two do not share the answer's first bar, or are not proven on one price scale.
 A copy that would wait is no copy: that name stays out, and the reason is counted. Never taken: an answer marked stale
 or still filling, one whose end nobody verified (`tail_status`), rows that do not show a known split
 (`ffseed.unapplied_splits`), rows on the known-wrong list, rows a pack cannot hold exactly.
 
-THE RECORD IS THE ANSWER. Each record is compared with the answer's rows as they came by a second cut of its own
+THE RECORD IS THE ANSWER. Its server rows are compared with the answer's rows as they came by a second cut of its own
 (`ffseed_served.raw_fault`); then the final bytes are decoded and compared again, and every record the pack already held
 must be there unchanged, byte for byte (`added_fault`). A fault publishes the worker's own pack, as before this module.
 
 THE READS (`Reads`). `ffseed_served.Reader`: one door, its pace, its pauses, its breaker, never in market hours; one
 read at a time. The first read of a thin name in a night makes bars-api ask the vendor once (`Server-Timing: fetch`):
 reads that did are at least 1 / VENDOR_PACE s apart. While ONE SOURCE (FFSEED_SERVED) reads the same build's packs, its
-queue waits for these reads (`Reader.front`).
+queue waits for each of these reads (`Reader.front`) and goes on between two of them.
+
+A REBUILD OF THE SAME SESSION (the pre-open pass) takes over what the build before it settled, up to KEEP_S old: the
+records of the names that did not trade in the session, and the reasons no second read would change (`_kept`, from the
+side files each build leaves on the worker's own disk, dry ones too). It reads the others again.
 
 OTHER CALLERS. `read_judge` is the reading and the judging alone: any names, any `Rule`, nothing written.
 
@@ -38,6 +43,7 @@ a manifest entry lists under `left_out`): they are the rows the build refused.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -45,16 +51,18 @@ import threading
 import time
 from collections import deque
 from datetime import date
-from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from api.services import ffseed_format as fmt
 from api.services import ffseed_served as served
+from api.services.ffseed_lake_rows import (LakeIndex, LakeRows, is_number, join_fault, lake_older,  # noqa: F401
+                                           nothing_older, older_exists, periods)     # (some of them for other rules)
 
 log = logging.getLogger(__name__)
 
 ENV = "FFSEED_LEFT_OUT"
 #: the switch's default and vocabulary, as the flag ledger's index reads them (feature_flag_index.mode_flags)
-LEFT_OUT_MODE_FLAGS = {"FFSEED_LEFT_OUT": ("0", ("0", "dry", "1"))}
+LEFT_OUT_MODE_FLAGS = {"FFSEED_LEFT_OUT": ("0", ("0", "dry", "1", "lake"))}
 
 COVER_ROWS = 600                    # the regular rows a held copy needs to be painted at once (the client's COVER_ROWS)
 BUDGET_S = 600                      # the longest these reads may take in one build, in all (FFSEED_LEFT_OUT_BUDGET_S)
@@ -62,17 +70,17 @@ NAMES_MAX = 1500                    # the names asked in one build, in all (FFSE
 VENDOR_PACE = 2.0                   # reads a second that made bars-api ask the vendor, at most
 AGAIN_S = (4.0, 30.0)               # an answer that is not settled is read again this much later, twice at most
 EXAMPLES = 5                        # names given per reason in a pack's line
-INDEX_MEMO = 300                    # lake indexes kept (a name is asked at five timeframes, one pack after the other)
-INDEX_FAILS_MAX = 3                 # lake reads failing one after the other before this build stops asking the lake
+KEEP_S = 8 * 3600                   # the oldest reads of the same session a rebuild takes over (a night, never a day)
 
 #: the answer states that the end of its rows is the end of the series (bars_fetch.TAIL_STATUSES_PROVEN)
 TAIL_PROVEN = ("current", "verified")
 
 
 def mode() -> str:
-    """"off" (the default), "dry" or "on". Only the exact values arm it: anything else is off."""
+    """"off" (the default), "dry", "on" (`1`: the server's rows alone) or "lake" (the lake's rows below them too).
+    `dry` does what `lake` does and adds nothing. Only the exact values arm it: anything else is off."""
     v = os.environ.get(ENV, LEFT_OUT_MODE_FLAGS[ENV][0]).strip().lower()
-    return {"1": "on", "dry": "dry"}.get(v, "off")
+    return {"1": "on", "lake": "lake", "dry": "dry"}.get(v, "off")
 
 
 def _number(name: str, default: float) -> float:
@@ -110,6 +118,7 @@ class Take(NamedTuple):
     """A record to add: `rows` as the pack holds them (oldest first: t, o, h, l, c, v) and its trailer marks."""
     rows: List[dict]
     marks: dict                     # any of partial, rth_whole (True / False), series_from, ended (unix s)
+    lake: Optional[int] = None      # how many of the rows are the history lake's (None: the server's answer was enough)
 
 
 class Later(NamedTuple):
@@ -136,104 +145,15 @@ class Ctx:
     """What a rule may ask of the build: the session, the pack, the lake's index of a name. A caller whose own rules need
     more hands `read_judge` an object with more on it."""
 
-    def __init__(self, asof: date, key: str, depth: int, *, lake: Optional["LakeIndex"] = None):
+    def __init__(self, asof: date, key: str, depth: int, *, lake: Optional[LakeIndex] = None, lake_rows: bool = False):
         self.asof, self.asof_ymd = asof, int(asof.strftime("%Y%m%d"))
         self.key, self.frame, self.depth = key, served.tf_of(key), int(depth)
-        self._lake = lake if lake is not None else LakeIndex()
+        self.lake = lake if lake is not None else LakeIndex()
+        self.lake_rows = bool(lake_rows)              # may a record hold the lake's rows below the answer's?
 
     def lake_index(self, sym: str) -> Optional[dict]:
         """The history lake's index of `sym`; None: it has none, or it could not be read (either way: no claim)."""
-        return self._lake.index(sym)
-
-
-# --------------------------------------------------------------------------------------------
-# the history lake's index: does an older row exist anywhere?
-# --------------------------------------------------------------------------------------------
-
-def _r2_tree():
-    from api.services import bars_lake_parity
-    return bars_lake_parity.r2_lake(max_reads=1_000_000)
-
-
-class LakeIndex:
-    """The history lake's index per ticker (`hist/v1/index/<sym>.json`, the tree the page reads), read once a name."""
-
-    def __init__(self, tree: Callable[[], object] = _r2_tree):
-        self._open, self._tree, self._lock = tree, None, threading.Lock()
-        self._seen: Dict[str, Optional[dict]] = {}
-        self._fails = 0
-        self.reads = self.failed = 0
-
-    def index(self, sym: str) -> Optional[dict]:
-        s = str(sym).upper()
-        with self._lock:
-            if s in self._seen:
-                return self._seen[s]
-            if self._fails >= INDEX_FAILS_MAX:
-                return None
-        try:
-            if self._tree is None:
-                self._tree = self._open()
-            got = self._tree.index(s)
-            if got is not None and not isinstance(got, dict):
-                raise ValueError("not an index")
-        except Exception as e:  # noqa: BLE001 - an index that cannot be read proves nothing; the next pack asks again
-            with self._lock:
-                self.failed += 1
-                self._fails += 1
-                if self._fails == INDEX_FAILS_MAX:
-                    log.warning("[ffseed-left-out] the history lake cannot be read (%s): it proves no copy whole in "
-                                "this build", type(e).__name__)
-            return None
-        with self._lock:
-            self.reads += 1
-            self._fails = 0
-            self._seen[s] = got
-            while len(self._seen) > INDEX_MEMO:
-                self._seen.pop(next(iter(self._seen)))
-        return got
-
-
-def _is_number(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) != float("inf")
-
-
-def periods(index: Optional[dict], series: str) -> List[Tuple[int, int, str, dict]]:
-    """The pieces of one series in a lake index, oldest first: (first, last, period, entry), `first` and `last` narrowed
-    by the entry's own window (`from` inclusive, `until` exclusive: the part that belongs to this ticker's company). The
-    page's `historyLake/source.js` periodsFor."""
-    box = ((index or {}).get("series") or {}).get(series)
-    out = []
-    for period, e in (box.items() if isinstance(box, dict) else ()):
-        if not isinstance(e, dict) or not _is_number(e.get("first")) or not _is_number(e.get("last")):
-            continue
-        lo = max(e["first"], e["from"]) if _is_number(e.get("from")) else e["first"]
-        hi = min(e["last"], e["until"] - 1) if _is_number(e.get("until")) else e["last"]
-        if hi >= lo:
-            out.append((int(lo), int(hi), str(period), e))
-    return sorted(out, key=lambda x: x[:3])
-
-
-def older_exists(payload: dict, index: Optional[dict], series: str) -> Optional[str]:
-    """Why rows older than the answer's may exist, or None: NOTHING OLDER EXISTS, by both sources the page asks
-    (`nothingOlder`). `held_unknown`: the answer does not say from when the server holds rows; `cut`: it holds older ones
-    than it answered; `not_in_lake`: the lake has no index of the name or no such series in it, or could not be read;
-    `lake_older`: the lake holds an older piece."""
-    rows = payload.get("bars") or []
-    first = rows[0].get("t") if rows and isinstance(rows[0], dict) else None
-    held = payload.get("held_from")
-    if not _is_number(first) or not _is_number(held):
-        return "held_unknown"
-    if first > held:
-        return "cut"
-    pieces = periods(index, series)
-    if not pieces:
-        return "not_in_lake"
-    return "lake_older" if pieces[0][0] < first else None
-
-
-def nothing_older(payload: dict, index: Optional[dict], series: str) -> bool:
-    return older_exists(payload, index, series) is None
+        return self.lake.index(sym)
 
 
 # --------------------------------------------------------------------------------------------
@@ -265,9 +185,35 @@ def intraday(ctx: Ctx, sym: str, payloads: List[dict]):
         return "record_fault"
     # (a record as deep as the pack is never called whole: an older row of the answer may have been cut off it)
     older = "deep" if len(rows) >= ctx.depth else older_exists(j, ctx.lake_index(sym), tf)
-    if older is not None and len(rows) < COVER_ROWS:
-        return older
-    return Take(rows, {"rth_whole": older is None})
+    if older is None or len(rows) >= COVER_ROWS:
+        return Take(rows, {"rth_whole": older is None})
+    return _below(ctx, sym, j, rows, older) if ctx.lake_rows and older != "not_in_lake" else older
+
+
+def _below(ctx: Ctx, sym: str, j: dict, rows: List[dict], why: str):
+    """The record of an answer too short to paint: the lake's rows below its own (`rows`: its regular ones), as the page
+    has them once both have landed; or why there is none (`why`: what the answer alone lacks)."""
+    from api.services import ffseed
+    first = j["bars"][0].get("t") if isinstance(j["bars"][0], dict) else None
+    if not is_number(first):
+        return why
+    got = lake_older(sym, ctx.frame, first, ctx.depth - len(rows), lake=ctx.lake, keep=ffseed.is_rth_bar)
+    if got is None:
+        return "lake_unread"
+    if got.first_t is None:
+        return why                                    # nothing older there either: only the server holds older rows
+    fault = join_fault([b for b in j["bars"] if isinstance(b, dict)], got)
+    if fault:
+        return fault
+    joined, held = got.rows + rows, j.get("held_from")
+    whole = got.to_start and len(joined) < ctx.depth and is_number(held) and got.first_t <= held
+    if len(joined) < COVER_ROWS and not whole:
+        return "cut" if is_number(held) else "held_unknown"
+    if ffseed.unapplied_splits(sym, joined):
+        return "basis"
+    if served.known_wrong(sym, ctx.frame, joined):
+        return "known_wrong"
+    return Take(joined, {"rth_whole": whole}, len(got.rows))
 
 
 INTRADAY = Rule(_first_read, intraday)
@@ -292,7 +238,7 @@ class Reads:
                  sleep: Callable[[float], None] = time.sleep, vendor_pace: float = VENDOR_PACE,
                  deadline: Optional[float] = None):
         self._get = fetch or (lambda path: served._http_get(path))
-        self.mono, self.sleep = mono, sleep
+        self.now, self.mono, self.sleep = now, mono, sleep
         self._gap = 1.0 / max(0.01, float(vendor_pace))
         self._not_before = 0.0                        # (monotonic) the next read begins no earlier, for the vendor's sake
         self._tl, self._lock = threading.local(), threading.Lock()
@@ -316,16 +262,23 @@ class Reads:
     def counts(self) -> dict:
         return dict(self._reader.n, fetches=self.fetches)
 
-    def read(self, key: str, sym: str, path: str) -> Tuple[Optional[dict], str]:
+    def half(self) -> None:
+        """Half the pace from here on (a caller's own stop rule; the breaker of the Reader does the same)."""
+        with self._reader._cv:
+            self._reader._factor /= 2.0
+
+    def read(self, key: str, sym: str, path: str, front=contextlib.nullcontext) -> Tuple[Optional[dict], str]:
         """(the answer's payload, "") or (None, why there is none: a reason of `ffseed_served.Answer`, `delisted`, or
-        `stale` for an answer behind which the server is asking for newer rows)."""
+        `stale` for an answer behind which the server is asking for newer rows). `front()`: held while the door is asked,
+        never while this read waits for the vendor's sake."""
         with self._lock:
             wait = self._not_before - self.mono()
         if wait > 0:
             self.sleep(wait)
         self._tl.path, self._tl.got = path, None
         began = self.mono()
-        a = self._reader.read_now(key, sym)
+        with front():
+            a = self._reader.read_now(key, sym)
         got = self._tl.got
         if got is None:
             return None, a.why or "http"
@@ -353,10 +306,13 @@ _UNSETTLED = frozenset({"stale", "warming"})
 def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: float, cap: Optional[int] = None,
                threads: int = 1, reads: Optional[Reads] = None, pace: Optional[float] = None,
                on_take: Optional[Callable[[str, Take], None]] = None,
-               stop: Optional[Callable[[], bool]] = None) -> Results:
+               stop: Optional[Callable[[], bool]] = None, front=contextlib.nullcontext,
+               again: Tuple[float, ...] = AGAIN_S) -> Results:
     """Read each of `names` at the addresses `rule` gives and judge its answers: {name: its `Take`, or the reason it has
     none}. Nothing is written. `budget_s`: the longest it may take; `cap`: the most names asked; `threads`: reads in
-    flight, all of them through the one `reads`; `pace`: `Reads.vendor_pace`, where no `reads` is given.
+    flight, all of them through the one `reads`; `pace`: `Reads.vendor_pace`, where no `reads` is given; `front`: a
+    context held during each read (`Reads.read`); `again`: an answer that is not settled is read again this many seconds
+    later, once per entry (`()`: never, and the name keeps that answer's reason).
 
     A name not reached has the reason the reads ended for (`market_hours`, `door_failing`, `stopped`: `stop()` said so)
     or `not_reached`. `on_take` gets each `Take` as it is made and the answer then holds True for the name (`not_stored`
@@ -395,7 +351,7 @@ def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: flo
     def one(sym: str):
         payloads = []
         for path in rule.paths(ctx, sym):
-            j, why = reads.read(key, sym, path)
+            j, why = reads.read(key, sym, path, front)
             if j is None:
                 return Later(why) if why in _UNSETTLED else why
             payloads.append(j)
@@ -409,7 +365,7 @@ def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: flo
             job = take()
             if job is None:
                 return
-            sym, again = job
+            sym, reread = job
             try:
                 got = one(sym)
             except Exception:  # noqa: BLE001 - one name never ends the others
@@ -424,8 +380,8 @@ def read_judge(key: str, names: Iterable[str], ctx, rule: Rule, *, budget_s: flo
                     got = "not_stored"
             with lock:
                 flying[0] -= 1
-                if isinstance(got, Later) and again < len(AGAIN_S) and not reads.stopped:
-                    later.append((reads.mono() + AGAIN_S[again], sym, again + 1))
+                if isinstance(got, Later) and reread < len(again) and not reads.stopped:
+                    later.append((reads.mono() + again[reread], sym, reread + 1))
                     out.n["again"] += 1
                 else:
                     out[sym] = got.why if isinstance(got, Later) else got
@@ -474,14 +430,45 @@ def added_fault(old: bytes, new: bytes, judged: Dict[str, bytes], marks: Dict[st
     return served._decode_fault(new, b["tf"], judged)
 
 
+#: reasons a second read in the same session would give again: the server's, the lake's or the rows' own word on the name
+_SETTLED = frozenset({"no_rows", "delisted", "no_regular_rows", "basis", "known_wrong", "cut", "held_unknown", "lake_older",
+                      "not_in_lake", "lake_gap", "lake_basis", "off_grain", "unencodable", "before_1970"})
+_SIDE_V = 1
+
+
+def side_dir() -> str:
+    """The worker's own folder of what the newest build settled: per pack key a `.json`, and a `.ffs`, a pack of the
+    records it took."""
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), "ffseed_left_out")
+
+
+def _write(path: str, data: bytes) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+
+
+def _takes_in(data: bytes, below: Dict[str, int]) -> Dict[str, Take]:
+    """The records of a pack made of `Take`s, as they were given."""
+    tr = fmt.read_trailer(data)
+    marks: Dict[str, dict] = {s: {"partial": False} if tr["tf"] == "D" else {} for s in tr["symbols"]}
+    for k in served._MARKS:
+        box = tr.get(k) or ()
+        for s in box:
+            marks[s][k] = box[s] if isinstance(box, dict) else True
+    return {s: Take(served._record_rows(data, tr, s), marks[s], below.get(s)) for s in tr["symbols"]}
+
+
 class Run:
     """One build's left-out names: each finished pack's step (`fill`), and the last line (`close`)."""
 
     def __init__(self, asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iterable[str] = (), *,
                  how: str, reads: Optional[Reads] = None, lake: Optional[LakeIndex] = None,
                  order: Optional[Callable[[date, List[str]], List[str]]] = None,
-                 rule_of: Optional[Dict[str, Rule]] = None):
-        self.asof, self.build, self.how, self.dry = asof, build, how, how != "on"
+                 rule_of: Optional[Dict[str, Rule]] = None, side: Optional[str] = None):
+        self.asof, self.build, self.how, self._side = asof, build, how, side or side_dir()
+        self.dry, self.lake_rows = how not in ("on", "lake"), how != "on"
         self._asked = {k: list(v) for k, v in by_key.items()}
         self._store_only = frozenset(str(s).upper() for s in store_only)
         self._rules = rules() if rule_of is None else dict(rule_of)
@@ -523,11 +510,14 @@ class Run:
         names = [s for s in out if s.upper() not in self._store_only and s not in self._gone]
         rep: dict = {"left_out": len(out), "store_only": sum(1 for s in out if s.upper() in self._store_only)}
         self.report[key] = rep
-        names = self._order(self.asof, names) if names else []
-        front = getattr(getattr(one_source, "reader", None), "front", None)
-        with front() if front is not None else contextlib.nullcontext():
-            got = read_judge(key, names, Ctx(self.asof, key, depth, lake=self._lake), rule, budget_s=self._secs,
-                             cap=self._names, reads=self._reads)
+        kept, since = self._kept(key, tf, depth, names)
+        ask = [s for s in names if s not in kept]
+        ask = self._order(self.asof, ask) if ask else []
+        got = read_judge(key, ask, Ctx(self.asof, key, depth, lake=self._lake, lake_rows=self.lake_rows), rule,
+                         budget_s=self._secs, cap=self._names, reads=self._reads,
+                         front=getattr(getattr(one_source, "reader", None), "front", None) or contextlib.nullcontext)
+        got.update(kept)
+        names = ask + list(kept)
         self._secs = max(0.0, self._secs - got.n["secs"])
         self._names = max(0, self._names - int(got.n["asked"]))
         self._gone |= {s for s, g in got.items() if g == "delisted"}
@@ -543,16 +533,19 @@ class Run:
                 takes[sym] = g
             else:
                 why.setdefault(no, []).append(sym)
+        made = donor.finish() if takes else None
+        self._keep(key, depth, made, takes, why, since)
         whole = {s for s, t in takes.items() if (t.marks.get("partial") is False if tf == "D" else t.marks.get("rth_whole"))}
+        lake = [t.lake for t in takes.values() if t.lake is not None]        # (the names `1` would leave out)
         silent = sum(1 for t in takes.values() if _day_of(t.rows[-1], tf) < int(self.asof.strftime("%Y%m%d")))
-        rep.update(asked=int(got.n["asked"]), taken=len(takes), whole=len(whole), silent=silent,
-                   covers=sum(1 for t in takes.values() if len(t.rows) >= COVER_ROWS),
+        rep.update(asked=int(got.n["asked"]), kept=len(kept), taken=len(takes), whole=len(whole), silent=silent,
+                   covers=sum(1 for t in takes.values() if len(t.rows) >= COVER_ROWS), lake=len(lake), lake_bars=sum(lake),
                    refused={k: len(v) for k, v in sorted(why.items())},
                    examples={k: v[:EXAMPLES] for k, v in sorted(why.items())},
                    secs=got.n["secs"], gets=int(got.n["gets"]), fetches=int(got.n["fetches"]), again=int(got.n["again"]))
         if not takes:
             return self._say(key, "nothing to add", same)
-        new = fmt.splice(data, donor.finish(), takes)
+        new = fmt.splice(data, made, takes)
         fault = added_fault(data, new, {s: served._digest(t.rows, tf) for s, t in takes.items()},
                             {s: t.marks for s, t in takes.items()})
         if fault:
@@ -569,11 +562,64 @@ class Run:
             st["short"] = stats["short"] + sum(1 for t in takes.values() if len(t.rows) < depth)
             st["rth_whole"] = stats.get("rth_whole", 0) + len(whole)
         # (read by ffseed.manifest_entry, and there by the one writer: the module doc)
-        st["left_out"] = {"taken": len(takes), "whole": len(whole), "names": sorted(takes)}
+        st["left_out"] = {"taken": len(takes), "whole": len(whole), "lake": len(lake), "names": sorted(takes)}
         from api.services import ffseed
         ffseed.set_totals(st, len(tr["symbols"]) + len(takes))
         self._say(key, "added", same)
         return new, st, frozenset(s.upper() for s in takes)
+
+    def _side_path(self, key: str) -> str:
+        return os.path.join(self._side, key.replace("/", "-"))
+
+    def _kept(self, key: str, tf: str, depth: int, names: List[str]) -> Tuple[Dict[str, object], float]:
+        """({name: its `Take`, or the reason it has none}, when that was read): what an earlier build of THIS session has
+        settled of `names` (KEEP_S). A record only of a name that did not trade in the session, so nothing can have come
+        to it since; what needs no read (a split, the known-wrong list) is asked again. Nothing on any doubt."""
+        now = self._reads.now()
+        try:
+            with open(self._side_path(key) + ".json", encoding="ascii") as f:
+                side = json.load(f)
+            if [side.get(k) for k in ("v", "asof", "key", "depth", "lake")] != [_SIDE_V, self.asof.isoformat(), key, depth,
+                                                                               self.lake_rows]:
+                return {}, now
+            at = float(side["at"])
+            if not 0 <= now - at <= KEEP_S:
+                return {}, now
+            old: Dict[str, object] = {s: why for s, why in side["refused"].items() if why in _SETTLED}
+            if side.get("sha256"):
+                with open(self._side_path(key) + ".ffs", "rb") as f:
+                    data = f.read()
+                if hashlib.sha256(data).hexdigest() != side["sha256"]:
+                    raise ValueError("the records are not the ones written down")
+                from api.services import ffseed
+                today = int(self.asof.strftime("%Y%m%d"))
+                want: Set[str] = set(names)
+                for s, t in _takes_in(data, side["below"]).items():
+                    if (s in want and _day_of(t.rows[-1], tf) < today and not ffseed.unapplied_splits(s, t.rows)
+                            and not served.known_wrong(s, tf, t.rows)):
+                        old[s] = t
+        except FileNotFoundError:
+            return {}, now
+        except Exception as e:  # noqa: BLE001 - every name is read, as in the night
+            log.warning("[ffseed-left-out] pack=%s: what the build before settled cannot be read (%s): all are asked", key,
+                        type(e).__name__)
+            return {}, now
+        got = {s: old[s] for s in names if s in old}
+        return got, at if got else now
+
+    def _keep(self, key: str, depth: int, data: Optional[bytes], takes: Dict[str, Take], why: Dict[str, List[str]],
+              since: float) -> None:
+        """Leave what this build settled for a rebuild of the session (`_kept`). Never raises."""
+        try:
+            if data is not None:
+                _write(self._side_path(key) + ".ffs", data)
+            _write(self._side_path(key) + ".json", json.dumps({
+                "v": _SIDE_V, "asof": self.asof.isoformat(), "key": key, "depth": depth, "lake": self.lake_rows, "at": since,
+                "sha256": hashlib.sha256(data).hexdigest() if data is not None else None,
+                "below": {s: t.lake for s, t in takes.items() if t.lake is not None},
+                "refused": {s: w for w, names in why.items() for s in names if w in _SETTLED}}).encode("ascii"))
+        except Exception as e:  # noqa: BLE001 - a rebuild then asks them all
+            log.warning("[ffseed-left-out] pack=%s: what this build settled was not written down (%s)", key, type(e).__name__)
 
     def _say(self, key: str, result: str, back):
         rep = self.report[key]
@@ -588,7 +634,7 @@ class Run:
                 "reads": self._reads.counts(), "stopped": self._reads.stopped,
                 "budget_s": self.budget, "left_s": round(self._secs, 1), "names_left": self._names,
                 "lake": {"reads": self._lake.reads, "failed": self._lake.failed},
-                "packs": {k: {x: r.get(x) for x in ("left_out", "asked", "taken", "covers", "whole", "result")}
+                "packs": {k: {x: r.get(x) for x in ("left_out", "asked", "taken", "covers", "whole", "lake", "result")}
                           for k, r in self.report.items()}}, sort_keys=True))
         except Exception:  # noqa: BLE001
             log.exception("[ffseed-left-out] the last line could not be written")

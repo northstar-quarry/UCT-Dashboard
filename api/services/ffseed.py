@@ -1774,8 +1774,9 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
         entry["served"] = dict(stats["served"])
     if stats.get("left_out"):
         # (2026-12-29, FFSEED_LEFT_OUT=1) the names this build left out whose records are the server's answers: `taken`,
-        # `whole` of them (nothing older exists), and `names`. Set by `ffseed_left_out.Run.fill` alone; the one writer
-        # reads the names (`one_writer.packed_symbols`): this worker's own rows of them are the ones the build refused
+        # `whole` of them (nothing older exists), `lake` of them with the history lake's rows below the server's, and
+        # `names`. Set by `ffseed_left_out.Run.fill` alone; the one writer reads the names (`one_writer.packed_symbols`):
+        # this worker's own rows of them are the ones the build refused
         entry["left_out"] = dict(stats["left_out"])
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
