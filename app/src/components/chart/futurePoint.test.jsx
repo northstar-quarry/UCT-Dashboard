@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /* A POINT PAST THE LAST CANDLE IS COUNTED FROM THE CANDLE STORED WITH IT (2026-12-29), never from the newest one.
  *   S1-S7  its place among the candles of a chart (drawingTimeBase.futureSlot)
+ *   P1-P2  the place of an end older than every row loaded (drawingTimeBase.placeOf)
  *   M1-M5  who writes it: a sideways move stores the bars and their timeframe, a move onto a candle takes both off, a move
  *          up or down leaves the point alone
  *   A1-A7  its alert's time (drawingAlertAnchors): the same whatever candles came since
@@ -13,7 +14,7 @@ import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { mutate } from 'swr'
 import ChartDrawingOverlay from './ChartDrawingOverlay'
 import { BoardVisibilityContext, createBoardVisibility } from './boardVisibility'
-import { futureSlot } from './drawingTimeBase'
+import { futureSlot, placeOf } from './drawingTimeBase'
 import { measurementFor } from './drawingMeasure'
 import { anchorsForDrawing, futureTimesStand } from './drawingAlertAnchors'
 import useBoundDrawingAlerts, { _resetBoundAlertSync } from './useBoundDrawingAlerts'
@@ -31,7 +32,8 @@ const inRows = (rows) => (t) => {
   rows.forEach((r, i) => { if (r.t <= t) at = i })
   return at
 }
-const slot = (p, rows, tf) => futureSlot(p, rows, inRows(rows), tf)
+const place = (t, rows, tf) => placeOf(t, rows, inRows(rows), tf)
+const slot = (p, rows, tf) => futureSlot(p, rows, (t) => place(t, rows, tf), tf)
 
 describe('its place among the candles', () => {
   const p = { time: FIVES[100].t, price: 1, futureBars: 10, futureTf: '5' }
@@ -41,8 +43,9 @@ describe('its place among the candles', () => {
   it('S2 on a chart that begins later or earlier it is the same candle', () => {
     expect(slot(p, FIVES.slice(60, 101), '5')).toBe(50)
   })
-  it('S3 its candle is older than every row loaded: the first row, never one counted from today', () => {
-    expect(slot(p, FIVES.slice(150), '5')).toBe(0)
+  it('S3 its candle is older than every row loaded: as far left as it will be when they join, never counted from today', () => {
+    expect(slot(p, FIVES.slice(150), '5')).toBe(110 - 150)
+    expect(slot(p, FIVES.slice(105), '5'), 'the end is on a loaded row, its candle is not').toBe(110 - 105)
   })
   it('S4 another timeframe: the same moment', () => {
     const quarter = FIVES.filter((_, i) => i % 3 === 0)
@@ -66,6 +69,35 @@ describe('its place among the candles', () => {
       const bars = FIVES.slice(0, n), m = measurementFor(span, [{}, {}], { bars, indexOf: inRows(bars), tf: '5', barSeconds: 300 })
       expect(m.bars).toBe(20); expect(m.seconds).toBe(20 * 300)
     }
+  })
+})
+
+describe('a time older than every row loaded', () => {
+  const step = (rows, min, from, days, hours) => days.flatMap((d) => Array.from({ length: hours(d) }, (_, i) => ({ t: Date.UTC(2026, 10, d, 14, 30) / 1000 + (from + i * min) * 60 })))
+  // Mon 23 to Mon 30 November: Thanksgiving is out, Friday 27 closes at 13:00
+  const WEEK = [23, 24, 25, 27, 30]
+  const cases = {
+    '5 minutes, regular hours, over a holiday and a half day': ['5', step(null, 5, 0, WEEK, (d) => (d === 27 ? 42 : 78))],
+    '60 minutes, regular hours': ['60', step(null, 60, 0, WEEK, (d) => (d === 27 ? 4 : 7))],
+    '5 minutes, extended hours': ['5', step(null, 5, -330, WEEK, () => 192)],
+    '15 minutes, round the clock': ['15', Array.from({ length: 700 }, (_, i) => ({ t: Date.UTC(2026, 10, 20) / 1000 + i * 900 }))],
+    daily: ['D', DAYS],
+    'daily, a ticker that trades every day': ['D', Array.from({ length: 40 }, (_, i) => ({ t: new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10) }))],
+    weekly: ['W', Array.from({ length: 12 }, (_, i) => ({ t: new Date(Date.UTC(2026, 8, 4 + 7 * i)).toISOString().slice(0, 10) }))],
+    monthly: ['M', Array.from({ length: 12 }, (_, i) => ({ t: new Date(Date.UTC(2026, i, 1)).toISOString().slice(0, 10) }))],
+  }
+  it.each(Object.keys(cases))('P1 %s: each older row stands where it is when the older rows join', (name) => {
+    const [tf, all] = cases[name]
+    for (const cut of [1, Math.floor(all.length / 3), all.length - 9]) {
+      if (cut < 1) continue
+      const rows = all.slice(cut)
+      expect(all.slice(0, cut).map((r) => place(r.t, rows, tf))).toEqual(all.slice(0, cut).map((_, i) => i - cut))
+    }
+  })
+  it('P2 a loaded row keeps its own place; a time of another kind has none', () => {
+    expect(place(FIVES[7].t, FIVES, '5')).toBe(7)
+    expect(place(FIVES[0].t, FIVES, '5')).toBe(0)
+    expect(place('2026-11-02', FIVES, '5')).toBeNull()
   })
 })
 
