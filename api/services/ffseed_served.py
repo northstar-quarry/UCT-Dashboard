@@ -92,8 +92,15 @@ time than they need: the records taken at night went back to the worker's rows b
     THE DAILY is never kept: no revision covers the served daily rows, so it is read in full in every build.
   * BEGUN AT 01:30 ET. The pre-open pass begins the confirmations when IT begins (`confirm_begin`, from
     `ffseed_preopen.run`), beside its own vendor reads, and the build it makes afterwards takes them over (`begin`).
-    At 3 a second (the 06:30-08:30Z pace) 84 minutes hold about 15,000 reads: the 60m pack whole, the daily, part of
-    30m, the most traded first; the rest is the worker's, and each pack's `keep` says which.
+    IN THE PASS'S OWN ORDER (ORDER_CONFIRM, 2026-12-29): 5m, 15m, the daily, then `e5`, `e15`, `e60`, then 30m, 60m,
+    `e30`, 1m, `e1`. The pass's build hands its packs over in the order 1, 5, 15, 30, 60, D from about 13 minutes
+    after it begins, and the night's order (the daily, 60, 30, 15, 5, 1) is the reverse of that: at 3 a second every
+    trading morning's 5m, 1m and every `e` pack went back to the worker's rows, unconfirmed by their turn. At 3 a
+    second (FFSEED_SERVED_PREOPEN_PACE, `preopen_pace`: the pass's one rate, PACE_MAX at most) the reads made before
+    the first hand-over are about 14,000 of the 43,440 asked: the 5m and the 15m packs whole and the daily, then
+    `e5` before the extended packs' step; the rest is the worker's, and each pack's `keep` says which. A PACK WHOSE
+    TURN IS OVER GIVES THE QUEUE UP (`Run._turn_over`): its reads not made yet are not made, nor are those of the
+    `e` packs of its series when it did not take the server's rows.
   * A DEADLINE PASSED IN (`room_s`). The pre-open pass hands the build the seconds this step may ADD to it: what is
     left before the extended-hours packs must begin their own publish, beyond the main publish's reserve. Every second
     the step spends on the build's thread counts against it (the wait, the check, its own work); a pack whose step
@@ -115,7 +122,10 @@ CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here 
     rest 120 s; the third such burst ends the reads for this build.
   * pacing: 5 reads a second, 3 between 06:30Z and 08:30Z (the cloud rig's nightly sweep), under its own User-Agent;
     an answer slower than 2 s rests every read 30 s, 120 s when it is the second inside three minutes (the edge hedges
-    to web at 2.5 s and opens a 5 s window on members' reads).
+    to web at 2.5 s and opens a 5 s window on members' reads). The pre-open pass's run has ONE rate of its own for
+    that window (FFSEED_SERVED_PREOPEN_PACE, default 3, never above PACE_MAX = 8 in code): above 3 its rests grow in
+    proportion, above 5 its reads in flight do (`in_flight`). Each run's reads are counted in one line at its end
+    (`reads:`: GETs, and per pack asked / landed / not landed / dropped, the seconds, the rate).
   * never in market hours (14:30 to 21:00Z on a weekday, or the regular session of a trading day): no read is made and
     every record keeps the worker's.
   * an answer the server marks stale (`Server-Timing: bars;desc="stale-swr"`: the stored rows, a refresh running behind
@@ -199,15 +209,14 @@ taken: they stay the worker's rows.
     (FFSEED_SERVED_BUDGET_S), and the room its caller passes: what is left of the session's quiet gap beyond the
     uploads. While it waits, the builder loop's thread does nothing else (its next turn, the pre-open pass, the one
     writer's extended publish, the share steps): at most the smaller of that budget and that room.
-  * THE ORDER (`order`; decided 2026-12-28, the trading nights' default 12-29, review E2 of #6732): the main DAILY
-    first (every member's D chart paints from it); then, on a CLOSED night (a weekend or a holiday ahead: everything
-    fits), the `e` packs 60 / 30 / 15 / 5 / 1 and then the main intraday packs; on any other night or morning the
-    main intraday packs first and the `e` packs after them, because the extended copies are off for every member
-    until their share is switched on. FFSEED_SERVED_ORDER, when set, is the order of every night: set it to
-    `D,eth,main,ext` when the copies are on for most devices. It is the order of the full reads and of the keep's
-    confirmations alike: under a budget, and before an open, what is read first carries the server's rows and the
-    rest falls back to the worker's rows; each build's last line says so per pack: `got: {server, confirmed,
-    back_to_worker}`, with `all_read` for the build.
+  * THE ORDER (`order`; decided 2026-12-28; every night alike since review T2 of #6748, 12-29): the main DAILY first
+    (every member's D chart paints from it), the main intraday packs, then the `e` packs 60 / 30 / 15 / 5 / 1, then
+    the ext packs. An `e` pack is taken only beside its main pack (THE PAIRING, below), so reading it first helps on
+    no night: it only delays the reads it depends on. The pre-open pass's confirmations have their own order
+    (ORDER_CONFIRM: THE KEEP, above). FFSEED_SERVED_ORDER, when set, replaces both; no night needs it. Under a
+    budget, and before an open, what is read first carries the server's rows and the rest falls back to the
+    worker's rows; each build's last line says so per pack: `got: {server, confirmed, back_to_worker}`, with
+    `all_read` for the build.
   * THE KEEP holds here too: a pack published with the server's rows leaves the worker a copy and a sidecar
     (`<DATA_DIR>/ffseed_eth_cache/<build>/`); a rebuild of that session (the pre-open republish, a rebuild after the
     main packs') confirms each kept record and keeps the ones that have not moved. The confirmation of a 60m record
@@ -230,6 +239,7 @@ import copy
 import hashlib
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -274,7 +284,10 @@ PACE = 5.0                          # reads a second (FFSEED_SERVED_PACE can onl
 PACE_OVERLAP = 3.0                  # ...between OVERLAP_UTC (the cloud rig's nightly sweep and its calibration)
 OVERLAP_UTC = (6 * 60 + 30, 8 * 60 + 30)
 PACE_FLOOR = 1.0                    # the slowest a failing door is read at
-THREADS = 4
+#: THE PRE-OPEN PASS'S RATE HAS A CEILING IN CODE (`preopen_pace`, FFSEED_SERVED_PREOPEN_PACE; decided 2026-12-29): no
+#: value of the setting reads faster than this. The default is PACE_OVERLAP: the pass reads beside the nightly sweep.
+PACE_MAX = 8.0
+THREADS = 4                         # reads in flight at PACE (`in_flight`: more only for a rate above it)
 ATTEMPTS = 4                        # tries of one read
 BACKOFF_S = (5.0, 15.0, 45.0)       # the pause of EVERY read after a failed try
 RETRY_AFTER_MAX_S = 120.0
@@ -325,19 +338,28 @@ ETH = "eth"
 ETH_READ_ORDER = ("60", "30", "15", "5", "1")
 #: THE ORDER THE FAMILIES ARE READ IN (`order`, read when a run begins and when a build takes reads over; a comma list
 #: of pack keys and of the families `main`, `eth`, `ext`). A family token stands for its packs that no earlier token
-#: named, in the family's own order (READ_ORDER; ETH_READ_ORDER); a pack no token names is read last, in the night's
-#: default order. Under a budget or before an open, what is read first is what members get from the server.
-#:   * FFSEED_SERVED_ORDER set: that order, every night.
-#:   * unset, a CLOSED night (`closed_night`: the next session's extended open is CLOSED_NIGHT_S or more away, a
-#:     weekend or a holiday): ORDER, the main daily, the `e` packs, the main intraday packs, the ext packs. Everything
-#:     fits such a night; the `e` packs first is the order for the day the extended copies are on for most devices.
-#:   * unset, any other night or morning: ORDER_TRADING, the main packs before the `e` packs (review E2 of #6732,
-#:     decided 12-29): the extended copies are off for every member until their share is switched on, so a trading
-#:     night's budget goes to the packs devices read. When the share is on for most devices, set
-#:     FFSEED_SERVED_ORDER=D,eth,main,ext.
-ORDER = ("D", ETH, "main", EXT)
-ORDER_TRADING = ("D", "main", ETH, EXT)
-CLOSED_NIGHT_S = 12 * 3600
+#: named, in the family's own order (READ_ORDER; ETH_READ_ORDER); a pack no token names is read last, in the default
+#: order. Under a budget or before an open, what is read first is what members get from the server.
+#:   * FFSEED_SERVED_ORDER set: that order, every night, for a night's full reads and the pre-open pass's
+#:     confirmations alike. No night needs it set.
+#:   * unset, a build's own reads: ORDER on EVERY night, the main daily, the main intraday packs, the `e` packs, the
+#:     ext packs (review T2 of #6748, decided 12-29). THE PAIRING takes an `e` pack only beside a main pack of its
+#:     series that carries the server's rows, so an `e` pack read before its main pack only delays the reads it
+#:     depends on: under a short budget the main pack is dropped first and the `e` pack, though read, is refused. The
+#:     `e`-first order of a closed night (#6744) is gone with it.
+#:   * unset, the confirmations the pre-open pass begins (`confirm_begin`): ORDER_CONFIRM, then ORDER for the rest.
+ORDER = ("D", "main", ETH, EXT)
+#: THE ORDER OF THE PRE-OPEN PASS'S CONFIRMATIONS (decided 2026-12-29). The pass's main build hands its packs over in
+#: the order 1, 5, 15, 30, 60, D, from about 13 minutes after it begins (worker log 2026-12-23, build 20261223T0754Z:
+#: 1m +13:12, 5m +13:35, 15m +13:56, 30m +19:12, 60m +24:27, D +27:12), and the extended packs' step comes after that
+#: build. READ_ORDER's order (D, 60, 30, 15, 5, 1) is the reverse: at the window's 3 reads a second the 5m, the 1m and
+#: every `e` pack went back to the worker's rows each trading morning, their confirmations not made by their turn
+#: (43,440 GETs are asked; about 14,000 are made before the first hand-over). So: what members open most outside
+#: regular hours first (5m, 15m), each in time for its main pack's hand-over; the daily, handed over last; then the
+#: `e` packs, each AFTER the main pack of its series (THE PAIRING: an `e` pack is never confirmed beside a main pack
+#: that was not); 30m, 60m and 1m, which the hand-over reaches before their reads at that pace, after the pairs they
+#: would delay. A pack whose turn passes with reads not made gives the queue up (`Run._turn_over`).
+ORDER_CONFIRM = ("5", "15", "D", "eth/5", "eth/15", "eth/60", "30", "60", "eth/30", "1", "eth/1")
 #: THE CHART'S OWN FIRST PAGE: the rows an extended-hours chart asks the server for first (app/src/utils/barsBackfill.js:
 #: `EXT_FIRST_PAGE` 960 at 1 / 5 / 15 / 30; at 60 `FIRST_PAINT_BARS` 600, clock hours the server builds from its 15m)
 ETH_PAGE = {"1": 960, "5": 960, "15": 960, "30": 960, "60": 600}
@@ -420,21 +442,11 @@ def ext_named() -> bool:
     return any(t == EXT or t.startswith(EXT + "/") for t in packs())
 
 
-def closed_night(asof: date) -> bool:
-    """Is the session after `asof` CLOSED_NIGHT_S or more away (its extended open: `ffseed_intraday.gap_end`)? A weekend
-    or a holiday lies between: the night has the time for every read. Unknown is not closed."""
-    try:
-        from api.services import ffseed_intraday
-        return ffseed_intraday.gap_end(asof) - _wall() >= CLOSED_NIGHT_S
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def order(asof: Optional[date] = None) -> Tuple[str, ...]:
-    """The order of this night's reads (the note at ORDER): FFSEED_SERVED_ORDER's tokens, then the night's default
-    (ORDER on a closed night of `asof`, else ORDER_TRADING), so every pack has a place. A token that is no family and
-    no pack key is ignored."""
-    default = ORDER if asof is not None and closed_night(asof) else ORDER_TRADING
+def order(*, confirm: bool = False) -> Tuple[str, ...]:
+    """The order of a run's reads (the note at ORDER): FFSEED_SERVED_ORDER's tokens, then the default (ORDER; for the
+    pre-open pass's confirmations, `confirm`, ORDER_CONFIRM and then ORDER), so every pack has a place. A token that is
+    no family and no pack key is ignored."""
+    default = (*ORDER_CONFIRM, *ORDER) if confirm else ORDER
     out = []
     for tok in (x.strip() for x in os.environ.get("FFSEED_SERVED_ORDER", "").split(",")):
         low, tf = tok.lower(), tok.rsplit("/", 1)[-1].upper()
@@ -447,14 +459,14 @@ def order(asof: Optional[date] = None) -> Tuple[str, ...]:
     return tuple(dict.fromkeys((*out, *default)))
 
 
-def read_order(by_tf, asof: Optional[date] = None) -> Tuple[str, ...]:
-    """The packs of `by_tf` in the order they are read on the night of `asof` (`order`); inside a family, its own
-    order."""
+def read_order(by_tf, *, confirm: bool = False) -> Tuple[str, ...]:
+    """The packs of `by_tf` in the order they are read (`order`; `confirm`: the pre-open pass's confirmations); inside
+    a family, its own order."""
     family = {"main": [tf for tf in READ_ORDER if tf in by_tf],
               ETH: [f"{ETH}/{tf}" for tf in ETH_READ_ORDER if f"{ETH}/{tf}" in by_tf],
               EXT: [f"{EXT}/{tf}" for tf in READ_ORDER if f"{EXT}/{tf}" in by_tf]}
     out: List[str] = []
-    for tok in order(asof):
+    for tok in order(confirm=confirm):
         for key in family.get(tok, [tok] if tok in by_tf else []):
             if key not in out:
                 out.append(key)
@@ -524,6 +536,31 @@ def pace_cap() -> float:
     except (TypeError, ValueError):
         v = PACE
     return max(PACE_FLOOR, min(PACE, v))
+
+
+def preopen_pace() -> float:
+    """THE PRE-OPEN PASS'S RATE, ONE SETTING (FFSEED_SERVED_PREOPEN_PACE, reads a second; read when the pass begins its
+    confirmations, `confirm_begin`): the rate of that run's reads inside the sweep's window (OVERLAP_UTC), where it
+    does nearly all of its reading. Default PACE_OVERLAP (3): what the pass read at before the setting existed. Never
+    above PACE_MAX, never under PACE_FLOOR, whatever is set; a value that is no finite number above 0 is the default.
+    It is raised only on a measured capacity of bars-api and the owner's yes: these are reads of production beside
+    members' own, and beside the nightly sweep that measures them. FFSEED_SERVED_PACE still lowers it (`Reader.pace`).
+    WHAT SCALES WITH IT, so a higher rate is neither starved nor harder on a slow tier: the reads in flight
+    (`in_flight`) and the rest after a slow answer (`Reader._slow`). The 2 s that make an answer slow do not move:
+    they are the edge's own 2.5 s, which no setting here changes."""
+    try:
+        v = float(os.environ.get("FFSEED_SERVED_PREOPEN_PACE", "") or PACE_OVERLAP)
+    except (TypeError, ValueError):
+        v = PACE_OVERLAP
+    if not math.isfinite(v) or v <= 0:
+        v = PACE_OVERLAP
+    return max(PACE_FLOOR, min(PACE_MAX, v))
+
+
+def in_flight(rate: float) -> int:
+    """Reads in flight at once for a run that reads `rate` a second: THREADS up to PACE, and in proportion above it
+    (7 at PACE_MAX). Four in flight hold 5 a second only while a read takes under 0.8 s; the same margin at 8."""
+    return max(THREADS, int(math.ceil(THREADS * float(rate) / PACE)))
 
 
 def base() -> str:
@@ -679,9 +716,19 @@ class Reader:
                  now: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep, threads: int = THREADS,
                  confirm: Optional[Callable[[str, str, "Answer"], Optional[str]]] = None, direct: bool = False,
-                 deadline: Optional[float] = None):
+                 deadline: Optional[float] = None, rate: Optional[float] = None):
         self._direct = bool(direct)                   # the door is bars-api itself: no edge stamps its answers
         self._deadline = deadline                     # no read is made at or after this (unix s)
+        #: (the pre-open pass: `preopen_pace`) this run's OWN rate inside the sweep's window, where every other run
+        #: reads at PACE_OVERLAP; None: the night's paces. Never above PACE_MAX, whoever passes it.
+        self.rate = None if rate is None else max(PACE_FLOOR, min(PACE_MAX, float(rate)))
+        #: per pack key: reads asked, GETs made, reads whose answer is in and can be used, reads taken off the queue
+        #: because their pack's turn was over (`drop`); the packs dropped (a read of one still in flight ends unrecorded)
+        self.asked: Dict[str, int] = {}
+        self.made: Dict[str, int] = {}
+        self.landed: Dict[str, int] = {}
+        self.dropped: Dict[str, int] = {}
+        self._gone: set = set()
         self._recent: List[bool] = []                 # the last answers: was each a vendor fetch (FETCH_LAYERS)?
         #: (pack key, symbol, re-reads made so far, FULL or CONFIRM)
         self._jobs: deque = deque()
@@ -728,12 +775,53 @@ class Reader:
                 self._known.add((tf, sym))
                 self._jobs.append((tf, sym, 0, job[2] if len(job) > 2 else FULL))
                 self._left[tf] = self._left.get(tf, 0) + 1
+                self.asked[tf] = self.asked.get(tf, 0) + 1
+                self._gone.discard(tf)                # (asked again: its reads count again)
                 n += 1
             self.total += n
             self._cv.notify_all()
         if n and self._started:
             self.start()                              # (reader threads that ran out of reads have ended)
         return n
+
+    def keys(self) -> List[str]:
+        """The pack keys reads were asked for, in the order they were first queued."""
+        with self._cv:
+            return list(self._left)
+
+    def drop(self, keys: Iterable[str]) -> Dict[str, int]:
+        """THE TURN OF THESE PACKS IS OVER (`Run._turn_over`): every read of the packs `keys` that has not been made
+        yet leaves the queue, so the reads behind them begin now. An answer already in stays; a read in flight ends
+        unrecorded. Returns {key: reads taken off}, only the keys that lost one."""
+        want = set(keys)
+        out: Dict[str, int] = {}
+        with self._cv:
+            if not want:
+                return out
+            stay: deque = deque()
+            for job in self._jobs:
+                if job[0] in want:
+                    out[job[0]] = out.get(job[0], 0) + 1
+                    self._known.discard((job[0], job[1]))
+                else:
+                    stay.append(job)
+            self._jobs = stay
+            later = []
+            for at, job in self._later:
+                if job[0] in want:
+                    out[job[0]] = out.get(job[0], 0) + 1
+                    self._known.discard((job[0], job[1]))
+                else:
+                    later.append((at, job))
+            self._later = later
+            for key in want:
+                if key in self._left:
+                    self._left[key] = 0
+                    self._gone.add(key)
+            for key, n in out.items():
+                self.dropped[key] = self.dropped.get(key, 0) + n
+            self._cv.notify_all()
+        return out
 
     def moved_n(self, tf: str) -> int:
         """Confirmations of `tf` that found their record moved so far (each is read in full, and may be sampled)."""
@@ -749,11 +837,19 @@ class Reader:
         return datetime.fromtimestamp(self._now(), timezone.utc)
 
     def pace(self) -> float:
-        """Reads a second right now."""
+        """Reads a second right now. A run with a rate of its own (the pre-open pass, `preopen_pace`) reads at it
+        inside the sweep's window and never slower than the night's PACE outside it; FFSEED_SERVED_PACE, where it is
+        set lower, lowers that too (a switch that slows must slow everything)."""
         utc = self._utc()
         m = utc.hour * 60 + utc.minute
-        top = PACE_OVERLAP if OVERLAP_UTC[0] <= m < OVERLAP_UTC[1] else PACE
-        return max(PACE_FLOOR, min(top, pace_cap()) * self._factor)
+        inside = OVERLAP_UTC[0] <= m < OVERLAP_UTC[1]
+        if self.rate is None:
+            top = min(PACE_OVERLAP if inside else PACE, pace_cap())
+        else:
+            top = self.rate if inside else max(self.rate, PACE)
+            if os.environ.get("FFSEED_SERVED_PACE", "").strip():
+                top = min(top, pace_cap())
+        return max(PACE_FLOOR, top * self._factor)
 
     def _slot(self, front: bool = False) -> None:
         """Wait for this read's turn: after every pause, one read each 1 / pace seconds. A queued read (`front` False)
@@ -812,9 +908,13 @@ class Reader:
             self._pause_until = max(self._pause_until, now + pause)
 
     def _slow(self) -> None:
+        """An answer slower than SLOW_S: every read rests. A run that reads faster than the window's PACE_OVERLAP
+        (`rate`) rests longer in the same proportion: it put that much more on the tier that just answered slowly."""
         with self._cv:
             now = self._mono()
             rest = SLOW_AGAIN_REST_S if now - self._last_slow < SLOW_AGAIN_WITHIN_S else SLOW_REST_S
+            if self.rate is not None:
+                rest *= max(1.0, self.rate / PACE_OVERLAP)
             self._last_slow = now
             self.n["slow"] += 1
             self._pause_until = max(self._pause_until, now + rest)
@@ -849,6 +949,7 @@ class Reader:
                 return Answer.no("deadline")
             with self._cv:
                 self.n["gets"] += 1
+                self.made[tf] = self.made.get(tf, 0) + 1
             t0 = self._mono()
             try:
                 status, headers, body = self._fetch(path)
@@ -965,6 +1066,8 @@ class Reader:
     def _finish(self, job: tuple, a: Answer) -> None:
         tf, sym, again, kind = job
         with self._cv:
+            if tf in self._gone:                          # (its pack's turn ended while this read was in flight: `drop`)
+                return
             if a.ok and a.stale:
                 # the stored rows, a refresh running behind them that may rewrite the newest bars: NEVER the answer
                 # used. Read again (STALE_REREADS_S); still marked after the last one, the record keeps the worker's.
@@ -986,6 +1089,8 @@ class Reader:
                 a = Answer(True, rev=a.rev, epoch=a.epoch, tf=a.tf, at=a.at, kept=True)
             else:
                 with self._cv:
+                    if tf in self._gone:
+                        return
                     box = self.moved.setdefault(tf, {})
                     box[why] = box.get(why, 0) + 1
                     if not self.stopped:
@@ -994,8 +1099,11 @@ class Reader:
                         return
                 a = Answer.no("moved")
         with self._cv:
+            if tf in self._gone:
+                return
             if a.ok:
                 self.n["ok"] += 1
+                self.landed[tf] = self.landed.get(tf, 0) + 1
             self._ans[(tf, sym)] = a
             self._left[tf] = self._left.get(tf, 1) - 1
             self._cv.notify_all()
@@ -1509,8 +1617,11 @@ class Run:
                  splits: Optional[Callable[[str, List[dict]], list]] = None,
                  budget: Optional[float] = None, keep: Optional[Dict[str, Kept]] = None,
                  cost: Optional[Dict[str, float]] = None, room: Optional[float] = None, skipped: Iterable[str] = (),
-                 later: Optional[Dict[str, List[str]]] = None, **reader_kw):
+                 later: Optional[Dict[str, List[str]]] = None, confirming: bool = False, **reader_kw):
         from api.services import ffseed
+        #: the run the pre-open pass begins (`confirm_begin`): its reads follow ORDER_CONFIRM, through the builds that
+        #: take it over
+        self.confirming = bool(confirming)
         #: (the `e` packs) `later`: packs whose reads are queued behind this build's own for the publish AFTER it (the
         #: extended one): read by this run, applied by the owner that takes it over (`eth_step`)
         later = dict(later or {})
@@ -1556,7 +1667,7 @@ class Run:
         return ffseed.depth_for(tf_of(key))
 
     def _read_order(self, by_tf) -> Tuple[str, ...]:
-        return read_order(by_tf, self.asof)
+        return read_order(by_tf, confirm=self.confirming)
 
     def _jobs(self, by_tf: Dict[str, List[str]]) -> List[tuple]:
         """The reads of `by_tf`, in order: a record the keep lists is CONFIRMED, any other is read in full."""
@@ -1656,7 +1767,27 @@ class Run:
             self.reader.stop("closed")
         except Exception:  # noqa: BLE001
             log.exception("[ffseed-served] the reads could not be stopped")
+        self._reads_line()
         self._last_line()
+
+    def _reads_line(self) -> None:
+        """THE READS OF THIS RUN, in one line at its end (each pre-open pass's, each build's): GETs made in all and per
+        pack; per pack the reads asked, the ones that landed (an answer that can be used), the ones that did not, and
+        of those the ones taken off the queue when their pack's turn was over; the seconds; the rate (the pass's own
+        setting or None, the pace of this moment after any halving, the reads in flight). Never raises."""
+        try:
+            r = self.reader
+            with r._cv:
+                series = {key: {"asked": n, "landed": r.landed.get(key, 0), "not_landed": max(0, n - r.landed.get(key, 0)),
+                                **({"dropped": r.dropped[key]} if r.dropped.get(key) else {})}
+                          for key, n in r.asked.items()}
+                made, gets = dict(r.made), r.n["gets"]
+            log.warning("[ffseed-served] %s build=%s reads: %s", self.how, self.build, json.dumps({
+                "gets": gets, "gets_by_series": made, "series": series, "secs": round(r._mono() - r.began, 1),
+                "rate": {"set": r.rate, "now": round(r.pace(), 2), "in_flight": r._threads},
+                "order": list(self.read_tfs), "preopen_pass": self.confirming}, sort_keys=True))
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed-served] the run's reads line failed")
 
     def _last_line(self, parked: Optional[int] = None) -> None:
         try:
@@ -1738,6 +1869,30 @@ class Run:
             spent = self.reader._mono() - t0
             self._spent += spent
             self._budget_left = max(0.0, budget - spent)
+            self._turn_over(tf)
+
+    def _turn_over(self, tf: str) -> None:
+        """THE TURN OF THE PACK `tf` IS OVER (review T4 of #6748). A read of it that has not been made yet can no longer
+        be used, so it leaves the queue and the reads behind it begin now. AND THE PAIRING, ahead of its own step: an
+        `e` pack of the series of a MAIN pack that does not carry the server's rows (its reads not made in time, a
+        refusal, every record equal) will not be taken (`unpaired`), so its reads are not made either: no `e` pack is
+        read whose main pack did not land. (Before, a pack the build had passed kept its place in the queue: on a
+        trading morning 3,620 reads of a pack already published without them, 20 minutes at the window's pace, ahead
+        of a pack that could still be served.) Never raises."""
+        try:
+            gone = [tf]
+            rep = self.report.get(tf) or {}
+            took = bool(rep.get("replaced")) and str(rep.get("result") or "").startswith(("published", "dry: would publish"))
+            if "/" not in tf and not took:
+                gone += [key for key in self.reader.keys() if is_eth(key) and ETH_PAIR.get(tf_of(key)) == tf]
+            dropped = self.reader.drop(gone)
+            if dropped:
+                log.warning("[ffseed-served] %s tf=%s build=%s: its turn is over: %s reads that were not made yet are "
+                            "not made%s", self.how, tf, self.build, json.dumps(dropped, sort_keys=True),
+                            "" if len(gone) == 1 or took else
+                            " (the `e` packs of this series are not read beside a main pack without the server's rows)")
+        except Exception:  # noqa: BLE001 - the reads go on as they were queued
+            log.exception("[ffseed-served] tf=%s: the reads its turn left could not be taken off the queue", tf)
 
     def _apply(self, tf: str, data: bytes, stats: dict) -> Tuple[bytes, dict]:
         from api.services import ffseed
@@ -2178,7 +2333,11 @@ def confirm_begin(asof: date) -> Optional[Run]:
             # the daily is read in full: the symbols the kept main packs name (one the daily pack alone holds is
             # queued when the build takes over)
             by_tf["D"] = main_syms
-        run = Run(asof, "(before its build)", by_tf, how=how, keep=keep, cost=cost, direct=door()[1])
+        # THE PASS'S OWN ORDER AND RATE: ORDER_CONFIRM (what the pass's build hands over first, and what members open
+        # most, first), at `preopen_pace` (one setting, a ceiling in code), with the reads in flight that rate needs
+        rate = preopen_pace()
+        run = Run(asof, "(before its build)", by_tf, how=how, keep=keep, cost=cost, direct=door()[1], confirming=True,
+                  rate=rate, threads=in_flight(rate))
         with _early_lock:
             old, _early = _early, run
         if old is not None:
@@ -2243,14 +2402,16 @@ def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[floa
         how = mode()
         with _early_lock:
             early, _early = _early, None
-        keys = [key for key in read_order({f"{ETH}/{tf}": () for tf in packs}, asof) if wanted(key)]
+        if early is not None and how != "off" and (early.asof != asof or early.how != how or early.reader.stopped):
+            early.end()
+            early = None
+        # (the order the packs are stepped in is the order their reads were queued in: the pass's own, when it began them)
+        keys = [key for key in read_order({f"{ETH}/{tf}": () for tf in packs},
+                                          confirm=early is not None and early.confirming) if wanted(key)]
         if how == "off" or not keys:
             if early is not None:
                 early.end()
             return None
-        if early is not None and (early.asof != asof or early.how != how or early.reader.stopped):
-            early.end()
-            early = None
         build = str(m["build"])
         # THE PAIRING: in dry no mark is written, so the main build of this very run says what it would have published
         # (a dry step with no such build behind it refuses nothing: its lines are the rehearsal)
@@ -2264,6 +2425,8 @@ def eth_step(asof: date, m: dict, packs: Dict[str, bytes], room_s: Optional[floa
                                     "result": f"not taken: {why}"}
                     log.warning("[ffseed-served] %s tf=%s build=%s: %s", how, key, build, refused[key]["result"])
         keys = [key for key in keys if key not in refused]
+        if early is not None and refused:
+            early.reader.drop(refused)                     # (review T4 of #6748) a pack that is not taken is not read
         if not keys and early is None:
             return refused
         by_key = {key: [str(sym) for sym in fmt.read_trailer(packs[tf_of(key)])["symbols"]] for key in keys}
