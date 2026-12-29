@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_rs_fields_carries_period_returns():
     from api.services.screener.snapshot_builder import rs_fields
     out = rs_fields({"rs_rank": 91, "rs_score": 44.2,
@@ -52,9 +55,21 @@ def test_every_row_with_the_bars_has_its_change_over_three_and_six_months():
 def test_the_ratings_change_stands_in_where_the_bars_do_not_reach_back():
     assert (_row(_closes(64))["chg_pct_3m"], _row(_closes(63))["chg_pct_3m"]) == (_change(_closes(64), 63), None)
     assert (_row(_closes(127))["chg_pct_6m"], _row(_closes(126))["chg_pct_6m"]) == (_change(_closes(127), 126), None)
+    assert _row(_closes(63))["chg_pct_1m"] == _change(_closes(63), 21), "one session short of it costs nothing else"
     row = _row(_closes(100), RATED)
     assert (row["chg_pct_3m"], row["chg_pct_6m"]) == (_change(_closes(100), 63), 55.1)
     assert (_row(_closes(20), RATED)["chg_pct_3m"], _row(_closes(20), RATED)["chg_pct_6m"]) == (30.5, 55.1)
+
+
+@pytest.mark.parametrize("sessions, withheld", [
+    (62, "chg_pct_3m live_base_close_3m chg_pct_6m live_base_close_6m"), (63, "chg_pct_3m chg_pct_6m live_base_close_6m"),
+    (64, "chg_pct_6m live_base_close_6m"), (125, "chg_pct_6m live_base_close_6m"), (126, "chg_pct_6m"), (127, "")])
+def test_a_break_in_the_prices_counts_as_far_back_as_a_change_reads(monkeypatch, sessions, withheld):
+    """Three months are 63 sessions, so 64 closes; what the next session's live price is set against lies 63 back from it."""
+    from api.services.screener import technicals
+    monkeypatch.setattr(technicals, "series_contradicts_itself", lambda bars: (4, sessions))
+    ours = {"chg_pct_3m", "chg_pct_6m", "live_base_close_3m", "live_base_close_6m"}
+    assert technicals.seam_withheld_columns([]) & ours == set(withheld.split())
 
 
 def test_a_series_that_contradicts_itself_gives_neither():

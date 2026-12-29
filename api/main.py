@@ -8028,8 +8028,8 @@ async def lifespan(app: FastAPI):
             _t.sleep(25)
             from api.services.watchlist_prebuilt import seed_prebuilt_watchlists
             seed_prebuilt_watchlists()
-            # Auto-management catch-up: liquidity re-rank + delisted prune if the durable
-            # overlay is missing or stale (monthly cron keeps it fresh thereafter).
+            # Auto-management catch-up: liquidity re-rank, index members + delisted prune if the
+            # durable overlay is missing or stale (the daily job keeps it fresh thereafter).
             import os as _os_pb
             if _os_pb.environ.get("PREBUILT_REFRESH_ENABLED", "1") != "0":
                 from api.services import watchlist_prebuilt_refresh as _pbr
@@ -8284,7 +8284,7 @@ async def lifespan(app: FastAPI):
         except Exception as _e_sig:
             print(f"[startup] floor signal job skip: {_e_sig}")
 
-        # -- Prebuilt ETF watchlists: monthly liquidity re-rank + delisted prune ----
+        # -- Prebuilt watchlists: index members + delisted prune daily, liquidity re-rank monthly ----
         # 'Liquid Major ETFs' is re-ranked from live Massive dollar volume and any ticker
         # that stopped trading is pruned from every list — while the curated theme lists
         # (Sector SPDRs, Commodities, Bonds…) stay hand-authored. Writes a durable /data
@@ -8296,9 +8296,9 @@ async def lifespan(app: FastAPI):
                 from api.services import watchlist_prebuilt_refresh as _pbr_sched
                 _scheduler.add_job(
                     _pbr_sched.run_scheduled_refresh,
-                    # DAILY (was day=1): the vendor refresh still runs on the 1st only; every other day
-                    # this is a reseed, so the rows follow the delisted rule within a day, in place,
-                    # same ids (the bound: `watchlist_prebuilt.served_delisted`).
+                    # DAILY (was day=1): who is in an index is read every day, the liquidity ranking is made on
+                    # the 1st only; the reseed keeps the rows within a day of both and of the delisted rule, in
+                    # place, same ids (the bound: `watchlist_prebuilt.served_delisted`).
                     CronTrigger(hour=6, minute=0, timezone=_ET),
                     id="prebuilt_watchlists_refresh", replace_existing=True, max_instances=1)
             except Exception as _e_pbr:

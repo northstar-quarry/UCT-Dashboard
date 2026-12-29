@@ -3,8 +3,13 @@
 2026-12-29: the monthly refresh looked for the first alone, so Berkshire Hathaway, Brown-Forman, Moog, Greif, Crawford and
 Biglari were "delisted" every month: the S&P 500 had 501 names, the S&P 100 no Berkshire, and a scan for S&P 500 stocks left
 both out.
+
+And the same day: the index lists were read on the first of a month alone, so what joined the S&P 500 on December 2, 4 and 21
+was no member here, and what left still was.
 """
 import json
+import time
+from datetime import date
 
 import pytest
 
@@ -50,6 +55,59 @@ def test_a_file_from_before_the_refresh_knew_says_nothing_about_class_shares(lis
     assert lists() == {"S&P 500": ["AAPL", "BRK-B", "MSFT", "BF-B", "KO", "OLD-A"], "Insurers": ["BRK-B", "OLD-A"]}
     json.dump({"delisted": ["BRK-B", "GONE"], "class_shares_looked_up": True}, open(wp._OVERLAY_PATH, "w", encoding="utf-8"))
     assert lists()["Insurers"] == ["OLD-A"], "a refresh that looked both ways is believed"
+
+
+def overlay(**kept):
+    if kept:
+        json.dump(kept, open(wp._OVERLAY_PATH, "w", encoding="utf-8"))
+    return json.load(open(wp._OVERLAY_PATH, encoding="utf-8"))
+
+
+def test_who_is_in_an_index_is_read_every_day_and_the_ranking_made_on_the_first(lists, monkeypatch):
+    seeded, ranked = [], []
+    monkeypatch.setattr(wp, "seed_prebuilt_watchlists", lambda: seeded.append(lists()["S&P 500"]))
+    monkeypatch.setattr(wr, "_paginate", lambda url, key, cap=400: ranked.append(url) or [{"ticker": "SPY", "name": "SPDR S&P 500"}])
+    monkeypatch.setattr(ic, "fetch_index_lists", lambda: {"S&P 500": ["KO", "MSFT", "AAPL"]})
+    long_ago = time.time() - 20 * 86400
+    before = overlay(liquid_ranking=["QQQ", "GLD"], delisted=["MSFT"], updated_at=long_ago, members_at=long_ago,
+                     index_constituents={"s&p 500": ["AAPL", "OLD-A"], "dow 30": ["KO"]})
+    wr.run_scheduled_refresh(today=date(2026, 12, 29))
+    now = overlay()
+    assert now["index_constituents"] == {"s&p 500": ["AAPL", "MSFT", "KO"], "dow 30": ["KO"]} and now["delisted"] == ["GONE", "OLD-A"]
+    assert seeded == [["AAPL", "MSFT", "KO"]] and time.time() - now["members_at"] < 60
+    assert ranked == [] and now["liquid_ranking"] == before["liquid_ranking"] and now["updated_at"] == long_ago
+    assert wr.overlay_age_days() == pytest.approx(20, abs=0.01) and wr.overlay_age_days("members_at") < 0.01
+
+    wr.run_scheduled_refresh(today=date(2027, 1, 1))
+    assert len(ranked) == 1 and overlay()["liquid_ranking"] == ["SPY"] and wr.overlay_age_days() < 0.01
+
+
+def test_a_day_that_brought_no_lists_keeps_the_ones_we_have(lists, monkeypatch):
+    kept = {"liquid_ranking": ["QQQ"], "updated_at": 5.0, "members_at": 7.0, "index_constituents": {"s&p 500": ["AAPL"]}}
+
+    def refused():
+        raise OSError("no answer")
+    for nothing in (dict, refused):
+        overlay(**kept)
+        monkeypatch.setattr(ic, "fetch_index_lists", nothing)
+        assert wr.refresh_prebuilt_lists(apply=False, rank=False)["ok"]
+        assert {k: overlay()[k] for k in kept} == kept, "and the next start asks again"
+    monkeypatch.setattr(ic, "fetch_index_lists", lambda: {"S&P 500": ["KO"]})
+    overlay(delisted=[])                                       # no ranking yet: the members do not wait for it, and it stays due
+    assert wr.refresh_prebuilt_lists(apply=False, rank=False)["ok"] and wr.overlay_age_days() is None and wr.overlay_age_days("members_at") < 0.01
+    overlay(**kept)
+    monkeypatch.setattr(wr, "_MIN_ALIVE", 1000)                # a market day with six names in it is no market day
+    assert not wr.refresh_prebuilt_lists(apply=False, rank=False)["ok"] and overlay()["index_constituents"] == kept["index_constituents"]
+
+
+@pytest.mark.parametrize("ranked, read, asks", [(None, None, True), (31, 0.1, True), (31, 31, True), (12, 0.9, None), (12, 1.1, False), (12, None, False)])
+def test_a_server_that_was_starting_at_six_reads_the_members_when_it_is_up(lists, monkeypatch, ranked, read, asks):
+    """`asks`: True the whole refresh, False the members alone, None nothing."""
+    asked, now = [], time.time()
+    monkeypatch.setattr(wr, "refresh_prebuilt_lists", lambda apply=True, rank=True: asked.append((apply, rank)))
+    overlay(**{mark: now - days * 86400 for mark, days in (("updated_at", ranked), ("members_at", read)) if days is not None}, delisted=[])
+    wr.maybe_startup_catchup()
+    assert asked == ([] if asks is None else [(True, asks)])
 
 
 def test_a_scan_for_the_index_finds_them(lists):
