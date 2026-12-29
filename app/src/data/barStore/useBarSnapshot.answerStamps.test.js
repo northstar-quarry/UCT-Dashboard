@@ -22,7 +22,10 @@
 //      server answer (A2), and every chart-side call of edgeSettled, devWrittenStale (reads the rendered snapshot's
 //      verifiedThrough) and heldRowsWhole (reads its sealedSpans) is listed here with the condition that keeps it away from
 //      a chart that drew an answered key: a provisional status or a local-only copy (both need restSeen false), or a hold
-//      of a timeframe or session press. A new call site fails this test
+//      of a timeframe or session press. A new call site fails this test.
+//      (2026-12-29, `uct.press.vouch`) prefetch.vouchedBy is the third such function: its `server` witness reads the live
+//      entry's `verifiedThrough` / `verifiedAt` (heldVouch.js). The chart's hook asks it only where one of the two holds of
+//      a timeframe press has already said "wait", the ticker switch only while the chart before is still on screen
 import { describe, it, expect, afterEach } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -125,9 +128,9 @@ describe('the answer stamps', () => {
 
 // ── the readers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const TOKENS = ['verifiedThrough', 'completeThrough', 'verified_through', 'complete_through']
-// (A7) the store's functions that read the proof for a caller: `edgeSettled(` the live entry's, `devWrittenStale(` the
-// snapshot's it is handed; (A5) the two attributes the currentness verdict is written to
-const PROOF_CALLS = ['edgeSettled(', 'devWrittenStale(']
+// (A7) the store's functions that read the proof for a caller: `edgeSettled(` and `vouchedBy(` the live entry's,
+// `devWrittenStale(` the snapshot's it is handed; (A5) the two attributes the currentness verdict is written to
+const PROOF_CALLS = ['edgeSettled(', 'devWrittenStale(', 'vouchedBy(', 'vouchedBy?.(']
 const VERDICT_ATTRS = ['data-bar-currentness', 'data-live-badge']
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 const isTest = (rel) => /\.test\.|(^|\/)__tests__\/|(^|\/)__fixtures__\/|(^|\/)testing\/|test-setup|test-read-capture/.test(rel)
@@ -256,8 +259,10 @@ describe('every reader of an answer stamp', () => {
     const uses = (name) => (hook.match(new RegExp(`(?<![A-Za-z0-9_$])${name}(?![A-Za-z0-9_$])`, 'g')) || []).length
     const has = (line) => hook.includes(line)
     const WHY = 'a new reader of an answered value: if it changes what a chart that has DRAWN its key shows, a late catch-up stages it'
-    // _answered: its own read; the empty answer; the rows-answered flag; a hold's diagnostic; the timeframe press's edge wait
-    expect(uses('_answered'), WHY).toBe(5)
+    // _answered: its own read; the empty answer; the rows-answered flag; a hold's diagnostic; the timeframe press's edge wait;
+    // the question to a witness (uct.press.vouch), under the edge wait's own condition
+    expect(uses('_answered'), WHY).toBe(6)
+    expect(has('const _vouched = _behindHeld || (_isTfSwitch && !!snap && !_answered && _edgeProvisional)')).toBe(true)
     expect(has('const _answeredEmpty = _answered && !!snap && !(snap.bars?.length) && !snap.developing && !snap.error')).toBe(true)
     expect(has("const _answeredRows = _answered && snap?.error !== 'warming'")).toBe(true)
     expect(has('const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional')).toBe(true)
@@ -271,7 +276,8 @@ describe('every reader of an answer stamp', () => {
     // _answeredRows and _answeredAt: the kept-copy hold of a press from another timeframe
     expect(uses('_answeredRows'), WHY).toBe(4)
     expect(uses('_answeredAt'), WHY).toBe(3)
-    expect(has('const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {')).toBe(true)
+    expect(has('const _behindHeld = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {')).toBe(true)
+    expect(has('const _behindForming = _behindHeld && !_vouched')).toBe(true)
     expect(has('const _keptHold = _emptyHold && _behindForming && _answeredRows')).toBe(true)
     expect(has('const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done')).toBe(true)
     // _sessAnswered: the session press's hold and its foreign-verdict mark (set only under that press)
@@ -282,9 +288,12 @@ describe('every reader of an answer stamp', () => {
 
   it('A7 the proof read on the live entry: every chart-side call, and what keeps it from a chart that drew an answered key', () => {
     const WHY = 'a new chart-side read of the store proof (the live verifiedThrough / verifiedAt, or a snapshot sealedSpans): if a chart that DREW an answered key can reach it, a released stamp changes what it draws'
-    // only the chart's hook calls them outside the store
+    // only the chart's hook calls them outside the store (and the ticker switch one of them: (6))
     const outside = Object.fromEntries(Object.entries(proofCalls).filter(([rel]) => !rel.startsWith(STORE_DIR)))
-    expect(outside, WHY).toEqual({ 'src/components/chart/useBarSnapshotBars.js': { 'edgeSettled(': 6, 'devWrittenStale(': 1 } })
+    expect(outside, WHY).toEqual({
+      'src/components/chart/useBarSnapshotBars.js': { 'edgeSettled(': 6, 'devWrittenStale(': 1, 'vouchedBy(': 1 },
+      'src/hooks/useSymbolHandoff.js': { 'vouchedBy?.(': 1 },
+    })
     expect(proofCalls['src/data/barStore/prefetch.js'], 'NON-VACUITY: the scan sees the definitions').toBeTruthy()
     const hook = stripComments(readFileSync(path.join(SRC, 'components/chart/useBarSnapshotBars.js'), 'utf8'))
     const uses = (name) => (hook.match(new RegExp(`(?<![A-Za-z0-9_$])${name}(?![A-Za-z0-9_$])`, 'g')) || []).length
@@ -304,15 +313,16 @@ describe('every reader of an answer stamp', () => {
     // ── (3) THE TIMEFRAME PRESS'S EDGE HOLD (`_isTfSwitch`: another timeframe of the symbol is on this chart's screen)
     expect(uses('_offHoursUnproven'), WHY).toBe(2)
     one(': (chosen == null || (snap.restSeen && status !== STATUS.CURRENT && status !== STATUS.CONTEXT))) || _offHoursUnproven)', 'the edge verdict')
-    expect(uses('_edgeProvisional'), WHY).toBe(2)
+    expect(uses('_edgeProvisional'), WHY).toBe(3)   // its definition, the edge wait, and the question to a witness: (6)
     one('const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional', 'the edge wait')
-    one('const _edgeProof = _edgeWait && !!key ? edgeSettled(key, { showExtended }) : null', 'the edge proof')
+    one('const _edgeProof = _edgeWait && !!key ? (edgeSettled(key, { showExtended }) ?? _vouched) : null', 'the edge proof')
     // ── (4) THE KEPT-COPY HOLD of a press from another timeframe (`_fromOtherTf`)
     expect(uses('_behindUnanswered'), WHY).toBe(2)
     one('unanswered: () => _behindUnanswered(snap, tail, f) })', 'the one caller of the unanswered rule')
     one("if (f == null && snap.deviceRows !== true && !(key && edgeSettled(key, { showExtended }) === 'closed')) return true", 'the unanswered copy out of session')
     one('return f != null && !!snap.developing && snap.developing.t >= f && devWrittenStale(snap.developing, snap, serverNow())', 'the forming bar written long ago')
-    one('const _behindForming = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {', 'the kept-copy hold')
+    one('const _behindHeld = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {', 'the kept-copy hold')
+    one('const _behindForming = _behindHeld && !_vouched', 'the kept-copy hold, less the copies a witness speaks for')
     // ...and its end past the bound, the one read of a snapshot's sealedSpans
     expect(count(hook, 'heldRowsWhole('), WHY).toBe(2)   // its definition and one call
     expect(uses('sealedSpans'), WHY).toBe(2)
@@ -321,5 +331,12 @@ describe('every reader of an answer stamp', () => {
     // ── (5) THE SESSION PRESS'S HOLD (`_sessSwitch`: the same symbol and timeframe on screen in the other session)
     one('const _sessBehind = _sessSwitch && !_sessAnswered && (() => {', 'the session hold')
     one("return snap.deviceRows !== true && edgeSettled(key, { showExtended }) !== 'closed'", 'the session hold out of session')
+    // ── (6) THE WITNESSES (`uct.press.vouch`): asked only where (3) or (4) holds, so by a chart that still shows another
+    // timeframe; the answer ends those two holds and names the press in its record, nothing else. The ticker switch asks for
+    // the copy it is about to show, the chart before it still on screen
+    one('const _vouched = _behindHeld || (_isTfSwitch && !!snap && !_answered && _edgeProvisional)\n    ? (() => { try { return vouchedBy(sym, resolvedTf, { showExtended, viewWindow }) ?? null } catch { return null } })() : null', 'the question to a witness')
+    expect(uses('_vouched'), WHY).toBe(7)
+    one('_noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait || !!_vouched, _edgeProof ?? _vouched)', 'the press counters')
+    one("cur.rec.hold = _vouched ? [cur.hold, `vouched:${_vouched}`].filter(Boolean).join('|') : cur.hold", "the press's record")
   })
 })
