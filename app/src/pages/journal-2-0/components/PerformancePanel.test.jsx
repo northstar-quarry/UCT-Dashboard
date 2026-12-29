@@ -80,6 +80,15 @@ describe('PerformancePanel', () => {
     expect(words()).toHaveProperty('Return, 3 months')
   })
 
+  it('a broker that has not reported a value yet: that is said, not a dash over an empty chart', () => {
+    answer = { ...answer, data: { ...PAYLOAD, timeWeighted: null, moneyWeighted: null, simple: null, dollarPnl: null, equitySeries: [] } }
+    open()
+    expect(screen.getByText('Your broker has not reported a value in this period.')).toBeInTheDocument()
+    expect(screen.queryByTestId('echart')).toBeNull()
+    expect(words()).toEqual({})
+    expect(screen.getByRole('button', { name: 'Deposits, dividends and fees' })).toBeInTheDocument()      // money may have come in before the first value
+  })
+
   it('what the broker booked is behind one row, and opening it is remembered', () => {
     const { unmount } = open()
     const row = () => screen.getByRole('button', { name: 'Deposits, dividends and fees' })

@@ -55,8 +55,8 @@ axeSurface('trader-block-review', async () => {
 
   expect(await area('graded').findByText('Plan vs execution')).toBeTruthy()
   expect(area('graded').getByRole('list', { name: 'Plan checks' }).querySelectorAll('li')).toHaveLength(4)
-  expect(area('graded').getByText('Mistakes: chased')).toBeTruthy()
-  expect(area('graded').getByText('Emotions: calm')).toBeTruthy()
+  expect(area('graded').getByText('Mistakes: Chased')).toBeTruthy()
+  expect(area('graded').getByText('Emotions: Calm')).toBeTruthy()
   expect(area('graded').getByText('Not ticked before entry: Tight closes')).toBeTruthy()
   expect(area('graded').getByRole('link', { name: 'Open the trade' })).toBeTruthy()
 

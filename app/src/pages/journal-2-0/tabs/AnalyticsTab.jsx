@@ -52,7 +52,7 @@ export default function AnalyticsTab() {
       {data && !trades && strategies > 0 && <div className={onBoard ? undefined : styles.card}><OptionsFold analytics={data} defaultOpen /></div>}
       {data && !trades && !strategies && (
         <Nothing action={filtered ? <button type="button" className={p.quiet} onClick={clearScope}>Clear the filters</button> : null}>
-          {filtered ? 'No closed trades match these filters.' : 'Your setups, equity line and habits show here once you have closed trades.'}
+          {filtered ? 'No closed trades match these filters.' : `Your setups${connected ? '' : ', equity line'} and habits show here once you have closed trades.`}
         </Nothing>
       )}
     </div>

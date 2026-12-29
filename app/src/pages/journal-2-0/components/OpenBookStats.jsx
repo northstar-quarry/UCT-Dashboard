@@ -13,7 +13,7 @@ import { NoFigure, Signed } from './pageParts'
 import s from './OpenBookStats.module.css'
 
 const whole = (say, v) => say(Math.round(v)).replace(/\.00$/, '')
-const NO_PRICES = 'There are no prices right now.'
+const NO_PRICES = 'There are no prices for them right now.'
 
 /** A sum and what it is as a share of the account. */
 function Sum({ value, share, dp }) {

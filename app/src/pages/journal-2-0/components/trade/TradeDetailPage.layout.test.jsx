@@ -495,6 +495,20 @@ describe('the keys do nothing while something is open over the page', () => {
     ])
   })
 
+  // React draws between two listeners, so a menu that closes on Escape is out of the page before the key has reached the window.
+  it.each(['menu', 'listbox', 'dialog'])('a %s that closes on that very key keeps the page too', async (role) => {
+    renderPage()
+    await lazyArrived(['p-chart'])
+    const layer = document.body.appendChild(Object.assign(document.createElement('div'), { tabIndex: -1 }))
+    layer.setAttribute('role', role)
+    document.addEventListener('keydown', () => layer.remove(), { once: true })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(layer.isConnected).toBe(false)
+    expect(navigateSpy.fn).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { key: 'Escape' })                  // CONTROL: the next one is the page's
+    expect(navigateSpy.fn.mock.calls.map(([to]) => to)).toEqual([-1])
+  })
+
   it.each([
     ['the "…" menu', () => fireEvent.click(more())],
     ['the Research menu', () => fireEvent.click(screen.getByRole('button', { name: 'Research' }))],

@@ -37,6 +37,10 @@
   overflow-y: auto;
   box-shadow: var(--set-shadow-window);
 }
+/* About, Fundamentals and The Street stand in the height the chart had (a phone's window is the screen). */
+@media (min-width: 641px) {
+  .modal[data-keeps-height] { height: var(--kept-height); }
+}
 .modalHeader {
   display: flex;
   align-items: center;

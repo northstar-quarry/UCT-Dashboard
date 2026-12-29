@@ -1,7 +1,8 @@
 /* "Save to Notebook", from anywhere (CaptureDialog.jsx). Calm, not celebratory: members may do this dozens of times a day.
    The window, its fields and its foot are formParts.jsx's; the two kinds are the Journal windows' own tabs. */
 .form { display: flex; flex-direction: column; gap: 16px; }
-.kinds > div { margin: 0; }
+/* The words of the first tab stand over the field's edge: a tab has 8px of its own on either side. */
+.kinds > div { margin: 0 -8px; }
 
 /* One line about what is typed, with what can be done about it: a link, an alert in words (CaptureAlertOffer.jsx), a page
    that may not be kept in full. */

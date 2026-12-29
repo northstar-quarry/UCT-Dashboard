@@ -51,7 +51,10 @@ export default function useOpenBook(settings) {
     return m
   }, [positions, prices, preferBrokerMarks])
 
-  const noPrices = positions.length > 0 && optionRows.length === 0 && positions.every((p) => priceMap[p.symbol] == null)
+  // Without a price for any of them, what the book is worth and has made is not known. An account of options alone whose contracts have no
+  // mark yet read "Invested $0 0%, Unrealized $0" over rows of dashes (2026-12-28).
+  const unpricedOptions = optionRows.filter((r) => r.optMarketValue == null).length
+  const noPrices = positions.length + optionRows.length > 0 && unpricedOptions === optionRows.length && positions.every((p) => priceMap[p.symbol] == null)
   const aggregates = useMemo(() => {
     const base = portfolioAggregates(positions, priceMap, accountSize)
     if (optionRows.length === 0) return base
@@ -63,11 +66,12 @@ export default function useOpenBook(settings) {
     return {
       ...base,
       count: (base.count || 0) + optionRows.length,
+      unpriced: base.unpriced + unpricedOptions,
       value,
       unrealized,
       invested: accountSize ? value / accountSize : base.invested,
     }
-  }, [positions, optionRows, priceMap, accountSize])
+  }, [positions, optionRows, unpricedOptions, priceMap, accountSize])
 
   // `held` / `heldOptions`: the whole book whatever the bar says. The account's value is cash plus ALL of it.
   // `leftOut`: what to say of a book that is empty only because its account shows one kind, or null.

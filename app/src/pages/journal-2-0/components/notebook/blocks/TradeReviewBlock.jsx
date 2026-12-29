@@ -20,6 +20,7 @@ import useChecklistSources from '../../../hooks/useChecklistSources'
 import useCardMenu from '../../../lib/cardMenu'
 import { CHECKLIST_ACCOUNT_LINES, checklistItems, uncheckedItems } from '../../../lib/blocks/checklistItems'
 import { checkDetail, checkVerdict, px } from '../../../lib/planGradeText'
+import tagWords from '../../../lib/tagWords'
 import { BlockEmpty, BlockError, BlockLoading, BlockNeedsSwitch } from './blockStates'
 import styles from './Blocks.module.css'
 
@@ -41,7 +42,7 @@ function shortDay(iso) {
 }
 
 const rText = (r) => (typeof r === 'number' && Number.isFinite(r) ? `${r > 0 ? '+' : ''}${r.toFixed(2)}R` : null)
-const tagText = (list) => (Array.isArray(list) ? list.filter((t) => typeof t === 'string' && t).map((t) => t.replace(/_/g, ' ')) : [])
+const tagText = (list) => (Array.isArray(list) ? list.filter((t) => typeof t === 'string' && t).map(tagWords) : [])
 
 const PLAN_CHECKS = [['entry', 'Entry'], ['stop', 'Stop'], ['size', 'Size'], ['target', 'Target']]
 // The statuses that carry no checks, in the trade page's own sentences (components/trade/PlanGradeCard.jsx).

@@ -52,6 +52,14 @@ it('tick boxes and radios are drawn, in the theme\'s colours, on every page and 
   expect(boxes.match(/inset 0 0 0 1\.5px var\(--field-edge\)/g)).toHaveLength(2)
 })
 
+// The stop on a trade's page had two rings, one round the other, and the browser's own little arrows on top of its figure (2026-12-28).
+it('a field has one ring, on its own edge, and a number field no arrows', () => {
+  const ruleWith = (...parts) => css.split('}').find((r) => parts.every((x) => r.split('{')[0].includes(x)))?.split('{')[1] || ''
+  expect(ruleWith("input:not([type='checkbox'], [type='radio'], [type='range']), textarea", ':focus-visible')).toMatch(/outline-offset: -1px;/)
+  expect(ruleWith("input[type='number'])")).toMatch(/appearance: textfield;/)
+  expect(ruleWith('::-webkit-inner-spin-button', '::-webkit-outer-spin-button')).toMatch(/appearance: none; margin: 0;/)
+})
+
 // "Saved" was said behind the window it was about on a phone.
 it('a message stands over every window and every list of the Journal', () => {
   const dir = join(globalThis.process.cwd(), 'src/pages/journal-2-0')

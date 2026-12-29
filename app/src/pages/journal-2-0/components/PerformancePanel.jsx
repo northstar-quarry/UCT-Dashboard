@@ -14,7 +14,7 @@ import tagWords from '../lib/tagWords'
 import Chart from './analytics/Chart'
 import { lineAxis, tipLines, tipMoney, useKit } from './analytics/charts'
 import { plural } from './analytics/partWords'
-import { Figure, Figures, Part, StatTable } from './analytics/parts'
+import { Figure, Figures, Nothing, Part, StatTable } from './analytics/parts'
 import s from './analytics/parts.module.css'
 import LoadFailed from './LoadFailed'
 
@@ -95,18 +95,20 @@ export default function PerformancePanel({ accountId, account, menu = null }) {
   // The cash after today's fills when the server knows it, else the broker's last word.
   const cash = effectiveBrokerCash(account)
   const from = PERIODS.find(([k]) => k === period)[1].toLowerCase()
+  const reported = (data.equitySeries || []).length > 0
   return (
     <Part title="Equity" help={help} hint={data.estimated ? 'Some of the history is estimated' : null} right={right}>
       <LoadFailed what="your account balance" error={error} onRetry={refresh} stale />
-      <Figures>
+      {!reported && <Nothing>Your broker has not reported a value in this period.</Nothing>}
+      {reported && <Figures>
         {active.money
           ? <Figure label={`Result, ${from}`} value={moneySigned(value)} sign={value} money lead />
           : <Figure label={`Return, ${from}`} value={share(value)} sign={value} lead />}
         {!active.money && <Figure label="Result" value={moneySigned(data.dollarPnl)} sign={data.dollarPnl} money />}
         {account?.brokerBuyingPower != null && <Figure label="Buying power" value={money(account.brokerBuyingPower)} money />}
         {(account?.brokerBuyingPower != null || cash != null) && <Figure label="Margin used" value={money(cash < 0 ? -cash : 0)} money />}
-      </Figures>
-      <div className={s.under}><Chart option={option} money height={270} label="Account balance" /></div>
+      </Figures>}
+      {reported && <div className={s.under}><Chart option={option} money height={270} label="Account balance" /></div>}
 
       <button type="button" className={s.quiet} aria-expanded={open} onClick={() => { setOpen(!open); keep(TX_PREF_KEY, open ? '0' : '1') }}>
         <UIcon name={open ? 'chevronDown' : 'chevronRight'} size={12} gold={false} />

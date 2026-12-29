@@ -247,6 +247,29 @@ describe('when a read fails', () => {
   })
 })
 
+describe('the line of figures, when prices are missing', () => {
+  const figure = (name) => screen.getByText(name).closest('[class*="stat"]').children[1]
+  const unmarked = (id) => ({ ...CALL, id, brokerCurrentValue: null })
+  // "Invested $0 0%, Unrealized $0" over two rows of dashes (2026-12-28).
+  it('options alone, and no price for any of them: a dash with the reason, never $0', () => {
+    Object.assign(world, { positions: [], options: { strategies: [unmarked('o1'), unmarked('o2')] } })
+    book()
+    expect(figure('Positions')).toHaveTextContent('2')
+    for (const name of ['Invested', 'Unrealized']) expect(figure(name).querySelector('[title]').title).toBe('There are no prices for them right now.')
+  })
+  it('one of two has a price: its sum stands, and how many are not in it', () => {
+    Object.assign(world, { positions: [], options: { strategies: [CALL, unmarked('o2')] } })
+    book()
+    expect(figure('Invested')).toHaveTextContent(/^\$600.*1 without a price$/)
+    expect(figure('Unrealized')).toHaveTextContent('+$200')
+  })
+  it('shares with a price beside an option without one', () => {
+    Object.assign(world, { positions: [pos(1, 'AAPL')], options: { strategies: [unmarked('o1')] } })
+    book()
+    expect(figure('Invested')).toHaveTextContent(/^\$1,100.*1 without a price$/)
+  })
+})
+
 describe('what can be done with a row', () => {
   it('is all in its menu, in words', async () => {
     book()

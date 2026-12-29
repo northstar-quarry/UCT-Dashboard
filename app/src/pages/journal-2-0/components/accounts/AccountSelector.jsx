@@ -96,7 +96,9 @@ export default function AccountSelector({ onNewAccount }) {
   useEffect(() => {
     if (open) listRef.current?.querySelector('[aria-selected="true"], [role="option"]')?.focus({ preventScroll: true })
   }, [open])
+  // Escape is used up here: the page around the list has a use of its own for it.
   const move = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); shut(); return }
     const step = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity }[e.key]
     if (!step) return
     e.preventDefault()
@@ -114,18 +116,8 @@ export default function AccountSelector({ onNewAccount }) {
         setOpen(false)
       }
     }
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        if (contextMenu) setContextMenu(null)
-        else { setOpen(false); buttonRef.current?.focus() }
-      }
-    }
     document.addEventListener('mousedown', onDoc)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('keydown', onKey)
-    }
+    return () => document.removeEventListener('mousedown', onDoc)
   }, [open, contextMenu])
 
   const handleContextMenu = (e, acc) => {
@@ -149,7 +141,7 @@ export default function AccountSelector({ onNewAccount }) {
         type="button"
         className={styles.pill}
         onClick={() => setOpen((x) => !x)}
-        onKeyDown={(e) => { if (e.key === 'ArrowDown' && !open) { e.preventDefault(); setOpen(true) } }}
+        onKeyDown={(e) => { if (open) { if (e.key === 'Escape') move(e) } else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={accountsFailed ? undefined : `Account: ${isAll ? 'All accounts' : account?.name || 'none'}`}

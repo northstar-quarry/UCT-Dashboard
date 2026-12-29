@@ -24,6 +24,7 @@ import { useMemo, useState } from 'react'
 import UIcon from '../../../../components/ui/UIcon'
 import { useFeatureFlag } from '../../featureFlags'
 import { Field } from '../pageParts'
+import tagWords from '../../lib/tagWords'
 import styles from './TagSuggestions.module.css'
 
 export default function TagSuggestions({
@@ -69,7 +70,7 @@ export default function TagSuggestions({
             }
           >
             <UIcon name="plus" size={11} gold={false} />
-            {tag}
+            {tagWords(tag)}
           </button>
         ))}
         <button

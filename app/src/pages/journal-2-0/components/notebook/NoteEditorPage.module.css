@@ -732,3 +732,6 @@
   }
   .folderPick::after { content: none; } /* the menu button's own way to a finger's size (ChoiceMenu.module.css) */
 }
+
+/* What of the note did not load stands above its first line, not on it. (Two classes: LoadFailed's own sheet may come later.) */
+.sideFailed.sideFailed { margin-bottom: var(--space-md); }

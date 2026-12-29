@@ -314,7 +314,6 @@ const BASELINE = {
   'app/src/pages/community/components/ProfileCard.jsx': { literal: 1 },
   'app/src/pages/desk/ArticleReader.jsx': { literal: 1 },
   'app/src/pages/desk/VideosSection.jsx': { literal: 1 },
-  'app/src/pages/journal-2-0/components/accounts/AccountSelector.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/calendar/DayDetailPage.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/notebook/CaptureHost.jsx': { literal: 1 },
   'app/src/pages/journal-2-0/components/notebook/TableToolbar.jsx': { literal: 1 },
@@ -356,7 +355,7 @@ const BASELINE = {
 }
 
 // ⛔ THE STATED CEILING. Sum of every bucket in BASELINE. Only ever edited DOWN.
-const CEILING = 127
+const CEILING = 126
 
 // This is the test that runs the whole-tree AST walk first (census() is lazy and shared), so the
 // walk's cost lands here: about 5 s alone, and it went past the default 15 s inside a 70-file run.

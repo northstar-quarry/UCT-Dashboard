@@ -34,7 +34,7 @@ describe('the open book', () => {
   it('no prices: the figures made of prices are dashes that say so; the risk stands, it is made of entries and stops', () => {
     show({ noPrices: true })
     expect(figures()).toMatchObject({ Invested: '—', Heat: '—', Unrealized: '—', Risk: '$8130.8%' })
-    expect(['Invested', 'Heat', 'Unrealized'].map(why)).toEqual(Array(3).fill('There are no prices right now.'))
+    expect(['Invested', 'Heat', 'Unrealized'].map(why)).toEqual(Array(3).fill('There are no prices for them right now.'))
   })
   it('no stop anywhere: "$0 at risk" would be the opposite of true', () => {
     show({ stops: { with: 0, without: 7 } })

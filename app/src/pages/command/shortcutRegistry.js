@@ -667,6 +667,7 @@ export const SHORTCUTS = Object.freeze([
   observer('agent.guideEscapeGate', 'Agent guide: note which layers and menus are open before any closes.'),
   observer('tickerPopup.escapeGate', 'Ticker popup: note which layers are open before any closes.'),
   observer('breadth.drillEscapeGate', 'Breadth drill: note an open chart header menu before it closes.'),
+  observer('journal.tradeEscapeGate', "A trade's page: note an open window, menu or list before it closes."),
   // ── the board keep-alive (components/chart/boardVisibility.js, review of #3052) ──
   // An OBSERVER: every key on the page restarts the kept boards' quiet clock, so no hidden board's catch-up runs
   // within KEPT_QUIET_MS of a press. Window capture, before any handler can stop the key.

@@ -5689,7 +5689,7 @@ export default function NoteEditorPage({
             gets no chrome. */}
         <DocumentTextStatus documents={noteDocuments} imageUrls={bodyImageUrls} />
         {/* Wave 10 F7 (Part A, 5d): ONE sentence for the note's side reads that failed. */}
-        <LoadFailed compact failures={[
+        <LoadFailed compact className={styles.sideFailed} failures={[
           { what: "this note's attachments", error: documentsError, retry: refreshDocuments },
           { what: "this note's saved passages", error: excerptsError, retry: refreshExcerpts },
           { what: "this note's captured facts", error: factsError, retry: refreshFacts },

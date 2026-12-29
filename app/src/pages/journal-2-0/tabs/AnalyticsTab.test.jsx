@@ -73,7 +73,7 @@ describe('AnalyticsTab before the first closed trade', () => {
     mockAccountId = 'acc1'
     mockAccount = { id: 'acc1', balanceSource: 'broker' }
     const { unmount } = renderTab()
-    expect(await screen.findByText(NONE)).toBeInTheDocument()
+    expect(await screen.findByText('Your setups and habits show here once you have closed trades.')).toBeInTheDocument()      // the line is there
     expect(chart()).toBeInTheDocument()
     unmount()
     mockAccount = { id: 'acc1', balanceSource: 'manual' }

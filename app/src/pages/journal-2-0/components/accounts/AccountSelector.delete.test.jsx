@@ -69,6 +69,22 @@ describe('AccountSelector: a choice like every other', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(document.activeElement).toBe(button)
   })
+  // The list listened on the document, so the page under it heard the same key: notes that were ticked were let go of too.
+  it('Escape is used up by the open list, from its rows and from its button; closed, it is the page\'s', () => {
+    const heard = vi.fn()
+    document.addEventListener('keydown', heard)
+    const button = open()
+    heard.mockClear()
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    fireEvent.click(button)
+    button.focus()
+    fireEvent.keyDown(button, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(heard).not.toHaveBeenCalled()
+    fireEvent.keyDown(button, { key: 'Escape' })
+    expect(heard).toHaveBeenCalledTimes(1)
+    document.removeEventListener('keydown', heard)
+  })
 })
 
 describe('AccountSelector: long-press never deletes', () => {

@@ -124,6 +124,7 @@ export const IMPORT_ALLOW = {
   // existing watchlist API (lib/myNames.js), never the note: the block's own capture after it is still `setParams`,
   // the one door this rail protects.
   'app/src/pages/journal-2-0/components/notebook/EmptyNamesAsk': "S17's empty-widget ask: writes the member's watchlist (the watchlist API), never a note; the block captures again through setParams",
+  'app/src/pages/journal-2-0/lib/tagWords': "a tag's code as words (no_stop is No stop), the one wording the trade's page has too: a pure function, no imports, no network, no writes",
   'app/src/pages/journal-2-0/lib/planGradeText': "the plan grade's words (verdict, detail, price format): pure functions shared with the trade page's card, no imports, no network",
   // P2b Task 8 (ruling R-PF-B8): the My rules block's ONE read seam. Its write is rulesApi.js (a block
   // file, WRITE_EXCEPTIONS above); the seam hands back the rules, their state and a re-read only.

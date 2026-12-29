@@ -57,6 +57,11 @@
    a ring of its own keeps it. */
 :global(:where(:is(html[data-journal-page], [data-journal-window])) :focus-visible) { outline-color: var(--set-ring); }
 :global(:is(html[data-journal-page], [data-journal-window]) .btn:focus-visible) { outline-color: var(--set-ring); }
+/* Round a field the ring lies on its border (beside it, a field had two rings), and a number is typed, not counted up by arrows. */
+:global(:where(:is(html[data-journal-page], [data-journal-window])) :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea):focus-visible) { outline-offset: -1px; }
+:global(:where(:is(html[data-journal-page], [data-journal-window])) input[type='number']) { appearance: textfield; -moz-appearance: textfield; }
+:global(:where(:is(html[data-journal-page], [data-journal-window])) input[type='number'])::-webkit-inner-spin-button,
+:global(:where(:is(html[data-journal-page], [data-journal-window])) input[type='number'])::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* Radio circles are drawn, so the chosen one shows on every browser: a ring, and a light dot when chosen. */
 :global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='radio'])) {
   -webkit-appearance: none;

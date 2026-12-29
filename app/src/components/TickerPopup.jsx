@@ -229,7 +229,15 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   // removed from the DOM -- this is what actually stops Tab from reaching it.
   useFocusTrap(modalOpen, modalRef)
   const [tab, setTab] = useState('Daily')
-  const [view, setView] = useState('chart') // 'chart' | 'fundamentals'
+  const [view, setView] = useState('chart') // 'chart' | 'about' | 'fundamentals' | 'street'
+  // The window keeps the height its chart gave it: it stands in the middle of the screen, so a shorter tab moved the row of tabs
+  // 80px away from under the pointer (measured 2026-12-28 at 1440x1000).
+  const [keptHeight, setKeptHeight] = useState(null)
+  const show = (next) => {
+    if (view === 'chart' && next !== 'chart') setKeptHeight(modalRef.current?.offsetHeight || null)
+    setView(next)
+  }
+  const kept = view === 'chart' ? null : keptHeight
 
   // The chart takes the height the modal has LEFT, so the whole chart (date axis and A/L/%
   // chips included) fits inside the modal's max height without scrolling on a short
@@ -545,6 +553,8 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           <div
             ref={modalRef}
             className={styles.modal}
+            data-keeps-height={kept ? '' : undefined}
+            style={kept ? { '--kept-height': `${kept}px` } : undefined}
             onClick={e => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -710,7 +720,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
               <div className={styles.modalModeToggle} role="tablist" aria-label="View mode">
                 <button
                   className={`${styles.modalModeBtn} ${view === 'chart' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('chart')}
+                  onClick={() => show('chart')}
                   role="tab"
                   aria-selected={view === 'chart'}
                 >
@@ -718,7 +728,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                 </button>
                 <button
                   className={`${styles.modalModeBtn} ${view === 'about' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('about')}
+                  onClick={() => show('about')}
                   role="tab"
                   aria-selected={view === 'about'}
                 >
@@ -726,7 +736,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                 </button>
                 <button
                   className={`${styles.modalModeBtn} ${view === 'fundamentals' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('fundamentals')}
+                  onClick={() => show('fundamentals')}
                   role="tab"
                   aria-selected={view === 'fundamentals'}
                 >
@@ -734,7 +744,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                 </button>
                 <button
                   className={`${styles.modalModeBtn} ${view === 'street' ? styles.modalModeBtnActive : ''}`}
-                  onClick={() => setView('street')}
+                  onClick={() => show('street')}
                   role="tab"
                   aria-selected={view === 'street'}
                 >

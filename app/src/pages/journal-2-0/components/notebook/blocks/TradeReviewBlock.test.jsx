@@ -127,8 +127,8 @@ describe('a trade is picked', () => {
     expect(await screen.findByText(/NVDA/)).toBeTruthy()
     expect(screen.getByText('Entry 100.00, exit 110.00 · +2.00R · closed Oct 2')).toBeTruthy()
     expect(screen.getByText('This block needs plan grading, which is not on for you.')).toBeTruthy()
-    expect(screen.getByText('Mistakes: chased')).toBeTruthy()
-    expect(screen.getByText('Emotions: calm')).toBeTruthy()
+    expect(screen.getByText('Mistakes: Chased')).toBeTruthy()
+    expect(screen.getByText('Emotions: Calm')).toBeTruthy()
     expect(screen.getByText('Not ticked before entry: Tight closes')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open the trade' }).getAttribute('href')).toBe('/journal-2-0/trade/review-1')
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trader-blocks/review/review-1', expect.anything())
@@ -163,7 +163,7 @@ describe('a trade is picked', () => {
   it('tags: one kind alone is shown alone; none at all is said, with the way to add them', async () => {
     serve({ '/review/review-1': json({ ...REVIEW(), tags: { mistakes: ['no_stop'], emotions: [] } }) })
     const { unmount } = renderBlock({ params: { tradeId: 'review-1' } })
-    expect(await screen.findByText('Mistakes: no stop')).toBeTruthy()
+    expect(await screen.findByText('Mistakes: No stop')).toBeTruthy()
     expect(screen.queryByText(/^Emotions/)).toBeNull()
     expect(screen.queryByText(/No tags yet/)).toBeNull()
     unmount()
@@ -203,7 +203,7 @@ describe('the pre-entry items', () => {
     renderBlock({ params: { tradeId: 'review-1' } })
     expect(await screen.findByText(CHECKLIST_ACCOUNT_LINES['no-account'])).toBeTruthy()
     expect(screen.queryByText(/Not ticked/)).toBeNull()
-    expect(screen.getByText('Mistakes: chased')).toBeTruthy()           // the rest of the review still reads
+    expect(screen.getByText('Mistakes: Chased')).toBeTruthy()           // the rest of the review still reads
   })
 
   it('settings that cannot be read say so in words of their own', async () => {
@@ -228,7 +228,7 @@ describe('the pre-entry items', () => {
     const r = REVIEW()
     serve({ '/review/review-1': json({ ...r, preEntry: { ...r.preEntry, checkedRuleIds: [] } }) })
     renderBlock({ params: { tradeId: 'review-1' } })
-    expect(await screen.findByText('Mistakes: chased')).toBeTruthy()
+    expect(await screen.findByText('Mistakes: Chased')).toBeTruthy()
     expect(screen.queryByText(/Not ticked|were ticked|changed/)).toBeNull()
   })
 })
@@ -239,7 +239,7 @@ describe('the list is only printed when it can be stood behind', () => {
     renderBlock({ params: { tradeId: 'review-1' } })
     expect(await screen.findByText(ANOTHER_ACCOUNT)).toBeTruthy()
     expect(screen.queryByText(/Not ticked/)).toBeNull()
-    expect(screen.getByText('Mistakes: chased')).toBeTruthy()            // the rest of the review still reads
+    expect(screen.getByText('Mistakes: Chased')).toBeTruthy()            // the rest of the review still reads
   })
 
   it('CONTROL: the same trade in the SELECTED account still lists what was not ticked', async () => {
@@ -313,7 +313,7 @@ describe('a trade that is gone, or cannot be read', () => {
     expect(screen.queryByText(GONE)).toBeNull()
     ok = true
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(screen.getByText('Mistakes: chased')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Mistakes: Chased')).toBeTruthy())
   })
 
   it('while the read is in flight it says loading, not gone', async () => {

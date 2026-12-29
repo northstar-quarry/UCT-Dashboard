@@ -31,6 +31,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import { isModalOpen } from '../../../../utils/modalOpen'
+import { registerShortcuts } from '../../../command/shortcutRegistry'
 import { useFeatureFlag } from '../../featureFlags'
 import { outcomeModel, buildTradeMarkers, hasDateOnlyFill, neighborIds } from './tradePageModel'
 import TradeScreenshots from './TradeScreenshots'
@@ -197,19 +198,22 @@ export default function TradeDetailPage() {
 
   // Keyboard: j/ArrowRight → next, k/ArrowLeft → prev, Esc → back. Not while typing, not for a key something on the page
   // has already used (a menu, the chart), and not while any window, menu or list is open over the page: an arrow key in a
-  // list of choices must not change the trade under it, and Esc closes that window, not the page.
+  // list of choices must not change the trade under it, and Esc closes that window, not the page. What is open is asked as
+  // the key goes DOWN: a menu that closes on Esc is gone by the time the key gets here, and the page was left together with
+  // the account list or the chart's type menu (2026-12-29).
   useEffect(() => {
+    let taken = false
+    const drop = registerShortcuts({ 'journal.tradeEscapeGate': () => { taken = isModalOpen() || !!document.querySelector('[role="menu"], [role="listbox"]') } })
     const onKey = (e) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || customizing || findingLayouts) return
+      if (taken || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || customizing || findingLayouts) return
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-      if (isModalOpen() || document.querySelector('[role="menu"], [role="listbox"]')) return
       if (e.key === 'Escape') { navigate(-1); return }
       if (e.key === 'ArrowRight' || e.key === 'j') go(nextId)
       else if (e.key === 'ArrowLeft' || e.key === 'k') go(prevId)
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => { drop(); window.removeEventListener('keydown', onKey) }
   }, [prevId, nextId, go, navigate, customizing, findingLayouts])
 
   // A setup, a stop, a tag. Answers whether it was saved; one that was not is said at its field.
