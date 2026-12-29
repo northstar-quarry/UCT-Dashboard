@@ -151,8 +151,10 @@ SINK_FUNCTION = "emit"
 #: literal "critical" under `terminal_data_watch:<day>`, and did not move these.
 #: 2026-12-27: 34/30 -> 35/31. This change's own: `api/main.py::_warn_emptied_columns`, a literal "warning" under
 #: `screener_columns_emptied:<day>` (a column last night's screener build left empty; a warning never pages).
-EXPECTED_EMIT_SITES = 35
-EXPECTED_LITERAL_SEVERITY_SITES = 31
+#: 2026-12-29: 35/31 -> 36/32. This change's own (#6812): `api/services/data_sync.py`, a literal "critical" under
+#: `base_no_room` (the base merge is refused because the disk has no room for it).
+EXPECTED_EMIT_SITES = 36
+EXPECTED_LITERAL_SEVERITY_SITES = 32
 
 #: The sites the OLD name-literal matcher could not see, `(relpath, key,
 #: severity)`, WITHOUT line numbers — a pinned line number is the drift this
