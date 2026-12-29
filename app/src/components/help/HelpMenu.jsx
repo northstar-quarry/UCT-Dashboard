@@ -40,6 +40,7 @@ import useWhatsNew from './useWhatsNew'
 import { WHATS_NEW_TITLE, whatsNewRowName } from './whatsNewCopy'
 import styles from './HelpMenu.module.css'
 import { menusOf } from '../chart/menusOf'
+import { SheetSkin } from '../mobile/sheetSkin'
 
 // The list of weeks is fetched as code on the first press of its row: the menu's own chunk stays as small as it was.
 const WhatsNewView = lazy(() => import('./WhatsNewView'))
@@ -47,6 +48,8 @@ const WhatsNewView = lazy(() => import('./WhatsNewView'))
 const HelpSearchView = lazy(() => import('./HelpSearchView'))
 const VIEW_TITLE = { [WHATS_NEW_VIEW]: WHATS_NEW_TITLE, [HELP_SEARCH_VIEW]: HELP_SEARCH_TITLE }
 
+/** The sheet's outermost element, opened from a page whose own menus wear the member's theme (ReportFrame.jsx does the same). */
+const THEMED = Object.freeze({ 'data-menus': 'theme' })
 const phoneTouchNow = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(pointer: coarse) and (max-width: 640px)').matches
 const hasShortcutsHost = () => Boolean(shortcutsHostOpen())
@@ -354,16 +357,18 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
   )
 
   if (inSheet) {
-    // the same graphite as the report panel its rows open (ReportFrame.jsx), on every app theme.
+    // the same panel as the report panel its rows open (ReportFrame.jsx): graphite on every app theme, the member's theme in the Journal.
     // The list brings its own head (back, title, close) and scrolls inside itself, so with it open the sheet shows no
     // title of its own and its body stands still.
     return (
+      <SheetSkin.Provider value={menus ? THEMED : null}>
       <Sheet open onClose={closeSheet} variant="bottom-sheet" labelledByTitle returnFocusTo={returnTo}
-        title={inView ? undefined : <h2 className={styles.sheetTitle} data-menus={menus}>Help</h2>}
+        title={inView ? undefined : <h2 className={styles.sheetTitle}>Help</h2>}
         ariaLabel={inView ? VIEW_TITLE[view] : undefined}
-        className={`uct-sig ${menus ? '' : styles.sheet}`} bodyClassName={inView ? styles.sheetBodyView : styles.sheetBody}>
+        className={`uct-sig ${styles.sheet}`} bodyClassName={inView ? styles.sheetBodyView : styles.sheetBody}>
         {list}
       </Sheet>
+      </SheetSkin.Provider>
     )
   }
   return list
