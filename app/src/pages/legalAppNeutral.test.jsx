@@ -17,7 +17,20 @@ test('Privacy: app-neutral payments, Stripe only in the processor list, Google F
   expect(t).toMatch(/Google — delivers push notifications to the Android app \(Firebase Cloud Messaging\)/)
   expect(t).toMatch(/Apple — delivers push notifications to the iPhone and iPad app/)
   expect(t).not.toMatch(/subscri|free trial/i)
-  expect(t).toMatch(/Last updated: December 28, 2026/)
+  expect(t).toMatch(/Last updated: December 29, 2026/)
+})
+
+// 2026-12-29: Alerts v2 keeps a sound a member records or uploads as their own alert sound (alert_sounds.db), and the
+// policy said recorded audio "is not kept". Account deletion erases those sounds (member_store_erasure.py).
+test('Privacy: a sound recorded or uploaded as an alert sound is kept, and until when', () => {
+  const { container } = renderWithProviders(<Privacy />)
+  const t = text(container)
+  expect(t).toContain('Audio you record or upload for dictation and voice notes is turned into text and is not kept; the text is. '
+    + 'A sound you record or upload as your own alert sound is kept with your account until you delete it or delete your account.')
+  expect(t).toContain('Microphone — only if you use a voice feature or record your own alert sound, and allow the microphone. '
+    + 'Audio from a voice feature is handled as described in Section 3 (OpenAI); '
+    + 'a sound you record as your own alert sound is kept with your account, as described in Section 1.')
+  expect(t).not.toContain('only if you use a voice feature and allow the microphone')
 })
 
 test('Terms: no Stripe, subscribe or free-trial wording; the apps do not sell plans', () => {
