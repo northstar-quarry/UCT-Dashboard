@@ -98,12 +98,14 @@ def test_a_burst_is_still_one_message_per_debounce_and_loses_nothing():
         rb, client, wire, task, _ = await _edge()
         rb.subscribe("ZZA", "5", v2=True)
         await until(lambda: len(wire.sent) == 2, SOON)  # the first one: at once
+        await asyncio.sleep(0.5 * LONG)
         for sym in ("ZZB", "ZZC", "ZZD", "ZZE"):        # a member runs down a list
             rb.subscribe(sym, "5", v2=True)
             await asyncio.sleep(0.05)
         assert len(wire.sent) == 2, "the rest of the burst waits for the debounce"
         await until(lambda: len(wire.sent) == 3, LONG + SOON)
-        assert LONG - 0.02 <= wire.sent[2][0] - wire.sent[1][0] < LONG + SOON, "one message per debounce, not later"
+        gap = wire.sent[2][0] - wire.sent[1][0]
+        assert LONG - 0.02 <= gap < 1.4 * LONG, "one message per debounce, and only the REST of it is waited for"
         assert wire.keys() == {(s, "5") for s in ("ZZA", "ZZB", "ZZC", "ZZD", "ZZE")}
         await asyncio.sleep(0.2)
         assert len(wire.sent) == 3

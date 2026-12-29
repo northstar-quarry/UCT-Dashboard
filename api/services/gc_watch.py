@@ -26,6 +26,10 @@ Two parts:
   a freeze past the 1,000 ms that pages Discord, for a heap that had grown from 1.20 to 1.34 million objects, on a
   server using 6 of its 32 GB.
 
+  stream-ingest and stream-edge (2026-12-29) carry prices from 04:00 to 20:00 ET, so their deep pass waits for the night
+  (``start(deep_ok=session_over)``): at 16:05 ET, where web's may run, it would stop every live price of the hour in
+  which companies report.
+
   ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
   that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
   collections a minute of 0.4 s each, about 8 s of every minute, where there had been about 2 of 1.3 s. On a test heap
@@ -95,6 +99,16 @@ def _market_hours(et: datetime | None = None) -> bool:
     return et.weekday() < 5 and (9, 25) <= (et.hour, et.minute) < (16, 5)
 
 
+def session_over(et: datetime | None = None) -> bool:
+    """No US session of any kind trades: a weekend, or before 04:00 / from 20:00 ET. A holiday counts as a day."""
+    et = et or datetime.now(_ET)
+    return et.weekday() >= 5 or not (4 <= et.hour < 20)
+
+
+#: when a deep pass may run (`start`); None: outside market hours, as on web
+_deep_ok = None
+
+
 def _rss_mb() -> float:
     """Memory this process has in use; 0 where the system does not say (a workstation)."""
     try:
@@ -120,7 +134,7 @@ def _full(now: float) -> list:
     if now < _next_full:
         return []
     _next_full = now + _num("GC_FULL_EVERY_S", 120)
-    deep = now >= _next_deep and not _market_hours() and _worth_a_look()
+    deep = now >= _next_deep and (_deep_ok() if _deep_ok is not None else not _market_hours()) and _worth_a_look()
     if deep:
         _next_deep = now + _num("GC_DEEP_EVERY_S", 3600)
         gc.unfreeze()
@@ -162,13 +176,14 @@ def stats() -> dict:
             "set_aside": gc.get_freeze_count(), "relief": relief_on()}
 
 
-def start() -> bool:
-    """Once per process. False when it already runs."""
-    global _started, _LOG_MS
+def start(deep_ok=None) -> bool:
+    """Once per process. False when it already runs. `deep_ok()`: may a deep pass run now (None: outside market hours)."""
+    global _started, _LOG_MS, _deep_ok
     with _lock:
         if _started:
             return False
         _started = True
+    _deep_ok = deep_ok
     _LOG_MS = _num("GC_LOG_MS", 200)
     gc.callbacks.append(_note)
     if relief_on():
