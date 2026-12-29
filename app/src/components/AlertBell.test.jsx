@@ -17,7 +17,10 @@ import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { mutate as swrMutate } from 'swr'
 import { AuthContext } from '../context/AuthContext'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import AlertBell from './AlertBell'
+import styles from './AlertBell.module.css'
 
 const playAlertSound = vi.fn()
 const showBrowserNotification = vi.fn()
@@ -363,5 +366,35 @@ describe('AlertBell -- Seam 5 keyboard accessibility (owner authorization, 2026-
       screen.getByLabelText('Notifications').click()
     })
     expect(screen.getByText('Mark all read').tagName).toBe('BUTTON')
+  })
+})
+
+// How serious a notification is, is not a matter of up and down: with "red up, green down" a critical one was marked green
+// (2026-12-28). The list is the quiet one of the app's other menus.
+describe('the list', () => {
+  const css = readFileSync(join(process.cwd(), 'src/components/AlertBell.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+
+  it('takes no colour from the member\'s up and down pair', () => {
+    expect(css).toMatch(/\.sevCritical \.itemIcon \{ color: var\(--set-bad\); \}/)   // control: the sheet was read
+    expect(css.match(/var\(--(?:gain|loss|success-ink|danger-ink|ut-green|ut-green-bright|set-up|set-down)\b/g)).toBeNull()
+  })
+
+  it('no capitals, no code font, no gold', () => {
+    const list = css.slice(css.indexOf('.dropdown {'))
+    expect(list).toMatch(/\.headerTitle \{/)
+    expect(list).not.toMatch(/text-transform|letter-spacing|--font-mono|--ut-gold/)
+  })
+
+  it('one not read yet carries a dot, said in its name', async () => {
+    feed = [alert('a_1', 'NVDA crossed 140'), { ...alert('a_2', 'PLTR hit its stop'), severity: 'critical', read: true }]
+    renderAs('u_a')
+    await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText('Notifications'))
+    const [unread, read] = [screen.getByRole('button', { name: /^NVDA crossed 140/ }), screen.getByRole('button', { name: /^PLTR hit its stop/ })]
+    expect(unread).toHaveAccessibleName(/Unread$/)
+    expect(unread.querySelector(`.${styles.dot}`)).toBeTruthy()
+    expect(read).not.toHaveAccessibleName(/Unread/)
+    expect(read.querySelector(`.${styles.dot}`)).toBeNull()
+    expect(read.className).toContain(styles.sevCritical)
   })
 })
