@@ -175,6 +175,7 @@ describe.each(Object.keys(VIEWS))('%s', (view) => {
     await pointer(window, 'pointerup', x2, y2, { ctrlKey: true })
     const line = drawingsStore.peekDrawings('AAA')[0]
     expect(line.points[1].futureBars).toBe(10)
+    expect(line.points[1].futureTf, 'and in which bars').toBe(VIEWS[view].tf)
     expect(axisTimeOf(line.points[1].time), 'counted from the last candle drawn').toEqual(candles().dataByIndex(last).time)
     await act(async () => { window.dispatchEvent(new CustomEvent('uct:drawing-alert', { detail: { sym: 'AAA', drawingId: line.id, direction: 'above' } })) })
     await waitFor(() => expect(posts).toHaveLength(1))
