@@ -74,7 +74,8 @@
 .search:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; }
 .scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 6px 6px; }
 .group { margin: 0; padding: 10px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--scr-faint); }
-.pick { position: relative; display: flex; align-items: center; gap: 9px; min-height: 30px; box-sizing: border-box; padding: 3px 8px; border-radius: 7px; font-size: 13px; color: var(--scr-text); cursor: pointer; }
+/* One line high. The name over the column stands beside its full name where there is room, and goes whole where there is not. */
+.pick { --row: 30px; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 9px; height: var(--row); box-sizing: border-box; overflow: hidden; padding: 3px 8px; border-radius: 7px; font-size: 13px; color: var(--scr-text); cursor: pointer; }
 .pick:hover { background: var(--scr-card); }
 .pick input { appearance: none; flex: none; position: relative; width: 18px; height: 18px; margin: 0; border-radius: 5px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--scr-outline); cursor: pointer; }
 .pick:hover input { box-shadow: inset 0 0 0 1.5px var(--scr-faint); }
@@ -82,7 +83,7 @@
 .pick input:checked::after { content: ''; position: absolute; left: 6.5px; top: 3.5px; width: 3px; height: 7px; border: solid var(--scr-bright); border-width: 0 1.8px 1.8px 0; transform: rotate(42deg); }
 .pick input:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
 .pick input:disabled { opacity: 0.45; cursor: default; }
-.pick label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.pick label { flex: 1 1 auto; min-width: 0; max-width: 100%; min-height: calc(var(--row) - 6px); display: flex; align-items: center; gap: 9px; cursor: pointer; }
 .pickName { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pickHead { flex: none; margin-left: auto; font-size: 11.5px; color: var(--scr-faint); }
 .nudge { position: absolute; right: 6px; display: flex; gap: 2px; opacity: 0; }
@@ -104,7 +105,8 @@
 }
 @media (max-width: 1024px) {
   .head { min-height: var(--tap-min); }
-  .pick, .search { min-height: var(--tap-min); }
+  .pick { --row: var(--tap-min); }
+  .search { min-height: var(--tap-min); }
   .moreBtn, .nudge button { min-width: 36px; height: 40px; }
   .moreBtn { background: transparent; }
   .search { font-size: 16px; }

@@ -287,6 +287,43 @@ def test_a_nested_guarded_call_runs_inline_instead_of_waiting_for_a_slot(monkeyp
         tiny.shutdown(wait=False)
 
 
+def test_an_outer_call_that_returns_does_not_close_the_pause_its_inner_call_opened():
+    """Live 2026-12-29, 07:42 to 07:44: "pausing ALL calls for 60s" and "recovered" in the same second, hundreds of times.
+    The ratings run asks for each stock inside a guarded call of its own, and that one came back clean."""
+    def refused():
+        raise yf_util.YFRateLimitError()
+    out = yf_util.bounded_call(lambda: (yf_util.bounded_call(refused, "none"), "the outer one is fine")[1], None)
+    assert out == "the outer one is fine"
+    assert yf_util.rate_limited() and 0 < yf_util.pause_left() <= 60
+    # the pause over, a clean call does close it, and the next refusal starts at the short pause again
+    with yf_util._state_lock:
+        yf_util._state["cooldown_until"] = 0.0
+    assert yf_util.bounded_call(lambda: 1, None) == 1 and yf_util.pause_left() == 0.0
+    yf_util.bounded_call(refused, None)
+    assert 55 < yf_util.pause_left() <= 60
+
+
+def test_a_refused_stock_is_asked_again_once_the_pause_is_over(monkeypatch):
+    """Held for five minutes like a dead ticker, the refusal outlived the one-minute pause that caused it."""
+    from api.services import fundamentals
+
+    class Ticker:
+        def __init__(self, sym): pass
+        @property
+        def info(self): raise yf_util.YFRateLimitError()
+    monkeypatch.setattr(fundamentals.yf, "Ticker", Ticker)
+    fundamentals._CACHE.clear()
+    try:
+        assert "error" in fundamentals.get_fundamentals("ZZREF")
+        assert 0 < fundamentals._CACHE._store["fund::ZZREF"][1] - time.time() <= 60
+        yf_util.reset_guard_state()
+        monkeypatch.setattr(Ticker, "info", {})                              # a dead ticker: nothing refused, held as before
+        assert "error" in fundamentals.get_fundamentals("ZZDEAD")
+        assert 290 < fundamentals._CACHE._store["fund::ZZDEAD"][1] - time.time() <= 300
+    finally:
+        fundamentals._CACHE.clear()
+
+
 def test_the_in_pool_marker_is_cleared_so_a_reused_thread_is_still_bounded(monkeypatch):
     """Pool threads are reused. If the marker leaked, the SECOND call on that
     thread would run inline with no wall-clock cap — a silent removal of the

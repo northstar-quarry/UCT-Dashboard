@@ -1,6 +1,8 @@
 import importlib
 import logging
 
+import pytest
+
 
 def test_build_row_merges_all_groups(tmp_path, monkeypatch):
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s.db"))
@@ -549,6 +551,9 @@ def test_a_prune_that_cannot_read_the_table_costs_the_build_nothing(tmp_path, mo
 
 # ───────────── market_cap keeps ONE meaning on a stale row ─────────────
 
+B_ = 1e9
+
+
 def _stub_run_build_readers(monkeypatch, b, tickers, bars, got):
     """Stub every reader `run_build` calls, recording the price that reaches
     `_read_fundamentals` (the argument `massive.get_market_cap` uses for its
@@ -608,6 +613,68 @@ def test_the_market_cap_price_is_the_row_s_own_price(tmp_path, monkeypatch):
     assert got["price"] == row["price"] == 100.0
 
 
+@pytest.mark.parametrize("why, expected", [
+    ("an earlier night had it", 80.0 * B_), ("the source has it", 3.0 * B_), ("a fund", None), ("no night had it", None),
+    ("that night has no close here", None), ("the row is stale", None), ("the nights cannot be read", None)])
+def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(tmp_path, monkeypatch, why, expected):
+    """🔴 Energy Transfer, Dillard's and Cullen/Frost had no market value on 9 of 14 nights in December 2026, while their
+    listings moved to another exchange, and so were in no scan that asks for a size."""
+    monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s5.db"))
+    import api.services.screener.snapshot_db as sdb
+    import api.services.screener.snapshot_builder as b
+    importlib.reload(sdb)
+    importlib.reload(b)
+    from api.services.screener import asof_archive
+    stale = why == "the row is stale"
+    bars = _bars(60, end=datetime.date.today() - datetime.timedelta(days=120)) if stale else _bars(60)
+    bars[-3]["c"] = 125.0                                               # that night's close; the newest is 100
+    then, before, older = (int(bars[i]["t"]) for i in (-3, -5, -9))
+    nights = {then: {"AAA": 100.0 * B_, "ZZZ": 1.0}, before: {"AAA": 500.0 * B_}, older: {"AAA": 900.0 * B_}}
+    if why == "no night had it":
+        nights = {then: {"ZZZ": 1.0}}
+    if why == "that night has no close here":
+        nights = {19990104: {"AAA": 100.0 * B_}}
+    loaded = []
+
+    def load(session):
+        loaded.append(session)
+        rows = {t: {"market_cap": cap, "price": 1.0} for t, cap in nights[session].items()} | {"NONE": {"price": 1.0}}
+        return asof_archive.Session(asof_archive.encode_session(session, rows, "nightly"))
+
+    def nights_kept():
+        if why == "the nights cannot be read":
+            raise OSError("bucket down")
+        return set(nights)
+
+    _stub_run_build_readers(monkeypatch, b, ["AAA", "BBB"], bars, {})
+    monkeypatch.setattr(asof_archive, "load", load)
+    monkeypatch.setattr(asof_archive, "kept_sessions", nights_kept)
+    monkeypatch.setattr(b, "_security_types", lambda: {"AAA": "ETF" if why == "a fund" else "Stock", "BBB": "Stock"})
+    if why == "the source has it":
+        monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: {"market_cap": 3.0 * B_})
+    receipt = b.run_build(max_tickers=2)
+    row = sdb.get_row("AAA")
+    assert row["market_cap"] == (None if expected is None else pytest.approx(expected)) and row["price"] == 100.0
+    assert sdb.get_row("BBB")["price"] == 100.0 and receipt["errors"] == 0
+    assert (receipt["sources"].get("massive_market_cap") or {}).get("an_earlier_night", 0) == (why == "an earlier night had it")
+    assert len(loaded) == len(set(loaded)) == (0 if stale or why in ("the source has it", "the nights cannot be read") else len(nights))
+
+
+def test_only_the_newest_nights_are_looked_through_for_a_size(monkeypatch):
+    import api.services.screener.snapshot_builder as b
+    from api.services.screener import asof_archive
+    loaded = []
+
+    def load(session):
+        loaded.append(session)
+        return None if session % 2 else asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": float(session)}}, "nightly"))
+
+    monkeypatch.setattr(asof_archive, "load", load)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(range(20261101, 20261131)))
+    assert b._last_sizes() == {"AAA": (20261130, 20261130.0)}
+    assert loaded == list(range(20261130, 20261130 - b.SIZE_NIGHTS, -1))
+
+
 def test_market_cap_is_handed_no_price_when_the_row_is_stale(tmp_path, monkeypatch):
     """🔴 ONE NAME, ONE MEANING. `massive.get_market_cap` prefers the provider's
     CURRENT `market_cap` field and falls back to `shares x the price WE hand
@@ -652,11 +719,11 @@ def test_every_starter_screen_is_executable():
         assert s["name"] and spec["view"] in filters.VIEWS, s["id"]
         for f in spec["filters"]:
             key = f["key"]
-            assert key in filters.FILTERS, (s["id"], key)
+            assert filters.field(key), (s["id"], key)
             assert filters.is_valid_op(key, f["op"]), (s["id"], key, f["op"])
         sort_key = (spec.get("sort") or {}).get("key")
         if sort_key:
-            assert sort_key in filters.FILTERS or sort_key in ("market_cap",), \
+            assert filters.field(sort_key) or sort_key in ("market_cap",), \
                 (s["id"], sort_key)
 
 

@@ -26,14 +26,32 @@ copied.
 
 THE UPDATE finds the pinned copy in the downstream tree by its hash and replaces it. If the member has edited the copy
 away, nothing is changed and the refusal says so.
+
+⭐⭐ (2026-12-29) A PROGRAM USES A SAVED INDICATOR THE SAME WAY. A JavaScript indicator declares the saved indicators it
+reads (``uses: ['Gap from average']``, read with ``bar.use('Gap from average')``); its stored document carries the same
+pinned copy, one per name, beside its source:
+
+    compute.uses = [{alias, def_id, version, output, name, tree_hash, tree}]
+
+Every value a program reads is already a formula document the formula lane computes (``scriptColumns.js``,
+``alert_user_series._script_data_fns``), so the copy is supplied as one more such read, under ``use:<alias>``: the
+chart, the alerts, the scans and the tables compute it on the path every formula takes. The names are resolved HERE,
+once, when the program is checked (``resolve_for_script``), so the browser never copies a tree itself; the store
+re-checks each copy's shape and hash on save (``script_definitions.validate``). The pin states above are told of a
+program exactly as of a formula, and the update re-copies into ``compute.uses``.
 """
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
 USES_KEY = "uses"
 MAX_USES = 8
+#: (2026-12-29) a program's pins (``compute.uses``), the key a run is handed one under, and the longest name it reads by
+SCRIPT_USES_KEY = "uses"
+USE_DATA_PREFIX = "use:"
+MAX_ALIAS = 64
 
 STATE_CURRENT = "current"
 STATE_SAME_MATHS = "same-maths"
@@ -143,7 +161,357 @@ def compose(user_id: Any, source_def_id: str, output: str, how: str = "none", le
 
 # ─── what the member is told ─────────────────────────────────────────────────
 
+def use_key(alias: Any) -> str:
+    """The key a run is handed one used indicator's column under (``scriptUses.js::useKey``)."""
+    return f"{USE_DATA_PREFIX}{alias}"
+
+
+def script_uses_of(definition: Any) -> list:
+    """A PROGRAM's pinned copies (``compute.uses``), each with its tree; ``[]`` for any other document."""
+    compute = definition.get("compute") if isinstance(definition, Mapping) else None
+    if not isinstance(compute, Mapping) or compute.get("kind") != "script":
+        return []
+    uses = compute.get(SCRIPT_USES_KEY)
+    return [u for u in uses if isinstance(u, Mapping) and u.get("alias")
+            and (isinstance(u.get(COPY_TREE), Mapping) or isinstance(u.get(COPY_SOURCE), str))
+            ][:MAX_USES] if isinstance(uses, list) else []
+
+
+#: (2026-12-29) what a pin of a program carries beside its address: a formula's tree, or a PROGRAM's source text
+# with the settings it is saved with (``settings``, what its own run is handed at its defaults)
+COPY_TREE, COPY_SOURCE, COPY_SETTINGS = "tree", "source", "settings"
+_COPY_KEYS = (COPY_TREE, COPY_SOURCE, COPY_SETTINGS)
+MAX_COPY_SETTINGS = 64
+MAX_SETTING_TEXT = 400
+#: the stored plot styles of a program's output that is a number on each bar (`scriptDrawings.js::plotsFromScriptMeta`:
+#: line and value, histogram, area, step). A dotted line is stored as ``markers`` WITHOUT a ``marker`` glyph.
+_NUMBER_STYLES = ("line", "histogram", "area", "stepline")
+PROGRAM_NEEDS_OWN_BARS = ("a program uses a saved indicator that is computed from the chart's own bars. Read that in the "
+                          "program itself (its symbols, timeframes or data list) and do the rest of the maths there")
+
+
+def number_outputs(definition: Mapping[str, Any]) -> List[str]:
+    """The outputs of a PROGRAM that hold a number on each bar, in its own order. A key with ``__`` is a colour, an
+    edge or an OHLC column of another output; a marker, a fill, candles or a table is not a number to read."""
+    keys: List[str] = []
+    for p in (definition.get("plots") or []) if isinstance(definition, Mapping) else []:
+        if not isinstance(p, Mapping) or not p.get("key") or "__" in str(p["key"]):
+            continue
+        style = p.get("style")
+        if style in _NUMBER_STYLES or (style == "markers" and "marker" not in p):
+            keys.append(str(p["key"]))
+    return keys
+
+
+def program_copy_hash(source: str, output: str, settings: Mapping[str, Any]) -> str:
+    """What a copy of a PROGRAM computes: its source, its settings AND the output read from it (two outputs of one
+    source are two different columns, so two different hashes)."""
+    import hashlib
+    import json
+    from api.services import script_definitions
+    said = json.dumps([output, source, dict(settings or {})], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return script_definitions.HASH_PREFIX + hashlib.sha256(said.encode("utf-8")).hexdigest()
+
+
+def _settings_ok(settings: Any) -> bool:
+    if not isinstance(settings, Mapping) or len(settings) > MAX_COPY_SETTINGS:
+        return False
+    for k, v in settings.items():
+        if not isinstance(k, str) or not k or len(k) > MAX_ALIAS:
+            return False
+        if isinstance(v, bool) or (isinstance(v, str) and len(v) <= MAX_SETTING_TEXT):
+            continue
+        if not isinstance(v, (int, float)) or not math.isfinite(v):
+            return False
+    return True
+
+
+def program_source(row: Mapping[str, Any], output: Optional[str]) -> tuple:
+    """``(output, source, settings)`` of a saved PROGRAM another program may use. RAISES ``UseRefused``, in a sentence.
+
+    ``settings``: what the program's own run is handed at the settings it is saved with
+    (`alert_user_series.script_inputs_for`, the one reader), so the copy computes the saved indicator, as a formula's
+    copy binds its settings at their defaults.
+
+    v1: the program stands on the chart's own bars (the chart fetches a program's other reads from the declaration of
+    the program it draws, which a copy is not part of) and uses no saved indicator itself."""
+    definition = row.get("definition") or {}
+    name = _name_of(row)
+    compute = definition.get("compute") or {}
+    source = compute.get("source")
+    if not isinstance(source, str) or not source.strip():
+        raise UseRefused(f"{name} holds no program text")
+    reads = [f"{what} ({', '.join(str(v) for v in held)})"
+             for what, held in (("other symbols", compute.get("symbols")), ("other timeframes", compute.get("timeframes")),
+                                ("UCT data", compute.get("data"))) if isinstance(held, list) and held]
+    if any(isinstance(i, Mapping) and i.get("scriptRead") for i in definition.get("inputs") or []):
+        reads.append("a symbol or timeframe setting")
+    if reads:
+        raise UseRefused(f"{name} reads {' and '.join(reads)}; {PROGRAM_NEEDS_OWN_BARS}")
+    nested = [str(u.get("name") or u.get("alias")) for u in script_uses_of(definition)]
+    if nested or compute.get(SCRIPT_USES_KEY):
+        raise UseRefused(f"{name} itself uses saved indicators ({', '.join(nested) or 'its uses list'}); use those in "
+                         "this program directly")
+    from api.services import alert_user_series as aus
+    settings = aus.script_inputs_for(definition, None)
+    if not _settings_ok(settings):
+        raise UseRefused(f"{name} has a setting a copy cannot hold (more than {MAX_COPY_SETTINGS} settings, or a text "
+                         f"longer than {MAX_SETTING_TEXT} characters)")
+    numbers = number_outputs(definition)
+    if output is None:
+        if not numbers:
+            raise UseRefused(f"{name} has no output that is a number on each bar (a line, step, area, histogram or "
+                             "value), so there is nothing in it for another program to read")
+        return numbers[0], source, settings
+    if output not in numbers:
+        every = [str(p.get("key")) for p in definition.get("plots") or [] if isinstance(p, Mapping) and p.get("key")]
+        said = "is not a number on each bar" if output in every else "is not one of its outputs"
+        raise UseRefused(f"{name}'s {output!r} {said} (its number outputs: {', '.join(numbers) or 'none'})")
+    return output, source, settings
+
+
+def copy_for_script(row: Mapping[str, Any], output: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-29) THE PINNED COPY A PROGRAM TAKES OF ONE SAVED INDICATOR: the pin (``def_id, version, output,
+    tree_hash, name``) with a formula's ``tree`` or a program's ``source``. The ONE place a copy is made for a
+    program (the check, the state of a pin and its update all ask here). RAISES ``UseRefused``."""
+    from api.services import definition_recheck as dr
+    kind = dr.lane_kind(row.get("definition") or {})
+    if kind == "script":
+        out_key, source, settings = program_source(row, output)
+        return {"def_id": str(row.get("def_id")), "version": int(row.get("version")), "output": out_key,
+                "tree_hash": program_copy_hash(source, out_key, settings), "name": _name_of(row),
+                COPY_SOURCE: source, COPY_SETTINGS: settings}
+    if kind != "ast":
+        raise UseRefused(f"{_name_of(row)} is a pasted Pine script; a program can use a formula indicator or a "
+                         "JavaScript indicator")
+    out_key = str(output if output else _primary_output(row))
+    tree = source_tree(row, out_key)
+    beyond = beyond_bars(tree)
+    if beyond:
+        raise UseRefused(f"{_name_of(row)} reads {beyond}; {PROGRAM_NEEDS_OWN_BARS}")
+    return {**pin_of(row, out_key, tree), COPY_TREE: tree}
+
+
+def _primary_output(row: Mapping[str, Any]) -> Optional[str]:
+    plots = [p for p in (row.get("definition") or {}).get("plots") or [] if isinstance(p, Mapping) and p.get("key")]
+    for p in plots:
+        if p.get("role") == "primary":
+            return str(p["key"])
+    return str(plots[0]["key"]) if plots else None
+
+
+def _names_like(rows: List[Mapping[str, Any]], limit: int = 6) -> str:
+    names = sorted({_name_of(r) for r in rows if _usable(r)}, key=str.casefold)
+    if not names:
+        return "you have no saved formula or JavaScript indicator yet"
+    more = f" and {len(names) - limit} more" if len(names) > limit else ""
+    return "your saved indicators: " + ", ".join(names[:limit]) + more
+
+
+def _usable(row: Mapping[str, Any]) -> bool:
+    from api.services import definition_recheck as dr
+    try:
+        return dr.lane_kind(row.get("definition") or {}) in ("ast", "script")
+    except Exception:  # noqa: BLE001 - a row the lane reader cannot read is not offered
+        return False
+
+
+#: the node types of a tree computed from the chart's own bars alone (`closedTable.json::_canonical`: the other types
+#: read another symbol, another timeframe or a symbol's text)
+_OWN_BAR_NODES = ("num", "series", "op", "call", "offset")
+_BEYOND_WORDS = {"sym": "another symbol or a UCT data series", "tf": "a higher timeframe", "tf_live": "a higher timeframe",
+                 "ltf": "a lower timeframe", "tf_merge": "a higher timeframe"}
+
+
+def beyond_bars(tree: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-29) What a tree reads BEYOND THE CHART'S OWN BARS, in the member's words, or None.
+
+    A program computes a used indicator on the bars its chart draws, as one more of its reads. The chart fetches a
+    program's other symbols and timeframes from the program's OWN declaration (``symbols`` / ``timeframes`` / ``data``,
+    `scriptReads.js`), which a copied tree is not part of, so a copy that reads beyond the bars would be computed on
+    the server and wait on the chart for bars nobody fetched. Such a source is refused when the program is checked, by
+    what it reads. Own bars: the price fields and the bar's own calendar (`closedTable.json` ``series`` / ``clock``),
+    numbers, operators, functions and offsets. Iterative: a persisted tree is never walked by recursion."""
+    from api.services import ast_lint
+    own = set(ast_lint.TABLE.get("series") or {}) | set(ast_lint.TABLE.get("clock") or {})
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+            continue
+        if not isinstance(node, Mapping):
+            continue
+        kind = node.get("type")
+        if kind not in _OWN_BAR_NODES:
+            if kind == "sym" and isinstance(node.get("value"), str):
+                return f"{node['value']}, {_BEYOND_WORDS['sym']}"
+            return _BEYOND_WORDS.get(str(kind), "something beyond the chart's own bars")
+        if kind == "series" and node.get("name") not in own:
+            return f"{node.get('name')}, which is not one of the chart's own bar fields"
+        stack.extend(v for v in node.values() if isinstance(v, (list, Mapping)))
+    return None
+
+
+def resolve_for_script(user_id: Any, asked: Any, *, rows: Optional[List[Mapping[str, Any]]] = None) -> dict:
+    """⭐⭐ (2026-12-29) THE SAVED INDICATORS A PROGRAM DECLARES, AS PINNED COPIES.
+
+    ``asked``: ``[{alias, name, output?}]`` (the program's ``uses``, as its run declared them). Each ``name`` is one
+    of the member's saved indicators, by its name (case and outer spaces aside) or its id; ``output`` one of its
+    outputs, its main one when not given. ``{"uses": [pin + tree, ...], "refused": [{alias, name, sentence}]}``.
+    Nothing is saved here. A name that is not theirs, a name two of their indicators share, a source that is not a
+    formula, an output it does not have: each refused in a sentence that says what to do.
+    """
+    from api.services import user_definitions as svc
+    rows = list(rows if rows is not None else svc.list_for_user(user_id))
+    by_id = {str(r.get("def_id")): r for r in rows}
+    by_name: Dict[str, List[Mapping[str, Any]]] = {}
+    for r in rows:
+        by_name.setdefault(_name_of(r).strip().casefold(), []).append(r)
+    uses: List[dict] = []
+    refused: List[dict] = []
+    seen: set = set()
+    items = asked if isinstance(asked, list) else []
+
+    def refuse(alias: str, name: str, sentence: str) -> None:
+        refused.append({"alias": alias, "name": name, "sentence": sentence})
+
+    if len(items) > MAX_USES:
+        refuse("", "", f"a program uses at most {MAX_USES} saved indicators; this one declares {len(items)}")
+        return {"uses": [], "refused": refused}
+    for item in items:
+        if not isinstance(item, Mapping):
+            refuse("", "", "each entry of uses names one of your saved indicators")
+            continue
+        name = str(item.get("name") or "").strip()
+        alias = str(item.get("alias") or name).strip()
+        output = item.get("output")
+        if not name or not alias or len(alias) > MAX_ALIAS:
+            refuse(alias, name, f"each entry of uses names one of your saved indicators (a name of at most {MAX_ALIAS} "
+                                "characters)")
+            continue
+        if alias in seen:
+            refuse(alias, name, f"uses names {alias!r} twice; each name is read once")
+            continue
+        seen.add(alias)
+        found = [by_id[name]] if name in by_id else by_name.get(name.casefold(), [])
+        if not found:
+            refuse(alias, name, f"you have no saved indicator named {name!r} ({_names_like(rows)})")
+            continue
+        if len(found) > 1:
+            refuse(alias, name, f"{len(found)} of your saved indicators are named {name!r}; rename one so the name "
+                                "says which is meant")
+            continue
+        try:
+            taken = copy_for_script(found[0], str(output).strip() if isinstance(output, str) and output.strip() else None)
+        except UseRefused as exc:
+            refuse(alias, name, str(exc))
+            continue
+        uses.append({"alias": alias, **taken})
+    return {"uses": [] if refused else uses, "refused": refused}
+
+
+def usable_for_script(user_id: Any, *, rows: Optional[List[Mapping[str, Any]]] = None) -> List[dict]:
+    """⭐⭐ (2026-12-29) EVERY SAVED INDICATOR OF THE MEMBER, WITH WHETHER A PROGRAM CAN USE IT, for the Code tab's list.
+
+    ``[{def_id, name, version, usable, why}]``, the usable ones first, by name. ⛔ ONE AUTHORITY: each answer IS
+    `resolve_for_script`'s for that name alone, so the list can never offer an indicator the check then refuses, nor
+    withhold one it would take; ``why`` is the check's own sentence. Nothing is saved and no tree leaves here.
+    (2026-12-29) A usable one also says the ``output`` a bare name reads and every one that can be asked by name
+    (``outputs``, each the copier's own yes: `outputs_for_script`)."""
+    from api.services import user_definitions as svc
+    rows = list(rows if rows is not None else svc.list_for_user(user_id))
+    out: List[dict] = []
+    for row in rows:
+        name = _name_of(row).strip()
+        try:
+            got = resolve_for_script(user_id, [{"alias": "a", "name": name}], rows=rows)
+            why = got["refused"][0]["sentence"] if got["refused"] else None
+            usable = bool(got["uses"]) and not got["refused"]
+        except Exception:  # noqa: BLE001 - a row that cannot be read is listed as not usable, never a failed list
+            usable, why = False, f"{name} could not be read"
+        try:
+            version = int(row.get("version"))
+        except (TypeError, ValueError):
+            version = 0
+        entry = {"def_id": str(row.get("def_id")), "name": name, "version": version, "usable": usable,
+                 "why": None if usable else (why or f"{name} cannot be used inside a program")}
+        if usable:
+            entry["output"] = str(got["uses"][0]["output"])
+            entry["outputs"] = outputs_for_script(row)
+        out.append(entry)
+    out.sort(key=lambda e: (not e["usable"], e["name"].casefold(), e["def_id"]))
+    return out
+
+
+def outputs_for_script(row: Mapping[str, Any]) -> List[str]:
+    """Every output of one saved indicator a program can read by name, in the indicator's own order: the ones
+    `copy_for_script` takes (asked, never restated)."""
+    keys = [str(p["key"]) for p in (row.get("definition") or {}).get("plots") or []
+            if isinstance(p, Mapping) and p.get("key")]
+    out: List[str] = []
+    for key in keys:
+        try:
+            copy_for_script(row, key)
+        except Exception:  # noqa: BLE001 - an output the copier will not take is not offered
+            continue
+        out.append(key)
+    return out
+
+
+def check_script_uses(definition: Mapping[str, Any]) -> None:
+    """A program's ``compute.uses`` is well formed: RAISES ``ValueError`` by name (the store's check, on every save).
+
+    The copy is what the program computes, so its SHAPE and its HASH are checked here whoever sent it: a canonical
+    tree (``assert_canonical``, the check every stored formula passes) whose hash is the pin's."""
+    from api.services import user_definitions as svc
+    compute = definition.get("compute") if isinstance(definition, Mapping) else None
+    uses = compute.get(SCRIPT_USES_KEY) if isinstance(compute, Mapping) else None
+    if uses is None:
+        return
+    if not isinstance(uses, list) or len(uses) > MAX_USES:
+        raise ValueError(f"compute.uses: a list of at most {MAX_USES} saved indicators this program uses")
+    seen: set = set()
+    for u in uses:
+        if not isinstance(u, Mapping):
+            raise ValueError("compute.uses: each entry is one pinned saved indicator")
+        alias = u.get("alias")
+        if not isinstance(alias, str) or not alias.strip() or len(alias) > MAX_ALIAS or alias in seen:
+            raise ValueError(f"compute.uses: each entry has its own name (at most {MAX_ALIAS} characters)")
+        seen.add(alias)
+        if (not isinstance(u.get("def_id"), str) or not isinstance(u.get("output"), str)
+                or isinstance(u.get("version"), bool) or not isinstance(u.get("version"), int)):
+            raise ValueError(f"compute.uses: {alias!r} does not say which saved indicator, version and output it copies")
+        tree = u.get(COPY_TREE)
+        if COPY_SOURCE in u:
+            # a PROGRAM's copy: its text, within a program's own size, hashed with the output read from it
+            from api.services import script_definitions
+            text = u.get(COPY_SOURCE)
+            if tree is not None or not isinstance(text, str) or not text.strip() \
+                    or len(text) > script_definitions.MAX_SOURCE_CHARS:
+                raise ValueError(f"compute.uses: {alias!r} carries no program text a copy can hold")
+            if not _settings_ok(u.get(COPY_SETTINGS)):
+                raise ValueError(f"compute.uses: {alias!r} carries no settings a copy can hold")
+            if program_copy_hash(text, u["output"], u[COPY_SETTINGS]) != u.get("tree_hash"):
+                raise ValueError(f"compute.uses: {alias!r}'s program is not the one its pin names; check the program "
+                                 "again so its saved indicators are copied afresh")
+            continue
+        if not isinstance(tree, Mapping):
+            raise ValueError(f"compute.uses: {alias!r} carries no formula tree")
+        try:
+            held = svc.ast_hash(tree)
+        except ValueError as exc:
+            raise ValueError(f"compute.uses: {alias!r} carries a tree the engine cannot run ({exc})") from exc
+        if held != u.get("tree_hash"):
+            raise ValueError(f"compute.uses: {alias!r}'s tree is not the one its pin names; check the program again "
+                             "so its saved indicators are copied afresh")
+
+
 def uses_of(definition: Mapping[str, Any]) -> list:
+    # (2026-12-29) a program's pins are its ``compute.uses`` (told and updated as a formula's are)
+    script = script_uses_of(definition)
+    if script:
+        return [{k: v for k, v in u.items() if k not in _COPY_KEYS} for u in script if u.get("def_id")]
     meta = definition.get("meta") if isinstance(definition, Mapping) else None
     uses = meta.get(USES_KEY) if isinstance(meta, Mapping) else None
     return [u for u in uses if isinstance(u, Mapping) and u.get("def_id")][:MAX_USES] if isinstance(uses, list) \
@@ -155,6 +523,7 @@ def status_for(user_id: Any, row: Mapping[str, Any], *, load: Optional[Callable]
     from api.services import user_definitions as svc
     load = load or svc.get
     out = []
+    of_program = bool(script_uses_of(row.get("definition") or {}))
     for pin in uses_of(row.get("definition") or {}):
         name = str(pin.get("name") or pin.get("def_id"))
         entry = {"def_id": pin.get("def_id"), "name": name, "output": pin.get("output"),
@@ -174,14 +543,16 @@ def status_for(user_id: Any, row: Mapping[str, Any], *, load: Optional[Callable]
                             sentence=f"Uses {name} version {pin.get('version')}, its newest."))
             continue
         try:
-            tree = source_tree(src, str(pin.get("output")))
+            # (2026-12-29) a PROGRAM's pin is of the copy a program takes (a formula's tree or a program's source)
+            now_hash = (copy_for_script(src, str(pin.get("output")))["tree_hash"] if of_program
+                        else svc.ast_hash(source_tree(src, str(pin.get("output")))))
         except UseRefused as exc:
             out.append(dict(entry, state=STATE_SOURCE_UNUSABLE,
                             sentence=f"{name} changed (version {pin.get('version')} to {src.get('version')}) and "
                                      f"its new version cannot be used here: {exc}. This indicator goes on "
                                      f"computing version {pin.get('version')}."))
             continue
-        if svc.ast_hash(tree) == pin.get("tree_hash"):
+        if now_hash == pin.get("tree_hash"):
             out.append(dict(entry, state=STATE_SAME_MATHS,
                             sentence=f"{name} has a newer version ({src.get('version')}) with the same maths for "
                                      f"{pin.get('output')}; nothing to update."))
@@ -228,6 +599,20 @@ def update(user_id: Any, def_id: str, source_def_id: Optional[str] = None, *,
         raise UseRefused("nothing to update: every indicator this one uses is at the version it was built on, or "
                          "has the same maths")
     compute = doc.get("compute") or {}
+    if script_uses_of(doc):
+        # ⭐⭐ (2026-12-29) a program: each changed pin's copy is replaced where it is held, by its name
+        fresh = []
+        for use in compute.get(SCRIPT_USES_KEY) or []:
+            pin = {k: v for k, v in use.items() if k not in _COPY_KEYS} if isinstance(use, Mapping) else None
+            if pin not in todo:
+                fresh.append(use)
+                continue
+            src = load(user_id, str(use["def_id"]))
+            fresh.append({"alias": use["alias"], **copy_for_script(src, str(use["output"]))})
+        compute[SCRIPT_USES_KEY] = fresh
+        doc["compute"] = compute
+        save(user_id, def_id, doc, expected_version=row.get("version"))
+        return load(user_id, def_id)
     if svc.declares_v2(compute):
         raise UseRefused("this indicator now has several outputs, so its formula text and its trees cannot be "
                          "updated together here; nothing was changed")

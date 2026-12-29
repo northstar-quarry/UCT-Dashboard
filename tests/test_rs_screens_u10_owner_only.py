@@ -303,6 +303,12 @@ def test_an_admin_under_admin_is_served_exactly_what_everyone_is_served_under_on
     assert _differing(served("admin", MEMBER), on) == list(GATED)
 
 
+def _new_keys(starters):
+    """Which lists carry a key that came with the RS screens. One outside them does: Strongest groups today (2026-12-28) has words of
+    its own for a day without such a group."""
+    return [(s["id"], k) for s in starters for k in ("controls", "row", "empty", "hidden") if k in s]
+
+
 def test_what_the_owner_sees_is_the_five_and_what_a_member_sees_is_todays_nine(served):
     """The two equalities above compare whole payloads; this names what is in them."""
     owner, member = served("admin", ADMIN), served("admin", MEMBER)
@@ -313,8 +319,7 @@ def test_what_the_owner_sees_is_the_five_and_what_a_member_sees_is_todays_nine(s
     assert rs_ids(owner, False) == list(FIVE)
     assert len(rs_ids(owner, True)) == 6
     assert rs_ids(member, False) == list(TODAY_RS) and rs_ids(member, True) == []
-    for s in json.loads(member[ROUTES[0]])["starters"]:
-        assert not ({"controls", "row", "empty", "hidden"} & set(s)), s["id"]
+    assert _new_keys(json.loads(member[ROUTES[0]])["starters"]) == [("starter_strongest_groups", "empty")]
 
     def meta(body):
         doc = json.loads(body[ROUTES[1]])
@@ -403,7 +408,7 @@ def test_the_real_build_under_admin_fills_what_on_fills_and_a_member_is_offered_
         starters = member.get("/api/screener/saved-screens").json()["starters"]
         ids = [s["id"] for s in starters]
         assert [i for i in ids if i.startswith("starter_rs_")] == list(TODAY_RS)
-        assert not [s["id"] for s in starters if {"controls", "row", "empty", "hidden"} & set(s)]
+        assert _new_keys(starters) == [("starter_strongest_groups", "empty")]
         meta = member.get("/api/screener/meta").json()
         assert not ({f["key"] for f in meta["filters"]} & set(e2e.RS_COLUMNS))
         assert not ({v["key"] for v in meta["views"]} & set(F.RS_SCREENS_VIEWS))

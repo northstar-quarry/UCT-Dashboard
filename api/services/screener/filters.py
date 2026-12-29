@@ -1255,9 +1255,10 @@ FILTERS = dict([
     # month beside the returns, ERX's drift beside the last report's move, FCTX's loadings and
     # STAT's up / down capture in their own family (`row_columns.FACTOR_CATEGORY`).
     # NOT DUPLICATES, checked: `ipo_date` / `ipo_age_days` are the listing and its age, not the
-    # lockup; `last_report_move_pct` is the wire's peak move on the report, not the 5 sessions
-    # after it; `beta` is the vendor's single-factor slope, not FCTX's multi-factor loading, and no
-    # column held capture or seasonality. Bare (E-8), `_agent_omit`: the Agent's field list has no
+    # lockup; `last_report_move_pct` is the size of the wire's peak move on the report, with no
+    # direction, not ERX's signed reaction (2026-12-29) and not the 5 sessions after it; `beta` is
+    # the vendor's single-factor slope, not FCTX's multi-factor loading, and no column held capture
+    # or seasonality. Bare (E-8), `_agent_omit`: the Agent's field list has no
     # room (the budget). ──
     _agent_omit(_open_range("days_to_lockup", "Days to Lockup Expiry (Estimated)", "events",
                             "days_to_lockup")),
@@ -1267,6 +1268,8 @@ FILTERS = dict([
                             "seas_month_up_pct", unit="%")),
     _agent_omit(_open_range("seas_month_years", "Seasonality, Years Counted This Month", "performance",
                             "seas_month_years")),
+    _agent_omit(_open_range("report_reaction_pct", "Reaction to Last Report", "events",
+                            "report_reaction_pct", unit="%")),
     _agent_omit(_open_range("post_earn_drift_5d", "Drift 5 Days After Last Report", "events",
                             "post_earn_drift_5d", unit="%")),
     _agent_omit(_open_range("factor_mkt", "Factor Loading, Market", "factors_capture", "factor_mkt")),
@@ -1471,8 +1474,8 @@ VIEWS = {
     "events": {"label": "Events & Analysts", "columns": [
         "ticker", "company", "next_earnings_date", "days_to_earnings",
         "earnings_session", "implied_move_pct", "last_report_move_pct",
-        # ERX's drift after the last report and IPO LOCKUP's estimate (2026-11-24)
-        "post_earn_drift_5d",
+        # ERX's reaction to the last report and drift after it, and IPO LOCKUP's estimate (2026-11-24)
+        "report_reaction_pct", "post_earn_drift_5d",
         "next_ex_div_date", "days_to_ex_div", "days_to_lockup",
         "earnings_setup_grade", "analyst_consensus", "pt_upside_pct",
         "upgrades_30d", "downgrades_30d",
@@ -1593,7 +1596,8 @@ VIEWS = {
     "beats_insiders_funds": {"label": "Beats, Insiders & Funds", "columns": [
         "ticker", "company", "price", "chg_pct_1d", "next_earnings_date", "eps_surprise_last",
         "eps_beat_streak", "sales_surprise_last", "sales_beat_streak", "eps_growth_next_q",
-        "sales_growth_next_q", "guide_eps_vs_est", "last_report_move_pct", "post_earn_drift_5d", "insider_buys_30d",
+        "sales_growth_next_q", "guide_eps_vs_est", "last_report_move_pct", "report_reaction_pct",
+        "post_earn_drift_5d", "insider_buys_30d",
         "insider_buy_value_30d", "fund_net_adds"]},
     # FACTORS & CAPTURE (2026-11-24): FCTX's loadings and R-squared and STAT's up / down capture,
     # beside the vendor's beta the Screener already carries (one slope against the market).
@@ -1656,6 +1660,19 @@ CATEGORIES = [
 ]
 
 
+def worked_out() -> dict:
+    """The rules whose number is no column of the snapshot: how many ready-made lists a stock is on (`on_lists`), and how its
+    group moves today (`its_group`)."""
+    from api.services.screener import its_group, on_lists  # noqa: PLC0415 - lazy: they read the lists, which read this module
+    return {on_lists.KEY: on_lists.FIELD, **its_group.FIELDS}
+
+
+def field(key):
+    """What a rule is called, whether its number is a column of the snapshot (`FILTERS`) or worked out from the rows as they are
+    now. None for anything else."""
+    return FILTERS.get(key) or worked_out().get(key)
+
+
 def column_for(key):
     f = FILTERS.get(key)
     return f["column"] if f else None
@@ -1691,9 +1708,9 @@ def wording(spec) -> list[dict]:
     rules = spec.get("filters") if isinstance(spec.get("filters"), list) else []
     named = [f.get(k) for f in rules if isinstance(f, dict) for k in ("key", "other")]
     named.append(spec["sort"].get("key") if isinstance(spec.get("sort"), dict) else None)
-    keys = [k for k in dict.fromkeys(k for k in named if isinstance(k, str)) if k in FILTERS]
+    keys = [k for k in dict.fromkeys(k for k in named if isinstance(k, str)) if field(k)]
     dark = rs_dark_keys() if keys else frozenset()
-    return [{"key": k, **{part: FILTERS[k][part] for part in ("label", "type", "unit", "presets")}} for k in keys if k not in dark]
+    return [{"key": k, **{part: field(k)[part] for part in ("label", "type", "unit", "presets")}} for k in keys if k not in dark]
 
 
 #: Enum filters whose column is a DELIMITER-WRAPPED token list (`,hammer,bullish-engulfing,`), so `in` / `not_in` cannot be a
@@ -1790,7 +1807,7 @@ def comparable_keys():
 
 
 def is_valid_op(key, op):
-    f = FILTERS.get(key)
+    f = field(key)
     if not f:
         return False
     return op in _VALID_OPS.get(f["type"], set())
@@ -2447,6 +2464,7 @@ def meta(user_id=None, user=None) -> dict:
     picker_hidden = picker_hidden_keys()
     out_filters = [{**f, "picker_hidden": True} if f["key"] in picker_hidden else f
                    for f in out_filters]
+    out_filters += [dict(f) for f in worked_out().values()]
     categories = CATEGORIES
     if not any(f.get("category") == "relative_strength" for f in out_filters):
         categories = [c for c in CATEGORIES if c["key"] != "relative_strength"]

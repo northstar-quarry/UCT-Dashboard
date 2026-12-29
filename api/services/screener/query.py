@@ -13,15 +13,19 @@ than recomputing any of its gates.
 import contextlib
 import copy
 import datetime as _dt
+import json
 import threading
 import time
 from zoneinfo import ZoneInfo
 
-from . import contention_trace_temp, filters, pattern_join, ranking, scan_store, shared_state, snapshot_db
+from . import contention_trace_temp, filters, its_group, on_lists, pattern_join, ranking, scan_store, shared_state, snapshot_db
 from . import premarket as _pm_mod
 
 _ET = ZoneInfo("America/New_York")
-_SORTABLE = set(snapshot_db.COLUMNS)
+#: What is worked out from the rows as they are now and stored nowhere: the columns of it a row can show, and who answers a rule.
+_WORKED_OUT = frozenset({on_lists.KEY}) | its_group.COLUMNS
+_RULES_WORKED_OUT = {on_lists.KEY: on_lists, **dict.fromkeys(its_group.FIELDS, its_group)}
+_SORTABLE = set(snapshot_db.COLUMNS) | _WORKED_OUT
 _MAX_PAGE = 500
 _SCAN_KEY = "scan"
 _LIST_KEY = "list"
@@ -124,7 +128,7 @@ class _Overlay:
     case and renders the pre-overlay SQL exactly.
     """
     __slots__ = ("on", "columns", "table", "predicate", "live_params", "reason",
-                 "pm_on", "pm_columns", "pm_params", "own_pivot")
+                 "pm_on", "pm_columns", "pm_params", "own_pivot", "lists", "groups")
 
     def __init__(self, on=False, columns=frozenset(), table=None,
                  predicate=None, join_params=(), reason=None,
@@ -149,6 +153,20 @@ class _Overlay:
         #: The one pattern this screen asks for, when it has a buy point: {"key", "sql"} (`_own_pivot`). The two buy
         #: point columns then answer for THAT pattern, in the list, the sort and the filters alike.
         self.own_pivot = None
+        #: How many ready-made lists each stock is on (`on_lists.counts_json`), for a statement that reads that number.
+        self.lists = None
+        #: How each stock's group moves today (`its_group.joined`), for a statement that reads that.
+        self.groups = None
+
+    def with_worked_out(self, conn, asked):
+        """This overlay for a statement that shows or goes by the columns `asked`, with the numbers no table holds joined in when
+        one of them is such a number. A copy, as `with_own_pivot`."""
+        ov = copy.copy(self)
+        if on_lists.KEY in asked:
+            ov.lists = on_lists.counts_json(conn, self)
+        if its_group.COLUMNS & set(asked):
+            ov.groups = its_group.joined(conn, self)
+        return ov
 
     def with_own_pivot(self, own):
         """This overlay for a screen of one pattern. A copy: one overlay serves every screen of a batch."""
@@ -161,9 +179,9 @@ class _Overlay:
     @property
     def join_params(self) -> list:
         """Every join parameter in FROM-CLAUSE ORDER: the live join's first (it is
-        written first), then `pm`'s. Every call site splices this ahead of the
-        WHERE params, so the order here is the order the statement binds."""
-        return [*self.live_params, *self.pm_params]
+        written first), then `pm`'s, then the lists', then the groups'. Every call site splices this ahead
+        of the WHERE params, so the order here is the order the statement binds."""
+        return [*self.live_params, *self.pm_params, *([] if self.lists is None else [self.lists]), *(self.groups or [])]
 
     # ── the one expression builder ───────────────────────────────────────────
     def col_expr(self, col: str) -> str:
@@ -179,6 +197,10 @@ class _Overlay:
         """
         if col in self.pm_columns:
             return f'{_PM}."pm_{col}"' if self.pm_on else 'NULL'
+        if col == on_lists.KEY:
+            return 'COALESCE(ol.ol_n, 0)' if self.lists is not None else 'NULL'
+        if col in its_group.COLUMNS:
+            return its_group.col_sql(col, self._column('chg_pct_1d')) if self.groups is not None else 'NULL'
         if self.own_pivot and col in _PIVOT_COLUMNS:
             px = self.own_pivot["sql"](self._column)
             return px if col == "base_pivot_px" else f"ROUND(({self._column('price')} / {px} - 1) * 100, 2)"
@@ -217,8 +239,11 @@ class _Overlay:
                 f'{_ROWS} LEFT JOIN {self.table} {_LIVE} '
                 f'ON {_LIVE}.ticker = {_ROWS}.ticker AND {self.predicate}')
         # The pre-market join comes AFTER the live one, so its params follow the
-        # live params in `join_params`.
-        return base + _pm_from_sql() if self.pm_on else base
+        # live params in `join_params`. The lists' and the groups' come last. Their names are their own, as `pm`'s are.
+        base = base + _pm_from_sql() if self.pm_on else base
+        if self.lists is not None:
+            base += f' LEFT JOIN (SELECT CAST(key AS TEXT) AS ol_ticker, value AS ol_n FROM json_each(?)) ol ON ol.ol_ticker = {_ROWS}.ticker'
+        return base if self.groups is None else base + its_group.join_sql(self._column)
 
     def extra_select(self) -> list:
         """The per-row provenance the disclosure reads: `live_row` (the 0/1 the
@@ -344,6 +369,11 @@ def _known_columns(conn=None) -> frozenset:
     # still a REAL check: it catches a filter key whose registered column was
     # never declared at all, just not a pod-specific ALTER lag.
     return frozenset(snapshot_db.COLUMNS)
+
+
+def _readable_columns(conn) -> frozenset:
+    """What a row can show and be sorted by: the table's own columns, and the numbers no table holds."""
+    return _known_columns(conn) | _WORKED_OUT
 
 
 def _member_label(name: str) -> str:
@@ -929,6 +959,21 @@ def _own_handles(f, named) -> dict:
     return out
 
 
+def _worked_out_clauses(f, clauses, params, overlay, conn):
+    """A rule about a number no table holds (how many ready-made lists a stock is on, how its group moves today), as the names of
+    the stocks that pass it."""
+    these, names = _RULES_WORKED_OUT[f["key"]].passing(conn, overlay, f)
+    clauses.append(f"{overlay.col_expr('ticker')} {'IN' if these else 'NOT IN'} (SELECT value FROM json_each(?))")
+    params.append(json.dumps(names))
+
+
+def _on_the_row(spec) -> tuple:
+    """The columns this screen shows or is sorted by. (A rule needs no number on the row.)"""
+    sort = spec.get("sort") if isinstance(spec.get("sort"), dict) else {}
+    then = sort.get("then") if isinstance(sort.get("then"), dict) else {}
+    return (*(spec.get("columns") or ()), *(spec.get("also") or ()), sort.get("key"), then.get("key"))
+
+
 def _scan_clauses(f, clauses, params, scan_joins):
     """The my_scans join: the nightly hits-store intersected with screener_rows,
     disclosed per hash.
@@ -1170,6 +1215,9 @@ def build_where(filter_specs, scan_joins=None, overlay=None, *,
             continue
         if key == _UNIVERSE_KEY:
             _universe_clauses(f, clauses, params, overlay)
+            continue
+        if key in _RULES_WORKED_OUT:
+            _worked_out_clauses(f, clauses, params, overlay, conn)
             continue
         if key in (_TICKERS_KEY, _ARITH_KEY):
             # FT-029 v2, dark: refused with a sentence while off -- never
@@ -1757,6 +1805,8 @@ _DISPLAY_COMPANIONS = {
 
 
 _IN_PART = "in_part"
+#: Columns the statement of a ranked list in another order puts it in order by. They never reach a row that is served.
+_PUT_BY = "put_by_"
 
 
 def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
@@ -1808,8 +1858,11 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     # criterion's, the sort key's, an explicit column request's) — a second
     # read from the one `build_where` takes internally via `conn`, not a
     # second AUTHORITY: both call the identical `_known_columns(conn)`.
-    known = _known_columns(conn)
+    known = _readable_columns(conn)
     overlay = overlay.with_own_pivot(_own_pivot(spec.get("filters"), known))
+    # The rows' own FROM: what a row shows, or stands in the order of, and no table holds. ⛔ No rule reads that join (a rule is the
+    # names that pass it), so the count, the date and the receipts read the FROM without it: over every stock they took 43 ms more.
+    shown = overlay.with_worked_out(conn, _on_the_row(spec))
     # ⛔ `user_id` IS A PARAMETER, NOT A SPEC FIELD. The spec is client-supplied
     # JSON; a `list` filter resolved against a user_id read out of it would let
     # any member screen any other member's watchlist. It arrives from the route's
@@ -1894,13 +1947,19 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     then = _then_sort(sort, known)
     if then is not None and then[0] == sort_key:
         then = None                 # the same column twice orders nothing further
+    if then is None and sort_key in its_group.IN_GROUPS:
+        then = ("chg_pct_1d", "DESC")
+    # A RANKED list in an order the member chose (UCT 50 by today's change): the rank says WHICH stocks are on it, the
+    # sort only how they stand. It has to say so (`in_rank`): a ranked spec may carry a sort left over from the list
+    # before it, and there the rank owns the order, as it always has.
+    in_rank = bool(rank) and sort.get("in_rank") is True
     page = max(int(spec.get("page", 1)), 1)
     page_size = min(max(int(spec.get("page_size", 50)), 1), _MAX_PAGE)
     offset = (page - 1) * page_size
 
     cols_req = spec.get("columns")
     if cols_req:
-        bad = [c for c in cols_req if c not in set(snapshot_db.COLUMNS)]
+        bad = [c for c in cols_req if c not in _SORTABLE]
         if bad:
             raise ValueError(f"unknown columns: {', '.join(sorted(bad))}")
         # ⛔ F1 — declared (passed the check above) but not yet live used to
@@ -1911,7 +1970,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         if unready:
             raise _readiness_refusal(_member_label(unready[0]))
         # Read for a widget beside the list, which can do without: one there is no such column for is left out.
-        cols_req = [*cols_req, *(c for c in spec.get("also") or [] if c in known and c in snapshot_db.COLUMNS)]
+        cols_req = [*cols_req, *(c for c in spec.get("also") or [] if c in known and c in _SORTABLE)]
         # ticker first, then the request's own order, then the sort column so
         # the client can always show why the rows are in this order. Dedupe
         # preserves first position.
@@ -1939,7 +1998,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
                     extra.append(d)
         if extra:
             select_cols = [*out_columns, *extra]
-    elif overlay.on or overlay.pm_on or overlay.own_pivot:
+    elif overlay.on or overlay.pm_on or overlay.own_pivot or shown.lists is not None or shown.groups is not None:
         # (The pre-market join adds no name `screener_rows` has, but `SELECT *`
         # would still return the nightly NULL under the column's name and the
         # served value under `pm_*`; the explicit list serves it under its own.)
@@ -1949,7 +2008,8 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # copy for every row INCLUDING the ones the serve predicate refused. The
         # list becomes explicit and every item goes through `col_expr`, which is
         # the only expression that respects the predicate.
-        select_cols = list(snapshot_db.COLUMNS)
+        select_cols = [*snapshot_db.COLUMNS, *([] if shown.lists is None else [on_lists.KEY]),
+                       *([] if shown.groups is None else sorted(its_group.COLUMNS))]
         out_columns = view["columns"]
     else:
         select_cols = None          # `SELECT *`, exactly as before the overlay
@@ -1959,7 +2019,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         select_sql = "*"
     else:
         select_sql = ", ".join(
-            [overlay.select_item(c) for c in select_cols] + overlay.extra_select())
+            [shown.select_item(c) for c in select_cols] + shown.extra_select())
 
     if rank:
         # ⛔ A CTE, because a window function cannot be used in the ORDER BY of
@@ -1967,18 +2027,25 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # screened set once, then the outer statement pages the scored rows.
         score = ranking.score_expr(rank, overlay.col_expr)
         sql = (f"SELECT * FROM (SELECT {select_sql}, {score} AS rank_score "
-               f"FROM {overlay.from_sql()}{where}) "
+               f"FROM {shown.from_sql()}{where}) "
                f"ORDER BY rank_score DESC NULLS LAST, ticker ASC "
                f"LIMIT ? OFFSET ?")
-        if only:
-            whole = (f"SELECT {select_sql}, {score} AS rank_score, ({only}) AS {_IN_PART} "
-                     f"FROM {overlay.from_sql()}{where}")
+        if only or in_rank:
+            keys = [(_sort_expr(shown, sort_key), sort_dir)] if in_rank else []
+            if in_rank and sort_key == "group_chg_1d":
+                keys.append((shown.col_expr("group_name"), "ASC"))
+            if in_rank and then:
+                keys.append((_sort_expr(shown, then[0]), then[1]))
+            whole = (f"SELECT {select_sql}, {score} AS rank_score{f', ({only}) AS {_IN_PART}' if only else ''}"
+                     f"{''.join(f', {expr} AS {_PUT_BY}{i}' for i, (expr, _) in enumerate(keys))} "
+                     f"FROM {shown.from_sql()}{where}")
             order = "ORDER BY rank_score DESC NULLS LAST, ticker ASC"
-            sql = (f"SELECT * FROM (SELECT * FROM ({whole}) {order} LIMIT ?) WHERE {_IN_PART} "
-                   f"{order} LIMIT ? OFFSET ?")
+            put = "".join(f"{_PUT_BY}{i} {way} NULLS LAST, " for i, (_, way) in enumerate(keys))
+            sql = (f"SELECT * FROM (SELECT * FROM ({whole}) {order} LIMIT ?) {f'WHERE {_IN_PART} ' if only else ''}"
+                   f"{f'ORDER BY {put}ticker ASC' if in_rank else order} LIMIT ? OFFSET ?")
         # `top_n` caps the WHOLE ranked list, so it bounds this page rather than
         # being a second LIMIT the pager would fight with.
-        elif rank["top_n"] is not None:
+        if not only and rank["top_n"] is not None:
             page_size = max(min(page_size, rank["top_n"] - offset), 0)
         if "rank_score" not in out_columns:
             out_columns = [*out_columns, "rank_score"]
@@ -1996,20 +2063,23 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
         # second key — it is unique.)
         # The second key (unit U4) sits after the first and before the ticker; with
         # none, `then_sql` is empty and this is the statement it always was.
-        then_sql = (f", {_sort_expr(overlay, then[0])} {then[1]} NULLS LAST"
+        then_sql = (f", {_sort_expr(shown, then[0])} {then[1]} NULLS LAST"
                     if then else "")
+        if sort_key == "group_chg_1d":              # two groups can move the same; a place is one group's alone
+            then_sql = f", {shown.col_expr('group_name')} ASC{then_sql}"
         tiebreak = ("" if "ticker" in (sort_key, then[0] if then else None)
                     else f", {overlay.col_expr('ticker')} ASC")
-        sql = (f"SELECT {select_sql} FROM {overlay.from_sql()}{where} "
-               f"ORDER BY {_sort_expr(overlay, sort_key)} {sort_dir} NULLS LAST"
+        sql = (f"SELECT {select_sql} FROM {shown.from_sql()}{where} "
+               f"ORDER BY {_sort_expr(shown, sort_key)} {sort_dir} NULLS LAST"
                f"{then_sql}{tiebreak} LIMIT ? OFFSET ?")
     # The join's own parameter (the in-session freshness cutoff) binds BEFORE
     # the where clause's, because the ON clause is earlier in the statement.
     describe_params = [*overlay.join_params, *where_params]
+    row_params = [*shown.join_params, *where_params]
     # Every parameter before the page's own two, and the page size that means every row of the list (-1 is SQLite's
     # "no limit"; a ranked list that keeps its top N is that N).
     top = -1 if not rank or rank["top_n"] is None else rank["top_n"]
-    head = [*only_params, *describe_params, top] if only else describe_params
+    head = [*only_params, *row_params, top] if only or in_rank else row_params
     return {
         "sql": sql,
         "params": [*head, page_size, offset],
@@ -2559,8 +2629,9 @@ def run_scan(spec, user_id=None, user=None, conn=None, overlay=None):
             # cutoff the join bound, so the clock describes exactly the values served.
             pm_block = premarket_block(conn, plan["overlay"])
     out_rows = [dict(r) for r in rows]
-    for r in out_rows:
-        r.pop(_IN_PART, None)
+    for k in [k for k in (out_rows[0] if out_rows else ()) if k == _IN_PART or k.startswith(_PUT_BY)]:
+        for r in out_rows:
+            del r[k]
     # Phase 8 Package 8G-B: additive-only, admin/pilot + PEG-only overlay.
     # No-ops (returns out_rows unchanged) unless PATTERN_CANONICAL_SCANNER_
     # PILOT_ENABLED=1 AND the caller is an admin -- see pattern_join.py's
@@ -2719,18 +2790,17 @@ def rows_for(tickers, columns, user=None) -> dict:
     if len(syms) > MAX_ROW_TICKERS:
         raise ValueError(f"a row request can name at most {MAX_ROW_TICKERS} tickers")
     cols = list(dict.fromkeys(["ticker", *[str(c) for c in (columns or [])]]))
-    declared = set(snapshot_db.COLUMNS)
-    bad = [c for c in cols if c not in declared]
+    bad = [c for c in cols if c not in _SORTABLE]
     if bad:
         raise ValueError(f"unknown columns: {', '.join(sorted(bad))}")
     with snapshot_db.connect() as conn:
-        known = _known_columns(conn)
+        known = _readable_columns(conn)
         unready = [c for c in cols if c not in known]
         if unready:
             raise _readiness_refusal(_member_label(unready[0]))
         if not syms:
             return {}
-        overlay = _overlay(conn, user)
+        overlay = _overlay(conn, user).with_worked_out(conn, cols)
         tick = overlay.col_expr("ticker")
         named = f"UPPER({tick}) IN ({','.join('?' for _ in syms)})"
         select_sql = ", ".join(overlay.select_item(c) for c in cols)

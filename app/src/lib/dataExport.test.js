@@ -37,6 +37,12 @@ describe('downloadExport', () => {
     expect(saver).toHaveBeenCalledWith('x', 'screen_2026-10-01_20261002.xlsx')
     expect(out.rows).toBe(42)
   })
+  it('a page that names the file has its name, with the ending of the format', async () => {
+    const fetcher = async () => resp(200, { headers: { 'Content-Disposition': 'attachment; filename="screen_2026-10-01_20261002.xlsx"' } })
+    const saver = vi.fn()
+    await downloadExport('/api/exports/screener', { format: 'xlsx', name: 'UCT 50 2026-12-28', fetcher, saver })
+    expect(saver).toHaveBeenCalledWith('x', 'UCT 50 2026-12-28.xlsx')
+  })
   it('a refused export downloads nothing and throws the server sentence', async () => {
     const saver = vi.fn()
     const fetcher = async () => resp(429, { json: { detail: "You've reached today's export limit (25 files)." } })

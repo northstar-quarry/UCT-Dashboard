@@ -1200,6 +1200,15 @@ function ChartPane({
       setSettingsOpen(false)
       try { return (await paneToolbarApi.current?.createCustomCopy?.({ def, inputs })) ?? { ok: false } } catch { return { ok: false } }
     },
+    // ⭐ (2026-12-29) the chart's own alert form on this saved indicator (the receipt's "Set an alert", for one saved
+    // any time ago). The window closes only when the form opened: false means it is not on this chart, and the row
+    // says so where the member is looking.
+    setAlert: (defId) => {
+      let opened = false
+      try { opened = !!paneToolbarApi.current?.openAlertsOnDefinition?.(defId) } catch { opened = false }
+      if (opened) setSettingsOpen(false)
+      return opened
+    },
   }), [])
   // User-saved custom colors, shared across every picker in the settings modal.
   const savedColors = useMemo(() => {

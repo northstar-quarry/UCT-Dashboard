@@ -17,9 +17,21 @@ export const SET_ALERT_LABEL = 'Set an alert'
  */
 export function receiptAlertTarget(receipt, chartInstances, sym) {
   const defId = receipt && receipt.insight && typeof receipt.insight.defId === 'string' ? receipt.insight.defId : null
-  if (!defId || !sym) return null
+  return alertTargetOf(defId, chartInstances, sym)
+}
+
+/**
+ * ⭐ (2026-12-29) THE SAME ANSWER FOR ANY SAVED INDICATOR, BY ITS ID: the receipt offers "Set an alert" once, at the
+ * moment of saving; the indicator's row in Your indicators asks this for one saved last month.
+ * @returns {{instanceId: string}|null} null when it is not on this chart, or the chart has no symbol
+ */
+export function alertTargetOf(defId, chartInstances, sym) {
+  if (typeof defId !== 'string' || !defId || !sym) return null
   const mine = (Array.isArray(chartInstances) ? chartInstances : [])
     .filter((i) => i && i.defId === defId && typeof i.instanceId === 'string' && i.instanceId)
-  // the newest instance of it: the one this save just added
+  // the newest instance of it: the one a save just added
   return mine.length ? { instanceId: mine[mine.length - 1].instanceId } : null
 }
+
+/** What the row says when the form has nothing to open on. */
+export const ALERT_NEEDS_CHART = 'Add it to this chart first: an alert watches the indicator as a chart draws it.'

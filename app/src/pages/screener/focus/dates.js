@@ -29,6 +29,15 @@ const shiftDay = (k, n) => {
   return t.toISOString().slice(0, 10)
 }
 
+// A day, or the last trading day before it when the market is closed on it.
+const tradingDay = k => {
+  for (let guard = 0; guard < 15 && !isTradingDay(k); guard++) k = shiftDay(k, -1)
+  return k
+}
+
+// The market day a list's numbers stand on now: today once the pre-market has begun (4 a.m. ET), else the last one.
+export const marketDay = (now = Date.now()) => tradingDay(etYmd(now - 4 * 3600_000))
+
 // ⛔ `snapshot_date` IS THE BUILD DATE, NOT THE SESSION. snapshot_builder stamps
 // date.today() at the 03:00 ET nightly build, so a Wednesday stamp describes Tuesday's close
 // (a Saturday, Sunday or Monday stamp describes Friday's). The ONE mapping from a stamp to the
@@ -38,10 +47,7 @@ export function describedSession(snapshotDate, barsAsof = null) {
   const own = isoDay(barsAsof)
   if (own) return own
   const built = isoDay(snapshotDate)
-  if (!built) return null
-  let k = shiftDay(built, -1)
-  for (let guard = 0; guard < 15 && !isTradingDay(k); guard++) k = shiftDay(k, -1)
-  return k
+  return built && tradingDay(shiftDay(built, -1))
 }
 
 // "Oct 12 close" for the session a stamp describes.

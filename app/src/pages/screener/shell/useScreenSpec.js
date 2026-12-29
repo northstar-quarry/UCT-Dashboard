@@ -15,6 +15,9 @@ export const stateOfSpec = spec => (spec && typeof spec === 'object' ? {
   columns: Array.isArray(spec.columns) && spec.columns.length ? [...spec.columns] : null, rank: spec.rank || null, logic: spec.logic || null,
 } : null)
 
+// A sort chosen on a ranked list says nothing about the next list, or once its ranking orders it again.
+const ownOrder = sort => (sort.in_rank ? { ...DEFAULT_SORT } : sort)
+
 // One working screen: its state and every edit to it, and nothing about where it is kept. The page
 // keeps it in the address bar (useScreenSpec, below); a Results widget keeps it in its own options.
 export function useSpecState(initial, { viewColumnsFor } = {}) {
@@ -22,9 +25,8 @@ export function useSpecState(initial, { viewColumnsFor } = {}) {
   const [sort, setSortState] = useState(initial?.sort ?? { ...DEFAULT_SORT })
   const [view, setViewState] = useState(initial?.view ?? DEFAULT_VIEW)
   const [columns, setColumnsState] = useState(initial?.columns ?? null)
-  // A ranked scan (weighted composite + optional top_n cap, e.g. UCT 50). Owns
-  // ordering when present — query.py ranks by it and top_n bounds the list — so
-  // an explicit column-header sort clears it (see setSort).
+  // A ranked scan (weighted composite + optional top_n cap, e.g. UCT 50). It says which
+  // stocks are on the list, and their order until the member sorts it (see setSort).
   const [rank, setRankState] = useState(initial?.rank ?? null)
   // FT-026: an optional all-of / any-of / none-of tree, ANDed server-side with
   // `filters`. Set from the server's own parser (CriteriaBox), a saved spec, or
@@ -55,10 +57,17 @@ export function useSpecState(initial, { viewColumnsFor } = {}) {
     setPage(1)
   }, [])
   const clearFilters = useCallback(() => { setFilters({}); setRankState(null); setPage(1) }, [])
-  // An explicit column-header sort takes over ordering, so it drops any active
-  // rank (e.g. leaving the UCT-50 cap) — otherwise the click would appear to do
-  // nothing because the rank still owns the order server-side.
-  const setSort = useCallback(v => { setSortState(v); setRankState(null); setPage(1) }, [])
+  // A sort on a ranked list puts the SAME stocks in another order, and says so (`in_rank`): without
+  // it the server leaves the order to the rank, whatever sort the page still held (query.py). It used
+  // to drop the rank, and one press on "% Chg" made the 50 of UCT 50 every stock that passed its
+  // floors. `null` gives the order back to the rank; a function is given the sort in use (VirtualResults).
+  const setSort = useCallback(v => {
+    setSortState(prev => {
+      const next = typeof v === 'function' ? v(prev) : v
+      return !next ? ownOrder(prev) : rank ? { ...next, in_rank: true } : next
+    })
+    setPage(1)
+  }, [rank])
   const setRank = useCallback(r => { setRankState(r || null); setPage(1) }, [])
   const setView = useCallback(k => { setViewState(k); setColumnsState(null); setPage(1) }, [])
   const setColumns = useCallback(c => { setColumnsState(c?.length ? c : null); setPage(1) }, [])
@@ -88,6 +97,7 @@ export function useSpecState(initial, { viewColumnsFor } = {}) {
     // cache, a fetched shared screen) — aliasing `sort`/`columns` into state
     // would let a later in-place edit reach back into the cached spec.
     if (s?.sort) setSortState({ ...s.sort })
+    else setSortState(ownOrder)
     setColumnsState(Array.isArray(s?.columns) && s.columns.length ? [...s.columns] : null)
     setRankState(s?.rank ? { ...s.rank } : null)
     setLogicState(s?.logic && typeof s.logic === 'object' ? s.logic : null)

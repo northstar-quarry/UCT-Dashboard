@@ -354,6 +354,11 @@ ROUTES = {
     ("POST", "/api/user-definitions/columns"): "own",
     ("POST", "/api/user-definitions/compose"): "own",
     ("POST", "/api/user-definitions/{def_id}/uses/update"): "own",
+    # 2026-12-29 (a program uses a saved indicator): copies of the formula trees of the caller's OWN saved indicators,
+    # looked up by name in the session's own namespace (`definition_uses.resolve_for_script`); nothing is saved.
+    ("POST", "/api/user-definitions/uses/resolve"): "own",
+    # 2026-12-29: the names of the caller's OWN saved indicators and whether a program can use each; no definition.
+    ("GET", "/api/user-definitions/uses/usable"): "own",
     ("POST", "/api/user-definitions/{def_id}/fork"): "own",
     ("DELETE", "/api/user-definitions/{def_id}"): "own",
     ("POST", "/api/user-definitions/{def_id}/share"): "own",
@@ -381,6 +386,9 @@ ROUTES = {
     # saved indicators (`definition_uses`, keyed by the session's id): the caller's own namespace only.
     ("POST", "/api/user-definitions/compose"): "own",
     ("POST", "/api/user-definitions/{def_id}/uses/update"): "own",
+    # 2026-12-29: the copies a program's `uses` list names, of the CALLER's own saved formula indicators.
+    ("POST", "/api/user-definitions/uses/resolve"): "own",
+    ("GET", "/api/user-definitions/uses/usable"): "own",
     # 2026-11-29 (H13): comments on bars of the caller's OWN definition id (the thread is resolved by the server from
     # the caller's own copy, `definition_bar_comments.thread_for`); each answers comments, never a definition.
     ("GET", "/api/user-definitions/{def_id}/comments"): "own",

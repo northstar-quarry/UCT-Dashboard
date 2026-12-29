@@ -354,3 +354,85 @@ def test_text_enum_reaches_the_tree_as_its_option_index():
     # an unknown text, or a number aimed at an enum, keeps the default's index
     assert _inputs_for(defn, {"kind": "WMA", "src": 0})["kind"] == 0.0
     assert _inputs_for(defn, {"kind": "WMA", "src": 0})["src"] == 1.0
+
+
+# ═══ 5. (2026-12-29) A LINE'S WIDTH IS NOT AN ALERT'S SETTING ════════════════════════════════════════════════════════
+
+def _built(tree=None, inputs=None) -> dict:
+    """What the builder stores: the plot DRAWS with the two style inputs (``$color`` / ``$lineWidth``)."""
+    d = defn(tree=tree, inputs=inputs if inputs is not None else [
+        {"key": "color", "type": "color", "default": "#c9a84c"},
+        {"key": "lineWidth", "type": "int", "default": 1, "min": 1, "max": 10},
+    ])
+    d["plots"] = [{"key": "value", "style": "line", "role": "primary", "color": "$color", "width": "$lineWidth"}]
+    return d
+
+
+def test_a_built_formula_offers_no_line_width_box_and_is_named_without_it(defs_db):
+    """It read "Gap from average(1)" with a box labelled lineWidth: the 1 was the line's width."""
+    ud.save(USER_A, DEF_ID, _built())
+    entry = next(e for e in aus.user_catalog(USER_A) if e["indicator"] == DEF_ID)
+    assert entry["plots"][0]["inputs"] == {}
+    assert entry["plots"][0]["instance_label"] == "My Line"
+    # an alert armed before this, holding the width it was offered, is named the same and still evaluates
+    assert aus.instance_label_for(USER_A, ADDRESS, {"lineWidth": 3}) == "My Line"
+    value, _ = ev._evaluate_one(_alert('{"lineWidth": 3}'), bars=BARS, mode="forming")
+    assert value == pytest.approx(sum(b["c"] for b in BARS[-5:]) / 5)
+
+
+def test_a_formula_that_READS_its_width_keeps_it_as_a_setting(defs_db):
+    """`close * lineWidth`: the plot draws with it AND the formula reads it, so it moves the number."""
+    save(USER_A, _built(tree=AST_CLOSE_TIMES_INPUT), repaint={"value": "non-repainting"})
+    assert aus.look_only_inputs(_built(tree=AST_CLOSE_TIMES_INPUT)) == frozenset({"color"})   # the width is read
+    entry = next(e for e in aus.user_catalog(USER_A) if e["indicator"] == DEF_ID)
+    assert entry["plots"][0]["inputs"] == {"lineWidth": 1.0}
+    assert entry["plots"][0]["instance_label"] == "My Line(1)"
+    assert aus.instance_label_for(USER_A, ADDRESS, {"lineWidth": 3}) == "My Line(3)"
+
+
+def test_a_calculation_setting_beside_the_width_is_the_one_kept(defs_db):
+    tree = {"type": "call", "name": "sma", "args": [{"type": "series", "name": "close"},
+                                                    {"type": "series", "name": "length"}]}
+    built = _built(tree=tree, inputs=[
+        {"key": "length", "type": "int", "default": 5},
+        {"key": "color", "type": "color", "default": "#c9a84c"},
+        {"key": "lineWidth", "type": "int", "default": 2}])
+    assert aus.look_only_inputs(built) == frozenset({"color", "lineWidth"})
+    assert aus.alert_settings_for(built) == {"length": 5.0}
+    assert aus.alert_settings_for(built, {"length": 9, "lineWidth": 4}) == {"length": 9.0}
+    assert aus._inputs_for(built, None) == {"length": 5.0, "lineWidth": 2.0}   # the evaluation's own map is whole
+    assert aus._instance_label(built, DEF_ID, {"length": 9}) == "My Line(9)"
+
+
+def test_only_a_formula_is_asked_and_only_a_plots_own_reference_counts():
+    """Either half alone keeps the setting; a program and a pasted script keep every setting."""
+    undrawn = defn()                                        # declares lineWidth, no plot draws with it
+    assert aus.look_only_inputs(undrawn) == frozenset()
+    assert aus.alert_settings_for(undrawn) == {"lineWidth": 1.0}
+    for kind in ("script", "runtime"):
+        other = _built()
+        other["compute"] = {"kind": kind, "source": "x"}
+        assert aus.look_only_inputs(other) == frozenset(), kind
+    nested = _built()
+    nested["plots"][0] = {"key": "value", "style": "line", "levels": [{"color": "$color"}], "width": 2}
+    assert aus.look_only_inputs(nested) == frozenset({"color"})
+
+
+def test_the_catalog_serves_each_shown_settings_own_label(defs_db):
+    """The form printed the stored key ("length"); the settings panel of the same indicator says "Length"."""
+    tree = {"type": "op", "name": "*", "args": [{"type": "series", "name": "close"},     # a setting is a scalar
+                                                {"type": "series", "name": "length"}]}
+    built = _built(tree=tree, inputs=[
+        {"key": "length", "label": "  Length ", "type": "int", "default": 5},
+        {"key": "bare", "type": "int", "default": 2},
+        {"key": "color", "label": "Color", "type": "color", "default": "#c9a84c"},
+        {"key": "lineWidth", "label": "Line width", "type": "int", "default": 2}])
+    assert aus.alert_setting_labels(built) == {"length": "Length"}      # no entry for a look, or for no label
+    save(USER_A, built, repaint={"value": "non-repainting"})
+    plot = next(e for e in aus.user_catalog(USER_A) if e["indicator"] == DEF_ID)["plots"][0]
+    assert plot["inputs"] == {"length": 5.0, "bare": 2.0}
+    assert plot["input_labels"] == {"length": "Length"}
+    # CONTROL: an indicator with no labelled setting carries no such field at all
+    ud.save(USER_A, "u_00aabbccdd11", _built() | {"id": "u_00aabbccdd11"})
+    bare = next(e for e in aus.user_catalog(USER_A) if e["indicator"] == "u_00aabbccdd11")["plots"][0]
+    assert "input_labels" not in bare

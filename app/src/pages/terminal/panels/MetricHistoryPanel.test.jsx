@@ -109,6 +109,16 @@ describe('the picture and the numbers', () => {
     expect(words).toContain('1,040 companies in Semiconductors today')
     expect(words).not.toContain('a week')
   })
+  it('says why a stock has no value on some days, with a picture and without one', async () => {
+    const why = 'ZZA reports in another currency, so this metric is only held since Jan 4, 2030.'
+    routes[`${RS}&group=industry`] = body({ notes: [why], group: { kind: 'industry', name: 'Chips', companies: 12, values: [40, 41, 42, 43] } })
+    show({ group: 'industry' })
+    expect((await screen.findByTestId('terminal-metr-words')).textContent.trim()).toMatch(new RegExp(`12 companies in Chips today\\. ${why}$`))
+    cleanup()
+    routes[RS] = body({ notes: [why], series: [{ symbol: 'ZZA', values: [null, null, null, null] }] })
+    show()
+    expect((await screen.findByTestId('terminal-metr-empty')).textContent).toMatch(new RegExp(`Jan 3, 2006\\. ${why}$`))
+  })
   it('a group with no median, and a stock with no values, are both said', async () => {
     routes['/api/screener/history/rs_rank?symbols=ZZA%2CZZB&span=5Y&group=sector'] = body({ series: [{ symbol: 'ZZA', values: [1, 2, 3, 4] }, { symbol: 'ZZB', values: [null, null, null, null] }],
       group: { kind: 'sector', name: null, companies: 0, values: null } })

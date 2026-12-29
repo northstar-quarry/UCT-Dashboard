@@ -24,7 +24,7 @@
    "id": "LS-3",
    "mutant": "the look ignores what the chart computes with",
    "file": "app/src/components/chart/builder/inspect/jsInspection.js",
-   "from": "    const fed = run ? chartSupply(Q, source, run, maxBars, ticker) : null",
+   "from": "    const fed = run ? chartSupply(Q, source, run, maxBars, ticker, await copiesOf(Q, source, run.bars, ticker)) : null",
    "to": "    const fed = null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/jsInspection.supply.test.js",
    "expectRed": "THE CASE"

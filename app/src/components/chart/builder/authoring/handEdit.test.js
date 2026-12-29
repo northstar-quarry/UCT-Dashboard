@@ -2,8 +2,9 @@
 //
 // A JavaScript indicator changed by hand, in the REAL sandbox (no stub): what is looked at while typing, what Apply
 // leaves in the conversation, and what a program that does not run is told.
-import { describe, expect, it } from 'vitest'
-import { HAND_EDIT_SAID, QUICK_BARS, applyHandEdit, carrierOf, declarationNotes, declaredDataOf, quickCheckJs, readError } from './handEdit'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HAND_EDIT_SAID, QUICK_BARS, applyHandEdit, carrierOf, declarationNotes, declaredDataOf, quickCheckJs, readError, sameCopies, usedNote } from './handEdit'
+import { forgetResolvedUses } from './usedIndicators.js'
 import { RUNS_EDITED, checkJs, definitionFromScript } from './jsScriptAnswer'
 import { currentScriptOf, scriptUndoEntry } from './workingScript'
 
@@ -227,5 +228,71 @@ describe('a data read the vocabulary does not hold', () => {
   it('the full check says it too (the one the assistant\'s programs go through)', async () => {
     const check = await checkJs(reading('NOPE:THING'), CHART)
     expect(check).toEqual({ ok: false, error: expect.stringContaining('script:data-unknown: `NOPE:THING` is not a UCT data read.') })
+  })
+})
+
+
+// (2026-12-29) a program that uses a saved indicator: the copies the check resolved are stored, said, and refreshed
+describe('a program that uses a saved indicator', () => {
+  const TREE = { type: 'call', name: 'sma', args: [{ type: 'series', name: 'close' }, { type: 'num', value: 3 }] }
+  const pin = (version, hash) => ({ alias: 'avg', def_id: 'u_0123456789ab', version, output: 'value', name: 'Slow average', tree_hash: hash, tree: TREE })
+  const USING = `indicator({
+  name: 'Above my average', pane: 'own', uses: { avg: 'Slow average' },
+  outputs: { gap: { type: 'line' } },
+  compute(bar) { const a = bar.use('avg'); return { gap: a === null ? null : bar.close - a } },
+})`
+  const serve = (...answers) => {
+    const f = vi.fn(async () => ({ ok: true, status: 200, json: async () => answers[Math.min(f.mock.calls.length, answers.length) - 1] }))
+    vi.stubGlobal('fetch', f)
+    return f
+  }
+  afterEach(() => { vi.unstubAllGlobals(); forgetResolvedUses() })
+
+  it('Apply stores the copies in the definition and says which version was copied', async () => {
+    serve({ uses: [pin(3, 'sha256:a')], refused: [] })
+    const done = await applyHandEdit(USING, { chart: CHART, prior: PRIOR })
+    expect(done.ok).toBe(true)
+    expect(done.definition.compute.uses).toEqual([pin(3, 'sha256:a')])
+    expect(done.notes).toEqual([usedNote(pin(3, 'sha256:a'))])
+    expect(done.notes[0]).toBe('Uses “Slow average” as it is now (version 3). A later change to it does not change this indicator; press Apply again to copy its newest version.')
+  })
+
+  it('the look while typing says it too, and a name that cannot be used is the error', async () => {
+    serve({ uses: [pin(3, 'sha256:a')], refused: [] })
+    expect((await quickCheckJs(USING, CHART)).notes).toEqual([usedNote(pin(3, 'sha256:a'))])
+    forgetResolvedUses()
+    serve({ uses: [], refused: [{ alias: 'avg', name: 'Slow average', sentence: "you have no saved indicator named 'Slow average' (you have no saved formula indicator yet)" }] })
+    const refused = await applyHandEdit(USING, { chart: CHART, prior: PRIOR })
+    expect(refused).toEqual({ ok: false, error: "script:uses: you have no saved indicator named 'Slow average' (you have no saved formula indicator yet)" })
+    expect(readError(refused.error).message).toBe("you have no saved indicator named 'Slow average' (you have no saved formula indicator yet)")
+  })
+
+  it('⭐ the same code applied again is a change when the saved indicator has moved on, and none when it has not', async () => {
+    serve({ uses: [pin(3, 'sha256:a')], refused: [] })
+    const first = await applyHandEdit(USING, { chart: CHART, prior: PRIOR })
+    const prior = { lane: 'js', source: USING, name: 'Above my average' }
+    forgetResolvedUses()
+    serve({ uses: [pin(3, 'sha256:a')], refused: [] })
+    expect(await applyHandEdit(USING, { chart: CHART, prior, priorDefinition: first.definition })).toEqual({ ok: true, changed: false })
+    forgetResolvedUses()
+    serve({ uses: [pin(4, 'sha256:b')], refused: [] })                       // the member edited Slow average's maths
+    const again = await applyHandEdit(USING, { chart: CHART, prior, priorDefinition: first.definition })
+    expect(again.changed).toBe(true)
+    expect(again.definition.compute.uses[0]).toMatchObject({ version: 4, tree_hash: 'sha256:b' })
+  })
+
+  it('CONTROL: the same code with no uses asks nothing and changes nothing', async () => {
+    const f = serve({ uses: [], refused: [] })
+    expect(await applyHandEdit(PRIOR.source, { chart: CHART, prior: PRIOR })).toEqual({ ok: true, changed: false })
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('sameCopies compares by name and maths, never by version or label', () => {
+    const def = { compute: { kind: 'script', uses: [pin(3, 'sha256:a')] } }
+    expect(sameCopies([pin(9, 'sha256:a')], def)).toBe(true)
+    expect(sameCopies([pin(3, 'sha256:b')], def)).toBe(false)
+    expect(sameCopies([], def)).toBe(false)
+    expect(sameCopies(undefined, { compute: { kind: 'script' } })).toBe(true)
+    expect(sameCopies([{ ...pin(3, 'sha256:a'), alias: 'other' }], def)).toBe(false)
   })
 })

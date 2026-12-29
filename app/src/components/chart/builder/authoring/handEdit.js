@@ -19,6 +19,7 @@ import { cornerMetaOf, rememberCorner } from './tablePlace'
 import { RUNS_EDITED, checkJs, definitionFromScript, storedInputOf } from './jsScriptAnswer'
 import { OUTPUT_TYPES, SETTING_TYPES } from './scriptTypes'
 import { SCRIPT_LANES, scriptOfEntry } from './workingScript'
+import { scriptUsesOf } from '../../engine/jsLane/scriptUses.js'
 
 /** How many of the chart's newest bars the look-while-typing runs over. Apply runs all of them. */
 export const QUICK_BARS = 400
@@ -28,6 +29,7 @@ export const HAND_EDIT_SAID = 'Your edit is applied.'
 export const NOTHING_CHANGED = 'The code is the same as before, so nothing changed.'
 
 const DATA_LIST = /\bdata\s*:\s*\[([^\]]*)\]/
+const USES_DECLARED = /\buses\s*:/
 const QUOTED = /['"]([^'"]+)['"]/g
 
 /** The ids a program declares in `data: [...]`, in order, without repeats: the list a stored script indicator is saved
@@ -40,7 +42,9 @@ export function declaredDataOf(source) {
   return out
 }
 
-const GUARD = /^script:[a-z-]+:\s*/
+// (2026-12-29) any guard's code, not only the script lane's own: a read the chart refuses came through as
+// "other-symbol:fan-out: This indicator reads 13 other symbols ...", code first, in the Code tab's status
+const GUARD = /^[a-z][a-z-]*:[a-z][a-z-]*:\s*/
 const AT_LINE = /,\s*line\s+(\d+)\s*$/
 
 /** A check's error as the member reads it: `{message, line}`. The guard's code is dropped, and the line the sandbox
@@ -72,7 +76,23 @@ export function declarationNotes(meta) {
       ? `Setting “${key}” will not appear in the settings panel: its default is not a value a '${type}' setting can hold.`
       : `Setting “${key}” will not appear in the settings panel: '${type}' is not a setting type. The types are ${SETTING_TYPES.join(', ')}.`)
   }
+  // ⭐⭐ (2026-12-29) the saved indicators it uses are COPIED when it is checked (`usedIndicators.js`): said, with the
+  // version copied, so a member knows a later change to one does not reach this program by itself
+  for (const u of (meta && Array.isArray(meta.usesResolved) ? meta.usesResolved : [])) notes.push(usedNote(u))
   return notes
+}
+
+/** What the member reads of one saved indicator a program uses. */
+export function usedNote(use) {
+  const name = (use && (use.name || use.alias)) || ''
+  return `Uses “${name}” as it is now (version ${use && use.version}). A later change to it does not change this indicator; press Apply again to copy its newest version.`
+}
+
+/** Are the copies a check resolved the ones a definition already holds (by name and maths)? */
+export function sameCopies(resolved, definition) {
+  const held = scriptUsesOf(definition).map((u) => `${u.alias}=${u.tree_hash}`).sort()
+  const now = (Array.isArray(resolved) ? resolved : []).map((u) => `${u.alias}=${u.tree_hash}`).sort()
+  return held.length === now.length && held.every((h, i) => h === now[i])
 }
 
 /** The look while the member types: `{ok: true, notes}` or `{ok: false, error}`. Never throws. */
@@ -112,9 +132,12 @@ function nameOf(meta, prior) {
  */
 export async function applyHandEdit(source, { chart, prior = null, priorDefinition = null } = {}) {
   if (typeof source !== 'string' || !source.trim()) return { ok: false, error: 'There is no code to apply.' }
-  if (prior && prior.source === source) return { ok: true, changed: false }
+  const same = !!prior && prior.source === source
+  // (2026-12-29) the same code is still a change when a saved indicator it uses has moved on: Apply copies it afresh
+  if (same && !USES_DECLARED.test(source)) return { ok: true, changed: false }
   const check = await checkJs(source, chart)
   if (!check.ok) return { ok: false, error: check.error }
+  if (same && sameCopies(check.meta.usesResolved, priorDefinition)) return { ok: true, changed: false }
   const priorMeta = (priorDefinition && priorDefinition.meta) || {}
   const name = nameOf(check.meta, prior)
   const built = definitionFromScript({ source, data: declaredDataOf(source), name, reply: priorMeta.description || '' }, check.meta)

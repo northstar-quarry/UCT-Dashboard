@@ -26,6 +26,12 @@ test('only range columns the screen REQUIRES are probed; an any-of alternative i
   expect(presenceKeys({ filters: [{ key: 'gap_pct', op: 'gte', min: 3 }, { key: 'rvol_live', op: 'gte', min: 1 }] }, META, { liveOnly: true })).toEqual(['rvol_live'])
   expect(presenceKeys(SURGE, null)).toEqual([])
 })
+test('a place no stock has, because no group is rising together, is an answer and not a column still to come', () => {
+  const spec = { filters: [{ key: 'group_place_1d', op: 'lte', max: 5 }] }
+  const meta = { filters: [{ key: 'group_place_1d', label: "Group's Place Today", type: 'range' }] }
+  expect(presenceKeys(spec, meta)).toEqual([])
+  expect(emptyReason({ spec, meta, presence: {} })).toBeNull()
+})
 test('a presence probe matches exactly the rows that hold a value', () => {
   expect(presenceSpec('rvol_live')).toEqual({ filters: [{ key: 'rvol_live', op: 'gte', min: PRESENCE_MIN }] })
   expect(PRESENCE_MIN).toBeLessThan(-1e12)

@@ -41,12 +41,17 @@ export function withoutScanParam(search) {
 
 /**
  * What the Screener does with the hint: `{ open: true, detailId }` for one of the member's OWN scannable
- * indicators, `{ open: true, detailId: null }` for their own indicator that cannot scan (the menu opens on
- * the list that says why), and `{ open: false }` for anything else.
+ * indicators, `{ open: true, detailId: null, scanWith: id }` for their own indicator that cannot be a nightly screen,
+ * and `{ open: false }` for anything else.
+ *
+ * ⭐ (2026-12-29) `scanWith`: "Run over a list" on an indicator that answers a number (or a JavaScript one that reads
+ * another symbol) landed on a list of reasons it "cannot be a screen yet", and stopped there, with the door that DOES
+ * run it over a list ("Scan with my indicator": a rule on one of its outputs) one button away and unnamed. Where the
+ * Screener can open that door it does, on this indicator; `open` stays true for a mount that cannot (the list).
  */
 export function resolveScanHint(id, scans, unscannable) {
   if (!id) return { open: false, detailId: null }
   if ((Array.isArray(scans) ? scans : []).some((r) => r && r.def_id === id)) return { open: true, detailId: id }
-  if ((Array.isArray(unscannable) ? unscannable : []).some((r) => r && r.def_id === id)) return { open: true, detailId: null }
+  if ((Array.isArray(unscannable) ? unscannable : []).some((r) => r && r.def_id === id)) return { open: true, detailId: null, scanWith: id }
   return { open: false, detailId: null }
 }
