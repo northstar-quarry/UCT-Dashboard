@@ -261,13 +261,13 @@ export function formatScrubReadout({ stop, r }) {
   return `stop ${shown} → ${formatR(r)}`
 }
 
-/** `AAPL · +0.4R · stop 178.10` — what the chip says at REST. */
+/** `AAPL · stop 178.10 · +0.4R` — what the chip says at REST. The stop first: a narrow phone has no room for the third part. */
 export function restChipText({ symbol, r, stop }) {
   const price = finite(stop)
   return [
     String(symbol ?? '').trim() || '—',
-    formatR(r, { signed: true }),
     `stop ${price === null ? '—' : formatPrice(price, { tick: stopTickFor(price) })}`,
+    formatR(r, { signed: true }),
   ].join(' · ')
 }
 
