@@ -2,10 +2,10 @@
 
 The website's `bars.db` is one of three copies of the stored daily history. bars-api, which answers for the chart, has the
 rebuilt histories in place (`bars_rebuild`); ours holds the old prices of some stocks on another scale: a spin-off taken as
-a split, an old receipt ratio, a split since. Beside the vendor's whole market 86 of 1,375 stocks were more than 2% off on
-a day in 2007, 33 of 2,500 in 2020. InterContinental Hotels stood at $1,421 in 2012 for $35.80, and a past-day scan said
-that Cresud had risen 22,930% since. The all-time high came from the same rows, and from no more than the newest 5,000: of
-the 116 stocks that were off on one of nine days 38 stood more than 2 points from their real distance to it, of 150 others 4.
+a split, an old receipt ratio, a split since. On a day in 2007 at least 64 of 1,375 stocks stood at another price than on
+their chart, in 2012 48 of 1,634, in 2020 20 of 2,500. InterContinental Hotels stood at $1,421 in 2012 for $35.80, and a
+past-day scan said that Cresud had risen 22,930% since. The all-time high came from the same rows, and from no more than
+the newest 5,000: of 116 such stocks 38 stood more than 2 points from the chart's distance to it, of 150 others 4.
 
 Each night web's jobs process asks the chart's server for whole daily series (`tonight` says whose), sets each beside the
 stored closes, and keeps in one file the days that differ and the highest price. Two readers:
@@ -51,6 +51,8 @@ OWN_DAYS = 7
 #: Every web process holds the file: with more days than this (60 MB) something else is wrong, and it is not written.
 MOST_DAYS = 3_000_000
 LOOK_S, RETRY_S, PAUSE_S, TIMEOUT_S, BREAKER, SAVE_EVERY = 120.0, 1800.0, 0.05, 20.0, 10, 500
+#: The whole daily chart, behind every member's request (`warm=1`); `_ask` adds the day.
+ASKED = "tf=D&bars=20000&warm=1"
 
 
 class Kept(NamedTuple):
@@ -176,28 +178,28 @@ def high(ticker: str, bars: list) -> Optional[float]:
 
 def _ask(ticker: str) -> Optional[list]:
     """[(session, high, close)] of the whole daily chart, oldest first; None: there is no chart of it. Raises when the
-    server does not answer."""
+    server does not answer.
+
+    ⛔ `to=` is answered from the rows the server has stored, and from nothing else. Without it the server downloads a stock
+    again in full, from the vendor and from Yahoo, wherever it has not seen to its depth in six hours, and keeps every whole
+    history in the memory the charts are served from: 11,000 of them on the first evening."""
     from api.bars_auth import bars_service_headers
     origin = os.environ.get("BARS_ORIGIN_URL", "").strip().rstrip("/")
     if not origin:
         raise RuntimeError("BARS_ORIGIN_URL is not set")
-    url = f"{origin}/api/bars/{ticker}?tf=D&bars=20000"
-    # `warm=1` steps aside for a member's request; a stock it is refused for (503) is asked for as a member would
-    for more in ("&warm=1", ""):
-        try:
-            req = urllib.request.Request(url + more, headers={**bars_service_headers(), "Accept-Encoding": "gzip"})
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-                body = r.read()
-                if r.headers.get("Content-Encoding") == "gzip":
-                    body = gzip.decompress(body)
-            return [(int(str(b["t"])[:10].replace("-", "")), float(b["h"]), float(b["c"]))
-                    for b in json.loads(body).get("bars") or [] if b.get("h") and b.get("c")]
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
-            if e.code != 503 or not more:
-                raise
-    return None
+    url = f"{origin}/api/bars/{ticker}?{ASKED}&to={datetime.now(_ET):%Y-%m-%d}"
+    req = urllib.request.Request(url, headers={**bars_service_headers(), "Accept-Encoding": "gzip"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            body = r.read()
+            if r.headers.get("Content-Encoding") == "gzip":
+                body = gzip.decompress(body)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    return [(int(str(b["t"])[:10].replace("-", "")), float(b["h"]), float(b["c"]))
+            for b in json.loads(body).get("bars") or [] if b.get("h") and b.get("c")]
 
 
 def _stored(ticker: str) -> dict:

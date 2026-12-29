@@ -5,7 +5,7 @@
   C3 the past-day scan's price and returns, and a receipt's market value, follow
   C4 the distance from the all-time high is the chart's: older than the store reads back, and on the right scale
   C5 whom a night asks for, in which order
-  C6 the chart's server: refused, gone, down for a while
+  C6 the chart's server: what it is asked, that it downloads nothing for it, gone, down for a while
   C7 when a pass runs, and that a restart takes it up again
   C8 the job runs in the jobs process
 """
@@ -16,8 +16,10 @@ import json
 import math
 import pathlib
 import sqlite3
+import threading
 import urllib.error
 from datetime import date, datetime, timedelta
+from urllib.parse import parse_qsl, urlsplit
 
 import numpy as np
 import pytest
@@ -28,6 +30,7 @@ from api.services.screener import asof_archive, asof_money, asof_scan, chart_pri
 TODAY = date(2026, 12, 29)
 NOW = datetime(2026, 12, 29, 1, 40, tzinfo=cp._ET)
 FAR = 4102444800.0
+_REAL_CONN = bars_sqlite._conn          # (`pod` gives every test a small store of its own)
 
 #: InterContinental Hotels: 39.7 times too high up to 2012, 4.24 in 2016, right since. A day of 2018 is not in the store.
 CHART = [(20050103, 9.0, 8.0), (20120615, 36.0, 35.80), (20120618, 37.0, 36.0), (20160615, 41.0, 40.0),
@@ -328,39 +331,75 @@ class _Reply(io.BytesIO):
 
 
 def test_c6_what_is_asked_of_the_charts_server(monkeypatch):
-    sent = []
+    sent, code = [], [200]
     body = json.dumps({"bars": [{"t": "2012-06-14", "o": 35, "h": 36.0, "l": 35, "c": None, "v": 1},
                                 {"t": "2012-06-15", "o": 35, "h": 36.0, "l": 35, "c": 35.8, "v": 1}]}).encode()
-    answers = {}
 
     def urlopen(req, timeout):
         sent.append((req.full_url, req.get_header("Authorization"), timeout))
-        code = answers.get(req.full_url.endswith("&warm=1"), 200)
-        if code != 200:
-            raise urllib.error.HTTPError(req.full_url, code, "", {}, None)
+        if code[0] != 200:
+            raise urllib.error.HTTPError(req.full_url, code[0], "", {}, None)
         return _Reply(gzip.compress(body), {"Content-Encoding": "gzip"}) if len(sent) % 2 else _Reply(body)
+
+    class Evening(datetime):
+        """20:40 in New York: the next day in Greenwich."""
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 28, 20, 40, tzinfo=cp._ET) if tz else datetime(2026, 12, 29, 1, 40)
+    monkeypatch.setattr(cp, "datetime", Evening)
     monkeypatch.setattr(cp.urllib.request, "urlopen", urlopen)
     monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars/")
     monkeypatch.setenv("PUSH_SECRET", "s")
     for _ in range(2):
         assert cp._ask("BRK-B") == [(20120615, 36.0, 35.8)]
-    assert sent[0] == ("http://bars/api/bars/BRK-B?tf=D&bars=20000&warm=1", "Bearer s", cp.TIMEOUT_S)
-    answers[True], sent[:] = 503, []                                    # busy: as a member would ask
-    assert cp._ask("META") == [(20120615, 36.0, 35.8)]
-    assert [u for u, *_ in sent] == ["http://bars/api/bars/META?tf=D&bars=20000&warm=1", "http://bars/api/bars/META?tf=D&bars=20000"]
-    answers[False], sent[:] = 503, []
-    with pytest.raises(urllib.error.HTTPError):
-        cp._ask("META")
-    assert len(sent) == 2
-    answers[True], sent[:] = 404, []
-    assert cp._ask("GONE") is None and len(sent) == 1
-    answers[True], sent[:] = 500, []
-    with pytest.raises(urllib.error.HTTPError):
-        cp._ask("META")
-    assert len(sent) == 1
+    assert sent[0] == ("http://bars/api/bars/BRK-B?tf=D&bars=20000&warm=1&to=2026-12-28", "Bearer s", cp.TIMEOUT_S)
+    code[0], sent[:] = 404, []
+    assert cp._ask("GONE") is None
+    for code[0] in (503, 500):
+        with pytest.raises(urllib.error.HTTPError):
+            cp._ask("META")
+    assert len(sent) == 3                                               # each asked once
     monkeypatch.delenv("BARS_ORIGIN_URL")
     with pytest.raises(RuntimeError):
         cp._ask("META")
+
+
+def test_c6_the_charts_server_downloads_nothing_for_it(tmp_path, monkeypatch):
+    """The server's own code, holding a stock to whose depth it has not seen: the job's request is answered from its rows. The
+    same one without its day, which was nearly shipped, has the whole history downloaded again and kept in memory."""
+    from api.routers import bars as route
+    from api.services import bars_fetch, bars_sanitize
+    monkeypatch.setattr(bars_sqlite, "_conn", _REAL_CONN)
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "chart.db"))
+    bars_sqlite.bump_db_epoch()
+    bars_sqlite.init_db()
+    bars_sqlite.put_bars("IHG", "D", [{"t": d, "o": 1.0, "h": h, "l": 1.0, "c": c, "v": 9} for d, h, c in
+                                      (("2026-12-21", 180.0, 178.0), ("2026-12-24", 184.79, 183.0), ("2026-12-28", 176.0, 174.12))],
+                         date_tf=True)
+    downloads, held = [], []
+    for name in ("_fetch_daily", "_delta_daily", "_fetch_daily_yf"):
+        monkeypatch.setattr(bars_fetch, name, lambda *a, _n=name, **k: downloads.append(_n) or [])
+    monkeypatch.setattr(bars_fetch.cache, "get", lambda k: None)
+    monkeypatch.setattr(bars_fetch.cache, "set", lambda k, v, ttl=None: held.append(k))
+    monkeypatch.setattr(route, "_augment_daily_with_today", lambda response, ticker: response)
+    monkeypatch.setattr(bars_sanitize, "_warm_meta", lambda ticker: None)
+
+    def served(url):
+        q = dict(parse_qsl(urlsplit(url).query))
+        got = route.serve_bars("IHG", q["tf"], int(q["bars"]), to=q.get("to", ""), warm=int(q["warm"]))
+        for th in threading.enumerate():
+            if th.name.startswith("bars-"):
+                th.join(10)
+        return got
+    monkeypatch.setenv("BARS_ORIGIN_URL", "http://bars")
+    monkeypatch.setattr(cp.urllib.request, "urlopen", lambda req, timeout: _Reply(served(req.full_url).body))
+    try:
+        assert cp._ask("IHG") == [(20261221, 180.0, 178.0), (20261224, 184.79, 183.0), (20261228, 176.0, 174.12)]
+        assert downloads == [] and [k for k in held if k.startswith("bars_")] == []
+        assert served(f"http://bars/api/bars/IHG?{cp.ASKED}").status_code == 200
+        assert downloads and "bars_IHG_D_20000" in held                 # what this test would see
+    finally:
+        bars_sqlite.bump_db_epoch()
 
 
 # ── C7 ──────────────────────────────────────────────────────────────
