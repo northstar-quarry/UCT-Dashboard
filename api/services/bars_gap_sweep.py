@@ -58,6 +58,8 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
     local fault) is counted apart, BREAKER in a row of series, as before.
   * `undo`: the leader takes back everything logged under BARS_GAP_SWEEP_RUN (`bars_hole_fill.undo`: the spans, then
     the rows still as written), once a token, at any hour, in this process (so its memory copies of the proofs go too).
+    A ticker taken back BY NAME (`python -m api.services.bars_hole_fill undo <run> TICKER ...`) stays out of every later
+    token (`refused`: `undone`) until `... back TICKER`; the line names them all (`stays_out`).
 
 COST. One index read a series (about 13,000 tickers x 5 timeframes): seconds of processor time in all, spread by the
 rests. `1` costs the vendor reads it counts: at most the day's share, at the hole fill's BARS_HOLE_FILL_PER_MIN (20).
@@ -542,6 +544,7 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
     st["stopped"] = stopped or ""
     st["failed_turn"] = fails_turn
     st["full"] = [tf for tf, limit in order if tf in st["tfs"] and full(limit, st["tfs"][tf])]
+    st["stays_out"] = sorted(hf.stays_out())
     st["at"] = time.time()
     total = _totals(st)
     if m != "on":
@@ -553,7 +556,7 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
     log.warning("[gap-sweep] %s run=%s scope=%s %s: %s", "dry" if m == "dry" else "1", token, scope(),
                 "done" if st["done"] else f"stopped ({stopped}), goes on next turn",
                 json.dumps({"total": total, "nights": st.get("nights"), "hours": st.get("hours"),
-                            "order": order_text(order), "full": st["full"],
+                            "order": order_text(order), "full": st["full"], "stays_out": st["stays_out"],
                             "calls_day": st["calls_day"], "rows_day": st["rows_day"], "failed_turn": fails_turn,
                             "tfs": st["tfs"]}, sort_keys=True))
     return st

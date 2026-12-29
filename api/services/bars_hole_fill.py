@@ -27,6 +27,7 @@ Both spend ONE budget of vendor reads a minute (`_take_budget`, BARS_HOLE_FILL_P
 
 A JOB (`run_job`) works on a STRETCH (older, newer): two stored rows of the series with at least one unproven gap of
 over 7 days between them (a read's cut is the stretch of one gap). It asks nothing of the vendor (`refusal`) when:
+  * `undone`: a person took the ticker back BY NAME (UNDO, below): it stays out of every run, in every timeframe;
   * `wide`: the stretch is longer than MAX_WINDOW_DAYS (one read could not span it, and a gap that long between two
     rows of one series is not presumed a quiet stretch); `dense`: shorter than that, but at the density the series
     shows the vendor's answer could pass READ_ROWS rows (`reach_days`: a read is bounded in what it can bring);
@@ -83,6 +84,10 @@ of the stored proofs (what stood before each is recorded again) and deletes each
 exactly as written; the served caches of those series are dropped. `python -m api.services.bars_hole_fill undo <run |
 ALL> [TICKER ...]` on the leader, then restart bars-api (the leader keeps proofs in memory for up to 24 h), or set
 BARS_GAP_SWEEP=undo (the leader undoes BARS_GAP_SWEEP_RUN once, in process: `bars_gap_sweep`). `... runs` lists them.
+A TICKER UNDONE BY NAME STAYS OUT (review of the sweep's stages, M1; `hole_fill_out`): every new run token begins at A
+again, so the next stage wrote the same rows back within minutes. `undo <run> TICKER ...` writes the tickers down FIRST,
+and `refusal` answers `undone` for them, whatever the run. `... out` lists them; `... back TICKER ...` takes them off the
+list. An undo of a whole run writes nobody down: that run is meant to be made again under a new token.
 
 `dry`: the job READS THE VENDOR and LOGS what it would write and prove (`[hole-fill] dry ...`), and writes NOTHING (no
 row, no proof, no log row, no cache bust). (The sweep's own dry reads no vendor at all.)
@@ -133,7 +138,7 @@ READ_RUN = "read"
 #: The daily rows read for the served daily's first day (the worker's `ffseed_onemin_depth.DAILY_READ`).
 DAILY_READ = 320
 #: Why a stretch is never read (`refusal`), in the order they are judged.
-LOCAL_REFUSALS = ("wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending", "split_near",
+LOCAL_REFUSALS = ("undone", "wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending", "split_near",
                   "known_hole", "known_unanchored")
 #: How long the split check's list of unsettled symbols is kept in this process (a pass judges thousands of series).
 PENDING_TTL_S = 60.0
@@ -147,6 +152,8 @@ _DDL = (
     "PRIMARY KEY (run, ticker, tf, lo, hi)) WITHOUT ROWID",
     "CREATE TABLE IF NOT EXISTS hole_fill_refused (ticker TEXT NOT NULL, tf TEXT NOT NULL, older INTEGER NOT NULL, "
     "newer INTEGER NOT NULL, why TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (ticker, tf, older, newer)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS hole_fill_out (ticker TEXT NOT NULL PRIMARY KEY, run TEXT NOT NULL, at REAL NOT NULL) "
+    "WITHOUT ROWID",
 )
 
 _lock = threading.Lock()
@@ -467,6 +474,32 @@ def _known_refused(bf, ticker: str, tf: str, older: int, newer: int) -> Optional
     return str(row[0]) if row and float(row[1]) > time.time() - REFUSED_TTL_S else None
 
 
+def _out_rows(bf, where: str = "", args: tuple = ()) -> list:
+    """(ticker, run) of the tickers that stay out; empty before the table exists. Any other fault RAISES (the series is
+    then counted failed): on a list that cannot be read nothing is filled."""
+    import sqlite3
+    try:
+        return bf._sqlite._conn().execute(f"SELECT ticker, run FROM hole_fill_out {where} ORDER BY ticker", args).fetchall()
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e):
+            raise
+        return []
+
+
+def stays_out() -> dict:
+    """{ticker: the run it was undone from (`undo`, "ALL" for every run)}: the tickers no job fills again."""
+    from api.services import bars_fetch as bf
+    return {str(t): str(run) for t, run in _out_rows(bf)}
+
+
+def put_back(syms: Sequence[str]) -> dict:
+    """Take `syms` off that list (the next run may fill them again); the list as it is then. LEADER only."""
+    from api.services import bars_api_roles as _roles, bars_fetch as bf
+    _roles.leader_only("hole fill list")
+    _write(bf, lambda cx: cx.executemany("DELETE FROM hole_fill_out WHERE ticker=?", [(str(s).upper(),) for s in syms]))
+    return stays_out()
+
+
 def split_unsettled(ticker: str, older: int) -> Optional[str]:
     """`split_pending`: the split check has not finished this symbol's split, or was told to leave it
     (`bars_regrain._split_pending`: the list the vendor check, the regrain and the half-tick repair skip; one that
@@ -492,6 +525,8 @@ def refusal(bf, ticker: str, tf: str, older: int, newer: int, floor=False) -> Op
     prove it. Local reads only: no vendor call, no write. The sweep's dry count asks exactly this. `floor`: the
     series' floor when the caller has read it (`floor_ts`; None: it has none)."""
     older, newer = int(older), int(newer)
+    if _out_rows(bf, "WHERE ticker=?", (str(ticker).upper(),)):
+        return "undone"
     if newer - older > MAX_WINDOW_DAYS * 86400:
         return "wide"
     if newer - older > reach_days(bf, ticker, tf, newer) * 86400:
@@ -743,19 +778,23 @@ def runs() -> list:
 
 
 def undo(run: Optional[str], syms: Sequence[str] = ()) -> dict:
-    """Take back what `run` (None: every run) wrote for `syms` (none: every ticker), a series at a time. Its SPANS first,
+    """Take back what `run` (None: every run) wrote for `syms` (none: every ticker), a series at a time. Tickers NAMED
+    here are written down first, and no later run fills them (`stays_out`, module doc). Then the run's SPANS,
     the newest first (each taken out of the stored proofs: `proven_span_store.forget`; this process's memory copy
     dropped), then each added ROW, only while it is still exactly as written (`bars_sqlite.delete_rows_if_unchanged`),
     then the spans that stood before ours and still stand are recorded again (their row count the store's without our
     rows); the series' served caches are dropped. {spans, rows, kept (rows written since: left), not_forgotten (spans
-    the store would not rewrite: still standing), tickers}. LEADER only."""
+    the store would not rewrite: still standing), tickers, stays_out (every ticker on that list)}. LEADER only."""
     import sqlite3
     from api.services import bars_api_roles as _roles
     _roles.leader_only("hole fill undo")
     from api.services import bars_fetch as bf, proven_span_store as pss
     bs = bf._sqlite
     want = {s.upper() for s in syms}
-    out = {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": []}
+    if want:                               # FIRST: a sweep running meanwhile does not fill it again behind the undo
+        _write(bf, lambda cx: cx.executemany("INSERT OR REPLACE INTO hole_fill_out VALUES (?,?,?)",
+                                             [(s, "ALL" if run is None else str(run), time.time()) for s in sorted(want)]))
+    out = {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": [], "stays_out": sorted(stays_out())}
     where = " AND run=?" if run is not None else ""
     args = (str(run),) if run is not None else ()
     c = bs._conn()
@@ -812,8 +851,8 @@ def undo(run: Optional[str], syms: Sequence[str] = ()) -> dict:
             pass
     out["tickers"] = sorted({s for s, _tf in by})
     _log.warning("[hole-fill] undo %s %s: %d spans taken back (%d not), %d rows removed, %d kept (written since), "
-                 "%d tickers", "ALL" if run is None else run, sorted(want) or "every ticker", out["spans"],
-                 out["not_forgotten"], out["rows"], out["kept"], len(out["tickers"]))
+                 "%d tickers; %d tickers stay out", "ALL" if run is None else run, sorted(want) or "every ticker",
+                 out["spans"], out["not_forgotten"], out["rows"], out["kept"], len(out["tickers"]), len(out["stays_out"]))
     return out
 
 
@@ -823,8 +862,12 @@ def _cli(argv: Sequence[str]) -> int:
         print(json.dumps(runs(), indent=1))
     elif cmd == "undo" and rest:
         print(json.dumps(undo(None if rest[0] == "ALL" else rest[0], rest[1:]), indent=1))
+    elif cmd == "out":
+        print(json.dumps(stays_out(), indent=1))
+    elif cmd == "back" and rest:
+        print(json.dumps(put_back(rest), indent=1))
     else:
-        print("runs | undo <run | ALL> [TICKER ...]")
+        print("runs | undo <run | ALL> [TICKER ...] | out | back TICKER ...")
         return 2
     return 0
 

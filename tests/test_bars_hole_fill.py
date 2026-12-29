@@ -31,6 +31,7 @@ After the review of #6725:
 from __future__ import annotations
 
 import datetime as _dt
+import json
 from pathlib import Path
 
 import pytest
@@ -590,7 +591,7 @@ def test_S3_the_split_rules_are_asked_about_the_stretchs_older_row(armed, monkey
     monkeypatch.setattr(data_sync, "_merge_split_near", lambda ticker, floor: asked.append((ticker, floor)) or False)
     assert hf.refusal(bars_fetch, "args", "60", old[-1]["t"], new[0]["t"]) is None
     assert asked == [("ARGS", old[-1]["t"])]
-    assert hf.LOCAL_REFUSALS == ("wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending",
+    assert hf.LOCAL_REFUSALS == ("undone", "wide", "dense", "no_floor", "before_floor", "stale_daily", "split_pending",
                                  "split_near", "known_hole", "known_unanchored")
 
 
@@ -778,7 +779,7 @@ def test_U1_undo_takes_a_run_back_exactly(armed, monkeypatch):
     assert [r["run"] for r in hf.runs()] == ["sweep-A"] and hf.runs()[0]["rows"] == len(_gap_rows())
     late = {"t": _gap_rows()[3]["t"], "o": 8.0, "h": 8.0, "l": 8.0, "c": 8.0, "v": 77}
     bars_sqlite.put_bars("UNDO", "60", [late])                             # one added row was rewritten since
-    assert hf.undo("other-run") == {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": []}
+    assert hf.undo("other-run") == {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": [], "stays_out": []}
     out = hf.undo("sweep-A")
     assert out["spans"] == 1 and out["rows"] == len(_gap_rows()) - 1 and out["kept"] == 1 and out["tickers"] == ["UNDO"]
     after = _stored("UNDO")
@@ -809,8 +810,87 @@ def test_U3_the_cli_lists_and_undoes(armed, monkeypatch, capsys):
     hf.run_job("CLI", "60", old[-1]["t"], new[0]["t"], run="tok")
     assert hf._cli(["runs"]) == 0 and '"run": "tok"' in capsys.readouterr().out
     assert hf._cli(["undo", "tok", "CLI"]) == 0 and '"spans": 1' in capsys.readouterr().out
-    assert hf._cli(["undo"]) == 2 and hf._cli([]) == 2
+    assert hf._cli(["undo"]) == 2 and hf._cli([]) == 2 and hf._cli(["back"]) == 2
     assert _cut("CLI") == len(new)
+    capsys.readouterr()
+    assert hf._cli(["out"]) == 0 and json.loads(capsys.readouterr().out) == {"CLI": "tok"}
+    assert hf._cli(["back", "cli"]) == 0 and json.loads(capsys.readouterr().out) == {}
+
+
+def test_U8_a_ticker_undone_by_name_is_never_filled_again_until_it_is_put_back(armed, monkeypatch):
+    """Review of the sweep's stages, M1: every new token begins at A again, and wrote the undone rows back."""
+    vendor = _Vendor(_gap_rows())
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    old, new = _held("BAD", quiet=(AFTER_MARCH,))
+    _held("GOOD", quiet=(AFTER_MARCH,))
+    gap = (old[-1]["t"], new[0]["t"])
+    before = _stored("BAD")
+    for t in ("BAD", "GOOD"):
+        assert hf.run_job(t, "60", *gap, run="one")["proved"] == 1
+    assert hf.undo("one", ["bad"])["stays_out"] == ["BAD"] == list(hf.stays_out())
+    vendor.asks.clear()
+    for run in ("one", "two", hf.READ_RUN):
+        got = hf.run_job("bad", "60", *gap, run=run)
+        assert (got["why"], got["rounds"], got["proved"]) == ("undone", 0, 0), run
+    assert vendor.asks == [] and _stored("BAD") == before and _logged("hole_fill_rows", "two") == []
+    assert {hf.refusal(bars_fetch, t, tf, *gap) for t in ("BAD", "bad") for tf in ("1", "5", "15", "30", "60")} == {"undone"}
+    assert hf.refusal(bars_fetch, "GOOD", "60", *gap) is None
+    assert hf.undo(None, ["ALSO"])["stays_out"] == ["ALSO", "BAD"], "a ticker the run never wrote stays out too"
+    assert hf.stays_out() == {"ALSO": "ALL", "BAD": "one"}
+    assert hf.put_back(["bad", "NOBODY"]) == {"ALSO": "ALL"}
+    assert hf.run_job("BAD", "60", *gap, run="two")["proved"] == 1
+
+
+def test_U9_an_undo_of_a_whole_run_keeps_nobody_out(armed, monkeypatch):
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    old, new = _held("AGAIN")
+    gap = (old[-1]["t"], new[0]["t"])
+    hf.run_job("AGAIN", "60", *gap, run="one")
+    assert hf.undo("one")["tickers"] == ["AGAIN"] and hf.stays_out() == {}
+    assert hf.run_job("AGAIN", "60", *gap, run="two")["proved"] == 1
+
+
+def test_U10_the_name_is_written_down_before_anything_is_taken_back(armed, monkeypatch):
+    from api.services import proven_span_store as pss
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    old, new = _held("FIRST")
+    hf.run_job("FIRST", "60", old[-1]["t"], new[0]["t"], run="one")
+    seen, forget = [], pss.forget
+    monkeypatch.setattr(pss, "forget", lambda *a, **k: seen.append(hf.stays_out()) or forget(*a, **k))
+    hf.undo("one", ["FIRST"])
+    assert seen == [{"FIRST": "one"}]
+
+
+def test_U11_on_a_list_that_cannot_be_read_nothing_is_filled(armed, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    old, new = _held("BUSY")
+    gap = (old[-1]["t"], new[0]["t"])
+    assert hf.stays_out() == {} and hf.refusal(bars_fetch, "BUSY", "60", *gap) is None    # no table yet: nobody is out
+    real = bars_sqlite._conn()
+
+    class _Conn:
+        def execute(self, sql, *a):
+            if "hole_fill_out" in sql:
+                raise sqlite3.OperationalError("database is locked")
+            return real.execute(sql, *a)
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+    monkeypatch.setattr(bars_sqlite, "_conn", lambda: _Conn())
+    with pytest.raises(sqlite3.OperationalError):
+        hf.run_job("BUSY", "60", *gap, run="one")
+    monkeypatch.setattr(bars_sqlite, "_conn", lambda: real)
+    assert bars_fetch.proven_spans("BUSY", "60") == []
+
+
+def test_U12_a_follower_may_not_change_the_list(armed, monkeypatch):
+    monkeypatch.setattr(bars_api_roles, "_role", "follower")
+    for call in (lambda: hf.put_back(["X"]), lambda: hf.undo("one", ["X"])):
+        with pytest.raises(bars_api_roles.LeaderOnly):
+            call()
+    monkeypatch.setattr(bars_api_roles, "_role", "solo")
+    assert hf.stays_out() == {}
 
 
 class _Killed(BaseException):

@@ -896,6 +896,31 @@ def test_an_undone_token_never_writes_again(armed, monkeypatch):
     assert gs.due(SAT) == "on"
 
 
+def test_a_ticker_undone_by_name_stays_out_of_every_later_token_and_the_line_names_it(armed, monkeypatch, caplog):
+    vendor = _Vendor(clean=True)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", vendor)
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "one")
+    _held("BAD")
+    _held("GOOD")
+    assert _c60(_sweep())["proved"] == 2
+    assert hf.undo("one", ["BAD"])["tickers"] == ["BAD"] and hf.undo("one")["tickers"] == ["GOOD"]
+    vendor.asks.clear()
+    for m, token in (("dry", "two"), ("on", "two"), ("on", "three")):
+        monkeypatch.setenv("BARS_GAP_SWEEP", {"on": "1"}.get(m, m))
+        monkeypatch.setenv("BARS_GAP_SWEEP_RUN", token)
+        caplog.clear()
+        with caplog.at_level("WARNING", logger=gs.log.name):
+            st = _sweep(m)
+        c = _c60(st)
+        assert c["refused"] == {"undone": 1} and st["stays_out"] == ["BAD"], (m, token)
+        assert '"stays_out": ["BAD"]' in [r.getMessage() for r in caplog.records if "[gap-sweep]" in r.getMessage()][-1]
+    assert [a[0] for a in vendor.asks] == ["GOOD"], "filled again once, under the token after its run was undone"
+    hf.put_back(["BAD"])
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "four")
+    st = _sweep()
+    assert _c60(st)["proved"] == 1 and st["stays_out"] == [] and [a[0] for a in vendor.asks] == ["GOOD", "BAD"]
+
+
 def test_a_stretch_the_company_is_not_known_across_is_counted_and_never_read(armed, monkeypatch):
     """L1 of the review of the weekend's order: the daily is silent from 2025-02-28 to 2025-05-01, and the reused-symbol
     table (the only judge: no listing answer is on file) was made before trading came back."""
