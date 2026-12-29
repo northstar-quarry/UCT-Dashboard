@@ -22,7 +22,7 @@ function fakeChart({ width = 1000, spacing = 10, pos = 5, base = 499, handleScal
   }
   const opts = { handleScale: scale, handleScroll }
   const lib = { chartElement: () => el, timeScale: () => ts, options: () => opts, priceScale: () => ({ width: () => 0 }) }
-  const draw = () => { const p = s.pending; s.pending = []; p.forEach((f) => f()); if (p.length) s.draws += 1 }
+  const draw = () => { const p = s.pending; s.pending = []; p.forEach((f) => f()); if (p.length) { s.draws += 1; s.fit?.() } }
   return { lib, el, canvas, s, opts, draw }
 }
 
@@ -156,6 +156,42 @@ describe('the drag', () => {
   it('reads the release speed from the last moments only', () => {
     expect(releaseSpeed([{ t: 0, x: 0 }, { t: 50, x: 50 }], 60)).toBeCloseTo(1)
     expect(releaseSpeed([{ t: 0, x: 0 }, { t: 50, x: 50 }], 200)).toBe(0)
+  })
+})
+
+describe('the price scale glide on a chart (review of #6809)', () => {
+  // the library asks the provider for the fit when it DRAWS: a view wider than 100 bars brings in a low of 50
+  const fitted = (o = {}) => {
+    const c = fakeChart(); const ease = createRangeEase({ now: () => t })
+    c.s.low = 100
+    c.s.fit = () => { if (!c.s.hidden) c.s.shown = ease.step({ priceRange: { minValue: c.s.low, maxValue: 200 } }, 'A').priceRange.minValue }
+    c.s.fit()
+    return { c, ease, nav: attach(c, o, { eases: [ease] }) }
+  }
+  it('Classic with a zoom strength lands the scale with the zoom, never part-way', () => {
+    const { c, ease } = fitted({ smooth: false, zoomStrength: 150 })
+    wheel(c.canvas, 100); c.s.low = 50; c.draw()
+    expect(c.s.shown).toBe(50)
+    expect(ease.pending()).toBe(false)
+  })
+  it('a synced chart moved once glides all the way, then rests', () => {
+    const { c, nav } = fitted()
+    nav.motion(); c.lib.timeScale().setVisibleLogicalRange({ from: 380, to: 504 }); c.s.low = 50
+    // this module's frame runs BEFORE the library's draw here
+    const f = frames; frames = []; t += 16; f.forEach((fn) => fn(t)); c.draw()
+    expect(c.s.shown).toBeGreaterThan(50)
+    run(c, 60)
+    expect(c.s.shown).toBe(50)
+    expect(frames).toHaveLength(0)
+  })
+  it('a series hidden mid-glide does not keep the chart redrawing', () => {
+    const { c, ease } = fitted()
+    wheel(c.canvas, 100); c.s.low = 50; run(c, 3)
+    expect(ease.pending()).toBe(true)
+    c.s.hidden = true
+    run(c, 60)
+    expect(ease.pending()).toBe(false)
+    expect(frames).toHaveLength(0)
   })
 })
 

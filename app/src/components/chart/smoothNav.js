@@ -27,6 +27,7 @@ const COAST_REST_MS = 50                  // the pointer rested this long before
 const COAST_SAMPLE_MS = 100
 const COAST_MIN_PX = 2
 const MOTION_HOLD_MS = 150                // the price scale eases for this long after the last movement
+const UNANSWERED_MAX = 5                  // redraws a pending ease may go unasked before it is dropped
 const MAX_FRAME_MS = 50                   // a stalled frame continues the glide, it does not skip it
 
 const clock = () => performance.now()
@@ -71,14 +72,21 @@ export function createRangeEase({ now = clock, tau = ZOOM_TAU_MS } = {}) {
   let last = 0
   let until = 0
   let key = null
+  let unanswered = 0
   const same = (a, b) => !!a && !!b && a.minValue === b.minValue && a.maxValue === b.maxValue
   return {
     /** The member moved the chart: a fit that changes from here until the hold runs out is eased. */
     motion() { until = now() + MOTION_HOLD_MS },
     /** Drop the glide: the next fit lands at once. */
-    snap() { cur = null; target = null; until = 0 },
+    snap() { cur = null; target = null; until = 0; unanswered = 0 },
     pending: () => !!cur && !same(cur, target),
+    /** A changed fit may still arrive (the library asks for it at its next draw). */
+    holding: () => now() < until,
+    /** A redraw was asked for. A series that was hidden or removed mid-glide never answers: drop its glide, or the
+     *  chart would be redrawn every frame for good. */
+    asked() { if (cur && !same(cur, target) && ++unanswered > UNANSWERED_MAX) this.snap() },
     step(info, k = null) {
+      unanswered = 0
       const r = info && info.priceRange
       if (k !== key) { key = k; cur = null; until = 0 }          // another symbol / timeframe: never glide between them
       if (!r || !Number.isFinite(r.minValue) || !Number.isFinite(r.maxValue)) { cur = null; target = null; return info }
@@ -133,8 +141,11 @@ export function attachSmoothNav(chart, {
 
   const ts = () => lib.timeScale()
   const opts = () => getOptions() || {}
-  const motion = () => { for (const e of eases) e.motion() }
+  const motion = () => { if (opts().smooth) for (const e of eases) e.motion() }   // Classic with a zoom strength never glides
   const easing = () => eases.some((e) => e.pending())
+  // ⛔ Not `easing()` alone: the library fits at its NEXT draw, which can come after this frame, so a glide is not known yet
+  // when the movement that causes it is. Stopping there left the scale part-way (review of #6809).
+  const awake = () => eases.some((e) => e.pending() || e.holding())
   const schedule = () => { if (!raf) raf = win.requestAnimationFrame(tick) }
 
   /** Put the bar width at `spacing`, holding the anchor. False when the chart cannot answer. */
@@ -198,11 +209,11 @@ export function attachSmoothNav(chart, {
         // The time view rests while the price scale is still gliding: ask for a fresh fit without moving anything. Not in
         // a frame something else moved (its own redraw refits, and a second position would override it).
         const pos = ts().scrollPosition()
-        if (Number.isFinite(pos)) ts().scrollToPosition(pos, false)
+        if (Number.isFinite(pos)) { ts().scrollToPosition(pos, false); for (const e of eases) e.asked() }
       }
     } catch { zoom = null; coast = null }
     moved = false
-    if (zoom || coast || easing() || press?.pan) schedule()
+    if (zoom || coast || awake() || press?.pan) schedule()
   }
 
   function stop({ settle }) {
@@ -235,7 +246,7 @@ export function attachSmoothNav(chart, {
     zoom = { target, set: zoom ? zoom.set : null, x }
     // the first notch answers in the very next paint; the rest of the glide is one step a frame
     if (fresh && !raf) { lastT = now(); try { stepZoom(16) } catch { zoom = null } }
-    if (zoom || easing()) schedule()
+    if (zoom || awake()) schedule()
   }
 
   const onDown = (e) => {
