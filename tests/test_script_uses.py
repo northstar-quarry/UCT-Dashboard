@@ -12,6 +12,9 @@ function (``alert_user_series._script_data_fns``), handed to the run under ``use
   S5 the handle counts the copies; a program that uses none hashes as it always did
   S6 the pin's state is told of a program as of a formula, and the update re-copies where the copy is held
   S7 a server run reads the copy's own numbers (the alert lane's value function, the sandbox)
+  S8 the list the Code tab shows
+  S9 a saved PROGRAM is used the same way: its text, the settings it was saved with and one number output
+  S10 a used program may read other symbols, timeframes and UCT data: its copy carries them, its user lists them
 """
 from __future__ import annotations
 
@@ -124,7 +127,7 @@ def test_another_members_indicator_is_not_this_members(store):
     why = du.resolve_for_script(OTHER, [{"alias": "avg", "name": "Slow average"}])
     assert why["uses"] == []
     assert why["refused"][0]["sentence"] == ("you have no saved indicator named 'Slow average' "
-                                             "(you have no saved formula indicator yet)")
+                                             "(you have no saved formula or JavaScript indicator yet)")
 
 
 # ─── S2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -133,7 +136,7 @@ def test_an_unknown_name_is_refused_with_the_names_the_member_has(store):
     ud.save(USER, GAP, formula(GAP, "Gap from average", SMA5))
     why = pins([{"alias": "x", "name": "Slow avg"}])
     assert why == {"uses": [], "refused": [{"alias": "x", "name": "Slow avg", "sentence":
-                   "you have no saved indicator named 'Slow avg' (your saved formula indicators: Gap from average, "
+                   "you have no saved indicator named 'Slow avg' (your saved indicators: Gap from average, "
                    "Slow average)"}]}
 
 
@@ -144,10 +147,12 @@ def test_two_indicators_sharing_the_name_are_refused_until_one_is_renamed(store)
     assert pins([{"alias": "avg", "name": SLOW}])["uses"][0]["def_id"] == SLOW        # its id still says which
 
 
-def test_a_program_cannot_be_used_only_a_formula(store):
+def test_a_saved_program_is_used_too_and_named_among_the_ones_a_member_has(store):
     ud.save(USER, PROG, program(source="indicator({ outputs: { gap: {}, avg: {} }, compute(bar) { return { gap: 1, avg: 1 } } })"))
-    (r,) = pins([{"alias": "p", "name": "Above my average"}])["refused"]
-    assert "only a formula's output can be used inside another indicator" in r["sentence"]
+    got = pins([{"alias": "p", "name": "Above my average"}])
+    assert got["refused"] == [] and got["uses"][0]["output"] == "gap" and "source" in got["uses"][0]
+    (r,) = pins([{"alias": "x", "name": "Nope"}])["refused"]
+    assert r["sentence"].endswith("(your saved indicators: Above my average, Slow average)")
 
 
 def test_one_refusal_copies_nothing_and_every_refusal_is_listed(store):
@@ -334,12 +339,15 @@ def test_the_list_says_which_saved_indicators_a_program_can_use_and_why_not(stor
         CLOSE, {"type": "sym", "value": "SPY", "args": [CLOSE]}]}))
     ud.save(USER, PROG, program(source="indicator({ outputs: { gap: {}, avg: {} }, compute(bar) { return { gap: 1, avg: 1 } } })"))
     got = du.usable_for_script(USER)
-    assert [(e["name"], e["usable"]) for e in got] == [("Slow average", True), ("Above my average", False), ("Versus SPY", False)]
+    assert [(e["name"], e["usable"]) for e in got] == [("Above my average", True), ("Slow average", True), ("Versus SPY", False)]
     by = {e["name"]: e for e in got}
-    assert by["Slow average"] == {"def_id": SLOW, "name": "Slow average", "version": 1, "usable": True, "why": None}
-    assert "only a formula's output can be used" in by["Above my average"]["why"]
+    assert by["Slow average"] == {"def_id": SLOW, "name": "Slow average", "version": 1, "usable": True, "why": None,
+                                  "output": "value", "outputs": ["value"]}
+    assert (by["Above my average"]["output"], by["Above my average"]["outputs"]) == ("gap", ["gap", "avg"])
+    assert "output" not in by["Versus SPY"] and "outputs" not in by["Versus SPY"]
+    assert by["Above my average"]["usable"] is True and by["Above my average"]["why"] is None
     assert by["Versus SPY"]["why"].startswith("Versus SPY reads SPY, another symbol or a UCT data series")
-    assert all("tree" not in e for e in got)
+    assert all("tree" not in e and "source" not in e for e in got)
 
 
 def test_the_list_is_the_checks_own_answer_name_by_name(store):
@@ -360,3 +368,312 @@ def test_the_list_is_the_members_own_and_empty_without_any(store):
     from api.routers import user_definitions as router
     assert router.usable_program_uses(user={"id": USER}) == {"indicators": du.usable_for_script(USER)}
     assert [e["name"] for e in router.usable_program_uses(user={"id": USER})["indicators"]] == ["Slow average"]
+
+
+# ─── S9 a saved PROGRAM is used the same way: its text, its settings and one number output ─────────────────────────
+
+BASE = "u_5100aa0000b0"
+BASE_SOURCE = ("indicator({ name: 'Scaled close', inputs: { k: { type: 'int', default: 3 } }, "
+               "outputs: { scaled: {}, mark: { type: 'marker' }, half: { type: 'histogram' } }, "
+               "compute(bar) { return { scaled: bar.close * bar.input.k, mark: bar.close > bar.open, half: bar.close / 2 } } })")
+BASE_PLOTS = [{"key": "scaled", "style": "line"}, {"key": "mark", "style": "markers", "marker": {"shape": "circle"}},
+              {"key": "half", "style": "histogram"}, {"key": "half__color", "style": "line", "hidden": True}]
+OVER = ("indicator({ name: 'Above my average', uses: { base: 'Scaled close' }, outputs: { gap: {}, avg: {} }, "
+        "compute(bar) { const a = bar.use('base'); return { gap: a === null ? null : a - bar.close, avg: a } } })")
+
+
+def base_program(source=BASE_SOURCE, *, k=3, plots=None, compute=None, inputs=None, name="Scaled close", def_id=BASE):
+    return {"schemaVersion": 1, "id": def_id, "version": 1, "meta": {"name": name},
+            "compute": {"kind": "script", "source": source, "data": [], **(compute or {})},
+            "placement": {"target": "pane"},
+            "inputs": inputs if inputs is not None else [{"key": "k", "type": "int", "default": k, "label": "K"}],
+            "plots": plots or copy.deepcopy(BASE_PLOTS)}
+
+
+def program_use(**over):
+    use = {"alias": "base", "def_id": BASE, "version": 1, "output": "scaled", "name": "Scaled close",
+           "source": BASE_SOURCE, "settings": {"k": 3}, **over}
+    if "tree_hash" not in use:
+        use["tree_hash"] = du.program_copy_hash(use["source"], use["output"], use["settings"])
+    return use
+
+
+def test_a_saved_program_is_copied_with_its_text_its_settings_and_its_first_number_output(store):
+    ud.save(USER, BASE, base_program(k=4))
+    got = pins([{"alias": "base", "name": "Scaled close"}])
+    assert got["refused"] == []
+    (use,) = got["uses"]
+    assert use == {"alias": "base", "def_id": BASE, "version": 1, "output": "scaled", "name": "Scaled close",
+                   "source": BASE_SOURCE, "settings": {"k": 4},
+                   "tree_hash": du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 4})}
+    assert "tree" not in use and use["tree_hash"].startswith(sd.HASH_PREFIX)
+    sd.validate(program([use], source=OVER))                                   # and the store takes it as handed
+
+
+def test_an_output_of_a_program_is_asked_by_name_and_only_a_number_one(store):
+    ud.save(USER, BASE, base_program())
+    (use,) = pins([{"alias": "h", "name": "Scaled close", "output": "half"}])["uses"]
+    assert use["output"] == "half" and use["tree_hash"] != du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 3})
+    (r,) = pins([{"alias": "m", "name": "Scaled close", "output": "mark"}])["refused"]
+    assert r["sentence"] == "Scaled close's 'mark' is not a number on each bar (its number outputs: scaled, half)"
+    (r,) = pins([{"alias": "m", "name": "Scaled close", "output": "nope"}])["refused"]
+    assert r["sentence"] == "Scaled close's 'nope' is not one of its outputs (its number outputs: scaled, half)"
+    (r,) = pins([{"alias": "c", "name": "Scaled close", "output": "half__color"}])["refused"]
+    assert "is not a number on each bar" in r["sentence"]
+
+
+def test_the_number_outputs_of_a_program_are_its_lines_steps_areas_histograms_and_dots():
+    doc = {"plots": [{"key": "a", "style": "line"}, {"key": "b", "style": "stepline"}, {"key": "c", "style": "area"},
+                     {"key": "d", "style": "histogram"}, {"key": "e", "style": "markers"},
+                     {"key": "f", "style": "markers", "marker": {"shape": "arrowUp"}}, {"key": "g", "style": "candles"},
+                     {"key": "g__open", "style": "line", "hidden": True}, {"key": "h", "style": "hlines"},
+                     {"key": "i", "style": "line", "hidden": True}, {"style": "line"}, "x"]}
+    assert du.number_outputs(doc) == ["a", "b", "c", "d", "e", "i"]
+    assert du.number_outputs({}) == [] and du.number_outputs(None) == []
+
+
+@pytest.mark.parametrize("over, said", [
+    ({"inputs": [{"key": "s", "type": "string", "default": "SPY", "scriptRead": "symbol"}]},
+     "Scaled close reads a symbol or timeframe setting; a program uses a saved program whose reads are written in its "
+     "text. Read that symbol or timeframe in this program itself and do the rest of the maths there"),
+    ({"inputs": [{"key": "t", "type": "string", "default": "W", "scriptRead": "timeframe"}], "compute": {"symbols": ["SPY"]}},
+     "Scaled close reads a symbol or timeframe setting; "),
+    ({"plots": [{"key": "mark", "style": "markers", "marker": {"shape": "circle"}}]},
+     "Scaled close has no output that is a number on each bar (a line, step, area, histogram or value), so there is "
+     "nothing in it for another program to read"),
+    ({"source": "   "}, "Scaled close holds no program text"),
+])
+def test_a_program_with_a_read_setting_or_no_number_or_no_text_is_refused_by_what_it_is(over, said):
+    row = {"def_id": BASE, "version": 2, "definition": base_program(**over)}
+    with pytest.raises(du.UseRefused) as exc:
+        du.copy_for_script(row, None)
+    assert str(exc.value).startswith(said)
+
+
+def test_a_program_that_uses_saved_indicators_itself_is_not_copied():
+    row = {"def_id": BASE, "version": 1, "definition": base_program(compute={"uses": [good_use()]})}
+    with pytest.raises(du.UseRefused) as exc:
+        du.copy_for_script(row, None)
+    assert str(exc.value) == ("Scaled close itself uses saved indicators (Slow average); use those in this program directly")
+
+
+def test_a_pasted_pine_script_is_not_copied():
+    doc = base_program()
+    doc["compute"] = {"kind": "runtime", "source": "//@version=5\nindicator('x')\nplot(close)", "outputs": {"p": 0}}
+    assert aus.is_runtime_document(doc)                                        # CONTROL: the lane reader sees Pine
+    with pytest.raises(du.UseRefused) as exc:
+        du.copy_for_script({"def_id": BASE, "version": 1, "definition": doc}, None)
+    assert str(exc.value) == ("Scaled close is a pasted Pine script; a program can use a formula indicator or a "
+                              "JavaScript indicator")
+
+
+def test_the_stores_check_of_a_programs_copy_is_its_text_its_settings_and_their_hash():
+    du.check_script_uses(program([program_use()], source=OVER))
+    for bad, said in [
+        (program_use(source="  ", tree_hash="js1:x"), "'base' carries no program text a copy can hold"),
+        (program_use(source="x" * (sd.MAX_SOURCE_CHARS + 1), tree_hash="js1:x"), "'base' carries no program text a copy can hold"),
+        (program_use(tree=copy.deepcopy(SMA3)), "'base' carries no program text a copy can hold"),
+        (program_use(settings=[1], tree_hash="js1:x"), "'base' carries no settings a copy can hold"),
+        (program_use(settings={"k": float("inf")}, tree_hash="js1:x"), "'base' carries no settings a copy can hold"),
+        (program_use(settings={"k": {"a": 1}}, tree_hash="js1:x"), "'base' carries no settings a copy can hold"),
+        (program_use(settings={"k": "x" * (du.MAX_SETTING_TEXT + 1)}, tree_hash="js1:x"), "'base' carries no settings a copy can hold"),
+        (program_use(tree_hash=du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 9})), "'base''s program is not the one its pin names"),
+        (program_use(tree_hash=du.program_copy_hash(BASE_SOURCE, "half", {"k": 3})), "'base''s program is not the one its pin names"),
+        (program_use(tree_hash=du.program_copy_hash(BASE_SOURCE + " ", "scaled", {"k": 3})), "'base''s program is not the one its pin names"),
+    ]:
+        with pytest.raises(ValueError) as exc:
+            du.check_script_uses(program([bad], source=OVER))
+        assert said in str(exc.value), (bad.get("settings"), str(exc.value))
+    assert du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 3, "on": True}) != du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 3})
+
+
+def test_a_pin_of_a_saved_program_is_told_and_updated_as_a_formulas_is(store):
+    ud.save(USER, BASE, base_program())
+    (use,) = pins([{"alias": "base", "name": "Scaled close"}])["uses"]
+    ud.save(USER, PROG, program([use], source=OVER))
+    row = ud.get(USER, PROG)
+    (st,) = du.status_for(USER, row)
+    assert st["state"] == du.STATE_CURRENT and st["sentence"] == "Uses Scaled close version 1, its newest."
+    # the same text saved again under a new presentation: nothing to update
+    ud.save(USER, BASE, base_program(plots=[dict(BASE_PLOTS[0], width=3)] + BASE_PLOTS[1:]), expected_version=1)
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_SAME_MATHS and st["offer_update"] is False
+    # its SETTING moved: the copy still computes the old one, and the update takes the new
+    ud.save(USER, BASE, base_program(k=7), expected_version=2)
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_CHANGED and st["offer_update"] is True and st["pinned"] == 1 and st["latest"] == 3
+    after = du.update(USER, PROG)
+    (now,) = after["definition"]["compute"]["uses"]
+    assert now["settings"] == {"k": 7} and now["version"] == 3 and now["source"] == BASE_SOURCE
+    assert now["tree_hash"] == du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 7}) and now["alias"] == "base"
+    (st,) = du.status_for(USER, after)
+    assert st["state"] == du.STATE_CURRENT
+    # and one it can no longer use says why, still computing the copy it holds
+    ud.save(USER, BASE, base_program(inputs=[{"key": "s", "type": "string", "default": "SPY", "scriptRead": "symbol"}]),
+            expected_version=3)
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_SOURCE_UNUSABLE and "reads a symbol or timeframe setting" in st["sentence"]
+
+
+def test_the_handle_of_a_program_counts_its_program_copies():
+    one = sd.handle(program([program_use()], source=OVER))
+    assert one != sd.handle(program([program_use(settings={"k": 4})], source=OVER))
+    assert one != sd.handle(program([program_use(output="half")], source=OVER))
+    assert one == sd.handle(program([program_use()], source=OVER))
+
+
+def test_a_server_run_reads_the_used_programs_own_output_at_the_settings_it_was_saved_with():
+    pytest.importorskip("quickjs")
+    doc = program([program_use()], source=OVER)
+    fns = aus._script_data_fns(PROG, doc)
+    assert list(fns) == ["use:base"]
+    col = aus._script_data_supply(fns, BARS, "D", "AAPL")["use:base"]
+    assert len(col) == len(BARS)
+    for i in (0, 9, 29):
+        assert col[i] == pytest.approx(BARS[i]["c"] * 3)
+    avg = aus.call_series(aus._make_script_value_fn(PROG, "avg", doc).column, BARS, {}, tf="D", sym="AAPL")
+    gap = aus.call_series(aus._make_script_value_fn(PROG, "gap", doc).column, BARS, {}, tf="D", sym="AAPL")
+    for i in (0, 9, 29):
+        assert avg[i] == pytest.approx(BARS[i]["c"] * 3) and gap[i] == pytest.approx(BARS[i]["c"] * 2)
+    # the SETTING in the copy is what the copy's run is handed, and the OUTPUT in it is the one read
+    five = program([program_use(settings={"k": 5})], source=OVER)
+    assert aus.call_series(aus._make_script_value_fn(PROG, "avg", five).column, BARS, {}, tf="D", sym="AAPL")[9] \
+        == pytest.approx(BARS[9]["c"] * 5)
+    half = program([program_use(output="half")], source=OVER)
+    assert aus.call_series(aus._make_script_value_fn(PROG, "avg", half).column, BARS, {}, tf="D", sym="AAPL")[9] \
+        == pytest.approx(BARS[9]["c"] / 2)
+
+
+def test_a_used_program_that_stops_stops_the_program_that_uses_it():
+    pytest.importorskip("quickjs")
+    from api.services import script_server_lane as ssl
+    broken = "indicator({ outputs: { scaled: {} }, compute(bar) { return { scaled: nope } } })"
+    doc = program([program_use(source=broken, settings={})], source=OVER)
+    with pytest.raises(ssl.ScriptRefused):
+        aus.call_series(aus._make_script_value_fn(PROG, "avg", doc).column, BARS, {}, tf="D", sym="AAPL")
+
+
+
+def test_a_caller_that_places_the_data_itself_still_gets_the_saved_indicators_the_program_uses():
+    """A screen hands a program the UCT data it placed (``data=``). The saved indicators it uses are not in that."""
+    pytest.importorskip("quickjs")
+    for doc, want in ((program([good_use()]), sma3_at(9)), (program([program_use()], source=OVER), BARS[9]["c"] * 3)):
+        column = aus._make_script_value_fn(PROG, "avg", doc).column
+        assert column(BARS, None, "D", "AAPL", data={})[9] == pytest.approx(want)
+        assert column(BARS, None, "D", "AAPL", data={"BREADTH:X": [1.0] * len(BARS)})[9] == pytest.approx(want)
+    # CONTROL: what the caller placed is still what the run reads for a UCT data id
+    assert aus._used_only({"use:avg": 1, "BREADTH:X": 2, "CBOE:VVIX": 3}) == {"use:avg": 1}
+
+
+# ─── S10 a used PROGRAM may read other symbols, timeframes and UCT data: its copy carries them, its user lists them ───
+
+READS = {"symbols": ["SPY", "QQQ"], "timeframes": ["W"], "data": ["CBOE:VVIX"]}
+READER = ("indicator({ name: 'Scaled close', symbols: ['SPY', 'QQQ'], timeframes: ['W'], data: ['CBOE:VVIX'], "
+          "outputs: { scaled: {} }, compute(bar) { return { scaled: bar.symbol('SPY', 'close') } } })")
+
+
+def reading_use(**over):
+    use = {"alias": "base", "def_id": BASE, "version": 1, "output": "scaled", "name": "Scaled close",
+           "source": READER, "settings": {}, "reads": copy.deepcopy(READS), **over}
+    if "tree_hash" not in use:
+        use["tree_hash"] = du.program_copy_hash(use["source"], use["output"], use["settings"], use.get("reads"))
+    return use
+
+
+def listing(uses, **lists):
+    doc = program(uses, source=OVER)
+    doc["compute"].update(lists)
+    return doc
+
+
+def test_the_copy_of_a_program_carries_the_reads_its_text_declares(store):
+    ud.save(USER, BASE, base_program(READER, compute=copy.deepcopy(READS), inputs=[], plots=[{"key": "scaled", "style": "line"}]))
+    (use,) = pins([{"alias": "base", "name": "Scaled close"}])["uses"]
+    assert use["reads"] == READS
+    assert use["tree_hash"] == du.program_copy_hash(READER, "scaled", {}, READS)
+    assert use["tree_hash"] != du.program_copy_hash(READER, "scaled", {})                # the reads are part of the copy
+    # one read fewer is another copy; a program that reads nothing carries no list and hashes as it always did
+    assert du.program_copy_hash(READER, "scaled", {}, {"symbols": ["SPY"]}) != use["tree_hash"]
+    assert du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 3}, None) == du.program_copy_hash(BASE_SOURCE, "scaled", {"k": 3}, {})
+    ud.save(USER, BASE, base_program(), expected_version=1)
+    (plain,) = pins([{"alias": "base", "name": "Scaled close"}])["uses"]
+    assert "reads" not in plain
+    assert du.reads_of({"symbols": ["SPY", " ", 7], "timeframes": [], "data": "x"}) == {"symbols": ["SPY"]}
+    assert du.reads_of(None) == {}
+
+
+def test_a_declaration_no_lane_can_supply_is_said_when_the_copy_is_asked_for():
+    for compute, said in (({"symbols": ["NOT A TICKER"]}, "Scaled close cannot be read here: NOT A TICKER is a spelling the bar store cannot hold"),
+                          ({"data": ["NOPE:X"]}, "Scaled close cannot be read here: NOPE:X is not a data source UCT serves"),
+                          ({"timeframes": ["7"]}, "Scaled close cannot be read here: 7 is not a timeframe a JavaScript indicator reads"),
+                          ({"symbols": [f"S{chr(65 + i // 26)}{chr(65 + i % 26)}" for i in range(du.MAX_COPY_READS + 1)]},
+                           "Scaled close declares more reads than a copy can hold (at most 64 of a kind)")):
+        with pytest.raises(du.UseRefused) as exc:
+            du.copy_for_script({"def_id": BASE, "version": 1, "definition": base_program(compute=compute)}, None)
+        assert str(exc.value).startswith(said), str(exc.value)
+
+
+def test_the_store_takes_a_copy_that_reads_only_when_the_program_lists_what_it_reads():
+    du.check_script_uses(listing([reading_use()], symbols=["AAPL", "spy", "QQQ"], timeframes=["W", "M"], data=["CBOE:VVIX"]))
+    sd.validate(listing([reading_use()], symbols=["SPY", "QQQ"], timeframes=["W"], data=["CBOE:VVIX"]))
+    for lists, missing in (({}, "SPY, QQQ, W, CBOE:VVIX"),
+                           ({"symbols": ["SPY"], "timeframes": ["W"], "data": ["CBOE:VVIX"]}, "QQQ"),
+                           ({"symbols": ["SPY", "QQQ"], "data": ["CBOE:VVIX"]}, "W"),
+                           ({"symbols": ["SPY", "QQQ"], "timeframes": ["W"], "data": []}, "CBOE:VVIX")):
+        with pytest.raises(ValueError) as exc:
+            du.check_script_uses(listing([reading_use()], **lists))
+        assert str(exc.value) == (f"compute.uses: 'base' reads {missing}, which this program's own symbols, timeframes or "
+                                  "data lists do not hold; check the program again so what it uses is listed")
+    whole = {"symbols": ["SPY", "QQQ"], "timeframes": ["W"], "data": ["CBOE:VVIX"]}
+    for bad, said in (
+        (reading_use(reads={}, tree_hash="js1:x"), "'base' carries no list of reads a copy can hold"),
+        (reading_use(reads=["SPY"], tree_hash="js1:x"), "'base' carries no list of reads a copy can hold"),
+        (reading_use(reads={"symbols": []}, tree_hash="js1:x"), "'base' carries no list of reads a copy can hold"),
+        (reading_use(reads={"symbols": ["SPY"], "other": ["x"]}, tree_hash="js1:x"), "'base' carries no list of reads a copy can hold"),
+        (reading_use(reads={"symbols": ["SPY", 7]}, tree_hash="js1:x"), "'base' carries no list of reads a copy can hold"),
+        (reading_use(reads={"symbols": ["S"] * (du.MAX_COPY_READS + 1)}, tree_hash="js1:x"), "'base' carries no list of reads a copy can hold"),
+        # the reads are hashed: a copy handed with other reads than its pin names is not the pinned program
+        (reading_use(reads={"symbols": ["SPY"]}, tree_hash=du.program_copy_hash(READER, "scaled", {}, READS)), "'s program is not the one its pin names"),
+        (reading_use(tree_hash=du.program_copy_hash(READER, "scaled", {})), "'s program is not the one its pin names"),
+    ):
+        with pytest.raises(ValueError) as exc:
+            du.check_script_uses(listing([bad], **whole))
+        assert said in str(exc.value), str(exc.value)
+
+
+def test_a_server_run_gives_the_copy_its_own_reads(monkeypatch):
+    built = []
+    real = aus._make_script_value_fn
+
+    def spy(def_id, plot_key, definition):
+        built.append((def_id, plot_key, copy.deepcopy(definition)))
+        return real(def_id, plot_key, {**definition, "compute": {k: v for k, v in definition["compute"].items()
+                                                              if k not in du.READ_KINDS or k == "data" and not v} | {"data": []}})
+    monkeypatch.setattr(aus, "_make_script_value_fn", spy)
+    fns = aus._script_data_fns(PROG, listing([reading_use()], **READS))
+    assert "use:base" in fns
+    ((def_id, plot_key, copied),) = [b for b in built if b[0].endswith("[use:base]")]
+    assert plot_key == "scaled" and copied["compute"]["source"] == READER
+    assert {k: copied["compute"].get(k) for k in du.READ_KINDS} == READS
+    # CONTROL: a copy that reads nothing is a document that declares nothing
+    built.clear()
+    aus._script_data_fns(PROG, program([program_use()], source=OVER))
+    ((_, _, bare),) = built
+    assert bare["compute"]["data"] == [] and "symbols" not in bare["compute"] and "timeframes" not in bare["compute"]
+
+
+def test_the_update_lists_what_the_new_copy_reads_in_the_programs_own_lists(store):
+    ud.save(USER, BASE, base_program())
+    (use,) = pins([{"alias": "base", "name": "Scaled close"}])["uses"]
+    doc = program([use], source=OVER)
+    doc["compute"]["symbols"] = ["AAPL", "qqq"]                                 # what the program reads itself
+    ud.save(USER, PROG, doc)
+    ud.save(USER, BASE, base_program(READER, compute=copy.deepcopy(READS), inputs=[], plots=[{"key": "scaled", "style": "line"}]),
+            expected_version=1)
+    (st,) = du.status_for(USER, ud.get(USER, PROG))
+    assert st["state"] == du.STATE_CHANGED
+    after = du.update(USER, PROG)["definition"]["compute"]
+    assert after["uses"][0]["reads"] == READS
+    assert after["symbols"] == ["AAPL", "qqq", "SPY"]                           # added once, the member's own kept as written
+    assert after["timeframes"] == ["W"] and after["data"] == ["CBOE:VVIX"]
+    sd.validate(ud.get(USER, PROG)["definition"])                              # and the store's check agrees

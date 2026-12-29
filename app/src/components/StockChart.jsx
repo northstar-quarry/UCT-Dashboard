@@ -128,6 +128,7 @@ import { useThemeVersion } from '../lib/theme/useThemeInk'
 // OHLC the price series draws — so it stays, and it is the only thing left here.
 import { toHeikinAshi, heikinAshiNext } from './chart/indicators'
 import useChartDrawings from './chart/useChartDrawings'
+import { drawingsFrom } from './chart/drawingTimeBase'
 import ChartDrawingOverlay from './chart/ChartDrawingOverlay'
 import ChartCalloutOverlay from './chart/ChartCalloutOverlay'
 import ChartVLineOverlay from './chart/ChartVLineOverlay'
@@ -10226,6 +10227,10 @@ function StockChartBody({
   )
   const _rowsBackRef = useRef(null)
   useLayoutEffect(() => { _rowsBackRef.current = _rowsBack }, [_rowsBack])   // (the committed render's, before its pass reports)
+  // ...and the oldest bar its saved drawings stand on: asked at the press, for a drawing is made or synced between two passes
+  const _drawingsShownRef = useRef(null)
+  useLayoutEffect(() => { _drawingsShownRef.current = cs.hideDrawings ? null : drawings }, [cs.hideDrawings, drawings])
+  const _drawingsFrom = useCallback(() => drawingsFrom(_drawingsShownRef.current), [])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
@@ -13524,7 +13529,7 @@ function StockChartBody({
     }
     const _reportLayer = !layerPaint ? null : (() => {
       const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
-        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current }
+        anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: _drawingsFrom }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
         // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:

@@ -41,6 +41,7 @@ import { inkStyle, lookStyle, showsIn } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
 import { sortOf } from '../focus/rsScreens'
+import { groupDay } from '../focus/itsGroup'
 import { firstWay } from '../focus/sortKeys'
 import ColumnChooser from './ColumnChooser'
 import { TableHead, TableRow } from './TableRows'
@@ -263,13 +264,14 @@ function OpenScreen({ id, color, opts, setOpts }) {
     step, press: i => { sel.select(i); phone.stock(listRows[i].ticker) },
     everyStock: () => (x.newOnlyOn ? listRows.map(r => r.ticker) : x.everyTicker()),
   })
+  const groupsOf = groupDay(x.listed)
   const words = x.rsRowShown && selected ? setupWords(selected) : '', flag = x.rsRowShown && selected ? flagWords(selected) : ''
   const called = useMemo(() => (words ? [words, flag].filter(Boolean) : null), [words, flag]) // what this list calls the stock
   useEffect(() => {
     bus.say(id, {
       color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
       isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, called, own: rulesOwn,
-      index: sel.index, last: sel.index >= listRows.length - 1 && !x.listHasMore,
+      index: sel.index, last: sel.index >= listRows.length - 1 && !x.listHasMore, groupDay: groupsOf,
       saved: x.saved, starters: x.starters,
       screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
       rows: x.rows, total: x.total, current, edited: x.isEdited, filters: s.filters, loading: x.isLoading,
@@ -318,7 +320,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
     cols: asLine && !phone ? <LineHead sort={sortShownAs(sortOf(s))} widths={opts.lineWidths} shape={shape} fact={paneProps.structures?.fact} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
       onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
-    rows, head: false, logos, spark, group: !!opts.group, byGroup: x.byGroup, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
+    rows, head: false, logos, spark, group: !!opts.group, byGroup: x.byGroup, groupDay: groupsOf, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (
