@@ -11,6 +11,8 @@ import BoardSaveReceipt from './BoardSaveReceipt'
 import { BOARD_LABEL, SCREENER_COLUMN_LABEL } from './SaveReceipt'
 import { WorkspaceContext } from '../../../../pages/charts/WorkspaceContext'
 import { pinSentence, PIN_NEW } from '../../../../pages/charts/widgets/indicatorsWidgetModel'
+// (2026-12-28) the receipt's table door has its own file (`SaveReceipt.table.test.jsx`): no table-drawing indicator here
+vi.mock('../../../../hooks/useIndicatorTables', () => ({ useIndicatorTableCatalog: () => [] }))
 
 const KEY = 'ind:u_0123456789ab.sig'
 const receipt = {

@@ -1,7 +1,8 @@
 // What each analysis widget asks about its list, what it is set to, and what a press in one leaves on the list.
 // Pure: options in, plain objects out. The server's side of it is api/services/screener/analysis.py.
 import { bothEnds, ruleOf } from '../ranges'
-import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
+import { GROUP_FIELDS } from '../../focus/itsGroup'
+import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD, WHY } from '../widgetTypes'
 import { isList, labelOf, midLabel, sayTick, sayValue, wordOf } from './fields'
 
 // Most traded first, for the pictures that hold only so many.
@@ -88,11 +89,11 @@ export const askPoints = (spec, fields, limit, size = null) => ({ kind: 'points'
 export const askDays = ({ filters, logic, rank }, look) => ({ kind: 'days', spec: { filters, ...(logic ? { logic } : {}), ...(rank ? { rank } : {}) }, days: look })
 export const askCompare = (spec, other) => ({ kind: 'compare', spec, other })
 
-/** colour -> the fields its Spread widgets read off the selected stock, as text: the list on that colour reads them
- *  beside its own columns, so the mark moves with the arrow keys and nothing is fetched for it. */
+/** colour -> the fields its Spread widgets, and the card of the selected stock, read off that stock, as text: the list on that
+ *  colour reads them beside its own columns, so they move with the arrow keys and nothing is fetched for them. */
 export function fieldsWanted(widgets) {
   const out = {}
-  const add = (color, type, opts) => { if (type === SPREAD) (out[color] ||= new Set()).add(shownBy(type, opts).field) }
+  const add = (color, type, opts) => { for (const f of type === SPREAD ? [shownBy(type, opts).field] : type === WHY ? GROUP_FIELDS : []) (out[color] ||= new Set()).add(f) }
   for (const w of widgets) { add(w.color, w.type, w.opts); for (const t of w.wtabs || []) if (t) add(t.color || w.color, t.type, t.opts) }
   return Object.fromEntries(Object.entries(out).map(([c, set]) => [c, [...set].sort().join(',')]))
 }

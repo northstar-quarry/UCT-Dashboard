@@ -107,7 +107,8 @@ _PLAIN = {
     "turned_profit_last": r"\bin profit last report after a loss the year before\b",
     "pct_vs_10wk": r"\b10-week line\b", "pct_vs_40wk": r"\b40-week line\b",
     "weeks_up": r"\bup last week\b", "weekly_vol_ratio": r"\bweekly volume\b", "weekly_close_pos": r"\bclosing near its high\b",
-    "chg_pct_1d": r"\btoday\b",
+    "chg_pct_1d": r"\btoday\b", "on_lists": r"\bof the ready-made lists\b",
+    "group_place_1d": r"\bthe 5 groups rising together most today\b", "group_chg_1d": r"\btheir group is up less than 1%",
 }
 # A named structure or pattern is one condition; its words come from the value.
 _BY_VALUE = {

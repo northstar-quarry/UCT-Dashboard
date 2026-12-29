@@ -173,6 +173,17 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
   }
   let ethList = null
   const _listed = (name) => ethList === null || ethList.has(name)
+  // ⛔ (review of #6720) ...AND THE SAME FOR THE REGULAR COPIES, the other way round: a ticker no held pack named when
+  // one of its bars came HAS LOST THAT BAR, and when a pack that names it lands later (a night's files landing while the
+  // feed runs) its series starts where it joined, yet read as whole: a chart without this morning's bars, marked
+  // complete through now. So every symbol a bar or a day row of which was dropped is remembered (`missed`, the feed's
+  // spelling), and a ticker among them is handed out by NO read until the day's bars start again (`reset`, `clear`:
+  // the replay the worker runs once the files have landed, workerCore `_startFeedWhenQuiet({ resync })`). A ticker
+  // that joined before any of its bars came lost nothing and is not held back.
+  const missed = new Set()
+  const _miss = (sym) => { if (typeof sym === 'string' && sym) missed.add(sym.toUpperCase()) }
+  /** Was a bar of `name` (the seed's spelling: the feed may write BRK.B for BRK-B) dropped since the day's bars started? */
+  const _late = (name) => missed.size > 0 && (missed.has(name) || missed.has(name.replace(/-/g, '.')) || missed.has(name.replace(/\./g, '-')))
   /** THE REPLAY IS LAZY (see the header): asked with a symbol's name before any read of it, so the rollup applies the rows
    *  it still queues for it (liveFeed: the consumer's rollup.ensure). Null: nothing is queued anywhere. */
   let ensure = null
@@ -234,6 +245,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       if (tf !== 'D' && !isRthBar(bar.t)) return
       const name = nameOf(sym)
       if (name) _put(name, tf, bar)
+      else _miss(sym)
     },
     stale(sym, tf) {
       const hours = tf === '60e' && ethOn
@@ -286,6 +298,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       _last.into = null
       series.clear()
       _ethClear()
+      missed.clear()
       dailyRows.clear()
       dailyOk = false
     },
@@ -296,6 +309,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
       for (const r of info.rows || []) {
         const name = nameOf(r.sym)
         if (name) dailyRows.set(name, { o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, pc: r.pc ?? null })
+        else _miss(r.sym)
       }
     },
     /** An EARLY file of the minute after the newest frame was applied to the rollup (consumer.js; see the header). */
@@ -386,6 +400,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     if (!day || lastMinute == null) return { res: null, why: 'no-day' }
     if (!_TFS.has(tf)) return { res: null, why: 'tf' }
     if (seedAsof !== prevSessionISO(day)) return { res: null, why: 'other-session' }
+    if (_late(sym)) return { res: null, why: 'late' }         // (ahead of the day row and of "no row today": both were dropped too)
     let through = (lastMinute + 1) * 60
     // the server's own day row (from the open; forming until 20:00) (see the header): ahead of every minute-built rule
     if (tf === 'D' && dailyServerRow && dailyOk && dailyRows.has(sym)) {
@@ -436,6 +451,7 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
     if (!day || lastMinute == null) return { res: null, why: 'no-day' }
     if (!ethOn || !ethWhole) return { res: null, why: 'eth-off' }
     if (!_listed(sym)) return { res: null, why: 'eth-late' }
+    if (_late(sym)) return { res: null, why: 'late' }
     if (seedAsof !== prevSessionISO(day)) return { res: null, why: 'other-session' }
     if (gapAny) return { res: null, why: 'gap' }
     const through = _throughOf(sym, ethSeries, series)       // an early file's symbol: one minute further (header)
@@ -491,14 +507,17 @@ export function createLiveOverlay({ nameOf = (sym) => sym, eth = false, ethNames
      * with `cols` null) when the server's whole daily set has no row dated today for it and the minutes agree (header).
      */
     read: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).res,
-    /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | gap | bad-series | replay | loading. */
+    /** Diagnostics: 'ok', or the rule that made read() answer null: no-day | tf | other-session | late | gap | bad-series | replay | loading. */
     why: (sym, tf, seedAsof) => _any(sym, tf, seedAsof).why,
+    /** The feed's filter (liveFeed `accept`, the rollup's): is `sym` a ticker a held pack names NOW? One that is not is
+     *  remembered: should a pack name it later today, its copies are not handed out until the day starts again (`missed`). */
+    accept(sym) { if (nameOf(sym)) return true; _miss(sym); return false },
     /** Are `sym`'s extended-hours bars kept today? (the rollup's `only`: the one list, `ethList`) */
     ethKeeps(sym) { if (!ethOn) return false; const name = nameOf(sym); return !!name && _listed(name) },
     /** The day held and the newest minute applied (unix minute), for diagnostics and freshness. */
     state: () => ({ day, lastMinute, gapRth, gapAny, provenSymbols: provenOf.size, series: series.size, ethSeries: ethSeries.size, dailyRows: dailyRows.size, dailyOk, ...stats }),
     /** Drop everything (a re-sync replays the day into a clean overlay). */
-    clear() { day = null; lastMinute = null; earlyMinute = null; gapRth = false; gapAny = false; gapOpen = false; gapList.length = 0; provenOf.clear(); avAll = true; _last.into = null; series.clear(); _ethClear(); dailyRows.clear(); dailyOk = false },
+    clear() { day = null; lastMinute = null; earlyMinute = null; gapRth = false; gapAny = false; gapOpen = false; gapList.length = 0; provenOf.clear(); avAll = true; _last.into = null; series.clear(); _ethClear(); missed.clear(); dailyRows.clear(); dailyOk = false },
     get day() { return day },
   }
 }

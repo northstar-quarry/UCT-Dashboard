@@ -1,0 +1,186 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A program uses a saved indicator: `uses: [...]` + `bar.use(name)`. The server copies the source formula's tree when the program is checked (`definition_uses.resolve_for_script`), the copy is stored in the program's document (`compute.uses`), and every run computes it with the formula lane (browser `scriptColumns.usesColumns`, server `alert_user_series._script_data_fns`).",
+  "mutants": [
+    {
+      "id": "PUS-1",
+      "mutant": "a short name declared twice is copied twice",
+      "file": "api/services/definition_uses.py",
+      "from": "        if alias in seen:\n            refuse(",
+      "to": "        if False:\n            refuse(",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "one_refusal_copies_nothing"
+    },
+    {
+      "id": "PUS-2",
+      "mutant": "a name two indicators share picks the first",
+      "file": "api/services/definition_uses.py",
+      "from": "        if len(found) > 1:",
+      "to": "        if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "two_indicators_sharing_the_name"
+    },
+    {
+      "id": "PUS-3",
+      "mutant": "a source reading another symbol is copied",
+      "file": "api/services/definition_uses.py",
+      "from": "    beyond = beyond_bars(tree)",
+      "to": "    beyond = None",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "a_source_that_reads_another_symbol"
+    },
+    {
+      "id": "PUS-4",
+      "mutant": "the copies that did resolve are handed on beside a refusal",
+      "file": "api/services/definition_uses.py",
+      "from": "    return {\"uses\": [] if refused else uses, \"refused\": refused}",
+      "to": "    return {\"uses\": uses, \"refused\": refused}",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "one_refusal_copies_nothing"
+    },
+    {
+      "id": "PUS-5",
+      "mutant": "a per-stock figure counts as one of the chart's bar fields",
+      "file": "api/services/definition_uses.py",
+      "from": "        if kind == \"series\" and node.get(\"name\") not in own:",
+      "to": "        if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "what_a_tree_reads_beyond"
+    },
+    {
+      "id": "PUS-6",
+      "mutant": "the store takes a copy whose tree is not the one its pin names",
+      "file": "api/services/definition_uses.py",
+      "from": "        if held != u.get(\"tree_hash\"):",
+      "to": "        if False:",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "a_copy_that_is_not_what_its_pin_says"
+    },
+    {
+      "id": "PUS-7",
+      "mutant": "the over-the-limit list is resolved anyway",
+      "file": "api/services/definition_uses.py",
+      "from": "    if len(items) > MAX_USES:\n        refuse(",
+      "to": "    if False:\n        refuse(",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "the_count_and_the_shape"
+    },
+    {
+      "id": "PUS-8",
+      "mutant": "the handle ignores the copies",
+      "file": "api/services/script_definitions.py",
+      "from": "        text += \"\\n//uses:\" + \";\".join(pins)",
+      "to": "        text += \"\"",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "the_handle_counts_the_copies"
+    },
+    {
+      "id": "PUS-9",
+      "mutant": "the store no longer checks a program's copies",
+      "file": "api/services/script_definitions.py",
+      "from": "    definition_uses.check_script_uses(definition)",
+      "to": "    pass",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "a_copy_that_is_not_what_its_pin_says"
+    },
+    {
+      "id": "PUS-10",
+      "mutant": "a server run is handed the copy under another key",
+      "file": "api/services/alert_user_series.py",
+      "from": "            out[definition_uses.use_key(alias)] = _make_value_fn(",
+      "to": "            out[\"used:\" + alias] = _make_value_fn(",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "the_alert_lane_computes_each_copy"
+    },
+    {
+      "id": "PUS-11",
+      "mutant": "an update leaves a program's copy as it was",
+      "file": "api/services/definition_uses.py",
+      "from": "        compute[SCRIPT_USES_KEY] = fresh",
+      "to": "        pass",
+      "rail": "tests/test_script_uses.py",
+      "expectRed": "a_programs_pin_is_told_and_updated"
+    },
+    {
+      "id": "PUS-12",
+      "mutant": "bar.use of an undeclared name reads empty instead of saying so",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "      if (!known) throw new Error(\"bar.use('\" + a + \"') is not declared in the indicator's uses list\");",
+      "to": "      if (!known) return null;",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "a name the program did not declare"
+    },
+    {
+      "id": "PUS-13",
+      "mutant": "a name may be declared twice",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    if (seen[a]) throw new Error(\"indicator()'s uses names '\" + a + \"' twice; each name is read once\");",
+      "to": "    if (false) throw new Error(\"indicator()'s uses names '\" + a + \"' twice; each name is read once\");",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "refuses a shape it cannot read"
+    },
+    {
+      "id": "PUS-14",
+      "mutant": "a copy still gathering is handed as a column of blanks",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "    if (rows.length || !c || isHostLanePending(cols)) return { pending: true }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
+      "to": "    if (rows.length || !c || isHostLanePending(cols)) { out[keyOfUse(use.alias)] = bars.map(() => null); continue }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "one still gathering holds the run"
+    },
+    {
+      "id": "PUS-15",
+      "mutant": "the copy is handed under the wrong key",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "    out[keyOfUse(use.alias)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))",
+      "to": "    out[use.alias] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "the program reads the saved indicator"
+    },
+    {
+      "id": "PUS-16",
+      "mutant": "Apply on unchanged code never takes a newer copy",
+      "file": "app/src/components/chart/builder/authoring/handEdit.js",
+      "from": "  if (same && !USES_DECLARED.test(source)) return { ok: true, changed: false }",
+      "to": "  if (same) return { ok: true, changed: false }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/handEdit.test.js --maxWorkers=2",
+      "expectRed": "the same code applied again is a change"
+    },
+    {
+      "id": "PUS-17",
+      "mutant": "Apply on unchanged code is always a change when it uses one",
+      "file": "app/src/components/chart/builder/authoring/handEdit.js",
+      "from": "  if (same && sameCopies(check.meta.usesResolved, priorDefinition)) return { ok: true, changed: false }",
+      "to": "  if (same && false) return { ok: true, changed: false }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/handEdit.test.js --maxWorkers=2",
+      "expectRed": "the same code applied again is a change"
+    },
+    {
+      "id": "PUS-18",
+      "mutant": "the copies are not said to the member",
+      "file": "app/src/components/chart/builder/authoring/handEdit.js",
+      "from": "  for (const u of (meta && Array.isArray(meta.usesResolved) ? meta.usesResolved : [])) notes.push(usedNote(u))",
+      "to": "  for (const u of []) notes.push(usedNote(u))",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/handEdit.test.js --maxWorkers=2",
+      "expectRed": "says which version was copied"
+    },
+    {
+      "id": "PUS-19",
+      "mutant": "a refused name is told as a failed lookup",
+      "file": "app/src/components/chart/builder/authoring/usedIndicators.js",
+      "from": "      if (refused.length) answer = { ok: false, error: String(refused[0].sentence || USES_UNREACHABLE) }\n      else if (",
+      "to": "      if (",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
+      "expectRed": "a refused name is answered"
+    },
+    {
+      "id": "PUS-20",
+      "mutant": "the look inside a bar runs without the copies",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "    const def = definitionFromScript({ source, data: declared }, { ...meta, usesResolved: copies }, { id: run.defId || 'u_look' })",
+      "to": "    const def = definitionFromScript({ source, data: declared }, meta, { id: run.defId || 'u_look' })",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "reads the saved indicator"
+    }
+  ]
+}

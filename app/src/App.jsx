@@ -56,6 +56,7 @@ import { CalendarRoute, TerminalRoute } from './pages/terminal/TerminalRoutes'
 import useHubActive from './hub/useHubActive'
 import { shouldRetryOnErrorAppWide } from './lib/swrRetry'
 import { appServerGap } from './lib/serverGap'
+import { createKeepAsking } from './lib/keepAsking'
 import ServerUpdatingBanner from './components/ServerUpdatingBanner'
 import { isAppVisible } from './lib/deskVisibility'
 // /charts is mounted by ChartsDeskHost (inside Layout) so it can outlive a route change while a
@@ -358,6 +359,12 @@ function PreLaunchGate({ children }) {
 // alerts 60s, etc.), which these defaults do NOT touch — so turning off
 // focus/reconnect revalidation and widening the dedup window is safe and cuts
 // redundant requests app-wide. Per-hook options still override these. (2026-07-01)
+const keepAsking = createKeepAsking({
+  ask: (key) => { swrMutateAll(key) },
+  read: (key) => SWRConfig.defaultValue.cache.get(key),
+  quick: SWRConfig.defaultValue.onErrorRetry,
+  isVisible: isAppVisible,
+})
 export const SWR_CONFIG = {
   revalidateOnFocus: false,
   revalidateOnReconnect: false,
@@ -372,7 +379,11 @@ export const SWR_CONFIG = {
   isVisible: isAppVisible,
   // The deploy gap (lib/serverGap.js): gateway errors from any SWR read are reported once; when the new
   // web pod answers, every key on the page revalidates (below), so the screen refills by itself.
-  onError: (err) => appServerGap().report(err?.status),
+  // Any other stretch without an answer: a key with a `refreshInterval` is asked again at its own pace until one comes
+  // (lib/keepAsking.js); SWR alone stops its timer at the first error.
+  onSuccess: keepAsking.onSuccess,
+  onError: (err, key, config) => { appServerGap().report(err?.status); keepAsking.onError(err, key, config) },
+  onErrorRetry: keepAsking.onErrorRetry,
 }
 appServerGap(() => { swrMutateAll(() => true) })
 

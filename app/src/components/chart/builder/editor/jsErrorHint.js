@@ -60,3 +60,36 @@ export function unknownCallHint(error, source) {
   }
   return ''
 }
+
+// ─── THE NEXT STEP FOR A REFUSAL THAT HAS ONE (2026-12-29) ──────────────────────────────────────────
+//
+// Four refusals a member writing by hand meets early, each with one known fix that the sandbox's words do not give:
+// a read that is not declared (another symbol, a timeframe, UCT data), and a program that only draws. The assistant is
+// told the same fixes (`script_js_conversation.NO_OUTPUT_PROBLEM`); a member typing in the Code tab was told nothing.
+// ⛔ Read off the sandbox's OWN sentences (jsErrorHint.test.js runs the real sandbox and feeds them here): a reworded
+// sentence turns that test red. With nothing known, no hint: the sandbox's words stand alone.
+const NOT_DECLARED = /'([^']+)'[^']*\) is not declared in the indicator's (symbols|data) list/
+const TF_NOT_DECLARED = /reads the timeframe '([^']+)', which is not declared in the indicator's timeframes list/
+const NO_OUTPUTS = /the program declares no outputs|indicator\(\) needs outputs/
+export const NO_OUTPUTS_HINT = "A program that only draws (a table, labels, lines) still declares one output. Add outputs: { v: { type: 'value' } } "
+  + '(a number for each bar that is not drawn) and return { v: bar.close } from compute.'
+/** "Add 'QQQ' to its symbols list", or the whole list where the program has none yet. */
+function declareHint(list, name, source) {
+  const has = new RegExp(`\\b${list}\\s*:\\s*\\[`).test(String(source || ''))
+  return has ? `Add '${name}' to the program's ${list} list.` : `Add ${list}: ['${name}'] to indicator({ ... }), beside its name and outputs.`
+}
+/**
+ * The one known fix for the refusal, as a sentence, or '' when the error is not one of these.
+ * @param {{message: string, line: number|null}} error  `handEdit.readError`'s reading
+ */
+export function nextStepHint(error, source) {
+  const message = String((error && error.message) || '')
+  if (!message) return ''
+  const tf = TF_NOT_DECLARED.exec(message)
+  if (tf) return declareHint('timeframes', tf[1], source)
+  const read = NOT_DECLARED.exec(message)
+  if (read) return declareHint(read[2], read[1], source)
+  if (NO_OUTPUTS.test(message)) return NO_OUTPUTS_HINT
+  return ''
+}
+

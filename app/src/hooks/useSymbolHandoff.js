@@ -28,6 +28,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, boardIsHiding, forwardWhileShown, useLayerBoard, whileBoardShown } from '../components/chart/boardVisibility'
 import { settleAction, BURST_SETTLE_MS } from './useSymbolSettle'
+import { pressWholeCopyOn } from '../components/chart/pressSwitch'
 import { groupJoin, groupLeave, groupReady, registerMember, settleClock, createSettleClock, decisionFor, subscribeDecisions, latestOnly, observeGroupSwitches } from './handoffGroups'
 import { memPeek } from '../utils/barsMemCache'
 import * as legacyPrefetch from '../utils/prefetchBars'
@@ -42,13 +43,14 @@ import { deviceStoreEnabled } from '../data/deviceStore/switch'
 import { deviceSource, deviceStoreDs } from '../data/deviceStore/source'
 import { noteDeviceSwitch, exposeDeviceDiag, deviceDiagOn, packOfWhy } from '../data/deviceStore/diag'
 import { deviceSlotFor } from '../data/deviceStore/extHours'
+import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
 import { seriesCacheTf } from '../components/chart/barTime'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
-import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS, flipSwapCan, flipSwapApply } from '../components/chart/flipReady'
+import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS, flipSwapCan, flipSwapApply, flipFreshenWould, flipFreshen } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS, HOLD_LOOK_MS } from './handoffBudget'
 import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
@@ -91,7 +93,11 @@ onChartPaint(chartPainted)
 // (the session is the SERVER'S: fresh.inRegularSession names no clock of its own)
 // `ds` (2026-12-08): the device store's state for the finest chart, by the timeframe its rows are read under (a custom
 // timeframe's native base: fetchTf); a cached read (source.deviceStoreDs), field data only
-setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))) })
+// `eth` (2026-12-29): are the extended-hours copies SWITCHED ON for this device? Switched on, not downloading: they are
+// kept only where the store is on and the account's chart shows them. ⛔ THE FUNCTION IS HANDED OVER, NEVER CALLED HERE:
+// the first call of ethSwitchOn() fixes its answer for the page load, and this line runs at module load, before the
+// app's own sign-in answer. The instrument calls it only as a report is built, after a press (switchSpeed._snapshot)
+setSwitchEnv({ store: DEVICE, rth: () => inRegularSession(serverNow()), ds: (tf) => deviceStoreDs(fetchTf(String(tf))), eth: ethSwitchOn })
 /**
  * ⭐ (2026-11-20, the owner's cold path) ROWS THAT COVER THE VIEW PAINT AT ONCE. A cold switch reproduced in
  * the owner's layout (D + 30m, four averages): every 30m handoff took the intraday prepare with the lake's
@@ -660,6 +666,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // ⚡⚡ (2026-12-19) the imperative swap (chart/flipReady setFlipSwap: this chart's double buffer, by its paint identity)
       canSwap: (sym) => flipSwapCan(member, sym),
       swap: (sym) => flipSwapApply(member, sym),
+      // ⚡⚡ (2026-12-28, design A) freshen, then swap (chart/flipReady setFlipFreshen): what stands between this chart and a
+      // swap ('swap' nothing, 'freshen' a drawn hidden layer that is only behind the store), and bring that layer current
+      freshenWould: (sym) => flipFreshenWould(member, sym),
+      freshenForSwap: (sym) => flipFreshen(member, sym),
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
@@ -976,7 +986,15 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
           seePre()
           // (2026-12-06) the key says "no data" now (the server's answer, or the build's proof reaching the page): shown
           if (noDataFor(requestedSym, rv.tf, sess)) { land('nodata'); return true }
-          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
+          // ⭐ (2026-12-28, the stored PC rows of 12-23 to 12-28: 34 of 61 held switches on the slow device, 8 of 653 on the normal one,
+          // `route=daily-hold pre=paints painted=device`; behind pressSwitch `wholeCopy`) ...OR IT IS THE WHOLE SERIES, by the
+          // pack's own mark (prefetch.deviceWhole). A device W / M copy is always whole (persist `_deviceHit`) and shorter than the
+          // view for most listings (a monthly view asks 600 months), so one that landed a few ms AFTER the press waited out
+          // DAILY_HOLD_MAX_MS, though the key task shows the same copy at once when it is already held (dailyHoldWhy) and the
+          // timer then shows it too. ⛔ Only the moment changes: a copy the device rule paints and the chart does not refuse; one
+          // not proved whole holds as before (never a short page).
+          if (devicePaints(requestedSym, tf) && !refused() && (uncounted() || covers(requestedSym, tf, {}, need)
+            || (pressWholeCopyOn() && storePrefetch.deviceWhole?.(requestedSym, tf) === true))) { land('device'); return true }
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
           // NOTHING MORE IS COMING: the deep history's join settled (prefetch.watch wakes on it, network.subscribeSettled)

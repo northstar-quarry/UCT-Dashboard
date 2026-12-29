@@ -60,6 +60,9 @@ export function placeOverride(controls, spec) {
   return null
 }
 
+// The sort a list stands in, or null while its ranking orders it: a ranked list the member sorted says so (`in_rank`, useScreenSpec.setSort).
+export const sortOf = ({ sort = null, rank = null } = {}) => (rank && !sort?.in_rank ? null : sort)
+
 // What the list head calls a RANKED screen's order (unit U7): the starter's own name for it
 // (`row.sort_label`, "RS Rating" on UCT RS Leaders) while the working spec still carries the
 // starter's own rank, else null and the head says "Your ranking" as on every ranked screen.
@@ -91,7 +94,7 @@ export function sortLabelOf(starter, { sort = null, rank = null } = {}) {
   const label = starter?.row?.sort_label
   if (typeof label !== 'string' || !label.trim()) return null
   const own = starter?.spec
-  if (own?.rank) return rankLabelOf(starter, rank)
+  if (own?.rank) return sortOf({ sort, rank }) ? null : rankLabelOf(starter, rank)
   return !rank && sameSort(own?.sort, sort) ? label.trim() : null
 }
 

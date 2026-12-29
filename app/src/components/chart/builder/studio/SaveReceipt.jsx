@@ -24,17 +24,19 @@ import { useInRouterContext, useNavigate } from 'react-router-dom'
 import { screenerColumnHref } from '../../../../pages/watchlist/indicatorColumns'
 import styles from './SaveReceipt.module.css'
 import { SET_ALERT_LABEL } from './receiptAlert'
-import { pinSentence } from '../../../../pages/charts/widgets/indicatorsWidgetModel'
+import { SCREENER_COLUMN_LABEL } from './saveInsight'
+import { pinSentence, PIN_LABEL, PIN_TABLE_LABEL, tableKeyOf } from '../../../../pages/charts/widgets/indicatorsWidgetModel'
+import { useIndicatorTableCatalog } from '../../../../hooks/useIndicatorTables'
 
 const EvidenceTab = lazy(() => import('../EvidenceTab'))
 const SharePanel = lazy(() => import('../SharePanel'))
 
 export const RECEIPT_COMPLETE_MS = 6000
 export const EVIDENCE_LABEL = 'How has it done?'
-export const SCREENER_COLUMN_LABEL = 'Use as a screener column'
+export { SCREENER_COLUMN_LABEL }
 // ⭐ (2026-12-28) "Show on my board": the saved indicator's value for the board's symbol, kept in the My Indicators
 // widget (the host's `onShowOnBoard(columnKey)` answers what happened; the receipt says it and stays).
-export const BOARD_LABEL = 'Show on my board'
+export const BOARD_LABEL = PIN_LABEL
 // ⭐ (2026-12-21) the receipt stopped one step short: nothing said where the saved indicator lives or how to send it.
 //   • "Share" opens the share window for THAT saved indicator, in the receipt (private until a link is made there);
 //   • "Open Your indicators" goes to the list that holds it, where it is renamed, shared, changed and deleted.
@@ -82,6 +84,8 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
   const [shareOpen, setShareOpen] = useState(false)
   const shareId = useId()
   const [boardSaid, setBoardSaid] = useState('')
+  // (2026-12-28) which of the member's indicators can draw a table: the server's list, read when a receipt shows on a board
+  const tableDefs = useIndicatorTableCatalog(!!receipt && typeof onShowOnBoard === 'function', { fresh: true })
   useEffect(() => { setHeld(false); setEvidenceOpen(false); setShareOpen(false); setBoardSaid('') }, [receipt])
   useEffect(() => {
     if (!complete || held) return undefined
@@ -98,6 +102,9 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
   const canOpenYours = canShare && typeof onOpenYours === 'function'
   // the output a column shows is the output the board widget shows; a save with no such output has no board step
   const canBoard = !!(insight && insight.column && typeof onShowOnBoard === 'function')
+  // the table it draws, where its program can draw one: the board's same door, under the table's own key
+  const tableKey = insight && typeof onShowOnBoard === 'function' && tableDefs.some((t) => t && t.def_id === insight.defId)
+    ? tableKeyOf(insight.defId) : null
 
   const card = (
     <div
@@ -140,6 +147,11 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
               title="Keep its newest value for the board's symbol in the My Indicators widget"
               onClick={() => { setHeld(true); setBoardSaid(pinSentence(onShowOnBoard(insight.column))) }}>{BOARD_LABEL}</button>
           )}
+          {tableKey && (
+            <button type="button" className={styles.nextBtn} data-testid="save-receipt-board-table"
+              title="Show the table it draws for the board's symbol in the My Indicators widget"
+              onClick={() => { setHeld(true); setBoardSaid(pinSentence(onShowOnBoard(tableKey))) }}>{PIN_TABLE_LABEL}</button>
+          )}
           {/* ⭐ (2026-12-21) the same alert form the bell opens, started on this indicator; the receipt gives way to it */}
           {canAlert && (
             <button type="button" className={styles.nextBtn} data-testid="save-receipt-alert"
@@ -157,7 +169,7 @@ export default function SaveReceipt({ receipt, onDismiss, anchorRef = null, onSe
           )}
         </div>
       )}
-      {canBoard && boardSaid && <p role="status" className={styles.where} data-testid="save-receipt-board-said">{boardSaid}</p>}
+      {(canBoard || tableKey) && boardSaid && <p role="status" className={styles.where} data-testid="save-receipt-board-said">{boardSaid}</p>}
       {canShare && shareOpen && <ShareWindow id={shareId} defId={insight.defId} />}
       {canEvidence && evidenceOpen && (
         <div id={evidenceId} className={styles.evidence} data-testid="save-receipt-evidence-panel">

@@ -3,6 +3,7 @@ import UIcon from '../../../components/ui/UIcon'
 import styles from './ScannerShell.module.css'
 import Input from '../../../components/ui/Input'
 import Checkbox from '../../../components/ui/Checkbox'
+import { finds } from '../focus/finds'
 import { usePhonePanel } from './phonePanel'
 
 export default function ColumnPicker({ open, onClose, allColumns, visible, onChange, onReset, onSavePreset,
@@ -16,10 +17,8 @@ export default function ColumnPicker({ open, onClose, allColumns, visible, onCha
     setPresetName('')
   }
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    return needle
-      ? allColumns.filter(c => c.label.toLowerCase().includes(needle) || c.key.includes(needle))
-      : allColumns
+    const is = finds(q)
+    return allColumns.filter(c => is(c.label, c.key))
   }, [allColumns, q])
   // Phone (<= 640 px): a viewport-pinned panel 8 px from each edge, under the
   // Columns button (spec A7). The anchor is this popover's parent, the toolbar's

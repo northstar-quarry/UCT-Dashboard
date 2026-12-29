@@ -6,8 +6,8 @@
       "id": "CRD-1",
       "mutant": "the nightly re-check computes a script's data read (a late feed then reads as a changed indicator)",
       "file": "api/services/definition_recheck.py",
-      "from": "        named = syms + [f\"the {t} timeframe\" for t in tfs] + ([] if data_reads else data)",
-      "to": "        named = syms + [f\"the {t} timeframe\" for t in tfs]",
+      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs]) + ([] if data_reads else data)",
+      "to": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs])",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_CONTROL_the_nightly_recheck_still_names_a_data_read"
     },
@@ -24,8 +24,8 @@
       "id": "CRD-3",
       "mutant": "a script's data read is refused in every table again",
       "file": "api/services/definition_recheck.py",
-      "from": "        named = syms + [f\"the {t} timeframe\" for t in tfs] + ([] if data_reads else data)",
-      "to": "        named = syms + [f\"the {t} timeframe\" for t in tfs] + data",
+      "from": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs]) + ([] if data_reads else data)",
+      "to": "        named = ([] if other_reads else syms + [f\"the {t} timeframe\" for t in tfs]) + data",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_a_script_that_reads_uct_data_shows_the_charts_value"
     },
@@ -69,8 +69,8 @@
       "id": "CRD-8",
       "mutant": "the scan lane drops the request: nothing is computed with data on",
       "file": "api/services/indicator_scan.py",
-      "from": "    more = {\"data_reads\": True} if data_reads else {}\n    if params:",
-      "to": "    more = {}\n    if params:",
+      "from": "    more = {\"data_reads\": True, \"other_reads\": True} if data_reads else {}\n    more[\"name_blanks\"]",
+      "to": "    more = {}\n    more[\"name_blanks\"]",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_a_caller_that_left_data_off_never_reads"
     },
@@ -111,22 +111,13 @@
       "expectRed": "test_one_symbol_more_and_it_is_named"
     },
     {
-      "id": "CRD-13",
-      "mutant": "a small table's higher-timeframe refusal claims the table is too large",
-      "file": "api/services/indicator_columns.py",
-      "from": "    if data_reads:\n        # UCT data was computed",
-      "to": "    if False:\n        # UCT data was computed",
-      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
-      "expectRed": "test_a_higher_timeframe_is_still_named_in_a_small_table"
-    },
-    {
       "id": "CRD-14",
-      "mutant": "a script with a higher timeframe names its data read as what stops it in a small table",
+      "mutant": "a script's data read is named even where the caller asked for it",
       "file": "api/services/definition_recheck.py",
       "from": "([] if data_reads else data)",
       "to": "(data)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
-      "expectRed": "test_a_higher_timeframe_is_still_named_in_a_small_table"
+      "expectRed": "test_a_script_that_reads_uct_data_shows_the_charts_value"
     }
   ]
 }

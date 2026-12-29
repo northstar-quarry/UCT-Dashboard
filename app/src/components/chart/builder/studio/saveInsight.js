@@ -43,3 +43,6 @@ export function insightOf(storedDoc) {
   const column = out && isIndicatorColumnKey(`ind:${defId}.${out}`) ? `ind:${defId}.${out}` : null
   return { defId, defHash: defHash || null, column }
 }
+
+/** (2026-12-29) The door's one name, on the save receipt and on the indicator's row in Your indicators. */
+export const SCREENER_COLUMN_LABEL = 'Use as a screener column'

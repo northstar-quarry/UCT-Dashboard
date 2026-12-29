@@ -23,7 +23,8 @@ epoch seconds, and return a sorted-newest-first list.
 """
 import logging
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 
@@ -44,10 +45,9 @@ _CACHE_TTL_EMPTY = 300   # 5 min — an EMPTY result (2026-08-05, data-
                          # in 5 min instead.
 _MAX_DAYS = 365
 
-# Engine's get_news() emits ET wall-clock strings; convert via UTC-5 (matches
-# the formatter in engine.py). DST drift is acceptable for chart marker
-# placement — markers are date-anchored, not minute-anchored.
-_ET_OFFSET = timezone(timedelta(hours=-5))
+# Engine's get_news() emits New York wall-clock strings (FMP sends them so; the formatter in engine.py writes them so).
+# A fixed UTC-5 read every summer story an hour late.
+_ET = ZoneInfo("America/New_York")
 
 
 def _parse_et_string(ts: str) -> int | None:
@@ -64,7 +64,7 @@ def _parse_et_string(ts: str) -> int | None:
             return int(dt.timestamp())
         # Engine-normalized path: "YYYY-MM-DD HH:MM:SS" anchored to ET
         if " " in ts and "-" in ts:
-            dt = datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=_ET_OFFSET)
+            dt = datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=_ET)
             return int(dt.timestamp())
         # ISO-8601 fallback
         dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))

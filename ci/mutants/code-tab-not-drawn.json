@@ -1,0 +1,213 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-29) A JavaScript indicator the chart ran and did not draw: the strip says why in a member's words (a timeframe the chart's bars cannot be made into), the chart keeps what its last pass said of each run, and the Code tab and the Chat card never say \"drawn\" over it.",
+  "mutants": [
+    {
+      "id": "CND-1",
+      "mutant": "a timeframe stop keeps the engine's record",
+      "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
+      "from": "  'interpret:timeframe': (m) => timeframeStopWords(m),",
+      "to": "  'interpret:timeframe': (m) => m,",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
+      "expectRed": "the strip's sentence is those words"
+    },
+    {
+      "id": "CND-2",
+      "mutant": "the day-or-longer clause is not known",
+      "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
+      "from": "  [/'(\\d+)' minutes is read from an intraday chart's own bars only/,",
+      "to": "  [/'(\\d+)' minutes is read from a daily chart's own bars only/,",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
+      "expectRed": "THE CASE"
+    },
+    {
+      "id": "CND-3",
+      "mutant": "equal minutes are called shorter",
+      "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
+      "from": "    (m) => (Number(m[1]) < Number(m[2])",
+      "to": "    (m) => (Number(m[1]) <= Number(m[2])",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
+      "expectRed": "CONTROLS"
+    },
+    {
+      "id": "CND-4",
+      "mutant": "the uneven clause is not known",
+      "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
+      "from": "  [/'(\\d+)' minutes is not a whole number of this chart's '(\\d+)' minute bars/,",
+      "to": "  [/'(\\d+)' minutes is not a whole multiple of this chart's '(\\d+)' minute bars/,",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
+      "expectRed": "do not divide"
+    },
+    {
+      "id": "CND-5",
+      "mutant": "the chart to use is the chart's own minutes",
+      "file": "app/src/components/chart/engine/jsLane/scriptStops.js",
+      "from": "      ? `${reads(m[1])}, and this chart's bars are ${m[2]} minutes: ${SHORTER}. It draws on a chart below ${m[1]} minutes` : null)],",
+      "to": "      ? `${reads(m[1])}, and this chart's bars are ${m[2]} minutes: ${SHORTER}. It draws on a chart below ${m[2]} minutes` : null)],",
+      "rail": "cd app && npx vitest run src/components/chart/engine/scriptStops.timeframe.test.js --maxWorkers=2",
+      "expectRed": "names the chart"
+    },
+    {
+      "id": "CND-6",
+      "mutant": "the strip has no plain line for a shorter timeframe",
+      "file": "app/src/components/chart/pane/plainChartNotes.js",
+      "from": "  E('stop:js-shorter-timeframe', MISSING, { has: ['shorter bars cannot be made out of longer ones', 'It draws on a chart below'] },",
+      "to": "  E('stop:js-shorter-timeframe', MISSING, { has: ['shorter bars cannot be made out of longer ones', 'It is drawn on a chart below'] },",
+      "rail": "cd app && npx vitest run src/components/chart/pane/plainChartNotes.test.js --maxWorkers=2",
+      "expectRed": "stop:js-shorter-timeframe"
+    },
+    {
+      "id": "CND-7",
+      "mutant": "the strip has no plain line for bars that do not fit",
+      "file": "app/src/components/chart/pane/plainChartNotes.js",
+      "from": "  E('stop:js-uneven-timeframe', MISSING, { has: ['-minute bars do not fit into it evenly'] },",
+      "to": "  E('stop:js-uneven-timeframe', MISSING, { has: ['-minute bars do not fit into it at all'] },",
+      "rail": "cd app && npx vitest run src/components/chart/pane/plainChartNotes.test.js --maxWorkers=2",
+      "expectRed": "stop:js-uneven-timeframe"
+    },
+    {
+      "id": "CND-8",
+      "mutant": "the chart never records a program's stop",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "          stop: runtimeRunStopOf(def, cols) || null })",
+      "to": "          stop: null })",
+      "rail": "cd app && npx vitest run src/components/chart/engine/binder.scriptRuns.test.js --maxWorkers=2",
+      "expectRed": "S6"
+    },
+    {
+      "id": "CND-9",
+      "mutant": "a run in the worker is recorded as finished",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "        scriptRunSaid.set(inst.instanceId, { source: def.compute.source, pending: !!runtimeRunPendingOf(def, cols),",
+      "to": "        scriptRunSaid.set(inst.instanceId, { source: def.compute.source, pending: false,",
+      "rail": "cd app && npx vitest run src/components/chart/engine/binder.scriptRuns.test.js --maxWorkers=2",
+      "expectRed": "S7"
+    },
+    {
+      "id": "CND-10",
+      "mutant": "a refusal is carried over a pass that computed nothing",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "        scriptRunSaid.delete(inst.instanceId)          // (2026-12-29) this pass answers for it below, or nothing does\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/binder.scriptRuns.test.js --maxWorkers=2",
+      "expectRed": "S9"
+    },
+    {
+      "id": "CND-11",
+      "mutant": "the record is not handed out",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "  function scriptRuns() { return [...scriptRunCtx.values()].map((r) => ({ ...r, said: scriptRunSaid.get(r.instanceId) || null })) }",
+      "to": "  function scriptRuns() { return [...scriptRunCtx.values()].map((r) => ({ ...r, said: null })) }",
+      "rail": "cd app && npx vitest run src/components/chart/engine/binder.scriptRuns.test.js --maxWorkers=2",
+      "expectRed": "S5"
+    },
+    {
+      "id": "CND-12",
+      "mutant": "a stop said of other text is this program's",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "    const said = run.said && run.said.source === source ? run.said : null",
+      "to": "    const said = run.said || null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "CONTROLS: a stop said of OTHER text"
+    },
+    {
+      "id": "CND-13",
+      "mutant": "a run in the worker is answered as settled",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "    if (said && said.pending) return { pending: true, notes: [] }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "still in the worker"
+    },
+    {
+      "id": "CND-14",
+      "mutant": "the chart's stop is not the answer",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "    if (said && said.stop && typeof said.stop.sentence === 'string' && said.stop.sentence) {",
+      "to": "    if (said && said.stop && typeof said.stop.sentence === 'string' && !said.stop.sentence) {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "ran and did not draw"
+    },
+    {
+      "id": "CND-15",
+      "mutant": "an applied program is always called drawn",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "      : shown.state === 'applied' && notDrawn ? { state: 'invalid', text: CODE_WORDS.appliedNotDrawn }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "THE CASE: after Apply"
+    },
+    {
+      "id": "CND-16",
+      "mutant": "the program on the chart is always called drawn",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "  const status = !shown ? (runs && notDrawn ? { state: 'invalid', text: CODE_WORDS.sameNotDrawn }",
+      "to": "  const status = !shown ? (runs && notDrawn && false ? { state: 'invalid', text: CODE_WORDS.sameNotDrawn }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "already on the chart"
+    },
+    {
+      "id": "CND-17",
+      "mutant": "a program that did not run is called not drawn",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "  const status = !shown ? (runs && notDrawn ? { state: 'invalid', text: CODE_WORDS.sameNotDrawn }",
+      "to": "  const status = !shown ? (notDrawn ? { state: 'invalid', text: CODE_WORDS.sameNotDrawn }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "CONTROLS: an empty read"
+    },
+    {
+      "id": "CND-18",
+      "mutant": "any note under the status means not drawn",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "  const notDrawn = unreadNotes.some(isNotDrawnNote)",
+      "to": "  const notDrawn = unreadNotes.length > 0",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "CONTROLS: an empty read"
+    },
+    {
+      "id": "CND-19",
+      "mutant": "the card's line never changes",
+      "file": "app/src/components/chart/builder/studio/ScriptReadNotes.jsx",
+      "from": "{notDrawn ? cardLineNotDrawn(line) : line}</p>}",
+      "to": "{line}</p>}",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "a program the chart did not draw"
+    },
+    {
+      "id": "CND-20",
+      "mutant": "any note on the card means not drawn",
+      "file": "app/src/components/chart/builder/studio/ScriptReadNotes.jsx",
+      "from": "  const notDrawn = notes.some(isNotDrawnNote)",
+      "to": "  const notDrawn = notes.length > 0",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "CONTROLS: a program the chart drew"
+    },
+    {
+      "id": "CND-21",
+      "mutant": "the card's line loses what follows",
+      "file": "app/src/components/chart/builder/studio/scriptCodeWords.js",
+      "from": "  return end < 0 ? CARD_NOT_DRAWN : `${CARD_NOT_DRAWN} ${text.slice(end + 2)}`",
+      "to": "  return CARD_NOT_DRAWN",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "keeps everything after"
+    },
+    {
+      "id": "CND-22",
+      "mutant": "a stop's note is not known again",
+      "file": "app/src/components/chart/builder/studio/scriptCodeWords.js",
+      "from": "export const isNotDrawnNote = (note) => typeof note === 'string' && note.startsWith(NOT_DRAWN_LEAD)",
+      "to": "export const isNotDrawnNote = (note) => typeof note === 'string' && note.startsWith('Not drawn')",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "a stop becomes one sentence"
+    },
+    {
+      "id": "CND-23",
+      "mutant": "the Chat card says its own line again",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "            ? <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} line={liveLine} />",
+      "to": "            ? <><p className={styles.replyNote}>{liveLine}</p><ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} /></>",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.chatReadNotes.test.jsx --maxWorkers=2",
+      "expectRed": "did not draw"
+    }
+  ]
+}

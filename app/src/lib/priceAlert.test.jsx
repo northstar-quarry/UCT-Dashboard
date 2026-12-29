@@ -71,7 +71,8 @@ describe('the Create alert window (Alerts v2: where the widget adds an alert)', 
     post.mockResolvedValue(answer(200, { id: 'a1', sym: 'SPY' }))
     add('SPY', '600')
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    expect(screen.getByRole('status').textContent).toBe('Alert set: SPY crosses above 600.')
+    // The refusal clears as soon as the fields change, before the save answers: wait for the save's own message.
+    expect((await screen.findByRole('status')).textContent).toBe('Alert set: SPY crosses above 600.')
     expect(screen.getByPlaceholderText('e.g. 150.00').value).toBe('')
   })
 })

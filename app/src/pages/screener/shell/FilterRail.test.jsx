@@ -50,6 +50,20 @@ describe('FilterRail', () => {
     expect(screen.queryByRole('button', { name: /descriptive/i })).toBeNull()   // empty group hidden
   })
 
+  it('search finds a filter by its other names, by its words in any order and by what it offers, and says when nothing does', () => {
+    const meta = { ...META, filters: [...META.filters, { key: 'adr_pct', label: 'Avg daily range', also: 'ADR %', category: 'momentum', type: 'range', allow_custom: true, presets: [{ label: 'Any' }] },
+      { key: 'candle_type', label: 'Candle Type', category: 'momentum', type: 'enum', presets: [{ label: 'Any' }, { label: 'Hammer', op: 'eq', value: 'hammer' }, { label: 'Inside Day', op: 'eq', value: 'inside' }] }] }
+    const { container } = render(<FilterRail meta={meta} activeFilters={{}} onChange={() => {}} onClear={() => {}} />)
+    const find = typed => { fireEvent.change(screen.getByLabelText('Find a filter'), { target: { value: typed } }); return [...container.querySelectorAll('[data-filter-key]')].map(n => n.dataset.filterKey) }
+    expect([find('adr'), find('run prior'), find('hammer'), find('inside day'), find('pole_pct')]).toEqual([['adr_pct'], ['pole_pct'], ['candle_type'], ['candle_type'], ['pole_pct']])
+    expect(find('ha')).toEqual([])          // two letters are too few to go through what every filter offers
+    expect(find('any')).toEqual([])         // "Any" is no choice
+    expect(find('zebra')).toEqual([])
+    expect(screen.getByText('No filter matches “zebra”.')).toBeInTheDocument()
+    find('adr'); expect(screen.queryByText(/No filter matches/)).toBeNull()
+    expect(find('')).toHaveLength(5); expect(screen.queryByText(/No filter matches/)).toBeNull()
+  })
+
   it('active counts pip the group head and Clear N clears', () => {
     const onClear = vi.fn()
     render(<FilterRail meta={META} activeFilters={{ price: { op: 'gte', min: 10 } }}

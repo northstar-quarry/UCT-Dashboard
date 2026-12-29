@@ -548,6 +548,7 @@ _WINDOW_BARS = {
     # live-tier bases (see `scan_primitives`): each READS the bars from its base to the newest.
     "live_base_close_1w": 5, "live_base_close_1m": 21, "live_base_close_1y": 252,
     "live_base_min_volume_3d": 3,
+    "live_base_prev_open": 1, "live_base_prev_high": 1, "live_base_prev_low": 1,
     "vol_up_run": 10 ** 9, "vol_down_run": 10 ** 9,
     "new_high_lookback": 253, "new_low_lookback": 253, "breakout_20d_age": 83,
     "high_52w_age": 252, "low_52w_age": 252,
@@ -581,7 +582,8 @@ SCAN_PRIMITIVE_COLUMNS = (
 )
 #: Also written by `scan_primitives`, but NOT filters: the session-shifted levels `live_tier` restates
 #: the 5-day/1-month/1-year change and MINV3.1 from during the next session (see the comment there).
-LIVE_BASE_COLUMNS = ("live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "live_base_min_volume_3d")
+LIVE_BASE_COLUMNS = ("live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "live_base_min_volume_3d",
+                     "live_base_prev_open", "live_base_prev_high", "live_base_prev_low")
 #: The longest "N-day high" `new_high_lookback` can state: a trading year.
 LOOKBACK_CAP = 252
 #: `breakout_20d_age` looks this many sessions back (a quarter) and is blank past it.
@@ -692,6 +694,10 @@ def scan_primitives(bars, closes, ipo_date=None) -> dict:
     last3 = vols[-3:]
     out["live_base_min_volume_3d"] = (min(last3) if len(last3) == 3 and all(v is not None for v in last3)
                                       else None)
+    # And the previous day itself: tonight `prev_day_*` is the session before the newest one, but while the next session
+    # trades the newest one IS the previous day. (Its close is this row's own `price`.)
+    out["live_base_prev_open"], out["live_base_prev_high"], out["live_base_prev_low"] = (
+        bars[-1]["o"], bars[-1]["h"], bars[-1]["l"])
 
     out["new_high_lookback"] = out["new_low_lookback"] = None
     if len(bars) >= 2:

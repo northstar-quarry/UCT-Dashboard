@@ -42,7 +42,7 @@ import {
   takesTriggerPolicy, signalAlertGate, outputTypeForAddress,
 } from './engine/triggerPolicy'
 import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
-import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE } from './alertFormWords'
+import { startingAlertTf, chartTfNote, alertSetLine, ALERTS_RUN_LINE, settingName } from './alertFormWords'
 import UIcon from '../ui/UIcon'
 import { tabStays, focusBack } from './dialogKeys'
 import { stillWatchingWords } from './alertStillWatching'
@@ -358,6 +358,16 @@ export default function IndicatorAlertPopover({
   const fromInstance = !!(initial && initial.instanceId) && !!initialAddress
     && plot === initialAddress && inputKeys.length > 0
 
+  // ⭐ (2026-12-29) WHAT THE SERVER SAID WHEN IT WAS ASKED FOR THIS PLOT'S NUMBER AND REFUSED. The picker offers every
+  // indicator that passes the catalog's four gates; building the plot's value can still refuse (a JavaScript program
+  // that reads 60-minute bars: "An alert on it would arm and never fire"). Until this existed the form showed an empty
+  // level box and a button that could not be pressed, and said nothing; the sentence arrived only after the member
+  // typed a level and pressed. It is the create path's own refusal, so the button stays off while it stands.
+  // ⛔ Shown only for the ask it answers: another indicator, timeframe, symbol or setting is another question.
+  const askKey = `${ownSym}|${tf}|${plot}|${JSON.stringify(params || {})}`
+  const [askRefusal, setAskRefusal] = useState(null)
+  const askRefused = askRefusal && askRefusal.key === askKey ? askRefusal.said : null
+
   // ⭐ SPEC §8: "threshold prefilled from current value".
   //
   // ⛔ ONLY WHERE THE CATALOG DECLARES NO DEFAULT, AND THAT LINE IS THE WHOLE
@@ -376,14 +386,18 @@ export default function IndicatorAlertPopover({
     if (plotEntry?.default_threshold !== null
         && plotEntry?.default_threshold !== undefined) return
     let live = true
-    fetchCurrentValue({ sym: ownSym, tf, indicator: plot, params }).then((v) => {
+    fetchCurrentValue({ sym: ownSym, tf, indicator: plot, params }, {
+      // ⭐ (2026-12-29) the server refused the ask: the sentence the create path would answer, kept with the ask it is
+      // about (`askKey`), so a refusal of one indicator is never shown under another
+      onRefused: (said) => { if (live) setAskRefusal({ key: askKey, said }) },
+    }).then((v) => {
       if (!live || v === null) return
       setThreshold((current) => (current === ''
         ? plainNumber(v)
         : current))
     })
     return () => { live = false }
-  }, [plot, plotEntry, ownSym, tf, needsThreshold, params])
+  }, [plot, plotEntry, ownSym, tf, needsThreshold, params, askKey])
 
   /** A stored alert's display label, from the served catalog. An alert naming
    *  something the evaluator cannot evaluate gets its raw id back AND is flagged
@@ -553,9 +567,13 @@ export default function IndicatorAlertPopover({
         {/* The instance's knobs. Rendered from the SERVED plot's `inputs`, so
             this cannot offer a parameter the compute ignores and cannot miss
             one it gained — the two failure modes a hand-written map has. */}
-        {inputKeys.map((key) => (
+        {/* (2026-12-29) and NAMED as the member's settings panel names it: the served `input_labels` (a member's own
+            indicator: "Length", "Fast length"); a setting with no served name says its key, as every builtin does. */}
+        {inputKeys.map((key) => {
+          const said = settingName(plotEntry, key)
+          return (
           <div className={styles.row} key={key}>
-            <span className={styles.label}>{key}</span>
+            <span className={styles.label}>{said}</span>
             {/* ⭐ 2026-11-04 — a knob the served plot declares a CLOSED
                 vocabulary for (`input_options`, e.g. `ma_cross`'s ma_type:
                 ema | sma) is a choice, not a free-text box. Absent everywhere
@@ -563,7 +581,7 @@ export default function IndicatorAlertPopover({
             {Array.isArray(plotEntry.input_options?.[key]) ? (
               <select
                 className={styles.select}
-                aria-label={`${key} input`}
+                aria-label={`${said} input`}
                 value={params[key] ?? ''}
                 disabled={!catalogReady}
                 onChange={(e) => {
@@ -580,7 +598,7 @@ export default function IndicatorAlertPopover({
               className={styles.input}
               type={typeof plotEntry.inputs[key] === 'number' ? 'number' : 'text'}
               step="any"
-              aria-label={`${key} input`}
+              aria-label={`${said} input`}
               value={params[key] ?? ''}
               disabled={!catalogReady}
               onChange={(e) => {
@@ -595,7 +613,8 @@ export default function IndicatorAlertPopover({
             />
             )}
           </div>
-        ))}
+          )
+        })}
 
         {/* ⭐ 2026-10-01 — THE PARAMETERS ABOVE ARE THE ALERT'S OWN. They are seeded
             from the served catalogue's defaults, never copied from the chart
@@ -675,6 +694,14 @@ export default function IndicatorAlertPopover({
           <div className={styles.catalogError} role="alert"
             data-testid="alert-signal-refused" data-guard={preflight.guard || undefined}>
             {withoutGuardIds(preflight.reason)}
+          </div>
+        )}
+
+        {/* ⭐ (2026-12-29) the server's refusal of this plot, in its own words (whole, with its `[gate:]`), before a
+            level is typed: the create path would answer the same sentence. */}
+        {askRefused && (
+          <div className={styles.catalogError} role="alert" data-testid="alert-ask-refused">
+            {askRefused}
           </div>
         )}
 
@@ -758,7 +785,7 @@ export default function IndicatorAlertPopover({
           data-guide="chart.alertAdd"
           className={styles.addBtn}
           disabled={!ownSym || submitting || !catalogReady || !plot || (needsThreshold && !threshold)
-            || preflightRefused}
+            || preflightRefused || !!askRefused}
         >
           {submitting ? 'Adding…' : 'Add Alert'}
         </button>

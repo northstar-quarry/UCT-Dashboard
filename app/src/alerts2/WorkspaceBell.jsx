@@ -19,6 +19,7 @@ import { popSampleAlert, openAlertSettings, openCreateAlert, popFromFeedRow, POP
 import { ALERTS_TEST_TOOLS } from './flag'
 import useAlertSettings from './alertSettings'
 import { followsLine } from '../lib/alertKinds'
+import { INBOX_KINDS, isMutedRow } from './inboxKinds'
 import styles from './WorkspaceBell.module.css'
 
 // When the bell was last opened, per user, so the badge counts only what came in since (row dots still show unread).
@@ -42,6 +43,7 @@ export default function WorkspaceBell({ className = '' }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState('inbox')
+  const [choosing, setChoosing] = useState(false)   // Show in Inbox: the groups list, in place of the rows
   const [pos, setPos] = useState({ top: 48, right: 8 })
   const btnRef = useRef(null)
   const menuRef = useRef(null)
@@ -54,7 +56,8 @@ export default function WorkspaceBell({ className = '' }) {
   const { data: all } = useSWR(open && userId ? ALL_ALERTS_KEY : null, fetcher)
   const { settings: alertCenter, save: saveAlertCenter } = useAlertSettings()
   const hidden = new Set(alertCenter.inboxHidden)
-  const items = (Array.isArray(feed) ? feed : []).filter((a) => !hidden.has(String(a.id)) && stampOf(a) > alertCenter.inboxClearedAt)
+  const muted = alertCenter.inboxMuted
+  const items = (Array.isArray(feed) ? feed : []).filter((a) => !hidden.has(String(a.id)) && stampOf(a) > alertCenter.inboxClearedAt && !isMutedRow(muted, a))
   const unread = items.filter((a) => !a.read).length
   // Unchecked = unread and newer than the last time the bell was opened, plus sample alerts popped since (not saved).
   const [seenAt, setSeenAt] = useState(() => readSeen(userId))
@@ -62,7 +65,8 @@ export default function WorkspaceBell({ className = '' }) {
   // Sample alerts (Test) are never saved, so the bell keeps them here until the page reloads: listed in the Inbox
   // with a Sample tag, newest first, and counted like real ones.
   const [samples, setSamples] = useState([])
-  const inbox = [...samples, ...items].sort((a, b) => stampOf(b) - stampOf(a))
+  const inbox = [...samples.filter((a) => !isMutedRow(muted, a)), ...items].sort((a, b) => stampOf(b) - stampOf(a))
+  const toggleKind = (id) => saveAlertCenter({ inboxMuted: muted.includes(id) ? muted.filter((x) => x !== id) : [...muted, id] })
   const unchecked = inbox.filter((a) => !a.read && stampOf(a) > seenAt).length
   // The wiggle: on every alert that goes off, and whenever the unchecked count grows.
   const [wiggle, setWiggle] = useState(0)
@@ -200,20 +204,40 @@ export default function WorkspaceBell({ className = '' }) {
           <div className={styles.head}>
             <span className={styles.title}>Alerts</span>
             <div className={styles.tabs} role="tablist">
-              <button type="button" role="tab" aria-selected={tab === 'inbox'} className={tab === 'inbox' ? styles.tabOn : styles.tab} onClick={() => setTab('inbox')}>
+              <button type="button" role="tab" aria-selected={tab === 'inbox'} className={tab === 'inbox' ? styles.tabOn : styles.tab} onClick={() => { setTab('inbox'); setChoosing(false) }}>
                 Inbox{unread > 0 && <span className={styles.tabN}>{unread}</span>}
               </button>
-              <button type="button" role="tab" aria-selected={tab === 'active'} className={tab === 'active' ? styles.tabOn : styles.tab} onClick={() => setTab('active')}>
+              <button type="button" role="tab" aria-selected={tab === 'active'} className={tab === 'active' ? styles.tabOn : styles.tab} onClick={() => { setTab('active'); setChoosing(false) }}>
                 Active{armed.length > 0 && <span className={styles.tabN}>{armed.length}</span>}
               </button>
             </div>
+            {tab === 'inbox' && (
+              <button type="button" className={choosing ? styles.iconOn : styles.icon} aria-label="Choose what shows in the Inbox" aria-pressed={choosing}
+                title="Choose what shows in the Inbox" data-testid="bell-kinds" onClick={() => setChoosing((c) => !c)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z" /></svg>
+                {muted.length > 0 && <span className={styles.iconDot} aria-hidden="true" />}
+              </button>
+            )}
             <button type="button" className={styles.icon} aria-label="Alert settings" title="Alert settings" onClick={() => { setOpen(false); openAlertSettings('templates') }}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
             </button>
           </div>
           <div className={styles.list} role="tabpanel">
-            {tab === 'inbox' && (inbox.length === 0
-              ? <div className={styles.empty}>Nothing has triggered yet.{ALERTS_TEST_TOOLS ? ' Press Test alert below to see what one looks like.' : ''}</div>
+            {tab === 'inbox' && choosing && (
+              <div className={styles.kinds} data-testid="bell-kinds-panel">
+                <div className={styles.kindsHead}>Show in Inbox</div>
+                {INBOX_KINDS.map((k) => (
+                  <label key={k.id} className={styles.kind}>
+                    <input type="checkbox" className={styles.kindBox} checked={!muted.includes(k.id)} onChange={() => toggleKind(k.id)} data-testid={`bell-kind-${k.id}`} />
+                    <span className={styles.kindText}><span className={styles.kindLabel}>{k.label}</span><span className={styles.kindHint}>{k.hint}</span></span>
+                  </label>
+                ))}
+                <div className={styles.kindsNote}>Turned off: not listed here, and no pop-up or sound. Phone and browser push have their own switches in Settings.</div>
+                <button type="button" className={styles.footBtn} onClick={() => setChoosing(false)}>Done</button>
+              </div>
+            )}
+            {tab === 'inbox' && !choosing && (inbox.length === 0
+              ? <div className={styles.empty}>{muted.length ? 'Nothing to show. Some kinds are turned off with the filter above.' : 'Nothing has triggered yet.'}{ALERTS_TEST_TOOLS ? ' Press Test alert below to see what one looks like.' : ''}</div>
               : inbox.map((a) => (
                 <div key={a.id} className={styles.rowWrap} data-testid="bell-inbox-row">
                 <button type="button" className={styles.row} onClick={() => openRow(a)}>

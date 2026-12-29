@@ -133,12 +133,13 @@ export function observeGroupSwitches(observer) { _observer = observer || null }
 /** THE KEY PRESS, in the order it must run (the board's setGroupSym calls this one function): every member's
  *  device read starts (primeGroup), THEN the group decides (decideGroupShow), so a copy the device already holds
  *  can be shown in this task. Returns the decision's answer ('applied' when the group was SWAPPED imperatively: `swap`,
- *  see decideGroupShow). */
-export function beginGroupSwitch(scope, group, sym, { swap = false } = {}) {
+ *  see decideGroupShow). `freshen` false: a write that is not a press (a deep link applied from an effect): no stale
+ *  hidden layer is brought current for it (React refuses a synchronous render inside an effect, and it would only cost). */
+export function beginGroupSwitch(scope, group, sym, { swap = false, freshen = true } = {}) {
   const o = scope && group && sym ? _observer : null
   if (o) { try { o.press(scope, group, sym, _groupsOf(scope).get(group) || null) } catch { /* a measurement only */ } }
   primeGroup(scope, group, sym)
-  const decided = decideGroupShow(scope, group, sym, { swap })
+  const decided = decideGroupShow(scope, group, sym, { swap, freshen })
   if (o && decided) { try { o.decided(group, sym) } catch { /* a measurement only */ } }
   return decided
 }
@@ -199,8 +200,17 @@ const _decisionsOf = (scope) => { let m = _decisions.get(scope); if (!m) { m = n
  * decision in the React render, as before). A member whose swap failed after all said they could (it never should: the same
  * task) leaves the answer `true` and the decision published, so the host writes the symbol now and the group renders in
  * this task: the swapped members adopt the state they already show, the rest take the decision, one frame either way.
+ * ⚡⚡ (2026-12-28, the press profile, design A) FRESHEN, THEN SWAP. When `swap` was asked and NOT every member can swap,
+ * the members are asked what stands between each of them and a swap (`member.freshenWould(sym)`, rendering nothing): 'swap'
+ * (nothing), 'freshen' (its hidden layer drew the symbol and is only behind the store: chart/flipReady setFlipFreshen), or
+ * no. Only when EVERY member answers 'swap' or 'freshen' does each 'freshen' one bring its layer current in this task
+ * (`member.freshenForSwap(sym)` -> true when it swaps now); `canSwap` is then read again for all of them and the group
+ * swaps as above. ⛔ ALL OR NOTHING, in two phases: every member is asked before any is freshened, so a freshen is never
+ * paid for a group that then takes the React render; one whose freshen did not make it swappable stops the rest (the
+ * group takes the React render, exactly as if nothing had been tried). Never without `swap` (a host that writes at once
+ * would follow the freshen with a React render: the pairing deleted on 12-02), never with `freshen` false.
  */
-export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = false } = {}) {
+export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = false, freshen = true } = {}) {
   if (!scope || !group || !sym) return false
   const members = _groupsOf(scope).get(group)
   const decisions = _decisionsOf(scope)
@@ -219,7 +229,9 @@ export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = fa
     tokens.push(token)
   }
   clock.applied(now)
-  const swapAll = !!swap && entries.every(([, m]) => { try { return typeof m.canSwap === 'function' && m.canSwap(sym) === true } catch { return false } })
+  const canSwap = (m) => { try { return typeof m.canSwap === 'function' && m.canSwap(sym) === true } catch { return false } }
+  let swapAll = !!swap && entries.every(([, m]) => canSwap(m))
+  if (swap && freshen && !swapAll) swapAll = _freshenThenSwap(entries, sym, canSwap)
   const decision = { sym, seq: ++_seq, tfs: {}, applied: {} }
   entries.forEach(([id, m], i) => {
     try { decision.tfs[id] = String(m.tf()) } catch { decision.tfs[id] = null }
@@ -237,6 +249,26 @@ export function decideGroupShow(scope, group, sym, { now = Date.now(), swap = fa
   if (!applied) _emit()
   setTimeout(() => { if (decisions.get(group) === decision) decisions.delete(group) }, DECISION_TTL_MS)
   return applied ? 'applied' : true
+}
+
+/** (2026-12-28, design A; see decideGroupShow) Phase 1: every member answers `freshenWould` ('swap' | 'freshen' | no), and
+ *  one "no" (or a member without the method, or a throw) ends it with nothing rendered. Phase 2: each 'freshen' member
+ *  freshens; the first that does not swap afterwards ends it. True only when every member can swap now. */
+function _freshenThenSwap(entries, sym, canSwap) {
+  const stale = []
+  for (const [, m] of entries) {
+    let w = false
+    try { w = typeof m.freshenWould === 'function' && typeof m.freshenForSwap === 'function' ? m.freshenWould(sym) : false } catch { w = false }
+    if (w === 'freshen') stale.push(m)
+    else if (w !== 'swap') return false
+  }
+  if (!stale.length) return false   // (nothing to freshen: whatever refused the swap above still does)
+  for (const m of stale) {
+    let ok = false
+    try { ok = m.freshenForSwap(sym) === true } catch { ok = false }
+    if (!ok) return false
+  }
+  return entries.every(([, m]) => canSwap(m))
 }
 
 /** The group's current decision (a useSyncExternalStore snapshot: the same object until the next publish). */

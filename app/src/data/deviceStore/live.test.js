@@ -89,7 +89,15 @@ describe('the live overlay', () => {
     const { overlay } = replay({ nameOf: (s) => (s === keep ? `${s}-B` : null) })
     expect(overlay.read(`${keep}-B`, '5', PREV).cols).not.toBeNull()
     expect(overlay.read(keep, '5', PREV).cols).toBeNull()
-    expect(overlay.read(syms[1], '5', PREV).cols).toBeNull()
+    // (2026-12-29, review of #6720) a ticker NO pack names had every bar dropped: no read hands it out, not even as
+    // "nothing today, complete through now" (it read { cols: null }); should a pack name it later, that would be a day
+    // that starts where it joined (live.js `missed`, live.late.test.js). The engine asks only for names a pack holds.
+    expect(overlay.read(syms[1], '5', PREV)).toBeNull()
+    expect(overlay.why(syms[1], '5', PREV)).toBe('late')
+    // ...and their bars are not KEPT either: every series held is the one named ticker's (re-check of #6720, 5)
+    const held = overlay.state().series
+    expect(held).toBeGreaterThan(0)
+    expect(held).toBeLessThanOrEqual(STORED_TFS.length)
     expect(overlay.read(`${keep}-B`, '60e', PREV)).toBeNull()
   })
 

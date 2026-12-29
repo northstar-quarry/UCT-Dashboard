@@ -50,6 +50,8 @@ _ALL_NEW_PATHS = (
     "/stable/dowjones-constituent",
     "/stable/etf/holdings",
     "/stable/news/stock",
+    "/stable/financial-statement-symbol-list",
+    "/stable/batch-forex-quotes",
 )
 
 #: (function name, kwargs, expected path). The G2 surface this branch adds,
@@ -66,6 +68,8 @@ G2_FUNCTIONS = [
     ("get_nasdaq_constituents", {}, "/stable/nasdaq-constituent"),
     ("get_dowjones_constituents", {}, "/stable/dowjones-constituent"),
     ("get_etf_holdings", {"ticker": "SPY"}, "/stable/etf/holdings"),
+    ("get_statement_symbols", {}, "/stable/financial-statement-symbol-list"),
+    ("get_forex_quotes_batch", {}, "/stable/batch-forex-quotes"),
 ]
 
 
@@ -167,6 +171,15 @@ class TestG2TypedFunctions:
         got_path, params = sent()
         assert got_path == path
         assert "symbol" not in params
+
+    def test_the_currency_list_and_the_rates_are_one_request_each(self, sent):
+        """The Screener's nightly pass reads both once (`screener/fundamentals_bulk`)."""
+        fc.get_statement_symbols()
+        assert sent() == ("/stable/financial-statement-symbol-list", {"apikey": "test-key"})
+
+    def test_the_exchange_rates_are_asked_for_in_their_short_form(self, sent):
+        fc.get_forex_quotes_batch()
+        assert sent() == ("/stable/batch-forex-quotes", {"short": "true", "apikey": "test-key"})
 
     def test_get_etf_holdings_sends_the_etf_in_symbol(self, sent):
         fc.get_etf_holdings("iwm")

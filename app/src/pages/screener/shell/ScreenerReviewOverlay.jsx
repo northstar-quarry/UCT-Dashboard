@@ -56,7 +56,7 @@ export default function ScreenerReviewOverlay({ symbols = [], open, onClose, sta
   return (
     <Sheet open={open} onClose={onClose} variant="fullscreen"
       ariaLabel={`Review charts — ${sym}, ${idx + 1} of ${n}`}>
-      <div className={styles.reviewOverlay}>
+      <div className={styles.reviewOverlay} data-switch-screen="review">
         <div className={styles.reviewHead}>
           <span className={styles.reviewSym}>{sym}</span>
           <span className={styles.reviewCount}>{idx + 1} / {n}</span>
