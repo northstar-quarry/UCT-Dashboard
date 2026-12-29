@@ -177,6 +177,15 @@ def test_the_market_read_asks_for_an_ex_date_range_with_no_ticker_through_the_on
                      "declaration_date": "2031-02-20", "record_date": "2031-03-14"}]
 
 
+def test_one_kind_of_payment_is_asked_of_the_source_so_a_year_fits_the_cap(monkeypatch):
+    from api.services import massive_adapter
+    calls = []
+    monkeypatch.setattr(massive_adapter, "get_pages", lambda path, **kw: calls.append(kw["params"]) or type("R", (), {"value": []})())
+    assert rca.fetch_market_dividends_strict("2030-03-10", "2031-03-10", kind="SC") == []
+    assert calls == [{"ex_dividend_date.gte": "2030-03-10", "ex_dividend_date.lte": "2031-03-10",
+                      "order": "asc", "sort": "ex_dividend_date", "limit": 1000, "dividend_type": "SC"}]
+
+
 def test_an_outage_or_a_truncated_window_raises_never_an_empty_list(monkeypatch):
     from api.services import massive_adapter
 

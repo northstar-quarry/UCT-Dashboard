@@ -74,6 +74,8 @@ def _nightly_row(ticker="AAA", price=100.0, **over):
         # nightly chg_pct_1w reads 100/90 but tomorrow's c/c5 base is 88, a different day
         "chg_pct_1w": 11.11, "live_base_close_1w": 88.0,
         "chg_pct_1m": 25.0, "live_base_close_1m": 80.0,
+        "chg_pct_3m": 60.0, "live_base_close_3m": 62.5,
+        "chg_pct_6m": 80.0, "live_base_close_6m": 56.0,
         "chg_pct_1y": 100.0, "live_base_close_1y": 55.0,
         # MINV3.1 at 03:00 (the 3 before the newest bar) vs tomorrow's (the 3 newest)
         "min_volume_3d_prior": 700_000.0, "live_base_min_volume_3d": 900_000.0,
@@ -589,10 +591,10 @@ def test_the_receipt_names_the_carried_forward_columns_never_only_a_count(
     # 18 price-anchored columns + `rvol_live` (the fixture stores a curve and it is
     # 10:42) + the five stored-base columns (1w/1m/1y, MINV3.1, market cap, 2026-11-10)
     # + the distance from the base's pivot + the three weekly lines (2026-12-27)
-    # + the previous day's four numbers (2026-12-29).
+    # + the previous day's four numbers and the changes since 3 and 6 months ago (2026-12-29).
     # Derived from the declarations, not retyped: every live column except
     # the feed-dependent ones this feed cannot answer for.
-    assert r["cols_recomputed_total"] == 32 == (
+    assert r["cols_recomputed_total"] == 34 == (
         len(live_tier.LIVE_COLUMNS) - len(live_tier.FEED_FIELD_DEPENDENCIES))
     assert "not_live=" in caplog.text
     for col in ("gap_pct", "new_ath"):
