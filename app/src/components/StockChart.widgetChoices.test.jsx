@@ -9,6 +9,7 @@
 //   C4 the tool in hand and the selection stay where they are; the layer a swap hides puts them down
 //   C5 CONTROL: two charts of two widgets share none of it
 //   C6 the chart's parts: the risk % and the fold of the plan card, the hidden drawing tools
+//   C7 what the chart hands to its panels: the Chart IQ marks that are on, the position calculator's numbers
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 
@@ -25,6 +26,17 @@ vi.mock('./chart/ChartToolbar', async (orig) => {
   const { forwardRef } = await import('react')
   return { ...(await orig()), default: forwardRef(function Bar(props, _ref) { bar[`${props.currentSym}@${props.tf}`] = props; return null }) }
 })
+
+// (C7) the panels' props, per layer; Chart IQ allowed, with nothing read
+const panels = vi.hoisted(() => ({ iq: new Map(), pos: new Map() }))
+const spy = vi.hoisted(() => async (kind) => {
+  const { useContext } = await import('react')
+  const { LayerChoicesContext: Ctx } = await import('./chart/widgetChoices')
+  return function Panel(props) { panels[kind].set(useContext(Ctx), props); return null }
+})
+vi.mock('./chart/chartIq/ChartIqPanel', async (orig) => ({ ...(await orig()), default: await spy('iq') }))
+vi.mock('./chart/PositionPanel', async (orig) => ({ ...(await orig()), default: await spy('pos') }))
+vi.mock('./chart/chartIq/chartIqGate', async (orig) => ({ ...(await orig()), useChartIqAllowed: () => true }))
 
 const ctx2d = new Proxy({}, {
   get: (_t, k) => {
@@ -45,6 +57,7 @@ afterAll(() => { vi.unstubAllGlobals() })
 beforeEach(() => {
   localStorage.clear(); localStorage.setItem('uct.renderwindow.off', '1')
   for (const k of Object.keys(bar)) delete bar[k]
+  panels.iq.clear(); panels.pos.clear()
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
 })
 afterEach(() => { cleanup(); localStorage.clear() })
@@ -68,10 +81,10 @@ const CS = mergeChartSettings(null)
 const api = {}
 const setApi = { 0: (a) => { api[0] = a }, 1: (a) => { api[1] = a } }
 const rest = (ms = 700) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
-const onLayer = (store, i, child) => (store ? <LayerChoicesContext.Provider key={i} value={store.layers[i]}>{child}</LayerChoicesContext.Provider> : child)
+const onLayer = (store, i, child) => <LayerChoicesContext.Provider key={i} value={store.layers[i]}>{child}</LayerChoicesContext.Provider>
 const Chart = ({ i, sym, tf = 'D' }) => <StockChart sym={sym} tf={tf} barsOverride={BARS} settingsOverride={CS} showDrawingTools onDateNavApi={setApi[i]} />
-const pair = (store, second = { sym: 'BBB' }, stores = [store, store]) => (
-  <>{onLayer(stores[0], 0, <Chart key="a" i={0} sym="AAA" />)}{second && onLayer(stores[1], 1, <Chart key="b" i={1} {...second} />)}</>
+const pair = (store, second = { sym: 'BBB' }) => (
+  <>{onLayer(store, 0, <Chart key="a" i={0} sym="AAA" />)}{second && onLayer(store, 1, <Chart key="b" i={1} {...second} />)}</>
 )
 
 /** [what the member sees it as, read it, set it to a value it does not have (twice: there and back is a different one)] */
@@ -140,13 +153,16 @@ it('C4 the tool in hand stays on its layer; the layer a swap hides puts it down,
   expect([bar['AAA@D'].activeTool || null, bar['BBB@D'].activeTool]).toEqual([null, 'rect'])
 }, 60000)
 
-it('C5 CONTROL two widgets share none of it', async () => {
-  render(pair(null, { sym: 'BBB' }, [createWidgetChoices(), createWidgetChoices()]))
+it('C5 CONTROL two widgets share none of it, but for the two that are saved in the chart settings, as before', async () => {
+  const other = createWidgetChoices()
+  const h = render(<>{onLayer(createWidgetChoices(), 0, <Chart key="a" i={0} sym="AAA" />)}<div>{onLayer(other, 0, <Chart key="b" i={1} sym="BBB" />)}</div></>)
   await rest(1200)
-  const own = SWITCHES.map(([, read]) => read('BBB@D', 1))
+  const saved = ['Chart IQ', 'the patterns']
+  const want = SWITCHES.map(([what, read, , values]) => [what, saved.includes(what) ? values[0] : read('BBB@D', 1)])
   for (const [, , set, values] of SWITCHES) act(() => { set('AAA@D', values[0], 0) })
   await rest(500)
-  expect(SWITCHES.map(([, read]) => read('BBB@D', 1))).toEqual(own)
+  expect(SWITCHES.map(([what, read]) => [what, read('BBB@D', 1)])).toEqual(want)
+  h.unmount()
 }, 60000)
 
 describe('C6 the parts of the chart keep theirs the same way', () => {
@@ -188,3 +204,28 @@ describe('C6 the parts of the chart keep theirs the same way', () => {
     expect([risk(0).value, risk(1).value], 'changed on the second').toEqual(['2', '2'])
   }, 30000)
 })
+
+it('C7 the Chart IQ marks that are on and the numbers of the position calculator, both ways round', async () => {
+  const store = createWidgetChoices()
+  const [A, B] = store.layers
+  render(pair(store))
+  await rest(1200)
+  act(() => { bar['AAA@D'].onToggleChartIq(true) })
+  await rest(400)
+  const mark = (l) => panels.iq.get(l)?.layers?.sr
+  expect([typeof mark(A), mark(B)], 'NON-VACUITY: the panel is on both charts').toEqual(['number', mark(A)])
+  const first = mark(A)
+  act(() => { panels.iq.get(A).onLayer('sr', 0) })
+  await rest(400)
+  expect([first > 0, mark(A), mark(B)]).toEqual([true, 0, 0])
+  act(() => { bar['AAA@D'].setActiveTool('position') })
+  act(() => { panels.pos.get(A).onChange({ entry: '100', stop: '95', target: '120' }) })
+  await rest(400)
+  store.shown(1)
+  await rest(400)
+  act(() => { panels.iq.get(B).onLayer('sr', first) })
+  act(() => { bar['BBB@D'].setActiveTool('position') })
+  await rest(400)
+  expect([mark(A), mark(B)], 'set back on the second').toEqual([first, first])
+  expect(panels.pos.get(B)).toMatchObject({ entry: '100', stop: '95', target: '120' })
+}, 60000)
