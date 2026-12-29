@@ -65,7 +65,10 @@ def daily(ctx, sym: str, payloads: List[dict]):
         return "not_final"
     if any(j.get("filling") is True for j in payloads):
         return lo.Later("filling")
-    newest, rows = (ffseed.select_window(served._clean(j["bars"], "D"), "D", ctx.depth, ctx.asof_ymd) for j in payloads)
+    clean = [served._clean(j["bars"], "D") for j in payloads]
+    if any(not isinstance(b["t"], str) for b in clean[0]):
+        return "unencodable"                          # (VIX: the days of an index are answered as unix seconds)
+    newest, rows = (ffseed.select_window(c, "D", ctx.depth, ctx.asof_ymd) for c in clean)
     if not newest or rows[-len(newest):] != newest:
         return lo.Later("two_answers")                # (the store moved between the two reads, or one is not its rows)
     if served.known_wrong(sym, "D", rows):
