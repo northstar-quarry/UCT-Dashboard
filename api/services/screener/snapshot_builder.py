@@ -1290,8 +1290,8 @@ def _read_daily_bars(ticker):
     highs. ``listing_break.current_listing`` is the chart's own cut, applied to what the
     store hands the build (the rating's window uses the same rule).
 
-    Days on which the store is known to hold another price than the chart read as the chart has them
-    (``chart_prices.on_chart``): a spin-off left Corteva at -88% for the year, 87% under its 200-day line."""
+    Days the store is known to hold otherwise than the chart read as the chart has them (``chart_prices.on_chart``):
+    a spin-off left Corteva at -88% for the year, and one bar of the morning moved FedEx's averages for weeks."""
     from api.services import bars_sqlite, listing_break
     rows = bars_sqlite.get_bars(ticker, "D", DEEP_BARS) or []
     out = []

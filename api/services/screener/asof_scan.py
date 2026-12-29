@@ -336,7 +336,7 @@ def _closes(tickers: list, sessions: list) -> dict:
     for t, ts, c in (json.loads(raw) if raw else []):
         if c:
             out[(str(t).upper(), int(ts))] = float(c)
-    chart_prices.over(out, tickers, sessions)
+    chart_prices.over(out, sessions)
     return out
 
 

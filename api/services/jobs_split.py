@@ -173,7 +173,7 @@ MOVABLE: dict[str, tuple[str, str]] = {
     "screener_chart_prices": (
         "api.services.screener.chart_prices:start",
         "the nightly look at where this pod's stored daily prices are not the chart's: it asks bars-api, reads bars.db and "
-        "writes only <DATA_DIR>/screener_chart_prices.npz (atomic), which every web process reads when it is replaced"),
+        "writes only <DATA_DIR>/screener_chart_prices.db (WAL), which every web process reads"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
