@@ -424,7 +424,8 @@ describe('B what waits, and until when', () => {
     w.pf.prefetchBars([sym], o.tf ?? '1', { urgent: true }); await w.serve(200)
     expect(w.store.peek(key)?.restSeen).toBe(true)
     vi.setSystemTime(o.now ?? NOW); await tick(0)
-    const send = (t, bar, final = false, tf = o.tf ?? '1') => stream.emit(sym, tf, { sym, tf, rev: Date.now(), final, t_s: t, bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
+    let rev = 0                                                // (the server's clock never gives two frames the same)
+    const send = (t, bar, final = false, tf = o.tf ?? '1') => stream.emit(sym, tf, { sym, tf, rev: rev = Math.max(rev + 1, Date.now()), final, t_s: t, bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
     const last = () => { const s = w.store.peek(key); return s.developing ? { t: s.developing.t, c: s.developing.c } : { t: s.bars.at(-1).t, c: s.bars.at(-1).c, closed: true } }
     return { ...w, stream, sym, key, send, last }
   }
