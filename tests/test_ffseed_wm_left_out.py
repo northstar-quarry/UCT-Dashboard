@@ -108,13 +108,15 @@ def test_X1_the_rows_are_the_answer_of_api_bars_itself(r2, page, monkeypatch, so
             assert told == _rows(page(s, tf)), (s, tf)
         assert corrected == {"HOLE": 0, "FROZEN": 2 if source == "d" else 1}, "NON-VACUITY"
     assert st["apart"]["tried"] == 4 and st["apart"]["why"] == {} and st["apart"]["secs"] >= 0
-    # the steps are the serve path's own, the overlay's too: a daily without a hole, and stored tails a few shares behind it
-    daily = _seed("WHOLE")
+    # the steps are the serve path's own, the overlay's and the cleaning's too: a daily without a hole, stored tails a few shares
+    # behind it, and a lone spike in an old period
+    daily = _seed("WHOLE", spoil=lambda tf, i, p: p.update(h=p["h"] * 2) if i == 3 else None)
     for tf in TFS:
-        stored = {**_resample(tf, daily)[-1]}
-        _put("WHOLE", tf, {**stored, "v": stored["v"] - 9})
+        spike, last = (_resample(tf, daily)[n] for n in (3, -1))
+        _put("WHOLE", tf, {**last, "v": last["v"] - 9})
         told = _rows(wm_served._answer("WHOLE", tf, 600))
-        assert told == _rows(page("WHOLE", tf)) and told[stored["t"]] == _rows([stored])[stored["t"]], tf
+        assert told == _rows(page("WHOLE", tf)) and told[last["t"]] == _rows([last])[last["t"]], tf
+        assert told[spike["t"]][1] < spike["h"] * 2, "NON-VACUITY: cleaned"
 
 
 @pytest.mark.parametrize("source", ["stored", "d"])
@@ -296,7 +298,7 @@ def test_P4_a_daily_of_another_day(r2):  # noqa: F811
             assert lw.proven(sym, tf, cols, _cols(sym, tf, _resample(tf, daily)), last.isoformat())[1] == "ok", "CONTROL"
 
 
-def test_P5_older_periods_are_the_workers_own(r2):  # noqa: F811
+def test_P5_older_periods_are_the_workers_own(r2, monkeypatch):  # noqa: F811
     full = _daily(400)
     _seed("DEEP", full[-130:], stored_from=full)
     whole = _resample("W", full)
@@ -310,6 +312,9 @@ def test_P5_older_periods_are_the_workers_own(r2):  # noqa: F811
     rows[0] = {**rows[0], **{x: round(rows[0][x] * 1.5, 4) for x in "ohlc"}}
     got, why = _proven("SAME", "W", rows)
     assert why == "ok" and [b["t"] for b in got] == [rows[0]["t"]]
+    # ... nor to that one period alone, where the cleaning hides all the worker has before it
+    monkeypatch.setattr(wx, "older_rows", lambda *a: [_resample("W", _daily(130))[0]])
+    assert _proven("SAME", "W", rows) == (got, "ok")
 
 
 def test_P6_a_completed_period_left_half_done(r2):  # noqa: F811
@@ -430,7 +435,7 @@ def test_B2_a_device_draws_what_api_bars_answers(r2, page, monkeypatch):  # noqa
             assert device[now_in][:4] == server[now_in][:4] and now_in not in _rows(fmt.read_served(data, s))
 
 
-@pytest.mark.parametrize("gone", ["absent", "of 2026-11-17", "error"])
+@pytest.mark.parametrize("gone", ["absent", "of 2026-11-17", "error", "of 2026-11-18"])
 def test_B3_without_a_second_pack_of_the_session_nothing_changes(r2, monkeypatch, gone, caplog):  # noqa: F811
     _seed("AAA", spoil=_old)
     _thin("HOLE")
@@ -446,6 +451,8 @@ def test_B3_without_a_second_pack_of_the_session_nothing_changes(r2, monkeypatch
         if gone == "error":
             raise OSError("no door")
         tf = key.split("/")[1][0]
+        if gone == "of 2026-11-18":                     # the right session's, but the other timeframe's
+            return get(wm_served.APART_KEY.format(tf="M" if tf == "W" else "W"))
         pb = fmt.PackBuilder(tf, asof="2026-11-17", build=BUILD, depth=600)
         pb.add_served("HOLE", _resample(tf, _daily()))
         return pb.finish()
