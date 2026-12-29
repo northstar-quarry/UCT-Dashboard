@@ -13,6 +13,8 @@ export async function session(V, seed, { ms = 20_000 } = {}) {
   const m = 5 * Math.floor(u(8, 60)) + (chance(0.5) ? 0 : Math.floor(u(1, 5)))     // half of the rolls are a 5m roll too
   const roll = (OPEN + m * 60) * 1000
   Stream.am = Math.round(u(100, 1500)); Stream.first = 'newest'
+  // (how soon each name trades in a new minute: most at once, some after half a second, some after seconds)
+  Stream.lagOf = (sym) => { const h = [...sym].reduce((x, c) => (x * 31 + c.charCodeAt(0)) % 9973, seed) % 100; return h < 60 ? 100 : h < 85 ? 200 + (h % 8) * 100 : 1000 + (h % 4) * 900 }
   let n = 0
   Stream.rttOf = () => { n++; return slow && chance(0.3) ? u(400, 1500) : u(60, 260) }
   vi.setSystemTime(roll - 400_000)

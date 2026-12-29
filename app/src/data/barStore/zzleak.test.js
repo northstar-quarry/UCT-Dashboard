@@ -15,7 +15,7 @@ beforeEach(() => {
   db._clear(); vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test'); localStorage.removeItem('uct.liveSoon'); __resetLiveSoonForTests()
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
-  Stream.all = []; Stream.rtt = 150; Stream.first = 'newest'; Stream.am = 700; globalThis.EventSource = Stream
+  Stream.lagOf = null; Stream.all = []; Stream.rtt = 150; Stream.first = 'newest'; Stream.am = 700; globalThis.EventSource = Stream
   pool._resetForTests(); fixedPool._resetForTests()
 })
 afterEach(() => { pool._resetForTests(); fixedPool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); __resetLiveSoonForTests() })

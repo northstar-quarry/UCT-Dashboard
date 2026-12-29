@@ -19,6 +19,8 @@ export class Stream {
   static rtt = 100
   static first = 'newest'
   static am = 700
+  static lag = 100
+  static lagOf = null
   static open = () => Stream.all.filter((e) => !e.closed)
   static most = 0
   constructor(url) {
@@ -30,36 +32,48 @@ export class Stream {
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn) }
   close() { this.closed = true }
   _emit(data) { (this.listeners.bar || []).forEach((fn) => fn({ data: JSON.stringify(data) })) }
+  /** One server for every connection: the first trade of a bucket comes `lag` ms after it opened (a quiet name's: seconds). With it the
+   *  server sends the bucket before as final, then the new one, to ALL connections open then; the vendor's own minute bar sends the
+   *  final once more at `am`. A connection that opens gets the newest candle the server knows at that instant, and nothing else. */
   _start() {
     const p = new URL(this.url, 'http://x').searchParams
     const session = p.get('session') === 'eth' ? 'eth' : 'rth'
     const grid = { session }
     const pairs = [p.get('bars'), p.get('ahead')].filter(Boolean).join(',').split(',').map((k) => k.split(':'))
     const sent = new Map(), am = new Map()
-    const send = (sym, tf, t, bar, final) => this._emit({ sym, tf, rev: Math.round(Date.now()), final, t_s: t, ...(tf === '60' ? { session } : {}), bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } })
-    const step = (first) => {
+    const send = (sym, tf, t, bar, final) => { if (inExtendedSession(t)) this._emit({ sym, tf, rev: Math.round(Date.now()), final, t_s: t, ...(tf === '60' ? { session } : {}), bar: { t: t * 1000, ...bar, ...(final ? { final: true } : {}) } }) }
+    const up = (ms) => Math.max(100, Math.ceil(ms / 100) * 100)
+    const look = (first) => {
       if (this.closed) return
       for (const [sym, tf] of pairs) {
         const k = sym + tf
         const cur = bucketStartUnix(Math.floor(secs()), tf, grid)
         const prev = bucketStartUnix(cur - 1, tf, grid)
-        if (first && Stream.first === 'newest') { sent.set(k, cur); if (Date.now() >= cur * 1000 + Stream.am) am.set(k, prev) }
-        const from = first && Stream.first !== 'newest' ? secs() - 15 * 60 : sent.get(k)
-        const done = []
-        for (let t = cur; done.length < 20;) {
-          t = bucketStartUnix(t - 1, tf, grid)
-          if (first && Stream.first !== 'newest' ? bucketEndUnix(t, tf, grid) < from : t < from) break
-          if (inExtendedSession(t)) done.unshift(t)
+        const traded = Date.now() >= cur * 1000 + up(Stream.lagOf ? Stream.lagOf(sym) : Stream.lag)
+        const amDone = Date.now() >= cur * 1000 + up(Stream.am)
+        if (first) {
+          if (Stream.first !== 'newest') {
+            const done = []
+            for (let t = cur; done.length < 20;) { t = bucketStartUnix(t - 1, tf, grid); if (bucketEndUnix(t, tf, grid) < secs() - 15 * 60) break; done.unshift(t) }
+            for (const t of done) if (t !== prev || traded || amDone) send(sym, tf, t, CLOSED, true)
+          }
+          if (traded) send(sym, tf, cur, forming(), false)
+          else if (amDone) send(sym, tf, prev, CLOSED, true)
+          else send(sym, tf, prev, forming(), false)
+          sent.set(k, traded ? cur : prev)
+          if (amDone) am.set(k, prev)
+          continue
         }
-        for (const t of done) send(sym, tf, t, CLOSED, true)
-        // (a member on the stream at the vendor's own minute bar gets the closed bucket once more)
-        if (Date.now() >= cur * 1000 + Stream.am && am.get(k) !== prev) { am.set(k, prev); if (inExtendedSession(prev)) send(sym, tf, prev, CLOSED, true) }
-        if (inExtendedSession(cur)) send(sym, tf, cur, forming(), false)
-        sent.set(k, cur)
+        if (traded && sent.get(k) !== cur) {
+          for (let t = sent.get(k); t < cur; t = bucketEndUnix(t, tf, grid)) send(sym, tf, t, CLOSED, true)
+          sent.set(k, cur)
+        }
+        if (amDone && am.get(k) !== prev) { am.set(k, prev); send(sym, tf, prev, CLOSED, true) }
+        if (traded) send(sym, tf, cur, forming(), false)
       }
-      setTimeout(() => step(false), 100)
+      setTimeout(() => look(false), 100 - (Date.now() % 100))
     }
-    step(true)
+    look(true)
   }
 }
 

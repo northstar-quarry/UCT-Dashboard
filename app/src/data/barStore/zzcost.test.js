@@ -18,7 +18,7 @@ beforeEach(() => {
   db._clear(); vi.useFakeTimers()
   localStorage.setItem('barspack.version', 'test'); localStorage.removeItem('uct.liveSoon'); __resetLiveSoonForTests()
   vi.stubGlobal('requestAnimationFrame', (cb) => setTimeout(() => cb(0), 16)); vi.stubGlobal('cancelAnimationFrame', (id) => clearTimeout(id))
-  Stream.all = []; globalThis.EventSource = Stream; pool._resetForTests()
+  Stream.lagOf = null; Stream.all = []; globalThis.EventSource = Stream; pool._resetForTests()
 })
 afterEach(() => { pool._resetForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.removeItem('barspack.version'); __resetLiveSoonForTests() })
 const stat = (a) => { const s = [...a].sort((x, y) => x - y); const q = (p) => +s[Math.min(s.length - 1, Math.floor(s.length * p))].toFixed(3); return { n: s.length, p50: q(0.5), p95: q(0.95), max: q(1) } }

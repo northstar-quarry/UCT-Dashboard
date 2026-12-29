@@ -23,7 +23,7 @@ describe('random sessions ' + W, () => {
   it('runs', async () => {
     const real = Date.now, sum = { v: W, n: 0, presses: 0, atOnce: 0, wrong: 0, wrongMs: 0, missing: 0, missingMs: 0, lacksMs: 0, staleMs: 0, staleN: 0, staleMax: 0, shownMs: 0, most: 0, left: {}, end: [], wait: [], bad: [] }
     for (let seed = 1; seed <= N; seed++) {
-      Stream.all = []; Stream.most = 0; pool._resetForTests(); db._clear()
+      Stream.lagOf = null; Stream.all = []; Stream.most = 0; pool._resetForTests(); db._clear()
       const g = await session(V, seed)
       sum.n++
       for (const k of ['presses', 'atOnce', 'wrong', 'wrongMs', 'missing', 'missingMs', 'lacksMs', 'staleMs', 'staleN', 'shownMs']) sum[k] += g[k]

@@ -35,7 +35,7 @@ describe('random presses ' + W, () => {
       const sweep = []; let s = 0
       for (let j = 0; j < nSweep; j++) { s += ten(u(150, 700)); sweep.unshift(s) }
       const o = { tf, roll, ask, sweep, press: ten(u(80, 1500)), rtt: rnd() < 0.1 ? ten(u(400, 1200)) : ten(u(80, 400)), lat: rnd() < 0.1 ? ten(u(300, 900)) : ten(u(40, 150)), visitedAgo: pick([20_000, 80_000, 300_000]), lane: pick(['hover', 'typed']), watch: 3000 }
-      Stream.all = []; Stream.most = 0; Stream.am = ten(u(100, 1500)); Stream.first = rnd() < 0.7 ? 'newest' : 'all'
+      Stream.lagOf = null; Stream.all = []; Stream.most = 0; Stream.am = ten(u(100, 1500)); Stream.first = rnd() < 0.7 ? 'newest' : 'all'
       pool._resetForTests(); db._clear()
       const g = await press(V, o)
       sum.n++
