@@ -50,7 +50,8 @@ RS_CHG = (("rs_rating_chg_5", 5), ("rs_rating_chg_20", 20))
 #: A past session shows them AS TRADED that day: a level times the later splits' factor, a share count
 #: divided by it. Ratios, percents and dollar volume (price × shares) need nothing.
 PRICE_LEVEL_COLUMNS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close",
-                       "live_base_close_1w", "live_base_close_1m", "live_base_close_1y",
+                       "live_base_close_1w", "live_base_close_1m", "live_base_close_3m", "live_base_close_6m",
+                       "live_base_close_1y",
                        "live_base_prev_open", "live_base_prev_high", "live_base_prev_low",
                        # the candle context's mean body / range are dollar amounts too (candles.py), 12-03
                        "avg_body", "avg_range",

@@ -200,7 +200,7 @@ export const scenarios = {
     expect(field.scr[0]).not.toBe(raw.scr[0])
     // ⛔ THE GUARD THAT WAS MISSING: whatever part the instrument adds next, the transport must name it or this fails
     expect(Object.keys(field).sort()).toEqual(Object.keys(raw).sort())
-    expect(Object.keys(raw).sort()).toEqual(['cells', 'counters', 'ds', 'holds', 'scr', 'v'])
+    expect(Object.keys(raw).sort()).toEqual(['cells', 'counters', 'ds', 'holds', 'rest', 'scr', 'v'])
   }),
 
   // (review of #6721) A `ds` row of a state a server does not know refuses the WHOLE report, and the page has forgotten
@@ -242,9 +242,9 @@ export const scenarios = {
       expect(pb.switchesField({ ...raw, [part]: [Array(33).fill(1)] })).toBeUndefined()            // a row longer than a cell may be
       expect(pb.switchesField({ ...raw, [part]: Array(65).fill(raw[part][0]) })).toBeUndefined()   // more rows than the lists hold
     }
-    const { ds, scr, holds, ...old } = raw
+    const { ds, scr, rest, holds, ...old } = raw
     expect(Object.keys(pb.switchesField(old)).sort()).toEqual(['cells', 'counters', 'v'])
-    expect([ds, scr, holds].every(Array.isArray)).toBe(true)
+    expect([ds, scr, rest, holds].every(Array.isArray)).toBe(true)
   }),
 
   'a report over the body cap of the server lets its optional splits go, ds then scr; the cells always ride': scene(async (m, pb) => {

@@ -105,7 +105,7 @@ describe('the daily hold\'s rule in the switch report', () => {
     await frame(t0 + 80)
     const got = takeSwitchCounts()
     expect(got.cells).toHaveLength(1)
-    expect(Object.keys(got).sort()).toEqual(['cells', 'counters', 'scr', 'v'])
+    expect(Object.keys(got).sort()).toEqual(['cells', 'counters', 'rest', 'scr', 'v'])
   })
 
   it('W5 the beacon\'s rebuild carries holds, and drops a report whose holds are not whole numbers', async () => {
@@ -121,6 +121,6 @@ describe('the daily hold\'s rule in the switch report', () => {
     expect(switchesField({ ...raw, holds: [...raw.holds.slice(1), 0.5] })).toBeUndefined()
     expect(switchesField({ ...raw, holds: 'x' })).toBeUndefined()
     const { holds, ...old } = raw
-    expect(Object.keys(switchesField(old)).sort(), 'a report with none sends none').toEqual(['cells', 'counters', 'scr', 'v'])
+    expect(Object.keys(switchesField(old)).sort(), 'a report with none sends none').toEqual(['cells', 'counters', 'rest', 'scr', 'v'])
   })
 })

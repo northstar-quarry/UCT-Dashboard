@@ -168,6 +168,9 @@ def test_P3_the_split_factors_are_the_fixtures():
            ["2026-06-03", float("inf")], ["2026-06-04", True], ["2026-06-05", "3"], ["2026-06-06"], ["2026-05-01", 0.5]]
     assert lr.split_table({"splits": odd}) == [("2026-05-01", 0.5), ("2026-07-01", 2.0)]
     assert lr.split_table({}) == lr.split_table(None) == lr.split_table({"splits": "no"}) == []
+    # the split counts from 00:00 New York on its date, that second included (adjust.js segmentFactors: `t < before`)
+    at = lr._midnight("2026-07-01")
+    assert lr._factors(np.array([at - 1, at], dtype=np.int64), [("2026-07-01", 2.0)]).tolist() == [2.0, 1.0]
 
 
 def test_P4_the_prices_and_volumes_are_the_servers():

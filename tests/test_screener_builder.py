@@ -552,6 +552,7 @@ def test_a_prune_that_cannot_read_the_table_costs_the_build_nothing(tmp_path, mo
 # ───────────── market_cap keeps ONE meaning on a stale row ─────────────
 
 B_ = 1e9
+M_ = 1e6
 
 
 def _stub_run_build_readers(monkeypatch, b, tickers, bars, got):
@@ -658,6 +659,51 @@ def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(t
     assert sdb.get_row("BBB")["price"] == 100.0 and receipt["errors"] == 0
     assert (receipt["sources"].get("massive_market_cap") or {}).get("an_earlier_night", 0) == (why == "an earlier night had it")
     assert len(loaded) == len(set(loaded)) == (0 if stale or why in ("the source has it", "the nights cannot be read") else len(nights))
+
+
+@pytest.mark.parametrize("why, expected", [
+    ("a split it has not taken in", 25.0), ("a fund", 250.0), ("the row is stale", 250.0), ("the splits cannot be read", 250.0),
+    ("a split that is no split", 250.0)])
+def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatch, why, expected):
+    """🔴 Magic Empire stood at $11 million on 2026-12-17 and at $780 million on the 18th, after 1 for 100 (`listed_share.counted`)."""
+    monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s6.db"))
+    import api.services.screener.snapshot_db as sdb
+    import api.services.screener.snapshot_builder as b
+    importlib.reload(sdb)
+    importlib.reload(b)
+    from api.services import reference_corp_actions as rca
+    from api.services.screener import finviz_universe, listed_share
+    stale = why == "the row is stale"
+    bars = _bars(60, end=datetime.date.today() - datetime.timedelta(days=120)) if stale else _bars(60)
+    asked = []
+
+    def splits(first, last):
+        asked.append((first, last))
+        if why == "the splits cannot be read":
+            raise OSError("the source is down")
+        return [{"ticker": t, "execution_date": "2026-12-15", "split_from": 0 if why == "a split that is no split" else 10, "split_to": 1}
+                for t in ("AAA", "BF.B", "DDD", "ZZZ")]
+
+    stocks = ("AAA", "BF-B", "CCC", "DDD")
+    _stub_run_build_readers(monkeypatch, b, list(stocks), bars, {})
+    monkeypatch.setattr(rca, "fetch_confirmed_splits", splits)
+    monkeypatch.setattr(b, "_security_types", lambda: dict.fromkeys(stocks, "ETF" if why == "a fund" else "Stock"))
+    monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: {"market_cap": 250.0 * M_})
+    monkeypatch.setattr(finviz_universe, "read_finviz_fields", lambda targets, failures=None: {
+        t: {"shares_outstanding": (2.5 if t == "CCC" else 0.24) * M_} for t in stocks})
+    monkeypatch.setattr(b, "_read_bulk_fundamentals", lambda targets, failures=None: {
+        t: {listed_share.CARRIER: {"listed_cap": (250.0 if t == "DDD" else 25.0) * M_, "price": 100.0, "currency": "USD", "rate": 1.0}}
+        for t in stocks})
+    receipt = b.run_build(max_tickers=len(stocks))
+    assert receipt["errors"] == 0
+    # CCC's counts agree, and of DDD the other source counts as many: more than one share class
+    assert [sdb.get_row(t)["market_cap"] for t in stocks] == [pytest.approx(expected * M_)] * 2 + [250.0 * M_] * 2
+    assert (receipt["sources"].get("massive_market_cap") or {}).get("counted_again", 0) == (2 if expected == 25.0 else 0)
+    # one request for the whole night, and none where no count is in doubt
+    assert len(asked) == (0 if why in ("a fund", "the row is stale") else 1)
+    for first, last in asked:
+        assert last <= datetime.date.today().isoformat()
+        assert (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days == b.SPLIT_DAYS
 
 
 def test_only_the_newest_nights_are_looked_through_for_a_size(monkeypatch):

@@ -42,8 +42,8 @@
       "id": "PUS-5",
       "mutant": "a per-stock figure counts as one of the chart's bar fields",
       "file": "api/services/definition_uses.py",
-      "from": "        if kind == \"series\" and node.get(\"name\") not in own:",
-      "to": "        if False:",
+      "from": "        elif kind == \"series\" and node.get(\"name\") not in own:",
+      "to": "        elif False:",
       "rail": "tests/test_script_uses.py",
       "expectRed": "what_a_tree_reads_beyond"
     },

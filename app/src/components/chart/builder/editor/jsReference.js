@@ -192,6 +192,65 @@ export function declareUse(source, name) {
   return { at: open.index + open[0].length, insert: `\n  uses: [${lit}],` }
 }
 
+/** One JavaScript string or bare word at the start of `text`: `[its value, how many characters it took]`, or null. */
+function nameAt(text) {
+  const q = text[0]
+  if (q === "'" || q === '"') {
+    let out = ''
+    for (let i = 1; i < text.length; i++) {
+      if (text[i] === '\\') { out += text[i + 1] || ''; i++; continue }
+      if (text[i] === q) return [out, i + 1]
+      out += text[i]
+    }
+    return null
+  }
+  const word = /^[A-Za-z_$][\w$]*/.exec(text)
+  return word ? [word[0], word[0].length] : null
+}
+const OWN_NAME = /\bindicator\s*\(\s*\{[^{}]*?\bname\s*:\s*(?=['"])/
+/** The name a program's text gives itself (`indicator({ name: '...' })`), or '' when it gives none. */
+export function declaredName(source) {
+  const text = String(source || '')
+  const at = OWN_NAME.exec(text)
+  const got = at ? nameAt(text.slice(at.index + at[0].length)) : null
+  return got ? got[0].trim() : ''
+}
+
+/**
+ * (2026-12-29) The names a program's text reads its saved indicators by, in the order it declares them: the entries of
+ * `uses: [...]`, or the keys of `uses: {...}` (its own keys only, never those of an entry written as an object). What
+ * `bar.use(` can be handed as the text stands; `[]` when it declares none.
+ */
+export function declaredUses(source) {
+  const text = String(source || '')
+  const out = []
+  const list = USES_LIST.exec(text)
+  if (list) {
+    let rest = list[1]
+    while (rest.length) {
+      const got = /^['"]/.test(rest) ? nameAt(rest) : null
+      if (got) { if (got[0] && !out.includes(got[0])) out.push(got[0]); rest = rest.slice(got[1]) } else rest = rest.slice(1)
+    }
+    return out
+  }
+  const map = USES_MAP.exec(text)
+  if (!map) return out
+  let depth = 1
+  let key = true                 // is the next name a key of the map itself (after its `{` or one of ITS commas)?
+  for (let i = map.index + map[0].length; i < text.length && depth > 0; i++) {
+    const c = text[i]
+    if (c === '{' || c === '[' || c === '(') { depth++; continue }
+    if (c === '}' || c === ']' || c === ')') { depth--; continue }
+    if (depth === 1 && c === ',') { key = true; continue }
+    if (c === ':') { key = false; continue }                 // (a colon inside a value's text never reaches here: `nameAt` takes a string whole)
+    const got = /['"A-Za-z_$]/.test(c) ? nameAt(text.slice(i)) : null
+    if (!got) continue
+    if (key && /^\s*:/.test(text.slice(i + got[1])) && got[0] && !out.includes(got[0])) out.push(got[0])
+    i += got[1] - 1
+  }
+  return out
+}
+
 /** The reference, in the order a member meets it: `[{key, title, about, rows: [{name, label, insert, detail, note}]}]`. */
 export function referenceGroups() {
   const members = barMembers()

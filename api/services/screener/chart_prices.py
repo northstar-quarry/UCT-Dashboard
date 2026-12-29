@@ -11,8 +11,13 @@ this copy has had neither, and two kinds of days are wrong in it:
     December 2026 (FedEx on the 7th: 4.5% off, with next to no volume), and its averages, RSI, daily range and usual volume
     were a little wrong from the day after.
 
+A stock that is new in the Screener has two more. Its symbol may have been another company's, whose days the store still
+holds in front of its own (Anthropic's first day follows a close of $55.48), or it traded under another symbol until this
+month, and the store holds two weeks of it where the chart holds seven years.
+
 The night after every session web's jobs process asks the chart's server for each stock's whole daily series, sets it beside
-the stored bars, and keeps the days that differ and the highest price in a small database of its own. Three readers:
+the stored bars, and keeps the days that differ, those of the last year that the store lacks, the day it begins on where
+the store goes on before it, and the highest price, in a small database of its own. Three readers:
 
   * `over`: a past day's closes (`asof_scan._closes`: the price shown, the returns, a market value's share count);
   * `on_chart`: the bars of the nightly build (`snapshot_builder._read_daily_bars`: returns, averages, ranges, volume) and of
@@ -56,6 +61,10 @@ NIGHT = ((1, 30), (2, 55))
 OFF, SAME, JUMP = 0.005, 1e-6, 0.18
 #: In the last YEAR (days) a volume this far from the chart's is another one too: what the averages of volume and range read.
 YEAR, OFF_VOLUME = 400, 0.02
+#: In the place of the store's close beside a kept day: the store has none, or the chart begins here with another company.
+LACKS, BEGINS = 0.0, -1.0
+#: Two companies under one symbol stand further apart than this (days), or the price jumps between them.
+APART = 5
 #: The highs of the last days are the build's own bars, which it reads after this.
 OWN_DAYS = 7
 #: With more days than this (200 MB) something else is wrong, and the pass ends.
@@ -75,8 +84,8 @@ _TABLES = ("CREATE TABLE IF NOT EXISTS stocks (ticker TEXT PRIMARY KEY, asked IN
 
 class Kept(NamedTuple):
     """What is kept of one stock: the chart's highest price up to the session `upto` and its close of that session; the
-    session `since` which the chart is taken (0: all of it); and of every day that differs the close the store `held` and the
-    chart's bar: (day, held, open, high, low, close, volume)."""
+    session `since` which the chart is taken (0: all of it); and of every day that differs the close the store `held` (or
+    LACKS, BEGINS) and the chart's bar: (day, held, open, high, low, close, volume)."""
     high: Optional[float] = None
     upto: Optional[int] = None
     last: Optional[float] = None
@@ -132,27 +141,47 @@ def over(closes: dict, sessions) -> None:
         got = _read("SELECT json_group_array(json_array(ticker, day, held, c)) FROM days WHERE day IN (SELECT value FROM "
                     "json_each(?))", json.dumps([int(s) for s in sessions]))
         for ticker, day, held, close in json.loads(got or "[]"):
-            if abs(closes.get((ticker, day), math.inf) / held - 1.0) <= SAME:
+            ours = closes.get((ticker, day))
+            if held == BEGINS or (ours is None if held == LACKS else ours and abs(ours / held - 1.0) <= SAME):
                 closes[(ticker, day)] = close
     except Exception as e:  # noqa: BLE001 - a past day still has the store's prices
         log.warning("[chart-prices] the kept closes were not applied: %s: %s", type(e).__name__, e)
 
 
-def on_chart(ticker: str, bars: list) -> list:
-    """These stored daily bars ({t, o, h, l, c, v}, t as YYYYMMDD) with the chart's bar on every day found to differ. The bars
-    as they are where nothing is kept. Never raises."""
+def kept_days(since: dict) -> dict:
+    """{TICKER: {day: [held, open, high, low, close, volume]}} for `on_chart`: what is kept of each of these stocks
+    ({TICKER: a session}) from that session on, all in one step. Never raises: stocks without it keep their stored bars."""
     try:
-        got = _read("SELECT json_group_array(json_array(day, held, o, h, l, c, v)) FROM days WHERE ticker=?", str(ticker).upper())
-        days = {d[0]: d[1:] for d in json.loads(got or "[]")}
+        got = _read("SELECT json_group_array(json_array(d.ticker, d.day, d.held, d.o, d.h, d.l, d.c, d.v)) FROM json_each(?) "
+                    "AS j CROSS JOIN days AS d ON d.ticker = j.key AND d.day >= j.value", json.dumps(since))
+    except Exception as e:  # noqa: BLE001 - the store's bars, as before
+        log.warning("[chart-prices] %s keep their stored bars: %s: %s", ", ".join(list(since)[:5]), type(e).__name__, e)
+        return {}
+    out = {}
+    for ticker, day, *bar in json.loads(got or "[]"):
+        out.setdefault(ticker, {})[day] = bar
+    return out
+
+
+def on_chart(ticker: str, bars: list, days: Optional[dict] = None) -> list:
+    """These stored daily bars ({t, o, h, l, c, v}, t as YYYYMMDD) with the chart's bar on every day found to differ and on
+    those of the last year the store lacks, and none from before the day the chart begins on with another company. The bars as
+    they are where nothing is kept (`days`: what is, where the caller has read it: `kept_days`). Never raises."""
+    try:
+        if days is None:
+            days = kept_days({str(ticker).upper(): 0}).get(str(ticker).upper())
         if not days:
             return bars
-        out = []
+        first = max((day for day, (held, *_) in days.items() if held == BEGINS), default=0)
+        out = {day: {"t": day, **dict(zip("ohlcv", chart))} for day, (held, *chart) in days.items() if held <= LACKS}
         for bar in bars:
-            held, *chart = days.get(int(bar["t"]), (None,))
-            if chart and bar["c"] and abs(bar["c"] / held - 1.0) <= SAME:
+            day = int(bar["t"])
+            held, *chart = days.get(day, (None,))
+            if chart and held > LACKS and bar["c"] and abs(bar["c"] / held - 1.0) <= SAME:
                 bar = {**bar, **dict(zip("ohlcv", chart))}
-            out.append(bar)
-        return out
+            if day >= first and held != BEGINS:
+                out[day] = bar
+        return [out[day] for day in sorted(out)]
     except Exception as e:  # noqa: BLE001 - the store's bars, as before
         log.warning("[chart-prices] %s keeps its stored bars: %s: %s", ticker, type(e).__name__, e)
         return bars
@@ -231,6 +260,18 @@ def _since(day: np.ndarray, held: np.ndarray, close: np.ndarray, today: int) -> 
     return 0
 
 
+def _begins(chart: list, stored: dict) -> int:
+    """The chart's first session where the store goes on before it with another company's days: they stand apart, or the
+    price jumps. 0 where it does not: a chart that only goes less far back than the store goes on from it."""
+    first = chart[0][0]
+    before = max((d for d in stored if d < first), default=None)
+    if before is None:
+        return 0
+    close = stored.get(first, (chart[0][4],))[0]
+    apart = (datetime.strptime(str(first), "%Y%m%d") - datetime.strptime(str(before), "%Y%m%d")).days
+    return first if apart > APART or abs(math.log(close / stored[before][0])) > JUMP else 0
+
+
 def _beside(chart: list, stored: dict, today) -> Kept:
     """What is kept of one stock: the chart's answer beside the stored bars. (Its newest day is over and settled: `due`.)"""
     both = np.array([(*b, *stored[b[0]]) for b in chart if b[0] in stored], dtype=float).reshape(-1, 8)
@@ -240,20 +281,28 @@ def _beside(chart: list, stored: dict, today) -> Kept:
     off = np.abs(close / held - 1.0) > OFF
     off |= (np.abs(ours - volume) > OFF_VOLUME * volume) & (day >= _ymd(today - timedelta(days=YEAR)))
     off &= day >= since
-    days = tuple((int(d[0]), d[6], *d[1:6]) for d in both[off].tolist())
+    days = {int(d[0]): (int(d[0]), d[6], *d[1:6]) for d in both[off].tolist()}
     old = [b for b in chart if b[0] <= _ymd(today - timedelta(days=OWN_DAYS))]
+    first = 0 if since else _begins(chart, stored)
+    held_from = max(since, _ymd(today - timedelta(days=YEAR))) if stored else math.inf
+    days.update({b[0]: (b[0], LACKS, *b[1:]) for b in old if b[0] >= held_from and b[0] not in stored})
+    if first:
+        days[first] = (first, BEGINS, *chart[0][1:])
+    days = tuple(days.values())
     if since or not old:
         return Kept(since=since, days=days)
     return Kept(max(b[2] for b in old), old[-1][0], old[-1][4], days=days)
 
 
 def _listed() -> list:
-    """Every ticker the Screener lists, the largest companies first."""
-    from . import asof_scan, snapshot_db
+    """Every ticker the Screener lists: those without a row first, which get theirs in this night's build, then the largest
+    companies."""
+    from . import asof_scan, screener_universe, snapshot_db
     with contextlib.closing(sqlite3.connect(f"file:{snapshot_db.get_db_path()}?mode=ro", uri=True, timeout=30)) as c:
         raw = asof_scan._one_step(c, "SELECT json_group_array(ticker) FROM (SELECT ticker FROM screener_rows "
                                      "ORDER BY market_cap DESC, ticker)")
-    return [str(t).upper() for t in (json.loads(raw) if raw else [])]
+    rows = [str(t).upper() for t in (json.loads(raw) if raw else [])]
+    return rows and [*sorted(set(screener_universe.symbols()) - set(rows)), *rows]
 
 
 def _answers(ask: Callable) -> bool:
@@ -271,7 +320,9 @@ def _ymd(day) -> int:
 def run(until: float, now: Optional[datetime] = None, ask: Optional[Callable] = None) -> dict:
     """One pass, to `until` (epoch seconds), over every stock not asked for yet this night: who waited longest first, then the
     largest. What was kept of a stock stands until the chart answers for it again."""
+    from . import screener_universe
     today, ask = (now or datetime.now(_ET)).date(), ask or _ask
+    screener_universe.renew()                    # what has been listed since yesterday is asked for before it gets its row
     night, listed = _ymd(today), _listed()
     ended, answered, missed, streak = "done", 0, 0, []
     with contextlib.closing(_write()) as c:
@@ -308,9 +359,12 @@ def run(until: float, now: Optional[datetime] = None, ask: Optional[Callable] = 
         if ended == "done" and listed:
             c.execute(f"PRAGMA user_version={night}")
         part = [t for t, in c.execute("SELECT ticker FROM stocks WHERE since>0 ORDER BY ticker")]
+        new = [t for t, in c.execute("SELECT ticker FROM days WHERE held=? ORDER BY ticker", (BEGINS,))]
         out = {"ended": ended, "asked": len(todo), "answered": answered, "no_answer": missed + len(streak),
                "stocks": c.execute("SELECT count(*) FROM stocks").fetchone()[0],
                "differ": c.execute("SELECT count(DISTINCT ticker) FROM days").fetchone()[0], "days": total,
+               "lacked": c.execute("SELECT count(*) FROM days WHERE held=?", (LACKS,)).fetchone()[0],
+               "begin": len(new), "begin_such_as": new[:25],
                "not_from_the_start": len(part), "such_as": part[:25]}
     log.info("[chart-prices] %s", out)
     return out
