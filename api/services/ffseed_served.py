@@ -169,7 +169,8 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
     beside it. So it is begun only when none of them is due or waiting (`pass_room`: a held rebuild, the
     extended-hours packs of the published session, the pre-open pass) and its reads END `PASS_MARGIN_S` before the
     next of them is due (the pre-open pass's start, the next session's 04:00 ET, the next market hours); with less
-    than `PASS_MIN_S` of room it is not begun. The share steps and the 1m top-up, which hold no deadline of their
+    than `PASS_MIN_S` of room (5 hours) it is not begun, and its value is not spent: it runs on a closed day, after
+    that day's pre-open pass. The share steps and the 1m top-up, which hold no deadline of their
     own, wait for it. With the vendor-fetch share above 5% the pace halves once: all of main + ext is then 9 to 10
     hours, not 4.4 to 5.
   * THE DOOR. FFSEED_SERVED_DOOR=direct reads bars-api's own address (RAILWAY_SERVICE_BARS_API_URL, with the service
@@ -377,7 +378,12 @@ FETCH_LAYERS = frozenset({"fetch", "miss", "cold-wait", "cold-bg", "sd-partial",
 FETCH_WINDOW = 200                  # answers judged together
 FETCH_SHARE_MAX = 0.05              # more fetches than this in a window: the pace halves, once a build
 PASS_MAX_S = 12 * 3600              # the longest a dry pass reads (FFSEED_SERVED_PASS_MAX_S)
-PASS_MIN_S = 60 * 60                # a pass is not begun with less than this before the builder loop's next step
+#: a pass is not begun with less than this before the builder loop's next step (one hour until 2026-12-29). All of
+#: main + ext reads for 4.4 to 5 hours, and a pass that its deadline cuts is SPENT all the same: with less room it waits
+#: for a better turn, its value unspent. Two such turns come before every closed day's long one. The night's packs are
+#: out about two hours before the pre-open pass. And on a WEEKDAY without a session (New Year's Day) that pass reads
+#: every symbol until 12:40 to 13:35Z, and served reads stop at 14:30Z: the pass waits for 21:00Z.
+PASS_MIN_S = 5 * 60 * 60
 #: ...and its reads end this long before that step: a build's own packs take about 25 minutes however few reads land
 PASS_MARGIN_S = 30 * 60
 PASS_ENV = "FFSEED_SERVED_PASS"

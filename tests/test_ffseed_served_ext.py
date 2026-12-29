@@ -10,6 +10,7 @@ What is pinned here (each proven able to fail):
   E12     the version 1 copy of an ext daily pack keeps exact counts
   E6b     (review M6a) a refused bearer on the direct door is a failed try, never "not public"
   E13-E14 (review M6b) the pass ends before the builder loop's next step is due, and is not begun while one waits
+  E13b    a weekday without a session: the pass waits for the end of the market hours instead of being cut by them
 """
 import hashlib
 import json
@@ -400,11 +401,12 @@ def test_E13_the_room_of_a_pass_is_the_time_to_the_builder_loops_next_step(loop)
     assert what == "the next session's 04:00 ET" and sv.pass_due(SAT) == fri
     # the pre-open pass of the session has not run: the pass must end before it starts (Saturday 01:30 ET)
     loop.setattr(ffseed_preopen, "load_state", lambda: {})
-    night = datetime(2026, 11, 20, 23, 0, tzinfo=ffseed.ET)                # Friday 23:00 ET, the build out
+    night = datetime(2026, 11, 20, 20, 20, tzinfo=ffseed.ET)               # Friday 20:20 ET (were the build out so soon)
     room, what = sv.pass_room(fri, night)
-    assert room == 2.5 * 3600 and what == "the pre-open pass's start" and sv.pass_due(night) == fri
-    late = datetime(2026, 11, 21, 0, 45, tzinfo=ffseed.ET)                 # 45 minutes before it: too near
-    assert sv.pass_room(fri, late)[0] == 45 * 60 and sv.pass_due(late) is None
+    assert room == 5 * 3600 + 600 and what == "the pre-open pass's start" and sv.pass_due(night) == fri
+    for h, m, left in ((23, 0, 150), (0, 45, 45)):                         # the night's real hours: too near
+        late = datetime(2026, 11, 20 + (h == 0), h, m, tzinfo=ffseed.ET)
+        assert sv.pass_room(fri, late)[0] == left * 60 and sv.pass_due(late) is None
     # ...and says so ONCE, however many turns ask (the reason names the step, never a number of seconds)
     said = []
     loop.setattr(sv.log, "warning", lambda msg, *a: said.append(msg % a))
@@ -442,25 +444,57 @@ def test_E13_the_room_of_a_pass_is_the_time_to_the_builder_loops_next_step(loop)
     assert what == "the next market hours" and room == (datetime(2026, 11, 23, 14, 30, tzinfo=timezone.utc) - SAT).total_seconds()
 
 
+def test_E13b_on_a_weekday_without_a_session_the_pass_waits_for_the_end_of_the_market_hours(loop):
+    """New Year's Day, Friday 2027-01-01, the dry pass before the switch-on. The pre-open pass of 12-31 reads every
+    symbol on a closed day and ends between 12:40 and 13:35Z (the worker's logs of 12-19 and 12-25). Every served read
+    stops at 14:30Z, session or not: a pass begun then (one hour of room was enough until 2026-12-29) is cut after an
+    hour with its value spent, and the packs it was for are never judged. It waits for 21:00Z, by itself."""
+    from api.services import ffseed_eth, ffseed_preopen
+    thu = date(2026, 12, 31)
+    loop.setenv("FFSEED_SERVED_PASS", "2026-12-31")
+    loop.setattr(ffseed, "_read_marker", lambda: 20261231)
+    loop.setattr(ffseed, "_read_published_manifest", lambda: {"asof": "2026-12-31", "build": "B1", "tfs": {}})
+    loop.setattr(ffseed_eth, "_held", lambda: {"asof": "2026-12-31", "build": "E1", "main_build": "B1", "tfs": {"1": {}}})
+    assert not ffseed.is_trading_day(date(2027, 1, 1)) and ffseed.next_session(thu) == date(2027, 1, 4)
+
+    def at(day, h, m):
+        return datetime(2027, 1, day, h, m, tzinfo=timezone.utc).astimezone(ffseed.ET)
+    # Thursday night, every pack out: the pre-open pass begins in two hours
+    loop.setattr(ffseed_preopen, "load_state", lambda: {})
+    assert sv.pass_room(thu, at(1, 4, 30)) == (2 * 3600.0, "the pre-open pass's start") and sv.pass_due(at(1, 4, 30)) is None
+    # Friday, that pass out: the market hours of a weekday are next, and then now
+    loop.setattr(ffseed_preopen, "load_state", lambda: {"asof": "2026-12-31", "done": True})
+    for h, m, left in ((12, 40, 110), (13, 25, 65)):                       # (more than an hour: enough, before)
+        assert sv.pass_room(thu, at(1, h, m)) == (left * 60.0, "the next market hours") and sv.pass_due(at(1, h, m)) is None
+    assert sv.pass_due(at(1, 14, 30)) is None and sv.pass_due(at(1, 20, 59)) is None
+    # 21:00Z: due with the same value, unspent, and nothing cuts it
+    room, what = sv.pass_room(thu, at(1, 21, 0))
+    assert sv.pass_due(at(1, 21, 0)) == thu and what == "the next session's 04:00 ET"
+    assert room == 60 * 3600.0 > sv.PASS_MAX_S + sv.PASS_MARGIN_S
+    # the keep's rehearsal of Sunday (another value, `#keep`) has its room too
+    loop.setenv("FFSEED_SERVED_PASS", "2026-12-31#keep")
+    assert sv.pass_due(at(3, 5, 35)) == thu and sv.pass_room(thu, at(3, 5, 35))[0] > sv.PASS_MAX_S + sv.PASS_MARGIN_S
+
+
 def test_E14_a_pass_reads_no_longer_than_its_room_and_is_not_spent_when_it_is_not_begun(monkeypatch, due, caplog):
     seen = []
     monkeypatch.setattr(ffseed, "build", lambda **kw: seen.append(kw["served"](date(2026, 11, 20), "B", {"5": ["AAA"]})))
     monkeypatch.setattr(sv, "_begin", lambda a, build, by_pack, how, **kw: seen.append((how, kw)) or None)
     t0 = time.time()
-    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (3 * 3600.0, "the pre-open pass's start"))
+    monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (6 * 3600.0, "the pre-open pass's start"))
     with caplog.at_level(logging.WARNING):
         sv.run_pass(date(2026, 11, 20))
     how, kw = seen[0]
-    assert how == "dry" and kw["budget"] == 3 * 3600 - sv.PASS_MARGIN_S == 9000
-    assert t0 + 9000 <= kw["deadline"] <= time.time() + 9000, "the reads end half an hour before that step"
-    assert any("reads for at most 9000 s: the pre-open pass's start is 10800 s away" in r.getMessage() for r in caplog.records)
+    assert how == "dry" and kw["budget"] == 6 * 3600 - sv.PASS_MARGIN_S == 19800
+    assert t0 + 19800 <= kw["deadline"] <= time.time() + 19800, "the reads end half an hour before that step"
+    assert any("reads for at most 19800 s: the pre-open pass's start is 21600 s away" in r.getMessage() for r in caplog.records)
     assert sv._pass_spent() == "2026-11-20#a"
     # too little room: not begun, and the value is NOT spent (the same value runs on a later turn)
     monkeypatch.setenv("FFSEED_SERVED_PASS", "2026-11-20#b")
     monkeypatch.setattr(sv, "pass_room", lambda asof, now=None: (sv.PASS_MIN_S - 1.0, "the pre-open pass's start"))
     n = len(seen)
     assert sv.run_pass(date(2026, 11, 20)) is None and len(seen) == n and sv._pass_spent() == "2026-11-20#a"
-    assert sv.PASS_MIN_S == 3600 and sv.PASS_MARGIN_S == 1800
+    assert sv.PASS_MIN_S == 5 * 3600 and sv.PASS_MARGIN_S == 1800
 
 
 # ---- the review fixes of stage 1 hold for an ext pack (its key is `ext/<tf>`, its timeframe `<tf>`) -------------------
