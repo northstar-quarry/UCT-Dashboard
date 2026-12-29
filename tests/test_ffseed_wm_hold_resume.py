@@ -61,6 +61,7 @@ import pytest
 
 from api.services import bars_prewarm, data_sync, ffseed, ffseed_format as fmt
 from api.services import ffseed_wm_exceptions as wx, wm_served
+from api.services import ffseed_eth, ffseed_served  # noqa: F401 -- before any test moves the clock: they take theirs at import
 from tests.test_ffseed_wm import WED, store  # noqa: F401 -- fixture
 from tests.test_ffseed_wm_exceptions import BUILD, TFS, _export, _manifest, _old, _pack, _seed, r2, _daily  # noqa: F401
 from tests.test_ffseed_wm_first_manifest import LATEST, night  # noqa: F401 -- fixture

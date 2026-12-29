@@ -22,6 +22,7 @@ import pytest
 from api.services import data_sync, ffseed, ffseed_eth, ffseed_preopen as pre, one_writer
 from api.services import ffseed_intraday as intraday
 from api.services import ffseed_onemin as onemin
+from api.services import ffseed_served  # noqa: F401 -- before any test moves the clock: it takes its own at import
 
 ET = ffseed.ET
 
