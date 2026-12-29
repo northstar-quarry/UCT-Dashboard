@@ -64,7 +64,7 @@ const tipOf = (key, def, filter) => {
 
 /** What is drawn: [{ key, label, title, text }]. `text` columns read from the left, numbers from the right. */
 export function describeColumns(keys, meta, rows = []) {
-  const types = columnTypes(meta), filters = new Map((meta?.filters || []).map(f => [f.column || f.key, f]))
+  const types = columnTypes(meta), filters = new Map((meta?.filters || []).map(f => [f.key, f]))
   return keys.map(key => {
     const def = COLUMN_DEFS[key]
     const type = types.get(key)

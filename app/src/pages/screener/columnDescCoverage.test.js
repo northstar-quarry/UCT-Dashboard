@@ -26,7 +26,9 @@ import { COLUMN_DEFS, descFor } from './columnDefs'
 // change, ex-dividend dates, estimate revisions) landed WITH theirs.
 // 179 → 191 on 2026-11-24: the twelve row columns (days to lockup, this month's seasonality, the
 // post-earnings drift, factor loadings, up / down capture) landed WITH theirs.
-const RATCHET_FLOOR = 191
+// 191 → 294 on 2026-12-29: the headings nobody could guess (Setup Score, Volume Dry-Up, HVC, the previous
+// day's levels, the earnings and analyst columns) got theirs, each read off the code that writes it.
+const RATCHET_FLOOR = 294
 
 // The columns whose DEFINITION is not guessable from the label, or where the
 // audit measured a member-visible trap. Every one of these must carry text.
@@ -65,6 +67,12 @@ const MUST_DOCUMENT = [
   'uct_composite', 'rs_rank', 'rs_return', 'accdis', 'blended_growth',
   'sector_rs_pct', 'rating_eps', 'rating_growth', 'rating_value',
   'rating_smr', 'sponsorship', 'inst_pct',
+  // 2026-12-29: short headings that said nothing to anyone who had not read the code
+  'candle_score', 'vol_nweek_low', 'vol_updown_ratio', 'close_cv_pct', 'avg_body_pct_5', 'ema_touch_count', 'ema_stack_intact',
+  'atr_ext_sma50', 'rs_line_trend', 'stage2', 'stage4', 'hvc_52w', 'wide_bar', 'narrow_bar', 'tight_consolidation', 'nr7',
+  'inside_bar_run', 'higher_lows_run', 'pullback_depth_pct', 'prev_day_open', 'prev_day_high', 'prev_day_low', 'prev_day_close',
+  'insider_cluster_days', 'earnings_session', 'last_report_move_pct', 'implied_move_pct', 'earnings_setup_grade',
+  'insider_trans_pct', 'inst_trans_pct',
   // 2026-11-18 short interest — a twice-a-month FINRA figure on a table that is
   // rebuilt every night: a member would read it as last night's without the text.
   // (Listed here, before the RS family, because the two slices below are cut
@@ -187,6 +195,12 @@ describe('member-facing column descriptions', () => {
     expect(said.filter(([, d]) => /[\u2600-\u26FF\u2B50\u{1F300}-\u{1FAFF}]|\bCORRECTED\b|\bCHANGED\b|used to say|`|\.py\b|delimiter/u.test(d)).map(([k]) => k)).toEqual([])
     // The one date a member needs: a saved RSI scan changed its meaning then (below).
     expect(said.filter(([, d]) => /\b20\d\d-\d\d-\d\d\b/.test(d)).map(([k]) => k)).toEqual(['rsi14'])
+  })
+  it('never gives the move after a report a direction: only its size is stored', () => {
+    // It printed "+18.4%" for a stock that had fallen 18.4% (2,888 stocks, not one below zero).
+    expect(COLUMN_DEFS.last_report_move_pct.fmt(18.4)).toBe('±18.4%')
+    expect(COLUMN_DEFS.last_report_move_pct.fmt(null)).toBe('—')
+    expect(descFor('last_report_move_pct')).toMatch(/size only/)
   })
   it('says EPS Gr and Rev Gr are QUARTERLY, because that is what they measure', () => {
     // 🔴 Both said "trailing twelve months against the prior twelve". The
