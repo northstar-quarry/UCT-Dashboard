@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: a row of Your indicators offers \"Show on my board\" (the board's door from WorkspaceContext, the output a column shows from saveInsight), says the board's own sentence, and is offered only where a board supplies the door. Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "YIB-1",
+      "mutant": "the row offers the door where no board supplies it",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "  const column = toBoard ? ownColumn : null",
+      "to": "  const column = ownColumn",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "where no board supplies the door"
+    },
+    {
+      "id": "YIB-2",
+      "mutant": "the row never offers the door",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "      {column && (\n        <button type=\"button\" className={actionClassName} data-testid=\"your-indicator-board\"",
+      "to": "      {false && (\n        <button type=\"button\" className={actionClassName} data-testid=\"your-indicator-board\"",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "asks the board for the output"
+    },
+    {
+      "id": "YIB-3",
+      "mutant": "the press does not say what the board answered",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}",
+      "to": "onClick={stop(() => { toBoard(column) })}",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "says the board"
+    },
+    {
+      "id": "YIB-4",
+      "mutant": "the press also presses the row behind it",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}",
+      "to": "onClick={() => setBoardSaid(pinSentence(toBoard(column)))}",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "never also presses the row behind it"
+    },
+    {
+      "id": "YIB-5",
+      "mutant": "the row hands the board the indicator, not its column",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}",
+      "to": "onClick={stop(() => setBoardSaid(pinSentence(toBoard(def.id))))}",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "asks the board for the output"
+    },
+    {
+      "id": "YIB-6",
+      "mutant": "the sentence is not a status a screen reader hears",
+      "file": "app/src/components/chart/YourIndicatorActions.jsx",
+      "from": "        <span role=\"status\" className={saidClassName} data-testid=\"your-indicator-board-said\">",
+      "to": "        <span className={saidClassName} data-testid=\"your-indicator-board-said\">",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "asks the board for the output"
+    },
+    {
+      "id": "YIB-7",
+      "mutant": "the Indicators window gives the sentence no place",
+      "file": "app/src/components/chart/ChartSettingsIndicators.jsx",
+      "from": "              saidClassName={styles.resSaid}>{manage}</YourIndicatorActions>",
+      "to": "              >{manage}</YourIndicatorActions>",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "hands the row a place for the sentence"
+    },
+    {
+      "id": "YIB-8",
+      "mutant": "the board's sentence shares a line with the doors",
+      "file": "app/src/components/chart/ChartSettingsIndicators.module.css",
+      "from": ".resSaid { flex: 1 1 100%; font-size: 11.5px;",
+      "to": ".resSaid { font-size: 11.5px;",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "hands the row a place for the sentence"
+    },
+    {
+      "id": "YIB-9",
+      "mutant": "the receipt names the door by its own words again",
+      "file": "app/src/components/chart/builder/studio/SaveReceipt.jsx",
+      "from": "export const BOARD_LABEL = PIN_LABEL",
+      "to": "export const BOARD_LABEL = 'Show on board'",
+      "rail": "cd app && npx vitest run src/components/chart/YourIndicatorActions.test.jsx --maxWorkers=2",
+      "expectRed": "call the door by one name"
+    }
+  ]
+}

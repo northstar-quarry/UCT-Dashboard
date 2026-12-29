@@ -1489,6 +1489,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     <div
       ref={pageRef}
       className={`${styles.page} ${embedded ? styles.pageEmbedded : ''}`}
+      data-switch-screen={embedded ? 'themes' : undefined}
       style={ttStyle}
       onPointerDown={markActiveWidget}
       onFocusCapture={markActiveWidget}

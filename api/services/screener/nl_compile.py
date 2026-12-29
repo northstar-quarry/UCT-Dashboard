@@ -163,7 +163,7 @@ def _parse(text: str) -> dict:
     return node
 
 
-_POOL_OR_SPECIAL = {"arith", "tickers", "scan", "list", "universe"}
+_POOL_OR_SPECIAL = {"arith", "tickers", "scan", "list", "universe", "on_lists"}
 _GROUPS = {"all", "any", "none", "not"}
 
 

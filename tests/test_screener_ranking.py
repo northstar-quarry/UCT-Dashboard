@@ -213,3 +213,56 @@ def test_rank_composes_with_filters(snap):
 def test_a_bad_rank_raises_rather_than_returning_an_unranked_list(snap):
     with pytest.raises(ValueError):
         _run({"rank": {"criteria": [{"key": "company", "weight": 1}]}})
+
+
+# ── a ranked list the member sorted (`sort.in_rank`) ─────────────────────────
+
+BEST = {"criteria": [{"key": "chg_pct_1m", "weight": 1}], "top_n": 3}      # AAA, BBB, CCC
+
+
+def _named(sort, **more):
+    out = _run({"rank": BEST, "sort": sort, "page_size": 10, **more})
+    return [r["ticker"] for r in out["rows"]], out
+
+
+@pytest.mark.parametrize("sort, order", [
+    ({"key": "atr_pct", "dir": "desc"}, ["CCC", "BBB", "AAA"]),
+    ({"key": "atr_pct", "dir": "asc"}, ["AAA", "BBB", "CCC"]),
+    ({"key": "ticker", "dir": "desc"}, ["CCC", "BBB", "AAA"]),
+])
+def test_a_sort_of_a_ranked_list_reorders_the_same_stocks(snap, sort, order):
+    """UCT 50 by today's change is still the UCT 50. DDD has the highest ATR of all and is not on the list."""
+    assert _named({**sort, "in_rank": True})[0] == order
+
+
+def test_a_sort_that_does_not_say_so_leaves_the_order_to_the_rank(snap):
+    """A ranked spec may carry the sort of the list before it, and every one saved until now does."""
+    for said in ({}, {"in_rank": False}, {"in_rank": "yes"}):
+        assert _named({"key": "atr_pct", "dir": "desc", **said})[0] == ["AAA", "BBB", "CCC"]
+
+
+def test_a_sorted_ranked_list_says_what_the_list_said(snap):
+    """The same total, receipt and columns: only the order differs, and what it was put in order by stays inside."""
+    ranked, sorted_ = _named(None)[1], _named({"key": "atr_pct", "dir": "desc", "in_rank": True})[1]
+    assert {k: v for k, v in sorted_.items() if k != "rows"} == {k: v for k, v in ranked.items() if k != "rows"}
+    by = {r["ticker"]: r for r in ranked["rows"]}
+    assert all(r == by[r["ticker"]] for r in sorted_["rows"]) and len(sorted_["rows"]) == 3
+
+
+def test_its_pages_follow_one_another(snap):
+    sort = {"key": "atr_pct", "dir": "desc", "in_rank": True}
+    assert [_named(sort, page=n, page_size=2)[0] for n in (1, 2, 3)] == [["CCC", "BBB"], ["AAA"], []]
+
+
+def test_blanks_come_last_and_equals_by_their_second_key_then_their_name(snap):
+    db.upsert_rows([{"ticker": t, "price": 50.0, "chg_pct_1m": 90.0, "atr_pct": 9.0, "adr_pct": adr, "rs_rank": rs, "snapshot_date": "2026-08-24"}
+                    for t, adr, rs in (("ZED", 5.0, 80), ("KAY", 5.0, 90), ("LOU", 5.0, 80), ("NIL", None, 99))])
+    rank = {"criteria": [{"key": "atr_pct", "weight": 1}], "top_n": 5}      # the four, and DDD (which has no ADR either)
+    for way in ("desc", "asc"):
+        sort = {"key": "adr_pct", "dir": way, "in_rank": True, "then": {"key": "rs_rank", "dir": "desc"}}
+        assert [r["ticker"] for r in _run({"rank": rank, "sort": sort})["rows"]] == ["KAY", "LOU", "ZED", "NIL", "DDD"]
+
+
+def test_part_of_a_sorted_ranked_list_is_part_of_the_same_stocks(snap):
+    names, out = _named({"key": "atr_pct", "dir": "desc", "in_rank": True}, only=[{"key": "atr_pct", "op": "lte", "max": 2.5}])
+    assert names == ["BBB", "AAA"] and out["total"] == 2 and out["whole"] == 3

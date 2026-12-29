@@ -1,8 +1,8 @@
 """One Screener metric over time (`api/services/metric_history.py`), built from real archive files.
 
 Held here: a value sits on the session it describes; the group's median needs enough companies; a column added later gets
-its whole history; a night adds one session and keeps the rest; an unreadable session is asked for again; and nothing is
-written from a record or a panel that could not be read."""
+its whole history; a night adds one session and keeps the rest; an unreadable session is asked for again; nothing is
+written from a record or a panel that could not be read; and a rebuilt day's money is settled as a past-day scan settles it."""
 from __future__ import annotations
 
 from datetime import date
@@ -11,7 +11,7 @@ import pytest
 
 from api.services import metric_history as mh
 from api.services import screener_series as ss
-from api.services.screener import asof_archive
+from api.services.screener import asof_archive, asof_money, asof_scan
 
 D = [20241230, 20241231, 20260105, 20260106]
 TODAY = date(2026, 1, 7)
@@ -25,6 +25,8 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setenv("SCREENER_SERIES_DIR", str(tmp_path / "series"))
     monkeypatch.setattr(ss, "_r2_get", lambda key: None)
     monkeypatch.setattr(ss, "_r2_put", lambda key, data, ct: True)
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(D))
     ss._forget(); mh._forget()
     yield tmp_path
     ss._forget(); mh._forget()
@@ -188,3 +190,86 @@ def test_the_group_is_read_from_todays_screener_rows(store, tmp_path, monkeypatc
     assert mh._group_members("AAPL", "industry") == ("Phones", ["AAPL", "P1"])
     assert mh._group_members("AAPL", "sector")[1] == ["AAPL", "P1", "P2"]
     assert mh._group_members("P3", "industry") == (None, []) and mh._group_members("ZZZ", "sector") == (None, [])
+
+
+# ── a rebuilt day's money (`screener/asof_money.py`) ───────────────────────────────
+
+#: Two rebuilt days and two kept nights: TSMC files in Taiwan dollars, Diageo's filing counts four shares to a receipt of
+#: today's count, Garmin's 2016 filing a thousand times too many, Shell files in dollars and is right.
+PAST = [20261202, 20261203, 20261204, 20261208]
+MONEY = {s: {"TSM": {"pe_ttm": 0.75 if i < 2 else 22.0, "ps": 0.39 if i < 2 else 11.2, "market_cap": 1.7e12},
+             "DEO": {"pe_ttm": 3.0 if i < 2 else 19.0, "market_cap": 2.5e11 if i < 2 else 5.8e10},
+             "GRMN": {"pe_ttm": 28.0, "ps": 7000.0 if i == 0 else 7.0, "market_cap": 4.4e13 if i == 0 else 4.4e10},
+             "SHEL": {"pe_ttm": 14.0, "ps": 0.8, "market_cap": 2.1e11},
+             **{f"P{k}": {"pe_ttm": 10.0 + k} for k in range(1, 6)}} for i, s in enumerate(PAST)}
+KNOWN = {"TSM": {asof_money.CURRENCY: "TWD", asof_money.SHARES: 5.2e9, asof_money.RECEIPT: 1},
+         "DEO": {asof_money.SHARES: 5.8e8, asof_money.RECEIPT: 1}, "GRMN": {asof_money.SHARES: 2.2e8},
+         "SHEL": {asof_money.SHARES: 2.8e9, asof_money.RECEIPT: 1}, "P1": {asof_money.CURRENCY: "EUR"}}
+CLOSES = {"TSM": 330.0, "DEO": 100.0, "GRMN": 200.0, "SHEL": 75.0}
+NOW = date(2026, 12, 29)
+
+
+@pytest.fixture
+def past(store, monkeypatch):
+    asked = []
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: dict(KNOWN[t]) for t in tickers if t in KNOWN})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(PAST[2:]))
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ss: asked.append(sorted(ts)) or {(t, s): CLOSES[t] for t in ts for s in ss if t in CLOSES})
+    _update(PAST, MONEY, columns=("pe_ttm", "ps", "market_cap"))
+    return asked
+
+
+def _line(out, i=0):
+    return out["series"][i]["values"]
+
+
+def test_a_ratio_of_a_company_that_reports_in_another_currency_is_held_from_the_first_night_kept(past, monkeypatch):
+    out = mh.history("pe_ttm", ["TSM", "SHEL"], "1Y", today=NOW)
+    assert _line(out) == [None, None, 22, 22] and _line(out, 1) == [14, 14, 14, 14]
+    assert out["notes"] == ["TSM reports in another currency, so this metric is only held since Dec 4, 2026."]
+    assert _line(mh.history("ps", ["TSM"], "1Y", today=NOW)) == [None, None, 11.2, 11.2]
+    monkeypatch.setitem(KNOWN, "SHEL", {asof_money.CURRENCY: "GBP"})
+    assert mh.history("pe_ttm", ["TSM", "GRMN", "SHEL"], "1Y", today=NOW)["notes"][0].startswith("TSM and SHEL report in another")
+    monkeypatch.setattr(asof_archive, "kept_sessions", set)          # no night kept: nothing to show, and nothing to say of it
+    out = mh.history("pe_ttm", ["TSM"], "1Y", today=NOW)
+    assert _line(out) == [None] * 4 and out["notes"] == []
+
+
+def test_a_market_value_is_on_the_count_of_the_listed_share(past):
+    out = mh.history("market_cap", ["DEO", "GRMN", "TSM", "SHEL"], "1Y", today=NOW)
+    assert _line(out) == [5.8e10, 5.8e10, 5.8e10, 5.8e10]            # 580 million receipts at $100
+    assert _line(out, 1) == [4.4e10] * 4                             # a thousand times too many
+    assert _line(out, 2) == [1.7e12] * 4 and _line(out, 3) == [2.1e11] * 4
+    assert out["notes"] == [asof_money.COUNT_NOTE]
+
+
+def test_what_rests_on_a_wrong_count_is_left_out_on_that_day_only(past):
+    assert _line(mh.history("ps", ["GRMN"], "1Y", today=NOW)) == [None, 7, 7, 7]
+    assert _line(mh.history("pe_ttm", ["GRMN"], "1Y", today=NOW)) == [28] * 4         # its earnings are filed per share
+    out = mh.history("pe_ttm", ["DEO"], "1Y", today=NOW)
+    assert _line(out) == [None, None, 19, 19] and out["notes"] == []
+
+
+def test_a_day_without_a_close_and_a_metric_that_is_no_money_stay_as_they_are(past, monkeypatch):
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ss: {})
+    assert _line(mh.history("market_cap", ["DEO"], "1Y", today=NOW))[0] == 2.5e11
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: pytest.fail("asked for nothing it needs"))
+    _update(columns=("rs_rank",))
+    assert mh.history("rs_rank", ["AAPL"], "1Y", today=TODAY)["notes"] == []
+
+
+def test_the_groups_median_leaves_the_same_ratios_out_and_asks_for_no_price(past, monkeypatch):
+    monkeypatch.setattr(mh, "_group_members", lambda s, k: ("Chips", ["TSM", *(f"P{k}" for k in range(1, 6))]))
+    past.clear()
+    g = mh.history("pe_ttm", ["SHEL"], "1Y", "industry", today=NOW)["group"]
+    assert g["values"] == [None, None, 13.5, 13.5] and past == [["SHEL"]]     # four companies left on a rebuilt day
+
+
+def test_the_archive_knows_which_days_a_night_kept(tmp_path, monkeypatch):
+    index = {"nightly": {"20261204": {"at": 5.0}, "20261207": {"at": 5.0}, "20261208": {"at": 9.0}},
+             "backfill": {"20261203": {"at": 7.0}, "20261207": {"at": 8.0}, "20261208": {"at": 8.0}}}
+    monkeypatch.setattr(asof_archive, "read_index", lambda source, **kw: index[source])
+    monkeypatch.setattr(asof_archive, "cache_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(asof_archive, "_AVAIL", {"at": 0.0, "sessions": []})
+    assert asof_archive.kept_sessions() == {20261204, 20261208}      # the 7th was rebuilt after its night
+    assert asof_archive.published_at(20261207) == 8.0 and asof_archive.available_sessions() == [20261203, 20261204, 20261207, 20261208]

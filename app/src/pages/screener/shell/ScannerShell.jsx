@@ -50,6 +50,7 @@ import SaveToNotebookButton from '../../journal-2-0/components/SaveToNotebookBut
 import { useMemberInterestSurface } from '../../../lib/memberInterest'
 import MemberInterestNotice from '../../../components/memberInterest/MemberInterestNotice'
 import { buildScreenerCapture } from './notebookCapture'
+import { fileHeads } from '../focus/listFile'
 import { SkipLinkPortal } from '../../../components/skipLinks'
 import styles from './ScannerShell.module.css'
 import { AgentDockButton } from '../../../agent/AgentProvider'
@@ -223,7 +224,7 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
     setExportState({ busy: true })
     try {
       const out = await downloadExport('/api/exports/screener', {
-        method: 'POST', format, body: { ...s.baseSpec, columns: visibleColumns } })
+        method: 'POST', format, body: { ...s.baseSpec, columns: visibleColumns, labels: fileHeads(visibleColumns) } })
       setExportState({ note: `Exported ${out.rows.toLocaleString()} rows (${format.toUpperCase()})` })
       exportQuota().then(setServerExport)
     } catch (e) {
@@ -237,9 +238,8 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
     if (serverExport) return handleServerExport('csv')
     setExportState({ busy: true })
     try {
-      const labels = Object.fromEntries(visibleColumns.map(c => [c, COLUMN_DEFS[c]?.label || c]))
       const out = await exportScreen({ spec: { ...s.baseSpec, columns: visibleColumns },
-        columns: visibleColumns, labels, snapshotDate: result?.snapshot_date })
+        columns: visibleColumns, labels: fileHeads(visibleColumns), snapshotDate: result?.snapshot_date })
       setExportState({ note: `Exported ${out.rows.toLocaleString()} rows${out.truncated ? ' (capped at 5,000)' : ''}` })
     } catch {
       setExportState({ error: 'Export failed — nothing downloaded. Try again.' })
@@ -298,6 +298,9 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
     () => (allIndicatorKeys.length ? toScanColumns(indicatorCells, allIndicatorKeys, indicatorSyms) : null),
     [indicatorCells, allIndicatorKeys, indicatorSyms])
   const [scanPanelOpen, setScanPanelOpen] = useState(false)
+  // (2026-12-29) the indicator the panel opens on: the one a chart's "Run over a list" handed over, or none
+  const [scanPanelStart, setScanPanelStart] = useState(null)
+  const scanWithIndicator = useCallback((defId) => { setScanPanelStart(defId); setScanPanelOpen(true) }, [])
   const scanPanelBtnRef = useRef(null)
   const memberLists = useMemo(() => ((meta?.filters || []).find(f => f.key === 'list')?.presets || [])
     .filter(p => p && typeof p.value === 'string' && p.value !== 'unflagged')
@@ -466,7 +469,7 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
                 const have = cur ? (Array.isArray(cur.value) ? cur.value : [cur.value]) : []
                 const value = have.includes(hash) ? have : [...have, hash]
                 s.setFilter('scan', { op: 'in', value: value.length === 1 ? value[0] : value, label: name })
-              }} />
+              }} onScanWith={scanWithIndicator} />
           </span>
           {/* One-click preset scans, right in the scan bar — each runs within the
               pool chosen to its left. */}
@@ -544,13 +547,13 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
             onResetSettings={(key) => setIndicatorSpecs(withColumnSettings(indicatorSpecs, key, null))} />
           {/* ⭐ (2026-12-12, plan item 4) a member's indicator as a scan: build, run, save, add as a column */}
           <button type="button" ref={scanPanelBtnRef} className={styles.toolBtn} data-testid="indicator-scan-button"
-            aria-haspopup="dialog" onClick={() => setScanPanelOpen(true)}>
+            aria-haspopup="dialog" onClick={() => { setScanPanelStart(null); setScanPanelOpen(true) }}>
             <UIcon name="search" size={12} /> Scan with my indicator
           </button>
           {scanPanelOpen && (
             <Suspense fallback={null}>
               <IndicatorScanPanel open={scanPanelOpen} onClose={() => setScanPanelOpen(false)}
-                returnFocusTo={scanPanelBtnRef} resultSymbols={scanResultSymbols} lists={memberLists}
+                startDefId={scanPanelStart} returnFocusTo={scanPanelBtnRef} resultSymbols={scanResultSymbols} lists={memberLists}
                 onAddColumn={addIndicatorColumn} />
             </Suspense>
           )}

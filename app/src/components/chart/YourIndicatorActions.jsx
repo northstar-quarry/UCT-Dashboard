@@ -12,14 +12,32 @@
 // the saved versions) in a window of its own. One panel, two places to open it; nothing about
 // sharing is restated here. The panel is loaded when Share is first pressed, never with the list.
 //
+// ⭐ SHOW ON MY BOARD (2026-12-28). The save receipt offers it once, at the moment of saving; an indicator saved
+// last month had no way onto a board. The row offers the same door (`WorkspaceContext.showIndicatorOnBoard`: the
+// output a column shows goes into a My Indicators widget, and the board answers what happened) and says the board's
+// own sentence. Where no board supplies the door (a phone, a pop-out, another page) the row does not offer it.
+//
+// ⭐ USE AS A SCREENER COLUMN, SET AN ALERT (2026-12-29). The save receipt offers both, once; the row, where the
+// indicator lives from then on, offered neither. They are the receipt's own doors: the Screener's address with this
+// indicator's column added (`screenerColumnHref`), and the chart's own alert form on this indicator
+// (`doors.setAlert`), which answers false when it is not on this chart: the row then says what to do first.
+// The doors are in three runs: change it, use it, keep it.
+//
 // Its own file so the row's doors can be tested without mounting the whole window. Every button
 // stops the click from also adding the row to the chart.
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useContext, useState } from 'react'
 
 import Sheet from '../mobile/Sheet'
 import { scanLink } from '../../pages/screener/scanLink'
 import { editDoorOf } from './builder/definitionActions'
 import { editDoorWords } from './builder/editDoorWords'
+import { insightOf } from './builder/studio/saveInsight'
+import { WorkspaceContext } from '../../pages/charts/WorkspaceContext'
+import { PIN_LABEL, PIN_TABLE_LABEL, pinSentence, tableKeyOf } from '../../pages/charts/widgets/indicatorsWidgetModel'
+import { useIndicatorTableCatalog } from '../../hooks/useIndicatorTables'
+import { screenerColumnHref } from '../../pages/watchlist/indicatorColumns'
+import { SCREENER_COLUMN_LABEL } from './builder/studio/saveInsight'
+import { SET_ALERT_LABEL, ALERT_NEEDS_CHART } from './builder/studio/receiptAlert'
 
 const SharePanel = lazy(() => import('./builder/SharePanel'))
 
@@ -41,9 +59,21 @@ const quiet = (e) => { e.stopPropagation() }
 /** The wrapper that does that takes no room in the row of buttons. */
 const NO_BOX = Object.freeze({ display: 'contents' })
 
-export default function YourIndicatorActions({ def, doors, className, actionClassName, children = null }) {
+export default function YourIndicatorActions({ def, doors, className, actionClassName, saidClassName, children = null }) {
   const [sharing, setSharing] = useState(false)
+  const [boardSaid, setBoardSaid] = useState('')
+  const workspace = useContext(WorkspaceContext)
+  // (2026-12-28) which of the member's indicators can draw a table: the server's own list, asked only over a board
+  const tableDefs = useIndicatorTableCatalog(!!(workspace && typeof workspace.showIndicatorOnBoard === 'function'), { fresh: true })
   if (!def || !doors) return null
+  // the board's door, where this list is open over a desktop board; the output a column of this indicator shows
+  const toBoard = workspace && typeof workspace.showIndicatorOnBoard === 'function' ? workspace.showIndicatorOnBoard : null
+  const ownColumn = (insightOf(def) || {}).column || null
+  const column = toBoard ? ownColumn : null
+  // the Screener's address with that column added: the receipt's "Use as a screener column"
+  const columnHref = screenerColumnHref(ownColumn)
+  // its table, where its program can draw one: the same door, under the table's own key
+  const tableKey = toBoard && tableDefs.some((t) => t && t.def_id === def.id) ? tableKeyOf(def.id) : null
   const stop = (fn) => (e) => { e.stopPropagation(); fn() }
   // a stored indicator has the address the Screener and the share routes both take; a draft has neither
   const runLink = scanLink(def.id)
@@ -70,6 +100,26 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
           title="Open the Screener on this indicator, ready to run over a list of symbols"
           onClick={stop(() => go(runLink))}>Run over a list</button>
       )}
+      {columnHref && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-column"
+          title="Open the Screener with this indicator added as a column"
+          onClick={stop(() => go(columnHref))}>{SCREENER_COLUMN_LABEL}</button>
+      )}
+      {stored && typeof doors.setAlert === 'function' && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-alert"
+          title="Be told when it crosses a level or gives a signal: the chart's alert form, on this indicator"
+          onClick={stop(() => setBoardSaid(doors.setAlert(def.id) ? '' : ALERT_NEEDS_CHART))}>{SET_ALERT_LABEL}</button>
+      )}
+      {column && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-board"
+          title="Show its newest value for a list of symbols, in a My Indicators widget on this board"
+          onClick={stop(() => setBoardSaid(pinSentence(toBoard(column))))}>{PIN_LABEL}</button>
+      )}
+      {tableKey && (
+        <button type="button" className={actionClassName} data-testid="your-indicator-board-table"
+          title="Show the table it draws for the board's symbol, in a My Indicators widget on this board"
+          onClick={stop(() => setBoardSaid(pinSentence(toBoard(tableKey))))}>{PIN_TABLE_LABEL}</button>
+      )}
       {stored && (
         <button type="button" className={actionClassName} data-testid="your-indicator-share"
           title="Send a link to this indicator, or publish it to the library"
@@ -77,6 +127,9 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
       )}
       {/* ⭐ (2026-12-21) the row's own Rename and Delete (`YourIndicatorManage`), handed in by the list */}
       {children}
+      {boardSaid && (
+        <span role="status" className={saidClassName} data-testid="your-indicator-board-said">{boardSaid}</span>
+      )}
       {sharing && (
         <span data-testid="your-indicator-share-window" style={NO_BOX} onClick={quiet} onMouseDown={quiet}
           onPointerDown={quiet} onKeyDown={quiet}>

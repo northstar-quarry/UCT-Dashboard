@@ -1826,7 +1826,8 @@ def _bif_params() -> dict:
     from api.services import sector_earnings_calc as _ec               # noqa: PLC0415
     from api.services.screener import beats_insiders_funds as _bif     # noqa: PLC0415
     from api.services.screener import fund_trends as _ft               # noqa: PLC0415
-    return {"bif": _bif, "ei": _ei, "ec": _ec, "se": _se, "ics": _ics, "fhn": _fhn, "ft": _ft}
+    from api.services import group_positioning as _gp                    # noqa: PLC0415
+    return {"bif": _bif, "ei": _ei, "ec": _ec, "se": _se, "ics": _ics, "fhn": _fhn, "ft": _ft, "gp": _gp}
 
 
 def _weekly_chart_methods() -> list:
@@ -1880,7 +1881,7 @@ def _beats_methods() -> list:
     """The five beats, insiders and funds columns (`beats_insiders_funds.COLUMNS`), every number read from the
     module that owns it."""
     p = _bif_params()
-    bif, ei, ec, se, ics, fhn, ft = p["bif"], p["ei"], p["ec"], p["se"], p["ics"], p["fhn"], p["ft"]
+    bif, ei, ec, se, ics, fhn, ft, gp = (p[k] for k in ("bif", "ei", "ec", "se", "ics", "fhn", "ft", "gp"))
     copy = (f"From {se.SOURCE}, the copy UCT already holds for each stock (at most {ei._STALE_MAX // 86400} days "
             f"old), read once per build by the nightly 03:00 ET build: only reported quarters with a report date "
             f"on or before the build's session count, newest fiscal quarter first. Never a vendor call.")
@@ -2011,9 +2012,10 @@ def _beats_methods() -> list:
                  f"that added or opened, less the funds that cut or sold out, GRPS CROWDING's rule read the same way. "
                  f"Quarterly: the SEC posts one data set a quarter."),
          "caveat": ("Blank when the index is not built, the stock is not in it, no fund's change is known (no fund "
-                    "holding or having held it has a previous report in the data), or any fund's change is not "
-                    "comparable (a split between its reports that could not be checked): never a guessed add or "
-                    "cut. Registered funds only, not 13F institutions. " + _BLANK)},
+                    "holding or having held it has a previous report in the data), or more than "
+                    f"{100 * gp.NOT_COMPARABLE_MAX:g} fund in 100 is not comparable (a split between its reports that "
+                    "could not be checked): never a guessed add or cut. Fewer than that are left out of the count. "
+                    "Registered funds only, not 13F institutions. " + _BLANK)},
     ]
     for m in out:
         m["family"] = BEATS_FAMILY
@@ -2235,7 +2237,7 @@ def _fund_words(fc) -> str:
 
 
 def _row_methods() -> list:
-    """The twelve row columns (`row_columns.COLUMNS`), every number read from the module that owns it."""
+    """The thirteen row columns (`row_columns.COLUMNS`), every number read from the module that owns it."""
     p = _row_params()
     erx, fx, fc, ipo, seas, stat, sc, beta, sb = (p[k] for k in ("erx", "fx", "fc", "ipo", "seas", "stat", "sc",
                                                                  "beta", "sb"))
@@ -2263,17 +2265,19 @@ def _row_methods() -> list:
                   f"older stock it counts fewer years than SEAS, which reads a longer history. A past pattern is not a "
                   f"forecast. " + _BLANK)
     d = erx.DRIFT
-    drift_how = (f"ERX's drift: the close {d} sessions after the reacting session over the reacting session's close. "
-                 f"The reacting session is ERX's: of the report day and the next session, the one that opened furthest "
+    react_how = (f"The reacting session is ERX's: of the report day and the next session, the one that opened furthest "
                  f"from its prior close (a report date on a weekend or holiday moves to the next session). The last "
                  f"report is the newest reported quarter with a report date on or before the build's session in the "
                  f"held copy of the Research Earnings results, from the same read EPS Surprise, Last Report uses. "
                  + common)
-    drift_blank = (f"Blank while the {d} sessions after the reacting session have not all traded (pending, never 0), "
-                   f"while the session after the report date has not traded (the reacting session cannot be chosen "
+    drift_how = (f"ERX's drift: the close {d} sessions after the reacting session over the reacting session's close. "
+                 + react_how)
+    react_blank = (f"while the session after the report date has not traded (the reacting session cannot be chosen "
                    f"yet), for a stock with no held earnings copy or no dated report, and while the copy is behind "
-                   f"(its next report date has passed with no result in it). Not Last Report Move, which is the "
-                   f"wire's peak move on the report. " + _BLANK)
+                   f"(its next report date has passed with no result in it). Not Last Report Move, which is the size "
+                   f"of the wire's peak move on the report, up or down. " + _BLANK)
+    drift_blank = (f"Blank while the {d} sessions after the reacting session have not all traded (pending, never 0), "
+                   + react_blank)
     fctx_how = (f"FCTX's regression, never fitted a second way: the stock's simple daily returns on the newest "
                 f"{fc.WINDOW} sessions it and every fund of the model traded, regressed on six fund spreads at once "
                 f"({_fund_words(fc)}); the market fund is SPY, or IVV where IVV stood in. An alternative is used only "
@@ -2309,6 +2313,11 @@ def _row_methods() -> list:
         {"column": "seas_month_years", "label": "Seasonality, Years Counted This Month",
          "one_line": "How many years the average and the share of up years rest on.",
          "scale": "years", "how": seas_how + " This column counts those years.", "caveat": seas_blank},
+        {"column": "report_reaction_pct", "label": "Reaction to Last Report",
+         "one_line": "How far the stock closed above or below its last close when it first traded its last report.",
+         "scale": "percent (-12.4 = closed 12.4% lower)",
+         "how": "ERX's reaction, the number the stock's own page shows: the reacting session's close over the close "
+                "before it. " + react_how, "caveat": "Blank " + react_blank},
         {"column": "post_earn_drift_5d", "label": f"Drift {d} Days After Last Report",
          "one_line": f"How far the stock moved in the {d} sessions after the last report's reacting session.",
          "scale": "percent (3.2 = +3.2%)", "how": drift_how, "caveat": drift_blank},
@@ -2349,7 +2358,7 @@ def _row_methods() -> list:
 
 
 def row_columns_section() -> dict:
-    """The shared paragraph for the twelve row columns."""
+    """The shared paragraph for the thirteen row columns."""
     p = _row_params()
     return {
         "label": "Days to lockup, seasonality, post-earnings drift, factor loadings and up / down capture",

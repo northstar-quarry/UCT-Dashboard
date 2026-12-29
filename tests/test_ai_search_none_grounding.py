@@ -112,21 +112,37 @@ def test_the_posture_pack_hands_over_prev_day_levels(monkeypatch):
     entry/stop levels the model had to COMPUTE, because the desk gave it only
     percentages ("+0.72% vs 20sma") and never a dollar level.
 
-    The screener row carries prev_day_high / prev_day_low as exact stored
-    dollars, and they are the levels this desk's own playbook trades off
-    ("PREV DAY HIGH BREAK"). Handing them over makes an entry desk-sourced
-    instead of invented."""
-    _stub_row(monkeypatch, {"pct_vs_sma20": 0.72, "prev_day_high": 219.86,
-                            "prev_day_low": 215.66})
+    The screener row carries the newest finished session's high and low as
+    exact stored dollars, and they are the levels this desk's own playbook
+    trades off next ("PREV DAY HIGH BREAK"). Handing them over makes an entry
+    desk-sourced instead of invented."""
+    _stub_row(monkeypatch, {"pct_vs_sma20": 0.72, "live_base_prev_high": 219.86,
+                            "live_base_prev_low": 215.66})
     out = ai._ctx_posture("NVDA")
     assert "219.86" in out and "215.66" in out, out
     assert "prev day" in out.lower(), out
 
 
+def test_the_prev_day_is_the_newest_finished_session_and_says_its_date(monkeypatch):
+    """2026-12-29: both packs quoted `prev_day_high`, the day BEFORE the row's own session, so all through a trading
+    day "prev day high" was a level two sessions old. The row's own newest session is the one a break is measured
+    from, and the date says which day that is even when the build is late."""
+    row = {"pct_vs_sma20": 0.72, "bars_asof": 20261228, "prev_day_high": 344.10, "prev_day_low": 340.20,
+           "live_base_prev_high": 346.35, "live_base_prev_low": 342.90}
+    _stub_row(monkeypatch, row)
+    from api.services.screener import snapshot_db
+    monkeypatch.setattr(snapshot_db, "get_row", lambda sym: dict(row))
+    from api.routers import signature
+    monkeypatch.setattr(signature, "_serve_dpl", lambda sym: {})
+    for out in (ai._ctx_posture("AAPL"), ai._ctx_levels("AAPL")):
+        assert "prev day high $346.35 (2026-12-28)" in out and "prev day low $342.9 (2026-12-28)" in out, out
+        assert "344.1" not in out and "340.2" not in out, out
+
+
 def test_prev_day_levels_absent_are_not_invented(monkeypatch):
     """CONTROL — same rule as everywhere else: never render a field we lack."""
-    _stub_row(monkeypatch, {"pct_vs_sma20": 0.72, "prev_day_high": None,
-                            "prev_day_low": None})
+    _stub_row(monkeypatch, {"pct_vs_sma20": 0.72, "live_base_prev_high": None,
+                            "live_base_prev_low": None})
     out = ai._ctx_posture("NVDA")
     assert "prev day" not in out.lower() and "None" not in out, out
 
@@ -134,8 +150,8 @@ def test_prev_day_levels_absent_are_not_invented(monkeypatch):
 def test_a_lone_prev_day_high_is_still_worth_having(monkeypatch):
     """CONTROL — one side present must not be dropped because the other is
     missing; a break level is useful without the low."""
-    _stub_row(monkeypatch, {"pct_vs_sma20": 0.72, "prev_day_high": 219.86,
-                            "prev_day_low": None})
+    _stub_row(monkeypatch, {"pct_vs_sma20": 0.72, "live_base_prev_high": 219.86,
+                            "live_base_prev_low": None})
     assert "219.86" in ai._ctx_posture("NVDA")
 
 
@@ -146,7 +162,7 @@ def test_the_levels_pack_also_carries_prev_day_levels(monkeypatch):
     whole job is price levels."""
     from api.services.screener import snapshot_db
     monkeypatch.setattr(snapshot_db, "get_row",
-                        lambda sym: {"prev_day_high": 219.86, "prev_day_low": 215.66})
+                        lambda sym: {"live_base_prev_high": 219.86, "live_base_prev_low": 215.66})
     from api.routers import signature
     monkeypatch.setattr(signature, "_serve_dpl", lambda sym: {})
     out = ai._ctx_levels("NVDA")

@@ -146,7 +146,7 @@ describe('wire', () => {
   const WORDS_CHECK = ['make the right bottom chart weekly, it is TSLA', 'put that chart on log too']
   const PLANS = [[tf('TSLA')], [lg('TSLA')]]
   const wire = (bodies) => bodies.map(b => ({ context: h(b.context), body: h({ ...b, conversationId: null }), mem: b.context.conversation_memory ? h(b.context.conversation_memory) : null, n: JSON.stringify(b.context).length }))
-  const MERGE_BASE = [{ context: '6e892e2440632e91', body: '2761fc74cefa62f2', mem: null, n: 4257 }, { context: '5d28fbdb3350d6c3', body: '2fabfe897040380a', mem: 'be725802c3a0a5ca', n: 10251 }]
+  const MERGE_BASE = [{ context: '6e892e2440632e91', body: 'fe728036f75c1421', mem: null, n: 4257 }, { context: '5d28fbdb3350d6c3', body: '9b8fafbba5ea2eae', mem: 'be725802c3a0a5ca', n: 10251 }]
   it('flag off: both turns (context, body, memory) are the merge-base bytes', async () => {
     const r = await turns(WORDS, PLANS, { layout: false, check: null })
     expect(wire(r.bodies)).toEqual(MERGE_BASE)

@@ -15,6 +15,10 @@
 //   THE HEADER'S FIT WHEN THE HIDDEN LAYER DRAWS   localStorage 'uct.press.earlyFit'   build VITE_PRESS_EARLY_FIT
 //     A hidden pane on a layer a list row aimed reads its header's fit in the task its chart drew the row in, so the
 //     click that shows it reads no layout (chart/pane/earlyFit, chart/pane/useRowLadder `earlyNow`).
+//   THE DEVICE'S WHOLE COPY ENDS THE DAILY HOLD   localStorage 'uct.press.wholeCopy'   build VITE_PRESS_WHOLE_COPY
+//     (the dates lane) A D / W / M switch held for its bars is shown when a device copy lands that says it is the ticker's
+//     WHOLE series, however short of the view, instead of at the hold's 400 ms timer (hooks/useSymbolHandoff `ready`; the
+//     mark is readable in the landing's own wake: data/barStore/persist `_deviceHit`).
 //
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
@@ -83,3 +87,21 @@ export function pressEarlyFitOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressEarlyFitForTests(v) { _earlyFit = v === null || v === undefined ? null : !!v }
+
+export const PRESS_WHOLE_COPY_KEY = 'uct.press.wholeCopy'
+
+let _buildWholeCopy
+try { _buildWholeCopy = import.meta.env.VITE_PRESS_WHOLE_COPY } catch { _buildWholeCopy = undefined }
+
+function _storedWholeCopy() {
+  try { return globalThis.localStorage?.getItem(PRESS_WHOLE_COPY_KEY) ?? null } catch { return null }
+}
+
+let _wholeCopy = null
+/** Is a held D / W / M switch shown when the device's whole copy lands, not at the hold's timer? */
+export function pressWholeCopyOn() {
+  if (_wholeCopy === null) _wholeCopy = resolvePressSwitch({ stored: _storedWholeCopy(), buildConst: _buildWholeCopy })
+  return _wholeCopy
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressWholeCopyForTests(v) { _wholeCopy = v === null || v === undefined ? null : !!v }

@@ -6,7 +6,8 @@ import { NO_STRUCTURE_TEXT, setupLine } from '../setupLine'
 import { earningsText } from '../dates'
 import { paneFacts } from '../paneFacts'
 import UIcon from '../../../../components/ui/UIcon'
-import Facts from '../Facts'
+import Facts, { Dot } from '../Facts'
+import { nameParts } from '../companyName'
 import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 
@@ -20,8 +21,9 @@ const daysOf = p => (p.days?.length ? `: ${p.days.map(dayOf).join(', ')}${p.n > 
 // `own`: the list's rules in the member's own words, [{ id, name, parts: what each was read as, with the days it was true on, or null }].
 // `called`: what the list this card reads calls the stock ("Extended", "One-day move"), where that list names stocks in words of
 // its own. The card then says the same first, and what the chart's own shape is called comes after it, among the facts.
+// `also`: a line of the widget's own between what the stock is and the rules it met (the other lists it is on).
 
-export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFlagged, onWatch, structures, theme = null, busy = false, news = false, setNewsEl, framed = true, called = null, own = null }) {
+export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFlagged, onWatch, structures, theme = null, busy = false, news = false, setNewsEl, framed = true, called = null, own = null, also = null }) {
   const [tab, setTab] = useState('why')
   const showNews = news && tab === 'news'
   // `framed: false` (the Screener workspace): the widget's own frame draws the edge and the name.
@@ -44,6 +46,7 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
   const waiting = why?.naming || 0 // their names are on their way: the same lines, empty (whyItsHere.namingOf)
   const earn = earningsText(row.next_earnings_date, now)
   const industry = row.industry || row.sector
+  const [name, ending] = nameParts(row.company)
   const actions = (
     <div className={s.dActions}>
       <button type="button" className={`${isFlagged ? focus.btnOn : focus.btn} ${busy ? focus.btnBusy : ''}`} aria-pressed={!!isFlagged}
@@ -60,7 +63,9 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
         <div className={framed ? s.dBody : `${s.dBody} ${s.dClose}`}>
           <div className={framed ? s.dHead : `${s.dHead} ${s.dBeside}`}>
             <span className={s.dTicker}>{row.ticker}</span>
-            <span className={s.dSub}><Facts text={[row.company, industry].filter(Boolean).join(' · ')} /></span>
+            <span className={s.dSub} title={[row.company, industry].filter(Boolean).join(' · ') || undefined}>
+              {name && <span>{name}</span>}{ending && <span>{ending}</span>}{industry && <span>{name && <Dot />}{industry}</span>}
+            </span>
             {!framed && actions}
           </div>
           <div className={s.dTags}>
@@ -70,6 +75,7 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
             {earn && <span className={earn.soon ? focus.paneEarnSoon : focus.paneFacts}>{earn.text}</span>}
           </div>
           {(shape || factText) && <p className={s.dFacts}><Facts wrap tip={shape?.title} text={[shape?.text, factText].filter(Boolean).join(' · ')} /></p>}
+          {also && <div className={s.dAlso}>{also}</div>}
           {(items.length > 0 || own || waiting > 0) && (
             <ul className={s.dWhy} aria-busy={waiting > 0 || undefined}>
               {(own || []).map(r => (

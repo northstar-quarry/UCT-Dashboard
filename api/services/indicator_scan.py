@@ -382,6 +382,7 @@ def columns_on(row: Mapping[str, Any], outputs: Sequence[str], sym: str, bars: L
     with _CACHE_LOCK:
         _STATS["misses"] += 1
     more = {"data_reads": True, "other_reads": True} if data_reads else {}
+    more["name_blanks"] = True               # (2026-12-28) a blank column says why, in a table of any size
     if params:
         got = dr.compute_columns(row, bars, sym, tf, params=params, outputs=list(outputs), **more)
     else:
@@ -413,7 +414,10 @@ def _skip_refusal(why: str) -> dict:
     compute it: a run over more than ``indicator_columns.DATA_READ_SYMBOLS`` symbols (2026-12-28: a smaller run
     computes UCT data, another symbol and a higher timeframe, so none of these sentences is reached there)."""
     import re
+    from api.services import definition_recheck as dr
     from api.services import indicator_columns as ic
+    if dr.short_history(why):
+        return refused(R_NO_VALUE, why)
     other = re.search(r"reads another symbol \(([^)]*)\)", why)
     if other:
         return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a scan over more than "

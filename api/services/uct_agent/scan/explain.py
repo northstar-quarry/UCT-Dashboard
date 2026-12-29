@@ -120,7 +120,8 @@ def _catalog() -> dict:
 
 
 def _label(cat: dict, key: Any) -> str:
-    return (cat.get(key) or {}).get("label") or str(key)
+    from api.services.screener import filters
+    return (cat.get(key) or filters.field(key) or {}).get("label") or str(key)
 
 
 def _text(f: dict, cat: dict) -> str:
@@ -176,11 +177,12 @@ def _plan_holds(row: _Row, plan: dict, where_key: str = "where", params_key: str
     """The plan's own WHERE (gates, rank completeness) narrowed to the row. `describe_params` already lead with the
     overlay's join params, so none are added again."""
     where = plan[where_key]
-    params = plan[params_key] if params_key == "describe_params" else [*row.ov.join_params, *plan[params_key]]
+    joined = plan["overlay"].join_params                # the plan's own: it can join more than the screen's overlay does
+    params = plan[params_key] if params_key == "describe_params" else [*joined, *plan[params_key]]
     body = where.strip()
     clause = f" WHERE {row.tick}" + (f" AND ({body[len('WHERE '):]})" if body.startswith("WHERE ") else "")
     # the ticker's `?` follows the join's and precedes the plan's: split the join params off the front
-    jn = len(row.ov.join_params)
+    jn = len(joined)
     n = row.conn.execute(f"SELECT COUNT(*) FROM {plan['from_sql']}{clause}",
                          [*params[:jn], row.sym, *params[jn:]]).fetchone()[0]
     return bool(n)

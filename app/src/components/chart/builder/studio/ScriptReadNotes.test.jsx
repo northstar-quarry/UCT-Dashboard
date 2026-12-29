@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, act } from '@testing-library/react'
 import ScriptReadNotes from './ScriptReadNotes'
-import { READ_NOTES_MS, READ_NOTES_TRIES } from './scriptCodeWords'
+import { READ_NOTES_MS, READ_NOTES_TRIES, CARD_NOT_DRAWN, notDrawnNote, isNotDrawnNote, cardLineNotDrawn } from './scriptCodeWords'
 
 afterEach(() => { cleanup() })
 const WHY = '`SCR:SHORT_FLOAT_PCT` on SPY holds no values yet. It reads empty here.'
@@ -64,5 +64,56 @@ describe('the Chat card says what the chart could not give the program', () => {
       expect(readNotes).toHaveBeenCalledTimes(READ_NOTES_TRIES)
       expect(box()).toBeNull()
     } finally { vi.useRealTimers() }
+  })
+})
+
+// ⭐ (2026-12-29) the card's own "It is drawn on your chart now. ..." is said by this component when handed (`line`),
+// because whether it is true is its asker's answer.
+describe('the card\'s "drawn" line follows what the chart said', () => {
+  const LINE = 'It is drawn on your chart now. Nothing is added until you say so.'
+  const STOP = notDrawnNote('not drawn: it reads the 60-minute timeframe, and this chart\'s bars are a day or longer')
+  const line = () => screen.queryByTestId('create-indicator-standin-drawn')
+
+  it('⭐ a program the chart did not draw: the line says so, keeps what follows, and the reason is the note under it', async () => {
+    render(<ScriptReadNotes source="A" readNotes={vi.fn(async () => ({ pending: false, notes: [STOP], notDrawn: true }))} line={LINE} />)
+    await waitFor(() => expect(box()).toBeTruthy(), { timeout: 4000 })
+    expect(line().textContent).toBe(`${CARD_NOT_DRAWN} Nothing is added until you say so.`)
+    expect(line().textContent).not.toContain('It is drawn')
+    expect(line().getAttribute('data-drawn')).toBe('false')
+    expect(box().textContent).toBe(STOP)
+    expect(line().compareDocumentPosition(box()) & 4).toBe(4)       // the reason is BELOW the line that points at it
+  })
+
+  it('⛔ CONTROLS: a program the chart drew keeps its line word for word, with or without another note', async () => {
+    const view = render(<ScriptReadNotes source="A" readNotes={vi.fn(async () => ({ pending: false, notes: [] }))} line={LINE} />)
+    expect(line().textContent).toBe(LINE)                            // said at once, as it always was
+    await wait(READ_NOTES_MS + 300)
+    expect(line().textContent).toBe(LINE)
+    expect(line().getAttribute('data-drawn')).toBe('true')
+    view.rerender(<ScriptReadNotes source="B" readNotes={vi.fn(async () => ({ pending: false, notes: [WHY] }))} line={LINE} />)
+    await waitFor(() => expect(box()).toBeTruthy(), { timeout: 4000 })
+    expect(line().textContent).toBe(LINE)                            // an empty read is not "not drawn"
+  })
+
+  it('with no line it draws only the notes, as before', async () => {
+    render(<ScriptReadNotes source="A" readNotes={vi.fn(async () => ({ pending: false, notes: [STOP] }))} />)
+    await waitFor(() => expect(box()).toBeTruthy(), { timeout: 4000 })
+    expect(line()).toBeNull()
+  })
+})
+
+describe('the words', () => {
+  it('a stop becomes one sentence, and is known again', () => {
+    expect(notDrawnNote('not drawn: its code stopped with an error (x). Ask for a fix')).toBe('It is not drawn: its code stopped with an error (x). Ask for a fix.')
+    expect(notDrawnNote('Not drawn:   it ran too long.  ')).toBe('It is not drawn: it ran too long.')
+    expect(isNotDrawnNote(notDrawnNote('not drawn: x'))).toBe(true)
+    for (const other of [WHY, 'It is drawn on your chart now.', '', null, undefined, 7]) expect(isNotDrawnNote(other)).toBe(false)
+  })
+  it('the card line keeps everything after its first sentence', () => {
+    expect(cardLineNotDrawn('It is drawn on your chart now. Nothing is saved until you save it.')).toBe(`${CARD_NOT_DRAWN} Nothing is saved until you save it.`)
+    expect(cardLineNotDrawn('It is drawn on your chart now in place of your indicator. Nothing is added until you say so, and Undo brings the original back.'))
+      .toBe(`${CARD_NOT_DRAWN} Nothing is added until you say so, and Undo brings the original back.`)
+    expect(cardLineNotDrawn('One sentence only')).toBe(CARD_NOT_DRAWN)
+    expect(cardLineNotDrawn(null)).toBe(CARD_NOT_DRAWN)
   })
 })

@@ -178,7 +178,7 @@ button.mapHead:hover { background: var(--scr-soft-hi); color: var(--scr-bright);
 @container list-analysis (max-height: 210px) { .foot { display: none; } }
 @container list-analysis (max-height: 170px) { .bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 28px; } }
 @container list-analysis (max-height: 118px) { .figureOf { display: none; } .figure { padding: 4px 6px 4px 10px; } .figureName { font-size: calc(11.5px * var(--scr-size, 1)); letter-spacing: -0.02em; } .missed > :last-child { margin-top: 18px; } }
-@container list-analysis (max-width: 420px) { .rows[data-day] :is(.rowHead, .row) { grid-template-columns: minmax(64px, 42%) minmax(16px, 1fr) minmax(32px, auto) 52px; } .rows[data-day] :is(.rowBeside, .rowHead > :nth-child(4)) { display: none; } }
+@container list-analysis (max-width: 420px) { .rows[data-day] :is(.rowHead, .row) { grid-template-columns: minmax(64px, 45%) minmax(16px, 1fr) minmax(32px, auto) 52px; } .rows[data-day] :is(.rowBeside, .rowHead > :nth-child(4)) { display: none; } }
 @container list-analysis (max-width: 340px) { .rows:not([data-day]) :is(.rowHead, .row) { grid-template-columns: minmax(64px, 46%) minmax(16px, 1fr) auto; } .rows:not([data-day]) :is(.rowBeside, .rowHead > :last-child) { display: none; } }
 
 @media (max-width: 1024px) {

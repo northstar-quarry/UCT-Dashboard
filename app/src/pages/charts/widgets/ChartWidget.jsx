@@ -1571,7 +1571,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
               <>
                 <button type="button" className={styles.chartCtxItem} onClick={() => setCtxSub(null)}>‹ Back</button>
                 <div className={styles.menuDivider} />
-                <div style={{ maxHeight: Math.max(160, window.innerHeight - ctxMenu.y - 16), overflowY: 'auto' }}>
+                {/* the window less the "Back" row, its line and 8 px at each end: the menu itself is moved up until it fits */}
+                <div style={{ maxHeight: Math.max(160, window.innerHeight - 66), overflowY: 'auto' }}>
                   {(host?.tabTypes || ADD_WIDGET_TYPES).map(t => (
                     <button
                       key={t}

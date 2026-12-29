@@ -6,8 +6,10 @@
 // (AlertSpotlightCard: `/charts?alert=<id>`, the alert names the symbol) wrote it from an effect, unmarked. Now:
 //   C1 freshenForWrite: never for a write that says it comes from an effect, and never unless the member pressed a key,
 //      a pointer or typed within FRESHEN_PRESS_WINDOW_MS (the rule that needs no caller to remember anything)
-//   C2 THE HOSTS: only the Charts page asks for the swap (and so for the freshen). Every other host that starts a group
-//      switch (the breadth drill, and through it the screener) asks for neither
+//   C2 THE HOSTS: the swap is asked for in one place, components/chart/pressGroup.js (out of the Charts page's setGroupSym), and the
+//      Charts page is the only caller of it: with its freshen, asked through freshenForWrite. Every other host that starts a
+//      group switch (the breadth drill, and through it the screener) asks for neither. ⛔ pressGroup swaps for whoever calls it, so a
+//      new caller is listed here by name, with what it says about the freshen
 //   C3 EVERY DIRECT CALL of setGroupSym in the source tree, file by file and call by call: on the Charts page each is in
 //      a callback or a handler, or it is in an effect body AND says `fromEffect: true`. A new call, or a new file, fails
 //      this test: classify it (the classifier below reads the enclosing hook off the indentation)
@@ -112,7 +114,7 @@ describe('who writes a group symbol', () => {
   const all = sources()
   const read = (rel) => stripComments(readFileSync(path.join(SRC, rel), 'utf8'))
 
-  it('C2 the hosts: only the Charts page asks for the swap, and it asks the freshen through freshenForWrite', () => {
+  it('C2 the hosts: only pressGroup asks for the swap, only the Charts page calls it, and it asks the freshen through freshenForWrite', () => {
     expect(all.length, 'NON-VACUITY: the scan read the tree').toBeGreaterThan(1000)
     const hosts = {}
     for (const { rel, full } of all) {
@@ -125,10 +127,19 @@ describe('who writes a group symbol', () => {
     expect(hosts, 'another host starts a group switch, or asks for the swap: its writes can freshen now. List its setGroupSym calls in this file as the Charts page has them').toEqual({
       'hooks/handoffGroups.js': { n: 1, swap: 0 },                       // the definition
       'pages/breadth/drill/drillWorkspace.js': { n: 1, swap: 0 },
-      'pages/charts/ChartsWorkspace.jsx': { n: 1, swap: 1 },
+      'components/chart/pressGroup.js': { n: 1, swap: 1 },
     })
+    const callers = {}
+    for (const { rel, full } of all) {
+      const text = readFileSync(full, 'utf8')
+      if (!text.includes('pressGroup(')) continue
+      const n = stripComments(text).split(/(?<!function )\bpressGroup\(/).length - 1
+      if (n) callers[rel] = n
+    }
+    expect(callers, 'another host presses a group: say here what it tells the freshen, and list its setGroupSym calls as the Charts page has them').toEqual({ 'pages/charts/ChartsWorkspace.jsx': 1 })
+    expect(read('components/chart/pressGroup.js').includes('beginGroupSwitch(scope, chartGroupKey(color), sym, { swap: true, ...how })'), 'pressGroup no longer hands on what its caller says of the press').toBe(true)
     const ws = read('pages/charts/ChartsWorkspace.jsx')
-    expect(ws.includes('{ swap: true, freshen: freshenForWrite({ fromEffect, lastInput: lastBoardInput(), now: Date.now() }) }'), 'the Charts page no longer asks freshenForWrite').toBe(true)
+    expect(ws.includes('pressGroup(groupsAhead, groupSymsStore, color, sym, write, { repeat, onDecided, freshen: freshenForWrite({ fromEffect, lastInput: lastBoardInput(), now: Date.now() }) })'), 'the Charts page no longer asks freshenForWrite').toBe(true)
     expect(ws.includes('const lastBoardInput = () => Math.max(lastPress(PRESS), lastPress(PRESS_OR_TYPE))'), 'the press clock the window is read on changed').toBe(true)
   })
 

@@ -30,12 +30,29 @@ test('opens with pinned first, then groups and my screens', () => {
   expect(within(pinnedSec).getByText('RS rank 90 or higher')).toBeInTheDocument()
   expect(within(pinnedSec).getByText('412')).toBeInTheDocument()
 })
+test('the line of a ready-made scan leaves out the floors they all end on; its tip has them, and a screen of your own keeps every word', () => {
+  const all = 'Stocks on 2x volume, price over $3, up from the open, above 50 and 200 day, $20M+ traded, price $5+'
+  const some = [{ id: 'a', name: 'Surge', spec: { filters: [] }, description: all }, { id: 'b', name: 'Movers', spec: { filters: [] }, description: 'Stocks up 4%+, price $10+, $300M+ market cap' }]
+  render(<ScreenMenu {...props} starters={some} saved={[{ ...saved[0], description: 'Mine, price $5+' }]} pinned={[]} />)
+  fireEvent.click(screen.getByRole('button', { name: /Leaders/ }))
+  const says = name => { const b = screen.getByRole('button', { name: `Open ${name}` }); return [b.lastChild.textContent, b.title] }
+  expect(says('Surge')).toEqual(['Stocks on 2x volume, price over $3, up from the open', all])
+  expect(says('Movers')).toEqual([some[1].description, some[1].description])
+  expect(says('Semis on watch')).toEqual(['Mine, price $5+', 'Mine, price $5+'])
+})
 test('search filters items', () => {
   render(<ScreenMenu {...props} />)
   fireEvent.click(screen.getByRole('button', { name: /Leaders/ }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search screens' }), { target: { value: 'semis' } })
   expect(screen.getByText('Semis on watch')).toBeInTheDocument()
   expect(screen.queryByText('UCT 50')).toBeNull()
+})
+test.each([['watch semis', 'Semis on watch'], ['90 rank', 'Leaders (RS ≥ 90)'], ['uct50', 'UCT 50'], ['igher', 'Leaders (RS ≥ 90)'], ['cross my', 'My cross scan']])('search takes the words in any order: "%s" finds %s, and only that', (typed, name) => {
+  render(<ScreenMenu {...props} myScans={[{ hash: 's1', name: 'My cross scan' }]} />)
+  fireEvent.click(screen.getByRole('button', { name: /Leaders/ }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search screens' }), { target: { value: typed } })
+  const dlg = screen.getByRole('dialog', { name: 'Screens' })
+  expect(['Semis on watch', 'Leaders (RS ≥ 90)', 'UCT 50', 'My cross scan'].filter(n => within(dlg).queryAllByText(n).length)).toEqual([name])
 })
 // 2026-11-14: a starter may carry `aliases`, the names members already know a setup by. The
 // search reads them; the menu never prints them.
