@@ -8,9 +8,11 @@
 //
 // THE RULE. The held copy counts as current when a witness proves that nothing traded up to the end of the newest closed
 // candle (the roll). Nothing is ever added to the copy or taken from it. Two witnesses, each under its own switch value:
-//   'device'  the device's own copy, which follows every minute of the whole market, ends on the same closed candle (time and
-//             close), holds as many closed candles today, and holds no forming one. One that ends on a NEWER candle speaks
-//             against the held copy, and then the server's word below does not count either.
+//   'device'  the device's own copy, which follows every minute of the whole market, ends on the same closed candle (time,
+//             prices and volume), holds as many closed candles today, and holds no forming one; and the server's answer
+//             LANDED TAIL_LAG_WINDOW_MS or more after that candle's end (its last minute may not have been stored before).
+//             One that ends on a NEWER candle speaks against the held copy, and then the server's word below does not count
+//             either.
 //   'server'  the proof a server answer left on the entry (`verified_through`) reaches the roll, and that answer LANDED
 //             TAIL_LAG_WINDOW_MS or more after it: prefetch `_closedSettled`'s after-close rule, read inside the session.
 // Each must be under DEVICE_FRESH_MS old, the age a device copy of its own is painted at (deviceStore/fresh).
@@ -19,7 +21,8 @@
 // chart on screen, for a timeframe press), nor for a window at a date, the 24-hour view, or a page whose device store is off
 // or was killed. All of it is as before there.
 // ⛔ The regular-hours packs know only the regular session: on an extended chart they speak inside it alone, and only when the
-// server's proof covers the pre-market (it reaches 09:30 today). The extended packs speak from 04:00 to the extended close.
+// server's proof covers the pre-market (it reaches 09:30 today, by the landing rule of 'server'). The extended packs speak from
+// 04:00 to the extended close.
 //
 // ASKED BEFORE THE PRESS, never in it (the worker's answer takes 17 ms on a normal PC and 113 ms on a slow one): once a
 // minute, when the device has applied one (lib/minuteFrames/applied), of every held copy without a newer candle; and when a
@@ -28,7 +31,7 @@
 import { keyOf, parseKey, isIntradayTf, INTRADAY_TFS } from './types'
 import { bucketOf, bucketEnd } from './reducer'
 import { etDateOf, etMinuteOfDay, isRthBar, RTH_OPEN_MIN } from '../../components/chart/barTime'
-import { sessionRunningAt, proofLandedAfterClose, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
+import { sessionRunningAt, proofLandedAfterClose, TAIL_LAG_WINDOW_MS, TAIL_STATUS_UNPROVEN } from '../../utils/marketSession'
 import { viewShowOvernight } from '../../utils/viewSession'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { MINUTE_APPLIED_CHANNEL, readAppliedSignal } from '../../lib/minuteFrames/applied'
@@ -46,6 +49,13 @@ const SERIES = [...INTRADAY_TFS.map((tf) => ({ tf })), { tf: '60', session: 'ext
 
 /** Entry fields that are empty once an answer settled the copy: a repair due, a gap, local rows kept, a forming candle. */
 const UNSETTLED = ['needsFull', 'error', 'pendingHistoryRev', 'stagedRise', 'liveGapFrom', 'extGapFrom', 'localHoleFrom', 'keptFrom', 'developing']
+
+/** Is the device's newest closed candle `w.candle` the held one `b`? Its prices, and its volume to 1% (a pack rounds volumes). */
+const _sameCandle = (w, b) => ['o', 'h', 'l', 'c'].every((k) => Math.abs(w.candle?.[k] - b[k]) < PRICE_EPS)
+  && Math.abs(w.candle.v - b.v) <= Math.max(1, b.v / 100)
+/** Does the entry's server proof reach `sec` (unix s), from an answer that LANDED TAIL_LAG_WINDOW_MS or more after it? ⛔ An
+ *  answer whose landing is not known proves nothing here. */
+const _proved = (s, sec) => Number.isFinite(s.verifiedAt) && proofLandedAfterClose(s.verifiedThrough, s.verifiedAt, sec * 1000)
 
 const _channel = (name) => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null)
 
@@ -105,19 +115,19 @@ export function createHeldVouch({ mode, peek, keys, answeredAt, wake, now, visib
     while (i >= 0 && !drawn(s.bars[i])) i--
     const held = s.bars[i]
     if (Math.max(w.last ?? -Infinity, w.forming ?? -Infinity) > (held?.t ?? -Infinity)) return 'newer'
-    if (!held || w.last !== held.t || !(Math.abs(w.close - held.c) < PRICE_EPS)) return null
+    if (!held || w.last !== held.t || !_sameCandle(w, held)) return null
     if (w.through < roll || !deviceCopyFresh(w.through, p.tf, ms, { extended: both })) return null
-    if (!both && !(inRegularSession(ms) && (!ext || s.verifiedThrough >= open))) return null
+    if (!both && !(inRegularSession(ms) && (!ext || _proved(s, open)))) return null
+    const at = answeredAt(key)   // (not known: null, never late enough)
+    if (!(at - bucketEnd(held.t, s) * 1000 >= TAIL_LAG_WINDOW_MS)) return null
     let n = 0
     for (; i >= 0 && s.bars[i].t >= day; i--) if (drawn(s.bars[i])) n++
-    const at = answeredAt(key)
-    return n === w.n && at != null && etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(ms / 1000)) ? 'device' : null
+    return n === w.n && etDateOf(Math.floor(at / 1000)) === etDateOf(Math.floor(ms / 1000)) ? 'device' : null
   }
 
-  /** The server's own proof, whoever asked. ⛔ An answer whose landing is not known proves nothing here. */
+  /** The server's own proof, whoever asked. */
   function _server({ p, ms, roll }, s, ext) {
-    return mode !== 'device' && s.tailStatus !== TAIL_STATUS_UNPROVEN && Number.isFinite(s.verifiedAt)
-      && proofLandedAfterClose(s.verifiedThrough, s.verifiedAt, roll * 1000)
+    return mode !== 'device' && s.tailStatus !== TAIL_STATUS_UNPROVEN && _proved(s, roll)
       && deviceCopyFresh(s.verifiedThrough, p.tf, ms, { extended: ext }) ? 'server' : null
   }
 

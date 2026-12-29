@@ -8,7 +8,7 @@ import { etMinuteOfDay } from '../../components/chart/barTime'
 /**
  * `cols`: the engine's answer for one name (columns, `through`, `forming`), or null. Returns null, or
  *   through   unix s the copy is complete up to
- *   last      its newest CLOSED candle's time, or null (it holds only the forming one); close: that candle's close
+ *   last      its newest CLOSED candle's time, or null (it holds only the forming one); candle: that candle's {o, h, l, c, v}
  *   n         how many closed candles it holds of the ET day `through` is in
  *   forming   the time of the candle still forming at `through`, or null
  */
@@ -21,5 +21,7 @@ export function tailWordOf(cols) {
   const day = at - (at % 60) - etMinuteOfDay(at) * 60   // (ET midnight; no session crosses a clock change)
   let n = 0
   while (n < end && t[end - 1 - n] >= day) n++
-  return { through: cols.through, last: end ? t[end - 1] : null, close: end ? cols.c[end - 1] : null, n, forming }
+  const i = end - 1
+  const candle = end ? { o: cols.o[i], h: cols.h[i], l: cols.l[i], c: cols.c[i], v: cols.v[i] } : null
+  return { through: cols.through, last: end ? t[i] : null, candle, n, forming }
 }

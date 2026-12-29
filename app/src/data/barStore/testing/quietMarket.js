@@ -53,7 +53,8 @@ export function wordOf(trades, slot, through) {
   const rows = rowsOf(trades, tf, { upto: through, rth: !both })
   if (!rows.length) return null
   const last = rows[rows.length - 1]
-  return tailWordOf({ t: rows.map((b) => b.t), c: rows.map((b) => b.c), through, ...(tf !== '1' && endOf(last.t, tf) > through ? { forming: 'intraday' } : {}) })
+  const col = (k) => rows.map((b) => b[k])
+  return tailWordOf({ t: col('t'), o: col('o'), h: col('h'), l: col('l'), c: col('c'), v: col('v'), through, ...(tf !== '1' && endOf(last.t, tf) > through ? { forming: 'intraday' } : {}) })
 }
 
 /** The message a device's worker sends when it applied the minute that ends at `through`. */

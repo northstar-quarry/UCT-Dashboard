@@ -115,8 +115,9 @@ function wantOf(sym, slot, through) {
   const minutes = DAY.expected[sym]['1'].map((b) => b[0]).filter((t) => t < through)
   const closed = rows.filter((b) => end(b[0]) <= through)
   const forming = rows.find((b) => b[0] < through && end(b[0]) > through && minutes.some((t) => t >= b[0]))
-  const last = closed.at(-1) ?? (() => { const p = packRows(tf, both).at(-1); return [p.t, p.o, p.h, p.l, p.c] })()
-  return { last: last[0], close: last[4], n: closed.length, forming: forming?.[0] ?? null }
+  const last = closed.at(-1) ?? (() => { const p = packRows(tf, both).at(-1); return [p.t, p.o, p.h, p.l, p.c, p.v] })()
+  const [t, o, h, l, c, v] = last
+  return { last: t, candle: { o, h, l, c, v }, n: closed.length, forming: forming?.[0] ?? null }
 }
 
 describe('the worker\'s tails', () => {
