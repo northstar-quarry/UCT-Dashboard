@@ -1,6 +1,6 @@
-/** What "Log trade" offers this member, by what they said they trade. `open(kind)` is given 'position', 'trade', 'strategy' or 'import'. */
-export function logChoices(settings, open) {
-  const mode = settings?.tradingMode ?? 'both'
+/** What "Log trade" offers this member, by what they said they trade (`mode`: hooks/useTradingMode.js). `open(kind)` is given 'position',
+    'trade', 'strategy' or 'import'. */
+export function logChoices(mode, open) {
   return [
     mode !== 'options' && { label: 'Log open position', icon: 'equity', run: () => open('position') },
     mode !== 'options' && { label: 'Log closed trade', icon: 'journal', run: () => open('trade') },

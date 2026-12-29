@@ -171,6 +171,20 @@ describe('what stands around the positions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear the filters' }))
     expect(clear).toHaveBeenCalledTimes(1)
   })
+  it('an account that shows options only: the shares it holds are said to be hidden, not to be none', () => {
+    book({ settings: { tradingMode: 'options' } })
+    expect(screen.getByText(/^3 share positions are hidden: only options are shown\. .*Account settings\.$/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/no open positions/i)
+  })
+  it('All accounts: the first account\'s "Options only" hides its own shares and nobody else\'s', () => {
+    world.account = { id: 'a1', name: 'Test', tradingMode: 'options' }
+    world.other = { id: 'a2', name: 'Swing', tradingMode: 'both' }
+    world.positions = [pos('p1', 'AAPL', { accountId: 'a1' }), pos('p2', 'NVDA', { accountId: 'a2' })]
+    book({ settings: { tradingMode: 'options' } })
+    const rows = within(table()).getAllByRole('row').map((r) => r.textContent)
+    expect(rows.some((r) => /NVDA/.test(r))).toBe(true)
+    expect(rows.some((r) => /AAPL/.test(r))).toBe(false)
+  })
 })
 
 // The open book is asked for every 15 seconds. ONE failed answer took every position off the screen until the next good one, and the

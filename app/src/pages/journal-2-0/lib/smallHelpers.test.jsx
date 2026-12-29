@@ -60,7 +60,7 @@ describe('"Log trade" offers what the member trades', () => {
     ['options', ['Log option strategy']],
   ])('%s', (tradingMode, want) => {
     const open = vi.fn()
-    const items = logChoices({ tradingMode }, open)
+    const items = logChoices(tradingMode, open)
     expect(items.map((i) => i.label)).toEqual(want)
     items.forEach((i) => i.run())
     expect(new Set(open.mock.calls.map(([kind]) => kind)).size).toBe(want.length)

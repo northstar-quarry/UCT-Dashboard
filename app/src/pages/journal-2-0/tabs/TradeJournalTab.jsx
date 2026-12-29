@@ -22,6 +22,7 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useJ2Trades from '../hooks/useJ2Trades'
 import useReviewedTradeIds from '../hooks/useReviewedTradeIds'
 import useScope from '../hooks/useScope'
+import useTradingMode from '../hooks/useTradingMode'
 import useCardMenu from '../lib/cardMenu'
 import { triggerExport } from '../lib/exportTrades'
 import useFitColumns from '../lib/fitColumns'
@@ -29,6 +30,7 @@ import { invalidateJournal } from '../lib/invalidateJournal'
 import { optionClosedToRow } from '../lib/optionCalcs'
 import { sendJson } from '../lib/sendJson'
 import { FORMER_TRADE_DEFAULTS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, closedLast, everyMatch, optionInScope } from '../lib/tradeLog'
+import { leftOutWords } from '../lib/tradingMode'
 import BrokerImportingBanner from '../components/BrokerImportingBanner'
 import ColumnsPicker from '../components/ColumnsPicker'
 import DeleteAllModal from '../components/DeleteAllModal'
@@ -44,7 +46,6 @@ import s from './TradeJournalTab.module.css'
 
 const COLUMN_STORAGE_KEY = 'uct.j2.tradeJournal.columns'
 const FORMER = { formerDefaults: FORMER_TRADE_DEFAULTS }
-const NONE = []
 const ONE = Object.freeze({ limit: 1 })      // the count alone, of every trade in every account
 
 export default function TradeJournalTab({ settings }) {
@@ -62,7 +63,7 @@ export default function TradeJournalTab({ settings }) {
   const params = useMemo(() => everyMatch(apiParams), [apiParams])
   const { trades, window: days, isLoading, error, failed, refresh, mutate: mutateTrades } = useJ2Trades(params)
   const { strategies, isLoading: optionsLoading, error: optionsError, failed: optionsFailed, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'ended' })
-  const mode = settings?.tradingMode ?? 'both'
+  const { mode, showsShare, showsOption } = useTradingMode(settings)
   const withShares = mode !== 'options'
   const withOptions = mode !== 'shares'
 
@@ -74,13 +75,19 @@ export default function TradeJournalTab({ settings }) {
   )
   const options = useMemo(() => strategies.map(optionClosedToRow), [strategies])
   const lastN = onBoard ? days?.lastN : null
-  const all = useMemo(() => {
-    const both = [...(withShares ? trades : NONE), ...(withOptions ? options.filter((r) => optionInScope(r, scope)) : NONE)]
-    return lastN ? both.sort(closedLast).slice(0, lastN) : both
-  }, [withShares, withOptions, trades, options, scope, lastN])
+  const { all, leftOut } = useMemo(() => {
+    const ended = options.filter((r) => optionInScope(r, scope))
+    const [ofShares, ofOptions] = [trades.filter(showsShare), ended.filter(showsOption)]
+    const both = [...ofShares, ...ofOptions]
+    return {
+      all: lastN ? both.sort(closedLast).slice(0, lastN) : both,
+      // what an empty log says when its account shows one kind only
+      leftOut: both.length ? null : leftOutWords({ shares: trades.length, options: ended.length }, 'trade'),
+    }
+  }, [showsShare, showsOption, trades, options, scope, lastN])
   // Shares and options are two answers: the figures over the list wait for both.
   const waiting = (withShares && isLoading) || (withOptions && optionsLoading)
-  const none = !waiting && !failed && !all.length
+  const none = !waiting && !isLoading && !optionsLoading && !failed && !all.length
 
   // ── A closed option strategy opens in a window: from its row, or from an address that names it (a note's linked trade).
   // ⛔ Looked up among the strategies alone: a share trade and a strategy can carry the same id, they are two tables with ids of
@@ -162,7 +169,8 @@ export default function TradeJournalTab({ settings }) {
       ]} />
       {warming && <BrokerImportingBanner broker={broker} />}
       {waiting && <HoldingsListSkeleton rows={6} list={isPhone} what="trades" />}
-      {none && <NoTrades account={apiParams?.account_id} filtered={isActive} onClear={clearScope} anyOption={withOptions && options.length > 0} />}
+      {none && leftOut && <p className={s.none} role="status" data-nothing="">{leftOut}</p>}
+      {none && !leftOut && <NoTrades account={apiParams?.account_id} filtered={isActive} onClear={clearScope} anyOption={withOptions && options.length > 0} />}
       {!waiting && !failed && !empty && (
         <>
           <TradeLogStats trades={all} />

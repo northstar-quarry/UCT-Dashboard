@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import useJ2Settings from './hooks/useJ2Settings'
 import useJ2SelectedAccount from './hooks/useJ2SelectedAccount'
+import useTradingMode from './hooks/useTradingMode'
 import lazyChunk from './lib/lazyChunk'
 import MenuButton from './board/MenuButton'
 import { logChoices } from './lib/logChoices'
@@ -34,6 +35,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
   const navigate = useNavigate()
   const { mutate } = useSWRConfig()
   const { settings } = useJ2Settings()
+  const { mode } = useTradingMode(settings)
   const { accountId, account, accounts } = useJ2SelectedAccount()
   const [form, setForm] = useState(null)      // 'position' | 'trade' | 'strategy' | 'import'
   const [toast, setToast] = useState(null)
@@ -55,7 +57,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
 
   return (
     <div className={styles.logTradeWrap}>
-      <MenuButton label="Log trade" menuLabel="Log a trade" title="Log a trade" testId="log-menu" className={buttonClass || styles.logTradeBtn} icon="plus" size={14} items={logChoices(settings, setForm)}>Log trade</MenuButton>
+      <MenuButton label="Log trade" menuLabel="Log a trade" title="Log a trade" testId="log-menu" className={buttonClass || styles.logTradeBtn} icon="plus" size={14} items={logChoices(mode, setForm)}>Log trade</MenuButton>
 
       {form && settings && (
         <Suspense fallback={null}>

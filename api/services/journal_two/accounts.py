@@ -1353,6 +1353,8 @@ def _row_to_account(row: sqlite3.Row) -> dict[str, Any]:
         "compassEnabled": (
             bool(row["compass_enabled"]) if "compass_enabled" in keys else True
         ),
+        # What its lists show: "both", "shares" or "options" (with All Accounts chosen each row goes by its own account).
+        "tradingMode": (row["trading_mode"] if "trading_mode" in keys else None) or "both",
         # Broker-sync balance fields (null on manual accounts; populated by the
         # broker balances sync). Consumed by balance_resolver.
         "balanceSource": row["balance_source"] if "balance_source" in keys else "manual",

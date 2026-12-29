@@ -8,11 +8,11 @@ import useJ2SelectedAccount from './useJ2SelectedAccount'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../hooks/useBrokerMarkPreference'
 import useAccountSize from './useAccountSize'
+import useTradingMode from './useTradingMode'
 import { currentPriceFor, portfolioAggregates } from '../../../lib/journal-2-0'
 import { useBoardScope } from '../lib/boardScope'
 import { narrowBook, optionToRow } from '../lib/openBook'
-
-const NONE = []
+import { keepShown, leftOutWords } from '../lib/tradingMode'
 
 export default function useOpenBook(settings) {
   const { positions: held, isLoading, error, failed, refresh: refreshPositions } = useJ2Positions()
@@ -21,8 +21,9 @@ export default function useOpenBook(settings) {
   // On a board: its side, setup and symbol. Positions carry no mistake or feeling, and "now" has no date range.
   const scope = useBoardScope()?.scope || null
   // And of what the member trades (Account settings): with options alone chosen, the figures counted shares that no row showed.
-  const mode = settings?.tradingMode ?? 'both'
-  const [ofShares, ofOptions] = [mode === 'options' ? NONE : held, mode === 'shares' ? NONE : written]
+  const { showsShare, showsOption } = useTradingMode(settings)
+  const ofShares = useMemo(() => keepShown(held, showsShare), [held, showsShare])
+  const ofOptions = useMemo(() => keepShown(written, showsOption), [written, showsOption])
   const { positions, strategies: optionStrategies } = useMemo(() => narrowBook(ofShares, ofOptions, scope), [ofShares, ofOptions, scope])
 
   const symbols = useMemo(() => held.map((p) => p.symbol), [held])
@@ -69,9 +70,11 @@ export default function useOpenBook(settings) {
   }, [positions, optionRows, priceMap, accountSize])
 
   // `held` / `heldOptions`: the whole book whatever the bar says. The account's value is cash plus ALL of it.
+  // `leftOut`: what to say of a book that is empty only because its account shows one kind, or null.
   // `waiting`: shares and options are two answers, and a count of the first one alone ("2 positions", then "4") is wrong.
   return {
-    held, heldOptions: written, inBook: ofShares.length + ofOptions.length, positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize, defaultSize,
+    held, heldOptions: written, inBook: ofShares.length + ofOptions.length, leftOut: ofShares.length + ofOptions.length ? null : leftOutWords({ shares: held.length, options: written.length }, 'position'),
+    positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize, defaultSize,
     waiting: isLoading || optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   }
 }

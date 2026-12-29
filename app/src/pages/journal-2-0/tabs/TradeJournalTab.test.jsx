@@ -8,8 +8,8 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ phone: false, accountId: null, all: false, exported: [] }))
-vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: world.accountId, account: null, accounts: world.all ? BOTH : BOTH.slice(0, 1), isAllAccounts: world.all, setAccount: vi.fn(), isLoading: false }) }))
+const world = vi.hoisted(() => ({ phone: false, accountId: null, all: false, exported: [], modes: [] }))
+vi.mock('../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: world.accountId, account: null, accounts: (world.all ? BOTH : BOTH.slice(0, 1)).map((a, i) => ({ ...a, tradingMode: world.modes[i] })), isAllAccounts: world.all, setAccount: vi.fn(), isLoading: false }) }))
 vi.mock('../hooks/useReviewedTradeIds', () => ({ default: () => ({ reviewedIds: new Set() }) }))
 vi.mock('../hooks/useBrokerWarming', () => ({ default: () => ({ warming: false, broker: null }) }))
 vi.mock('../../../hooks/useBreakpoint', async (real) => ({ ...(await real()), useIsPhone: () => world.phone }))
@@ -33,7 +33,7 @@ const no = (status) => ({ ok: false, status, json: async () => ({ detail: 'boom'
 
 let trades, strategies, days, asked, sent, answer
 beforeEach(() => {
-  Object.assign(world, { phone: false, accountId: null, all: false, exported: [] })
+  Object.assign(world, { phone: false, accountId: null, all: false, exported: [], modes: [] })
   localStorage.clear()
   trades = [share('t1', 'AAPL'), share('t2', 'NVDA')]
   strategies = []
@@ -120,6 +120,15 @@ describe('which trades', () => {
     const heads = [...(await loaded()).querySelectorAll('thead th')].map((th) => th.textContent.replace(/[▲▼]/g, ''))
     expect(heads.slice(0, 4)).toEqual(all ? ['Symbol', 'Side', 'Account', 'Entry date'] : ['Symbol', 'Side', 'Entry date', 'Exit date'])
     if (all) expect([...document.querySelectorAll('tbody tr')].map((tr) => tr.children[2].textContent)).toEqual(['Swing IRA', 'Robinhood', 'Swing IRA'])
+  })
+  it('All accounts: every trade goes by its own account, not by the settings of the first one', async () => {
+    world.all = true
+    world.modes = ['options', 'both']
+    trades = [share('t1', 'AAPL', { accountId: 'acc1' }), share('t2', 'NVDA', { accountId: 'acc2' })]
+    strategies = [option('o1', 'TSLA', '2026-06-03', { accountId: 'acc1' })]
+    log({ settings: { tradingMode: 'options' } })
+    await loaded()
+    expect(names()).toEqual([expect.stringMatching(/^TSLA /), 'NVDA'])
   })
   it('"last 3 trades" are the newest three of shares and options together, and a trade opens among those', async () => {
     days = { lastN: 3, from: null, to: null }
@@ -267,6 +276,11 @@ describe('when there is nothing to list', () => {
     expect(await screen.findByText('No closed trades match these filters.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear the filters' }))
     expect(clear).toHaveBeenCalledTimes(1)
+  })
+  it('an account that shows one kind only: the other kind is said to be hidden, not to be none', async () => {
+    log({ settings: { tradingMode: 'options' } })
+    expect(await screen.findByText(/^2 share trades are hidden: only options are shown\. .*Account settings\.$/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/no closed trades/i)
   })
   it('none on these days, with no filter to blame', async () => {
     trades = []

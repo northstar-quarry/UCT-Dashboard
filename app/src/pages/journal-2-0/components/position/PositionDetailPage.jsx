@@ -29,6 +29,7 @@ import useAccountNames from '../../hooks/useAccountNames'
 import useAccountSize from '../../hooks/useAccountSize'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2PositionsAttention from '../../hooks/useJ2PositionsAttention'
+import useTradingMode from '../../hooks/useTradingMode'
 import usePositionActions from '../../hooks/usePositionActions'
 import useAnimatedNumber from '../../../../hooks/useAnimatedNumber'
 import { optionToRow } from '../../lib/openBook'
@@ -119,7 +120,6 @@ export function idsBySide(rows, sym) {
   return map
 }
 
-const NONE = []
 const TRADES = { to: '/journal?j2tab=positions', label: 'Trades' }     // where a page opened from a link goes back to
 
 export default function PositionDetailPage() {
@@ -185,12 +185,12 @@ export default function PositionDetailPage() {
   // The member's options on it, open and closed.
   const { strategies: openOptions, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'open' })
   const { strategies: closedOptions } = useJ2OptionStrategies({ status: 'ended' })
-  const withOptions = (settings?.tradingMode ?? 'both') !== 'shares'
-  const options = useMemo(() => (withOptions ? openOptions.filter((o) => o.underlying === sym) : NONE), [withOptions, openOptions, sym])
+  const { showsOption } = useTradingMode(settings)
+  const options = useMemo(() => openOptions.filter((o) => o.underlying === sym && showsOption(o)), [showsOption, openOptions, sym])
   const { marks: optionMarks } = useJ2OptionMarks({ enabled: options.length > 0 })
   const symTrades = useMemo(
-    () => [...trades.filter((t) => t.symbol === sym), ...(withOptions ? closedOptions.filter((o) => o.underlying === sym).map(optionClosedToRow) : [])],
-    [trades, closedOptions, withOptions, sym],
+    () => [...trades.filter((t) => t.symbol === sym), ...closedOptions.filter((o) => o.underlying === sym && showsOption(o)).map(optionClosedToRow)],
+    [trades, closedOptions, showsOption, sym],
   )
   const [optionTrade, setOptionTrade] = useState(null)
   const { acts, forms } = usePositionActions({ settings, prices, refreshPositions, refreshOptions })

@@ -76,6 +76,6 @@ export function OpenBookSummary({ settings }) {
   // Only a book that was never read: one failed refresh (every 15 seconds) must not take the figures off the board.
   if (failed) return <LoadFailed compact what="your open positions" error={error} onRetry={refreshPositions} />
   if (waiting) return <p role="status">Loading your open positions…</p>
-  if (!aggregates.count && !headline) return <p>{hiddenBook(book) || 'No open positions.'}</p>
+  if (!aggregates.count && !headline) return <p>{hiddenBook(book) || book.leftOut || 'No open positions.'}</p>
   return <OpenBookStats aggregates={aggregates} noPrices={noPrices} stops={countStops(positions)} headline={headline} defaultSize={defaultSize} />
 }

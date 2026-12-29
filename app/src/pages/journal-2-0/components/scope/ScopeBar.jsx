@@ -13,6 +13,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import useScope from '../../hooks/useScope'
+import useTradingMode from '../../hooks/useTradingMode'
 import { BoardFiltersContext } from '../../lib/boardScope'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJ2Settings from '../../hooks/useJ2Settings'
@@ -104,6 +105,7 @@ function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCo
   const { scope, setFacet, toggleMember, clearScope, apiParams } = useScope()
   const { accountId } = useJ2SelectedAccount()
   const { settings } = useJ2Settings()
+  const { mode } = useTradingMode(settings)
   const isTouch = useIsTouch()
   const [searchParams, setSearchParams] = useSearchParams()
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -171,8 +173,8 @@ function PageScopeBar({ surface, dateApplies = true, resultCount = null, totalCo
   const exportMenu = (
     <MenuButton label="Export these trades" title="Export" icon="download" size={14} className={styles.quiet} testId="export-menu"
       items={[
-        { label: 'Export as CSV', icon: 'download', run: () => triggerExport('csv', apiParams, settings?.tradingMode) },
-        { label: 'Export as JSON', icon: 'download', run: () => triggerExport('json', apiParams, settings?.tradingMode) },
+        { label: 'Export as CSV', icon: 'download', run: () => triggerExport('csv', apiParams, mode) },
+        { label: 'Export as JSON', icon: 'download', run: () => triggerExport('json', apiParams, mode) },
       ]}>
       {isTouch ? null : 'Export'}
     </MenuButton>

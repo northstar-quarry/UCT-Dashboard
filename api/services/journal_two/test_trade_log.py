@@ -116,6 +116,20 @@ def test_an_account_that_trades_only_one_kind_gets_that_one(book):
     assert _rows(book, limit=1) == ["TSLA"], "a page is a page of the table"
 
 
+def test_all_accounts_each_row_by_its_own_account(db_conn, book):
+    """An account set to "Options only" leaves its shares out, and nobody else's: what the log on the screen does (lib/tradingMode.js)."""
+    other = accounts.create_account("u_log", {"name": "Swing", "color": "blue", "startingBalance": 5000}, conn=db_conn)["id"]
+    _share(db_conn, other, "AAPL", "2026-11-11", "2026-11-12")
+    _option(db_conn, other, "MU", "2026-11-12", "2026-11-13")
+    names = lambda account=None: [r.get("underlying") or r["symbol"] for r in log_rows("u_log", account_id=account, spec=FilterSpec())]
+    assert names() == ["MU", "AAPL", "TSLA", "PLTR", "NVDA", "META"]
+    db_conn.execute("UPDATE j2_accounts SET trading_mode = 'options' WHERE id = ?", (book,))
+    db_conn.execute("UPDATE j2_accounts SET trading_mode = 'shares' WHERE id = ?", (other,))
+    db_conn.commit()
+    assert names() == ["AAPL", "PLTR", "META"]
+    assert {a["id"]: a["tradingMode"] for a in accounts.list_accounts("u_log", conn=db_conn)} == {book: "options", other: "shares"}
+
+
 def _csv(client, query=""):
     r = client.get(f"/api/j2/trades/export?format=csv{query}")
     assert r.status_code == 200

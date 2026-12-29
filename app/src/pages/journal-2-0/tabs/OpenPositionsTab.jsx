@@ -156,6 +156,7 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
 
       {waiting ? <HoldingsListSkeleton rows={view === 'list' ? 3 : 6} list={view === 'list'} />
         : hidden ? <p className={s.note} role="status">{hidden}<button type="button" className={s.clear} onClick={board.clearScope}>Clear the filters</button></p>
+        : book.leftOut ? <p className={s.note} role="status">{book.leftOut}</p>
         : view === 'table' && all.length > 0 ? (
           <PositionsTable positions={all} prices={prices} preferBrokerMarks={preferBrokerMarks} accountSize={accountSize} accountNames={accountNames} columns={fit.shown} choicesFor={choicesFor} boxRef={tableBox} />
         ) : (
