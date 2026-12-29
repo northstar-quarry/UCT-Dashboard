@@ -52,6 +52,8 @@ SCREENER_PAGE = 500
 #: request cannot hold a 60k-row workbook in memory on the web pod.
 BARS_MAX = 20000
 FORMATS = ("csv", "xlsx")
+#: A column's name in a file; no name on the page is near it.
+HEAD_MAX = 80
 
 CAP_SENTENCE = ("You've reached today's export limit ({cap} files). "
                 "It resets at midnight ET.")
@@ -121,10 +123,21 @@ def safe_cell(v: Any) -> Any:
     return s
 
 
-def to_csv(columns: Sequence[str], rows: Iterable[dict]) -> bytes:
+def heads(columns: Sequence[str], words: Any = None) -> list[str]:
+    """The file's first row: what the page calls each column (`words`, sent by the page).
+    A column it sent no word for keeps its own name."""
+    said = words if isinstance(words, dict) else {}
+    out = []
+    for c in columns:
+        w = said.get(c)
+        out.append((" ".join(w.split())[:HEAD_MAX] if isinstance(w, str) else "") or c)
+    return out
+
+
+def to_csv(columns: Sequence[str], rows: Iterable[dict], head: Sequence[str] | None = None) -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\r\n")
-    w.writerow([safe_cell(c) for c in columns])
+    w.writerow([safe_cell(c) for c in head or columns])
     for r in rows:
         w.writerow([safe_cell(r.get(c)) for c in columns])
     # BOM so Excel opens UTF-8 (ticker names, publisher names) correctly.
@@ -155,9 +168,10 @@ def _xlsx_cell(ref: str, v: Any) -> str:
     return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
 
 
-def to_xlsx(columns: Sequence[str], rows: Iterable[dict], sheet: str = "Export") -> bytes:
+def to_xlsx(columns: Sequence[str], rows: Iterable[dict], sheet: str = "Export",
+            head: Sequence[str] | None = None) -> bytes:
     lines = []
-    all_rows = [list(columns)] + [[r.get(c) for c in columns] for r in rows]
+    all_rows = [list(head or columns)] + [[r.get(c) for c in columns] for r in rows]
     for ri, vals in enumerate(all_rows, start=1):
         cells = "".join(_xlsx_cell(f"{_col_letter(ci)}{ri}", v) for ci, v in enumerate(vals))
         lines.append(f'<row r="{ri}">{cells}</row>')
@@ -202,10 +216,11 @@ MEDIA = {"csv": "text/csv; charset=utf-8",
          "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 
 
-def render(fmt: str, columns: Sequence[str], rows: list[dict], sheet: str) -> bytes:
+def render(fmt: str, columns: Sequence[str], rows: list[dict], sheet: str,
+           head: Sequence[str] | None = None) -> bytes:
     if fmt == "xlsx":
-        return to_xlsx(columns, rows, sheet)
-    return to_csv(columns, rows)
+        return to_xlsx(columns, rows, sheet, head)
+    return to_csv(columns, rows, head)
 
 
 def filename(stem: str, fmt: str) -> str:
@@ -230,6 +245,7 @@ def screener_rows(spec: dict, user_id, user) -> tuple[list[str], list[dict], str
     in the columns the screen displays."""
     from api.services.screener import query as scr_query
     spec = dict(spec or {})
+    asked = spec.get("columns")
     rows: list[dict] = []
     columns: list[str] = []
     snapshot = ""
@@ -247,6 +263,10 @@ def screener_rows(spec: dict, user_id, user) -> tuple[list[str], list[dict], str
         page += 1
     rows = rows[:SCREENER_MAX_ROWS]
     columns = columns or _columns_of(rows, ("ticker",))
+    if isinstance(asked, list) and asked:
+        # What a list is ordered by comes with its rows for the page's own use ("UCT RS
+        # Leaders": the score behind the rating). The file has the columns on the page.
+        columns = [c for c in columns if c in asked] or columns
     return columns, rows, f"screen_{snapshot or 'snapshot'}"
 
 

@@ -19,9 +19,9 @@ import { exportScreen } from '../shell/csvExport'
 import { buildScreenerCapture } from '../shell/notebookCapture'
 import { DEFAULT_SORT } from '../shell/specUrl'
 import { joinedScanReceipts } from '../ScanFilterChip'
-import { COLUMN_DEFS } from '../columnDefs'
 import { nextSort } from '../../../lib/presentation/dataGrid/gridSort'
 import { exportQuota, downloadExport } from '../../../lib/dataExport'
+import { fileHeads } from './fileHeads'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useWatchlistThemes from '../../../hooks/useWatchlistThemes'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
@@ -642,7 +642,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportBody = { ...shownSpec, columns: outColumns }
   const serverExportAs = async format => {
     try {
-      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, body: exportBody })
+      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, body: { ...exportBody, labels: fileHeads(outColumns, colLabel) } })
       say(`Exported ${fmtN(out.rows)} rows (${format.toUpperCase()})`)
       exportQuota().then(setServerExport)
     } catch (e) { say(`${e?.message || 'Export failed.'} Nothing was downloaded.`) }
@@ -650,8 +650,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportCsv = async () => {
     if (serverExport) { await serverExportAs('csv'); return }
     try {
-      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || bareName(c)]))
-      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels, snapshotDate: listed?.snapshot_date })
+      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels: fileHeads(outColumns, colLabel), snapshotDate: listed?.snapshot_date })
       say(`Exported ${fmtN(out.rows)} rows${out.truncated ? ' (capped at 5,000)' : ''}`)
     } catch { say('Export failed. Nothing was downloaded.') }
   }

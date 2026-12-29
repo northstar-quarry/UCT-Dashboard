@@ -10,6 +10,7 @@ vi.mock('../../../Watchlists', () => ({ default: () => null }))
 vi.mock('../../shell/ScannerShell', () => ({ default: () => null }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} }))
+vi.mock('../../../../lib/saveFile', async own => ({ ...(await own()), saveFileOrSay: vi.fn() }))
 vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {}, prefetchListDeep: () => {} }))
 import ScreenerWorkspace from '../ScreenerWorkspace'
 import { AuthContext } from '../../../../context/AuthContext'
@@ -22,6 +23,7 @@ import { WORKSPACE_PREF, cleanState, freshState } from '../boardModel'
 import { PRESETS } from '../presets'
 import { RESULTS, WHY, typesFor } from '../widgetTypes'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
+import { saveFileOrSay } from '../../../../lib/saveFile'
 
 preloadLazyChunks(...SCREENER_BOARD_CHUNKS)
 
@@ -54,6 +56,43 @@ const open = () => render(
   </AuthContext.Provider></MemoryRouter>)
 const list = () => screen.getByTestId('results-w-r')
 const first = async () => screen.findByTestId(`focus-row-${RS_ROWS[0].ticker}`)
+
+describe('the list as a file', () => {
+  test('it is asked for with its own columns, each in the words of the page', async () => {
+    const page = globalThis.fetch, sent = []
+    globalThis.fetch = vi.fn((url, init) => {
+      if (String(url).startsWith('/api/exports/quota')) return Promise.resolve(new Response(JSON.stringify({ used: 0, cap: 25 })))
+      if (!String(url).startsWith('/api/exports/screener')) return page(url, init)
+      sent.push([String(url), JSON.parse(init.body)])
+      return Promise.resolve(new Response('a file', { headers: { 'X-Export-Rows': '2', 'Content-Disposition': 'attachment; filename="screen_2026-12-28.csv"' } }))
+    })
+    open()
+    await first()
+    const save = async words => {
+      fireEvent.click(within(list()).getByRole('button', { name: 'More for this list' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: words }))
+    }
+    await save('Export CSV')
+    await waitFor(() => expect(saveFileOrSay).toHaveBeenCalledTimes(1))
+    const [[url, body]] = sent
+    expect([url, saveFileOrSay.mock.calls[0][1]]).toEqual(['/api/exports/screener?format=csv', 'screen_2026-12-28.csv'])
+    expect(Object.keys(body.labels)).toEqual(body.columns)
+    expect(body.labels).toMatchObject({ ticker: 'Symbol', base_render: 'Setup', price: 'Price', chg_pct_1d: 'Change today (%)', rs_rank: 'RS Rank' })
+    expect(body.filters).toEqual(scanBodies().at(-1).filters)
+    await save('Export Excel')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]).toEqual(['/api/exports/screener?format=xlsx', body])
+  })
+})
+
+describe('an empty list', () => {
+  test('"Why it\'s here" does not ask for a stock there is none of', async () => {
+    net.scan = () => []
+    open()
+    expect(await screen.findByText(`No stock is on ${LEADERS.name} right now.`)).toBeInTheDocument()
+    expect(screen.queryByText('Pick a stock from the list')).toBeNull()
+  })
+})
 
 describe('above the first stock', () => {
   test('what is new and dropped stands beside the name in a wide list, and among the controls in a narrow one', async () => {

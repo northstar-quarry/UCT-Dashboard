@@ -50,6 +50,7 @@ import SaveToNotebookButton from '../../journal-2-0/components/SaveToNotebookBut
 import { useMemberInterestSurface } from '../../../lib/memberInterest'
 import MemberInterestNotice from '../../../components/memberInterest/MemberInterestNotice'
 import { buildScreenerCapture } from './notebookCapture'
+import { fileHeads } from '../focus/fileHeads'
 import { SkipLinkPortal } from '../../../components/skipLinks'
 import styles from './ScannerShell.module.css'
 import { AgentDockButton } from '../../../agent/AgentProvider'
@@ -223,7 +224,7 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
     setExportState({ busy: true })
     try {
       const out = await downloadExport('/api/exports/screener', {
-        method: 'POST', format, body: { ...s.baseSpec, columns: visibleColumns } })
+        method: 'POST', format, body: { ...s.baseSpec, columns: visibleColumns, labels: fileHeads(visibleColumns) } })
       setExportState({ note: `Exported ${out.rows.toLocaleString()} rows (${format.toUpperCase()})` })
       exportQuota().then(setServerExport)
     } catch (e) {
@@ -237,9 +238,8 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
     if (serverExport) return handleServerExport('csv')
     setExportState({ busy: true })
     try {
-      const labels = Object.fromEntries(visibleColumns.map(c => [c, COLUMN_DEFS[c]?.label || c]))
       const out = await exportScreen({ spec: { ...s.baseSpec, columns: visibleColumns },
-        columns: visibleColumns, labels, snapshotDate: result?.snapshot_date })
+        columns: visibleColumns, labels: fileHeads(visibleColumns), snapshotDate: result?.snapshot_date })
       setExportState({ note: `Exported ${out.rows.toLocaleString()} rows${out.truncated ? ' (capped at 5,000)' : ''}` })
     } catch {
       setExportState({ error: 'Export failed — nothing downloaded. Try again.' })

@@ -109,6 +109,43 @@ def test_screener_export_pages_every_row_in_displayed_columns(monkeypatch):
     assert r.headers["x-export-rows"] == "3"
 
 
+def test_screener_file_is_headed_in_the_pages_own_words(monkeypatch):
+    c = _client(PAID, monkeypatch)
+    ask = {"filters": [], "columns": ["ticker", "company", "price"],
+           "labels": {"ticker": "Symbol", "price": "  Price\n today ", "company": 7, "other": "x"}}
+    rows = _csv(c.post("/api/exports/screener?format=csv", json=ask))
+    assert rows[0] == ["Symbol", "company", "Price today"]  # no word sent, or no word at all: the column's own name
+    assert [x[0] for x in rows[1:]] == ["NVDA", "AAPL", "MSFT"]
+    book = c.post("/api/exports/screener?format=xlsx", json=ask)
+    sheet = zipfile.ZipFile(io.BytesIO(book.content)).read("xl/worksheets/sheet1.xml").decode()
+    assert ">Symbol<" in sheet and ">ticker<" not in sheet
+    # a heading is a cell like any other, and no longer than a name
+    odd = {**ask, "labels": {"ticker": "=1+1", "price": "x" * 500}}
+    head = _csv(c.post("/api/exports/screener", json=odd))[0]
+    assert head[0] == "'=1+1" and len(head[2]) == svc.HEAD_MAX
+    for labels in (None, [], "Symbol"):
+        assert _csv(c.post("/api/exports/screener", json={**ask, "labels": labels}))[0][0] == "ticker"
+
+
+def test_screener_file_has_the_columns_on_the_page_and_not_what_orders_the_list(monkeypatch):
+    from api.services.screener import query as scr_query
+    c, seen = _client(PAID, monkeypatch), []
+
+    def scan(spec, user_id=None, user=None):
+        seen.append(dict(spec))
+        page = SCAN_PAGES[spec["page"]]
+        return {**page, "view_columns": [*page["view_columns"], "rs_rating_score"],
+                "rows": [{**r, "rs_rating_score": 4.05} for r in page["rows"]]}
+
+    monkeypatch.setattr(scr_query, "run_scan", scan)
+    ask = {"filters": [], "columns": ["ticker", "company", "price"], "labels": {"ticker": "Symbol"}}
+    rows = _csv(c.post("/api/exports/screener", json=ask))
+    assert rows[0] == ["Symbol", "company", "price"] and all(len(r) == 3 for r in rows)
+    assert seen and all("labels" not in s for s in seen)  # the scan is never asked about them
+    # a view asked for by its name is the view, whole
+    assert _csv(c.post("/api/exports/screener", json={"filters": []}))[0][-1] == "rs_rating_score"
+
+
 def test_a_formula_looking_cell_is_made_literal(monkeypatch):
     rows = _csv(_client(PAID, monkeypatch).post("/api/exports/screener", json={"filters": []}))
     assert rows[1][1].startswith("'=")
