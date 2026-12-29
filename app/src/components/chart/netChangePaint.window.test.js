@@ -308,3 +308,25 @@ describe('C6 Pine barcolor through the render window (review of #2632)', () => {
     expect(handed2.find((r) => r.time === T(3010)).color).toBe('#7c3aed')
   })
 })
+
+describe('C7 a window that is MOVED (Origin with older rows behind its bar, 2026-12-28; a date since 12-20) hands the rows of the whole array', () => {
+  it('every colour and price from the start of the window to its end equals the whole painted array, the first row included', async () => {
+    const data = candles(N)
+    const want = refSetData(data, NC_NET)
+    const b = board(NC_NET)
+    b.chart.window.setWindow(renderWindowRows(150, 0), { span: 150 })
+    b.series.setData(data)
+    await frame()
+    expect(b.chart.window.windowStart()).toBeGreaterThan(3100)       // the view lies left of it, or nothing is moved
+    expect(b.chart.window.placeFor(3000 - 75, 3000 + 75)).toBe(true)
+    b.ts.setVisibleLogicalRange({ from: 3000 - 75, to: 3000 + 75 })
+    await frame()
+    const ws = b.chart.window.windowStart()
+    const we = b.chart.window.windowEnd()
+    expect(ws).toBeGreaterThan(0)                                    // rows left of the cut: a colour read from the cut would differ
+    expect(we).toBeLessThan(N)
+    const handed = b.handed[b.handed.length - 1]
+    expect(handed).toEqual(want.painted.slice(ws, we))
+    expect(handed.length).toBeLessThan(1500)
+  })
+})
