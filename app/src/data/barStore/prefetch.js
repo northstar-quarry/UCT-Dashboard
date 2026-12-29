@@ -89,6 +89,7 @@ import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
 import { packsSkipped } from '../../lib/lightPacks'
 import { prefetchTickerMeta as _defaultTickerMeta } from '../../hooks/useTickerMeta'
+import { quoteAhead as _defaultQuoteAhead } from '../../hooks/livePriceStore'
 import {
   _packStillIngesting, URGENT_MAX_PER_CALL, GRID_WARM_TFS, listPrewarmDisabled, _typedCachePaints,
   tellSymbolWarmers, TYPED_REASK_MS, scanTracing, scanTrace,
@@ -223,6 +224,7 @@ export function viewKeyFor(sym, tf, { showExtended = false, window = null } = {}
  * @param {object} [o]
  * @param {object} [o.store]   createBarStore() instance (default: the app's one store)
  * @param {(sym:string) => void} [o.tickerMeta]  company-meta warm (legacy side effect)
+ * @param {(sym:string) => void} [o.quoteAhead]  the header's quote of the likeliest typed name (`tailAhead`)
  * @param {() => boolean} [o.packIngesting]
  * @param {() => boolean} [o.extended]  the view's session (utils/viewSession, the one owner)
  * @param {() => number} [o.now]
@@ -517,6 +519,7 @@ function _dailySeedable(sym) {
 export function createPrefetch(o = {}) {
   const S = () => o.store ?? getBarStore()
   const tickerMeta = o.tickerMeta ?? _defaultTickerMeta
+  const quoteAhead = o.quoteAhead ?? ((sym) => _defaultQuoteAhead(sym))
   // (may the daily pack still be on its way, so that a ticker it lacks says nothing? On a browser it never reaches, always)
   const packIngesting = o.packIngesting ?? (() => packsSkipped() || _packStillIngesting())
   const extended = o.extended ?? viewShowExtended
@@ -2433,6 +2436,7 @@ export function createPrefetch(o = {}) {
    * ⭐ (2026-12-29) THE NAME THE TEXT IS MOST LIKELY ON ITS WAY TO asks on a lane of its own, 'guess' (ChartPane handleTypedLocal):
    *    a letter or two before the text IS that ticker, so on a 1m chart, whose copy is nearly always a candle behind, the answer
    *    (~190 ms) is there at Enter. Its tails never take a slot from a ticker the text is.
+   *    (2026-12-30) ...and its header's quote with it, at every timeframe and hour (hooks/livePriceStore `quoteAhead`).
    * ⛔ (2026-12-14, B3b) `once` (internal, never through the facade): a once-per-row-per-bucket record the ask is CLAIMED
    *    in (`_claimBucket`), shared with the caller's own re-ask. The urgent next-row warm passes `nextReasked`, so this
    *    tail and `_reaskNext` together ask a next row at most once per bucket: a re-ask that FAILED in this bucket (no
@@ -2446,6 +2450,7 @@ export function createPrefetch(o = {}) {
     if (lane === 'guess' && !S().live?.earlyOn?.()) return Promise.resolve(false)   // (its switch off: nothing asked for a guess, as before it)
     if (lane) liveAhead(sym, tf, { showExtended, lane })
     const T = String(sym).trim().toUpperCase()
+    if (lane === 'guess') { try { quoteAhead(T) } catch { /* a warm never breaks search */ } }
     // a newer name on this lane: the older names' tails are no longer wanted
     if (lane) for (const [k, e] of [...aheadTails]) if (e.lane === lane && e.sym !== T) { aheadTails.delete(k); e.ctl.abort() }
     const key = keyFor(T, tf, { showExtended })
