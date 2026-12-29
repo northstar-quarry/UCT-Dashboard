@@ -142,3 +142,25 @@ describe('WorkspaceBell: Show in Inbox (owner 12-28: "say they only want their a
     expect(screen.getByText('Catalyst: sample')).toBeInTheDocument()
   })
 })
+
+describe('WorkspaceBell: Active rows (owner 12-29: hover actions like the Inbox)', () => {
+  beforeEach(() => { localStorage.clear() })
+  it('Pause asks the server, and Delete asks first, then deletes', async () => {
+    const armed = [{ id: 9, sym: 'SPY', direction: 'above', target_price: 9999, is_active: 1, paused: 0 }]
+    const f = vi.fn(async (u) => ({ ok: true, status: 200, headers: new Headers(),
+      json: async () => (String(u).startsWith('/api/watchlist-alerts') ? armed : {}), text: async () => '{}' }))
+    vi.stubGlobal('fetch', f)
+    renderBell()
+    fireEvent.click(screen.getByTestId('workspace-bell'))
+    fireEvent.click(screen.getByRole('tab', { name: /Active/ }))
+    expect(await screen.findByTestId('bell-active-row')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('bell-active-pause'))
+    await act(async () => {})
+    expect(f.mock.calls.some(([u, o]) => String(u) === '/api/watchlist-alerts/9/pause' && o?.method === 'POST' && JSON.parse(o.body).paused === true)).toBe(true)
+    fireEvent.click(screen.getByTestId('bell-active-delete'))
+    expect(f.mock.calls.some(([, o]) => o?.method === 'DELETE')).toBe(false)
+    fireEvent.click(screen.getByTestId('bell-active-delete-confirm'))
+    await act(async () => {})
+    expect(f.mock.calls.some(([u, o]) => String(u) === '/api/watchlist-alerts/9' && o?.method === 'DELETE')).toBe(true)
+  })
+})
