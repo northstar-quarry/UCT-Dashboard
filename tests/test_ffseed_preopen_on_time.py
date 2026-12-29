@@ -9,7 +9,8 @@ it reached 1,700 and 1,354 symbols, less than half of the ~3,640 main ones.
 
 The night is the real loop (`ffseed._loop`: its `tick`, its wait, the 1m pass's own rules and `backfill`, the pre-open
 re-read's own rules) over a fake clock; only the vendor, the builds and the store are stand-ins. ON MASTER'S CODE THE SAME
-MODEL GIVES THE LOG'S OWN START, within 5 seconds, on every morning (`SEEN`).
+MODEL GIVES THE LOG'S OWN START, within 5 seconds, on every morning (`SEEN`); WITH FFSEED_PREOPEN_FIRST=0 it does so
+here too, less the universe's read (24 to 130 s), which the 1m pass's 45 minutes now include.
 """
 from __future__ import annotations
 
@@ -50,7 +51,7 @@ class Night:
         self.until = float(intraday.gap_end(asof)) if until is None else float(until)
         self.syms = [f"S{i}" for i in range(left)]
         self.read_s, self.universe_s, self.share_s = read_s, universe_s, share_s
-        self.starts, self.passes, self.turns, self.sleeps = [], [], [], []
+        self.starts, self.passes, self.turns, self.sleeps, self.eth_asked = [], [], [], [], []
         self.fail_reads, self.fail_publish = False, 0
         self.mp = monkeypatch
         mp = monkeypatch
@@ -60,7 +61,7 @@ class Night:
         mp.setattr(ffseed, "_go_on", False, raising=False)
         # the loop's other steps
         mp.setattr(ffseed, "_loop_once", self.turn)
-        mp.setattr(ffseed_eth, "run_due", lambda *a, **k: None)
+        mp.setattr(ffseed_eth, "run_due", lambda *a, **k: self.eth_asked.append(self.t))
         mp.setattr(one_writer, "publish_eth_due", lambda *a, **k: None)
         mp.setattr(ffseed, "share_steps", self.share)
         mp.setattr(ffseed, "drain_due", lambda *a, **k: None)
@@ -164,7 +165,8 @@ class Night:
 @pytest.fixture(autouse=True)
 def _night_env(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    for name in ("FFSEED_PREOPEN_REREAD", "FFSEED_PREOPEN_MAIN", "FFSEED_PREOPEN_AT_MIN", "FFSEED_PREOPEN_EXT", "FFSEED_1M_ETH",
+    for name in ("FFSEED_PREOPEN_FIRST", "FFSEED_PREOPEN_REREAD", "FFSEED_PREOPEN_MAIN", "FFSEED_PREOPEN_AT_MIN",
+                 "FFSEED_PREOPEN_EXT", "FFSEED_1M_ETH",
                  "FFSEED_1M_BACKFILL", "FFSEED_1M_DEADLINE_S", "FFSEED_INTRADAY_BACKFILL", "FFSEED_SERVED", "FFSEED_SERVED_PASS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("FFSEED_ETH_ENABLED", "1")          # as on the worker: the extended packs and their ext list are on
@@ -208,21 +210,34 @@ def test_on_each_of_the_five_mornings_the_re_read_begins_within_a_minute_of_its_
 
 
 @pytest.mark.parametrize("day", sorted(MORNINGS))
-def test_the_1m_pass_that_gave_way_leaves_no_more_unread_than_the_time_before_the_open_costs(monkeypatch, day):
+def test_switched_off_each_morning_begins_when_the_log_says_it_began(monkeypatch, day):
+    """FFSEED_PREOPEN_FIRST=0 is the way back without a deploy of the code: the loop's turns as they were on the five
+    mornings. (The 1m pass's 45 minutes count from its call now, so a pass they cut ends its universe's read sooner.)"""
+    monkeypatch.setenv("FFSEED_PREOPEN_FIRST", "0")
+    n = morning(monkeypatch, day)
+    asof, universe_s = MORNINGS[day][0], MORNINGS[day][5]
+    off = n.starts[0] - utc(asof + timedelta(days=1), SEEN[day])
+    assert len(n.starts) == 1 and -universe_s - 10 <= off <= 5, f"begun {hms(n.starts[0])}Z, the log's own start {SEEN[day]}Z"
+    assert all(d is None for _t, d, _st in n.passes), "no pass is given a bound of the re-read's"
+    assert set(n.sleeps) <= {0.0, 1800.0}, "every wait is the loop's own"
+
+
+@pytest.mark.parametrize("day", sorted(MORNINGS))
+def test_what_the_1m_pass_leaves_unread_on_the_mornings_it_gave_way(monkeypatch, day):
     """What the hour takes from the 1m pass, the 30-minute waits it no longer makes give back: three of the five mornings
-    end with every symbol's post-market read, as many as before or more. The two whose night's work was done late leave
-    the least traded to the next day's pass: 12-22 (done 06:05Z) 6 in 10 of those it had to ask, 12-18 (a deploy booted
-    the worker after the hour) all but the ones the minutes between the re-read's end and 04:00 ET were enough for."""
+    end with every symbol's post-market read, as many as before or more, all of it before the hour. The two whose night's
+    work was done late leave the least traded to the next day's pass (which asks every symbol anyway, for the new day):
+    12-22 (done 06:05Z) two in three of those it still had to ask, 12-18 (a deploy booted the worker after the hour) all.
+    None goes on after the re-read: each time it ended with less than 45 minutes before the open."""
     n = morning(monkeypatch, day)
     unread, before = len(n.syms) - len(n.whole()), MORNINGS[day][-1]
-    assert n.passes, "the 1m pass had its turn"
     if day in ("12-23", "12-24", "12-29"):
         assert unread == 0 and onemin.read_pass_marker() == onemin.eth_marker(n.asof), f"{unread} unread ({before} before)"
     else:
-        assert 0 < unread < {"12-18": 0.93, "12-22": 0.61}[day] * len(n.syms), unread
+        assert unread / len(n.syms) == pytest.approx({"12-18": 1.0, "12-22": 0.676}[day], abs=0.002), unread
     ends = [t for t, _d, _st in n.passes]
-    assert all(t <= hour_of(n.asof) + 30 or t >= n.starts[0] + 60 for t in ends), "no 1m pass ran into the re-read's hour"
-    assert all(t <= intraday.gap_end(n.asof) + 30 for t in ends), "nor into the next session"
+    assert all(t <= hour_of(n.asof) + 30 for t in ends), "no 1m pass ran into the re-read's hour, and none began after it"
+    assert all(t <= n.starts[0] for t in n.eth_asked), "nor is a build of the extended packs asked for after the re-read"
 
 
 def test_a_night_done_before_midnight_runs_the_1m_pass_at_once_and_waits_for_the_hour(monkeypatch):
@@ -240,6 +255,19 @@ def test_a_night_done_before_midnight_runs_the_1m_pass_at_once_and_waits_for_the
 # ---- the rules, one by one -------------------------------------------------------------------------------------------
 
 THU, FRI = date(2026, 12, 17), date(2026, 12, 18)          # (12-17: its next session is Friday; 12-18: a weekend follows)
+
+
+def test_the_switch_is_read_at_every_turn(monkeypatch):
+    seen = []
+    n = Night(monkeypatch, THU, utc(FRI, "06:00:00"), left=5000, read_s=0.41)
+    monkeypatch.setattr(onemin, "run_pass", lambda *a, **k: seen.append(k) or {"eth": True, "not_reached": 9})
+    monkeypatch.setenv("FFSEED_PREOPEN_FIRST", "0")
+    ffseed.tick(n.now())
+    assert "deadline" not in seen[0] and ffseed._wait_s(1800) == 1800.0
+    monkeypatch.setenv("FFSEED_PREOPEN_FIRST", "1")
+    assert ffseed._wait_s(1800) == 1800.0, "nothing of the turn before is left over"
+    ffseed.tick(n.now())
+    assert seen[1]["deadline"] == 1800.0 and ffseed._wait_s(1800) == ffseed.TURN_NOW_S
 
 
 def test_an_hour_that_came_while_the_turn_was_working_is_not_waited_for_again(monkeypatch):
@@ -270,27 +298,57 @@ def test_a_1m_pass_is_not_begun_right_before_the_hour_nor_run_into_the_next_sess
     n.t = hour_of(THU) + 5
     ffseed.tick(n.now())
     assert left["n"] == 0, "the re-read is due: the turn is its"
+    with monkeypatch.context() as mp:
+        mp.setenv("FFSEED_PREOPEN_AT_MIN", "300")
+        n.t = utc(FRI, "08:00:00")
+        assert ffseed._night_room(THU, n.now()) == 3600.0, "an hour set after the open (05:00 ET) moves no bound past it"
     pre.save_state({"asof": n.iso, "done": True, "tries": 1})
     n.t = intraday.gap_end(THU) - 240
     ffseed.tick(n.now())
     assert left["n"] == 0, "4 minutes before the next session's 04:00 ET"
     seen = []
     monkeypatch.setattr(onemin, "run_pass", lambda *a, **k: seen.append(k) or {})
-    n.t = intraday.gap_end(THU) - 900
+    monkeypatch.setenv("FFSEED_1M_DEADLINE_S", "5400")
+    n.t = intraday.gap_end(THU) - 3000
     ffseed.tick(n.now())
-    assert [k["deadline"] for k in seen] == [900.0], "the re-read is done: up to the next session's 04:00 ET, no further"
+    assert [k["deadline"] for k in seen] == [3000.0], "the re-read is done: up to the next session's 04:00 ET, no further"
+
+
+def test_after_the_re_read_the_1m_pass_needs_45_minutes_before_the_open(monkeypatch):
+    """(review A of #6784) After the pass the same turn asks for a rebuild of the extended packs, and nothing checks the
+    time left for that one: 29 minutes on 12-29. With the re-read still ahead the pass's 5 minutes stand (above)."""
+    seen = []
+    n = Night(monkeypatch, THU, utc(FRI, "08:00:00"), left=400, read_s=0.41)
+    pre.save_state({"asof": n.iso, "done": True, "tries": 1})
+    monkeypatch.setattr(onemin, "run_pass", lambda *a, **k: seen.append(k) or {})
+    for left_min, begun in ((46, True), (44, False)):
+        seen.clear()
+        n.t = intraday.gap_end(THU) - left_min * 60
+        monkeypatch.setattr(ffseed, "_go_on", True)
+        assert ffseed._wait_s(1800) == (ffseed.TURN_NOW_S if begun else 1800.0), left_min
+        ffseed.tick(n.now())
+        assert bool(seen) is begun, left_min
+
+
+def test_a_few_symbols_left_at_the_re_reads_end_are_left_to_the_evening(monkeypatch):
+    """The morning the reviewer described: the re-read and its publishes end at 08:53Z with 400 symbols of the 1m pass
+    left, three minutes' work. Read then, the same turn would ask for the extended packs' rebuild at 08:57Z."""
+    n = Night(monkeypatch, THU, utc(FRI, "06:28:00"), left=400, read_s=0.41)
+    n.run(go_on=True)
+    assert [hms(t)[:5] for t in n.turns] == ["06:30"] and n.passes == []
+    assert n.eth_asked == [n.turns[0]] and n.sleeps[-1] == 1800.0
 
 
 def test_a_pass_that_gave_way_is_next_and_costs_no_turn_in_between(monkeypatch):
     """From 06:26Z, too late to begin it: ONE wait, to the hour, not a turn a second until it; the re-read; then the pass
     that gave way, without the 30 minutes. And none is begun, nor waited for a second at a time, when the re-read ends
     less than 5 minutes before the next session."""
-    n = Night(monkeypatch, THU, utc(FRI, "06:26:00"), left=8000, read_s=0.41, reads_s=1800)
+    n = Night(monkeypatch, THU, utc(FRI, "06:26:00"), left=6000, read_s=0.41, reads_s=1800)
     n.run(go_on=True)
     assert hms(n.turns[0]) == "06:30:01" and n.starts == [n.turns[0]]
-    assert n.turns[1] == n.starts[0] + 1800 + n.main_s + 660 + 1300 + n.share_s + 1
+    assert n.turns[1] == n.starts[0] + 1800 + n.main_s + 660 + 1300 + n.share_s + 1, "an hour before the open"
     assert abs(n.passes[0][0] - n.passes[0][2]["secs"] - n.turns[1]) < 1, "the second turn is the 1m pass's"
-    assert len(n.turns) == 3 and onemin.read_pass_marker() == onemin.eth_marker(THU), "its 45 minutes, then the rest"
+    assert len(n.turns) == 2 and onemin.read_pass_marker() == onemin.eth_marker(THU)
 
 
 def test_a_re_read_that_ends_right_before_the_open_is_followed_by_the_usual_wait(monkeypatch):
