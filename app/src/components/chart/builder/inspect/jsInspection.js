@@ -21,6 +21,7 @@ import { CHECK_BARS, definitionFromScript } from '../authoring/jsScriptAnswer'
 import { isPreviewInstanceId } from '../studio/chartPreview'
 import { whyEmpty, emptyWords, valueText } from './barInspection'
 import { readError } from '../authoring/handEdit'
+import { notDrawnNote } from '../studio/scriptCodeWords'
 
 /** How many log lines one list shows before "Show all". */
 export const LOG_PAGE = 30
@@ -95,11 +96,20 @@ function chartSupply(Q, source, run, maxBars, ticker) {
  * its status once a program is applied, so an empty pane is explained where the member is looking; the same sentences
  * "Look inside a bar" ends on (`chartSupply`, one decision). `{pending: true, notes: []}` while a read is still on its
  * way or the chart has not drawn the program yet (ask again), else `{pending: false, notes}`. Never throws.
+ * ⭐ (2026-12-29) AND WHERE THE CHART DID NOT DRAW IT AT ALL, THAT IS THE ANSWER: the chart's own last word on this very
+ * text (`run.said`, `binder.scriptRuns`) is a stop, so the one note is its sentence (`notDrawnNote`) and `notDrawn` is
+ * true; while that run is still in the worker the answer is pending. ⚰️ The Code tab said "Applied. It is drawn on your
+ * chart now." over an empty pane (a program reading 60-minute bars on a daily chart), and gave no reason.
  */
 export async function readNotesOf(source, chart, { maxBars = CHECK_BARS, defId = null } = {}) {
   try {
     const run = chartRunOf(chart, defId)
     if (!run) return { pending: true, notes: [] }
+    const said = run.said && run.said.source === source ? run.said : null
+    if (said && said.pending) return { pending: true, notes: [] }
+    if (said && said.stop && typeof said.stop.sentence === 'string' && said.stop.sentence) {
+      return { pending: false, notes: [notDrawnNote(said.stop.sentence)], notDrawn: true }
+    }
     const Q = await loadSandbox()
     const ticker = chart && (typeof chart.symbol === 'string' ? chart.symbol : chart.ctx && chart.ctx.sym)
     const fed = chartSupply(Q, source, run, maxBars, ticker)
