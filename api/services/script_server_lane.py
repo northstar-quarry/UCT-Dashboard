@@ -74,6 +74,34 @@ STARTS_NOTE = ("this indicator's value depends on how far back the history goes 
                "ever): the alert runs it over the newest 5,000 bars, so on a chart holding more its number can differ")
 
 
+#: ⭐⭐ (2026-12-29) WHERE THE CHART ENDS. A script that reads ``bar.isLast`` or ``bar.count`` may do it only to draw (a table on
+#: the newest bar), or its outputs may depend on it. ⚰️ The text alone was the answer: every output of a script that
+#: mentioned either was refused an alert, the line beside a last-bar table included. Now the run says whether it READ either
+#: (``meta.live``, the prelude's own getters), and one more run, settled (`run`), says which outputs change.
+GUARD_CHART_END = "script:chart-end"
+CHART_END_WHY = ("reads where the chart ends (bar.isLast or bar.count), so its value on a bar changes once newer bars "
+                 "arrive. An output computed without them can be alerted on")
+
+
+def reads_chart_end(result: Mapping[str, Any]) -> bool:
+    """Did this run read ``bar.isLast`` or ``bar.count``? A run that read neither cannot depend on where the chart ends."""
+    return (result.get("meta") or {}).get("live") is True
+
+
+def _same(a: Any, b: Any) -> bool:
+    return a == b or (isinstance(a, float) and isinstance(b, float) and a != a and b != b)
+
+
+def settles(result: Mapping[str, Any], settled: Mapping[str, Any], key: Optional[str]) -> bool:
+    """Is one output the same, bar for bar, in a run and in its settled run (``run(..., settled=True)``)? With ``key``
+    None the question is asked of the script's ``bar.alert()`` calls. An output only one of the two returns is not."""
+    if key is None:
+        return (result.get("alerts") or {}) == (settled.get("alerts") or {})
+    a, b = (result.get("columns") or {}).get(key), (settled.get("columns") or {}).get(key)
+    return (isinstance(a, list) and isinstance(b, list) and len(a) == len(b)
+            and all(_same(x, y) for x, y in zip(a, b)))
+
+
 def depends_on_start(full: Mapping[str, Any], later: Mapping[str, Any], last: int = 20) -> bool:
     """Do two runs of one script that end on the same bar, the second starting later, disagree on their newest ``last``
     bars? (An average that only still carries a trace of its first bars agrees to 1 part in 10,000.)"""
@@ -846,7 +874,7 @@ def chart_ticker(sym: Any) -> str:
 def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str, Any]] = None,
         reads: Optional[Mapping[str, Any]] = None, data_columns: Optional[Mapping[str, Any]] = None,
         raw_drawings: bool = False, ticker: Optional[str] = None, max_bars: Optional[int] = None,
-        time_limit_s: Optional[float] = None) -> Dict[str, Any]:
+        time_limit_s: Optional[float] = None, settled: bool = False) -> Dict[str, Any]:
     """Run a script over ``bars`` (``{o, h, l, c, v, t}``, oldest first). ``{"meta": ..., "columns": {key: [float|None]},
     "drawings": {"count", "kinds", "note"}}`` (gap #2: the drawings are counted and noted, never a column).
     ``"dropped"`` (2026-12-22): ``{kind: how many}``, the drawings missing because newer ones of their kind took their place.
@@ -860,7 +888,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     ``bar.ticker`` (`chart_ticker`, the chart's own spelling); without one ``bar.ticker`` is ''. ``max_bars`` (2026-12-22,
     `door_chart_depth`): a run as deep as a member's chart loads, past ``MAX_BARS``, given the memory the chart's worker
     gives a run that long (`scriptLimits.js::limitsFor`); ``time_limit_s``: a shorter clock for it. Without them nothing
-    changes. Raises ``ScriptRefused`` by name."""
+    changes. ``settled`` (2026-12-29): the same run as every bar reads once newer bars have arrived (no bar is the last,
+    the count is far ahead); `settles` compares the two. Raises ``ScriptRefused`` by name."""
     import quickjs
     if not isinstance(source, str) or not source.strip():
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
@@ -894,7 +923,8 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                "inputs": dict(inputs or {}), "caps": drawing_caps(),
                "data": {str(k): list(v)[-len(rows):] if rows else [] for k, v in (data_columns or {}).items()},
                **({"reads": supplied} if supplied is not None else {}),
-               **({"ticker": chart_ticker(ticker)} if chart_ticker(ticker) else {})}
+               **({"ticker": chart_ticker(ticker)} if chart_ticker(ticker) else {}),
+               **({"settled": True} if settled else {})}
     for rnd in range(MAX_READ_ROUNDS + 1):
         if supplied is not None and rnd == MAX_READ_ROUNDS:
             for key in allowed:                      # the rounds ran out: every declared read, once, for the last run
