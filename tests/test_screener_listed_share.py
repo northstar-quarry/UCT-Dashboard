@@ -508,8 +508,27 @@ def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
         ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse)
 
 
-def _serve(monkeypatch, client):
+def _payouts(monkeypatch, special=(), splits=()):
+    """What the reference data says of the year's special payouts and splits; returns what it was asked."""
+    from api.services import reference_corp_actions as rca
+    asked = []
+
+    def answer(what, rows):
+        def read(first, last, **kw):
+            asked.append((what, first, last, kw))
+            if isinstance(rows, Exception):
+                raise rows
+            return list(rows)
+        return read
+
+    monkeypatch.setattr(rca, "fetch_market_dividends_strict", answer("special", special))
+    monkeypatch.setattr(rca, "fetch_confirmed_splits_strict", answer("splits", splits))
+    return asked
+
+
+def _serve(monkeypatch, client, special=(), splits=()):
     """`fetch_bulk` over two companies' files, with `client` answering for the currencies and the exchange rates."""
+    _payouts(monkeypatch, special, splits)
     import contextlib
     from api.services import fmp_client
 
@@ -594,6 +613,7 @@ def _by_name(monkeypatch, listed, read, wanted=None):
             yield [{"symbol": s, **rows[0]} for s, (rows, filed, _) in listed.items() if filed], 200, ""
 
     asked, waited = [], []
+    _payouts(monkeypatch)
     monkeypatch.setenv("FMP_API_KEY", "x")
     monkeypatch.setattr(fb, "_open_bulk_csv", _open)
     monkeypatch.setattr(fb.time, "sleep", waited.append)
@@ -695,3 +715,78 @@ def test_the_rates_are_dollars_per_unit_whichever_way_round_they_are_quoted(monk
     from api.services import fmp_client
     monkeypatch.setattr(fmp_client, "get_forex_quotes_batch", lambda *, timeout=None: _Answer(SERVED["rates"]))
     assert fb._dollar_rates({}) == pytest.approx({"TWD": 0.03, "EUR": 1.07})
+
+
+# ── a payout that is made once ──────────────────────────────────────────────────────────────────────────────────────────
+
+def _yield(one_time, **company):
+    """The yield of a company that paid $6.88 a share in twelve months, 2.0% of its price, `one_time` of it called special."""
+    row = night({"AAPL": vendor(**{**APPLE, **company})}, {"AAPL": "USD"})["AAPL"]
+    row[ls.CARRIER] = {**row[ls.CARRIER], "one_time": one_time}
+    return ls.settle("AAPL", row)["dividend_yield"]
+
+
+@pytest.mark.parametrize("one_time, left", [
+    ((), 6.88), ((5.0,), 1.88), ((1.0, 2.0), 3.88),
+    ((6.88,), 0.0), ((6.92,), 0.0),                         # all of it, to a cent or two
+    ((7.0,), 6.88), ((1.0, 6.5), 5.88), ((5.0, 5.0), 1.88),     # one the vendor's sum does not hold yet
+])
+def test_a_payout_a_company_calls_special_is_no_part_of_its_yield(one_time, left):
+    """🔴 Costco 3.4% with a regular $5.71 a share on $1,053, Vistance 359% on top of every list of the highest yields."""
+    assert _yield(one_time) == pytest.approx(2.0 * left / 6.88)
+
+
+def test_costcos_yield_is_what_a_holder_is_paid_a_year():
+    raw = {"paid": 35.71, "one_time": (30.0,), "country": "US"}
+    assert 3.391005 * ls.regular(raw) == pytest.approx(0.54, abs=0.005)
+    assert ls.regular({"paid": 0.14, "one_time": (1.5,), "country": "US"}) == 1.0                   # Slide Insurance
+    assert ls.regular({"paid": 21.25, "one_time": (10.25, 11.0), "country": "US"}) == 0.0           # Array Digital
+    assert ls.regular({"paid": None, "one_time": (1.0,), "country": "US"}) == ls.regular({"paid": 0.0, "one_time": (1.0,), "country": "US"}) == 1.0
+
+
+def test_abroad_the_word_special_says_nothing():
+    """Petrobras, Ryanair and Autohome: every ordinary dividend of theirs is on the list of special ones."""
+    assert _yield((5.0,), country="BR") == pytest.approx(2.0) and _yield((5.0,), country="") == pytest.approx(2.0)
+
+
+def test_the_yield_moves_with_the_price_beside_it():
+    # the vendor worked the row out at $299.13: 2% of it is $5.98 a share, $0.98 of it paid regularly, on the $344 of today
+    assert _yield((5.0,), moved=1.15) == pytest.approx(100 * (0.02 * 344.0 / 1.15 - 5.0) / 344.0)
+
+
+def _calm(what):
+    return lambda *, timeout=None: _Answer(SERVED[what])
+
+
+def test_the_pass_reads_a_years_special_payouts_per_share_as_shares_are_counted_today(monkeypatch):
+    from datetime import date, timedelta
+    pay = lambda t, day, amount, currency="USD": {"ticker": t, "ex_dividend_date": day, "cash_amount": amount, "currency": currency}
+    special = [
+        pay("AAPL", "2026-11-24", 1.0), pay("AAPL", "2026-03-03", 5.0), pay("AAPL", "2026-08-01", 0.0), pay("AAPL", "2026-08-02", None),
+        pay("AAPL", "2026-09-01", 900.0, "JPY"), pay("BF.B", "2026-05-01", 1.5)]
+    splits = [{"ticker": "AAPL", "execution_date": "2026-03-24", "split_from": 1, "split_to": 4},
+              {"ticker": "ELSE", "execution_date": "2026-12-24", "split_from": 1, "split_to": 10},
+              {"ticker": "BF.B", "execution_date": "2026-05-01", "split_from": 1, "split_to": 10},      # it was paid on the new shares
+              {"ticker": "AAPL", "execution_date": "2026-10-24", "split_from": None, "split_to": 4}]
+    asked = _payouts(monkeypatch, special, splits)
+    assert fb._one_time_payouts({}) == {"AAPL": (1.25, 1.0), "BF-B": (1.5,)}
+    year = (date.today() - timedelta(days=365)).isoformat(), date.today().isoformat()
+    assert asked == [("special", *year, {"kind": "SC"}), ("splits", *year, {})]
+    rows, failures = _serve(monkeypatch, _calm, special, splits)
+    assert failures == {} and rows["AAPL"]["dividend_yield"] == pytest.approx(2.0 * (6.88 - 2.25) / 6.88)
+    assert rows["TSM"] == settled("TSM", currency="TWD", **TSMC)
+
+
+def test_without_a_special_payout_no_split_is_asked_for(monkeypatch):
+    asked = _payouts(monkeypatch)
+    assert fb._one_time_payouts({}) == {} and [a[0] for a in asked] == ["special"]
+
+
+@pytest.mark.parametrize("down", ["special", "splits"])
+def test_a_night_without_the_list_of_payouts_shows_the_vendors_yield_and_says_so(monkeypatch, down):
+    from api.services import reference_corp_actions as rca
+    paid = [{"ticker": "AAPL", "ex_dividend_date": "2026-03-03", "cash_amount": 5.0, "currency": "USD"}]
+    out = rca.CorpActionsUnavailable("down")
+    rows, failures = _serve(monkeypatch, _calm, out if down == "special" else paid, out)
+    assert failures == {"one_time_payouts": {"CorpActionsUnavailable": 1}}
+    assert rows["AAPL"] == settled("AAPL", **APPLE)
