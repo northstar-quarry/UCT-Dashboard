@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, us
 import useLazyCounts from './useLazyCounts'
 import useFloatMenu from './floatMenus'
 import { capToTopN, withPool } from './counts'
+import { finds } from './finds'
 import { GROUPS, groupOf } from './screenGroups'
 import { emptyReason, presenceKeys, usePresence, REASON_SHORT } from './emptyReason'
 import Input from '../../../components/ui/Input'
@@ -87,7 +88,7 @@ export default function ScreenMenu({ currentName, currentId, isEdited, count, co
   // ("RSNHBP", "blue dot"). They are searched and never shown. Anything but a list of strings
   // is ignored, so a bad payload cannot match every query or throw.
   const aliasesOf = it => (Array.isArray(it.aliases) ? it.aliases.filter(a => typeof a === 'string') : [])
-  const match = it => !q || norm(it.name).includes(norm(q)) || norm(it.description).includes(norm(q)) || aliasesOf(it).some(a => norm(a).includes(norm(q)))
+  const is = finds(q), match = it => is(it.name, it.description, ...aliasesOf(it)) || norm(it.description).includes(norm(q))
   const pinnedIds = [...new Set(pinned.map(String))]
   const pinnedItems = pinnedIds.map(id => all.find(it => String(it.id) === String(id))).filter(Boolean).filter(match)
   // A pinned screen is listed ONCE, under Pinned, never again inside its group (P3).
@@ -150,7 +151,7 @@ const RSI_HINT = 'RS here is relative strength: a stock against the market. RSI 
 const isRsiQuery = q => norm(q).trim() === 'rsi'
 
 function MenuContent({ q, setQ, uid, pinnedItems, groups, mine, myScans, row, onUseScan, close, onSaveChanges, currentName, onSaveAsNew, onRename, onNewScreen, group = 'all', setGroup }) {
-  const scans = myScans.filter(s => !q || norm(s.name).includes(norm(q)))
+  const is = finds(q), scans = myScans.filter(s => is(s.name))
   // The rail: one entry per section that has something to show, each with its count. It only
   // NARROWS what is listed: "All screens" is the picker as it always was, and a search still
   // searches every screen inside the open group.

@@ -115,8 +115,8 @@ p.checking { display: block; }
 }
 /* Words that say no more go before the row takes a second line. */
 @container screener-results (max-width: 530px) {
-  .day:not([data-past]) > button { padding: 0 5px; } /* today: the calendar alone */
-  .day:not([data-past]) > button > :not(:first-child) { display: none; }
+  .day > button { padding: 0 5px; } /* the calendar alone: a past day is written out right under this line, and keeps its fill here */
+  .day > button > :not(:first-child) { display: none; }
 }
 /* "Save" beside the last words, not on a line of its own */
 @container screener-results (max-width: 340px) { .bar { column-gap: 4px; } .bar > *:not(.ends) { margin-right: 0; } }

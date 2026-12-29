@@ -19,9 +19,10 @@ import { exportScreen } from '../shell/csvExport'
 import { buildScreenerCapture } from '../shell/notebookCapture'
 import { DEFAULT_SORT } from '../shell/specUrl'
 import { joinedScanReceipts } from '../ScanFilterChip'
-import { COLUMN_DEFS } from '../columnDefs'
 import { nextSort } from '../../../lib/presentation/dataGrid/gridSort'
 import { exportQuota, downloadExport } from '../../../lib/dataExport'
+import { fileColumns, fileHeads, fileNameOf } from './listFile'
+import { marketDay } from './dates'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useWatchlistThemes from '../../../hooks/useWatchlistThemes'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
@@ -91,7 +92,7 @@ const screenSigOf = sp => JSON.stringify({ f: sp?.filters || [], l: sp?.logic ||
 // `only`: the part of the list on show, [{ text, filters }], applied after its ranking and top N. A way of looking, never
 // part of the screen: saving, alerts and New today go on being about the whole of it. The same array until it changes.
 // `alsoRead`: fields the widgets beside the list read off its rows, one string. The server leaves out one it does not have.
-export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null, only = null, alsoRead = '' } = {}) {
+export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, warm = true, onMove, table = false, tableCols = null, tableSetup = false, only = null, alsoRead = '' } = {}) {
   const navigate = useNavigate()
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
   const viewColumnsFor = useMemo(() => {
@@ -637,12 +638,14 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // ── exports ──────────────────────────────────────────────────────────────
   const [serverExport, setServerExport] = useState(null)
   useEffect(() => { let live = true; exportQuota().then(q => { if (live) setServerExport(q) }); return () => { live = false } }, [])
-  const outColumns = tableKeys ? ['ticker', ...tableKeys] : columns // a table is exported as it is shown
+  const outColumns = tableKeys ? ['ticker', ...(tableSetup ? ['base_render'] : []), ...tableKeys] // a table is exported as it is shown
+    : fileColumns(s.baseSpec, meta, askGroups ? GROUP_FIELDS : [])
   const shownSpec = part ? { ...s.baseSpec, only: part } : s.baseSpec // the stocks on show: what is exported, handed over and frozen
   const exportBody = { ...shownSpec, columns: outColumns }
+  const exportName = () => fileNameOf(`${current?.name || 'Custom screen'}${isEdited ? ' (edited)' : ''}`, marketDay()) // as the head of the list says it
   const serverExportAs = async format => {
     try {
-      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, body: exportBody })
+      const out = await downloadExport('/api/exports/screener', { method: 'POST', format, name: exportName(), body: { ...exportBody, labels: fileHeads(outColumns, colLabel) } })
       say(`Exported ${fmtN(out.rows)} rows (${format.toUpperCase()})`)
       exportQuota().then(setServerExport)
     } catch (e) { say(`${e?.message || 'Export failed.'} Nothing was downloaded.`) }
@@ -650,8 +653,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const exportCsv = async () => {
     if (serverExport) { await serverExportAs('csv'); return }
     try {
-      const labels = Object.fromEntries(outColumns.map(c => [c, COLUMN_DEFS[c]?.label || bareName(c)]))
-      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels, snapshotDate: listed?.snapshot_date })
+      const out = await exportScreen({ spec: exportBody, columns: outColumns, labels: fileHeads(outColumns, colLabel), fileName: exportName() })
       say(`Exported ${fmtN(out.rows)} rows${out.truncated ? ' (capped at 5,000)' : ''}`)
     } catch { say('Export failed. Nothing was downloaded.') }
   }
@@ -710,7 +712,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     say('Saving…')
     say(await saveToNotebook(buildScreenerCapture({
       // With New only on, the capture is what is on screen: the new rows and their count.
-      meta, filters: s.filters, visibleColumns: outColumns, displayRows: listRows, livePrices: prices, only,
+      meta, filters: s.filters, visibleColumns: outColumns.filter(c => columns.includes(c)), displayRows: listRows, livePrices: prices, only,
       spec: { filters: s.filters, sort: s.sort, view: s.view, columns: s.columns, rank: s.rank },
       total: newOnlyOn ? listRows.length : shownTotal, snapshotDate: listed?.snapshot_date, snapshot: listed?.snapshot, scanReceipts,
     })))
