@@ -24,8 +24,8 @@
       "id": "PUS-3",
       "mutant": "a source reading another symbol is copied",
       "file": "api/services/definition_uses.py",
-      "from": "        beyond = beyond_bars(tree)",
-      "to": "        beyond = None",
+      "from": "    beyond = beyond_bars(tree)",
+      "to": "    beyond = None",
       "rail": "tests/test_script_uses.py",
       "expectRed": "a_source_that_reads_another_symbol"
     },
@@ -123,8 +123,8 @@
       "id": "PUS-14",
       "mutant": "a copy still gathering is handed as a column of blanks",
       "file": "app/src/components/chart/engine/scriptColumns.js",
-      "from": "    if (rows.length || !c) return { pending: true }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
-      "to": "    if (rows.length || !c) { out[keyOfUse(use.alias)] = bars.map(() => null); continue }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
+      "from": "    if (rows.length || !c || isHostLanePending(cols)) return { pending: true }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
+      "to": "    if (rows.length || !c || isHostLanePending(cols)) { out[keyOfUse(use.alias)] = bars.map(() => null); continue }\n    if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `This indicator uses ${who}",
       "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneUses.test.js --maxWorkers=2",
       "expectRed": "one still gathering holds the run"
     },
