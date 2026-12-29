@@ -140,6 +140,10 @@ it('nothing is said of a line this chart cannot place', () => {
   expect(said(day, DAYS, 'D')).toBe(true)
   expect(said(five, DAYS, 'D'), 'a five-minute line on daily candles').toBe(false)
   expect(said(day, FIVES, '5'), 'a daily line on five-minute candles').toBe(false)
+  const toCome = (p) => [p[0], { ...p[1], futureBars: 6 }]
+  expect(said(toCome(five), FIVES, '5')).toBe(true)
+  expect(said(toCome(five), DAYS, 'D'), 'nor one whose end is still to come').toBe(false)
+  expect(said(toCome(day), FIVES, '5'), 'nor the other way round').toBe(false)
   expect(said(day, [], 'D'), 'no candles yet').toBe(false)
   expect(said([five[0], { time: five[0].time, price: 103 }], FIVES, '5'), 'both ends on one candle').toBe(false)
 })
