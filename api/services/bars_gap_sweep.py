@@ -43,7 +43,13 @@ outside the device packs' main list (BARS_GAP_SWEEP_SCOPE=ext; `all` sweeps the 
     took (this process serves members), and the hole fill's writes give way to a live push.
   * ONCE A TOKEN (BARS_GAP_SWEEP_RUN, any text; a new one sweeps again) and mode: where a pass stopped (a restart, the
     session's 04:00, the day's share) is recorded, and it goes on from there. A series whose job FAILS (a vendor
-    fault) is counted and passed; BREAKER of them in a row stop the turn, and the next goes on from before the first.
+    fault) is counted (`failed`; its read against the day's share) and passed. BREAKER JOBS failing in a row stop the
+    turn, and the next goes on from before the first of them, the counts put back to there. ⛔ Only a job that RAN AND
+    ENDED breaks the row (review of #6725, R3): four series in five are not cut and make no vendor read, so a count
+    that any series reset never reached BREAKER in a real vendor fault, and every provable series of those minutes was
+    passed as `failed` under a line that ended `done`. TURN_FAILS failed jobs in one turn, apart, stop the turn too
+    (the vendor answering some reads and failing others); the line says which. A series that fails with no job (a
+    local fault) is counted apart, BREAKER in a row of series, as before.
   * `undo`: the leader takes back everything logged under BARS_GAP_SWEEP_RUN (`bars_hole_fill.undo`: the spans, then
     the rows still as written), once a token, at any hour, in this process (so its memory copies of the proofs go too).
 
@@ -83,7 +89,8 @@ SERIES_READS = 4
 BATCH = 100                         # series judged before the sweep rests and looks at the clock
 REST = 3.0                          # it rests this many times the processor time a batch took
 LOOP_S = 300.0                      # how often the thread asks whether a pass is due
-BREAKER = 5                         # series failing in a row (a vendor fault) stop the turn; it goes on from before them
+BREAKER = 5                         # JOBS failing in a row (a vendor fault) stop the turn; it goes on from before them
+TURN_FAILS = 20                     # failed jobs in ONE turn, in a row or not: the turn stops
 BUSY_FROM_MIN = 4 * 60              # a trading day's 04:00 ET ...
 BUSY_UNTIL_MIN = 20 * 60 + 15       # ... to 20:15 ET: never then
 EXAMPLES = 8
@@ -398,7 +405,9 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
                 stretch, _why = plan(bf, sym, tf, ts, gaps, floor(sym))
                 if stretch is None:
                     break
+                asked["job"] = True                          # from here a failure is a failed JOB (a vendor read)
                 got = job(sym, tf, stretch[0], stretch[1], 0, run=token)
+                asked["ended"] = True
                 done += max(1, int(got.get("rounds") or 0))
                 st["calls_day"] = int(st["calls_day"]) + int(got.get("rounds") or 0)
                 st["rows_day"] = int(st["rows_day"]) + int(got.get("new_rows") or 0)
@@ -418,7 +427,12 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
 
     i0, after = st.get("next") or [0, ""]
     stopped = None
-    streak, streak_mark = 0, None
+    asked = {"job": False, "ended": False}
+    # Two rows of failures (module doc, ONCE A TOKEN): JOBS that failed, broken only by a job that ran and ended; and
+    # series that failed with no job (a local fault), broken by any series that did not. Each: [how many, the mark
+    # before the first, (its timeframe's index, that timeframe's counts before the first)].
+    jobs, local = [0, None, None], [0, None, None]
+    fails_turn = 0
     for i in range(int(i0), len(TFS)):
         tf = TFS[i]
         c = st["tfs"].setdefault(tf, _new_tf())
@@ -430,20 +444,40 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
                 if stopped:
                     break
                 worked, mark, counted = True, list(st["next"]), json.dumps(c)
+                asked.update(job=False, ended=False)
                 try:
                     worked = one(sym, tf, c)
-                    streak = 0
+                    local[0] = 0
+                    if asked["ended"]:
+                        jobs[0] = 0                          # a job ran and ended: the vendor answers
                 except Exception as e:  # noqa: BLE001 - one series never stops the pass
                     c.clear()
                     c.update(json.loads(counted))            # what the failed series counted is taken back
                     c["failed"] += 1
                     log.info("[gap-sweep] %s tf=%s failed: %s", sym, tf, type(e).__name__)
-                    streak_mark = mark if streak == 0 else streak_mark
-                    streak += 1
-                    if streak >= BREAKER:                    # a vendor fault: not one series after another, all failing
-                        st["next"] = streak_mark
+                    row = jobs if asked["job"] else local
+                    if asked["job"]:
+                        fails_turn += 1
+                        st["calls_day"] = int(st["calls_day"]) + 1       # a read that failed is a read of the day's share
+                    if row[0] == 0:
+                        row[1], row[2] = mark, (i, counted)
+                    row[0] += 1
+                    if row[0] >= BREAKER:                    # a fault: not one series after another, all failing
+                        st["next"] = row[1]
+                        k, was = row[2]                      # the counts as before the first: all after it is judged again
+                        st["tfs"][TFS[k]] = json.loads(was)
+                        for later in TFS[k + 1:]:
+                            st["tfs"].pop(later, None)
                         save_state(st)
-                        stopped = f"{streak} series failed in a row: the next turn goes on from before them"
+                        stopped = (f"{row[0]} jobs failed in a row (a vendor fault): the next turn goes on from before them"
+                                   if row is jobs else
+                                   f"{row[0]} series failed in a row with no vendor read: the next turn goes on from before them")
+                        break
+                    if fails_turn >= TURN_FAILS:
+                        st["next"] = [i, sym]
+                        save_state(st)
+                        stopped = (f"{fails_turn} jobs failed this turn: they are counted failed and not asked again "
+                                   f"under this token")
                         break
                 st["next"] = [i, sym]
                 if worked:
@@ -456,6 +490,8 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
             break
         st["next"] = [i + 1, ""]
     st["done"] = stopped is None
+    st["stopped"] = stopped or ""
+    st["failed_turn"] = fails_turn
     st["at"] = time.time()
     total = _totals(st)
     if m != "on":
@@ -467,7 +503,8 @@ def sweep(m: str, *, now: Callable[[], datetime], conn=None, sleep: Callable[[fl
     log.warning("[gap-sweep] %s run=%s scope=%s %s: %s", "dry" if m == "dry" else "1", token, scope(),
                 "done" if st["done"] else f"stopped ({stopped}), goes on next turn",
                 json.dumps({"total": total, "nights": st.get("nights"), "hours": st.get("hours"),
-                            "calls_day": st["calls_day"], "rows_day": st["rows_day"], "tfs": st["tfs"]}, sort_keys=True))
+                            "calls_day": st["calls_day"], "rows_day": st["rows_day"], "failed_turn": fails_turn,
+                            "tfs": st["tfs"]}, sort_keys=True))
     return st
 
 

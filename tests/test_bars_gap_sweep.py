@@ -496,7 +496,8 @@ def test_a_series_that_fails_is_counted_and_the_pass_goes_on(armed, monkeypatch)
 
 def test_a_run_of_failures_stops_the_turn_and_the_next_goes_on_from_before_them(armed, monkeypatch):
     """A vendor fault fails every job. Passing each series by would leave the whole list unproved under this token, so
-    BREAKER failures in a row stop the turn and the mark stays before the first of them."""
+    BREAKER failed jobs in a row stop the turn, the mark stays before the first of them, and the counts are put back
+    to there (they are judged again). A read that failed is a read of the day's share."""
     monkeypatch.setattr(gs, "BREAKER", 3)
     monkeypatch.setattr(gs, "TFS", ("60",))
     for t in ("AAA", "BBB", "CCC", "DDD", "EEE"):
@@ -511,14 +512,134 @@ def test_a_run_of_failures_stops_the_turn_and_the_next_goes_on_from_before_them(
         return hf.run_job(sym, tf, older, newer, n, run=run)
     st = _sweep(job=job)
     assert ran == ["AAA", "BBB", "CCC", "DDD"] and st["done"] is False and st["next"] == [0, "AAA"]
+    assert "3 jobs failed in a row" in st["stopped"] and st["failed_turn"] == 3
     c = _c60(st)
-    assert (c["series"], c["cut"], c["proved"], c["failed"]) == (1, 1, 1, 3), "a failed series is counted as failed only"
+    assert (c["series"], c["cut"], c["proved"], c["failed"]) == (1, 1, 1, 0), "as before the first failed one"
+    assert st["calls_day"] == 1 + 3, "AAA's read and the three that failed"
     assert not hf._pending
+    assert json.loads(Path(gs._path()).read_text())["next"] == [0, "AAA"]
     down[0] = False
     st = _sweep(job=job)
-    assert ran[4:] == ["BBB", "CCC", "DDD", "EEE"] and st["done"] is True
+    assert ran[4:] == ["BBB", "CCC", "DDD", "EEE"] and st["done"] is True and st["stopped"] == ""
     c = _c60(st)
-    assert (c["series"], c["cut"], c["proved"], c["failed"]) == (5, 5, 5, 3)
+    assert (c["series"], c["cut"], c["proved"], c["failed"]) == (5, 5, 5, 0)
+
+
+def _whole(ticker):
+    """A series a read is not cut for: the sweep judges it and makes no vendor read."""
+    bars_sqlite.put_bars(ticker, "60", [b for d in _days(_dt.date(2025, 5, 1), _dt.date(2025, 6, 30)) for b in _h60_day(d)])
+
+
+def test_series_that_are_not_cut_between_failed_jobs_do_not_break_the_row(armed, monkeypatch):
+    """R3 of the review of #6725. Four series in five are not cut and make no vendor read. While any series that did
+    not raise reset the count, "five failures in a row" never came in a real vendor fault: every provable series of
+    those minutes was passed as `failed` and the line ended `done`. Only a JOB that ran and ended breaks the row."""
+    monkeypatch.setattr(gs, "BREAKER", 3)
+    monkeypatch.setattr(gs, "TFS", ("60",))
+    for t in ("AAA", "BBB", "DDD", "FFF", "HHH"):
+        _held(t)
+    for t in ("CCC", "EEE", "GGG"):
+        _whole(t)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    down, ran = [True], []
+
+    def job(sym, tf, older, newer, n, run):
+        ran.append(sym)
+        if down[0] and sym != "AAA":
+            raise RuntimeError("vendor 503")
+        return hf.run_job(sym, tf, older, newer, n, run=run)
+    st = _sweep(job=job)
+    assert ran == ["AAA", "BBB", "DDD", "FFF"], "the third failed job stops the turn, CCC and EEE between them or not"
+    assert st["done"] is False and st["next"] == [0, "AAA"] and "3 jobs failed in a row" in st["stopped"]
+    c = _c60(st)
+    assert (c["series"], c["cut"], c["proved"], c["failed"]) == (1, 1, 1, 0), "CCC and EEE are judged again too"
+    down[0] = False
+    st = _sweep(job=job)
+    assert ran[4:] == ["BBB", "DDD", "FFF", "HHH"] and st["done"] is True
+    c = _c60(st)
+    assert (c["series"], c["cut"], c["proved"], c["failed"]) == (8, 5, 5, 0)
+
+
+def test_many_failed_jobs_in_one_turn_stop_it_though_never_two_in_a_row(armed, monkeypatch):
+    """The vendor answers some reads and fails others: no row of failures forms. TURN_FAILS failed jobs in one turn
+    stop it; they stay counted `failed`, the line says so, and the next turn goes on after them."""
+    monkeypatch.setattr(gs, "BREAKER", 3)
+    monkeypatch.setattr(gs, "TURN_FAILS", 3)
+    monkeypatch.setattr(gs, "TFS", ("60",))
+    for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG"):
+        _held(t)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    ran = []
+
+    def job(sym, tf, older, newer, n, run):
+        ran.append(sym)
+        if sym in ("AAA", "CCC", "EEE", "GGG"):
+            raise RuntimeError("vendor 503")
+        return hf.run_job(sym, tf, older, newer, n, run=run)
+    st = _sweep(job=job)
+    assert ran == ["AAA", "BBB", "CCC", "DDD", "EEE"] and st["done"] is False and st["next"] == [0, "EEE"]
+    assert "3 jobs failed this turn" in st["stopped"] and st["failed_turn"] == 3
+    c = _c60(st)
+    assert (c["proved"], c["failed"]) == (2, 3) and st["calls_day"] == 2 + 3
+    st = _sweep(job=job)
+    assert ran[5:] == ["FFF", "GGG"] and st["done"] is True and st["failed_turn"] == 1
+    c = _c60(st)
+    assert (c["proved"], c["failed"]) == (3, 4)
+
+
+def test_a_series_that_fails_with_no_vendor_read_is_counted_apart(armed, monkeypatch):
+    """A local fault (the judge itself raises) is not a vendor fault. It is counted in a row of SERIES, broken by any
+    series that did not fail, as before: in dry no job ever runs, and three such series apart must not stop the pass
+    for good. Three in a row stop the turn and are judged again."""
+    monkeypatch.setenv("BARS_GAP_SWEEP", "dry")
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _never)
+    monkeypatch.setattr(gs, "BREAKER", 3)
+    monkeypatch.setattr(gs, "TFS", ("60",))
+    for t in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG"):
+        _held(t)
+    real, bad = gs.kept_ts, {"BBB", "DDD", "FFF"}
+
+    def kept_ts(bf, conn, sym, tf):
+        if sym in bad:
+            raise RuntimeError("disk")
+        return real(bf, conn, sym, tf)
+    monkeypatch.setattr(gs, "kept_ts", kept_ts)
+    st = _sweep("dry")
+    c = _c60(st)
+    assert st["done"] is True and (c["series"], c["failed"]) == (4, 3), "three local failures, never two in a row"
+    assert (st["calls_day"], st["failed_turn"]) == (0, 0), "no vendor read failed: none was made"
+    monkeypatch.setenv("BARS_GAP_SWEEP_RUN", "two")
+    bad.clear()
+    bad.update({"CCC", "DDD", "EEE"})
+    st = _sweep("dry")
+    c = _c60(st)
+    assert st["done"] is False and st["next"] == [0, "BBB"]
+    assert "3 series failed in a row with no vendor read" in st["stopped"]
+    assert (c["series"], c["failed"], st["calls_day"], st["failed_turn"]) == (2, 0, 0, 0)
+
+
+def test_local_failures_and_failed_jobs_are_two_rows(armed, monkeypatch):
+    """Two failed jobs with two local failures between them are not a row of three of either kind."""
+    monkeypatch.setattr(gs, "BREAKER", 3)
+    monkeypatch.setattr(gs, "TFS", ("60",))
+    for t in ("AAA", "BBB", "CCC", "DDD", "EEE"):
+        _held(t)
+    monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", _Vendor(clean=True))
+    real = gs.kept_ts
+
+    def kept_ts(bf, conn, sym, tf):
+        if sym in ("BBB", "CCC"):
+            raise RuntimeError("disk")
+        return real(bf, conn, sym, tf)
+    monkeypatch.setattr(gs, "kept_ts", kept_ts)
+
+    def job(sym, tf, older, newer, n, run):
+        if sym in ("AAA", "DDD"):
+            raise RuntimeError("vendor 503")
+        return hf.run_job(sym, tf, older, newer, n, run=run)
+    st = _sweep(job=job)
+    c = _c60(st)
+    assert st["done"] is True and (c["proved"], c["failed"], st["failed_turn"]) == (1, 4, 2)
 
 
 # ---- the answer and the store must agree; a split near the stretch (review of #6725, R1) ---------------------------------
