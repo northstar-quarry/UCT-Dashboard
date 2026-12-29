@@ -3350,6 +3350,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
         return _night_done(asof, resumed, forced)
     from api.services import split_auto
     split_auto.finish_first()          # the evening's packs are built from rows on today's scale
+    looked = datetime.now(ET)          # (the hour the passes below find: `_passes_not_run` judges by it, not by its own)
     from api.services import bars_regrain
     bars_regrain.before_build(asof)    # (BARS_REGRAIN, off) and at the store's grain: the packs carry what it re-grains
     from api.services import bars_d_basis_served
@@ -3366,7 +3367,7 @@ def _nightly(asof: date, *, forced: bool = False, now: Optional[datetime] = None
     bars_junk_remove.before_build(asof)    # (BARS_JUNK_REMOVE_WORKER, off) the fallback vendor's bars Massive never printed
     from api.services import bars_derive_backfill
     bars_derive_backfill.before_build(asof)    # (BARS_DERIVE_FROM_BASE, off) each derived bar its stored base's
-    _passes_not_run(asof)              # an armed pass the clock turned away is said, by name and hour
+    _passes_not_run(asof, now=looked)  # an armed pass the clock turned away is said, by name and hour
     # (2026-12-23, FFSEED_D_FIRST, off by default) THE SESSION'S DAILY FIRST: once bars-api's own daily of the session is
     # final, the D pack is built and published BEFORE the hours of intraday passes below, so every device's daily copy is
     # fresh from ~20:30 ET instead of from this build's publish. Never raises; on any doubt it publishes nothing.

@@ -143,6 +143,7 @@ def test_J2_the_weeks_and_months_of_the_same_build_reach_as_far(api, monkeypatch
         bs.delete_rows("QQQ", tf, [key(b) for b in _resample(tf, whole)])
         bs.put_bars("QQQ", tf, _resample(tf, whole[1400:]), date_tf=True)
     served = {key(b): tuple(b[x] for x in "ohlcv") for b in whole}
+    assert len(bars_sanitize._built_periods("QQQ", "W")) < 420, "a read of its weeks minutes before the pass: kept 600 s"
 
     def packs():
         d, _st = ffseed.build_tf("D", ["QQQ"], WED, BUILD, comp="raw")
