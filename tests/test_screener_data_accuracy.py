@@ -103,6 +103,60 @@ def test_both_limits_hold_at_once_and_the_long_dead_do_not_count_as_a_broken_fee
     assert _names() == {"LIVE"}
 
 
+# ── a company that left the exchange goes with its last day (BOLD, -83.8% on 12-21, led the day's losers on 12-29) ──
+def _listing(monkeypatch, tmp_path, names, days_old=0.0):
+    import json, os, time
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SCREENER_UNIVERSE_PATH", raising=False)
+    path = tmp_path / "screener_listed.json"
+    path.write_text(json.dumps(names), encoding="utf-8")
+    os.utime(path, (time.time() - days_old * 86400,) * 2)
+
+
+LEAVERS = [_row("LIVE", FRESH), _row("GONE", ONE_BEHIND), _row("MOVED", FRESH), _row("QUIET", ONE_BEHIND),
+           _row("GEF.B", ONE_BEHIND), _row("BRK-B", ONE_BEHIND), _row("CRD-A", TWO_BEHIND), _row("NOB", None, price=None)]
+
+
+def test_a_company_that_left_the_exchange_goes_with_its_last_day(monkeypatch, tmp_path):
+    """MOVED is not in the listing either and still trades; QUIET is listed and skipped the day; a class share is listed under
+    either spelling; NOB never had a bar."""
+    db = _db(monkeypatch, tmp_path, LEAVERS)
+    _listing(monkeypatch, tmp_path, ["LIVE", "QUIET", "GEF.B", "BRK.B"])
+    assert _names() == {"LIVE", "MOVED", "QUIET", "GEF.B", "BRK-B", "NOB"}
+    from api.services.screener import query, scan_evaluator
+    out = query.run_scan({})
+    assert out["total"] == 6 and out["snapshot"]["stale"]["excluded"] == 2
+    assert set(scan_evaluator._stale_rows()[1]) == {"GONE", "CRD-A"}                       # the nightly sweep's door
+    assert db.get_row("GONE")["bars_asof"] == ONE_BEHIND                                   # nothing is deleted
+
+
+@pytest.mark.parametrize("listing", [None, [], (["LIVE"], 4.1)])
+def test_without_a_listing_of_these_days_nobody_has_left(monkeypatch, tmp_path, listing):
+    _db(monkeypatch, tmp_path, LEAVERS)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    if listing is not None:
+        _listing(monkeypatch, tmp_path, *(listing if isinstance(listing, tuple) else (listing,)))
+    assert len(_names()) == len(LEAVERS)
+    _listing(monkeypatch, tmp_path, ["LIVE"], 3.9)                                         # CONTROL: over a long weekend
+    from api.services.screener import query
+    query._STALE_GATE_MEMO = None
+    assert _names() == {"LIVE", "MOVED", "NOB"}
+
+
+def test_all_three_limits_hold_at_once(monkeypatch, tmp_path, caplog):
+    _db(monkeypatch, tmp_path, [_row("LIVE", FRESH), _row("DED", DEAD), _row("GONE", ONE_BEHIND), _row("QUIET", ONE_BEHIND),
+                                _row("TAKEN", THREE_BEHIND, dollar_vol_30d=6e7), _row("THIN", THREE_BEHIND, dollar_vol_30d=1e5)])
+    _listing(monkeypatch, tmp_path, ["LIVE", "DED", "QUIET", "TAKEN", "THIN"])
+    assert _names() == {"LIVE", "QUIET", "THIN"}
+    assert _names({"filters": [{"key": "price", "op": "gte", "min": 1}], "sort": {"key": "price", "dir": "asc"}}) == {"LIVE", "QUIET", "THIN"}
+    from api.services.screener import query, screener_universe
+    monkeypatch.setattr(screener_universe, "left", lambda names: 1 / 0)
+    query._STALE_GATE_MEMO = None
+    with caplog.at_level("WARNING"):
+        assert _names() == {"LIVE", "QUIET", "THIN", "GONE"}                               # the other two still hold
+    assert "who left the exchange is not known" in caplog.text
+
+
 def test_a_feed_that_broke_for_many_does_not_thin_every_screen(monkeypatch, tmp_path, caplog):
     from api.services.screener import snapshot_builder as sb
     n = sb.STOPPED_MAX_ROWS
