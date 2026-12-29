@@ -1010,7 +1010,7 @@ export function useBarSnapshotBars({
   const _edgeWait = _isTfSwitch && !!snap && !_answered && _edgeProvisional
   const _edgeProof = _edgeWait && !!key ? (edgeSettled(key, { showExtended }) ?? _vouched) : null
   const _tfEdgeSeenRef = useRef(null)
-  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait, _edgeProof)
+  _noteTfEdge(_tfEdgeSeenRef, _isTfSwitch && !!snap && !!key ? key : null, _edgeWait || !!_vouched, _edgeProof ?? _vouched)
   const _tfSwitchHold = (_isTfSwitch && !!snap && ((_edgeWait && !_edgeProof) || _lakeHold)) || _emptyHold || _sessHold
   tfSwitchHoldRef.current = _tfSwitchHold
   // ⛔ (review of #3063) PAST THE BOUND, STILL BEHIND AND UNANSWERED: the honest loading state (no bars: the skeleton), never

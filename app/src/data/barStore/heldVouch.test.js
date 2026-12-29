@@ -18,7 +18,7 @@ import { et, steady, answerOf, wordOf, minuteMessage } from './testing/quietMark
 import { memClear } from '../../utils/barsMemCache'
 import { setViewShowExtended, holdOvernightView } from '../../utils/viewSession'
 import { _resetExtHours } from '../deviceStore/extHours'
-import * as chartSpeed from '../../lib/chartSpeed'
+import { noteDeviceStoreStopped, __resetChartSpeedForTests } from '../../lib/chartSpeed'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -31,7 +31,7 @@ const quietSince = (hh, mm, open = [9, 30]) => [...session(THU), ...steady(et(FR
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); _resetExtHours(); setViewShowExtended(false) })
+afterEach(() => { vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false); __resetChartSpeedForTests() })
 
 /** The channel the device's worker speaks on, heard by every page of the site. */
 function createHub() {
@@ -97,7 +97,8 @@ function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start 
   return w
 }
 
-// [the chart, extended hours?, timeframe, its last trade, the open of its day, answered at, pressed at (the minute before it applied), a proof landed at]
+// [the chart, extended hours?, timeframe, its last trade, the open of its day, answered at, pressed at (the minute before it applied), an answer whose
+//  proof reaches the newest closed candle lands at]
 const CHARTS = [
   ['1m, regular hours', false, '1', [10, 21], [9, 30], [10, 33], [10, 46, 45], [10, 46, 40]],
   ['5m, regular hours', false, '5', [10, 21], [9, 30], [10, 33], [10, 46, 20], [10, 45, 40]],
@@ -133,7 +134,7 @@ describe.each(CHARTS)('W1 %s: a name quiet since before the page read it', (_, e
     for (const mode of [null, 'server']) {
       const w = world({ mode, ext, trades })
       await w.answered('QQ', tf, et(FRI, ...proved))
-      await w.go(at)
+      await w.go(et(FRI, ...proved) + (tf === '1' ? 10 : 45))
       expect([mode, w.shows('QQ', tf), w.who('QQ', tf)]).toEqual(mode ? ['server', true, 'server'] : [null, false, null])
       expect(w.device.tails, 'the device is not asked for this witness').not.toHaveBeenCalled()
     }
@@ -143,11 +144,10 @@ describe.each(CHARTS)('W1 %s: a name quiet since before the page read it', (_, e
 describe.each(HOURS)('W2 60m with extended hours, %s (the clock\'s hours)', (_, last, answered, pressed, proved) => {
   const trades = { QQ: quietSince(...last, [4, 0]) }
   it('a switch shows it as before; a timeframe press has a witness where edgeSettled says nothing', async () => {
-    for (const [mode, read] of [['device', answered], ['server', proved]]) {
+    for (const [mode, read, at] of [['device', answered, et(FRI, ...pressed)], ['server', proved, et(FRI, ...proved) + 45]]) {
       const w = world({ mode, ext: true, trades })
       await w.answered('QQ', '60', et(FRI, ...read))
       expect(w.key('QQ', '60')).toBe('QQ_60e')
-      const at = et(FRI, ...pressed)
       if (mode === 'device') await w.minute(Math.floor(at / 60) * 60)
       await w.go(at)
       expect([w.shows('QQ', '60'), w.pf.edgeSettled('QQ_60e', { showExtended: true }), w.who('QQ', '60')]).toEqual([true, null, mode])
@@ -297,12 +297,16 @@ describe('N where nobody may speak', () => {
     expect(await run(true, [16, 21], [16, 33], [16, 59])).toBe('device')
     expect(await run(true, [16, 21], [16, 33], [17, 6]), 'after the 17:00 close').toBe(null)
   })
-  it('N3 a copy with a repair due (a history change, a refused answer), and one with a forming candle', async () => {
-    const w = await pressed5(both)
-    expect(said(w), 'CONTROL').toEqual([true, 'device'])
-    w.store.registry.invalidate('QQ_5', 'history_rev')
-    expect(w.store.peek('QQ_5')).toMatchObject({ needsFull: true, restSeen: true })
-    expect(w.who('QQ', '5')).toBe(null)
+  it('N3 a copy with a repair due (its history changed, or its last ask was refused), and one with a forming candle', async () => {
+    const older = { bars: [{ t: et(THU, 9, 25), o: 10, h: 10, l: 10, c: 10, v: 1 }], history_rev: 2 }
+    for (const [type, payload, mark] of [['scroll-back', older, { needsFull: true }], ['rest-error', { status: 503, error: 'warming' }, { error: 'warming' }]]) {
+      const w = await pressed5(both)
+      expect(said(w), 'CONTROL').toEqual([true, 'device'])
+      w.store.registry.dispatch('QQ_5', { type, key: 'QQ_5', payload })
+      expect(w.store.peek('QQ_5'), 'NON-VACUITY').toMatchObject({ restSeen: true, ...mark })
+      expect(w.store.peek('QQ_5').bars.length).toBeGreaterThan(80)
+      expect(w.who('QQ', '5'), type).toBe(null)
+    }
     const t = et(FRI, 10, 30)
     const dev = await pressed5({ ...both, opts: { over: { developing: { t, o: 10, h: 10, l: 10, c: 10, v: 1, rev: et(FRI, 10, 33) * 1000 } } } })
     expect(dev.store.peek('QQ_5').developing?.t, 'NON-VACUITY').toBe(t)
@@ -332,11 +336,12 @@ describe('N where nobody may speak', () => {
     expect(off.hub.open, 'no channel is opened').toEqual([])
     expect(off.device.tails).not.toHaveBeenCalled()
     const w = await pressed5(both)
-    const asked = w.device.tails.mock.calls.length
-    vi.spyOn(chartSpeed, 'deviceStoreKillSeen').mockReturnValue(true)
+    expect(w.who('QQ', '5'), 'CONTROL').toBe('device')
+    w.device.tails.mockClear()
+    noteDeviceStoreStopped()
     expect(w.who('QQ', '5')).toBe(null)
     await w.minute(et(FRI, 10, 47))
-    expect(w.device.tails.mock.calls.length).toBe(asked)
+    expect(w.device.tails).not.toHaveBeenCalled()
   })
   it('N7 a window at a date, and a daily chart', async () => {
     const w = await pressed5(both)
@@ -352,16 +357,17 @@ describe('A when the device is asked', () => {
     const w = world({ mode: 'device', trades })
     await w.answered('QQ', '5', et(FRI, 10, 33))
     await w.answered('BUSY', '5', et(FRI, 10, 33, 30))
+    w.device.tails.mockClear()   // (QQ's own ask, at the landing: A4)
     await w.minute(et(FRI, 10, 41))
     expect(calls(w).map(([s]) => [...s].sort())).toEqual([['BUSY', 'QQ']])
     await w.minute(et(FRI, 10, 42))
     expect(calls(w).slice(1)).toEqual([[['QQ'], '5']])
     await w.go(et(FRI, 10, 42, 50))
     expect(calls(w).length, 'nothing between two minutes').toBe(2)
-    expect(w.status()).toMatchObject({ asks: 2, names: 3, words: 2 })
+    expect(w.status()).toEqual({ device: true, asks: 3, names: 4, words: 2 })
   })
   it('A2 a hidden page asks nothing; seen again, the next minute does', async () => {
-    const w = await pressed5({ before: (x) => { x.vis.on = false } })
+    const w = await pressed5({ before: (x) => { x.vis.on = false; x.device.tails.mockClear() } })
     expect(calls(w)).toEqual([])
     w.vis.on = true
     await w.minute(et(FRI, 10, 47))
@@ -373,6 +379,7 @@ describe('A when the device is asked', () => {
     const w = world({ mode: 'device', trades: Object.fromEntries(names.map((s) => [s, quietSince(10, 21)])) })
     for (const s of names) await w.answered(s, '5', et(FRI, 10, 33))
     await w.answered('Q0', '15', et(FRI, 10, 33))
+    w.device.tails.mockClear()
     let out = 0, most = 0
     const answer = w.device.tails.getMockImplementation()
     w.device.tails.mockImplementation(async (syms, slot) => { most = Math.max(most, ++out); await new Promise((r) => setTimeout(r, 20)); out--; return answer(syms, slot) })
@@ -389,16 +396,18 @@ describe('A when the device is asked', () => {
     w.dev.through = et(FRI, 10, 46)
     const woke = vi.fn()
     w.pf.watch('QQ', '5', { showExtended: false }, woke)
+    const answer = w.device.tails.getMockImplementation()
+    w.device.tails.mockImplementation(async (...a) => { await new Promise((r) => setTimeout(r, 10)); woke.mockClear(); return answer(...a) })
     await w.answered('QQ', '5', et(FRI, 10, 46, 20), { over: { verified_through: et(FRI, 10, 41) }, tail: 'unverified' })
     expect(calls(w)).toEqual([[['QQ'], '5']])
-    expect(woke).toHaveBeenCalled()
+    expect(woke, 'by the device\'s word, not only by the answer').toHaveBeenCalled()
     expect(said(w)).toEqual([true, 'device'])
     // CONTROL: an answer that holds the newest closed candle asks nothing
     await w.answered('BUSY', '5', et(FRI, 10, 46, 30))
     expect(calls(w).length).toBe(1)
   })
   it('A5 a worker that does not know the question (another tab still runs the last version): no word, no error', async () => {
-    const w = await pressed5({ before: (x) => { x.device.tails.mockResolvedValue(null) } })
+    const w = await pressed5({ before: (x) => { x.device.tails.mockClear(); x.device.tails.mockResolvedValue(null) } })
     expect(calls(w).length).toBe(1)
     expect(said(w)).toEqual([false, null])
     const old = await pressed5({ before: (x) => { delete x.device.tails } })
@@ -414,6 +423,7 @@ describe('T two tabs', () => {
     const b = world({ mode: 'device', trades, hub })
     await a.answered('QQ', '5', et(FRI, 10, 33))
     await b.answered('RR', '5', et(FRI, 10, 34))
+    for (const x of [a, b]) x.device.tails.mockClear()
     b.dev.through = et(FRI, 10, 46)
     await a.minute(et(FRI, 10, 46))
     expect([a.device.tails.mock.calls, b.device.tails.mock.calls]).toEqual([[[['QQ'], '5']], [[['RR'], '5']]])

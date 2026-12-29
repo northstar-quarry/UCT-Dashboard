@@ -108,11 +108,12 @@ describe('the switch', () => {
 
   it('V6 the bar store\'s facade asks this page\'s switch, once, and holds the real rule', async () => {
     const store = { peek: () => null, registry: { keys: () => [], subscribe: () => () => {} }, network: {} }
-    createPrefetch({ store, tickerMeta: () => {} })
+    const o = { store, tickerMeta: () => {}, deviceSource: () => null }
+    createPrefetch(o)
     expect(window.__uctHeldVouch, 'off').toBe(undefined)
     __setPressVouchForTests('1')
     markFirstChartPaint()
-    createPrefetch({ store, tickerMeta: () => {} })
+    createPrefetch(o)
     await vi.waitFor(() => expect(window.__uctHeldVouch.status()).toEqual({ mode: '1', loadError: null, device: false, words: 0, asks: 0, names: 0 }), { timeout: 10_000 })
   })
 })

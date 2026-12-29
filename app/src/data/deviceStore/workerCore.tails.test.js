@@ -6,7 +6,7 @@
 //       closed candles so far, and the forming one apart; and the stamp of the copy a read hands out
 //   WT2 where a read hands out no copy, or one of yesterday only, the word says so: a split day, a gap in the feed, a name the
 //       packs lack, a timeframe the device does not serve
-//   WT3 it is no read of the member's: nothing is fetched, and the download a member's read would pause goes on
+//   WT3 it is no read of the member's: nothing is fetched and nothing written
 //   WT4 a second tab's question is answered by the leader
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
@@ -155,7 +155,7 @@ describe('the worker\'s tails', () => {
     b.core.close()
   })
 
-  it('WT3 it is no read of the member\'s: nothing is fetched, and no name is kept for the next morning', async () => {
+  it('WT3 it is no read of the member\'s: nothing is fetched and nothing written', async () => {
     const b = await browser()
     b.upto(et(10, 33))
     const asked = b.fetchFn.mock.calls.length

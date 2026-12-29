@@ -32,10 +32,11 @@ const { useBarSnapshotBars, __resetTfPressDiagForTests } = await import('./useBa
 const FRI = '2026-11-20', THU = '2026-11-19'
 const SYM = 'QQ'
 const ANSWER_MS = 400
-/** Traded every minute from `open` to 10:21 (and all of yesterday's session), then only at `more`. */
-const market = (open, more = []) => [...steady(et(THU, 9, 30), et(THU, 15, 59)), ...steady(et(FRI, ...open), et(FRI, 10, 21)), ...more]
+/** Traded every minute from `open` to 10:21, and all of yesterday's session. */
+const market = (open) => [...steady(et(THU, 9, 30), et(THU, 15, 59)), ...steady(et(FRI, ...open), et(FRI, 10, 21))]
 
 function world({ mode, ext = false, trades }) {
+  vi.setSystemTime(et(FRI, 9, 0) * 1000)
   _resetExtHours({ on: ext, account: ext })
   const dev = { through: 0 }
   let channel = null
@@ -84,20 +85,21 @@ function params(over) {
   }
 }
 
-const REG = { ext: false, from: '15', to: '5', key: '5', open: [9, 30], read: [10, 33], proof: [10, 45, 40], minute: [10, 46], press: [10, 46, 20], last: et(FRI, 10, 20) }
-const HOUR = { ext: true, from: '5', to: '60', key: '60e', open: [4, 0], read: [11, 5], proof: [12, 0, 40], minute: [12, 46], press: [12, 46, 20], last: et(FRI, 10, 0) }
+// `read`: when the pressed timeframe's copy was answered, and `press`, for the device's witness; `proof`, pressed 45 s later, for the server's
+const REG = { ext: false, from: '15', to: '5', key: '5', open: [9, 30], read: [10, 33], proof: [10, 45, 40], minute: [10, 46], press: [10, 46, 20], last: et(FRI, 10, 20), closed: [10, 41] }
+const HOUR = { ext: true, from: '5', to: '60', key: '60e', open: [4, 0], read: [11, 5], proof: [12, 0, 40], minute: [12, 46], press: [12, 46, 20], last: et(FRI, 10, 0), closed: [11, 30] }
 
-/** The copy of `c.to` is read at `c.read` ('server': again at `c.proof`), `c.from` is on screen, and the member presses `c.to`. */
-async function press(c, mode, { more = [], witness = mode, moreAfter = null } = {}) {
-  const trades = market(c.open, more)
+/** The copy of `c.to` was answered, `c.from` is on screen, and the member presses `c.to`. `moreAfter`: trades after that answer. */
+async function press(c, mode, { witness = mode, moreAfter = [] } = {}) {
+  const trades = market(c.open)
   const w = world({ mode, ext: c.ext, trades })
+  const at = witness === 'server' ? et(FRI, ...c.proof) + 45 : et(FRI, ...c.press)
   await w.answered(c.key, et(FRI, ...(witness === 'server' ? c.proof : c.read)))
-  if (moreAfter) trades.push(...moreAfter)
+  trades.push(...moreAfter)
   const p = params({ resolvedTf: c.from, _barsTf: c.from, showExtended: c.ext, activeTfRef: { current: c.from } })
   const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
-  await w.go(et(FRI, ...c.press) - 14)
   if (witness === 'device') await w.minute(et(FRI, ...c.minute))
-  await w.go(et(FRI, ...c.press))
+  await w.go(at)
   h.rerender(p)
   const shown = h.result.current.bars
   expect(shown?.length, 'NON-VACUITY: the chart being left is on screen').toBeGreaterThan(0)
@@ -107,15 +109,13 @@ async function press(c, mode, { more = [], witness = mode, moreAfter = null } = 
   q._shownTfRef.current = { sym: SYM, tf: c.from }
   const before = { ...window.__uctTfEdge }
   h.rerender(q)
-  const landed = S.store.peek(`${SYM}_${c.key}`).baseRev
   return {
-    h, q, w,
+    h, q, w, pressedAt: at,
     at: () => ({ held: !h.result.current.bars?.length, last: h.result.current.bars?.at(-1)?.t ?? null }),
     rows: () => h.result.current.bars?.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]),
     vouchedPresses: () => window.__uctTfEdge.vouched - before.vouched,
     /** the chart StockChart drew: what it shows from here on is this timeframe */
     drawn: () => { q._shownTfRef.current = { sym: SYM, tf: c.to }; q._onScreenSrcRef.current = { sym: SYM, tf: c.to, ext: c.ext, bars: h.result.current.bars } },
-    answerLanded: () => S.store.network.answered(`${SYM}_${c.key}`) === true && S.store.peek(`${SYM}_${c.key}`).baseRev !== landed,
   }
 }
 const rec = () => deviceDiagLog().filter((r) => r.route === 'tf-press')
@@ -123,7 +123,6 @@ const rec = () => deviceDiagLog().filter((r) => r.route === 'tf-press')
 beforeEach(() => {
   memClear()
   vi.useFakeTimers()
-  vi.setSystemTime(et(FRI, 9, 0) * 1000)
   localStorage.setItem(DEVICE_DIAG_KEY, '1')
   __resetTfPressDiagForTests()
   clearDeviceDiag()
@@ -152,16 +151,14 @@ describe.each([['regular hours, 15m to 5m', REG], ['TV4 extended hours, 5m to 60
     const shown = a.rows()
     a.drawn()
     a.h.rerender(a.q)
-    await a.w.go(et(FRI, ...c.press) + 3)
+    await a.w.go(a.pressedAt + 3)
     a.h.rerender(a.q)
     expect(a.rows()).toEqual(shown)
     expect(S.store.network.answered(`${SYM}_${c.key}`), 'NON-VACUITY: the press asked and was answered').toBe(true)
   })
 
   it('TV3 a candle closed since, or one forming now, which the copy lacks: held for the answer', async () => {
-    const minute = et(FRI, ...c.minute)
-    const step = c.to === '60' ? 3600 : 300
-    for (const t of [c.last + 2 * step + 60, minute - 30]) {
+    for (const t of [et(FRI, ...c.closed), et(FRI, ...c.minute) - 30]) {
       const a = await press(c, 'device', { moreAfter: [[t, 11.5]] })
       expect([t, a.at().held]).toEqual([t, true])
       a.h.unmount(); S.store.dispose()
@@ -176,7 +173,7 @@ describe.each([['regular hours, 15m to 5m', REG], ['TV4 extended hours, 5m to 60
     on.h.unmount(); S.store.dispose()
     const off = await press(c, null, { witness: 'device' })
     expect(rec()[0].outcome).toBe(null)
-    await off.w.go(et(FRI, ...c.press) + 3)
+    await off.w.go(off.pressedAt + 3)
     off.h.rerender(off.q)
     expect(rec()[0].outcome).toBe('shown')
     expect(rec()[0].hold).not.toContain('vouched')
