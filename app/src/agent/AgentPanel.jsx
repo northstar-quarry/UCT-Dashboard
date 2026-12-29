@@ -536,6 +536,8 @@ export default function AgentPanel({ host, gridMode, onClose, request = null, su
           <span className={styles.micSlot}>
             <VoiceInputButton
               disabled={agent.busy}
+              holdOnFailure
+              hintDeferred={agent.items.length > 0}   // the first-run tip floats over the newest answer's buttons and sources: only an empty chat shows it
               onTranscript={(t) => {
                 const said = String(t || '').trim()
                 if (said) agent.send(said, { voice: true })
