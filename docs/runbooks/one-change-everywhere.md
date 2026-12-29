@@ -123,6 +123,11 @@ policy):
   (`PurchaseSurface`, `app/src/lib/billingMode.js`, `tests/test_billing_mode_surfaces.py`). Payments come later as
   Apple IAP (v1.1) and a US web link (v1.2), each through review. The desktop app sells exactly as the website does.
 * Whop links (the separate live trading group) are hidden in the phone apps.
+* **Posts from X (Twitter) are not shown in the phone apps** (`showXPosts()`, `app/src/lib/xPosts.js`,
+  `tests/test_x_posts_surfaces.py`; owner decision 2026-12-29, guideline 5.2.2: they reach us through SocialData, an
+  independent service). The rule is plain code and must stay that way: a setting or a flag that turned them on inside
+  the app would be exactly the "switched on later" case above (guideline 2.3.1). Showing them takes the
+  permission, a new binary and review.
 
 A deploy during App Review is fine: the shell shows "Updating UCT, back in under 2 minutes" and retries.
 
